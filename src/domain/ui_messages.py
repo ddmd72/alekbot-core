@@ -396,6 +396,22 @@ class UIMessage(Enum):
     PROJECT_SUBPROJECT_BUTTON = "project_subproject_button"
     PROJECT_RESTRUCTURE_BUTTON = "project_restructure_button"
     PROJECT_CLOSE_SUBPROJECT_BUTTON = "project_close_subproject_button"
+    # A subproject's own changes and its listings (`$project mode S1 MODE`, `$project subprojects`, the status's
+    # tree, the drafts of a part's mode and names): {parts} is a reply of one line per part; texts the model wrote
+    # ({purpose}, {title}, the summary) are sent literally.
+    PROJECT_SUBPROJECT_MODE_SET = "project_subproject_mode_set"
+    PROJECT_SUBPROJECT_MODE_UNCHANGED = "project_subproject_mode_unchanged"
+    PROJECT_SUBPROJECT_UNKNOWN = "project_subproject_unknown"
+    PROJECT_SUBPROJECT_RENAMED = "project_subproject_renamed"
+    PROJECT_STATUS_SUBPROJECTS = "project_status_subprojects"
+    PROJECT_SUBPROJECT_LINE = "project_subproject_line"
+    PROJECT_SUBPROJECTS_NONE = "project_subprojects_none"
+    PROJECT_SUBPROJECTS_OPEN = "project_subprojects_open"
+    PROJECT_SUBPROJECTS_NO_OPEN = "project_subprojects_no_open"
+    PROJECT_SUBPROJECTS_CLOSED = "project_subprojects_closed"
+    PROJECT_SUBPROJECT_CLOSED_LINE = "project_subproject_closed_line"
+    PROJECT_SUBPROJECT_MODE_DRAFT = "project_subproject_mode_draft"
+    PROJECT_SUBPROJECT_RENAME_DRAFT = "project_subproject_rename_draft"
     PROJECT_NEW_ALIASES_LINE = "project_new_aliases_line"
     # The project's one-sentence description ({description} is model text the owner saves, sent literally): a line of
     # the new-project and rename notices, and of the rename's answer when the save changed it.

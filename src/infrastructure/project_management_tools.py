@@ -80,7 +80,7 @@ from ..domain.subproject import (
 from ..utils.logger import logger
 from .delegation_engine import LocalToolHandler, ToolResult
 
-ReadOne = Callable[[Optional[str]], Awaitable[str]]
+ReadOne = Callable[[Optional[str], Optional[str], bool], Awaitable[str]]   # (project, subproject, closed) -> the view
 ReadAll = Callable[[], Awaitable[str]]
 ProposeNew = Callable[[Mapping[str, Any]], Awaitable[Tuple[ProjectDraftStored, str]]]
 ProposeBind = Callable[[str, str], Awaitable[ProjectDraftStored]]
@@ -131,12 +131,21 @@ def build_get_project_declaration(place_kind: ProjectPlaceKind) -> Dict[str, Any
             "description (or that it has none yet), the path of "
             "each of its registry files and its notes folder, and, from its state file as it stands now (a Brief the "
             "owner saved this session already shows there), the Passport (status and dates), the owner's Brief and the "
-            "next step. Use it to answer the owner about a project, and before proposing anything that depends on "
-            "one." + here
+            "next step, then one line for each of its open subprojects (its id, title, type, mode and purpose; a "
+            "subproject is a part of the project led another way, with a state of its own). A part's own state is "
+            "read with `subproject`, and the closed parts, which are never shown otherwise, with "
+            "`closed_subprojects`. Use it to answer the owner about a project, and before proposing anything that "
+            "depends on one." + here
         ),
         "parameters": {
             "type": "object",
-            "properties": {"project": {"type": "string", "description": _NAMED}},
+            "properties": {
+                "project": {"type": "string", "description": _NAMED},
+                "subproject": {"type": "string", "description": "read one subproject's full state by its id"},
+                "closed_subprojects": {"type": "boolean", "description": (
+                    "true to list every closed subproject of this project, each with its outcome and summary; open "
+                    "subprojects are always shown.")},
+            },
             "required": [],
         },
     }
@@ -399,6 +408,19 @@ def build_propose_close_declaration(place_kind: ProjectPlaceKind) -> Dict[str, A
         "reason": {"type": "string", "description": (
             "Which of the owner's words this follows from, in one sentence. " + _REASON)},
     }
+    properties["subproject_closes"] = {"type": "array", "description": (
+        "Needed while the project has open subprojects (get_project shows them), and then one entry for each: closing "
+        "the project closes its subprojects with it, in the same press, and each leaves its own summary in the "
+        "project's record. Read each part with get_project's `subproject` first, so the summary says what its state "
+        "shows. Leave the list out for a project with none open."), "items": {"type": "object", "properties": {
+            "subproject": {"type": "string", "description": "The id of the open subproject, for example S1."},
+            "outcome": {"type": "string", "description": (
+                "How that part ended, one of its own type's close statuses (a goal: reached or dropped; an area: "
+                "closed); it need not be the project's.")},
+            "done": {"type": "string", "description": _DONE},
+            "result": {"type": "string", "description": _RESULT},
+            "ending": {"type": "string", "description": _ENDING},
+        }, "required": ["subproject", "outcome", "done", "result", "ending"]}}
     required = ["outcome", "reason"]
     if place_kind is ProjectPlaceKind.PRIMARY:
         properties["project"] = {"type": "string", "description": _NAMED}
@@ -438,6 +460,12 @@ def build_propose_rename_declaration(place_kind: ProjectPlaceKind) -> Dict[str, 
     if place_kind is ProjectPlaceKind.PRIMARY:
         properties["project"] = {"type": "string", "description": _NAMED}
         required.append("project")
+    else:
+        properties["subproject"] = {"type": "string", "description": (
+            "The id of an open subproject (for example S1) renamed instead of the project: `title` and `aliases` are "
+            f"then the part's names, none already a name of another of the owner's projects, of this project or of "
+            f"another part, and `description` is the part's purpose, one line of at most {SUBPROJECT_PURPOSE_MAX_CHARS} "
+            "characters (left out, the purpose it has). Leave the field out to rename the project.")}
     return {
         "name": PROPOSE_RENAME_TOOL,
         "description": (
@@ -484,6 +512,9 @@ def build_propose_mode_declaration(modes: Sequence[str]) -> Dict[str, Any]:
                 "What in the work shows that this mode now fits better than the one in force, in one or two sentences "
                 "the owner reads next to the button; for a project with no mode yet, why this mode fits its work. "
                 + _REASON)},
+            "subproject": {"type": "string", "description": (
+                "The id of an open subproject (for example S1) whose own mode this is, instead of the project's: the "
+                "mode must be one of that part's type, not the one it runs in. Left out, the project's own mode.")},
         }, "required": ["mode", "reason"]},
     }
 
@@ -627,8 +658,10 @@ def _inbox_refused(tool_call: ToolCall, line: str) -> ToolResult:
 
 def make_get_project_handler(read: ReadOne) -> LocalToolHandler:
     async def handle(tool_call: ToolCall) -> ToolResult:
-        slug = (tool_call.args or {}).get("project")
-        return await _read(tool_call, lambda: read(slug if isinstance(slug, str) and slug else None))
+        args = tool_call.args or {}
+        slug, part, closed = args.get("project"), args.get("subproject"), args.get("closed_subprojects")
+        return await _read(tool_call, lambda: read(slug if isinstance(slug, str) and slug else None,
+                                                   part if isinstance(part, str) and part else None, closed is True))
     return handle
 
 
@@ -759,6 +792,10 @@ def _change_handler(propose: ProposeChange) -> LocalToolHandler:
         if (tool_call.name in (PROPOSE_CLOSE_TOOL, PROPOSE_RENAME_TOOL) and args.get("project") is not None
                 and not isinstance(args["project"], str)):
             return _rejected(tool_call, "project must be text")
+        if args.get("subproject") is not None and not isinstance(args["subproject"], str):
+            return _rejected(tool_call, "subproject must be text")
+        if not _objects(args.get("subproject_closes")):
+            return _rejected(tool_call, "subproject_closes must be a list of objects")
         if tool_call.name == PROPOSE_RENAME_TOOL and _names_shape(args) is not None:
             return _rejected(tool_call, str(_names_shape(args)))
         if tool_call.name == PROPOSE_MODULE_ATTACH_TOOL and not isinstance(args.get("module"), dict):
@@ -827,7 +864,8 @@ _SUBPROJECT_WHAT = (
     "closing summary of a part it closes; nothing is moved or written by you. A project holds at most "
     f"{MAX_OPEN_SUBPROJECTS} open subprojects, and a part is closed for good only with the summary below. ")
 _SUBPROJECT_MOVES = (
-    "An item moves by its id, as get_project shows the project's items and, with its `subproject` argument, a part's. "
+    "An item moves by its id: the ids of the project's own items are in the project's state the orchestrator's "
+    "instruction carries, and get_project with the `subproject` argument shows those inside a part. "
     "Where it lands is fixed by code, never by you: an item keeps its kind of section (milestones, risks, waiting-fors, "
     "parked ideas, lessons, notes and the agent's agenda go to the same section of another goal; an area's topics go "
     "to a goal's notes, an area's ideas to a goal's parked ideas, and back). An item whose section has no home in the "

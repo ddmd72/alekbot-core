@@ -367,15 +367,18 @@ class ProjectsAgent(BaseAgent):
 
         async def close(args: Mapping[str, Any]) -> Any:
             return await service.propose_close(user_id, place, outcome=args["outcome"], reason=args["reason"],
-                                               slug=args.get("project"))
+                                               slug=args.get("project"),
+                                               subproject_closes=args.get("subproject_closes") or ())
 
         async def rename(args: Mapping[str, Any]) -> Any:
             return await service.propose_rename(user_id, place, title=args["title"], aliases=args.get("aliases"),
                                                 reason=args["reason"], slug=args.get("project"),
-                                                description=args.get("description"))
+                                                description=args.get("description"),
+                                                subproject=args.get("subproject"))
 
         async def mode(args: Mapping[str, Any]) -> Any:
-            return await service.propose_mode(user_id, place, mode=args["mode"], reason=args["reason"])
+            return await service.propose_mode(user_id, place, mode=args["mode"], reason=args["reason"],
+                                              subproject=args.get("subproject"))
 
         async def subproject(args: Mapping[str, Any]) -> Any:
             assert structure is not None
@@ -398,8 +401,8 @@ class ProjectsAgent(BaseAgent):
                 summary={"done": args["done"], "result": args["result"], "ending": args["ending"]},
                 reason=args["reason"])
 
-        async def read_one(slug: Optional[str]) -> str:
-            return await service.project_view(user_id, place, slug)
+        async def read_one(slug: Optional[str], part: Optional[str], closed: bool) -> str:
+            return await service.project_view(user_id, place, slug, part, closed)
 
         async def read_all() -> str:
             return await service.projects_view(user_id, place)

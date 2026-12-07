@@ -27,6 +27,8 @@ Public interface:
     title_problem(title) -> str?, aliases_problem(aliases) -> str?
     description_problem(description) -> str?, clean_description(description) -> str
     names_of(project) -> set of normalized names
+    family_names_of(project) -> set of normalized names   the project's and its subprojects' (titles and aliases)
+    child_name_clash(project, sid, title, aliases) -> str?   a subproject's names against its project's and siblings'
     name_clash(projects, slug, title, aliases) -> str?      the first clash with another project, as a line
     ProjectMatch, match_projects(projects, words) -> ProjectMatch
     display_name(slug, title) -> str                        "Title (`slug`)", or "`slug`" (owner-facing UI)
@@ -40,6 +42,7 @@ from dataclasses import dataclass, field
 from typing import Final, Iterable, List, Optional, Sequence, Set, Tuple
 
 from .project import Project
+from .subproject import Subproject
 
 TITLE_MAX_CHARS: Final[int] = 80
 ALIAS_MAX_CHARS: Final[int] = 40
@@ -100,6 +103,39 @@ def names_of(project: Project) -> Set[str]:
     return {normalize(n) for n in (project.slug, project.title or "", *project.aliases) if n.strip()}
 
 
+def _child_names(child: Subproject) -> Set[str]:
+    return {normalize(n) for n in (child.title, *child.aliases) if n.strip()}
+
+
+def family_names_of(project: Project) -> Set[str]:
+    """Every normalized name the project's family answers to: `names_of` and each subproject's title and aliases,
+    closed ones too (their names stay taken). A subproject's id (`S1`) is no name here: every project has an S1, so
+    it names a part only inside its own project (`child_name_clash`, `match_projects` set `ProjectMatch.subproject`)."""
+    return names_of(project).union(*(_child_names(c) for c in project.subprojects))
+
+
+def child_name_clash(project: Project, sid: str, title: str, aliases: Sequence[str]) -> Optional[str]:
+    """The first of a subproject's `title` and `aliases` (the names of its entry `sid` on `project`, new or existing)
+    that is already a name of the project itself or of another subproject of it (its id, title or aliases, closed ones
+    too), as a line the caller hands on; None when all are free. Names of other projects are `name_clash`'s."""
+    wanted = [n for n in (title, *aliases) if n.strip()]
+    if normalize(title) in {normalize(a) for a in aliases}:
+        return "an alias is the same name as the title"
+    own = names_of(project)
+    for name in wanted:
+        if normalize(name) in own:
+            return f"{name!r} is already a name of the project itself"
+    for other in project.subprojects:
+        if other.id == sid:
+            continue
+        taken = _child_names(other) | {normalize(other.id)}
+        for name in wanted:
+            if normalize(name) in taken:
+                closed = " (closed; its names stay taken)" if not other.is_open else ""
+                return f"{name!r} is already a name of subproject {other.id} of this project{closed}"
+    return None
+
+
 def name_clash(projects: Iterable[Project], slug: str, title: Optional[str], aliases: Sequence[str]) -> Optional[str]:
     """The first of `slug`, `title` and `aliases` (the names of the project `slug`) that is also a name of another
     project, as a line the caller hands on; None when all are free. The project's own names never clash with
@@ -115,6 +151,10 @@ def name_clash(projects: Iterable[Project], slug: str, title: Optional[str], ali
             if normalize(name) in taken:
                 closed = " (closed; its names stay taken)" if other.archived is not None else ""
                 return f"{name!r} is already a name of project {other.slug}{closed}"
+        for child in other.subprojects:
+            for name in wanted:
+                if normalize(name) in _child_names(child):
+                    return f"{name!r} is already a name of subproject {child.id} of project {other.slug}"
     return None
 
 
@@ -124,6 +164,7 @@ class ProjectMatch:
     to ask from, possibly empty). Several exact matches cannot happen while names are unique; they are candidates."""
     project: Optional[Project] = None
     candidates: Tuple[Project, ...] = field(default_factory=tuple)
+    subproject: Optional[str] = None
 
 
 def match_projects(projects: Sequence[Project], words: str) -> ProjectMatch:
@@ -132,6 +173,13 @@ def match_projects(projects: Sequence[Project], words: str) -> ProjectMatch:
     if not wanted:
         return ProjectMatch()
     exact = [p for p in projects if wanted in names_of(p)]
+    if not exact:
+        # A subproject's title or alias names its project, and the part (`ProjectMatch.subproject`).
+        parts = [(p, c.id) for p in projects for c in p.subprojects if wanted in _child_names(c)]
+        if len(parts) == 1:
+            return ProjectMatch(project=parts[0][0], subproject=parts[0][1])
+        if parts:
+            return ProjectMatch(candidates=tuple({p.slug: p for p, _ in parts}.values()))
     if not exact:
         # A model that copies the head of a project's line in a list (`Title (slug)`, `model_name`) names it too.
         exact = [p for p in projects if p.title and wanted == normalize(f"{p.title} ({p.slug})")]
@@ -142,7 +190,7 @@ def match_projects(projects: Sequence[Project], words: str) -> ProjectMatch:
     tokens = set(wanted.split())
     near: List[Project] = []
     for project in projects:
-        for name in names_of(project):
+        for name in family_names_of(project):
             if wanted in name or name in wanted or tokens <= set(name.split()):
                 near.append(project)
                 break

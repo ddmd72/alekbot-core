@@ -1064,3 +1064,62 @@ def test_the_structure_calls_use_every_declared_field():
     assert unused("projects", "propose_subproject", [SUBPROJECT_CALL]) == []
     assert unused("projects", "propose_restructure", [RESTRUCTURE_CALL]) == []
     assert unused("projects", "propose_close_subproject", [CLOSE_SUBPROJECT_CALL]) == []
+
+
+# ------------------------------------------------------------------------------------------------ child changes (SP8)
+
+CHILD_MODE_CALL: Dict[str, Any] = {"mode": "goal-engineer", "subproject": "S1",
+                                   "reason": "The way to the roof is not known any more."}
+CHILD_RENAME_CALL: Dict[str, Any] = {"title": "Tool shed", "aliases": ["shed"], "subproject": "S1",
+                                     "description": "A dry tool shed by the south fence",
+                                     "reason": "He calls it the tool shed now."}
+PROJECT_CLOSE_CALL: Dict[str, Any] = {
+    "outcome": "closed", "reason": "He stops keeping the house for good.",
+    "subproject_closes": [{"subproject": "S1", "outcome": "reached", "done": "The roof is on.",
+                           "result": "A dry shed.", "ending": "Finished before the frost."}],
+}
+GET_PART_CALL: Dict[str, Any] = {"project": "oak-street", "subproject": "S1", "closed_subprojects": True}
+
+
+async def test_a_subprojects_mode_and_names_are_stored_in_their_drafts(oak):
+    await oak.press(await oak.propose())
+    llm = ScriptedLLM([tools(("propose_mode", CHILD_MODE_CALL), ("propose_rename", CHILD_RENAME_CALL)),
+                       text("Proposed.")])
+    await structure_rig(llm, oak).execute(message())
+    drafts = {d["kind"]: d for d in oak.world.stored_drafts().values() if d["kind"] in ("mode", "rename")}
+    assert (drafts["mode"]["payload"]["mode"], drafts["mode"]["payload"]["subproject"],
+            drafts["mode"]["payload"]["previous"]) == ("goal-engineer", "S1", "goal-dispatcher")
+    rename = drafts["rename"]["payload"]
+    assert (rename["title"], rename["aliases"], rename["subproject"], rename["description"],
+            rename["previous_title"]) == ("Tool shed", ["shed"], "S1", "A dry tool shed by the south fence",
+                                          "Garden shed")
+    assert drafts["mode"]["reason"] == CHILD_MODE_CALL["reason"] and drafts["rename"]["reason"] == CHILD_RENAME_CALL["reason"]
+
+
+async def test_the_close_of_a_project_with_open_subprojects_carries_their_summaries_and_is_refused_without(oak):
+    await oak.press(await oak.propose())
+    llm = ScriptedLLM([tools(("propose_close", {k: v for k, v in PROJECT_CLOSE_CALL.items()
+                                                if k != "subproject_closes"})), text("Refused.")])
+    refused = await structure_rig(llm, oak).execute(message())
+    assert "subproject_closes lacks S1" in refused.result and oak.world.stored_drafts() == {}
+    llm = ScriptedLLM([tools(("propose_close", PROJECT_CLOSE_CALL)), text("Proposed.")])
+    await structure_rig(llm, oak).execute(message())
+    [draft] = [d for d in oak.world.stored_drafts().values() if d["kind"] == "archive"]
+    [close] = draft["payload"]["subproject_closes"]
+    assert (draft["payload"]["outcome"], close["id"], close["outcome"], close["summary"]) == (
+        "closed", "S1", "reached", {"done": "The roof is on.", "result": "A dry shed.",
+                                    "ending": "Finished before the frost."})
+    assert draft["payload"]["children_digest"]
+
+
+async def test_get_project_reads_a_part_and_lists_the_closed_ones(oak):
+    await oak.press(await oak.propose())
+    llm = ScriptedLLM([tools(("get_project", GET_PART_CALL)), text("Read.")])
+    response = await structure_rig(llm, oak).execute(message())
+    assert "Subproject S1 of project" in response.result and "Closed subprojects: none" not in response.result
+
+
+def test_the_child_change_calls_use_every_declared_field():
+    assert [f for f in unused("projects", "propose_mode", [MODE_CALL, CHILD_MODE_CALL])] == []
+    assert [f for f in unused("projects", "propose_rename", [RENAME_CALL, CHILD_RENAME_CALL])] == []
+    assert [f for f in unused("projects", "propose_close", [CLOSE_CALL, PROJECT_CLOSE_CALL])] == []

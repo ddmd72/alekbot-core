@@ -26,13 +26,17 @@ class Oak:
 
     def __init__(self, world: ManagementWorld) -> None:
         self.world = world
-        self.codes = ["k701", "k702", "k703", "k704"]
+        self.codes = [f"k7{i:02d}" for i in range(1, 30)]
         self.service = ProjectStructureService(
             store=world.store, packages=PACKAGES, drafts=world.drafts, workspace=world.commands._workspace,
             workspace_store=world.ws, manager=world.service,
             clock=lambda: datetime(2026, 12, 8, 9, 0, tzinfo=timezone.utc))
         kinds = (ProjectDraftKind.SUBPROJECT, ProjectDraftKind.RESTRUCTURE, ProjectDraftKind.CLOSE_SUBPROJECT)
         self.saves = ProjectDraftService(world.drafts, {kind: self.service for kind in kinds})
+        # The kinds the management service applies, for the changes of a part and the close with its parts.
+        self.manage = ProjectDraftService(world.drafts, {ProjectDraftKind.MODE: world.service,
+                                                         ProjectDraftKind.RENAME: world.service,
+                                                         ProjectDraftKind.ARCHIVE: world.service})
 
     async def start(self) -> "Oak":
         world = self.world
@@ -60,3 +64,21 @@ class Oak:
 
     async def press(self, stored):
         return await self.saves.save(U, stored.code)
+
+
+KITCHEN = dict(title="Kitchen garden", aliases=["veg beds"], description="Raised beds by the south fence",
+               project_type="goal", mode="goal-shaping", mode_reason="The family has not chosen the beds yet.",
+               brief="Purpose: a kitchen garden.\nDone when: the beds are planted.", moves=[],
+               reason="The kitchen garden is a goal of its own.")
+FENCE = dict(title="Fence", aliases=[], description="A new fence on the north side", project_type="goal",
+             mode="goal-dispatcher", mode_reason="The fence is clear.", brief="Purpose: a fence.", moves=[],
+             reason="The fence is a goal of its own.")
+
+
+async def three_parts(oak: "Oak") -> None:
+    """S1 Garden shed and S2 Kitchen garden open, S3 Fence opened and closed as reached with its summary."""
+    for fields in (SHED, KITCHEN, FENCE):
+        await oak.press(await oak.propose(**fields))
+    summary = dict(done="The posts are set.", result="A fence on the north side.", ending="Finished in autumn.")
+    await oak.press(await oak.service.propose_close_subproject(
+        U, PLACE, subproject="S3", outcome="reached", summary=summary, reason="The fence stands."))

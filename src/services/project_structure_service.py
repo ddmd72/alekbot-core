@@ -33,15 +33,20 @@ Public interface:
 from datetime import datetime, timezone
 from typing import TYPE_CHECKING, Any, Callable, Dict, List, Mapping, Optional, Sequence, Tuple
 
-from pydantic import ValidationError
-
 from ..domain.exceptions import ProjectDraftRefused, ProjectDraftRejected, WorkspaceConflict, WorkspaceRefused
 from ..domain.project import Project, children_digest, text_digest
 from ..domain.project_draft import ProjectDraft, ProjectDraftKind, ProjectDraftStored, SaveRefusal
 from ..domain.project_files import child_state_path, project_folder
 from ..domain.project_fold import item_lines
 from ..domain.project_mode import ProjectModeEntry, mode_problem
-from ..domain.project_names import aliases_problem, display_name, title_problem
+from ..domain.project_names import (
+    aliases_problem,
+    child_name_clash,
+    display_name,
+    name_clash,
+    normalize,
+    title_problem,
+)
 from ..domain.project_owner_text import BRIEF_MAX_CHARS, REASON_MAX_CHARS
 from ..domain.project_packages import ProjectPackages
 from ..domain.project_proposal import CloseSpec, MoveSpec, OpenSpec, ProjectPlace, StructurePayload
@@ -49,17 +54,16 @@ from ..domain.project_template import STATE_FILE, ProjectTemplate, TemplateError
 from ..domain.project_command import ProjectReply
 from ..domain.subproject import (
     MAX_OPEN_SUBPROJECTS,
-    REPLACED_OUTCOME,
     StructureChange,
     StructureEvent,
     StructureEventKind,
     StructureOutcome,
     Subproject,
     SubprojectClose,
-    SubprojectSummary,
     next_subproject_id,
     purpose_problem,
 )
+from ..domain.subproject_closes import close_specs
 from ..domain.subproject_moves import MovePlan, child_skeleton, edit_contour, family_free_ids, plan_moves
 from ..domain.ui_messages import UIMessage
 from ..ports.project_draft_repository import ProjectDraftRepository
@@ -157,6 +161,7 @@ class ProjectStructureService:
         if len(still_open) > MAX_OPEN_SUBPROJECTS:
             raise ProjectDraftRejected(f"{len(still_open)} subprojects would be open, over the cap of "
                                        f"{MAX_OPEN_SUBPROJECTS}; close one first or open fewer")
+        await self._names_free(user_id, project, opens)
         await self._manager.check(user_id, self._texts(opens, closing, reason), ProjectDraftRejected)
         keys = {key: spec.id for entry, spec in zip(opens_in, opens)
                 if (key := str(entry.get("key") or (_NEW if len(opens_in) == 1 else "")))}
@@ -172,36 +177,25 @@ class ProjectStructureService:
 
     def _closes(self, project: Project, closes_in: Sequence[Mapping[str, Any]],
                 replaced: "set[str]") -> List[CloseSpec]:
-        specs: List[CloseSpec] = []
-        seen: set = set()
-        for i, entry in enumerate(closes_in):
-            sid = str(entry.get("subproject") or "")
-            child = project.subproject(sid)
-            if child is None or not child.is_open or sid in seen:
-                open_ids = ", ".join(c.id for c in project.open_subprojects) or "none"
-                raise ProjectDraftRejected(f"closes[{i}]: {sid!r} is not an open subproject named once; open ones: "
-                                           f"{open_ids}")
-            seen.add(sid)
-            outcome = str(entry.get("outcome") or "")
-            if sid in replaced:
-                outcome = REPLACED_OUTCOME      # code's word: a child an open replaces is closed as replaced
-            else:
-                allowed = self._close_statuses(child.template)
-                if outcome not in allowed:
-                    raise ProjectDraftRejected(
-                        f"closes[{i}]: outcome {outcome!r} does not close a {child.template}; "
-                        + (f"one of {list(allowed)}" if allowed else "a subproject of this type cannot be closed"))
-            try:
-                summary = SubprojectSummary(done=str(entry.get("done") or ""), result=str(entry.get("result") or ""),
-                                            ending=str(entry.get("ending") or ""))
-            except ValidationError as e:
-                raise ProjectDraftRejected(f"closes[{i}]: {e.errors()[0]['msg']}") from None
-            specs.append(CloseSpec(id=sid, outcome=outcome, summary=summary))
-        missing = replaced - seen
-        if missing:
-            raise ProjectDraftRejected(f"replaces names {sorted(missing)}, which the proposal does not close: close "
-                                       "the replaced subproject in the same proposal, with its summary")
-        return specs
+        return close_specs(project, closes_in, replaced, self._close_statuses)
+
+    async def _names_free(self, user_id: str, project: Project, opens: Sequence[OpenSpec]) -> None:
+        """No open takes a name of another project of the owner, of this project, of one of its other subprojects
+        (closed ones too; one a new subproject replaces gives its names up) or of another open of this proposal."""
+        replaced = {o.replaces for o in opens if o.replaces}
+        view = project.model_copy(update={"subprojects": [c for c in project.subprojects if c.id not in replaced]})
+        others = [p for p in await self._store.list_projects(user_id) if p.slug != project.slug]
+        taken: Dict[str, str] = {}
+        for i, spec in enumerate(opens):
+            clash = (child_name_clash(view, spec.id, spec.title, spec.aliases)
+                     or name_clash(others, "", spec.title, spec.aliases))
+            for name in (spec.title, *spec.aliases):
+                key = normalize(name)
+                if clash is None and key in taken and taken[key] != spec.id:
+                    clash = f"{name!r} is a name of two subprojects of this proposal"
+                taken.setdefault(key, spec.id)
+            if clash is not None:
+                raise ProjectDraftRejected(f"opens[{i}]: {clash}; choose names nothing else of the owner's has")
 
     def _opens(self, project: Project, opens_in: Sequence[Mapping[str, Any]],
                closing: Sequence[CloseSpec]) -> List[OpenSpec]:

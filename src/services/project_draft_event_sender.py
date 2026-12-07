@@ -68,10 +68,11 @@ class ProjectDraftEventSender:
                                           self._english(reply), self._packages))
 
     async def mode_set(self, user_id: str, code: str, slug: str, channel: str, mode: str, previous: Optional[str],
-                       command: str, reply: ProjectReply) -> None:
-        """A `$project mode` (`command`) set `slug` in `channel` to `mode` from `previous`; `code` names this event."""
+                       command: str, reply: ProjectReply, subproject: str = "") -> None:
+        """A `$project mode` (`command`) set `slug` (its part `subproject`, when given) in `channel` to `mode` from
+        `previous`; `code` names this event."""
         await self._enqueue(mode_command_event(user_id, code, slug, channel, mode, previous, command,
-                                               self._english(reply)))
+                                               self._english(reply), subproject))
 
     def _english(self, reply: ProjectReply) -> str:
         def text(message: UIMessage, fields: Mapping[str, str]) -> str:

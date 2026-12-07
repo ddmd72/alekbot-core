@@ -129,7 +129,7 @@ async def test_a_pending_fold_keeps_the_button_when_items_move(oak):
 
 async def test_a_second_proposal_makes_the_first_stale(oak):
     first = await oak.propose()
-    await oak.propose(title="Shed", description="A different purpose")
+    await oak.propose(title="Shed", aliases=[], description="A different purpose")
     with pytest.raises(ProjectDraftRefused) as refused:
         await oak.press(first)
     assert refused.value.reason is SaveRefusal.STALE
