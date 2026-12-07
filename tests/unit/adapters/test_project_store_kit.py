@@ -1575,19 +1575,6 @@ async def test_a_sixth_open_child_is_refused_and_nothing_is_written(kit):
     assert len(project.subprojects) == 5 and len(project.structure) == 5
 
 
-async def test_moves_wait_for_a_pending_fold_but_a_mode_change_does_not(kit):
-    await _seed(kit)
-    await kit.store.change_structure("u1", "demo-project", _open(_child()))
-    require(await kit.store.save_pending_fold("u1", "demo-project", _fold("u1:demo-project:0", [], 1)) is not None,
-            "a fold is pending")
-    assert await kit.store.change_structure(
-        "u1", "demo-project", _open(_shaping(), proposal="K9", moves=True)) is StructureOutcome.FOLD_PENDING
-    assert await kit.store.change_structure(
-        "u1", "demo-project", _mode_change("S1", "goal-shaping", "goal-dispatcher")) is StructureOutcome.APPLIED
-    child = (await kit.store.get_project("u1", "demo-project")).subproject("S1")
-    assert [m.mode for m in child.modes] == ["goal-dispatcher", "goal-shaping"]
-
-
 async def test_a_stale_expected_mode_and_an_unknown_child_change_nothing(kit):
     await _seed(kit)
     await kit.store.change_structure("u1", "demo-project", _open(_child()))

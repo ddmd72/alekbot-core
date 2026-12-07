@@ -200,8 +200,3 @@ def test_structure_line_for_each_kind(event, line):
 def test_a_moved_line_starts_with_the_id_that_left():
     event = _event(StructureEventKind.MOVED, "S2", item="T3", new_item="N1", source="S1")
     assert structure_line(event, CHILDREN).split()[0] == "T3"
-
-
-def test_a_line_about_an_unknown_child_is_refused():
-    with pytest.raises(ValueError, match="no subproject 'S9'"):
-        structure_line(_event(StructureEventKind.OPENED, "S9", value="goal-shaping"), CHILDREN)

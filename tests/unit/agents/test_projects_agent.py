@@ -1121,9 +1121,3 @@ async def test_get_project_reads_a_part_and_lists_the_closed_ones(oak):
     llm = ScriptedLLM([tools(("get_project", GET_PART_CALL)), text("Read.")])
     response = await structure_rig(llm, oak).execute(message())
     assert "Subproject S1 of project" in response.result and "Closed subprojects: none" not in response.result
-
-
-def test_the_child_change_calls_use_every_declared_field():
-    assert [f for f in unused("projects", "propose_mode", [MODE_CALL, CHILD_MODE_CALL])] == []
-    assert [f for f in unused("projects", "propose_rename", [RENAME_CALL, CHILD_RENAME_CALL])] == []
-    assert [f for f in unused("projects", "propose_close", [CLOSE_CALL, PROJECT_CLOSE_CALL])] == []

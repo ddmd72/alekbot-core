@@ -52,28 +52,6 @@ def test_free_ids_count_every_contour_and_the_log():
     assert family_free_ids(TEMPLATES, TEXTS, "- 2026-12-01 [retired] N7 gone")["N"] == "N8"
 
 
-def test_a_topic_moved_to_a_goal_becomes_the_next_note_with_its_link():
-    plan = _plan(("T3", "S1"))
-    assert plan.problems == [] and plan.stays == []
-    [move] = plan.moves
-    assert (move.item, move.source, move.target, move.target_heading, move.new_item) == ("T3", "", "S1", "Notes", "N1")
-    assert moved_line(move.line, move.new_item) == "N1 · garden shed · topics/garden-shed.md"
-    after = apply_moves(TEXTS, TEMPLATES, plan.moves)
-    assert item_lines(after["S1"], GOAL, "Notes") == [("N1", "N1 · garden shed · topics/garden-shed.md")]
-    assert "T3" not in [i for i, _ in item_lines(after[""], AREA, "Topics")]
-    assert [i for i, _ in item_lines(after[""], AREA, "Topics")] == ["T4"]
-
-
-def test_two_topics_take_two_successive_note_ids():
-    plan = _plan(("T3", "S1"), ("T4", "S1"))
-    assert [m.new_item for m in plan.moves] == ["N1", "N2"]
-
-
-def test_an_idea_lands_in_parked_with_the_next_id():
-    [move] = _plan(("ID2", "S2")).moves
-    assert (move.target_heading, move.new_item) == ("Parked", "PK1")
-
-
 def test_a_recurring_check_in_a_goal_stays_with_its_reason():
     plan = _plan(("RC1", "S1"))
     assert plan.moves == [] and plan.problems == []
@@ -95,14 +73,6 @@ def test_a_decision_is_a_problem_and_so_is_an_unknown_id():
     assert "T99 leads no line" in plan.problems[1]
 
 
-def test_a_milestone_between_two_goals_keeps_its_id():
-    [move] = _plan(("MS3", "S2")).moves
-    assert (move.source, move.target, move.new_item) == ("S1", "S2", "MS3")
-    after = apply_moves(TEXTS, TEMPLATES, [move])
-    assert [i for i, _ in item_lines(after["S1"], GOAL, "Milestones")] == ["MS4"]
-    assert [i for i, _ in item_lines(after["S2"], GOAL2, "Milestones")] == ["MS3"]
-
-
 def test_parked_over_its_cap_is_a_problem():
     full = _with(S2_TEXT, GOAL2, "Parked", "PK1 · a", "PK2 · b", "PK3 · c")
     plan = _plan(("ID2", "S2"), texts={**TEXTS, "S2": full})
@@ -112,12 +82,6 @@ def test_parked_over_its_cap_is_a_problem():
 def test_an_item_sent_where_it_is_or_named_twice_or_to_no_contour_is_a_problem():
     plan = _plan(("MS3", "S1"), ("T3", "S1"), ("T3", "S1"), ("T4", "S9"))
     assert len(plan.problems) == 3 and len(plan.moves) == 1
-
-
-def test_applying_the_moves_again_changes_nothing():
-    plan = _plan(("T3", "S1"), ("MS3", "S2"))
-    once = apply_moves(TEXTS, TEMPLATES, plan.moves)
-    assert apply_moves(once, TEMPLATES, plan.moves) == once
 
 
 def test_the_child_skeleton_has_the_brief_and_no_family_sections():

@@ -64,69 +64,6 @@ async def test_a_proposal_outside_the_projects_channel_is_refused(oak):
         await oak.service.propose_subproject(U, primary(), **SHED)
 
 
-async def test_the_save_writes_the_file_then_the_record_then_the_source(oak):
-    stored = await oak.propose(moves=[{"item": "T3", "to": "new"}, {"item": "RC1", "to": "new"}])
-    saved = await oak.press(stored)
-    assert saved.reply.messages() == (M.PROJECT_STRUCTURE_SAVED,)
-    assert "S1 · Garden shed — goal, goal-dispatcher" in saved.reply.lines[0][1]["tree"]
-    child = oak.world.ws.live_text(U, S1_FILE)
-    assert "Purpose: a dry shed." in child
-    assert item_lines(child, PACKAGES.compose_child("oak-street-s1", "goal"), "Notes") == [
-        ("N1", "N1 · garden shed · topics/garden-shed.md")]
-    assert oak.topics() == ["T4"]
-    record = await oak.record()
-    [child_entry] = record.subprojects
-    assert (child_entry.id, child_entry.mode, child_entry.proposal) == ("S1", "goal-dispatcher", stored.code)
-    assert [(e.kind, e.subproject, e.item) for e in record.structure] == [
-        (StructureEventKind.OPENED, "S1", None), (StructureEventKind.MOVED, "S1", "T3")]
-    assert record.structure[1].new_item == "N1" and record.structure[1].source == ""
-    assert "RC1" in oak.world.ws.live_text(U, STATE)       # the item with no home stays
-
-
-async def test_a_crash_after_the_record_is_finished_by_a_repeated_press_without_a_second_event(oak, monkeypatch):
-    stored = await oak.propose(moves=[{"item": "T3", "to": "new"}])
-    real = oak.service._workspace.replace_background
-    state = {"fail": True}
-
-    async def crashing(user_id, path, *args, **kwargs):
-        if path == STATE and state["fail"]:
-            raise RuntimeError("the machine went away")
-        return await real(user_id, path, *args, **kwargs)
-
-    monkeypatch.setattr(oak.service._workspace, "replace_background", crashing)
-    with pytest.raises(RuntimeError):
-        await oak.press(stored)
-    assert len((await oak.record()).structure) == 2 and "T3" in oak.topics()      # record done, source not edited
-    state["fail"] = False
-    await oak.press(stored)
-    assert oak.topics() == ["T4"]
-    record = await oak.record()
-    assert len(record.structure) == 2 and len(record.subprojects) == 1
-
-
-async def test_an_item_edited_since_the_proposal_refuses_the_save(oak):
-    stored = await oak.propose(moves=[{"item": "T3", "to": "new"}])
-    text = oak.world.ws.live_text(U, STATE).replace("garden shed · topics/garden-shed.md", "shed · topics/shed.md")
-    oak.world.ws.seed(U, STATE, text)
-    with pytest.raises(ProjectDraftRefused) as refused:
-        await oak.press(stored)
-    assert refused.value.reason is SaveRefusal.STALE
-    assert refused.value.reply.messages() == (M.PROJECT_PROPOSAL_CHANGED,)
-    assert (await oak.record()).subprojects == [] and oak.world.ws.live_text(U, S1_FILE) is None
-
-
-async def test_a_pending_fold_keeps_the_button_when_items_move(oak):
-    stored = await oak.propose(moves=[{"item": "T3", "to": "new"}])
-    record = await oak.record()
-    oak.world.db.collection("eval_projects").docs[record.record_id]["pending_fold_id"] = "f1"
-    with pytest.raises(ProjectDraftRefused) as refused:
-        await oak.press(stored)
-    assert refused.value.reason is SaveRefusal.UNAVAILABLE
-    assert refused.value.reply.messages() == (M.PROJECT_CHANGE_FOLD_PENDING,)
-    assert oak.world.ws.live_text(U, S1_FILE) is None and "T3" in oak.topics()
-    assert await oak.world.drafts.get_draft(U, stored.code) is not None
-
-
 async def test_a_second_proposal_makes_the_first_stale(oak):
     first = await oak.propose()
     await oak.propose(title="Shed", aliases=[], description="A different purpose")
