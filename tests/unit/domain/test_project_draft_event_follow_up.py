@@ -14,7 +14,7 @@ COMMAND = "`$project mode area-standard`"
 
 @pytest.mark.parametrize("kind", list(ProjectDraftKind))
 def test_a_done_save_header_makes_the_answer_a_follow_up_of_the_receipt(kind):
-    header = render_event_header(kind, "harbor-notes", "ab12", DraftEventResult.DONE)
+    header = render_event_header(kind, "garden-shed", "ab12", DraftEventResult.DONE)
     assert MARKER in header
     assert "do not repeat what the receipt said" in header
     assert "say only what the change means for the project's work and what it affects" in header
@@ -26,7 +26,7 @@ def test_a_done_save_header_makes_the_answer_a_follow_up_of_the_receipt(kind):
 
 
 def test_a_done_command_header_makes_the_answer_a_follow_up_of_the_receipt():
-    header = render_event_header(ProjectDraftKind.MODE, "harbor-notes", "n1", DraftEventResult.DONE, COMMAND)
+    header = render_event_header(ProjectDraftKind.MODE, "garden-shed", "n1", DraftEventResult.DONE, COMMAND)
     assert MARKER in header
     assert "do not repeat what the receipt said" in header
     assert "within moments of the command" in header
@@ -36,7 +36,7 @@ def test_a_done_command_header_makes_the_answer_a_follow_up_of_the_receipt():
 
 @pytest.mark.parametrize("kind", [ProjectDraftKind.MODE, ProjectDraftKind.RULES, ProjectDraftKind.ATTACH])
 def test_a_refused_save_header_has_its_own_follow_up_sentence(kind):
-    header = render_event_header(kind, "harbor-notes", "ab12", DraftEventResult.REFUSED)
+    header = render_event_header(kind, "garden-shed", "ab12", DraftEventResult.REFUSED)
     assert MARKER in header
     assert "within moments of his save" in header
     assert "do not repeat the reply" in header
@@ -48,8 +48,8 @@ def test_a_refused_save_header_has_its_own_follow_up_sentence(kind):
 
 @pytest.mark.parametrize("kind", [ProjectDraftKind.MODE, ProjectDraftKind.RULES])
 def test_a_refused_save_header_claims_no_approval_but_keeps_where_further_changes_go(kind):
-    header = render_event_header(kind, "harbor-notes", "ab12", DraftEventResult.REFUSED)
+    header = render_event_header(kind, "garden-shed", "ab12", DraftEventResult.REFUSED)
     assert "approved" not in header
     assert header.endswith("do not describe such a change as made or agreed.")
-    done = render_event_header(kind, "harbor-notes", "ab12", DraftEventResult.DONE)
+    done = render_event_header(kind, "garden-shed", "ab12", DraftEventResult.DONE)
     assert "His save approved this one proposal and nothing more." in done
