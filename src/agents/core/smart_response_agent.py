@@ -104,12 +104,16 @@ from ...infrastructure.project_text_tools import (
     make_propose_project_text_handler,
 )
 from ...domain.project_draft import DraftOrigin
+from ...domain.project_ask_log import AskEntry, entry_line
+from ...domain.project_ask_log_texts import ASK_LOG_TOOL, ask_log_part_text
+from ...infrastructure.project_ask_log_tools import build_ask_log_declaration, make_ask_log_handler
 
 if TYPE_CHECKING:
     from ...services.history_summary_service import HistorySummaryService
     from ...services.project_prefix_service import ProjectPrefix
     from ...services.project_prompt_service import ProjectPromptService
     from ...services.project_text_service import ProjectTextService
+    from ...services.project_ask_log_service import ProjectAskLogService
     from ...services.project_management_service import ProjectManagementService
     from ...services.memory_fact_service import MemoryFactService
     from ...services.skill_service import SkillService
@@ -332,8 +336,11 @@ class SmartResponseAgent(BaseAgent):
         project_texts: Optional["ProjectTextService"] = None,
         project_management: Optional["ProjectManagementService"] = None,
         playbook_pilot: Optional["PlaybookPilot"] = None,
+        project_ask_log: Optional["ProjectAskLogService"] = None,
     ):
         super().__init__(config)
+        # The project's ask log (the `ask_log` tool and the run's "What you asked and are waiting on" part).
+        self._project_ask_log = project_ask_log
         self.execution_context = execution_context
         self.llm = execution_context.provider
         self._set_execution_context(execution_context)
@@ -656,6 +663,7 @@ class SmartResponseAgent(BaseAgent):
             pre_turn: List[Any] = [
                 _load_biographical(), self._load_skills(prompt_user_id, failed_out=failed_reads),
                 self._place_and_board(message, project is not None, prompt_user_id),
+                self._open_asks(prompt_user_id, project),
             ]
             if pilot is not None and pilot_trace is not None:
                 # The ranking of the run's start pieces (D18; none: no call) or, without it, the owner turn's selector,
@@ -665,7 +673,7 @@ class SmartResponseAgent(BaseAgent):
                         pilot_trace, self._live_message_text(message, text), message.context, account_id=account_id))
                 elif pilot_trace.owner_turn:
                     pre_turn.append(pilot.select(pilot_trace, text, account_id=account_id))
-            cached_biographical, skills, (chat_place, open_projects), *_ = await asyncio.gather(*pre_turn)
+            cached_biographical, skills, (chat_place, open_projects), asks_open, *_ = await asyncio.gather(*pre_turn)
 
             biographical_facts = self.prompt_builder.merge_enriched_context_with_biographical(
                 enriched_context=enriched_context,
@@ -827,6 +835,15 @@ class SmartResponseAgent(BaseAgent):
                                                             origin=DraftOrigin.MODEL),
                 ) if owner_present else owner_only_refusal(PROPOSE_PROJECT_TEXT_TOOL)
 
+            # The ask log's record tool: declared on every run of the project (one tool list per generation, §5.3),
+            # whoever runs it; a run without the owner may record too (a reminder run that asks him something).
+            if project is not None and self._project_ask_log is not None and prompt_user_id:
+                log, owner, slug = self._project_ask_log, prompt_user_id, project.slug
+                tools.append(build_ask_log_declaration())
+                local_tools = dict(local_tools or {})
+                local_tools[ASK_LOG_TOOL] = make_ask_log_handler(
+                    lambda args: log.record(owner, slug, args, self._user_timezone))
+
             # Every path, interactive or not (D2, D5): background writes are labelled with their origin, not
             # forbidden. Outside `if skills:` — a skills-store failure must not take the workspace away (§7.1).
             if self.workspace_service and prompt_user_id:
@@ -864,6 +881,14 @@ class SmartResponseAgent(BaseAgent):
                 if inbox_shown:
                     end_last_user_message(keyed_header(
                         INBOX_HEADER, inbox_lines(inbox_shown, len(held_items) - len(inbox_shown), _nonce), turn_key))
+
+            # The ask log's part, on every project run, even with nothing open: the title, the record-first sentence and
+            # the open entries. Turn-local, never stored; it sits after the turn note and the inbox, before the running
+            # jobs, and the placed playbook cards (their own turn-local part, added last) follow all of them.
+            if (project is not None and self._project_ask_log is not None and clean_history
+                    and clean_history[-1].role == "user"):
+                end_last_user_message(keyed_header(
+                    ask_log_part_text(bool(asks_open)), [f"- {entry_line(e)}" for e in asks_open], turn_key))
 
             running = await self._load_running_jobs(prompt_user_id, message)
             if running:
@@ -1248,6 +1273,17 @@ class SmartResponseAgent(BaseAgent):
         view."""
         return cls._PROJECT_RESPONSE_SCHEMA if project_full else cls._RESPONSE_SCHEMA
 
+    async def _open_asks(self, user_id: Optional[str], project: Any) -> List[AskEntry]:
+        """The project's open ask-log entries; none without a project or the service; a failed read is an empty list."""
+        if project is None or self._project_ask_log is None or not user_id:
+            return []
+        try:
+            return await self._project_ask_log.list_open(user_id, project.slug)
+        except Exception as e:
+            logger.warning("[SmartResponseAgent] ask log unreadable; part rendered empty: %s: %s",
+                           type(e).__name__, e)
+            return []
+
     async def _load_running_jobs(self, user_id: Optional[str], message: AgentMessage) -> list:
         """The user's other long turns still running. A registry failure means none."""
         if not self.long_turn_registry or not user_id:
@@ -1431,6 +1467,7 @@ def create_smart_response_agent(
     project_texts: Optional["ProjectTextService"] = None,
     project_management: Optional["ProjectManagementService"] = None,
     playbook_pilot: Optional["PlaybookPilot"] = None,
+    project_ask_log: Optional["ProjectAskLogService"] = None,
 ) -> SmartResponseAgent:
     """Factory function to create SmartResponseAgent."""
     agent_id = f"smart_response_agent_{user_id}" if user_id else "smart_response_agent"
@@ -1472,5 +1509,6 @@ def create_smart_response_agent(
         project_texts=project_texts,
         project_management=project_management,
         playbook_pilot=playbook_pilot,
+        project_ask_log=project_ask_log,
     )
 

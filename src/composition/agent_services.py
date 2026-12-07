@@ -76,6 +76,7 @@ class AgentServices:
     external_tasks: Optional[ExternalTaskService] = None   # Smart's task tools (EXTERNAL_TASK_QUEUE_RFC §5.3); set by the graph
     project_prompts: Optional[Any] = None   # a project turn's prompt block, key and setting for Smart (PROJECT_CHANNELS_RFC §5.3)
     project_texts: Optional[Any] = None   # Smart's `propose_project_text` (decision project_owner_texts_by_draft.md)
+    project_ask_log: Optional[Any] = None   # Smart's `ask_log` tool and the run's ask-log part (the ask log slice)
     project_management: Optional[Any] = None   # Smart's `manage_project` offer and the projects specialist (design S1)
     playbook_pilot: Optional[Any] = None   # the project pilot's engine (playbook_pilot_setup); None: the pilot is off
     history_reader: Optional[Any] = None   # where the chat agents read history (PROJECT_CHANNELS_RFC §5.2); None: the session store

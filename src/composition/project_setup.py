@@ -13,6 +13,7 @@ from dataclasses import dataclass
 from typing import Any, Awaitable, Callable, List, Optional, Tuple, TypeVar, Union
 
 from ..adapters.filesystem_project_template_loader import PROJECT_PACKAGES_ROOT, load_project_packages
+from ..adapters.firestore_project_ask_log import FirestoreProjectAskLog
 from ..adapters.firestore_project_inbox import FirestoreProjectInbox
 from ..adapters.firestore_project_store import FirestoreProjectStore
 from ..adapters.slack.channel_info_adapter import SlackChannelInfoAdapter
@@ -40,6 +41,7 @@ from ..services.project_registry_guard import ProjectRegistryGuard
 from ..services.project_prefix_service import ProjectPrefixService
 from ..services.project_session_service import ProjectSessionService
 from ..services.workspace_service import WorkspaceService
+from ..services.project_ask_log_service import ProjectAskLogService
 from ..utils.logger import logger
 from .project_history_reader import ProjectHistoryReader
 
@@ -95,6 +97,8 @@ class Projects:
     # The generation's one prefix (decisions/project_prefix_frozen_per_generation.md): the project prompt service hands
     # it to Smart with every project it loads.
     prefixes: Optional[ProjectPrefixService] = None
+    # The project's ask log (the bot's short-term memory of what it asked and waits on), under each project's record.
+    ask_log: Optional[FirestoreProjectAskLog] = None
 
 
 def build_projects(db_client: Any, env_config: EnvironmentConfig, *, session_store: SessionStore,
@@ -108,7 +112,8 @@ def build_projects(db_client: Any, env_config: EnvironmentConfig, *, session_sto
     inbox = FirestoreProjectInbox(db_client, env_config.projects_collection)
     sessions = ProjectSessionService(store, draw_key=draw_turn_key,
                                      owner_allowed=access.allowed if access is not None else None, inbox=inbox)
-    return Projects(store=store, sessions=sessions, inbox=inbox, prefixes=ProjectPrefixService(store),
+    ask_log = FirestoreProjectAskLog(db_client, env_config.projects_collection)
+    return Projects(store=store, sessions=sessions, inbox=inbox, ask_log=ask_log, prefixes=ProjectPrefixService(store),
                     history_reader=ProjectHistoryReader(session_store, sessions),
                     packages=basis.packages,
                     fold_scheduler=ProjectFoldScheduler(
@@ -118,6 +123,13 @@ def build_projects(db_client: Any, env_config: EnvironmentConfig, *, session_sto
                     if task_queue is not None else None,
                     keepalive_scheduler=(ProjectKeepaliveScheduler(task_queue, cache_keepalive_enabled)
                                          if task_queue is not None else None))
+
+
+def build_project_ask_log(projects: Projects, notes: Any) -> Optional[ProjectAskLogService]:
+    """The ask log's service: the store and the owner's reminder notes (a check day sets one). None without the store."""
+    if projects.ask_log is None:
+        return None
+    return ProjectAskLogService(store=projects.ask_log, notes=notes)
 
 
 def project_skill_source(packages: ProjectPackages) -> SkillSource:
