@@ -173,9 +173,9 @@ CHILDREN = {
 
 @pytest.mark.parametrize("event, line", [
     (_event(StructureEventKind.OPENED, value="goal-dispatcher"),
-     "S1 opened: Garden shed (goal, goal-dispatcher), confirmed by the owner's press of proposal K7"),
+     "S1 opened: Garden shed (goal, goal-dispatcher), confirmed by the owner's press of a proposal"),
     (_event(StructureEventKind.OPENED, "S2", value="goal-shaping"),
-     "S2 opened: Kitchen garden (goal, goal-shaping), replacing S1, confirmed by the owner's press of proposal K7"),
+     "S2 opened: Kitchen garden (goal, goal-shaping), replacing S1, confirmed by the owner's press of a proposal"),
     (_event(StructureEventKind.OPENED, "S3", proposal=None),
      "S3 opened: Roof leak over Ana's room (case), confirmed by the owner's command"),
     (_event(StructureEventKind.MODE, value="goal-engineer", previous="goal-dispatcher"),
@@ -183,16 +183,17 @@ CHILDREN = {
     (_event(StructureEventKind.MODE, proposal=None, value="goal-engineer", previous="goal-dispatcher"),
      "S1 goal-engineer (was goal-dispatcher), confirmed by the owner's command"),
     (_event(StructureEventKind.CLOSED, value="reached"),
-     "S1 closed as reached, confirmed by the owner's press of proposal K7"),
+     "S1 closed as reached, confirmed by the owner's press of a proposal"),
     (_event(StructureEventKind.RENAMED, proposal=None, previous="Shed"),
      "S1 renamed Garden shed (was Shed), confirmed by the owner's command"),
     (_event(StructureEventKind.MOVED, item="T3", new_item="N4", source=""),
-     "T3 moved from the project to S1 as N4, confirmed by the owner's press of proposal K7"),
+     "T3 moved from the project to S1 as N4, confirmed by the owner's press of a proposal"),
     (_event(StructureEventKind.MOVED, "", item="M2", new_item="M2", source="S2"),
-     "M2 moved from S2 to the project, confirmed by the owner's press of proposal K7"),
+     "M2 moved from S2 to the project, confirmed by the owner's press of a proposal"),
 ])
 def test_structure_line_for_each_kind(event, line):
     assert structure_line(event, CHILDREN) == line
+    assert "K7" not in structure_line(event, CHILDREN)        # no draft code: the owner may be quoted the line
 
 
 def test_a_moved_line_starts_with_the_id_that_left():

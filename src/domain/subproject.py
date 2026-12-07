@@ -219,7 +219,8 @@ def structure_line(event: StructureEvent, children: Mapping[str, Subproject]) ->
     maps a child id to its entry. A MOVED line's first word is the id that left (the fold's retired-id reading relies
     on it); a MODE line is the child's id and the `[mode]` line's text."""
     sid = event.subproject
-    confirmed = (f"confirmed by the owner's press of proposal {event.proposal}" if event.proposal
+    # No draft code, as in the `[mode]` line: the owner may be quoted the line.
+    confirmed = ("confirmed by the owner's press of a proposal" if event.proposal
                  else "confirmed by the owner's command")
     if event.kind is StructureEventKind.MODE:
         entry = ProjectModeEntry(mode=event.value or "", since=event.at, generation=0, proposal=event.proposal)
