@@ -905,14 +905,15 @@ under it (no per-project switch). Off, every pilot object is `None` and every pa
   at ECO with no reasoning, Claude fallback). Its input: the generation's earlier turns as history (owner messages and the
   bot's answers, background answers labelled, never tool activity; read by `project_history_reader` through
   `ProjectSessionService.load_session`), then the owner's message and the bot's last reply. A turn can be mixed: several
-  entries are as ordinary as one or none. (3) `place` puts a chosen entry's text into the request as a synthetic
-  workspace `view` once per generation (an entry already placed in this generation is not placed again), after every
-  turn-local part; the turn-local anchor names each entry ("read and additionally apply the instructions from <tag>"),
-  says it is a hint and not an algorithm, and carries a close-the-loop line. (4) `commit` on success (the ledger is
-  written only then) or `end` on any other outcome hands the turn's `PlaybookTrace` to the trace sink.
+  entries are as ordinary as one or none. (3) `place` puts a chosen entry's text into the request of this run only
+  (see "Placement" below): a keyed turn-local text part after the turn note and the event header, opened by
+  `PLACED_ENTRIES_HEADER` and rendered through the workspace `view` of the entry's path (`render_placed_entries`); an
+  entry is placed once within a run, and a recurring moment is placed again in the next run. The turn-local anchor names each entry ("read and additionally apply the instructions from <tag>"),
+  says it is a hint and not an algorithm, and carries a close-the-loop line. (4) `commit` on success or `end` on any other outcome hands the turn's `PlaybookTrace` to the trace sink.
 - **Code events** (`EVENT_POINTERS`, `src/domain/playbook.py`): an outside worker's result (the run `notify` starts,
   `WORKER_RESULT_RUN_ORIGIN`), a delegated specialist's result (`result_guidance`: the tool result carries a `guidance`
-  field naming entries, and an unplaced body is placed right after that tool turn; code writes the field, never the
+  field naming entries, and a body not yet placed in this run rides a note appended to the user message that carries the batch's tool
+  results; the field keeps only pointers; code writes the field, never the
   data), and the first run of a higher generation than the process last saw (the first turn after a fold). They are never
   chosen from the owner's words and ride the TurnEvent header.
 - **Ranked mode (`PROJECT_PLAYBOOK_RANKING`, under the pilot; on by default in the deploy).** Off, everything above is unchanged: the
@@ -983,14 +984,21 @@ under it (no per-project switch). Off, every pilot object is `None` and every pa
   engines apart) and opens a span.
 - **Smart's side.** The profile is `smart_project_pilot`: `PROTOCOL_PROJECT_STANDING_RULES` replaces
   `PROTOCOL_PROJECT_LEAD`. See Smart orchestrator § Flows, 6.
+- **Placement rides only its run.** A code-placed body is never a stored turn: at run start it is a keyed turn-local text
+  part (after the turn note and event header, with `PLACED_ENTRIES_HEADER`); in a run, a note appended to the user message
+  of the batch's tool results (`DelegationEngine`, `_append_user_note`; the `result_guidance` hook returns note texts, no
+  messages). A text part is not tool activity, so the store never keeps it. Within a run an entry is placed once
+  (`PlaybookTrace.placed`, guarded by `place_lock`); across runs a recurring moment is placed again. Reason (owner,
+  2026-12-07): the leading model's attention; past guidance should not weigh on later turns. Only the bot's own
+  workspace reads (a `view` it called itself) are stored. Known limit: a generation that is already live keeps the
+  bodies it stored before this change until its next fold; stored turns are not rewritten.
 - **Never stored.** The anchor and the `guidance` field live only in the turn that carries
   them. Stored tool activity keeps only its `Tool call:` / `Tool result:` lines (`project_tool_activity.py`).
-- **State** is in process memory under one `asyncio.Lock`, shared by every per-user copy: the ledger of placed
-  (path, hash) pairs per user, project and generation (the generation's placement record: still process memory, a known limit), the last generation seen, and the bot's last reply per project
-  (the selector's second input, kept on success). A fold starts a new generation with an empty ledger.
-- **Prompt cache.** Placements sit at the tail of the turn and the anchor is turn-local, so the cached prefix of earlier
-  turns is untouched. As before the pilot, the next turn re-writes the previous turn's tool activity, because the stored
-  form differs from the live one.
+- **State** is in process memory under one `asyncio.Lock`, shared by every per-user copy: the last generation seen, and the bot's last reply per project
+  (the selector's second input, kept on success). There is no placement ledger any more (it was a process-memory record per generation; a restart lost it).
+- **Prompt cache.** Placements sit at the tail of the turn and are turn-local, so the cached prefix of earlier turns is
+  untouched. As before the pilot, the next turn re-writes the previous turn's tool activity, because the stored form
+  differs from the live one.
 - **Prompt documents** (`PROTOCOL_PROJECT_STANDING_RULES` (its `playbook` paragraph describes the ranked chain lines as well), `PROTOCOL_PLAYBOOK_SELECTOR`, `OUTPUT_FORMAT_PLAYBOOK_SELECTOR`,
   the blueprint `playbook_selector_v1`, the profiles `playbook_selector` and `smart_project_pilot`) ship by token upload
   (`firestore_utils/snapshot_upload.py`), not by deploy: upload them before turning the knob on. Without the profile

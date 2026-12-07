@@ -156,8 +156,9 @@ question about where things stand, a result coming back from a helper, or the fi
 owner's messages a quick, cheap pass picks the notes that fit the message, none, one or several, and the assistant reads
 them before it answers, as guidance and not as a script. The aim is that each turn takes what the owner brought as far
 as it can go now. What stays open is the assistant's to carry, and it sets a reminder so the item comes back on its
-date instead of waiting for the owner to ask. The notes are never kept in the conversation, so they add nothing to what
-the fold has to condense. The pilot is a switch for the whole service, not for one project, and it is off until the
+date instead of waiting for the owner to ask. The notes are shown to the assistant only for the run they were picked for and are never kept in the conversation, so
+they add nothing to what the fold has to condense and earlier guidance does not weigh on later turns. A moment that comes
+up again gets its note again. The pilot is a switch for the whole service, not for one project, and it is off until the
 owner turns it on.
 
 ## Types and modules
