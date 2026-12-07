@@ -1027,8 +1027,15 @@ under it (no per-project switch). Off, every pilot object is `None` and every pa
   **Relevance.** Every ranked pointer carries `relevance: N of M` (`moment_pointer.relevance_labels`): N is its card's
   rank among the distinct cards its ranking call kept, best first, M how many that call kept (per call: the run start's
   merged selection, each in-run call its own). "Relevance", not "priority", so no order of execution is read into it.
-  The run-start chosen chains' moments ride the turn note as chain lines (`trace.note_block`) and are placed as in the selector mode;
-  the workspace serves only the project's slice of the tree for that turn (`served_playbook`, `WorkspaceCall.playbook_tree`).
+  **Run start: no pointer list** (owner, 2026-12-07). The chosen chains' moments are placed, never pointed: the turn
+  note carries no line for them (`note_pointer_block` is empty when ranked). The placement is `RANKED_PICKS_HEADER`, then
+  each card's view with `relevance: N of M` as the first line inside its tag (`trace.relevance`, `with_relevance`,
+  `render_ranked_placement`), then its `When:` line and body. The event cards of the same run follow under
+  `PLACED_ENTRIES_HEADER`, pointed from the TurnEvent header as before, with no relevance line; a run with event cards
+  only renders exactly as before. `PLACED_ENTRIES_HEADER` stays for the event cards and the selector mode: its "named
+  above" is still true there. The ranked block drops its "this run only, not kept" sentence; the standing rules'
+  `playbook` text already says a placed entry belongs to the run it was placed in and is kept out of later turns.
+  The workspace serves only the project's slice of the tree for that turn (`served_playbook`, `WorkspaceCall.playbook_tree`).
   The ranking engine reads a ROLE text per input shape (`src/domain/chain_ranking_texts.py::role_text`).
   **PROJECT STATE.** The request carries a PROJECT STATE section (`project_state`): each contour's `state.md` as of the
   last fold, with the fold's date when stored; the state is never cut, and generation 0 (no fold yet) has no section.
@@ -1037,9 +1044,9 @@ under it (no per-project switch). Off, every pilot object is `None` and every pa
   (`PendingFold.stored_at`; absent on a session from before it, then the header says `as of the last fold`). ROLE names
   the section only when it is there and says the conversation after the fold is newer; a generation that opens with the
   turns the fold kept (`kept_lead`) gets another sentence, since its history starts before the fold's state.
-  **The picks header.** `RANKED_PICKS_HEADER` (`moment_pointer.py`) stands once above the run-start pointer lines, and
-  `IN_RUN_PICKS_HEADER` (two short sentences, the owner's words) above the in-run ones, after the fixed event pointers (which no model picked), only when a chain was kept: the ranking model
-  may miss, so the leading model uses only entries whose When line fits the turn. **The pointer line** depends on the mode:
+  **The picks headers** (the owner's words, 2026-12-07). `RANKED_PICKS_HEADER` (`moment_pointer.py`) stands once above
+  the run-start cards, `IN_RUN_PICKS_HEADER` above the in-run lines, after the fixed event pointers (which no model
+  picked), only when a chain was kept. **The pointer line** depends on the mode:
   `POINTER_LINE` in ranked mode (it says to apply the instructions "where their When line fits this situation"), `SELECTOR_POINTER_LINE` when the
   knob is off (the old tree has no When line; unchanged text). The delegate tool's `guidance` sentence says the entries
   "bear on reading this result". Moment files are
@@ -1068,7 +1075,8 @@ under it (no per-project switch). Off, every pilot object is `None` and every pa
 - **Smart's side.** The profile is `smart_project_pilot`: `PROTOCOL_PROJECT_STANDING_RULES` replaces
   `PROTOCOL_PROJECT_LEAD`. See Smart orchestrator § Flows, 6.
 - **Placement rides only its run.** A code-placed body is never a stored turn: at run start it is a keyed turn-local text
-  part (after the turn note and event header, with `PLACED_ENTRIES_HEADER`); in a run (an event card only: ranked in-run
+  part (after the turn note and event header; the ranked cards under `RANKED_PICKS_HEADER`, the event cards under
+  `PLACED_ENTRIES_HEADER`); in a run (an event card only: ranked in-run
   cards are pointed, not placed), a note appended to the user message of the batch's tool results (`DelegationEngine`, `_append_user_note`; the `result_guidance` hook returns note texts, no
   messages). A text part is not tool activity, so the store never keeps it. Within a run an entry is placed once
   (`PlaybookTrace.placed`, guarded by `place_lock`); across runs a recurring moment is placed again. Reason (owner,

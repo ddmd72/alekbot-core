@@ -41,7 +41,9 @@ from ..domain.playbook import (
 )
 from ..domain.moment_cut import Contour
 from ..domain.moment_cut import Chain
-from ..domain.moment_pointer import render_chain_pointers, render_in_run_pointers
+from ..domain.moment_pointer import (
+    relevance_labels, render_in_run_pointers, render_ranked_placement, with_relevance,
+)
 from ..domain.moment_vocabulary import MODE_DIMENSION, ContourType
 from ..domain.ranking import ConversationTurn
 from ..domain.result_nature import ResultNature
@@ -217,10 +219,11 @@ class PlaybookPilot:
         return list(trace.note_pointers)
 
     def note_pointer_block(self, trace: PlaybookTrace) -> str:
-        """The turn note's pointers (the heading and a line per entry; the ranker's chain lines when it chose); empty
-        when none."""
-        if trace.note_block:
-            return trace.note_block
+        """The turn note's pointers (a line per selected entry, then the note and the push); empty when none, and
+        always empty when ranked: the ranked cards are placed with their relevance, never pointed at run start
+        (owner, 2026-12-07)."""
+        if self.ranked:
+            return ""
         return render_pointer_block(self._files(trace.note_pointers), self._pointer_line)
 
     def event_pointer_block(self, trace: PlaybookTrace) -> str:
@@ -239,7 +242,9 @@ class PlaybookPilot:
                     trace: Optional[PlaybookTrace] = None) -> PlaybookPlacement:
         """The note for the pointed entries this run has not placed yet (by the trace); empty when there is none or no
         workspace handler. A view the handler fails is left out (not placed). A recurring moment is placed again in the
-        run it recurs in: nothing is remembered across runs."""
+        run it recurs in: nothing is remembered across runs. The cards the run start ranked (`trace.relevance`) come
+        first, under the ranked-picks header, each opening with its relevance; every other entry (an event card, a
+        selector's choice) follows under `PLACED_ENTRIES_HEADER`, as before."""
         done = set(trace.placed) if trace is not None else set()
         todo: List[PlaybookFile] = []
         for f in self._files(paths):
@@ -259,10 +264,15 @@ class PlaybookPilot:
             entries.append((f, result.result_str))
         if not entries:
             return PlaybookPlacement()
-        placed = tuple((f.path, f.sha256) for f, _ in entries)
+        relevance = trace.relevance if trace is not None else {}
+        ranked = [(f, with_relevance(text, relevance[f.path])) for f, text in entries if f.path in relevance]
+        others = [(f, text) for f, text in entries if f.path not in relevance]
+        placed = tuple((f.path, f.sha256) for f, _ in [*ranked, *others])
         if trace is not None:
             trace.placed.extend(path for path, _ in placed)
-        return PlaybookPlacement(text=render_placed_entries([text for _, text in entries]), placed=placed)
+        text = "\n\n".join(t for t in (render_ranked_placement([v for _, v in ranked]),
+                                       render_placed_entries([v for _, v in others])) if t)
+        return PlaybookPlacement(text=text, placed=placed)
 
     async def result_guidance(self, trace: PlaybookTrace, handler: Optional[LocalToolHandler], tool_call: ToolCall,
                               tool_result: ToolResult, *, account_id: Optional[str] = None
@@ -297,7 +307,8 @@ class PlaybookPilot:
     async def rank_run_start(self, trace: PlaybookTrace, message_text: str, context: Mapping[str, Any], *,
                              account_id: Optional[str]) -> List[str]:
         """The run's start pieces (`run_start_pieces`, derived from what the run carries), each ranked at once: the
-        chosen chains' moments ride the turn note as chain lines. No piece, no call. A failure (an exception or an
+        chosen chains' moments are the run's to place (`note_pointers`), each with its relevance (`trace.relevance`);
+        nothing rides the turn note. No piece, no call. A failure (an exception or an
         unavailable engine) is recorded once under "ranking"; the chains that did come back are still used."""
         ranker = self._ranker
         pieces = list(run_start_pieces(context, message_text, trace.run_origin, trace.owner_turn))
@@ -323,7 +334,8 @@ class PlaybookPilot:
         trace.note_pointers.extend(paths)
         trace.selected[PLAYBOOK_ROOT + "moments/"] = list(paths)
         trace.pointed_chains.update(chain_identity(c) for c, _ in kept)
-        trace.note_block = render_chain_pointers([c for c, _ in kept], [k for _, k in kept])
+        for chain, label in zip([c for c, _ in kept], relevance_labels([c for c, _ in kept])):
+            trace.relevance.setdefault(chain.moment.path, label)
         return list(trace.note_pointers)
 
     async def commit(self, trace: PlaybookTrace, reply_text: str) -> None:
