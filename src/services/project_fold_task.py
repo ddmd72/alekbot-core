@@ -85,6 +85,17 @@ After `log.md` landed and before the cut, the applier hands them to `settle` (a 
 open); `settle` is idempotent, so a re-applied stored fold settles again as a no-op. A `settle` that raises is a retry
 (503): the next delivery re-applies from the stored output. Nothing of the list is written into the project's files.
 
+The family. A project with subprojects folds in one call: the output carries a part for every child the fold folds
+(`subprojects`), code applies the project's part to `state.md` and each child's part to its own fold-owned file
+`subprojects/<id>.md` (`subproject_fold.apply_family_fold`). The folded set is every open child and every closed child
+whose close no fold has applied yet (folded as closing: its file ends with the outcome); it is stored on the pending
+fold (`subprojects_folded`), and a re-apply rebuilds exactly that set, never reads a fresh one, so a child opened
+after the output was stored is not in it. A fold that folds a closing child also rewrites `subprojects/closed.md`
+whole from the record. The structure lines (`[subproject]`, one per `Project.structure` event past the session's
+`structure_logged`) are code-written like the `[mode]` lines and bounded by the stored `structure_through`. The cut stores
+a snapshot of every child still open, marks the closing ones folded and moves the structure watermark. A project
+without children folds exactly as before.
+
 One `[ProjectFold]` line per delivery (ids and counts, never file text).
 """
 from __future__ import annotations
@@ -135,6 +146,7 @@ from ..domain.project_fold import (
 )
 from ..domain.project_fold_inputs import (
     archive_turns,
+    render_subprojects_block,
     extra_log_lines,
     lines_not_naming,
     next_free_ids,
@@ -176,6 +188,8 @@ from ..domain.project_registry import RegistryInput, check_registry, read_regist
 from ..domain.project_mode import mode_line
 from ..domain.project_template import LOG_FILE, STATE_FILE, ProjectTemplate, RegistryRole, SectionClass, TemplateError
 from ..domain.ui_messages import UIMessage
+from ..domain.subproject import SUBPROJECTS_FOLDER, Subproject, structure_line, subproject_state_path
+from ..domain.subproject_fold import CLOSED_SUBPROJECTS_FILE, FoldChild, apply_family_fold, render_closed_subprojects
 from ..domain.workspace import BackgroundWrite
 from ..ports.project_store_port import ProjectStorePort
 from ..ports.user_repository import UserRepository
@@ -261,6 +275,8 @@ class _Fold:
     project_paths: Optional[List[str]] = None   # the live files of the project folder; None: no ref is checked
     closing: bool = False                   # the fold that follows the owner's close: its status is the outcome
     modes_through: Optional[int] = None     # `len(project.modes)` this fold logs up to (None: no `[mode]` line)
+    children: Tuple[FoldChild, ...] = ()    # the subprojects this fold folds (module docstring, "The family")
+    structure_through: Optional[int] = None  # `len(project.structure)` this fold logs up to (None: no structure line)
 
     @property
     def mode_lines(self) -> Tuple[Tuple[date, str], ...]:
@@ -275,8 +291,25 @@ class _Fold:
                      for i, entry in enumerate(modes[:self.modes_through]) if i >= start)
 
     @property
+    def structure_lines(self) -> Tuple[Tuple[date, str], ...]:
+        """The `[subproject]` lines: the structure events from the record's watermark up to `structure_through`, each
+        dated by its instant. The same for a re-apply, as `structure_through` is the stored one."""
+        if self.structure_through is None:
+            return ()
+        by_id = {child.id: child for child in self.project.subprojects}
+        events = self.project.structure[self.project.session.structure_logged:self.structure_through]
+        return tuple((_utc_day(event.at), structure_line(event, by_id)) for event in events)
+
+    @property
     def slug(self) -> str:
         return self.project.slug
+
+    def child_path(self, sid: str) -> str:
+        return subproject_state_path(self.slug, sid)
+
+    def closing_children(self) -> List[Subproject]:
+        """The children this fold folds as closing, in id order."""
+        return [c.subproject for c in self.children if c.closing is not None]
 
     def path(self, relative: str) -> str:
         return project_file_path(self.slug, relative)
@@ -290,12 +323,18 @@ class _Fold:
         registries = {ledger.path: RegistryInput(texts.get(self.path(ledger.path), ""),
                                                  self.baseline.texts.get(ledger.path))
                       for ledger in self.template.registries()}
-        return apply_fold(texts.get(self.path(STATE_FILE), ""), fold, self.template, self.seqs, self.fold_date,
-                          session_start=self.session_start, retired_ids=retired_ids_from_log(log, self.template),
-                          registries=registries, note_paths=self.note_paths, project_name=self.slug,
-                          dropped_headings=self.dropped, owner_turns=list(self.owner_turns.values()),
-                          owner_turns_by_seq=self.owner_turns,
-                          project_paths=self.project_paths, closing=self.closing, mode_lines=self.mode_lines)
+        state = texts.get(self.path(STATE_FILE), "")
+        common: Dict[str, Any] = dict(
+            session_start=self.session_start, retired_ids=retired_ids_from_log(log, self.template),
+            registries=registries, note_paths=self.note_paths, project_name=self.slug,
+            dropped_headings=self.dropped, owner_turns=list(self.owner_turns.values()),
+            owner_turns_by_seq=self.owner_turns, project_paths=self.project_paths, closing=self.closing,
+            mode_lines=self.mode_lines)
+        if not self.children and not self.structure_lines:
+            return apply_fold(state, fold, self.template, self.seqs, self.fold_date, **common)
+        child_texts = {c.subproject.id: texts.get(self.child_path(c.subproject.id), "") for c in self.children}
+        return apply_family_fold(state, fold, self.template, self.children, child_texts, self.seqs, self.fold_date,
+                                 structure_lines=self.structure_lines, **common)
 
 
 def _owner_turns_by_seq(turns: Sequence[ProjectTurn], seqs: Sequence[int]) -> Dict[int, str]:
@@ -430,7 +469,7 @@ class ProjectFoldTask:
         template = self._template(project)
         pending = await self._store.get_pending_fold(run.user_id, run.slug)
         if pending is not None and pending.generation == state.generation:
-            return await self._apply(run, project, template, pending)
+            return await self._apply(run, project, self._template(project, pending.subprojects_folded), pending)
         try:
             session = await self._store.load_session(run.user_id, run.slug)
         except ProjectSessionOvertaken:
@@ -445,11 +484,15 @@ class ProjectFoldTask:
             return EMPTY
         baseline = await self._baseline(run)
         ask_entries = await self._open_asks(run)
+        folded = self._folded_set(project)
+        template = self._template(project, folded)
+        children = self._children(project, folded)
         now = self._clock()
         fold_ctx = _Fold(project=project, template=template, baseline=baseline, seqs=seqs, fold_date=_utc_day(now),
                          session_start=_utc_day(session.turns[0].created_at), note_paths=[],
                          dropped=self._packages.module_headings(), owner_turns=_owner_turns_by_seq(session.turns, seqs),
-                         closing=project.archived is not None, modes_through=len(project.modes))
+                         closing=project.archived is not None, modes_through=len(project.modes),
+                         children=children, structure_through=len(project.structure))
         live = await self._read_inputs(run, fold_ctx)
         rules = await self._files.live(run.user_id, project_rules_path(run.slug))   # read only: the fold never writes it
         blocks = self._blocks(fold_ctx, live.texts, session.turns, rules[0] if rules is not None else "", ask_entries)
@@ -472,7 +515,8 @@ class ProjectFoldTask:
             kept_seqs=sorted(set(result.fold.keep)), output=result.output, stored_at=now,
             run_inputs=dict(live.generations), note_paths=list(fold_ctx.note_paths),
             log_lines=list(application.log_lines), closing=closing is not None,
-            awaiting_answers_shown=[e.entry_id for e in ask_entries], modes_through=fold_ctx.modes_through)
+            awaiting_answers_shown=[e.entry_id for e in ask_entries], modes_through=fold_ctx.modes_through,
+            structure_through=fold_ctx.structure_through, subprojects_folded=dict(folded))
         try:
             stored = await self._store.save_pending_fold(run.user_id, run.slug, pending)
         except (ValueError, ProjectContentTooLarge) as e:
@@ -493,10 +537,42 @@ class ProjectFoldTask:
         fold, output = as_closing(result.fold, result.output, outcome)
         return replace(result, fold=fold, output=output)
 
-    def _template(self, project: Project) -> ProjectTemplate:
+    @staticmethod
+    def _folded_set(project: Project) -> Dict[str, bool]:
+        """The subprojects a new fold folds: every open child (False) and every closed child no fold has applied the
+        close of yet (True: folded as closing)."""
+        return {c.id: c.closed is not None for c in project.subprojects
+                if c.closed is None or not c.closed.folded}
+
+    def _children(self, project: Project, folded: Mapping[str, bool]) -> Tuple[FoldChild, ...]:
+        """The folded set as `FoldChild`ren, in id order: each with its composed template, and the outcome of its close
+        when it is folded as closing. `folded` is the set of a new fold or the stored one of a re-apply, never a fresh
+        read of the record's set."""
+        children: List[FoldChild] = []
+        for sid in sorted(folded, key=lambda n: int(n[1:])):
+            child = project.subproject(sid)
+            if child is None:
+                raise _FoldStateError(f"the fold names subproject {sid}, which the record does not hold")
+            try:
+                template = self._packages.compose_child(project.slug, child.template)
+            except TemplateError as e:
+                logger.error("[ProjectFold] %s: the template of %s does not compose: %s", project.slug, sid, e)
+                raise _Answer(FAILED)
+            closing = child.closed.outcome if folded[sid] and child.closed is not None else None
+            children.append(FoldChild(subproject=child, template=template, closing=closing))
+        return tuple(children)
+
+    def _template(self, project: Project, folded: Mapping[str, bool] = {}) -> ProjectTemplate:
+        """The project's template; with a family, its log accepts the tags of the folded children's types."""
         try:
+            tags: List[str] = []
+            for sid in folded:
+                child = project.subproject(sid)
+                if child is not None:
+                    tags += self._packages.type_package(child.template).pack.log_tags
             return self._packages.compose(project.slug, project.template,
-                                          [(m.name, m.composition_params()) for m in project.modules])
+                                          [(m.name, m.composition_params()) for m in project.modules],
+                                          extra_log_tags=tags)
         except TemplateError as e:
             logger.error("[ProjectFold] %s: the template does not compose: %s", project.slug, e)
             raise _Answer(FAILED)
@@ -511,11 +587,16 @@ class ProjectFoldTask:
 
     async def _read_inputs(self, run: _Run, fold: _Fold) -> "LiveFiles":
         notes: List[str] = []
-        if fold.template.notes_folder is not None:
-            notes = await self._files.note_paths(run.user_id, fold.path(f"{fold.template.notes_folder}/"))
+        folders = sorted({t.notes_folder for t in (fold.template, *(c.template for c in fold.children))
+                          if t.notes_folder is not None})        # the family's notes folders
+        for folder in folders:
+            notes += await self._files.note_paths(run.user_id, fold.path(f"{folder}/"))
         fold.note_paths = [fold.relative(p) for p in notes]
         fold.project_paths = await self._project_paths(run, fold)
         paths = [fold.path(STATE_FILE), fold.path(LOG_FILE)] + [fold.path(r.path) for r in fold.template.registries()]
+        paths += [fold.child_path(c.subproject.id) for c in fold.children]
+        if fold.closing_children():
+            paths.append(fold.path(CLOSED_SUBPROJECTS_FILE))
         return await self._files.read_live(run.user_id, paths)
 
     async def _project_paths(self, run: _Run, fold: _Fold) -> Optional[List[str]]:
@@ -544,6 +625,7 @@ class ProjectFoldTask:
         template, nonce = fold.template, self._nonce()
         state_text, log_text = texts[fold.path(STATE_FILE)], texts[fold.path(LOG_FILE)]
         registry_texts = {r.path: texts[fold.path(r.path)] for r in template.registries()}
+        child_texts = {c.subproject.id: texts.get(fold.child_path(c.subproject.id), "") for c in fold.children}
         defects: List[FoldViolation] = list(check_state(state_text, template))
         registry_defects: List[FoldViolation] = []
         records: Dict[str, Tuple[Any, ...]] = {}
@@ -556,12 +638,20 @@ class ProjectFoldTask:
         views = code_views(state_text, template, None, fold.fold_date, records, fold.slug)
         type_package = self._packages.type_package(fold.project.template)
         module_texts = [(m.name, self._packages.module_package(m.name).fold_text) for m in fold.project.modules]
+        child_type_texts = [(c.subproject.template, self._packages.type_package(c.subproject.template).fold_text)
+                            for c in fold.children if c.subproject.template != fold.project.template]
+        free_ids = self._family_free_ids(fold, state_text, log_text, registry_texts, child_texts)
+        subprojects = render_subprojects_block(
+            fold.children, child_texts, free_ids, fold.slug, nonce, self._child_views(fold, child_texts)
+        ) if fold.children else ""
         session_text = "\n".join(f"{t.text}\n{t.tool_activity}\n{t.answer}" for t in turns)
         rules = render_rules_block(rules_text, fold.slug, nonce)
         awaiting_answers = render_awaiting_answers_block(ask_entries, fold.slug, nonce)
         return {
-            "fold_rules": render_fold_rules(type_package.fold_text, module_texts),
-            "template": render_template_block(template, next_free_ids(template, state_text, log_text, registry_texts)),
+            "fold_rules": render_fold_rules(type_package.fold_text, module_texts, child_type_texts),
+            "template": render_template_block(
+                template, next_free_ids(template, state_text, log_text, registry_texts,
+                                        other_states=list(child_texts.values()))),
             "session": render_session_block(fold.slug, fold.project.template, fold.project.session.generation,
                                             fold.fold_date, fold.session_start, fold.seqs,
                                             closing=(fold.project.archived.outcome
@@ -570,9 +660,35 @@ class ProjectFoldTask:
                                                     registry_defects, nonce),
             "views": render_pre_fold_views(views, defects + registry_defects, fold.slug, nonce,
                                            passport=passport_heading(template)),
+            **({"subprojects": subprojects} if subprojects else {}),   # left out without a folded child
             **({"rules": rules} if rules else {}),     # left out with no rules.md
             **({"awaiting_answers": awaiting_answers} if awaiting_answers else {}),   # left out when no entry is open
         }
+
+    @staticmethod
+    def _family_free_ids(fold: _Fold, state_text: str, log_text: str, registry_texts: Mapping[str, str],
+                         child_texts: Mapping[str, str]) -> Dict[str, str]:
+        """The next free id of every prefix of the family's templates: one id space, so every contour's lines count."""
+        others = list(child_texts.values())
+        free: Dict[str, str] = {}
+        for template in (fold.template, *(c.template for c in fold.children)):
+            for prefix, next_id in next_free_ids(template, state_text, log_text, registry_texts,
+                                                 other_states=others).items():
+                free.setdefault(prefix, next_id)
+        return free
+
+    @staticmethod
+    def _child_views(fold: _Fold, child_texts: Mapping[str, str]
+                     ) -> Dict[str, Tuple[Mapping[str, str], Sequence[FoldViolation]]]:
+        """Each child's code views and the defects of its state as it is now (a child with no text yet has neither)."""
+        views: Dict[str, Tuple[Mapping[str, str], Sequence[FoldViolation]]] = {}
+        for child in fold.children:
+            text = child_texts.get(child.subproject.id, "")
+            if text.strip():
+                views[child.subproject.id] = (
+                    code_views(text, child.template, None, fold.fold_date, {}, fold.slug),
+                    list(check_state(text, child.template)))
+        return views
 
     async def _call(self, run: _Run, seqs: Sequence[int], blocks: Mapping[str, str],
                     live_state: str) -> FoldCallResult:
@@ -627,11 +743,14 @@ class ProjectFoldTask:
 
     async def _size_check(self, run: _Run, fold: _Fold, application: FoldApplication,
                           texts: Mapping[str, str]) -> None:
-        """The cut stores `state.md` and every registry in one commit: a fold past it could never cut."""
+        """The cut stores `state.md`, every registry and the snapshot of each child that stays open in one commit: a
+        fold past it could never cut."""
         size = len(application.state_text.encode("utf-8"))
         for ledger in fold.template.registries():
             final = application.registry_texts.get(ledger.path, texts.get(fold.path(ledger.path), ""))
             size += len(final.encode("utf-8"))
+        closing = {c.id for c in fold.closing_children()}
+        size += sum(len(text.encode("utf-8")) for sid, text in application.child_states.items() if sid not in closing)
         if size > MAX_CUT_BYTES:
             logger.error("[ProjectFold] %s: state and registries are %d bytes, over the cut's %d", fold.slug, size,
                          MAX_CUT_BYTES)
@@ -670,8 +789,10 @@ class ProjectFoldTask:
         notifications, lines = self._notifications, []
         for proposal in proposals:
             try:
+                # A child's Brief is drafted by naming the child; a project's own text carries no such argument.
+                named = {"subproject": proposal.subproject} if proposal.subproject is not None else {}
                 result = await self._texts.draft(run.user_id, run.slug, proposal.target, proposal.text,
-                                                 proposal.reason, origin=DraftOrigin.FOLD, fold_id=fold_id)
+                                                 proposal.reason, origin=DraftOrigin.FOLD, fold_id=fold_id, **named)
             except ProjectDraftRejected as e:
                 logger.warning("[ProjectFold] %s: owner draft of %s refused: %s", run.slug, proposal.target.value, e)
                 part = (await notifications.ui_text(run.user_id, UIMessage.PROJECT_TEXT_PART_RULES)
@@ -861,11 +982,13 @@ class _Applier:
             await self._stuck("turns_missing")
             raise _Answer(FAILED)
         self.turns = turns
+        children = t._children(self.project, pending.subprojects_folded)
         self.ctx = _Fold(project=self.project, template=self.template, baseline=baseline, seqs=seqs,
                          fold_date=_utc_day(pending.stored_at), session_start=_utc_day(turns[0].created_at),
                          note_paths=list(pending.note_paths), dropped=t._packages.module_headings(),
                          owner_turns=_owner_turns_by_seq(turns, seqs), closing=pending.closing,
-                         modes_through=pending.modes_through)
+                         modes_through=pending.modes_through, children=children,
+                         structure_through=pending.structure_through)
         self.ctx.project_paths = await t._project_paths(self.run_, self.ctx)
         for path, generation in pending.run_inputs.items():
             text = await t._files.read_at(self.user_id, path, generation)
@@ -891,7 +1014,7 @@ class _Applier:
                 raise _Answer(ABANDONED)
             raise _Answer(FAILED)
         missing = {ctx.relative(path) for path in self.missing}
-        about = {violation_file(v, self.template) for v in violations}
+        about = {self._violation_file(v) for v in violations}
         if missing and about <= missing:
             for path in sorted(self.missing):
                 if path not in self.applied.landed and path not in self.applied.skipped:
@@ -900,6 +1023,13 @@ class _Applier:
             return
         await self._stuck("base_failed")
         raise _Answer(FAILED)
+
+    def _violation_file(self, violation: FoldViolation) -> str:
+        """The project file a violation is about; a child's carries `subproject <id>: ` before its detail."""
+        for child in self.ctx.children:
+            if violation.detail.startswith(f"subproject {child.subproject.id}: "):
+                return f"{SUBPROJECTS_FOLDER}/{child.subproject.id}.md"
+        return violation_file(violation, self.template)
 
     async def _stuck(self, kind: str) -> None:
         """One owner notice per stored output and kind: this fold cannot finish by retrying."""
@@ -920,6 +1050,9 @@ class _Applier:
                   if (found := _EDIT_PREFIX.match(edit.record_id)) is not None}
         recorded = set(self.applied.landed) | self.applied.skipped | set(self.applied.extras)
         order: List[str] = [ctx.path(STATE_FILE)]
+        order += [ctx.child_path(c.subproject.id) for c in ctx.children]
+        if ctx.closing_children():
+            order.append(ctx.path(CLOSED_SUBPROJECTS_FILE))
         order += [ctx.path(r.path) for r in self.template.registries()
                   if r.id_prefix in edited or r.path in base.registry_texts or ctx.path(r.path) in recorded]
         order += [ctx.path(rel) for rel in sorted(fold.appends)]
@@ -931,7 +1064,20 @@ class _Applier:
             return application.state_text
         if relative in application.appends:
             return _note_text(application.appends[relative], current)
+        if relative == CLOSED_SUBPROJECTS_FILE:
+            return self._closed_list()
+        for child in self.ctx.children:
+            if relative == f"{SUBPROJECTS_FOLDER}/{child.subproject.id}.md":
+                return application.child_states.get(child.subproject.id)
         return application.registry_texts.get(relative)
+
+    def _closed_list(self) -> str:
+        """`subprojects/closed.md`: the closed children whose close an earlier fold applied and those this fold folds
+        as closing. Both are fixed until the cut, so a re-apply writes the same text."""
+        closing = {c.id for c in self.ctx.closing_children()}
+        closed = [c for c in self.project.subprojects
+                  if c.closed is not None and (c.closed.folded or c.id in closing)]
+        return render_closed_subprojects(closed, self.ctx.slug)
 
     def _is_append(self, path: str) -> bool:
         return self.ctx.relative(path) in self.base.appends
@@ -1153,11 +1299,16 @@ class _Applier:
 
     async def _cut(self) -> None:
         state = await self.t._files.live(self.user_id, self.ctx.path(STATE_FILE))
+        extra: Dict[str, Any] = {}
+        if self.ctx.children or self.pending.structure_through is not None:
+            extra = dict(subproject_snapshots=await self._child_snapshots(),
+                         closed_folded=[c.id for c in self.ctx.closing_children()],
+                         structure_logged=self.pending.structure_through)
         cut = SessionCut(fold_id=self.pending.fold_id, expected_generation=self.pending.generation,
                          active_from_seq=self.pending.active_from_seq, kept_seqs=list(self.pending.kept_seqs),
                          state_snapshot=state[0] if state is not None else "",
                          registry_baseline=await self._baseline_texts(), thread=self._thread(),
-                         folded_at=self.pending.stored_at, modes_logged=self.pending.modes_through)
+                         folded_at=self.pending.stored_at, modes_logged=self.pending.modes_through, **extra)
         try:
             committed = await self.t._store.commit_cut(self.user_id, self.ctx.slug, cut)
         except ProjectContentTooLarge:
@@ -1169,6 +1320,18 @@ class _Applier:
             raise _Answer(RETRY, 503)
         if not committed:
             raise _Answer(DONE)
+
+    async def _child_snapshots(self) -> Dict[str, str]:
+        """The live text of every folded child that is open after this fold; a closing child leaves the block, and a
+        child whose file is gone has no snapshot."""
+        snapshots: Dict[str, str] = {}
+        for child in self.ctx.children:
+            if child.closing is not None:
+                continue
+            live = await self.t._files.live(self.user_id, self.ctx.child_path(child.subproject.id))
+            if live is not None:
+                snapshots[child.subproject.id] = live[0]
+        return snapshots
 
     def _thread(self) -> str:
         """The next generation's note on where the conversation stopped: the stored output's `thread` (checked when it
