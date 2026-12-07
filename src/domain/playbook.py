@@ -227,6 +227,16 @@ class PlaybookHistoryTurn:
     answer: str
 
 
+@dataclass(frozen=True)
+class PlaybookGeneration:
+    """The project's current generation as the pilot reads it from storage, once per run: `turns` are the generation's
+    earlier owner and background turns in history order (the ranking calls' history), `after_fold` whether this is the
+    first run after a fold (the generation is above 0 and holds no stored owner or background turn of its own; the
+    pilot's `begin` reads it to point the after-fold entry)."""
+    turns: Tuple[PlaybookHistoryTurn, ...]
+    after_fold: bool
+
+
 @dataclass
 class PlaybookTrace:
     """One run of a project turn under the pilot, as the harness reads it. Filled as the turn goes (mutable on purpose:
@@ -240,7 +250,7 @@ class PlaybookTrace:
     `committed` whether the turn succeeded (its placements entered the generation's ledger); `note_block` the turn
     note's pointer text when the chain ranker chose (empty: the note renders `note_pointers` as before); `title` and
     `description` the project's owner-saved title and one-line purpose, read fresh from the record each turn, which name
-    and describe its contour to the ranker (None: the owner saved none)."""
+    and describe its contour to the ranker (None: the owner saved none); `history_turns` the generation's turns `begin` read from storage (None: not read)."""
     at: datetime
     user_id: str
     slug: str
@@ -264,3 +274,5 @@ class PlaybookTrace:
     note_block: str = ""
     title: Optional[str] = None
     description: Optional[str] = None
+    # The generation's turns read once in `begin` (None: not read); `_history` reuses them for every ranking call.
+    history_turns: Optional[List[PlaybookHistoryTurn]] = field(default=None, repr=False)

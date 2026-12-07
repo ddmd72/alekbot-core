@@ -3,8 +3,8 @@ U4, U8). Smart holds one only when the pilot is on (`PROJECT_PLAYBOOK_PILOT`, co
 
 A turn under the pilot:
 1. `begin` records the run and the code events it sees (U8): a worker's result (the run `notify` starts for a final
-   external task, `WORKER_RESULT_RUN_ORIGIN`) and the first run of a higher generation than this process last saw for
-   the project (the fold). Each event points to its entries (`EVENT_POINTERS`); they ride the TurnEvent header (Smart's
+   external task, `WORKER_RESULT_RUN_ORIGIN`) and the first run after a fold (with a generation reader: read from the stored
+   session; else a higher generation than this process last saw for the project). Each event points to its entries (`EVENT_POINTERS`); they ride the TurnEvent header (Smart's
    `_with_turn_event`).
 2. `select` (the owner's turn only) runs ONE selector call over the groups, `common/` and the project's type folder,
    on the owner's message, the bot's last reply and the generation's earlier turns (`history_reader`); the chosen entries ride the keyed turn note.
@@ -33,7 +33,7 @@ from ..domain.chain_selection import TURN_START_INPUT, ChainSelection
 from ..domain.exceptions import PlaybookError
 from ..domain.llm import LLMResponse, Message, ToolCall, build_tool_turn
 from ..domain.playbook import (
-    EVENT_POINTERS, PLAYBOOK_ROOT, WORKER_RESULT_RUN_ORIGIN, Playbook, PlaybookEvent, PlaybookFile, PlaybookHistoryTurn, PlaybookPlacement,
+    EVENT_POINTERS, PLAYBOOK_ROOT, WORKER_RESULT_RUN_ORIGIN, Playbook, PlaybookEvent, PlaybookFile, PlaybookGeneration, PlaybookHistoryTurn, PlaybookPlacement,
     PlaybookTrace, relative_path, render_pointer_block, render_selector_group, selector_choices,
 )
 from ..domain.moment_cut import Contour
@@ -49,6 +49,9 @@ from .delegation_engine import DELEGATE_TOOL_NAME, LocalToolHandler, ToolResult
 PlaybookSelector = Callable[..., Awaitable[List[str]]]
 # (user_id, slug) -> the current generation's earlier turns, oldest first (composition's reader of the project store).
 HistoryReader = Callable[[str, str], Awaitable[Sequence[PlaybookHistoryTurn]]]
+# (user_id, slug) -> the project's current generation read once per run (turns and the after-fold mark); None when the
+# project is gone (composition's `project_generation_reader`).
+GenerationReader = Callable[[str, str], Awaitable[Optional[PlaybookGeneration]]]
 TraceSink = Callable[[PlaybookTrace], None]
 # (the turn's trace, a pointed path) -> keep it; False switches the pointer off for this turn.
 PointerFilter = Callable[[PlaybookTrace, str], bool]
@@ -87,7 +90,8 @@ class PlaybookPilot:
                  trace_sink: Optional[TraceSink] = None, pointer_filter: Optional[PointerFilter] = None,
                  clock: Callable[[], datetime] = _utc_now, call_id: Callable[[], str] = _call_id,
                  history_reader: Optional[HistoryReader] = None, ranker: Optional[PlaybookRanker] = None,
-                 slicer: Optional[PlaybookSlicer] = None, _shared: Optional[_Shared] = None) -> None:
+                 slicer: Optional[PlaybookSlicer] = None,
+                 generation_reader: Optional[GenerationReader] = None, _shared: Optional[_Shared] = None) -> None:
         missing = sorted(p for paths in event_pointers.values() for p in paths if playbook.get(p) is None)
         if missing:
             raise PlaybookError(f"the event pointers name entries the playbook does not hold: {', '.join(missing)}")
@@ -101,6 +105,7 @@ class PlaybookPilot:
         self._history_reader = history_reader
         self._ranker = ranker
         self._slicer = slicer
+        self._generation_reader = generation_reader
         self._shared = _shared if _shared is not None else _Shared()
 
     @property
@@ -118,7 +123,8 @@ class PlaybookPilot:
         return PlaybookPilot(self._playbook, selector=selector, event_pointers=self._event_pointers,
                              trace_sink=self._trace_sink, pointer_filter=self._pointer_filter, clock=self._clock,
                              call_id=self._call_id, history_reader=self._history_reader,
-                             ranker=self._ranker, slicer=self._slicer, _shared=self._shared)
+                             ranker=self._ranker, slicer=self._slicer,
+                             generation_reader=self._generation_reader, _shared=self._shared)
 
     # -- the turn ------------------------------------------------------------------------------------------------
 
@@ -135,7 +141,7 @@ class PlaybookPilot:
         events: List[PlaybookEvent] = []
         if run_origin == WORKER_RESULT_RUN_ORIGIN:
             events.append(PlaybookEvent.WORKER_RESULT)
-        if seen is not None and generation > seen:
+        if await self._after_fold(trace, seen):
             events.append(PlaybookEvent.FOLD)
         trace.events.extend(event.value for event in events)
         pointed = [p for event in events for p in self._event_pointers.get(event, ())]
@@ -333,8 +339,30 @@ class PlaybookPilot:
                 trace.selected[group] = [p for p in paths if relative_path(p) in group_choices]
         return paths
 
+    async def _after_fold(self, trace: PlaybookTrace, seen: Optional[int]) -> bool:
+        """Whether this is the first run after a fold. With a generation reader: from storage (one read, whose turns
+        `_history` reuses); a failed read falls back to the process-memory rule, which is also the rule without a
+        reader (a generation above the last this process saw)."""
+        if self._generation_reader is not None:
+            try:
+                read = await self._generation_reader(trace.user_id, trace.slug)
+            except Exception as e:
+                read = None
+                logger.warning("[PlaybookPilot] generation read failed; fold from process memory: %s: %s",
+                               type(e).__name__, e)
+            else:
+                if read is None:
+                    logger.warning("[PlaybookPilot] generation read failed; fold from process memory: project gone")
+            if read is not None:
+                trace.history_turns = list(read.turns)
+                return read.after_fold
+        return seen is not None and trace.generation > seen
+
     async def _history(self, trace: PlaybookTrace) -> List[PlaybookHistoryTurn]:
-        """The current generation's earlier turns for the selector; empty without a reader or when the read fails."""
+        """The current generation's earlier turns for the selector; empty without a reader or when the read fails.
+        The turns `begin` already read from storage are reused."""
+        if trace.history_turns is not None:
+            return list(trace.history_turns)
         if self._history_reader is None:
             return []
         try:
