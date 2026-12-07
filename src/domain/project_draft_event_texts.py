@@ -36,17 +36,23 @@ _HEAD_COMMAND = (
     "already carried it out; the lines below say what came of it and quote the reply he was shown. You receive this "
     "note because a command and its reply never enter this conversation, so without it you would not know the "
     "project changed. This turn exists so that you answer it once, now. ")
+_FOLLOW_UP = (
+    "He has already seen code's receipt of this, the reply quoted below, within moments of the press, so your answer "
+    "arrives later as a follow-up to it, and it has to read as one: open with a short follow-up marker in the language "
+    "of this conversation (the equivalent of \"Update:\"), do not repeat what the receipt said, and say only what the "
+    "change means for the project's work, what to do next and what it affects. ")
 _DONE = (
-    "His choice is in force. Tell him in a sentence or two, in the language of this conversation, what his press "
-    "did, without repeating the reply word for word; then take the next step the two of you agreed before the press, "
-    "if there was one, or say what comes next and stop. ")
+    "His choice is in force. " + _FOLLOW_UP + "Then take the next step the two of you agreed before the press, if "
+    "there was one, or say what comes next and stop. ")
 _DONE_COMMAND = (
-    "His command is in force. Tell him in a sentence or two, in the language of this conversation, what it did, "
-    "without repeating the reply word for word; then take the next step the two of you agreed before it, if there was "
-    "one, or say what comes next and stop. ")
+    "His command is in force. " + _FOLLOW_UP.replace("the press", "the command") + "Then take the next step the two "
+    "of you agreed before it, if there was one, or say what comes next and stop. ")
 _REFUSED = (
-    "The save was refused and nothing changed. Say so plainly, with the reason the reply gives and what he can do "
-    "about it; never present the change as made. ")
+    "The save was refused and nothing changed. He has already seen code's refusal, the reply quoted below, within "
+    "moments of the press, so your answer arrives later as a follow-up to it, and it has to read as one: open with a "
+    "short follow-up marker in the language of this conversation (the equivalent of \"Update:\"), do not repeat the "
+    "reason the reply gives, and say only what he can do about it for the project's work; never present the change as "
+    "made. ")
 _LIMIT_COMMAND = (
     "His command made this one change and nothing more. Any further change to the project's setup or to its owner "
     "texts goes to him as a new proposal on his own next message, the only turn where proposals can be made; do not "
