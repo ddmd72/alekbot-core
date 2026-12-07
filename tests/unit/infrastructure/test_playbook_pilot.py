@@ -1119,32 +1119,51 @@ class TestModeInForce:
 # -- lean cards (owner, 2026-12-07): run-start picks are placed, in-run picks are pointed, each with its relevance -------
 
 from src.domain.moment_pointer import (  # noqa: E402
-    IN_RUN_PICKS_HEADER, RANKED_PICKS_HEADER, relevance_labels,
+    IN_RUN_PICKS_HEADER, RANKED_PICKS_HEADER, relevance_labels, render_ranked_placement, with_relevance,
 )
-from src.domain.playbook import POINTER_LINE  # noqa: E402
 from src.infrastructure.agent_manifest import ALL_DESCRIPTORS, Intent  # noqa: E402
 from src.infrastructure.playbook_tool_inputs import result_natures_by_intent  # noqa: E402
 
 _REAL_NATURES = result_natures_by_intent(ALL_DESCRIPTORS)
 
 
-def _anchor_of(chain) -> str:
-    return POINTER_LINE.format(tag=chain.moment.tag, path=chain.moment.path)
-
-
 class TestLeanCards:
-    async def test_run_start_places_every_pick_and_labels_it_with_its_relevance(self):
+    async def test_run_start_points_nothing_and_places_every_pick_opening_with_its_relevance(self):
         ranker = Ranker(ChainSelection(chains=tuple(_chains()[:3])))
         pilot = _result_pilot(ranker)
         trace = await _begin_ranked(pilot)
         await pilot.select(trace, OWNER_MESSAGE, account_id="a")
         chains = list(ranker.answer.chains)
-        lines = trace.note_block.split("\n")
-        assert lines[0] == RANKED_PICKS_HEADER
-        for index, chain in enumerate(chains):
-            assert lines[1 + index].endswith(f" · relevance: {index + 1} of 3 — {_anchor_of(chain)}")
+        assert pilot.note_pointer_block(trace) == ""
         placement = await pilot.place(_handler(MOMENT_TREE), trace.note_pointers, trace)
-        assert placement.text == render_placed_entries(await _views([c.moment.path for c in chains], MOMENT_TREE))
+        views = await _views([c.moment.path for c in chains], MOMENT_TREE)
+        assert placement.text == "\n\n".join([RANKED_PICKS_HEADER, *(
+            with_relevance(v, f"relevance: {i + 1} of 3") for i, v in enumerate(views))])
+        assert PLACED_ENTRIES_HEADER not in placement.text and trace.placed == [c.moment.path for c in chains]
+        first = placement.text.split("\n\n", 1)[1].split("\n")
+        assert (first[0], first[1], first[2].startswith("When: ")) == (f"<{chains[0].moment.tag}>",
+                                                                       "relevance: 1 of 3", True)
+
+    async def test_run_start_with_an_event_places_the_ranked_cards_then_the_event_card_as_before(self):
+        ranker = Ranker(ChainSelection(chains=tuple(_chains()[:1])))
+        pilot = _result_pilot(ranker)
+        trace = await _begin_ranked(pilot)
+        await pilot.select(trace, OWNER_MESSAGE, account_id="a")
+        handler = _handler(MOMENT_TREE)
+        placement = await pilot.place(handler, [*trace.note_pointers, WORKER_EVENT], trace)   # an event's card
+        card, event = await _views([_chains()[0].moment.path, WORKER_EVENT], MOMENT_TREE)
+        assert placement.text == "\n\n".join([render_ranked_placement([with_relevance(card, "relevance: 1 of 1")]),
+                                              render_placed_entries([event])])
+        assert "relevance:" not in placement.text.split(PLACED_ENTRIES_HEADER, 1)[1]   # the event card: no relevance
+
+    async def test_a_run_with_only_event_cards_renders_them_as_today(self):
+        pilot = _result_pilot(Ranker(ChainSelection()))
+        trace = await _begin_ranked(pilot, owner=False, origin=WORKER_RESULT_RUN_ORIGIN)
+        await pilot.rank_run_start(trace, "[System: the felt prices task is done]", {}, account_id="a")
+        assert pilot.note_pointer_block(trace) == "" and trace.relevance == {}
+        assert pilot.event_pointer_block(trace) == render_pointer_block([pilot.playbook.get(WORKER_EVENT)])
+        placement = await pilot.place(_handler(MOMENT_TREE), trace.event_pointers, trace)
+        assert placement.text == render_placed_entries(await _views([WORKER_EVENT], MOMENT_TREE))
 
     async def test_an_in_run_pick_rides_the_field_as_one_short_line_and_its_text_is_not_placed(self):
         result = Ranker()

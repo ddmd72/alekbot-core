@@ -430,6 +430,23 @@ class TestRankedTurn:
         assert placed.text == wrap_system(await _bodies([c.moment.path for c in ranker.chains], MOMENT_TREE),
                                           _run_key(request))
 
+    async def test_run_start_cards_are_placed_with_their_relevance_under_the_header_and_never_pointed(self):
+        from src.domain.moment_pointer import RANKED_PICKS_HEADER, render_ranked_placement, with_relevance
+        ranker = _Ranker(SHED_CHAINS[:2])
+        world = await _RankedWorld(ranker).create()
+        request = await world.owner_turn(OWN[0])
+        handler = make_workspace_handler(WorkspaceService(InMemoryWorkspaceStore()).with_playbook(MOMENT_TREE), USER,
+                                         "chat", None, WorkspaceReferences(), playbook=True)
+        views = [(await handler(ToolCall(name="workspace", args={"command": "view", "path": c.moment.path}))).result_str
+                 for c in ranker.chains]
+        expected = render_ranked_placement([with_relevance(v, f"relevance: {i + 1} of 2") for i, v in enumerate(views)])
+        last = request.messages[-1].parts[-1]
+        assert last.turn_local and last.text == wrap_system(expected, _run_key(request))
+        carried = _carried(request)
+        assert carried.count(RANKED_PICKS_HEADER) == 1 and PLACED_ENTRIES_HEADER not in carried
+        assert all(c.moment.path not in carried.replace(last.text, "") for c in ranker.chains)   # no pointer list
+        assert _viewed(request) == []
+
     async def test_the_ranker_gets_the_titled_contour_and_the_purpose_from_the_record(self):
         world = await _RankedWorld(_Ranker([])).create()
         await world.owner_turn(OWN[0])
