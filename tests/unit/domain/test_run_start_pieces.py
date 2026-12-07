@@ -7,6 +7,12 @@ from pathlib import Path
 import pytest
 
 from src.domain import run_start_pieces as module
+from src.domain.agent_note import AgentNote
+from src.domain.project_draft import ProjectDraftKind
+from src.domain.project_draft_event import DraftEventResult, draft_event
+from src.domain.reminder_alert import build_reminder_alert
+from src.services.execute_reminder_task import REMINDER_FRAMING_SUFFIX
+from tests.support.project_draft_events import draft
 from src.domain.project_inbox import (
     PROJECT_INBOX_KEY, InboxAddressee, InboxItem, InboxSource, InboxSourceKind, InboxWhose, items_to_context,
 )
@@ -15,9 +21,6 @@ from src.domain.run_start_pieces import run_start_pieces
 from src.domain.turn_event import TURN_EVENT_KEY, TurnEvent
 
 NOW = datetime(2026, 12, 1, 10, 0, tzinfo=timezone.utc)
-ALERT = ('[System: [SELF-REMINDER] "Shed roof before the rain"\nnote_id: n1\n\nCheck whether the felt arrived and the '
-         'roof is fixed.]')
-DRAFT_FRAME = "[System: project garden-shed — the owner pressed Save on proposal ab12 (brief): done]"
 DRAFT_ORIGIN = "background:project_draft_event"
 
 
@@ -38,21 +41,30 @@ def test_owner_turn_gives_his_text_then_each_inbox_item():
         (InputShape.SENDER_NOTE, "The felt supplier offers a second roll at half price.")]
 
 
-def test_a_reminder_run_gives_its_alert_as_a_checkpoint():
-    [piece] = run_start_pieces({}, ALERT, "background:execute_reminder", False)
+def test_a_reminder_run_recovers_the_note_from_the_alert_the_reminder_task_builds():
+    """The message is built as `notify` frames it (`[System: {alert}{framing_suffix}]`, inline in the service: no
+    helper to call) from the producer's own `build_reminder_alert` and the task's own suffix."""
+    note = AgentNote(note_id="n1", user_id="u1", text="Shed roof before the rain",
+                     instruction="Check whether the felt arrived and the roof is fixed.", created_at=NOW, due=NOW)
+    message = f"[System: {build_reminder_alert(note)}{REMINDER_FRAMING_SUFFIX}]"
+    [piece] = run_start_pieces({}, message, "background:execute_reminder", False)
     assert piece.shape is InputShape.CHECKPOINT and piece.value is None
-    assert piece.text.startswith('[SELF-REMINDER] "Shed roof before the rain"')
-    assert "Check whether the felt arrived" in piece.text
+    assert note.text in piece.text.splitlines()[0]
+    assert note.instruction in piece.text
 
 
-def test_a_draft_event_run_gives_the_press_with_its_change_lines_and_one_switch_turns_it_off(monkeypatch):
-    context = {TURN_EVENT_KEY: TurnEvent(header="h", lines=("Brief saved: a dry garden shed.",)).to_context()}
-    [piece] = run_start_pieces(context, DRAFT_FRAME, DRAFT_ORIGIN, False)
+@pytest.mark.parametrize("kind", [ProjectDraftKind.BRIEF, ProjectDraftKind.ATTACH])
+def test_a_draft_event_run_recovers_the_label_and_change_lines_from_the_events_own_builders(kind, monkeypatch):
+    event = draft_event(draft(kind), "ab12", DraftEventResult.DONE, "applied", "Saved.")
+    context = {TURN_EVENT_KEY: TurnEvent(header="h", lines=tuple(event.changes)).to_context()}
+    [piece] = run_start_pieces(context, event.frame(), DRAFT_ORIGIN, False)
     assert piece.shape is InputShape.DRAFT_PRESS and piece.value == "owner-message"
-    assert piece.text == ("project garden-shed — the owner pressed Save on proposal ab12 (brief): done\n"
-                          "Brief saved: a dry garden shed.")
+    assert piece.text.splitlines()[0] == event.label().splitlines()[0]
+    assert piece.text == "\n".join([event.label(), *event.changes])
     monkeypatch.setattr(module, "RANK_DRAFT_PRESS", False)
-    assert run_start_pieces(context, DRAFT_FRAME, DRAFT_ORIGIN, False) == ()
+    assert run_start_pieces(context, event.frame(), DRAFT_ORIGIN, False) == ()
+    # The task's own extra line ("The reply the owner was shown: ...") is composed inside the service's `_turn` and
+    # reaches the piece through the turn event's lines; that composition is not reachable from a pure test.
 
 
 def test_the_email_review_gives_its_batch():
