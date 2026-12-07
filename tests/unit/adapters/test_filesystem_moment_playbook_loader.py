@@ -96,3 +96,14 @@ def test_every_event_pointer_is_in_the_shipped_tree():
     tree = moment_tree(files, updated, None)
     for paths in MOMENT_EVENT_POINTERS.values():
         assert all(tree.get(path) is not None for path in paths)
+
+
+def test_the_whole_shipped_tree_loads_and_its_index_has_one_line_per_moment_without_how_to_doubling():
+    files, updated = load_moment_files(MOMENT_PLAYBOOK_PACKAGE_ROOT)
+    moments = [p for p in files if p.startswith("moments/")]
+    assert len(moments) == 63
+    tree = moment_tree(files, updated)
+    index = tree.files["playbook/moments/index.md"].text.splitlines()
+    assert len(index) == len(moments)
+    for line in index:
+        assert "how to" not in line and "it applies when" not in line
