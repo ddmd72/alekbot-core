@@ -33,9 +33,12 @@ def _text(shape, open_turn=False, alongside=False):
     return role_text(shape, open_turn=open_turn, alongside=alongside)
 
 
-def test_the_checkpoint_does_not_say_no_one_wrote_to_the_project():
-    text = _text(InputShape.CHECKPOINT, open_turn=True, alongside=True)
-    assert "was written by no one" in text and "No one wrote to the project" not in text
+@pytest.mark.parametrize("open_turn, alongside", list(itertools.product([False, True], repeat=2)))
+def test_the_checkpoint_is_a_reminder_the_leading_model_set_and_denies_no_writer(open_turn, alongside):
+    text = _text(InputShape.CHECKPOINT, open_turn=open_turn, alongside=alongside)
+    assert "is a reminder the leading model set for itself" in text
+    assert "no one wrote" not in text.lower()
+    assert "written by no one" not in text.lower()
 
 
 def test_the_four_draft_texts_differ_by_act_and_outcome():
