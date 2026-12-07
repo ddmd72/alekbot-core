@@ -372,6 +372,17 @@ async def test_pending_fold_is_stored_only_on_its_generation(kit):
     assert await kit.store.save_pending_fold("u1", "missing", fold) is None
 
 
+async def test_pending_fold_keeps_the_structure_watermark_and_the_folded_children(kit):
+    await _three_turns(kit)
+    fold = PendingFold(fold_id="u1:demo-project:0", generation=0, active_from_seq=4, kept_seqs=[],
+                       output={"sections": {"Focus": "topic alpha"}}, modes_through=2, structure_through=3,
+                       subprojects_folded={"S1": True, "S2": False}, stored_at=T0)
+    assert await kit.store.save_pending_fold("u1", "demo-project", fold) == fold
+    loaded = await kit.store.get_pending_fold("u1", "demo-project")
+    assert loaded == fold
+    assert loaded.structure_through == 3 and loaded.subprojects_folded == {"S1": True, "S2": False}
+
+
 async def test_delete_removes_folded_turns_with_their_chunks_and_refuses_current_ones(kit_db):
     kit = Kit(kit_db, chunk_bytes=50)
     await _seed(kit)
