@@ -19,7 +19,9 @@ from __future__ import annotations
 
 from typing import List, Mapping, Optional
 
+from .moment_vocabulary import MODES
 from .project_composition import ModuleSpec, ParamValue
+from .project_mode import modes_of
 from .project_packages import ProjectPackages, TypePackage
 from .project_template import ProjectType
 
@@ -92,6 +94,12 @@ def _type_lines(name: str, package: TypePackage) -> List[str]:
         kinds = ", ".join(f"{kind}: {prefix}" for kind, prefix in sorted(suggested.items()))
         lines.append(f"  When the work needs a catalogue of one of these kinds, give the catalogue module that kind; its "
                      f"ids then take the fixed prefix: {kinds}.")
+    own = modes_of(name)
+    if own:
+        # [review: model text] placeholder of M3; M7 rewrites it.
+        lines.append("  A mode says how the work on a project of this type is run now and which playbook moments the "
+                     "leading model gets for it; a project of this type is created with one:")
+        lines.extend(f"  mode {value}: {MODES[value].meaning}" for value in own)
     return lines
 
 

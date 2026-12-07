@@ -49,10 +49,11 @@ Public interface:
     ProjectDraftEvent               the worker task's payload; `.key`, `.place()`
     draft_event(draft, code, result, outcome, reply, packages=None) -> ProjectDraftEvent
     command_event(user_id, code, slug, channel, module, before, command, reply, packages) -> ProjectDraftEvent
+    mode_command_event(user_id, code, slug, channel, mode, previous, command, reply) -> ProjectDraftEvent
     module_procedure(draft, packages), procedure_change(kind, module, before, packages) -> agent text or None
     change_lines(draft, result, outcome) -> list of str
     draft_event_label(slug, code, kind, result, saved_text=None, heading="", *, module="", module_text=None,
-                      command="") -> str
+                      command="", mode="", previous_mode="") -> str
     draft_event_frame(... the same ...) -> str     `[System: <label>]`
     ProjectDraftEvent.label() / .frame()           the two of an event's own fields
 
@@ -65,6 +66,7 @@ from typing import Final, FrozenSet, List, Optional, Sequence, Tuple
 
 from pydantic import BaseModel, ConfigDict
 
+from .moment_vocabulary import MODES
 from .project import AttachedModule, is_valid_slug
 from .project_draft import ProjectDraft, ProjectDraftKind, SaveRefusal
 from .project_draft_receipt import render_model, render_module
@@ -72,11 +74,12 @@ from .project_owner_text import OwnerTextPayload
 from .project_packages import ProjectPackages
 from .project_prompt import own_text
 from .project_template import TemplateError
-from .project_proposal import BindPayload, ModelPayload, ModulePayload, NewProjectPayload, RenamePayload
+from .project_proposal import BindPayload, ModePayload, ModelPayload, ModulePayload, NewProjectPayload, RenamePayload
 
 # The `notify` origin of the event's turn: its context carries run_origin "background:project_draft_event".
 DRAFT_EVENT_ORIGIN: Final[str] = "project_draft_event"
-# The outcome of a done `$project add` command's event (`command_event`): no draft, so no `SaveOutcome`.
+# The outcome of a done `$project add` or `$project mode` command's event (`command_event`, `mode_command_event`): no
+# draft, so no `SaveOutcome`.
 COMMAND_OUTCOME: Final[str] = "added"
 # How long a turn's mark keeps a redelivered or re-queued event from running again: a draft lives 7 days.
 DRAFT_EVENT_MARK_TTL_S: Final[int] = 7 * 24 * 3600
@@ -117,7 +120,8 @@ class ProjectDraftEvent(BaseModel):
     (in English, for the model), the model a switch now runs on (for the one-time notice), for a done owner-text save
     the text saved and the heading of the section it replaced (the Brief's; "" for the rules), and for a done attach or
     detach whose module name enters or leaves the project the module (rendered) and its agent text; for the event of a
-    `$project add` command (`command_event`) the command as it reads, else ""."""
+    `$project add` or `$project mode` command the command as it reads, else ""; for a done `mode` event the mode now in
+    force and the one before ("": none)."""
     model_config = ConfigDict(extra="forbid", frozen=True)
     user_id: str
     code: str
@@ -134,6 +138,8 @@ class ProjectDraftEvent(BaseModel):
     module: str = ""
     module_text: Optional[str] = None
     command: str = ""
+    mode: str = ""
+    previous_mode: str = ""
 
     @property
     def key(self) -> str:
@@ -150,7 +156,8 @@ class ProjectDraftEvent(BaseModel):
     def label(self) -> str:
         """`draft_event_label` of this event."""
         return draft_event_label(self.slug, self.code, self.kind, self.result, self.saved_text, self.heading,
-                                 module=self.module, module_text=self.module_text, command=self.command)
+                                 module=self.module, module_text=self.module_text, command=self.command,
+                                 mode=self.mode, previous_mode=self.previous_mode)
 
     def frame(self) -> str:
         """`draft_event_frame` of this event."""
@@ -173,7 +180,9 @@ def draft_event(draft: ProjectDraft, code: str, result: DraftEventResult, outcom
         model=model, saved_text=saved.text if saved is not None else None,
         heading=saved.heading if saved is not None and draft.kind is ProjectDraftKind.BRIEF else "",
         module=render_module(payload.module) if module_text is not None and isinstance(payload, ModulePayload) else "",
-        module_text=module_text)
+        module_text=module_text,
+        mode=payload.mode if isinstance(payload, ModePayload) and done else "",
+        previous_mode=(payload.previous or "") if isinstance(payload, ModePayload) and done else "")
 
 
 def command_event(user_id: str, code: str, slug: str, channel: str, module: AttachedModule,
@@ -188,6 +197,16 @@ def command_event(user_id: str, code: str, slug: str, channel: str, module: Atta
         outcome=COMMAND_OUTCOME, channel=channel,
         changes=[f"Module {render_module(module)} is attached to project {slug}."], reply=reply,
         module=render_module(module) if module_text is not None else "", module_text=module_text, command=command)
+
+
+def mode_command_event(user_id: str, code: str, slug: str, channel: str, mode: str, previous: Optional[str],
+                       command: str, reply: str) -> ProjectDraftEvent:
+    """The event of a done `$project mode` (`command`) that set `slug` in `channel` (`platform:channel_id`) to `mode`
+    from `previous` (None: none yet): the same turn as a saved mode proposal, under a fresh `code`."""
+    return ProjectDraftEvent(
+        user_id=user_id, code=code, kind=ProjectDraftKind.MODE, slug=slug, result=DraftEventResult.DONE,
+        outcome=COMMAND_OUTCOME, channel=channel, changes=_mode_lines(slug, mode, previous), reply=reply,
+        command=command, mode=mode, previous_mode=previous or "")
 
 
 def module_procedure(draft: ProjectDraft, packages: ProjectPackages) -> Optional[str]:
@@ -243,15 +262,23 @@ def change_lines(draft: ProjectDraft, result: DraftEventResult, outcome: str) ->
         aliases = ", ".join(payload.aliases) or "none"
         return [f"Project {slug} is now called {payload.title}; its other names: {aliases}. Its id, files and channel "
                 f"are unchanged."]
+    if isinstance(payload, ModePayload):
+        return _mode_lines(slug, payload.mode, payload.previous)
     if isinstance(payload, OwnerTextPayload):
         part = "rules" if draft.kind is ProjectDraftKind.RULES else payload.heading
         return [f"Project {slug}: the drafted {part} text is saved, in force from this turn on."]
     return [f"The {draft.kind.value} proposal of project {slug} was saved."]
 
 
+def _mode_lines(slug: str, mode: str, previous: Optional[str]) -> List[str]:
+    return [f"Project {slug} now runs in mode {mode} ({MODES[mode].meaning}) instead of {previous or 'none'}, from "
+            f"this turn on. Its generation, files and history are unchanged."]
+
+
 def draft_event_label(slug: str, code: str, kind: ProjectDraftKind, result: DraftEventResult,
                       saved_text: Optional[str] = None, heading: str = "", *, module: str = "",
-                      module_text: Optional[str] = None, command: str = "") -> str:
+                      module_text: Optional[str] = None, command: str = "", mode: str = "",
+                      previous_mode: str = "") -> str:
     """What the frame says: which press, on which proposal of which project, and whether it was done; with
     `saved_text` (a done `rules` or `brief` save; `heading` names the Brief's section) the text saved follows, and with
     `module_text` (a done `attach` or `detach` of `module`) the module's procedure, each quoted with why it is here and
@@ -260,6 +287,8 @@ def draft_event_label(slug: str, code: str, kind: ProjectDraftKind, result: Draf
         raise ValueError(f"not a project name: {slug!r}")
     label = (f"project {slug} — {COMMAND_MARK}{command}{RESULT_SEP}{result.value}" if command
              else f"project {slug} — the owner pressed Save on proposal {code} ({kind.value}){RESULT_SEP}{result.value}")
+    if kind is ProjectDraftKind.MODE and result is DraftEventResult.DONE and mode:
+        return label + _mode_note(mode, previous_mode)
     if saved_text is not None:
         return label + _saved_text_note(kind, heading, saved_text)
     if module_text is not None:
@@ -269,11 +298,12 @@ def draft_event_label(slug: str, code: str, kind: ProjectDraftKind, result: Draf
 
 def draft_event_frame(slug: str, code: str, kind: ProjectDraftKind, result: DraftEventResult,
                       saved_text: Optional[str] = None, heading: str = "", *, module: str = "",
-                      module_text: Optional[str] = None, command: str = "") -> str:
+                      module_text: Optional[str] = None, command: str = "", mode: str = "",
+                      previous_mode: str = "") -> str:
     """The user part history keeps: the system wrote it, the owner never typed it; it says what his press was, and
     quotes the owner text it saved or the module procedure it added or removed."""
     label = draft_event_label(slug, code, kind, result, saved_text, heading, module=module, module_text=module_text,
-                              command=command)
+                              command=command, mode=mode, previous_mode=previous_mode)
     return f"[System: {label}]"
 
 
@@ -289,6 +319,16 @@ def _saved_text_note(kind: ProjectDraftKind, heading: str, text: str) -> str:
             f"is {what} in force, until a later note like this one quotes a newer text of it; where it differs from "
             f"the block, follow it."
             f"\n'''\n{own_text(text)}\n'''")
+
+
+def _mode_note(mode: str, previous: str) -> str:
+    """Why the new mode is stated here and which one binds the rest of this stretch of the conversation (model-facing;
+    a placeholder of the card's minimal text, M7 rewrites it)."""
+    before = previous or "none"
+    return (f"\nThe project's mode is now {mode} ({MODES[mode].meaning}); before it was {before}. It is here in the "
+            f"conversation because your instructions show the mode the project had when this stretch of the "
+            f"conversation began and take the new one only at the next fold. So for the rest of this stretch {mode} is "
+            f"the mode in force, and the playbook entries you are pointed to already follow it.")
 
 
 def _module_note(kind: ProjectDraftKind, module: str, text: str) -> str:

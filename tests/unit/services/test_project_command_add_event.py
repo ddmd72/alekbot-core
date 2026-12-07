@@ -33,7 +33,7 @@ async def world(kit_db):
         notification_state=w.state, channel_info=w.lookup, main_setting=w._setting, new_id=lambda: "n1",
         queues=ProjectCommandQueues(events=ProjectDraftEventSender(w.queue, FileLocalizationAdapter(),
                                                                    deadline_seconds=720, packages=PACKAGES)))
-    assert (await w.run(f"project {SLUG} goal")).messages()[0] is M.PROJECT_CREATED
+    assert (await w.run(f"project {SLUG} goal-dispatcher")).messages()[0] is M.PROJECT_CREATED
     return w
 
 
@@ -67,3 +67,48 @@ async def test_a_queue_that_fails_is_logged_and_the_add_stands(world, caplog):
         assert (await world.run("project add learning")).messages() == (M.PROJECT_MODULE_ADDED,)
     assert "was not queued" in caplog.text
     assert (await world.store.get_project("u1", SLUG)).modules == [MATERIALS, AttachedModule(name="learning")]
+
+
+
+# ------------------------------------------------------------------------------------------------ $project mode
+
+from datetime import datetime, timezone  # noqa: E402
+
+from src.domain.project import ProjectArchive  # noqa: E402
+from tests.unit.services.test_project_command_service import P2  # noqa: E402
+
+
+@pytest.mark.parametrize("word, expected", [
+    ("goal-dispatcher", (M.PROJECT_MODE_UNCHANGED,)), ("area-topic", (M.PROJECT_MODE_REFUSED,)),
+    ("shaping", (M.PROJECT_MODE_REFUSED,)), ("goal-engineer", (M.PROJECT_MODE_SET,))])
+async def test_project_mode_sets_a_mode_of_the_channels_project_or_refuses(world, word, expected):
+    reply = await world.run(f"project mode {word}")
+    assert reply.messages() == expected
+    project = await world.store.get_project("u1", SLUG)
+    assert project.mode == (word if expected == (M.PROJECT_MODE_SET,) else "goal-dispatcher")
+
+
+async def test_project_mode_appends_with_no_proposal_the_record_generation_and_one_queued_turn(world):
+    await world.run("project mode goal-engineer")
+    project = await world.store.get_project("u1", SLUG)
+    assert [(e.mode, e.proposal, e.generation) for e in project.modes] == [("goal-dispatcher", None, 0),
+                                                                           ("goal-engineer", None, 0)]
+    assert project.session.generation == 0
+    [call] = world.queue.created
+    event = ProjectDraftEvent.model_validate(call["payload"])
+    assert (event.kind.value, event.mode, event.previous_mode, event.command) == (
+        "mode", "goal-engineer", "goal-dispatcher", "`$project mode goal-engineer`")
+    assert event.frame().startswith(f"[System: project {SLUG} — the owner ran the command `$project mode goal-engineer`: done")
+
+
+async def test_project_mode_outside_a_project_channel_or_in_a_closed_project_changes_nothing(world):
+    assert (await world.run("project mode goal-shaping", channel=P2)).messages() == (M.PROJECT_NOT_BOUND,)
+    await world.store.archive_project("u1", SLUG, ProjectArchive(outcome="reached", archived_at=datetime(2026, 12, 3, tzinfo=timezone.utc)))
+    assert (await world.run("project mode goal-shaping")).messages() == (M.PROJECT_IS_ARCHIVED,)
+    assert world.queue.created == []
+
+
+async def test_the_status_names_the_mode(world):
+    reply = await world.run("project")
+    assert dict(next(f for m, f in reply.lines if m is M.PROJECT_STATUS))["mode"] == "goal-dispatcher"
+

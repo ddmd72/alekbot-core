@@ -44,6 +44,7 @@ from ..domain.project import (
     MAX_CUT_BYTES,
     AttachedModule,
     FoldBaseline,
+    ModeChange,
     ModuleAttach,
     ModuleDetach,
     FoldPathRecord,
@@ -65,6 +66,8 @@ from ..domain.project import (
     prefix_key,
     project_record_id,
 )
+from ..domain.moment_vocabulary import MODES
+from ..domain.project_mode import ProjectModeEntry
 from ..domain.project_spend import DaySpend, ProjectBillingTag, ProjectSpendKind
 from ..domain.system_fingerprint import WORDS
 from ..ports.project_spend_recorder import ProjectSpendRecorder
