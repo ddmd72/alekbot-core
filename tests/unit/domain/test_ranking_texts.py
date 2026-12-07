@@ -126,12 +126,12 @@ _ROOFING = RankingItem("c1:felt", "Household → Garden shed (goal) · owner mes
 _INTRO = (
     "ANSWER\n"
     "Your answer is read by code, not by a person. For every id listed below code takes one number, keeps the items "
-    "whose number is high enough, and passes those on for the purpose the opening sections of the message describe. "
+    "whose number is high enough, and passes those on for the purpose the sections before `ITEMS` describe. "
     "Only the numbers are used.\n"
     "\n"
-    "Each id stands for one item of the message's `ITEMS` list and carries the question asked of that item about "
+    "Each id stands for one item of the `ITEMS` list and carries the question asked of that item about "
     "`CURRENT TURN INPUT`. Each table below gives its scale: what each whole number means, from the lowest. Answer each "
-    "id with the number that places the input on that scale; a number between two whole numbers says the input lies "
+    "id with the number of the grade that answers its question; a number between two whole numbers says the input lies "
     "between those two grades, nearer the closer one. Judge every item on its own: several may be high, and every one "
     "may be 0."
 )
