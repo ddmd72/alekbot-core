@@ -292,7 +292,7 @@ composition, off by default). Smart then holds a `PlaybookPilot` and a project t
   part, once per generation; the delegation engine's `result_guidance` hook adds a `guidance` field to a delegated
   specialist's result and places an unplaced body right after that tool turn. Ranked, the same hook also ranks a tool
   result that is a decision input; the engine runs the hooks of one batch concurrently and under the turn clock (past
-  it the results go back unguided).
+  only the hooks still running are cut and their results go back unguided; a hook that finished keeps its guidance).
 - The turn note carries the pointers (the anchor, turn-local, never stored); the workspace tool is declared with the
   read-only `playbook/` root. A success calls `pilot.commit`, any other end `pilot.end`.
 

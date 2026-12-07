@@ -951,10 +951,22 @@ under it (no per-project switch). Off, every pilot object is `None` and every pa
   `Project.description` as its purpose (read fresh on each load, `ProjectPromptContext.title/description`); a project
   without a description is ranked on its type alone (logged once). The `work` and `case` types are contour types without
   modes.
-  **Failure** places nothing: the call has a 10 s timeout, no retry (SDK retries off), and any error or an unavailable
-  engine is recorded as the trace failure `ranking` and the turn runs on. **Cost:** the call's input tokens go to the
+  **Failure** has a second engine behind it. The primary call has a 10 s timeout, no retry (SDK retries off). Only when it
+  raises `RankingUnavailable` (or its answer fails `check_result`) does `ChainRankingService` send the identical request
+  to the fallback, `LlmRanker` (`src/services/llm_ranker.py`, behind the same `RankerPort`), built on `LLMPort` over the
+  container's one Claude adapter at the ECO tier (Haiku), thinking `low`, a strict JSON schema with one number per
+  item, 12 s deadline. It reads the same rendered input plus an answer instruction (`ranking_texts.answer_instruction`);
+  `point_judgement` (`src/domain/ranking_points.py`) turns each number into a grade distribution. It serves GRADE_EACH
+  tables only. Its scale differs from the primary's, so its answer is judged on its own cutoff (`_FALLBACK_CUTOFF` /
+  `_FALLBACK_IN_RUN_CUTOFF` in `playbook_pilot_setup.py`: point >= 2.0, at most 3), not the primary's. Any other error
+  propagates; every fallback failure is `RankingUnavailable`. Both engines failing places nothing: the cause names both
+  (`primary: ...; fallback: ...`), it is recorded as the trace failure `ranking` and the turn runs on. The `[ChainRanking]`
+  result log line ends `engine=primary|fallback`. Without an Anthropic key the setup logs one warning at start and runs
+  the primary only. **Cost:** the call's input tokens go to the
   turn's ledger (input only, output is free) and one `prompt_content` row is written per valid call (calibration data);
-  the model is not "the model that ran the turn" (`EMBEDDING_MODELS`).
+  the model is not "the model that ran the turn" (`EMBEDDING_MODELS`). The fallback bills input, output and cache tokens
+  on the run's ledger, writes one row per accepted answer (`agent_type` `chain_ranker`; the `model` column tells the
+  engines apart) and opens a span.
 - **Smart's side.** The profile is `smart_project_pilot`: `PROTOCOL_PROJECT_STANDING_RULES` replaces
   `PROTOCOL_PROJECT_LEAD`. See Smart orchestrator § Flows, 6.
 - **Never stored.** The anchor and the `guidance` field live only in the turn that carries
