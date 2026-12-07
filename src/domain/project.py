@@ -8,7 +8,7 @@ session, `ProjectSession` a project with the turns of its current generation and
 a fold commits (with `FoldBaseline`, the registry texts a cut left), `AttachedModule` a module attached to the project
 (`ModuleAttach` what the store's attach came to, `ModuleDetach` what its detach came to), `ProjectArchive` the owner's
 close of the project (`ProjectArchiving` what the store's close came to), `NamesChange` what setting its title and
-aliases came to, `modes` the append-only mode history (`ProjectModeEntry`, in `project_mode.py`; never rewritten), and `RequestFrame` the request of the last owner turn the fold resends. The large texts (the state
+aliases came to, `ModeChange` what appending a mode came to, `modes` the append-only mode history (`ProjectModeEntry`, in `project_mode.py`; never rewritten), and `RequestFrame` the request of the last owner turn the fold resends. The large texts (the state
 snapshot, a pending fold's output, the frame) are stored apart from the record, so the record stays small.
 
 The project history has its own id, `project:{user_id}:{slug}` (`project_session_id`), carried in the turn context
@@ -286,6 +286,17 @@ class NamesChange(str, Enum):
     NO_PROJECT = "no_project"
     ARCHIVED = "archived"
     CHANGED = "changed"
+
+
+class ModeChange(str, Enum):
+    """What appending a mode entry to a stored project's history came to (`ProjectStorePort.append_mode`): set; no
+    such project; the project is closed (its history is frozen with it); the current mode is not the one the caller
+    read (another change landed since); or the mode is not one of the project's type."""
+    SET = "set"
+    NO_PROJECT = "no_project"
+    ARCHIVED = "archived"
+    CHANGED = "changed"
+    WRONG_TYPE = "wrong_type"
 
 
 PendingFold.model_rebuild()   # `paths` names FoldPathRecord, defined after it

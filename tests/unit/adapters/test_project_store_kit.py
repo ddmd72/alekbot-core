@@ -31,6 +31,7 @@ from src.domain.project import (
     history_order,
     prefix_key,
 )
+from src.domain.project_mode import ProjectModeEntry
 from src.domain.project_spend import DaySpend, ProjectBillingTag, ProjectSpendKind
 from src.domain.user import PerformanceTier
 from tests.support.redelivery_world import Rendezvous, require
@@ -1400,3 +1401,59 @@ async def test_spend_read_leaves_out_a_key_that_is_not_a_day_and_counts_an_unkno
     })
     assert await kit.store.get_spend("u1", "demo-project") == {
         date(2026, 12, 4): DaySpend(total=5.0, by_kind={ProjectSpendKind.TURN: 2.0})}
+
+
+# ------------------------------------------------------------------------------------------------ the mode history
+
+def _entry(mode: str, generation: int = 0, proposal: str | None = None, since: datetime = T0) -> ProjectModeEntry:
+    return ProjectModeEntry(mode=mode, since=since, generation=generation, proposal=proposal)
+
+
+async def test_a_mode_is_appended_over_the_current_one_the_caller_read_and_nothing_else_changes(kit):
+    from src.domain.project import ModeChange
+    await _seed(kit, slug="garden-shed", template="goal")
+    rec = "u1:garden-shed"
+    before = {k: v for k, v in kit.records[rec].items() if k != "modes"}
+    first = _entry("goal-shaping", proposal="K7")
+    assert await kit.store.append_mode("u1", "garden-shed", first, expected_current=None) is ModeChange.SET
+    project = await kit.store.get_project("u1", "garden-shed")
+    assert project.modes == [first] and project.mode == "goal-shaping"
+    second = _entry("goal-dispatcher", generation=0, since=T0 + timedelta(days=1))
+    assert await kit.store.append_mode("u1", "garden-shed", second,
+                                       expected_current="goal-shaping") is ModeChange.SET
+    project = await kit.store.get_project("u1", "garden-shed")
+    assert project.modes == [first, second] and project.mode == "goal-dispatcher"
+    assert {k: v for k, v in kit.records[rec].items() if k != "modes"} == before   # generation and the rest stay
+
+
+async def test_a_stale_wrong_typed_closed_or_missing_mode_append_writes_nothing(kit):
+    from src.domain.project import ModeChange, ProjectArchive
+    await _seed(kit, slug="garden-shed", template="goal")
+    rec = "u1:garden-shed"
+    assert await kit.store.append_mode("u1", "garden-shed", _entry("goal-engineer"),
+                                       expected_current=None) is ModeChange.SET
+    assert await kit.store.append_mode("u1", "garden-shed", _entry("goal-mapping"),
+                                       expected_current=None) is ModeChange.CHANGED
+    assert await kit.store.append_mode("u1", "garden-shed", _entry("goal-mapping"),
+                                       expected_current="goal-shaping") is ModeChange.CHANGED
+    assert await kit.store.append_mode("u1", "garden-shed", _entry("area-topic"),
+                                       expected_current="goal-engineer") is ModeChange.WRONG_TYPE
+    assert [e["mode"] for e in kit.records[rec]["modes"]] == ["goal-engineer"]
+    await kit.store.archive_project("u1", "garden-shed", ProjectArchive(outcome="reached", archived_at=CLOSED_AT))
+    assert await kit.store.append_mode("u1", "garden-shed", _entry("goal-mapping"),
+                                       expected_current="goal-engineer") is ModeChange.ARCHIVED
+    assert [e["mode"] for e in kit.records[rec]["modes"]] == ["goal-engineer"]
+    assert await kit.store.append_mode("u1", "missing", _entry("goal-mapping"),
+                                       expected_current=None) is ModeChange.NO_PROJECT
+
+
+async def test_a_cut_stores_the_modes_logged_watermark_only_when_it_carries_one(kit):
+    await _session_of_three(kit)
+    await kit.store.save_pending_fold("u1", "demo-project", _fold("fold-a", [], 2))
+    assert await kit.store.commit_cut("u1", "demo-project", SessionCut(
+        fold_id="fold-a", expected_generation=0, active_from_seq=2, kept_seqs=[], modes_logged=2)) is True
+    assert kit.records[REC]["session"]["modes_logged"] == 2
+    await kit.store.save_pending_fold("u1", "demo-project", _fold("fold-b", [], 3, generation=1))
+    assert await kit.store.commit_cut("u1", "demo-project", SessionCut(
+        fold_id="fold-b", expected_generation=1, active_from_seq=3, kept_seqs=[])) is True
+    assert kit.records[REC]["session"]["modes_logged"] == 2
