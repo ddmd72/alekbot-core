@@ -670,3 +670,71 @@ class TestRankedSelect:
         assert trace.event_pointers == list(MOMENT_EVENT_POINTERS[PlaybookEvent.WORKER_RESULT])
         placement = await pilot.place(_handler(MOMENT_TREE), USER, SLUG, 1, trace.event_pointers, trace)
         assert [p for p, _ in placement.placed] == trace.event_pointers
+
+
+class _GenerationReader:
+    """A scripted generation reader: answers with `answer` (or raises it), every call recorded."""
+
+    def __init__(self, answer: Any) -> None:
+        self.answer, self.calls = answer, []
+
+    async def __call__(self, user_id: str, slug: str):
+        self.calls.append((user_id, slug))
+        if isinstance(self.answer, BaseException):
+            raise self.answer
+        return self.answer
+
+
+class TestFoldFromStorage:
+    """The after-fold marker read from the stored session (a restart or a second instance keeps it)."""
+    FOLD_ENTRY = MOMENT_EVENT_POINTERS[PlaybookEvent.FOLD]
+
+    async def test_a_fresh_pilot_whose_reader_says_after_fold_fires_it_on_its_first_begin(self):
+        from src.domain.playbook import PlaybookGeneration
+        reader = _GenerationReader(PlaybookGeneration(turns=(), after_fold=True))
+        pilot = _ranked(generation_reader=reader)                 # empty process memory: the restart case
+        trace = await _begin_ranked(pilot)
+        assert trace.events == [PlaybookEvent.FOLD.value]
+        assert trace.event_pointers == list(self.FOLD_ENTRY)
+
+    async def test_a_reader_saying_false_fires_nothing_on_a_higher_generation_than_the_process_saw(self):
+        from src.domain.playbook import PlaybookGeneration
+        pilot = _ranked(generation_reader=_GenerationReader(PlaybookGeneration(turns=(), after_fold=False)))
+        first = await _begin_ranked(pilot)
+        await pilot.commit(first, "Ordered felt.")                # the process now remembers generation 1
+        later = await pilot.begin(user_id=USER, slug=SLUG, project_type="goal", generation=2, run_origin="chat",
+                                  owner_turn=True)
+        assert later.events == [] and later.event_pointers == []
+
+    @pytest.mark.parametrize("failure", [RuntimeError("store down"), None])
+    async def test_a_failing_reader_falls_back_to_process_memory(self, failure, caplog):
+        reader = _GenerationReader(failure)                       # a raise, or None for a project that is gone
+        pilot = _ranked(generation_reader=reader)
+        first = await _begin_ranked(pilot)
+        assert first.events == [] and first.history_turns is None
+        await pilot.commit(first, "Ordered felt.")
+        later = await pilot.begin(user_id=USER, slug=SLUG, project_type="goal", generation=2, run_origin="chat",
+                                  owner_turn=True)
+        assert later.events == [PlaybookEvent.FOLD.value]
+        assert "generation read failed; fold from process memory" in caplog.text
+
+    async def test_history_reuses_the_turns_begin_read(self):
+        from src.domain.playbook import PlaybookGeneration
+        turns = (PlaybookHistoryTurn("The roofing felt is ordered, 10 m².", "Noted."),)
+        reader = _GenerationReader(PlaybookGeneration(turns=turns, after_fold=False))
+
+        async def history_reader(user_id, slug):
+            raise AssertionError("the history was read a second time")
+
+        ranker = Ranker(ChainSelection())
+        pilot = _ranked(ranker, generation_reader=reader, history_reader=history_reader)
+        trace = await _begin_ranked(pilot)
+        await pilot.select(trace, OWNER_MESSAGE, account_id="a")
+        assert len(reader.calls) == 1
+        assert ranker.calls[0]["history"] == [ConversationTurn(turns[0].owner_text, "Noted.")]
+
+    async def test_with_selector_carries_the_reader(self):
+        from src.domain.playbook import PlaybookGeneration
+        reader = _GenerationReader(PlaybookGeneration(turns=(), after_fold=True))
+        trace = await _begin_ranked(_ranked(generation_reader=reader).with_selector(None))
+        assert trace.events == [PlaybookEvent.FOLD.value]
