@@ -18,7 +18,7 @@ from tests.support.fake_ranker import FakeRanker
 
 SHED = Contour(path=("Garden shed",), type=ContourType.GOAL)
 HISTORY = (ConversationTurn("Price the roofing felt for the shed roof.", "The roofing felt for 10 m² is priced."),)
-CUTOFF = Cutoff(outcome=2, min_mass=0.5, max_chains=3)
+CUTOFF = Cutoff(outcome=2, min_mass=0.5, max_moments=3)
 HIGH = Judgement((0.0, 0.0, 0.0, 1.0))
 MID = Judgement((0.0, 0.0, 1.0, 0.0))
 STEP = ("moments", "c0:step-reported_by_owner-message")
@@ -260,7 +260,7 @@ async def test_paths_list_a_moment_once_for_two_contours():
 
 
 # The fallback engine: one piece whose primary call fails goes to the second engine, judged on its own cutoffs.
-FALLBACK_CUTOFF = Cutoff(outcome=2, min_mass=1.0, max_chains=3)
+FALLBACK_CUTOFF = Cutoff(outcome=2, min_mass=1.0, max_moments=3)
 
 
 def _with_fallback(primary, fallback, files=OWNER_ONLY, in_run_fallback=None):
@@ -328,8 +328,8 @@ async def test_the_fallback_is_judged_on_its_own_cutoff(preset, kept):
 
 
 @pytest.mark.parametrize("in_run_cutoff, kept", [
-    (Cutoff(outcome=2, min_mass=1.0, max_chains=3), 0),
-    (Cutoff(outcome=1, min_mass=1.0, max_chains=3), 1),
+    (Cutoff(outcome=2, min_mass=1.0, max_moments=3), 0),
+    (Cutoff(outcome=1, min_mass=1.0, max_moments=3), 1),
 ])
 async def test_in_run_uses_the_fallback_in_run_cutoff(in_run_cutoff, kept):
     preset = Judgement((0.0, 0.5, 0.5, 0.0))
