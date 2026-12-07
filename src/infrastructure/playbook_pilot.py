@@ -270,9 +270,9 @@ class PlaybookPilot:
         """The engine's hook (U6): a delegated agent's result gets the guidance field (its event's pointers), and with
         the ranking on every result that is a decision input (`tool_result_piece`) also the chains ranked on it which
         the run has not pointed yet. The event's body, when this run has not placed it, rides a note after the tool
-        turn. A ranked card is never placed here (owner, 2026-12-07): it is pointed by its When line and path, or, when
-        the run placed its text earlier, by the owner's anchor (`render_in_run_pointers`). A ranking failure is recorded
-        and never raised: a hook failure must not fail the turn."""
+        turn. A ranked card is never placed here (owner, 2026-12-07): it is pointed by its relevance, When line and path
+        (`render_in_run_pointers`), whether or not the run placed its text earlier. A ranking failure is recorded and
+        never raised: a hook failure must not fail the turn."""
         fixed: List[str] = []
         if tool_call.name == DELEGATE_TOOL_NAME:
             fixed = self._kept(trace, list(self._event_pointers.get(PlaybookEvent.DELEGATED_RESULT, ())))
@@ -281,20 +281,15 @@ class PlaybookPilot:
             return None, []
         if fixed and PlaybookEvent.DELEGATED_RESULT.value not in trace.events:
             trace.events.append(PlaybookEvent.DELEGATED_RESULT.value)
-        ranked_paths = list(dict.fromkeys(chain.moment.path for chain, _ in ranked))
-        paths = list(dict.fromkeys([*fixed, *ranked_paths]))
+        paths = list(dict.fromkeys([*fixed, *(chain.moment.path for chain, _ in ranked)]))
         args = tool_call.args or {}
         label = (str(args.get("intent") or "") if tool_call.name == DELEGATE_TOOL_NAME
                  else f"workspace:{args.get('path') or ''}")
         trace.guidance.append((label, list(paths)))
         async with trace.place_lock:   # the hooks of one batch run at once
-            # Read under the lock, before this placement: which ranked cards the run placed earlier (they keep the
-            # anchor, and `place` lists them as already placed; it places none of them).
-            placed_before = [p for p in ranked_paths if p in trace.placed]
-            placement = await self.place(handler, [*fixed, *placed_before], trace)
+            placement = await self.place(handler, fixed, trace)
         if ranked:
-            text = render_in_run_pointers([c for c, _ in ranked], [k for _, k in ranked], set(placed_before),
-                                          self._files(fixed))
+            text = render_in_run_pointers([c for c, _ in ranked], self._files(fixed))
         else:
             text = render_pointer_block(self._files(fixed), self._pointer_line)
         return text, [placement.text] if placement.text else []

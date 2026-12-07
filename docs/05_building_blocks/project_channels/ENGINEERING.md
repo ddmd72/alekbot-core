@@ -1019,9 +1019,9 @@ under it (no per-project switch). Off, every pilot object is `None` and every pa
     write or acknowledgement); a worker's result is ranked in the run its delivery starts, when its inbox file is read (a
     `get` of the task through the specialist is not ranked).
     The new chains ride the result's `guidance` field as pointers only: their texts are NOT placed (owner, 2026-12-07:
-    up to five in-run calls of five cards each would keep about 25 card texts in front of the model). A card the run has
-    not placed is pointed by its When line and path (`render_in_run_pointers`, `IN_RUN_POINTED_LINE`), for the model to
-    `view` when the When line fits; a card the run placed earlier keeps the owner's anchor. The delegated-result event
+    up to five in-run calls of five cards each would keep about 25 card texts in front of the model). Each card is one
+    line, `relevance: N of M — When: <when> — <path>` (`render_in_run_pointers`, `IN_RUN_POINTED_LINE`, no chain
+    phrase), for the model to `view` when the When line fits; a card the run placed earlier gets the same line. The delegated-result event
     card is still placed. The hooks of one tool batch run concurrently and under the turn clock (past it the results go
     back unguided); a chain is pointed once per run. A test fails an intent that does not declare its nature.
   **Relevance.** Every ranked pointer carries `relevance: N of M` (`moment_pointer.relevance_labels`): N is its card's
@@ -1038,8 +1038,7 @@ under it (no per-project switch). Off, every pilot object is `None` and every pa
   the section only when it is there and says the conversation after the fold is newer; a generation that opens with the
   turns the fold kept (`kept_lead`) gets another sentence, since its history starts before the fold's state.
   **The picks header.** `RANKED_PICKS_HEADER` (`moment_pointer.py`) stands once above the run-start pointer lines, and
-  `IN_RUN_PICKS_HEADER` above the in-run ones (followed by `IN_RUN_POINTED_SENTENCE` only when a When-line pointer is
-  among them), after the fixed event pointers (which no model picked), only when a chain was kept: the ranking model
+  `IN_RUN_PICKS_HEADER` (two short sentences, the owner's words) above the in-run ones, after the fixed event pointers (which no model picked), only when a chain was kept: the ranking model
   may miss, so the leading model uses only entries whose When line fits the turn. **The pointer line** depends on the mode:
   `POINTER_LINE` in ranked mode (it says to apply the instructions "where their When line fits this situation"), `SELECTOR_POINTER_LINE` when the
   knob is off (the old tree has no When line; unchanged text). The delegate tool's `guidance` sentence says the entries
