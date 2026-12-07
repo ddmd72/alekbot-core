@@ -494,5 +494,13 @@ class ProjectSessionOvertaken(RuntimeError):
 
 class PlaybookError(ValueError):
     """The playbook tree cannot be used (a missing `index.md`, a child its folder's index does not list, a path deeper
-    than the tree allows, a file that is not Markdown or not UTF-8, a symlink, an event pointer that names no entry).
-    Raised at startup, naming the path at fault: a broken tree never runs."""
+    than the tree allows, a file that is not Markdown or not UTF-8, a symlink, an event pointer that names no entry; for
+    the moment playbook, `domain/moment_playbook.py`, a name outside the moment grammar, a file outside a registered
+    table, a repeated file name or a malformed `When:` line). Raised at startup, naming the path at fault: a broken tree
+    never runs."""
+
+
+class RankingUnavailable(Exception):
+    """The ranking engine could not judge this request (`ports/ranker_port.py`): transport, quota, an answer that fails
+    `domain/ranking.check_result`, a request over the engine's own limits. Never a partial result: the service catches
+    it and falls back to the other engine."""

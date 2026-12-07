@@ -1,0 +1,88 @@
+"""The moment playbook loader (`domain/moment_playbook.py`): tables as top folders, subfolders without meaning, unique
+file names, the `When:` form, and every refusal naming the path at fault."""
+import re
+
+import pytest
+
+from src.domain.exceptions import PlaybookError
+from src.domain.moment_name import MomentName, Restriction, RestrictionKind
+from src.domain.moment_playbook import MOMENT_TABLES, Moment, load_moment_playbook
+from src.domain.ranking import Decision
+
+
+def _text(when: str = "a step of the goal was reported", body: str = "Mark the step done.\n") -> str:
+    return f"When: {when}\n\n{body}"
+
+
+def test_moments_is_the_one_registered_table_and_grades_each():
+    assert dict(MOMENT_TABLES) == {"moments": Decision.GRADE_EACH}
+
+
+def test_a_playbook_loads_by_table_in_path_order_through_subfolders():
+    playbook = load_moment_playbook({
+        "moments/step-reported_not-for_area.md": _text(),
+        "moments/goal/new-work_for_goal.md": _text("new work came up", "Place it under the goal.\n\nThen ask."),
+        "moments/a/b/item-entered_by_owner-message.md": _text("an item was entered  "),
+    })
+    assert playbook.tables["moments"] == (
+        Moment(table="moments", path="playbook/moments/a/b/item-entered_by_owner-message.md",
+               name=MomentName("item-entered", input=Restriction(RestrictionKind.ONLY, frozenset({"owner-message"}))),
+               when="an item was entered", text="Mark the step done.\n"),
+        Moment(table="moments", path="playbook/moments/goal/new-work_for_goal.md",
+               name=MomentName("new-work", mode=Restriction(RestrictionKind.ONLY, frozenset(
+                   {"goal-dispatcher", "goal-engineer", "goal-shaping", "goal-mapping"}))),
+               when="new work came up", text="Place it under the goal.\n\nThen ask."),
+        Moment(table="moments", path="playbook/moments/step-reported_not-for_area.md",
+               name=MomentName("step-reported", mode=Restriction(RestrictionKind.NOT, frozenset(
+                   {"area-standard", "area-topic"}))),
+               when="a step of the goal was reported", text="Mark the step done.\n"),
+    )
+    assert [m.tag for m in playbook.tables["moments"]] == [
+        "item-entered_by_owner-message", "new-work_for_goal", "step-reported_not-for_area"]
+
+
+def test_an_empty_playbook_has_every_registered_table_empty():
+    assert dict(load_moment_playbook({}).tables) == {"moments": ()}
+
+
+def test_overlapping_moments_are_allowed():
+    playbook = load_moment_playbook({
+        "moments/step-reported_not-for_area.md": _text(),
+        "moments/step-reported_by_web-search_for_goal-shaping.md": _text(),
+    })
+    assert len(playbook.tables["moments"]) == 2
+
+
+@pytest.mark.parametrize("files, path, reason", [
+    ({"step-reported.md": _text()}, "step-reported.md", "never at the root"),
+    ({"tone/step-reported.md": _text()}, "tone/step-reported.md", "'tone' is not a registered table (moments)"),
+    ({"moments/index.md": _text()}, "moments/index.md", "an index.md is generated"),
+    ({"moments/goal/index.md": _text()}, "moments/goal/index.md", "an index.md is generated"),
+    ({"index.md": _text()}, "index.md", "an index.md is generated"),
+    ({"moments/step-reported.txt": _text()}, "moments/step-reported.txt", "a moment is a .md file"),
+    ({"moments/step-reported_for_area-or-goal.md": _text()}, "moments/step-reported_for_area-or-goal.md",
+     "moment name 'step-reported_for_area-or-goal.md'"),
+    ({"moments/a/step-reported.md": _text(), "moments/b/step-reported.md": _text()},
+     "moments/b/step-reported.md", "the file name is already used by moments/a/step-reported.md"),
+])
+def test_a_file_outside_the_layout_is_refused(files, path, reason):
+    with pytest.raises(PlaybookError, match=re.escape(f"{path}: ")) as refused:
+        load_moment_playbook(files)
+    assert reason in str(refused.value)
+
+
+@pytest.mark.parametrize("text", [
+    "When: \n\nbody",                       # an empty When line
+    "When:x\n\nbody",                       # no space after the colon
+    "when: something\n\nbody",              # the word is capitalised
+    "something\n\nbody",                    # no When line
+    "When: something\nbody",                # no blank line
+    "When: something\n \nbody",             # the blank line holds a space
+    "When: something\n\n",                  # no text
+    "When: something\n\n  \n",              # only whitespace
+    "When: something",                      # nothing after the line
+    "\nWhen: something\n\nbody",            # the When line is not first
+])
+def test_a_file_not_in_the_when_form_is_refused(text):
+    with pytest.raises(PlaybookError, match=re.escape("moments/step-reported.md: a moment file starts with")):
+        load_moment_playbook({"moments/step-reported.md": text})

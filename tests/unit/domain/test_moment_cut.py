@@ -1,0 +1,140 @@
+"""The cut (`domain/moment_cut.py`): per dimension (absent / only / not, a type shorthand), ordering, key uniqueness,
+the contour's mode-type check, the chain phrase and the chain as a ranking item."""
+import pytest
+
+from src.domain.moment_cut import Chain, Contour, chain_item, chain_phrase, cut, mode_allows
+from src.domain.moment_playbook import MomentPlaybook, load_moment_playbook
+from src.domain.moment_vocabulary import ContourType
+from src.domain.ranking import RankingItem
+
+HOUSEHOLD = Contour(path=("Household",), type=ContourType.AREA, mode="area-standard")
+SHED = Contour(path=("Household", "Garden shed"), type=ContourType.GOAL, mode="goal-dispatcher")
+PLAN = Contour(path=("Garden plan 2026/27",), type=ContourType.GOAL, mode="goal-shaping")
+CONTOURS = (HOUSEHOLD, SHED, PLAN)
+
+
+def _playbook(*file_names: str) -> MomentPlaybook:
+    return load_moment_playbook({f"moments/{n}": f"When: {n} applies\n\nText of {n}." for n in file_names})
+
+
+def _hits(playbook: MomentPlaybook, input_value: str) -> list[tuple[str, str]]:
+    return [(c.contour.path[-1], c.moment.tag) for c in cut(playbook, "moments", CONTOURS, input_value)]
+
+
+class TestCut:
+    @pytest.mark.parametrize("file_name, input_value, contours", [
+        ("step-reported.md", "web-search", ["Household", "Garden shed", "Garden plan 2026/27"]),
+        ("step-reported_by_web-search.md", "web-search", ["Household", "Garden shed", "Garden plan 2026/27"]),
+        ("step-reported_by_web-search.md", "file-read", []),
+        ("step-reported_not-by_web-search.md", "web-search", []),
+        ("step-reported_not-by_web-search.md", "owner-message", ["Household", "Garden shed", "Garden plan 2026/27"]),
+        ("step-reported_for_goal-shaping.md", "owner-message", ["Garden plan 2026/27"]),
+        ("step-reported_not-for_goal-shaping.md", "owner-message", ["Household", "Garden shed"]),
+        ("step-reported_for_goal.md", "owner-message", ["Garden shed", "Garden plan 2026/27"]),
+        ("step-reported_not-for_area.md", "owner-message", ["Garden shed", "Garden plan 2026/27"]),
+        ("step-reported_for_area.md", "owner-message", ["Household"]),
+        ("step-reported_by_worker-result_for_goal-dispatcher-or-area-standard.md", "worker-result",
+         ["Household", "Garden shed"]),
+        ("step-reported_by_worker-result_for_goal-dispatcher-or-area-standard.md", "specialist-answer", []),
+    ])
+    def test_each_dimension_cuts_on_its_own(self, file_name, input_value, contours):
+        assert [path for path, _ in _hits(_playbook(file_name), input_value)] == contours
+
+    def test_chains_come_in_contour_order_then_moment_path_order_with_unique_stable_keys(self):
+        playbook = _playbook("step-reported_not-for_area.md", "item-entered.md", "new-work_for_area.md")
+        chains = cut(playbook, "moments", CONTOURS, "owner-message")
+        assert [(c.contour, c.moment.tag, c.key) for c in chains] == [
+            (HOUSEHOLD, "item-entered", "c0:item-entered"),
+            (HOUSEHOLD, "new-work_for_area", "c0:new-work_for_area"),
+            (SHED, "item-entered", "c1:item-entered"),
+            (SHED, "step-reported_not-for_area", "c1:step-reported_not-for_area"),
+            (PLAN, "item-entered", "c2:item-entered"),
+            (PLAN, "step-reported_not-for_area", "c2:step-reported_not-for_area"),
+        ]
+        assert cut(playbook, "moments", CONTOURS, "owner-message") == chains
+
+    def test_two_contours_with_the_same_path_and_mode_get_different_keys(self):
+        chains = cut(_playbook("item-entered.md"), "moments", (SHED, SHED), "owner-message")
+        assert [c.key for c in chains] == ["c0:item-entered", "c1:item-entered"]
+
+    def test_an_empty_table_or_no_contour_gives_no_chain(self):
+        assert cut(_playbook(), "moments", CONTOURS, "web-search") == ()
+        assert cut(_playbook("item-entered.md"), "moments", (), "web-search") == ()
+
+    def test_an_unknown_input_is_refused(self):
+        with pytest.raises(ValueError, match="'rumour' is not an input"):
+            cut(_playbook("item-entered.md"), "moments", CONTOURS, "rumour")
+
+
+class TestModeAllows:
+    @pytest.mark.parametrize("file_name, contour, allowed", [
+        # A contour without a mode: its type is its value, named by a list that holds every mode of the type.
+        ("m.md", Contour(("Garden shed",), ContourType.GOAL), True),
+        ("m_for_goal.md", Contour(("Garden shed",), ContourType.GOAL), True),
+        ("m_for_goal-shaping.md", Contour(("Garden shed",), ContourType.GOAL), False),
+        ("m_for_area.md", Contour(("Garden shed",), ContourType.GOAL), False),
+        ("m_for_goal-or-area-topic.md", Contour(("Garden shed",), ContourType.GOAL), True),
+        ("m_not-for_area.md", Contour(("Garden shed",), ContourType.GOAL), True),
+        ("m_not-for_goal.md", Contour(("Garden shed",), ContourType.GOAL), False),
+        ("m_not-for_goal-shaping.md", Contour(("Garden shed",), ContourType.GOAL), True),
+        ("m_not-for_goal-dispatcher-or-area.md", Contour(("Garden shed",), ContourType.GOAL), True),
+        ("m_for_area.md", Contour(("Household",), ContourType.AREA), True),
+        ("m_not-for_area-topic.md", Contour(("Household",), ContourType.AREA), True),
+        ("m_not-for_goal-shaping-or-area.md", Contour(("Household",), ContourType.AREA), False),
+        # A contour with a mode: the restriction must allow that mode.
+        ("m_for_goal-shaping.md", PLAN, True),
+        ("m_for_goal-shaping.md", SHED, False),
+        ("m_not-for_goal-shaping.md", SHED, True),
+        ("m_not-for_goal-shaping.md", PLAN, False),
+        ("m.md", HOUSEHOLD, True),
+    ])
+    def test_mode_allows(self, file_name, contour, allowed):
+        [moment] = _playbook(file_name).tables["moments"]
+        assert mode_allows(moment.name.mode, contour) is allowed
+
+    def test_the_cut_applies_the_rule_to_a_contour_without_a_mode(self):
+        shed = Contour(("Household", "Garden shed"), ContourType.GOAL)
+        playbook = _playbook("item-entered_for_goal.md", "new-work_for_goal-dispatcher.md", "step-reported.md",
+                             "next-step_not-for_goal-shaping.md", "stall_not-for_goal.md")
+        assert [c.moment.tag for c in cut(playbook, "moments", (shed,), "web-search")] == [
+            "item-entered_for_goal", "next-step_not-for_goal-shaping", "step-reported"]
+
+
+class TestContour:
+    @pytest.mark.parametrize("path, type_, mode, message", [
+        (("Household",), ContourType.AREA, "goal-dispatcher", "'goal-dispatcher' is not of the area type"),
+        (("Garden shed",), ContourType.GOAL, "area-topic", "'area-topic' is not of the goal type"),
+        (("Garden shed",), ContourType.GOAL, "goal", "'goal' is not a mode"),
+        ((), ContourType.GOAL, "goal-dispatcher", "empty path"),
+        ((), ContourType.GOAL, None, "empty path"),
+    ])
+    def test_an_invalid_contour_is_refused(self, path, type_, mode, message):
+        with pytest.raises(ValueError, match=message):
+            Contour(path=path, type=type_, mode=mode)
+
+
+class TestChainPhrase:
+    @pytest.mark.parametrize("contour, input_value, phrase", [
+        (SHED, "web-search", "Household → Garden shed (goal, dispatcher) · web search result · step reported"),
+        (HOUSEHOLD, "owner-message", "Household (area, standard) · owner message · step reported"),
+        (PLAN, "file-read", "Garden plan 2026/27 (goal, shaping) · file read in the turn · step reported"),
+        (Contour(("Household", "Garden shed"), ContourType.GOAL), "web-search",
+         "Household → Garden shed (goal) · web search result · step reported"),
+        (Contour(("Household",), ContourType.AREA), "owner-message", "Household (area) · owner message · step reported"),
+    ])
+    def test_the_phrase_names_the_contour_the_input_and_the_moment(self, contour, input_value, phrase):
+        moment = _playbook("step-reported.md").tables["moments"][0]
+        assert chain_phrase(Chain(contour=contour, moment=moment, key="k"), input_value) == phrase
+
+    def test_a_moment_part_with_or_reads_as_words(self):
+        moment = _playbook("spawn-or-absorb-goal_for_goal.md").tables["moments"][0]
+        assert chain_phrase(Chain(SHED, moment, "k"), "worker-result") == (
+            "Household → Garden shed (goal, dispatcher) · outside worker's result · spawn or absorb goal")
+
+    def test_chain_item_carries_the_key_the_phrase_and_the_when_line(self):
+        [chain] = cut(_playbook("step-reported_for_goal-dispatcher.md"), "moments", CONTOURS, "specialist-answer")
+        assert chain_item(chain, "specialist-answer") == RankingItem(
+            key="c1:step-reported_for_goal-dispatcher",
+            name="Household → Garden shed (goal, dispatcher) · specialist's answer · step reported",
+            fits_when="step-reported_for_goal-dispatcher.md applies",
+        )
