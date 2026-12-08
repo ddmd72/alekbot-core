@@ -39,6 +39,7 @@ def _agent(*, workspace_enabled=True, active=()):
     port.list_active_notes.return_value = list(active)
     port.create_note.return_value = _note()
     port.update_note.return_value = _note()
+    port.get_note.return_value = _note()
     port.delete_note.return_value = True
     execution_context = MagicMock(spec=AgentExecutionContext)
     execution_context.provider = AsyncMock()
@@ -65,19 +66,11 @@ def _message(query="make the morning reminder follow the briefing file", **field
 
 
 def _tools(*calls):
-    resp = MagicMock(spec=LLMResponse)
-    resp.tool_calls = [ToolCall(name=name, args=dict(args)) for name, args in calls]
-    resp.text = ""
-    resp.raw_content = None
-    return resp
+    return LLMResponse(text="", tool_calls=[ToolCall(name=name, args=dict(args)) for name, args in calls])
 
 
 def _text(text="Done."):
-    resp = MagicMock(spec=LLMResponse)
-    resp.tool_calls = []
-    resp.text = text
-    resp.raw_content = None
-    return resp
+    return LLMResponse(text=text, tool_calls=[])
 
 
 def _user_text(agent, index=0):
@@ -122,7 +115,8 @@ class TestBinding:
 
         async def llm(request, turn=0):
             await asyncio.sleep(0)
-            return _text() if not request.tools else _tools(UPDATE)
+            # One update per execution, then the closing text once its tool turn is in the history.
+            return _tools(UPDATE) if len(request.messages) == 1 else _text()
 
         agent._call_llm = llm
         bound, plain = await asyncio.gather(agent.execute(_message(workspace_file=FILE)),

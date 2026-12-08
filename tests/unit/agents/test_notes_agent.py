@@ -52,6 +52,7 @@ def _make_note(note_id: str = _NOTE_ID, text: str = "Remind about dentist") -> A
 def _make_agent():
     port = AsyncMock(spec=AgentNotePort)
     port.list_active_notes.return_value = []
+    port.get_note.return_value = _make_note()
 
     # Real evaluator, not a stub: the agent's create/update paths validate and snap
     # against it, and a mock would let a broken rule through the assertions.
@@ -90,19 +91,11 @@ def _make_message(query: str = "create a reminder", intent: str = Intent.MANAGE_
 
 
 def _tool_response(tool_name: str, tool_args: dict) -> LLMResponse:
-    resp = MagicMock(spec=LLMResponse)
-    resp.tool_calls = [ToolCall(name=tool_name, args=tool_args, id="tc-1")]
-    resp.text = ""
-    resp.raw_content = None
-    return resp
+    return LLMResponse(text="", tool_calls=[ToolCall(name=tool_name, args=tool_args, id="tc-1")])
 
 
 def _no_tool_response() -> LLMResponse:
-    resp = MagicMock(spec=LLMResponse)
-    resp.tool_calls = []
-    resp.text = "I'm not sure what to do."
-    resp.raw_content = None
-    return resp
+    return LLMResponse(text="I'm not sure what to do.", tool_calls=[])
 
 
 # =============================================================================
@@ -145,9 +138,9 @@ class TestCreateSelfReminder:
         agent, port = _make_agent()
         port.create_note.return_value = _make_note()
 
-        with patch.object(agent, "_call_llm", return_value=_tool_response(
+        with patch.object(agent, "_call_llm", side_effect=[_tool_response(
             "create_self_reminder", {"text": "Remind about dentist", "due": "2026-03-10T09:00:00+00:00"}
-        )):
+        ), _no_tool_response()]):
             response = await agent.execute(_make_message("remind me about dentist tomorrow at 9am"))
 
         assert response.status == AgentStatus.SUCCESS
@@ -157,9 +150,9 @@ class TestCreateSelfReminder:
         agent, port = _make_agent()
         port.create_note.return_value = _make_note(text="Prague hotel booked")
 
-        with patch.object(agent, "_call_llm", return_value=_tool_response(
+        with patch.object(agent, "_call_llm", side_effect=[_tool_response(
             "create_self_reminder", {"text": "Prague hotel booked", "due": "2026-03-10T09:00:00+00:00"}
-        )):
+        ), _no_tool_response()]):
             await agent.execute(_make_message())
 
         call_arg: NoteCreate = port.create_note.call_args[0][0]
@@ -170,9 +163,9 @@ class TestCreateSelfReminder:
         agent, port = _make_agent()
         port.create_note.return_value = _make_note()
 
-        with patch.object(agent, "_call_llm", return_value=_tool_response(
+        with patch.object(agent, "_call_llm", side_effect=[_tool_response(
             "create_self_reminder", {"text": "Note text", "due": "2026-03-10T09:00:00+00:00"}
-        )):
+        ), _no_tool_response()]):
             response = await agent.execute(_make_message())
 
         assert response.status == AgentStatus.SUCCESS
@@ -183,12 +176,12 @@ class TestCreateSelfReminder:
         agent, port = _make_agent()
         port.create_note.return_value = _make_note()
 
-        with patch.object(agent, "_call_llm", return_value=_tool_response(
+        with patch.object(agent, "_call_llm", side_effect=[_tool_response(
             "create_self_reminder", {
                 "text": "Track flight", "due": "2026-03-10T09:00:00+00:00",
                 "recurrence": "FREQ=MINUTELY;INTERVAL=10",
             }
-        )):
+        ), _no_tool_response()]):
             await agent.execute(_make_message())
 
         call_arg: NoteCreate = port.create_note.call_args[0][0]
@@ -204,9 +197,9 @@ class TestCreateSelfReminder:
     async def test_create_missing_due_returns_failure(self):
         agent, port = _make_agent()
 
-        with patch.object(agent, "_call_llm", return_value=_tool_response(
+        with patch.object(agent, "_call_llm", side_effect=[_tool_response(
             "create_self_reminder", {"text": "Remind about dentist"}  # no due
-        )):
+        ), _no_tool_response()]):
             response = await agent.execute(_make_message())
 
         assert response.status == AgentStatus.FAILED
@@ -224,9 +217,9 @@ class TestUpdateSelfReminder:
         agent, port = _make_agent()
         port.update_note.return_value = _make_note(text="Updated text")
 
-        with patch.object(agent, "_call_llm", return_value=_tool_response(
+        with patch.object(agent, "_call_llm", side_effect=[_tool_response(
             "update_self_reminder", {"note_id": _NOTE_ID, "text": "Updated text"}
-        )):
+        ), _no_tool_response()]):
             response = await agent.execute(_make_message(f"update reminder {_NOTE_ID}"))
 
         assert response.status == AgentStatus.SUCCESS
@@ -236,9 +229,9 @@ class TestUpdateSelfReminder:
         agent, port = _make_agent()
         port.update_note.return_value = _make_note()
 
-        with patch.object(agent, "_call_llm", return_value=_tool_response(
+        with patch.object(agent, "_call_llm", side_effect=[_tool_response(
             "update_self_reminder", {"note_id": _NOTE_ID, "text": "New text"}
-        )):
+        ), _no_tool_response()]):
             await agent.execute(_make_message())
 
         call_arg: NoteUpdate = port.update_note.call_args[0][0]
@@ -250,9 +243,9 @@ class TestUpdateSelfReminder:
         agent, port = _make_agent()
         port.update_note.return_value = _make_note()
 
-        with patch.object(agent, "_call_llm", return_value=_tool_response(
+        with patch.object(agent, "_call_llm", side_effect=[_tool_response(
             "update_self_reminder", {"note_id": 1741525822123, "text": "Fixed"}
-        )):
+        ), _no_tool_response()]):
             await agent.execute(_make_message())
 
         call_arg: NoteUpdate = port.update_note.call_args[0][0]
@@ -271,9 +264,9 @@ class TestDeleteSelfReminder:
         agent, port = _make_agent()
         port.delete_note.return_value = True
 
-        with patch.object(agent, "_call_llm", return_value=_tool_response(
+        with patch.object(agent, "_call_llm", side_effect=[_tool_response(
             "delete_self_reminder", {"note_id": _NOTE_ID}
-        )):
+        ), _no_tool_response()]):
             response = await agent.execute(_make_message(f"delete reminder {_NOTE_ID}"))
 
         assert response.status == AgentStatus.SUCCESS
@@ -283,9 +276,9 @@ class TestDeleteSelfReminder:
         agent, port = _make_agent()
         port.delete_note.return_value = True
 
-        with patch.object(agent, "_call_llm", return_value=_tool_response(
+        with patch.object(agent, "_call_llm", side_effect=[_tool_response(
             "delete_self_reminder", {"note_id": 1741525822123}
-        )):
+        ), _no_tool_response()]):
             await agent.execute(_make_message())
 
         call_kwargs = port.delete_note.call_args.kwargs
@@ -296,9 +289,9 @@ class TestDeleteSelfReminder:
         agent, port = _make_agent()
         port.delete_note.return_value = False
 
-        with patch.object(agent, "_call_llm", return_value=_tool_response(
+        with patch.object(agent, "_call_llm", side_effect=[_tool_response(
             "delete_self_reminder", {"note_id": "nonexistent"}
-        )):
+        ), _no_tool_response()]):
             response = await agent.execute(_make_message())
 
         assert response.status == AgentStatus.FAILED
@@ -315,7 +308,7 @@ class TestNoToolCall:
         """LLM returning text without tool calls is valid — error messages, clarifications."""
         agent, _ = _make_agent()
 
-        with patch.object(agent, "_call_llm", return_value=_no_tool_response()):
+        with patch.object(agent, "_call_llm", side_effect=[_no_tool_response()]):
             response = await agent.execute(_make_message("do something unclear"))
 
         assert response.status == AgentStatus.SUCCESS
@@ -547,10 +540,10 @@ class TestCreateSoftThresholdAlert:
         # Return exactly _NOTES_SOFT_THRESHOLD notes so len(active) >= threshold
         port.list_active_notes.return_value = [_make_note(note_id=str(i)) for i in range(_NOTES_SOFT_THRESHOLD)]
 
-        with patch.object(agent, "_call_llm", return_value=_tool_response(
+        with patch.object(agent, "_call_llm", side_effect=[_tool_response(
             "create_self_reminder",
             {"text": "Remind about dentist", "instruction": "Call dentist", "due": "2026-03-10T09:00:00+00:00"},
-        )):
+        ), _no_tool_response()]):
             response = await agent.execute(_make_message("remind me about dentist"))
 
         assert response.status == AgentStatus.SUCCESS
@@ -632,6 +625,7 @@ class TestNotify:
 def _agent_with_notify():
     port = AsyncMock(spec=AgentNotePort)
     port.list_active_notes.return_value = []
+    port.get_note.return_value = _make_note()
     execution_context = MagicMock(spec=AgentExecutionContext)
     execution_context.provider = AsyncMock()
     execution_context.model_name = "test-model"
