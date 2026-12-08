@@ -319,8 +319,9 @@ runner is `ProjectFoldTask`; its module docstring is the authoritative flow. In 
    a timeout asks Cloud Tasks for another delivery (503). So code writes every strict line (`render_items`, before the
    merge): an item given as `fields` gets its line in the template's field order (`-` for an empty one), a decision's
    `basis` given as `{turn, quote}` becomes the owner's own words from that turn (`project_quote_span.closest_span`,
-   below), each decision added gets its `[decision]` log line `<id> <decision>` unless the model's log names the id,
-   and a log entry may be `{date, tag, text}`, rendered in the template's line format. An item's text still loses a
+   below; the quote is only a pointer, so a quote across the owner's line breaks parses with its whitespace collapsed,
+   and only an empty one is a shape error), each decision added gets its `[decision]` log line `<id> <decision>`
+   unless the model's log names the id, and a log entry may be `{date, tag, text}`, rendered in the template's line format. An item's text still loses a
    leading copy of its own id. The delivery is one `project_fold.delivery` span, ERROR when it ends `failed`; the log
    names the failed checks by code only.
 5. The checked output is stored as the pending fold (`save_pending_fold`, first fold of a generation wins; on a closed
