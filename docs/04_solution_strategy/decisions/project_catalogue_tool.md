@@ -28,7 +28,8 @@ words and never hand-writes a strict format; code builds it.
   quarantined ids counted, `next_free_id`), the dates (today in the owner's zone), the starting status, a review item's
   box, due and lapses (the fold's own add), a review's date, a mistake's date and times seen, and a catalogue record's
   provenance from the run's origin (owner for his turn and `ask_alek` / `send_to_chat`, `worker`, `reminder`, `email`,
-  else the origin's name). Every write runs the fold's edit code (`apply_record_edit`) and ends with
+  else the origin's name); the catalogue tool's optional boolean `member_word` (a real `true` only) makes it `member`
+  instead, on an add and on an update, for a record resting on another channel member's word. Every write runs the fold's edit code (`apply_record_edit`) and ends with
   `check_written_lines`; the result echoes the line with its id.
 - **What code refuses.** An add whose name or alias equals a live record's (the comparison of `record_names`) writes
   nothing and returns that record; so do a catalogue add whose `ref` a live record holds and a review item recorded
@@ -36,7 +37,7 @@ words and never hand-writes a strict format; code builds it.
   `merged`, a value outside a field's kind, a field the kind does not have, and a `workspace:` ref naming no file of the
   project's folder (the fold's `MATERIAL_REF_MISSING` check, now at write time) are refused with the reason. A value's
   ` · ` and line breaks are normalised. An update changes only the fields given; aliases merge without repeats or the
-  canonical name; provenance never changes; a mistake seen again is reopened (its prevention did not hold, and only
+  canonical name; provenance changes only when `member_word` is true; a mistake seen again is reopened (its prevention did not hold, and only
   open mistakes show as recurring).
 - **Workspace.** A run that declares a record tool has `create`, `str_replace` and `insert` on that tool's registries
   refused (`reason="registry"`) with a pointer to the tool. Which tools a run declares is its generation's prefix's
@@ -66,8 +67,9 @@ words and never hand-writes a strict format; code builds it.
 
 ## Consequences
 
-- Provenance is taken from the run, not from whose words the record rests on: a link a member posted, written on the
-  owner's turn, is stamped `owner`. Open with the owner; the tool's text says only that code notes which run wrote it.
+- Provenance is taken from the run, except that the model can flag a member's word (`member_word`): a link a member
+  posted, written on the owner's turn, is stamped `owner` unless the model flags it. The flag is the model's judgement,
+  so a missed flag leaves `owner`. The `learning` tool has no such flag.
 
 - A new review item's due date is the add day; the fold resets a record new since the previous fold to the fold day
   (`_own_code_fields`), with a `REGISTRY_CODE_FIELD_RESET` warning when the days differ, as it did for the agent's `-`.

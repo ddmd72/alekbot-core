@@ -77,6 +77,7 @@ def build_catalogue_declaration(registries: Sequence[LedgerFile]) -> Optional[Di
     for name, kinds in own.items():
         props[name] = _string(kind_field_description(name, kinds, field_form(specs[name])))
     props["status"] = _string(CATALOGUE_PARAMS["status"], ["active", "inactive"])
+    props["member_word"] = {"type": "boolean", "description": CATALOGUE_PARAMS["member_word"]}
     return {"name": CATALOGUE_TOOL, "description": CATALOGUE_DESCRIPTION,
             "parameters": {"type": "object", "properties": props, "required": ["kind", "op"]}}
 
