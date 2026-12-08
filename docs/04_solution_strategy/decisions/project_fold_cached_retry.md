@@ -48,6 +48,11 @@ asked for again, up to two times; otherwise there is no retry.
   problems in the untrusted wrapper (a check's detail quotes the answer and the files), then asks for the whole fold
   object again; its text has one opening per fault, so no sentence is false for the fault it reports. On Claude's wire
   the breakpoints stay on the owner messages the first call read; nothing a retry adds is written to the cache.
+- **The fold's own texts never promise a retry.** The `OUTPUT_FORMAT_PROJECT_FOLD` token and the modules' `FOLD.md`
+  say that a failed check writes nothing, that code may ask for the whole answer again but never promises to, and that
+  without it the session waits for the next fold; so the first answer must be the best one. They name no condition:
+  code holds it. A `full_response` holding a JSON value instead of text is a shape fault of the answer (`not_text`),
+  shown back as code read it, never an error of the call (an error would be a 503 and a redelivery).
 - **Failure and alert.** A refusal or exhausted retries fail the call `fold_invalid_output`, the detail naming the
   reason, the first call's cached share, the provider and model, and the last answer's faults by code (never their
   text). The task ends the delivery `failed` (200), as before, and posts one ops alert (`AlertSinkPort`, best effort)
