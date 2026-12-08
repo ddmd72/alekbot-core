@@ -119,6 +119,7 @@ tests/unit/adapters/test_subprocess_content_extractor.py :: skipif :: not sys.pl
 tests/unit/adapters/test_subprocess_extractor_deadline.py :: marker :: timing  # timing: skipped unless RUN_TIMING_TESTS=1: `make test-timing`, CI job `timing` after a merge to main
 tests/unit/adapters/test_tracemalloc_census.py :: marker :: slow  # ci-slow: skipped unless RUN_SLOW_TESTS=1, which `make ci` sets
 tests/unit/agents/test_drive_agent.py :: marker :: timing  # timing: skipped unless RUN_TIMING_TESTS=1: `make test-timing`, CI job `timing` after a merge to main
+tests/unit/agents/test_notes_agent.py :: marker :: slow  # ci-slow: skipped unless RUN_SLOW_TESTS=1, which `make ci` sets
 tests/unit/agents/test_project_fold_agent.py :: marker :: slow  # ci-slow: skipped unless RUN_SLOW_TESTS=1, which `make ci` sets
 tests/unit/agents/test_project_keepalive_agent.py :: marker :: slow  # ci-slow: skipped unless RUN_SLOW_TESTS=1, which `make ci` sets
 tests/unit/agents/test_tasks_agent.py :: marker :: slow  # ci-slow: skipped unless RUN_SLOW_TESTS=1, which `make ci` sets
