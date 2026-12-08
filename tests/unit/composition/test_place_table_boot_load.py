@@ -27,7 +27,7 @@ def table_reads(monkeypatch):
 
 
 def _graph(atlas):
-    return SimpleNamespace(place_atlas=atlas, agent_task_queue=None, billing_agent=AsyncMock(),
+    return SimpleNamespace(place_atlas=atlas, search_ranker=None, agent_task_queue=None, billing_agent=AsyncMock(),
                            logger_agent=AsyncMock(), agent_factory=AsyncMock())
 
 

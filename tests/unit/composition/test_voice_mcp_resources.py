@@ -53,6 +53,7 @@ from tests.support.effective_config import resolving
 MCP_HEADERS = {"Accept": "application/json, text/event-stream"}
 QUERY = "gate remotes"
 FACT = "Garage space 14 behind 12 Oak Street"
+NEED = "Which gate remotes the user has"
 
 
 @pytest.fixture
@@ -159,7 +160,7 @@ class RecordingSearch:
         self.facts = facts
         self.queries: List[str] = []
 
-    async def search_facts(self, queries: List[str], *, path: str) -> PhraseSearchResult:
+    async def search_facts(self, queries: List[str], *, path: str, need: str = "") -> PhraseSearchResult:
         self.queries.extend(queries)
         return PhraseSearchResult(tuple(self.facts), tuple(() for _ in self.facts))
 
@@ -193,7 +194,7 @@ class FactsApp:
 
     async def call(self, token: str) -> httpx.Response:
         body = {"jsonrpc": "2.0", "id": 1, "method": "tools/call",
-                "params": {"name": "get_user_context", "arguments": {"queries": [QUERY]}}}
+                "params": {"name": "get_user_context", "arguments": {"queries": [QUERY], "need": NEED}}}
         transport = httpx.ASGITransport(app=self.app.streamable_http_app(), raise_app_exceptions=False)
         async with httpx.AsyncClient(transport=transport, base_url="https://mcp.example.test") as http:
             async with self.app.session_manager.run():
