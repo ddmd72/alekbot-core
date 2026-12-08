@@ -30,7 +30,8 @@ def test_the_catalogue_tool_names_the_projects_kinds_and_says_which_kinds_use_ea
     props = decl["parameters"]["properties"]
     assert decl["name"] == CATALOGUE_TOOL and decl["description"] == CATALOGUE_DESCRIPTION
     assert props["kind"]["enum"] == ["materials", "suppliers"] and props["op"]["enum"] == ["add", "update"]
-    assert list(props) == ["kind", "op", "id", "name", "aliases", "description", "ref", "use", "contact", "status"]
+    assert list(props) == ["kind", "op", "id", "name", "aliases", "description", "ref", "use", "contact", "status",
+                           "member_word"]
     assert props["ref"]["description"].startswith("materials: where the material is")
     assert props["use"]["description"].startswith("materials, suppliers: what the material is for")
     assert props["contact"]["description"] == "suppliers: the record's contact, one line of text."
@@ -102,3 +103,14 @@ async def test_a_copy_and_its_record_in_one_batch_land_in_the_order_written(worl
     assert not copied.failed and not added.failed, (copied.result_str, added.result_str)
     assert f"MA1 · Roofing felt quote · - · workspace:{FELT_FILE} · " in world.store.live_text(USER, MATERIALS)
     assert set(session.generations) == {FELT_FILE, MATERIALS}
+
+
+def test_the_catalogue_schema_has_member_word_as_an_optional_boolean():
+    decl = build_catalogue_declaration(TEMPLATE.registries())
+    prop = decl["parameters"]["properties"]["member_word"]
+    assert prop["type"] == "boolean" and prop["description"].startswith("true when what you write rests on the word")
+    assert "member_word" not in decl["parameters"]["required"]
+
+
+def test_the_learning_schema_has_no_member_word():
+    assert "member_word" not in build_learning_declaration(TEMPLATE.registries())["parameters"]["properties"]

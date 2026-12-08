@@ -7,7 +7,8 @@ writing it with the workspace tool miscounted fields and gave up. So two local t
 builds the line:
 - `catalogue` writes the catalogues (role `catalogue`): the model gives the thing's name, aliases, description, the
   kind's own fields and, on update, its status; code gives the id, `first_seen` and `last_updated` (today, the owner's
-  day), the starting status and `provenance` (from the run: `provenance_for`);
+  day), the starting status and `provenance` (from the run: `provenance_for`; the model only flags a member's word with
+  `member_word`, and code then records `member`, on an add and on an update);
 - `learning` writes Learning's `review.md` and `mistakes.md`: the model gives the meaning fields (the item and its key
   idea, a mistake's cause, what, why, approach and rule) and, on update, a review's result, a mistake's status or that
   it was seen again; code gives the id, a review item's box, due and lapses (the fold's own add), the review's date, a
@@ -28,6 +29,7 @@ Public interface:
     tool_registries(registries, tool) -> Tuple[LedgerFile, ...]
     kind_of(ledger) -> str                             a registry's kind, its file name without `.md`
     model_fields(ledger) -> Tuple[FieldSpec, ...]      the fields the model gives
+    MEMBER_PROVENANCE, MEMBER_WORD_PARAM               the provenance of, and the catalogue tool's flag for, a member's word
     provenance_for(origin) -> str
     write_record(template, ledger, text, log_text, args, *, today, provenance, live_paths) -> RecordOutcome
     drop_records_of(text, ledger, path) -> Tuple[str, List[str]]
@@ -85,6 +87,8 @@ SEEN_AGAIN_PARAM = "seen_again"
 MISTAKE_OPEN = "open"   # the mistakes role's required status word (`project_template._ROLE_CHOICES`)
 
 OWNER_PROVENANCE = "owner"
+MEMBER_PROVENANCE = "member"                           # another channel member's word, when the model says so
+MEMBER_WORD_PARAM = "member_word"
 CHAT_ORIGIN = "chat"                                   # the owner's own interactive turn (`ConversationHandler`)
 EMAIL_REVIEW_ORIGIN = "background:daily_email_review"  # `notify`'s origin of the daily email review's run
 _NAMED_ORIGINS: Mapping[str, str] = {
@@ -109,7 +113,7 @@ _REQUIRED_ON_ADD: Mapping[RegistryRole, Tuple[str, str]] = {
     RegistryRole.REVIEW: (ITEM_FIELD, texts.REASON_ITEM_MISSING),
     RegistryRole.MISTAKES: (WHAT_FIELD, texts.REASON_WHAT_MISSING),
 }
-_RESERVED_PARAMS = frozenset({KIND_PARAM, OP_PARAM, ID_PARAM})
+_RESERVED_PARAMS = frozenset({KIND_PARAM, OP_PARAM, ID_PARAM, MEMBER_WORD_PARAM})
 
 
 @dataclass(frozen=True)
@@ -234,6 +238,7 @@ class _Request:
     status: Optional[str]
     result: Optional[str]
     seen_again: bool
+    member_word: bool = False
 
 
 def write_record(template: ProjectTemplate, ledger: LedgerFile, text: str, log_text: str, args: Mapping[str, Any], *,
@@ -298,6 +303,7 @@ def _parse(ledger: LedgerFile, args: Mapping[str, Any]) -> _Request:
     result = _choice(ledger, LAST_RESULT, args.get(RESULT_PARAM), name=RESULT_PARAM) \
         if role is RegistryRole.REVIEW else None
     seen_again = role is RegistryRole.MISTAKES and str(args.get(SEEN_AGAIN_PARAM)).strip().lower() == "true"
+    member_word = role is RegistryRole.CATALOGUE and args.get(MEMBER_WORD_PARAM) is True   # a real boolean only
     record_id = clean_value(args.get(ID_PARAM) or "").upper() or None
     if op == ADD:
         if status is not None:
@@ -307,7 +313,7 @@ def _parse(ledger: LedgerFile, args: Mapping[str, Any]) -> _Request:
         if seen_again:
             raise _Refused(texts.REASON_SEEN_AGAIN_ON_ADD)
     return _Request(op=op, record_id=canonical_id(record_id) if record_id else None, fields=fields, aliases=aliases,
-                    status=status, result=result, seen_again=seen_again)
+                    status=status, result=result, seen_again=seen_again, member_word=member_word)
 
 
 def _choice(ledger: LedgerFile, field_name: str, raw: Any, *, name: Optional[str] = None) -> Optional[str]:
@@ -360,7 +366,8 @@ def _add_fields(ledger: LedgerFile, request: _Request, records: Sequence[Registr
         for record in _live(records) if ref else ():
             if (record.fields or {}).get(REF_FIELD, "").strip() == ref:
                 raise _Refused(texts.reason_duplicate_ref(ref, record.record_id, ledger.path, record.line.strip()))
-        fields.update({FIRST_SEEN: today.isoformat(), LAST_UPDATED: today.isoformat(), PROVENANCE: provenance})
+        fields.update({FIRST_SEEN: today.isoformat(), LAST_UPDATED: today.isoformat(),
+                       PROVENANCE: MEMBER_PROVENANCE if request.member_word else provenance})
     elif role is RegistryRole.REVIEW:
         for record in records:
             if record.fields is not None and _key(record.fields.get(ITEM_FIELD, "")) == _key(fields[ITEM_FIELD]):
@@ -404,6 +411,8 @@ def _update_fields(ledger: LedgerFile, request: _Request, records: Sequence[Regi
         raise _Refused(texts.REASON_NOTHING_GIVEN)
     if ledger.role is RegistryRole.CATALOGUE:
         fields[LAST_UPDATED] = today.isoformat()
+        if request.member_word:
+            fields[PROVENANCE] = MEMBER_PROVENANCE
     return record_id, {name: value for name, value in fields.items() if ledger.field(name) is not None}
 
 

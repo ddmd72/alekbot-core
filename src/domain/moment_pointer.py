@@ -31,7 +31,7 @@ Public interface:
     in_run_what(tool, argument) -> str                what the in-run block follows
     card_text(text) -> str                            a served card's text as a hint shows it
     card_when(text) -> str                            a served card's When line
-    part_name(contour, subproject_id) -> str          the plain-title name of a part: the project or a subproject
+    part_name(contour, subproject_id) -> str          the plain-title name of a part: the project or a subproject, no kind
     names_phrase(names) -> str                        `A`, `A and B`, `A, B and C`
     card_parts(path, chains, part_names) -> list      the contour paths a card was ranked for, parent first
     card_names(path, chains, part_names) -> str       their names as one phrase
@@ -45,7 +45,7 @@ from __future__ import annotations
 import re
 from typing import Mapping, Optional, Sequence, Tuple
 
-from .moment_cut import Chain, Contour, contour_kind
+from .moment_cut import Chain, Contour
 from .playbook import WORKER_RESULT_RUN_ORIGIN
 from .run_inputs import InputShape
 
@@ -144,13 +144,12 @@ def card_when(text: str) -> str:
 
 def part_name(contour: Contour, subproject_id: Optional[str]) -> str:
     """The name a card gives a part, by its plain title (the contour's last path part), never by a code alone: `the
-    project Home at 12 Oak Street (area, standard)`; a subproject (`subproject_id` given) `the subproject Garden shed
-    [S1] (goal, dispatcher)`, its id following its title."""
+    project Home at 12 Oak Street`; a subproject (`subproject_id` given) `the subproject Garden shed [S1]`, its id
+    following its title. The kind is not named: the card's text carries what the part is for."""
     title = contour.path[-1]
-    kind = contour_kind(contour)
     if subproject_id is None:
-        return f"the project {title} ({kind})"
-    return f"the subproject {title} [{subproject_id}] ({kind})"
+        return f"the project {title}"
+    return f"the subproject {title} [{subproject_id}]"
 
 
 def names_phrase(names: Sequence[str]) -> str:

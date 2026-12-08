@@ -437,7 +437,7 @@ anything landed, the baseline at the cut): `decisions/project_fold_data_safety.m
   `project_registries_source`, frozen per generation with the prefix). The model gives meaning; code builds the line
   (`project_catalogue_write.write_record`: the next free id as the fold counts it, `project_fold_inputs.next_free_id`;
   today's dates in the owner's zone; the starting status; a review item's box, due and lapses and a review's date; a
-  mistake's date and times seen; a catalogue record's provenance from the run's origin, `provenance_for`), applies it
+  mistake's date and times seen; a catalogue record's provenance from the run's origin, `provenance_for`, or `member` when the catalogue tool's `member_word` is true), applies it
   with the fold's own edit code (`project_registry.apply_record_edit`) and ends with `check_written_lines`. An add whose
   name or alias equals a live record's (`record_names`), a catalogue add whose `ref` a live record holds, or a review
   item already recorded, writes nothing and returns that record; a mistake seen again is reopened; a `workspace:` ref
