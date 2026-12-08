@@ -38,7 +38,7 @@ _TOOL_DESCRIPTION = (
     "them, places, plans, preferences, past events and decisions. Each stored record is a short English statement "
     "about one matter of the user's life. Every phrase you send is read for the people, places and times it names and "
     "compared by meaning with the records' statements; the records that match best come back with their dates, the "
-    "first phrase's matches first.\n"
+    "records that answer your need first.\n"
     "\n"
     "Call it whenever personal context could change the content or tone of your answer, including when you are not "
     "sure it is relevant. Skip it only for questions with no personal side at all. An empty result means nothing is "
@@ -64,7 +64,8 @@ _TOOL_DESCRIPTION = (
 NEED_FIELD_TEXT = (
     "The user's question or the task this search serves, in one sentence, in the user's own words where you have them. "
     "The queries find candidate facts; this sentence decides their order, so the facts that answer it come first and "
-    "the facts on its subject follow."
+    "the facts on its subject follow. Cover every subject your queries search for. Make it self-contained: the ranking "
+    "does not see your conversation, so name what 'it', 'he' or 'there' stands for."
 )
 
 # The two rejections: nothing usable was sent.
