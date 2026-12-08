@@ -58,7 +58,7 @@ AREA: Dict[str, Any] = {
     "sections": [
         {"heading": "Topics", "class": "itemised", "id_prefix": "T", "max_items": 40, "fields": ["topic", "note"]},
         {"heading": "Recurring checks", "class": "itemised", "id_prefix": "RC", "max_items": 20,
-         "fields": ["what", "cadence:cadence", "last_done:date"]},
+         "fields": ["what", "cadence:cadence!", "last_done:date"]},
         {"heading": "Ideas", "class": "itemised", "id_prefix": "ID", "max_items": 3},
         {"heading": "Spawned goals", "class": "itemised", "id_prefix": "SG", "max_items": 20},
         {"heading": "Agenda", "class": "itemised", "id_prefix": "AG", "max_items": 5,

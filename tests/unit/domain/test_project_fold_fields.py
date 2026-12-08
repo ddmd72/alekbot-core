@@ -48,6 +48,14 @@ class TestFieldsAreRendered:
         assert result.ok, result.violations
         assert "MS1 - · 2026-11-20 · open" in result.state_text.splitlines()
 
+    def test_a_milestone_the_owner_set_no_date_for_folds_with_the_empty_mark(self):
+        # The Goal skill tells the model to write `-` when the owner set no target date; the template's own fields
+        # (`target:date`, no `!`) are the only word on whether a field may be empty, and code adds none.
+        result = _apply([{"op": "add", "id": "MS2", "fields": {"milestone": "Milestone two", "target": "-",
+                                                               "status": "open"}}])
+        assert result.ok, result.violations
+        assert "MS2 Milestone two · - · open" in result.state_text.splitlines()
+
     def test_a_field_the_section_does_not_have_fails_the_item(self):
         result = _apply([{"op": "update", "id": "MS1", "fields": {"milestone": "M", "owner": "x"}}])
         [failure] = [v for v in result.violations if v.check is FoldCheck.ITEM_FIELDS_INVALID]
