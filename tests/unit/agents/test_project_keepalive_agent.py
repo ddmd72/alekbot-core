@@ -582,3 +582,24 @@ class TestNativeTurnsOnGpt62:
         assert ping_wire["input"][-1]["role"] == "user"
         assert ping_wire["input"][-1]["content"][-1]["text"].endswith(OWN[0])
         assert not any(i.get("type") or i.get("role") == "assistant" for i in ping_wire["input"][1:])
+
+    async def test_a_failure_to_build_the_native_items_stores_the_turn_as_text_and_the_run_still_answers(
+            self, monkeypatch, caplog):
+        class _Failing(_NativeModel):
+            async def native_items(self, run, model_name):
+                raise RuntimeError("the record could not be built")
+
+        world = World(monkeypatch, "openai")
+        world.model = self.SOL
+        await world.create()
+        llm = _Failing([self._tool_call(1), self._answer(1, "Answer 1.")])
+        with caplog.at_level("WARNING"):
+            _, native = await self._turn(world, 1, OWN[0], PARTS[0], llm=llm)   # asserts the run answered
+
+        assert native is None
+        session = await world.sessions.load_session(USER, SLUG)
+        assert session is not None and [t.native for t in session.turns] == [None]
+        assert session.turns[0].answer == "Answer 1." and "Tool call: lookup_note" in session.turns[0].prompt_text
+        [stored] = world.store._db.collection(f"eval_projects/{USER}:{SLUG}/turns").docs.values()
+        assert "native" not in stored and "native" not in json.loads(stored["payload"])
+        assert len([r for r in caplog.records if "native items not built" in r.getMessage()]) == 1
