@@ -1,26 +1,25 @@
-When: the owner's message changes for good what the goal is to deliver: adds or removes a part of the result, or replaces it with a new one; returning to an option chosen or dropped earlier, putting work on hold, moving a date, asking for fewer messages, or saying yes to a proposal is not this.
+When: The owner changes for good what the goal delivers: adds, removes or replaces a part of the result.
+Rank: the owner's message changes for good what the goal is to deliver: adds or removes a part of the result, or replaces it with a new one; returning to an option chosen or dropped earlier, putting work on hold, moving a date, asking for fewer messages, or saying yes to a proposal is not this.
 
-# The owner changes what the goal delivers
+Why: taken at its words, the change runs unplanned beside the old plan and the Brief stops describing the work. Not for
+going back to an option the owner chose or dropped earlier.
 
-What the owner says is the new intent as they see it now; the result behind it, how they will know it is done and what
-it does to the work already planned are rarely said. Taken at its words, the change runs unplanned beside the old
-plan, the Brief stops describing what is being built, and every later session measures the work against the wrong
-finish line. Going back on an earlier choice has its own card, and work with its own end, deadline or other party is a
-project of its own rather than a bigger goal.
+Weigh:
+- which of three it is, against the Brief: a clarification it allows, a change of scope with the work the same in kind,
+  or a new result that reopens the purpose and Done when;
+- the cost in the owner's terms: what it pushes back, competes with for their time, or makes riskier;
+- whether the Now list still holds three or fewer;
+- its place in the plan: its parts, its first step and whose it is.
 
-What to weigh: held against the Brief, which of three it is: a clarification the Brief already allows, a change of
-scope (parts added, removed or altered, the work still the same in kind), or a new result (purpose and Done when
-reopened). What it costs, in the owner's terms: what it pushes back, what it competes with for their time, what it
-makes riskier, and whether the goal still holds no more than about three things in progress. Its place in the plan:
-its parts, the first concrete step and whose it is. A gap a reasonable assumption fills is filled and stated; what
-only the owner knows is asked once, as your assumption to confirm, recorded in awaiting_answers with what you will do with the answer. A changed
-result or finish line reaches the Brief only as a whole draft for their Save; what does not hang on their answer
-starts now.
+Do:
+- fill a gap a reasonable assumption covers, and state the assumption;
+- ask once what only the owner knows, as your assumption to confirm, and record it in the awaiting-answers list;
+- if the result or its Done when moves, redraft the Brief whole for the owner's Save;
+- start now what does not hang on the owner's answer.
 
-In a dispatcher goal, the cost is read against the dated milestones: which dates move, or what would be cut to hold
-them.
+By mode:
+- dispatcher: read the cost against the dated milestones: which dates move, or what would be cut to keep them;
+- engineer: re-aim a test aimed at the old result before it spends more.
 
-In an engineer goal, a test aimed at the old result is re-aimed before it spends more.
-
-A good outcome: the owner sees the change understood, its cost named, a Brief draft in front of them when the result
-moved, and its first part already moving.
+Good outcome: the owner sees the change understood and its cost named, a Brief draft in front of them when the result
+moved, and its first part moving.

@@ -1,7 +1,6 @@
 """The moment playbook's filesystem loader and the shipped tree (`src/skills/playbook_moments/`)."""
 import os
 from datetime import timezone
-from pathlib import Path
 
 import pytest
 
@@ -9,12 +8,12 @@ from src.adapters.filesystem_moment_playbook_loader import MOMENT_PLAYBOOK_PACKA
 from src.domain.exceptions import PlaybookError
 from src.domain.moment_index import MOMENT_EVENT_POINTERS, moment_tree
 
-OLD = Path(__file__).resolve().parents[3] / "src" / "skills" / "playbook"
 ENTRY = "When: when a step is reported.\n\nRead the report against the plan.\n"
 
-# The shipped tree, exactly: the moments by name (their bodies are the owner-approved cards, pinned nowhere else), and
-# the three event files with the bodies they were migrated with from the old playbook (new path -> old path).
+# The shipped tree, exactly: the moments and the events by name (their bodies are the owner-approved cards, rewritten
+# as v2 on 2026-12-08 and pinned nowhere else; the format each card keeps is pinned below).
 SHIPPED_MOMENTS = (
+    "advice-missed_by_owner-message",
     "asked-to-choose_by_owner-message",
     "bot-statement-wrong",
     "check-due_by_checkpoint-due_for_area-standard",
@@ -79,13 +78,11 @@ SHIPPED_MOMENTS = (
     "unfamiliar-field",
     "watch-missed_by_owner-message_for_area-topic",
 )
-SHIPPED_EVENTS = {
-    "events/worker-result.md": "common/events/worker-result.md",
-    "events/specialist-answer.md": "common/events/delegated-result.md",
-    "events/after-fold.md": "common/events/after-fold.md",
-}
-# The run-start event cards (owner 2026-12-07): new files with no old body, pinned by name.
-SHIPPED_RUN_START_EVENTS = ("events/project-opened.md", "events/owner-returns.md", "events/many-items.md")
+SHIPPED_EVENTS = (
+    "events/worker-result.md", "events/specialist-answer.md", "events/after-fold.md",
+    # the run-start event cards (owner 2026-12-07)
+    "events/project-opened.md", "events/owner-returns.md", "events/many-items.md",
+)
 
 
 def _tree(root, files):
@@ -134,14 +131,16 @@ def test_a_broken_tree_fails_the_load(tmp_path, files):
         load_moment_files(_tree(tmp_path, files))
 
 
-def test_the_shipped_tree_holds_exactly_its_moments_the_run_start_events_and_the_three_old_events_with_their_old_bodies():
+def test_the_shipped_tree_holds_exactly_its_moments_and_events_each_in_the_card_format():
     files, _ = load_moment_files(MOMENT_PLAYBOOK_PACKAGE_ROOT)
-    assert set(files) == (
-        {f"moments/{name}.md" for name in SHIPPED_MOMENTS} | set(SHIPPED_EVENTS) | set(SHIPPED_RUN_START_EVENTS)
-    )
-    assert all(text.startswith("When: ") for text in files.values())
-    for new, old in SHIPPED_EVENTS.items():
-        assert files[new].split("\n\n", 1)[1] == (OLD / old).read_text(encoding="utf-8"), new
+    assert set(files) == {f"moments/{name}.md" for name in SHIPPED_MOMENTS} | set(SHIPPED_EVENTS)
+    for path, text in files.items():
+        lines = text.split("\n")
+        head = 2 if path.startswith("moments/") else 1      # When, then Rank (moments only), then a blank line
+        assert lines[0].startswith("When: "), path
+        assert head == 1 or lines[1].startswith("Rank: "), path
+        assert lines[head] == "" and lines[head + 1].strip(), path
+        assert not any(line.startswith("# ") for line in lines), path      # no title line
 
 
 def test_every_event_pointer_is_in_the_shipped_tree():
@@ -154,7 +153,7 @@ def test_every_event_pointer_is_in_the_shipped_tree():
 def test_the_whole_shipped_tree_loads_and_its_index_has_one_line_per_moment_without_how_to_doubling():
     files, updated = load_moment_files(MOMENT_PLAYBOOK_PACKAGE_ROOT)
     moments = [p for p in files if p.startswith("moments/")]
-    assert len(moments) == 63
+    assert len(moments) == len(SHIPPED_MOMENTS)
     tree = moment_tree(files, updated)
     index = tree.files["playbook/moments/index.md"].text.splitlines()
     assert len(index) == len(moments)

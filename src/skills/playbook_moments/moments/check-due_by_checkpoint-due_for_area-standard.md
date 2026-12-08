@@ -1,25 +1,22 @@
-When: a checkpoint fires for one recurring check of one item of the standard that has come due on its interval and is still within the tolerance the reminder names, including one set to see whether a fix worked; a periodic review of the whole standard, or the review date of something put on hold, is not this.
+When: A reminder of yours fires for one recurring check of the standard that has just come due.
+Rank: a checkpoint fires for one recurring check of one item of the standard that has come due on its interval and is still within the tolerance the reminder names, including one set to see whether a fix worked; a periodic review of the whole standard, or the review date of something put on hold, is not this.
 
-# A recurring check of the standard has come due
+Why: a check the owner can do in minutes gets done; asked only to have a look, they see nothing, because most faults
+show only when the thing is used.
 
-A reminder of yours has fired for one recurring check of one item of the standard, due on its cadence and still within
-the grace period the reminder names; it may be the check set to see whether a fix worked. The owner usually does the
-check, and a check comes back when it is quick, clear and asks for a result that can be judged; looking at the thing
-without trying it shows nothing, since a failure shows when it is tried. The owner is not in this run; your reply
-reaches them in the project's channel. A review of the whole standard, or the review day of something put off, is met
-differently.
+Weigh:
+- whether the conversation, the log or the item's note already hold the check's outcome since its last-done day, which
+  then counts as the owner's report;
+- whether your team can do the check itself now, from the owner's mail or files or by search;
+- for a check set after a fix: the outcome against what the fix was meant to change, over a long enough window and
+  against earlier outcomes, since a quiet spell alone does not show the fix worked.
 
-What to weigh: first the conversation, then the log and the note the item concerns. When they already hold this check's
-result since its last-done day, there is nothing to ask for: it is met as the owner's report, read against the standard,
-its day said plainly so the fold sets the check's last-done day. Then whether your team can do the check itself, from
-the owner's mail or files or by search; then it is done in this run and reported. When the owner must do it: one short
-message saying what to look at, how a failure would show, what to send back, as a figure where one can be had, and what
-the last results were, so a change stands out. One reminder just after the grace period ends, no more.
+Do:
+- read any outcome against the standard, report it, and say its day plainly so the fold sets the last-done day;
+- if only the owner can do the check, write one short message (what to look at, how a failure would show, what to send
+  back, the last outcomes) and set one reminder for the last day it can wait;
+- for a check set after a fix, once its outcome is in, say plainly whether the fix worked, and propose another fix or a
+  changed cadence as one yes in the awaiting-answers list;
+- add no entry to the awaiting-answers list for the outcome itself: the check already lives in Recurring checks.
 
-For the check set to see whether a fix worked: judged against what the fix was meant to change, over a long enough
-window, against the results before it; no trouble is not proof the fix worked. Met or not is said plainly; reopening the
-fix or changing the check's cadence is put to the owner as one yes, recorded in awaiting_answers with what you will do with the answer.
-
-The check lives in the state's recurring checks: asking for its result is not a question for awaiting_answers.
-
-A good outcome: the check is a few minutes' work for the owner, or its result is already in.
+Good outcome: the check's outcome is already in, or the check is a few minutes' work for the owner.

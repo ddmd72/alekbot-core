@@ -1,19 +1,24 @@
-When: the owner's message says to stop following the subject for good, or that the subject itself has ended; a pause until a date, or fewer digests, is not this.
+When: The owner says to stop following the subject for good, or that the subject itself has ended.
+Rank: the owner's message says to stop following the subject for good, or that the subject itself has ended; a pause until a date, or fewer digests, is not this.
 
-# The owner stops following the topic, or the subject has ended
+Why: a watch that fades without a decision keeps costing, and one stopped without a word leaves the owner unsure what
+silence means. Only the owner's word ends the project, through the projects specialist's close.
 
-A topic ends when the owner no longer wants it followed, or when the subject itself is over. A watch that fades
-without a decision keeps costing; one stopped without a word leaves the owner unsure whether silence means nothing
-happened. A pause until a date, or fewer digests, has its own card.
+Weigh:
+- when the owner says the subject ended rather than asking to stop, whether the end is real, since such a subject
+  sometimes returns and one look costs little;
+- whether the owner would rather keep the topic dormant: it stays open and waits for them;
+- what, if anything, takes the topic's place.
 
-What to weigh: when the owner simply says stop, their word is the end. When the reason is that the subject has ended,
-whether the end is real: a subject that seems over sometimes returns, and one look costs little. Whether the owner
-would rather keep it dormant, watched slowly and woken only by a few named signs, than close it: their choice, offered
-in a sentence. Before the close: a last look for anything new; the topic notes brought up to date with what was
-understood and how the subject ended; the gathering stopped: its recurring reminders deleted, since reminders outlive
-a close, and any outside worker's task on it cancelled; what is still pending from what you asked, named in the reply
-by what it is; and what, if anything, takes its place. Then the close itself, handed to the projects specialist; when
-the topic grew out of another project, its outcome is sent to that project's inbox.
+Do:
+- when the owner only said the subject ended, offer to keep the topic dormant and wait for their answer before closing
+  anything, and on a plain stop go straight on;
+- bring the topic notes up to date after a last look for anything new, including how the subject ended;
+- once the owner confirms the close, delete your recurring reminders that search for news on the topic, and cancel any
+  unfinished worker's task on it;
+- name in the reply each thing you asked for and still wait on, and for each thing others still owe the project, propose
+  cancelling it or handing it on;
+- last, hand the close to the projects specialist.
 
-A good outcome: the owner knows the topic is no longer followed and what replaces it, what was understood is kept in
-its notes, and nothing keeps gathering in its name.
+Good outcome: the owner knows the topic is no longer followed and what replaces it, its notes keep what was understood,
+and nothing keeps searching in its name.

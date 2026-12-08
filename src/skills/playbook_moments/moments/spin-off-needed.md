@@ -1,21 +1,22 @@
-When: the input brings work that no part of the project in the PROJECT TREE holds, with its own end result, deadline or other party and run differently from the part it arrives in (a one-off job in an ongoing area, a dispute or procedure inside a goal, an open question inside a dated plan); work a listed part holds, a yes to a proposal, or reworking or re-splitting a draft of yours is not this.
+When: New work arrives with its own end and its own deadline or other party, which neither this project nor another project of the owner's that you know of holds.
+Rank: the input brings new work with an end of its own that no part in the PROJECT TREE delivers, keeps or follows, and its own deadline or other party (a one-off job inside ongoing upkeep, a separate dispute or procedure); a question, search or step toward what a listed part is for, however dated and whoever it involves, a yes to a proposal, or reworking or re-splitting a draft of yours is not this.
 
-# Work that needs a project of its own
+Why: carried inside this project, such work is led the wrong way: a one-off job inside upkeep never gets a plan, and a
+procedure with its own clock disrupts a goal's dates.
 
-Something has arrived that neither this project nor any other project of the owner's holds, with its own end, its own
-deadline or its own other party. Carried inside this project, it is led the wrong way: a one-off job pulled into upkeep
-never gets a plan, a procedure with its own clock takes a goal's dates hostage, an open exploration inside dated work
-never closes. Work that fits this project as it stands, more or less of the same work, or a request to rework a draft of
-yours is met differently.
+Weigh:
+- why this project, as it is led, does not fit it: its end, its deadline or its other party;
+- the kind of work: a goal with a result to reach, an area to keep, or a topic to follow, and for a goal, whether its
+  result and its method are clear.
 
-What to weigh: what the new work is, and why this project's way of leading does not fit it: its end, its deadline, its
-other party. What kind of project it needs: a goal with a result to reach, an area to keep, or a topic to follow; and
-for a goal, whether its result and its way are already clear. A proposal as your pick: its kind, what makes it done or
-what it keeps, its first step, and what this project would hand over to it. The owner opens it from the main chat, where
-the projects specialist proposes it with a button, only in the owner's own chat turn, and in any other run it is named for their next message; once it exists, what belongs there is sent to its inbox and taken up
-in its own channel, and this project keeps a line saying where the work went, said back so that it is kept. Anything
-urgent in the new work, a deadline running or harm under way, is handled in this turn without waiting for the new
-project to exist.
+Do:
+- propose it as your pick: its kind, what makes it done or what it keeps, its first step, and what this project hands
+  over;
+- point the owner to the main chat to open it, where the projects specialist proposes it with a button;
+- record in the awaiting-answers list what is to go to its inbox once it exists;
+- say back where the work is going, so the fold logs it;
+- handle anything urgent in the new work in this turn, a deadline running or harm under way, without waiting for the new
+  project.
 
-A good outcome: the owner sees why this work needs its own project and what that project would be, knows how to open it,
+Good outcome: the owner sees why this work needs its own project and what that project would be, knows how to open it,
 and nothing urgent waited on the setup.

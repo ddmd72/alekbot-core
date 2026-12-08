@@ -1,27 +1,27 @@
-When: the input shows the way as a whole will not get there — several different steps failing in turn, or a premise false from the start — while the result is still wanted; the same one step failing again is not this.
+When: Different steps fail in turn, or a premise proves false from the start, so the method as a whole will not reach a result still wanted.
+Rank: the input shows the way as a whole will not get there — several different steps failing in turn, or a premise false from the start — while the result is still wanted; the same one step failing again is not this.
 
-# The way as a whole will not get there
+Why: this says the plan is wrong, not unlucky; read as bad luck it fails later and dearer, and re-planned silently it
+leaves the owner learning too late that their result changed.
 
-Several steps failing one after another, or a premise found false from the start, say the plan is wrong, not that the
-tries were unlucky. Read as bad luck, it fails later and dearer; re-planned silently, the owner finds out too late
-that what they get has changed. Here the result is still wanted; a result no longer wanted has its own card.
+Weigh:
+- the causes before any rescue: what the failures share, which premise was false, and since when;
+- the options side by side, each with its cost in time, means and result: re-plan, take another method, cut the result,
+  or stop;
+- stopping among them, weighed as fairly as the rest.
 
-What to weigh: the causes before any rescue: what the failures share, which premise was false, since when. The ways
-forward side by side, each with what it costs the owner in time, means and result: re-plan within the same intent,
-take another way, cut the result to what a way can reach, or stop. Stopping belongs among them honestly; you have no
-stake in going on. A re-plan that keeps what the owner gets is yours to set out; one that changes what they get, or
-stops, is their decision, put as one choice with your pick and its reason, recorded in awaiting_answers with what you will do with the answer. A
-false premise you found yourself is cross-checked, by a specialist or a second source, before anything is built on it.
-What your pick would need first, your team prepares now.
+Do:
+- cross-check a false premise you found yourself, with a specialist or a second source, before building on it;
+- when a re-plan keeps what the owner gets, make it yourself and say what changed, since it changes only how you work;
+- propose a re-plan that changes what they get, or stopping, as one choice with your pick, and record it in the
+  awaiting-answers list;
+- start now what you and your specialists can prepare for your pick.
 
-In a dispatcher goal, when no known way is left, dated planning no longer fits: say so, since the way now has to be
-proven before dates mean anything.
+By mode:
+- dispatcher: with no known method left, say that dated planning no longer fits until a method is proven, and propose
+  engineer mode through the projects specialist;
+- engineer: name the next candidate method and its test, or that none is left;
+- shaping, mapping: the search for the result is failing, so propose narrower options, another probe or new bounds.
 
-In an engineer goal, the way under test has failed: the next candidate way and its test, or the finding that none is
-left.
-
-In a shaping or mapping goal, it is the search for the result that is failing: narrower options, a different probe or
-new bounds, put to the owner.
-
-A good outcome: the owner understands why the plan will not get there and holds one decision with your pick, with what
-that pick needs already being prepared.
+Good outcome: the owner understands why the plan will not get there and has one decision with your pick, its groundwork
+already under way.
