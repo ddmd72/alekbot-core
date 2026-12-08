@@ -90,3 +90,18 @@ async def test_a_success_without_a_result_stays_no_result():
     await rig.delegate()
 
     assert rig.results_of("delegate_to_specialist") == ["No result"]
+
+
+async def test_the_delegation_carries_the_runs_whole_context_and_call_chain():
+    """The engine forwards the run's context: the cycle guard sees notes in the chain, async delivery its session."""
+    rig = await _rig(_delegation("compute"), text("done"))
+    rig.compute.always(_compute_answers("42"))
+
+    await rig.coordinator.handle_delegation(
+        intent="manage_self_reminders", query="manage the reminder",
+        context={"user_id": USER, "account_id": "a1", "session_id": f"{USER}:C1", "origin_channel_id": "C1"})
+
+    [received] = rig.compute.received
+    assert received.context["_call_chain"] == ["notes_agent", "compute_agent"]
+    assert (received.context["session_id"], received.context["origin_channel_id"]) == (f"{USER}:C1", "C1")
+    assert rig.finished()

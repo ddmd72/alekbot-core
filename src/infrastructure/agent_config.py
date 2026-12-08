@@ -495,7 +495,7 @@ class NotesAgentConfig:
     max_tokens: int = 4096        # Reasoning models eat budget before output; CRUD tool args
                                   # (text + instruction + due + recurrence) need headroom or
                                   # OpenAI truncates JSON mid-string → JSONDecodeError → args={}
-    max_turns: int = 3            # delegation → compute → CRUD
+    max_turns: int = 5            # delegation → CRUD → a retry after a tool error → the closing text, one spare
     timeout_ms: int = 30_000      # Multi-turn with chain delegation
 
 

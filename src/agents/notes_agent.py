@@ -6,8 +6,16 @@ Specialist executor for proactive self-reminders — deferred instructions that 
 automatically via Cloud Scheduler, regardless of user activity.
 
 Single intent: manage_self_reminders.
-Receives a natural language query from the orchestrator, selects the right tool via
-one LLM call, executes CRUD directly against AgentNotePort, and returns a brief status.
+Receives a natural language query from the orchestrator and runs its own DelegationEngine loop: the three tools below
+are local tools served against AgentNotePort, and `delegate_to_specialist` reaches the compute specialists the profile
+leaves on. After a write the loop goes on with the same request (same tools, so the provider's cached prefix holds and
+a tool error can be fixed in the same run); it ends when the model answers with text, or at the turn cap.
+
+The answer to the orchestrator is composed by code from the record of the run's writes (`_Record`): one line per
+write in call order (created / updated / deleted with label, id, local fire time, schedule in words, workspace file
+and project; an update's changes old → new; a failed write's error), then the model's closing text under its own label
+(only what code cannot know), then a line when the run was cut. A run with any stored write answers success and lists
+its failures too; a run that stored nothing fails when a write failed or when nothing answered.
 
 Tools:
   create_self_reminder  — text (label) + instruction (execution context) + due + optional recurrence
@@ -39,14 +47,15 @@ then the name and the schedule line — shown only, nothing to confirm.
 from __future__ import annotations
 
 import time
+from dataclasses import dataclass
 from datetime import datetime, timezone
 from typing import TYPE_CHECKING, Any, Dict, List, Optional, Tuple
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from ..agents.base_agent import BaseAgent
-from ..domain.agent import AgentConfig, AgentIntent, AgentMessage, AgentResponse, AgentStatus
+from ..domain.agent import AgentConfig, AgentIntent, AgentMessage, AgentResponse
 from ..domain.agent_note import (
-    ABOUT_PROJECT_FIELD, NoteCreate, NoteUpdate, about_project_flag, reminder_project_slug,
+    ABOUT_PROJECT_FIELD, AgentNote, NoteCreate, NoteUpdate, about_project_flag, reminder_project_slug,
 )
 from ..domain.exceptions import WorkspaceRefused
 from ..domain.literal_notice import LiteralNotice, render_literal_notice
@@ -64,8 +73,9 @@ from ..domain.workspace import (
 )
 from ..infrastructure.agent_config import NOTES as NOTES_CFG
 from ..infrastructure.agent_manifest import Intent, NOTES as NOTES_DESCRIPTOR
+from ..infrastructure.delegation_engine import DelegationEngine, DelegationResult, LocalToolHandler, ToolResult
 from ..ports.agent_note_port import AgentNotePort
-from ..ports.llm_port import AgentExecutionContext, LLMRequest, Message, MessagePart
+from ..ports.llm_port import AgentExecutionContext, LLMRequest, LLMResponse, Message, MessagePart, ToolCall
 from ..ports.prompt_builder_port import PromptBuilderPort
 from ..ports.recurrence_port import RecurrencePort
 from ..utils.logger import logger
@@ -266,6 +276,7 @@ def _bad_complexity(tool: str, value: Any) -> Optional[Dict[str, str]]:
 
 
 _BINDABLE = ("create_self_reminder", "update_self_reminder")
+_WRITE_TOOLS = (*_BINDABLE, "delete_self_reminder")   # every tool of _TOOL_DECLARATIONS: all are local
 
 
 def _origin_channel(context: Dict[str, Any]) -> Optional[Tuple[str, str]]:
@@ -280,10 +291,64 @@ def _origin_channel(context: Dict[str, Any]) -> Optional[Tuple[str, str]]:
 
 class _BindGuard:
     """A local of one `_run`, never instance state: NotesAgent is a per-user singleton and two channels can run it
-    at the same time (AGENT_WORKSPACE_RFC §8.3, B3)."""
+    at the same time (AGENT_WORKSPACE_RFC §8.3, B3). `refuse_batch`: the model's current batch holds several
+    create/update calls while the field is still unbound, so every call of that batch is refused before any runs (set
+    by the run's model-call wrapper, which sees the whole batch before the engine dispatches it)."""
 
     def __init__(self) -> None:
         self.applied = False
+        self.refuse_batch = False
+
+
+# The answer to the orchestrator (composed by code, never by the model). Plain specialist text: a cut line is a
+# `Tool note:`, like every code-written statement a tool result carries.
+ANSWER_RESULTS_HEAD = "What the notes specialist's tools did, in order:"
+ANSWER_NOTE_HEAD = "The notes specialist's note:"
+ANSWER_CUT = "Tool note: the notes specialist was cut off before it finished; the lines above are what ran."
+ANSWER_CUT_BEFORE_ANY_WRITE = "Tool note: the notes specialist was cut off before it changed any reminder."
+ANSWER_EMPTY = "Tool note: the notes specialist did nothing and said nothing."
+
+
+@dataclass
+class _Entry:
+    """One write of the run, filled by the tool that ran it. `action`: created / updated / deleted, `failed` with
+    `error`, or None when nothing was written and nothing failed (a change refused in a project's workroom: its
+    `Tool note:` reaches the orchestrator through `_ProjectRun.summary`)."""
+    tool: str
+    action: Optional[str] = None
+    note_id: str = ""
+    note: Optional[AgentNote] = None      # as stored after a create or an update
+    before: Optional[AgentNote] = None    # as read before an update or a delete (None: not found)
+    error: str = ""
+    active: int = 0                       # a create at or above the soft cap: the active count after it
+
+    def done(self, action: str, *, note_id: str, note: Optional[AgentNote] = None,
+             before: Optional[AgentNote] = None, active: int = 0) -> None:
+        self.action, self.note_id, self.note, self.before, self.active = action, note_id, note, before, active
+
+    def fail(self, error: str) -> None:
+        self.action, self.error = "failed", error
+
+
+class _Record:
+    """The writes of one `_run`, in call order (a local, never instance state). An entry is opened in the synchronous
+    start of its tool's handler, so the order is the model's call order even when one batch runs in parallel."""
+
+    def __init__(self) -> None:
+        self.entries: List[_Entry] = []
+
+    def open(self, tool: str) -> _Entry:
+        entry = _Entry(tool=tool)
+        self.entries.append(entry)
+        return entry
+
+    @property
+    def stored(self) -> int:
+        return sum(1 for e in self.entries if e.action in ("created", "updated", "deleted"))
+
+    @property
+    def failed(self) -> int:
+        return sum(1 for e in self.entries if e.action == "failed")
 
 
 class _ProjectRun:
@@ -328,7 +393,7 @@ class _ProjectRun:
 class NotesAgent(BaseAgent):
     """
     Specialist for self-reminders — deferred instructions that fire proactively.
-    One LLM call to parse natural language → CRUD via AgentNotePort.
+    A DelegationEngine loop over the local write tools → CRUD via AgentNotePort; the answer is composed by code.
     """
 
     _descriptor = NOTES_DESCRIPTOR
@@ -472,113 +537,154 @@ class NotesAgent(BaseAgent):
                     lines.append(f"    workspace file: workspace:{n.workspace_file}")
             system_prompt += "\n\nactive_reminders {\n" + "\n".join(lines) + "\n}"
 
-        # Build tool declarations: CRUD tools + delegation tool (if coordinator available)
+        # The three write tools are local; the delegate tool, when the profile leaves an intent on, goes through the
+        # engine's dispatch to the coordinator.
         tools = list(_TOOL_DECLARATIONS)
+        offered: List[Dict[str, Any]] = []
         if self.coordinator:
             available = await self.coordinator.available_intents_for(self._descriptor, user_id)
             if available:
                 tools.append(self._build_delegate_tool_declaration(available))
+                offered = list(available)
 
         user_text = query or "(no instruction)"
         if binding is not None:
             # Code tells the LLM what will happen (B3); a matching sentence is in the instruction descriptions.
             user_text += "\n\n" + binding_system_line(binding)
-        messages = [Message(role="user", parts=[MessagePart(text=user_text)])]
+        base = LLMRequest(
+            model_name=self.model_name,
+            system_instruction=system_prompt,
+            messages=[Message(role="user", parts=[MessagePart(text=user_text)])],
+            tools=tools,
+            max_tokens=self.MAX_TOKENS,
+        )
         guard = _BindGuard()
-        binding_refused = False
+        record = _Record()
 
-        for turn in range(self.MAX_TURNS):
-            request = LLMRequest(
-                model_name=self.model_name,
-                system_instruction=system_prompt,
-                messages=messages,
-                tools=tools,
-                max_tokens=self.MAX_TOKENS,
-            )
-            response = await self._call_llm(request, turn=turn)
-
-            # Text response (no tool calls) — LLM is returning an error or summary
-            if not response.tool_calls:
-                text = response.text or ""
-                if text:
-                    return {"summary": project.summary(self._binding_note(text, binding, guard))}
-                return {"error": "LLM did not select a tool or provide a response."}
-
+        async def call_llm(request: LLMRequest, turn: int = 0) -> LLMResponse:
+            response = await self._call_llm(request, turn)
             bindable = [tc for tc in response.tool_calls if tc.name in _BINDABLE]
-            if binding is not None and not guard.applied and len(bindable) > 1:
-                # B3: the field belongs to one reminder. Refuse every call of this response before any runs.
-                refused = [(tc, str({"error": BINDING_ONE_REMINDER})) for tc in response.tool_calls]
-                messages.extend(self._build_tool_turn(response, refused))
-                binding_refused = True
-                continue
+            # B3: the field belongs to one reminder; a batch with several create/update calls is refused whole.
+            guard.refuse_batch = binding is not None and not guard.applied and len(bindable) > 1
+            return response
 
-            # Process ALL tool calls in this response
-            has_delegation = False
-            crud_results = []
+        handlers = {name: self._write_handler(name, user_id, account_id, binding, guard, project, record)
+                    for name in _WRITE_TOOLS}
+        # The whole incoming context: it carries the delegation call chain (a cycle through notes would otherwise be
+        # invisible to the coordinator's guard) and the session / origin channel that async delivery routes on.
+        engine_context = {**(context or {}), "user_id": user_id, "account_id": account_id}
+        outcome: Optional[DelegationResult] = None
+        try:
+            outcome = await DelegationEngine(self.coordinator).execute(
+                call_llm=call_llm, base_request=base, context=engine_context, max_turns=self.MAX_TURNS,
+                calling_agent_id=self.agent_id, local_tools=handlers, allow_delegation=bool(offered),
+                offered_intents=frozenset(item["name"] for item in offered))
+        except Exception as exc:
+            if not record.stored:
+                raise          # nothing was stored: the run fails as any agent's does
+            # A stored write must reach the orchestrator: answer from the record.
+            logger.warning("⚠️ [NotesAgent] user=%s loop ended with %s after %s write(s); answering from the record",
+                           user_id[:8], type(exc).__name__, record.stored)
+        cut = outcome is None or outcome.failed
+        note = (outcome.text or "").strip() if outcome is not None else ""
+        answer = project.summary(self._binding_note(self._compose(record, note, cut=cut), binding, guard))
+        logger.info("[NotesAgent] user=%s writes=%s failed=%s cut=%s", user_id[:8], record.stored, record.failed, cut)
+        # Success: anything stored; or nothing failed and something answered (the model's text, a project refusal).
+        if record.stored or (not record.failed and (note or project.notes)):
+            return {"summary": answer}
+        return {"error": answer if answer.strip() else ANSWER_EMPTY}
 
-            # Execute all tool calls, collect results
-            tool_results = []
-            for tc in response.tool_calls:
-                if tc.name == "delegate_to_specialist":
-                    has_delegation = True
-                    args = tc.args or {}
-                    intent = args.get("intent", "")
-                    delegate_query = args.get("query", "")
-                    self._on_delegation(intent, delegate_query)
-                    # Forward the whole incoming context, not just the two ids: it
-                    # carries the delegation call chain (a cycle through notes would
-                    # otherwise be invisible to the coordinator's guard) as well as
-                    # session_id / origin_channel_id that async delivery routes on.
-                    delegate_response = await self.coordinator.handle_delegation(
-                        intent=intent,
-                        query=delegate_query,
-                        context={
-                            **(context or {}),
-                            "user_id": user_id,
-                            "account_id": account_id,
-                        },
-                        calling_agent_id=self.agent_id,
-                    )
-                    if delegate_response.status != AgentStatus.SUCCESS and delegate_response.error:
-                        result_text = f"Tool error: {delegate_response.error}"
-                    else:
-                        result_text = str(delegate_response.result) if delegate_response.result else "No result"
-                    tool_results.append((tc, result_text))
-                else:
-                    bind_now = binding if (binding is not None and tc.name in _BINDABLE and not guard.applied) else None
-                    if bind_now is not None:
-                        guard.applied = True
-                    result = await self._execute_tool(
-                        tc.name, tc.args or {}, user_id, account_id, binding=bind_now, project=project,
-                    )
-                    crud_results.append(result)
-                    tool_results.append((tc, str(result)))
+    def _write_handler(self, name: str, user_id: str, account_id: str, binding: Optional[ReminderField],
+                       guard: _BindGuard, project: _ProjectRun, record: _Record) -> LocalToolHandler:
+        """The local handler of one write tool. The tool result the model reads is the dict `_execute_tool` returns,
+        as before; the write itself goes into `record`. Everything up to the first await runs in call order (the
+        record's order, the binding guard)."""
 
-            # Append formatted tool turn to message history
-            messages.extend(self._build_tool_turn(response, tool_results))
+        async def handle(call: ToolCall) -> ToolResult:
+            entry = record.open(name)
+            bind_now: Optional[ReminderField] = None
+            if guard.refuse_batch:
+                result: Dict[str, Any] = {"error": BINDING_ONE_REMINDER}
+            else:
+                if binding is not None and name in _BINDABLE and not guard.applied:
+                    bind_now, guard.applied = binding, True
+                try:
+                    result = await self._execute_tool(name, call.args or {}, user_id, account_id, binding=bind_now,
+                                                      project=project, entry=entry)
+                except Exception as exc:
+                    # A store refusal (the hard cap, a note deleted meanwhile): the model reads it and may fix it.
+                    logger.warning("⚠️ [NotesAgent] %s raised %s: %s", name, type(exc).__name__, exc)
+                    result = {"error": f"{name}: {exc}"}
+            if "error" in result:
+                entry.fail(str(result["error"]))
+                if bind_now is not None:
+                    guard.applied = False     # the field still waits for the one reminder a retry writes
+            return ToolResult(name=name, result_str=str(result), failed="error" in result)
 
-            if crud_results:
-                # Feed results back to LLM for a text summary (no tools — force text response)
-                summary_request = LLMRequest(
-                    model_name=self.model_name,
-                    system_instruction=system_prompt,
-                    messages=messages,
-                    max_tokens=self.MAX_TOKENS,
-                )
-                summary_response = await self._call_llm(summary_request, turn=turn + 1)
-                summary = summary_response.text or "Operation completed."
-                # Check for errors in any CRUD result
-                errors = [r.get("error") for r in crud_results if isinstance(r, dict) and r.get("error")]
-                if errors:
-                    return {"error": "; ".join(errors)}
-                return {"summary": project.summary(self._binding_note(summary, binding, guard))}
+        return handle
 
-            if has_delegation:
-                continue  # next turn — LLM will use delegation results
+    def _compose(self, record: _Record, note: str, *, cut: bool) -> str:
+        """Every write in call order, the model's note, and the cut line."""
+        lines = [self._receipt_line(e) for e in record.entries if e.action is not None]
+        blocks: List[str] = []
+        if lines:
+            blocks.append("\n".join([ANSWER_RESULTS_HEAD, *lines]))
+        if note:
+            blocks.append(f"{ANSWER_NOTE_HEAD}\n{note}")
+        if cut:
+            blocks.append(ANSWER_CUT if record.stored else ANSWER_CUT_BEFORE_ANY_WRITE)
+        return "\n\n".join(blocks)
 
-        if binding_refused:
-            return {"error": BINDING_ONE_REMINDER}
-        return {"error": "Max turns exceeded without completing the operation."}
+    def _receipt_line(self, e: _Entry) -> str:
+        """One write as the orchestrator reads it; every value from the store, never from the model's arguments."""
+        if e.action == "failed":
+            return f"- {e.tool} failed: {e.error}"
+        if e.action == "deleted":
+            if e.before is None:
+                return f"- deleted reminder {e.note_id}"
+            return f"- deleted \"{e.before.text}\" (id {e.note_id}), which was due {self._schedule(e.before)}"
+        note = e.note
+        if note is None:     # never: a create and an update always record the stored note
+            return f"- {e.action} reminder {e.note_id}"
+        line = f"- {e.action} \"{note.text}\" (id {note.note_id}): fires {self._schedule(note)}{self._place(note)}"
+        if e.action == "updated":
+            changes = self._changes(e.before, note) if e.before is not None else []
+            line += "; changed: " + ("; ".join(changes) if changes else "nothing")
+        if e.active:
+            line += f" · now {e.active} active reminders, at or above the soft cap of {_NOTES_SOFT_THRESHOLD}"
+        return line
+
+    def _schedule(self, note: AgentNote) -> str:
+        """`<local fire time>, one-time` or `<local fire time>, repeats <rule in words>`."""
+        return self._fmt_due(note.due) + (f", repeats {self._recurrence.describe(note.recurrence)}"
+                                          if note.recurrence else ", one-time")
+
+    def _place(self, note: AgentNote) -> str:
+        return (f" · workspace file {note.workspace_file}" if note.workspace_file else "") \
+            + self._fmt_project(note.project_slug)
+
+    def _changes(self, before: AgentNote, after: AgentNote) -> List[str]:
+        """What an update changed, old → new. The instruction is named, not quoted: the user's notice shows it."""
+        def rule(r: Optional[str]) -> str:
+            return self._recurrence.describe(r) if r else "one-time"
+
+        def tier(c: Optional[TaskComplexity]) -> str:
+            return c.value if c else "default"
+
+        out: List[str] = []
+        if before.text != after.text:
+            out.append(f"label \"{before.text}\" → \"{after.text}\"")
+        if before.instruction != after.instruction:
+            out.append("instruction rewritten")
+        if before.due != after.due:
+            out.append(f"fire time {self._fmt_due(before.due)} → {self._fmt_due(after.due)}")
+        if before.recurrence != after.recurrence:
+            out.append(f"schedule {rule(before.recurrence)} → {rule(after.recurrence)}")
+        if before.complexity != after.complexity:
+            out.append(f"complexity {tier(before.complexity)} → {tier(after.complexity)}")
+        if before.workspace_file != after.workspace_file:
+            out.append(f"workspace file {before.workspace_file or 'none'} → {after.workspace_file or 'none'}")
+        return out
 
     # ------------------------------------------------------------------
     # Tool execution
@@ -593,8 +699,12 @@ class NotesAgent(BaseAgent):
         *,
         binding: Optional[ReminderField] = None,
         project: Optional[_ProjectRun] = None,
+        entry: Optional[_Entry] = None,
     ) -> Any:
+        """Run one write; the returned dict is the tool result the model reads. `entry`: where a stored write is
+        recorded for the answer to the orchestrator (None: not recorded)."""
         project = project or _ProjectRun()
+        entry = entry or _Entry(tool=name)
         if args.get("_parse_error") == "truncated_json":
             return {"error": (
                 f"Tool arguments for {name} were truncated by the model API "
@@ -639,12 +749,14 @@ class NotesAgent(BaseAgent):
                 project.stored = True
             result: Dict[str, Any] = {"note_id": note.note_id, "status": "created"}
             active = await self._notes.list_active_notes(user_id, as_of=datetime.now(timezone.utc))
-            if len(active) >= _NOTES_SOFT_THRESHOLD:
+            at_cap = len(active) >= _NOTES_SOFT_THRESHOLD
+            if at_cap:
                 result["alert"] = (
                     f"You now have {len(active)} active reminders "
                     f"(soft cap: {_NOTES_SOFT_THRESHOLD}). "
                     "Review working_memory and delete stale reminders."
                 )
+            entry.done("created", note_id=note.note_id, note=note, active=len(active) if at_cap else 0)
             notice = render_literal_notice(
                 f"📌 Reminder set: \"{note.text}\"", note.instruction,
                 filename=_REMINDER_FILENAME, title=note.text or _REMINDER_FILENAME,
@@ -659,7 +771,9 @@ class NotesAgent(BaseAgent):
             note_id = str(args.get("note_id") or "").strip()
             if not note_id:
                 return {"error": "update_self_reminder requires non-empty 'note_id'. Read it from active_reminders block; never fabricate or omit."}
-            refused = await self._other_project(note_id, user_id, project)
+            # Read once: the project check, the anchor of a new rule, and the answer's old → new.
+            before = await self._notes.get_note(user_id=user_id, note_id=note_id)
+            refused = self._other_project(note_id, before, project)
             if refused is not None:
                 return refused
             clear_recurrence = bool(args.get("clear_recurrence"))
@@ -679,7 +793,7 @@ class NotesAgent(BaseAgent):
             if rule:
                 # A new rule must own the schedule, so the fire time is snapped onto
                 # it — against the new due when given, otherwise the stored one.
-                anchor = due or await self._current_due(note_id, user_id)
+                anchor = due or (before.due if before is not None else None)
                 if anchor is None:
                     return {"error": f"Reminder {note_id!r} not found."}
                 snapped = self._recurrence.first_occurrence(
@@ -688,6 +802,8 @@ class NotesAgent(BaseAgent):
                 if snapped is None:
                     return {"error": f"Recurrence {rule!r} yields no occurrence after the due date."}
                 due = snapped
+            if before is None:
+                return {"error": f"Reminder {note_id!r} not found."}
 
             note = await self._notes.update_note(NoteUpdate(
                 note_id=note_id,
@@ -710,19 +826,23 @@ class NotesAgent(BaseAgent):
             )
             await self._notify(user_id, account_id, notice.message, literal=True, attachment=notice,
                                channel=project.channel)
+            entry.done("updated", note_id=note.note_id, note=note, before=before)
             return {"note_id": note.note_id, "status": "updated"}
 
         if name == "delete_self_reminder":
             note_id = str(args.get("note_id") or "").strip()
             if not note_id:
                 return {"error": "delete_self_reminder requires non-empty 'note_id'. Read it from active_reminders block; never fabricate or omit."}
-            refused = await self._other_project(note_id, user_id, project)
+            # Read once: the project check and the answer's label and fire time (the store decides what is deleted).
+            before = await self._notes.get_note(user_id=user_id, note_id=note_id)
+            refused = self._other_project(note_id, before, project)
             if refused is not None:
                 return refused
             deleted = await self._notes.delete_note(note_id=note_id, user_id=user_id)
             if not deleted:
                 return {"error": f"Reminder {note_id!r} not found or does not belong to this user."}
             await self._notify(user_id, account_id, f"🗑️ Reminder deleted: ID {note_id}", channel=project.channel)
+            entry.done("deleted", note_id=note_id, before=before)
             return {"note_id": note_id, "status": "deleted"}
 
         return {"error": f"unknown tool: {name}"}
@@ -745,22 +865,19 @@ class NotesAgent(BaseAgent):
         except ValueError as exc:
             raise ValueError(f"Invalid recurrence rule {text!r}: {exc}") from exc
 
-    async def _other_project(self, note_id: str, user_id: str, project: _ProjectRun) -> Optional[Dict[str, Any]]:
+    @staticmethod
+    def _other_project(note_id: str, note: Optional[AgentNote], project: _ProjectRun) -> Optional[Dict[str, Any]]:
         """In a project turn, the refusal of a change to a reminder of ANOTHER project (PROJECT_CHANNELS_RFC §5.8): its
         runs continue that project's conversation, which this workroom's members do not read. The refusal is not an
-        error: it is noted for the orchestrator (`Tool note:`) and the request's other changes stand. None: go on."""
+        error: it is noted for the orchestrator (`Tool note:`) and the request's other changes stand. None: go on.
+        `note`: the reminder as read before the change (None: not found)."""
         if not project.in_a_project_turn:
             return None
-        note = await self._notes.get_note(user_id=user_id, note_id=note_id)
         reason = project.refusal_for(note_id, note.project_slug if note is not None else None)
         if reason is None:
             return None
         logger.info("📌 [NotesAgent] change of a reminder of another project refused in a project's workroom")
         return {"note_id": note_id, "status": "refused", "reason": reason}
-
-    async def _current_due(self, note_id: str, user_id: str) -> Optional[datetime]:
-        note = await self._notes.get_note(user_id=user_id, note_id=note_id)
-        return note.due if note else None
 
     def _fmt_due(self, due: datetime) -> str:
         """Format UTC datetime as user-local string for transparency notifications."""

@@ -20,13 +20,18 @@ from unittest.mock import AsyncMock, MagicMock, patch
 import pytest
 
 from src.adapters.dateutil_recurrence_adapter import DateutilRecurrenceAdapter
-from src.agents.notes_agent import NotesAgent
+from src.agents.notes_agent import ANSWER_CUT, ANSWER_NOTE_HEAD, ANSWER_RESULTS_HEAD, NotesAgent
 from src.domain.agent import AgentConfig, AgentIntent, AgentMessage, AgentStatus
 from src.domain.agent_note import AgentNote, NoteCreate, NoteUpdate
+from src.domain.workspace import BINDING_ONE_REMINDER
 from src.infrastructure.agent_manifest import Intent
 from src.ports.agent_note_port import AgentNotePort
 from src.ports.llm_port import AgentExecutionContext, LLMResponse, ToolCall
 from src.ports.prompt_builder_port import PromptBuilderPort
+from tests.support.scripted_llm import text, tool_results, tools
+from tests.unit.agents.test_notes_agent_tool_fields_e2e import (
+    CREATE_ALL, CREATE_BAD_RULE, DELETE, FILE, PARAMS_BIND, UPDATE_ALL, UPDATE_BAD_DUE, Rig, _call, _utc,
+)
 
 _USER_ID = "user-abc123"
 _NOTE_ID = "1741525822123"
@@ -683,3 +688,161 @@ class TestReminderNoticeFile:
 
         kwargs = notify.notify_raw.call_args.kwargs
         assert "attachment" not in kwargs and kwargs["text"].startswith('📌 Reminder set: "Remind about dentist"')
+
+
+# =============================================================================
+# The run on DelegationEngine: the answer to the orchestrator is composed by code from the record of writes
+# =============================================================================
+# The real agent behind the real coordinator, over the real note adapter on the evaluating Firestore fake, with a
+# scripted model (the rig of the tool-field e2e file). Every assertion reads the delegation's answer, a stored document
+# or what the model was sent.
+
+
+class TestTheAnswerIsTheRecordOfWrites:
+
+    async def test_a_write_then_a_closing_text_gives_the_code_built_receipt_and_the_note(self):
+        rig = await Rig([tools(("create_self_reminder", CREATE_ALL)), text("Reminder set.")]).start()
+
+        response = await rig.delegate(PARAMS_BIND)
+
+        assert response.status == AgentStatus.SUCCESS
+        [note_id] = rig.docs
+        assert response.result == (
+            f"{ANSWER_RESULTS_HEAD}\n"
+            f"- created \"Springfield news every morning\" (id {note_id}): fires 13 Mar 2030 08:00 CET, repeats every "
+            f"day at 08:00 · workspace file {FILE}\n\n"
+            f"{ANSWER_NOTE_HEAD}\nReminder set."
+        )
+        assert rig.finished()
+
+    async def test_the_call_after_a_write_carries_the_same_tools_and_prompt(self):
+        """The cached prefix holds: the second request re-sends the first one's tools and system prompt."""
+        rig = await Rig([tools(("create_self_reminder", CREATE_ALL)), text("Reminder set.")]).start()
+
+        await rig.delegate()
+
+        first, second = rig.llm.requests
+        assert second.tools == first.tools and [t["name"] for t in first.tools][:3] == [
+            "create_self_reminder", "update_self_reminder", "delete_self_reminder"]
+        assert second.system_instruction == first.system_instruction
+        assert rig.finished()
+
+    async def test_a_failed_write_is_fixed_in_the_same_run_and_both_are_reported(self):
+        """The model reads the tool error and retries; the bound workspace file goes to the write that succeeded."""
+        fixed = {**CREATE_BAD_RULE, "recurrence": "FREQ=DAILY"}
+        rig = await Rig([tools(("create_self_reminder", CREATE_BAD_RULE)), tools(("create_self_reminder", fixed)),
+                         text("Reminder set.")]).start()
+
+        response = await rig.delegate(PARAMS_BIND)
+
+        assert response.status == AgentStatus.SUCCESS
+        [(note_id, doc)] = rig.docs.items()
+        assert doc["recurrence"] == "FREQ=DAILY" and doc["workspace_file"] == FILE
+        assert "Invalid recurrence rule" in str(rig.results_of("create_self_reminder")[0])
+        lines = str(response.result).split("\n")
+        assert lines[1].startswith("- create_self_reminder failed: Invalid recurrence rule")
+        assert lines[2].startswith(f"- created \"Call dad\" (id {note_id}): fires ")
+        assert len(rig.receipts) == 1
+        assert rig.finished()
+
+    async def test_a_partial_failure_lists_the_failed_write_and_the_stored_one_in_call_order(self):
+        rig = await Rig([tools(("create_self_reminder", CREATE_ALL)), text("Updated.")]).start()
+        seeded = await rig.seed(recurrence=None)
+        rig.llm.script[0] = tools(("update_self_reminder", _call(UPDATE_BAD_DUE, seeded)),
+                                  ("create_self_reminder", CREATE_ALL))
+
+        response = await rig.delegate()
+
+        assert response.status == AgentStatus.SUCCESS
+        lines = str(response.result).split("\n")
+        assert lines[0] == ANSWER_RESULTS_HEAD
+        assert lines[1].startswith("- update_self_reminder failed: update_self_reminder: 'due' 'next tuesday 9am'")
+        assert lines[2].startswith("- created \"Springfield news every morning\"")
+        assert rig.docs[seeded]["due"] == _utc(2030, 7, 1, 9, 0) and len(rig.docs) == 2
+        assert rig.finished()
+
+    async def test_an_update_reports_old_to_new_and_a_delete_its_label_and_fire_time(self):
+        rig = await Rig([tools(("create_self_reminder", CREATE_ALL)), text("Done.")]).start()
+        updated, deleted = await rig.seed(), await rig.seed(text="Weather in Springfield")
+        rig.llm.script[0] = tools(("update_self_reminder", _call(UPDATE_ALL, updated)),
+                                  ("delete_self_reminder", _call(DELETE, deleted)))
+
+        response = await rig.delegate()
+
+        assert response.status == AgentStatus.SUCCESS
+        weekly_mo, weekly_fr = (DateutilRecurrenceAdapter().describe(r)
+                                for r in ("FREQ=WEEKLY;BYDAY=MO", "FREQ=WEEKLY;BYDAY=FR"))
+        update_line, delete_line = str(response.result).split("\n")[1:3]
+        assert update_line == (
+            f"- updated \"Weather in Springfield\" (id {updated}): fires 17 May 2030 09:00 CEST, repeats {weekly_fr} "
+            f"· workspace file {FILE}; changed: label \"Springfield news every morning\" → \"Weather in Springfield\"; "
+            f"instruction rewritten; fire time 01 Jul 2030 11:00 CEST → 17 May 2030 09:00 CEST; "
+            f"schedule {weekly_mo} → {weekly_fr}; complexity small_talk → simple_analytics"
+        )
+        assert delete_line == (f"- deleted \"Weather in Springfield\" (id {deleted}), which was due 01 Jul 2030 11:00 "
+                               f"CEST, repeats {weekly_mo}")
+        assert rig.finished()
+
+    async def test_the_binding_guard_still_refuses_several_binding_writes_then_binds_the_next_one(self):
+        rig = await Rig([tools(("create_self_reminder", CREATE_ALL)), tools(("create_self_reminder", CREATE_ALL)),
+                         text("Updated.")]).start()
+        seeded = await rig.seed(workspace_file=None)
+        rig.llm.script[0] = tools(("create_self_reminder", CREATE_ALL),
+                                  ("update_self_reminder", _call(UPDATE_ALL, seeded)))
+        rig.llm.script[1] = tools(("update_self_reminder", _call(UPDATE_ALL, seeded)))
+
+        response = await rig.delegate(PARAMS_BIND)
+
+        assert response.status == AgentStatus.SUCCESS
+        assert list(rig.docs) == [seeded] and rig.docs[seeded]["workspace_file"] == FILE
+        assert all(BINDING_ONE_REMINDER in str(result) for _, result in tool_results(rig.llm)[:2])
+        lines = str(response.result).split("\n")
+        assert [line.split(" failed:")[0] for line in lines[1:3]] == ["- create_self_reminder", "- update_self_reminder"]
+        assert lines[3].startswith(f"- updated \"Weather in Springfield\" (id {seeded})")
+        assert rig.finished()
+
+    async def test_the_read_only_path_answers_with_the_models_text(self):
+        rig = await Rig([text("One reminder: Springfield news every morning.")]).start()
+        await rig.seed()
+        before = {k: dict(v) for k, v in rig.docs.items()}
+
+        response = await rig.delegate(query="list my reminders")
+
+        assert response.status == AgentStatus.SUCCESS
+        assert response.result == f"{ANSWER_NOTE_HEAD}\nOne reminder: Springfield news every morning."
+        assert "active_reminders {" in rig.llm.requests[0].system_instruction
+        assert rig.docs == before and rig.receipts == []
+        assert rig.finished()
+
+    async def test_a_run_cut_at_the_turn_cap_still_reports_its_writes(self):
+        rig = await Rig([tools(("create_self_reminder", CREATE_ALL)),
+                         *[tools(("create_self_reminder", CREATE_BAD_RULE))] * (NotesAgent.MAX_TURNS - 1)]).start()
+
+        response = await rig.delegate()
+
+        assert response.status == AgentStatus.SUCCESS
+        result = str(response.result)
+        assert result.split("\n")[1].startswith("- created \"Springfield news every morning\"")
+        assert result.endswith(ANSWER_CUT) and ANSWER_NOTE_HEAD not in result
+        assert len(rig.docs) == 1
+        assert rig.finished()
+
+    async def test_a_model_error_after_a_stored_write_answers_from_the_record(self):
+        rig = await Rig([tools(("create_self_reminder", CREATE_ALL)), RuntimeError("the model is gone")]).start()
+
+        response = await rig.delegate()
+
+        assert response.status == AgentStatus.SUCCESS
+        result = str(response.result)
+        assert "- created \"Springfield news every morning\"" in result and result.endswith(ANSWER_CUT)
+        assert rig.finished()
+
+    async def test_a_run_that_stored_nothing_and_failed_a_write_fails_with_its_lines_and_note(self):
+        rig = await Rig([tools(("create_self_reminder", CREATE_BAD_RULE)), text("Could not set it.")]).start()
+
+        response = await rig.delegate()
+
+        assert response.status == AgentStatus.FAILED
+        assert response.error.startswith(f"{ANSWER_RESULTS_HEAD}\n- create_self_reminder failed: Invalid recurrence")
+        assert response.error.endswith(f"{ANSWER_NOTE_HEAD}\nCould not set it.")
+        assert rig.finished()
