@@ -1218,8 +1218,10 @@ class TestHintsAtRunStart:
         assert lines[:5] == ["---", f"## Behaviour hints for {_MESSAGE}", "", RUN_START_ORDER, ""]
         assert lines[5] == f"### 1 of 3 · {paths[0]}" and lines[6].startswith("When: ")
         assert PLACED_ENTRIES_HEADER not in placement.text and trace.placed == paths
-        assert all(_text(pilot, p).split("\n\n")[1].startswith("# ") for p in paths)        # the shipped cards' titles
-        assert not any(line.startswith("# ") for line in lines)                             # are never shown
+        served = [_text(pilot, p).split("\n\n", 1) for p in paths]     # the shipped cards: one When line, then the body
+        assert all(when.startswith("When: ") and "\n" not in when for when, _ in served)
+        assert not any(line.startswith("# ") for _, body in served for line in body.split("\n"))   # carry no title
+        assert not any(line.startswith("# ") for line in lines)                             # and the block shows none
         assert "<" not in placement.text.split("\n")[0] + placement.text.split("\n")[1]      # no XML frame
 
     async def test_event_cards_come_first_in_the_block_without_relevance(self):

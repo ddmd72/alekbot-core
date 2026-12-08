@@ -79,7 +79,8 @@ class Resolver:
     def __init__(self, llm, provider: str, model: str, capabilities: ProviderCapabilities) -> None:
         self.seen: List[Dict[str, Any]] = []
 
-        def resolve_for_task(agent_type, config, settings, cache_lifetime=CacheLifetime.STANDARD, apply_model_pin=True):
+        def resolve_for_task(agent_type, config, settings, cache_lifetime=CacheLifetime.STANDARD, apply_model_pin=True,
+                             project=False):
             self.seen.append({"agent_type": agent_type, "settings": settings, "cache_lifetime": cache_lifetime})
             cache = PromptCacheStrategy().resolve(agent_type, capabilities, cache_lifetime)
             return AgentExecutionContext(

@@ -409,8 +409,10 @@ Grammar: `src/domain/project_command.py`. Flows: `ProjectCommandService` (the ha
   (`creation_modules`: the type pack's `start_modules` ahead of the chosen ones, a chosen module of the same name and
   kind never doubled; the one place, for the command and every proposal) and the files (`creation_files`: the type skeleton minus `rules.md`, module sections inserted before Handoff, module skeletons with
   placeholders filled, `state.md` checked against the composed template), each written with `write_background` and
-  reused on a retry, then the record (setting from the user's current main-agent setting); a move unbinds the old
-  channel (`unbind_if`), then `bind_if_absent`, then `set_bound_channel`; then `ChannelSessionHandoff` hands the
+  reused on a retry, then the record (the command's setting: `PROJECT_DEFAULT_EXECUTION`, OpenAI at PERFORMANCE with
+  effort high, owner decision 2026-12-08, or the user's current main-agent setting where this deployment has no
+  OpenAI; a proposal's setting is its own, and the specialist's token starts it from the same default); a move
+  unbinds the old channel (`unbind_if`), then `bind_if_absent`, then `set_bound_channel`; then `ChannelSessionHandoff` hands the
   channel's ordinary session to the main consolidation in batch-sized chunks, each cut only after its hand-off; every
   other user's session `{user}:{channel}` in the channel is handed off the same way through their own user id
   (`list_users`; best effort, logged, never part of the owner's reply).
@@ -626,7 +628,11 @@ primary chat (`PRIMARY`). The agent repeats the gate and reads the place itself 
   modules only, purpose from `SKILL.md`/`AGENT.md`, parameters from `module.yaml`; Work and Case are named as not built),
   and the cost table (`build_cost_table`: Smart's providers × ECO..ULTRA from `ProviderCatalogue`, output price from
   `billing.output_price`, a class by fixed thresholds ≤3 / ≤12 / ≤30 / above, USD per million output tokens, and the
-  ratio to the owner's main Smart setting; an unpriced model is "unknown", never free).
+  ratio to the owner's main Smart setting; an unpriced model is "unknown", never free; a tier below the provider's
+  project tier floor, `ProviderCatalogue.project_tier_floors`, is not listed and `execution_problem` refuses it:
+  OpenAI below PERFORMANCE, its Luna model, owner decision 2026-12-08). A project run resolves with `project=True`
+  (Smart's project override and rotation, the fold, the keep-alive), which lifts a stored setting below the floor
+  to it (`AgentContextBuilder._build`).
 - **Tools** (`project_management_tools.declarations`): `get_project` and `list_projects` everywhere (`list_projects`
   answers only in the primary chat; in a project channel `get_project` reads only that project, with its session's
   turn count; in an unbound channel, which other people may read, it says only whether the project exists and its
@@ -992,7 +998,7 @@ under it (no per-project switch). Off, every pilot object is `None` and every pa
   condition the ranker reads in its place, `Moment.ranked_when`; the served tree drops it, `bot_text`, so the bot never
   sees it); `index.md` is
   generated (`src/domain/moment_index.py`), the loader is `src/adapters/filesystem_moment_playbook_loader.py`.
-  Content: 63 moments for goal and area projects (the owner's research-backed set, 2026-12-07); a `When:` line is the
+  Content: 64 moments for goal and area projects (the owner's research-backed set, rewritten and approved 2026-12); a `When:` line is the
   condition alone. Inputs: `owner-message`, `file-read`, `web-search`, `specialist-answer`, `worker-result` and
   `checkpoint-due` (a reminder the leading model set fell due — a reminder run's piece carries it, so the moments that
   fire on nothing arriving, overdue steps and checks, are ranked on it).

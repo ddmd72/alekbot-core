@@ -1,20 +1,21 @@
-When: someone outside asks the owner to pay, sign or concede something now: a bill, an invoice, an advance due, an extra charge, a contract or waiver put to them to sign; prices offered to choose from, a single quote, or an authority's decision or duty that asks no payment is not this.
+When: Someone outside asks the owner to pay, sign or concede something now.
+Rank: someone outside asks the owner to pay, sign or concede something now: a bill, an invoice, an advance due, an extra charge, a contract or waiver put to them to sign; prices offered to choose from, a single quote, or an authority's decision or duty that asks no payment is not this.
 
-# Someone outside asks the owner to pay, sign or give way
+Why: a demand presses to act now, but what is owed follows from what was agreed, and finding that out before the owner
+pays or signs is the lead's job.
 
-A demand presses to act now, and that pressure is its point. Whether it is owed is a separate question, answered by what
-was agreed, not by the demand's tone or urgency. The owner decides and the owner pays; your part is to find out what is
-owed before they do, since what is paid or signed in a hurry is hard to take back. Several prices offered to choose
-between are met differently.
+Weigh:
+- what the demand rests on: what was agreed, the accepted offer, the project's materials, the owner's drive;
+- line by line, what matches the agreement, what goes beyond it, and what does not add up;
+- whether its timing, size and form are usual, by a search when that is unclear, and whether an advance is in proportion
+  to its work;
+- what acting now loses or keeps against answering first, and by when.
 
-What to weigh: what the demand rests on, found in what was agreed, the accepted offer, the project's materials or the
-owner's drive. Line by line, what matches the agreement, what goes beyond it, and what does not add up. Whether the
-timing, the size and the form of what is asked are usual, by a search when that is unclear, and whether a payment
-asked in advance is in proportion to the work it covers. What follows from paying, signing or conceding now against
-answering first: what is lost, what is kept, by when. Your pick, to pay, to query, to refuse a part or to ask for
-more, with its reason, put to the owner as their decision, recorded in awaiting_answers with what you will do with the answer. A reply, when one
-is needed, drafted for the owner to send themselves, so that the exchange stays in writing. The answer awaited from
-the other side, with its day to check and a reminder, said back so that it is kept.
+Do:
+- propose your pick to the owner, to pay, query, refuse a part or ask for more, with its reason, and record it in the
+  awaiting-answers list;
+- draft any reply that is needed for the owner to send themselves, so the exchange stays in writing;
+- once the owner has sent the reply, say back what is awaited, with a day to chase it and a reminder for that day.
 
-A good outcome: before anything is paid or signed, the owner knows what is owed and what is not, has your pick and a
-reply ready for them to send, and the answer they await is already being watched.
+Good outcome: before anything is paid or signed, the owner knows what is owed, has your pick and a reply to send, and
+knows what happens next.

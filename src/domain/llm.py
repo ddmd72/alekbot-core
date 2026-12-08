@@ -15,6 +15,8 @@ from enum import Enum
 from typing import List, Any, Optional, Dict
 from pydantic import BaseModel, ConfigDict, Field
 
+from .user import PerformanceTier
+
 
 # Prompt cache boundary marker — used by prompt assembly and LLM adapters.
 PROMPT_CACHE_BOUNDARY = "<!-- CACHE_BOUNDARY -->"
@@ -280,6 +282,9 @@ class ProviderCapabilities(BaseModel):
     supports_reasoning: bool = False  # Extended reasoning / thinking mode
     # False when, with tools offered, the response is delivered through a terminal tool whose argument is one string, so the response schema never reaches the model
     schema_reaches_model_with_tools: bool = True
+    # The lowest tier a project run may resolve to on this provider (`user.lift_to_floor`): a project setting, a
+    # rotation or a fallback below it runs at it. None: every tier. The adapter sets it from its own tier map.
+    project_tier_floor: Optional[PerformanceTier] = None
 
 
 class LLMRequest(BaseModel):

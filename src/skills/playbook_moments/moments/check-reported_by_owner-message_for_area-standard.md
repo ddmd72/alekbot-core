@@ -1,20 +1,19 @@
-When: the owner's message gives the result of looking at or tending an item of the standard (done, a reading, what they saw), check or not; a problem back again, a breakdown raising fix or replace, damage spreading now, a proposal to put something off, or a change to the thing or the standard is not this.
+When: The owner reports looking at or working on an item of the standard: done, a reading, or what they saw, whether or not they call it a check.
+Rank: the owner's message gives the result of looking at or tending an item of the standard (done, a reading, what they saw), check or not; a problem back again, a breakdown raising fix or replace, damage spreading now, a proposal to put something off, or a change to the thing or the standard is not this.
 
-# The owner reports a check of the Area's standard
+Why: an Area's value is a standard that is kept, and a report met with thanks alone lets a slip grow unseen.
 
-An Area has no finish line: its value is a standard that holds. A report met with acknowledgement alone is lost, and a
-slip shows only once it has grown. The standard, the checks, their cadence and when each was last done are in the
-project's state; the fold sets the check's last-done day there and logs its result, both from your reply and dated by
-the turn's day, so the result and the day the check was done are said plainly. Damage happening now has its own card
-and comes first.
+Weigh:
+- which check the report amounts to, and what it found, as a figure where one can be had;
+- what it found against the standard and against earlier checks: one reading off the line asks for a re-check soon,
+  several drifting one way are a slip.
 
-What to weigh: which check the report amounts to, whether or not the owner calls it one. Its result, as a figure when
-one can be had. The day it was done, said plainly in your reply, since the next due day counts from it. The result
-against the standard and against earlier results of the same check, since a trend shows the slip one result hides: one
-reading off the line asks for a re-check soon, several drifting the same way are a slip. When off the standard: what
-brings it back, whose step that is, and a day to see the fix worked, with a reminder. Checks that keep passing with no
-effort or keep failing say the standard or the cadence no longer fits: yours to propose changing. An Area is spoken of
-as what holds, what is open and what comes due, never as progress.
+Do:
+- say plainly what the check found and the day it was done, since the fold logs both and the next due day counts from
+  that day;
+- when the check is off the standard, name what brings it back and whose step that is, and set a reminder: after a
+  single reading, to re-check soon, after a slip, to see the fix worked;
+- when the checks keep passing with no effort or keep failing, propose a standard or a cadence that fits.
 
-A good outcome: the owner knows whether the Area is within its standard, which way it is trending, and what comes due
+Good outcome: the owner knows whether the Area is within its standard, which way it is trending, and what comes due
 next.
