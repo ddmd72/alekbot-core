@@ -144,13 +144,15 @@ class TaskExecutionResolver:
         thinking_effort: Optional[str] = None,
         cache_lifetime: CacheLifetime = CacheLifetime.STANDARD,
         apply_model_pin: bool = True,
+        project: bool = False,
     ) -> Optional[ExecutionOverride]:
         """Build an ``ExecutionOverride`` on the next allowed provider (same
         tier) for cross-provider execution retry (provider rotation).
 
         Delegates provider selection to ``AgentContextBuilder.resolve_next_provider``
         (walks allowed providers, skips already-tried + breaker-open). Preserves
-        ``thinking_effort`` from the failed attempt. Returns ``None`` when the
+        ``thinking_effort`` from the failed attempt; ``project`` (a project run) keeps
+        each provider's project tier floor. Returns ``None`` when the
         provider list is exhausted — the caller then drops to the Quick fallback.
         """
         execution_context = self.context_builder.resolve_next_provider(
@@ -160,6 +162,7 @@ class TaskExecutionResolver:
             attempted=attempted,
             cache_lifetime=cache_lifetime,
             apply_model_pin=apply_model_pin,
+            project=project,
         )
         if execution_context is None:
             return None

@@ -275,7 +275,8 @@ async def test_the_project_setting_becomes_a_pinned_long_override():
         capabilities=ProviderCapabilities(), resilience_port=InMemoryProviderResilience(),
         cache_lifetime=CacheLifetime.LONG)
 
-    def resolve_for_task(agent_type, config, settings, cache_lifetime=CacheLifetime.STANDARD, apply_model_pin=True):
+    def resolve_for_task(agent_type, config, settings, cache_lifetime=CacheLifetime.STANDARD, apply_model_pin=True,
+                         project=False):
         seen.update(agent_type=agent_type, settings=settings, cache_lifetime=cache_lifetime)
         return long_ctx
 

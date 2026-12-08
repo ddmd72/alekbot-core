@@ -28,7 +28,7 @@ from typing import Callable, List, Optional, Tuple
 
 from .project import ProjectExecutionSetting
 from .provider_catalogue import ProviderCatalogue
-from .user import PerformanceTier
+from .user import PerformanceTier, lift_to_floor
 
 SMART_AGENT_TYPE = "smart"
 SMART_TIERS: Tuple[PerformanceTier, ...] = (
@@ -109,7 +109,9 @@ def _cost(row: CostRow) -> str:
 def build_cost_table(catalogue: ProviderCatalogue, main: ProjectExecutionSetting,
                      price: Callable[[str], Optional[float]]) -> CostTable:
     """The table (module docstring): Smart's allowed providers that the catalogue has models for, in the catalogue's
-    allowed order, each at every tier of `SMART_TIERS` it maps; `price` is the billing table's output price."""
+    allowed order, each at every tier of `SMART_TIERS` it maps at or above its project tier floor (a tier below it is
+    not offered to a project); `price` is the billing table's output price. The main setting's price is read before
+    that cut, so its ratio holds even when the main setting sits below a floor."""
     priced: List[Tuple[str, PerformanceTier, str, Optional[float]]] = []
     for provider in catalogue.allowed_providers.get(SMART_AGENT_TYPE, ()):
         models = catalogue.models.get(provider)
@@ -124,6 +126,7 @@ def build_cost_table(catalogue: ProviderCatalogue, main: ProjectExecutionSetting
         CostRow(provider=prov, tier=tier, model=model, output_usd=p,
                 cost_class=cost_class(p) if p is not None else None,
                 ratio=round(p / main_price, 2) if p is not None and main_price else None)
-        for prov, tier, model, p in priced)
+        for prov, tier, model, p in priced
+        if lift_to_floor(tier, catalogue.project_tier_floors.get(prov)) is tier)
     main_row = next((r for r in rows if r.provider == main.provider and r.tier is main.tier), None)
     return CostTable(rows=rows, main=main, main_row=main_row)

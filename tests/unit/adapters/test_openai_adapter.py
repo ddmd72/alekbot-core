@@ -80,10 +80,11 @@ def test_openai_model_for_tier():
     adapter = OpenAIAdapter(api_key="test-key")
 
     # GPT-6 model refresh 2026-10-03 (decisions/model_refresh_2026_10.md): ECO and BALANCED
-    # both on gpt-6-luna; PERFORMANCE on gpt-6.1-sol (terra has no GPT-6 successor).
+    # both on gpt-6-luna; PERFORMANCE on Sol (terra has no GPT-6 successor): gpt-6.2-sol since the owner's
+    # decision of 2026-12-08 (was gpt-6.1-sol).
     assert adapter.get_model_for_tier(PerformanceTier.ECO) == "gpt-6-luna"
     assert adapter.get_model_for_tier(PerformanceTier.BALANCED) == "gpt-6-luna"
-    assert adapter.get_model_for_tier(PerformanceTier.PERFORMANCE) == "gpt-6.1-sol"
+    assert adapter.get_model_for_tier(PerformanceTier.PERFORMANCE) == "gpt-6.2-sol"
 
 
 def test_openai_model_for_tier_ultra():
