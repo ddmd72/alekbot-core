@@ -601,7 +601,7 @@ model no longer reads the anchor and the cards. Which one keeps the answers as g
 
 **The scenario** (the garden shed, one owner turn, three calls). The turn context at the start: the anchor and persona
 block; the turn note ("Project: Dry garden shed (Goal). The procedure in force is the project skill in your
-instructions."); the awaiting-answers list ("- 2 Dec: asked whether Robin can help on the roof on Tue 9 Dec; no answer
+instructions."); the awaiting-answers list ("- 2 Dec: asked whether Robin can help on the roof on Wed 9 Dec; no answer
 yet"); and one placed card, `quotes-to-compare` (`src/skills/playbook_moments/moments/quotes-to-compare.md`: compare
 the offers on equal terms, give one pick with its reason, record the pick in the awaiting-answers list). The owner
 writes: "Two roofers answered: 240 EUR with a slot on 9 Dec, 310 EUR on 14 Dec. Which one?" Call 1 reads the quotes
