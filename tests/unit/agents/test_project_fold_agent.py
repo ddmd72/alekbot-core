@@ -1,6 +1,7 @@
 """ProjectFoldAgent (PROJECT_CHANNELS_RFC §5.4, §5.5): the fold request is the last owner turn's request up to its final
-message, keyed with the frame's generation key; one retry on an invalid answer; the output scrubbed of that key; no
-inline prompt; refusals the fold task branches on.
+message, keyed with the frame's generation key; a rejected answer asked for again only from the cache, up to two times
+(decisions/project_fold_cached_retry.md, pinned in `test_project_fold_agent_cached_retry`); the output scrubbed of that
+key; no inline prompt; refusals the fold task branches on.
 
 The world is real below the model: `FirestoreProjectStore` on the evaluating Firestore fake, `ProjectSessionService`,
 `ProjectPromptService` and the history reader Smart reads through. The owner turn is a real Smart over a scripted

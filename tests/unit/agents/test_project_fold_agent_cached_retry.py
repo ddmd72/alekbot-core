@@ -181,8 +181,18 @@ class TestNoRetry:
         for usage in (None, UsageMetadata(completion_tokens=10, total_tokens=10)):
             llm = ScriptedLLM([answered(envelope("{not json"), usage), answered(envelope(FOLD))])
             response = await run_fold(world, llm)
-            assert response.status == AgentStatus.FAILED and "no retry (no_usage)" in response.error
+            assert response.status == AgentStatus.FAILED and response.error.startswith(f"{FOLD_INVALID_OUTPUT}:")
+            assert "no retry (no_usage)" in response.error
             assert "no measured share" in response.error and len(llm.requests) == 1
+            assert await world.store.get_pending_fold("u1", SLUG) is None
+
+    async def test_a_tool_call_with_no_usage_fails_after_one_request(self, world):
+        await world.owner_turn()
+        call = tools(("workspace", {"op": "view", "path": f"projects/{SLUG}/state.md"}))
+        llm = ScriptedLLM([answered(call, None), answered(envelope(FOLD))])
+        response = await run_fold(world, llm)
+        assert response.status == AgentStatus.FAILED and FOLD_INVALID_OUTPUT in response.error
+        assert "no retry (no_usage)" in response.error and len(llm.requests) == 1
 
     async def test_no_retry_once_the_budget_no_longer_holds_a_call(self, world):
         await world.owner_turn()
