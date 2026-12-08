@@ -1506,3 +1506,34 @@ class TestHintsNameTheirParts:
         when = card_when(_text(pilot, CHOOSE))
         assert f"- 1 of 1 · When: {when} · {CHOOSE} · for {OAK_NAME} and {S2_NAME}" in guidance.split("\n")
         assert guidance.split("\n")[2] == FOR_EACH
+
+    async def test_a_card_for_two_parts_is_one_heading_and_one_text(self):
+        from src.domain.moment_pointer import card_text
+        pilot, _, placement = await self._placed(_choose(OAK, S1_CONTOUR))
+        heads = [ln for ln in placement.text.split("\n") if ln.startswith("### ")]
+        assert heads == [f"### 1 of 1 · {CHOOSE} · for {OAK_NAME} and {S1_NAME}"]
+        body = card_text(_text(pilot, CHOOSE)).split("\n\n", 1)[1]
+        assert placement.text.count(body) == 1
+
+    async def test_the_parts_are_named_in_record_order_whatever_the_ranking_order(self):
+        chains = _choose(OAK, S1_CONTOUR, S2_CONTOUR)
+        assert len(chains) == 3
+        _, trace, placement = await self._placed(list(reversed(chains)))
+        assert f"### 1 of 1 · {CHOOSE} · for {OAK_NAME}, {S1_NAME} and {S2_NAME}" in placement.text.split("\n")
+        assert trace.card_parts == {CHOOSE: [OAK.path, S1_CONTOUR.path, S2_CONTOUR.path]}
+
+    async def test_an_in_run_call_whose_cards_name_one_part_each_has_no_for_each_line_and_its_event_card_no_names(
+            self):
+        start = Ranker(ChainSelection(chains=tuple(_choose(OAK, S1_CONTOUR))))   # several parts at run start only
+        later = Ranker(ChainSelection(chains=tuple(_choose(S2_CONTOUR))))
+        pilot = _result_pilot(start, later)
+        trace = await _begin_oak(pilot, [S1, S2])
+        await pilot.select(trace, OWNER_MESSAGE, account_id="a")
+        handler = _moment_handler()
+        await pilot.place(handler, trace.note_pointers, trace)
+        guidance, _ = await pilot.result_guidance(trace, handler, _delegate_call(), _delegate_result(), account_id="a")
+        assert guidance is not None and FOR_EACH not in guidance
+        lines = guidance.split("\n")
+        assert f"- 1 of 1 · When: {card_when(_text(pilot, CHOOSE))} · {CHOOSE} · for {S2_NAME}" in lines
+        events = [ln for ln in lines if (ln.startswith("### ") or ln.startswith("- ")) and CHOOSE not in ln]
+        assert events and all(" · for " not in ln for ln in events)

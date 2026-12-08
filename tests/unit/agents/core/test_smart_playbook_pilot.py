@@ -788,3 +788,8 @@ class TestSubprojectsReachThePilot:
         assert [s.id for s in world.traces[0].subprojects] == ["S1"]
         assert [c.path for c in ranker.calls[0]["contours"]] == [("Garden shed",), ("Garden shed", "Kitchen garden")]
         assert " · for the subproject Kitchen garden [S1] (goal, shaping)" in _carried(request)
+        # The suffix sits on the card's own heading, and a card for one part needs no for-each line.
+        from src.domain.moment_pointer import FOR_EACH
+        (chain,) = ranker.chains
+        heading = f"### 1 of 1 · {chain.moment.path} · for the subproject Kitchen garden [S1] (goal, shaping)"
+        assert heading in _carried(request).split("\n") and FOR_EACH not in _carried(request)
