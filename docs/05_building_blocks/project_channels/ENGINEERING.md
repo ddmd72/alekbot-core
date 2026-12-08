@@ -533,6 +533,11 @@ plan-level items; a connected board is read at reviews and never copied. What co
 - **Due lists waits on their day** (Goal): `due_entries(..., waits=)` adds each Waiting for item whose `next_check` is
   today or past (no lead time; an item without a chase day never), as `WF<n> · <who>: <what> · <date> · <distance>`,
   sorted with the milestones; the Passport's due count includes them (`project_fold._DUE_WAITS`).
+- **Whether a field may be empty is the template's word only** (`!` in the type's `template.yaml`, beside the FOLD.md
+  that tells the model when to leave it empty): `project_template._check_type` checks that a type has the fields its
+  code reads and of the right kind, and never makes one required. A Goal milestone the owner set no date for is
+  `MS<n> · <milestone> · - · <status>`, as the Goal FOLD.md says, and the Due view simply does not list it; an Area check
+  without a cadence is likewise never due.
 - A state written before `Parked` and `Agenda` existed gains the empty sections in template order at its next fold
   (the merge re-creates a missing template section); no migration. Focus carries the cycle goal and its end date, and
   a milestone's text says what counts as reached: fold texts only, no new field.
