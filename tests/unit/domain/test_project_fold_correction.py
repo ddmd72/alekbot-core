@@ -26,7 +26,10 @@ def test_every_fault_is_keyed_once_says_nothing_was_written_and_asks_for_the_who
 def test_each_fault_has_its_own_opening():
     texts = {f: render_fold_correction(f, [], KEY, "n0nce0001") for f in FoldAnswerFault}
     assert len(set(texts.values())) == len(texts)
-    assert "was empty" in texts[FoldAnswerFault.EMPTY] and "working tool" in texts[FoldAnswerFault.TOOL_CALL]
+    # No fold text says where code looked (full_response), never that the reply was empty (decisions/
+    # project_fold_cached_retry.md: a bare fold object in deliver_response reads as no fold text).
+    assert "no fold text" in texts[FoldAnswerFault.EMPTY] and "full_response" in texts[FoldAnswerFault.EMPTY]
+    assert "empty" not in texts[FoldAnswerFault.EMPTY] and "working tool" in texts[FoldAnswerFault.TOOL_CALL]
     assert "checks" in texts[FoldAnswerFault.CHECKS] and "could not be read" in texts[FoldAnswerFault.UNREADABLE]
     # Only a fault that left a fold behind asks for that fold corrected.
     assert "corrected where" in texts[FoldAnswerFault.CHECKS] and "corrected where" not in texts[FoldAnswerFault.EMPTY]

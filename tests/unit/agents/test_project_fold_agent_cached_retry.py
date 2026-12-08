@@ -141,7 +141,10 @@ class TestACacheHitIsAskedAgain:
         assert response.status == AgentStatus.SUCCESS
         first, retry = llm.requests
         [correction] = retry.messages[len(first.messages):]
-        assert "was empty" in said(correction)
+        body = said(correction)
+        # No fold text in full_response: the correction says where code looked, with no data block.
+        assert "Code found no fold text in your latest reply" in body and "full_response" in body
+        assert "<external_content " not in body and "empty" not in body
 
     async def test_two_failed_retries_fail_with_three_requests_each_a_pair_longer(self, world):
         await world.owner_turn()
