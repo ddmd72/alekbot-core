@@ -658,7 +658,7 @@ background Smart run through `notify` in the place the proposal was made (`Proje
 or a bind there, the new workroom; an owner text, which has no place, in the project's workroom), so Smart answers the
 owner's press once and takes the step agreed before it, without waiting for his next message. Owner decisions: every
 kind but `unbind` and `archive`; no turn for a save with an option (a switch that starts fresh: its session is folded
-and the switch lands at the cut); a refusal only when it removes the button (`FINAL_REFUSALS`); `$project save CODE`
+and the switch lands at the cut); a refusal only when it removes the button and its receipt is not the whole answer (`TOLD_REFUSALS`: no project, rejected; a stale refusal gets no turn, because its receipt already says what to do and the turn's model cannot know a newer save is landing at the same moment); `$project save CODE`
 the same as the button. The run's user part is the frame `draft_event_frame` (`[System: project <slug> — the
 owner pressed Save on proposal <code> (<kind>): <done|refused>]`), stored as sent as a background turn in a workroom and
 as a pair elsewhere (the consolidator discards that pair: `CONSOLIDATION_POLICIES` `Domain_Scope.project_setup_event`);

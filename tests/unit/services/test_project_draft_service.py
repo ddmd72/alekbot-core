@@ -141,3 +141,12 @@ async def test_without_events_the_save_is_as_before():
     code = await repo.store_draft(draft(ProjectDraftKind.ATTACH), lambda: "ab12")
     saved = await ProjectDraftService(repo, {ProjectDraftKind.ATTACH: Applier()}).save(USER, code)
     assert saved.reply == REPLY and await repo.get_draft(USER, code) is None
+
+
+async def test_a_stale_refusal_queues_no_turn_and_is_still_raised():
+    refusal = ProjectDraftRefused(SaveRefusal.STALE, draft(ProjectDraftKind.ATTACH))
+    world = World(Applier(refusal=refusal))
+    with pytest.raises(ProjectDraftRefused) as raised:
+        await world.service.save(USER, await world.store(ProjectDraftKind.ATTACH))
+    assert raised.value is refusal
+    assert world.events.calls == []
