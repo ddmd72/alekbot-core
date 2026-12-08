@@ -15,6 +15,10 @@ Public interface:
     DEPTH_MIN, DEPTH_MAX
     Moment(need="", owner_message="", history=(), depth=80)
     conversation_turns(messages) -> tuple[ConversationTurn, ...]
+    owner_moment(owner_message, before, depth) -> Moment
+
+The ranker never sees a turn with an empty reply: an owner message no reply followed (two in a row, a failed turn)
+joins the next owner message, and one left unanswered at the end of the conversation joins the moment's owner message.
 """
 from __future__ import annotations
 
@@ -50,11 +54,8 @@ def _text(message: Message) -> str:
     return "\n".join(part.text for part in message.parts if part.text).strip()
 
 
-def conversation_turns(messages: Iterable[Message]) -> Tuple[ConversationTurn, ...]:
-    """The messages (oldest first) as finished turns, text parts only: a user message opens a turn (consecutive user
-    messages join into one, a blank line between them), the next model message is its reply; a model message with no
-    user message before it is a turn the user did not start (`user` ""). A user message no reply follows ends the
-    result as a turn with an empty reply. Messages of any other role, and messages without text, are skipped."""
+def _fold(messages: Iterable[Message]) -> Tuple[Tuple[ConversationTurn, ...], str]:
+    """The answered turns, and the owner's text no reply has followed yet ("" when the last turn was answered)."""
     turns: List[ConversationTurn] = []
     pending: List[str] = []
     for message in messages:
@@ -66,6 +67,22 @@ def conversation_turns(messages: Iterable[Message]) -> Tuple[ConversationTurn, .
         elif message.role == "model":
             turns.append(ConversationTurn("\n\n".join(pending), text))
             pending = []
-    if pending:
-        turns.append(ConversationTurn("\n\n".join(pending), ""))
-    return tuple(turns)
+    return tuple(turns), "\n\n".join(pending)
+
+
+def conversation_turns(messages: Iterable[Message]) -> Tuple[ConversationTurn, ...]:
+    """The messages (oldest first) as answered turns, text parts only: a user message opens a turn, and a user message
+    no reply followed joins the next one (a blank line between them); the next model message is the turn's reply. A
+    model message with no user message before it is a turn the user did not start (`user` ""). User text no reply
+    follows at the end is left out: no turn has an empty reply (`owner_moment` hands that text to the owner message).
+    Messages of any other role, and messages without text, are skipped."""
+    return _fold(messages)[0]
+
+
+def owner_moment(owner_message: str, before: Iterable[Message], depth: int = DEFAULT_DEPTH) -> Moment:
+    """The moment of an owner's message and the conversation `before` it (oldest first, without the message itself):
+    the answered turns as the history, and any owner text left unanswered at the end joined in front of the message
+    (earlier text first, a blank line, then the message), so it is read as part of what the owner is asking now."""
+    turns, unanswered = _fold(before)
+    text = f"{unanswered}\n\n{owner_message}" if unanswered else owner_message
+    return Moment(owner_message=text, history=turns, depth=depth)

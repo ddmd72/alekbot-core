@@ -34,7 +34,7 @@ from ...ports.fact_search_port import FactSearchPort
 from ...domain.request_context import get_current_account_id
 from ...domain.search import EnrichedContext, EnrichedFact
 from ...domain.fact_query import FactQuery
-from ...domain.search_moment import DEFAULT_DEPTH, Moment, conversation_turns
+from ...domain.search_moment import DEFAULT_DEPTH, Moment, owner_moment
 from ...domain.settings import SearchConfig
 from ...ports.prompt_builder_port import PromptBuilderPort
 from ...ports.llm_port import AgentExecutionContext
@@ -443,13 +443,14 @@ class RouterAgent(BaseAgent):
     def _prefetch_moment(self, text: str, history: Optional[List[Message]]) -> Optional[Moment]:
         """The moment the prefetch serves (MEMORY_SEARCH_RANKING_RFC §3.1): the owner's message of the turn, the
         conversation before it (the messages triage reads, less the newest, which is this turn's), the user's depth.
-        None for a turn without text (nothing for the ranker to read)."""
+        Owner text the bot never answered joins the message (`owner_moment`). None for a turn without text (nothing
+        for the ranker to read)."""
         if not text.strip():
             return None
         messages = self._triage_messages(text, history)
         if messages and messages[-1].role == "user":
             messages = messages[:-1]
-        return Moment(owner_message=text, history=conversation_turns(messages), depth=self.subject_confidence)
+        return owner_moment(text, messages, self.subject_confidence)
 
     async def _finish_prefetch(
         self, task: "asyncio.Task[Optional[FactQuery]]", message: AgentMessage, moment: Optional[Moment] = None,

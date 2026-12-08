@@ -192,6 +192,26 @@ async def test_the_search_gets_the_owners_message_the_conversation_before_it_and
                                                "Yes, at Centro de Inspeção Exemplo on 12/09/2025."),)
 
 
+async def test_an_owner_message_the_bot_never_answered_joins_this_turns_message_and_no_turn_has_an_empty_reply():
+    from datetime import datetime, timezone
+    from src.domain.llm import Message, MessagePart
+    from src.domain.ranking import ConversationTurn
+    search = _MomentSearch()
+    router, _ = _router(_Slots(), search)
+    first = datetime(2026, 11, 10, 9, 0, tzinfo=timezone.utc).timestamp()
+    failed = datetime(2026, 11, 10, 9, 5, tzinfo=timezone.utc).timestamp()
+    _with_history(router,
+                  Message(role="user", parts=[MessagePart(text="Did the Skoda pass its inspection?")], created_at=first),
+                  Message(role="model", parts=[MessagePart(text="Yes, at Centro de Inspeção Exemplo on 12/09/2025.")]),
+                  Message(role="user", parts=[MessagePart(text="What is the Skoda's plate?")], created_at=failed))
+    await router.execute(_turn_message("Until when?"))
+    (moment,) = search.moments
+    # the unanswered message as triage reads it (with its time stamp), then this turn's message
+    assert moment.owner_message == "[2026-11-10 Tue 09:05 UTC] What is the Skoda's plate?\n\nUntil when?"
+    assert moment.history == (ConversationTurn("[2026-11-10 Tue 09:00 UTC] Did the Skoda pass its inspection?",
+                                               "Yes, at Centro de Inspeção Exemplo on 12/09/2025."),)
+
+
 async def test_a_first_message_has_no_conversation_and_the_built_in_depth():
     search = _MomentSearch()
     router, _ = _router(_Slots(), search)
