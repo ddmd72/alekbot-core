@@ -46,7 +46,7 @@ def test_a_well_formed_new_project_passes():
 @pytest.mark.parametrize("setting, fragment", [
     (ProjectExecutionSetting(provider="delta", tier=T.BALANCED), "provider 'delta'"),
     (ProjectExecutionSetting(provider="alpha", tier=T.TIER1), "tier 'tier1'"),
-    (ProjectExecutionSetting(provider="alpha", tier=T.ECO, thinking_effort="max"), "thinking effort 'max'"),
+    (ProjectExecutionSetting(provider="alpha", tier=T.ECO, thinking_effort="extreme"), "thinking effort 'extreme'"),
 ])
 def test_an_execution_smart_cannot_run_on_is_refused(setting, fragment):
     assert fragment in execution_problem(setting, ("alpha", "beta"))

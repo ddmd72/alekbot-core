@@ -1243,6 +1243,18 @@ async def test_xhigh_passes_through(model):
     assert captured["reasoning"] == {"effort": "xhigh"}
 
 
+@pytest.mark.asyncio
+@pytest.mark.parametrize("model", ["grok-4.7", "grok-4.6", "grok-4.3"])
+async def test_grok_max_passes_through(model):
+    adapter = GrokAdapter(api_key="test-key")
+    captured = {}
+    _install(adapter, captured=captured)
+
+    await adapter.generate_content(request=LLMRequest(model_name=model, messages=MESSAGES, thinking="max"))
+
+    assert captured["reasoning"] == {"effort": "max"}
+
+
 # ============================================================================
 # strict=False on function tools — decisions/delegate_tool_contract_and_strict.md
 # ============================================================================

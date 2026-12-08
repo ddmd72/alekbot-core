@@ -410,7 +410,7 @@ MEMORY_AND_CONTEXT: Tuple[SettingDeclaration, ...] = (
 MODELS_GROUP = "admin.group.models"
 TIER_VALUES: Tuple[str, ...] = tuple(tier.value for tier in PerformanceTier)
 # What every adapter maps to its model (UserBotConfig.agent_thinking).
-THINKING_EFFORTS: Tuple[str, ...] = ("none", "low", "medium", "high", "xhigh")
+THINKING_EFFORTS: Tuple[str, ...] = ("none", "low", "medium", "high", "xhigh", "max")
 COMPLEXITY_FIELD = "complexity_settings_overrides"
 
 
