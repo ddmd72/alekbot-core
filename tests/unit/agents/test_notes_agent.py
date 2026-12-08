@@ -14,19 +14,31 @@ Tests cover:
 - unknown tool: _execute_tool returns error dict without raising
 """
 
+import asyncio
 from datetime import datetime, timezone
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
 
 from src.adapters.dateutil_recurrence_adapter import DateutilRecurrenceAdapter
-from src.agents.notes_agent import NotesAgent
+from src.agents.notes_agent import (
+    _NOTES_SOFT_THRESHOLD, ANSWER_CUT, ANSWER_NOTE_HEAD, ANSWER_RESULTS_HEAD, ANSWER_UNFINISHED,
+    NotesAgent,
+)
+from src.domain.exceptions import LLMUnavailableError
+from src.domain.llm import LLMRequest
 from src.domain.agent import AgentConfig, AgentIntent, AgentMessage, AgentStatus
 from src.domain.agent_note import AgentNote, NoteCreate, NoteUpdate
+from src.domain.workspace import BINDING_ONE_REMINDER
 from src.infrastructure.agent_manifest import Intent
 from src.ports.agent_note_port import AgentNotePort
 from src.ports.llm_port import AgentExecutionContext, LLMResponse, ToolCall
 from src.ports.prompt_builder_port import PromptBuilderPort
+from tests.support.scripted_llm import ScriptedLLM, text, tool_results, tools
+from tests.unit.agents.test_notes_agent_tool_fields_e2e import (
+    CREATE_ALL, CREATE_BAD_COMPLEXITY, CREATE_BAD_RULE, DELETE, FILE, PARAMS_BIND, UPDATE_ALL, UPDATE_BAD_DUE, Rig,
+    _call, _utc,
+)
 
 _USER_ID = "user-abc123"
 _NOTE_ID = "1741525822123"
@@ -47,6 +59,7 @@ def _make_note(note_id: str = _NOTE_ID, text: str = "Remind about dentist") -> A
 def _make_agent():
     port = AsyncMock(spec=AgentNotePort)
     port.list_active_notes.return_value = []
+    port.get_note.return_value = _make_note()
 
     # Real evaluator, not a stub: the agent's create/update paths validate and snap
     # against it, and a mock would let a broken rule through the assertions.
@@ -85,19 +98,11 @@ def _make_message(query: str = "create a reminder", intent: str = Intent.MANAGE_
 
 
 def _tool_response(tool_name: str, tool_args: dict) -> LLMResponse:
-    resp = MagicMock(spec=LLMResponse)
-    resp.tool_calls = [ToolCall(name=tool_name, args=tool_args, id="tc-1")]
-    resp.text = ""
-    resp.raw_content = None
-    return resp
+    return LLMResponse(text="", tool_calls=[ToolCall(name=tool_name, args=tool_args, id="tc-1")])
 
 
 def _no_tool_response() -> LLMResponse:
-    resp = MagicMock(spec=LLMResponse)
-    resp.tool_calls = []
-    resp.text = "I'm not sure what to do."
-    resp.raw_content = None
-    return resp
+    return LLMResponse(text="I'm not sure what to do.", tool_calls=[])
 
 
 # =============================================================================
@@ -140,9 +145,9 @@ class TestCreateSelfReminder:
         agent, port = _make_agent()
         port.create_note.return_value = _make_note()
 
-        with patch.object(agent, "_call_llm", return_value=_tool_response(
+        with patch.object(agent, "_call_llm", side_effect=[_tool_response(
             "create_self_reminder", {"text": "Remind about dentist", "due": "2026-03-10T09:00:00+00:00"}
-        )):
+        ), _no_tool_response()]):
             response = await agent.execute(_make_message("remind me about dentist tomorrow at 9am"))
 
         assert response.status == AgentStatus.SUCCESS
@@ -152,9 +157,9 @@ class TestCreateSelfReminder:
         agent, port = _make_agent()
         port.create_note.return_value = _make_note(text="Prague hotel booked")
 
-        with patch.object(agent, "_call_llm", return_value=_tool_response(
+        with patch.object(agent, "_call_llm", side_effect=[_tool_response(
             "create_self_reminder", {"text": "Prague hotel booked", "due": "2026-03-10T09:00:00+00:00"}
-        )):
+        ), _no_tool_response()]):
             await agent.execute(_make_message())
 
         call_arg: NoteCreate = port.create_note.call_args[0][0]
@@ -165,9 +170,9 @@ class TestCreateSelfReminder:
         agent, port = _make_agent()
         port.create_note.return_value = _make_note()
 
-        with patch.object(agent, "_call_llm", return_value=_tool_response(
+        with patch.object(agent, "_call_llm", side_effect=[_tool_response(
             "create_self_reminder", {"text": "Note text", "due": "2026-03-10T09:00:00+00:00"}
-        )):
+        ), _no_tool_response()]):
             response = await agent.execute(_make_message())
 
         assert response.status == AgentStatus.SUCCESS
@@ -178,12 +183,12 @@ class TestCreateSelfReminder:
         agent, port = _make_agent()
         port.create_note.return_value = _make_note()
 
-        with patch.object(agent, "_call_llm", return_value=_tool_response(
+        with patch.object(agent, "_call_llm", side_effect=[_tool_response(
             "create_self_reminder", {
                 "text": "Track flight", "due": "2026-03-10T09:00:00+00:00",
                 "recurrence": "FREQ=MINUTELY;INTERVAL=10",
             }
-        )):
+        ), _no_tool_response()]):
             await agent.execute(_make_message())
 
         call_arg: NoteCreate = port.create_note.call_args[0][0]
@@ -199,9 +204,9 @@ class TestCreateSelfReminder:
     async def test_create_missing_due_returns_failure(self):
         agent, port = _make_agent()
 
-        with patch.object(agent, "_call_llm", return_value=_tool_response(
+        with patch.object(agent, "_call_llm", side_effect=[_tool_response(
             "create_self_reminder", {"text": "Remind about dentist"}  # no due
-        )):
+        ), _no_tool_response()]):
             response = await agent.execute(_make_message())
 
         assert response.status == AgentStatus.FAILED
@@ -219,9 +224,9 @@ class TestUpdateSelfReminder:
         agent, port = _make_agent()
         port.update_note.return_value = _make_note(text="Updated text")
 
-        with patch.object(agent, "_call_llm", return_value=_tool_response(
+        with patch.object(agent, "_call_llm", side_effect=[_tool_response(
             "update_self_reminder", {"note_id": _NOTE_ID, "text": "Updated text"}
-        )):
+        ), _no_tool_response()]):
             response = await agent.execute(_make_message(f"update reminder {_NOTE_ID}"))
 
         assert response.status == AgentStatus.SUCCESS
@@ -231,9 +236,9 @@ class TestUpdateSelfReminder:
         agent, port = _make_agent()
         port.update_note.return_value = _make_note()
 
-        with patch.object(agent, "_call_llm", return_value=_tool_response(
+        with patch.object(agent, "_call_llm", side_effect=[_tool_response(
             "update_self_reminder", {"note_id": _NOTE_ID, "text": "New text"}
-        )):
+        ), _no_tool_response()]):
             await agent.execute(_make_message())
 
         call_arg: NoteUpdate = port.update_note.call_args[0][0]
@@ -245,9 +250,9 @@ class TestUpdateSelfReminder:
         agent, port = _make_agent()
         port.update_note.return_value = _make_note()
 
-        with patch.object(agent, "_call_llm", return_value=_tool_response(
+        with patch.object(agent, "_call_llm", side_effect=[_tool_response(
             "update_self_reminder", {"note_id": 1741525822123, "text": "Fixed"}
-        )):
+        ), _no_tool_response()]):
             await agent.execute(_make_message())
 
         call_arg: NoteUpdate = port.update_note.call_args[0][0]
@@ -266,9 +271,9 @@ class TestDeleteSelfReminder:
         agent, port = _make_agent()
         port.delete_note.return_value = True
 
-        with patch.object(agent, "_call_llm", return_value=_tool_response(
+        with patch.object(agent, "_call_llm", side_effect=[_tool_response(
             "delete_self_reminder", {"note_id": _NOTE_ID}
-        )):
+        ), _no_tool_response()]):
             response = await agent.execute(_make_message(f"delete reminder {_NOTE_ID}"))
 
         assert response.status == AgentStatus.SUCCESS
@@ -278,9 +283,9 @@ class TestDeleteSelfReminder:
         agent, port = _make_agent()
         port.delete_note.return_value = True
 
-        with patch.object(agent, "_call_llm", return_value=_tool_response(
+        with patch.object(agent, "_call_llm", side_effect=[_tool_response(
             "delete_self_reminder", {"note_id": 1741525822123}
-        )):
+        ), _no_tool_response()]):
             await agent.execute(_make_message())
 
         call_kwargs = port.delete_note.call_args.kwargs
@@ -291,9 +296,9 @@ class TestDeleteSelfReminder:
         agent, port = _make_agent()
         port.delete_note.return_value = False
 
-        with patch.object(agent, "_call_llm", return_value=_tool_response(
+        with patch.object(agent, "_call_llm", side_effect=[_tool_response(
             "delete_self_reminder", {"note_id": "nonexistent"}
-        )):
+        ), _no_tool_response()]):
             response = await agent.execute(_make_message())
 
         assert response.status == AgentStatus.FAILED
@@ -310,7 +315,7 @@ class TestNoToolCall:
         """LLM returning text without tool calls is valid — error messages, clarifications."""
         agent, _ = _make_agent()
 
-        with patch.object(agent, "_call_llm", return_value=_no_tool_response()):
+        with patch.object(agent, "_call_llm", side_effect=[_no_tool_response()]):
             response = await agent.execute(_make_message("do something unclear"))
 
         assert response.status == AgentStatus.SUCCESS
@@ -542,10 +547,10 @@ class TestCreateSoftThresholdAlert:
         # Return exactly _NOTES_SOFT_THRESHOLD notes so len(active) >= threshold
         port.list_active_notes.return_value = [_make_note(note_id=str(i)) for i in range(_NOTES_SOFT_THRESHOLD)]
 
-        with patch.object(agent, "_call_llm", return_value=_tool_response(
+        with patch.object(agent, "_call_llm", side_effect=[_tool_response(
             "create_self_reminder",
             {"text": "Remind about dentist", "instruction": "Call dentist", "due": "2026-03-10T09:00:00+00:00"},
-        )):
+        ), _no_tool_response()]):
             response = await agent.execute(_make_message("remind me about dentist"))
 
         assert response.status == AgentStatus.SUCCESS
@@ -627,6 +632,7 @@ class TestNotify:
 def _agent_with_notify():
     port = AsyncMock(spec=AgentNotePort)
     port.list_active_notes.return_value = []
+    port.get_note.return_value = _make_note()
     execution_context = MagicMock(spec=AgentExecutionContext)
     execution_context.provider = AsyncMock()
     execution_context.model_name = "test-model"
@@ -683,3 +689,290 @@ class TestReminderNoticeFile:
 
         kwargs = notify.notify_raw.call_args.kwargs
         assert "attachment" not in kwargs and kwargs["text"].startswith('📌 Reminder set: "Remind about dentist"')
+
+
+# =============================================================================
+# The run on DelegationEngine: the answer to the orchestrator is composed by code from the record of writes
+# =============================================================================
+# The real agent behind the real coordinator, over the real note adapter on the evaluating Firestore fake, with a
+# scripted model (the rig of the tool-field e2e file). Every assertion reads the delegation's answer, a stored document
+# or what the model was sent.
+
+
+class TestTheAnswerIsTheRecordOfWrites:
+
+    async def test_a_write_then_a_closing_text_gives_the_code_built_receipt_and_the_note(self):
+        rig = await Rig([tools(("create_self_reminder", CREATE_ALL)), text("Reminder set.")]).start()
+
+        response = await rig.delegate(PARAMS_BIND)
+
+        assert response.status == AgentStatus.SUCCESS
+        [note_id] = rig.docs
+        assert response.result == (
+            f"{ANSWER_RESULTS_HEAD}\n"
+            f"- created \"Springfield news every morning\" (id {note_id}): fires 13 Mar 2030 08:00 CET, repeats every "
+            f"day at 08:00 · workspace file {FILE}\n\n"
+            f"{ANSWER_NOTE_HEAD}\nReminder set."
+        )
+        assert rig.finished()
+
+    async def test_the_call_after_a_write_carries_the_same_tools_and_prompt(self):
+        """The cached prefix holds: the second request re-sends the first one's tools and system prompt."""
+        rig = await Rig([tools(("create_self_reminder", CREATE_ALL)), text("Reminder set.")]).start()
+
+        await rig.delegate()
+
+        first, second = rig.llm.requests
+        assert second.tools == first.tools and [t["name"] for t in first.tools][:3] == [
+            "create_self_reminder", "update_self_reminder", "delete_self_reminder"]
+        assert second.system_instruction == first.system_instruction
+        assert rig.finished()
+
+    async def test_a_failed_write_is_fixed_in_the_same_run_and_both_are_reported(self):
+        """The model reads the tool error and retries; the bound workspace file goes to the write that succeeded."""
+        fixed = {**CREATE_BAD_RULE, "recurrence": "FREQ=DAILY"}
+        rig = await Rig([tools(("create_self_reminder", CREATE_BAD_RULE)), tools(("create_self_reminder", fixed)),
+                         text("Reminder set.")]).start()
+
+        response = await rig.delegate(PARAMS_BIND)
+
+        assert response.status == AgentStatus.SUCCESS
+        [(note_id, doc)] = rig.docs.items()
+        assert doc["recurrence"] == "FREQ=DAILY" and doc["workspace_file"] == FILE
+        assert "Invalid recurrence rule" in str(rig.results_of("create_self_reminder")[0])
+        lines = str(response.result).split("\n")
+        assert lines[1].startswith("- create_self_reminder call refused: Invalid recurrence rule")
+        assert lines[2].startswith(f"- created \"Call dad\" (id {note_id}): fires ")
+        assert len(rig.receipts) == 1
+        assert rig.finished()
+
+    async def test_a_partial_failure_lists_the_failed_write_and_the_stored_one_in_call_order(self):
+        rig = await Rig([tools(("create_self_reminder", CREATE_ALL)), text("Updated.")]).start()
+        seeded = await rig.seed(recurrence=None)
+        rig.llm.script[0] = tools(("update_self_reminder", _call(UPDATE_BAD_DUE, seeded)),
+                                  ("create_self_reminder", CREATE_ALL))
+
+        response = await rig.delegate()
+
+        assert response.status == AgentStatus.SUCCESS
+        lines = str(response.result).split("\n")
+        assert lines[0] == ANSWER_RESULTS_HEAD
+        assert lines[1].startswith("- update_self_reminder call refused: 'due' 'next tuesday 9am'")
+        assert lines[2].startswith("- created \"Springfield news every morning\"")
+        assert rig.docs[seeded]["due"] == _utc(2030, 7, 1, 9, 0) and len(rig.docs) == 2
+        assert rig.finished()
+
+    async def test_an_update_reports_old_to_new_and_a_delete_its_label_and_fire_time(self):
+        rig = await Rig([tools(("create_self_reminder", CREATE_ALL)), text("Done.")]).start()
+        updated, deleted = await rig.seed(), await rig.seed(text="Weather in Springfield")
+        rig.llm.script[0] = tools(("update_self_reminder", _call(UPDATE_ALL, updated)),
+                                  ("delete_self_reminder", _call(DELETE, deleted)))
+
+        response = await rig.delegate()
+
+        assert response.status == AgentStatus.SUCCESS
+        weekly_mo, weekly_fr = (DateutilRecurrenceAdapter().describe(r)
+                                for r in ("FREQ=WEEKLY;BYDAY=MO", "FREQ=WEEKLY;BYDAY=FR"))
+        update_line, delete_line = str(response.result).split("\n")[1:3]
+        assert update_line == (
+            f"- updated \"Weather in Springfield\" (id {updated}): fires 17 May 2030 09:00 CEST, repeats {weekly_fr} "
+            f"· workspace file {FILE}; changed: label \"Springfield news every morning\" → \"Weather in Springfield\"; "
+            f"instruction rewritten; fire time 01 Jul 2030 11:00 CEST → 17 May 2030 09:00 CEST; "
+            f"schedule {weekly_mo} → {weekly_fr}; complexity small_talk → simple_analytics"
+        )
+        assert delete_line == (f"- deleted \"Weather in Springfield\" (id {deleted}), which was set to fire 01 Jul 2030 "
+                               f"11:00 CEST, repeats {weekly_mo}")
+        assert rig.finished()
+
+    async def test_the_binding_guard_still_refuses_several_binding_writes_then_binds_the_next_one(self):
+        rig = await Rig([tools(("create_self_reminder", CREATE_ALL)), tools(("create_self_reminder", CREATE_ALL)),
+                         text("Updated.")]).start()
+        seeded = await rig.seed(workspace_file=None)
+        rig.llm.script[0] = tools(("create_self_reminder", CREATE_ALL),
+                                  ("update_self_reminder", _call(UPDATE_ALL, seeded)))
+        rig.llm.script[1] = tools(("update_self_reminder", _call(UPDATE_ALL, seeded)))
+
+        response = await rig.delegate(PARAMS_BIND)
+
+        assert response.status == AgentStatus.SUCCESS
+        assert list(rig.docs) == [seeded] and rig.docs[seeded]["workspace_file"] == FILE
+        assert all(BINDING_ONE_REMINDER in str(result) for _, result in tool_results(rig.llm)[:2])
+        lines = str(response.result).split("\n")
+        assert [line.split(" call refused:")[0] for line in lines[1:3]] == ["- create_self_reminder", "- update_self_reminder"]
+        assert lines[3].startswith(f"- updated \"Weather in Springfield\" (id {seeded})")
+        assert rig.finished()
+
+    async def test_the_read_only_path_answers_with_the_models_text(self):
+        rig = await Rig([text("One reminder: Springfield news every morning.")]).start()
+        await rig.seed()
+        before = {k: dict(v) for k, v in rig.docs.items()}
+
+        response = await rig.delegate(query="list my reminders")
+
+        assert response.status == AgentStatus.SUCCESS
+        assert response.result == f"{ANSWER_NOTE_HEAD}\nOne reminder: Springfield news every morning."
+        assert "active_reminders {" in rig.llm.requests[0].system_instruction
+        assert rig.docs == before and rig.receipts == []
+        assert rig.finished()
+
+    async def test_a_run_cut_at_the_turn_cap_still_reports_its_writes(self):
+        rig = await Rig([tools(("create_self_reminder", CREATE_ALL)),
+                         *[tools(("create_self_reminder", CREATE_BAD_RULE))] * (NotesAgent.MAX_TURNS - 1)]).start()
+
+        response = await rig.delegate()
+
+        assert response.status == AgentStatus.SUCCESS
+        result = str(response.result)
+        assert result.split("\n")[1].startswith("- created \"Springfield news every morning\"")
+        assert result.endswith(ANSWER_CUT) and ANSWER_NOTE_HEAD not in result
+        assert len(rig.docs) == 1
+        assert rig.finished()
+
+    async def test_a_model_error_after_a_stored_write_answers_from_the_record(self):
+        rig = await Rig([tools(("create_self_reminder", CREATE_ALL)), RuntimeError("the model is gone")]).start()
+
+        response = await rig.delegate()
+
+        assert response.status == AgentStatus.SUCCESS
+        result = str(response.result)
+        assert "- created \"Springfield news every morning\"" in result and result.endswith(
+            "\n\nTool note: the notes specialist stopped on an error; the lines above are what ran.")
+        assert rig.finished()
+
+    async def test_a_run_that_stored_nothing_and_failed_a_write_fails_with_its_lines_and_note(self):
+        rig = await Rig([tools(("create_self_reminder", CREATE_BAD_RULE)), text("Could not set it.")]).start()
+
+        response = await rig.delegate()
+
+        assert response.status == AgentStatus.FAILED
+        assert response.error.startswith(f"{ANSWER_RESULTS_HEAD}\n- create_self_reminder call refused: Invalid recurrence")
+        assert response.error.endswith(f"{ANSWER_NOTE_HEAD}\nCould not set it.")
+        assert rig.finished()
+
+
+async def _seed_up_to(rig, count: int) -> list:
+    return [await rig.seed(text=f"Springfield news every morning {i}") for i in range(count)]
+
+
+class _SlowSecondCall(ScriptedLLM):
+    """The second model call outlasts any deadline of the test (it is cancelled, never answered)."""
+
+    async def generate_content(self, request: LLMRequest) -> LLMResponse:
+        if len(self.requests) == 1:
+            self.requests.append(request.model_copy(deep=True))
+            await asyncio.sleep(30)
+        return await super().generate_content(request)
+
+
+class TestTheReceiptsWordingAndTheRunsLimits:
+
+    async def test_the_header_and_a_refused_call_line_name_the_tool_once(self):
+        rig = await Rig([tools(("create_self_reminder", CREATE_BAD_COMPLEXITY)), text("Could not set it.")]).start()
+
+        response = await rig.delegate()
+
+        head, line = response.error.split("\n")[:2]
+        assert head == ("What the notes specialist's tools did, in order. A refused call is followed by the corrected "
+                        "call when the specialist could fix it; error texts were written for the specialist:")
+        assert line.startswith("- create_self_reminder call refused: unknown 'complexity' 'deep'")
+        assert "create_self_reminder: " not in line
+        assert rig.finished()
+
+    async def test_the_soft_cap_alert_states_the_count_and_the_receipt_carries_it(self):
+        rig = await Rig([tools(("create_self_reminder", CREATE_ALL)), text("Reminder set.")]).start()
+        await _seed_up_to(rig, _NOTES_SOFT_THRESHOLD - 1)
+
+        response = await rig.delegate()
+
+        [alert] = [r["alert"] if isinstance(r, dict) else str(r) for r in rig.results_of("create_self_reminder")]
+        assert f"There are now {_NOTES_SOFT_THRESHOLD} active reminders" in alert
+        assert "Code reports this count to the orchestrator" in alert and "Review working_memory" not in alert
+        assert "Delete no reminder this request did not name." in alert
+        created = [line for line in str(response.result).split("\n") if line.startswith("- created")]
+        assert created[0].endswith(f" · now {_NOTES_SOFT_THRESHOLD} active reminders, at or above the soft cap of "
+                                   f"{_NOTES_SOFT_THRESHOLD}")
+        assert rig.finished()
+
+    async def test_the_active_count_is_left_out_after_a_later_delete_of_the_run(self):
+        rig = await Rig([tools(("create_self_reminder", CREATE_ALL)), tools(("delete_self_reminder", DELETE)),
+                         text("Done.")]).start()
+        seeded = await _seed_up_to(rig, _NOTES_SOFT_THRESHOLD - 1)
+        rig.llm.script[1] = tools(("delete_self_reminder", _call(DELETE, seeded[0])))
+
+        response = await rig.delegate()
+
+        lines = str(response.result).split("\n")
+        assert lines[1].startswith("- created ") and "active reminders" not in lines[1]
+        assert lines[2].startswith("- deleted ")
+        assert rig.finished()
+
+    async def test_a_failed_soft_cap_read_never_marks_a_stored_create_as_failed(self):
+        rig = await Rig([tools(("create_self_reminder", CREATE_ALL)), text("Reminder set.")]).start()
+        listing = rig.notes.list_active_notes
+        calls = []
+
+        async def list_until_stored(*args, **kwargs):
+            # 1: the prompt's active_reminders block; 2: the adapter's own hard-cap read inside create_note;
+            # 3: the soft-cap count after the create is stored.
+            calls.append(1)
+            if len(calls) > 2:
+                raise RuntimeError("the store is gone")
+            return await listing(*args, **kwargs)
+
+        rig.notes.list_active_notes = list_until_stored
+
+        response = await rig.delegate()
+
+        assert response.status == AgentStatus.SUCCESS and len(rig.docs) == 1
+        assert str(response.result).split("\n")[1].startswith("- created \"Springfield news every morning\"")
+        [result] = rig.results_of("create_self_reminder")
+        assert "'status': 'created'" in str(result) and "alert" not in str(result)
+        assert len(rig.receipts) == 1 and len(calls) == 3
+        assert rig.finished()
+
+    async def test_a_transient_error_out_of_the_run_is_not_retried_by_a_whole_run_retry(self):
+        """NO_RETRY_POLICY: BaseAgent never re-executes the run, so its writes cannot run twice. The transient error
+        comes from the prompt build, where it reaches BaseAgent as raised; a retrying policy would build it again."""
+        rig = await Rig([]).start()
+        builds = []
+
+        async def build_for_agent(**kwargs):
+            builds.append(kwargs)
+            raise LLMUnavailableError("overloaded")
+
+        rig.agent._prompt_builder.build_for_agent = build_for_agent
+
+        response = await rig.delegate()
+
+        assert response.status == AgentStatus.FAILED
+        assert len(builds) == 1 and rig.llm.requests == []
+
+    @pytest.mark.slow
+    async def test_a_slow_step_near_the_hard_timeout_still_returns_the_receipt(self):
+        rig = await Rig([]).start()
+        rig.llm = rig.agent._llm = _SlowSecondCall([tools(("create_self_reminder", CREATE_ALL)), text("unused")])
+        rig.agent.config.timeout_ms = 1_500     # the loop stops deadline_margin_s (1 s) before it
+
+        response = await rig.delegate()
+
+        assert response.status == AgentStatus.SUCCESS and len(rig.docs) == 1
+        result = str(response.result)
+        assert result.split("\n")[1].startswith("- created \"Springfield news every morning\"")
+        assert result.endswith(ANSWER_CUT)
+
+    @pytest.mark.slow
+    async def test_a_write_still_running_at_the_deadline_is_reported_as_unknown_never_as_not_done(self):
+        rig = await Rig([tools(("create_self_reminder", CREATE_ALL)), text("unused")]).start()
+        rig.agent.config.timeout_ms = 1_500
+
+        async def hang(*args, **kwargs):
+            await asyncio.sleep(30)
+
+        rig.notes.create_note = hang
+
+        response = await rig.delegate()
+
+        assert response.status == AgentStatus.SUCCESS
+        lines = str(response.result).split("\n")
+        assert lines[1] == f"- create_self_reminder {ANSWER_UNFINISHED}"
+        assert lines[-1] == ANSWER_CUT

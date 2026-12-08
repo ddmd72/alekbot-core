@@ -349,11 +349,11 @@ def binding_system_line(field: ReminderField) -> str:
     """The line code appends to NotesAgent's user message when the field is provided (§8.3, B3)."""
     if field.clear:
         return (
-            "System: the workspace file will be removed by code from the reminder you update in this request. "
+            "Tool note: the workspace file will be removed by code from the reminder you update in this request. "
             "Call update_self_reminder with its note_id even if nothing else changes."
         )
     return (
-        f"System: workspace_file={field.value} will be attached by code to the reminder you create or update in "
+        f"Tool note: workspace_file={field.value} will be attached by code to the reminder you create or update in "
         "this request. Call update_self_reminder with its note_id even if nothing else changes. Keep the "
         "instruction short and let it refer to the file."
     )
