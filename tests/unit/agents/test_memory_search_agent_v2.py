@@ -221,3 +221,57 @@ async def test_a_search_error_is_a_failure():
     response = await agent.execute(_message({"queries": [PASSPORT]}))
 
     assert response.status == AgentStatus.FAILED
+
+
+# ------------------------------------------------------------------------------------------------ the search moment
+# (MEMORY_SEARCH_RANKING_RFC §3.1) search_memory orders for Smart's need read with the turn's text; the connector for
+# its need alone.
+
+class _MomentSearch(_Search):
+    def __init__(self):
+        super().__init__()
+        self.moments = []
+
+    async def search_phrases(self, account_id, queries, *, moment=None):
+        self.moments.append(moment)
+        return await super().search_phrases(account_id, queries)
+
+
+INSPECTION = "Alex's 2015 Skoda Fabia inspection at Centro de Inspeção Exemplo"
+NEED = "When the Skoda Fabia's next inspection is due"
+
+
+def _moment_agent(expected=1, depth=None):
+    search = _MomentSearch()
+    extra = {} if depth is None else {"subject_confidence": depth}
+    agent = FactsMemoryAgent(
+        config=AgentConfig(agent_id="facts_memory_agent_usr-1", agent_type="facts_memory"),
+        fact_search=search, slots=_Slots(expected), account_id="acc-1", user_id="usr-1", user_location=LOCATION,
+        **extra)
+    return agent, search
+
+
+async def test_search_memory_orders_for_the_delegations_need_and_the_turns_latest_user_text_at_the_users_depth():
+    agent, search = _moment_agent(depth=70)
+    parts = [MessagePart(text="is the Skoda's inspection still valid?")]
+    await agent.execute(_message({"query": NEED, "queries": [INSPECTION]}, context={"current_message_parts": parts}))
+    (moment,) = search.moments
+    assert (moment.need, moment.owner_message, moment.history, moment.depth) == (
+        NEED, "is the Skoda's inspection still valid?", (), 70)
+
+
+async def test_a_delegation_without_a_user_turn_orders_for_its_need_alone_at_the_built_in_depth():
+    agent, search = _moment_agent()
+    await agent.execute(_message({"query": NEED, "queries": [INSPECTION]}))
+    assert [(m.need, m.owner_message, m.depth) for m in search.moments] == [(NEED, "", 80)]
+
+
+async def test_search_facts_builds_the_moment_from_a_need_or_a_message_and_none_without_either():
+    agent, search = _moment_agent(depth=90)
+    await agent.search_facts([INSPECTION], path="connector", need=NEED)
+    await agent.search_facts([INSPECTION], path="memory_agent", message="when is the Skoda's next inspection?")
+    await agent.search_facts([INSPECTION], path="connector")
+    first, second, third = search.moments
+    assert (first.need, first.owner_message, first.depth) == (NEED, "", 90)
+    assert (second.need, second.owner_message) == ("", "when is the Skoda's next inspection?")
+    assert third is None

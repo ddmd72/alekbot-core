@@ -286,3 +286,37 @@ def test_the_resolved_fact_lifecycle_switch_follows_user_then_account_then_the_b
     assert resolve(BUILT_IN, off, None).fact_lifecycle_enabled is False
     assert resolve(BUILT_IN, off, on).fact_lifecycle_enabled is True
     assert resolve(BUILT_IN, on, off).fact_lifecycle_enabled is False
+
+
+# ------------------------------------------------------------------------------------------------ a number's maximum
+# (MEMORY_SEARCH_RANKING_RFC §3.4) The memory search ranking's depth is the registry's first bounded number.
+
+def test_the_subject_confidence_is_a_percent_from_50_to_100_built_in_80_at_every_level_read_at_the_next_agent_build():
+    depth = declaration("memory_search_subject_confidence")
+    assert (depth.kind, depth.value_kind, depth.value_type) == (SettingKind.SCALAR, ValueKind.INTEGER, int)
+    assert (depth.minimum, depth.maximum, depth.built_in, BUILT_IN.value(depth)) == (50, 100, 80, 80)
+    assert set(depth.levels) == set(Level) and depth.group == "admin.group.memory"
+    assert (depth.effects, depth.applies_when) == ((Effect.EVICT_AGENT_SNAPSHOT,), AppliesWhen.NEXT_AGENT_BUILD)
+    assert depth in REGISTRY and depth not in MEMORY_AND_CONTEXT
+    assert depth.stored_path(Level.USER) == "config.memory_search_subject_confidence"
+
+
+@pytest.mark.parametrize("stored, honoured", [(50, True), (80, True), (100, True), (49, False), (101, False),
+                                              (80.0, False), (True, False), ("80", False)])
+def test_a_stored_number_outside_its_minimum_and_maximum_is_not_honoured(stored, honoured):
+    assert declaration("memory_search_subject_confidence").honours(stored) is honoured
+
+
+@pytest.mark.parametrize("value, invalid", [(50, None), (100, None), (None, None), (49, Invalid.BAD_VALUE),
+                                            (101, Invalid.BAD_VALUE), (90.5, Invalid.BAD_VALUE)])
+def test_the_editor_refuses_a_number_above_the_maximum_as_below_the_minimum(value, invalid):
+    for level in Level:
+        assert declaration("memory_search_subject_confidence").validate(level, None, value) is invalid
+
+
+def test_a_maximum_alone_bounds_a_number_from_above_only():
+    from dataclasses import replace
+    capped = replace(declaration("semantic_search_limit"), minimum=None, maximum=40)
+    assert [capped.honours(v) for v in (0, 40, 41)] == [True, True, False]
+    assert capped.validate(Level.SYSTEM, None, 41) is Invalid.BAD_VALUE
+    assert capped.validate(Level.SYSTEM, None, -5) is None

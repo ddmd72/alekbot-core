@@ -489,3 +489,32 @@ class TestVoiceAndLimits:
         alone = account_level(BillingAccount(daily_cost_limit=4.0))
         assert resolve(SYSTEM, alone, None).daily_cost_limit == 4.0
         assert resolve(SYSTEM, alone, UserBotConfig()).get(SettingRef("max_video_duration_s")).source is Source.BUILT_IN
+
+
+# ------------------------------------------------------------------------------------------------ the ranking's depth
+# (MEMORY_SEARCH_RANKING_RFC §3.4) memory_search_subject_confidence: every level, 50..100, built-in 80.
+
+DEPTHS = {"system": 60, "account": 70, "user": 90}
+
+
+@pytest.mark.parametrize("which", COMBINATIONS, ids=lambda c: "+".join(c) or "none")
+def test_the_subject_confidence_follows_user_then_account_then_system_then_the_built_in(which):
+    system, account, user = count_levels("memory_search_subject_confidence", {name: DEPTHS[name] for name in which})
+    effective = resolve(SYSTEM, account, user, system)
+    got = effective.get(SettingRef("memory_search_subject_confidence"))
+    named = [name for name in ("user", "account", "system") if name in which]
+    expected = (DEPTHS[named[0]], Source(named[0])) if named else (80, Source.BUILT_IN)
+    assert (got.value, got.source) == expected
+    assert effective.memory_search_subject_confidence == expected[0]
+
+
+@pytest.mark.parametrize("bad", [49, 101, 0])
+def test_a_stored_depth_outside_50_to_100_is_skipped_and_the_key_inherits(bad):
+    system, account, user = count_levels("memory_search_subject_confidence", {"system": 60, "account": bad, "user": bad})
+    assert resolve(SYSTEM, account, user, system).memory_search_subject_confidence == 60
+    system, account, user = count_levels("memory_search_subject_confidence", {"system": bad, "account": bad})
+    assert resolve(SYSTEM, account, user, system).memory_search_subject_confidence == 80
+
+
+def test_a_configuration_without_the_key_reads_the_built_in_depth():
+    assert EffectiveConfig({}).memory_search_subject_confidence == 80

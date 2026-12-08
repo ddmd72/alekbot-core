@@ -561,6 +561,16 @@ class TestMemoryAndContext:
         assert (flag.value_kind, flag.minimum, flag.levels) == (
             ValueKind.BOOLEAN, None, (Level.SYSTEM, Level.ACCOUNT, Level.USER))
 
+    async def test_a_bounded_row_carries_its_maximum_and_a_value_above_it_is_refused(self, world):
+        depth = SettingRef("memory_search_subject_confidence")
+        rows = {r.ref: r for r in (await world.service.view(AdminTarget.user(ALEX))).rows}
+        assert (rows[depth].minimum, rows[depth].maximum, rows[depth].effective) == (50, 100, 80)
+        assert rows[SEARCH].maximum is None
+        refused = await world.apply(AdminTarget.user(ALEX), SettingChange(depth, 101))
+        assert not refused.applied and refused.preview.changes[0].invalid is Invalid.BAD_VALUE
+        assert (await world.apply(AdminTarget.user(ALEX), SettingChange(depth, 100))).applied
+        assert (await world.configuration.effective_for(ALEX)).memory_search_subject_confidence == 100
+
     async def test_a_stored_zero_shows_as_stored_and_the_effective_value_inherits(self):
         w = World()
         await w.seed(alex=UserBotConfig(history_recent_full_turns=0))

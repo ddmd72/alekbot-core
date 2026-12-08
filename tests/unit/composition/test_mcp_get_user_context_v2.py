@@ -351,3 +351,54 @@ class TestLog:
         line = next(r.getMessage() for r in caplog.records if r.getMessage().startswith("🔎 MCP get_user_context"))
         assert "queries=2" in line and f"lengths={[len(words), 3]}" in line
         assert words not in "\n".join(r.getMessage() for r in caplog.records)
+
+
+# ------------------------------------------------------------------------------------------------ the need
+# (MEMORY_SEARCH_RANKING_RFC §3.5) The need orders the result; a call without one is refused (no compatibility).
+
+NEED = "When the next inspection of Alex's 2015 Skoda Fabia is due"
+
+
+class NeedRecordingAgent(FakeMemoryAgent):
+    async def search_facts(self, queries, *, path, need=""):
+        self.calls.append((list(queries), path, need))
+        return PhraseSearchResult((), ())
+
+
+def _need_setup():
+    agent = NeedRecordingAgent([])
+    resolver = Resolver(agent)
+    return _components(resolver).fastmcp._tool_manager.get_tool(FACTS_TOOL), agent, resolver
+
+
+class TestNeed:
+    async def test_need_is_a_required_plain_string_with_the_field_text(self):
+        from src.composition.facts_tool_setup import NEED_FIELD_TEXT
+        _, _, _, components = _setup()
+        tool = next(t for t in await components.fastmcp.list_tools() if t.name == FACTS_TOOL)
+        assert "need" in tool.inputSchema["required"]
+        assert tool.inputSchema["properties"]["need"] == {"description": NEED_FIELD_TEXT, "title": "Need",
+                                                          "type": "string"}
+        assert NEED_FIELD_TEXT == (
+            "The user's question or the task this search serves, in one sentence, in the user's own words where you "
+            "have them. The queries find candidate facts; this sentence decides their order, so the facts that answer "
+            "it come first and the facts on its subject follow.")
+
+    async def test_the_need_reaches_the_agent_with_the_phrases(self):
+        tool, agent, _ = _need_setup()
+        await tool.run({"queries": ["Skoda Fabia inspection at Centro de Inspeção Exemplo"], "need": NEED}, context=_ctx())
+        assert agent.calls == [(["Skoda Fabia inspection at Centro de Inspeção Exemplo"], "connector", NEED)]
+
+    @pytest.mark.parametrize("blank", ["", "   ", "\n"])
+    async def test_a_blank_need_is_refused_in_one_line_and_nothing_is_searched(self, blank):
+        tool, agent, resolver = _need_setup()
+        with pytest.raises(ToolError) as err:
+            await tool.run({"queries": ["Skoda Fabia inspection"], "need": blank}, context=_ctx())
+        assert "No need supplied" in str(err.value) and "\n" not in str(err.value)
+        assert agent.calls == [] and resolver.users == []
+
+    async def test_a_call_without_a_need_is_refused_and_nothing_is_searched(self):
+        tool, agent, resolver = _need_setup()
+        with pytest.raises(ToolError, match="need"):
+            await tool.run({"queries": ["Skoda Fabia inspection"]}, context=_ctx())
+        assert agent.calls == [] and resolver.users == []

@@ -388,3 +388,47 @@ async def test_no_usage_and_no_ledger_warnings_do_not_hide_each_other(caplog):
         await _adapter(_client(_response(_ANSWERS, tokens=40))).rank("user-1", "acc-1", _request())     # no ledger
     messages = [r.getMessage() for r in caplog.records]
     assert any("no usage" in m for m in messages) and any("no billing scope" in m for m in messages)
+
+
+# ------------------------------------------------------------------------------------------------ warm-up and label
+# (MEMORY_SEARCH_RANKING_RFC §3.6) One minimal call at start; a second caller names its rows and spans.
+
+async def test_warm_makes_one_minimal_score_call_and_records_nothing(spans):
+    store = AsyncMock(spec=PromptContentStore)
+    client = _client(_response({"w0": _score(0.4, 0.6)}))
+    with ledger_scope("acc-1") as ledger:
+        await _adapter(client, store).warm()
+    kwargs = client.aio.decisions.create.call_args.kwargs
+    assert kwargs["model"] == _MODEL
+    ((wire_id, question),) = kwargs["questions"].items()
+    assert question["type"] == "score" and len(question["criteria"]) == 2
+    store.record_turn.assert_not_called()
+    assert _MODEL not in ledger.by_model and spans == []
+
+
+@pytest.mark.parametrize("error", [httpx.ConnectError("boom"), RuntimeError("sdk defect"), asyncio.TimeoutError()])
+async def test_a_failed_warm_up_is_one_warning_and_never_raised(caplog, error):
+    with caplog.at_level(logging.WARNING):
+        await _adapter(_client(error=error)).warm()
+    warnings = [r.getMessage() for r in caplog.records if r.levelno == logging.WARNING]
+    assert len(warnings) == 1 and "warm-up call failed" in warnings[0]
+
+
+async def test_a_slow_warm_up_is_cut_at_the_adapters_timeout(caplog):
+    async def never(**kwargs):
+        await asyncio.sleep(5)
+    client = MagicMock()
+    client.aio.decisions.create = never
+    with caplog.at_level(logging.WARNING):
+        await _adapter(client, timeout_s=0.01).warm()
+    assert any("warm-up call failed" in r.getMessage() for r in caplog.records)
+
+
+async def test_a_named_caller_labels_its_row_and_its_span(spans):
+    store = AsyncMock(spec=PromptContentStore)
+    adapter = GeminiDecisionRankerAdapter("test-key", prompt_content_store=store, client=_client(_response(_ANSWERS)),
+                                          agent_type="memory_search_ranker")
+    await adapter.rank("user-1", "acc-1", _request())
+    row = store.record_turn.call_args.kwargs
+    assert (row["agent_id"], row["agent_type"]) == ("memory_search_ranker", "memory_search_ranker")
+    assert spans[0].attributes["llm.agent_type"] == "memory_search_ranker"
