@@ -236,9 +236,9 @@ def install_offline_services(monkeypatch) -> OfflineServices:
     """The deployed environment, and every SDK boundary the application graph touches replaced by a fake.
 
     Fakes sit at SDK modules, not at names a composition module owns, so they hold wherever the graph is built:
-    Firestore (`EvalDb`), Cloud Tasks (a recording client), Gemini embeddings, Google's OIDC key check (a token equal
-    to `VALID_TOKEN` carries the deploy's invoker identity) and Cloud KMS (the SDK-shaped `kms_fake`, real AES-GCM with
-    the AAD bound).
+    Firestore (`EvalDb`), Cloud Tasks (a recording client), Gemini embeddings, the Gemini Decisions API (the ranker's
+    warm-up), Google's OIDC key check (a token equal to `VALID_TOKEN` carries the deploy's invoker identity) and Cloud
+    KMS (the SDK-shaped `kms_fake`, real AES-GCM with the AAD bound).
     """
     from tests.support import kms_fake
     from tests.support.cloud_tasks_fake import FakeCloudTasksClient
@@ -257,6 +257,16 @@ def install_offline_services(monkeypatch) -> OfflineServices:
 
     from src.adapters.gemini_embedding_adapter import GeminiEmbeddingAdapter
     monkeypatch.setattr(GeminiEmbeddingAdapter, "get_embedding", embedding)
+
+    # The Decisions API: `ApplicationGraph.start()` warms the memory search ranker with one call. Answered here, at
+    # the SDK's async decisions resource, with an empty answer (the warm-up reads none), so no connect is attempted.
+    from google.genai._gaos.google_genai import AsyncGeminiNextGenDecisions
+    from google.genai._gaos.types.decisions import CreateDecisionResponse
+
+    async def decide(self, *args, **kwargs):
+        return CreateDecisionResponse(answers={}, usage=None)
+
+    monkeypatch.setattr(AsyncGeminiNextGenDecisions, "create", decide)
 
     def verify_oauth2_token(token, request, *args, **kwargs):
         if token != VALID_TOKEN:
