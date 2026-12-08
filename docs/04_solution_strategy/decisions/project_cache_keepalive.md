@@ -33,6 +33,8 @@ percent of the cases", and the first saved rewrite pays for about ten such chain
   is a backstop deadline.
 - The ping re-sends the stored frame (system, tools, schema, model, thinking effort, key) and the history up to and
   including the last owner message's own words, rendered as Smart renders it, with the turn anchor as a turn-local part
+  when that turn sent one (`RequestFrame.turn_anchor`: a turn the playbook pilot runs sends none, and OpenAI and Grok
+  lift the anchor into the leading developer item, so an anchor the turn did not send makes the ping read nothing)
   and no turn note. That is exactly what the next turn's previous-user breakpoint reads; a test compares the ping with
   the next turn byte for byte, as the model request and on both wires. The ping writes nothing the next turn needs
   except, on Claude, the anchor's small block.
