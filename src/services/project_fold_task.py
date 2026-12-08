@@ -1,10 +1,11 @@
 """The `project_fold` `/worker` task: one fold of a project session (docs/10_rfcs/PROJECT_CHANNELS_RFC.md §5.5).
 
 Public interface:
-    ProjectFoldTask(store, files, packages, run_fold, user_repo, notifications, agent_budget_s, ...)
+    ProjectFoldTask(store, files, packages, run_fold, user_repo, notifications, agent_budget_s, side, ..., alert_sink)
         __call__(payload, headers) -> (body, status)        # a WorkerTask
     FoldAgentUnavailable                                    # raised by `run_fold` when no fold agent can be built
-    RunFold = (user_id, account_id, slug, seqs, blocks, live_state) -> AgentResponse
+    FoldSideServices(texts, awaiting_answers)               # the optional project services the fold's output reaches
+    RunFold = (user_id, account_id, slug, seqs, blocks, live_state, check) -> AgentResponse
 
 What a fold does. The session's turns since the last fold are condensed into the project's files — a new `state.md`,
 edited registries, appended notes and `log.md` lines — and archived; the session then starts a new generation from the
@@ -20,11 +21,16 @@ deliveries remain) -> the checks (`failed` when any fails) -> the size pre-check
 as the pending fold -> the writes -> the archive -> the cut with the registry baseline -> the folded turns deleted and
 the warnings told to the owner (`folded`).
 
-The heavy call runs once. The fold call re-reads the whole session on the session's model; it is never made twice in
-a delivery and never re-made by a redelivery for what its answer said. An answer the checks refuse, or one that is no
-fold object, ends the delivery `failed` (200); the next trigger folds afresh. Only a provider error, a timeout or a
-missing budget before the call asks Cloud Tasks for another delivery (503). What can be held in code is: the model
-gives structured fields and code renders every strict line (`project_fold`).
+The heavy call is asked again only from the cache (decisions/project_fold_cached_retry.md). The fold call re-reads the
+whole session on the session's model. The task gives the agent its checks (`check`: `apply_fold` over the inputs it
+read, the closing outcome applied as below), so one judge sees every answer: a rejected answer is asked for again in
+the same request, at most twice, only when the first call read at least 80% of its input from cache and the agent's
+budget holds another call; the agent decides that from measured usage. A redelivery never re-makes the call for what
+an answer said: an answer still rejected (`fold_invalid_output`), or one the task's own check after the call refuses,
+ends the delivery `failed` (200) with one ops alert (`alert_sink`; a failed post is logged and swallowed); the next
+trigger folds afresh. Only a provider error, a timeout or a missing budget before the call asks Cloud Tasks for another
+delivery (503). What can be held in code is: the model gives structured fields and code renders every strict line
+(`project_fold`).
 
 Each delivery runs inside one `project_fold.delivery` span (the fold's model calls are its children), with ERROR status
 when it ends `failed`.
@@ -105,6 +111,9 @@ from them too, so the moves reach storage through the fold's own writes, and a r
 same moves. A press after the inputs were read is past `structure_through` and is applied by the next fold.
 
 One `[ProjectFold]` line per delivery (ids and counts, never file text).
+
+`FoldSideServices` lives here with the one task it feeds (the constructor stays within the arity cap), waived on purpose
+from the one-public-class rule.
 """
 from __future__ import annotations
 
@@ -180,7 +189,9 @@ from ..domain.project_fold_request import (
     FOLD_NO_PROJECT,
     FOLD_STALE_FRAME,
     FOLD_TURNS_MISSING,
+    FoldAnswerCheck,
     FoldCallResult,
+    violation_codes,
 )
 from ..domain.project_fold_task_keys import (
     FOLD_DEADLINE_S,
@@ -207,6 +218,7 @@ from ..domain.subproject import (
 from ..domain.subproject_moves import FamilyStructure, apply_structure, child_skeleton
 from ..domain.subproject_fold import CLOSED_SUBPROJECTS_FILE, FoldChild, apply_family_fold, render_closed_subprojects
 from ..domain.workspace import BackgroundWrite
+from ..ports.alert_sink import AlertSinkPort
 from ..ports.project_store_port import ProjectStorePort
 from ..ports.user_repository import UserRepository
 from ..utils.logger import logger
@@ -218,7 +230,10 @@ if TYPE_CHECKING:
     from .project_text_service import ProjectTextService
     from .user_notification_service import UserNotificationService
 
-RunFold = Callable[[str, Optional[str], str, Sequence[int], Mapping[str, str], Optional[str]], Awaitable[AgentResponse]]
+# (user_id, account_id, slug, seqs, blocks, live_state, check): `check` is the task's checks of an answer, which the
+# agent runs on every answer before it accepts one (None: the parse alone).
+RunFold = Callable[[str, Optional[str], str, Sequence[int], Mapping[str, str], Optional[str], Optional[FoldAnswerCheck]],
+                   Awaitable[AgentResponse]]
 
 # Answers (the `status` of the 200 body; RETRY is the 503 that asks Cloud Tasks for another delivery).
 SKIPPED, NO_PROJECT, STALE, SUPERSEDED, EMPTY = "skipped", "no_project", "stale", "superseded", "empty"
@@ -236,6 +251,14 @@ _BLOCKED = {"baseline": UIMessage.PROJECT_FOLD_BLOCKED_BASELINE, "size": UIMessa
 
 class FoldAgentUnavailable(Exception):
     """`run_fold` could not build the fold agent (the user is gone or inactive): nothing to retry."""
+
+
+@dataclass(frozen=True)
+class FoldSideServices:
+    """The project services a fold's output reaches beyond the files, each optional: the drafter of the owner texts it
+    proposes (`texts`) and the awaiting-answers list it reads and settles (`awaiting_answers`)."""
+    texts: Optional["ProjectTextService"] = None
+    awaiting_answers: Optional["ProjectAwaitingAnswersService"] = None
 
 
 class _Answer(Exception):
@@ -388,10 +411,7 @@ def _owner_turns_by_seq(turns: Sequence[ProjectTurn], seqs: Sequence[int]) -> Di
 def _codes(violations: Sequence[FoldViolation]) -> str:
     """The checks that failed, as `code×count`, sorted: a log line names the checks, never their text
     (a violation's detail quotes the answer and the files)."""
-    counts: Dict[str, int] = {}
-    for violation in violations:
-        counts[violation.check.value] = counts.get(violation.check.value, 0) + 1
-    return ", ".join(f"{code}×{n}" if n > 1 else code for code, n in sorted(counts.items()))
+    return violation_codes(violations)
 
 
 def _one_line(violations: Sequence[FoldViolation]) -> str:
@@ -428,26 +448,28 @@ class ProjectFoldTask:
 
     `run_fold` makes the fold call (composition builds the agent per call; `FoldAgentUnavailable` when it cannot);
     `agent_budget_s` is one fold call's own time budget (the agent's timeout): a call is made only while that much is
-    left before the dispatch deadline."""
+    left before the dispatch deadline. `alert_sink` (optional) gets one ops alert for a fold whose answer could not be
+    applied."""
 
     def __init__(self, *, store: ProjectStorePort, files: "ProjectFoldFiles", packages: ProjectPackages,
                  run_fold: RunFold, user_repo: UserRepository, notifications: "UserNotificationService",
-                 agent_budget_s: float, texts: Optional["ProjectTextService"] = None,
-                 awaiting_answers: Optional["ProjectAwaitingAnswersService"] = None,
+                 agent_budget_s: float, side: FoldSideServices = FoldSideServices(),
                  clock: Callable[[], datetime] = _utcnow,
-                 monotonic: Callable[[], float] = time.monotonic, nonce: Callable[[], str] = _nonce) -> None:
+                 monotonic: Callable[[], float] = time.monotonic, nonce: Callable[[], str] = _nonce,
+                 alert_sink: Optional[AlertSinkPort] = None) -> None:
         self._store = store
         self._files = files
         self._packages = packages
         self._run_fold = run_fold
         self._users = user_repo
         self._notifications = notifications
-        self._texts = texts
-        self._awaiting_answers = awaiting_answers
+        self._texts = side.texts
+        self._awaiting_answers = side.awaiting_answers
         self._agent_budget_s = agent_budget_s
         self._clock = clock
         self._monotonic = monotonic
         self._nonce = nonce
+        self._alert_sink = alert_sink
 
     async def __call__(self, payload: Dict[str, Any], headers: Dict[str, Any]) -> Tuple[Dict[str, Any], int]:
         """400 for a malformed payload; 503 (`retry`) when another delivery may succeed; else 200 with the status."""
@@ -545,11 +567,19 @@ class ProjectFoldTask:
                               before=before)
         live_state = shown[fold_ctx.path(STATE_FILE)]
         closing = project.archived.outcome if project.archived is not None else None
-        result = self._closing(run, await self._call(run, seqs, blocks, live_state), closing)
+
+        def check(fold: FoldOutput) -> Sequence[FoldViolation]:
+            """The checks below, run by the agent on every answer: the same inputs, the closing outcome applied."""
+            if closing is not None:
+                fold = as_closing(fold, {}, closing)[0]
+            return fold_ctx.compute(fold, live.texts).violations
+
+        result = self._closing(run, await self._call(run, seqs, blocks, live_state, check), closing)
         application = fold_ctx.compute(result.fold, live.texts)
         if not application.ok:
             logger.error("[ProjectFold] %s: the answer failed %d checks (%s); nothing written", run.slug,
                          len(application.violations), _codes(application.violations))
+            await self._alert(run, f"the answer failed the checks after the call: {_codes(application.violations)}")
             raise _Answer(FAILED)
         await self._size_check(run, fold_ctx, application, live.texts)
         for relative in application.appends:            # the notes the output appends to, as they are now
@@ -756,10 +786,10 @@ class ProjectFoldTask:
         return views
 
     async def _call(self, run: _Run, seqs: Sequence[int], blocks: Mapping[str, str],
-                    live_state: str) -> FoldCallResult:
+                    live_state: str, check: Optional[FoldAnswerCheck] = None) -> FoldCallResult:
         """The fold call within the dispatch deadline; any failure ends the delivery (`_Answer`): 503 under the
-        delivery cap only for a provider error, a timeout or a missing budget before the call; an answer that is no
-        fold object `failed`."""
+        delivery cap only for a provider error, a timeout or a missing budget before the call; no answer that could be
+        applied `failed`, with an ops alert."""
         left = FOLD_DEADLINE_S - (self._monotonic() - run.started) - DEADLINE_RESERVE_S
         if left < self._agent_budget_s:
             self._log_by_cap(run, "[ProjectFold] %s: %ds left, under one call's budget; no call", run.slug, int(left))
@@ -767,7 +797,7 @@ class ProjectFoldTask:
         run.calls += 1
         try:
             response = await asyncio.wait_for(
-                self._run_fold(run.user_id, run.account_id, run.slug, list(seqs), dict(blocks), live_state),
+                self._run_fold(run.user_id, run.account_id, run.slug, list(seqs), dict(blocks), live_state, check),
                 timeout=left)
         except FoldAgentUnavailable as e:
             logger.warning("[ProjectFold] %s: no fold agent: %s", run.slug, e)
@@ -788,10 +818,26 @@ class ProjectFoldTask:
             raise _Answer(NO_PROJECT)
         if code == FOLD_TURNS_MISSING:
             raise _Answer(STALE)
-        if code in (FOLD_BAD_INPUT, FOLD_INVALID_OUTPUT):
-            # An answer that is no fold object: a redelivery would pay the heavy call again for the same answer.
+        if code == FOLD_INVALID_OUTPUT:
+            # No answer could be applied and the agent asked no further one: a redelivery would pay the whole session
+            # again, blind to what was wrong.
+            await self._alert(run, error)
+            raise _Answer(FAILED)
+        if code == FOLD_BAD_INPUT:
             raise _Answer(FAILED)
         raise self._by_cap(run)     # the prompt, a transient error, a timeout, the breaker
+
+    async def _alert(self, run: _Run, detail: str) -> None:
+        """One ops alert for a fold whose answer could not be applied: the user (first 8 characters), the slug and the
+        detail (reasons and check codes, never the answer's text). Best effort: a failed post is logged."""
+        if self._alert_sink is None:
+            return
+        try:
+            await self._alert_sink.post(
+                f"🚨 Project fold failed: user={run.user_id[:8]} slug={run.slug} trigger={run.trigger.value} {detail}")
+        except Exception as e:
+            logger.warning("[ProjectFold] %s: the fold alert was not delivered: %s: %s", run.slug,
+                           type(e).__name__, e)
 
     @staticmethod
     def _log_by_cap(run: _Run, message: str, *args: Any) -> None:

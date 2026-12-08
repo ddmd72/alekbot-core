@@ -267,7 +267,10 @@ word for word into the next session, and two or three sentences on where the con
 next session as a reminder (not as a message of the owner's) so the first answer after a pause picks up the thread.
 Code applies the edits, rebuilds the state file from the template's section
 list and checks the result before anything is written: every heading present in order, nothing lost by accident, the
-size within its cap, every item number accounted for.
+size within its cap, every item number accounted for. An answer that cannot be read or fails a check is shown back to
+the model with what was wrong, at most twice, in the same request, so the next try reads the conversation from the
+same cache at about a tenth of its full price; when the first call did not read most of its input from the cache,
+there is no second try, since it would pay for the whole conversation again without knowing it would help.
 
 A fold that succeeds with nothing to report posts nothing, and the next session simply continues in context. A
 failure is first the system's problem: the fold is retried, the previous files stay, and the session keeps growing
@@ -276,7 +279,8 @@ only for a project that no longer has one), and never once per attempt: when the
 missing baseline of its registers, files grown past what one save holds, the workspace refusing a write), once for
 each reason in each session generation; when one stored fold answer can no longer finish, once for that answer and
 reason; and, after a fold that repaired a defect or left a file as someone else had just changed it, one note listing
-what it did. A fold may also propose a new brief or rules (below).
+what it did. A fold whose answer still could not be applied writes nothing and alerts the operator, not the owner;
+the next trigger folds afresh. A fold may also propose a new brief or rules (below).
 
 Why it is built this way. A model asked to rewrite a whole document shrinks it and loses detail; edits by stable
 number, checked by code, do not. Anything derived from dates or counts (the passport, what is due, review dates) is
