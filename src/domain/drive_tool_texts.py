@@ -86,9 +86,15 @@ NEW_CONTENT_REF = ("The file whose content goes in: a chat file name from a [Fil
                    "a workspace:<path> file, a skill: file, or another drive: file.")
 # USER_DRIVE_INDEXING_RFC §28.3 A3, A5, A7: the passages tools' fields.
 PASSAGES_QUESTION = (
-    "The full question the passages should answer, self-contained and in the language of the commission: what is "
-    "asked about which file or subject ('What does Tom's plan say happens after the first review?'), not key words. "
-    "You may reword it for a second try (other words, the documents' language)."
+    "One question the passages should answer, in the commission's language. The question becomes one meaning "
+    "vector and the passages nearest it come back, so a question that bundles several points returns general text "
+    "about their shared subject and misses each point: one point per call, and several points as separate calls made "
+    "in parallel. Self-contained means readable without the conversation (name the subject, never \"it\" or \"that "
+    "doc\"); it does not mean carrying the commission's context in. A short plain sentence, not key words and not a "
+    "list. A key (an id, a number, a code, a technical name written as code) carries no meaning to match: find the "
+    "files holding it with search_drive, pass those in file_refs, and keep the question about what is asked. A name "
+    "in plain words, as the documents write it, does carry meaning: keep it in the question. You may reword it for a "
+    "second try (other words, the documents' language)."
 )
 PASSAGES_FOLDER = (f"Optional: only files in this folder and its subfolders: {_FOLDER}. Empty searches every drive "
                    "that is searched.")
