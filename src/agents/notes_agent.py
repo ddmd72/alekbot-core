@@ -46,6 +46,7 @@ then the name and the schedule line — shown only, nothing to confirm.
 
 from __future__ import annotations
 
+import asyncio
 import time
 from dataclasses import dataclass
 from datetime import datetime, timezone
@@ -61,6 +62,8 @@ from ..domain.exceptions import WorkspaceRefused
 from ..domain.literal_notice import LiteralNotice, render_literal_notice
 from ..domain.local_time import wall_time_instant
 from ..domain.project import HISTORY_SESSION_ID_KEY
+from ..domain.retry_policy import NO_RETRY_POLICY
+from ..domain.run_deadline import CURRENT_RUN_DEADLINE
 from ..domain.task_complexity import TaskComplexity
 from ..domain.workspace import (
     BINDING_INSTRUCTION_NOTE,
@@ -302,11 +305,15 @@ class _BindGuard:
 
 # The answer to the orchestrator (composed by code, never by the model). Plain specialist text: a cut line is a
 # `Tool note:`, like every code-written statement a tool result carries.
-ANSWER_RESULTS_HEAD = "What the notes specialist's tools did, in order:"
+ANSWER_RESULTS_HEAD = ("What the notes specialist's tools did, in order. A refused call is followed by the corrected "
+                       "call when the specialist could fix it; error texts were written for the specialist:")
 ANSWER_NOTE_HEAD = "The notes specialist's note:"
 ANSWER_CUT = "Tool note: the notes specialist was cut off before it finished; the lines above are what ran."
 ANSWER_CUT_BEFORE_ANY_WRITE = "Tool note: the notes specialist was cut off before it changed any reminder."
+ANSWER_STOPPED = "Tool note: the notes specialist stopped on an error; the lines above are what ran."
 ANSWER_EMPTY = "Tool note: the notes specialist did nothing and said nothing."
+# A write whose call was still running when the run was cut: the store may or may not hold it.
+ANSWER_UNFINISHED = "call did not finish before the time limit; whether it changed a reminder is unknown"
 
 
 @dataclass
@@ -321,6 +328,7 @@ class _Entry:
     before: Optional[AgentNote] = None    # as read before an update or a delete (None: not found)
     error: str = ""
     active: int = 0                       # a create at or above the soft cap: the active count after it
+    finished: bool = False                # the tool's handler returned (False: cut while it ran)
 
     def done(self, action: str, *, note_id: str, note: Optional[AgentNote] = None,
              before: Optional[AgentNote] = None, active: int = 0) -> None:
@@ -350,6 +358,11 @@ class _Record:
     def failed(self) -> int:
         return sum(1 for e in self.entries if e.action == "failed")
 
+    @property
+    def unfinished(self) -> int:
+        """Writes cut while they ran: the store may hold them, so the run never reports them as not done."""
+        return sum(1 for e in self.entries if not e.finished and e.action is None)
+
 
 class _ProjectRun:
     """The project side of one `_run` (PROJECT_CHANNELS_RFC §5.8), a local like `_BindGuard`, never instance state.
@@ -367,11 +380,12 @@ class _ProjectRun:
         self.notes: List[str] = []
 
     def summary(self, text: str) -> str:
+        """`text`, then the project's notes after a blank line."""
         lines = list(self.notes)
         if self.stored and self.create_slug:
             lines.append(f"Tool note: every reminder created here belongs to project {self.create_slug} and fires in "
                          "its workroom.")
-        return "\n".join([text, *lines]) if lines else text
+        return "\n\n".join(block for block in (text, "\n".join(lines)) if block)
 
     @property
     def in_a_project_turn(self) -> bool:
@@ -397,6 +411,9 @@ class NotesAgent(BaseAgent):
     """
 
     _descriptor = NOTES_DESCRIPTOR
+
+    # A whole-execution retry would run the writes again. The same-provider retry inside _call_llm stays.
+    RETRY_POLICY = NO_RETRY_POLICY
 
     MAX_TOKENS = NOTES_CFG.max_tokens
     MAX_TURNS = NOTES_CFG.max_turns
@@ -455,10 +472,13 @@ class NotesAgent(BaseAgent):
             logger.info("[NotesAgent] about_this_project outside a project turn: ignored")
         self._on_agent_start(query[:60])
         start_time = time.time()
+        # The run's own hard timeout (BaseAgent.process cancels at it); `_run` answers from the record before it.
+        timeout_ms = message.timeout_ms if message.timeout_ms is not None else self.config.timeout_ms
+        end = None if timeout_ms is None else time.monotonic() + timeout_ms / 1000
 
         result = await self._run(
             query, user_id, account_id, message.context, binding=binding if binding.provided else None,
-            project=project,
+            project=project, end=end,
         )
 
         duration_ms = int((time.time() - start_time) * 1000)
@@ -503,7 +523,11 @@ class NotesAgent(BaseAgent):
         *,
         binding: Optional[ReminderField] = None,
         project: Optional[_ProjectRun] = None,
+        end: Optional[float] = None,
     ) -> Dict[str, Any]:
+        """One run: `{"summary": answer}` or `{"error": answer}`. `end`: the monotonic time of the run's hard timeout
+        (None: none); the loop is stopped `deadline_margin_s` before it, or before the caller's run deadline, and the
+        answer is composed from the record of what ran."""
         project = project or _ProjectRun()
         if not self._prompt_builder:
             raise ValueError("NotesAgent requires prompt_builder")
@@ -573,26 +597,53 @@ class NotesAgent(BaseAgent):
         # The whole incoming context: it carries the delegation call chain (a cycle through notes would otherwise be
         # invisible to the coordinator's guard) and the session / origin channel that async delivery routes on.
         engine_context = {**(context or {}), "user_id": user_id, "account_id": account_id}
+        engine = asyncio.ensure_future(DelegationEngine(self.coordinator).execute(
+            call_llm=call_llm, base_request=base, context=engine_context, max_turns=self.MAX_TURNS,
+            calling_agent_id=self.agent_id, local_tools=handlers, allow_delegation=bool(offered),
+            offered_intents=frozenset(item["name"] for item in offered)))
         outcome: Optional[DelegationResult] = None
+        ending: Optional[str] = None      # the closing Tool note: cut (turn cap, deadline) or stopped (an error)
+        deadline = self._deadline(end)
         try:
-            outcome = await DelegationEngine(self.coordinator).execute(
-                call_llm=call_llm, base_request=base, context=engine_context, max_turns=self.MAX_TURNS,
-                calling_agent_id=self.agent_id, local_tools=handlers, allow_delegation=bool(offered),
-                offered_intents=frozenset(item["name"] for item in offered))
+            done, _ = await asyncio.wait({engine}, timeout=None if deadline is None
+                                         else max(0.0, deadline - time.monotonic()))
+            if engine in done:
+                outcome = engine.result()
+                if outcome.failed:
+                    ending = ANSWER_CUT if record.stored else ANSWER_CUT_BEFORE_ANY_WRITE
+            else:
+                logger.warning("⏳ [NotesAgent] user=%s deadline reached after %s write(s); answering from the record",
+                               user_id[:8], record.stored)
+                ending = ANSWER_CUT if record.stored or record.unfinished else ANSWER_CUT_BEFORE_ANY_WRITE
         except Exception as exc:
             if not record.stored:
+                logger.warning("⚠️ [NotesAgent] user=%s loop ended with %s before any write", user_id[:8],
+                               type(exc).__name__)
                 raise          # nothing was stored: the run fails as any agent's does
             # A stored write must reach the orchestrator: answer from the record.
             logger.warning("⚠️ [NotesAgent] user=%s loop ended with %s after %s write(s); answering from the record",
                            user_id[:8], type(exc).__name__, record.stored)
-        cut = outcome is None or outcome.failed
+            ending = ANSWER_STOPPED
+        finally:
+            if not engine.done():
+                engine.cancel()
+            await asyncio.gather(engine, return_exceptions=True)
         note = (outcome.text or "").strip() if outcome is not None else ""
-        answer = project.summary(self._binding_note(self._compose(record, note, cut=cut), binding, guard))
-        logger.info("[NotesAgent] user=%s writes=%s failed=%s cut=%s", user_id[:8], record.stored, record.failed, cut)
-        # Success: anything stored; or nothing failed and something answered (the model's text, a project refusal).
-        if record.stored or (not record.failed and (note or project.notes)):
+        answer = project.summary(self._binding_note(self._compose(record, note, ending), binding, guard))
+        logger.info("[NotesAgent] user=%s writes=%s failed=%s unfinished=%s ended=%s", user_id[:8], record.stored,
+                    record.failed, record.unfinished, {None: "answer", ANSWER_STOPPED: "error"}.get(ending, "cut"))
+        # Success: anything stored or possibly stored; or nothing failed and something answered (the model's text, a
+        # project refusal). A write cut while it ran is never reported as not done: the orchestrator would repeat it.
+        if record.stored or record.unfinished or (not record.failed and (note or project.notes)):
             return {"summary": answer}
         return {"error": answer if answer.strip() else ANSWER_EMPTY}
+
+    @staticmethod
+    def _deadline(end: Optional[float]) -> Optional[float]:
+        """When the loop stops (monotonic): `deadline_margin_s` before the run's own hard timeout or the caller's run
+        deadline, whichever comes first; None with neither."""
+        ends = [t for t in (end, CURRENT_RUN_DEADLINE.get()) if t is not None]
+        return min(ends) - NOTES_CFG.deadline_margin_s if ends else None
 
     def _write_handler(self, name: str, user_id: str, account_id: str, binding: Optional[ReminderField],
                        guard: _BindGuard, project: _ProjectRun, record: _Record) -> LocalToolHandler:
@@ -602,6 +653,11 @@ class NotesAgent(BaseAgent):
 
         async def handle(call: ToolCall) -> ToolResult:
             entry = record.open(name)
+            result = await run(call, entry)
+            entry.finished = True     # not reached when the run is cut while the call runs
+            return result
+
+        async def run(call: ToolCall, entry: _Entry) -> ToolResult:
             bind_now: Optional[ReminderField] = None
             if guard.refuse_batch:
                 result: Dict[str, Any] = {"error": BINDING_ONE_REMINDER}
@@ -623,34 +679,45 @@ class NotesAgent(BaseAgent):
 
         return handle
 
-    def _compose(self, record: _Record, note: str, *, cut: bool) -> str:
-        """Every write in call order, the model's note, and the cut line."""
-        lines = [self._receipt_line(e) for e in record.entries if e.action is not None]
+    def _compose(self, record: _Record, note: str, ending: Optional[str]) -> str:
+        """Every write in call order, the model's note, and the closing line when the run was cut or stopped."""
+        # The active count read at a create is current only when no later write of the run added or removed one.
+        counting = [e for e in record.entries if e.action in ("created", "deleted") or not e.finished]
+        last = counting[-1] if counting else None
+        lines = [self._receipt_line(e, count=e is last)
+                 for e in record.entries if e.action is not None or not e.finished]
         blocks: List[str] = []
         if lines:
             blocks.append("\n".join([ANSWER_RESULTS_HEAD, *lines]))
         if note:
             blocks.append(f"{ANSWER_NOTE_HEAD}\n{note}")
-        if cut:
-            blocks.append(ANSWER_CUT if record.stored else ANSWER_CUT_BEFORE_ANY_WRITE)
+        if ending:
+            blocks.append(ending)
         return "\n\n".join(blocks)
 
-    def _receipt_line(self, e: _Entry) -> str:
-        """One write as the orchestrator reads it; every value from the store, never from the model's arguments."""
+    def _receipt_line(self, e: _Entry, *, count: bool = False) -> str:
+        """One write as the orchestrator reads it; every value from the store, never from the model's arguments.
+        `count`: show a create's active count (it is still current)."""
+        if not e.finished and e.action is None:
+            return f"- {e.tool} {ANSWER_UNFINISHED}"
         if e.action == "failed":
-            return f"- {e.tool} failed: {e.error}"
+            # The tool result names the tool for the model; the line already does.
+            return f"- {e.tool} call refused: {e.error.removeprefix(e.tool + ': ')}"
         if e.action == "deleted":
             if e.before is None:
                 return f"- deleted reminder {e.note_id}"
-            return f"- deleted \"{e.before.text}\" (id {e.note_id}), which was due {self._schedule(e.before)}"
+            return (f"- deleted \"{e.before.text}\" (id {e.note_id}), which was set to fire "
+                    f"{self._schedule(e.before)}")
         note = e.note
         if note is None:     # never: a create and an update always record the stored note
             return f"- {e.action} reminder {e.note_id}"
-        line = f"- {e.action} \"{note.text}\" (id {note.note_id}): fires {self._schedule(note)}{self._place(note)}"
+        # A create's project is stated once, by the project's note after the composition.
+        place = self._place(note, project=e.action != "created")
+        line = f"- {e.action} \"{note.text}\" (id {note.note_id}): fires {self._schedule(note)}{place}"
         if e.action == "updated":
             changes = self._changes(e.before, note) if e.before is not None else []
             line += "; changed: " + ("; ".join(changes) if changes else "nothing")
-        if e.active:
+        if e.active and count:
             line += f" · now {e.active} active reminders, at or above the soft cap of {_NOTES_SOFT_THRESHOLD}"
         return line
 
@@ -659,9 +726,9 @@ class NotesAgent(BaseAgent):
         return self._fmt_due(note.due) + (f", repeats {self._recurrence.describe(note.recurrence)}"
                                           if note.recurrence else ", one-time")
 
-    def _place(self, note: AgentNote) -> str:
+    def _place(self, note: AgentNote, *, project: bool = True) -> str:
         return (f" · workspace file {note.workspace_file}" if note.workspace_file else "") \
-            + self._fmt_project(note.project_slug)
+            + (self._fmt_project(note.project_slug) if project else "")
 
     def _changes(self, before: AgentNote, after: AgentNote) -> List[str]:
         """What an update changed, old → new. The instruction is named, not quoted: the user's notice shows it."""
@@ -747,16 +814,15 @@ class NotesAgent(BaseAgent):
             ))
             if project.create_slug:
                 project.stored = True
+            entry.done("created", note_id=note.note_id, note=note)   # stored: recorded before anything else can fail
             result: Dict[str, Any] = {"note_id": note.note_id, "status": "created"}
-            active = await self._notes.list_active_notes(user_id, as_of=datetime.now(timezone.utc))
-            at_cap = len(active) >= _NOTES_SOFT_THRESHOLD
-            if at_cap:
+            active = await self._active_count(user_id)
+            if active is not None and active >= _NOTES_SOFT_THRESHOLD:
+                entry.active = active
                 result["alert"] = (
-                    f"You now have {len(active)} active reminders "
-                    f"(soft cap: {_NOTES_SOFT_THRESHOLD}). "
-                    "Review working_memory and delete stale reminders."
+                    f"There are now {active} active reminders; the soft cap is {_NOTES_SOFT_THRESHOLD}. Code reports "
+                    "this count to the orchestrator. Delete no reminder this request did not name."
                 )
-            entry.done("created", note_id=note.note_id, note=note, active=len(active) if at_cap else 0)
             notice = render_literal_notice(
                 f"📌 Reminder set: \"{note.text}\"", note.instruction,
                 filename=_REMINDER_FILENAME, title=note.text or _REMINDER_FILENAME,
@@ -905,9 +971,20 @@ class NotesAgent(BaseAgent):
 
     @staticmethod
     def _binding_note(summary: str, binding: Optional[ReminderField], guard: _BindGuard) -> str:
+        """`summary`, then after a blank line a `Tool note:` when the request's workspace file was bound to nothing."""
         if binding is None or guard.applied:
             return summary
-        return f"{summary}\n({BINDING_NOT_APPLIED}: no reminder was created or updated in this request.)"
+        line = f"Tool note: {BINDING_NOT_APPLIED}: no reminder was created or updated in this request."
+        return f"{summary}\n\n{line}" if summary else line
+
+    async def _active_count(self, user_id: str) -> Optional[int]:
+        """The active reminders after a create, for the soft-cap hint; None when the read fails (best effort: the
+        create is already stored and recorded)."""
+        try:
+            return len(await self._notes.list_active_notes(user_id, as_of=datetime.now(timezone.utc)))
+        except Exception as exc:
+            logger.warning("⚠️ [NotesAgent] active reminders not counted after a create: %s", type(exc).__name__)
+            return None
 
     async def _notify(self, user_id: str, account_id: str, text: str, *, literal: bool = False,
                       attachment: Optional[LiteralNotice] = None, channel: Optional[Tuple[str, str]] = None) -> None:

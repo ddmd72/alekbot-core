@@ -163,9 +163,11 @@ Map: agent → where it is documented (intents: `src/infrastructure/agent_manife
   (`descriptor.intent_remap`); Smart passes none, so a remap set on `SMART_RESPONSE` is never applied.
 - **Notes / self-reminders:** the 30-note cap is `FirestoreAgentNoteAdapter.create_note` (read the active notes, then
   write: not atomic) and it raises `ValueError`; the write tool's handler (`NotesAgent._write_handler`) turns it into a
-  tool error the model reads and a failed line of the answer. The soft alert at 20 is a hint in the tool result and a
+  tool error the model reads and a refused line of the answer. The soft alert at 20 is a hint in the tool result and a
   suffix of the created line. The answer to the orchestrator is composed from the run's record of writes, never from
-  the model's prose; a run with a stored write answers success even when the engine raises after it.
+  the model's prose; a run with a stored write answers success even when the engine raises after it. `NO_RETRY_POLICY`
+  (a retry would repeat the writes). The loop stops `deadline_margin_s` before the hard timeout (or the caller's run
+  deadline) and answers from the record; a write still running then is reported as unknown, never as not done.
 - **Tasks:** a run that already holds tool results never ends as a timeout: the final tool-less turn answers from them,
   because the orchestrator could repeat a write it never saw succeed (`TasksAgent` module docstring).
 - **Document generators:** `DocGeneratorAgent.execute` strips the delegation timestamp from `payload["query"]`

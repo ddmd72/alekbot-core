@@ -14,13 +14,19 @@ Tests cover:
 - unknown tool: _execute_tool returns error dict without raising
 """
 
+import asyncio
 from datetime import datetime, timezone
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
 
 from src.adapters.dateutil_recurrence_adapter import DateutilRecurrenceAdapter
-from src.agents.notes_agent import ANSWER_CUT, ANSWER_NOTE_HEAD, ANSWER_RESULTS_HEAD, NotesAgent
+from src.agents.notes_agent import (
+    _NOTES_SOFT_THRESHOLD, ANSWER_CUT, ANSWER_NOTE_HEAD, ANSWER_RESULTS_HEAD, ANSWER_UNFINISHED,
+    NotesAgent,
+)
+from src.domain.exceptions import LLMUnavailableError
+from src.domain.llm import LLMRequest
 from src.domain.agent import AgentConfig, AgentIntent, AgentMessage, AgentStatus
 from src.domain.agent_note import AgentNote, NoteCreate, NoteUpdate
 from src.domain.workspace import BINDING_ONE_REMINDER
@@ -28,9 +34,10 @@ from src.infrastructure.agent_manifest import Intent
 from src.ports.agent_note_port import AgentNotePort
 from src.ports.llm_port import AgentExecutionContext, LLMResponse, ToolCall
 from src.ports.prompt_builder_port import PromptBuilderPort
-from tests.support.scripted_llm import text, tool_results, tools
+from tests.support.scripted_llm import ScriptedLLM, text, tool_results, tools
 from tests.unit.agents.test_notes_agent_tool_fields_e2e import (
-    CREATE_ALL, CREATE_BAD_RULE, DELETE, FILE, PARAMS_BIND, UPDATE_ALL, UPDATE_BAD_DUE, Rig, _call, _utc,
+    CREATE_ALL, CREATE_BAD_COMPLEXITY, CREATE_BAD_RULE, DELETE, FILE, PARAMS_BIND, UPDATE_ALL, UPDATE_BAD_DUE, Rig,
+    _call, _utc,
 )
 
 _USER_ID = "user-abc123"
@@ -840,3 +847,153 @@ class TestTheAnswerIsTheRecordOfWrites:
         assert response.error.startswith(f"{ANSWER_RESULTS_HEAD}\n- create_self_reminder failed: Invalid recurrence")
         assert response.error.endswith(f"{ANSWER_NOTE_HEAD}\nCould not set it.")
         assert rig.finished()
+
+
+async def _seed_up_to(rig, count: int) -> list:
+    return [await rig.seed(text=f"Springfield news every morning {i}") for i in range(count)]
+
+
+class _SlowSecondCall(ScriptedLLM):
+    """The second model call outlasts any deadline of the test (it is cancelled, never answered)."""
+
+    async def generate_content(self, request: LLMRequest) -> LLMResponse:
+        if len(self.requests) == 1:
+            self.requests.append(request.model_copy(deep=True))
+            await asyncio.sleep(30)
+        return await super().generate_content(request)
+
+
+class TestTheReceiptsWordingAndTheRunsLimits:
+
+    async def test_the_header_and_a_refused_call_line_name_the_tool_once(self):
+        rig = await Rig([tools(("create_self_reminder", CREATE_BAD_COMPLEXITY)), text("Could not set it.")]).start()
+
+        response = await rig.delegate()
+
+        head, line = response.error.split("\n")[:2]
+        assert head == ("What the notes specialist's tools did, in order. A refused call is followed by the corrected "
+                        "call when the specialist could fix it; error texts were written for the specialist:")
+        assert line.startswith("- create_self_reminder call refused: unknown 'complexity' 'deep'")
+        assert "create_self_reminder: " not in line
+        assert rig.finished()
+
+    async def test_a_delete_line_says_when_the_reminder_was_set_to_fire(self):
+        rig = await Rig([tools(("create_self_reminder", CREATE_ALL)), text("Deleted.")]).start()
+        deleted = await rig.seed(recurrence=None)
+        rig.llm.script[0] = tools(("delete_self_reminder", _call(DELETE, deleted)))
+
+        response = await rig.delegate()
+
+        assert str(response.result).split("\n")[1] == (
+            f"- deleted \"Springfield news every morning\" (id {deleted}), which was set to fire 01 Jul 2030 11:00 "
+            "CEST, one-time")
+        assert rig.finished()
+
+    async def test_the_soft_cap_alert_states_the_count_and_the_receipt_carries_it(self):
+        rig = await Rig([tools(("create_self_reminder", CREATE_ALL)), text("Reminder set.")]).start()
+        await _seed_up_to(rig, _NOTES_SOFT_THRESHOLD - 1)
+
+        response = await rig.delegate()
+
+        [alert] = [r["alert"] if isinstance(r, dict) else str(r) for r in rig.results_of("create_self_reminder")]
+        assert f"There are now {_NOTES_SOFT_THRESHOLD} active reminders" in alert
+        assert "Code reports this count to the orchestrator" in alert and "Review working_memory" not in alert
+        assert "Delete no reminder this request did not name." in alert
+        created = [line for line in str(response.result).split("\n") if line.startswith("- created")]
+        assert created[0].endswith(f" · now {_NOTES_SOFT_THRESHOLD} active reminders, at or above the soft cap of "
+                                   f"{_NOTES_SOFT_THRESHOLD}")
+        assert rig.finished()
+
+    async def test_the_active_count_is_left_out_after_a_later_delete_of_the_run(self):
+        rig = await Rig([tools(("create_self_reminder", CREATE_ALL)), tools(("delete_self_reminder", DELETE)),
+                         text("Done.")]).start()
+        seeded = await _seed_up_to(rig, _NOTES_SOFT_THRESHOLD - 1)
+        rig.llm.script[1] = tools(("delete_self_reminder", _call(DELETE, seeded[0])))
+
+        response = await rig.delegate()
+
+        lines = str(response.result).split("\n")
+        assert lines[1].startswith("- created ") and "active reminders" not in lines[1]
+        assert lines[2].startswith("- deleted ")
+        assert rig.finished()
+
+    async def test_a_failed_soft_cap_read_never_marks_a_stored_create_as_failed(self):
+        rig = await Rig([tools(("create_self_reminder", CREATE_ALL)), text("Reminder set.")]).start()
+        listing = rig.notes.list_active_notes
+        calls = []
+
+        async def list_until_stored(*args, **kwargs):
+            # 1: the prompt's active_reminders block; 2: the adapter's own hard-cap read inside create_note;
+            # 3: the soft-cap count after the create is stored.
+            calls.append(1)
+            if len(calls) > 2:
+                raise RuntimeError("the store is gone")
+            return await listing(*args, **kwargs)
+
+        rig.notes.list_active_notes = list_until_stored
+
+        response = await rig.delegate()
+
+        assert response.status == AgentStatus.SUCCESS and len(rig.docs) == 1
+        assert str(response.result).split("\n")[1].startswith("- created \"Springfield news every morning\"")
+        [result] = rig.results_of("create_self_reminder")
+        assert "'status': 'created'" in str(result) and "alert" not in str(result)
+        assert len(rig.receipts) == 1 and len(calls) == 3
+        assert rig.finished()
+
+    async def test_an_error_exit_after_a_stored_write_gets_its_own_line(self):
+        rig = await Rig([tools(("create_self_reminder", CREATE_ALL)), RuntimeError("the model is gone")]).start()
+
+        response = await rig.delegate()
+
+        assert response.status == AgentStatus.SUCCESS
+        assert str(response.result).endswith(
+            "\n\nTool note: the notes specialist stopped on an error; the lines above are what ran.")
+        assert rig.finished()
+
+    async def test_a_transient_error_out_of_the_run_is_not_retried_by_a_whole_run_retry(self):
+        """NO_RETRY_POLICY: BaseAgent never re-executes the run, so its writes cannot run twice. The transient error
+        comes from the prompt build, where it reaches BaseAgent as raised; a retrying policy would build it again."""
+        rig = await Rig([]).start()
+        builds = []
+
+        async def build_for_agent(**kwargs):
+            builds.append(kwargs)
+            raise LLMUnavailableError("overloaded")
+
+        rig.agent._prompt_builder.build_for_agent = build_for_agent
+
+        response = await rig.delegate()
+
+        assert response.status == AgentStatus.FAILED
+        assert len(builds) == 1 and rig.llm.requests == []
+
+    @pytest.mark.slow
+    async def test_a_slow_step_near_the_hard_timeout_still_returns_the_receipt(self):
+        rig = await Rig([]).start()
+        rig.llm = rig.agent._llm = _SlowSecondCall([tools(("create_self_reminder", CREATE_ALL)), text("unused")])
+        rig.agent.config.timeout_ms = 1_500     # the loop stops deadline_margin_s (1 s) before it
+
+        response = await rig.delegate()
+
+        assert response.status == AgentStatus.SUCCESS and len(rig.docs) == 1
+        result = str(response.result)
+        assert result.split("\n")[1].startswith("- created \"Springfield news every morning\"")
+        assert result.endswith(ANSWER_CUT)
+
+    @pytest.mark.slow
+    async def test_a_write_still_running_at_the_deadline_is_reported_as_unknown_never_as_not_done(self):
+        rig = await Rig([tools(("create_self_reminder", CREATE_ALL)), text("unused")]).start()
+        rig.agent.config.timeout_ms = 1_500
+
+        async def hang(*args, **kwargs):
+            await asyncio.sleep(30)
+
+        rig.notes.create_note = hang
+
+        response = await rig.delegate()
+
+        assert response.status == AgentStatus.SUCCESS
+        lines = str(response.result).split("\n")
+        assert lines[1] == f"- create_self_reminder {ANSWER_UNFINISHED}"
+        assert lines[-1] == ANSWER_CUT
