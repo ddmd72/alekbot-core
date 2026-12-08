@@ -304,8 +304,7 @@ def build_application_graph(config: dict, db_client: Any) -> ApplicationGraph:
     jobs = build_background_jobs(container=container, coordinator=coordinator,
                                  notification_service=notifications.service, task_queue=ops.task_queue,
                                  delivery=delivery, user_repo=identity.user_repo, languages=languages)
-    memory_search = build_memory_search(db_client, env_config, container=container,
-                                        gemini_api_key=config.get("GEMINI_API_KEY") or "")
+    memory_search = build_memory_search(db_client, env_config, container=container, gemini_api_key=config["GEMINI_API_KEY"])
     companions = build_companions(db_client, env_config, container=container, user_repo=identity.user_repo,
                                   quota_service=container.quota_service,
                                   notification_service=notifications.service, languages=languages)
@@ -377,8 +376,7 @@ def build_application_graph(config: dict, db_client: Any) -> ApplicationGraph:
         geo_marks=chat.geo_mark_service,
         external_tasks=external_tasks, user_data_export=user_data_export, user_data_import=user_data_import,
         memory_inbox=memory.memory_inbox,
-        config_admin=config_admin,
-        provider_catalogue=provider_catalogue,
+        config_admin=config_admin, provider_catalogue=provider_catalogue,
         language_service=languages.resolver, language_preferences=agents.language_preferences,
         localization=languages.localization, cipher=boot.cipher, digest_key=boot.digest_key,
         agent_task_queue=ops.task_queue, billing_agent=billing_agent,
