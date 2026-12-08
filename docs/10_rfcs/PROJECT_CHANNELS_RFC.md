@@ -994,6 +994,17 @@ from its kind (its first two letters, upper-case) unless given. A prefix that co
 registry prefix is refused; the fixed ones clash with none (core `D`, `OQ`; packs `MS`, `RK`, `WF`, `LS`, `C`, `PT`,
 `TH`, `T`, `RC`, `ID`, `SG`, `DL`, `IS`, `MD`; registries `EV`, `Q`, `M`).
 
+**Delta (2026-12-08, decision `project_catalogue_tool.md`): the agent's records are built by code.** The agent no longer
+writes a Catalogue's or Learning's record line with the workspace tool: Smart's `catalogue` and `learning` tools take
+what the record is about (a name, aliases, a description, the kind's fields; a review item, its key idea, a review's
+result; a mistake's cause, what, why, approach and rule, that it recurred) and code builds the line: the id the fold
+would give, today's dates, the starting status, box, due and lapses, times seen, and a catalogue record's provenance
+from the run. "Searches name and aliases before creating" in the table above is code's now: an add whose name or alias
+equals a live record's writes nothing and returns that record. A `workspace:` ref is checked against the project's
+folder when written; a workspace `delete` of a project file removes the catalogue records naming it. In a run that
+declares the tools, the workspace tool refuses a text write to those registries. The fold's rules and checks are
+unchanged.
+
 **Composition.** The project record names the type and the attached modules with their parameters (§4). Code composes
 the project's template: the core with the type's pack, then each module's sections before Handoff; the core's and the
 type's log tags with the modules'; the modules' and the type's registries. The result has the shape the template spec

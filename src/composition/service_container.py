@@ -94,7 +94,8 @@ from ..adapters.security.composite_adapter import CompositeAdapter
 from ..adapters.security.regex_adapter import RegexSecurityAdapter
 from ..services.skill_service import SkillService
 from ..services.memory_fact_service import MemoryFactService
-from ..services.workspace_service import RegistryLedger, WorkspaceService
+from ..services.project_registry_guard import ProjectRegistryGuard
+from ..services.workspace_service import WorkspaceService
 from ..adapters.firestore_memory_fact_draft_repository import FirestoreMemoryFactDraftRepository
 from ..adapters.firestore_fact_lifecycle_counters import FirestoreFactLifecycleCounters
 from ..adapters.firestore_fact_review_store import FirestoreFactReviewStore
@@ -151,7 +152,7 @@ class ServiceContainer:
         user_repo: Optional[UserRepository] = None,
         bill_usage: bool = False,
         document_backends: Optional[DocumentBackends] = None,
-        registry_ledger: Optional[RegistryLedger] = None,
+        registry_guard: Optional[ProjectRegistryGuard] = None,
     ) -> None:
         # ------------------------------------------------------------------
         # LLM adapters
@@ -529,8 +530,8 @@ class ServiceContainer:
         self.fact_review_store: FactReviewStore = FirestoreFactReviewStore(db_client, env_config)
 
         # Built after FileConversionService: copy sources (uploads, delivered documents) go through it (§12).
-        self.workspace_service = WorkspaceService(  # registry_ledger: a project's registry is checked when written
-            store=self.workspace_store, file_conversion=self.file_conversion_service, registry_ledger=registry_ledger,
+        self.workspace_service = WorkspaceService(  # a project's registry is checked when written, its records built
+            store=self.workspace_store, file_conversion=self.file_conversion_service, registry_ledger=registry_guard.ledger_for if registry_guard else None, registry_template=registry_guard.catalogues if registry_guard else None,
         ) if self.workspace_store else None
 
     # ------------------------------------------------------------------

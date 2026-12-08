@@ -11,7 +11,7 @@ import re
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from enum import Enum
-from typing import TYPE_CHECKING, Any, Callable, Dict, List, Mapping, Optional, Sequence, Tuple
+from typing import TYPE_CHECKING, Any, Callable, Dict, FrozenSet, List, Mapping, Optional, Sequence, Tuple
 
 from pydantic import BaseModel
 
@@ -1080,6 +1080,10 @@ class WorkspaceCall:
     playbook: bool = False
     # The call's own playbook tree (the project's slice, `domain/moment_index.py`); None: the service's tree.
     playbook_tree: Optional["Playbook"] = None
+    # The record tools this run declares (`project_catalogue_write`: `catalogue`, `learning`): a registry one of them
+    # writes is refused to create, str_replace and insert, which point to the tool. Empty: every registry write is
+    # checked line by line as before (the main chat, a generation whose prefix predates the tools).
+    record_tools: FrozenSet[str] = frozenset()
 
 
 @dataclass(frozen=True)

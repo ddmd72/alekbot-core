@@ -213,6 +213,11 @@ rule lines for the fold and the checks the fold must pass. There are two:
   code moves the item between review boxes, sets its next date and counts lapses, and an item that keeps failing is
   set aside for rework.
 
+The assistant never writes these registers' lines itself. It says what a record is about (its name, what it is for,
+where it lives, how a review went) through a tool, and code builds the line: the number, the dates, the status and
+whose run it came from. A record of something the register already holds is not added twice; the assistant gets the
+existing one back to update.
+
 Types and modules are not built ahead of use; a further one is added only when a real project needs it.
 
 ## Modes
