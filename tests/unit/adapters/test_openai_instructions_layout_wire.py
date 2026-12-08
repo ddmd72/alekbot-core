@@ -4,7 +4,8 @@ GPT-6.2+ places top-level `instructions` after `input`, past every cache breakpo
 (https://developers.openai.com/api/docs/guides/prompt-caching; probed 2026-12-08). On those models
 (`OpenAIAdapter._INSTRUCTIONS_AFTER_INPUT_PREFIXES`) the system prompt is the leading `developer` item: its static part
 (before PROMPT_CACHE_BOUNDARY) one block with an explicit breakpoint when caching is on, the dynamic part a second block,
-and no `instructions`. Every other model keeps today's payload byte for byte: `openai_pre_6_2_layout_payloads.json` was
+and no `instructions`, except a project turn's context (NATIVE_TURN_HISTORY_RFC §4.1), which is the turn's
+`instructions`. Every other model keeps today's payload byte for byte: `openai_pre_6_2_layout_payloads.json` was
 captured from `main` before this layout landed, from the requests in `openai_layout_requests.py`.
 
 Tests come in pairs built from the same `LLMRequest`: an older model pinned to the capture, the 6.2 model laid out anew.
@@ -127,8 +128,19 @@ class TestSol62SystemPromptLeadsInput:
 
         own = "[2026-11-02 Mon 10:07 WET] Alex wants the roofing felt ordered"
         assert _breakpoints(kw) == [STATIC, "[2026-11-02 Mon 09:58 WET] Alex wants a plan for the garden shed", own]
-        assert kw["input"][1:] == old["input"]
-        PROJECT_TURN_OWN_WORDS_ARE_A_CACHE_BREAKPOINT.validate("openai", {**kw, "own_text": own})
+        # NATIVE_TURN_HISTORY_RFC §4.1: the turn's context (the anchor and persona, then the turn note) is the turn's
+        # `instructions`; `input` holds the system prompt item and the history up to the own words, nothing after them.
+        assert kw["input"][0] == {"role": "developer", "content": [
+            {"type": "input_text", "text": STATIC, "prompt_cache_breakpoint": BREAKPOINT},
+            {"type": "input_text", "text": DYNAMIC},
+        ]}
+        assert old["input"][0] == ANCHOR_ITEM
+        assert old["input"][-1] == {"role": "user", "content": "Turn note: the roof is the open item of the garden shed."}
+        assert kw["input"][1:] == old["input"][1:-1]
+        assert kw["instructions"] == "\n\n".join([ANCHOR_ITEM["content"], old["input"][-1]["content"]])
+        unchanged = {k: v for k, v in old.items() if k not in ("instructions", "input", "model")}
+        assert {k: v for k, v in kw.items() if k not in ("instructions", "input", "model")} == unchanged
+        PROJECT_TURN_OWN_WORDS_ARE_A_CACHE_BREAKPOINT.validate("openai_turn_context", {**kw, "own_text": own})
 
     @pytest.mark.parametrize("system, expected", [
         (STATIC + PROMPT_CACHE_BOUNDARY, [STATIC]),

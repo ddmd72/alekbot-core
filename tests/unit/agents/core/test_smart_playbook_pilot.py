@@ -285,7 +285,8 @@ class TestDelegatedResult:
         assert message.role == "user" and [p.tool_response is not None for p in message.parts] == [True, False]
         note = message.parts[-1]
         assert note.text == wrap_system(await _bodies([DELEGATED]), _run_key(world.llms[0].requests[0]))
-        assert not note.turn_local and _viewed(second) == []
+        # A project request (NATIVE_TURN_HISTORY_RFC §4.1): the note is turn context, never outside text.
+        assert second.project_layout and note.turn_local and not note.third_party and _viewed(second) == []
         assert world.traces[0].guidance == [("search_web", [DELEGATED])]
 
     async def test_the_guidance_pointer_is_not_stored_with_the_turn(self):

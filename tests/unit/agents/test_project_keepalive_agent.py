@@ -10,6 +10,7 @@ the chat handler stores them (the turn with its live instant, then its stamped f
 scripted model behind the real `CachingLLMProxy` and `PromptCacheStrategy`, so every recorded request carries the cache
 configuration production sends. The wire comparison replays the recorded requests through the real adapters at their
 SDK boundary (the real Anthropic SDK over a mock transport; OpenAI's `responses.create`)."""
+import json
 from types import SimpleNamespace
 from typing import Any, Dict, List, Optional, Tuple
 
@@ -35,7 +36,8 @@ from src.domain.project_keepalive import (
     KEEPALIVE_NO_FRAME, KEEPALIVE_NO_PROJECT, KEEPALIVE_STALE_FRAME, KEEPALIVE_TURN_MISSING,
 )
 from src.domain.project_turn_keys import (
-    PROJECT_EXECUTION_KEY, REQUEST_FRAME_METADATA_KEY, TOOL_ACTIVITY_METADATA_KEY, USER_MESSAGE_AT_METADATA_KEY,
+    NATIVE_ITEMS_METADATA_KEY, PROJECT_EXECUTION_KEY, REQUEST_FRAME_METADATA_KEY, TOOL_ACTIVITY_METADATA_KEY,
+    USER_MESSAGE_AT_METADATA_KEY,
 )
 from src.domain.user import PerformanceTier
 from src.infrastructure.agent_config import PROJECT_KEEPALIVE
@@ -52,6 +54,9 @@ from tests.support.prod_graph import prod_graph  # noqa: F401 — fixture
 from tests.support.scripted_llm import ScriptedLLM, tools
 from tests.support.tool_e2e import EmptySessions, smart_message, smart_rig
 from tests.unit.adapters.test_cache_keepalive_wire import _claude, _openai
+from tests.unit.adapters.test_openai_native_turns_wire import (
+    _breakpoints as _wire_breakpoints, _call, _message, _reasoning, _sdk_response, _send as _wire, _strip_breakpoints,
+)
 from tests.unit.agents.core.turn_key_world import KEY, ProjectPromptBuilder
 from tests.unit.services.workspace_fakes import InMemoryWorkspaceStore
 
@@ -431,3 +436,149 @@ class TestProductionWiring:
         assert isinstance(task, ProjectKeepaliveTask)
         assert task._scheduler is scheduler and task._store is app.projects.store
         assert task._long_turns is app.agent_factory.long_turn_registry
+
+
+class _NativeModel(ScriptedLLM):
+    """A scripted GPT-6.2 Sol: each answer is a list of real Responses output items, parsed by the real adapter, and
+    the turn's native items are the real adapter's (`native_items`)."""
+
+    def __init__(self, script) -> None:
+        self._adapter = OpenAIAdapter(api_key="x")
+        super().__init__([self._adapter._parse_response(_sdk_response(items)) for items in script])
+
+    async def native_items(self, run, model_name):
+        return await self._adapter.native_items(run, model_name)
+
+
+class TestNativeTurnsOnGpt62:
+    """NATIVE_TURN_HISTORY_RFC §4.3: after turns stored with their native items, Smart's next request replays them,
+    and the keep-alive built from the same session sends the same input items up to the pinged turn's last tool output
+    (the input of that turn's last call)."""
+
+    SOL = "gpt-6.2-sol"
+
+    @staticmethod
+    def _answer(n: int, text: str) -> list:
+        body = {"full_response": text, "response_summary": text, "rich_content": None, "link_list": []}
+        return [_reasoning(10 * n + 2), _message(10 * n + 2, json.dumps(body))]
+
+    @staticmethod
+    def _tool_call(n: int) -> list:
+        return [_reasoning(10 * n + 1), _call(10 * n + 1, "budget")]
+
+    async def _turn(self, world: World, n: int, own: str, parts, requests_out: Optional[list] = None,
+                    llm: Optional[ScriptedLLM] = None) -> Tuple[LLMRequest, Any]:
+        llm = llm or _NativeModel([self._tool_call(n), self._answer(n, f"Answer {n}.")])
+        agent = smart_rig(llm, user_id=USER, prompt_builder=ProjectPromptBuilder(parts), session_store=world.reader,
+                          resolver=world.resolver(llm), user_timezone=ZONE, project_prompts=world.prompts)
+        response = await agent.execute(smart_message(
+            own, user_id=USER, account_id=ACCOUNT, session_id=CHANNEL,
+            **{HISTORY_SESSION_ID_KEY: project_session_id(USER, SLUG), HISTORY_WINDOW_KEY: HISTORY_WINDOW_FULL,
+               PROJECT_EXECUTION_KEY: world.setting.model_dump(mode="json")}))
+        assert response.status == AgentStatus.SUCCESS and llm.pending() == 0 and llm.unanswered == 0
+        world.seq += 1
+        meta = response.metadata
+        native = meta.get(NATIVE_ITEMS_METADATA_KEY)
+        turn = await world.sessions.append_owner_turn(
+            USER, SLUG, turn_id=f"C0SHED:{world.seq}", started_at=STORE_CLOCK, text=own,
+            tool_activity=meta.get(TOOL_ACTIVITY_METADATA_KEY) or "", answer=response.result.text,
+            prompt_tokens=None, message_at=message_instant(meta[USER_MESSAGE_AT_METADATA_KEY]), native=native)
+        assert turn is not None
+        frame = meta[REQUEST_FRAME_METADATA_KEY]
+        assert await world.sessions.save_request_frame(USER, SLUG, frame.model_copy(update={"owner_seq": turn.seq}))
+        if requests_out is not None:
+            requests_out.extend(llm.requests)
+        return llm.requests[0], native
+
+    async def test_the_ping_after_a_native_turn_is_the_next_turns_input_up_to_that_turns_last_tool_output(
+            self, monkeypatch):
+        world = World(monkeypatch, "openai")
+        world.model = self.SOL
+        await world.create()
+        _, native_1 = await self._turn(world, 1, OWN[0], PARTS[0])
+        turn_2: list = []
+        _, native_2 = await self._turn(world, 2, OWN[1], PARTS[1], requests_out=turn_2)
+        assert native_1 is not None and native_1.model == self.SOL and native_1.provider == "openai"
+        assert [i["type"] for i in native_1.items] == [
+            "reasoning", "function_call", "function_call_output", "reasoning", "message"]
+        assert [i["type"] for i in native_2.items] == [
+            "reasoning", "function_call", "function_call_output", "reasoning", "message"]
+        response, llm = await world.ping()
+        assert response.status == AgentStatus.SUCCESS
+        [ping] = llm.requests
+        nxt, _ = await self._turn(world, 3, OWN[2], PARTS[2])
+
+        assert ping.project_layout and nxt.project_layout
+        ping_wire, next_wire, last_call_wire = await _wire(ping), await _wire(nxt), await _wire(turn_2[-1])
+        # The ping re-sends the input of turn 2's last call (the entry the next turn reads): turn 2's native items
+        # through their function_call_output, never the answer's items, which no request sent as input.
+        assert _strip_breakpoints(ping_wire["input"]) == _strip_breakpoints(last_call_wire["input"])
+        assert ping_wire["input"][-1]["type"] == "function_call_output"
+        n = len(ping_wire["input"])
+        assert ping_wire["input"][n - 3:] == native_2.items[:3]
+        # A prefix of the next turn up to that output; the markers sit at each request's own positions (the ping's
+        # previous-user marker is on turn 1, the next turn's on turn 2), and the ping's last one, on turn 2's own words,
+        # is in the next turn too.
+        assert _strip_breakpoints(ping_wire["input"]) == _strip_breakpoints(next_wire["input"][:n])
+        assert ping_wire["input"][-1] == next_wire["input"][n - 1]
+        own_2 = n - 4
+        assert ping_wire["input"][own_2]["content"][-1]["text"].endswith(OWN[1])
+        assert ping_wire["input"][own_2] == next_wire["input"][own_2]
+        assert _wire_breakpoints(ping_wire)[-1] == _wire_breakpoints(next_wire)[-2]
+        assert next_wire["input"][n:n + 2] == native_2.items[3:]   # the rest of turn 2 as its run sent it, then turn 3
+        assert native_1.items[0] in ping_wire["input"]                                     # turn 1 replayed in both
+        assert USER_TURN_SYSTEM_ANCHOR in ping_wire["instructions"]
+        assert USER_TURN_SYSTEM_ANCHOR in next_wire["instructions"]
+        assert USER_TURN_SYSTEM_ANCHOR not in json.dumps(next_wire["input"])
+
+    async def test_a_turn_a_fallback_answered_or_a_rotated_run_keeps_no_native_items(self, monkeypatch):
+        from src.agents.core.smart_response_agent import SmartResponseAgent, _EffectiveExecution
+        world = World(monkeypatch, "openai")
+        world.model = self.SOL
+        llm = _NativeModel([self._answer(1, "Answer.")])
+        ctx = world.resolver(llm).context_builder.resolve_for_task("smart", None, None)
+        [answer] = llm.script
+        straight = _EffectiveExecution(ctx=ctx, thinking_effort="high")
+
+        assert await SmartResponseAgent._native_items(straight, [], [answer]) is not None
+        fallback = answer.model_copy(update={"served_by_fallback": "claude"})
+        assert await SmartResponseAgent._native_items(straight, [], [fallback]) is None
+        rotated = _EffectiveExecution(ctx=ctx, thinking_effort="high", rotated=True)
+        assert await SmartResponseAgent._native_items(rotated, [], [answer]) is None
+
+    async def test_the_ping_after_a_native_turn_resends_that_turns_last_call_input(self, monkeypatch):
+        """The keep-alive fix: the ping keeps warm the entry the next turn reads, the input of the last turn's last call
+        (its native items through the last tool output), not only the prefix up to its own words."""
+        world = World(monkeypatch, "openai")
+        world.model = self.SOL
+        await world.create()
+        await self._turn(world, 1, OWN[0], PARTS[0])
+        turn_2: list = []
+        _, native_2 = await self._turn(world, 2, OWN[1], PARTS[1], requests_out=turn_2)
+        response, llm = await world.ping()
+        assert response.status == AgentStatus.SUCCESS
+        [ping] = llm.requests
+
+        assert ping.prefill_only and ping.messages[-1].role == "model" and ping.messages[-1].native == native_2
+        ping_wire, last_call_wire = await _wire(ping), await _wire(turn_2[-1])
+        assert len(turn_2) == 2                                   # the tool call, then the answer
+        assert ping_wire["input"] == last_call_wire["input"]      # breakpoints included: the same positions
+        assert ping_wire["input"][-1]["type"] == "function_call_output"
+        assert ping_wire["max_output_tokens"] == 16
+
+    async def test_a_turn_without_native_items_pings_as_before(self, monkeypatch):
+        world = World(monkeypatch, "openai")
+        world.model = self.SOL
+        await world.create()
+        text_only = ScriptedLLM([tools(("deliver_response", {"response": "Roof first, then the door."}))])
+        _, native = await self._turn(world, 1, OWN[0], PARTS[0], llm=text_only)
+        assert native is None
+        response, llm = await world.ping()
+        assert response.status == AgentStatus.SUCCESS
+        [ping] = llm.requests
+
+        assert ping.messages[-1].role == "user" and _own(ping.messages[-1])[0].endswith(OWN[0])
+        ping_wire = await _wire(ping)
+        assert ping_wire["input"][-1]["role"] == "user"
+        assert ping_wire["input"][-1]["content"][-1]["text"].endswith(OWN[0])
+        assert not any(i.get("type") or i.get("role") == "assistant" for i in ping_wire["input"][1:])
