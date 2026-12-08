@@ -278,3 +278,24 @@ async def test_another_users_project_history_is_no_project_turn_for_the_notice()
 
     assert [(p, c) for p, c, _ in rig.channels.sent_literal] == [("slack", "C1")]
     assert rig.finished()
+
+
+async def test_an_update_line_keeps_its_project_and_a_created_line_leaves_it_to_the_project_note():
+    """The project note after the composition speaks for every create of the run, not for an update: the updated
+    reminder's own line names its project."""
+    rig = await Rig([tools(("create_self_reminder", CREATE)), text("Both done.")]).start()
+    own = await rig.seed(SLUG)
+    rig.llm.script[0] = tools(("create_self_reminder", CREATE_2),
+                              ("update_self_reminder", {"note_id": own, "text": "Topic delta"}))
+
+    response = await rig.delegate({"about_this_project": True}, history_id=PROJECT_TURN)
+
+    assert response.status == AgentStatus.SUCCESS
+    lines = str(response.result).split("\n")
+    [created] = [line for line in lines if line.startswith("- created ")]
+    [updated] = [line for line in lines if line.startswith("- updated ")]
+    assert "fires in project" not in created
+    assert updated.startswith(f"- updated \"Topic delta\" (id {own}): ")
+    assert updated.split("; changed: ")[0].endswith(f" · fires in project {SLUG}")
+    assert T5 in lines
+    assert rig.finished()
