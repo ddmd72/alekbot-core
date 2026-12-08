@@ -11,6 +11,7 @@ from src.domain.moment_vocabulary import ContourType
 from src.domain.ranking import (
     ContextSection, ConversationTurn, Judgement, RankingInput, RankingRequest, RankingResult, RankingTable,
 )
+from src.domain.ranking_points import point_judgement
 from src.domain.ranking_texts import render_ranking_input
 from src.domain.run_inputs import InputShape, RunInput, checkpoint_input, owner_text_input, tool_result_input
 from src.services.chain_ranking_service import ChainRankingService
@@ -371,3 +372,97 @@ async def test_a_contour_with_a_mode_gets_the_role_that_explains_the_mode():
     assert request.context[0].text == role_text(InputShape.OWNER_TEXT, open_turn=False, alongside=False,
                                                 with_mode=True)
     assert request.context[0].text != ROLE_TEXT
+
+
+# The owner's rank cut (2026-12-08) at the service: on the merged ranking at run start, per call in a run.
+RANK_CUT = Cutoff(outcome=2, min_mass=0.5, max_moments=3, top_min=0.70, gaps=(0.10, 0.05))
+RANK_TAGS = ("new-work", "plan-changed", "question-asked", "item-entered")
+RANK_FILES = {f"moments/{tag}.md": f"When: {tag}\n\n{tag} text." for tag in RANK_TAGS}
+
+
+def _mass(mass):
+    """A primary judgement with `mass` on grade 2 and the rest on grade 0."""
+    return Judgement((1.0 - mass, 0.0, mass, 0.0))
+
+
+def _by_kind(presets_by_kind):
+    """A ranker answering each piece (by its input kind) with its own presets."""
+    class ByKind(FakeRanker):
+        async def rank(self, user_id, account_id, request):
+            self.presets = presets_by_kind.get(request.input.kind, {})
+            return await super().rank(user_id, account_id, request)
+    return ByKind()
+
+
+def _tags(selection):
+    return [path.rsplit("/", 1)[1].removesuffix(".md") for path in selection.paths]
+
+
+@pytest.mark.parametrize("owner, relayed, kept", [
+    # Alone, the relayed piece's top (0.69) misses the bar; merged under the owner's 0.75 its files pass the gaps.
+    ({"new-work": 0.75}, {"plan-changed": 0.69, "question-asked": 0.68}, ["new-work", "plan-changed", "question-asked"]),
+    # Alone, the relayed piece's 0.79 would be kept; merged it is 0.16 below the owner's 0.95.
+    ({"new-work": 0.95}, {"plan-changed": 0.79}, ["new-work"]),
+])
+async def test_at_run_start_the_rank_cut_applies_to_the_merged_ranking(owner, relayed, kept):
+    ranker = _by_kind({
+        OWNER.kind: {("moments", f"c0:{tag}"): _mass(m) for tag, m in owner.items()},
+        RELAYED.kind: {("moments", f"c0:{tag}"): _mass(m) for tag, m in relayed.items()},
+    })
+    selection = await _start(_service(ranker, RANK_FILES, RANK_CUT), [OWNER, RELAYED])
+    assert _tags(selection) == kept
+
+
+@pytest.mark.parametrize("masses, kept", [
+    ({"new-work": 0.89, "plan-changed": 0.81, "question-asked": 0.60}, ["new-work", "plan-changed"]),
+    ({"new-work": 0.65, "plan-changed": 0.64}, []),
+])
+async def test_in_run_the_rank_cut_applies_per_call(masses, kept):
+    ranker = FakeRanker({("moments", f"c0:{tag}"): _mass(m) for tag, m in masses.items()})
+    selection = await _in_run(_service(ranker, RANK_FILES, cutoff=CUTOFF, in_run=RANK_CUT))
+    assert _tags(selection) == kept
+
+
+async def test_a_kept_file_keeps_all_its_passing_contours():
+    ranker = FakeRanker({("moments", "c0:new-work"): _mass(0.90), ("moments", "c1:new-work"): _mass(0.55),
+                         ("moments", "c1:plan-changed"): _mass(0.75), ("moments", "c0:item-entered"): _mass(0.45)})
+    selection = await _owner_only(_service(ranker, RANK_FILES, RANK_CUT), contours=(SHED, CAR))
+    assert [(c.contour.path[-1], c.moment.tag) for c in selection.chains] == [
+        ("Garden shed", "new-work"), ("Car", "new-work")]
+
+
+def _points(points):
+    """Fallback judgements: one point per tag on the shed, read as the engine's point scale (`point_judgement`)."""
+    return {("moments", f"c0:{tag}"): point_judgement(point, 4) for tag, point in points.items()}
+
+
+async def test_the_fallback_keeps_its_absolute_threshold_and_cap_at_run_start_and_in_run():
+    """Every kept fallback chain has mass 1.0, so the rank cut would keep 3 tied files; the fallback's cutoff keeps
+    every file at point 2.0 or more (here four of five), by expected grade, up to its own cap."""
+    points = {"new-work": 2.0, "plan-changed": 3.0, "question-asked": 2.2, "item-entered": 2.1}
+    service = ChainRankingService(
+        FakeRanker(fail=True), load_moment_playbook({**RANK_FILES, "moments/check-in.md": "When: x\n\nT."}),
+        RANK_CUT, RANK_CUT, fallback=FakeRanker({**_points(points), **_points({"check-in": 1.5})}),
+        fallback_cutoff=Cutoff(2, 1.0, 5), fallback_in_run_cutoff=Cutoff(2, 1.0, 5),
+    )
+    expected = ["plan-changed", "question-asked", "item-entered", "new-work"]
+    assert _tags(await _start(service, [OWNER])) == expected
+    assert _tags(await _in_run(service)) == expected
+
+
+async def test_a_run_start_ranked_by_both_engines_is_cut_by_the_primary_rule():
+    """One piece on the primary, one on the fallback: the merge is cut by the primary's rule, where the fallback's
+    kept chains read as mass 1.0 and so come first."""
+    class Mixed(FakeRanker):
+        async def rank(self, user_id, account_id, request):
+            self.fail = request.input.kind == RELAYED.kind
+            self.presets = {("moments", "c0:new-work"): _mass(0.95)}
+            return await super().rank(user_id, account_id, request)
+
+    service = ChainRankingService(
+        Mixed(), load_moment_playbook(RANK_FILES), RANK_CUT,
+        fallback=FakeRanker(_points({"plan-changed": 2.0, "question-asked": 2.5, "item-entered": 2.2})),
+        fallback_cutoff=Cutoff(2, 1.0, 5),
+    )
+    selection = await _start(service, [OWNER, RELAYED])
+    assert _tags(selection) == ["question-asked", "item-entered", "plan-changed"]

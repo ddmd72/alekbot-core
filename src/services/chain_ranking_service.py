@@ -4,6 +4,9 @@ The cut (`domain/moment_cut.py`) lists every chain possible for the owner's mess
 `RankerPort.rank` call judges them all; the cutoff keeps the applicable ones, best first. When the engine is
 unavailable nothing is chosen and the selection says why (the caller decides what to do then).
 
+A piece's ranking keeps the chains that pass the cutoff's mass bar; the rank cut over moment files (`Cutoff`,
+`cut_moments`) applies once per ranking: at run start on the merged chains of all pieces, in a run per call.
+
 An optional fallback engine takes over for one piece when the primary raises `RankingUnavailable` (or its answer fails
 `check_result`): the identical request goes to the fallback, whose answers are judged on its own cutoffs
 (`fallback_cutoff`, `fallback_in_run_cutoff`), because a different engine scores on a different scale. Only
@@ -27,7 +30,7 @@ from ..domain.chain_ranking_texts import (
     project_tree, role_text,
 )
 from ..domain.chain_selection import (
-    ChainSelection, Cutoff, RankedChain, cap_moments, chain_identity, merge_ranked,
+    ChainSelection, Cutoff, RankedChain, chain_identity, merge_ranked,
 )
 from ..domain.exceptions import RankingUnavailable
 from ..domain.moment_cut import Contour, chain_item_with, cut
@@ -72,9 +75,10 @@ class ChainRankingService:
         states: Optional[Mapping[tuple[str, ...], ContourState]] = None, kept_lead: bool = False,
     ) -> ChainSelection:
         """Rank each start piece whose cut is not empty, all calls at once, and merge the chains (one per contour
-        and moment, the best score, one cap). The owner's text, when present, is the open turn of every other piece
-        and is not among their alongside inputs. A failed call leaves the chains of the others and sets
-        `unavailable`; any other error propagates."""
+        and moment, the best score) under one rank cut: the fallback's cutoff when every ranked piece was ranked by the
+        fallback, else the primary's. The owner's text, when present, is the open turn of every other piece and is not
+        among their alongside inputs. A failed call leaves the chains of the others and sets `unavailable`; any other
+        error propagates."""
         owner = next((p for p in pieces if p.shape is InputShape.OWNER_TEXT), None)
         others = [p for p in pieces if p is not owner]
         calls = []
@@ -89,11 +93,13 @@ class ChainRankingService:
                 self._engines(self._cutoff, self._fallback_cutoff), states or {}, kept_lead,
             ))
         results = await asyncio.gather(*calls)
-        causes = [cause for _, cause, _ in results if cause is not None]
-        selection = merge_ranked([group for group, _, _ in results], self._cutoff.max_moments)
+        causes = [cause for _, cause, _, _ in results if cause is not None]
+        engines = {engine for _, _, _, engine in results if engine is not None}
+        cutoff = self._fallback_cutoff if engines == {"fallback"} and self._fallback_cutoff else self._cutoff
+        selection = merge_ranked([group for group, _, _, _ in results], cutoff)
         logger.info(
             f"[ChainRanking] run user={user_id[:8]} pieces={len(pieces)} "
-            f"calls={sum(1 for _, _, called in results if called)} kept={len(selection.chains)}"
+            f"calls={sum(1 for _, _, called, _ in results if called)} kept={len(selection.chains)}"
         )
         return ChainSelection(
             chains=selection.chains, kinds=selection.kinds, unavailable="; ".join(causes) if causes else None,
@@ -105,12 +111,15 @@ class ChainRankingService:
         open_turn: str, alongside: Sequence[RunInput], exclude: AbstractSet[tuple[tuple[str, ...], str]],
         states: Optional[Mapping[tuple[str, ...], ContourState]] = None, kept_lead: bool = False,
     ) -> ChainSelection:
-        """Rank one tool result inside a run, leaving out the chains `exclude` names (already pointed in the run)."""
-        group, cause, _ = await self._rank_piece(
+        """Rank one tool result inside a run, leaving out the chains `exclude` names (already pointed in the run); the
+        rank cut is the in-run cutoff of the engine that ranked it."""
+        group, cause, _, engine = await self._rank_piece(
             user_id, account_id, contours, purposes, history, piece, open_turn, alongside, exclude,
             self._engines(self._in_run_cutoff, self._fallback_in_run_cutoff), states or {}, kept_lead,
         )
-        selection = merge_ranked([group], self._in_run_cutoff.max_moments)
+        fallback = self._fallback_in_run_cutoff
+        cutoff = fallback if engine == "fallback" and fallback else self._in_run_cutoff
+        selection = merge_ranked([group], cutoff)
         return ChainSelection(chains=selection.chains, kinds=selection.kinds, unavailable=cause)
 
     async def _rank_piece(
@@ -118,13 +127,14 @@ class ChainRankingService:
         history: Sequence[ConversationTurn], piece: RunInput, open_turn: str, alongside: Sequence[RunInput],
         exclude: AbstractSet[tuple[tuple[str, ...], str]], engines: Sequence[_Engine],
         states: Mapping[tuple[str, ...], ContourState], kept_lead: bool,
-    ) -> tuple[list[RankedChain], Optional[str], bool]:
-        """(kept chains, the failure cause or None, whether a rank call was made)."""
+    ) -> tuple[list[RankedChain], Optional[str], bool, Optional[str]]:
+        """(the chains past the engine cutoff's mass bar, best first by mass; the failure cause or None; whether a
+        rank call was made; the engine whose answer was judged, None when none was). The rank cut is the caller's."""
         label = f"{piece.shape.value}:{piece.value or '-'}"
         chains = [c for c in cut(self._playbook, _TABLE, contours, piece.value) if chain_identity(c) not in exclude]
         if not chains:
             logger.info(f"[ChainRanking] no chains user={user_id[:8]} input={label}")
-            return [], None, False
+            return [], None, False, None
         state_text = project_state(contours, states)
         role = role_text(piece.shape, open_turn=bool(open_turn), alongside=bool(alongside),
                          with_state=bool(state_text), kept_lead=kept_lead,
@@ -168,25 +178,19 @@ class ChainRankingService:
                     f"[ChainRanking] unavailable user={user_id[:8]} chains={len(chains)} "
                     f"input={piece.shape.value}: {cause}"
                 )
-                return [], cause, True
+                return [], cause, True, None
         if result is None:
             raise RuntimeError("no ranking engine configured")
         judged = result.judgements[_TABLE]
-        kept = [
-            (chain, judged[chain.key].expected) for chain in chains
-            if judged[chain.key].at_least(cutoff.outcome) >= cutoff.min_mass
+        judged_chains = [
+            RankedChain(chain, judged[chain.key].expected, piece.kind, judged[chain.key].at_least(cutoff.outcome))
+            for chain in chains
         ]
-        kept.sort(key=lambda pair: -pair[1])
-        capped = cap_moments([RankedChain(chain, expected, piece.kind) for chain, expected in kept],
-                             cutoff.max_moments)
-        chosen = [(r.chain, r.expected) for r in capped]
-        top = ", ".join(
-            f"{chain.moment.tag}:{expected:.2f}/{judged[chain.key].at_least(cutoff.outcome):.2f}"
-            for chain, expected in chosen
-        )
+        passed = sorted((r for r in judged_chains if r.mass >= cutoff.min_mass), key=lambda r: (-r.mass, -r.expected))
+        top = ", ".join(f"{r.chain.moment.tag}:{r.expected:.2f}/{r.mass:.2f}" for r in passed)
         logger.info(
-            f"[ChainRanking] user={user_id[:8]} input={piece.shape.value} chains={len(chains)} kept={len(chosen)} "
+            f"[ChainRanking] user={user_id[:8]} input={piece.shape.value} chains={len(chains)} passed={len(passed)} "
             f"top={top} state_chars={len(state_text)} ms={int((time.monotonic() - started) * 1000)} "
             f"engine={engine}"
         )
-        return [RankedChain(chain, expected, piece.kind) for chain, expected in chosen], None, True
+        return passed, None, True, engine
