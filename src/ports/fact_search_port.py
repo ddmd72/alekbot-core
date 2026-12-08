@@ -51,7 +51,8 @@ class FactSearchPort(ABC):
             times σ of the score relative to that phrase's 30th kept score; a fact's best phrase counts); then
             near-duplicates removed in that order. One query is `search` with nothing excluded.
         Count: at most 30; every kept fact when any query has `scope == "all"`.
-        `moment`: as `search` (the class docstring); a fact keeps the phrases that found it.
+        `moment`: as `search` (the class docstring); a fact's phrase indices are then the phrases whose own kept
+            candidate list (up to 100 deep, not 30) holds it.
         Errors: no query or more than four raise ValueError before any I/O; otherwise as `search`.
         Projection and tenancy: as `search`.
         """
