@@ -77,6 +77,7 @@ _TURNS = "turns"
 _TURN_IDS = "turn_ids"
 _CHUNKS = "chunks"
 _TURN_CONTENT = ("text", "text_parts", "tool_activity", "answer", "prompt_text", "sent_text")
+_NATIVE = "native"                    # an owner turn's native items, in the content beside the texts (may be absent)
 _FRAME_META = ("owner_seq", "saved_at")
 _PREFIX_KEY = "prefix_key"
 _FOLD_META = ("fold_id", "generation", "active_from_seq", "kept_seqs", "stored_at", "closing")
@@ -137,7 +138,7 @@ def _state(snap: Any) -> ProjectSessionState:
 
 
 def _turn_meta(turn: ProjectTurn) -> Dict[str, Any]:
-    meta = turn.model_dump(exclude=set(_TURN_CONTENT))
+    meta = turn.model_dump(exclude={*_TURN_CONTENT, _NATIVE})
     meta["kind"] = turn.kind.value
     return meta
 
@@ -511,7 +512,14 @@ class FirestoreProjectStore(ProjectStorePort, ProjectSpendRecorder):
                           turn_id: str) -> Optional[ProjectTurn]:
         if not turn_id or not turn_id.strip():
             raise ValueError("a project turn needs the caller's turn id (an empty id would merge every later append)")
-        content = json.dumps({k: getattr(draft, k) for k in _TURN_CONTENT}, ensure_ascii=False)
+        content = self._turn_content(draft)
+        if draft.native is not None and len(content.encode("utf-8")) > MAX_CONTENT_BYTES:
+            # The native items are a cache optimisation, never a reason to refuse the turn: it is stored as text, and the
+            # history replays it as text (NATIVE_TURN_HISTORY_RFC §4.2).
+            logger.warning("[ProjectStore] turn %s: %d bytes with its native items, over %d; stored as text only",
+                           _digest(turn_id)[:8], len(content.encode("utf-8")), MAX_CONTENT_BYTES)
+            draft = draft.model_copy(update={"native": None})
+            content = self._turn_content(draft)
         _check_size("turn", content)
         ref = self._ref(user_id, slug)
         marker = ref.collection(_TURN_IDS).document(_digest(turn_id))
@@ -551,6 +559,14 @@ class FirestoreProjectStore(ProjectStorePort, ProjectSpendRecorder):
         if turn is None:
             logger.error("[ProjectStore] append to missing project %s refused", project_record_id(user_id, slug))
         return turn
+
+    @staticmethod
+    def _turn_content(draft: ProjectTurnDraft) -> str:
+        """The turn's content document: its texts, and its native items when it keeps them."""
+        fields: Dict[str, Any] = {k: getattr(draft, k) for k in _TURN_CONTENT}
+        if draft.native is not None:
+            fields[_NATIVE] = draft.native.model_dump(mode="json")
+        return json.dumps(fields, ensure_ascii=False)
 
     async def load_turns(self, user_id: str, slug: str, seqs: Sequence[int]) -> List[ProjectTurn]:
         if not seqs:

@@ -285,7 +285,8 @@ class TestDelegatedResult:
         assert message.role == "user" and [p.tool_response is not None for p in message.parts] == [True, False]
         note = message.parts[-1]
         assert note.text == wrap_system(await _bodies([DELEGATED]), _run_key(world.llms[0].requests[0]))
-        assert not note.turn_local and _viewed(second) == []
+        # A project request (NATIVE_TURN_HISTORY_RFC §4.1): the note is turn context, never outside text.
+        assert second.project_layout and note.turn_local and not note.third_party and _viewed(second) == []
         assert world.traces[0].guidance == [("search_web", [DELEGATED])]
 
     async def test_the_guidance_pointer_is_not_stored_with_the_turn(self):
@@ -641,6 +642,24 @@ class TestPlacedBodiesRideTheRunOnly:
         assert _placed_parts(first) == [] and world.traces[0].placed == [DELEGATED]
         assert len([r for r in caplog.records if "pilot bodies not attached" in r.getMessage()]) == 1
         assert "<delegated-result>" in second.messages[-1].parts[-1].text   # the in-run placement still happens
+
+    async def test_a_history_not_ending_with_a_user_message_and_nothing_pointed_goes_on_without_a_warning(
+            self, monkeypatch, caplog):
+        original = SmartResponseAgent._sanitize_tool_history
+
+        def ending_with_model(self, history):
+            from src.domain.llm import Message, MessagePart
+            return [*original(self, history), Message(role="model", parts=[MessagePart(text="earlier")])]
+
+        monkeypatch.setattr(SmartResponseAgent, "_sanitize_tool_history", ending_with_model)
+        world = await _world(entries=())                  # the selector points at nothing
+        with caplog.at_level("WARNING"):
+            await world.owner_turn(OWN[2])
+        [first] = world.llms[0].requests
+        assert world.responses[0].status == AgentStatus.SUCCESS and world.responses[0].result.text
+        assert world.traces[0].note_pointers == [] and world.traces[0].event_pointers == []
+        assert _placed_parts(first) == [] and world.traces[0].placed == []
+        assert [r for r in caplog.records if "pilot bodies not attached" in r.getMessage()] == []
 
     async def test_every_card_of_a_run_stays_in_the_later_requests_in_order_of_arrival(self):
         class _Sequence(_Ranker):

@@ -78,6 +78,9 @@ offered a tier below the floor. The same tiers outside projects are untouched.
 **Where the system prompt goes.** Each vendor sends the agent's instructions where its cache can reuse them. For the
 newest OpenAI models that means the first item of the conversation rather than the separate instructions field, which
 those models place after the conversation and bill in full on every request; older OpenAI models keep the field.
+On those newest models the field becomes the channel for what concerns one turn only (the turn's hints and notes in a
+project channel): it is never kept in the history, so the conversation itself holds only what the next turn sends
+again, and a project's past turn goes back to the same model exactly as it was sent, which its cache can read whole.
 
 **The strategy table.** One table has an entry per agent type: its default vendor, the vendors it is allowed to run on,
 which vendor is its fallback, and sometimes a different tier for the fallback. This is the only place where an agent is

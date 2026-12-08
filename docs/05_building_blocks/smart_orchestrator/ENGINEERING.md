@@ -253,7 +253,11 @@ either history key is set.
    awaiting-answers part (every project run, after the inbox part; project channels ENGINEERING § 14), the project's mode in force (read fresh each run and handed to the playbook pilot's contour; the cached block shows the mode as of the generation start), the
    running-jobs note and the tool-result-choice note are marked `turn_local`; a note the delegation engine joins to a
    user message that holds a turn-local part (the chat-since note, the wrap-up note: `_append_user_note`) is marked
-   too, and on an ordinary turn nothing is. The own words are the bytes the
+   too, and so is, in a project request (`LLMRequest.project_layout`, which Smart sets in project mode), a wrap-up or
+   pilot note on a tool-results message; the inbox, an email under review and what arrived meanwhile are marked
+   outside text (`third_party`). On an ordinary turn nothing is. In project mode Smart also returns the turn's native
+   items when one model served the run (`NATIVE_ITEMS_METADATA_KEY`; project channels ENGINEERING § 2 "Native turn
+   history"). The own words are the bytes the
    next turn re-sends from storage (Smart returns their stamp's instant, `USER_MESSAGE_AT_METADATA_KEY`, and the stored
    turn keeps it), so the system prompt and the history up to the previous owner message stay identical between turns
    and the provider cache reads through them; the adapters put a breakpoint on the own words (Claude, OpenAI). On

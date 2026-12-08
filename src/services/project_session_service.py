@@ -9,6 +9,7 @@ drawing function is injected
 from datetime import datetime, timezone
 from typing import Awaitable, Callable, Optional, Sequence
 
+from ..domain.llm import NativeItems
 from ..domain.project import (
     AttachedModule,
     Project,
@@ -117,9 +118,11 @@ class ProjectSessionService:
                                 tool_activity: str, answer: str, prompt_tokens: Optional[int],
                                 message_at: Optional[datetime] = None,
                                 text_parts: Sequence[str] = (),
-                                history_mark: Optional[int] = None) -> Optional[ProjectTurn]:
+                                history_mark: Optional[int] = None,
+                                native: Optional[NativeItems] = None) -> Optional[ProjectTurn]:
         """Store an owner turn once per `turn_id` (the chat turn's id). Its `prompt_text` is the tool activity
-        followed by the answer; `message_at` is the instant the turn's live user message was stamped with (None:
+        followed by the answer; `native` the turn's native items when its run kept them (NATIVE_TURN_HISTORY_RFC
+        §4.2: the store keeps the text alone when they do not fit); `message_at` is the instant the turn's live user message was stamped with (None:
         unknown, the history then stamps the message with the turn's `created_at`); `text_parts` are the own words as
         the live message's parts when there were several, `text` being them joined (`owner_words`); `history_mark` is
         the next seq its request's history was read at (`history_order` places the turn by it). A turn one store
@@ -128,7 +131,7 @@ class ProjectSessionService:
         return await self._append(user_id, slug, turn_id, ProjectTurnDraft(
             kind=TurnKind.OWNER, created_at=_now(), started_at=started_at, text=text, tool_activity=tool_activity,
             answer=answer, prompt_tokens=prompt_tokens, message_at=message_at, text_parts=list(text_parts),
-            history_mark=history_mark, prompt_text=build_turn_prompt_text(tool_activity, answer)))
+            history_mark=history_mark, prompt_text=build_turn_prompt_text(tool_activity, answer), native=native))
 
     async def append_unanswered_owner_turn(self, user_id: str, slug: str, *, turn_id: str, started_at: datetime,
                                            text: str, reason: str,

@@ -23,7 +23,7 @@ from typing import Any, Dict, List, Optional, Sequence, Tuple, Union
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
-from .llm import Message, MessagePart
+from .llm import Message, MessagePart, NativeItems
 from .moment_vocabulary import MODES
 from .project_mode import ProjectModeEntry
 from .project_thread_note import thread_note_message
@@ -423,6 +423,11 @@ class ProjectTurnDraft(BaseModel):
     # turn stored without it (an unanswered one, every turn stored before this field) and every other kind, which keep
     # their seq's place.
     history_mark: Optional[int] = None
+    # The turn as its provider took it, after the owner's own words (NATIVE_TURN_HISTORY_RFC §4.2): kept next to
+    # `prompt_text` for an answered owner turn whose run one model served alone, on a model whose adapter writes
+    # native items (`LLMPort.native_items`). The history replays it to that model (`turns_to_history`); every other
+    # reader and request reads the text. None: text only (every other turn, and every turn stored before this field).
+    native: Optional[NativeItems] = None
 
     @model_validator(mode="after")
     def _by_kind(self) -> "ProjectTurnDraft":
@@ -438,6 +443,8 @@ class ProjectTurnDraft(BaseModel):
             raise ValueError("only an owner turn carries the history mark of its request")
         if self.sent_text and self.kind is not TurnKind.BACKGROUND:
             raise ValueError("only a background turn keeps the text its run sent apart from its text")
+        if self.native is not None and (self.kind is not TurnKind.OWNER or self.unanswered is not None):
+            raise ValueError("only an answered owner turn keeps its native items")
         return self
 
 
@@ -587,7 +594,9 @@ def turns_to_history(turns: List[ProjectTurn]) -> List[Message]:
     message (its text, as the parts it was sent in when it kept them: `text_parts`; a background turn's `sent_text` when
     it kept the text its run sent) and one model message (its prompt text), an unanswered owner turn the user message alone; a member turn is one user message (its prompt text).
     Nothing else is added: no anchor, no note, no key (§5.3). A user message carries the instant its live message was
-    stamped with when the turn stored one (`message_at`), else the turn's `created_at`."""
+    stamped with when the turn stored one (`message_at`), else the turn's `created_at`. A turn that kept its native
+    items carries them on its model message (`Message.native`): the adapter that wrote them sends them to the same
+    model, every other request the text (NATIVE_TURN_HISTORY_RFC §4.3)."""
     messages: List[Message] = []
     for turn in turns:
         at = turn.created_at.timestamp()
@@ -599,5 +608,6 @@ def turns_to_history(turns: List[ProjectTurn]) -> List[Message]:
                       ([turn.sent_text] if turn.sent_text else (turn.text_parts or [turn.text]))]
         messages.append(Message(role="user", parts=said_parts, created_at=said))
         if turn.unanswered is None:
-            messages.append(Message(role="model", parts=[MessagePart(text=turn.prompt_text)], created_at=at))
+            messages.append(Message(role="model", parts=[MessagePart(text=turn.prompt_text)], created_at=at,
+                                    native=turn.native))
     return messages

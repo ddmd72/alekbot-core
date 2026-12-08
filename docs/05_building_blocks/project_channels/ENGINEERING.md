@@ -167,10 +167,12 @@ as a dict); response metadata `tool_activity`, the last call's prompt size, `req
    and the turn goes on.
 4. Smart (see the Smart map, Flow 6) returns the answer, this turn's tool activity as text
    (`src/domain/project_tool_activity.py`), the prompt size of its last call, the request frame and the instant it
-   stamped the live user message with (`USER_MESSAGE_AT_METADATA_KEY`).
+   stamped the live user message with (`USER_MESSAGE_AT_METADATA_KEY`), and, when one model served the whole run on an
+   adapter that keeps them, the turn's native items (`NATIVE_ITEMS_METADATA_KEY`, § 2 "Native turn history").
 5. `ConversationHandler._save_project_owner_turn` appends the owner turn (text, tool activity, answer, the prompt text
-   built from them, that instant as `message_at`, which `turns_to_history` stamps the user message with, and the
-   history mark Smart returns, § 2) under the chat turn id, then saves the request frame stamped with the turn's seq, then
+   built from them, that instant as `message_at`, which `turns_to_history` stamps the user message with, the
+   history mark Smart returns, § 2, and the native items when Smart returned them) under the chat turn id, then saves
+   the request frame stamped with the turn's seq, then
    `ProjectFoldScheduler.after_owner_turn` enqueues the idle fold (its delay from the stored frame's provider, § 10)
    and, over the ceiling, the ceiling fold, then, when
    the frame was stored, `ProjectKeepaliveScheduler.after_owner_turn` enqueues the first cache keep-alive ping (§ 10). A
@@ -238,6 +240,33 @@ name the turn the model read at that place (`ProjectFoldAgent._messages`, `proje
 seq itself is unchanged: the inbox take, the frame stamp and the fold's seqs use it as before. A mark below the
 generation's `active_from_seq` (the owner turn ran across a fold cut) is dropped when the turn is stored
 (`append_turn`): the turn keeps its seq's place, after the turns the cut kept.
+
+**Native turn history (OpenAI GPT-6.2+, `docs/10_rfcs/NATIVE_TURN_HISTORY_RFC.md`).** A past owner turn replayed as
+its `prompt_text` is not what its run sent, so the next turn's cache stopped at that turn's own words. On a model of
+`OpenAIAdapter._INSTRUCTIONS_AFTER_INPUT_PREFIXES` the turn also keeps its native items:
+- *Request.* Every project request (Smart's turn, the keep-alive, the fold) sets `LLMRequest.project_layout`, so the
+  adapters lay the shared history out alike, with or without turn-local parts. On those models the adapter sends the
+  turn's whole context in top-level `instructions` (never kept in history): the anchor and persona, the turn-local parts
+  after the own words, the engine's turn-local notes on a tool-results message (in a project request the delegation
+  engine marks its wrap-up and pilot notes turn-local) and each result's `guidance` field, named by its call; the
+  `function_call_output` holds the result alone. Outside text (`MessagePart.third_party`: the inbox items, an email
+  under review, what arrived while a long turn ran) stays a user item.
+- *Storage.* At the end of a project turn Smart asks the provider for `native_items(run, model)` unless the run rotated
+  (`_EffectiveExecution.rotated`) or a fallback answered a call (`served_by_fallback`); the OpenAI adapter returns the
+  run's output items as the SDK sent them (`model_dump(mode="json", exclude_unset=True)`) and the outputs as converted,
+  or None (another provider's message in the run, a tool result with a file, a call without its output, a model without
+  the channel). The handler stores them as the owner turn's `native` (`NativeItems`: provider, model, items) in the
+  turn's content document; a turn over `MAX_CONTENT_BYTES` with them is stored as text alone (logged), never refused.
+- *Replay.* `turns_to_history` puts a turn's `native` on its model message (`Message.native`, never dumped). The OpenAI
+  adapter sends the items in place of the text when `native.model` is the request's model and the model has the
+  channel; every other adapter and model sends the text. Not `raw_content`: the history is not provider-locked, so a
+  turn's first call still fails over and the other provider reads the text. Smart, the keep-alive and the fold all
+  render through `turns_to_history`, so all three replay natively with no code of their own; the fold's turns block,
+  the archive, the export (which leaves `native` out) and every other reader keep the text form.
+- *Keep-alive.* When the pinged turn kept native items for the frame's model, `ProjectKeepaliveAgent._messages` keeps
+  its model message after the own words, and the OpenAI adapter sends a prefill-only request's last native message
+  only through its last `function_call_output`: the ping re-sends the input of that turn's last call, the entry the
+  next turn reads (probe: reads the whole tail, writes nothing). Without native items the ping ends at the own words.
 
 ### 3. The project prompt
 
@@ -1185,7 +1214,9 @@ the registries). Owner, 2026-12-07: the asker writes the entry, because only the
   reminders and no query facts, Smart drops them in project mode), a run's TurnEvent part,
   `email_for_triage` (a static block in the main chat), the inbox items, the running-jobs and tool-result-choice
   notes, a background run's live alert when its own words are the history form, and every note the delegation
-  engine joins to a message that already holds a turn-local part (the chat-since and wrap-up notes). The cache
+  engine joins to a message that already holds a turn-local part (the chat-since and wrap-up notes) or, in a project
+  request, to a tool-results message (the wrap-up and pilot notes; what arrived meanwhile is marked outside text). On a
+  GPT-6.2+ model these go to `instructions`, outside text excepted (§ 2 "Native turn history"). The cache
   keep-alive (§ 10) re-sends this prefix from the frame and the store: a change to how Smart renders the project history
   must reach `ProjectKeepaliveAgent._messages` too, or every ping misses (the byte-for-byte test,
   `tests/unit/agents/test_project_keepalive_agent.py`, fails first). The three renderings share
