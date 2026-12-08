@@ -102,8 +102,10 @@ the text, as today.** The decision lives where the model knowledge lives (REQ-AR
 
 The fold and the keep-alive render their history through the same `turns_to_history`
 (`src/agents/project_fold_agent.py:216-239`, `src/agents/project_keepalive_agent.py:156-174`) and send it with the
-frame's model, so they replay natively with no code of their own. This is required, not an extra: a keep-alive that sent
-text would differ from the next turn's prefix from the first native turn on, miss, and end its chain. What the fold
+frame's model, so they replay natively. This is required, not an extra: a keep-alive that sent text would differ from
+the next turn's prefix from the first native turn on, miss, and end its chain. The keep-alive also keeps the pinged
+turn's native items up to its last `function_call_output`, the input of that turn's last call, so the ping keeps warm
+the entry the next turn reads (`ProjectKeepaliveAgent._messages`); a turn with no native record is pinged as before. What the fold
 reads as content (its turns block, the archive), the export (`_TURN_CONTENT`, `src/services/user_data_export_service.py:79`)
 and every other reader keep reading the text form.
 
@@ -153,8 +155,6 @@ goes to the reviewer (root `CLAUDE.md`).
 
 - **Claude:** the turn-scoped `role: "system"` message with `clear_at: "next_user_message"` (beta), whose bytes must be
   stored and re-sent.
-- **Fold and keep-alive with their own native layout:** a breakpoint on the previous turn's last tool output and a ping
-  that keeps it warm.
 - **A provider or model switch folds first** instead of replaying the old turns as text.
 - **Background turns** (reminders, draft events, deliveries into a workroom) stored natively.
 - **The S0 eval:** every call's turn context in full against only what each round adds, by behaviour and cost.
