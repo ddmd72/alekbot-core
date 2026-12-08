@@ -770,9 +770,8 @@ class TestModeReachesThePilot:
 
 
 class TestSubprojectsReachThePilot:
-    async def test_the_open_children_of_the_record_reach_begin_and_the_request_carries_the_card_form(self):
+    async def test_the_open_children_of_the_record_reach_begin_and_a_hint_names_the_part_it_was_ranked_for(self):
         from datetime import datetime, timezone
-        from src.domain.moment_pointer import RANKED_PICKS_FOR_EACH
         from src.domain.project import project_record_id
         from src.domain.project_mode import ProjectModeEntry
         from src.domain.subproject import Subproject
@@ -788,5 +787,4 @@ class TestSubprojectsReachThePilot:
         request = await world.owner_turn(OWN[0])
         assert [s.id for s in world.traces[0].subprojects] == ["S1"]
         assert [c.path for c in ranker.calls[0]["contours"]] == [("Garden shed",), ("Garden shed", "Kitchen garden")]
-        assert RANKED_PICKS_FOR_EACH in _carried(request)
-        assert "For the subproject Kitchen garden [S1] (goal, shaping): " in _carried(request)
+        assert " · for the subproject Kitchen garden [S1] (goal, shaping)" in _carried(request)

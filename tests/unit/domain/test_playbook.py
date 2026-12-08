@@ -184,23 +184,3 @@ class TestToolTurnGuidance:
 
 
 # -- placed texts headed by the parts their card was ranked for (SP6) ---------------------------------------------------
-
-def test_placed_entries_without_headings_are_unchanged():
-    from src.domain.playbook import PLACED_ENTRIES_HEADER, render_placed_entries
-    assert render_placed_entries(["a", "b"]) == f"{PLACED_ENTRIES_HEADER}\n\na\n\nb"
-    assert render_placed_entries(["a", "b"], headings=None) == render_placed_entries(["a", "b"])
-    assert render_placed_entries(["a", "b"], headings=[None, None]) == render_placed_entries(["a", "b"])
-    assert render_placed_entries([], headings=["x"]) == ""
-
-
-def test_placed_entries_with_headings_carry_the_pair_and_a_line_per_headed_text_in_arrival_order():
-    from src.domain.playbook import PLACED_ENTRIES_FOR_EACH, PLACED_ENTRIES_HEADER, render_placed_entries
-    got = render_placed_entries(["fixed", "card one", "card two"], headings=[None, "A and B", "B"])
-    assert got == "\n\n".join([f"{PLACED_ENTRIES_HEADER} {PLACED_ENTRIES_FOR_EACH}", "fixed", "For A and B:\ncard one",
-                               "For B:\ncard two"])
-
-
-def test_placed_entries_refuse_headings_that_do_not_match_the_views():
-    from src.domain.playbook import render_placed_entries
-    with pytest.raises(ValueError):
-        render_placed_entries(["a", "b"], headings=["x"])
