@@ -4,7 +4,8 @@ them. Each explains first, then gives the rule; none carries an example. Marked 
 ([review: model text]).
 
 What a record line looks like, which id it takes, its dates and whose word it rests on are code's
-(`project_catalogue_write`) and never in these texts: the model says what the thing is, code writes the line.
+(`project_catalogue_write`) and never in these texts: the model says what the thing is, code writes the line. The
+texts tell the model only that it may flag a member's word (`member_word`); code decides the provenance.
 
 Public interface:
     CATALOGUE_TOOL, LEARNING_TOOL, CATALOGUE_DESCRIPTION, LEARNING_DESCRIPTION
@@ -24,7 +25,9 @@ CATALOGUE_DESCRIPTION: Final[str] = (
     "is known about it is written once and found again by any of its names, in later sessions and in the owner's main "
     "chat. Each record is a line that the fold and the project's views read field by field. This tool is the only way "
     "to write one, and code builds the line: it gives a new record its id, dates it today, marks it active and notes "
-    "whose word it rests on: the owner's on his own turn, the source of any other run, and a member's when you say so. You give what only you know: which thing it is and what it is for in this work. add creates a "
+    "whose word it rests on: the owner's on his own turn and on a run he asked for on a call, the source of any other "
+    "run, and a member's when you say so. You give what only you know: which thing it is, what it is for in this "
+    "work, and whether it rests on a member's word. add creates a "
     "record for a thing the catalogue does not hold yet; a record whose name or ref is already held is not written, and "
     "that record is returned for you to update. You never delete a record; code removes a material's record when its "
     "file is deleted."
@@ -55,8 +58,9 @@ CATALOGUE_PARAMS: Final[Dict[str, str]] = {
     "member_word": (
         "true when what you write rests on the word of another member of this channel, not the owner's: something a "
         "member posted or said that the owner has not taken up as his own. Code then records it as a member's word, so "
-        "later sessions know whose word it is. Leave it out when the owner said it or when it comes from the run's own "
-        "source."
+        "later sessions know whose word it is; on an update it marks the whole record so. Leave it out when the owner "
+        "said it or when it comes from the run's own source; on an update, leaving it out keeps the word the record "
+        "already rests on."
     ),
     "name": (
         "The thing's canonical name: what the work most often calls it, worded so that it tells it apart from another "

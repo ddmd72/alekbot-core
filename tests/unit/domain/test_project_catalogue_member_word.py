@@ -3,8 +3,7 @@ stores the provenance `member`; only a real boolean true counts, and only the ca
 import pytest
 
 from src.domain.project_catalogue_write import MEMBER_PROVENANCE
-from src.infrastructure.project_catalogue_tools import build_catalogue_declaration, build_learning_declaration
-from tests.unit.domain.test_project_catalogue_write import FELT, LATER, MATERIALS_HEAD, TEMPLATE, _write
+from tests.unit.domain.test_project_catalogue_write import FELT, LATER, MATERIALS_HEAD, _write
 
 
 def _provenance(line: str) -> str:
@@ -44,14 +43,3 @@ def test_a_value_that_is_not_a_real_boolean_true_is_ignored(value):
 def test_member_word_is_never_a_record_field():
     out = _write("materials.md", "", {"op": "add", "name": "Shed plan", "member_word": True})
     assert "member_word" not in out.line and "True" not in out.line
-
-
-def test_the_catalogue_schema_has_member_word_as_an_optional_boolean():
-    decl = build_catalogue_declaration(TEMPLATE.registries())
-    prop = decl["parameters"]["properties"]["member_word"]
-    assert prop["type"] == "boolean" and prop["description"].startswith("true when what you write rests on the word")
-    assert "member_word" not in decl["parameters"]["required"]
-
-
-def test_the_learning_schema_has_no_member_word():
-    assert "member_word" not in build_learning_declaration(TEMPLATE.registries())["parameters"]["properties"]

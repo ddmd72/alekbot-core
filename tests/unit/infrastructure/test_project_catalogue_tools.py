@@ -103,3 +103,14 @@ async def test_a_copy_and_its_record_in_one_batch_land_in_the_order_written(worl
     assert not copied.failed and not added.failed, (copied.result_str, added.result_str)
     assert f"MA1 · Roofing felt quote · - · workspace:{FELT_FILE} · " in world.store.live_text(USER, MATERIALS)
     assert set(session.generations) == {FELT_FILE, MATERIALS}
+
+
+def test_the_catalogue_schema_has_member_word_as_an_optional_boolean():
+    decl = build_catalogue_declaration(TEMPLATE.registries())
+    prop = decl["parameters"]["properties"]["member_word"]
+    assert prop["type"] == "boolean" and prop["description"].startswith("true when what you write rests on the word")
+    assert "member_word" not in decl["parameters"]["required"]
+
+
+def test_the_learning_schema_has_no_member_word():
+    assert "member_word" not in build_learning_declaration(TEMPLATE.registries())["parameters"]["properties"]

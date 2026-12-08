@@ -366,7 +366,8 @@ def _add_fields(ledger: LedgerFile, request: _Request, records: Sequence[Registr
         for record in _live(records) if ref else ():
             if (record.fields or {}).get(REF_FIELD, "").strip() == ref:
                 raise _Refused(texts.reason_duplicate_ref(ref, record.record_id, ledger.path, record.line.strip()))
-        fields.update({FIRST_SEEN: today.isoformat(), LAST_UPDATED: today.isoformat(), PROVENANCE: MEMBER_PROVENANCE if request.member_word else provenance})
+        fields.update({FIRST_SEEN: today.isoformat(), LAST_UPDATED: today.isoformat(),
+                       PROVENANCE: MEMBER_PROVENANCE if request.member_word else provenance})
     elif role is RegistryRole.REVIEW:
         for record in records:
             if record.fields is not None and _key(record.fields.get(ITEM_FIELD, "")) == _key(fields[ITEM_FIELD]):
