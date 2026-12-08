@@ -23,6 +23,8 @@ about:
   src/skills/projects/
   src/skills/playbook/
   src/infrastructure/playbook_pilot.py
+  src/domain/subproject.py
+  src/services/project_structure_service.py
 -->
 # Project channels
 
@@ -234,6 +236,19 @@ conversation and the other settings stay, and no new session generation starts. 
 
 Every change is kept, never overwritten: the project holds the list of modes it has been in, and the next fold writes
 one line about each change into the project's log.
+
+## Subprojects
+
+A project can hold parts, its subprojects: a piece of the work that needs the project's channel, files, rules and
+history but is led another way, with its own type, mode, brief and state. A one-off job inside a home you keep, or a
+question that still needs shaping inside a goal, is such a part. When work of another kind arrives, the assistant does
+the work, says it is a different kind of task and proposes a subproject with a button; your press opens it, and a no you
+say is remembered so it is not proposed again. The assistant can also propose a restructure (parts opened, closed or
+regrouped, items moved between them, one press) and the close of a part with a summary of what was done, what came of
+it and how it ended. Parts open and close at your press; items move into their new places, and a new part's state file
+is written, at the project's next fold. A project holds at most five open parts, and a part has no parts of its own.
+The project command lists the open parts; the subprojects word lists every part, closed ones with their summaries, and
+what waits for the next fold. Closing the project closes its open parts with it, each with its own summary.
 
 ## The fold
 

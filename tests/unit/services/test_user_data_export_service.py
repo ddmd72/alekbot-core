@@ -391,3 +391,51 @@ async def test_the_projects_area_holds_no_generation_key_after_a_cut(world):
     blob = b"".join(bytes(d) for d in files.values())
 
     assert b"second-draw-key" not in blob and b"generation_key" not in blob and b"amber-falcon-river" not in blob
+
+
+async def test_the_projects_area_holds_a_projects_subprojects_and_each_open_ones_snapshot(world):
+    """Subprojects (SP10): the parts and the structure events are on the record, and the snapshot of each open part
+    rides beside the project's own, as the last fold left it."""
+    from datetime import datetime, timezone
+
+    from src.adapters.firestore_project_store import FirestoreProjectStore
+    from src.domain.project import PendingFold, ProjectExecutionSetting, SessionCut
+    from src.domain.project_mode import ProjectModeEntry
+    from src.domain.subproject import StructureChange, StructureEvent, StructureEventKind, Subproject
+    from src.domain.user import PerformanceTier
+    from src.services.project_session_service import ProjectSessionService
+    from tests.support.firestore_eval import EvalDb
+
+    store = FirestoreProjectStore(EvalDb(), "eval_projects")
+    sessions = ProjectSessionService(store, draw_key=lambda: "amber-falcon-river")
+    at = datetime(2026, 12, 7, 9, 0, tzinfo=timezone.utc)
+    project = await sessions.create_project(
+        ALEX, "oak-street", "area", ProjectExecutionSetting(provider="claude", tier=PerformanceTier.BALANCED),
+        modes=[ProjectModeEntry(mode="area-standard", since=at, generation=0)])
+    shed = Subproject(id="S1", title="Garden shed", description="A dry garden shed, felt 10 m2", template="goal",
+                      modes=[ProjectModeEntry(mode="goal-dispatcher", since=at, generation=0)], created_at=at,
+                      generation=0, proposal="K7")
+    opened = StructureEvent(kind=StructureEventKind.OPENED, subproject="S1", at=at, proposal="K7",
+                            value="goal-dispatcher", title="Garden shed", template="goal", brief="Purpose: a dry shed.")
+    assert (await store.change_structure(ALEX, "oak-street", StructureChange(
+        opens=(shed,), closes={}, modes={}, names={}, events=(opened,), proposal="K7",
+        expected_digest=None))).value == "applied"
+    await store.save_pending_fold(ALEX, "oak-street", PendingFold(
+        fold_id="f1", generation=0, active_from_seq=1, kept_seqs=[], output={}, stored_at=project.created_at,
+        structure_through=1, subprojects_folded={"S1": False}))
+    assert await store.commit_cut(ALEX, "oak-street", SessionCut(
+        fold_id="f1", expected_generation=0, active_from_seq=1, state_snapshot="# State",
+        subproject_snapshots={"S1": "## Next step\nOrder the felt."}, structure_logged=1))
+    service = world.build(projects=store)
+
+    files = {}
+    async for chunk in service.export(ALEX, ALEX_ACC):
+        files.setdefault(chunk.name, bytearray()).extend(chunk.data)
+
+    [record] = world.records({k: bytes(v) for k, v in files.items()}, "projects/projects.jsonl")
+    data = record["data"]
+    assert [(c["id"], c["title"]) for c in data["subprojects"]] == [("S1", "Garden shed")]
+    assert [(e["kind"], e["subproject"], e["brief"]) for e in data["structure"]] == [
+        ("opened", "S1", "Purpose: a dry shed.")]
+    assert data["session"]["structure_logged"] == 1
+    assert data["subproject_snapshots"] == {"S1": "## Next step\nOrder the felt."}

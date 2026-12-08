@@ -187,7 +187,8 @@ class UserDataExportService:
     async def _project_records(self, user_id: str, counts: Dict[str, int],
                                unavailable: List[str]) -> AsyncIterator[ExportChunk]:
         """The user's projects (without a project store the area is left out; the provenance key stripped as a secret field) and the stored turns of each project's
-        current generation; the turns of earlier generations are the archive files of the workspace."""
+        current generation; the turns of earlier generations are the archive files of the workspace. A record carries
+        its subprojects and structure events, and the state snapshot of each open subproject beside the project's."""
         if self._projects is None:    # a graph without the project store has no projects area at all
             return
         counts[PROJECTS_FILE] = counts[PROJECT_TURNS_FILE] = 0
@@ -197,6 +198,9 @@ class UserDataExportService:
             session = await self._projects.load_session(project.user_id, project.slug)
             record = project.model_dump(mode="json")
             record["state_snapshot"] = session.state_snapshot if session else ""
+            # Each open subproject's state as the last fold left it; the subprojects themselves, their closes and the
+            # structure events are on the record (dumped above); their state files are workspace files.
+            record["subproject_snapshots"] = dict(session.subproject_snapshots) if session else {}
             counts[PROJECTS_FILE] += 1
             yield ExportChunk(PROJECTS_FILE, _line(project.slug, record))
             for turn in (session.turns if session else []):
