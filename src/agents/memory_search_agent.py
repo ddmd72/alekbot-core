@@ -17,6 +17,7 @@ from typing import TYPE_CHECKING, Any, List, Sequence
 
 from ..agents.base_agent import BaseAgent
 from ..domain.agent import AgentConfig, AgentIntent, AgentMessage, AgentResponse
+from ..domain.delegation_timestamp import strip_delegation_timestamp
 from ..domain.fact_query import FactQuery
 from ..domain.fact_query_parse import semantic_only_query
 from ..domain.mcp import QUERIES_MAX, normalize_queries, queries_dropped
@@ -76,7 +77,7 @@ class FactsMemoryAgent(BaseAgent):
         """Read `queries` from the payload (the coordinator spreads declared context fields there, never into the
         message context) and search. `query` is the need in a few words: never searched; with the turn's latest user
         text it is the moment the result is ordered for."""
-        need = str(message.payload.get("query", ""))
+        need = strip_delegation_timestamp(str(message.payload.get("query", "")))
         self._on_agent_start(need)
 
         raw = message.payload.get("queries")

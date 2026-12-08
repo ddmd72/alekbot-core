@@ -266,6 +266,13 @@ async def test_a_delegation_without_a_user_turn_orders_for_its_need_alone_at_the
     assert [(m.need, m.owner_message, m.depth) for m in search.moments] == [(NEED, "", 80)]
 
 
+async def test_the_delegation_timestamp_prefix_is_not_part_of_the_need_the_moment_carries():
+    agent, search = _moment_agent()
+    need = "Who Kim from the community-garden group is"
+    await agent.execute(_message({"query": f"[Tue 08 Dec 2026, 17:28 UTC] {need}", "queries": ["Kim community garden"]}))
+    assert [m.need for m in search.moments] == [need]
+
+
 async def test_search_facts_builds_the_moment_from_a_need_or_a_message_and_none_without_either():
     agent, search = _moment_agent(depth=90)
     await agent.search_facts([INSPECTION], path="connector", need=NEED)
