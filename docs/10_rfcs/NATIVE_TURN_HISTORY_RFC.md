@@ -135,8 +135,9 @@ and every other reader keep reading the text form.
 - Contract (`tests/contracts/adapter_contracts.py`): every `function_call` has its reasoning item and its output; no
   turn-local text in `input` on a model with the channel.
 
-Existing assertions do not change: text-form requests keep their bytes; a failing test goes to the reviewer
-(root `CLAUDE.md`).
+Pre-6.2 and text-form requests keep their bytes (the pinned payload fixture). The tests that pin a 6.2 project turn's
+layout, a pilot note's turn-local mark and the keep-alive's cut change with §4.1 and the ping fix; each such change
+goes to the reviewer (root `CLAUDE.md`).
 
 ## 6. Risks
 
