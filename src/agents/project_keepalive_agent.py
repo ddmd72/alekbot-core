@@ -19,12 +19,13 @@ Why it is built this way. The ping must READ the cache entry the next owner turn
   (`generation_history`: the generation's note on where the conversation stopped, then the turns; the same
   timestamps, look-alike neutralising and tool-history hygiene). The owner message is the
   last message, without its answer: with the answer the ping would write it into the cache, and the next turn never
-  reads that entry. Like Smart's live message, it ends with the turn anchor as a turn-local part, and the request is a
-  project request (`LLMRequest.project_layout`), so the adapters lay the history out as Smart's (OpenAI lifts the anchor
-  into the leading developer item, which every turn's prefix starts with, or on GPT-6.2+ into `instructions`; Claude
-  keeps it after the own words, after the breakpoint). No turn note, no other turn-local part. A past turn that kept its
-  native items is replayed natively to their model, as in Smart's request (`turns_to_history`,
-  NATIVE_TURN_HISTORY_RFC §4.3).
+  reads that entry. Like Smart's live message, it ends with the turn anchor as a turn-local part when the turn sent
+  one (`RequestFrame.turn_anchor`; a turn the playbook pilot runs sends none: an anchor the turn did not send would
+  change the prefix the ping reads), and the request is a project request (`LLMRequest.project_layout`), so the
+  adapters lay the history out as Smart's (OpenAI lifts the anchor into the leading developer item, which every turn's
+  prefix starts with, or on GPT-6.2+ into `instructions`; Claude keeps it after the own words, after the breakpoint).
+  No turn note, no other turn-local part. A past turn that kept its native items is replayed natively to their model,
+  as in Smart's request (`turns_to_history`, NATIVE_TURN_HISTORY_RFC §4.3).
 - The thinking setting is the frame's: on Claude a change of thinking or effort invalidates the cached messages, and on
   OpenAI it is kept equal for the same reason. The request is `prefill_only`: Claude sends `max_tokens` 1, OpenAI its
   smallest output (16).
@@ -132,7 +133,7 @@ class ProjectKeepaliveAgent(BaseAgent):
         ctx = self._execution(session, frame)
         request = LLMRequest(
             model_name=frame.model, system_instruction=frame.system_prompt,
-            messages=self._messages(session, seq, frame.model),
+            messages=self._messages(session, seq, frame.model, frame.turn_anchor),
             tools=frame.tools, response_schema=frame.response_schema, thinking=frame.thinking_effort,
             max_tokens=self.MAX_TOKENS, timeout=self.CALL_TIMEOUT_S, turn_key=frame.generation_key, prefill_only=True,
             project_layout=True)
@@ -158,10 +159,11 @@ class ProjectKeepaliveAgent(BaseAgent):
                                                       f"{resolved.provider_name}/{resolved.model_name}")
         return resolved
 
-    def _messages(self, session: ProjectSession, seq: int, model: str = "") -> List[Message]:
+    def _messages(self, session: ProjectSession, seq: int, model: str = "", turn_anchor: bool = True) -> List[Message]:
         """The session's turns up to and including owner turn `seq`, as Smart renders the history, ending with that
-        turn's own words (its answer left out) and the anchor as a turn-local part. "Up to" is in history order
-        (`history_order`): an owner turn stored after a turn written while it ran comes before that turn.
+        turn's own words (its answer left out) and, when the turn sent it (`turn_anchor`, from the frame), the anchor
+        as a turn-local part. "Up to" is in history order (`history_order`): an owner turn stored after a turn written
+        while it ran comes before that turn.
 
         A turn that kept its native items for `model` (the frame's) keeps its model message after the own words: the
         adapter sends a prefill-only request's natively replayed last message only through the turn's last tool output,
@@ -181,6 +183,8 @@ class ProjectKeepaliveAgent(BaseAgent):
         if neutralised:
             logger.warning("[ProjectKeepalive] neutralised %d system-tag look-alikes in history", neutralised)
         history = sanitize_tool_history(history)
+        if not turn_anchor:
+            return [*history, *tail]
         last = history[-1]
         anchor = MessagePart(text=USER_TURN_SYSTEM_ANCHOR, turn_local=True)
         return [*history[:-1], last.model_copy(update={"parts": [*last.parts, anchor]}), *tail]

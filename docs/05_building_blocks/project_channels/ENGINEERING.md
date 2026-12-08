@@ -835,8 +835,13 @@ come back.
 5. `ProjectKeepaliveAgent` builds no prompt: it re-sends the stored frame (system, tools, schema, model, thinking
    effort, key) and the session's turns up to and including the frame's owner turn, rendered as Smart renders the
    history (`turns_to_history`, `_inject_timestamps`, `neutralize_history`, `sanitize_tool_history`), the answer of
-   that turn left out and the turn anchor appended as a turn-local part. That is the next turn's request up to the
-   previous owner message's own words, where the next turn's previous-user breakpoint reads (tested byte for byte, on
+   that turn left out and the turn anchor appended as a turn-local part when that turn sent one. Smart records that on
+   the frame it stores for the owner turn (`RequestFrame.turn_anchor`, per turn and outside the prefix key; a frame
+   stored before the field reads as sent): a turn the playbook pilot runs sends no anchor, and OpenAI and Grok lift the
+   anchor into the request's leading developer item, so a ping or a fold that added one would differ from the first
+   input item on. The fold follows the same flag for the anchor it puts in its final message. That is the next turn's
+   request up to the previous owner message's own words, where the next turn's previous-user breakpoint reads (tested
+   byte for byte, on
    both wires). The provider is resolved as Smart's project turn resolves it; a frame that resolution would not produce
    is refused with no call. `LLMRequest.prefill_only`: Claude sends `max_tokens` 1 on its ordinary streamed path (0 is
    refused with `stream`; 1 with adaptive thinking was probed live and read the prefix whole) and skips its

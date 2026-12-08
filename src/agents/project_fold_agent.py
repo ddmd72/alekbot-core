@@ -19,8 +19,9 @@ conversation stopped, then the turns; the history reader's rendering, then the
 same timestamps, look-alike neutralising and tool-history hygiene Smart applies). Only one user message is added: the
 `OUTPUT_FORMAT_PROJECT_FOLD` token with the blocks code builds (`render_fold_message`), keyed with the FRAME's
 generation key — a cut may have rotated the record's key since, and the model trusts only the key its system prompt
-names. The parsed output is scrubbed of that key and of the record's current one. The turn anchor goes first in that message, as on every Smart turn (OpenAI and Grok lift it into a developer
-item placed before the history, so without it the prefix would differ there).
+names. The parsed output is scrubbed of that key and of the record's current one. The turn anchor goes first in that message when the frame's turn sent one (`RequestFrame.turn_anchor`; a turn the
+playbook pilot runs sends none): OpenAI and Grok lift it into a developer item placed before the history, so an
+anchor the turn did not send, or one missing that it did, makes the prefix differ there.
 
 The provider is resolved like Smart's project turn: the project's setting as a pinned override with the long cache
 lifetime, through the "smart" strategy entry, so the provider wrapper is the one the turn used. A frame whose provider
@@ -349,7 +350,9 @@ class ProjectFoldAgent(BaseAgent):
         if state_block_needed(live_state, session.state_snapshot, frame.generation, state.generation):
             all_blocks["state"] = render_state_body(live_state or "", session.project.slug, _nonce())
         final = Message(role="user", parts=[MessagePart(text=render_fold_message(instruction, all_blocks, key))])
-        messages = sanitize_tool_history(self._inject_user_turn_anchor([*history, final]))
+        # The anchor exactly when the frame's turn sent it (a turn the playbook pilot runs sends none).
+        messages = [*history, final]
+        messages = sanitize_tool_history(self._inject_user_turn_anchor(messages) if frame.turn_anchor else messages)
         # The fold message is this request's own: never written to the cache (module docstring).
         return [*messages[:-1], messages[-1].model_copy(update={"request_local": True})]
 
