@@ -94,7 +94,7 @@ class TestSol62SystemPromptLeadsInput:
     async def test_the_next_turn_sends_the_same_static_block_whatever_the_dynamic_part(self):
         turn_1 = await _send(smart_turn(SOL_6_2))
         request = smart_turn(SOL_6_2)
-        request.system_instruction = SYSTEM.replace("12 Oak Street", "14 Elm Road")
+        request.system_instruction = SYSTEM.replace("Springfield", "Lisbon")
         turn_2 = await _send(request)
 
         assert turn_2["input"][0]["content"][0] == turn_1["input"][0]["content"][0]
