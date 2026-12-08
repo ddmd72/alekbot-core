@@ -126,7 +126,9 @@ def _without_breakpoints(items):
 class TestOnOpenAIsWire:
     async def test_a_pilot_turns_ping_is_the_next_turns_prefix_from_the_leading_item_on(self):
         """No anchor lifted into a leading developer item, and the project layout kept although the ping carries no
-        turn-local part: every item of the ping is the next turn's, in order (breakpoints aside)."""
+        turn-local part: every item of the ping is the next turn's, in order (breakpoints aside: every project request
+        marks its own words and its previous user item, so the owner's first turn is marked in the ping, as the previous
+        user before turn 2's words, and not in turn 3)."""
         world = await _pilot_world("openai")
         await world.owner_turn(OWN[0])
         await world.owner_turn(OWN[1])
@@ -134,7 +136,8 @@ class TestOnOpenAIsWire:
         nxt = await world.owner_turn(OWN[2])
         ping_wire, next_wire = await _openai(ping), await _openai(nxt)
         assert USER_TURN_SYSTEM_ANCHOR not in json.dumps(ping_wire["input"])
-        assert json.dumps(ping_wire["input"][0], sort_keys=True) == json.dumps(next_wire["input"][0], sort_keys=True)
+        assert not [i for i in ping_wire["input"] if i.get("role") == "developer"]
         pi, ni = _without_breakpoints(ping_wire["input"]), _without_breakpoints(next_wire["input"])
+        assert pi[0]["role"] == ni[0]["role"] == "user" and OWN[0] in pi[0]["content"][-1]["text"]
         assert pi == ni[:len(pi)]
         assert ping_wire["input"][-1]["content"][-1]["prompt_cache_breakpoint"] == {"mode": "explicit"}
