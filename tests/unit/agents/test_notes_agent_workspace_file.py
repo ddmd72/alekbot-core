@@ -24,7 +24,7 @@ FILE = "projects/morning-briefing.md"
 UPDATE = ("update_self_reminder", {"note_id": NOTE_ID, "instruction": "Morning briefing: follow the workspace file."})
 CREATE = ("create_self_reminder", {"text": "Morning briefing", "instruction": "Follow the workspace file.",
                                    "due": "2030-03-10T09:00:00+00:00"})
-LINE = ("System: workspace_file=projects/morning-briefing.md will be attached by code to the reminder you create or "
+LINE = ("Tool note: workspace_file=projects/morning-briefing.md will be attached by code to the reminder you create or "
         "update in this request. Call update_self_reminder with its note_id even if nothing else changes. Keep the "
         "instruction short and let it refer to the file.")
 
@@ -144,13 +144,13 @@ class TestSystemLine:
         agent, _, _ = _agent()
         agent._call_llm = AsyncMock(side_effect=[_tools(UPDATE), _text()])
         await agent.execute(_message())
-        assert "System: workspace_file" not in _user_text(agent)
+        assert "Tool note: workspace_file" not in _user_text(agent)
 
     async def test_fillers_mean_not_provided(self):
         agent, port, _ = _agent()
         agent._call_llm = AsyncMock(side_effect=[_tools(UPDATE), _text()])
         await agent.execute(_message(workspace_file="None"))
-        assert "System:" not in _user_text(agent)
+        assert "Tool note:" not in _user_text(agent)
         update = port.update_note.call_args[0][0]
         assert update.workspace_file is None and not update.clear_workspace_file
 
@@ -199,7 +199,7 @@ class TestClearAndRender:
         await agent.execute(_message(workspace_file="REMOVE"))
         update = port.update_note.call_args[0][0]
         assert update.clear_workspace_file and update.workspace_file is None
-        assert "System: the workspace file will be removed by code" in _user_text(agent)
+        assert "Tool note: the workspace file will be removed by code" in _user_text(agent)
         assert notify.notify_raw.call_args.kwargs["text"].endswith(" · workspace file removed")
 
     async def test_the_update_receipt_names_the_file(self):
