@@ -135,8 +135,8 @@ class GrokAdapter(LLMPort):
     # Anything else is normalised to "medium", mirroring OpenAIAdapter — the value
     # originates in user config (`agent_thinking`, `complexity_settings_overrides`),
     # so an unexpected string must not become an HTTP 400 mid-conversation.
-    # xhigh: listed in the live capabilities of grok-4.3/4.6/4.7 (GET /v1/language-models, 2026-10-03).
-    _EFFORT_MAP = {"low": "low", "medium": "medium", "high": "high", "xhigh": "xhigh"}
+    # xhigh: listed in the live capabilities of grok-4.3/4.6/4.7 (GET /v1/language-models, 2026-10-03); max: accepted by all three (probed 2026-12-08; an invalid value is a 400, so the accept is real).
+    _EFFORT_MAP = {"low": "low", "medium": "medium", "high": "high", "xhigh": "xhigh", "max": "max"}
     _EFFORT_NONE_MODELS = ("grok-4.3",)
 
 

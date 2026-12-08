@@ -794,5 +794,10 @@ async def test_thinking_xhigh_maps_to_highest_level():
 
 
 @pytest.mark.asyncio
+async def test_gemini_max_maps_to_highest_level():
+    assert await _capture_thinking_level("max") == gemini_types.ThinkingLevel.HIGH
+
+
+@pytest.mark.asyncio
 async def test_unknown_thinking_value_maps_to_medium_not_low():
     assert await _capture_thinking_level("extreme") == gemini_types.ThinkingLevel.MEDIUM

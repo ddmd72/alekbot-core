@@ -2237,3 +2237,36 @@ async def test_long_lifetime_with_caching_disabled_sends_no_breakpoint():
         cache_config=PromptCacheConfig(enabled=False, lifetime=CacheLifetime.LONG),
     ))
     assert "cache_control" not in repr(kw)
+
+
+# --- the `max` effort on the wire -------------------------------------------------------------------------------
+
+async def _claude_sent(model: str, thinking: str) -> dict:
+    adapter = ClaudeAdapter(api_key="test-key")
+    captured: dict = {}
+
+    def capturing_stream(**kwargs):
+        captured.update(kwargs)
+        return _make_claude_cm(_make_sdk_response("OK"))
+
+    adapter.client.messages.stream = capturing_stream
+    await adapter.generate_content(request=LLMRequest(model_name=model, messages=_MESSAGES, thinking=thinking))
+    return captured
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("model", [
+    "claude-opus-5-5", "claude-sonnet-5-5", "claude-haiku-5-5", "claude-fable-5-2",
+    "claude-sonnet-5", "claude-sonnet-4-6", "claude-opus-4-6",
+])
+async def test_claude_models_receive_max_as_is(model):
+    """Every thinking-capable model takes `max`, the 4.6 pair included (they lack only `xhigh`)."""
+    sent = await _claude_sent(model, "max")
+    assert sent["thinking"] == {"type": "adaptive"}
+    assert sent["output_config"]["effort"] == "max"
+
+
+@pytest.mark.asyncio
+async def test_claude_4_6_still_clamps_xhigh_to_high():
+    sent = await _claude_sent("claude-sonnet-4-6", "xhigh")
+    assert sent["output_config"]["effort"] == "high"

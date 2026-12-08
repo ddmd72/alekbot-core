@@ -73,7 +73,8 @@ mocks cannot detect translation regressions) + contract validators in
     and raises `LLMAccountError` (an `LLMClientError`: no failover, alerted) on both paths. The drive
     indexer reads it as an outage, not a refusal of the file. OpenAI: a billing/quota `code` on a
     non-429 4xx (`_ACCOUNT_ERROR_CODES`).
-  - `_NO_XHIGH_MODELS` — the 4.6 generation's effort scale stops at `high`; `xhigh` is clamped.
+  - `_NO_XHIGH_MODELS` — the 4.6 generation's effort scale stops at `high`; `xhigh` is clamped to `high`. `max` is accepted by every thinking-capable Claude model, the 4.6 pair
+    included (probed on 4.6, Sonnet 5, Haiku 5.5), so it is sent as-is.
   New tokenizer (~30% more tokens) — keep `max_tokens` headroom.
   Decisions: `decisions/claude_sonnet_5_adoption.md`, `decisions/model_refresh_2026_10.md`.
 - **Per-turn anchors by provider.** `USER_TURN_SYSTEM_ANCHOR` (prepended to the latest user message by
@@ -147,6 +148,9 @@ mocks cannot detect translation regressions) + contract validators in
   `output_config.effort`, and `web_search_20260209` on `_THINKING_MODELS` / `_DYNAMIC_SEARCH_MODELS`
   substring checks (`ClaudeAdapter.takes_adaptive_thinking` is the thinking gate's public form; the deep-research runner uses it); verify against `client.models.retrieve(<model>).capabilities` when adding
   a new gate. SDK pin: `anthropic >= 0.97.0`.
+  - **`max` effort (the top of the scale `none`…`xhigh`, `max`).** Sent as-is by Claude, Grok (grok-4.3/4.6/4.7, an
+    invalid value is a 400 there) and every `gpt-6*` model (`_MAX_EFFORT_PREFIXES`); a non-gpt-6 OpenAI model clamps it to
+    `xhigh`, Gemini maps it to `HIGH` like `xhigh`. A new provider or model that lacks it clamps it down in its adapter.
   - **OpenAIAdapter reasoning.effort floor** — `gpt-5.5-pro` (ULTRA) rejects `reasoning.effort="low"`
     (min `medium`; `400 Unsupported value: 'low'`). `_MIN_MEDIUM_EFFORT_PREFIXES = ("gpt-5.5-pro",)`
     clamps `low→medium` (prefix match, after effort is resolved → covers both explicit `thinking=low`

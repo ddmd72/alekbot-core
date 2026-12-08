@@ -1119,6 +1119,20 @@ async def test_effort_xhigh_forwarded():
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("model", ["gpt-6.2-sol", "gpt-6.1-sol", "gpt-6-luna", "gpt-6-astra", "gpt-6.1-terra"])
+async def test_openai_gpt6_models_receive_max_as_is(model):
+    captured = await _capture_reasoning(model, thinking="max")
+    assert captured["reasoning"]["effort"] == "max"
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("model", ["gpt-5.5-pro", "gpt-5.4-nano"])
+async def test_openai_model_without_max_is_clamped_to_xhigh(model):
+    captured = await _capture_reasoning(model, thinking="max")
+    assert captured["reasoning"]["effort"] == "xhigh"
+
+
+@pytest.mark.asyncio
 async def test_unknown_effort_still_falls_back_to_medium():
     captured = await _capture_reasoning("gpt-6-sol", thinking="minimal")
     assert captured["reasoning"]["effort"] == "medium"

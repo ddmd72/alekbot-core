@@ -5,8 +5,8 @@ import pytest
 
 from src.domain.config_resolution import BuiltInConfig
 from src.domain.setting_registry import (
-    MEMORY_AND_CONTEXT, REGISTRY, VOICE_AND_LIMITS, AppliesWhen, Effect, Invalid, Level, MemberFormat, SettingKind,
-    Storage, ValueKind, declaration,
+    AGENT_THINKING, COMPLEXITY_THINKING, MEMORY_AND_CONTEXT, REGISTRY, THINKING_EFFORTS, VOICE_AND_LIMITS, AppliesWhen,
+    Effect, Invalid, Level, MemberFormat, SettingKind, Storage, ValueKind, declaration,
 )
 from src.domain.billing import BillingAccount
 from src.domain.settings import DEFAULT_FACT_REVIEW_INTERVAL_DAYS, ConsolidationSettings, SearchConfig
@@ -289,6 +289,12 @@ def test_the_resolved_fact_lifecycle_switch_follows_user_then_account_then_the_b
     assert resolve(BUILT_IN, off, None).fact_lifecycle_enabled is False
     assert resolve(BUILT_IN, off, on).fact_lifecycle_enabled is True
     assert resolve(BUILT_IN, on, off).fact_lifecycle_enabled is False
+
+
+def test_registry_accepts_max_above_xhigh():
+    assert THINKING_EFFORTS[-2:] == ("xhigh", "max")
+    assert "max" in AGENT_THINKING.allowed_values
+    assert "max" in COMPLEXITY_THINKING.allowed_values
 
 
 # ------------------------------------------------------------------------------------------------ a number's maximum

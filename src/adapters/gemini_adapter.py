@@ -206,7 +206,7 @@ class GeminiAdapter(LLMPort):
             thinking_config=(
                 # Map unified thinking level to Gemini ThinkingConfig.
                 # "low" → LOW (Flash-safe), "medium" → MEDIUM, "high" → HIGH (Pro-grade).
-                # "xhigh" → HIGH: Gemini has no level above HIGH. An unknown value is MEDIUM,
+                # "xhigh" and "max" → HIGH: Gemini has no level above HIGH. An unknown value is MEDIUM,
                 # as on the other adapters — it used to fall to LOW, so asking for the
                 # maximum silently got the minimum.
                 # thinking_budget deprecated in Gemini 3+; using thinking_level only.
@@ -217,6 +217,7 @@ class GeminiAdapter(LLMPort):
                         "medium": types.ThinkingLevel.MEDIUM,
                         "high": types.ThinkingLevel.HIGH,
                         "xhigh": types.ThinkingLevel.HIGH,
+                        "max": types.ThinkingLevel.HIGH,
                     }.get(thinking, types.ThinkingLevel.MEDIUM),
                     include_thoughts=True,
                 )
