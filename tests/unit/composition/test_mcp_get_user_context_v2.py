@@ -111,14 +111,18 @@ def _setup(facts=(), agent_account="acc-1"):
 
 
 class TestSchema:
-    async def test_exactly_one_parameter_queries_with_the_shared_text(self):
+    async def test_exactly_two_parameters_queries_with_the_shared_text_and_need_with_its_own(self):
+        from src.composition.facts_tool_setup import NEED_FIELD_TEXT
         _, _, _, components = _setup()
         tool = next(t for t in await components.fastmcp.list_tools() if t.name == FACTS_TOOL)
         props = tool.inputSchema["properties"]
-        assert list(props) == ["queries"]
+        assert list(props) == ["queries", "need"]
         assert props["queries"]["type"] == "array"
         assert props["queries"]["items"] == {"type": "string"}
         assert props["queries"]["description"] == QUERIES_FIELD_TEXT
+        assert props["need"]["type"] == "string"
+        assert props["need"]["description"] == NEED_FIELD_TEXT
+        assert tool.inputSchema["required"] == ["queries", "need"]
         assert "anyOf" not in json.dumps(tool.inputSchema)
 
 

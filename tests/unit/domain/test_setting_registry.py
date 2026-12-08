@@ -137,12 +137,15 @@ def test_a_memory_setting_is_an_integer_of_at_least_one_at_the_levels_of_its_res
     assert set(decl.levels) == expected
 
 
-def test_the_other_kinds_carry_no_minimum():
+def test_the_other_kinds_carry_no_minimum_but_the_subject_confidence():
     # S5: the voice and limits group carries its own minimums, pinned by its group test below
     assert [(d.key, d.value_kind, d.minimum) for d in REGISTRY
             if d not in MEMORY_AND_CONTEXT and d not in VOICE_AND_LIMITS] == [
         ("intent_access", ValueKind.BOOLEAN, None), ("external_tasks_enabled", ValueKind.BOOLEAN, None),
         ("whitelist_emails", ValueKind.SET, None), ("whitelist_domains", ValueKind.SET, None),
+        # the memory group's bounded percent, no count of S3 (MEMORY_SEARCH_RANKING_RFC §3.4); its maximum is pinned
+        # by its own test below
+        ("memory_search_subject_confidence", ValueKind.INTEGER, 50),
         # the memory group's on/off switch, declared beside the S3 counts
         ("fact_lifecycle_enabled", ValueKind.BOOLEAN, None),
         # S4: the models group

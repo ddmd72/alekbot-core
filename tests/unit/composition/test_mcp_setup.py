@@ -138,8 +138,8 @@ class TestInputSchema:
     async def test_no_null_type_anywhere(self, components):
         assert '"null"' not in json.dumps(await _schema(components))
 
-    async def test_only_queries_is_required(self, components):
-        assert (await _schema(components))["required"] == ["queries"]
+    async def test_queries_and_need_are_required(self, components):
+        assert (await _schema(components))["required"] == ["queries", "need"]
 
     async def test_no_validation_constraints_are_advertised(self, components):
         """
