@@ -1,7 +1,8 @@
 """Notes' own delegation (the `delegate_to_specialist` tool of its model): the declaration lists only the intents the
-user's profile leaves on, a refused or failed delegation reaches its model as `Tool error: <error>`, and a success with
-no result stays "No result" (CONFIG_OVERRIDE_HIERARCHY_RFC §3). Real Notes and coordinator, a scripted model, a recording
-stand-in for the delegated specialist."""
+user's profile leaves on, and a refused or failed delegation reaches its model as a failure carrying the error
+(CONFIG_OVERRIDE_HIERARCHY_RFC §3). The delegate tool goes through DelegationEngine's dispatch, so its texts are the
+engine's (pinned in the engine's tests). Real Notes and coordinator, a scripted model, a recording stand-in for the
+delegated specialist."""
 from __future__ import annotations
 
 from src.domain.agent import AgentMessage, AgentResponse
@@ -76,20 +77,25 @@ async def test_with_every_intent_denied_the_delegate_tool_is_omitted():
 
 
 async def test_a_generic_failure_reaches_the_model_as_a_tool_error():
+    """The engine's rejection, with the coordinator's error word for word; the model then gets its next turn."""
     rig = await _rig(_delegation("no_such_intent"), text("done"))
 
     await rig.delegate()
 
-    assert rig.results_of("delegate_to_specialist") == ["Tool error: No agent registered for intent: no_such_intent"]
+    [result] = rig.results_of("delegate_to_specialist")
+    assert result.startswith("Tool note: Specialist agent rejected the request. ")
+    assert "Error: No agent registered for intent: no_such_intent " in result
+    assert rig.finished()
 
 
-async def test_a_success_without_a_result_stays_no_result():
+async def test_a_success_without_a_result_reaches_the_model_empty_not_as_an_error():
     rig = await _rig(_delegation("compute"), text("done"))
     rig.compute.always(_compute_answers(""))
 
     await rig.delegate()
 
-    assert rig.results_of("delegate_to_specialist") == ["No result"]
+    assert rig.results_of("delegate_to_specialist") == [""]
+    assert len(rig.compute.received) == 1 and rig.finished()
 
 
 async def test_the_delegation_carries_the_runs_whole_context_and_call_chain():
