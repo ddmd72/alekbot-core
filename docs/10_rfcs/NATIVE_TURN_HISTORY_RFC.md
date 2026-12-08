@@ -1,6 +1,6 @@
 # RFC: Native turn history on OpenAI GPT-6.2+ — a project turn replayed as it was sent
 
-**Status:** Draft rev 3 (2026-12-08), stage: spec, minimal scope chosen by the owner. Not built. One PR.
+**Status:** Proposed, rev 3 (2026-12-08), stage: spec, minimal scope chosen by the owner. Not built. One PR.
 **Supersedes:** `PROJECT_CHANNELS_RFC.md` §5.2 "Tool activity as text" for project owner turns served by a model of
 `_INSTRUCTIONS_AFTER_INPUT_PREFIXES`; the text form stays stored and stays the form every reader but the replay reads.
 **Related:** `PROJECT_CHANNELS_RFC.md` §5.2-§5.4, `docs/05_building_blocks/project_channels/ENGINEERING.md`,
