@@ -371,8 +371,9 @@ def _read_input(payload: Mapping[str, Any]) -> Tuple[List[int], Dict[str, str], 
 
 
 def _parse(response: LLMResponse, keys: Sequence[str]) -> Tuple[FoldOutput, Dict[str, Any], str]:
-    """The fold object of one answer, scrubbed of every key in `keys`, and the fold text as the model wrote it;
-    `_Unreadable` when the answer is a working-tool call, empty, or the object does not parse.
+    """The fold object of one answer, scrubbed of every key in `keys`, and the fold text taken out of full_response;
+    `_Unreadable` when the answer is a working-tool call, full_response holds no fold text or a JSON value instead of
+    text, or the object does not parse.
     `extract_structured_response` turns `\\n` escapes inside `full_response` into real line breaks, which leaves them
     raw inside the fold object's strings: `strict=False` reads them back as the line breaks they were written for."""
     calls = response.tool_calls or []
@@ -381,8 +382,15 @@ def _parse(response: LLMResponse, keys: Sequence[str]) -> Tuple[FoldOutput, Dict
         names = sorted({c.name for c in calls})
         raise _Unreadable(FoldAnswerFault.TOOL_CALL, "tool_call", f"tools called: {', '.join(names)}", None)
     text, _summary, _rich, _links = extract_structured_response(answer.args if answer else None, response.text or "")
+    if text is not None and not isinstance(text, str):
+        # The envelope carried a JSON value in full_response (the parser hands it back as it is): a shape fault of the
+        # answer, shown back as code read it; never an error of the call, which would be a redelivery's whole session.
+        kind = "object" if isinstance(text, dict) else "list" if isinstance(text, list) else "value"
+        raise _Unreadable(FoldAnswerFault.UNREADABLE, "not_text",
+                          f"full_response held a JSON {kind}, not text: the fold object goes in it as JSON text",
+                          json.dumps(text, ensure_ascii=False, default=str))
     if not text or not text.strip():
-        raise _Unreadable(FoldAnswerFault.EMPTY, "empty_answer", "an empty answer", None)
+        raise _Unreadable(FoldAnswerFault.EMPTY, "no_fold_text", "no fold text in full_response", None)
     try:
         data = json.loads(text, strict=False)
     except json.JSONDecodeError as e:
