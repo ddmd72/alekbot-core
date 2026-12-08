@@ -776,11 +776,15 @@ class SmartResponseAgent(BaseAgent):
                 part = MessagePart(text=text, turn_local=project_mode, third_party=third_party and project_mode)
                 clean_history[-1] = last.model_copy(update={"parts": [*last.parts, part]})
 
+            # Whether this turn sent the anchor: the stored frame records it (`RequestFrame.turn_anchor`), so the
+            # keep-alive and the fold send it exactly when the turn did.
+            turn_anchor = False
             if project_mode and clean_history and clean_history[-1].role == "user" and pilot_trace is None:
                 # The same anchor the main chat prepends, as this turn's first part after the owner's words. The
                 # project pilot sends none: its standing rules replace it (project_pm_concept.md, "What the pilot
                 # holds").
                 end_last_user_message(USER_TURN_SYSTEM_ANCHOR)
+                turn_anchor = True
 
             # The external task queue (EXTERNAL_TASK_QUEUE_RFC §5.3, E2, D11): offered as the task specialist's intent on
             # the owner's own chat turn, on the owner's request in a voice call (`ask_alek`, `send_to_chat`) or while one
@@ -1110,9 +1114,10 @@ class SmartResponseAgent(BaseAgent):
                     item_ids=tuple(item.item_id for item in inbox_shown), generation=project.generation, note=note)
             if project:
                 # The request this turn sent, for the fold to resend (§5.5); the handler keeps it after an owner turn.
-                metadata[REQUEST_FRAME_METADATA_KEY] = (
-                    prefix.frame if prefix is not None
-                    else self._request_frame(base_request, eff, project.generation, block_stamp=project.stamp))
+                # The prefix is the generation's, the anchor this turn's own.
+                frame = (prefix.frame if prefix is not None
+                         else self._request_frame(base_request, eff, project.generation, block_stamp=project.stamp))
+                metadata[REQUEST_FRAME_METADATA_KEY] = frame.model_copy(update={"turn_anchor": turn_anchor})
             if history_summary:
                 metadata["response_summary"] = history_summary
             if summary_task:
