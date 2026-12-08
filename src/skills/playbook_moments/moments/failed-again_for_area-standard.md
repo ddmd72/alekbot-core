@@ -1,19 +1,22 @@
-When: the input says a fault seen before in an item the standard covers has come back («again», «still», «as last time»), or a check fails again after its last failure was fixed; «again» about a call, a reminder or a different fault is not this.
+When: Something the standard covers shows a fault that was fixed before, or a recurring check fails again after the fault it caught was fixed.
+Rank: the input says a fault seen before in an item the standard covers has come back («again», «still», «as last time»), or a check fails again after its last failure was fixed; «again» about a call, a reminder or a different fault is not this.
 
-# The same problem is back
+Why: a fault that comes back usually means the fix dealt with the symptom, not the cause.
 
-A problem returning after it was fixed, or a check failing again right after its fix, says the fix treated the
-symptom. Restoring it once more keeps the standard for a while and spends the same effort again; each repeat costs
-more and teaches nothing.
+Weigh:
+- what the returns share, what changed before each, and whether similar items show the same trouble;
+- a report from someone else or a tool: compare it with the earlier fault before counting it as the same fault back;
+- whether the item itself is worn out or unfit, so that replacing it beats another repair.
 
-What to weigh: the standard held meanwhile, restored or kept by a workaround, so the owner is not living below it
-while the cause is sought. Then the cause rather than another repeat: what the returns share, what changed before
-each, and whether similar items show the same trouble. The count of returns said plainly so the fold logs it, since a
-repeat is visible only in the record. A report that does not come from the owner's own look is first matched against
-the earlier problem before it is counted as the same. Work on the cause that has its own end, a redesign or a lasting
-repair, runs better as a Goal project of its own, opened from the main chat, with the standard as its acceptance
-check. A day to check that the cause is gone, with a reminder. When the standard cannot be held at a reasonable cost,
-the standard itself comes up for review; when the thing itself is the trouble, the question becomes repair or replace.
+Do:
+- propose what gets the item back to the standard, a repair, a workaround or a replacement, with your pick and whose
+  step it is;
+- say how many times the fault has come back, so the log shows it, since without the count the next time looks like the
+  first;
+- when fixing the cause is work with its own end, suggest a Goal project for it, opened from the main chat, with this
+  standard in its Done when;
+- when keeping the standard costs more than it is worth, draft a revised Standard section for the owner's Save;
+- set a reminder for a day to check that the cause is gone.
 
-A good outcome: the standard is holding again, the owner sees the cause being worked on rather than the symptom, and
-knows when the fix will be checked.
+Good outcome: the standard is kept again, the cause is being worked on, and the owner knows when the fix will be
+checked.

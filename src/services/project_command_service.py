@@ -666,7 +666,7 @@ class ProjectCommandService:
         return self._taken_reply(now, user_id, slug)
 
     async def _create(self, user_id: str, slug: str, command: ProjectCommand) -> Union[Project, ProjectReply]:
-        """Steps 6-8 for the command: its type and modules, the owner's main-agent setting, no Brief."""
+        """Steps 6-8 for the command: its type and modules, the new-project setting (`main_setting`), no Brief."""
         types = self.usage_fields()["types"]
         if command.project_type is None:
             return ProjectReply.of(UIMessage.PROJECT_TYPE_REQUIRED, slug=slug, types=types)

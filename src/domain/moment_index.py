@@ -26,7 +26,7 @@ from typing import Mapping, Optional, Sequence
 
 from .moment_cut import Contour, mode_allows
 from .moment_name import Restriction, RestrictionKind
-from .moment_playbook import MOMENT_TABLES, Moment, load_moment_playbook
+from .moment_playbook import MOMENT_TABLES, Moment, bot_text, load_moment_playbook
 from .moment_vocabulary import INPUT_DIMENSION, MODE_DIMENSION, Dimension
 from .playbook import INDEX_FILE, PLAYBOOK_ROOT, Playbook, PlaybookEvent, PlaybookFile
 from .skill import sha256_text
@@ -104,7 +104,7 @@ def moment_tree(
     ]
     tree: dict[str, PlaybookFile] = {}
     for moment in kept:
-        text = files[moment.path[len(PLAYBOOK_ROOT):]]
+        text = bot_text(files[moment.path[len(PLAYBOOK_ROOT):]])   # the bot never reads the ranker's `Rank:` line
         tree[moment.path] = PlaybookFile(path=moment.path, text=text, sha256=sha256_text(text))
     folders: dict[str, list[str]] = {}
     for table in MOMENT_TABLES:

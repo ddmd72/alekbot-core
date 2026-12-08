@@ -167,10 +167,12 @@ as a dict); response metadata `tool_activity`, the last call's prompt size, `req
    and the turn goes on.
 4. Smart (see the Smart map, Flow 6) returns the answer, this turn's tool activity as text
    (`src/domain/project_tool_activity.py`), the prompt size of its last call, the request frame and the instant it
-   stamped the live user message with (`USER_MESSAGE_AT_METADATA_KEY`).
+   stamped the live user message with (`USER_MESSAGE_AT_METADATA_KEY`), and, when one model served the whole run on an
+   adapter that keeps them, the turn's native items (`NATIVE_ITEMS_METADATA_KEY`, § 2 "Native turn history").
 5. `ConversationHandler._save_project_owner_turn` appends the owner turn (text, tool activity, answer, the prompt text
-   built from them, that instant as `message_at`, which `turns_to_history` stamps the user message with, and the
-   history mark Smart returns, § 2) under the chat turn id, then saves the request frame stamped with the turn's seq, then
+   built from them, that instant as `message_at`, which `turns_to_history` stamps the user message with, the
+   history mark Smart returns, § 2, and the native items when Smart returned them) under the chat turn id, then saves
+   the request frame stamped with the turn's seq, then
    `ProjectFoldScheduler.after_owner_turn` enqueues the idle fold (its delay from the stored frame's provider, § 10)
    and, over the ceiling, the ceiling fold, then, when
    the frame was stored, `ProjectKeepaliveScheduler.after_owner_turn` enqueues the first cache keep-alive ping (§ 10). A
@@ -238,6 +240,33 @@ name the turn the model read at that place (`ProjectFoldAgent._messages`, `proje
 seq itself is unchanged: the inbox take, the frame stamp and the fold's seqs use it as before. A mark below the
 generation's `active_from_seq` (the owner turn ran across a fold cut) is dropped when the turn is stored
 (`append_turn`): the turn keeps its seq's place, after the turns the cut kept.
+
+**Native turn history (OpenAI GPT-6.2+, `docs/10_rfcs/NATIVE_TURN_HISTORY_RFC.md`).** A past owner turn replayed as
+its `prompt_text` is not what its run sent, so the next turn's cache stopped at that turn's own words. On a model of
+`OpenAIAdapter._INSTRUCTIONS_AFTER_INPUT_PREFIXES` the turn also keeps its native items:
+- *Request.* Every project request (Smart's turn, the keep-alive, the fold) sets `LLMRequest.project_layout`, so the
+  adapters lay the shared history out alike, with or without turn-local parts. On those models the adapter sends the
+  turn's whole context in top-level `instructions` (never kept in history): the anchor and persona, the turn-local parts
+  after the own words, the engine's turn-local notes on a tool-results message (in a project request the delegation
+  engine marks its wrap-up and pilot notes turn-local) and each result's `guidance` field, named by its call; the
+  `function_call_output` holds the result alone. Outside text (`MessagePart.third_party`: the inbox items, an email
+  under review, what arrived while a long turn ran) stays a user item.
+- *Storage.* At the end of a project turn Smart asks the provider for `native_items(run, model)` unless the run rotated
+  (`_EffectiveExecution.rotated`) or a fallback answered a call (`served_by_fallback`); the OpenAI adapter returns the
+  run's output items as the SDK sent them (`model_dump(mode="json", exclude_unset=True)`) and the outputs as converted,
+  or None (another provider's message in the run, a tool result with a file, a call without its output, a model without
+  the channel). The handler stores them as the owner turn's `native` (`NativeItems`: provider, model, items) in the
+  turn's content document; a turn over `MAX_CONTENT_BYTES` with them is stored as text alone (logged), never refused.
+- *Replay.* `turns_to_history` puts a turn's `native` on its model message (`Message.native`, never dumped). The OpenAI
+  adapter sends the items in place of the text when `native.model` is the request's model and the model has the
+  channel; every other adapter and model sends the text. Not `raw_content`: the history is not provider-locked, so a
+  turn's first call still fails over and the other provider reads the text. Smart, the keep-alive and the fold all
+  render through `turns_to_history`, so all three replay natively with no code of their own; the fold's turns block,
+  the archive, the export (which leaves `native` out) and every other reader keep the text form.
+- *Keep-alive.* When the pinged turn kept native items for the frame's model, `ProjectKeepaliveAgent._messages` keeps
+  its model message after the own words, and the OpenAI adapter sends a prefill-only request's last native message
+  only through its last `function_call_output`: the ping re-sends the input of that turn's last call, the entry the
+  next turn reads (probe: reads the whole tail, writes nothing). Without native items the ping ends at the own words.
 
 ### 3. The project prompt
 
@@ -319,8 +348,9 @@ runner is `ProjectFoldTask`; its module docstring is the authoritative flow. In 
    a timeout asks Cloud Tasks for another delivery (503). So code writes every strict line (`render_items`, before the
    merge): an item given as `fields` gets its line in the template's field order (`-` for an empty one), a decision's
    `basis` given as `{turn, quote}` becomes the owner's own words from that turn (`project_quote_span.closest_span`,
-   below), each decision added gets its `[decision]` log line `<id> <decision>` unless the model's log names the id,
-   and a log entry may be `{date, tag, text}`, rendered in the template's line format. An item's text still loses a
+   below; the quote is only a pointer, so a quote across the owner's line breaks parses with its whitespace collapsed,
+   and only an empty one is a shape error), each decision added gets its `[decision]` log line `<id> <decision>`
+   unless the model's log names the id, and a log entry may be `{date, tag, text}`, rendered in the template's line format. An item's text still loses a
    leading copy of its own id. The delivery is one `project_fold.delivery` span, ERROR when it ends `failed`; the log
    names the failed checks by code only.
 5. The checked output is stored as the pending fold (`save_pending_fold`, first fold of a generation wins; on a closed
@@ -409,8 +439,10 @@ Grammar: `src/domain/project_command.py`. Flows: `ProjectCommandService` (the ha
   (`creation_modules`: the type pack's `start_modules` ahead of the chosen ones, a chosen module of the same name and
   kind never doubled; the one place, for the command and every proposal) and the files (`creation_files`: the type skeleton minus `rules.md`, module sections inserted before Handoff, module skeletons with
   placeholders filled, `state.md` checked against the composed template), each written with `write_background` and
-  reused on a retry, then the record (setting from the user's current main-agent setting); a move unbinds the old
-  channel (`unbind_if`), then `bind_if_absent`, then `set_bound_channel`; then `ChannelSessionHandoff` hands the
+  reused on a retry, then the record (the command's setting: `PROJECT_DEFAULT_EXECUTION`, OpenAI at PERFORMANCE with
+  effort high, owner decision 2026-12-08, or the user's current main-agent setting where this deployment has no
+  OpenAI; a proposal's setting is its own, and the specialist's token starts it from the same default); a move
+  unbinds the old channel (`unbind_if`), then `bind_if_absent`, then `set_bound_channel`; then `ChannelSessionHandoff` hands the
   channel's ordinary session to the main consolidation in batch-sized chunks, each cut only after its hand-off; every
   other user's session `{user}:{channel}` in the channel is handed off the same way through their own user id
   (`list_users`; best effort, logged, never part of the owner's reply).
@@ -530,6 +562,11 @@ plan-level items; a connected board is read at reviews and never copied. What co
 - **Due lists waits on their day** (Goal): `due_entries(..., waits=)` adds each Waiting for item whose `next_check` is
   today or past (no lead time; an item without a chase day never), as `WF<n> · <who>: <what> · <date> · <distance>`,
   sorted with the milestones; the Passport's due count includes them (`project_fold._DUE_WAITS`).
+- **Whether a field may be empty is the template's word only** (`!` in the type's `template.yaml`, beside the FOLD.md
+  that tells the model when to leave it empty): `project_template._check_type` checks that a type has the fields its
+  code reads and of the right kind, and never makes one required. A Goal milestone the owner set no date for is
+  `MS<n> · <milestone> · - · <status>`, as the Goal FOLD.md says, and the Due view simply does not list it; an Area check
+  without a cadence is likewise never due.
 - A state written before `Parked` and `Agenda` existed gains the empty sections in template order at its next fold
   (the merge re-creates a missing template section); no migration. Focus carries the cycle goal and its end date, and
   a milestone's text says what counts as reached: fold texts only, no new field.
@@ -626,7 +663,11 @@ primary chat (`PRIMARY`). The agent repeats the gate and reads the place itself 
   modules only, purpose from `SKILL.md`/`AGENT.md`, parameters from `module.yaml`; Work and Case are named as not built),
   and the cost table (`build_cost_table`: Smart's providers × ECO..ULTRA from `ProviderCatalogue`, output price from
   `billing.output_price`, a class by fixed thresholds ≤3 / ≤12 / ≤30 / above, USD per million output tokens, and the
-  ratio to the owner's main Smart setting; an unpriced model is "unknown", never free).
+  ratio to the owner's main Smart setting; an unpriced model is "unknown", never free; a tier below the provider's
+  project tier floor, `ProviderCatalogue.project_tier_floors`, is not listed and `execution_problem` refuses it:
+  OpenAI below PERFORMANCE, its Luna model, owner decision 2026-12-08). A project run resolves with `project=True`
+  (Smart's project override and rotation, the fold, the keep-alive), which lifts a stored setting below the floor
+  to it (`AgentContextBuilder._build`).
 - **Tools** (`project_management_tools.declarations`): `get_project` and `list_projects` everywhere (`list_projects`
   answers only in the primary chat; in a project channel `get_project` reads only that project, with its session's
   turn count; in an unbound channel, which other people may read, it says only whether the project exists and its
@@ -988,9 +1029,11 @@ under it (no per-project switch). Off, every pilot object is `None` and every pa
   selector and the `src/skills/playbook/` tree. On, `install_playbook_pilot` serves the moment tree
   `src/skills/playbook_moments/` instead (a missing Gemini key fails startup, never a silent fall back to the selector;
   no selector agent is built). The tree: `moments/` entries are ranked, `events/` entries are placed by code on the same
-  events as above; a file is named `<moment>_by_<input>_for_<mode>.md` and its first line is `When:`; `index.md` is
+  events as above; a file is named `<moment>_by_<input>_for_<mode>.md` and its first line is `When:` (what the bot reads), optionally followed by `Rank:` (a moment card only: the longer
+  condition the ranker reads in its place, `Moment.ranked_when`; the served tree drops it, `bot_text`, so the bot never
+  sees it); `index.md` is
   generated (`src/domain/moment_index.py`), the loader is `src/adapters/filesystem_moment_playbook_loader.py`.
-  Content: 63 moments for goal and area projects (the owner's research-backed set, 2026-12-07); a `When:` line is the
+  Content: 64 moments for goal and area projects (the owner's research-backed set, rewritten and approved 2026-12); a `When:` line is the
   condition alone. Inputs: `owner-message`, `file-read`, `web-search`, `specialist-answer`, `worker-result` and
   `checkpoint-due` (a reminder the leading model set fell due — a reminder run's piece carries it, so the moments that
   fire on nothing arriving, overdue steps and checks, are ranked on it).
@@ -1012,12 +1055,40 @@ under it (no per-project switch). Off, every pilot object is `None` and every pa
     text is a decision input when its intent's `result_nature` maps to an input (`ResultNature` in
     `src/domain/result_nature.py`, declared per intent on `AgentDescriptor` in `agent_manifest.py`, mapped to the
     ranking's input words only in `src/domain/ranking_result_inputs.py`: web content, file content and findings are
-    inputs, an action done is not) or when it is a workspace file view (`src/infrastructure/playbook_tool_inputs.py`).
-    The new chains ride the result's `guidance` field. The hooks of one tool batch run concurrently and under the turn
-    clock (past it the results go back unguided); a chain is pointed once per run. A test fails an intent that does not
-    declare its nature.
-  The kept chains' moments ride the turn note as chain lines (`trace.note_block`) and are placed as in the selector mode;
-  the workspace serves only the project's slice of the tree for that turn (`served_playbook`, `WorkspaceCall.playbook_tree`).
+    inputs, an action done and a reference lookup are not) or when it is a workspace view of a file an outside job wrote
+    (the inbox, `is_outside_written`: a `worker-result`; `src/infrastructure/playbook_tool_inputs.py`). A view of the
+    project's own files is no input: it is the bot's own record. Owner, 2026-12-07: memory search and maps are a reference lookup;
+    the to-do list and the task queue are an action done (creating, cancelling or listing a held task is the bot's own
+    write or acknowledgement); a worker's result is ranked in the run its delivery starts, when its inbox file is read (a
+    `get` of the task through the specialist is not ranked).
+    The new chains ride the result's `guidance` field as short hints only: their texts are NOT placed (owner,
+    2026-12-07: up to five in-run calls of five cards each would keep about 25 card texts in front of the model). The
+    field is one Markdown block, `## Behaviour hints for the <tool> result "<main argument>"` (`in_run_what`: the
+    intent and the query of a delegation, `workspace` and the path of a view, cut to 60 characters): the
+    delegated-result event card first, `### <path>` and its text when this call placed it (else one line), then
+    `IN_RUN_ORDER` (which also says to view a hint's file when its When fits) directly above the ranked lines,
+    `- N of M · When: … · <path>` per card (`ranked_short_cards`); a card the run placed earlier gets the same line. No note follows the tool turn. The hooks of one tool batch run concurrently and under the turn clock (past it the results go
+    back unguided); a chain is pointed once per run. A test fails an intent that does not declare its nature.
+  **Relevance.** Every ranked hint carries `N of M` (`moment_pointer.relevance_labels`): N is its card's
+  rank among the distinct cards its ranking call kept, best first, M how many that call kept (per call: the run start's
+  merged selection, each in-run call its own). "Relevance", not "priority", so no order of execution is read into it.
+  **Run start: one block, no pointer lines** (owner, 2026-12-07). Ranked, neither the turn note nor the TurnEvent header
+  carries a pointer (`note_pointer_block`, `event_pointer_block` are empty). `place` renders one Markdown block
+  (`hints_block`; the owner wants no XML mixed with Markdown): `---`, `## Behaviour hints for <what>`, the event cards
+  first, `### <path>` and their text, then the order line `RUN_START_ORDER` directly above the ranked cards (review
+  F2: it orders the ranked cards, not the event ones), `### N of M · <path>` and their text (`full_card`). A card's text is its When line, a blank line and its body without a
+  leading `# title` line and with any other heading line demoted to plain text (`card_text`; the content pass drops
+  the titles; no shipped card has an inner heading today). Values in a heading are single-line (`single_line`).
+  `<what>` names the input the block follows, one noun phrase per start-piece shape (`RUN_START_INPUT_NOUNS`: the
+  owner's message that opened this turn, the inbox items this turn shows, the reminder that started this run, the
+  button the owner pressed, the owner's command, the emails brought for review, joined with "and"), or with no piece
+  the worker's result or the event that started this run (`run_start_what`); a block of event cards only has no order
+  line. No card, no block. `PLACED_ENTRIES_HEADER`, the pointer lines and the note and push lines stay for the
+  selector mode only. What they carried that still matters lives elsewhere: "this run only, not kept, placed again
+  when it recurs" is in the standing rules' `playbook` text; which entry a text belongs to is the card's `###` path;
+  "read it against the turn" is the standing rules' "a hint is read
+  against what is actually happening in the turn"; the push to close the loop is the standing rules' lead discipline.
+  The workspace serves only the project's slice of the tree for that turn (`served_playbook`, `WorkspaceCall.playbook_tree`).
   The ranking engine reads a ROLE text per input shape (`src/domain/chain_ranking_texts.py::role_text`).
   **PROJECT STATE.** The request carries a PROJECT STATE section (`project_state`): each contour's `state.md` as of the
   last fold, with the fold's date when stored; the state is never cut, and generation 0 (no fold yet) has no section.
@@ -1026,11 +1097,8 @@ under it (no per-project switch). Off, every pilot object is `None` and every pa
   (`PendingFold.stored_at`; absent on a session from before it, then the header says `as of the last fold`). ROLE names
   the section only when it is there and says the conversation after the fold is newer; a generation that opens with the
   turns the fold kept (`kept_lead`) gets another sentence, since its history starts before the fold's state.
-  **The picks header.** `RANKED_PICKS_HEADER` (`moment_pointer.py`) stands once above the ranked pointer lines, after
-  the fixed event pointers (which no model picked), only when a chain was kept: the ranking model may miss, so the
-  leading model uses only entries whose When line fits the turn. **The pointer line** depends on the mode:
-  `POINTER_LINE` in ranked mode (it says to apply the instructions "where their When line fits this situation"), `SELECTOR_POINTER_LINE` when the
-  knob is off (the old tree has no When line; unchanged text). The delegate tool's `guidance` sentence says the entries
+  **The pointer line** `SELECTOR_POINTER_LINE` (the selector mode only, knob off; the ranked pilot points nothing)
+  says "behaviour hint". The delegate tool's `guidance` sentence says the entries
   "bear on reading this result". Moment files are
   unchanged: a non-owner input finds no moments until the content pass, so it makes no call (one log line); the fixed
   pointer for a specialist's answer stays. The after-fold marker is read from storage, so it survives a restart.
@@ -1057,9 +1125,10 @@ under it (no per-project switch). Off, every pilot object is `None` and every pa
 - **Smart's side.** The profile is `smart_project_pilot`: `PROTOCOL_PROJECT_STANDING_RULES` replaces
   `PROTOCOL_PROJECT_LEAD`. See Smart orchestrator § Flows, 6.
 - **Placement rides only its run.** A code-placed body is never a stored turn: at run start it is a keyed turn-local text
-  part (after the turn note and event header, with `PLACED_ENTRIES_HEADER`); in a run, a note appended to the user message
-  of the batch's tool results (`DelegationEngine`, `_append_user_note`; the `result_guidance` hook returns note texts, no
-  messages). A text part is not tool activity, so the store never keeps it. Within a run an entry is placed once
+  part (after the turn note and event header; ranked: the behaviour hints block; the selector mode: under
+  `PLACED_ENTRIES_HEADER`); in a run, ranked: the delegated-result event card's text inside the result's `guidance`
+  block (never stored, like the field); the selector mode: a note appended to the user message of the batch's tool
+  results (`DelegationEngine`, `_append_user_note`; the `result_guidance` hook returns note texts, no messages). A text part is not tool activity, so the store never keeps it. Within a run an entry is placed once
   (`PlaybookTrace.placed`, guarded by `place_lock`); across runs a recurring moment is placed again. Reason (owner,
   2026-12-07): the leading model's attention; past guidance should not weigh on later turns. Only the bot's own
   workspace reads (a `view` it called itself) are stored. Known limit: a generation that is already live keeps the
@@ -1150,7 +1219,9 @@ the registries). Owner, 2026-12-07: the asker writes the entry, because only the
   reminders and no query facts, Smart drops them in project mode), a run's TurnEvent part,
   `email_for_triage` (a static block in the main chat), the inbox items, the running-jobs and tool-result-choice
   notes, a background run's live alert when its own words are the history form, and every note the delegation
-  engine joins to a message that already holds a turn-local part (the chat-since and wrap-up notes). The cache
+  engine joins to a message that already holds a turn-local part (the chat-since and wrap-up notes) or, in a project
+  request, to a tool-results message (the wrap-up and pilot notes; what arrived meanwhile is marked outside text). On a
+  GPT-6.2+ model these go to `instructions`, outside text excepted (§ 2 "Native turn history"). The cache
   keep-alive (§ 10) re-sends this prefix from the frame and the store: a change to how Smart renders the project history
   must reach `ProjectKeepaliveAgent._messages` too, or every ping misses (the byte-for-byte test,
   `tests/unit/agents/test_project_keepalive_agent.py`, fails first). The three renderings share

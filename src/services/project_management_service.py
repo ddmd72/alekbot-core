@@ -243,6 +243,11 @@ class ProjectManagementService:
         return tuple(p for p in self._catalogue.allowed_providers.get(SMART_PROVIDERS_FROM, ())
                      if self._catalogue.models.get(p))
 
+    def _execution_problem(self, setting: ProjectExecutionSetting) -> Optional[str]:
+        """`execution_problem` against this deployment: Smart's registered providers and each one's project tier
+        floor (a setting below its provider's floor is refused)."""
+        return execution_problem(setting, self.smart_providers(), self._catalogue.project_tier_floors)
+
     async def project_view(self, user_id: str, place: ProjectPlace, slug: Optional[str],
                            subproject: Optional[str] = None, closed_subprojects: bool = False) -> str:
         """One project as the specialist reads it, found by any of its names (`slug`: the owner's words); a refusal
@@ -919,7 +924,7 @@ class ProjectManagementService:
             reasons["mode_reason"] = payload.mode_reason or ""
         problem = (mode_problem(payload.project_type, payload.mode)   # a draft stored before modes has none
                    or new_project_problem(draft.slug, payload.brief, reasons)
-                   or execution_problem(payload.execution, self.smart_providers())
+                   or self._execution_problem(payload.execution)
                    or self._names_problem(payload.title, payload.aliases)
                    or self._description_problem(payload.description)
                    or self._new_names_clash(await self._store.list_projects(draft.user_id), draft.slug, payload))
@@ -1132,7 +1137,7 @@ class ProjectManagementService:
                             code: str = "") -> ProjectReply:
         user_id, slug = draft.user_id, draft.slug
         if isinstance(payload, ModelPayload):
-            problem = execution_problem(payload.execution, self.smart_providers())
+            problem = self._execution_problem(payload.execution)
             if problem is not None:
                 raise ProjectDraftRefused(SaveRefusal.STALE, draft,
                                           ProjectReply.of(UIMessage.PROJECT_PROPOSAL_CHANGED, reason=problem))
@@ -1209,7 +1214,7 @@ class ProjectManagementService:
                                               thinking_effort=thinking_effort or None)
         except ValueError:
             raise ProjectDraftRejected(f"tier {tier!r} is not a tier") from None
-        problem = execution_problem(setting, self.smart_providers())
+        problem = self._execution_problem(setting)
         if problem is not None:
             raise ProjectDraftRejected(problem)
         return setting

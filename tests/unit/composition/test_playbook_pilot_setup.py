@@ -7,6 +7,7 @@ from types import SimpleNamespace
 
 import pytest
 
+from src.adapters.filesystem_moment_playbook_loader import MOMENT_PLAYBOOK_PACKAGE_ROOT
 from src.agents.agent_runtime import AgentRuntime
 from src.composition.playbook_pilot_setup import install_playbook_pilot, playbook_skill_source, user_playbook_pilot
 from src.domain.exceptions import PlaybookError
@@ -196,10 +197,18 @@ class TestInstallRanked:
         bundle = install_playbook_pilot(container, STUB, gemini_api_key="test-key")
         assert bundle.pilot.ranked and container.playbook_pilot is bundle.pilot
         assert "playbook/moments/index.md" in bundle.playbook.files and "playbook/events/after-fold.md" in bundle.playbook.files
-        result = await container.workspace_service.run(
-            WorkspaceCall(user_id="usr-1", origin="chat", fire_key=None, playbook=True), "view",
-            {"path": "playbook/events/after-fold.md"})
-        assert "The first turn after a fold" in result.text
+        call = WorkspaceCall(user_id="usr-1", origin="chat", fire_key=None, playbook=True)
+        result = await container.workspace_service.run(call, "view", {"path": "playbook/events/after-fold.md"})
+        shipped = (MOMENT_PLAYBOOK_PACKAGE_ROOT / "events" / "after-fold.md").read_text(encoding="utf-8")
+        assert result.text == f"<after-fold>\n{shipped.rstrip(chr(10))}\n</after-fold>"
+        # The moment added with the rewritten cards is served, without the ranker's `Rank:` line the bot never reads.
+        new = "advice-missed_by_owner-message"
+        assert f"playbook/moments/{new}.md" in bundle.playbook.files
+        lines = (MOMENT_PLAYBOOK_PACKAGE_ROOT / "moments" / f"{new}.md").read_text(encoding="utf-8").split("\n")
+        assert lines[0].startswith("When: ") and lines[1].startswith("Rank: ")
+        result = await container.workspace_service.run(call, "view", {"path": f"playbook/moments/{new}.md"})
+        expected = "\n".join([lines[0], *lines[2:]]).rstrip("\n")
+        assert result.text == f"<{new}>\n{expected}\n</{new}>" and "Rank: " not in result.text
 
     def test_the_ranked_pilot_carries_both_rankers_and_the_registrys_result_natures(self, monkeypatch):
         from src.domain.result_nature import ResultNature

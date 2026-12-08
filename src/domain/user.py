@@ -43,6 +43,21 @@ class PerformanceTier(str, Enum):
     TIER3 = "tier3"
 
 
+# The ranked tiers, from the smallest model to the largest. The TIER1-3 slots are off the ladder: they hold whatever a
+# provider plugs in, so no rank says what they serve.
+TIER_LADDER: Tuple[PerformanceTier, ...] = (
+    PerformanceTier.ECO, PerformanceTier.BALANCED, PerformanceTier.PERFORMANCE, PerformanceTier.ULTRA,
+)
+
+
+def lift_to_floor(tier: PerformanceTier, floor: Optional[PerformanceTier]) -> PerformanceTier:
+    """`tier`, or `floor` when `tier` is not at or above it on `TIER_LADDER` (a slot off the ladder counts as below:
+    nothing vouches that it serves a model the floor allows). No floor: `tier` unchanged."""
+    if floor is None or floor not in TIER_LADDER:
+        return tier
+    return tier if tier in TIER_LADDER[TIER_LADDER.index(floor):] else floor
+
+
 # Registry keys (fact_domains.py) Lelik's call-start prompt carries by default: the registry's
 # `voice_open` domains (FACT_PROFILE_RFC §6 row 4); the built-in of the `voice_fact_domains` setting.
 DEFAULT_VOICE_FACT_DOMAINS = voice_open_default()

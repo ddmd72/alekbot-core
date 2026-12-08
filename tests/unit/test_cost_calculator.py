@@ -159,6 +159,13 @@ def test_calculate_cost_gpt6_family():
     assert calculate_cost("gpt-6.1-sol", 0, 0, cache_read_tokens=1_000_000) == 0.10
 
 
+def test_calculate_cost_gpt_6_2_sol_every_leg():
+    # $2 input, $10 output, cached input $0.10 (5%), 30-minute write $2.50 (1.25x): the 6.1 Sol's tariff.
+    assert calculate_cost("gpt-6.2-sol", 1_000_000, 1_000_000) == 12.0
+    assert calculate_cost("gpt-6.2-sol", 0, 0, cache_read_tokens=1_000_000) == pytest.approx(0.10)
+    assert calculate_cost("gpt-6.2-sol", 0, 0, cache_creation_tokens=1_000_000) == pytest.approx(2.50)
+
+
 def test_calculate_cost_fable_5_1_and_gemini_3_8_pin():
     assert calculate_cost("claude-fable-5-1", 1_000_000, 1_000_000) == 60.0
     assert calculate_cost("claude-fable-5-1", 0, 0, cache_read_tokens=1_000_000) == 0.25

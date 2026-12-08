@@ -37,7 +37,7 @@ Public interface:
     NewProject                            what the save of a `create` draft hands `$project`'s creation
     SMART_PROVIDERS_FROM                  the agent type whose allowed providers a project may run on
     new_project_problem(...) -> str?      the shape refusal of a new-project proposal, or None
-    execution_problem(setting, providers) -> str?
+    execution_problem(setting, providers, tier_floors) -> str?
     proposal_key(kind, origin, essentials) -> str
     origin_of(platform, channel_id) -> str
 
@@ -49,6 +49,7 @@ import hashlib
 import json
 from dataclasses import dataclass
 from enum import Enum
+from types import MappingProxyType
 from typing import Any, List, Mapping, Optional, Sequence, Tuple
 
 from pydantic import BaseModel, ConfigDict
@@ -59,6 +60,7 @@ from .project_cost_table import SMART_AGENT_TYPE, SMART_TIERS
 from .project_owner_text import BRIEF_MAX_CHARS, REASON_MAX_CHARS
 from .subproject import SubprojectSummary
 from .setting_registry import THINKING_EFFORTS
+from .user import PerformanceTier, lift_to_floor
 
 SMART_PROVIDERS_FROM = SMART_AGENT_TYPE
 _HEADING_LINE = "## "
@@ -318,13 +320,19 @@ def new_project_problem(slug: str, brief: str, reasons: Mapping[str, str]) -> Op
     return None
 
 
-def execution_problem(setting: ProjectExecutionSetting, providers: Sequence[str]) -> Optional[str]:
+def execution_problem(setting: ProjectExecutionSetting, providers: Sequence[str],
+                      tier_floors: Mapping[str, PerformanceTier] = MappingProxyType({})) -> Optional[str]:
     """The refusal of an execution setting Smart cannot run on, or None: a provider Smart may run on here, one of the
-    tiers a project is offered at, and a thinking effort Smart takes (or none)."""
+    tiers a project is offered at, at or above the provider's project tier floor (`tier_floors`, the catalogue's), and
+    a thinking effort Smart takes (or none)."""
     if setting.provider not in providers:
         return f"provider {setting.provider!r} is not one Smart runs on here; one of {list(providers)}"
     if setting.tier not in SMART_TIERS:
         return f"tier {setting.tier.value!r} is not offered; one of {[t.value for t in SMART_TIERS]}"
+    floor = tier_floors.get(setting.provider)
+    if floor is not None and lift_to_floor(setting.tier, floor) is not setting.tier:
+        return (f"provider {setting.provider!r} runs a project at tier {floor.value!r} or above; "
+                f"tier {setting.tier.value!r} is not offered there")
     if setting.thinking_effort is not None and setting.thinking_effort not in THINKING_EFFORTS:
         return f"thinking effort {setting.thinking_effort!r} is not one of {list(THINKING_EFFORTS)}"
     return None

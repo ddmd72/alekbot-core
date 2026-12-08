@@ -51,7 +51,10 @@ was last done; code's Due view computes the next due day from those two, and lis
 done, so both are written in the one form code reads:
 - cadence: a whole number from 1 up, followed directly by one letter, d for days, w for weeks or m for months - no
   space, no other word, nothing after the letter. Write whatever cadence the owner gave in that form; one that is
-  not a whole number of weeks or months is written in days.
+  not a whole number of weeks or months is written in days. A check without a cadence would never come due, so code
+  refuses an empty one, and a cadence is never yours to guess: when the owner named a check but no cadence, leave the
+  check as Recurring checks holds it now, a new one out, and Handoff says its cadence waits for the owner, so the
+  agent asks.
 - last done: the date as YYYY-MM-DD, or - when the check was never done.
 - When the session shows a check done - on the owner's word, or as work the agent did in the session - update its last
   done to the day it was done, which turns shows, not to today; Due then moves on by exactly one cadence.

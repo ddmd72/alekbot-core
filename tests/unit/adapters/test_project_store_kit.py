@@ -14,6 +14,7 @@ import pytest
 import src.adapters.firestore_project_store as store_module
 from src.adapters.firestore_project_store import FirestoreProjectStore, split_utf8
 from src.domain.exceptions import ProjectContentTooLarge, ProjectSessionOvertaken
+from src.domain.llm import NativeItems
 from src.domain.project import (
     AttachedModule,
     FoldBaseline,
@@ -606,6 +607,44 @@ async def test_a_background_turn_keeps_its_sent_text_and_an_owner_turn_its_histo
     assert await kit.store.load_turns("u1", "demo-project", [1, 2]) == stored
     assert stored[0].sent_text == sent and stored[0].text == "The reminder is due now."
     assert stored[1].history_mark == 1 and kit.turns()["000000002"]["history_mark"] == 1
+
+
+NATIVE = NativeItems(provider="openai", model="gpt-6.2-sol", items=[
+    {"type": "reasoning", "id": "rs_1", "summary": [], "encrypted_content": "enc-" + WIDE * 4},
+    {"type": "function_call", "id": "fc_1", "call_id": "call_1", "name": "workspace", "arguments": "{}"},
+    {"type": "function_call_output", "call_id": "call_1", "output": "{'result': '# State'}"},
+    {"type": "message", "id": "msg_1", "role": "assistant", "status": "completed",
+     "content": [{"type": "output_text", "text": "Monday: topic alpha", "annotations": []}]},
+])
+
+
+@pytest.mark.parametrize("chunk_bytes", [800_000, 50])
+async def test_an_owner_turns_native_items_round_trip_beside_its_texts(kit_db, chunk_bytes):
+    kit = Kit(kit_db, chunk_bytes=chunk_bytes)
+    await _seed(kit)
+    stored = await kit.store.append_turn("u1", "demo-project", _owner(native=NATIVE), "turn-native")
+    plain = await kit.store.append_turn("u1", "demo-project", _owner("and Tuesday"), "turn-plain")
+
+    loaded = await kit.store.load_turns("u1", "demo-project", [1, 2])
+    assert loaded == [stored, plain]
+    assert loaded[0].native == NATIVE and loaded[1].native is None
+    assert loaded[0].prompt_text == _owner().prompt_text
+    assert "native" not in kit.turns()["000000001"]        # in the content document, never in the turn's metadata
+    session = await kit.store.load_session("u1", "demo-project")
+    assert session is not None and session.turns[0].native == NATIVE
+
+
+async def test_a_turn_too_large_with_its_native_items_is_stored_as_text(kit, monkeypatch, caplog):
+    await _seed(kit)
+    text_only = len(FirestoreProjectStore._turn_content(_owner()).encode("utf-8"))
+    monkeypatch.setattr(store_module, "MAX_CONTENT_BYTES", text_only + 10)
+
+    stored = await kit.store.append_turn("u1", "demo-project", _owner(native=NATIVE), "turn-big")
+
+    assert stored is not None and stored.native is None
+    [loaded] = await kit.store.load_turns("u1", "demo-project", [stored.seq])
+    assert loaded.native is None and loaded.answer == "Monday: topic alpha"
+    assert "stored as text only" in caplog.text
 
 
 async def test_an_owner_turn_whose_request_read_the_generation_before_a_cut_keeps_its_seqs_place(kit):

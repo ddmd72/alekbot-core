@@ -292,6 +292,22 @@ def test_an_owner_turn_goes_before_every_turn_stored_while_it_ran():
     assert [t.seq for t in history_order(plain)] == [1, 2, 3]
 
 
+def test_an_answered_owner_turn_carries_its_native_items_on_its_model_message_and_only_it_keeps_them():
+    from src.domain.llm import NativeItems
+    from src.domain.project import UNANSWERED_FALLBACK
+    native = NativeItems(provider="openai", model="gpt-6.2-sol", items=[{"type": "message", "id": "msg_1"}])
+    owner = _owner_turn(1, "order the felt").model_copy(update={"native": native})
+    user, model = turns_to_history([owner])
+    assert model.native == native and [p.text for p in model.parts] == ["ok"]
+    assert user.native is None
+    assert turns_to_history([_owner_turn(1, "order the felt")])[1].native is None
+    for draft in (dict(kind=TurnKind.BACKGROUND, created_at=T0, text="reminder"),
+                  dict(kind=TurnKind.OWNER, created_at=T0, started_at=T0, text="hi", unanswered=UNANSWERED_FALLBACK),
+                  dict(kind=TurnKind.MEMBER, created_at=T0, text="hi", author_user_id="u2", author_display_name="M")):
+        with pytest.raises(ValidationError):
+            ProjectTurnDraft(**draft, native=native)
+
+
 def test_a_background_turn_is_resent_as_its_run_sent_it_and_only_it_keeps_a_sent_text():
     sent = "[System: the reminder is due. Your response to this message will be read by the user.]"
     said = T0 + timedelta(minutes=3)

@@ -16,6 +16,9 @@ RESULT_INPUT_VALUES: Mapping[ResultNature, Optional[str]] = MappingProxyType({
     ResultNature.FILE_CONTENT: "file-read",
     ResultNature.FINDINGS: "specialist-answer",
     ResultNature.ACTION_DONE: None,
+    # What the bot looks up for its own reference (memory, maps) is context it holds or can fetch again, not news that
+    # asks for a decision (owner, 2026-12-07).
+    ResultNature.REFERENCE: None,
 })
 
 

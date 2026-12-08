@@ -1102,7 +1102,7 @@ def _parse_item_fields(raw: Any, where: str) -> Dict[str, FieldValue]:
             if set(value) != {"turn", "quote"} or not isinstance(value["turn"], int) \
                     or isinstance(value["turn"], bool):
                 raise ValueError(f"{where}.basis must be text or {{turn, quote}} with a turn number")
-            fields[name] = BasisRef(turn=value["turn"], quote=_one_line(value["quote"], f"{where}.basis.quote"))
+            fields[name] = BasisRef(turn=value["turn"], quote=_pointer_quote(value["quote"], f"{where}.basis.quote"))
             continue
         if not isinstance(value, str) or "\n" in value:
             raise ValueError(f"{where}.{name} must be one line of text")
@@ -1118,6 +1118,15 @@ def _without_own_id(text: str, item_id: str) -> str:
     if found is None or not text[found.end():].strip():
         return text
     return text[found.end():]
+
+
+def _pointer_quote(value: Any, where: str) -> str:
+    """A basis quote, on one line. The quote only points at the owner's words: code copies the words themselves from
+    the cited turn (`closest_span`). An owner who writes in short lines is quoted faithfully across those lines, so a
+    line break in the quote is whitespace like any other, never an error."""
+    if not isinstance(value, str) or not value.split():
+        raise ValueError(f"{where} must be non-empty text")
+    return " ".join(value.split())
 
 
 def _one_line(value: Any, where: str) -> str:

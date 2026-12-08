@@ -70,6 +70,18 @@ another vendor that the agent is allowed to use. A setting naming a vendor the a
 an error. Then it takes the tier from the settings, falling back to the agent's default, and then the model from that
 vendor's tier map unless a pin is set. A fallback vendor, when the strategy defines one, is resolved at the same time.
 
+**A floor for project work.** A vendor may declare the lowest tier a project may run at, because its smaller models
+make no sense for a long, stateful project conversation. OpenAI declares its PERFORMANCE tier: a project setting, a
+rotation or a fallback that would land on its small model runs on its PERFORMANCE model instead, and a project is never
+offered a tier below the floor. The same tiers outside projects are untouched.
+
+**Where the system prompt goes.** Each vendor sends the agent's instructions where its cache can reuse them. For the
+newest OpenAI models that means the first item of the conversation rather than the separate instructions field, which
+those models place after the conversation and bill in full on every request; older OpenAI models keep the field.
+On those newest models the field becomes the channel for what concerns one turn only (the turn's hints and notes in a
+project channel): it is never kept in the history, so the conversation itself holds only what the next turn sends
+again, and a project's past turn goes back to the same model exactly as it was sent, which its cache can read whole.
+
 **The strategy table.** One table has an entry per agent type: its default vendor, the vendors it is allowed to run on,
 which vendor is its fallback, and sometimes a different tier for the fallback. This is the only place where an agent is
 pinned to a vendor. Pinning has two honest reasons: a vendor is the only one that honours the agent's output format, or
@@ -128,6 +140,8 @@ and each valid call leaves one record of the exact input and answer.
   vector indexes. Changing either changes every vector. Only the drive index stamps its vectors and re-embeds on a change;
   every other owner of vectors needs an explicit re-embed, or old and new are compared silently.
 - **An unpriced model bills nothing and says nothing.** A model gets its price row before any tier points at it.
+- **A system prompt billed in full on every request is a silent cost.** Before a new model enters a tier map, check
+  where the vendor places the instructions relative to its cache, and probe it.
 - **Provider quirks are traps for adapter authors, not for readers.** They live next to the adapters, not here.
 - **Adding a model or adapter follows the wire-test protocol.** See the how-to for adapters.
 

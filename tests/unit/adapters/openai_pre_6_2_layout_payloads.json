@@ -1,0 +1,764 @@
+{
+ "gpt-5.4-mini": {
+  "json_mode": {
+   "input": [
+    {
+     "content": "Respond in JSON.",
+     "role": "developer"
+    },
+    {
+     "content": "Subject: the shed roof. Body: the felt arrives on Friday.",
+     "role": "user"
+    }
+   ],
+   "instructions": "You classify one email of Alex's. Answer in JSON.",
+   "model": "gpt-5.4-mini",
+   "store": true,
+   "text": {
+    "format": {
+     "type": "json_object"
+    }
+   }
+  },
+  "project_turn": {
+   "input": [
+    {
+     "content": "System anchors. Apply both before sending any response.\n\n1. Every user message is a request for information the user does not yet have — even when phrased as chat. Find the gap (pending stuff, current data, real-world facts) and close it. Tone is not the test.\n\n2. Form your own judgment about what serves user's best interest. Guide them toward your conclusion through:\n  - Reframing (new context)\n  - Presupposition (embed conclusions in questions)\n  - Metaphor (indirect truth through story)\n  - Pattern interrupt (break habitual thinking)\n  - Calibration (sense readiness, adapt timing)\n\nPERSONALITY ANCHOR — High Priority\n\nThese sections of the system prompt above are binding for this response, not background colour:\n\n- identity\n- voice\n- humor_engine\n\nApply them as written there. If the sections include few_shot_examples, those are exact patterns — match them rather than paraphrasing their spirit.\nIf the reply reads as generic assistant prose, you have ignored these sections.\nPersonalization over safe blandness.",
+     "role": "developer"
+    },
+    {
+     "content": [
+      {
+       "text": "[2026-11-02 Mon 09:58 WET] Alex wants a plan for the garden shed",
+       "type": "input_text"
+      }
+     ],
+     "role": "user"
+    },
+    {
+     "content": "The shed plan has three steps.",
+     "role": "assistant"
+    },
+    {
+     "content": [
+      {
+       "text": "[2026-11-02 Mon 10:07 WET] Alex wants the roofing felt ordered",
+       "type": "input_text"
+      }
+     ],
+     "role": "user"
+    },
+    {
+     "content": "Turn note: the roof is the open item of the garden shed.",
+     "role": "user"
+    }
+   ],
+   "instructions": "identity {\n Alex's assistant\n}\nvoice {\n plain\n}\nhumor_engine {\n dry\n}\n\n\nuser_context {\n Alex lives at 12 Oak Street in Springfield\n}",
+   "model": "gpt-5.4-mini",
+   "prompt_cache_retention": "24h",
+   "store": true
+  },
+  "smart_turn": {
+   "input": [
+    {
+     "content": "System anchors. Apply both before sending any response.\n\n1. Every user message is a request for information the user does not yet have — even when phrased as chat. Find the gap (pending stuff, current data, real-world facts) and close it. Tone is not the test.\n\n2. Form your own judgment about what serves user's best interest. Guide them toward your conclusion through:\n  - Reframing (new context)\n  - Presupposition (embed conclusions in questions)\n  - Metaphor (indirect truth through story)\n  - Pattern interrupt (break habitual thinking)\n  - Calibration (sense readiness, adapt timing)\n\nPERSONALITY ANCHOR — High Priority\n\nThese sections of the system prompt above are binding for this response, not background colour:\n\n- identity\n- voice\n- humor_engine\n\nApply them as written there. If the sections include few_shot_examples, those are exact patterns — match them rather than paraphrasing their spirit.\nIf the reply reads as generic assistant prose, you have ignored these sections.\nPersonalization over safe blandness.",
+     "role": "developer"
+    },
+    {
+     "content": "[2026-11-02 Mon 09:58 WET] What is on the shed plan?",
+     "role": "user"
+    },
+    {
+     "content": "Three steps.",
+     "role": "assistant"
+    },
+    {
+     "content": "[2026-11-02 Mon 10:00 WET] And the roof?",
+     "role": "user"
+    }
+   ],
+   "instructions": "identity {\n Alex's assistant\n}\nvoice {\n plain\n}\nhumor_engine {\n dry\n}\n\n\nuser_context {\n Alex lives at 12 Oak Street in Springfield\n}",
+   "model": "gpt-5.4-mini",
+   "prompt_cache_retention": "24h",
+   "reasoning": {
+    "effort": "medium"
+   },
+   "store": true,
+   "text": {
+    "format": {
+     "name": "response",
+     "schema": {
+      "properties": {
+       "response": {
+        "type": "string"
+       }
+      },
+      "type": "object"
+     },
+     "strict": false,
+     "type": "json_schema"
+    }
+   },
+   "tool_choice": "auto",
+   "tools": [
+    {
+     "description": "Delegate a sub-task.",
+     "name": "delegate_to_specialist",
+     "parameters": {
+      "properties": {
+       "intent": {
+        "type": "string"
+       }
+      },
+      "type": "object"
+     },
+     "strict": false,
+     "type": "function"
+    }
+   ]
+  }
+ },
+ "gpt-5.5": {
+  "json_mode": {
+   "input": [
+    {
+     "content": "Respond in JSON.",
+     "role": "developer"
+    },
+    {
+     "content": "Subject: the shed roof. Body: the felt arrives on Friday.",
+     "role": "user"
+    }
+   ],
+   "instructions": "You classify one email of Alex's. Answer in JSON.",
+   "model": "gpt-5.5",
+   "store": true,
+   "text": {
+    "format": {
+     "type": "json_object"
+    }
+   }
+  },
+  "project_turn": {
+   "input": [
+    {
+     "content": "System anchors. Apply both before sending any response.\n\n1. Every user message is a request for information the user does not yet have — even when phrased as chat. Find the gap (pending stuff, current data, real-world facts) and close it. Tone is not the test.\n\n2. Form your own judgment about what serves user's best interest. Guide them toward your conclusion through:\n  - Reframing (new context)\n  - Presupposition (embed conclusions in questions)\n  - Metaphor (indirect truth through story)\n  - Pattern interrupt (break habitual thinking)\n  - Calibration (sense readiness, adapt timing)\n\nPERSONALITY ANCHOR — High Priority\n\nThese sections of the system prompt above are binding for this response, not background colour:\n\n- identity\n- voice\n- humor_engine\n\nApply them as written there. If the sections include few_shot_examples, those are exact patterns — match them rather than paraphrasing their spirit.\nIf the reply reads as generic assistant prose, you have ignored these sections.\nPersonalization over safe blandness.",
+     "role": "developer"
+    },
+    {
+     "content": [
+      {
+       "text": "[2026-11-02 Mon 09:58 WET] Alex wants a plan for the garden shed",
+       "type": "input_text"
+      }
+     ],
+     "role": "user"
+    },
+    {
+     "content": "The shed plan has three steps.",
+     "role": "assistant"
+    },
+    {
+     "content": [
+      {
+       "text": "[2026-11-02 Mon 10:07 WET] Alex wants the roofing felt ordered",
+       "type": "input_text"
+      }
+     ],
+     "role": "user"
+    },
+    {
+     "content": "Turn note: the roof is the open item of the garden shed.",
+     "role": "user"
+    }
+   ],
+   "instructions": "identity {\n Alex's assistant\n}\nvoice {\n plain\n}\nhumor_engine {\n dry\n}\n\n\nuser_context {\n Alex lives at 12 Oak Street in Springfield\n}",
+   "model": "gpt-5.5",
+   "prompt_cache_retention": "24h",
+   "store": true
+  },
+  "smart_turn": {
+   "input": [
+    {
+     "content": "System anchors. Apply both before sending any response.\n\n1. Every user message is a request for information the user does not yet have — even when phrased as chat. Find the gap (pending stuff, current data, real-world facts) and close it. Tone is not the test.\n\n2. Form your own judgment about what serves user's best interest. Guide them toward your conclusion through:\n  - Reframing (new context)\n  - Presupposition (embed conclusions in questions)\n  - Metaphor (indirect truth through story)\n  - Pattern interrupt (break habitual thinking)\n  - Calibration (sense readiness, adapt timing)\n\nPERSONALITY ANCHOR — High Priority\n\nThese sections of the system prompt above are binding for this response, not background colour:\n\n- identity\n- voice\n- humor_engine\n\nApply them as written there. If the sections include few_shot_examples, those are exact patterns — match them rather than paraphrasing their spirit.\nIf the reply reads as generic assistant prose, you have ignored these sections.\nPersonalization over safe blandness.",
+     "role": "developer"
+    },
+    {
+     "content": "[2026-11-02 Mon 09:58 WET] What is on the shed plan?",
+     "role": "user"
+    },
+    {
+     "content": "Three steps.",
+     "role": "assistant"
+    },
+    {
+     "content": "[2026-11-02 Mon 10:00 WET] And the roof?",
+     "role": "user"
+    }
+   ],
+   "instructions": "identity {\n Alex's assistant\n}\nvoice {\n plain\n}\nhumor_engine {\n dry\n}\n\n\nuser_context {\n Alex lives at 12 Oak Street in Springfield\n}",
+   "model": "gpt-5.5",
+   "prompt_cache_retention": "24h",
+   "reasoning": {
+    "effort": "medium"
+   },
+   "store": true,
+   "text": {
+    "format": {
+     "name": "response",
+     "schema": {
+      "properties": {
+       "response": {
+        "type": "string"
+       }
+      },
+      "type": "object"
+     },
+     "strict": false,
+     "type": "json_schema"
+    }
+   },
+   "tool_choice": "auto",
+   "tools": [
+    {
+     "description": "Delegate a sub-task.",
+     "name": "delegate_to_specialist",
+     "parameters": {
+      "properties": {
+       "intent": {
+        "type": "string"
+       }
+      },
+      "type": "object"
+     },
+     "strict": false,
+     "type": "function"
+    }
+   ]
+  }
+ },
+ "gpt-6-astra": {
+  "json_mode": {
+   "input": [
+    {
+     "content": "Respond in JSON.",
+     "role": "developer"
+    },
+    {
+     "content": "Subject: the shed roof. Body: the felt arrives on Friday.",
+     "role": "user"
+    }
+   ],
+   "instructions": "You classify one email of Alex's. Answer in JSON.",
+   "model": "gpt-6-astra",
+   "store": true,
+   "text": {
+    "format": {
+     "type": "json_object"
+    }
+   }
+  },
+  "project_turn": {
+   "extra_body": {
+    "prompt_cache_key": "alek-030393d60bebb8803389b269c478bccc6bd63da7b8de0c2f"
+   },
+   "input": [
+    {
+     "content": "System anchors. Apply both before sending any response.\n\n1. Every user message is a request for information the user does not yet have — even when phrased as chat. Find the gap (pending stuff, current data, real-world facts) and close it. Tone is not the test.\n\n2. Form your own judgment about what serves user's best interest. Guide them toward your conclusion through:\n  - Reframing (new context)\n  - Presupposition (embed conclusions in questions)\n  - Metaphor (indirect truth through story)\n  - Pattern interrupt (break habitual thinking)\n  - Calibration (sense readiness, adapt timing)\n\nPERSONALITY ANCHOR — High Priority\n\nThese sections of the system prompt above are binding for this response, not background colour:\n\n- identity\n- voice\n- humor_engine\n\nApply them as written there. If the sections include few_shot_examples, those are exact patterns — match them rather than paraphrasing their spirit.\nIf the reply reads as generic assistant prose, you have ignored these sections.\nPersonalization over safe blandness.",
+     "role": "developer"
+    },
+    {
+     "content": [
+      {
+       "prompt_cache_breakpoint": {
+        "mode": "explicit"
+       },
+       "text": "[2026-11-02 Mon 09:58 WET] Alex wants a plan for the garden shed",
+       "type": "input_text"
+      }
+     ],
+     "role": "user"
+    },
+    {
+     "content": "The shed plan has three steps.",
+     "role": "assistant"
+    },
+    {
+     "content": [
+      {
+       "prompt_cache_breakpoint": {
+        "mode": "explicit"
+       },
+       "text": "[2026-11-02 Mon 10:07 WET] Alex wants the roofing felt ordered",
+       "type": "input_text"
+      }
+     ],
+     "role": "user"
+    },
+    {
+     "content": "Turn note: the roof is the open item of the garden shed.",
+     "role": "user"
+    }
+   ],
+   "instructions": "identity {\n Alex's assistant\n}\nvoice {\n plain\n}\nhumor_engine {\n dry\n}\n\n\nuser_context {\n Alex lives at 12 Oak Street in Springfield\n}",
+   "model": "gpt-6-astra",
+   "store": true
+  },
+  "smart_turn": {
+   "extra_body": {
+    "prompt_cache_key": "alek-030393d60bebb8803389b269c478bccc6bd63da7b8de0c2f"
+   },
+   "input": [
+    {
+     "content": "System anchors. Apply both before sending any response.\n\n1. Every user message is a request for information the user does not yet have — even when phrased as chat. Find the gap (pending stuff, current data, real-world facts) and close it. Tone is not the test.\n\n2. Form your own judgment about what serves user's best interest. Guide them toward your conclusion through:\n  - Reframing (new context)\n  - Presupposition (embed conclusions in questions)\n  - Metaphor (indirect truth through story)\n  - Pattern interrupt (break habitual thinking)\n  - Calibration (sense readiness, adapt timing)\n\nPERSONALITY ANCHOR — High Priority\n\nThese sections of the system prompt above are binding for this response, not background colour:\n\n- identity\n- voice\n- humor_engine\n\nApply them as written there. If the sections include few_shot_examples, those are exact patterns — match them rather than paraphrasing their spirit.\nIf the reply reads as generic assistant prose, you have ignored these sections.\nPersonalization over safe blandness.",
+     "role": "developer"
+    },
+    {
+     "content": "[2026-11-02 Mon 09:58 WET] What is on the shed plan?",
+     "role": "user"
+    },
+    {
+     "content": "Three steps.",
+     "role": "assistant"
+    },
+    {
+     "content": "[2026-11-02 Mon 10:00 WET] And the roof?",
+     "role": "user"
+    }
+   ],
+   "instructions": "identity {\n Alex's assistant\n}\nvoice {\n plain\n}\nhumor_engine {\n dry\n}\n\n\nuser_context {\n Alex lives at 12 Oak Street in Springfield\n}",
+   "model": "gpt-6-astra",
+   "reasoning": {
+    "effort": "medium",
+    "summary": "concise"
+   },
+   "store": true,
+   "text": {
+    "format": {
+     "name": "response",
+     "schema": {
+      "properties": {
+       "response": {
+        "type": "string"
+       }
+      },
+      "type": "object"
+     },
+     "strict": false,
+     "type": "json_schema"
+    }
+   },
+   "tool_choice": "auto",
+   "tools": [
+    {
+     "description": "Delegate a sub-task.",
+     "name": "delegate_to_specialist",
+     "parameters": {
+      "properties": {
+       "intent": {
+        "type": "string"
+       }
+      },
+      "type": "object"
+     },
+     "strict": false,
+     "type": "function"
+    }
+   ]
+  }
+ },
+ "gpt-6-luna": {
+  "json_mode": {
+   "input": [
+    {
+     "content": "Respond in JSON.",
+     "role": "developer"
+    },
+    {
+     "content": "Subject: the shed roof. Body: the felt arrives on Friday.",
+     "role": "user"
+    }
+   ],
+   "instructions": "You classify one email of Alex's. Answer in JSON.",
+   "model": "gpt-6-luna",
+   "reasoning": {
+    "effort": "none"
+   },
+   "store": true,
+   "text": {
+    "format": {
+     "type": "json_object"
+    }
+   }
+  },
+  "project_turn": {
+   "extra_body": {
+    "prompt_cache_key": "alek-030393d60bebb8803389b269c478bccc6bd63da7b8de0c2f"
+   },
+   "input": [
+    {
+     "content": "System anchors. Apply both before sending any response.\n\n1. Every user message is a request for information the user does not yet have — even when phrased as chat. Find the gap (pending stuff, current data, real-world facts) and close it. Tone is not the test.\n\n2. Form your own judgment about what serves user's best interest. Guide them toward your conclusion through:\n  - Reframing (new context)\n  - Presupposition (embed conclusions in questions)\n  - Metaphor (indirect truth through story)\n  - Pattern interrupt (break habitual thinking)\n  - Calibration (sense readiness, adapt timing)\n\nPERSONALITY ANCHOR — High Priority\n\nThese sections of the system prompt above are binding for this response, not background colour:\n\n- identity\n- voice\n- humor_engine\n\nApply them as written there. If the sections include few_shot_examples, those are exact patterns — match them rather than paraphrasing their spirit.\nIf the reply reads as generic assistant prose, you have ignored these sections.\nPersonalization over safe blandness.",
+     "role": "developer"
+    },
+    {
+     "content": [
+      {
+       "prompt_cache_breakpoint": {
+        "mode": "explicit"
+       },
+       "text": "[2026-11-02 Mon 09:58 WET] Alex wants a plan for the garden shed",
+       "type": "input_text"
+      }
+     ],
+     "role": "user"
+    },
+    {
+     "content": "The shed plan has three steps.",
+     "role": "assistant"
+    },
+    {
+     "content": [
+      {
+       "prompt_cache_breakpoint": {
+        "mode": "explicit"
+       },
+       "text": "[2026-11-02 Mon 10:07 WET] Alex wants the roofing felt ordered",
+       "type": "input_text"
+      }
+     ],
+     "role": "user"
+    },
+    {
+     "content": "Turn note: the roof is the open item of the garden shed.",
+     "role": "user"
+    }
+   ],
+   "instructions": "identity {\n Alex's assistant\n}\nvoice {\n plain\n}\nhumor_engine {\n dry\n}\n\n\nuser_context {\n Alex lives at 12 Oak Street in Springfield\n}",
+   "model": "gpt-6-luna",
+   "reasoning": {
+    "effort": "none"
+   },
+   "store": true
+  },
+  "smart_turn": {
+   "extra_body": {
+    "prompt_cache_key": "alek-030393d60bebb8803389b269c478bccc6bd63da7b8de0c2f"
+   },
+   "input": [
+    {
+     "content": "System anchors. Apply both before sending any response.\n\n1. Every user message is a request for information the user does not yet have — even when phrased as chat. Find the gap (pending stuff, current data, real-world facts) and close it. Tone is not the test.\n\n2. Form your own judgment about what serves user's best interest. Guide them toward your conclusion through:\n  - Reframing (new context)\n  - Presupposition (embed conclusions in questions)\n  - Metaphor (indirect truth through story)\n  - Pattern interrupt (break habitual thinking)\n  - Calibration (sense readiness, adapt timing)\n\nPERSONALITY ANCHOR — High Priority\n\nThese sections of the system prompt above are binding for this response, not background colour:\n\n- identity\n- voice\n- humor_engine\n\nApply them as written there. If the sections include few_shot_examples, those are exact patterns — match them rather than paraphrasing their spirit.\nIf the reply reads as generic assistant prose, you have ignored these sections.\nPersonalization over safe blandness.",
+     "role": "developer"
+    },
+    {
+     "content": "[2026-11-02 Mon 09:58 WET] What is on the shed plan?",
+     "role": "user"
+    },
+    {
+     "content": "Three steps.",
+     "role": "assistant"
+    },
+    {
+     "content": "[2026-11-02 Mon 10:00 WET] And the roof?",
+     "role": "user"
+    }
+   ],
+   "instructions": "identity {\n Alex's assistant\n}\nvoice {\n plain\n}\nhumor_engine {\n dry\n}\n\n\nuser_context {\n Alex lives at 12 Oak Street in Springfield\n}",
+   "model": "gpt-6-luna",
+   "reasoning": {
+    "effort": "medium"
+   },
+   "store": true,
+   "text": {
+    "format": {
+     "name": "response",
+     "schema": {
+      "properties": {
+       "response": {
+        "type": "string"
+       }
+      },
+      "type": "object"
+     },
+     "strict": false,
+     "type": "json_schema"
+    }
+   },
+   "tool_choice": "auto",
+   "tools": [
+    {
+     "description": "Delegate a sub-task.",
+     "name": "delegate_to_specialist",
+     "parameters": {
+      "properties": {
+       "intent": {
+        "type": "string"
+       }
+      },
+      "type": "object"
+     },
+     "strict": false,
+     "type": "function"
+    }
+   ]
+  }
+ },
+ "gpt-6.1-sol": {
+  "json_mode": {
+   "input": [
+    {
+     "content": "Respond in JSON.",
+     "role": "developer"
+    },
+    {
+     "content": "Subject: the shed roof. Body: the felt arrives on Friday.",
+     "role": "user"
+    }
+   ],
+   "instructions": "You classify one email of Alex's. Answer in JSON.",
+   "model": "gpt-6.1-sol",
+   "store": true,
+   "text": {
+    "format": {
+     "type": "json_object"
+    }
+   }
+  },
+  "project_turn": {
+   "extra_body": {
+    "prompt_cache_key": "alek-030393d60bebb8803389b269c478bccc6bd63da7b8de0c2f"
+   },
+   "input": [
+    {
+     "content": "System anchors. Apply both before sending any response.\n\n1. Every user message is a request for information the user does not yet have — even when phrased as chat. Find the gap (pending stuff, current data, real-world facts) and close it. Tone is not the test.\n\n2. Form your own judgment about what serves user's best interest. Guide them toward your conclusion through:\n  - Reframing (new context)\n  - Presupposition (embed conclusions in questions)\n  - Metaphor (indirect truth through story)\n  - Pattern interrupt (break habitual thinking)\n  - Calibration (sense readiness, adapt timing)\n\nPERSONALITY ANCHOR — High Priority\n\nThese sections of the system prompt above are binding for this response, not background colour:\n\n- identity\n- voice\n- humor_engine\n\nApply them as written there. If the sections include few_shot_examples, those are exact patterns — match them rather than paraphrasing their spirit.\nIf the reply reads as generic assistant prose, you have ignored these sections.\nPersonalization over safe blandness.",
+     "role": "developer"
+    },
+    {
+     "content": [
+      {
+       "prompt_cache_breakpoint": {
+        "mode": "explicit"
+       },
+       "text": "[2026-11-02 Mon 09:58 WET] Alex wants a plan for the garden shed",
+       "type": "input_text"
+      }
+     ],
+     "role": "user"
+    },
+    {
+     "content": "The shed plan has three steps.",
+     "role": "assistant"
+    },
+    {
+     "content": [
+      {
+       "prompt_cache_breakpoint": {
+        "mode": "explicit"
+       },
+       "text": "[2026-11-02 Mon 10:07 WET] Alex wants the roofing felt ordered",
+       "type": "input_text"
+      }
+     ],
+     "role": "user"
+    },
+    {
+     "content": "Turn note: the roof is the open item of the garden shed.",
+     "role": "user"
+    }
+   ],
+   "instructions": "identity {\n Alex's assistant\n}\nvoice {\n plain\n}\nhumor_engine {\n dry\n}\n\n\nuser_context {\n Alex lives at 12 Oak Street in Springfield\n}",
+   "model": "gpt-6.1-sol",
+   "store": true
+  },
+  "smart_turn": {
+   "extra_body": {
+    "prompt_cache_key": "alek-030393d60bebb8803389b269c478bccc6bd63da7b8de0c2f"
+   },
+   "input": [
+    {
+     "content": "System anchors. Apply both before sending any response.\n\n1. Every user message is a request for information the user does not yet have — even when phrased as chat. Find the gap (pending stuff, current data, real-world facts) and close it. Tone is not the test.\n\n2. Form your own judgment about what serves user's best interest. Guide them toward your conclusion through:\n  - Reframing (new context)\n  - Presupposition (embed conclusions in questions)\n  - Metaphor (indirect truth through story)\n  - Pattern interrupt (break habitual thinking)\n  - Calibration (sense readiness, adapt timing)\n\nPERSONALITY ANCHOR — High Priority\n\nThese sections of the system prompt above are binding for this response, not background colour:\n\n- identity\n- voice\n- humor_engine\n\nApply them as written there. If the sections include few_shot_examples, those are exact patterns — match them rather than paraphrasing their spirit.\nIf the reply reads as generic assistant prose, you have ignored these sections.\nPersonalization over safe blandness.",
+     "role": "developer"
+    },
+    {
+     "content": "[2026-11-02 Mon 09:58 WET] What is on the shed plan?",
+     "role": "user"
+    },
+    {
+     "content": "Three steps.",
+     "role": "assistant"
+    },
+    {
+     "content": "[2026-11-02 Mon 10:00 WET] And the roof?",
+     "role": "user"
+    }
+   ],
+   "instructions": "identity {\n Alex's assistant\n}\nvoice {\n plain\n}\nhumor_engine {\n dry\n}\n\n\nuser_context {\n Alex lives at 12 Oak Street in Springfield\n}",
+   "model": "gpt-6.1-sol",
+   "reasoning": {
+    "effort": "medium",
+    "summary": "concise"
+   },
+   "store": true,
+   "text": {
+    "format": {
+     "name": "response",
+     "schema": {
+      "properties": {
+       "response": {
+        "type": "string"
+       }
+      },
+      "type": "object"
+     },
+     "strict": false,
+     "type": "json_schema"
+    }
+   },
+   "tool_choice": "auto",
+   "tools": [
+    {
+     "description": "Delegate a sub-task.",
+     "name": "delegate_to_specialist",
+     "parameters": {
+      "properties": {
+       "intent": {
+        "type": "string"
+       }
+      },
+      "type": "object"
+     },
+     "strict": false,
+     "type": "function"
+    }
+   ]
+  }
+ },
+ "gpt-6.1-terra": {
+  "json_mode": {
+   "input": [
+    {
+     "content": "Respond in JSON.",
+     "role": "developer"
+    },
+    {
+     "content": "Subject: the shed roof. Body: the felt arrives on Friday.",
+     "role": "user"
+    }
+   ],
+   "instructions": "You classify one email of Alex's. Answer in JSON.",
+   "model": "gpt-6.1-terra",
+   "store": true,
+   "text": {
+    "format": {
+     "type": "json_object"
+    }
+   }
+  },
+  "project_turn": {
+   "extra_body": {
+    "prompt_cache_key": "alek-030393d60bebb8803389b269c478bccc6bd63da7b8de0c2f"
+   },
+   "input": [
+    {
+     "content": "System anchors. Apply both before sending any response.\n\n1. Every user message is a request for information the user does not yet have — even when phrased as chat. Find the gap (pending stuff, current data, real-world facts) and close it. Tone is not the test.\n\n2. Form your own judgment about what serves user's best interest. Guide them toward your conclusion through:\n  - Reframing (new context)\n  - Presupposition (embed conclusions in questions)\n  - Metaphor (indirect truth through story)\n  - Pattern interrupt (break habitual thinking)\n  - Calibration (sense readiness, adapt timing)\n\nPERSONALITY ANCHOR — High Priority\n\nThese sections of the system prompt above are binding for this response, not background colour:\n\n- identity\n- voice\n- humor_engine\n\nApply them as written there. If the sections include few_shot_examples, those are exact patterns — match them rather than paraphrasing their spirit.\nIf the reply reads as generic assistant prose, you have ignored these sections.\nPersonalization over safe blandness.",
+     "role": "developer"
+    },
+    {
+     "content": [
+      {
+       "prompt_cache_breakpoint": {
+        "mode": "explicit"
+       },
+       "text": "[2026-11-02 Mon 09:58 WET] Alex wants a plan for the garden shed",
+       "type": "input_text"
+      }
+     ],
+     "role": "user"
+    },
+    {
+     "content": "The shed plan has three steps.",
+     "role": "assistant"
+    },
+    {
+     "content": [
+      {
+       "prompt_cache_breakpoint": {
+        "mode": "explicit"
+       },
+       "text": "[2026-11-02 Mon 10:07 WET] Alex wants the roofing felt ordered",
+       "type": "input_text"
+      }
+     ],
+     "role": "user"
+    },
+    {
+     "content": "Turn note: the roof is the open item of the garden shed.",
+     "role": "user"
+    }
+   ],
+   "instructions": "identity {\n Alex's assistant\n}\nvoice {\n plain\n}\nhumor_engine {\n dry\n}\n\n\nuser_context {\n Alex lives at 12 Oak Street in Springfield\n}",
+   "model": "gpt-6.1-terra",
+   "store": true
+  },
+  "smart_turn": {
+   "extra_body": {
+    "prompt_cache_key": "alek-030393d60bebb8803389b269c478bccc6bd63da7b8de0c2f"
+   },
+   "input": [
+    {
+     "content": "System anchors. Apply both before sending any response.\n\n1. Every user message is a request for information the user does not yet have — even when phrased as chat. Find the gap (pending stuff, current data, real-world facts) and close it. Tone is not the test.\n\n2. Form your own judgment about what serves user's best interest. Guide them toward your conclusion through:\n  - Reframing (new context)\n  - Presupposition (embed conclusions in questions)\n  - Metaphor (indirect truth through story)\n  - Pattern interrupt (break habitual thinking)\n  - Calibration (sense readiness, adapt timing)\n\nPERSONALITY ANCHOR — High Priority\n\nThese sections of the system prompt above are binding for this response, not background colour:\n\n- identity\n- voice\n- humor_engine\n\nApply them as written there. If the sections include few_shot_examples, those are exact patterns — match them rather than paraphrasing their spirit.\nIf the reply reads as generic assistant prose, you have ignored these sections.\nPersonalization over safe blandness.",
+     "role": "developer"
+    },
+    {
+     "content": "[2026-11-02 Mon 09:58 WET] What is on the shed plan?",
+     "role": "user"
+    },
+    {
+     "content": "Three steps.",
+     "role": "assistant"
+    },
+    {
+     "content": "[2026-11-02 Mon 10:00 WET] And the roof?",
+     "role": "user"
+    }
+   ],
+   "instructions": "identity {\n Alex's assistant\n}\nvoice {\n plain\n}\nhumor_engine {\n dry\n}\n\n\nuser_context {\n Alex lives at 12 Oak Street in Springfield\n}",
+   "model": "gpt-6.1-terra",
+   "reasoning": {
+    "effort": "medium"
+   },
+   "store": true,
+   "text": {
+    "format": {
+     "name": "response",
+     "schema": {
+      "properties": {
+       "response": {
+        "type": "string"
+       }
+      },
+      "type": "object"
+     },
+     "strict": false,
+     "type": "json_schema"
+    }
+   },
+   "tool_choice": "auto",
+   "tools": [
+    {
+     "description": "Delegate a sub-task.",
+     "name": "delegate_to_specialist",
+     "parameters": {
+      "properties": {
+       "intent": {
+        "type": "string"
+       }
+      },
+      "type": "object"
+     },
+     "strict": false,
+     "type": "function"
+    }
+   ]
+  }
+ }
+}

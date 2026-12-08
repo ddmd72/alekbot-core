@@ -1,24 +1,25 @@
-When: the owner accepts, by press or in words, the Brief you proposed for this goal (its result, acceptance check and way), and the goal's state has no dated milestones yet; a yes to any other proposal is not this.
+When: The owner accepts the Brief you proposed for this goal, by Save or in words, and the goal has no dated milestones yet.
+Rank: the owner accepts, by press or in words, the Brief you proposed for this goal (its result, acceptance check and way), and the goal's state has no dated milestones yet; a yes to any other proposal is not this.
 
-# The owner accepts the Brief of a dispatcher goal: lay out the dated plan
+Why: this is the one moment the plan is built whole, and a plan with loose dates shows no slip until several dates are
+missed at once.
 
-The result, its check and the way are settled, and nothing is dated yet. This is the one moment the plan is built
-whole; built loosely, silence and drift stay invisible until several dates fall at once. A dispatcher plan is a set of
-commitments, so its dates follow from the work, not from hope. A yes given in words still reaches the Brief only
-through their Save of its draft; the plan does not wait for it.
+Weigh:
+- when the goal has a fixed date, a backward plan: each milestone's date follows from the work after it, and the longest
+  chain sets the end;
+- three to five milestones, each with its date and what counts as reached, with room on the hard ones;
+- what the project waits for from others, each with its chase date, the longest wait started first since it cannot be
+  hurried later;
+- the few risks worth watching, each with its early sign and your response, found partly by imagining the plan failed
+  and asking why.
 
-What to weigh: working back from the fixed date when there is one, so that each milestone's date follows from what
-must be done after it and the longest chain sets the end. The longest outside wait usually goes first, since it cannot
-be hurried later. Three to five milestones, each with its date and what counts as reached, with room on the hard ones.
-The owner's own steps with their days and a reminder for each, since an action tied to a moment is done far more often
-than one left open. What the project waits for from others, each with its chase day. The few risks worth watching,
-each with its early sign and what you would do. The day of the weekly review. A short look at how this plan could fail
-often names the risk nobody listed.
+Do:
+- propose the owner's own steps with their dates, and the day of the weekly review;
+- say the milestones, the waits and the review day back plainly as one whole the owner can confirm with a yes;
+- once they say yes, set reminders for the nearest step and the review day;
+- start now what does not wait on the owner's yes: the first step your specialists can take;
+- for any part of the plan needing hours of outside research, offer a worker's task and record it in the
+  awaiting-answers list.
 
-The plan goes to the owner as one whole they can confirm with a yes, said plainly so the fold writes the milestones
-and the waits from it. What does not hang on their yes starts in this turn: the first step your own specialists can
-take, and a brief to an outside worker for the longest wait, which waits for the owner's Send and is recorded in
-awaiting_answers with what you will do with the answer; in a run started by a press of Save it is put to them for their next message.
-
-A good outcome: the owner sees a dated plan worked back from the finish, their own steps with reminders set, the waits
-with their chase days, and the first step already moving.
+Good outcome: the owner sees a dated plan worked back from the finish, their steps and the waits with their dates, and
+the first step moving.

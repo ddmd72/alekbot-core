@@ -21,6 +21,7 @@ from src.domain.project_proposal import (
     proposal_key,
 )
 from src.domain.user import PerformanceTier as T
+from src.domain.user import lift_to_floor
 
 REASONS = {"type_reason": "it ends", "modules_reason": "none needed", "model_reason": "cheap enough"}
 
@@ -55,6 +56,33 @@ def test_an_execution_smart_runs_on_passes():
     assert execution_problem(ProjectExecutionSetting(provider="beta", tier=T.ULTRA, thinking_effort="xhigh"),
                              ("alpha", "beta")) is None
     assert execution_problem(ProjectExecutionSetting(provider="beta", tier=T.ECO), ("beta",)) is None
+
+
+@pytest.mark.parametrize("tier, refused", [
+    (T.ECO, True), (T.BALANCED, True), (T.PERFORMANCE, False), (T.ULTRA, False),
+])
+def test_a_tier_below_the_providers_project_floor_is_refused(tier, refused):
+    floors = {"beta": T.PERFORMANCE}
+    problem = execution_problem(ProjectExecutionSetting(provider="beta", tier=tier), ("alpha", "beta"), floors)
+
+    assert (problem is not None) is refused
+    if refused:
+        assert "'performance' or above" in problem and repr(tier.value) in problem
+    # another provider has no floor: every offered tier passes
+    assert execution_problem(ProjectExecutionSetting(provider="alpha", tier=tier), ("alpha", "beta"), floors) is None
+
+
+@pytest.mark.parametrize("tier, floor, lifted", [
+    (T.ECO, T.PERFORMANCE, T.PERFORMANCE),
+    (T.BALANCED, T.PERFORMANCE, T.PERFORMANCE),
+    (T.PERFORMANCE, T.PERFORMANCE, T.PERFORMANCE),
+    (T.ULTRA, T.PERFORMANCE, T.ULTRA),
+    (T.TIER2, T.PERFORMANCE, T.PERFORMANCE),      # a slot off the ladder is not vouched for
+    (T.ECO, None, T.ECO),
+    (T.TIER1, None, T.TIER1),
+])
+def test_lift_to_floor(tier, floor, lifted):
+    assert lift_to_floor(tier, floor) is lifted
 
 
 def test_the_key_names_what_the_save_writes_where_it_was_proposed():

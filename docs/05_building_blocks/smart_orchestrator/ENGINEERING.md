@@ -253,7 +253,11 @@ either history key is set.
    awaiting-answers part (every project run, after the inbox part; project channels ENGINEERING § 14), the project's mode in force (read fresh each run and handed to the playbook pilot's contour; the cached block shows the mode as of the generation start), the
    running-jobs note and the tool-result-choice note are marked `turn_local`; a note the delegation engine joins to a
    user message that holds a turn-local part (the chat-since note, the wrap-up note: `_append_user_note`) is marked
-   too, and on an ordinary turn nothing is. The own words are the bytes the
+   too, and so is, in a project request (`LLMRequest.project_layout`, which Smart sets in project mode), a wrap-up or
+   pilot note on a tool-results message; the inbox, an email under review and what arrived meanwhile are marked
+   outside text (`third_party`). On an ordinary turn nothing is. In project mode Smart also returns the turn's native
+   items when one model served the run (`NATIVE_ITEMS_METADATA_KEY`; project channels ENGINEERING § 2 "Native turn
+   history"). The own words are the bytes the
    next turn re-sends from storage (Smart returns their stamp's instant, `USER_MESSAGE_AT_METADATA_KEY`, and the stored
    turn keeps it), so the system prompt and the history up to the previous owner message stay identical between turns
    and the provider cache reads through them; the adapters put a breakpoint on the own words (Claude, OpenAI). On
@@ -290,9 +294,10 @@ composition, off by default). Smart then holds a `PlaybookPilot` and a project t
   each ranked by its own parallel call, no selector agent; `project_channels/ENGINEERING.md` § 13, ranked mode); a
   failure places nothing.
 - Placement: each chosen or event-pointed entry's text is placed as a keyed turn-local part after the turn note and
-  event header (with `PLACED_ENTRIES_HEADER`), once per run and never stored; the delegation engine's `result_guidance` hook adds a `guidance` field to a delegated
+  event header (with `PLACED_ENTRIES_HEADER` in the selector mode; ranked: one Markdown behaviour hints block, event cards
+  then ranked cards with their relevance, and no pointer in the turn note or the event header), once per run and never stored; the delegation engine's `result_guidance` hook adds a `guidance` field to a delegated
   specialist's result and returns the notes of bodies not yet placed in the run; the engine appends them as text parts to the user message that carries the batch's tool results (`_append_user_note`), so they ride this run only. Ranked, the same hook also ranks a tool
-  result that is a decision input; the engine runs the hooks of one batch concurrently and under the turn clock (past
+  result that is a decision input, and points the cards it picks (When line and path) without placing them; the engine runs the hooks of one batch concurrently and under the turn clock (past
   only the hooks still running are cut and their results go back unguided; a hook that finished keeps its guidance).
 - The turn note carries the pointers (the anchor, turn-local, never stored); the workspace tool is declared with the
   read-only `playbook/` root. A success calls `pilot.commit`, any other end `pilot.end`.

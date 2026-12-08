@@ -192,3 +192,38 @@ async def test_a_hooks_note_is_the_last_text_part_of_the_results_message_and_is_
     assert seen[2].messages[:3] == first                                # byte for byte on the next request
     activity = render_tool_activity(result.messages[1:])
     assert "result of a" in activity and "note for" not in activity
+
+
+@pytest.mark.parametrize("project", [False, True])
+async def test_in_a_project_request_the_notes_are_turn_local_and_what_arrived_meanwhile_is_outside_text(project):
+    """NATIVE_TURN_HISTORY_RFC §4.1: a project request's notes on a tool-results message are turn-local (a model with a
+    per-turn channel sends them there, never in the stored items); what arrived while the turn ran is outside text and
+    stays a user item. Any other request keeps unmarked notes."""
+    from unittest.mock import AsyncMock
+
+    from src.domain.turn_clock import CURRENT_TURN_CLOCK, MEANWHILE_HEADER, TurnClock
+
+    async def hook(tool_call, tool_result):
+        return None, [NOTE]
+
+    meanwhile = [Message(role="user", parts=[MessagePart(text="Robin: the yard closes at five")], created_at=50.0)]
+    clock = TurnClock.start(budget_s=10_000, wrap_up_reserve_s=10, fetch_since=AsyncMock(side_effect=[[], meanwhile]))
+    clock.marked, clock.snapshot_at = True, 10.0
+    token = CURRENT_TURN_CLOCK.set(clock)
+    seen, queue = [], [_calls("felt"), LLMResponse(text="done")]
+
+    async def call_llm(req, turn):
+        seen.append(req.model_copy(deep=True))
+        return queue.pop(0)
+
+    request = LLMRequest(model_name="m", project_layout=project, messages=[Message(role="user", parts=[
+        MessagePart(text="hi"), MessagePart(text="Turn note.", turn_local=True)])])
+    try:
+        await DelegationEngine(_Coordinator()).execute(
+            call_llm=call_llm, base_request=request, context={}, max_turns=5, terminal_tool="deliver_response",
+            result_guidance=hook, use_turn_clock=True, turn_key=KEY)
+    finally:
+        CURRENT_TURN_CLOCK.reset(token)
+    texts = [(p.text.startswith(MEANWHILE_HEADER) or "Robin:" in p.text, p.turn_local, p.third_party)
+             for p in seen[1].messages[-1].parts if p.text]
+    assert texts == [(False, project, False), (True, project, project)]

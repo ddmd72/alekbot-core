@@ -86,3 +86,53 @@ def test_a_file_outside_the_layout_is_refused(files, path, reason):
 def test_a_file_not_in_the_when_form_is_refused(text):
     with pytest.raises(PlaybookError, match=re.escape("moments/step-reported.md: a moment file starts with")):
         load_moment_playbook({"moments/step-reported.md": text})
+
+
+# -- the `Rank:` line (owner, 2026-12-07): the ranker's long condition, never the bot's ----------------------------------
+
+from src.domain.moment_playbook import bot_text  # noqa: E402
+
+_RANKED = ("When: the roofing felt arrived\n"
+           "Rank: the roofing felt for the garden shed was delivered, short or damaged, and the roof work can start\n"
+           "\nCheck the felt against the order.\n")
+
+
+def test_a_rank_line_after_the_when_line_is_parsed_and_the_text_follows_the_blank_line():
+    (moment,) = load_moment_playbook({"moments/felt-arrived.md": _RANKED}).tables["moments"]
+    assert moment.when == "the roofing felt arrived"
+    assert moment.rank == ("the roofing felt for the garden shed was delivered, short or damaged, and the roof work "
+                           "can start")
+    assert moment.text == "Check the felt against the order.\n"
+    assert moment.ranked_when == moment.rank
+
+
+def test_without_a_rank_line_the_ranker_reads_the_when_line():
+    (moment,) = load_moment_playbook({"moments/felt-arrived.md": "When: the felt arrived\n\nCheck it.\n"}).tables[
+        "moments"]
+    assert (moment.rank, moment.ranked_when, moment.text) == (None, "the felt arrived", "Check it.\n")
+
+
+@pytest.mark.parametrize("text", [
+    "When: x\nRank: y\nbody",               # no blank line after the Rank line
+    "When: x\nRank: \n\nbody",              # an empty Rank line
+    "When: x\nRank: y\n\n",                 # no text
+])
+def test_a_rank_line_out_of_form_is_refused(text):
+    with pytest.raises(PlaybookError, match=re.escape("moments/felt-arrived.md: a moment file starts with")):
+        load_moment_playbook({"moments/felt-arrived.md": text})
+
+
+def test_a_rank_line_after_the_blank_line_is_text():
+    (moment,) = load_moment_playbook({"moments/felt-arrived.md": "When: x\n\nRank: y\n\nbody"}).tables["moments"]
+    assert moment.rank is None and moment.text == "Rank: y\n\nbody"
+
+
+def test_an_event_card_has_no_rank_line():
+    with pytest.raises(PlaybookError, match=re.escape("events/worker-result.md: a card of the unranked 'events'")):
+        load_moment_playbook({"events/worker-result.md": _RANKED})
+
+
+def test_the_bot_text_drops_only_the_rank_line():
+    assert bot_text(_RANKED) == "When: the roofing felt arrived\n\nCheck the felt against the order.\n"
+    plain = "When: the felt arrived\n\nRank: kept as text\n"
+    assert bot_text(plain) == plain and bot_text("When: x") == "When: x"

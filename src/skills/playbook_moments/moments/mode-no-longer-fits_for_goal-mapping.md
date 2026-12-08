@@ -1,27 +1,25 @@
-When: the input names, for the first time in this goal, a result the owner wants or a way to a result that could be planned with dates; one more lead to probe, an option among others, or a yes to the exploration's bounds is not this.
+When: For the first time in this goal, a message or finding names a result the owner wants, or a method that could be dated.
+Rank: the input names, for the first time in this goal, a result the owner wants or a way to a result that could be planned with dates; one more lead to probe, an option among others, or a yes to the exploration's bounds is not this.
 
-# A result to aim at, or a plannable way, is named for the first time
+Why: a mapping goal probes because nobody yet knows what result is worth having; once something to aim at appears,
+probes that run on past it waste effort, and dates set on an undefined result promise nothing.
 
-A mapping goal explores a field with bounded probes because nobody yet knows what result is worth having. When a wanted
-result or a plannable way is named for the first time, the exploration has found something to aim at, and another mode
-may fit. Met naively, the probes run on past the find, or dates are built on a result nobody has defined.
+Weigh:
+- a result a probe found: whether it is the one the owner wants, which only they can say;
+- a result stated whole, with how the owner will judge it done: the method decides the mode, engineer when a test must
+  prove it, dispatcher when it is known;
+- a result named only in outline, with the method known: shaping fits, with a limit on the time for settling it and
+  options to react to;
+- a method named: which result it reaches and whether the owner wants it, since without a wanted result it is one more
+  lead, and no dated plan comes before a Done when.
 
-What to weigh, when a result is named: one found by a probe goes to the owner as a question, recorded in awaiting_answers with
-what you will do with the answer: is this the result they want? Stated whole with how they will judge it done, it gets
-its acceptance check, written first as the Brief's "Done when" in a whole draft for their Save; then the way decides:
-engineer when a test must prove it, dispatcher when it is known. Named only in outline, it goes to shaping: a time box
-and options to react to.
+Do:
+- for a result a probe found, put it to the owner as a question, recorded in the awaiting-answers list;
+- for a result stated whole, write its Done when first, in a whole Brief draft for their Save;
+- once the owner confirms the result, delete the reminders of probes that bear only on what it settles, and cancel their
+  worker tasks;
+- propose the mode change through the projects specialist, with its signs: confirming it changes only the mode, and the
+  Brief, the notes and the work done stay.
 
-What to weigh, when a way is named: which result it reaches, and whether the owner wants that result; a way with no
-wanted result behind it is one more lead. No dated plan comes before an acceptance check, whatever the way.
-
-Probes that bear only on what is now settled stop: their reminders deleted, their outside-worker tasks cancelled in this
-turn when the run can reach the queue, otherwise at the owner's next message.
-
-The mode change goes as a set-mode proposal for the owner's button, beside any draft; confirmed, it is a mode-history
-entry, its log line is the fold's to keep, and nothing else restarts. The draft and the proposal are made only in the
-owner's own turn: in any other run, the find and your pick go in the reply, recorded in awaiting_answers with what you will do
-with the answer, and both follow at their next message.
-
-A good outcome: the owner sees what the exploration found to aim at and which mode fits it now, one press from
-confirmed.
+Good outcome: the owner sees what the exploration found to aim at and which mode fits it now, with the new mode one
+press from confirmed.

@@ -285,7 +285,8 @@ class TestDelegatedResult:
         assert message.role == "user" and [p.tool_response is not None for p in message.parts] == [True, False]
         note = message.parts[-1]
         assert note.text == wrap_system(await _bodies([DELEGATED]), _run_key(world.llms[0].requests[0]))
-        assert not note.turn_local and _viewed(second) == []
+        # A project request (NATIVE_TURN_HISTORY_RFC §4.1): the note is turn context, never outside text.
+        assert second.project_layout and note.turn_local and not note.third_party and _viewed(second) == []
         assert world.traces[0].guidance == [("search_web", [DELEGATED])]
 
     async def test_the_guidance_pointer_is_not_stored_with_the_turn(self):
@@ -353,7 +354,6 @@ from src.domain.chain_selection import TURN_START_INPUT, ChainSelection  # noqa:
 from src.domain.moment_cut import Contour, cut  # noqa: E402
 from src.domain.moment_index import MOMENT_EVENT_POINTERS, moment_tree  # noqa: E402
 from src.domain.moment_playbook import load_moment_playbook  # noqa: E402
-from src.domain.moment_pointer import render_moment_pointers  # noqa: E402
 from src.domain.moment_vocabulary import ContourType  # noqa: E402
 
 _FILES, _UPDATED = load_moment_files(MOMENT_PLAYBOOK_PACKAGE_ROOT)
@@ -419,16 +419,21 @@ class _RankedWorld(_PilotWorld):
 
 
 class TestRankedTurn:
-    async def test_the_note_carries_the_chain_lines_naming_the_project_by_its_title(self):
+    async def test_run_start_cards_ride_one_markdown_block_after_the_message_and_nothing_points_them(self):
+        from src.domain.moment_pointer import RUN_START_ORDER, full_card, hints_block
         ranker = _Ranker(SHED_CHAINS[:2])
         world = await _RankedWorld(ranker).create()
         request = await world.owner_turn(OWN[0])
-        block = render_moment_pointers(ranker.chains, TURN_START_INPUT)
-        assert block in _carried(request) and "Garden shed" in block and "<system_note" in _carried(request)
+        expected = hints_block("the owner's message that opened this turn", (), [
+            full_card(c.moment.path, MOMENT_TREE.get(c.moment.path).text, f"{i + 1} of 2")
+            for i, c in enumerate(ranker.chains)], RUN_START_ORDER)
+        last = request.messages[-1].parts[-1]
+        assert last.turn_local and last.text == wrap_system(expected, _run_key(request))
+        carried = _carried(request)
+        assert carried.count("## Behaviour hints for") == 1 and PLACED_ENTRIES_HEADER not in carried
+        assert "Before answering" not in carried and "Rank:" not in carried                  # no pointer line
+        assert all(c.moment.path not in carried.replace(last.text, "") for c in ranker.chains)
         assert _viewed(request) == []
-        placed = _run_start_placement(request)
-        assert placed.text == wrap_system(await _bodies([c.moment.path for c in ranker.chains], MOMENT_TREE),
-                                          _run_key(request))
 
     async def test_the_ranker_gets_the_titled_contour_and_the_purpose_from_the_record(self):
         world = await _RankedWorld(_Ranker([])).create()
@@ -454,7 +459,6 @@ class TestRankedTurn:
 # -- the ranking of the run's start pieces and of tool results (chain ranking S3) --------------------------------------
 
 from src.domain.billing import current_ledger  # noqa: E402
-from src.domain.moment_pointer import render_chain_pointers  # noqa: E402
 from src.domain.project_inbox import (  # noqa: E402
     InboxAddressee, InboxItem, InboxSource, InboxSourceKind, InboxWhose, items_to_context,
 )
@@ -529,7 +533,8 @@ class TestRankedRunStart:
         assert [p.shape for p in call["pieces"]] == [InputShape.OWNER_TEXT, InputShape.RELAYED_WORDS]
         assert call["pieces"][0].text == OWN[0] and ranker.ledger_open == [True]
 
-    async def test_a_ranked_delegate_result_reaches_the_tool_turn_and_its_body_the_request(self):
+    async def test_a_ranked_delegate_result_is_ranked_in_the_billing_scope_and_no_note_follows_its_tool_turn(self):
+        from src.domain.moment_pointer import short_card
         result = _SpyRanker(SHED_CHAINS[:1])
         world = await _RankedResultWorld(_Ranker([]), result).create()
         world.scripts.append([tools(("delegate_to_specialist", {"intent": "search_web", "query": "felt price"})),
@@ -539,12 +544,28 @@ class TestRankedRunStart:
         [response] = [p.tool_response["response"] for m in second.messages for p in m.parts
                       if p.tool_response and p.tool_response["name"] == "delegate_to_specialist"]
         chain = SHED_CHAINS[0]
-        assert render_chain_pointers([chain], [ChainSelection().kind_of(0)]) in response["guidance"]
-        note = second.messages[-1].parts[-1]                         # the fixed event's body, then the chain's
-        paths = [*MOMENT_EVENT_POINTERS[PlaybookEvent.DELEGATED_RESULT], chain.moment.path]
-        assert note.text == wrap_system(await _bodies(paths, MOMENT_TREE), _run_key(world.llms[0].requests[0]))
-        assert not note.turn_local and _viewed(second) == []
+        assert short_card(chain.moment.path, chain.moment.when, "1 of 1") in response["guidance"].split("\n")
+        tool_turn = second.messages[-1]
+        assert tool_turn.parts[-1].tool_response and [p for p in tool_turn.parts if p.text] == []
+        assert _viewed(second) == []
         assert result.ledger_open == [True] and result.calls[0]["piece"].value == "web-search"
+
+    async def test_an_in_run_pick_reaches_the_tool_turn_as_one_line_in_one_block_with_the_event_card(self):
+        from src.domain.moment_pointer import IN_RUN_ORDER, full_card, hints_block, short_card
+        chain = SHED_CHAINS[0]
+        world = await _RankedResultWorld(_Ranker([]), _SpyRanker([chain])).create()
+        world.scripts.append([tools(("delegate_to_specialist", {"intent": "search_web", "query": "felt price"})),
+                              DELIVER])
+        await world.owner_turn(OWN[2])
+        second = world.llms[0].requests[1]
+        [response] = [p.tool_response["response"] for m in second.messages for p in m.parts
+                      if p.tool_response and p.tool_response["name"] == "delegate_to_specialist"]
+        (event,) = MOMENT_EVENT_POINTERS[PlaybookEvent.DELEGATED_RESULT]
+        assert response["guidance"] == hints_block('the search_web result "felt price"', [
+            full_card(event, MOMENT_TREE.get(event).text)],
+            [short_card(chain.moment.path, chain.moment.when, "1 of 1")], IN_RUN_ORDER)
+        texts = "".join(p.text or "" for m in second.messages for p in m.parts)
+        assert chain.moment.text.strip()[-40:] not in texts and "## Behaviour hints" not in texts   # no note after it
 
 
 
@@ -622,6 +643,24 @@ class TestPlacedBodiesRideTheRunOnly:
         assert len([r for r in caplog.records if "pilot bodies not attached" in r.getMessage()]) == 1
         assert "<delegated-result>" in second.messages[-1].parts[-1].text   # the in-run placement still happens
 
+    async def test_a_history_not_ending_with_a_user_message_and_nothing_pointed_goes_on_without_a_warning(
+            self, monkeypatch, caplog):
+        original = SmartResponseAgent._sanitize_tool_history
+
+        def ending_with_model(self, history):
+            from src.domain.llm import Message, MessagePart
+            return [*original(self, history), Message(role="model", parts=[MessagePart(text="earlier")])]
+
+        monkeypatch.setattr(SmartResponseAgent, "_sanitize_tool_history", ending_with_model)
+        world = await _world(entries=())                  # the selector points at nothing
+        with caplog.at_level("WARNING"):
+            await world.owner_turn(OWN[2])
+        [first] = world.llms[0].requests
+        assert world.responses[0].status == AgentStatus.SUCCESS and world.responses[0].result.text
+        assert world.traces[0].note_pointers == [] and world.traces[0].event_pointers == []
+        assert _placed_parts(first) == [] and world.traces[0].placed == []
+        assert [r for r in caplog.records if "pilot bodies not attached" in r.getMessage()] == []
+
     async def test_every_card_of_a_run_stays_in_the_later_requests_in_order_of_arrival(self):
         class _Sequence(_Ranker):
             """The result ranker answers one new chain per result: the first, then the second."""
@@ -636,13 +675,18 @@ class TestPlacedBodiesRideTheRunOnly:
                               DELIVER])
         await world.owner_turn(OWN[2])
         third = world.llms[0].requests[2]
-        parts = [p for m in third.messages for p in m.parts if p.text and PLACED_ENTRIES_HEADER in p.text]
-        assert len(parts) == 3                                   # run-start body, note 1, note 2: each once
-        assert parts[0].turn_local and not parts[1].turn_local and not parts[2].turn_local
-        assert all(p.text.count(PLACED_ENTRIES_HEADER) == 1 for p in parts)
-        order = [third.messages.index(next(m for m in third.messages if part in m.parts)) for part in parts]
+        (start,) = [p for m in third.messages for p in m.parts if p.text and "## Behaviour hints for" in p.text]
+        fields = [p.tool_response["response"]["guidance"] for m in third.messages for p in m.parts
+                  if p.tool_response and p.tool_response["name"] == "delegate_to_specialist"]
+        assert start.turn_local and f"### 1 of 1 · {SHED_CHAINS[2].moment.path}" in start.text   # run start: placed
+        assert len(fields) == 2                                  # each tool turn keeps its own block, in order
+        for field, chain in zip(fields, SHED_CHAINS[:2]):
+            assert field.split("\n")[-1] == f"- 1 of 1 · When: {chain.moment.when} · {chain.moment.path}"
+        def where(found) -> int:
+            return next(i for i, m in enumerate(third.messages) if any(found(p) for p in m.parts))
+        order = [where(lambda p: p is start), *(where(lambda p, f=f: bool(p.tool_response) and p.tool_response[
+            "response"].get("guidance") == f) for f in fields)]
         assert order == sorted(order) and len(set(order)) == 3
-        assert parts[0].text != parts[1].text != parts[2].text and parts[0].text != parts[2].text
 
     async def test_the_bots_own_view_of_an_entry_stays_in_the_stored_activity(self):
         world = await _world(entries=())
@@ -662,20 +706,20 @@ class TestPlacedBodiesRideTheRunOnly:
         ranker = _Ranker(SHED_CHAINS[:2])
         world = await _RankedWorld(ranker).create()
         request = await world.owner_turn(OWN[0])
-        (part,) = _placed_parts(request)
+        (part,) = [p for m in request.messages for p in m.parts if p.text and "## Behaviour hints for" in p.text]
         assert part is request.messages[-1].parts[-1] and part.turn_local
         assert [c.args for m in request.messages for p in m.parts if (c := p.tool_call)] == []
         assert "playbook/" not in (world.responses[0].metadata.get(TOOL_ACTIVITY_METADATA_KEY) or "")
 
-    async def test_a_ranked_in_run_chain_body_rides_the_note(self):
+    async def test_a_ranked_in_run_chain_body_is_never_placed_and_its_line_is_not_stored(self):
         result = _SpyRanker(SHED_CHAINS[:1])
         world = await _RankedResultWorld(_Ranker([]), result).create()
         world.scripts.append([tools(("delegate_to_specialist", {"intent": "search_web", "query": "felt price"})),
                               DELIVER])
         await world.owner_turn(OWN[2])
         second = world.llms[0].requests[1]
-        note = second.messages[-1].parts[-1]
-        assert note.text and PLACED_ENTRIES_HEADER in note.text and not note.turn_local
+        assert [p for p in second.messages[-1].parts if p.text] == []           # no note after the tool turn
+        assert SHED_CHAINS[0].moment.path in second.messages[-1].parts[-1].tool_response["response"]["guidance"]
         assert "playbook/" not in world.responses[0].metadata[TOOL_ACTIVITY_METADATA_KEY]
 
 

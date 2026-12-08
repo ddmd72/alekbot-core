@@ -233,6 +233,36 @@ async def test_the_projects_area_holds_the_records_without_the_provenance_key_an
     assert (counts["projects/projects.jsonl"], counts["projects/turns.jsonl"]) == (1, 2)
 
 
+async def test_a_turns_native_items_stay_out_of_the_export(world):
+    """NATIVE_TURN_HISTORY_RFC §4.3: the export reads the text form; a turn's provider items are a cache of the
+    provider's, opaque, and never exported."""
+    from src.adapters.firestore_project_store import FirestoreProjectStore
+    from src.domain.llm import NativeItems
+    from src.domain.project import ProjectExecutionSetting
+    from src.domain.user import PerformanceTier
+    from src.services.project_session_service import ProjectSessionService
+    from tests.support.firestore_eval import EvalDb
+
+    store = FirestoreProjectStore(EvalDb(), "eval_projects")
+    sessions = ProjectSessionService(store, draw_key=lambda: "amber-falcon-river")
+    await sessions.create_project(ALEX, "demo-project", "demo-template",
+                                  ProjectExecutionSetting(provider="openai", tier=PerformanceTier.PERFORMANCE))
+    native = NativeItems(provider="openai", model="gpt-6.2-sol",
+                         items=[{"type": "reasoning", "id": "rs_1", "encrypted_content": "enc-opaque-blob"}])
+    started = await sessions.mark_owner_turn_start(ALEX, "demo-project")
+    await sessions.append_owner_turn(ALEX, "demo-project", turn_id="t1", started_at=started, text="order the felt",
+                                     tool_activity="", answer="Ordered.", prompt_tokens=100, native=native)
+    service = world.build(projects=store)
+
+    files = {}
+    async for chunk in service.export(ALEX, ALEX_ACC):
+        files.setdefault(chunk.name, bytearray()).extend(chunk.data)
+
+    [turn] = world.records({k: bytes(v) for k, v in files.items()}, "projects/turns.jsonl")
+    assert turn["data"]["answer"] == "Ordered." and "native" not in turn["data"]
+    assert b"enc-opaque-blob" not in b"".join(bytes(v) for v in files.values())
+
+
 async def test_the_projects_area_holds_a_projects_mode_history_in_its_record(world):
     from datetime import datetime, timezone
 
