@@ -1861,3 +1861,25 @@ async def test_a_move_is_logged_on_the_day_of_the_fold_that_made_it(kit_db):
     log = world.live(LOG)
     assert "- 2026-11-02 [subproject] S1 opened: Garden shed" in log
     assert "- 2026-11-05 [subproject] T4 moved from the project to S1 as N1" in log
+
+
+async def test_the_retry_judge_judges_a_family_fold_whole(kit_db, monkeypatch):
+    # The check the agent runs on every answer (PR #703) is the fold task's whole computation: on a family it carries
+    # a child part's own violations, prefixed with the part, and the family's checks (a part missing).
+    world = await _oak_street(kit_db, _shed(), _kitchen_garden())
+    judged = {}
+    call = world.task._run_fold
+
+    async def capturing(user_id, account_id, slug, seqs, blocks, live_state, check=None):
+        judged["check"] = check
+        return await call(user_id, account_id, slug, seqs, blocks, live_state, check)
+
+    monkeypatch.setattr(world.task, "_run_fold", capturing)
+    world.answers = [_family()]
+    assert await world.deliver() == ({"status": "folded"}, 200)
+    check = judged["check"]
+    assert check is not None and list(check(parse_fold_output(json.dumps(_family())))) == []
+    broken = _family(subprojects={"S1": _part(status="no-such-status")})
+    codes = {(v.check.value, v.detail.split(":")[0]) for v in check(parse_fold_output(json.dumps(broken)))}
+    assert ("status_unknown", "subproject S1") in codes
+    assert any(code == "subproject_part_missing" for code, _ in codes)
