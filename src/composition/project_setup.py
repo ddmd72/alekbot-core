@@ -160,7 +160,7 @@ def main_setting_source(config_service: Any, context_builder: Any) -> Callable[[
 
 # The setting a project created by `$project` runs on (owner decision 2026-12-08): OpenAI at PERFORMANCE, thinking
 # effort high. Configuration, not a model: the adapter's tier map names the model. The projects specialist proposes
-# its own setting (a tool argument), starting from the owner's main setting by its prompt.
+# its own setting (a tool argument), starting from the same default by its prompt (COGNITIVE_PROCESS_PROJECTS).
 PROJECT_DEFAULT_EXECUTION = ProjectExecutionSetting(provider="openai", tier=PerformanceTier.PERFORMANCE,
                                                     thinking_effort="high")
 

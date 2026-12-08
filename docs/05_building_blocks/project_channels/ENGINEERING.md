@@ -411,8 +411,8 @@ Grammar: `src/domain/project_command.py`. Flows: `ProjectCommandService` (the ha
   placeholders filled, `state.md` checked against the composed template), each written with `write_background` and
   reused on a retry, then the record (the command's setting: `PROJECT_DEFAULT_EXECUTION`, OpenAI at PERFORMANCE with
   effort high, owner decision 2026-12-08, or the user's current main-agent setting where this deployment has no
-  OpenAI; a proposal's setting is its own); a move unbinds the old
-  channel (`unbind_if`), then `bind_if_absent`, then `set_bound_channel`; then `ChannelSessionHandoff` hands the
+  OpenAI; a proposal's setting is its own, and the specialist's token starts it from the same default); a move
+  unbinds the old channel (`unbind_if`), then `bind_if_absent`, then `set_bound_channel`; then `ChannelSessionHandoff` hands the
   channel's ordinary session to the main consolidation in batch-sized chunks, each cut only after its hand-off; every
   other user's session `{user}:{channel}` in the channel is handed off the same way through their own user id
   (`list_users`; best effort, logged, never part of the owner's reply).
