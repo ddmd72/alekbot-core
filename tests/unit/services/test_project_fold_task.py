@@ -29,8 +29,18 @@ from src.domain.project import (
     TurnKind,
 )
 from src.domain.project_catalogue import section_text
-from src.domain.project_fold import parse_fold_output
+from src.domain.project_fold import insert_items, item_lines, parse_fold_output
 from src.domain.project_mode import ProjectModeEntry
+from src.domain.subproject import (
+    StructureChange,
+    StructureEvent,
+    StructureEventKind,
+    Subproject,
+    SubprojectClose,
+    SubprojectSummary,
+    subproject_state_path,
+)
+from src.domain.subproject_fold import CLOSED_SUBPROJECTS_FILE
 from src.domain.project_fold_request import FoldCallResult
 from src.domain.project_fold_task_keys import FOLD_ORIGIN
 from src.domain.project_template import ProjectType
@@ -1559,3 +1569,317 @@ async def test_a_reapply_writes_the_mode_lines_once(kit_db):
         await world.deliver()
     assert (await world.deliver("new"))[0]["status"] == "folded"
     assert world.live(LOG).count("[mode]") == 1
+
+
+# ------------------------------------------------------------------------------------------------ the family
+# The invented Area "Home at 12 Oak Street" with S1 "Garden shed" and S2 "Kitchen garden" (goal children).
+
+S1_PATH, S2_PATH = subproject_state_path(SLUG, "S1"), subproject_state_path(SLUG, "S2")
+CLOSED_PATH = f"projects/{SLUG}/{CLOSED_SUBPROJECTS_FILE}"
+SHED = "A dry garden shed, felt 10 m2, standing and locking by June"
+GARDEN = "A kitchen garden: beds chosen, built and sown"
+T1 = T0 + timedelta(hours=1)
+SUMMARY = SubprojectSummary(done="Walls up with Robin", result="The shed is dry and locks", ending="Reached in June")
+PARENT_SECTIONS = {"Focus": "The house and garden.", "Next step": "Order the felt.", "Handoff": "Nothing open."}
+
+
+def _child(sid: str, title: str, purpose: str, mode: str) -> Subproject:
+    return Subproject(id=sid, title=title, description=purpose, template="goal",
+                      modes=[ProjectModeEntry(mode=mode, since=T1, generation=0, proposal="K7")],
+                      created_at=T1, generation=0, proposal="K7")
+
+
+def _open(*children: Subproject, proposal: str = "K7") -> StructureChange:
+    events = tuple(StructureEvent(kind=StructureEventKind.OPENED, subproject=c.id, at=T1, proposal=proposal,
+                                  value=c.mode, title=c.title, template=c.template) for c in children)
+    return StructureChange(opens=children, closes={}, modes={}, names={}, events=events, proposal=proposal,
+                           expected_digest=None)
+
+
+def _close(sid: str, proposal: str = "K8") -> StructureChange:
+    close = SubprojectClose(outcome="reached", summary=SUMMARY, closed_at=T1, generation=0, proposal=proposal)
+    event = StructureEvent(kind=StructureEventKind.CLOSED, subproject=sid, at=T1, proposal=proposal, value="reached")
+    return StructureChange(closes={sid: close}, modes={}, names={}, events=(event,), proposal=proposal,
+                           expected_digest=None)
+
+
+def _part(**over: Any) -> Dict[str, Any]:
+    part: Dict[str, Any] = {"sections": {"Focus": "Felt on the roof.", "Progress": "Walls are up.",
+                                         "Next step": "Hang the door."}, "items": [], "status": "active"}
+    part.update(over)
+    return part
+
+
+def _family(**over: Any) -> Dict[str, Any]:
+    fold = _fold(sections=dict(PARENT_SECTIONS), items=[], records=[],
+                      log=["- 2026-11-02 [progress] The shed went on"],
+                      subprojects={"S1": _part(), "S2": _part(sections={
+                          "Focus": "Choose the beds.", "Progress": "Options A, B and C on the table.",
+                          "Next step": "Settle the vote."})})
+    fold.update(over)
+    return fold
+
+
+async def _oak_street(kit_db, *children: Subproject) -> World:
+    world = World(kit_db, project_type="area", modules=())
+    await world.create()
+    if children:
+        assert (await world.store.change_structure(U, SLUG, _open(*children))).value == "applied"
+    await world.turns(2)
+    return world
+
+
+def _shed() -> Subproject:
+    return _child("S1", "Garden shed", SHED, "goal-dispatcher")
+
+
+def _kitchen_garden() -> Subproject:
+    return _child("S2", "Kitchen garden", GARDEN, "goal-shaping")
+
+
+async def _snapshots(world: World) -> Dict[str, str]:
+    session = await world.store.load_session(U, SLUG)
+    assert session is not None
+    return dict(session.subproject_snapshots)
+
+
+async def test_one_fold_writes_the_project_each_child_the_structure_lines_and_the_cut(kit_db):
+    world = await _oak_street(kit_db, _shed(), _kitchen_garden())
+    world.answers = [_family()]
+    assert await world.deliver() == ({"status": "folded"}, 200)
+    assert len(world.calls) == 1 and {"subprojects", "template", "fold_rules"} <= set(world.calls[0]["blocks"])
+    assert "Felt on the roof." in world.live(S1_PATH) and "Settle the vote." in world.live(S2_PATH)
+    assert "The house and garden." in world.live(STATE)
+    log = world.live(LOG)
+    opened = [line for line in log.splitlines() if "[subproject]" in line]
+    assert len(opened) == 2 and opened[0].startswith("- 2026-11-02 [subproject] S1 opened: Garden shed")
+    assert "S2 opened: Kitchen garden" in opened[1]
+    snapshots = await _snapshots(world)
+    assert set(snapshots) == {"S1", "S2"} and snapshots["S1"] == world.live(S1_PATH)
+    project = await world.project()
+    assert project.session.structure_logged == 2
+    assert world.live(CLOSED_PATH) is None
+
+
+async def test_a_closed_child_is_folded_as_closing_listed_dropped_from_the_cut_and_left_alone_next_time(kit_db):
+    world = await _oak_street(kit_db, _shed(), _kitchen_garden())
+    world.answers = [_family()]
+    await world.deliver()
+    assert (await world.store.change_structure(U, SLUG, _close("S2"))).value == "applied"
+    await world.turns(2)
+    world.answers = [_family(subprojects={"S1": _part(), "S2": _part(status="active")})]
+    assert await world.deliver() == ({"status": "folded"}, 200)
+    assert "reached" in world.live(S2_PATH).lower()
+    closed = world.live(CLOSED_PATH)
+    assert closed is not None and "## S2 · Kitchen garden" in closed and "closed 2026-11-02 as reached" in closed \
+        and "Done: Walls up with Robin" in closed and f"Final state: {S2_PATH}" in closed
+    assert set(await _snapshots(world)) == {"S1"}
+    project = await world.project()
+    assert project.subproject("S2").closed.folded is True and project.session.structure_logged == 3
+    assert "S2 closed as reached" in world.live(LOG)
+    # The next fold has no S2 part, and leaves its file and the list alone.
+    versions = (len(world.versions(S2_PATH)), len(world.versions(CLOSED_PATH)))
+    await world.turns(2)
+    world.answers = [_family(subprojects={"S1": _part()})]
+    assert await world.deliver() == ({"status": "folded"}, 200)
+    assert "subprojects" in world.calls[-1]["blocks"] and "S2 ·" not in world.calls[-1]["blocks"]["subprojects"]
+    assert (len(world.versions(S2_PATH)), len(world.versions(CLOSED_PATH))) == versions
+
+
+async def test_a_child_opened_after_the_output_was_stored_is_not_in_the_reapply(kit_db):
+    world = await _oak_street(kit_db, _shed())
+    world.answers = [_family(subprojects={"S1": _part()})]
+    world.before_put(STATE, _crash)
+    with pytest.raises(RuntimeError):
+        await world.deliver()
+    pending = await world.store.get_pending_fold(U, SLUG)
+    assert pending is not None and pending.subprojects_folded == {"S1": False} and pending.structure_through == 1
+    assert (await world.store.change_structure(U, SLUG, _open(_kitchen_garden(), proposal="K9"))).value == "applied"
+    assert await world.deliver("new") == ({"status": "folded"}, 200)
+    assert len(world.calls) == 1
+    assert world.live(S2_PATH) is None and set(await _snapshots(world)) == {"S1"}
+    assert (await world.project()).session.structure_logged == 1      # the event of S2 is the next fold's
+
+
+async def test_a_reapply_after_a_child_file_landed_writes_the_rest_once(kit_db):
+    world = await _oak_street(kit_db, _shed(), _kitchen_garden())
+    world.answers = [_family()]
+    world.before_put(S2_PATH, _crash)               # state.md and S1.md landed
+    with pytest.raises(RuntimeError):
+        await world.deliver()
+    assert world.live(S1_PATH) is not None and world.live(S2_PATH) is None
+    assert await world.deliver("new") == ({"status": "folded"}, 200)
+    assert len(world.calls) == 1
+    for path in (STATE, S1_PATH, S2_PATH):
+        assert len(world.fold_versions(path)) == 1
+    log = world.live(LOG)
+    assert log.count("S1 opened") == 1 and log.count("S2 opened") == 1
+
+
+async def test_a_missing_child_part_fails_the_fold_and_writes_nothing(kit_db):
+    world = await _oak_street(kit_db, _shed(), _kitchen_garden())
+    world.answers = [_family(subprojects={"S1": _part()})]
+    assert await world.deliver() == ({"status": "failed"}, 200)
+    assert world.fold_versions(STATE) == [] and world.live(S1_PATH) is None
+    assert await world.store.get_pending_fold(U, SLUG) is None
+
+
+async def test_a_family_without_children_folds_as_before(kit_db):
+    world = await _world(kit_db)
+    world.answers = [_fold()]
+    assert await world.deliver() == ({"status": "folded"}, 200)
+    assert "subprojects" not in world.calls[0]["blocks"]
+    assert not any(path.startswith(f"projects/{SLUG}/subprojects/") for (_, path) in world.ws.objects)
+    assert await _snapshots(world) == {}
+    assert (await world.project()).session.structure_logged == 0
+
+
+# ------------------------------------------------------------------------------------- the fold makes the moves
+# Owner decision 2026-12-07: the press writes the record only (an OPENED event with the Brief, a MOVED event per
+# item); the next fold starts the new child's file and moves the items in code, before the model reads the files.
+
+AREA_TEMPLATE = PACKAGES.compose(SLUG, "area")
+CHILD_GOAL = PACKAGES.compose_child(SLUG, "goal")
+SHED_BRIEF = "Purpose: a dry shed.\nDone when: the roof is on."
+
+
+def _press(*moves: tuple, child: Optional[Subproject] = None, proposal: str = "K7") -> StructureChange:
+    """A press as the structure service records it: the child it opens with its Brief, and one MOVED event per
+    (item, target, source)."""
+    events: List[StructureEvent] = []
+    if child is not None:
+        events.append(StructureEvent(kind=StructureEventKind.OPENED, subproject=child.id, at=T1, proposal=proposal,
+                                     value=child.mode, title=child.title, template=child.template, brief=SHED_BRIEF))
+    events += [StructureEvent(kind=StructureEventKind.MOVED, subproject=target, at=T1, proposal=proposal, item=item,
+                              source=source) for item, target, source in moves]
+    return StructureChange(opens=(child,) if child is not None else (), closes={}, modes={}, names={},
+                           events=tuple(events), proposal=proposal, expected_digest=None)
+
+
+async def _oak_street_with_topics(kit_db) -> World:
+    world = await _oak_street(kit_db)
+    topics = ["T3 · garden shed · topics/garden-shed.md", "T4 · gutters · topics/gutters.md"]
+    world.ws.seed(U, STATE, insert_items(world.live(STATE), AREA_TEMPLATE, "Topics", topics))
+    for note in ("garden-shed", "gutters"):
+        world.ws.seed(U, f"{BASE}topics/{note}.md", f"# {note}\n")
+    return world
+
+
+def _topics(world: World) -> List[str]:
+    return [i for i, _ in item_lines(world.live(STATE), AREA_TEMPLATE, "Topics")]
+
+
+def _free_ids(block: str) -> str:
+    return next(line for line in block.splitlines() if line.startswith("next free id: "))
+
+
+async def test_the_next_fold_makes_the_moves_of_a_press_and_the_model_reads_them(kit_db):
+    world = await _oak_street_with_topics(kit_db)
+    assert (await world.store.change_structure(U, SLUG, _press(("T4", "S1", ""), child=_shed()))).value == "applied"
+    assert world.live(S1_PATH) is None and _topics(world) == ["T3", "T4"]         # the press wrote no file
+    world.answers = [_family(subprojects={"S1": _part()})]
+    assert await world.deliver() == ({"status": "folded"}, 200)
+    # The model read the files after the move: the project's state without T4, the part's file with it as N1, and
+    # free ids past both (T4 is never handed out again, N1 is taken).
+    call = world.calls[0]
+    assert "T4 ·" not in call["live_state"] and "T3 · garden shed · topics/garden-shed.md" in call["live_state"]
+    parts = call["blocks"]["subprojects"]
+    assert "N1 · gutters · topics/gutters.md" in parts and "Purpose: a dry shed." in parts
+    assert "T5" in _free_ids(call["blocks"]["template"]) and "N2" in _free_ids(parts)
+    child = world.live(S1_PATH)
+    assert item_lines(child, CHILD_GOAL, "Notes") == [("N1", "N1 · gutters · topics/gutters.md")]
+    assert "## Brief\nPurpose: a dry shed.\nDone when: the roof is on." in child and "Felt on the roof." in child
+    assert _topics(world) == ["T3"]
+    log = world.live(LOG)
+    assert "[subproject] S1 opened: Garden shed (goal, goal-dispatcher)" in log
+    assert "[subproject] T4 moved from the project to S1 as N1, confirmed by the owner's press of a proposal" in log
+    assert (await world.project()).session.structure_logged == 2
+
+
+async def test_an_item_gone_before_the_fold_stays_and_the_log_says_why(kit_db):
+    world = await _oak_street_with_topics(kit_db)
+    assert (await world.store.change_structure(U, SLUG, _press(("T4", "S1", ""), child=_shed()))).value == "applied"
+    # T4 is gone since the proposal.
+    world.ws.seed(U, STATE, world.live(STATE).replace("T4 · gutters · topics/gutters.md\n", ""))
+    world.answers = [_family(subprojects={"S1": _part()})]
+    assert await world.deliver() == ({"status": "folded"}, 200)
+    assert item_lines(world.live(S1_PATH), CHILD_GOAL, "Notes") == []
+    assert ("[subproject] T4 stayed in the project, not moved to S1: it is no longer in the project; the move was "
+            "confirmed by the owner's press of a proposal") in world.live(LOG)
+
+
+async def test_a_crash_between_the_family_writes_and_a_reapply_give_the_same_files(kit_db):
+    world = await _oak_street_with_topics(kit_db)
+    assert (await world.store.change_structure(U, SLUG, _press(("T4", "S1", ""), child=_shed()))).value == "applied"
+    world.answers = [_family(subprojects={"S1": _part()})]
+    world.before_put(S1_PATH, _crash)        # state.md landed without T4; the part's file is not written yet
+    with pytest.raises(RuntimeError):
+        await world.deliver()
+    landed = world.live(STATE)
+    assert "T4 ·" not in landed and world.live(S1_PATH) is None
+    assert await world.deliver("new") == ({"status": "folded"}, 200)
+    assert len(world.calls) == 1                                   # the stored output, re-applied
+    assert world.live(STATE) == landed and len(world.fold_versions(STATE)) == 1
+    assert item_lines(world.live(S1_PATH), CHILD_GOAL, "Notes") == [("N1", "N1 · gutters · topics/gutters.md")]
+    assert len(world.fold_versions(S1_PATH)) == 1
+    assert world.live(LOG).count("T4 moved from the project to S1 as N1") == 1
+
+
+async def test_a_press_during_the_fold_call_leaves_its_moves_to_the_next_fold(kit_db, monkeypatch):
+    world = await _oak_street_with_topics(kit_db)
+    assert (await world.store.change_structure(U, SLUG, _press(("T4", "S1", ""), child=_shed()))).value == "applied"
+    call = world.task._run_fold
+
+    async def pressing(*args: Any) -> AgentResponse:
+        # The owner presses a second proposal while the model folds: the record takes it at once.
+        outcome = await world.store.change_structure(U, SLUG, _press(("T3", "S1", ""), proposal="K9"))
+        assert outcome.value == "applied"
+        return await call(*args)
+
+    monkeypatch.setattr(world.task, "_run_fold", pressing)
+    world.answers = [_family(subprojects={"S1": _part()})]
+    assert await world.deliver() == ({"status": "folded"}, 200)
+    assert _topics(world) == ["T3"] and "T3 moved" not in world.live(LOG)     # past this fold's watermark
+    assert (await world.project()).session.structure_logged == 2
+    monkeypatch.setattr(world.task, "_run_fold", call)
+    await world.turns(2)
+    world.answers = [_family(subprojects={"S1": _part()})]
+    assert await world.deliver() == ({"status": "folded"}, 200)
+    assert _topics(world) == []
+    assert item_lines(world.live(S1_PATH), CHILD_GOAL, "Notes") == [
+        ("N1", "N1 · gutters · topics/gutters.md"), ("N2", "N2 · garden shed · topics/garden-shed.md")]
+    assert "T3 moved from the project to S1 as N2" in world.live(LOG)
+    assert (await world.project()).session.structure_logged == 3
+
+
+async def test_a_move_is_logged_on_the_day_of_the_fold_that_made_it(kit_db):
+    world = await _oak_street_with_topics(kit_db)
+    assert (await world.store.change_structure(U, SLUG, _press(("T4", "S1", ""), child=_shed()))).value == "applied"
+    world.now = NOW + timedelta(days=3)                 # the press on 2026-11-02, the fold on 2026-11-05
+    world.answers = [_family(subprojects={"S1": _part()})]
+    assert await world.deliver() == ({"status": "folded"}, 200)
+    log = world.live(LOG)
+    assert "- 2026-11-02 [subproject] S1 opened: Garden shed" in log
+    assert "- 2026-11-05 [subproject] T4 moved from the project to S1 as N1" in log
+
+
+async def test_the_retry_judge_judges_a_family_fold_whole(kit_db, monkeypatch):
+    # The check the agent runs on every answer (PR #703) is the fold task's whole computation: on a family it carries
+    # a child part's own violations, prefixed with the part, and the family's checks (a part missing).
+    world = await _oak_street(kit_db, _shed(), _kitchen_garden())
+    judged = {}
+    call = world.task._run_fold
+
+    async def capturing(user_id, account_id, slug, seqs, blocks, live_state, check=None):
+        judged["check"] = check
+        return await call(user_id, account_id, slug, seqs, blocks, live_state, check)
+
+    monkeypatch.setattr(world.task, "_run_fold", capturing)
+    world.answers = [_family()]
+    assert await world.deliver() == ({"status": "folded"}, 200)
+    check = judged["check"]
+    assert check is not None and list(check(parse_fold_output(json.dumps(_family())))) == []
+    broken = _family(subprojects={"S1": _part(status="no-such-status")})
+    codes = {(v.check.value, v.detail.split(":")[0]) for v in check(parse_fold_output(json.dumps(broken)))}
+    assert ("status_unknown", "subproject S1") in codes
+    assert any(code == "subproject_part_missing" for code, _ in codes)

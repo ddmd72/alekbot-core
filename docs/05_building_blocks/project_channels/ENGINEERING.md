@@ -83,6 +83,11 @@ covers:
   src/services/chain_ranking_service.py
   src/domain/moment_index.py
   src/domain/chain_selection.py
+  src/domain/subproject.py
+  src/domain/subproject_fold.py
+  src/domain/subproject_moves.py
+  src/domain/subproject_closes.py
+  src/services/project_structure_service.py
 -->
 # Project channels: engineering map
 
@@ -124,6 +129,14 @@ transaction and answers `ModeChange`: set, no project, archived, changed meanwhi
 refuses an entry whose mode belongs to another type and generations that decrease. `[]` is a record made before modes:
 it shows "none yet" and its mode is set by the owner. `ProjectSessionState.modes_logged` counts the entries a fold has
 written a `[mode]` line for; `PendingFold.modes_through` is `len(modes)` as the fold read it.
+
+**Subprojects** (`Project.subprojects`, `Project.structure`, `src/domain/subproject.py`; § 15). A child is an entry on
+its parent's record, never a `Project`: id (`S1`…, never reused), title and aliases, purpose (one line, at most 150
+characters), type (`template`), its own mode history, when and by which press it opened, its close (outcome, three-part
+summary, `folded` once a fold applied it) and the closed child it `replaces`. At most five are open. Every confirmed
+change appends one `StructureEvent` to `Project.structure` (append-only); `ProjectSessionState.structure_logged` counts
+the events a fold has applied and logged. A child's state is the fold-owned file `projects/<slug>/subprojects/<id
+lower>.md`; its snapshot of the generation is `state/snapshot_<id>` under the record.
 
 **Workspace files** (the versioned workspace bucket, `src/services/workspace_service.py`): `projects/<slug>/state.md`,
 `log.md`, `rules.md` (the owner's, never created by code), the registries and notes the type and modules declare, and
@@ -1236,6 +1249,49 @@ the registries). Owner, 2026-12-07: the asker writes the entry, because only the
   `OUTPUT_FORMAT_PROJECT_FOLD` (the `given` and `answer_shape` texts and the key `awaiting_answers_outcomes`). Until the fold
   token is uploaded the fold simply returns no outcomes; the code reads the key as optional.
 
+### 15. Subprojects (`decisions/project_subprojects.md`)
+
+A part of a project that needs its resources but is led another way: its own type, mode, Brief and state file, in the
+parent's channel. Everything else per project (channel, session, fold, prefix, rules, modules, materials, notes folders,
+inbox, awaiting-answers list, reminders, spend, model) stays the parent's and serves the family. A part has no
+registries of its own: the catalogues and Learning's files are the project's, written by the record tools (`catalogue`,
+`learning`) for the whole family, and a part's state file is no registry (`ProjectRegistryGuard.ledger_for` names none
+for `subprojects/*.md`).
+
+1. **Open, restructure, close** (`ProjectStructureService`, draft kinds `subproject`, `restructure`, `close_subproject`;
+   the specialist's `propose_subproject`, `propose_restructure`, `propose_close_subproject`, project channel only). The
+   proposal checks names, purpose, type and mode, the cap of five open, a close's outcome against its type, and plans
+   the requested moves over the live files (`subproject_moves.plan_moves`: an item with no home in the target's type is
+   shown as staying; an unknown id or a family section refuses the proposal). The owner's press writes the **record
+   only**: one `change_structure` transaction (opens, closes, events: OPENED with title, type, mode and Brief; MOVED
+   with item, source and target; CLOSED with the outcome), checked against the digest of the children list the proposal
+   read; a repeated press finds its events (`ALREADY`). No workspace file is written; a pending fold does not refuse it.
+   A type change is a close as `replaced` plus an open with `replaces`.
+2. **A child's mode and names** go through `propose_mode` / `propose_rename` with `subproject`, or `$project mode Sn
+   <mode>`; each is one `change_structure` with its event.
+3. **Closing the parent with open children** closes them with it: `propose_close` carries one summary per open child,
+   and the press closes the children first, then the project.
+4. **The family fold** (`project_fold_task.py`, module docstring "The family"; `subproject_fold.apply_family_fold`). One
+   call folds the parent and every open child, plus every closed child whose close no fold applied yet (as closing);
+   the set is stored on the pending fold (`subprojects_folded`) and a re-apply rebuilds exactly that set. Before the
+   model's inputs are built, code applies the structure events past `structure_logged` (bounded by the stored
+   `structure_through`, `subproject_moves.apply_structure`): a child whose file holds nothing starts from its skeleton
+   and the Brief of its OPENED event; each moved item's line goes into its target and out of its source, in memory, its
+   id kept for the same prefix, else the family's next free id at this fold. The model reads the files after the moves;
+   the application starts from them too, so the moves reach storage through the fold's own per-path writes. One
+   `[subproject]` line per event, rendered from the event (a move dated by the fold's day; an item that stayed, with
+   why). The cut stores each open child's snapshot, marks the closing ones folded and moves the watermark. A fold that
+   folds a closing child rewrites `subprojects/closed.md` from the record.
+5. **What the models read.** The project block lists the open children (one index line each, a child opened since the
+   last fold marked as having no file yet) and one line on where closed parts' work is read; never a child's state.
+   The specialist's `get_project(subproject=)` reads one part (before its first fold: its Brief from the OPENED event)
+   and the items queued to move into or out of it. The ranker sees every open child as a contour with its snapshot; in
+   a run with children a hint names the parts its card was ranked for (`· for <names>`), and `FOR_EACH` stands under
+   the block heading when a card names several (`moment_pointer.py`).
+6. **Views and export.** `$project` lists the open children; `$project subprojects` every child, closed ones with their
+   summaries, and what waits for the next fold. The data export carries the record's `subprojects` and `structure` and
+   each open child's snapshot (`subproject_snapshots`).
+
 ## Invariants and traps
 
 - **One prefix per generation, whatever runs the request** (RFC §5.3,
@@ -1319,6 +1375,13 @@ the registries). Owner, 2026-12-07: the asker writes the entry, because only the
   holds (a goal's Due) is never dropped.
 - **Composite indexes: none.** `list_projects` and `primary_users_of` are single-field equalities; everything else is
   a document read or a transaction.
+- **A subproject is never a `Project`; depth 2 by construction** (`Subproject` has no children field, `extra="forbid"`).
+  Nothing that lists or runs projects meets a child.
+- **Child ids are never reused** (one past the highest ever on the record, closed children count), and **item ids are
+  one space per family**: an id leads at most one line across the parent's state and every child file; `next_free_ids`
+  counts every contour and the log, and an id a moved item left is never handed out again.
+- **Code moves items, at the fold; the press only records** (§ 15). No model writes a child file (`workspace` refuses
+  `subprojects/*.md` like `state.md`), and no press writes one either.
 - **Not built:** `$project model` as a command (the model is switched by the specialist's proposal, § 8; Smart reads
   the record's setting every turn and nothing defers a change to the cut), the Work and Case types, the last-resort mechanical cut, deletion of
   a project's data (records, turns, the `turn_ids` markers, which outlive their turns on purpose), including a closed

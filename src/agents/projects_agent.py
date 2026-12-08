@@ -68,6 +68,7 @@ from ..domain.project_management_texts import (
     GET_PROJECT_TOOL,
     LIST_PROJECTS_TOOL,
     PROPOSE_BIND_TOOL,
+    PROPOSE_CLOSE_SUBPROJECT_TOOL,
     PROPOSE_CLOSE_TOOL,
     PROPOSE_MODEL_TOOL,
     PROPOSE_MODULE_ATTACH_TOOL,
@@ -75,6 +76,8 @@ from ..domain.project_management_texts import (
     PROPOSE_NEW_PROJECT_TOOL,
     PROPOSE_MODE_TOOL,
     PROPOSE_RENAME_TOOL,
+    PROPOSE_RESTRUCTURE_TOOL,
+    PROPOSE_SUBPROJECT_TOOL,
     PROPOSE_UNBIND_TOOL,
     SEND_TO_PROJECT_INBOX_TOOL,
     WITHDRAW_INBOX_ITEM_TOOL,
@@ -105,6 +108,7 @@ from ..infrastructure.project_management_tools import (
     make_propose_mode_handler,
     make_propose_rename_handler,
     make_propose_unbind_handler,
+    make_structure_handler,
 )
 from ..ports.llm_port import AgentExecutionContext
 from ..utils.logger import logger
@@ -112,6 +116,7 @@ from ..utils.logger import logger
 if TYPE_CHECKING:
     from ..ports.prompt_builder_port import PromptBuilderPort
     from ..services.project_management_service import ProjectManagementService
+    from ..services.project_structure_service import ProjectStructureService
 
 AGENT_TYPE = PROJECTS.agent_type
 SLACK = "slack"
@@ -198,9 +203,11 @@ class ProjectsAgent(BaseAgent):
         prompt_builder: "PromptBuilderPort",
         thinking: Optional[str] = None,
         monotonic: Callable[[], float] = time.monotonic,
+        structure: Optional["ProjectStructureService"] = None,
     ) -> None:
         """`service` is None in a deployment without projects: every run then answers `ANSWER_UNAVAILABLE_SYSTEM`.
-        `thinking` is the user's `agent_thinking["projects"]`; None takes the config's effort."""
+        `thinking` is the user's `agent_thinking["projects"]`; None takes the config's effort. `structure` is the
+        service of the proposals about subprojects (None: those tools are not served)."""
         super().__init__(config)
         self._set_execution_context(execution_context)
         self._llm = execution_context.provider
@@ -209,6 +216,7 @@ class ProjectsAgent(BaseAgent):
         self._prompt_builder = prompt_builder
         self.thinking = thinking if thinking is not None else CONFIG.thinking_effort
         self._monotonic = monotonic
+        self._structure = structure
 
     async def can_handle(self, message: AgentMessage) -> bool:
         return message.intent == AgentIntent.QUERY
@@ -275,8 +283,11 @@ class ProjectsAgent(BaseAgent):
         sending = _sending(message, place, user_id)
         if sending is None:
             tools = [tool for tool in tools if tool["name"] not in _INBOX_TOOLS]
+        if self._structure is None:
+            tools = [tool for tool in tools if tool["name"] not in _STRUCTURE_TOOLS]
         offered = {tool["name"] for tool in tools}
-        handlers = {name: handler for name, handler in self._handlers(service, user_id, place, sending).items()
+        handlers = {name: handler for name, handler in
+                    self._handlers(service, user_id, place, sending, self._structure).items()
                     if name in offered}
         prompt = str(prompt_result)
         boundary = "" if PROMPT_CACHE_BOUNDARY in prompt else f"\n\n{PROMPT_CACHE_BOUNDARY}"
@@ -325,7 +336,8 @@ class ProjectsAgent(BaseAgent):
 
     @staticmethod
     def _handlers(service: "ProjectManagementService", user_id: str, place: ProjectPlace,
-                  sending: Optional["_Sending"] = None) -> Dict[str, LocalToolHandler]:
+                  sending: Optional["_Sending"] = None,
+                  structure: Optional["ProjectStructureService"] = None) -> Dict[str, LocalToolHandler]:
         async def propose_new(args: Mapping[str, Any]) -> Any:
             return await service.propose_new_project(
                 user_id, place, slug=args["slug"], project_type=args["project_type"], modules=args["modules"],
@@ -355,18 +367,21 @@ class ProjectsAgent(BaseAgent):
 
         async def close(args: Mapping[str, Any]) -> Any:
             return await service.propose_close(user_id, place, outcome=args["outcome"], reason=args["reason"],
-                                               slug=args.get("project"))
+                                               slug=args.get("project"),
+                                               subproject_closes=args.get("subproject_closes") or ())
 
         async def rename(args: Mapping[str, Any]) -> Any:
             return await service.propose_rename(user_id, place, title=args["title"], aliases=args.get("aliases"),
                                                 reason=args["reason"], slug=args.get("project"),
-                                                description=args.get("description"))
+                                                description=args.get("description"),
+                                                subproject=args.get("subproject"))
 
         async def mode(args: Mapping[str, Any]) -> Any:
-            return await service.propose_mode(user_id, place, mode=args["mode"], reason=args["reason"])
+            return await service.propose_mode(user_id, place, mode=args["mode"], reason=args["reason"],
+                                              subproject=args.get("subproject"))
 
-        async def read_one(slug: Optional[str]) -> str:
-            return await service.project_view(user_id, place, slug)
+        async def read_one(slug: Optional[str], part: Optional[str], closed: bool) -> str:
+            return await service.project_view(user_id, place, slug, part, closed)
 
         async def read_all() -> str:
             return await service.projects_view(user_id, place)
@@ -396,7 +411,34 @@ class ProjectsAgent(BaseAgent):
             PROPOSE_CLOSE_TOOL: make_propose_close_handler(close),
             PROPOSE_RENAME_TOOL: make_propose_rename_handler(rename),
             PROPOSE_MODE_TOOL: make_propose_mode_handler(mode),
+            **(ProjectsAgent._structure_handlers(structure, user_id, place) if structure is not None else {}),
         }
+
+    @staticmethod
+    def _structure_handlers(structure: "ProjectStructureService", user_id: str,
+                            place: ProjectPlace) -> Dict[str, LocalToolHandler]:
+        """The three structure tools, offered only when the agent has the structure service."""
+        async def subproject(args: Mapping[str, Any]) -> Any:
+            return await structure.propose_subproject(
+                user_id, place, title=args["title"], aliases=args.get("aliases") or (),
+                description=args["description"], project_type=args["type"], mode=args["mode"],
+                mode_reason=args["mode_reason"], brief=args["brief"], moves=args.get("moves") or (),
+                reason=args["reason"])
+
+        async def restructure(args: Mapping[str, Any]) -> Any:
+            return await structure.propose_restructure(
+                user_id, place, opens=args.get("opens") or (), closes=args.get("closes") or (),
+                moves=args.get("moves") or (), reason=args["reason"])
+
+        async def close_subproject(args: Mapping[str, Any]) -> Any:
+            return await structure.propose_close_subproject(
+                user_id, place, subproject=args["subproject"], outcome=args["outcome"],
+                summary={"done": args["done"], "result": args["result"], "ending": args["ending"]},
+                reason=args["reason"])
+
+        return {PROPOSE_SUBPROJECT_TOOL: make_structure_handler(subproject),
+                PROPOSE_RESTRUCTURE_TOOL: make_structure_handler(restructure),
+                PROPOSE_CLOSE_SUBPROJECT_TOOL: make_structure_handler(close_subproject)}
 
     async def _run(self, engine_run: Any, deadline: float, user_id: str) -> Tuple[Optional[DelegationResult], bool]:
         """The engine under the soft deadline. Returns its result (None when it did not finish) and whether the run was
@@ -433,6 +475,7 @@ class ProjectsAgent(BaseAgent):
 
 
 _INBOX_TOOLS = frozenset({SEND_TO_PROJECT_INBOX_TOOL, WITHDRAW_INBOX_ITEM_TOOL})
+_STRUCTURE_TOOLS = frozenset({PROPOSE_SUBPROJECT_TOOL, PROPOSE_RESTRUCTURE_TOOL, PROPOSE_CLOSE_SUBPROJECT_TOOL})
 
 
 @dataclass(frozen=True)

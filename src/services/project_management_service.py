@@ -58,7 +58,7 @@ from typing import TYPE_CHECKING, Any, Awaitable, Callable, Dict, List, Mapping,
 
 from ..domain.billing import output_price
 from ..domain.exceptions import InboxSendRefused, ProjectDraftRefused, ProjectDraftRejected
-from ..domain.project import AttachedModule, ModeChange, NamesChange, Project, ProjectExecutionSetting
+from ..domain.project import AttachedModule, ModeChange, NamesChange, Project, ProjectExecutionSetting, children_digest
 from ..domain.project_catalogue import render_catalogue, section_text
 from ..domain.project_command import ModuleArg, ProjectApplied, ProjectReply, module_params
 from ..domain.project_composition import NEXT_STEP_HEADING, PASSPORT_HEADING
@@ -72,7 +72,13 @@ from ..domain.project_draft import (
     SaveRefusal,
 )
 from ..domain.project_draft_receipt import render_module
-from ..domain.project_files import creation_files, module_skeleton_files, project_folder, with_brief
+from ..domain.subproject import queued_for, queued_out, subproject_state_path
+from ..domain.project_files import (
+    creation_files,
+    module_skeleton_files,
+    project_folder,
+    with_brief,
+)
 from ..domain.project_inbox import (
     MAX_OPEN_ITEMS,
     TEXT_MAX_CHARS,
@@ -94,6 +100,7 @@ from ..domain.project_management_texts import (
     render_open_proposal,
     render_project,
     render_project_files,
+    render_subproject,
     render_project_list,
     render_project_names,
     render_project_spend,
@@ -105,6 +112,7 @@ from ..domain.project_names import (
     clean_description,
     description_problem,
     display_name,
+    child_name_clash,
     match_projects,
     model_name,
     name_clash,
@@ -134,6 +142,17 @@ from ..domain.project_proposal import (
 from ..domain.project_owner_text import REASON_MAX_CHARS
 from ..domain.project_spend import summarize_project_spend
 from ..domain.project_template import STATE_FILE, TemplateError
+from ..domain.subproject import (
+    StructureChange,
+    StructureEvent,
+    StructureEventKind,
+    StructureOutcome,
+    Subproject,
+    SubprojectClose,
+    purpose_problem,
+)
+from ..domain.subproject_closes import close_specs, missing_closes
+from ..domain.subproject_fold import render_closed_subprojects
 from ..domain.prompt_v3.security import TrustZone
 from ..domain.provider_catalogue import ProviderCatalogue
 from ..domain.ui_messages import UIMessage
@@ -229,9 +248,14 @@ class ProjectManagementService:
         floor (a setting below its provider's floor is refused)."""
         return execution_problem(setting, self.smart_providers(), self._catalogue.project_tier_floors)
 
-    async def project_view(self, user_id: str, place: ProjectPlace, slug: Optional[str]) -> str:
+    async def project_view(self, user_id: str, place: ProjectPlace, slug: Optional[str],
+                           subproject: Optional[str] = None, closed_subprojects: bool = False) -> str:
         """One project as the specialist reads it, found by any of its names (`slug`: the owner's words); a refusal
-        line where it may not be read here, and the candidates to ask from where the words name none exactly."""
+        line where it may not be read here, and the candidates to ask from where the words name none exactly. By
+        default the project and the index of its open subprojects (no part's state, no closed part); `subproject` (an
+        id, or a part's name) reads that one part: its record line and its live state sections, or for a closed part
+        its outcome and summary; `closed_subprojects` adds every closed part with its outcome and summary. Words that
+        name a part of a project, not the project, read that part."""
         project: Optional[Project]
         if place.kind is ProjectPlaceKind.PROJECT:
             project = await self._store.get_project(user_id, place.slug or "")
@@ -248,12 +272,15 @@ class ProjectManagementService:
                 return (f"Tool note: {self._ambiguous(place, slug, match)}." if match.candidates
                         else f"Tool note: the owner has no project named {slug}.")
             project = match.project
+            subproject = subproject or match.subproject
         slug = project.slug
         if place.kind is ProjectPlaceKind.UNBOUND:
             # Other people may read this channel: no Brief, Passport, next step, model or channel of a project here.
             closed = " It is closed; binding it here reopens it." if project.archived is not None else ""
             return (f"Project {model_name(project)}: type {project.template}. In a channel bound to nothing only that "
                     f"it exists and its type are read.{closed}")
+        if subproject:
+            return await self._subproject_view(user_id, project, subproject)
         state = await self._live_state(user_id, slug)
         brief_heading = self._brief_heading(project.template)
         sections = [(h, section_text(state, h) or "") for h in (PASSPORT_HEADING, brief_heading, NEXT_STEP_HEADING)]
@@ -261,9 +288,41 @@ class ProjectManagementService:
         row = table.row(project.execution.provider, project.execution.tier)
         cost = (f"cost {row.cost_class.value.replace('_', ' ')}, {render_ratio(row.ratio)} the main setting's price"
                 if row is not None and row.cost_class is not None and row.ratio is not None else "cost unknown")
-        return render_project(project, state_sections=sections, model_cost=cost,
+        view = render_project(project, state_sections=sections, model_cost=cost,
                               show_channel=place.kind is ProjectPlaceKind.PRIMARY, here=place.channel_id,
                               files=self._files(project), spend=await self._spend(user_id, slug))
+        return view + "\n" + self._closed_view(project) if closed_subprojects else view
+
+    @staticmethod
+    def _closed_view(project: Project) -> str:
+        """Every closed subproject of the project with its outcome, close date and summary, or the line saying none is."""
+        listed = render_closed_subprojects(project.subprojects, project.slug)
+        return listed.rstrip("\n") if listed else "Closed subprojects: none; no subproject of this project is closed."
+
+    async def _subproject_view(self, user_id: str, project: Project, words: str) -> str:
+        """One part of the project, found by its id or by any of its names: its record line and, for an open part, its
+        live state file's sections (the item ids a move or a close names are read here); for a closed part its outcome
+        and summary."""
+        wanted = normalize(words)
+        child = next((c for c in project.subprojects if normalize(c.id) == wanted), None) or next(
+            (c for c in project.subprojects if wanted in {normalize(n) for n in (c.title, *c.aliases)}), None)
+        if child is None:
+            ids = ", ".join(f"{c.id} {c.title}" for c in project.subprojects) or "none"
+            return f"Tool note: project {project.slug} has no subproject {words!r}; its subprojects: {ids}."
+        sections: List[Tuple[str, str]] = []
+        opened, moves_in = None, ()
+        moves_out = queued_out(project.structure, project.session.structure_logged, child.id)
+        if child.is_open:
+            state = await self._commands.live_state(user_id, project.slug, child.id)
+            opened, moves_in = queued_for(project.structure, project.session.structure_logged, child.id, state)
+            try:
+                template = self._packages.compose_child(f"{project.slug}-{child.id.lower()}", child.template)
+            except TemplateError as e:
+                logger.warning("[ProjectManage] state of %s/%s not read by section: %s", project.slug, child.id, e)
+            else:
+                sections = [(h, section_text(state, h) or "") for h in template.headings()]
+        return render_subproject(project, child, sections, subproject_state_path(project.slug, child.id),
+                                 opened=opened, moves_in=moves_in, moves_out=moves_out)
 
     async def _live_state(self, user_id: str, slug: str) -> str:
         """The live `state.md` (the owner's saved Brief is there at once; the generation's snapshot takes it only at the
@@ -382,7 +441,7 @@ class ProjectManagementService:
         clash = name_clash(await self._store.list_projects(user_id), slug, title, aliases)
         if clash is not None:
             raise ProjectDraftRejected(f"{clash}; choose names no other project of the owner has")
-        await self._check(user_id, {"brief": brief, **reasons, **self._name_texts(title, aliases, description)},
+        await self.check(user_id, {"brief": brief, **reasons, **self._name_texts(title, aliases, description)},
                           ProjectDraftRejected)
         table = await self.cost_table(user_id)
         row = table.row(setting.provider, setting.tier)
@@ -418,7 +477,7 @@ class ProjectManagementService:
                                        f"the owner has no project named {slug}; propose_new_project makes a new one")
         project = match.project
         slug = project.slug
-        await self._check(user_id, {"reason": reason}, ProjectDraftRejected)
+        await self.check(user_id, {"reason": reason}, ProjectDraftRejected)
         channel = ProposalChannel(platform=place.platform, channel_id=place.channel_id, channel_type=place.channel_type)
         reopens = project.archived is not None
         draft = ProjectDraft(user_id=user_id, slug=slug, kind=ProjectDraftKind.BIND, origin=DraftOrigin.MODEL,
@@ -429,7 +488,7 @@ class ProjectManagementService:
     async def propose_module_attach(self, user_id: str, place: ProjectPlace, *, module: Mapping[str, Any],
                                     reason: str) -> ProjectDraftStored:
         """Check and store the proposal to attach `module` (`{name, params}`) to the project of this channel."""
-        project = await self._here(user_id, place, reason)
+        project = await self.here(user_id, place, reason)
         [attached] = self._modules([module])
         if attached in project.modules:
             raise ProjectDraftRejected(f"the project already has {render_module(attached)}; nothing to attach")
@@ -439,17 +498,17 @@ class ProjectManagementService:
             module_skeleton_files(self._packages.module_package(attached.name), attached.params, template)
         except TemplateError as e:
             raise ProjectDraftRejected(str(e)) from None
-        await self._check(user_id, {"reason": reason}, ProjectDraftRejected)
+        await self.check(user_id, {"reason": reason}, ProjectDraftRejected)
         payload = ModulePayload(module=attached, expected=list(project.modules), channel_id=place.channel_id,
                                 origin=place.origin)
-        return await self._store_change(project, ProjectDraftKind.ATTACH, reason, payload, place,
+        return await self.store_change(project, ProjectDraftKind.ATTACH, reason, payload, place,
                                         {"module": attached.model_dump()})
 
     async def propose_module_detach(self, user_id: str, place: ProjectPlace, *, module: str,
                                     reason: str) -> ProjectDraftStored:
         """Check and store the proposal to remove `module` (as `get_project` names it) from the project of this
         channel, with what stays and what goes."""
-        project = await self._here(user_id, place, reason)
+        project = await self.here(user_id, place, reason)
         found = next((m for m in project.modules if render_module(m) == module), None)
         if found is None:
             names = ", ".join(render_module(m) for m in project.modules) or "none"
@@ -465,49 +524,53 @@ class ProjectManagementService:
         except TemplateError as e:
             raise ProjectDraftRejected(str(e)) from None
         sections = [h for h in before.headings() if h not in after.headings()]
-        await self._check(user_id, {"reason": reason}, ProjectDraftRejected)
+        await self.check(user_id, {"reason": reason}, ProjectDraftRejected)
         payload = ModulePayload(module=found, expected=list(project.modules), channel_id=place.channel_id,
                                 origin=place.origin, files=files, sections=sections)
-        return await self._store_change(project, ProjectDraftKind.DETACH, reason, payload, place,
+        return await self.store_change(project, ProjectDraftKind.DETACH, reason, payload, place,
                                         {"module": found.model_dump()})
 
     async def propose_model(self, user_id: str, place: ProjectPlace, *, provider: str, tier: str,
                             thinking_effort: Optional[str], reason: str, trade_off: str,
                             offer_fresh_start: bool) -> ProjectDraftStored:
         """Check and store the proposal to run the project of this channel on another model."""
-        project = await self._here(user_id, place, reason, check_fold=False)
+        project = await self.here(user_id, place, reason, check_fold=False)
         problem = _text_problem("trade_off", trade_off)
         if problem is not None:
             raise ProjectDraftRejected(problem)
         setting = self._setting(provider, tier, thinking_effort)
         if setting == project.execution:
             raise ProjectDraftRejected("the project already runs on this model")
-        await self._check(user_id, {"reason": reason, "trade_off": trade_off}, ProjectDraftRejected)
+        await self.check(user_id, {"reason": reason, "trade_off": trade_off}, ProjectDraftRejected)
         row = (await self.cost_table(user_id)).row(setting.provider, setting.tier)
         payload = ModelPayload(
             execution=setting, previous=project.execution, channel_id=place.channel_id, origin=place.origin,
             trade_off=trade_off, fresh_offered=offer_fresh_start,
             cost_class=row.cost_class.value if row is not None and row.cost_class is not None else None,
             ratio=row.ratio if row is not None else None)
-        return await self._store_change(project, ProjectDraftKind.MODEL, reason, payload, place,
+        return await self.store_change(project, ProjectDraftKind.MODEL, reason, payload, place,
                                         {"execution": setting.model_dump(mode="json"), "fresh": offer_fresh_start})
 
     async def propose_unbind(self, user_id: str, place: ProjectPlace, *, reason: str) -> ProjectDraftStored:
         """Check and store the proposal to make the project's channel an ordinary chat again."""
-        project = await self._here(user_id, place, reason, check_fold=False)
-        await self._check(user_id, {"reason": reason}, ProjectDraftRejected)
+        project = await self.here(user_id, place, reason, check_fold=False)
+        await self.check(user_id, {"reason": reason}, ProjectDraftRejected)
         payload = UnbindPayload(channel_id=place.channel_id, origin=place.origin)
-        return await self._store_change(project, ProjectDraftKind.UNBIND, reason, payload, place, {})
+        return await self.store_change(project, ProjectDraftKind.UNBIND, reason, payload, place, {})
 
     async def propose_close(self, user_id: str, place: ProjectPlace, *, outcome: str, reason: str,
-                            slug: Optional[str] = None) -> ProjectDraftStored:
+                            slug: Optional[str] = None,
+                            subproject_closes: Sequence[Mapping[str, Any]] = ()) -> ProjectDraftStored:
         """Check and store the proposal to close a project with `outcome`: the project of this channel, or in the
-        owner's main chat the project named `slug`."""
+        owner's main chat the project named `slug`. While the project has open subprojects the proposal closes them
+        all (one press, owner decision 6): `subproject_closes` holds one entry per open subproject (`subproject`,
+        `outcome` of that part's type, `done`, `result`, `ending`), and a close that leaves one out is refused naming
+        the ones missing."""
         if place.kind is ProjectPlaceKind.UNBOUND:
             raise ProjectDraftRejected("a project is closed in its own channel or in the owner's main chat, never in a "
                                        "channel bound to nothing")
         if place.kind is ProjectPlaceKind.PROJECT:
-            project = await self._here(user_id, place, reason, check_fold=False)
+            project = await self.here(user_id, place, reason, check_fold=False)
             if slug and normalize(slug) not in names_of(project):
                 raise ProjectDraftRejected(f"in the channel of project {place.slug} only that project is closed; "
                                            f"close {slug} in its own channel or in the main chat")
@@ -521,25 +584,43 @@ class ProjectManagementService:
         if outcome not in allowed:
             raise ProjectDraftRejected(f"outcome {outcome!r} does not close a {project.template}; one of "
                                        f"{list(allowed)}, as the owner's words say")
-        await self._check(user_id, {"reason": reason}, ProjectDraftRejected)
+        closes = close_specs(project, subproject_closes, frozenset(), self._close_statuses)
+        missing = missing_closes(project, closes)
+        if missing:
+            raise ProjectDraftRejected(
+                f"project {project.slug} has open subprojects, and closing it closes them with it, each with its own "
+                f"summary: subproject_closes lacks {', '.join(missing)}. Read each with get_project (its `subproject` "
+                "argument) and give its outcome, done, result and ending")
+        texts = {"reason": reason, **{f"subproject_closes[{i}].{k}": v for i, c in enumerate(closes)
+                                      for k, v in (("done", c.summary.done), ("result", c.summary.result),
+                                                   ("ending", c.summary.ending))}}
+        await self.check(user_id, texts, ProjectDraftRejected)
         channel_id = place.channel_id if place.kind is ProjectPlaceKind.PROJECT else None
-        payload = ArchivePayload(outcome=outcome, channel_id=channel_id, origin=place.origin)
-        return await self._store_change(project, ProjectDraftKind.ARCHIVE, reason, payload, place,
-                                        {"slug": project.slug, "outcome": outcome})
+        payload = ArchivePayload(outcome=outcome, channel_id=channel_id, origin=place.origin, subproject_closes=closes,
+                                 children_digest=children_digest(project) if closes else None)
+        return await self.store_change(project, ProjectDraftKind.ARCHIVE, reason, payload, place,
+                                       {"slug": project.slug, "outcome": outcome,
+                                        **({"subproject_closes": [c.model_dump(mode="json") for c in closes]}
+                                           if closes else {})})
 
     async def propose_rename(self, user_id: str, place: ProjectPlace, *, title: str, aliases: Optional[Sequence[str]],
                              reason: str, slug: Optional[str] = None,
-                             description: Optional[str] = None) -> ProjectDraftStored:
+                             description: Optional[str] = None,
+                             subproject: Optional[str] = None) -> ProjectDraftStored:
         """Check and store the proposal to give a project a new `title`, `aliases` (None: its aliases stay) and
         `description` (None: its description stays): the project of this channel, or in the owner's main chat the
         project his words `slug` name. Never in a channel bound to nothing; a closed project keeps its names and its
         description. The slug, the files and the channel never change. The same proposal made again in the same place
-        and generation is refused (`_store_change`), so a description passed over is not pressed on the owner."""
+        and generation is refused (`store_change`), so a description passed over is not pressed on the owner. With
+        `subproject` (an id) the names are a part's, and `description` its purpose (one line, at most the cap): only
+        in the project's own channel, never against a name of another project, of the project or of another part."""
+        if subproject:
+            return await self._propose_child_rename(user_id, place, subproject, title, aliases, description, reason)
         if place.kind is ProjectPlaceKind.UNBOUND:
             raise ProjectDraftRejected("a project is renamed in its own channel or in the owner's main chat, never in "
                                        "a channel bound to nothing")
         if place.kind is ProjectPlaceKind.PROJECT:
-            project = await self._here(user_id, place, reason, check_fold=False)
+            project = await self.here(user_id, place, reason, check_fold=False)
             if slug and normalize(slug) not in names_of(project):
                 raise ProjectDraftRejected(f"in the channel of project {place.slug} only that project is renamed; "
                                            f"rename {slug} in its own channel or in the main chat")
@@ -558,30 +639,78 @@ class ProjectManagementService:
         clash = name_clash(await self._store.list_projects(user_id), project.slug, title, wanted)
         if clash is not None:
             raise ProjectDraftRejected(f"{clash}; choose names no other project of the owner has")
-        await self._check(user_id, {"reason": reason, **self._name_texts(title, wanted, described)},
+        await self.check(user_id, {"reason": reason, **self._name_texts(title, wanted, described)},
                           ProjectDraftRejected)
         payload = RenamePayload(title=title, aliases=wanted, description=described, previous_title=project.title,
                                 previous_aliases=list(project.aliases), previous_description=project.description,
                                 channel_id=place.channel_id if place.kind is ProjectPlaceKind.PROJECT else None,
                                 origin=place.origin)
-        return await self._store_change(project, ProjectDraftKind.RENAME, reason, payload, place,
+        return await self.store_change(project, ProjectDraftKind.RENAME, reason, payload, place,
                                         {"slug": project.slug, "title": title, "aliases": wanted,
                                          **({"description": described} if described is not None else {})})
 
-    async def propose_mode(self, user_id: str, place: ProjectPlace, *, mode: str, reason: str) -> ProjectDraftStored:
+    async def _open_child(self, project: Project, words: str) -> Subproject:
+        """The open subproject `words` name by its id; ProjectDraftRejected for any other."""
+        child = project.subproject(words.strip().upper())
+        if child is None or not child.is_open:
+            open_ids = ", ".join(f"{c.id} {c.title}" for c in project.open_subprojects) or "none"
+            raise ProjectDraftRejected(f"project {project.slug} has no open subproject {words!r}; its open ones: "
+                                       f"{open_ids}")
+        return child
+
+    async def _propose_child_rename(self, user_id: str, place: ProjectPlace, words: str, title: str,
+                                    aliases: Optional[Sequence[str]], description: Optional[str],
+                                    reason: str) -> ProjectDraftStored:
+        project = await self.here(user_id, place, reason, check_fold=False)
+        child = await self._open_child(project, words)
+        wanted = list(aliases) if aliases is not None else list(child.aliases)
+        purpose = description if description is not None else child.description
+        problem = self._names_problem(title, wanted) or purpose_problem(purpose)
+        if problem is not None:
+            raise ProjectDraftRejected(problem)
+        if (title, wanted, purpose) == (child.title, list(child.aliases), child.description):
+            raise ProjectDraftRejected(f"{child.id} already has exactly these names and this purpose; nothing to "
+                                       "change")
+        others = [p for p in await self._store.list_projects(user_id) if p.slug != project.slug]
+        clash = child_name_clash(project, child.id, title, wanted) or name_clash(others, "", title, wanted)
+        if clash is not None:
+            raise ProjectDraftRejected(f"{clash}; choose names nothing else of the owner's has")
+        await self.check(user_id, {"reason": reason, **self._name_texts(title, wanted, purpose)}, ProjectDraftRejected)
+        payload = RenamePayload(title=title, aliases=wanted, description=purpose, previous_title=child.title,
+                                previous_aliases=list(child.aliases), previous_description=child.description,
+                                channel_id=place.channel_id, origin=place.origin, subproject=child.id)
+        return await self.store_change(project, ProjectDraftKind.RENAME, reason, payload, place,
+                                       {"slug": project.slug, "subproject": child.id, "title": title,
+                                        "aliases": wanted, "description": purpose})
+
+    async def propose_mode(self, user_id: str, place: ProjectPlace, *, mode: str, reason: str,
+                           subproject: Optional[str] = None) -> ProjectDraftStored:
         """Check and store the proposal to run the project of this channel in `mode` (module docstring). Only in the
         project's own channel; a mode change touches no file, so a running fold does not block it. `mode` must be a
         mode of the project's type and not the one it already runs in; `ProjectDraftRejected` with the one-line
-        reason otherwise."""
-        project = await self._here(user_id, place, reason, check_fold=False)
+        reason otherwise. With `subproject` (an id) the mode is that open part's own, one of its type's modes and not the
+        one it runs in."""
+        project = await self.here(user_id, place, reason, check_fold=False)
+        if subproject:
+            child = await self._open_child(project, subproject)
+            problem = mode_problem(child.template, mode)
+            if problem is not None:
+                raise ProjectDraftRejected(problem)
+            if mode == child.mode:
+                raise ProjectDraftRejected(f"{child.id} already runs in mode {mode}; nothing to change")
+            await self.check(user_id, {"reason": reason}, ProjectDraftRejected)
+            payload = ModePayload(mode=mode, previous=child.mode, channel_id=place.channel_id, origin=place.origin,
+                                  subproject=child.id)
+            return await self.store_change(project, ProjectDraftKind.MODE, reason, payload, place,
+                                           {"slug": project.slug, "mode": mode, "subproject": child.id})
         problem = mode_problem(project.template, mode)
         if problem is not None:
             raise ProjectDraftRejected(problem)
         if mode == project.mode:
             raise ProjectDraftRejected(f"the project already runs in mode {mode}; nothing to change")
-        await self._check(user_id, {"reason": reason}, ProjectDraftRejected)
+        await self.check(user_id, {"reason": reason}, ProjectDraftRejected)
         payload = ModePayload(mode=mode, previous=project.mode, channel_id=place.channel_id, origin=place.origin)
-        return await self._store_change(project, ProjectDraftKind.MODE, reason, payload, place,
+        return await self.store_change(project, ProjectDraftKind.MODE, reason, payload, place,
                                         {"slug": project.slug, "mode": mode})
 
     async def _named(self, user_id: str, place: ProjectPlace, words: Optional[str], reason: str,
@@ -597,6 +726,12 @@ class ProjectManagementService:
         if match.project is None:
             raise ProjectDraftRejected(self._ambiguous(place, words, match) if match.candidates
                                        else f"the owner has no project named {words}")
+        if match.subproject is not None:
+            child = match.project.subproject(match.subproject)
+            raise ProjectDraftRejected(
+                f"{match.subproject} {child.title if child else ''} is a subproject of {model_name(match.project)}: "
+                f"change it in that project's channel (closing the whole project here closes its subprojects with "
+                "it, each with its own summary)")
         return match.project
 
     @staticmethod
@@ -623,7 +758,7 @@ class ProjectManagementService:
         except TemplateError:
             return ()
 
-    async def _here(self, user_id: str, place: ProjectPlace, reason: str, *, check_fold: bool = True) -> Project:
+    async def here(self, user_id: str, place: ProjectPlace, reason: str, *, check_fold: bool = True) -> Project:
         """The project of this channel for a change of it; `ProjectDraftRejected` anywhere else, for a reason that says
         nothing, and (for a module change) while a fold's output is stored."""
         if place.kind is not ProjectPlaceKind.PROJECT or not place.slug:
@@ -641,7 +776,7 @@ class ProjectManagementService:
                                        "owner to ask again in a few minutes")
         return project
 
-    async def _store_change(self, project: Project, kind: ProjectDraftKind, reason: str, payload: Any,
+    async def store_change(self, project: Project, kind: ProjectDraftKind, reason: str, payload: Any,
                             place: ProjectPlace, essentials: Mapping[str, Any]) -> ProjectDraftStored:
         draft = ProjectDraft(user_id=project.user_id, slug=project.slug, kind=kind, origin=DraftOrigin.MODEL,
                              reason=reason, generation=project.session.generation, payload=payload,
@@ -682,7 +817,7 @@ class ProjectManagementService:
         problem = file_ref_problem(ref) if ref is not None else None
         if problem is not None:
             raise InboxSendRefused(problem)
-        target = await self._inbox_target(user_id, place, project)
+        target, part = await self._inbox_target(user_id, place, project)
         if target.archived is not None:
             raise InboxSendRefused(f"project {model_name(target)} was closed on "
                                    f"{target.archived.archived_at.date().isoformat()} as {target.archived.outcome}; "
@@ -700,7 +835,7 @@ class ProjectManagementService:
                 raise InboxSendRefused(f"project {target.slug} already has {len(waiting)} items waiting and the owner "
                                        "has not been there since; tell him rather than add more")
             item = InboxItem(
-                item_id=item_id, user_id=user_id, account_id=account_id, addressee=InboxAddressee(ref=target.slug),
+                item_id=item_id, user_id=user_id, account_id=account_id, addressee=InboxAddressee(ref=target.slug, subproject=part),
                 source=InboxSource(kind=sender.kind, ref=sender.ref, turn_id=sender.turn_id), whose=marked.whose,
                 quoted_owner_words=marked.quote, text=body, file_ref=ref, created_at=datetime.now(timezone.utc))
             stored = await inbox.put(item)
@@ -726,7 +861,7 @@ class ProjectManagementService:
         label = item.strip()
         if not label:
             raise InboxSendRefused("name the item by the label its send gave")
-        target = await self._inbox_target(user_id, place, project)
+        target, _ = await self._inbox_target(user_id, place, project)
         found = next((i for i in await inbox.list_open(user_id, target.slug) if label in (i.label, i.item_id)), None)
         if found is None or not await inbox.drop(user_id, target.slug, found.item_id, InboxDropReason.OWNER,
                                                  datetime.now(timezone.utc)):
@@ -741,14 +876,16 @@ class ProjectManagementService:
             raise InboxSendRefused("the projects' inbox is not available in this deployment")
         return self._inbox
 
-    async def _inbox_target(self, user_id: str, place: ProjectPlace, words: str) -> Project:
-        """The project the words name exactly; the near ones are offered to ask from only where nobody else reads (the
-        primary chat, a call), never in another project's channel or a background run."""
+    async def _inbox_target(self, user_id: str, place: ProjectPlace,
+                            words: str) -> Tuple[Project, Optional[str]]:
+        """The project the words name exactly, and the part when they name one of its subprojects (an item sent to a
+        part lands in the project's inbox, labelled with the part); the near ones are offered to ask from only where
+        nobody else reads (the primary chat, a call), never in another project's channel or a background run."""
         if not words.strip():
             raise InboxSendRefused("name the project")
         match = await self._match(user_id, words)
         if match.project is not None:
-            return match.project
+            return match.project, match.subproject
         if match.candidates and place.kind in (ProjectPlaceKind.PRIMARY, ProjectPlaceKind.VOICE):
             names = "; ".join(model_name(p) for p in match.candidates)
             raise InboxSendRefused(f"no project is named exactly {words!r}; the owner may mean one of these: {names}. "
@@ -770,13 +907,13 @@ class ProjectManagementService:
         if await self._drafts.current_proposal(draft.user_id, payload.origin) != code:
             raise ProjectDraftRefused(SaveRefusal.STALE, draft)
         if isinstance(payload, RenamePayload):
-            return await self._rename(draft, payload)
+            return await self._rename(draft, payload, code)
         if isinstance(payload, ModePayload):
             return await self._set_mode(draft, payload, code)
         if isinstance(payload, (ModulePayload, ModelPayload, UnbindPayload, ArchivePayload)):
-            return await self._apply_change(draft, payload, option)
+            return await self._apply_change(draft, payload, option, code)
         if isinstance(payload, BindPayload):
-            await self._check(draft.user_id, {"reason": draft.reason}, None, draft)
+            await self.check(draft.user_id, {"reason": draft.reason}, None, draft)
             ch = payload.channel
             applied = await self._commands.bind_here(draft.user_id, ch.platform, ch.channel_id, ch.channel_type,
                                                      draft.slug, reopen=payload.reopens)
@@ -794,7 +931,7 @@ class ProjectManagementService:
         if problem is not None:
             raise ProjectDraftRefused(SaveRefusal.STALE, draft,
                                       ProjectReply.of(UIMessage.PROJECT_PROPOSAL_CHANGED, reason=problem))
-        await self._check(draft.user_id, {"brief": payload.brief, **reasons,
+        await self.check(draft.user_id, {"brief": payload.brief, **reasons,
                                           **self._name_texts(payload.title, payload.aliases, payload.description)},
                           None, draft)
         new = NewProject(project_type=payload.project_type, modules=tuple(payload.modules), brief=payload.brief,
@@ -814,9 +951,96 @@ class ProjectManagementService:
             return None
         return name_clash([p for p in projects if p.slug != slug], slug, payload.title, payload.aliases)
 
-    async def _rename(self, draft: ProjectDraft, payload: RenamePayload) -> ProjectReply:
+    async def _structure_refusal(self, draft: ProjectDraft, outcome: StructureOutcome, *, going_on: Sequence[
+            StructureOutcome] = (StructureOutcome.APPLIED, StructureOutcome.ALREADY)) -> None:
+        """Raise the refusal a structure write's `outcome` is, unless it is one of `going_on`."""
+        if outcome in going_on:
+            return
+        reason = {StructureOutcome.ARCHIVED: "the project was closed, and a closed project keeps its parts",
+                  StructureOutcome.CHANGED: "the project's subprojects or a mode changed since the proposal",
+                  StructureOutcome.REFUSED: "the record's rules refuse the change as proposed"}
+        if outcome is StructureOutcome.NO_PROJECT:
+            raise ProjectDraftRefused(SaveRefusal.STALE, draft,
+                                      ProjectReply.of(UIMessage.PROJECT_PROPOSAL_NO_PROJECT, slug=draft.slug))
+        raise ProjectDraftRefused(SaveRefusal.STALE, draft, ProjectReply.of(
+            UIMessage.PROJECT_PROPOSAL_CHANGED, reason=reason.get(outcome, "the project changed")))
+
+    async def _close_children(self, draft: ProjectDraft, payload: ArchivePayload, code: str) -> None:
+        """The first step of a project's close that has open subprojects: close each with its summary in one write of
+        the record (a repeated press finds the events of this proposal and goes on); the project's own close follows."""
+        user_id, slug = draft.user_id, draft.slug
+        project = await self._store.get_project(user_id, slug)
+        if project is None:
+            raise ProjectDraftRefused(SaveRefusal.STALE, draft,
+                                      ProjectReply.of(UIMessage.PROJECT_PROPOSAL_NO_PROJECT, slug=slug))
+        if project.pending_fold_id is not None and not any(e.proposal == code for e in project.structure):
+            raise ProjectDraftRefused(SaveRefusal.UNAVAILABLE, draft,
+                                      ProjectReply.of(UIMessage.PROJECT_CHANGE_FOLD_PENDING, slug=slug))
+        texts = {f"subproject_closes[{i}].{k}": v for i, c in enumerate(payload.subproject_closes)
+                 for k, v in (("done", c.summary.done), ("result", c.summary.result), ("ending", c.summary.ending))}
+        await self.check(user_id, texts, None, draft)
+        now = datetime.now(timezone.utc)
+        closes = {c.id: SubprojectClose(outcome=c.outcome, summary=c.summary, closed_at=now,
+                                        generation=project.session.generation, proposal=code)
+                  for c in payload.subproject_closes}
+        events = tuple(StructureEvent(kind=StructureEventKind.CLOSED, subproject=c.id, at=now, proposal=code,
+                                      value=c.outcome) for c in payload.subproject_closes)
+        outcome = await self._store.change_structure(user_id, slug, StructureChange(
+            closes=closes, modes={}, names={}, events=events, proposal=code, expected_digest=payload.children_digest))
+        # An archived project means a press that finished its close and crashed before the draft was deleted.
+        await self._structure_refusal(draft, outcome, going_on=(StructureOutcome.APPLIED, StructureOutcome.ALREADY,
+                                                                 StructureOutcome.ARCHIVED))
+
+    async def _rename_child(self, draft: ProjectDraft, payload: RenamePayload, code: str) -> ProjectReply:
+        """The save of a subproject's rename: its names and purpose are checked again (shape, the security check, no
+        other name of the family or of another project) and must still be the ones the proposal read; then one write of
+        the record sets them under the digest of the children list just read."""
+        user_id, slug = draft.user_id, draft.slug
+        project = await self._store.get_project(user_id, slug)
+        if project is None:
+            raise ProjectDraftRefused(SaveRefusal.STALE, draft,
+                                      ProjectReply.of(UIMessage.PROJECT_PROPOSAL_NO_PROJECT, slug=slug))
+        child = project.subproject(payload.subproject or "")
+        stored = any(e.proposal == code for e in project.structure)
+        if not stored and (child is None or not child.is_open or (
+                child.title, list(child.aliases), child.description) != (
+                payload.previous_title, payload.previous_aliases, payload.previous_description)):
+            raise ProjectDraftRefused(SaveRefusal.STALE, draft, ProjectReply.of(
+                UIMessage.PROJECT_PROPOSAL_CHANGED, reason="the subproject's names changed since the proposal"))
+        if child is None:
+            raise ProjectDraftRefused(SaveRefusal.STALE, draft, ProjectReply.of(
+                UIMessage.PROJECT_PROPOSAL_CHANGED, reason="the subproject is gone"))
+        others = [p for p in await self._store.list_projects(user_id) if p.slug != slug]
+        problem = (self._names_problem(payload.title, payload.aliases) or purpose_problem(payload.description or "")
+                   or (None if stored else child_name_clash(project, child.id, payload.title, payload.aliases)
+                       or name_clash(others, "", payload.title, payload.aliases)))
+        if problem is not None:
+            raise ProjectDraftRefused(SaveRefusal.STALE, draft,
+                                      ProjectReply.of(UIMessage.PROJECT_PROPOSAL_CHANGED, reason=problem))
+        await self.check(user_id, {"reason": draft.reason,
+                                   **self._name_texts(payload.title, payload.aliases, payload.description)},
+                         None, draft)
+        event = StructureEvent(kind=StructureEventKind.RENAMED, subproject=child.id, at=datetime.now(timezone.utc),
+                               proposal=code, value=payload.title, previous=payload.previous_title)
+        outcome = await self._store.change_structure(user_id, slug, StructureChange(
+            closes={}, modes={}, names={child.id: (payload.title, tuple(payload.aliases), payload.description or "")},
+            events=(event,), proposal=code, expected_digest=children_digest(project)))
+        await self._structure_refusal(draft, outcome)
+        logger.info("[ProjectManage] subproject %s of %s renamed for %s", child.id, slug, user_id[:8])
+        reply = ProjectReply.of(UIMessage.PROJECT_SUBPROJECT_RENAMED, subproject=child.id,
+                                project=display_name(slug, project.title), title=payload.title,
+                                aliases=", ".join(payload.aliases) if payload.aliases
+                                else UIMessage.PROJECT_NEW_MODULES_NONE)
+        if payload.description and payload.description != payload.previous_description:
+            reply = reply.then(UIMessage.PROJECT_DESCRIPTION_LINE, description=payload.description)
+        return reply
+
+    async def _rename(self, draft: ProjectDraft, payload: RenamePayload, code: str = "") -> ProjectReply:
         """The save of a rename: the names and the description are checked again (shape, the security check, no other
-        project's name), then set over the ones the proposal read (`ProjectStorePort.set_names`)."""
+        project's name), then set over the ones the proposal read (`ProjectStorePort.set_names`); a subproject's rename
+        goes through `_rename_child`."""
+        if payload.subproject:
+            return await self._rename_child(draft, payload, code)
         user_id, slug = draft.user_id, draft.slug
         problem = (self._names_problem(payload.title, payload.aliases)
                    or self._description_problem(payload.description)
@@ -824,7 +1048,7 @@ class ProjectManagementService:
         if problem is not None:
             raise ProjectDraftRefused(SaveRefusal.STALE, draft,
                                       ProjectReply.of(UIMessage.PROJECT_PROPOSAL_CHANGED, reason=problem))
-        await self._check(user_id, {"reason": draft.reason,
+        await self.check(user_id, {"reason": draft.reason,
                                     **self._name_texts(payload.title, payload.aliases, payload.description)},
                           None, draft)
         outcome = await self._store.set_names(user_id, slug, payload.title, payload.aliases,
@@ -858,11 +1082,13 @@ class ProjectManagementService:
         if project is None:
             raise ProjectDraftRefused(SaveRefusal.STALE, draft,
                                       ProjectReply.of(UIMessage.PROJECT_PROPOSAL_NO_PROJECT, slug=slug))
+        if payload.subproject:
+            return await self._set_child_mode(draft, payload, code, project)
         problem = mode_problem(project.template, payload.mode)
         if problem is not None:
             raise ProjectDraftRefused(SaveRefusal.STALE, draft,
                                       ProjectReply.of(UIMessage.PROJECT_PROPOSAL_CHANGED, reason=problem))
-        await self._check(user_id, {"reason": draft.reason}, None, draft)
+        await self.check(user_id, {"reason": draft.reason}, None, draft)
         entry = ProjectModeEntry(mode=payload.mode, since=datetime.now(timezone.utc),
                                  generation=project.session.generation, proposal=code)
         outcome = await self._store.append_mode(user_id, slug, entry, expected_current=payload.previous)
@@ -880,19 +1106,49 @@ class ProjectManagementService:
         logger.info("[ProjectManage] project %s of %s mode %s", slug, user_id[:8], payload.mode)
         return ProjectReply.of(UIMessage.PROJECT_MODE_SET, project=display_name(slug, project.title), mode=payload.mode)
 
-    async def _apply_change(self, draft: ProjectDraft, payload: Any, option: Optional[str]) -> ProjectReply:
+    async def _set_child_mode(self, draft: ProjectDraft, payload: ModePayload, code: str,
+                              project: Project) -> ProjectReply:
+        """The save of a subproject's mode: the pair is checked again, then one write of the record appends the entry
+        and the event over the mode the proposal read (`StructureChange.expected_modes`)."""
+        user_id, slug, sid = draft.user_id, draft.slug, payload.subproject or ""
+        child = project.subproject(sid)
+        stored = any(e.proposal == code for e in project.structure)
+        if child is None or not child.is_open:
+            raise ProjectDraftRefused(SaveRefusal.STALE, draft, ProjectReply.of(
+                UIMessage.PROJECT_PROPOSAL_CHANGED, reason="the subproject is gone or closed"))
+        problem = None if stored else mode_problem(child.template, payload.mode)
+        if problem is not None:
+            raise ProjectDraftRefused(SaveRefusal.STALE, draft,
+                                      ProjectReply.of(UIMessage.PROJECT_PROPOSAL_CHANGED, reason=problem))
+        await self.check(user_id, {"reason": draft.reason}, None, draft)
+        now = datetime.now(timezone.utc)
+        entry = ProjectModeEntry(mode=payload.mode, since=now, generation=project.session.generation, proposal=code)
+        event = StructureEvent(kind=StructureEventKind.MODE, subproject=sid, at=now, proposal=code, value=payload.mode,
+                               previous=payload.previous)
+        outcome = await self._store.change_structure(user_id, slug, StructureChange(
+            closes={}, modes={sid: entry}, names={}, events=(event,), proposal=code, expected_digest=None,
+            expected_modes={sid: payload.previous}))
+        await self._structure_refusal(draft, outcome)
+        logger.info("[ProjectManage] subproject %s of %s mode %s", sid, slug, payload.mode)
+        return ProjectReply.of(UIMessage.PROJECT_SUBPROJECT_MODE_SET, subproject=sid,
+                               project=display_name(slug, project.title), mode=payload.mode)
+
+    async def _apply_change(self, draft: ProjectDraft, payload: Any, option: Optional[str],
+                            code: str = "") -> ProjectReply:
         user_id, slug = draft.user_id, draft.slug
         if isinstance(payload, ModelPayload):
             problem = self._execution_problem(payload.execution)
             if problem is not None:
                 raise ProjectDraftRefused(SaveRefusal.STALE, draft,
                                           ProjectReply.of(UIMessage.PROJECT_PROPOSAL_CHANGED, reason=problem))
-            await self._check(user_id, {"reason": draft.reason, "trade_off": payload.trade_off}, None, draft)
+            await self.check(user_id, {"reason": draft.reason, "trade_off": payload.trade_off}, None, draft)
             return self._done(await self._commands.switch_model(
                 user_id, payload.channel_id, slug, payload.execution, payload.previous,
                 fresh=option == FRESH_START), draft)
-        await self._check(user_id, {"reason": draft.reason}, None, draft)
+        await self.check(user_id, {"reason": draft.reason}, None, draft)
         if isinstance(payload, ArchivePayload):
+            if payload.subproject_closes:
+                await self._close_children(draft, payload, code)
             reply = self._done(await self._commands.close_project(user_id, slug, payload.outcome,
                                                                   channel_id=payload.channel_id), draft)
             if self._close_reminders is not None:
@@ -963,7 +1219,7 @@ class ProjectManagementService:
             raise ProjectDraftRejected(problem)
         return setting
 
-    async def _check(self, user_id: str, texts: Dict[str, str], rejected: Optional[type],
+    async def check(self, user_id: str, texts: Dict[str, str], rejected: Optional[type],
                      draft: Optional[ProjectDraft] = None) -> None:
         """The security check on each model-written text, as UNTRUSTED: a proposal raises `rejected`; a save raises
         `ProjectDraftRefused(REJECTED)`."""

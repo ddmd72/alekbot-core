@@ -11,7 +11,8 @@ projects specialist's proposals (payloads in `domain.project_proposal`): `create
 bound to an existing one (`NewProjectPayload`, `BindPayload`); `attach` and `detach`, a module added to or removed from
 a project (`ModulePayload`); `model`, the project's model switched (`ModelPayload`); `unbind`, the project's channel
 made an ordinary chat again (`UnbindPayload`); `archive`, the project closed by the owner (`ArchivePayload`); `rename`,
-the project's title and aliases set (`RenamePayload`). A new
+the project's title and aliases set (`RenamePayload`); `subproject`, `restructure` and `close_subproject`, a change of
+the project's family of subprojects (`StructurePayload`). A new
 kind adds a member here, a payload model (in `_PAYLOADS`) and an applier; nothing else on the path changes.
 
 A save may carry an option the kind offers as a second button (`SAVE_OPTIONS`): a `model` draft's `fresh` switches and
@@ -47,6 +48,7 @@ from .project_proposal import (
     ModulePayload,
     NewProjectPayload,
     RenamePayload,
+    StructurePayload,
     UnbindPayload,
 )
 
@@ -55,7 +57,9 @@ class ProjectDraftKind(str, Enum):
     """What a draft changes. `brief` and `rules` replace one of the owner's texts (the values equal
     `OwnerTextTarget`'s); `create` makes a new project, `bind` binds a channel to an existing one; `attach` and `detach`
     add or remove a module; `model` switches the project's model; `unbind` makes its channel an ordinary chat again;
-    `archive` closes the project; `rename` sets its title and aliases; `mode` appends a mode to the project's mode history."""
+    `archive` closes the project; `rename` sets its title and aliases; `mode` appends a mode to the project's mode history.
+    `subproject` opens one child, with the items it moves there; `restructure` is any mix of opens, closes and moves;
+    `close_subproject` closes one child with its summary. The three carry `StructurePayload`."""
     BRIEF = "brief"
     RULES = "rules"
     CREATE = "create"
@@ -67,6 +71,9 @@ class ProjectDraftKind(str, Enum):
     ARCHIVE = "archive"
     RENAME = "rename"
     MODE = "mode"
+    SUBPROJECT = "subproject"
+    RESTRUCTURE = "restructure"
+    CLOSE_SUBPROJECT = "close_subproject"
 
 
 class DraftOrigin(str, Enum):
@@ -95,7 +102,7 @@ class SaveOutcome(str, Enum):
 
 
 Payload = Union[OwnerTextPayload, NewProjectPayload, BindPayload, ModulePayload, ModelPayload, UnbindPayload,
-                ArchivePayload, RenamePayload, ModePayload]
+                ArchivePayload, RenamePayload, ModePayload, StructurePayload]
 _PAYLOADS: Dict[ProjectDraftKind, Type[BaseModel]] = {
     ProjectDraftKind.BRIEF: OwnerTextPayload, ProjectDraftKind.RULES: OwnerTextPayload,
     ProjectDraftKind.CREATE: NewProjectPayload, ProjectDraftKind.BIND: BindPayload,
@@ -103,6 +110,8 @@ _PAYLOADS: Dict[ProjectDraftKind, Type[BaseModel]] = {
     ProjectDraftKind.MODEL: ModelPayload, ProjectDraftKind.UNBIND: UnbindPayload,
     ProjectDraftKind.ARCHIVE: ArchivePayload, ProjectDraftKind.RENAME: RenamePayload,
     ProjectDraftKind.MODE: ModePayload,
+    ProjectDraftKind.SUBPROJECT: StructurePayload, ProjectDraftKind.RESTRUCTURE: StructurePayload,
+    ProjectDraftKind.CLOSE_SUBPROJECT: StructurePayload,
 }
 
 FRESH_START: Final[str] = "fresh"

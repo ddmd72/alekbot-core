@@ -767,3 +767,29 @@ class TestModeReachesThePilot:
         await world.owner_turn(OWN[0])
         assert world.traces[0].mode == "goal-dispatcher"
         assert ranker.calls[0]["contours"] == [Contour(("Garden shed",), ContourType.GOAL, "goal-dispatcher")]
+
+
+class TestSubprojectsReachThePilot:
+    async def test_the_open_children_of_the_record_reach_begin_and_a_hint_names_the_part_it_was_ranked_for(self):
+        from datetime import datetime, timezone
+        from src.domain.project import project_record_id
+        from src.domain.project_mode import ProjectModeEntry
+        from src.domain.subproject import Subproject
+        t0 = datetime(2026, 12, 1, 9, 0, tzinfo=timezone.utc)
+        child = Subproject(id="S1", title="Kitchen garden", description="Beds on the lawn for radishes and peas.",
+                           template="goal", modes=[ProjectModeEntry(mode="goal-shaping", since=t0, generation=0)],
+                           created_at=t0, generation=0, proposal="K7")
+        kitchen = Contour(("Garden shed", "Kitchen garden"), ContourType.GOAL, "goal-shaping")
+        ranker = _Ranker(cut(load_moment_playbook(_FILES), "moments", [kitchen], TURN_START_INPUT)[:1])
+        world = await _RankedWorld(ranker).create()
+        await world.db.collection("eval_projects").document(project_record_id(USER, SLUG)).update(
+            {"subprojects": [child.model_dump()]})
+        request = await world.owner_turn(OWN[0])
+        assert [s.id for s in world.traces[0].subprojects] == ["S1"]
+        assert [c.path for c in ranker.calls[0]["contours"]] == [("Garden shed",), ("Garden shed", "Kitchen garden")]
+        assert " · for the subproject Kitchen garden [S1] (goal, shaping)" in _carried(request)
+        # The suffix sits on the card's own heading, and a card for one part needs no for-each line.
+        from src.domain.moment_pointer import FOR_EACH
+        (chain,) = ranker.chains
+        heading = f"### 1 of 1 · {chain.moment.path} · for the subproject Kitchen garden [S1] (goal, shaping)"
+        assert heading in _carried(request).split("\n") and FOR_EACH not in _carried(request)

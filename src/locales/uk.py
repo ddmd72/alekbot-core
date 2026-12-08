@@ -149,6 +149,7 @@ UI_STRINGS: Dict[str, str] = {
 - `$project NAME MODE` — робить цей Slack-канал робочим простором однієї тривалої справи. MODE називає тип проєкту і те, як зараз ведеться його робота. `goal` — робота до результату, який має кінець: `goal-dispatcher`, коли результат можна перевірити і шлях до нього ясний, `goal-engineer`, коли результат можна перевірити, а шлях не ясний, `goal-shaping`, коли шлях ясний, а результат ще треба сформувати, `goal-mapping`, коли ще не ясне ні те, ні інше. `area` — те, що ти підтримуєш без кінця: `area-standard` — стандарт, який ти тримаєш із регулярними перевірками, `area-topic` — тема, за якою ти стежиш без стандарту. Спершу створи для цього новий приватний канал і запроси мене (не публічний і не спільний канал, не групову розмову). Ніщо сказане там не потрапляє до твоєї пам'яті: воно лишається в проєкті, а файли проєкту — де стоїть робота, її журнал і всі попередні розмови — я тримаю в `projects/NAME/` у твоїх робочих файлах. NAME: малі латинські літери, цифри та дефіси.
 - Або просто розкажи мені: у приватному каналі, створеному для справи, або в основному чаті опиши, що хочеш зробити, і я запропоную весь проєкт (назву, тип і режим, модулі, бриф і модель, разом із вартістю моделі), а ти створиш його однією кнопкою. У каналі проєкту скажи, що змінити: я запропоную додати чи прибрати модуль, іншу модель (зі вартістю поруч із твоєю звичною і з тим, скільки коштує перше повідомлення на ній), інший режим або зробити цей канал знову звичайним чатом; нічого не зміниться, доки ти не натиснеш кнопку пропозиції.
 - `$project mode MODE` — у каналі проєкту: його робота відтепер ведеться в іншому з режимів його типу. Я й сам пропоную змінити режим, коли робота переросте чинний; нічого не зміниться, доки ти не натиснеш кнопку пропозиції або не надішлеш цю команду.
+- `$project subprojects` — у каналі проєкту: частини проєкту (підпроєкти), спершу відкриті, потім закриті з тим, що зроблено і чим кожна закінчилася, і що чекає наступного підсумку. `$project mode S1 MODE` веде частину S1 в іншому з режимів її типу.
 - Модулі, під час створення (`$project NAME MODE MODULE ...`) або пізніше (`$project add MODULE`): `catalogue:kind=people,fields=role,contact` веде по одному запису на кожну названу річ одного виду (люди, джерела, терміни) з полями, які ти обереш; `learning` веде матеріал для повторення та помилки, яких треба позбутися.
 - `$project` — який проєкт у цьому каналі; `$project list` (у твоєму основному чаті) — твої проєкти, типи та модулі.
 - `$project help` — у будь-якому чаті, і в Telegram: короткий список команд `$project` і посилання на розділ посібника про проєкти, який пояснює їх крок за кроком.
@@ -372,7 +373,7 @@ UI_STRINGS: Dict[str, str] = {
     UIMessage.PROJECT_UNAVAILABLE.value: 'Проєкти зараз тут недоступні: робочі файли не налаштовані.',
     UIMessage.PROJECT_CHECK_FAILED.value: 'Я не зміг перевірити цей канал просто зараз. Надішли команду ще раз за хвилину.',
     UIMessage.PROJECT_FAILED.value: 'Щось пішло не так, і команда могла виконатися наполовину. Надішли ту саму команду ще раз: вона доробить те, чого бракує.',
-    UIMessage.PROJECT_USAGE.value: 'Як користуватися `$project`:\n- `$project NAME MODE [MODULE ...]` — створити проєкт і зробити цей канал його робочим простором; MODE називає тип проєкту і те, як зараз ведеться його робота, — один із режимів, наведених після кожного типу: {types}\n- `$project NAME` — зробити цей канал робочим простором проєкту, який у тебе вже є\n- `$project mode MODE` — у каналі проєкту задати, як відтепер ведеться його робота; MODE — один із режимів його типу\n- `$project add MODULE` — додати модуль; MODULE — один із {modules}\n- `$project` — проєкт цього каналу; `$project list` — усі твої проєкти\n- `$project off` — знову зробити цей канал звичайним чатом\n- `$project save CODE` — зберегти чернетку, яку я тобі надіслав, коли її кнопку не натиснути\n- Будь-яку іншу зміну — інший модуль, модель чи режим, закриття проєкту — попроси в мене словами в каналі проєкту',
+    UIMessage.PROJECT_USAGE.value: 'Як користуватися `$project`:\n- `$project NAME MODE [MODULE ...]` — створити проєкт і зробити цей канал його робочим простором; MODE називає тип проєкту і те, як зараз ведеться його робота, — один із режимів, наведених після кожного типу: {types}\n- `$project NAME` — зробити цей канал робочим простором проєкту, який у тебе вже є\n- `$project mode MODE` — у каналі проєкту задати, як відтепер ведеться його робота; MODE — один із режимів його типу\n- `$project mode S1 MODE` — задати режим підпроєкту (S1 — як його показує `$project`)\n- `$project subprojects` — усі підпроєкти цього проєкту, зокрема закриті\n- `$project add MODULE` — додати модуль; MODULE — один із {modules}\n- `$project` — проєкт цього каналу; `$project list` — усі твої проєкти\n- `$project off` — знову зробити цей канал звичайним чатом\n- `$project save CODE` — зберегти чернетку, яку я тобі надіслав, коли її кнопку не натиснути\n- Будь-яку іншу зміну — інший модуль, модель чи режим, закриття проєкту — попроси в мене словами в каналі проєкту',
     UIMessage.PROJECT_HELP_GUIDE.value: "Усе про проєкти, крок за кроком і з прикладами, — у розділі посібника про проєкти: {url}",
     UIMessage.PROJECT_HELP_GUIDE_FILE.value: "Усе про проєкти, крок за кроком і з прикладами, — у розділі посібника про проєкти: надішли `$guide`, щоб отримати посібник файлом.",
     UIMessage.PROJECT_SLUG_INVALID.value: '`{slug}` не може бути назвою проєкту. Назва — це малі латинські літери, цифри та дефіси, починається з літери або цифри й має не більше 64 символів, наприклад `garden-plan`.',
@@ -486,6 +487,35 @@ UI_STRINGS: Dict[str, str] = {
     UIMessage.PROJECT_STATUS_NO_MODE.value: 'Режиму ще немає; задай його командою `$project mode MODE`, де MODE — один із {modes}.',
     UIMessage.PROJECT_STATUS_MODE.value: 'Режим: `{mode}`.',
     UIMessage.PROJECT_MODE_DRAFT_FIRST.value: 'Пропозиція: відтепер вести проєкт {project} у режимі `{mode}`; досі режиму в нього не було. Чому: {reason}\nРежим визначає, як я веду тут роботу; файли проєкту, його канал і розмова лишаються як є. Нічого не зміниться, доки ти не натиснеш «Задати режим» або не вставиш команду нижче.',
+    UIMessage.PROJECT_SUBPROJECT_MODE_SET.value: 'Підпроєкт {subproject} проєкту {project} відтепер працює в режимі `{mode}`.',
+    UIMessage.PROJECT_SUBPROJECT_MODE_UNCHANGED.value: 'Підпроєкт {subproject} проєкту {project} уже працює в режимі `{mode}`.',
+    UIMessage.PROJECT_SUBPROJECT_UNKNOWN.value: 'У проєкті {project} немає відкритого підпроєкту {subproject}; `$project` показує відкриті з їхніми ідентифікаторами.',
+    UIMessage.PROJECT_SUBPROJECT_RENAMED.value: 'Підпроєкт {subproject} проєкту {project} тепер називається «{title}»; інші імена, на які він відгукується: {aliases}.',
+    UIMessage.PROJECT_STATUS_SUBPROJECTS.value: 'Відкриті підпроєкти:\n{parts}',
+    UIMessage.PROJECT_SUBPROJECT_LINE.value: '{id} · {title} — {kind} — {purpose}',
+    UIMessage.PROJECT_SUBPROJECT_BRIEF_AT_FOLD.value: '   Відкрито після останнього підсумку: файл {id} буде записано під час наступного підсумку проєкту, з його Brief: {brief}',
+    UIMessage.PROJECT_SUBPROJECT_MOVE_AT_FOLD.value: '   {line} (зараз у: {source}) — переїде під час наступного підсумку',
+    UIMessage.PROJECT_SUBPROJECTS_NONE.value: 'У проєкті {project} немає підпроєктів.',
+    UIMessage.PROJECT_SUBPROJECTS_OPEN.value: 'Відкриті підпроєкти проєкту {project}:\n{parts}',
+    UIMessage.PROJECT_SUBPROJECTS_NO_OPEN.value: 'У проєкті {project} немає відкритих підпроєктів.',
+    UIMessage.PROJECT_SUBPROJECTS_CLOSED.value: 'Закриті підпроєкти:\n{parts}',
+    UIMessage.PROJECT_SUBPROJECT_CLOSED_LINE.value: '{id} · {title} — {kind} — закрито {date} як `{outcome}`\nЗроблено: {done}\nЩо з цього вийшло: {result}\nЯк закінчилося: {ending}',
+    UIMessage.PROJECT_SUBPROJECT_MODE_DRAFT.value: 'Пропозиція: відтепер вести підпроєкт {subproject} проєкту {project} у режимі `{mode}` замість `{current}`. Чому: {reason}\nРежим визначає, як я веду роботу цієї частини; її файли, режим проєкту й розмова лишаються як є. Нічого не зміниться, доки ти не натиснеш «Задати режим» або не вставиш команду нижче.',
+    UIMessage.PROJECT_SUBPROJECT_RENAME_DRAFT.value: 'Пропозиція: перейменувати підпроєкт {subproject} проєкту {project}. Його назва стане «{title}»; інші імена, на які він відгукується: {aliases}. Чому: {reason}\nЙого ідентифікатор, файл стану й тип лишаються як є. Нічого не зміниться, доки ти не натиснеш «Перейменувати» або не вставиш команду нижче.',
+    UIMessage.PROJECT_STRUCTURE_DRAFT.value: 'Пропозиція: змінити частини проєкту {project}. Чому: {reason}\nНічого не зміниться, доки ти не натиснеш «{button}» або не вставиш команду нижче.',
+    UIMessage.PROJECT_STRUCTURE_OPEN_LINE.value: 'Відкрити {id} · {title} — {kind}{reason}',
+    UIMessage.PROJECT_STRUCTURE_PURPOSE_LINE.value: 'Його призначення, один рядок (не більше 150 символів), який я бачитиму для цієї частини: {purpose}',
+    UIMessage.PROJECT_STRUCTURE_BRIEF_LINE.value: 'Його Brief: {brief}',
+    UIMessage.PROJECT_STRUCTURE_CLOSE_LINE.value: 'Закрити {id} як `{outcome}`\nЗроблено: {done}\nЩо з цього вийшло: {result}\nЯк закінчилося: {ending}',
+    UIMessage.PROJECT_STRUCTURE_MOVE_LINE.value: '{line} → {target}',
+    UIMessage.PROJECT_STRUCTURE_STAY_LINE.value: '{line} лишається: {reason}',
+    UIMessage.PROJECT_STRUCTURE_THE_PROJECT.value: 'проєкт',
+    UIMessage.PROJECT_STRUCTURE_SAVED.value: 'Частини проєкту {project} змінено. Тепер відкриті:\n{tree}',
+    UIMessage.PROJECT_STRUCTURE_MOVES_AT_FOLD.value: 'Пункти переїдуть на нові місця, коли сесію проєкту наступного разу буде підсумовано в його файли; доти вони лишаються там, де є.',
+    UIMessage.PROJECT_STRUCTURE_TREE_EMPTY.value: 'відкритих підпроєктів немає',
+    UIMessage.PROJECT_SUBPROJECT_BUTTON.value: 'Відкрити підпроєкт',
+    UIMessage.PROJECT_RESTRUCTURE_BUTTON.value: 'Перебудувати',
+    UIMessage.PROJECT_CLOSE_SUBPROJECT_BUTTON.value: 'Закрити підпроєкт',
     UIMessage.PROJECT_NEW_ALIASES_LINE.value: "Інші імена: {aliases}",
     UIMessage.PROJECT_DESCRIPTION_LINE.value: "Опис: {description}",
     UIMessage.PROJECT_CLOSED_REMINDERS.value: "Проєкт `{slug}` закрито, а ці його нагадування досі стоять; вони й далі спрацьовуватимуть тут, як є:\n{reminders}\nСкажи, які залишити, перенести чи скасувати.",

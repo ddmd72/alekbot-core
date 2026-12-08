@@ -87,10 +87,12 @@ class InboxDropReason(str, Enum):
 
 
 class InboxAddressee(BaseModel):
-    """Who the item is for; a project today, other kinds with a later bus (§4.8)."""
+    """Who the item is for; a project today, other kinds with a later bus (§4.8). An item sent to a child lands in its
+    parent's inbox, labelled with the child's id (`subproject`; None: the project itself)."""
     model_config = ConfigDict(extra="forbid")
     kind: Literal["project"] = "project"
     ref: str
+    subproject: Optional[str] = None
 
 
 class InboxSource(BaseModel):

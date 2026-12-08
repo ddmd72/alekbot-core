@@ -762,6 +762,42 @@ CHECK_CASES += [
 ]
 
 
+# --- a family's fold: the area with one open goal subproject (the Garden shed, S1) -----------------------------------
+
+def _family_case(parts: Dict[str, Any]) -> Case:
+    """Violations and warnings of the area's typed fold with `parts` as its `subprojects` key, folding S1."""
+    from datetime import datetime, timezone
+
+    from src.adapters.filesystem_project_template_loader import PROJECT_PACKAGES_ROOT, load_project_packages
+    from src.domain.project_mode import ProjectModeEntry
+    from src.domain.subproject import Subproject
+    from src.domain.subproject_fold import FoldChild, apply_family_fold
+
+    def run() -> List[FoldViolation]:
+        at = datetime(2026, 11, 1, tzinfo=timezone.utc)
+        shed = Subproject(id="S1", title="Garden shed", description="A dry garden shed, felt 10 m2", template="goal",
+                          modes=[ProjectModeEntry(mode="goal-dispatcher", since=at, generation=0)], created_at=at,
+                          generation=1, proposal="K7")
+        child = FoldChild(shed, load_project_packages(PROJECT_PACKAGES_ROOT).compose_child("demo-project", "goal"))
+        result = apply_family_fold(AREA_STATE, parse_fold_output(json.dumps(_typed_fold("area", subprojects=parts))),
+                                   AREA_TEMPLATE, [child], {}, SESSION, C1_DAY,
+                                   registries={"sources.md": RegistryInput("", seen="")},
+                                   note_paths=("topics/topic-alpha.md",), project_name="Demo project")
+        return list(result.violations) + list(result.warnings)
+    return run
+
+
+_SHED_PART = {"sections": {"Focus": "The roof.", "Progress": "Walls are up.", "Next step": "Order the felt."},
+              "items": [], "status": "active"}
+
+CHECK_CASES += [
+    ("subproject_part_missing", _family_case({}),
+     {FoldCheck.SUBPROJECT_PART_MISSING}, "subprojects has no part for S1 (Garden shed)"),
+    ("subproject_part_unknown", _family_case({"S1": _SHED_PART, "S9": _SHED_PART}),
+     {FoldCheck.SUBPROJECT_PART_UNKNOWN}, "subprojects['S9']: S9 is not a subproject folded in this call"),
+]
+
+
 @pytest.mark.parametrize("case, expected, fragment", [c[1:] for c in CHECK_CASES], ids=[c[0] for c in CHECK_CASES])
 def test_each_check_fires(case: Case, expected: Set[FoldCheck], fragment: str):
     violations = case()
@@ -1781,3 +1817,81 @@ def test_a_model_log_line_tagged_mode_is_refused():
     result = apply_fold(STATE, parse_fold_output(json.dumps(fold)), TEMPLATE, SESSION, FOLD_DAY)
     assert FoldCheck.LOG_RETIRED_BY_MODEL in {v.check for v in result.violations}
     assert any("[mode] lines are written by code" in v.detail for v in result.violations)
+
+
+# --- subprojects: the output key and the text operations (SP3) ----------------------------------------------------------
+
+_PART = {"sections": {"Focus": "x"}, "items": [{"op": "add", "id": "MS3", "text": "felt · 2026-12-20 · open"}],
+         "status": "active"}
+
+
+def _raw_with(subprojects: Any) -> str:
+    return json.dumps({"sections": {}, "items": [], "log": [], "keep": [], "off_topic": [], "subprojects": subprojects})
+
+
+def test_the_subprojects_key_parses_into_one_part_per_child():
+    from src.domain.project_fold import ChildFold
+    parts = parse_fold_output(_raw_with({"S1": _PART, "S2": {"sections": {"Focus": "y"}}})).subprojects
+    assert parts["S1"] == ChildFold(sections={"Focus": "x"},
+                                    items=(ItemEdit(op=ItemOp.ADD, item_id="MS3", text="felt · 2026-12-20 · open"),),
+                                    status="active")
+    assert parts["S2"] == ChildFold(sections={"Focus": "y"}, items=(), status=None)
+    assert parse_fold_output(json.dumps({"sections": {}, "items": [], "log": [], "keep": [],
+                                         "off_topic": []})).subprojects == {}
+
+
+@pytest.mark.parametrize("subprojects, named", [
+    ({"S1": {**_PART, "log": []}}, "'log'"),
+    ({"S1": {**_PART, "keep": [1]}}, "'keep'"),
+    ({"T1": _PART}, "'T1'"),
+    ({"S0": _PART}, "'S0'"),
+    ({"S1": []}, "S1"),
+    ([], "object"),
+])
+def test_a_bad_part_is_refused_naming_it(subprojects, named):
+    with pytest.raises(ValueError, match="subprojects") as refused:
+        parse_fold_output(_raw_with(subprojects))
+    assert named in str(refused.value)
+
+
+_SKELETON = ("## Passport\nWritten by code.\n\n## Topic plan\nT1 · first\nT3 · third\n\n## Decisions in force\n"
+             "D1 kept\n\n## Open questions\nfree text\n\n## Stray\nT9 not here\n")
+
+
+def test_item_lines_are_the_id_and_the_line_of_a_section():
+    from src.domain.project_fold import item_lines
+    assert item_lines(_SKELETON, TEMPLATE, "Topic plan") == [("T1", "T1 · first"), ("T3", "T3 · third")]
+    assert item_lines(_SKELETON, TEMPLATE, "Passport") == []
+    assert item_lines(_SKELETON, TEMPLATE, "No such section") == []
+
+
+def test_remove_items_takes_the_lines_of_those_ids_and_nothing_else():
+    from src.domain.project_fold import remove_items
+    out = remove_items(_SKELETON, TEMPLATE, ["T3", "D1"])
+    assert out == _SKELETON.replace("T3 · third\n", "").replace("D1 kept\n", "")
+    assert remove_items(_SKELETON, TEMPLATE, []) == _SKELETON
+
+
+def test_insert_items_puts_the_lines_after_the_sections_last_item_and_round_trips_with_remove():
+    from src.domain.project_fold import insert_items, item_lines, remove_items
+    out = insert_items(_SKELETON, TEMPLATE, "Topic plan", ["T4 · fourth"])
+    assert [i for i, _ in item_lines(out, TEMPLATE, "Topic plan")] == ["T1", "T3", "T4"]
+    assert out.index("T4 · fourth") == out.index("T3 · third\n") + len("T3 · third\n")
+    assert remove_items(out, TEMPLATE, ["T4"]) == _SKELETON
+    empty = "## Topic plan\n\n## Decisions in force\n"
+    assert insert_items(empty, TEMPLATE, "Topic plan", ["T1 · a"]) == "## Topic plan\nT1 · a\n\n## Decisions in force\n"
+
+
+def test_insert_items_refuses_a_section_that_is_not_there():
+    from src.domain.project_fold import insert_items
+    with pytest.raises(ValueError, match="no itemised section"):
+        insert_items(_SKELETON, TEMPLATE, "Focus", ["x"])
+    with pytest.raises(ValueError, match="no section"):
+        insert_items("## Topic plan\nT1 · a\n", TEMPLATE, "Decisions in force", ["D1 x"])
+
+
+def test_drop_sections_keeps_only_the_templates_headings():
+    from src.domain.project_fold import drop_sections
+    out = drop_sections("preface\n" + _SKELETON, TEMPLATE)
+    assert "preface" not in out and "## Stray" not in out and "T9" not in out
+    assert out == _SKELETON.split("\n\n## Stray")[0] + "\n"

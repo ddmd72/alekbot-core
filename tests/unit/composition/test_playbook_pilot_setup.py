@@ -303,7 +303,7 @@ class _FakeSessions:
                                 folded_at=folded_at,
                                 last_finished_owner_turn_started_at=last_finished_owner_turn_started_at)
         self.session = SimpleNamespace(project=SimpleNamespace(session=state), turns=list(turns),
-                                       state_snapshot=state_snapshot)
+                                       state_snapshot=state_snapshot, subproject_snapshots={})
 
     async def load_session(self, user_id, slug):
         return self.session if slug == "garden-shed" else None

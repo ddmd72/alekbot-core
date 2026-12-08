@@ -251,3 +251,71 @@ def test_the_awaiting_answers_block_is_one_wrapped_line_per_entry_and_empty_with
 def test_template_block_names_the_mode_lines_as_written_by_code():
     """The fold model is told the [mode] tag is code's, beside retired and quarantined, so it never writes one."""
     assert "are mode lines, one for each mode change the owner confirmed" in render_template_block(GOAL, {})
+
+
+# --- subprojects: the family's ids, the retired reading and the block (SP3) ---------------------------------------------
+
+def _child_template():
+    return PACKAGES.compose_child("garden-shed", "goal")
+
+
+def _family_child(sid="S1", title="Garden shed", mode="goal-dispatcher", closing=None):
+    from src.domain.project_mode import ProjectModeEntry
+    from src.domain.subproject import Subproject
+    from src.domain.subproject_fold import FoldChild
+    sub = Subproject(id=sid, title=title, description="A dry garden shed, felt 10 m2", template="goal",
+                     modes=[ProjectModeEntry(mode=mode, since=T0, generation=0)], created_at=T0, generation=1,
+                     proposal="K7")
+    return FoldChild(sub, _child_template(), closing=closing)
+
+
+def test_family_next_free_ids_count_the_numbers_of_every_state():
+    area = "## Topics\nT1 · gutters · topics/gutters.md\n"
+    shed = "## Milestones\nMS7 · felt · 2026-12-20 · open\n## Agenda\nAG4 · x · y · 2026-12-07\n"
+    assert next_free_ids(AREA, area, "", {})["AG"] == "AG1"
+    own = next_free_ids(AREA, area, "", {}, other_states=[shed])
+    assert own["AG"] == "AG5" and own["T"] == "T2"
+    assert next_free_ids(_child_template(), shed, "", {}, other_states=["MS9 · x · 2026-12-20 · open"])["MS"] == "MS10"
+
+
+def test_a_moved_items_id_counts_as_retired_and_a_child_id_does_not():
+    log = "\n".join([
+        "- 2026-12-07 [retired] D1 superseded by D2",
+        "- 2026-12-07 [subproject] MS2 moved from the project to S1, confirmed by the owner's command",
+        "- 2026-12-07 [subproject] S1 opened: Garden shed (goal), confirmed by the owner's command",
+        "- 2026-12-07 [subproject] S1 closed as reached, confirmed by the owner's command",
+        "- 2026-12-07 [mode] S1 something"])
+    assert retired_ids_from_log(log, GOAL) == ["D1", "MS2"]
+
+
+def test_the_subprojects_block_renders_each_child_with_its_live_state_and_the_familys_free_ids():
+    from src.domain.project_fold_inputs import render_subprojects_block
+    s1, s2 = _family_child("S1"), _family_child("S2", "Kitchen garden", "goal-shaping", closing="reached")
+    free = {"MS": "MS4", "AG": "AG2", "D": "D9"}
+    live = "## Milestones\nMS3 · felt · 2026-12-20 · open\n"
+    block = render_subprojects_block([s2, s1], {"S1": live}, free, "oak-street", NONCE,
+                                     {"S1": ({"Due": "MS3 due 2026-12-20"}, [])})
+    assert block.index("S1 · Garden shed") < block.index("S2 · Kitchen garden")
+    assert "S1 · Garden shed · goal, goal-dispatcher · A dry garden shed, felt 10 m2\n" in block
+    assert "S2 · Kitchen garden · goal, goal-shaping · A dry garden shed, felt 10 m2 · closing as reached" in block
+    assert "next free id: MS4, AG2" in block and "D9" not in block
+    assert "log.md line format" not in block and "Decisions in force" not in block
+    assert 'ref="workspace:projects/oak-street/subprojects/s1.md" name="s1.md"' in block and "MS3 · felt" in block
+    assert "(no text yet)" in block and "MS3 due 2026-12-20" in block
+    assert render_subprojects_block([], {}, free, "oak-street", NONCE, {}) == ""
+
+
+def test_the_fold_rules_add_each_other_child_type_once_under_a_code_heading():
+    from src.domain.project_fold_inputs import render_fold_rules
+    out = render_fold_rules("Area rules.", [("catalogue", "Cat rules.")],
+                            [("goal", "Goal rules."), ("goal", "Again."), ("work", "  ")])
+    assert out == "Area rules.\n\nCat rules.\n\nFor subprojects of type goal:\nGoal rules."
+    assert render_fold_rules("Area rules.", []) == "Area rules."
+
+
+def test_a_parts_template_is_headed_by_its_own_file_name():
+    from src.domain.project_fold_inputs import render_subprojects_block
+    from src.domain.subproject import SUBPROJECT_STATE_MAX_CHARS
+    block = render_subprojects_block([_family_child("S1")], {}, {}, "oak-street", NONCE, {})
+    assert f"s1.md: at most {SUBPROJECT_STATE_MAX_CHARS} characters; its sections, in this order:" in block
+    assert "state.md: at most" not in block

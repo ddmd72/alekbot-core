@@ -68,6 +68,12 @@ class TestTheGuard:
         assert [r.path for r in template.registries()] == ["materials.md", "review.md", "mistakes.md"]
         assert await world.guard.catalogues(USER, "other-project") is None
 
+    async def test_a_subprojects_state_file_is_no_registry_of_the_family(self, world):
+        # A subproject's file is a fold-owned state file; a part has no registries of its own (the family's are the
+        # project's), so no record tool writes it and no registry check reads it.
+        for path in (f"projects/{SLUG}/subprojects/s1.md", f"projects/{SLUG}/subprojects/closed.md"):
+            assert await world.guard.ledger_for(USER, path) is None
+
 
 class TestARecordWrite:
     async def test_an_add_writes_the_line_code_built_stamped_with_the_runs_origin(self, world):

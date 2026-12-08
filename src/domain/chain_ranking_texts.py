@@ -5,7 +5,7 @@ engine's input carries by interpolating the constants of `ranking_texts.py`, so 
 grades and the judgement line are the refined criteria the probe settled on.
 
 Public interface:
-    role_text(shape, open_turn=, alongside=, with_state=False, kept_lead=False, with_mode=False) -> str
+    role_text(shape, open_turn=, alongside=, with_state=False, kept_lead=False, with_mode=False, with_children=False) -> str
     ROLE_TITLE, ROLE_TEXT, PROJECT_TREE_TITLE, PROJECT_STATE_TITLE, MOMENTS_JUDGEMENT, MOMENT_GRADES
     ContourState(text, folded_on)
     project_tree(contours, purposes) -> str
@@ -43,6 +43,16 @@ _CHAINS_EXPLAINED_MODED = (
     "The word after a part's type, where there is one, is its mode: how the work on that part is run now. The playbook "
     "entries listed for a part with a mode were already chosen to fit that mode, so judge each chain by what the input "
     "does, as for any other part."
+)
+
+
+# Added to the chains explanation when the request holds a subproject (a part whose path has two names). The ranker reads
+# `PROJECT TREE` as one list of parts; this says how a part written `Parent → Child` differs and that the judgement is
+# per part, since the same input can matter to the subproject, to the parent, or to both (owner, 2026-12-07: a card keeps
+# every part it passed for).
+_CHILDREN_CLAUSE = (
+    " A part written `Parent → Child` is a subproject of that parent, with its own type, mode and state, led in the "
+    "same conversation; one input may call for an entry on the subproject, on the parent, or on both."
 )
 
 
@@ -89,14 +99,17 @@ _ALONG = f"`{ALONGSIDE_HEADING}`"
 
 
 def role_text(shape: InputShape, *, open_turn: bool, alongside: bool, with_state: bool = False,
-              kept_lead: bool = False, with_mode: bool = False) -> str:
+              kept_lead: bool = False, with_mode: bool = False, with_children: bool = False) -> str:
     """The ROLE text for an input of `shape`: what a chain is, then how this shape of input is read. `open_turn`:
     the request carries the owner's message of the turn; `alongside`: it carries other new inputs of the run;
     `with_state`: it carries the PROJECT STATE section, which the text then names and explains (`kept_lead`: the
     history opens with turns the fold kept); `with_mode`: some part of the request has a mode, which the text then
-    explains (without one the text is the S1 text, byte for byte). A paragraph names a heading only when the request
+    explains (without one the text is the S1 text, byte for byte); `with_children`: some part is a subproject, which
+    the text then explains (without one the text is unchanged). A paragraph names a heading only when the request
     has that section."""
     chains = _CHAINS_EXPLAINED_MODED if with_mode else _CHAINS_EXPLAINED
+    if with_children:
+        chains += _CHILDREN_CLAUSE
     text = _shape_text(shape, open_turn=open_turn, alongside=alongside, with_state=with_state, chains=chains)
     if not with_state:
         return text

@@ -14,6 +14,8 @@ Blocks, in this order (`FOLD_BLOCK_ORDER`); a block with no body is left out:
 - `state`: the live `state.md`, only when it differs from the snapshot the frame's system prompt carries
   (`state_block_needed`); its text is data (the fold writes it, a module attach inserts sections; a model command is
   refused), so it sits in the untrusted wrapper.
+- `subprojects`: rendered by the fold task when the project has open subprojects (`render_subprojects_block`): per
+  child its header, template, live state file and views; the fold answers with `subprojects` (one part per child).
 - `awaiting_answers`: rendered by the fold task: the open entries of the agent's awaiting-answers list in the untrusted wrapper; absent when no
   entry is open.
 - `rules`: rendered by the fold task: the project's current `rules.md`, in the untrusted wrapper; left out when there
@@ -55,7 +57,7 @@ from .untrusted_text import wrap_untrusted
 # the violations, empty when the fold applies.
 FoldAnswerCheck = Callable[[FoldOutput], Sequence[FoldViolation]]
 
-FOLD_BLOCK_ORDER = ("fold_rules", "template", "session", "turns", "state", "rules", "awaiting_answers", "registry_lines", "views")
+FOLD_BLOCK_ORDER = ("fold_rules", "template", "session", "turns", "state", "subprojects", "rules", "awaiting_answers", "registry_lines", "views")
 TURN_KIND_LABELS = {TurnKind.OWNER: "owner", TurnKind.MEMBER: "member", TurnKind.BACKGROUND: "system note"}
 CODE_BLOCKS = frozenset({"turns", "state"})   # built by the fold agent itself, never given
 

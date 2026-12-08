@@ -142,3 +142,78 @@ def test_an_in_run_line_reads_the_when_line_never_the_rank_line():
     (line,) = ranked_short_cards(cut(ranked, "moments", (SHED,), "web-search"))
     assert line == "- 1 of 1 · When: the felt arrived · playbook/moments/felt-arrived.md"
     assert "Rank" not in line and "damaged" not in line
+
+
+# -- subprojects (SP6): a card names the parts it was ranked for --------------------------------------------------------
+
+from src.domain.moment_pointer import FOR_EACH, card_names, card_parts, names_phrase, part_name  # noqa: E402
+
+OAK = Contour(path=("Home at 12 Oak Street",), type=ContourType.AREA, mode="area-standard")
+GARDEN_SHED = Contour(path=("Home at 12 Oak Street", "Garden shed"), type=ContourType.GOAL, mode="goal-dispatcher")
+KITCHEN_GARDEN = Contour(path=("Home at 12 Oak Street", "Kitchen garden"), type=ContourType.GOAL, mode="goal-shaping")
+NAMES = {
+    OAK.path: part_name(OAK, None),
+    GARDEN_SHED.path: part_name(GARDEN_SHED, "S1"),
+    KITCHEN_GARDEN.path: part_name(KITCHEN_GARDEN, "S2"),
+}
+OAK_NAME = "the project Home at 12 Oak Street (area, standard)"
+S1_NAME = "the subproject Garden shed [S1] (goal, dispatcher)"
+S2_NAME = "the subproject Kitchen garden [S2] (goal, shaping)"
+
+
+def test_part_names_use_plain_titles_and_a_childs_id_follows_its_title():
+    assert NAMES[OAK.path] == OAK_NAME
+    assert NAMES[GARDEN_SHED.path] == S1_NAME
+    assert part_name(GARDEN_SHED, None) == "the project Garden shed (goal, dispatcher)"
+
+
+def test_names_phrase_joins_one_two_and_more():
+    assert names_phrase(["A"]) == "A"
+    assert names_phrase(["A", "B"]) == "A and B"
+    assert names_phrase(["A", "B", "C"]) == "A, B and C"
+
+
+_ITEM = "playbook/moments/item-entered.md"
+
+
+def _on(chains, contour: Contour, path: str):
+    (chain,) = [c for c in chains if c.contour.path == contour.path and c.moment.path == path]
+    return chain
+
+
+def test_the_for_each_text():
+    assert FOR_EACH == ("A hint named for several parts (the project counts as one) applies to each, read against that "
+                        "part's own state: the project's snapshot, or the subproject's own file (the `subprojects` "
+                        "comment says where); one act may serve several.")
+
+
+def test_a_card_names_its_parts_in_record_order_whatever_the_chain_order():
+    chains = cut(PLAYBOOK, "moments", (OAK, GARDEN_SHED, KITCHEN_GARDEN), "web-search")
+    reordered = [_on(chains, KITCHEN_GARDEN, _ITEM), _on(chains, OAK, _ITEM), _on(chains, GARDEN_SHED, _ITEM)]
+    assert card_parts(_ITEM, reordered, NAMES) == [OAK.path, GARDEN_SHED.path, KITCHEN_GARDEN.path]
+    assert card_names(_ITEM, reordered, NAMES) == f"{OAK_NAME}, {S1_NAME} and {S2_NAME}"
+    assert card_parts(_STEP, reordered, NAMES) == []
+
+
+def test_in_run_lines_with_part_names_are_one_per_card_naming_its_parts_and_without_them_carry_no_names():
+    chains = cut(PLAYBOOK, "moments", (OAK, GARDEN_SHED), "web-search")
+    ranked = [_on(chains, GARDEN_SHED, _ITEM), _on(chains, GARDEN_SHED, _STEP), _on(chains, OAK, _ITEM)]
+    assert ranked_short_cards(ranked, NAMES) == (
+        f"- 1 of 2 · When: an item was entered · {_ITEM} · for {OAK_NAME} and {S1_NAME}",
+        f"- 2 of 2 · When: a step of the goal was reported · {_STEP} · for {S1_NAME}",
+    )
+    assert ranked_short_cards(ranked) == (
+        f"- 1 of 2 · When: an item was entered · {_ITEM}",
+        f"- 2 of 2 · When: a step of the goal was reported · {_STEP}",
+    )
+
+
+def test_a_full_card_names_its_parts_after_its_path_and_the_for_each_line_stands_only_when_asked():
+    text = "When: an item was entered\n\nFile the item."
+    named = full_card(_ITEM, text, "1 of 1", f"{OAK_NAME} and {S1_NAME}")
+    assert named == f"### 1 of 1 · {_ITEM} · for {OAK_NAME} and {S1_NAME}\n{text}"
+    assert full_card(_ITEM, text, "1 of 1", None) == f"### 1 of 1 · {_ITEM}\n{text}"
+    with_line = hints_block("x", (), [named], RUN_START_ORDER, for_each=True)
+    assert with_line.split("\n")[:4] == [BLOCK_RULE, HEADING.format(what="x"), FOR_EACH, ""]
+    assert with_line.replace(f"\n{FOR_EACH}", "", 1) == hints_block("x", (), [named], RUN_START_ORDER)
+    assert FOR_EACH not in hints_block("x", (), [named], RUN_START_ORDER)

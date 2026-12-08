@@ -39,6 +39,8 @@ from enum import Enum
 from types import MappingProxyType
 from typing import TYPE_CHECKING, Any, Dict, List, Mapping, Optional, Sequence, Set, Tuple
 
+from .subproject import Subproject
+
 if TYPE_CHECKING:
     from .run_inputs import RunInput
 
@@ -276,6 +278,8 @@ class PlaybookGeneration:
     # The start mark of the latest-started owner turn the project ever stored, across generations (the record's
     # `session.last_finished_owner_turn_started_at`); None: no owner turn stored, or not read (the owner-returns event).
     last_owner_turn_at: Optional[datetime] = None
+    # The open children's state snapshots by child id (the ranker's PROJECT STATE only; generation above 0 only).
+    child_states: Mapping[str, str] = field(default_factory=dict)
 
 
 @dataclass
@@ -333,3 +337,9 @@ class PlaybookTrace:
     # Held across a result's placement: the hooks of one batch run at once and must not place one body twice
     # (`placed` is this trace's).
     place_lock: asyncio.Lock = field(default_factory=asyncio.Lock, repr=False)
+    # The open children as the record holds them now (fresh each run), their state snapshots by id, and for each card
+    # ranked at run start (its moment path) the contour paths it was ranked for, in name order (parent first, then the
+    # record's order): the parts its hint heading names (`moment_pointer.full_card`).
+    subprojects: Tuple[Subproject, ...] = ()
+    child_states: Dict[str, str] = field(default_factory=dict, repr=False)
+    card_parts: Dict[str, List[Tuple[str, ...]]] = field(default_factory=dict)

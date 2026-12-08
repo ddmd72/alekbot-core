@@ -181,3 +181,6 @@ class TestToolTurnGuidance:
     def test_no_guidance_adds_no_field(self, guidance):
         [response] = self._responses(("done", None, guidance))
         assert response["response"] == {"result": "done"}
+
+
+# -- placed texts headed by the parts their card was ranked for (SP6) ---------------------------------------------------

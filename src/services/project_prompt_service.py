@@ -46,6 +46,7 @@ from ..domain.project import Project, ProjectExecutionSetting
 from ..domain.project_prompt import project_log_path, project_rules_path, recent_log_tail, render_project_block
 from ..domain.project_template import LedgerFile
 from ..domain.secret_digest import keyed_digest
+from ..domain.subproject import Subproject
 from ..ports.project_store_port import ProjectStorePort
 from ..ports.workspace_store_port import WorkspaceStorePort
 from ..utils.logger import logger
@@ -109,6 +110,10 @@ class ProjectPromptContext:
     # The mode in force now, read from the record on every load and never part of the stamp: a mode change starts no
     # generation, so the pilot's contour sees it on the next run (the cached block shows the mode of its build).
     mode: Optional[str] = None
+    # The open children, read from the record on every load and never part of the stamp (for the pilot): a child opened
+    # or closed later in the generation shows here at the next load, while the cached block lists the children as the
+    # generation began.
+    subprojects: Tuple[Subproject, ...] = ()
     # The registries the project's record tools write (`catalogue`, `learning`), read with the block and held with it:
     # Smart declares the tools from them. Empty: no record tool.
     registries: Tuple[LedgerFile, ...] = ()
@@ -153,7 +158,8 @@ class ProjectPromptService:
                 return ProjectPromptContext(slug, project.current_key, project.execution, held[1], held[2],
                                             project.session.generation, project.template, _stamp_text(stamp),
                                             self._prefixes, title=project.title, description=project.description,
-                                            mode=project.mode, registries=held[3])
+                                            mode=project.mode, subprojects=tuple(project.open_subprojects),
+                                            registries=held[3])
             rules_path = project_rules_path(slug)
             entries = await self._workspace.list(user_id, rules_path)
             rules_generation = max((e.generation for e in entries if e.live), default=0)
@@ -166,7 +172,9 @@ class ProjectPromptService:
             skill_text = skill[1] if skill else ""
             block = render_project_block(slug, skill_text, rules, snapshot, self._nonce(user_id, project, stamp),
                                          generation=project.session.generation, recent_log=log_tail,
-                                         title=project.title, aliases=project.aliases, mode=project.mode)
+                                         title=project.title, aliases=project.aliases, mode=project.mode,
+                                         subprojects=project.subprojects, structure=project.structure,
+                                         structure_logged=project.session.structure_logged)
             has_skill = bool(skill_text.strip())
             self._built[(user_id, slug)] = (stamp, block, has_skill, registries or ())
             logger.info("[ProjectPrompt] block rebuilt project=%s generation=%s rules_generation=%s",
@@ -174,6 +182,7 @@ class ProjectPromptService:
         return ProjectPromptContext(slug, project.current_key, project.execution, block, has_skill,
                                     project.session.generation, project.template, _stamp_text(stamp), self._prefixes,
                                     title=project.title, description=project.description, mode=project.mode,
+                                    subprojects=tuple(project.open_subprojects),
                                     registries=registries or ())
 
     async def _read_rules(self, user_id: str, path: str) -> str:

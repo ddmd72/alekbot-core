@@ -60,6 +60,7 @@ from dataclasses import dataclass
 from dataclasses import field as dataclass_field
 from typing import Any, Dict, List, Mapping, Optional, Sequence, Set, Tuple, Union
 
+from .subproject import SUBPROJECT_STATE_MAX_CHARS
 from .project_template import (
     RETIRED_TAG,
     CodeView,
@@ -290,16 +291,19 @@ def parse_module_spec(raw: Any) -> ModuleSpec:
         brings_due=_bool(top.get("brings_due", False), "module.brings_due"), settings=dict(settings))
 
 
-def compose_template(name: str, pack: TypePack, modules: Sequence[ModuleAttachment] = ()) -> ProjectTemplate:
+def compose_template(name: str, pack: TypePack, modules: Sequence[ModuleAttachment] = (), *,
+                     extra_log_tags: Sequence[str] = ()) -> ProjectTemplate:
     """The project's template: the core with the pack, each module's sections before Handoff, the tags and registries
-    of all three. Raises TemplateError with the reason when the composition is invalid (a parameter missing or
-    unknown, a placeholder with no value, a prefix used twice, a setting given two values)."""
+    of all three. `extra_log_tags` are appended to the tags (once each): the parent of a family accepts the model's
+    family log lines tagged with a child type's tags. Raises TemplateError with the reason when the composition is
+    invalid (a parameter missing or unknown, a placeholder with no value, a prefix used twice, a setting given two
+    values)."""
     resolved = [_resolve_ledgers(index, attachment, pack) for index, attachment in enumerate(modules)]
     with_due = pack.has_due or any(a.module.brings_due for a in modules)
     sections = [*core_before_pack(pack, with_due=with_due), *pack.sections, *CORE_AFTER_PACK,
                 *(s for a in modules for s in a.module.sections), CORE_LAST]
     tags: List[str] = []
-    for tag in (*CORE_LOG_TAGS, *pack.log_tags, *(t for a in modules for t in a.module.log_tags)):
+    for tag in (*CORE_LOG_TAGS, *pack.log_tags, *(t for a in modules for t in a.module.log_tags), *extra_log_tags):
         if tag not in tags:
             tags.append(tag)
     settings: Dict[str, int] = {}
@@ -322,6 +326,31 @@ def compose_template(name: str, pack: TypePack, modules: Sequence[ModuleAttachme
         mapping["notes_folder"] = pack.notes_folder
     if settings:
         mapping["settings"] = settings
+    return parse_project_template(mapping)
+
+
+def compose_child_template(name: str, pack: TypePack) -> ProjectTemplate:
+    """The template of a subproject's state file: Passport, Brief, Focus, Due (when the pack has it), the type's pack
+    sections and Next step. A part carries the work of its type and nothing that belongs to the whole project: no
+    Decisions in force, Open questions, Handoff, modules or registries (the project's own state holds them, once for the
+    family). The size cap is `SUBPROJECT_STATE_MAX_CHARS`; the log tags are the core's and the pack's (the fold's family
+    log lines are the parent's, so a child's own log stays empty); the status values, close statuses and notes folder
+    are the pack's. Raises TemplateError as `compose_template`."""
+    sections = [*core_before_pack(pack, with_due=pack.has_due), *pack.sections,
+                StateSection(NEXT_STEP_HEADING, SectionClass.REGENERATED, max_lines=NEXT_STEP_MAX_LINES)]
+    tags = list(dict.fromkeys((*CORE_LOG_TAGS, *pack.log_tags)))
+    mapping: Dict[str, Any] = {
+        "name": name,
+        "type": pack.project_type.value,
+        "status_values": list(pack.status_values),
+        "state": {"max_chars": SUBPROJECT_STATE_MAX_CHARS, "sections": [section_mapping(s) for s in sections]},
+        "log": {"tags": tags, "line_format": LOG_LINE_FORMAT},
+        "ledgers": [],
+    }
+    if pack.close_statuses:
+        mapping["close_statuses"] = list(pack.close_statuses)
+    if pack.notes_folder is not None:
+        mapping["notes_folder"] = pack.notes_folder
     return parse_project_template(mapping)
 
 

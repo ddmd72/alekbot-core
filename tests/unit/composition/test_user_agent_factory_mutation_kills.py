@@ -162,7 +162,7 @@ def _build_projects_agent(config):
 
     profile = Mock()
     profile.config = config
-    fake = SimpleNamespace(context_builder=Mock(), project_management=Mock())
+    fake = SimpleNamespace(context_builder=Mock(), project_management=Mock(), project_structure=None)
     ctx = _UserContext(user_profile=profile, prompt_builder=Mock(), model_settings=resolved(config))
     return UserAgentFactory._build_projects(fake, "u1", ctx)
 

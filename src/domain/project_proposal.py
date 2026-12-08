@@ -31,7 +31,9 @@ Public interface:
     ModulePayload, ModelPayload, UnbindPayload   the payloads of `attach`/`detach`, `model` and `unbind`
     ArchivePayload                        the payload of `archive` (the owner's close of a project)
     RenamePayload                         the payload of `rename` (the project's title, aliases and description)
-    ModePayload                           the payload of `mode` (a mode appended to the project's history)
+    ModePayload                           the payload of `mode` (a mode appended to the project's or a child's history)
+    OpenSpec, CloseSpec, MoveSpec, StaySpec   one child opened, one closed, one item moved, one item that stays
+    StructurePayload                      the payload of `subproject`, `restructure` and `close_subproject`
     NewProject                            what the save of a `create` draft hands `$project`'s creation
     SMART_PROVIDERS_FROM                  the agent type whose allowed providers a project may run on
     new_project_problem(...) -> str?      the shape refusal of a new-project proposal, or None
@@ -56,6 +58,7 @@ from .project import AttachedModule, ProjectExecutionSetting, is_valid_slug
 from .project_command import RESERVED_WORDS
 from .project_cost_table import SMART_AGENT_TYPE, SMART_TIERS
 from .project_owner_text import BRIEF_MAX_CHARS, REASON_MAX_CHARS
+from .subproject import SubprojectSummary
 from .setting_registry import THINKING_EFFORTS
 from .user import PerformanceTier, lift_to_floor
 
@@ -162,13 +165,15 @@ class ModelPayload(BaseModel):
 
 
 class ModePayload(BaseModel):
-    """What a `mode` draft writes: the mode appended to the project's history, the mode the proposal read (`previous`:
-    the save is refused when it changed meanwhile), the project's channel and the place."""
+    """What a `mode` draft writes: the mode appended to the project's history (or to the child's named by
+    `subproject`), the mode the proposal read (`previous`: the save is refused when it changed meanwhile), the
+    project's channel and the place."""
     model_config = ConfigDict(extra="forbid")
     mode: str
     previous: Optional[str] = None
     channel_id: str
     origin: str
+    subproject: Optional[str] = None
 
 
 class UnbindPayload(BaseModel):
@@ -186,6 +191,10 @@ class ArchivePayload(BaseModel):
     outcome: str
     channel_id: Optional[str] = None
     origin: str
+    # The close of each child open at the proposal, each with its own summary (one press closes the family), and the
+    # digest of the children list the proposal read (None: a project without children, or a draft from before them).
+    subproject_closes: List[CloseSpec] = []
+    children_digest: Optional[str] = None
 
 
 class RenamePayload(BaseModel):
@@ -203,6 +212,69 @@ class RenamePayload(BaseModel):
     previous_description: Optional[str] = None
     channel_id: Optional[str] = None
     origin: str
+    subproject: Optional[str] = None    # the child renamed (None: the project itself)
+
+
+class OpenSpec(BaseModel):
+    """One child a structure proposal opens: its id (the next free one at the proposal), title, aliases, purpose
+    (`description`, one line), type, mode and why, the body of its Brief, and the closed child it replaces (a type
+    change)."""
+    model_config = ConfigDict(extra="forbid")
+    id: str
+    title: str
+    aliases: List[str]
+    description: str
+    template: str
+    mode: Optional[str]
+    mode_reason: Optional[str]
+    brief: str
+    replaces: Optional[str]
+
+
+class CloseSpec(BaseModel):
+    """One child a proposal closes: its id, the outcome and the summary the owner's press writes."""
+    model_config = ConfigDict(extra="forbid")
+    id: str
+    outcome: str
+    summary: SubprojectSummary
+
+
+class MoveSpec(BaseModel):
+    """One item a proposal moves between contours (`""` the parent, or a child id; the target may be an `OpenSpec.id`):
+    the item's id, where it leaves and lands, the section heading it lands under, and the item line as read at the
+    proposal (shown to the owner). The press records the move; the next fold moves the item and decides there the id
+    it takes (`subproject_moves.apply_structure`)."""
+    model_config = ConfigDict(extra="forbid")
+    item: str
+    source: str
+    target: str
+    target_heading: str
+    line: str
+
+
+class StaySpec(BaseModel):
+    """One item the proposal leaves where it is: its id, its contour, and code's words for why it has no home."""
+    model_config = ConfigDict(extra="forbid")
+    item: str
+    source: str
+    reason: str
+
+
+class StructurePayload(BaseModel):
+    """What a `subproject`, `restructure` or `close_subproject` draft writes: the children it opens and closes, the
+    items it moves and those that stay, the digest of the children list the proposal read (the save is refused when it
+    changed), the project's channel and the place."""
+    model_config = ConfigDict(extra="forbid")
+    opens: List[OpenSpec] = []
+    closes: List[CloseSpec] = []
+    moves: List[MoveSpec] = []
+    stays: List[StaySpec] = []
+    children_digest: str
+    channel_id: str
+    origin: str
+
+
+ArchivePayload.model_rebuild()   # `subproject_closes` names CloseSpec, defined after it
 
 
 @dataclass(frozen=True)

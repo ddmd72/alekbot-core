@@ -107,13 +107,16 @@ _PROJECT = r"^projects/[a-z0-9][a-z0-9-]*/"
 _FOLD_STATE = re.compile(_PROJECT + r"state\.md$")
 _FOLD_LOG = re.compile(_PROJECT + r"log\.md$")
 _FOLD_ARCHIVE = re.compile(_PROJECT + r"archive/.+$")   # the transcript archive (`project_archive.archive_paths`)
+# A subproject's state file and the list of closed subprojects (`subproject_fold.CLOSED_SUBPROJECTS_FILE`).
+_FOLD_SUBPROJECT = re.compile(_PROJECT + r"subprojects/[^/]+\.md$")
 
 
 def is_fold_owned_path(path: str) -> bool:
     """True for the files of a project the fold owns (PROJECT_CHANNELS_RFC §5.5): its `state.md` (rewritten from the
     session at every fold), its `log.md` (the fold appends the session's lines) and every file of its transcript archive
-    `archive/` (written once by the fold, the record of what was said). A model command never changes them; background
-    writes (the fold, the module attach) do."""
+    `archive/` (written once by the fold, the record of what was said), and every file of its `subprojects/` (a part's
+    state file, and the list of closed parts). A model command never changes them; background writes (the fold, the
+    module attach, the structure applier) do."""
     return _fold_owned_note(path) is not None
 
 
@@ -131,6 +134,10 @@ def _fold_owned_note(path: str) -> Optional[str]:
         return (f"{path} is in the project's transcript archive: the fold writes each part once, when turns leave the "
                 "session, and it stays the record of what was said, so nothing changes it afterwards. You can read "
                 "it with view")
+    if _FOLD_SUBPROJECT.fullmatch(path):
+        return (f"{path} is written by the project's fold: a part of the project keeps its state file here, rebuilt "
+                "from the sessions at each fold, and the list of closed parts is rendered from the project's record, "
+                "so a change made here would collide with the fold or be lost. You can read it with view")
     return None
 
 

@@ -220,6 +220,7 @@ class UserAgentFactory(AgentFactoryPort):
         self.project_texts = services.project_texts
         self.project_awaiting_answers = services.project_awaiting_answers
         self.project_management = services.project_management
+        self.project_structure = services.project_structure
         self.playbook_pilot = services.playbook_pilot   # the project pilot's shared engine; None: off
         self.embedding_service = services.embedding_service
         self.fact_search = fact_search
@@ -1158,6 +1159,7 @@ class UserAgentFactory(AgentFactoryPort):
             service=self.project_management,
             prompt_builder=ctx.prompt_builder,
             thinking=ctx.model_settings.agent_thinking(PROJECTS.agent_type),
+            structure=self.project_structure,
         )
 
     def _build_domain_researcher(self, user_id: str, ctx: _UserContext) -> DomainResearcherAgent:

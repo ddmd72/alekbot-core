@@ -52,6 +52,7 @@ class OwnerTextProposal:
     target: OwnerTextTarget
     text: str
     reason: str
+    subproject: Optional[str] = None    # a child's Brief (None: the project's own text)
 
 
 def proposal_problem(target: OwnerTextTarget, text: str, reason: str) -> Optional[str]:
@@ -108,8 +109,10 @@ def text_digest(text: str) -> str:
 class OwnerTextPayload(BaseModel):
     """What a draft of an owner text carries (`ProjectDraft.payload` of the `brief` and `rules` kinds): the whole new
     text, the base it was made against — the `rules.md` generation as a decimal string ("0": the file was absent) or the
-    Brief body's `text_digest` — and the heading of the project's owner-only section (`Brief`; `Standard` in an Area)."""
+    Brief body's `text_digest` — and the heading of the project's owner-only section (`Brief`; `Standard` in an Area).
+    `subproject` names the child whose Brief the draft replaces (its file, its Brief heading); None: the project's."""
     model_config = ConfigDict(extra="forbid")
     text: str
     base: str
     heading: str
+    subproject: Optional[str] = None

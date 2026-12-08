@@ -11,6 +11,11 @@ close of the project (`ProjectArchiving` what the store's close came to), `Names
 aliases came to, `ModeChange` what appending a mode came to, `modes` the append-only mode history (`ProjectModeEntry`, in `project_mode.py`; never rewritten), and `RequestFrame` the request of the last owner turn the fold resends. The large texts (the state
 snapshot, a pending fold's output, the frame) are stored apart from the record, so the record stays small.
 
+A project may have a family of subprojects (`domain.subproject`): its children are entries on this record
+(`subprojects`, each with one fold-owned state file), never projects of their own, so nothing that lists or runs
+projects meets a child; `structure` is the append-only list of the family's confirmed changes, one event each, logged
+by the folds past `ProjectSessionState.structure_logged`. Every other per-project resource serves the whole family.
+
 The project history has its own id, `project:{user_id}:{slug}` (`project_session_id`), carried in the turn context
 under `HISTORY_SESSION_ID_KEY`; `message.context["session_id"]` keeps naming the channel's own session (§5.2).
 """
@@ -24,9 +29,9 @@ from typing import Any, Dict, List, Optional, Sequence, Tuple, Union
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 from .llm import Message, MessagePart, NativeItems
-from .moment_vocabulary import MODES
-from .project_mode import ProjectModeEntry
+from .project_mode import ProjectModeEntry, modes_problem
 from .project_thread_note import thread_note_message
+from .subproject import StructureEvent, Subproject, children_problem
 from .user import PerformanceTier
 
 PROJECT_SESSION_PREFIX = "project:"
@@ -130,6 +135,8 @@ class ProjectSessionState(BaseModel):
     folded_at: Optional[datetime] = None
     # How many entries of `Project.modes` the folds have written a `[mode]` line for (set only by a cut).
     modes_logged: int = 0
+    # How many entries of `Project.structure` the folds have written a `[subproject]` line for (set only by a cut).
+    structure_logged: int = 0
 
     def current_seqs(self) -> List[int]:
         """The seqs of the current generation in order: the kept turns, then `active_from_seq` .. `next_seq - 1`."""
@@ -186,6 +193,10 @@ class PendingFold(BaseModel):
     awaiting_answers_shown: List[str] = Field(default_factory=list)
     # `len(Project.modes)` when the fold computed its lines (None: stored before modes; a re-apply writes no `[mode]` line).
     modes_through: Optional[int] = None
+    # `len(Project.structure)` when the fold computed its lines (None: stored before subprojects).
+    structure_through: Optional[int] = None
+    # The children the fold folded: child id -> folded as closing.
+    subprojects_folded: Dict[str, bool] = Field(default_factory=dict)
 
     def applied(self, path: str) -> bool:
         """True when the path's write landed or was skipped: a re-apply leaves it alone."""
@@ -333,16 +344,33 @@ class Project(BaseModel):
     # The mode history, oldest first, append-only: a change appends (`ProjectStorePort.append_mode`), nothing is ever
     # rewritten, and a mode change starts no generation. `[]`: a record made before modes (unmigrated).
     modes: List[ProjectModeEntry] = Field(default_factory=list)
+    # The family (`domain.subproject`): every child ever opened, closed ones included (ids are never reused), and the
+    # append-only list of the family's confirmed structure changes, one event each. `[]`: a project without children.
+    subprojects: List[Subproject] = Field(default_factory=list)
+    structure: List[StructureEvent] = Field(default_factory=list)
 
     @model_validator(mode="after")
     def _modes_fit_the_type(self) -> "Project":
-        for entry in self.modes:
-            if MODES[entry.mode].type.value != self.template:
-                raise ValueError(f"mode {entry.mode} is not a mode of a {self.template}")
-        generations = [entry.generation for entry in self.modes]
-        if generations != sorted(generations):
-            raise ValueError("the generations of the mode history never decrease")
+        problem = modes_problem(self.template, self.modes)
+        if problem is not None:
+            raise ValueError(problem)
         return self
+
+    @model_validator(mode="after")
+    def _children(self) -> "Project":
+        problem = children_problem(self.subprojects)
+        if problem is not None:
+            raise ValueError(problem)
+        return self
+
+    @property
+    def open_subprojects(self) -> List[Subproject]:
+        """The children not closed, in record order."""
+        return [child for child in self.subprojects if child.is_open]
+
+    def subproject(self, sid: str) -> Optional[Subproject]:
+        """The child with this id, open or closed, or None."""
+        return next((child for child in self.subprojects if child.id == sid), None)
 
     @property
     def mode(self) -> Optional[str]:
@@ -461,6 +489,8 @@ class ProjectSession(BaseModel):
     project: Project
     turns: List[ProjectTurn] = Field(default_factory=list)
     state_snapshot: str = ""
+    # Child id -> its state snapshot of the current generation (written by the cut).
+    subproject_snapshots: Dict[str, str] = Field(default_factory=dict)
 
 
 class SessionCut(BaseModel):
@@ -482,6 +512,13 @@ class SessionCut(BaseModel):
     folded_at: Optional[datetime] = None
     # The watermark `ProjectSessionState.modes_logged` becomes (None: unchanged).
     modes_logged: Optional[int] = None
+    # The watermark `ProjectSessionState.structure_logged` becomes (None: unchanged).
+    structure_logged: Optional[int] = None
+    # Child id -> its snapshot for the next generation (None: the cut leaves child snapshots alone — a caller from
+    # before subprojects).
+    subproject_snapshots: Optional[Dict[str, str]] = None
+    # The closed children whose closing this fold applied to their files: the cut sets their `SubprojectClose.folded`.
+    closed_folded: List[str] = Field(default_factory=list)
 
 
 class RequestFrame(BaseModel):
@@ -548,6 +585,14 @@ def prefix_key(frame: RequestFrame) -> str:
     content = json.dumps([frame.template_digest, frame.tools, frame.response_schema], ensure_ascii=False,
                          sort_keys=True)
     return json.dumps([json.loads(prefix_base_key(frame)), text_digest(content)], ensure_ascii=False)
+
+
+def children_digest(project: Project) -> str:
+    """The digest of the project's children list as a proposal read it: a structure change made against another list
+    is refused."""
+    blob = json.dumps([child.model_dump(mode="json") for child in project.subprojects], sort_keys=True,
+                      ensure_ascii=False)
+    return text_digest(blob)
 
 
 def message_instant(timestamp: float) -> datetime:

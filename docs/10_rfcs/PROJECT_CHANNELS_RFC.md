@@ -723,6 +723,10 @@ words). Optional in the parser because the token ships after the code. Map: `ENG
   the type position: `$project <slug> goal-shaping`, the parser unchanged (a mode value carries its type). `$project mode
   <value>` sets the mode of the bound project (the typed command is the owner's confirmation); `mode` joins the
   reserved words. The history is append-only on the record (`Project.modes`); a change starts no generation.
+- *Subprojects (2026-12-08, `decisions/project_subprojects.md`).* `$project mode Sn <value>` sets the mode of the
+  channel's project's subproject `Sn` (its id, any case), checked against the subproject's own type; `$project
+  subprojects` lists every subproject, open ones first, closed ones with their summaries; `subprojects` joins the
+  reserved words.
 - *Placement:* parsing is pure domain, the flows are `ProjectCommandService` (`src/services/`), the handler only
   dispatches and renders (it gets the service through `CommandServices.project_commands`, no new constructor argument).
 - *Not built:* `$project model` (Smart reads the record's setting on every turn and nothing applies a pending one at

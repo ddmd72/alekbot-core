@@ -27,7 +27,15 @@ from dataclasses import dataclass
 from dataclasses import field as dataclass_field
 from typing import FrozenSet, List, Mapping, Sequence, Tuple, Union
 
-from .project_composition import DUE_HEADING, ModuleAttachment, ModuleSpec, ParamValue, TypePack, compose_template
+from .project_composition import (
+    DUE_HEADING,
+    ModuleAttachment,
+    ModuleSpec,
+    ParamValue,
+    TypePack,
+    compose_child_template,
+    compose_template,
+)
 from .project_template import ProjectTemplate, ProjectType, TemplateError
 
 
@@ -79,12 +87,19 @@ class ProjectPackages:
         return package
 
     def compose(self, name: str, project_type: Union[ProjectType, str],
-                modules: Sequence[Tuple[str, Mapping[str, ParamValue]]] = ()) -> ProjectTemplate:
-        """The template of a project of that type with those modules attached, in order, each with its parameters;
-        TemplateError with the reason when a type or module is unknown or the composition is invalid."""
+                modules: Sequence[Tuple[str, Mapping[str, ParamValue]]] = (),
+                extra_log_tags: Sequence[str] = ()) -> ProjectTemplate:
+        """The template of a project of that type with those modules attached, in order, each with its parameters
+        (`extra_log_tags`: tags added to its log's, a family's child types'); TemplateError with the reason when a type
+        or module is unknown or the composition is invalid."""
         pack = self.type_package(project_type).pack
         attachments = [ModuleAttachment(self.module_package(module).spec, dict(params)) for module, params in modules]
-        return compose_template(name, pack, attachments)
+        return compose_template(name, pack, attachments, extra_log_tags=extra_log_tags)
+
+    def compose_child(self, name: str, project_type: Union[ProjectType, str]) -> ProjectTemplate:
+        """The template of a subproject's state file of that type (`compose_child_template`); TemplateError as
+        `compose`."""
+        return compose_child_template(name, self.type_package(project_type).pack)
 
     def registry_paths(self, project_type: Union[ProjectType, str],
                        modules: Sequence[Tuple[str, Mapping[str, ParamValue]]] = ()

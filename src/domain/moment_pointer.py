@@ -15,8 +15,15 @@ line of the body demoted to plain text, so no card opens a heading of the block'
 line never reaches here (the served tree drops it, `moment_playbook.bot_text`). Values put in a heading or a line are
 made single-line (`single_line`).
 
+Subprojects (SP6; owner, 2026-12-07). In a run of a project with open subprojects, a ranked card names the parts it
+was ranked for, by their plain titles (`part_name`, `names_phrase`): `### N of M · <path> · for <names>` at run start,
+`- N of M · When: … · <path> · for <names>` in a run. One card is one hint, whatever number of parts it names, and the
+block's heading is followed by `FOR_EACH` when some card names more than one part. A run without subprojects renders
+exactly as without this paragraph.
+
 Public interface:
     BLOCK_RULE, HEADING, RUN_START_ORDER, IN_RUN_ORDER, IN_RUN_WHAT, IN_RUN_WHAT_BARE, ARGUMENT_CHARS, RELEVANCE_LABEL
+    FOR_EACH                                          the line under the heading when a card names several parts
     RUN_START_INPUT_NOUNS, WORKER_RESULT_NOUN, EVENT_NOUN
     relevance_labels(chains) -> list[str]             `N of M` per chain, by its card's rank in its call
     single_line(text, limit=None) -> str              newlines and backticks out, cut with "…" past `limit`
@@ -24,17 +31,21 @@ Public interface:
     in_run_what(tool, argument) -> str                what the in-run block follows
     card_text(text) -> str                            a served card's text as a hint shows it
     card_when(text) -> str                            a served card's When line
-    full_card(path, text, relevance=None) -> str      a card with its text under its `###` heading
-    short_card(path, when, relevance=None) -> str     a card as one list line
-    ranked_short_cards(chains) -> tuple[str, ...]     an in-run call's cards, one line each, with relevance
-    hints_block(what, events, ranked, order) -> str   the block; the order line above the ranked cards; empty for none
+    part_name(contour, subproject_id) -> str          the plain-title name of a part: the project or a subproject
+    names_phrase(names) -> str                        `A`, `A and B`, `A, B and C`
+    card_parts(path, chains, part_names) -> list      the contour paths a card was ranked for, parent first
+    card_names(path, chains, part_names) -> str       their names as one phrase
+    full_card(path, text, relevance=None, names=None) -> str   a card with its text under its `###` heading
+    short_card(path, when, relevance=None, names=None) -> str  a card as one list line
+    ranked_short_cards(chains, part_names=None) -> tuple[str, ...]   an in-run call's cards, one line each
+    hints_block(what, events, ranked, order, for_each=False) -> str   the block; empty for none
 """
 from __future__ import annotations
 
 import re
-from typing import Optional, Sequence, Tuple
+from typing import Mapping, Optional, Sequence, Tuple
 
-from .moment_cut import Chain
+from .moment_cut import Chain, Contour, contour_kind
 from .playbook import WORKER_RESULT_RUN_ORIGIN
 from .run_inputs import InputShape
 
@@ -67,6 +78,11 @@ RUN_START_INPUT_NOUNS = {
 }
 # A run with no start piece: a worker's result delivered, or another event that started the run (its header).
 WORKER_RESULT_NOUN = "the worker's result that started this run"
+# Under the heading when some card names several parts (subprojects; [review: model text]): one hint, one instruction
+# per named part, each held against that part's own state, which for a subproject is its own file.
+FOR_EACH = ("A hint named for several parts (the project counts as one) applies to each, read against that part's "
+            "own state: the project's snapshot, or the subproject's own file (the `subprojects` comment says where); "
+            "one act may serve several.")
 EVENT_NOUN = "the event that started this run"
 
 _TITLE = "# "
@@ -126,22 +142,69 @@ def card_when(text: str) -> str:
     return first[len("When: "):] if first.startswith("When: ") else first
 
 
-def full_card(path: str, text: str, relevance: Optional[str] = None) -> str:
-    """One card under its `###` heading (`N of M · <path>`, or the path alone for an event card), then its text."""
+def part_name(contour: Contour, subproject_id: Optional[str]) -> str:
+    """The name a card gives a part, by its plain title (the contour's last path part), never by a code alone: `the
+    project Home at 12 Oak Street (area, standard)`; a subproject (`subproject_id` given) `the subproject Garden shed
+    [S1] (goal, dispatcher)`, its id following its title."""
+    title = contour.path[-1]
+    kind = contour_kind(contour)
+    if subproject_id is None:
+        return f"the project {title} ({kind})"
+    return f"the subproject {title} [{subproject_id}] ({kind})"
+
+
+def names_phrase(names: Sequence[str]) -> str:
+    """One name as is; two `A and B`; more `A, B and C`."""
+    if len(names) <= 1:
+        return "".join(names)
+    return f"{', '.join(names[:-1])} and {names[-1]}"
+
+
+def _for(names: Optional[str]) -> str:
+    return f" · for {single_line(names)}" if names else ""
+
+
+def full_card(path: str, text: str, relevance: Optional[str] = None, names: Optional[str] = None) -> str:
+    """One card under its `###` heading (`N of M · <path>`, or the path alone for an event card; ` · for <names>`
+    after it when the card names the parts it was ranked for), then its text."""
     head = f"### {relevance} · {single_line(path)}" if relevance is not None else f"### {single_line(path)}"
-    return f"{head}\n{card_text(text)}"
+    return f"{head}{_for(names)}\n{card_text(text)}"
 
 
-def short_card(path: str, when: str, relevance: Optional[str] = None) -> str:
-    """One card as one list line: its relevance (when ranked), its When line and its path."""
+def short_card(path: str, when: str, relevance: Optional[str] = None, names: Optional[str] = None) -> str:
+    """One card as one list line: its relevance (when ranked), its When line, its path and, when given, the parts it
+    was ranked for."""
     lead = f"{relevance} · " if relevance is not None else ""
-    return f"- {lead}When: {single_line(when)} · {single_line(path)}"
+    return f"- {lead}When: {single_line(when)} · {single_line(path)}{_for(names)}"
 
 
-def ranked_short_cards(chains: Sequence[Chain]) -> Tuple[str, ...]:
-    """One line per card of an in-run ranking call (chains of one card are one line), with its relevance."""
-    return tuple(dict.fromkeys(short_card(chain.moment.path, chain.moment.when, label)
-                               for chain, label in zip(chains, relevance_labels(chains))))
+def ranked_short_cards(chains: Sequence[Chain],
+                       part_names: Optional[Mapping[Tuple[str, ...], str]] = None) -> Tuple[str, ...]:
+    """One line per card of an in-run ranking call (chains of one card are one line), with its relevance; with
+    `part_names` (contour path -> `part_name`, in name order: a run with subprojects) each line ends with the parts the
+    card was ranked for in this call."""
+    labels = relevance_labels(chains)
+    lines: dict[str, str] = {}
+    for chain, label in zip(chains, labels):
+        path = chain.moment.path
+        if path in lines:
+            continue
+        names = card_names(path, chains, part_names) if part_names is not None else None
+        lines[path] = short_card(path, chain.moment.when, label, names)
+    return tuple(lines.values())
+
+
+def card_parts(path: str, chains: Sequence[Chain],
+               part_names: Mapping[Tuple[str, ...], str]) -> list[Tuple[str, ...]]:
+    """The contour paths the chains of card `path` were ranked for, in the order of `part_names` (parent first)."""
+    order = {p: i for i, p in enumerate(part_names)}
+    paths = {c.contour.path for c in chains if c.moment.path == path}
+    return sorted(paths, key=lambda p: order.get(p, len(order)))
+
+
+def card_names(path: str, chains: Sequence[Chain], part_names: Mapping[Tuple[str, ...], str]) -> str:
+    """The names of the parts card `path` was ranked for (`card_parts`), as one phrase."""
+    return names_phrase([part_names.get(p) or " → ".join(p) for p in card_parts(path, chains, part_names)])
 
 
 def _chunks(cards: Sequence[str]) -> list[str]:
@@ -155,12 +218,14 @@ def _chunks(cards: Sequence[str]) -> list[str]:
     return chunks
 
 
-def hints_block(what: str, events: Sequence[str], ranked: Sequence[str], order: Optional[str]) -> str:
-    """The block: the rule and the heading for `what`, the event cards, then the order line directly above the ranked
-    cards (only when there is a ranked card: event cards alone have no order to weigh), then the ranked cards; chunks
-    are separated by blank lines, consecutive one-line cards form one list. Empty when there is no card."""
+def hints_block(what: str, events: Sequence[str], ranked: Sequence[str], order: Optional[str],
+                for_each: bool = False) -> str:
+    """The block: the rule and the heading for `what` (followed by `FOR_EACH` when `for_each`: some card names several
+    parts), the event cards, then the order line directly above the ranked cards (only when there is a ranked card:
+    event cards alone have no order to weigh), then the ranked cards; chunks are separated by blank lines, consecutive
+    one-line cards form one list. Empty when there is no card."""
     if not events and not ranked:
         return ""
-    head = "\n".join([BLOCK_RULE, HEADING.format(what=single_line(what))])
+    head = "\n".join([BLOCK_RULE, HEADING.format(what=single_line(what)), *([FOR_EACH] if for_each else [])])
     order_line = [order] if order and ranked else []
     return "\n\n".join([head, *_chunks(events), *order_line, *_chunks(ranked)])

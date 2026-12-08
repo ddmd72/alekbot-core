@@ -11,7 +11,7 @@ mode can arrive as one word (`split_type_word`). A type that has modes requires 
 from __future__ import annotations
 
 from datetime import datetime
-from typing import Optional
+from typing import Optional, Sequence
 
 from pydantic import BaseModel, ConfigDict, field_validator
 
@@ -64,6 +64,18 @@ def mode_problem(project_type: str, mode: Optional[str]) -> Optional[str]:
         return f"{_a(project_type)} has no modes"
     if mode not in own:
         return f"{mode} is a mode of {_a(MODES[mode].type.value)}, not of {_a(project_type)}"
+    return None
+
+
+def modes_problem(project_type: str, modes: Sequence[ProjectModeEntry]) -> Optional[str]:
+    """The one-line refusal of a mode history for a type, or None: every entry is a mode of the type, and the
+    generations never decrease. A project's record and a subproject's entry both call it."""
+    for entry in modes:
+        if MODES[entry.mode].type.value != project_type:
+            return f"mode {entry.mode} is not a mode of a {project_type}"
+    generations = [entry.generation for entry in modes]
+    if generations != sorted(generations):
+        return "the generations of the mode history never decrease"
     return None
 
 

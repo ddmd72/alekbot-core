@@ -642,6 +642,7 @@ class SmartResponseAgent(BaseAgent):
                 pilot_trace = await pilot.begin(
                     user_id=prompt_user_id or "", slug=project.slug, project_type=project.project_type,
                     generation=project.generation, title=project.title, description=project.description, mode=project.mode,
+                    subprojects=project.subprojects,
                     run_origin=str(message.context.get("run_origin")
                                    or ("chat" if message.context.get("interactive_delivery") else "")),
                     owner_turn=bool(message.context.get("interactive_delivery")), context=message.context)

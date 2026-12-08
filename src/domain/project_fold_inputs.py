@@ -23,11 +23,12 @@ seqs, the log lines a re-applied computation adds).
 
 Public interface:
     project_file_path(slug, relative) -> str
-    next_free_ids(template, state_text, log_text, registry_texts) -> Dict[str, str]
+    next_free_ids(template, state_text, log_text, registry_texts, *, other_states=()) -> Dict[str, str]
     next_free_id(template, ledger, registry_text, log_text) -> str
     retired_ids_from_log(log_text, template) -> List[str]
-    render_template_block(template, next_ids) -> str
-    render_fold_rules(type_text, module_texts) -> str
+    render_template_block(template, next_ids, *, part=False) -> str
+    render_subprojects_block(children, texts, free_ids, slug, nonce, views) -> str
+    render_fold_rules(type_text, module_texts, child_type_texts=()) -> str
     render_session_block(slug, type_name, generation, fold_date, session_start, seqs) -> str
     render_registry_lines(template, slug, registry_texts, session_text, flagged, nonce) -> str
     render_pre_fold_views(views, defects, slug, nonce) -> str
@@ -52,6 +53,8 @@ from .project_archive import AUTHOR_ASSISTANT, AUTHOR_MEMBER, AUTHOR_OWNER, Arch
 from .project_awaiting_answers import AskEntry, entry_line
 from .project_checks import FoldViolation
 from .project_fold import ACCEPTED_PROPOSAL, BASIS_FIELD, DECISION_PREFIX, HUB_NOTE_FIELD, NOTE_BATCH_STAMP
+from .subproject import SUBPROJECT_ID, subproject_file_name, subproject_state_path
+from .subproject_fold import FoldChild
 from .project_template import (
     EMPTY_FIELD,
     FIELD_SEPARATOR,
@@ -70,6 +73,7 @@ from .project_template import (
     STATE_FILE,
     SectionClass,
     StateSection,
+    SUBPROJECT_TAG,
 )
 from .untrusted_text import wrap_untrusted
 
@@ -77,6 +81,7 @@ PROJECTS_FOLDER = "projects"
 _ALIASES_FIELD = "aliases"
 _ALIAS_SEPARATOR = "; "      # project_registry.ALIAS_SEPARATOR, the separator code writes when it merges aliases
 _INDENT = "    "
+_ITEM_WORD = re.compile(r"[A-Z]{1,3}\d+")
 _TURN_AUTHOR_SYSTEM = "system note"
 _ASSISTANT = "assistant"
 _OWNER = "owner"
@@ -95,12 +100,14 @@ def _numbers(prefix: str, lines: Sequence[str]) -> List[int]:
 
 
 def next_free_ids(template: ProjectTemplate, state_text: str, log_text: str,
-                  registry_texts: Mapping[str, str]) -> Dict[str, str]:
+                  registry_texts: Mapping[str, str], *, other_states: Sequence[str] = ()) -> Dict[str, str]:
     """The next free id of every prefix: one past the highest number of that prefix written anywhere it may still be
     named — for an item prefix any line of `state.md` and of `log.md` (retired lines included: a retired id is never
     reused); for a registry prefix its file and its `[quarantined]` log lines (a line code moved out keeps its id).
-    `registry_texts` maps a registry's relative path to its text."""
-    state_lines, log_lines = state_text.split("\n"), log_text.split("\n")
+    `registry_texts` maps a registry's relative path to its text. `other_states` are the state files of the project's
+    subprojects: item ids are one space per family, so their numbers count too."""
+    state_lines = [line for text in (state_text, *other_states) for line in text.split("\n")]
+    log_lines = log_text.split("\n")
     free: Dict[str, str] = {}
     for section in template.itemised_sections():
         prefix = section.id_prefix or ""
@@ -125,12 +132,18 @@ def _quarantined_from(line: str, template: ProjectTemplate, path: str) -> bool:
 
 def retired_ids_from_log(log_text: str, template: ProjectTemplate) -> List[str]:
     """The ids `[retired]` log lines name (the first word of the line's text), in order: an `add` may never reuse one.
-    Only lines in the template's log format count; a session heading never is one."""
+    A `[subproject]` line whose first word is an item id and not a subproject id counts too: it is the line of a moved
+    item, and the id it left is never given to a new item. Only lines in the template's log format count; a session
+    heading never is one."""
     ids: List[str] = []
     for line in log_text.split("\n"):
         parsed = template.log_line_format.match(line)
-        if parsed is not None and parsed[1] == RETIRED_TAG and parsed[2].split():
-            ids.append(parsed[2].split()[0])
+        if parsed is None or not parsed[2].split():
+            continue
+        first = parsed[2].split()[0]
+        if parsed[1] == RETIRED_TAG or (parsed[1] == SUBPROJECT_TAG and _ITEM_WORD.fullmatch(first)
+                                        and SUBPROJECT_ID.fullmatch(first) is None):
+            ids.append(first)
     return ids
 
 
@@ -208,8 +221,12 @@ def _notes_noun(template: ProjectTemplate) -> str:
     return hub.fields[0].name if hub is not None else "topic"
 
 
-def render_template_block(template: ProjectTemplate, next_ids: Mapping[str, str]) -> str:
-    """The `template` body: the composed template as labelled data, each field with its written form."""
+def render_template_block(template: ProjectTemplate, next_ids: Mapping[str, str], *, part: bool = False,
+                          file_name: str = STATE_FILE) -> str:
+    """The `template` body: the composed template as labelled data, each field with its written form. `part` is the
+    template of a subproject's state file: it has no log of its own (the project's part holds the family's log lines),
+    so the log lines are left out. `file_name` is the name of the state file the template describes (a subproject's
+    own, `s1.md`)."""
     lines: List[str] = []
     if template.project_type is not None:
         lines.append(f"type: {template.project_type.value}")
@@ -217,13 +234,14 @@ def render_template_block(template: ProjectTemplate, next_ids: Mapping[str, str]
         lines.append(f"status values: {', '.join(template.status_values)}")
     lines.append(f"fields of an item or record line follow its id, each led by '{FIELD_SEPARATOR}' (a space, a middle "
                  "dot, a space)")
-    lines.append(f"state.md: at most {template.state_max_chars} characters; its sections, in this order:")
+    lines.append(f"{file_name}: at most {template.state_max_chars} characters; its sections, in this order:")
     for section in template.sections:
         lines += _section_lines(section)
     tags = [t for t in template.log_tags if t != RETIRED_TAG]
-    lines.append(f"log.md line format: {template.log_line_format.template}")
-    lines.append(f"log tags: {', '.join(tags)} ({RETIRED_TAG} and {QUARANTINED_TAG} lines are written by code, and so "
-                 f"are {MODE_TAG} lines, one for each mode change the owner confirmed)")
+    if not part:
+        lines.append(f"log.md line format: {template.log_line_format.template}")
+        lines.append(f"log tags: {', '.join(tags)} ({RETIRED_TAG} and {QUARANTINED_TAG} lines are written by code, and "
+                     f"so are {MODE_TAG} lines, one for each mode change the owner confirmed)")
     if template.registries():
         lines.append("registries:")
         for ledger in template.registries():
@@ -238,9 +256,11 @@ def render_template_block(template: ProjectTemplate, next_ids: Mapping[str, str]
     return "\n".join(lines)
 
 
-def render_fold_rules(type_text: str, module_texts: Sequence[Tuple[str, str]]) -> str:
-    """The `fold_rules` body: the type's text, then each module's text once per module name in attach order; empty
-    texts dropped."""
+def render_fold_rules(type_text: str, module_texts: Sequence[Tuple[str, str]],
+                      child_type_texts: Sequence[Tuple[str, str]] = ()) -> str:
+    """The `fold_rules` body: the type's text, then each module's text once per module name in attach order, then the
+    `FOLD.md` of each distinct child type (`child_type_texts`: type name and text; the caller leaves out the project's
+    own type, whose text already holds) under the heading `For subprojects of type <type>:`; empty texts dropped."""
     parts = [type_text.strip()] if type_text.strip() else []
     seen: Set[str] = set()
     for name, text in module_texts:
@@ -249,7 +269,50 @@ def render_fold_rules(type_text: str, module_texts: Sequence[Tuple[str, str]]) -
         seen.add(name)
         if text.strip():
             parts.append(text.strip())
+    seen_types: Set[str] = set()
+    for type_name, text in child_type_texts:
+        if type_name in seen_types:
+            continue
+        seen_types.add(type_name)
+        if text.strip():
+            parts.append(f"For subprojects of type {type_name}:\n{text.strip()}")
     return "\n\n".join(parts)
+
+
+def _child_header(child: FoldChild) -> str:
+    sub = child.subproject
+    kind = f"{sub.template}, {sub.mode}" if sub.mode else sub.template
+    header = f"{sub.id} · {sub.title} · {kind} · {sub.description}"
+    return f"{header} · closing as {child.closing}" if child.closing is not None else header
+
+
+def render_subprojects_block(children: Sequence[FoldChild], texts: Mapping[str, str], free_ids: Mapping[str, str],
+                             slug: str, nonce: str,
+                             views: Mapping[str, Tuple[Mapping[str, str], Sequence[FoldViolation]]]) -> str:
+    """The `subprojects` body: per child in id order, a header line (`<id> · <title> · <type>, <mode> · <purpose>`, and
+    `closing as <outcome>` when it is folded as closing), its template as a part of the fold (`render_template_block`
+    with the family's free ids, for the prefixes it has), its live state file in the untrusted wrapper, and its views
+    before the fold with the defects found now (`views`: per child id, the code views and the defects). Always the live
+    text, never a snapshot: the prefix may hold none of a child opened in this generation. A child with no text yet is
+    shown as having none. Empty without children."""
+    blocks: List[str] = []
+    for child in sorted(children, key=lambda c: int(c.subproject.id[1:])):
+        sid = child.subproject.id
+        prefixes = {s.id_prefix for s in child.template.itemised_sections()}
+        own_free = {prefix: text for prefix, text in free_ids.items() if prefix in prefixes}
+        path = subproject_state_path(slug, sid)
+        parts = [_child_header(child), render_template_block(child.template, own_free, part=True,
+                                                             file_name=subproject_file_name(sid))]
+        live = texts.get(sid, "")
+        parts.append(wrap_untrusted(live.strip() if live.strip() else "(no text yet)", nonce=nonce, store="workspace",
+                                    ref=f"workspace:{path}", label=subproject_file_name(sid)))
+        child_views, defects = views.get(sid, ({}, ()))
+        shown = render_pre_fold_views(child_views, defects, slug, nonce,
+                                      passport=passport_heading(child.template), relative=path.split("/", 2)[2])
+        if shown:
+            parts.append(shown)
+        blocks.append("\n".join(parts))
+    return "\n\n".join(blocks)
 
 
 def render_session_block(slug: str, type_name: str, generation: int, fold_date: date, session_start: date,
@@ -305,7 +368,7 @@ def render_registry_lines(template: ProjectTemplate, slug: str, registry_texts: 
 
 
 def render_pre_fold_views(views: Mapping[str, str], defects: Sequence[FoldViolation], slug: str, nonce: str,
-                          passport: str = "") -> str:
+                          passport: str = "", relative: str = "state.md") -> str:
     """The `views` body: each code view as it stands before the fold (heading, then its text), the Passport left out
     (`passport` names its heading), then `defects found now:` with one `- <check>: <detail>` line per defect. In the
     untrusted wrapper (the views quote registry text). Empty when there is nothing to show."""
@@ -315,7 +378,7 @@ def render_pre_fold_views(views: Mapping[str, str], defects: Sequence[FoldViolat
     if not parts:
         return ""
     return wrap_untrusted("\n\n".join(parts), nonce=nonce, store="workspace",
-                          ref=f"workspace:{project_file_path(slug, 'state.md')}", label="views")
+                          ref=f"workspace:{project_file_path(slug, relative)}", label="views")
 
 
 def render_rules_block(rules_text: str, slug: str, nonce: str) -> str:
