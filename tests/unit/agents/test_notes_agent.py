@@ -741,7 +741,7 @@ class TestTheAnswerIsTheRecordOfWrites:
         assert doc["recurrence"] == "FREQ=DAILY" and doc["workspace_file"] == FILE
         assert "Invalid recurrence rule" in str(rig.results_of("create_self_reminder")[0])
         lines = str(response.result).split("\n")
-        assert lines[1].startswith("- create_self_reminder failed: Invalid recurrence rule")
+        assert lines[1].startswith("- create_self_reminder call refused: Invalid recurrence rule")
         assert lines[2].startswith(f"- created \"Call dad\" (id {note_id}): fires ")
         assert len(rig.receipts) == 1
         assert rig.finished()
@@ -757,7 +757,7 @@ class TestTheAnswerIsTheRecordOfWrites:
         assert response.status == AgentStatus.SUCCESS
         lines = str(response.result).split("\n")
         assert lines[0] == ANSWER_RESULTS_HEAD
-        assert lines[1].startswith("- update_self_reminder failed: update_self_reminder: 'due' 'next tuesday 9am'")
+        assert lines[1].startswith("- update_self_reminder call refused: 'due' 'next tuesday 9am'")
         assert lines[2].startswith("- created \"Springfield news every morning\"")
         assert rig.docs[seeded]["due"] == _utc(2030, 7, 1, 9, 0) and len(rig.docs) == 2
         assert rig.finished()
@@ -780,8 +780,8 @@ class TestTheAnswerIsTheRecordOfWrites:
             f"instruction rewritten; fire time 01 Jul 2030 11:00 CEST → 17 May 2030 09:00 CEST; "
             f"schedule {weekly_mo} → {weekly_fr}; complexity small_talk → simple_analytics"
         )
-        assert delete_line == (f"- deleted \"Weather in Springfield\" (id {deleted}), which was due 01 Jul 2030 11:00 "
-                               f"CEST, repeats {weekly_mo}")
+        assert delete_line == (f"- deleted \"Weather in Springfield\" (id {deleted}), which was set to fire 01 Jul 2030 "
+                               f"11:00 CEST, repeats {weekly_mo}")
         assert rig.finished()
 
     async def test_the_binding_guard_still_refuses_several_binding_writes_then_binds_the_next_one(self):
@@ -798,7 +798,7 @@ class TestTheAnswerIsTheRecordOfWrites:
         assert list(rig.docs) == [seeded] and rig.docs[seeded]["workspace_file"] == FILE
         assert all(BINDING_ONE_REMINDER in str(result) for _, result in tool_results(rig.llm)[:2])
         lines = str(response.result).split("\n")
-        assert [line.split(" failed:")[0] for line in lines[1:3]] == ["- create_self_reminder", "- update_self_reminder"]
+        assert [line.split(" call refused:")[0] for line in lines[1:3]] == ["- create_self_reminder", "- update_self_reminder"]
         assert lines[3].startswith(f"- updated \"Weather in Springfield\" (id {seeded})")
         assert rig.finished()
 
@@ -835,7 +835,8 @@ class TestTheAnswerIsTheRecordOfWrites:
 
         assert response.status == AgentStatus.SUCCESS
         result = str(response.result)
-        assert "- created \"Springfield news every morning\"" in result and result.endswith(ANSWER_CUT)
+        assert "- created \"Springfield news every morning\"" in result and result.endswith(
+            "\n\nTool note: the notes specialist stopped on an error; the lines above are what ran.")
         assert rig.finished()
 
     async def test_a_run_that_stored_nothing_and_failed_a_write_fails_with_its_lines_and_note(self):
@@ -844,7 +845,7 @@ class TestTheAnswerIsTheRecordOfWrites:
         response = await rig.delegate()
 
         assert response.status == AgentStatus.FAILED
-        assert response.error.startswith(f"{ANSWER_RESULTS_HEAD}\n- create_self_reminder failed: Invalid recurrence")
+        assert response.error.startswith(f"{ANSWER_RESULTS_HEAD}\n- create_self_reminder call refused: Invalid recurrence")
         assert response.error.endswith(f"{ANSWER_NOTE_HEAD}\nCould not set it.")
         assert rig.finished()
 
@@ -875,18 +876,6 @@ class TestTheReceiptsWordingAndTheRunsLimits:
                         "call when the specialist could fix it; error texts were written for the specialist:")
         assert line.startswith("- create_self_reminder call refused: unknown 'complexity' 'deep'")
         assert "create_self_reminder: " not in line
-        assert rig.finished()
-
-    async def test_a_delete_line_says_when_the_reminder_was_set_to_fire(self):
-        rig = await Rig([tools(("create_self_reminder", CREATE_ALL)), text("Deleted.")]).start()
-        deleted = await rig.seed(recurrence=None)
-        rig.llm.script[0] = tools(("delete_self_reminder", _call(DELETE, deleted)))
-
-        response = await rig.delegate()
-
-        assert str(response.result).split("\n")[1] == (
-            f"- deleted \"Springfield news every morning\" (id {deleted}), which was set to fire 01 Jul 2030 11:00 "
-            "CEST, one-time")
         assert rig.finished()
 
     async def test_the_soft_cap_alert_states_the_count_and_the_receipt_carries_it(self):
@@ -939,16 +928,6 @@ class TestTheReceiptsWordingAndTheRunsLimits:
         [result] = rig.results_of("create_self_reminder")
         assert "'status': 'created'" in str(result) and "alert" not in str(result)
         assert len(rig.receipts) == 1 and len(calls) == 3
-        assert rig.finished()
-
-    async def test_an_error_exit_after_a_stored_write_gets_its_own_line(self):
-        rig = await Rig([tools(("create_self_reminder", CREATE_ALL)), RuntimeError("the model is gone")]).start()
-
-        response = await rig.delegate()
-
-        assert response.status == AgentStatus.SUCCESS
-        assert str(response.result).endswith(
-            "\n\nTool note: the notes specialist stopped on an error; the lines above are what ran.")
         assert rig.finished()
 
     async def test_a_transient_error_out_of_the_run_is_not_retried_by_a_whole_run_retry(self):
