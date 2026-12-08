@@ -432,3 +432,27 @@ async def test_a_named_caller_labels_its_row_and_its_span(spans):
     row = store.record_turn.call_args.kwargs
     assert (row["agent_id"], row["agent_type"]) == ("memory_search_ranker", "memory_search_ranker")
     assert spans[0].attributes["llm.agent_type"] == "memory_search_ranker"
+
+
+
+async def test_a_named_log_label_prefixes_every_line_of_its_instance(caplog):
+    labelled = GeminiDecisionRankerAdapter("test-key", client=_client(error=httpx.ConnectError("boom")),
+                                           log_label="MemoryRanker")
+    with caplog.at_level(logging.WARNING), ledger_scope("acc-1"):
+        await labelled.warm()
+        with pytest.raises(RankingUnavailable):
+            await labelled.rank("user-1", "acc-1", _request())
+        await GeminiDecisionRankerAdapter("test-key", client=_client(_response(_ANSWERS, tokens=None)),
+                                          log_label="MemoryRanker").rank("user-1", "acc-1", _request())
+    # the warm-up's failure, the call's failure and the answer without usage: three lines, all under the label
+    lines = [r.getMessage() for r in caplog.records if r.levelno == logging.WARNING]
+    assert [line.split("] ", 1)[1][:24] for line in lines] == [
+        "warm-up call failed (cha", "decisions call failed fo", "response carried no usag"]
+    assert all(line.startswith("[MemoryRanker] ") for line in lines)
+
+
+async def test_without_a_log_label_the_lines_keep_the_chain_rankers_prefix(caplog):
+    with caplog.at_level(logging.WARNING):
+        await _adapter(_client(error=httpx.ConnectError("boom"))).warm()
+    (line,) = [r.getMessage() for r in caplog.records if r.levelno == logging.WARNING]
+    assert line.startswith("[ChainRanker] warm-up call failed")

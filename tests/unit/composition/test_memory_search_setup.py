@@ -47,6 +47,23 @@ def test_with_a_gemini_key_the_search_is_ranked_by_one_labelled_decisions_client
     assert (bundle.ranker._agent, bundle.ranker._store) == ("memory_search_ranker", container.prompt_content_store)
 
 
+async def test_the_memory_search_ranker_logs_under_its_own_label(monkeypatch, caplog):
+    import logging
+    from google.genai._gaos.google_genai import AsyncGeminiNextGenDecisions
+
+    async def refused(self, *args, **kwargs):
+        raise ConnectionError("offline")
+
+    monkeypatch.setattr(AsyncGeminiNextGenDecisions, "create", refused)
+    monkeypatch.setenv("APP_ENV", "test")
+    container = SimpleNamespace(repository=object(), embedding_service=object(), prompt_content_store=object())
+    bundle = build_memory_search(EvalDb(), EnvironmentConfig(), container=container, gemini_api_key="test-key")
+    with caplog.at_level(logging.WARNING):
+        await bundle.ranker.warm()
+    (line,) = [r.getMessage() for r in caplog.records if "warm-up" in r.getMessage()]
+    assert line.startswith("[MemoryRanker] warm-up call failed (memory_search_ranker)")
+
+
 def test_without_a_gemini_key_there_is_no_ranker_and_one_warning(monkeypatch, caplog):
     import logging
     monkeypatch.setenv("APP_ENV", "test")

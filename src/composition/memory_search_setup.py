@@ -18,6 +18,8 @@ from .fact_search_setup import build_fact_search_service
 
 # The memory search ranking's name on its `prompt_content` rows and `llm.call` spans.
 SEARCH_RANKER_AGENT = "memory_search_ranker"
+# The prefix of this ranker's log lines; alert policy 7's first reaction reads them (docs/07_deployment/ALERTING.md).
+SEARCH_RANKER_LOG_LABEL = "MemoryRanker"
 
 
 @dataclass(frozen=True)
@@ -37,7 +39,7 @@ def build_memory_search(db_client: Any, env_config: EnvironmentConfig, *, contai
     ranker: Optional[RankerPort] = None
     if gemini_api_key:
         ranker = GeminiDecisionRankerAdapter(gemini_api_key, prompt_content_store=container.prompt_content_store,
-                                             agent_type=SEARCH_RANKER_AGENT)
+                                             agent_type=SEARCH_RANKER_AGENT, log_label=SEARCH_RANKER_LOG_LABEL)
     else:
         logger.warning("[FactSearch] no GEMINI_API_KEY: memory searches are not ranked for their moment")
     return MemorySearch(
