@@ -342,10 +342,23 @@ runner is `ProjectFoldTask`; its module docstring is the authoritative flow. In 
    (`tests/unit/agents/test_project_fold_cache_wire.py`).
 4. `apply_fold` merges and checks (`dropped_headings`: every module section heading the composed template no longer
    holds, `ProjectPackages.module_headings`, so a detached module's sections leave `state.md` here and their ids are
-   not counted as vanished). The heavy call runs once per delivery: an answer that fails a check, or is no fold
-   object (a tool call included: `MAX_PARSE_RETRIES` is 0), stores nothing and answers `failed` (200), never asked for
-   again in this delivery or another, since either would pay the whole session's input again; only a provider error or
-   a timeout asks Cloud Tasks for another delivery (503). So code writes every strict line (`render_items`, before the
+   not counted as vanished). The heavy call is asked again only from the cache
+   (`decisions/project_fold_cached_retry.md`). The task hands the agent the same check (`check`: `apply_fold` over the
+   inputs it read, the close's outcome applied) through `run_fold`, so one judge sees every answer: a tool call, an
+   empty answer, a fold object that does not parse, or one with violations. A rejected answer is asked for again in
+   the same request, up to `MAX_PARSE_RETRIES` (2) times: the first request's messages unchanged, then the rejected
+   fold text as a model message (none for a tool call or an empty answer) and a keyed correction
+   (`render_fold_correction`: what happened, the problems in the untrusted wrapper, the whole fold object asked for
+   again), both request-local, so Claude's breakpoints stay on the owner messages the first call read
+   (`tests/unit/agents/test_project_fold_cached_retry_wire.py`). The gate is measured on the first call: no retry when
+   it was re-served by the fallback provider (`rotation`), reported no usage or input (`no_usage`), or read less than
+   80% of its input from cache (`PROJECT_FOLD.retry_min_cached_share`, `cache_miss`); every retry also needs the
+   agent's budget (`timeout_ms` from the start of the fold) to hold one `call_timeout_s` (`no_time`). A refusal or
+   exhausted retries fail the call `fold_invalid_output` (the detail: the reason, the first call's cached share, the
+   provider and model, the faults by code); the task answers `failed` (200) and posts one ops alert (`alert_sink`,
+   best effort), as it does when its own check after the call refuses the answer. A redelivery never re-makes the
+   call for what an answer said; only a provider error or a timeout asks Cloud Tasks for another delivery (503). So
+   code writes every strict line (`render_items`, before the
    merge): an item given as `fields` gets its line in the template's field order (`-` for an empty one), a decision's
    `basis` given as `{turn, quote}` becomes the owner's own words from that turn (`project_quote_span.closest_span`,
    below; the quote is only a pointer, so a quote across the owner's line breaks parses with its whitespace collapsed,
