@@ -816,6 +816,10 @@ class FirestoreFactRepository(FactRepository):
     async def get_fact_vectors(
         self, account_id: str, fact_ids: Sequence[str], field: str = "vector"
     ) -> Dict[str, List[float]]:
+        """The loop turns after every document. The client decodes each document's vector in pure Python (~5 ms for
+        768 floats) before the stream hands it over, and a buffered stream hands the next one over without suspending:
+        without the yield, a chunk of a large account's vectors holds the event loop for seconds, and every coroutine of
+        the turn waits (a ranker call of 0.3 s measured 9.7 s beside a search warm load)."""
         if field not in _NEAREST_VECTOR_FIELDS:
             raise ValueError(f"get_fact_vectors reads {', '.join(_NEAREST_VECTOR_FIELDS)}, not {field!r}")
         out: Dict[str, List[float]] = {}
@@ -826,6 +830,7 @@ class FirestoreFactRepository(FactRepository):
                 data = snap.to_dict() if snap.exists else None
                 if data and data.get("account_id") == account_id and data.get(field) is not None:
                     out[snap.id] = list(data[field])
+                await asyncio.sleep(0)
         return out
 
     async def write_fact_profile(

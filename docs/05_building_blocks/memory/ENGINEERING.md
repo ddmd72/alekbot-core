@@ -810,7 +810,9 @@ directive, a principle or a `mindset` fact; principles are pinned but are not di
 Readers use the scored fact search (`src/services/fact_search_service.py::FactSearchService.search_phrases`,
 `docs/10_rfcs/FACT_PROFILE_RFC.md` §5.3): per-phrase candidate lists, a linear score, fusion over up to four phrases, a
 cut. How it ranks: it embeds the queries' subject, kinds and message in one batch and reads the account's cached snapshot
-(`src/domain/fact_search_snapshot.py`, valid while the baseline document keeps its `refreshed_at`); candidate lists come
+(`src/domain/fact_search_snapshot.py`, valid while the baseline document keeps its `refreshed_at`; building it reads
+every fact's text and label vectors, which the Firestore client decodes in pure Python, so
+`FirestoreFactRepository.get_fact_vectors` yields to the event loop after every document); candidate lists come
 from the kNN and from set membership over profile keys (labels, domain, time, kinds, places, people, home); one linear
 score with fitted weights (`src/domain/fact_search_rank.py`) orders them; a near-duplicate pass and a cut follow; several
 phrases are fused by `fuse_phrases` with priority weights and a bonus for a fact several phrases found
