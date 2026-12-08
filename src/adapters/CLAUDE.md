@@ -87,7 +87,8 @@ mocks cannot detect translation regressions) + contract validators in
   reads through the same bytes. OpenAIAdapter lifts the anchor part whole into the developer item, sends the own words
   as one `user` item with `prompt_cache_breakpoint: {"mode": "explicit"}` on its last text block and the other
   turn-local parts as a separate `user` item, and puts a breakpoint on the previous user text item too (OpenAI looks a
-  cached prefix up only at the request's own breakpoints); every user item of such a request has list content.
+  cached prefix up only at the request's own breakpoints); every user item of such a request has list content. On a
+  6.2+ model the leading system item adds the third breakpoint (the GPT-6.2+ bullet below).
   Breakpoints only with caching on and a model of `_DEPRECATED_RETENTION_PREFIXES`. Grok lifts the anchor part whole and
   keeps the notes as trailing parts; Gemini renders them in order. A request with no mark is laid out as before.
 - **Request-local messages (the project fold only, `Message.request_local`).** A message no later request re-sends
@@ -104,9 +105,21 @@ mocks cannot detect translation regressions) + contract validators in
   lifetime less `PING_LEAD_S` (`domain/project_cache_schedule.py`), which reads the lifetime back from it to time the
   ping chain and the idle fold: a new interval must keep that form.
 - **GPT-6.2+ puts top-level `instructions` after `input`**, beyond every cache breakpoint, billed uncached on every
-  request (OpenAI prompt-caching guide). OpenAIAdapter sends the system prompt as `instructions`: before a 6.2+ model
-  enters `MODEL_TIERS`, the system prompt must move to a leading `developer` item with an explicit breakpoint on its
-  static part, or every Smart request pays its whole system prompt uncached.
+  request (OpenAI prompt-caching guide; probed 2026-12-08 on gpt-6.2-sol and gpt-6.2-astra). On a model of
+  `_INSTRUCTIONS_AFTER_INPUT_PREFIXES` (gpt-6.2-sol, the PERFORMANCE model) OpenAIAdapter sends no `instructions`: the
+  system prompt is the first `input` item, a `developer` item whose static part (before `PROMPT_CACHE_BOUNDARY`) is one
+  `input_text` block with `prompt_cache_breakpoint` (caching on) and whose dynamic part is a second block; the anchor
+  item and "Respond in JSON." follow it. The breakpoint lets the next turn read the static part although the dynamic
+  part changed. A project turn then carries three explicit breakpoints (static prompt, previous user, own words), the
+  most a request takes next to the implicit one. Every other model keeps `instructions` and today's bytes
+  (`tests/unit/adapters/openai_pre_6_2_layout_payloads.json` pins them). A new model with the rule joins the tuple
+  (gpt-6.2-astra follows it and is in no tier). Moving the prompt would help the 6.1 Sol too (its turn 2 read nothing
+  in the probe: the dynamic part sits inside `instructions`), left as it is by owner decision.
+- **Project tier floor** (`ProviderCapabilities.project_tier_floor`). OpenAIAdapter declares PERFORMANCE: its ECO,
+  BALANCED and TIER2/3 serve Luna, which the owner ruled out for project work (2026-12-08). `AgentContextBuilder._build`
+  lifts a project run's tier to the floor (`project=True`: the project setting, a rotation, a fallback), the provider
+  catalogue carries the floors, and the cost table and `execution_problem` leave out or refuse a tier below them. A tier
+  map change that moves Luna to another tier moves the floor with it.
 - **ProviderRegistry** — runtime LLM provider selection (gemini/claude/grok).
 - **Adapter capability gates** — each adapter silently drops/clamps parameters the resolved model
   doesn't accept instead of forwarding and crashing on 400. ClaudeAdapter gates `thinking`,
@@ -118,6 +131,8 @@ mocks cannot detect translation regressions) + contract validators in
     clamps `low→medium` (prefix match, after effort is resolved → covers both explicit `thinking=low`
     and grounding-forced `low`). The 5.4 family (nano/mini/5.4) accepts `low` — **live-probed 2026-07-13,
     don't infer a new model's floor, probe it** (see memory `reference_openai_reasoning_effort_floor`).
+    `_MIN_LOW_EFFORT_PREFIXES` clamps `none→low` for gpt-6.1-sol and gpt-6.2-sol (6.2 Sol and 6.2 Astra take `low`,
+    `medium`, `high`, `xhigh`, `max`, probed 2026-12-08; both reason at `medium` when `reasoning` is omitted).
     Surfaced via the Smart provider-rotation landing ULTRA on OpenAI. `_REASONING_PREFIXES` now only
     selects the `reasoning.effort` path; no sampling param is sent.
   - **`native_formats(model_name)`** — each adapter declares the files its model reads natively (`NativeFormat(mime,
@@ -169,7 +184,8 @@ mocks cannot detect translation regressions) + contract validators in
   provider or thinking effort only).
 - **OpenAIAdapter exact-id gates.** `_THINKING_OFF_EFFORT` is keyed by exact model id: a new model that must run with
   thinking off needs its own entry. `reasoning.summary` is sent only for the PERFORMANCE and ULTRA tier models of
-  `MODEL_TIERS`. `CAPABILITIES.context_caching=True` while `supports_caching()` returns `False` is deliberate (the
+  `MODEL_TIERS` (so gpt-6.1-sol, off the tiers since 2026-12-08, gets it back only through the rollback lever
+  `OPENAI_TIER_OVERRIDES=performance=gpt-6.1-sol`). `CAPABILITIES.context_caching=True` while `supports_caching()` returns `False` is deliberate (the
   Responses API caches prefixes by itself, with no marker from the caller): do not "fix" the flag. The turn anchor is
   searched backwards through every user message, not only the last. `_find_call_id` raises `ValueError` for a history
   whose model turn is gone.
