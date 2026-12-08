@@ -59,6 +59,7 @@ from src.composition.project_setup import (
     build_project_awaiting_answers,
     build_projects,
     main_setting_source,
+    project_default_source,
 )
 from src.services.project_close_reminders import ProjectCloseReminders
 from src.services.project_command_service import ProjectCommandService
@@ -273,7 +274,8 @@ def build_application_graph(config: dict, db_client: Any) -> ApplicationGraph:
         bindings=routing.channel_binding_service, session_store=container.session_store,
         route=routing.overflow_callback, batch_size=batch_size_source(container.config_service),
         notification_state=notifications.state_repo, slack_client=notifications.slack_app.client,
-        main_setting=main_setting, users=identity.user_repo, events=draft_events)
+        main_setting=project_default_source(main_setting, container.config_service.built_in.catalogue),
+        users=identity.user_repo, events=draft_events)
     drafts = build_project_drafts(
         db_client, env_config, projects, workspace=container.workspace_service,
         workspace_store=container.workspace_store, security=container.shared_security_port,

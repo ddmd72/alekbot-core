@@ -6,7 +6,14 @@ from datetime import datetime, timezone
 
 import pytest
 
-from src.composition.project_setup import FOLD_CEILING_ENV, FOLD_IDLE_ENV, build_projects, fold_knob
+from src.composition.project_setup import (
+    FOLD_CEILING_ENV,
+    FOLD_IDLE_ENV,
+    build_projects,
+    fold_knob,
+    project_default_source,
+)
+from src.domain.provider_catalogue import ProviderCatalogue
 from src.config.environment import EnvironmentConfig
 from src.domain.project import ProjectExecutionSetting, ProjectTurnDraft, TurnKind
 from src.domain.user import PerformanceTier
@@ -115,3 +122,25 @@ async def test_the_built_scheduler_times_the_idle_fold_by_the_frame_the_switch_a
     await projects.fold_scheduler.after_owner_turn("u1", "demo-project", turn, frame)
     [request] = client.create_task_requests
     assert delay - 10 < request["task"]["schedule_time"].seconds - time.time() <= delay
+
+
+# ---- the setting a project created by `$project` runs on (owner decision 2026-12-08) ----
+
+def _catalogue(*registered: str) -> ProviderCatalogue:
+    return ProviderCatalogue(allowed_providers={"smart": ("claude", "openai", "gemini")},
+                             models={p: {"performance": f"{p}-large"} for p in registered})
+
+
+async def _main(user_id: str) -> ProjectExecutionSetting:
+    return ProjectExecutionSetting(provider="claude", tier=PerformanceTier.BALANCED, thinking_effort="low")
+
+
+async def test_a_new_project_runs_on_openai_at_performance_with_effort_medium():
+    setting = await project_default_source(_main, _catalogue("claude", "openai"))("u1")
+
+    assert setting == ProjectExecutionSetting(provider="openai", tier=PerformanceTier.PERFORMANCE,
+                                              thinking_effort="medium")
+
+
+async def test_without_openai_here_a_new_project_takes_the_owners_main_setting():
+    assert await project_default_source(_main, _catalogue("claude", "gemini"))("u1") == await _main("u1")

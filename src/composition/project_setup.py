@@ -22,6 +22,8 @@ from ..domain.llm import Message
 from ..domain.project import Project, ProjectExecutionSetting
 from ..domain.project_packages import ProjectPackages
 from ..domain.project_template import TemplateError
+from ..domain.provider_catalogue import ProviderCatalogue
+from ..domain.user import PerformanceTier
 from ..infrastructure.project_flags import cache_keepalive_enabled
 from ..infrastructure.turn_key import draw_turn_key
 from ..ports.notification_state_port import NotificationStatePort
@@ -156,6 +158,26 @@ def main_setting_source(config_service: Any, context_builder: Any) -> Callable[[
     return main_setting
 
 
+# The setting a project created by `$project` runs on (owner decision 2026-12-08): OpenAI at PERFORMANCE, thinking
+# effort medium. Configuration, not a model: the adapter's tier map names the model. The projects specialist proposes
+# its own setting (a tool argument), starting from the owner's main setting by its prompt.
+PROJECT_DEFAULT_EXECUTION = ProjectExecutionSetting(provider="openai", tier=PerformanceTier.PERFORMANCE,
+                                                    thinking_effort="medium")
+
+
+def project_default_source(main_setting: Callable[[str], Awaitable[ProjectExecutionSetting]],
+                           catalogue: ProviderCatalogue) -> Callable[[str], Awaitable[ProjectExecutionSetting]]:
+    """A new project's setting: `PROJECT_DEFAULT_EXECUTION` where its provider is one Smart may run on and this
+    deployment has models for, else the owner's main setting (`main_setting`), so a deployment without that provider
+    still creates projects that run."""
+    provider = PROJECT_DEFAULT_EXECUTION.provider
+    available = (provider in catalogue.allowed_providers.get("smart", ()) and bool(catalogue.models.get(provider)))
+
+    async def project_default(user_id: str) -> ProjectExecutionSetting:
+        return PROJECT_DEFAULT_EXECUTION if available else await main_setting(user_id)
+    return project_default
+
+
 def batch_size_source(config_service: Any) -> Callable[[], Awaitable[int]]:
     """The consolidation batch size, read at each hand-off (the chunk of a bound channel's session)."""
     async def batch_size() -> int:
@@ -174,7 +196,8 @@ def build_project_commands(projects: Projects, *, workspace: Optional[WorkspaceS
                            main_setting: Callable[[str], Awaitable[ProjectExecutionSetting]],
                            users: Optional[UserRepository] = None,
                            events: Optional[ProjectCommandEvents] = None) -> Optional[ProjectCommandService]:
-    """The `$project` service; None without working files (a project's files live there). The channel-visibility check
+    """The `$project` service; None without working files (a project's files live there). `main_setting` is the setting
+    a project the command creates runs on (`project_default_source`). The channel-visibility check
     (`conversations.info`) is built but off: the Slack adapter is wired only when `PROJECT_CHANNEL_VISIBILITY_CHECK` is
     "1" (owner decision: out of project scope; a general channel-visibility feature will follow)."""
     if workspace is None or workspace_store is None:

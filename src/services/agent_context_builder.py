@@ -5,7 +5,7 @@ from typing import Dict, Optional, Any, Callable, TYPE_CHECKING
 from ..domain.config_resolution import EffectiveConfig
 from ..domain.exceptions import UnsupportedProviderError
 from ..domain.llm import CacheLifetime
-from ..domain.user import PerformanceTier
+from ..domain.user import PerformanceTier, lift_to_floor
 from ..ports.llm_port import LLMPort, AgentExecutionContext
 from ..ports.deep_research_port import DeepResearchPort
 from ..ports.image_generation_port import ImageGenerationPort
@@ -166,7 +166,7 @@ class AgentProviderStrategy:
             "fallback": "gemini"
         },
         # The drive specialist (DRIVE_SPECIALIST_RFC §5.1): Claude BALANCED (claude-sonnet-5-5), adaptive thinking at
-        # medium. The fallback is OpenAI at PERFORMANCE (gpt-6.1-sol; OpenAI's BALANCED is luna). It covers provider
+        # medium. The fallback is OpenAI at PERFORMANCE (gpt-6.2-sol; OpenAI's BALANCED is luna). It covers provider
         # errors on the FIRST call only: after a tool turn the transcript is provider-locked and BaseAgent raises
         # instead of failing over. It does NOT guard against Sonnet 5.5's filler-tool stall
         # (decisions/sonnet55_adaptive_thinking_stall.md): that is bounded by DRIVE.max_turns and the soft deadline,
@@ -389,17 +389,19 @@ class AgentContextBuilder:
         settings: "ComplexitySettings",
         cache_lifetime: CacheLifetime = CacheLifetime.STANDARD,
         apply_model_pin: bool = True,
+        project: bool = False,
     ) -> AgentExecutionContext:
         """
         Build execution context using dynamically resolved complexity settings.
         Overrides tier and (optionally) provider; all other logic identical to build().
         ``apply_model_pin=False`` ignores the owner's main model pin: a project's own execution setting (provider and
         tier chosen for that channel) must not be replaced by a model the owner pinned for the main Smart.
+        ``project=True`` (a project run) lifts the tier to the provider's ``project_tier_floor`` (``_build``).
         """
         provider_name = settings.provider_override or self.resolve_provider_name(agent_type, config)
         return self._build(
             agent_type, config, provider_name, settings.tier or config.agent_tier(agent_type), cache_lifetime,
-            apply_model_pin=apply_model_pin,
+            apply_model_pin=apply_model_pin, project=project,
         )
 
     def resolve_next_provider(
@@ -410,6 +412,7 @@ class AgentContextBuilder:
         attempted: set[str],
         cache_lifetime: CacheLifetime = CacheLifetime.STANDARD,
         apply_model_pin: bool = True,
+        project: bool = False,
     ) -> Optional[AgentExecutionContext]:
         """Resolve a full execution context on the next allowed provider not yet
         attempted and whose breaker is closed, preserving ``tier``.
@@ -430,7 +433,8 @@ class AgentContextBuilder:
         Returns ``None`` when every allowed provider is exhausted (caller then
         drops to the Quick fallback).
 
-        ``cache_lifetime`` is carried into ``_build`` so a rotated project turn keeps its long cache lifetime.
+        ``cache_lifetime`` is carried into ``_build`` so a rotated project turn keeps its long cache lifetime, and
+        ``project`` so it keeps the next provider's tier floor.
         """
         strategy = AgentProviderStrategy.get_strategy(agent_type)
         for name in strategy["allowed_providers"]:
@@ -439,7 +443,7 @@ class AgentContextBuilder:
             if self._resilience_port.is_provider_open(name):
                 continue
             try:
-                return self._build(agent_type, config, name, tier, cache_lifetime, apply_model_pin)
+                return self._build(agent_type, config, name, tier, cache_lifetime, apply_model_pin, project)
             except Exception:
                 logger.warning(
                     "llm_rotation_provider_unavailable",
@@ -459,8 +463,13 @@ class AgentContextBuilder:
         tier: PerformanceTier,
         cache_lifetime: CacheLifetime = CacheLifetime.STANDARD,
         apply_model_pin: bool = True,
+        project: bool = False,
     ) -> AgentExecutionContext:
-        """Shared context assembly for build() and resolve_for_task()."""
+        """Shared context assembly for build() and resolve_for_task().
+
+        A project run (``project``) runs each provider at its ``project_tier_floor`` or above (``lift_to_floor``): a
+        setting, a rotation or a fallback whose tier would land on a model the provider rules out for project work
+        lands on the floor's model instead. The context's ``tier`` is the tier that ran."""
         strategy = AgentProviderStrategy.get_strategy(agent_type)
         # Defensive normalization: covers every caller, incl. resolve_for_task's
         # `settings.provider_override` (rotation/execution overrides) which bypasses
@@ -468,6 +477,8 @@ class AgentContextBuilder:
         provider_name = provider_name.lower() if isinstance(provider_name, str) else provider_name
         provider = self.registry.get(provider_name)
         capabilities = provider.get_capabilities()
+        if project:
+            tier = lift_to_floor(tier, capabilities.project_tier_floor)
 
         model_override = config.model_pin(agent_type) if apply_model_pin else None
         model_name = model_override or provider.get_model_for_tier(tier)
@@ -494,7 +505,10 @@ class AgentContextBuilder:
                 fallback_llm = self._alerting_proxy_factory(fb_raw) if self._alerting_proxy_factory else fb_raw
                 # A strategy may pin the fallback's tier (the drive agents: Gemini Flash, not ECO's flash-lite);
                 # otherwise the fallback runs at the primary's tier.
-                fallback_model_name = fb_raw.get_model_for_tier(strategy.get("fallback_tier") or tier)
+                fallback_tier = strategy.get("fallback_tier") or tier
+                if project:
+                    fallback_tier = lift_to_floor(fallback_tier, fb_raw.get_capabilities().project_tier_floor)
+                fallback_model_name = fb_raw.get_model_for_tier(fallback_tier)
                 resolved_fallback_name = fallback_name
             except Exception:
                 logger.warning(

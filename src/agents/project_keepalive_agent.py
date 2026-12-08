@@ -144,7 +144,7 @@ class ProjectKeepaliveAgent(BaseAgent):
         ctx = self._resolver.context_builder.resolve_for_task(
             _PROVIDER_AGENT_TYPE, self._user_config,
             ComplexitySettings(tier=setting.tier, provider_override=setting.provider),
-            cache_lifetime=CacheLifetime.LONG, apply_model_pin=False)
+            cache_lifetime=CacheLifetime.LONG, apply_model_pin=False, project=True)
         resolved = ExecutionOverride.for_context(ctx, setting.thinking_effort, pinned=True).execution_context
         if not frame.generation_key:
             raise _PingRefused(KEEPALIVE_STALE_FRAME, "the frame carries no generation key")

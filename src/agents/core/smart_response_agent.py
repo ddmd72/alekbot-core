@@ -455,6 +455,7 @@ class SmartResponseAgent(BaseAgent):
                     thinking_effort=eff.thinking_effort,
                     cache_lifetime=eff.cache_lifetime,
                     apply_model_pin=not message.context.get(PROJECT_EXECUTION_KEY),
+                    project=bool(message.context.get(PROJECT_EXECUTION_KEY)),
                 )
                 if override is None:
                     logger.warning(
@@ -557,11 +558,12 @@ class SmartResponseAgent(BaseAgent):
 
     def _project_override(self, setting: ProjectExecutionSetting) -> ExecutionOverride:
         """The project's execution setting as a pinned override with the long cache lifetime (PROJECT_CHANNELS_RFC
-        §5.4): its provider, tier and thinking effort apply to every turn, whatever complexity Router reports."""
+        §5.4): its provider, tier and thinking effort apply to every turn, whatever complexity Router reports; the tier
+        is lifted to the provider's project tier floor (`AgentContextBuilder._build`)."""
         ctx = self.resolver.context_builder.resolve_for_task(
             "smart", self.user_config,
             ComplexitySettings(tier=setting.tier, provider_override=setting.provider),
-            cache_lifetime=CacheLifetime.LONG, apply_model_pin=False,
+            cache_lifetime=CacheLifetime.LONG, apply_model_pin=False, project=True,
         )
         return ExecutionOverride.for_context(ctx, setting.thinking_effort, pinned=True)
 

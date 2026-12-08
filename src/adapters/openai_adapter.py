@@ -183,6 +183,9 @@ class OpenAIAdapter(LLMPort):
         supports_system_prompt=True,
         supports_json_mode=True,
         native_grounding=True,  # {"type": "web_search"} with url_citation annotations
+        # Project work runs at PERFORMANCE or above (owner decision 2026-12-08: Luna makes no sense there): ECO,
+        # BALANCED and the TIER2/3 slots serve gpt-6-luna, so a project resolution below PERFORMANCE lands on Sol.
+        project_tier_floor=PerformanceTier.PERFORMANCE,
     )
 
     def __init__(self, api_key: str) -> None:

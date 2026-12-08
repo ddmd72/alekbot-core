@@ -58,6 +58,18 @@ def test_the_render_names_the_main_setting_and_every_row():
     assert "- provider alpha, tier ultra: huge-1; output $40 per million tokens, cost very high; x4 the main" in text
 
 
+def test_a_tier_below_the_providers_project_floor_is_not_offered_and_ratios_keep_the_main_price():
+    floored = ProviderCatalogue(allowed_providers=CATALOGUE.allowed_providers, models=CATALOGUE.models,
+                                project_tier_floors={"alpha": T.PERFORMANCE})
+    t = build_cost_table(floored, MAIN, PRICES.get)
+
+    assert {(r.provider, r.tier) for r in t.rows} == {("alpha", T.PERFORMANCE), ("alpha", T.ULTRA),
+                                                      ("beta", T.ECO), ("beta", T.BALANCED)}
+    assert t.row("alpha", T.PERFORMANCE).ratio == 2.0      # against alpha·balanced, which is no longer offered
+    assert t.main_row is None and "(not in the table)" in t.render()
+    assert "tier eco: small-1" not in t.render()
+
+
 @pytest.mark.parametrize("ratio, text", [(0.5, "x0.5"), (2.0, "x2"), (1.0, "x1"), (0.05, "x0.05")])
 def test_a_ratio_reads_without_trailing_zeros(ratio, text):
     assert render_ratio(ratio) == text
