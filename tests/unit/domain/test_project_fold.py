@@ -526,7 +526,7 @@ CHECK_CASES += [
     ("item_fields_invalid_added", _typed_case("goal", items=[{"op": "add", "id": "MS2",
                                                               "text": "· Milestone two · someday · open"}]),
      {FoldCheck.ITEM_FIELDS_INVALID}, "item MS2: '· Milestone two · someday · open' does not parse as <id> · "
-     "milestone · target:date! · status"),
+     "milestone · target:date · status"),
     ("item_fields_invalid_old_is_a_warning", _typed_case(
         "goal", state=GOAL_STATE.replace("2026-11-20 · open", "soon · open")),
      {FoldCheck.ITEM_FIELDS_INVALID}, "item MS1 does not parse"),
@@ -1035,21 +1035,30 @@ def _checks(result: FoldApplication) -> Set[FoldCheck]:
     return {v.check for v in result.violations}
 
 
-@pytest.mark.parametrize("kind, item", [
-    ("case", {"op": "add", "id": "DL2", "text": "- · Deadline two · - · - · open"}),
-    ("area", {"op": "add", "id": "RC2", "text": "Check two · - · -"}),
-    ("goal", {"op": "add", "id": "MS2", "text": "Milestone two · - · open"}),
+# Whether a field may be empty is the template's word only (`!`); the type's FOLD.md tells the model when to leave the
+# date or cadence its Due view reads empty (a Goal milestone with no target is `-`), and the view skips such an item.
+# A `!` field stays enforced: test_the_agenda_holds_five_moves_with_a_trigger_and_a_day_and_retires_each_with_its_reason.
+@pytest.mark.parametrize("kind, heading, item, line", [
+    ("case", "Deadlines", {"op": "add", "id": "DL2", "text": "- · Deadline two · - · - · open"},
+     "DL2 - · Deadline two · - · - · open"),
+    ("area", "Recurring checks", {"op": "add", "id": "RC2", "text": "Check two · - · -"}, "RC2 Check two · - · -"),
+    ("goal", "Milestones", {"op": "add", "id": "MS2", "text": "Milestone two · - · open"},
+     "MS2 Milestone two · - · open"),
 ])
-def test_an_item_without_the_date_or_cadence_its_due_view_reads_is_refused(kind, item):
+def test_an_item_without_the_date_or_cadence_its_due_view_reads_folds_and_is_never_due(kind, heading, item, line):
     result = _typed_apply(kind, _typed_fold(kind, items=[item]))
-    assert _checks(result) == {FoldCheck.ITEM_FIELDS_INVALID}
+    assert result.ok, result.violations
+    assert _checks(result) == set() and list(result.warnings) == []
+    assert line in result.state_text.split(f"## {heading}")[1].split("##")[0].splitlines()
     assert item["id"] not in result.state_text.split("## Due")[1].split("##")[0]
 
 
-def test_an_old_milestone_without_a_target_is_a_warning():
+def test_an_old_milestone_without_a_target_folds_without_a_warning_and_is_never_due():
     result = _typed_apply("goal", _typed_fold("goal"), state=GOAL_STATE.replace("2026-11-20 · open", "- · open"))
     assert result.ok, result.violations
-    assert [w.check for w in result.warnings] == [FoldCheck.ITEM_FIELDS_INVALID]
+    assert list(result.warnings) == []
+    assert "MS1 · Milestone one · - · open" in result.state_text.split("## Milestones")[1].split("##")[0].splitlines()
+    assert "MS1" not in result.state_text.split("## Due")[1].split("##")[0]
 
 
 @pytest.mark.parametrize("reason", ["Superseded by D99", "SUPERSEDED  BY D99", "superseded by D99"])

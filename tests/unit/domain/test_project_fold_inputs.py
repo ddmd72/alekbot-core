@@ -85,14 +85,16 @@ def test_template_block_lists_every_section_registry_status_and_log_format():
     assert "log.md line format: - {date} [{tag}] {text}" in block and "retired and quarantined" in block
     assert "- review.md · id prefix Q · review" in block and "- characters.md · id prefix CH · catalogue" in block
     assert "item line: MS<n> · milestone · target · status" in block
-    assert "target: a date, year-month-day in digits (YYYY-MM-DD); never empty" in block
+    assert "target: a date, year-month-day in digits (YYYY-MM-DD); empty is '-' or an empty string" in block
+    assert "since: a date, year-month-day in digits (YYYY-MM-DD); never empty" in block
     assert "box: written by code" in block
     assert "last_result: one of the words pass, partial, fail; empty is '-' or an empty string" in block
     assert "aliases: the record's other names, separated by '; '" in block
     assert "merged→<the id it was merged into>" in block
     assert "next free id: MS1," in block
     area = render_template_block(AREA, {})
-    assert "cadence: a repeat interval: a whole number followed at once by d (days), w (weeks) or m (months)" in area
+    assert ("cadence: a repeat interval: a whole number followed at once by d (days), w (weeks) or m (months); "
+            "empty is '-' or an empty string") in area
     assert "notes folder: topics" in area and "next free id" not in area
 
 
