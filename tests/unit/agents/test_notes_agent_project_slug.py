@@ -123,13 +123,14 @@ async def test_every_create_of_the_request_gets_the_project():
     assert response.status == AgentStatus.SUCCESS
     assert sorted(d["project_slug"] for d in rig.docs.values()) == [SLUG, SLUG]
     assert all(r.endswith(" · fires in project demo-project") for r in rig.receipts) and len(rig.receipts) == 2
-    # The answer: code's line per create (each naming the project), the model's words, then the project note once.
+    # The answer: code's line per create, the model's words, then after a blank line the project note, which names the
+    # project once for every create of the run.
     ids = {d["text"]: note_id for note_id, d in rig.docs.items()}
     assert str(response.result) == (
         f"{ANSWER_RESULTS_HEAD}\n"
-        f"- created \"Topic alpha\" (id {ids['Topic alpha']}): fires 13 Mar 2030 07:00 CET, one-time · fires in project {SLUG}\n"
-        f"- created \"Topic beta\" (id {ids['Topic beta']}): fires 14 Mar 2030 07:00 CET, one-time · fires in project {SLUG}\n\n"
-        f"{ANSWER_NOTE_HEAD}\nBoth set.\n" + T5
+        f"- created \"Topic alpha\" (id {ids['Topic alpha']}): fires 13 Mar 2030 07:00 CET, one-time\n"
+        f"- created \"Topic beta\" (id {ids['Topic beta']}): fires 14 Mar 2030 07:00 CET, one-time\n\n"
+        f"{ANSWER_NOTE_HEAD}\nBoth set.\n\n" + T5
     )
     assert rig.finished()
 
@@ -186,8 +187,9 @@ async def test_a_project_turn_leaves_another_projects_reminder_as_it_was():
     assert response.status == AgentStatus.SUCCESS
     assert rig.docs[other]["text"] == "Topic gamma" and rig.docs[other]["project_slug"] == "other-project"
     note = OTHER_NOTE.format(id=other)
-    # Nothing was written, so no line of writes: the model's words, then the refusal note per refused change.
-    assert str(response.result) == f"{ANSWER_NOTE_HEAD}\nCould not change it.\n{note}\n{note}"
+    # Nothing was written, so no line of writes: the model's words, then after a blank line the refusal note per
+    # refused change.
+    assert str(response.result) == f"{ANSWER_NOTE_HEAD}\nCould not change it.\n\n{note}\n{note}"
     results = [str(r) for _, r in tool_results(rig.llm)]
     assert len(results) == 2 and all("'status': 'refused'" in r for r in results)
     assert rig.receipts == [] and rig.channels.sent == []
