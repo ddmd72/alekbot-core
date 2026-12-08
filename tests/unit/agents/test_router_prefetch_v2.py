@@ -42,13 +42,13 @@ class _Search(FactSearchPort):
     def __init__(self, facts=(), fail=False):
         self.facts, self.fail, self.calls = list(facts), fail, []
 
-    async def search(self, account_id, query, *, exclude=frozenset()):
+    async def search(self, account_id, query, *, exclude=frozenset(), moment=None):
         self.calls.append((account_id, query, set(exclude)))
         if self.fail:
             raise RuntimeError("search exploded")
         return self.facts
 
-    async def search_phrases(self, account_id, queries):
+    async def search_phrases(self, account_id, queries, *, moment=None):
         raise AssertionError("the Router searches one query")
 
 

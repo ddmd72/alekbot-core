@@ -62,7 +62,7 @@ class RecordingMemoryAgent:
     def __init__(self) -> None:
         self.calls: list = []
 
-    async def search_facts(self, queries, *, path):
+    async def search_facts(self, queries, *, path, need=""):
         self.calls.append(list(queries))
         return PhraseSearchResult((), ())
 
@@ -168,7 +168,7 @@ class TestArgumentCoercion:
         self, tool, authenticated_ctx, memory_agent
     ):
         await tool.run(
-            {"queries": ["Alex owns a 2015 Skoda Fabia"], "hypothetical_param": 1},
+            {"need": "What Alex's 2015 Skoda Fabia needs next", "queries": ["Alex owns a 2015 Skoda Fabia"], "hypothetical_param": 1},
             context=authenticated_ctx,
             convert_result=False,
         )
@@ -179,7 +179,7 @@ class TestArgumentCoercion:
         self, tool, authenticated_ctx, memory_agent
     ):
         await tool.run(
-            {"queries": ["  o passaporte da Clara Moreira  "]},
+            {"need": "What Alex's 2015 Skoda Fabia needs next", "queries": ["  o passaporte da Clara Moreira  "]},
             context=authenticated_ctx,
             convert_result=False,
         )
@@ -198,7 +198,7 @@ class TestErrorContract:
         ctx.request_context.request = None
 
         with pytest.raises(ToolError):
-            await tool.run({"queries": ["q"]}, context=ctx, convert_result=False)
+            await tool.run({"need": "What Alex's 2015 Skoda Fabia needs next", "queries": ["q"]}, context=ctx, convert_result=False)
 
         assert memory_agent.calls == []
 
@@ -207,7 +207,7 @@ class TestErrorContract:
         ctx.request_context.request.user.access_token = object()
 
         with pytest.raises(ToolError):
-            await tool.run({"queries": ["q"]}, context=ctx, convert_result=False)
+            await tool.run({"need": "What Alex's 2015 Skoda Fabia needs next", "queries": ["q"]}, context=ctx, convert_result=False)
 
         assert memory_agent.calls == []
 

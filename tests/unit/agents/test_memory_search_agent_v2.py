@@ -40,10 +40,10 @@ class _Search(FactSearchPort):
     def __init__(self, facts: List[FactEntity] = ()):
         self.facts, self.calls = list(facts), []
 
-    async def search(self, account_id, query, *, exclude=frozenset()):
+    async def search(self, account_id, query, *, exclude=frozenset(), moment=None):
         raise AssertionError("the agent searches phrases")
 
-    async def search_phrases(self, account_id, queries):
+    async def search_phrases(self, account_id, queries, *, moment=None):
         self.calls.append((account_id, list(queries)))
         return PhraseSearchResult(tuple(self.facts), tuple(() for _ in self.facts))
 

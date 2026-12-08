@@ -7,10 +7,10 @@ from src.ports.fact_search_port import FactSearchPort
 
 
 class _Search(FactSearchPort):
-    async def search(self, account_id, query, *, exclude=frozenset()):
+    async def search(self, account_id, query, *, exclude=frozenset(), moment=None):
         raise AssertionError("no search without phrases")
 
-    async def search_phrases(self, account_id, queries):
+    async def search_phrases(self, account_id, queries, *, moment=None):
         raise AssertionError("no search without phrases")
 
 
