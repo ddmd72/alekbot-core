@@ -7,10 +7,14 @@ a batch applies in the order the model wrote it; and the shielded mutations stil
 cancelled (turn-budget cut or message timeout, §10 row 3). A mutation's task records its generation, logs (through
 WorkspaceService) and releases the lock itself. Nothing from the workspace enters session history: no
 history_context is set (§11.5).
+
+A project run's record tools (`infrastructure/project_catalogue_tools.py`) share the session: its lock orders a record
+call among the workspace commands of one batch, and `record_tools` (set by Smart once the generation's tool list is
+known) makes the workspace refuse a text write to a registry such a tool writes.
 """
 
 import asyncio
-from typing import TYPE_CHECKING, Any, Dict, Mapping, Optional, Set
+from typing import TYPE_CHECKING, Any, Dict, FrozenSet, Mapping, Optional, Set
 
 from ..domain.llm import ToolCall
 from ..domain.playbook import WORKSPACE_PLAYBOOK_SENTENCE, Playbook
@@ -193,9 +197,11 @@ def _log_refusal(command: str, user_id: str, origin: str, fire_key: Optional[str
 
 
 class WorkspaceSession:
-    """One execution attempt's state: generations seen, the command lock, shielded mutations still in flight."""
+    """One execution attempt's state: generations seen, the command lock, shielded mutations still in flight, and the
+    record tools the run declares (`WorkspaceCall.record_tools`)."""
 
     def __init__(self) -> None:
+        self.record_tools: FrozenSet[str] = frozenset()
         self.generations: Dict[str, int] = {}
         self.line_generations: Dict[str, int] = {}   # line numbers seen by grep; not "viewed" (D18)
         self.lock = asyncio.Lock()
@@ -224,7 +230,8 @@ def make_workspace_handler(
     playbook: bool = False,
     playbook_tree: Optional[Playbook] = None,
 ) -> LocalToolHandler:
-    """Build per execution attempt; `session` is injectable for tests only. `playbook`: the run may read the read-only
+    """Build per execution attempt; `session` is the run's (shared with its record tools) or, in a test, injected; None
+    makes one. `playbook`: the run may read the read-only
     `playbook/` root (the project pilot's project turns, `WorkspaceCall.playbook`); `playbook_tree` is the project's slice, served instead of the service's tree."""
     state = session if session is not None else WorkspaceSession()
 
@@ -257,6 +264,7 @@ def make_workspace_handler(
                 user_id=user_id, origin=origin, fire_key=fire_key, known=dict(state.generations),
                 line_known=dict(state.line_generations),
                 references=references, playbook=playbook, playbook_tree=playbook_tree,
+                record_tools=state.record_tools,
             )
             if command in MUTATING_COMMANDS:
                 task = asyncio.ensure_future(mutate(call, command, args))
