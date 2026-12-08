@@ -51,9 +51,8 @@ _CHAINS_EXPLAINED_MODED = (
 # per part, since the same input can matter to the subproject, to the parent, or to both (owner, 2026-12-07: a card keeps
 # every part it passed for).
 _CHILDREN_CLAUSE = (
-    " A part written `Parent → Child` is a subproject: a part of its parent with its own type, mode and state, led in "
-    "the same conversation. Judge each chain by what the input means for that part, on its own: the same input may "
-    "call for an entry on the subproject, on the parent, or on both."
+    " A part written `Parent → Child` is a subproject of that parent, with its own type, mode and state, led in the "
+    "same conversation; one input may call for an entry on the subproject, on the parent, or on both."
 )
 
 

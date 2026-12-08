@@ -80,8 +80,9 @@ RUN_START_INPUT_NOUNS = {
 WORKER_RESULT_NOUN = "the worker's result that started this run"
 # Under the heading when some card names several parts (subprojects; [review: model text]): one hint, one instruction
 # per named part, each held against that part's own state, which for a subproject is its own file.
-FOR_EACH = ("A hint for several parts is one instruction for each of them, held against each part's own state: a "
-            "subproject's is its file named in the subprojects index.")
+FOR_EACH = ("A hint named for several parts (the project counts as one) applies to each, read against that part's "
+            "own state: the project's snapshot, or the subproject's own file (the `subprojects` comment says where); "
+            "one act may serve several.")
 EVENT_NOUN = "the event that started this run"
 
 _TITLE = "# "
