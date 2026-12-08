@@ -253,7 +253,8 @@ another type is a `ToolError`), checks the account lock and the grant, refuses n
 `NO_RECORDS_TEXT`, never an error and never a hint to retry.
 
 `need` (`NEED_FIELD_TEXT`): the user's question or the task the search serves, in one sentence, in the user's own words
-where the client has them. It is required and plain (`string`, no constraint), shipped without a compatibility path: a
+where the client has them, covering every subject its queries search for and self-contained (the ranking does not see
+the client's conversation). It is required and plain (`string`, no constraint), shipped without a compatibility path: a
 client that sends only `queries` gets a validation error. A voice token's client (Lelik on xAI) reads the same schema
 from `tools/list` at call start.
 

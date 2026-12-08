@@ -871,7 +871,9 @@ messages into a `FactQuery` whose `message` is the user's latest message, and th
 (`src/agents/core/router_agent.py::RouterAgent._start_prefetch`). Triage returns `search_intent`; when it is `none` the
 prefetch is cancelled. The search is ordered for the turn's moment (§4.3, the ranking stage): the owner's message, the
 conversation before it as triage reads it (`RouterAgent._prefetch_moment`) and the user's
-`memory_search_subject_confidence`; a turn without text is searched without one. The result is up to `prefetch_limit`
+`memory_search_subject_confidence`; a turn without text is searched without one. The ranker never sees a turn with an
+empty reply: an owner message the bot never answered joins the next one, and one left unanswered just before this turn
+joins the owner's message (`domain/search_moment.py::owner_moment`). The result is up to `prefetch_limit`
 facts minus those already in the baseline. Smart and Quick
 receive them as `query_specific_context`, where the facts still carry the tag `semantic_lens` that splits them from the
 baseline (`src/services/prompt_builder.py`). This is the one search per message every orchestrator turn shares
@@ -907,8 +909,9 @@ Alek. A failed cache read raises, and the call is not opened on an empty context
 
 `get_user_context(queries, need)` (`src/composition/facts_tool_setup.py`) hands the phrases and the need to the token
 account's `FactsMemoryAgent` (§4.5), the same entry point as every other caller; no model and no Router in the connector
-itself. `need` is required: the user's question or the task the search serves, in one sentence; the result is ordered for
-it (§4.3, the ranking stage), and a blank one is refused. The answer is the same
+itself. `need` is required: the user's question or the task the search serves, in one sentence that covers every subject
+the queries search for and names what a pronoun stands for (the ranking does not see the client's conversation); the
+result is ordered for it (§4.3, the ranking stage), and a blank one is refused. The answer is the same
 `format_search_result` text as `search_memory` returns (§4.5). Its description ends with one sentence for a client that also
 holds the memory inbox connector (§5.7): what memory returns is already in memory and is never sent back into it, as it is
 or reworded, so a memory fed its own records does not confirm itself. Triage drops what it recognises as known (§5.7).

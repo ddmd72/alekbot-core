@@ -50,12 +50,14 @@ keep ranking the same way (the consequence decision `router_prefetch_once_per_me
 for several phrases). The constructor refuses a moment whose `need` and `owner_message` are both blank, and a depth
 that is not a whole number from 50 to 100. `conversation_turns(messages)` turns the Router's messages (text parts only)
 into `ConversationTurn` pairs: a user message opens a turn (consecutive ones join), the next model reply closes it, a
-reply with no user message before it is a turn the user did not start, and an unanswered user message ends the result
-with an empty reply.
+reply with no user message before it is a turn the user did not start. The ranker never sees a turn with an empty
+reply: a user message no reply followed (two in a row, a failed turn) joins the next one, and `owner_moment(text,
+before, depth)` joins one left unanswered before this turn's message to the moment's `owner_message` (earlier text
+first, a blank line, then the newest).
 
 | Path | `need` | `owner_message` | `history` | Built by |
 |---|---|---|---|---|
-| prefetch (`RouterAgent`) | — | the turn's text | the messages triage reads (`_triage_messages`) less the newest (this turn's), as turns | `RouterAgent._prefetch_moment`; a turn without text has no moment |
+| prefetch (`RouterAgent`) | — | the turn's text | the messages triage reads (`_triage_messages`) less the newest (this turn's), as answered turns; unanswered text joins `owner_message` | `RouterAgent._prefetch_moment` (`owner_moment`); a turn without text has no moment |
 | `search_memory` (`FactsMemoryAgent`) | the delegation's `query` (Smart's need, already written) | the turn's latest user text (`_latest_user_text`) | — (Smart compressed it into the need) | the agent itself, in `search_facts(queries, *, path, message="", need="")` |
 | connector (`get_user_context`) | the new `need` field (§3.5) | — | — | the agent, from `search_facts(..., need=need)` |
 
@@ -140,7 +142,10 @@ percent). The Router and `FactsMemoryAgent` read the effective value when the fa
 `get_user_context` gains a required `need: str`, its description (`NEED_FIELD_TEXT`, model-facing, verbatim): "The
 user's question or the task this search serves, in one sentence, in the user's own words where you have them. The
 queries find candidate facts; this sentence decides their order, so the facts that answer it come first and the facts
-on its subject follow." The handler passes it to the agent (`search_facts(queries, path="connector", need=need)`), which
+on its subject follow. Cover every subject your queries search for. Make it self-contained: the ranking does not see
+your conversation, so name what 'it', 'he' or 'there' stands for." The tool description says the records that answer
+the need come first, and the shared `QUERIES_FIELD_TEXT` says only that the phrases' order decides which records are
+found first (a later phrase's records off the need's subject may be dropped by the depth). The handler passes it to the agent (`search_facts(queries, path="connector", need=need)`), which
 builds `Moment(need=need)`. A blank need is a `ToolError` in one line ("No need supplied. …"), checked after the phrases;
 a call without the field fails validation. Shipped without accepting calls that lack it (no compatibility). The
 connector stays cheap per call: one ranking per call, as `search_memory`. claude.ai caches `tools/list`, so the connector
@@ -157,10 +162,11 @@ is removed and re-added after deploy.
   nothing billed or recorded; a failure is one WARNING), concurrently with the place atlas load. `RankerPort.warm()` is
   added with a do-nothing default (`FactSearchPort.warm` pattern). The adapter takes an `agent_type` label: this
   instance writes `memory_search_ranker` on its `prompt_content` rows and `llm.call` spans, the chain ranking keeps
-  `chain_ranker`.
+  `chain_ranker`; and a `log_label`: this instance's log lines start `[MemoryRanker]`, the chain ranking's keep the
+  default `[ChainRanker]` (and any alert on them).
 - **Signal:** one line per ranked search, `[FactSearch] rank path=… candidates=N kept=K depth=…
   outcome=ranked|unavailable|timeout ms=…` (no fact or message text), beside the existing `[FactSearch] path=…` line:
-  INFO when ranked, WARNING when unavailable or late (never ERROR: one failure must not page). The adapter's WARNING on
+  INFO when ranked, WARNING when unavailable or late (never ERROR: one failure must not page). The adapter's `[MemoryRanker]` WARNING on
   an outage, its `llm.call` span and its `prompt_content` row (exact input and answers: the calibration data) as today.
 - **Alert (built, owner 2026-12-08):** policy 7 "Memory ranking unavailable" (`docs/07_deployment/ALERTING.md`): 3 or
   more `[FactSearch] rank` lines with `outcome=unavailable` or `outcome=timeout` on the main service within 15 minutes;

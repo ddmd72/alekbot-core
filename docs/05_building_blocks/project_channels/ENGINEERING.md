@@ -1185,7 +1185,8 @@ under it (no per-project switch). Off, every pilot object is `None` and every pa
   engines apart) and opens a span. The same adapter class serves the memory search ranking as a second, separate
   instance (`MEMORY_SEARCH_RANKING_RFC.md`): it is built with `agent_type="memory_search_ranker"`, so its rows and
   `llm.call` spans stay apart from the chain ranking's (`chain_ranker`, the default), and only it is warmed at start
-  (`warm()`, one minimal call). Its log lines keep the `[ChainRanker]` prefix.
+  (`warm()`, one minimal call). Its log lines carry `log_label="MemoryRanker"`; the chain ranking's keep the
+  default `[ChainRanker]` prefix.
 - **Smart's side.** The profile is `smart_project_pilot`: `PROTOCOL_PROJECT_STANDING_RULES` replaces
   `PROTOCOL_PROJECT_LEAD`. See Smart orchestrator § Flows, 6.
 - **Placement rides only its run.** A code-placed body is never a stored turn: at run start it is a keyed turn-local text
