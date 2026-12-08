@@ -6,6 +6,7 @@ from typing import Any, Mapping, Optional, Sequence
 
 from ..agents.project_fold_agent import fold_message
 from ..domain.agent import AgentResponse
+from ..domain.project_fold_request import FoldAnswerCheck
 from ..domain.project_packages import ProjectPackages
 from ..infrastructure.agent_config import PROJECT_FOLD
 from ..ports.project_store_port import ProjectStorePort
@@ -19,13 +20,14 @@ from .project_setup import Projects
 
 
 def make_run_fold(factory: Any, projects: Projects) -> RunFold:
-    """The fold call: build the user's fold agent (FoldAgentUnavailable when it cannot be built), then one
-    `process`."""
+    """The fold call: build the user's fold agent with the task's checks (FoldAgentUnavailable when it cannot be
+    built), then one `process` (one call, or more when a rejected answer is asked for again)."""
 
     async def run_fold(user_id: str, account_id: Optional[str], slug: str, seqs: Sequence[int],
-                       blocks: Mapping[str, str], live_state: Optional[str]) -> AgentResponse:
+                       blocks: Mapping[str, str], live_state: Optional[str],
+                       check: Optional[FoldAnswerCheck] = None) -> AgentResponse:
         try:
-            agent = await factory.build_project_fold_agent(user_id, projects.sessions)
+            agent = await factory.build_project_fold_agent(user_id, projects.sessions, check=check)
         except Exception as e:
             raise FoldAgentUnavailable(f"{type(e).__name__}: {e}") from e
         response: AgentResponse = await agent.process(
