@@ -88,7 +88,11 @@ Tasks hop), `enriched_context` (the prefetched facts, as a dict), `agent_notes` 
    has only a storage `ref` and a non-image type is a file label, not vision.
 6. Prefetch gate: `search_intent == "none"` cancels the prefetch; any other value (a missing one reads as `"topic"`)
    awaits it (`RouterAgent._finish_prefetch`: scored search of the slots query, minus the biographical baseline,
-   capped at the user's semantic search limit). Any failure returns no facts and the turn goes on.
+   ordered for the turn's moment, capped at the user's semantic search limit). The moment
+   (`RouterAgent._prefetch_moment`, `MEMORY_SEARCH_RANKING_RFC.md`) is the turn's text, the messages triage read less
+   the newest as finished turns, and the user's `memory_search_subject_confidence` (`subject_confidence`, passed by the
+   factory like `prefetch_limit`); a turn without text has none. Any failure returns no facts and the turn goes on; a
+   failed ranking alone returns the search's own order.
 7. Active reminders come from `AgentNotePort.list_active_notes`; a failure is logged and the list is empty.
 8. The routed message goes to the Smart agent through `AgentCoordinator.route_message`.
 
