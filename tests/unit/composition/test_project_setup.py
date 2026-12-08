@@ -135,11 +135,11 @@ async def _main(user_id: str) -> ProjectExecutionSetting:
     return ProjectExecutionSetting(provider="claude", tier=PerformanceTier.BALANCED, thinking_effort="low")
 
 
-async def test_a_new_project_runs_on_openai_at_performance_with_effort_medium():
+async def test_a_new_project_runs_on_openai_at_performance_with_effort_high():
     setting = await project_default_source(_main, _catalogue("claude", "openai"))("u1")
 
     assert setting == ProjectExecutionSetting(provider="openai", tier=PerformanceTier.PERFORMANCE,
-                                              thinking_effort="medium")
+                                              thinking_effort="high")
 
 
 async def test_without_openai_here_a_new_project_takes_the_owners_main_setting():

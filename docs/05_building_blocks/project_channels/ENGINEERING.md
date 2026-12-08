@@ -410,7 +410,7 @@ Grammar: `src/domain/project_command.py`. Flows: `ProjectCommandService` (the ha
   kind never doubled; the one place, for the command and every proposal) and the files (`creation_files`: the type skeleton minus `rules.md`, module sections inserted before Handoff, module skeletons with
   placeholders filled, `state.md` checked against the composed template), each written with `write_background` and
   reused on a retry, then the record (the command's setting: `PROJECT_DEFAULT_EXECUTION`, OpenAI at PERFORMANCE with
-  effort medium, owner decision 2026-12-08, or the user's current main-agent setting where this deployment has no
+  effort high, owner decision 2026-12-08, or the user's current main-agent setting where this deployment has no
   OpenAI; a proposal's setting is its own); a move unbinds the old
   channel (`unbind_if`), then `bind_if_absent`, then `set_bound_channel`; then `ChannelSessionHandoff` hands the
   channel's ordinary session to the main consolidation in batch-sized chunks, each cut only after its hand-off; every
