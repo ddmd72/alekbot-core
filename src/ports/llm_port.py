@@ -1,5 +1,5 @@
 from abc import ABC, abstractmethod
-from typing import Any, Optional, Tuple, TYPE_CHECKING
+from typing import Any, Dict, List, Optional, Tuple, TYPE_CHECKING
 from pydantic import BaseModel, ConfigDict
 from ..domain.native_format import NativeFormat
 from ..domain.user import PerformanceTier
@@ -95,6 +95,19 @@ class LLMPort(ABC):
 
         Concrete and synchronous, like `native_formats`: "no keep-alive" is the safe default (a missing override sends
         no ping), and the answer is a static property of the provider. Adapters override it; proxies forward it.
+        """
+        return None
+
+    async def native_items(self, run: List[Message], model_name: str) -> Optional[List[Dict[str, Any]]]:
+        """A finished project turn's wire items as this adapter sent and received them on `model_name`
+        (NATIVE_TURN_HISTORY_RFC §4.2): `run` is the turn's messages after the owner's own words (each call's model
+        message with its `raw_content`, each tool-results message), ending with the final call's model message. The
+        caller stores the list opaquely and hands it back on `Message.native`; this adapter replays it to the same
+        model. None: no native record (the model has no per-turn channel, or a message of the run is not this
+        adapter's), and the turn is replayed as text.
+
+        Concrete, like `native_formats`: "no record" is the safe default. Asynchronous: the adapter converts the
+        run's tool results with its own request conversion. Adapters override it; proxies forward it.
         """
         return None
 

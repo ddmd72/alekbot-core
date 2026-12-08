@@ -161,7 +161,7 @@ class ProjectFoldAgent(BaseAgent):
         request = LLMRequest(
             model_name=frame.model, system_instruction=frame.system_prompt, messages=messages, tools=frame.tools,
             response_schema=frame.response_schema, thinking=frame.thinking_effort, max_tokens=self.MAX_TOKENS,
-            timeout=self.CALL_TIMEOUT_S, turn_key=key)
+            timeout=self.CALL_TIMEOUT_S, turn_key=key, project_layout=True)
         # The output is scrubbed of the frame's key and, when a cut rotated it since, of the record's current key too.
         scrub_keys = tuple(dict.fromkeys(k for k in (key, session.project.current_key) if k))
         usage = UsageMetadata()

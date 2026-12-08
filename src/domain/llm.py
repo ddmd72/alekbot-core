@@ -200,6 +200,23 @@ class MessagePart(BaseModel):
     # cacheable prefix and send these parts after it (PROJECT_CHANNELS_RFC §5.3). In memory only: never dumped, so it
     # never reaches a stored document; set on project turns only, so every other request is unchanged.
     turn_local: bool = Field(default=False, exclude=True)
+    # Text from outside the system that rides this turn only (the project inbox's items, an email under review, the
+    # messages that arrived while a long turn ran): set beside `turn_local` or on a note of its own. A model with a
+    # per-turn developer channel (NATIVE_TURN_HISTORY_RFC §4.1) gets every other turn-local part there; this text stays
+    # a user input item, so outside text never gets the developer's role. In memory only: never dumped; every other
+    # adapter ignores it.
+    third_party: bool = Field(default=False, exclude=True)
+
+
+class NativeItems(BaseModel):
+    """A past turn as its provider took it (NATIVE_TURN_HISTORY_RFC §4.2): the provider and model that ran the turn
+    and their wire items after the owner's own words, in order. Opaque to the domain and the services: written by
+    the adapter that ran the turn (`LLMPort.native_items`) and read back only by that adapter, only for a request of
+    the same model; every other request sends the turn's text."""
+    model_config = ConfigDict(extra="forbid")
+    provider: str
+    model: str
+    items: List[Dict[str, Any]]
 
 
 class Message(BaseModel):
@@ -212,11 +229,20 @@ class Message(BaseModel):
     # breakpoint on it and the multi-turn breakpoints go on the user messages before it. In memory only: never dumped,
     # never stored; set by the fold only, so every other request is unchanged.
     request_local: bool = Field(default=False, exclude=True)
+    # A past project turn's stored native items, on its model message (`turns_to_history`;
+    # NATIVE_TURN_HISTORY_RFC §4.3). The adapter that wrote them sends them in place of `parts` when the request's
+    # model is `native.model`; every other adapter and model sends `parts`. Not `raw_content`: a history carrying
+    # them is not provider-locked, so a turn's first call still fails over and the other provider reads the text.
+    # In memory only: never dumped.
+    native: Optional[NativeItems] = Field(default=None, exclude=True)
 
 
 def own_words_end(message: Message) -> Optional[int]:
     """The index of the first turn-local part of `message` (the user's own words are the parts before it); None when
-    the message has no turn-local part or nothing comes before the first one."""
+    the message has no turn-local part or nothing comes before the first one, and for a tool-result message (its
+    turn-local parts are notes of the run, never after own words)."""
+    if any(part.tool_call or part.tool_response for part in message.parts):
+        return None
     first = next((i for i, part in enumerate(message.parts) if part.turn_local), None)
     return first if first else None
 
@@ -337,6 +363,10 @@ class LLMRequest(BaseModel):
     # The orchestrator's key for this execution attempt (SYSTEM_TURN_FINGERPRINT_RFC §4.8): the Claude and Gemini
     # adapters key the turn anchor with it. None (specialists, consolidation, Lelik) = no keying. Never in a repr.
     turn_key: Optional[str] = Field(default=None, repr=False)
+    # A project request (Smart's project turn, its cache keep-alive, the fold): the adapters lay its history out for the
+    # project cache (PROJECT_CHANNELS_RFC §5.3), so the three lay the shared history out alike whatever turn-local
+    # parts each carries. A request with turn-local parts is laid out so too. False: every other request, as before.
+    project_layout: bool = False
 
 
 class FinishReason(str, Enum):

@@ -19,7 +19,7 @@ flood Slack. In-process state — fine for the single-instance Cloud Run deploym
 """
 
 import asyncio
-from typing import Awaitable, Callable, Dict, Optional, Tuple
+from typing import Any, Awaitable, Callable, Dict, List, Optional, Tuple
 import time
 
 from ..domain.exceptions import LLMClientError, LLMRefusalError
@@ -30,6 +30,7 @@ from ..ports.llm_port import (
     LLMPort,
     LLMRequest,
     LLMResponse,
+    Message,
     MessagePart,
     ProviderCapabilities,
 )
@@ -101,6 +102,9 @@ class AlertingLLMProxy(LLMPort):
 
     def cache_keepalive_s(self, model_name: str, lifetime: CacheLifetime) -> Optional[int]:
         return self._inner.cache_keepalive_s(model_name, lifetime)
+
+    async def native_items(self, run: List[Message], model_name: str) -> Optional[List[Dict[str, Any]]]:
+        return await self._inner.native_items(run, model_name)
 
     def get_model_for_tier(self, tier: PerformanceTier) -> str:
         return self._inner.get_model_for_tier(tier)

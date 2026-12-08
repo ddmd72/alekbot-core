@@ -328,3 +328,20 @@ class TestTurnLocalParts:
 
         message = Message(role="user", parts=[MessagePart(text=f"part {i}", turn_local=m) for i, m in enumerate(marks)])
         assert own_words_end(message) == expected
+
+    def test_a_tool_results_message_has_no_own_words_whatever_its_notes(self):
+        from src.domain.llm import own_words_end
+
+        message = Message(role="user", parts=[MessagePart(tool_response={"name": "lookup", "response": {"result": "r"}}),
+                                              MessagePart(text="Wrap up now.", turn_local=True)])
+        assert own_words_end(message) is None
+
+    def test_the_outside_mark_and_the_native_items_never_reach_a_dump(self):
+        from src.domain.llm import NativeItems
+
+        part = MessagePart(text="Inbox: a quote for the shed felt.", turn_local=True, third_party=True)
+        native = NativeItems(provider="openai", model="gpt-6.2-sol", items=[{"type": "message"}])
+        message = Message(role="model", parts=[MessagePart(text="Ordered.")], native=native)
+
+        assert "third_party" not in part.model_dump() and "native" not in message.model_dump_json()
+        assert message.model_copy().native == native and message.model_copy(deep=True).native == native

@@ -32,7 +32,7 @@ from ...domain.external_task_entry import TaskEntry, task_entry
 from ...domain.messaging import SmartResponse
 from ...domain.notify_result import EMPTY_ANSWER_ERROR, TURN_CAP_ERROR, is_empty_turn
 from ...domain.exceptions import TranscriptLockedError
-from ...domain.llm import USER_TURN_SYSTEM_ANCHOR, CacheLifetime
+from ...domain.llm import USER_TURN_SYSTEM_ANCHOR, CacheLifetime, NativeItems
 from ...domain.turn_clock import CURRENT_TURN_CLOCK, RUNNING_JOBS_HEADER
 from ...domain.turn_event import TurnEvent
 from ...domain.untrusted_text import EXTERNAL_REMINDER, wrap_untrusted
@@ -77,8 +77,8 @@ from ...domain.project_proposal import ProjectPlace, ProjectPlaceKind
 from ...domain.project_prompt import project_turn_note_header
 from ...domain.playbook import PlaybookTrace, with_guidance_sentence
 from ...domain.project_turn_keys import (
-    HISTORY_MARK_METADATA_KEY, HISTORY_NEXT_SEQ_KEY, LAST_PROMPT_TOKENS_METADATA_KEY, PROJECT_EXECUTION_KEY,
-    REQUEST_FRAME_METADATA_KEY, USER_MESSAGE_AT_METADATA_KEY, TOOL_ACTIVITY_METADATA_KEY,
+    HISTORY_MARK_METADATA_KEY, HISTORY_NEXT_SEQ_KEY, LAST_PROMPT_TOKENS_METADATA_KEY, NATIVE_ITEMS_METADATA_KEY,
+    PROJECT_EXECUTION_KEY, REQUEST_FRAME_METADATA_KEY, USER_MESSAGE_AT_METADATA_KEY, TOOL_ACTIVITY_METADATA_KEY,
 )
 from ...domain.system_fingerprint import wrap_system
 from ...domain.tool_history import sanitize_tool_history
@@ -163,6 +163,8 @@ class _EffectiveExecution:
     thinking_effort: Optional[str]
     # The override's cache lifetime (a project execution: LONG); a provider rotation rebuilds the context with it.
     cache_lifetime: CacheLifetime = CacheLifetime.STANDARD
+    # A run rebuilt on another provider after a rotation: its turn stores no native items (NATIVE_TURN_HISTORY_RFC §4.2).
+    rotated: bool = False
 
 
 class SmartResponseAgent(BaseAgent):
@@ -487,6 +489,7 @@ class SmartResponseAgent(BaseAgent):
                     ctx=override.execution_context,
                     thinking_effort=override.thinking_effort,
                     cache_lifetime=override.cache_lifetime,
+                    rotated=True,
                 )
 
     def _resolve_effective(self, message: AgentMessage) -> _EffectiveExecution:
@@ -763,12 +766,14 @@ class SmartResponseAgent(BaseAgent):
 
             clean_history = self._sanitize_tool_history(conversation_history)
 
-            def end_last_user_message(text: str) -> None:
+            def end_last_user_message(text: str, third_party: bool = False) -> None:
                 # This turn's parts end the last user message, in memory only. In project mode they are marked
                 # turn-local and follow the owner's own words, which stay exactly as the next turn re-sends them from
-                # storage (§5.3): the adapters keep the own words as the cacheable prefix.
+                # storage (§5.3): the adapters keep the own words as the cacheable prefix. Outside text (the inbox, an
+                # email) is marked so: a model with a per-turn developer channel keeps it a user item
+                # (NATIVE_TURN_HISTORY_RFC §4.1).
                 last = clean_history[-1]
-                part = MessagePart(text=text, turn_local=project_mode)
+                part = MessagePart(text=text, turn_local=project_mode, third_party=third_party and project_mode)
                 clean_history[-1] = last.model_copy(update={"parts": [*last.parts, part]})
 
             if project_mode and clean_history and clean_history[-1].role == "user" and pilot_trace is None:
@@ -882,7 +887,8 @@ class SmartResponseAgent(BaseAgent):
                 inbox_shown = held_items[:SHOW_MAX]
                 if inbox_shown:
                     end_last_user_message(keyed_header(
-                        INBOX_HEADER, inbox_lines(inbox_shown, len(held_items) - len(inbox_shown), _nonce), turn_key))
+                        INBOX_HEADER, inbox_lines(inbox_shown, len(held_items) - len(inbox_shown), _nonce), turn_key),
+                        third_party=True)
 
             # The awaiting-answers list's part, on every project run, even with nothing open: the title, the record-first sentence and
             # the open entries. Turn-local, never stored; it sits after the turn note and the inbox, before the running
@@ -917,7 +923,7 @@ class SmartResponseAgent(BaseAgent):
 
             if email_block and project_mode and clean_history and clean_history[-1].role == "user":
                 # The daily email review in a workroom: the emails are this run's input, after the own words (§5.3).
-                end_last_user_message(email_block)
+                end_last_user_message(email_block, third_party=True)
 
             clean_history = self._with_turn_event(
                 clean_history, message, turn_key, turn_local=project_mode,
@@ -980,7 +986,11 @@ class SmartResponseAgent(BaseAgent):
                 thinking=eff.thinking_effort,
                 max_tokens=self.MAX_TOKENS,
                 turn_key=turn_key,
+                project_layout=project_mode,
             )
+            # Every response of this run, in order: the last one is the answer's call, and one served by a fallback
+            # means another model answered a call (no native record, NATIVE_TURN_HISTORY_RFC §4.2).
+            responses: List[LLMResponse] = []
 
             # Closure: every LLM call inside the engine routes through the
             # per-call provider in eff.ctx, with eff.ctx as the fallback ctx.
@@ -989,12 +999,14 @@ class SmartResponseAgent(BaseAgent):
                 clock = CURRENT_TURN_CLOCK.get()
                 if clock is not None and req.timeout is None:
                     req = req.model_copy(update={"timeout": clock.call_timeout()})
-                return await self._call_llm(
+                response = await self._call_llm(
                     req,
                     turn,
                     llm_override=eff.ctx.provider,
                     fallback_ctx_override=eff.ctx,
                 )
+                responses.append(response)
+                return response
 
             engine_context = {
                 **message.context,
@@ -1077,6 +1089,9 @@ class SmartResponseAgent(BaseAgent):
                 # This turn's tool calls and results as text, for the project session's stored turn (§5.2).
                 this_turn = delegation_result.messages[len(clean_history):]
                 metadata["tool_activity"] = render_tool_activity(this_turn)
+                native = await self._native_items(eff, this_turn, responses)
+                if native is not None:
+                    metadata[NATIVE_ITEMS_METADATA_KEY] = native
                 # The prompt size of the turn's last model call, every input leg: the fold's ceiling (§5.5).
                 metadata[LAST_PROMPT_TOKENS_METADATA_KEY] = delegation_result.last_input_tokens
                 # The stamp of the live user message, for the stored owner turn (§5.3).
@@ -1134,6 +1149,25 @@ class SmartResponseAgent(BaseAgent):
         finally:
             if pilot is not None and pilot_trace is not None:
                 pilot.end(pilot_trace)   # a turn that did not commit reaches the trace sink uncommitted
+
+    @staticmethod
+    async def _native_items(eff: _EffectiveExecution, this_turn: List[Message],
+                            responses: List[LLMResponse]) -> Optional[NativeItems]:
+        """This turn's native items for the stored owner turn (NATIVE_TURN_HISTORY_RFC §4.2), when one model served the
+        whole run: none after a rotation or a call a fallback answered. The adapter decides whether its model keeps
+        them (`LLMPort.native_items`); a failure to build them leaves the turn text, never fails it."""
+        if eff.rotated or not responses or any(r.served_by_fallback for r in responses):
+            return None
+        final = Message(role="model", parts=[MessagePart(text=responses[-1].text or "")],
+                        raw_content=responses[-1].raw_content)
+        try:
+            items = await eff.ctx.provider.native_items([*this_turn, final], eff.ctx.model_name)
+        except Exception:
+            logger.warning("[SmartResponseAgent] native items not built; the turn is stored as text", exc_info=True)
+            return None
+        if items is None:
+            return None
+        return NativeItems(provider=eff.ctx.provider_name or "", model=eff.ctx.model_name, items=items)
 
     @staticmethod
     def _prefix_local_tools(tools: List[Dict[str, Any]], local_tools: Optional[Dict[str, Any]], skills: list,

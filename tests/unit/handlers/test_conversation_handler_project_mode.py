@@ -231,6 +231,21 @@ class TestOwnerTurn:
         [turn] = await world.turns()
         assert turn.message_at == message_instant(live)
 
+    @pytest.mark.parametrize("given, stored", [("native", True), ("a dict", False), (None, False)])
+    async def test_the_owner_turn_keeps_the_native_items_smart_returned(self, world, given, stored):
+        from src.domain.llm import NativeItems
+        from src.domain.project_turn_keys import NATIVE_ITEMS_METADATA_KEY
+
+        native = NativeItems(provider="openai", model="gpt-6.2-sol", items=[{"type": "message", "id": "msg_1"}])
+        await world.bind()
+        if given is not None:
+            world.response.metadata[NATIVE_ITEMS_METADATA_KEY] = (
+                native if given == "native" else native.model_dump(mode="json"))
+        await world.handler.handle_message(turn_context("Alex wants the roofing felt ordered"), Channel())
+        [turn] = await world.turns()
+        assert turn.native == (native if stored else None)
+        assert turn.prompt_text == f"{turn.tool_activity}\n\n{ANSWER}"
+
     @pytest.mark.parametrize("value", [None, "09:59", True])
     async def test_an_absent_or_malformed_instant_stores_none(self, world, value):
         from src.domain.project_turn_keys import USER_MESSAGE_AT_METADATA_KEY

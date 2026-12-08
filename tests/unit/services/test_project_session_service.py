@@ -62,6 +62,18 @@ class TestProjectSessionService:
         assert not project.session.owner_turn_in_progress(T0 + timedelta(minutes=3), timedelta(minutes=30))
         assert project.session.last_owner_seq == 1
 
+    async def test_an_owner_turns_native_items_are_stored_beside_its_text_and_ride_its_history_message(self, world):
+        from src.domain.llm import NativeItems
+        native = NativeItems(provider="openai", model="gpt-6.2-sol", items=[{"type": "message", "id": "msg_1"}])
+        await world.service.create_project("u1", "demo-project", "demo-template", SETTING)
+        turn = await world.service.append_owner_turn(
+            "u1", "demo-project", turn_id="C0PROJ1:1730000001.1", started_at=T0, text="plan the week",
+            tool_activity="", answer="Monday: topic alpha", prompt_tokens=None, native=native)
+        assert turn.native == native and turn.prompt_text == "Monday: topic alpha"
+
+        _, model = await world.service.load_history(SID)
+        assert model.native == native and model.parts[0].text == "Monday: topic alpha"
+
     async def test_member_and_background_turns_are_not_owner_activity(self, world):
         await world.service.create_project("u1", "demo-project", "demo-template", SETTING)
         member = await world.service.append_member_turn(

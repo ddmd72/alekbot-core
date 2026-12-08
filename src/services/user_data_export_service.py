@@ -202,7 +202,7 @@ class UserDataExportService:
             for turn in (session.turns if session else []):
                 counts[PROJECT_TURNS_FILE] += 1
                 yield ExportChunk(PROJECT_TURNS_FILE, _line(f"{project.slug}:{turn.seq}",
-                                                            {"slug": project.slug, **turn.model_dump(mode="json")}))
+                                                            {"slug": project.slug, **turn.model_dump(mode="json", exclude={"native"})}))
         async for chunk in self._project_inbox(user_id, counts):
             yield chunk
         async for chunk in self._project_awaiting_answers(user_id, counts):

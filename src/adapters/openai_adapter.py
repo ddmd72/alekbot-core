@@ -32,6 +32,7 @@ Migration from Chat Completions to Responses API (2026-04):
 
 import asyncio
 import base64
+import copy
 import hashlib
 import json
 import os
@@ -88,6 +89,15 @@ _MIN_OUTPUT_TOKENS = 16
 _OPENAI_NATIVE_FORMATS = tuple(
     NativeFormat(m, native_ceiling("image"), 1) for m in VISION_MIME_TYPES
 ) + (NativeFormat("application/pdf", native_ceiling("pdf"), 100),)
+
+
+# The line that opens a tool result's guidance field when a GPT-6.2+ project request moves it into `instructions`
+# (NATIVE_TURN_HISTORY_RFC §4.1): the field left the result it was declared beside (the delegate tool's description
+# names it, `GUIDANCE_FIELD_SENTENCE`), so the line names that result by its call.
+_GUIDANCE_LABEL = "The guidance field of the result of call {call_id} ({name}), written by code:"
+
+# Output item types a native record may hold: what a Smart run on the Responses API returns (`native_items`).
+_NATIVE_OUTPUT_TYPES = frozenset({"reasoning", "function_call", "message"})
 
 
 def _default_filename(mime: str) -> str:
@@ -256,7 +266,17 @@ class OpenAIAdapter(LLMPort):
         extracted_anchor = None
         messages_for_conversion = messages
         # Read before the anchor moves: a project turn whose only turn-local part is the anchor is still laid out as one.
+        # A project request (`project_layout`: Smart's project turn, its keep-alive, the fold) is laid out as one with
+        # or without turn-local parts: its own words are the latest user message that is not a tool-results message and
+        # not request-local, so the three lay the shared history out alike.
         turn_local_at = self._turn_local_message(messages)
+        if turn_local_at is None and request.project_layout:
+            turn_local_at = self._own_words_message(messages)
+        # GPT-6.2+ project request: the turn's context goes to top-level `instructions`, the per-turn channel (rendered
+        # after `input`, never kept in history), and `input` holds only what the next turn re-sends
+        # (NATIVE_TURN_HISTORY_RFC §4.1). None: every other request, laid out as before.
+        turn_context: Optional[List[str]] = (
+            [] if turn_local_at is not None and self._instructions_after_input(model_name) else None)
         for idx in range(len(messages) - 1, -1, -1):
             message = messages[idx]
             if message.role != "user":
@@ -293,11 +313,26 @@ class OpenAIAdapter(LLMPort):
         # Convert domain messages to Responses API input items. A project turn (turn-local parts after the owner's own
         # words) also marks explicit cache breakpoints, on models that take them and with caching on.
         cache_breakpoints = bool(cache_config and cache_config.enabled and self._deprecates_retention(model_name))
+        # The keep-alive after a native turn (NATIVE_TURN_HISTORY_RFC §7): a prefill-only request that ends with a
+        # model message sends it only as far as the entry the next turn reads, the input of that turn's last call (its
+        # native items through the last tool output); the answer's own items would be a write nothing reads. A last
+        # model message this request does not replay natively is left out whole, as the ping always did.
+        replayed_tail = 0
+        if request.prefill_only and messages_for_conversion and messages_for_conversion[-1].role == "model":
+            last = messages_for_conversion[-1]
+            if self._replays_native(last, model_name):
+                replayed_tail = len(last.native.items)   # type: ignore[union-attr]
+            else:
+                messages_for_conversion = messages_for_conversion[:-1]
         input_items = await self._convert_input(
             messages_for_conversion,
             cache_breakpoints=cache_breakpoints,
             turn_local_at=turn_local_at,
+            turn_context=turn_context,
+            model_name=model_name,
         )
+        if replayed_tail:
+            input_items = self._through_last_output(input_items, replayed_tail)
 
         # Convert tools to Responses API format (internally-tagged, no nested function wrapper)
         api_tools = self._convert_tools(tools) if tools else []
@@ -355,8 +390,11 @@ class OpenAIAdapter(LLMPort):
         if persona_anchor:
             developer_parts.append(persona_anchor)
 
-        # Inject combined developer_message if we have any parts
-        if developer_parts:
+        # Inject combined developer_message if we have any parts. A GPT-6.2+ project request sends them first in the
+        # turn's `instructions` instead, followed by the turn context in the order it arose.
+        if turn_context is not None:
+            turn_context[:0] = developer_parts
+        elif developer_parts:
             combined_developer = "\n\n".join(developer_parts)
             input_items.insert(0, {"role": "developer", "content": combined_developer})
 
@@ -393,6 +431,8 @@ class OpenAIAdapter(LLMPort):
         )
         if system_instruction and not system_item:
             create_kwargs["instructions"] = system_instruction
+        if turn_context:
+            create_kwargs["instructions"] = "\n\n".join(turn_context)
         if request.prefill_only:
             # The cache keep-alive: the answer is discarded, so the smallest output the API takes. The reasoning setting
             # stays the request's own (below), so the request differs from a real turn's only after the prefix.
@@ -576,6 +616,43 @@ class OpenAIAdapter(LLMPort):
         none."""
         return _RETENTION_30M_KEEPALIVE_S if self._deprecates_retention(model_name) else None
 
+    async def native_items(self, run: List[Message], model_name: str) -> Optional[List[Dict[str, Any]]]:
+        """The run's wire items on a GPT-6.2+ model (NATIVE_TURN_HISTORY_RFC §4.2): each call's response `output`
+        items dumped as JSON exactly as the SDK sent them inside the run (`mode="json", exclude_unset=True`, its own
+        transform of a model in `input`: a replay of the same bytes reads the cache) and
+        the `function_call_output` items converted exactly as the run's requests sent them (`_convert_input` with a
+        turn context: no guidance, no note). None, logged, when the run cannot be replayed as sent: a model message
+        that is not this adapter's item list (another provider answered a call), a tool result that carried a file
+        (its temp file is gone once the run ends), a call left without its output, or the model has no channel."""
+        if not self._instructions_after_input(model_name):
+            return None
+        if not run or run[-1].role != "model":
+            logger.warning("[OpenAIAdapter] native record skipped: the run does not end with the model's answer")
+            return None
+        for message in run:
+            if message.role == "model":
+                raw = message.raw_content
+                if not (isinstance(raw, list) and raw and all(
+                        hasattr(item, "model_dump") and getattr(item, "type", None) in _NATIVE_OUTPUT_TYPES
+                        for item in raw)):
+                    logger.warning("[OpenAIAdapter] native record skipped: a model message is not a Responses item list")
+                    return None
+            elif any(part.file_data for part in message.parts):
+                logger.info("[OpenAIAdapter] native record skipped: a tool result carried a file; the turn stays text")
+                return None
+        converted = await self._convert_input(run, turn_context=[], model_name=model_name, record=True)
+        items: List[Dict[str, Any]] = [
+            item.model_dump(mode="json", exclude_unset=True) if hasattr(item, "model_dump") else copy.deepcopy(item)
+            for item in converted]
+        calls = {i.get("call_id") for i in items if i.get("type") == "function_call"}
+        outputs = {i.get("call_id") for i in items if i.get("type") == "function_call_output"}
+        if calls != outputs:
+            logger.warning("[OpenAIAdapter] native record skipped: %d calls, %d outputs do not pair",
+                           len(calls), len(outputs))
+            return None
+        result: List[Dict[str, Any]] = json.loads(json.dumps(items, ensure_ascii=False))
+        return result
+
     def get_capabilities(self) -> ProviderCapabilities:
         return self.CAPABILITIES
 
@@ -622,8 +699,37 @@ class OpenAIAdapter(LLMPort):
         return max((i for i, m in enumerate(messages) if m.role == "user" and own_words_end(m) is not None
                     and not any(p.tool_call or p.tool_response for p in m.parts)), default=None)
 
+    @staticmethod
+    def _own_words_message(messages: List[Message]) -> Optional[int]:
+        """The index of the latest user message of a project request that holds own words (neither a tool-results
+        message nor the request's own tail, `request_local`), or None."""
+        return max((i for i, m in enumerate(messages) if m.role == "user" and not m.request_local
+                    and not any(p.tool_call or p.tool_response for p in m.parts)), default=None)
+
+    @staticmethod
+    def _is_turn_context(part: MessagePart) -> bool:
+        """A part a GPT-6.2+ project request sends in `instructions`: a turn-local text part that is not outside text."""
+        return bool(part.text) and part.turn_local and not part.third_party
+
+    def _replays_native(self, message: Message, model_name: str) -> bool:
+        """A past turn's model message whose stored native items this request sends in place of its text: the items
+        are of this request's model, and the model has the per-turn channel (NATIVE_TURN_HISTORY_RFC §4.3)."""
+        native = message.native
+        return (message.role == "model" and native is not None and bool(model_name) and native.model == model_name
+                and self._instructions_after_input(model_name))
+
+    @staticmethod
+    def _through_last_output(items: List[Any], replayed: int) -> List[Any]:
+        """`items` (a request's converted input, ending with the `replayed` native items of its last message) with
+        those items kept only through their last `function_call_output`; none there: all of them go."""
+        head, tail = items[:len(items) - replayed], items[len(items) - replayed:]
+        cut = max((i for i, item in enumerate(tail) if isinstance(item, dict)
+                   and item.get("type") == "function_call_output"), default=-1)
+        return head + tail[:cut + 1]
+
     async def _convert_input(self, messages: List[Message], cache_breakpoints: bool = False,
-                             turn_local_at: Optional[int] = None) -> List[dict]:
+                             turn_local_at: Optional[int] = None, turn_context: Optional[List[str]] = None,
+                             model_name: str = "", record: bool = False) -> List[dict]:
         """
         Convert domain Message objects to Responses API input format.
 
@@ -634,6 +740,13 @@ class OpenAIAdapter(LLMPort):
         item each carry `prompt_cache_breakpoint` on their last text block. The next turn re-sends the own words from
         storage as its previous user item, with a breakpoint at the same position: OpenAI looks a cached prefix up
         only at a breakpoint of the request itself. Any other request is converted as before.
+
+        `turn_context` (a GPT-6.2+ project request, NATIVE_TURN_HISTORY_RFC §4.1) receives the turn's context, which
+        then never enters `input`: the turn-local parts after the own words and the turn-local notes of a tool-results
+        message, in order, and each result's `guidance` field labelled with its call (the `function_call_output` holds
+        the result alone). Outside text (`MessagePart.third_party`) stays a user item. A past turn's model message whose
+        native items are of `model_name` sends them verbatim (`_replays_native`). `record` (`native_items`) leaves the
+        outside text out: it rides the run alone and is never stored.
 
         Responses API input is a list of items:
         - User messages:   {"role": "user", "content": "..."}
@@ -654,14 +767,23 @@ class OpenAIAdapter(LLMPort):
             if idx == marked:
                 own_end = own_words_end(msg) or len(msg.parts)   # the anchor alone was turn-local: all own words
                 own = self._user_content_blocks(msg.parts[:own_end])
-                local = self._user_content_blocks(msg.parts[own_end:])
+                rest = msg.parts[own_end:]
+                if turn_context is not None:
+                    turn_context.extend(p.text for p in rest if self._is_turn_context(p) and p.text)
+                    rest = [p for p in rest if not self._is_turn_context(p)]
+                local = self._user_content_blocks(rest)
                 if own:
                     if cache_breakpoints:
                         self._mark_breakpoint(own)
                     items.append({"role": role, "content": own})
                 if local:
-                    single = len(local) == 1 and local[0].get("type") == "input_text"
+                    single = len(local) == 1 and local[0].get("type") == "input_text" and turn_context is None
                     items.append({"role": role, "content": local[0]["text"] if single else local})
+                continue
+
+            if self._replays_native(msg, model_name):
+                # A past turn replayed as its run sent it: reasoning, calls, outputs and the answer, in order.
+                items.extend(copy.deepcopy(msg.native.items))   # type: ignore[union-attr]
                 continue
 
             # Model messages with raw_content: pass output items through directly
@@ -693,7 +815,10 @@ class OpenAIAdapter(LLMPort):
 
             for part in msg.parts:
                 if part.text:
-                    content_parts.append({"type": "input_text", "text": part.text})
+                    if turn_context is not None and self._is_turn_context(part):
+                        turn_context.append(part.text)
+                    elif not record:
+                        content_parts.append({"type": "input_text", "text": part.text})
                 elif part.tool_call:
                     function_calls.append({
                         "type": "function_call",
@@ -706,10 +831,16 @@ class OpenAIAdapter(LLMPort):
                     tool_name = part.tool_response.get("name", "")
                     call_id = self._find_call_id(messages, tool_name, idx, used_call_ids)
                     used_call_ids.add(call_id)
+                    response = part.tool_response.get("response", "")
+                    if turn_context is not None and isinstance(response, dict) and "guidance" in response:
+                        # The result's guidance field is the turn's context: named by its call, sent in `instructions`.
+                        turn_context.append(_GUIDANCE_LABEL.format(call_id=call_id, name=tool_name)
+                                            + "\n" + str(response["guidance"]))
+                        response = {k: v for k, v in response.items() if k != "guidance"}
                     items.append({
                         "type": "function_call_output",
                         "call_id": call_id,
-                        "output": str(part.tool_response.get("response", "")),
+                        "output": str(response),
                     })
                 elif part.file_data:
                     if "ref" in part.file_data:

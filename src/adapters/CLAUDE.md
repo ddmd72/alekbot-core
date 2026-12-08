@@ -88,9 +88,16 @@ mocks cannot detect translation regressions) + contract validators in
   as one `user` item with `prompt_cache_breakpoint: {"mode": "explicit"}` on its last text block and the other
   turn-local parts as a separate `user` item, and puts a breakpoint on the previous user text item too (OpenAI looks a
   cached prefix up only at the request's own breakpoints); every user item of such a request has list content. On a
-  6.2+ model the leading system item adds the third breakpoint (the GPT-6.2+ bullet below).
+  6.2+ model the leading system item adds the third breakpoint and the turn-local parts go to `instructions` (the
+  GPT-6.2+ bullet below).
   Breakpoints only with caching on and a model of `_DEPRECATED_RETENTION_PREFIXES`. Grok lifts the anchor part whole and
-  keeps the notes as trailing parts; Gemini renders them in order. A request with no mark is laid out as before.
+  keeps the notes as trailing parts; Gemini renders them in order. **`LLMRequest.project_layout`** (Smart's project
+  turn, the keep-alive, the fold) lays a request out so with or without turn-local parts: the own words are then the
+  latest user message that is neither a tool-results message nor `request_local`, so the three requests lay the shared
+  history out alike (a ping without an anchor, a fold with a request-local tail). A request with neither the flag nor a
+  mark is laid out as before. `own_words_end` is None for a tool-results message: the engine's turn-local notes there
+  (project requests only) never move Claude's breakpoint. `MessagePart.third_party` marks outside text (inbox, email,
+  what arrived meanwhile); only the 6.2+ layout reads it.
 - **Request-local messages (the project fold only, `Message.request_local`).** A message no later request re-sends
   (the fold's final message): ClaudeAdapter leaves it out of the multi-turn breakpoints, which then go on the last two
   user messages before it (positions the owner's turns already wrote: read, never written). A write on it would be
@@ -100,7 +107,9 @@ mocks cannot detect translation regressions) + contract validators in
   `messages.stream` (0, the API's pre-warm form, is refused with `stream`; 1 with adaptive thinking was probed live,
   2026-12-03) and skips `_MODEL_FALLBACK`; OpenAIAdapter sends
   `max_output_tokens` 16 (its minimum). Both keep the request's thinking setting: a change of it is a change of the
-  cached prefix. `cache_keepalive_s(model, lifetime)`: Claude 3300 s for `long`, OpenAI 1500 s for
+  cached prefix. A prefill-only OpenAI request that ends with a model message (the keep-alive after a native turn)
+  sends that message's native items only through their last `function_call_output`, the input of the turn's last call
+  (`_through_last_output`); a last model message it does not replay natively is left out whole. `cache_keepalive_s(model, lifetime)`: Claude 3300 s for `long`, OpenAI 1500 s for
   `_deprecates_retention` models, None elsewhere (the port default); proxies forward it. Each interval is the cache
   lifetime less `PING_LEAD_S` (`domain/project_cache_schedule.py`), which reads the lifetime back from it to time the
   ping chain and the idle fold: a new interval must keep that form.
@@ -115,6 +124,18 @@ mocks cannot detect translation regressions) + contract validators in
   (`tests/unit/adapters/openai_pre_6_2_layout_payloads.json` pins them). A new model with the rule joins the tuple
   (gpt-6.2-astra follows it and is in no tier). Moving the prompt would help the 6.1 Sol too (its turn 2 read nothing
   in the probe: the dynamic part sits inside `instructions`), left as it is by owner decision.
+  **On these models `instructions` is the per-turn channel** (rendered after `input`, never kept in history;
+  NATIVE_TURN_HISTORY_RFC §4.1): a project request (`project_layout` or a turn-local mark) sends there, in order, the
+  anchor and persona block (no developer anchor item), the turn-local parts after the own words, the turn-local notes of
+  a tool-results message and each result's `guidance` field opened by `_GUIDANCE_LABEL` with its call id (the
+  `function_call_output` holds `str(response)` without `guidance`); outside text (`third_party`) stays a user item.
+  `input` then holds only what the next turn re-sends. **Native replay:** `native_items(run, model)` returns the run's
+  output items dumped as the SDK sends them (`exclude_unset=True`; `exclude_none` would drop explicit nulls the run
+  sent) plus the outputs as converted, or None (not 6.2+, a non-Responses model message, a file in a tool result, an
+  unpaired call); `_convert_input` sends a history model message's `Message.native.items` verbatim when its model is the
+  request's and the model has the channel, else the text. A `function_call` is never replayed without its reasoning item
+  (400 with the id kept): the items are stored and sent whole, in order. Main-chat requests on 6.2 keep the developer
+  anchor item; older models keep today's bytes whatever the markers.
 - **Project tier floor** (`ProviderCapabilities.project_tier_floor`). OpenAIAdapter declares PERFORMANCE: its ECO,
   BALANCED and TIER2/3 serve Luna, which the owner ruled out for project work (2026-12-08). `AgentContextBuilder._build`
   lifts a project run's tier to the floor (`project=True`: the project setting, a rotation, a fallback), the provider

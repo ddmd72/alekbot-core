@@ -198,7 +198,8 @@ def _remove_temp_files(paths: List[str]) -> None:
             logger.warning("[DelegationEngine] temp file not removed: %s (%s)", path, exc)
 
 
-def _append_user_note(history: List[Message], text: str) -> None:
+def _append_user_note(history: List[Message], text: str, *, project: bool = False,
+                      third_party: bool = False) -> None:
     """Add a marker note without creating two user messages in a row.
 
     After a tool turn the history ends in a user message carrying tool results; the note
@@ -207,11 +208,16 @@ def _append_user_note(history: List[Message], text: str) -> None:
 
     A note that joins a message laid out as a project turn (it already carries turn-local parts: the own words, then
     this turn's parts) is turn-local too, after the own words and outside the cached prefix (PROJECT_CHANNELS_RFC §5.3).
-    Every other message (the main chat's, a tool-results message) gets an unmarked part, as before.
+    In a project request (`project`, the request's `project_layout`) a note on a tool-results message is turn-local
+    as well: a model with a per-turn developer channel sends it there, never in the stored items
+    (NATIVE_TURN_HISTORY_RFC §4.1). `third_party` marks outside text (what arrived while a long turn ran), which stays
+    a user item. Every other message (the main chat's) gets an unmarked part, as before.
     """
     if history and history[-1].role == "user":
         last = history[-1]
-        note = MessagePart(text=text, turn_local=any(p.turn_local for p in last.parts))
+        turn_local = any(p.turn_local for p in last.parts) or (
+            project and any(p.tool_response for p in last.parts))
+        note = MessagePart(text=text, turn_local=turn_local, third_party=third_party and turn_local)
         history[-1] = last.model_copy(update={"parts": [*last.parts, note]})
         return
     history.append(Message(role="user", parts=[MessagePart(text=text)]))
@@ -588,12 +594,13 @@ class DelegationEngine:
 
         for turn in range(max_turns):
             if clock is not None and clock.marked:
-                await self._append_chat_since(clock, history, turn_key)
+                await self._append_chat_since(clock, history, turn_key, project=base_request.project_layout)
             wrap_up = clock is not None and (
                 budget_out or clock.in_reserve() or turn == max_turns - 1
             )
             if wrap_up:
-                _append_user_note(history, wrap_system(WRAP_UP_NOTE, turn_key) if turn_key else WRAP_UP_NOTE)
+                _append_user_note(history, wrap_system(WRAP_UP_NOTE, turn_key) if turn_key else WRAP_UP_NOTE,
+                                  project=base_request.project_layout)
             # Build request with current history
             request = base_request.model_copy(update={"messages": history})
             if wrap_up:
@@ -844,7 +851,7 @@ class DelegationEngine:
                 ]
             history.extend(build_tool_turn(response, turn_entries))
             for note in notes:
-                _append_user_note(history, note)
+                _append_user_note(history, note, project=base_request.project_layout)
 
         # Max turns exhausted
         logger.warning(
@@ -865,7 +872,7 @@ class DelegationEngine:
 
     @staticmethod
     async def _append_chat_since(
-        clock, history: List[Message], turn_key: Optional[str] = None,
+        clock, history: List[Message], turn_key: Optional[str] = None, project: bool = False,
     ) -> None:
         """RFC §5.5: what was said in this session since the run's snapshot."""
         if clock.fetch_since is None:
@@ -885,9 +892,9 @@ class DelegationEngine:
             note = wrap_system(MEANWHILE_HEADER, turn_key)
             if lines:
                 note += "\n" + "\n".join(lines)
-            _append_user_note(history, note)
+            _append_user_note(history, note, project=project, third_party=True)
         else:
-            _append_user_note(history, render_chat_since(fresh))
+            _append_user_note(history, render_chat_since(fresh), project=project, third_party=True)
 
     def _execution_mode(self, intent: str):
         """Registry mode of an intent, looked up once per engine (static data)."""
