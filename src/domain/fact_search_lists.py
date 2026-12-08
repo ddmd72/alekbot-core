@@ -53,7 +53,7 @@ class SearchOutcome:
     """`lists`: the candidate lists after the gate, in insertion order; `gate_dropped`: entries the gate removed;
     `uncut`: for a list a cap (`DOMAIN_CAP`, `HOME_CAP`) cut, its size before the cut;
     `fused`: the candidates (the `exclude`d ones removed) in scored order before the duplicate pass; `kept`: ids after it
-    (cut to 30 for `top`); `scores`: the score of every candidate.
+    (cut to `keep`, 30 by default, for `top`); `scores`: the score of every candidate.
     `mode`: `top` or `all` (the algorithm that ran: an `all` phrase without a structural key ran `top`). For `all`,
     `lists` holds the one list `set` (the gated set in its order), `scores` the closeness of each member, `fused` the set
     without the `exclude`d ids, `kept` all of it after the duplicate pass, and `keys` the keys that defined the set
@@ -439,17 +439,20 @@ def run_search(
     cards: Sequence["CardRef"] = (),
     exclude: AbstractSet[str] = frozenset(),
     weights: Optional[Mapping[str, float]] = None,
+    keep: int = CUT,
 ) -> SearchOutcome:
     """One search over `snapshot`. `semantic_ids`/`label_ids`/`message_ids` are the kNN lists already cut to depth and
     limited to the snapshot (None = the query has no such text, so no list); `similarity`, `label_similarity` and
     `message_similarity` are the subject, kind and message similarity per fact id (a missing id reads 0.0);
     `query_place_keys` are the place keys the query's places reach and `query_places` the same per place;
     `home` the owner's resolved home town; `cards` the account's people cards; `exclude` ids that never become
-    candidates; `weights` override the fitted ones (None = `WEIGHTS`). `is_duplicate(candidate, kept)` is asked for
-    each candidate against every fact already kept. Candidates are ordered by score, ties by id.
+    candidates; `weights` override the fitted ones (None = `WEIGHTS`); `keep` how many facts the duplicate pass keeps
+    (`CUT`; a search given a moment keeps more for the ranker, and its first `CUT` are exactly the `CUT` it would
+    keep). `is_duplicate(candidate, kept)` is asked for each candidate against every fact already kept. Candidates are
+    ordered by score, ties by id.
 
     A set phrase (`is_set_phrase`) goes to `run_set`, which reads only `similarity`, `message_similarity`,
-    `query_place_keys`, `is_duplicate` and `exclude`; any other phrase runs `top` here, cut to `CUT`. A caller that
+    `query_place_keys`, `is_duplicate` and `exclude`; any other phrase runs `top` here, cut to `keep`. A caller that
     wants a set phrase's `top` run too (list mode RFC §2) passes the query with `scope=top`."""
     if is_set_phrase(query, query_place_keys):
         return run_set(snapshot, query, similarity=similarity, message_similarity=message_similarity,
@@ -467,7 +470,7 @@ def run_search(
                          places=tuple(query_places), home=home, cards=tuple(cards))
     scores = score_rows(query, [snapshot.rows[i] for i in candidates], inputs, WEIGHTS if weights is None else weights)
     fused = sorted(candidates, key=lambda i: (-scores[i], i))
-    kept = keep_distinct(fused, is_duplicate, CUT)
+    kept = keep_distinct(fused, is_duplicate, keep)
     return SearchOutcome(lists=lists, gate_dropped=dropped, uncut=uncut, fused=fused, kept=kept, scores=scores)
 
 

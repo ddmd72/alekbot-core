@@ -34,6 +34,7 @@ from ...ports.fact_search_port import FactSearchPort
 from ...domain.request_context import get_current_account_id
 from ...domain.search import EnrichedContext, EnrichedFact
 from ...domain.fact_query import FactQuery
+from ...domain.search_moment import DEFAULT_DEPTH, Moment, conversation_turns
 from ...domain.settings import SearchConfig
 from ...ports.prompt_builder_port import PromptBuilderPort
 from ...ports.llm_port import AgentExecutionContext
@@ -181,6 +182,7 @@ class RouterAgent(BaseAgent):
         prompt_builder: Optional[PromptBuilderPort] = None,
         notes_port: Optional[AgentNotePort] = None,
         prefetch_limit: Optional[int] = None,
+        subject_confidence: Optional[int] = None,
     ):
         """
         Initialize Router Agent.
@@ -215,6 +217,9 @@ class RouterAgent(BaseAgent):
         self.notes_port = notes_port
         # The user's resolved semantic_search_limit; None = the system default the config service falls back to.
         self.prefetch_limit = prefetch_limit if prefetch_limit is not None else SearchConfig.DEFAULT_SEMANTIC_SEARCH_LIMIT
+        # The user's resolved memory_search_subject_confidence: the prefetch moment's depth (MEMORY_SEARCH_RANKING_RFC
+        # §3.4); None = the built-in.
+        self.subject_confidence = subject_confidence if subject_confidence is not None else DEFAULT_DEPTH
         self._cached_triage_prompt: Optional[str] = None
 
         logger.info(
@@ -327,7 +332,7 @@ class RouterAgent(BaseAgent):
             prefetch_task.cancel()
             logger.info("🎯 [RouterAgent] search_intent=none, prefetch=skipped")
         else:
-            enriched_context = await self._finish_prefetch(prefetch_task, message)
+            enriched_context = await self._finish_prefetch(prefetch_task, message, self._prefetch_moment(text, history))
 
         # Load active orchestrator notes for injection into downstream prompt
         agent_notes = []
@@ -435,10 +440,22 @@ class RouterAgent(BaseAgent):
             logger.error(f"[RouterAgent] Query slots failed, no memory prefetch this turn: {type(exc).__name__}: {exc}")
             return None
 
+    def _prefetch_moment(self, text: str, history: Optional[List[Message]]) -> Optional[Moment]:
+        """The moment the prefetch serves (MEMORY_SEARCH_RANKING_RFC §3.1): the owner's message of the turn, the
+        conversation before it (the messages triage reads, less the newest, which is this turn's), the user's depth.
+        None for a turn without text (nothing for the ranker to read)."""
+        if not text.strip():
+            return None
+        messages = self._triage_messages(text, history)
+        if messages and messages[-1].role == "user":
+            messages = messages[:-1]
+        return Moment(owner_message=text, history=conversation_turns(messages), depth=self.subject_confidence)
+
     async def _finish_prefetch(
-        self, task: "asyncio.Task[Optional[FactQuery]]", message: AgentMessage,
+        self, task: "asyncio.Task[Optional[FactQuery]]", message: AgentMessage, moment: Optional[Moment] = None,
     ) -> Optional[EnrichedContext]:
-        """The scored search of the slots query, outside the baseline; None on any failure (the turn goes on)."""
+        """The scored search of the slots query, outside the baseline, ordered for `moment` when there is one; None on
+        any failure (the turn goes on)."""
         if self.fact_search is None:
             task.cancel()
             return None
@@ -457,7 +474,7 @@ class RouterAgent(BaseAgent):
                     logger.warning("⚠️ [RouterAgent] Failed to load biographical cache: %s", exc)
             facts = await self.fact_search.search(
                 self._account_id(message) or "", replace(query, home=self.user_location),
-                exclude=baseline_ids,
+                exclude=baseline_ids, moment=moment,
             )
         except Exception as exc:
             logger.error(f"[RouterAgent] Memory prefetch failed, turn goes on without it: {type(exc).__name__}: {exc}")
@@ -758,6 +775,7 @@ def create_router_agent(
     prompt_builder: Optional[PromptBuilderPort] = None,
     notes_port: Optional[AgentNotePort] = None,
     prefetch_limit: Optional[int] = None,
+    subject_confidence: Optional[int] = None,
 ) -> RouterAgent:
     """
     Factory function to create RouterAgent with default config.
@@ -803,4 +821,5 @@ def create_router_agent(
         prompt_builder=prompt_builder,
         notes_port=notes_port,
         prefetch_limit=prefetch_limit,
+        subject_confidence=subject_confidence,
     )

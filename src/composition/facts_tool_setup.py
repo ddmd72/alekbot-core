@@ -59,8 +59,17 @@ _TOOL_DESCRIPTION = (
 # validates the schema with pydantic and a violation would fail the call
 # instead of being silently normalized (see src/domain/mcp.py).
 
-# The only rejection: nothing usable was sent.
+# The need (MEMORY_SEARCH_RANKING_RFC §3.5): the phrases find candidates, the need orders them. Required: a call
+# without it is refused, there is no compatibility path.
+NEED_FIELD_TEXT = (
+    "The user's question or the task this search serves, in one sentence, in the user's own words where you have them. "
+    "The queries find candidate facts; this sentence decides their order, so the facts that answer it come first and "
+    "the facts on its subject follow."
+)
+
+# The two rejections: nothing usable was sent.
 _NO_QUERIES = "No search phrases supplied. Pass one to four English phrases as queries, most important first."
+_NO_NEED = "No need supplied. Pass need: the user's question or the task this search serves, in one sentence."
 _NO_MEMORY_SEARCH = "Memory search is not available for this account."
 
 # Zero results is a successful answer, not an error and not an instruction
@@ -111,6 +120,7 @@ def register_facts_tool(
             BeforeValidator(_normalize_and_count),
             Field(description=QUERIES_FIELD_TEXT),
         ],
+        need: Annotated[str, Field(description=NEED_FIELD_TEXT)],
         ctx: Context,
     ) -> str:
         """The tool's body; `get_user_context` below runs it and answers a failure by its type only."""
@@ -150,6 +160,8 @@ def register_facts_tool(
         # it is the only one the server cannot resolve on its own.
         if not queries:
             raise ToolError(_NO_QUERIES)
+        if not need.strip():
+            raise ToolError(_NO_NEED)
 
         dropped = _DROPPED.get()
         cut = f" dropped={dropped}" if dropped else ""
@@ -170,7 +182,7 @@ def register_facts_tool(
                     f"refused"
                 )
                 raise ToolError(_NO_MEMORY_SEARCH)
-            found = await agent.search_facts(queries, path="connector")
+            found = await agent.search_facts(queries, path="connector", need=need)
 
         result = format_search_result(queries, found)
         logger.info(f"✅ MCP get_user_context: user={user_id[:8]} facts={len(found.facts)} len={len(result)}")
@@ -187,10 +199,11 @@ def register_facts_tool(
             BeforeValidator(_normalize_and_count),
             Field(description=QUERIES_FIELD_TEXT),
         ],
+        need: Annotated[str, Field(description=NEED_FIELD_TEXT)],
         ctx: Context,
     ) -> str:
         try:
-            return await _answer(queries, ctx)
+            return await _answer(queries, need, ctx)
         except ToolError:
             raise
         except Exception as exc:

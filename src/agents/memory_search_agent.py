@@ -23,6 +23,7 @@ from ..domain.mcp import QUERIES_MAX, normalize_queries, queries_dropped
 from ..domain.fact_search_result import PhraseSearchResult
 from ..domain.memory_search_format import format_search_result
 from ..domain.memory_search_texts import NO_QUERIES_NOTE
+from ..domain.search_moment import DEFAULT_DEPTH, Moment
 from ..ports.fact_search_port import FactSearchPort
 from ..utils.logger import logger
 
@@ -48,13 +49,17 @@ class FactsMemoryAgent(BaseAgent):
         account_id: str,
         user_id: str,
         user_location: str,
+        subject_confidence: int = DEFAULT_DEPTH,
     ):
+        """`subject_confidence`: the user's resolved `memory_search_subject_confidence`, the depth of every moment this
+        agent searches for (MEMORY_SEARCH_RANKING_RFC §3.4)."""
         super().__init__(config)
         self._fact_search = fact_search
         self._slots = slots
         self._account_id = account_id
         self._user_id = user_id
         self._user_location = user_location
+        self._subject_confidence = subject_confidence
         logger.info(f"🧠 FactsMemoryAgent initialized for account {account_id[:20]}...")
 
     @property
@@ -69,7 +74,8 @@ class FactsMemoryAgent(BaseAgent):
 
     async def execute(self, message: AgentMessage) -> AgentResponse:
         """Read `queries` from the payload (the coordinator spreads declared context fields there, never into the
-        message context) and search. `query` is the need in a few words: logged, never searched."""
+        message context) and search. `query` is the need in a few words: never searched; with the turn's latest user
+        text it is the moment the result is ordered for."""
         need = str(message.payload.get("query", ""))
         self._on_agent_start(need)
 
@@ -87,7 +93,7 @@ class FactsMemoryAgent(BaseAgent):
 
         started = time.perf_counter()
         try:
-            found = await self.search_facts(queries, path=PATH, message=_latest_user_text(message))
+            found = await self.search_facts(queries, path=PATH, message=_latest_user_text(message), need=need)
         except Exception as e:
             self._on_agent_error(e)
             return AgentResponse.failure(
@@ -113,16 +119,22 @@ class FactsMemoryAgent(BaseAgent):
         )
 
     async def search_facts(
-        self, queries: Sequence[str], *, path: str, message: str = "",
+        self, queries: Sequence[str], *, path: str, message: str = "", need: str = "",
     ) -> PhraseSearchResult:
         """The fused facts, with the phrases that found each, for `queries` (1-4 non-empty phrases, priority order). `message`: the user's latest
-        message when the calling turn has one; it is what the message similarity reads, else the phrase itself."""
+        message when the calling turn has one; it is what the message similarity reads, else the phrase itself.
+        `need`: what the search is for, in the asking assistant's words. When `need` or `message` is non-blank the
+        result is ordered for that moment (`Moment(need, message)` at this agent's depth; MEMORY_SEARCH_RANKING_RFC
+        §3.1); with neither it is the search's own order."""
         built = await asyncio.gather(*(self._query_for(phrase, path) for phrase in queries))
         fact_queries = [
             replace(q, home=self._user_location, message=message or q.message or phrase)
             for q, phrase in zip(built, queries)
         ]
-        return await self._fact_search.search_phrases(self._account_id, fact_queries)
+        moment = None
+        if need.strip() or message.strip():
+            moment = Moment(need=need, owner_message=message, depth=self._subject_confidence)
+        return await self._fact_search.search_phrases(self._account_id, fact_queries, moment=moment)
 
     async def _query_for(self, phrase: str, path: str) -> FactQuery:
         """One phrase's query. The slots agent degrades on its own failures; an exception that still escapes costs

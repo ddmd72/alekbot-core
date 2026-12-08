@@ -12,8 +12,10 @@ answers (the calibration data), and one `llm.call` span carries the timing. None
 text itself is never logged.
 
 Public interface:
-    GeminiDecisionRankerAdapter(api_key, *, prompt_content_store=None, timeout_s=10.0, client=None)
+    GeminiDecisionRankerAdapter(api_key, *, prompt_content_store=None, timeout_s=10.0, client=None,
+                                agent_type="chain_ranker")
         .rank(user_id, account_id, request) -> RankingResult
+        .warm() -> None
 """
 from __future__ import annotations
 
@@ -52,6 +54,9 @@ _AGENT = "chain_ranker"
 _MAX_QUESTIONS = 1000
 _MAX_GRADES = 255
 _USAGE_LOG_INTERVAL_S = 60.0
+# The warm-up call: one item, two grades, no text of anyone's.
+_WARM_INPUT = "WARM-UP\nOne item, graded to open the connection."
+_WARM_QUESTIONS = {"w0": {"type": "score", "instructions": 'Does this item fit "W001".', "criteria": ["no", "yes"]}}
 
 
 class _NoUsageLog:
@@ -75,8 +80,10 @@ _NO_LEDGER_WARNING = _NoUsageLog()
 class GeminiDecisionRankerAdapter(RankerPort):
 
     def __init__(self, api_key: str, *, prompt_content_store: Optional[PromptContentStore] = None,
-                 timeout_s: float = 10.0, client: Any = None) -> None:
-        """`client` is for tests only: a stand-in for the `genai.Client` the key would build."""
+                 timeout_s: float = 10.0, client: Any = None, agent_type: str = _AGENT) -> None:
+        """`client` is for tests only: a stand-in for the `genai.Client` the key would build. `agent_type` names the
+        caller on the `prompt_content` row and the `llm.call` span (the chain ranking by default; the memory search
+        ranking passes its own), so the two callers' calls and latencies stay apart."""
         if client is None:
             if not api_key:
                 raise ValueError("GEMINI_API_KEY is required for GeminiDecisionRankerAdapter")
@@ -88,6 +95,20 @@ class GeminiDecisionRankerAdapter(RankerPort):
         self._client = client
         self._store = prompt_content_store
         self._timeout_s = timeout_s
+        self._agent = agent_type
+
+    async def warm(self) -> None:
+        """One minimal Decisions call (one item, two grades), so a new instance's cold first call (seconds) is paid
+        here, at start, not inside a search. Nothing is billed or recorded; any failure is one WARNING, never raised."""
+        started = time.perf_counter()
+        try:
+            await asyncio.wait_for(
+                self._client.aio.decisions.create(model=_MODEL, input=_WARM_INPUT, questions=_WARM_QUESTIONS),
+                timeout=self._timeout_s)
+        except Exception as e:  # a failed warm-up costs only the first ranking its cold start
+            logger.warning(f"[ChainRanker] warm-up call failed ({self._agent}): {_describe(e)}")
+            return
+        logger.info(f"[ChainRanker] warm-up done ({self._agent}) ms={int((time.perf_counter() - started) * 1000)}")
 
     async def rank(self, user_id: str, account_id: str, request: RankingRequest) -> RankingResult:
         questions = _questions(request)
@@ -102,7 +123,7 @@ class GeminiDecisionRankerAdapter(RankerPort):
         except Exception as e:  # every cause of a failed call is one outcome for the caller
             latency_ms = (time.perf_counter() - started) * 1000
             reason = _describe(e)
-            _emit_span(start_ns, latency_ms, len(questions), None, type(e).__name__)
+            _emit_span(start_ns, latency_ms, len(questions), None, type(e).__name__, self._agent)
             _log_failure(user_id, reason, e)
             raise RankingUnavailable(f"the Decisions API call failed: {reason}") from e
         latency_ms = (time.perf_counter() - started) * 1000
@@ -111,10 +132,10 @@ class GeminiDecisionRankerAdapter(RankerPort):
         try:
             result, scores = _result(request, questions, response)
         except RankingUnavailable as e:
-            _emit_span(start_ns, latency_ms, len(questions), tokens, type(e).__name__)
+            _emit_span(start_ns, latency_ms, len(questions), tokens, type(e).__name__, self._agent)
             logger.warning(f"[ChainRanker] decisions answer refused for user {user_id[:8]}: {e}")
             raise
-        _emit_span(start_ns, latency_ms, len(questions), tokens, None)
+        _emit_span(start_ns, latency_ms, len(questions), tokens, None, self._agent)
         await self._record(account_id, request, rendered, questions, result, scores, tokens, latency_ms)
         return result
 
@@ -139,7 +160,7 @@ class GeminiDecisionRankerAdapter(RankerPort):
                 request=LLMRequest(model_name=_MODEL, messages=[Message(role="user", parts=[MessagePart(text=text)])]),
                 response=LLMResponse(text=json.dumps(answers),
                                      usage_metadata=UsageMetadata(prompt_tokens=used, total_tokens=used)),
-                agent_id=_AGENT, agent_type=_AGENT, account_id=account_id or None, turn=0,
+                agent_id=self._agent, agent_type=self._agent, account_id=account_id or None, turn=0,
                 latency_ms=latency_ms, provider=_PROVIDER)
         except Exception as e:  # recording must never break the ranking
             logger.warning(f"[ChainRanker] prompt_content row skipped: {type(e).__name__}")
@@ -247,13 +268,14 @@ def _describe(error: BaseException) -> str:
     return ", ".join(parts)
 
 
-def _emit_span(start_ns: int, latency_ms: float, questions: int, tokens: Optional[int], error: Optional[str]) -> None:
+def _emit_span(start_ns: int, latency_ms: float, questions: int, tokens: Optional[int], error: Optional[str],
+               agent: str = _AGENT) -> None:
     """One `llm.call` span per call, success or failure (the attributes of `BaseAgent`'s span). Best-effort."""
     try:
         span = get_tracer().start_span("llm.call", start_time=start_ns)
         try:
             span.set_attribute("llm.model", _MODEL)
-            span.set_attribute("llm.agent_type", _AGENT)
+            span.set_attribute("llm.agent_type", agent)
             span.set_attribute("llm.turn", 0)
             span.set_attribute("llm.latency_ms", latency_ms)
             span.set_attribute("llm.provider", _PROVIDER)
