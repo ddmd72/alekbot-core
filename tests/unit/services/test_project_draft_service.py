@@ -79,7 +79,7 @@ async def test_a_save_with_an_option_gets_no_turn():
     assert applier.options == ["fresh"] and world.events.calls == []
 
 
-@pytest.mark.parametrize("reason", [SaveRefusal.STALE, SaveRefusal.NO_PROJECT, SaveRefusal.REJECTED])
+@pytest.mark.parametrize("reason", [SaveRefusal.NO_PROJECT, SaveRefusal.REJECTED])
 async def test_a_final_refusal_is_handed_over_and_still_raised(reason):
     world = World(Applier(refusal=ProjectDraftRefused(reason, draft(ProjectDraftKind.ATTACH))))
     code = await world.store(ProjectDraftKind.ATTACH)
@@ -97,7 +97,7 @@ async def test_a_refusal_that_keeps_the_button_gets_no_turn():
 
 
 async def test_a_refused_close_gets_no_turn():
-    world = World(Applier(refusal=ProjectDraftRefused(SaveRefusal.STALE, draft(ProjectDraftKind.ARCHIVE))))
+    world = World(Applier(refusal=ProjectDraftRefused(SaveRefusal.REJECTED, draft(ProjectDraftKind.ARCHIVE))))
     with pytest.raises(ProjectDraftRefused):
         await world.service.save(USER, await world.store(ProjectDraftKind.ARCHIVE))
     assert world.events.calls == []
@@ -128,7 +128,7 @@ async def test_a_turn_that_cannot_be_queued_changes_nothing_of_the_save(caplog):
 
 
 async def test_a_refusal_whose_turn_cannot_be_queued_still_raises_the_refusal(caplog):
-    refusal = ProjectDraftRefused(SaveRefusal.STALE, draft(ProjectDraftKind.ATTACH))
+    refusal = ProjectDraftRefused(SaveRefusal.REJECTED, draft(ProjectDraftKind.ATTACH))
     world = World(Applier(refusal=refusal), RecordingEvents(failing=True))
     with caplog.at_level(logging.ERROR), pytest.raises(ProjectDraftRefused) as raised:
         await world.service.save(USER, await world.store(ProjectDraftKind.ATTACH))

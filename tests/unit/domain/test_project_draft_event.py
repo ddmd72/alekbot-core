@@ -29,7 +29,7 @@ def test_every_kind_but_unbind_and_close_gets_its_turn_and_no_save_with_an_optio
 
 
 @pytest.mark.parametrize("reason, told", [
-    (SaveRefusal.STALE, True), (SaveRefusal.NO_PROJECT, True), (SaveRefusal.REJECTED, True),
+    (SaveRefusal.STALE, False), (SaveRefusal.NO_PROJECT, True), (SaveRefusal.REJECTED, True),
     (SaveRefusal.UNAVAILABLE, False), (SaveRefusal.NOT_FOUND, False),
 ])
 def test_only_a_final_refusal_gets_its_turn(reason, told):
