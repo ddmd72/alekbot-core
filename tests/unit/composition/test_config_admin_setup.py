@@ -40,3 +40,21 @@ def test_the_catalogue_carries_each_declared_project_tier_floor_and_none_for_a_p
     registry.register("beta", _Provider("b"))
 
     assert dict(build_provider_catalogue(registry).project_tier_floors) == {"alpha": PerformanceTier.PERFORMANCE}
+
+
+class _NoCapabilities(_Provider):
+    """A provider whose capabilities cannot be read (here: the call raises)."""
+
+    def get_capabilities(self) -> ProviderCapabilities:
+        raise RuntimeError("capabilities unavailable")
+
+
+def test_a_provider_whose_capabilities_cannot_be_read_declares_no_floor_and_keeps_its_models():
+    registry = ProviderRegistry()
+    registry.register("alpha", _Provider("a", project_tier_floor=PerformanceTier.PERFORMANCE))
+    registry.register("beta", _NoCapabilities("b"))
+
+    catalogue = build_provider_catalogue(registry)
+
+    assert dict(catalogue.project_tier_floors) == {"alpha": PerformanceTier.PERFORMANCE}
+    assert catalogue.models["beta"]["eco"] == "b-eco"
