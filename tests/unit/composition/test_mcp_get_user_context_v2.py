@@ -386,7 +386,8 @@ class TestNeed:
         assert NEED_FIELD_TEXT == (
             "The user's question or the task this search serves, in one sentence, in the user's own words where you "
             "have them. The queries find candidate facts; this sentence decides their order, so the facts that answer "
-            "it come first and the facts on its subject follow.")
+            "it come first and the facts on its subject follow. Cover every subject your queries search for. Make it "
+            "self-contained: the ranking does not see your conversation, so name what 'it', 'he' or 'there' stands for.")
 
     async def test_the_need_reaches_the_agent_with_the_phrases(self):
         tool, agent, _ = _need_setup()

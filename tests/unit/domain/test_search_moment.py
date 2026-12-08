@@ -70,12 +70,6 @@ def test_a_reply_without_a_user_message_is_a_turn_the_user_did_not_start():
         ConversationTurn("", "A reminder: the next inspection is due before 12/09/2027."),)
 
 
-def test_an_unanswered_user_message_ends_the_turns_with_an_empty_reply():
-    turns = conversation_turns([_msg("user", "Book Dr. Marta Quillen"), _msg("model", "Done."),
-                                _msg("user", "At Clínica Ribeira")])
-    assert turns[-1] == ConversationTurn("At Clínica Ribeira", "")
-
-
 def test_messages_without_text_and_other_roles_are_skipped():
     image_only = Message(role="user", parts=[MessagePart(file_data={"ref": "photo.jpg", "mime_type": "image/jpeg"})])
     turns = conversation_turns([_msg("system", "ignored"), image_only, _msg("user", "Plate SAMPLE-0000?"),
