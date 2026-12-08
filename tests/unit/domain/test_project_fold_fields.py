@@ -96,6 +96,18 @@ class TestTheBasisIsCopiedFromTheOwnersTurn:
         assert result.ok, result.violations
         assert 'D3 Decision three · 2026-11-02 · "the shed roof waits."' in result.state_text.splitlines()
 
+    def test_a_quote_across_the_owners_line_breaks_folds_with_the_owners_words_on_one_line(self):
+        turns = {2: "Shed first\nThe roof waits\nNo second-hand felt", 4: "Fine."}
+        result = _apply([_decision({"turn": 2, "quote": "The roof waits\nNo second-hand felt"})], turns=turns)
+        assert result.ok, result.violations
+        assert 'D3 Decision three · 2026-11-02 · "The roof waits No second-hand felt"' in result.state_text.splitlines()
+
+    def test_a_quote_of_only_whitespace_is_a_shape_error(self):
+        fold = {"sections": {}, "items": [_decision({"turn": 2, "quote": " \n "})], "log": [], "keep": [],
+                "off_topic": []}
+        with pytest.raises(ValueError, match="basis.quote must be non-empty text"):
+            parse_fold_output(json.dumps(fold))
+
     def test_a_turn_that_is_not_an_owner_turn_is_refused(self):
         result = _apply([_decision({"turn": 3, "quote": "Decision Three holds"})])
         [failure] = result.violations
