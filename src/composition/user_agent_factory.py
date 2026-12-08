@@ -29,6 +29,7 @@ from ..domain.config_resolution import EffectiveConfig
 from ..domain.agent import AgentConfig
 from ..domain.exceptions import UnsupportedProviderError
 from ..domain.language import LanguageCode
+from ..domain.project_fold_request import FoldAnswerCheck
 from ..domain.user import UserProfile
 from ..domain.voice_provider_profile import (
     DEFAULT_VOICE_PROVIDER,
@@ -895,9 +896,11 @@ class UserAgentFactory(AgentFactoryPort):
         await self.ensure_agents_for_user(user_id)
         return True
 
-    async def build_project_fold_agent(self, user_id: str, sessions: ProjectSessionService) -> ProjectFoldAgent:
+    async def build_project_fold_agent(self, user_id: str, sessions: ProjectSessionService,
+                                       check: Optional[FoldAnswerCheck] = None) -> ProjectFoldAgent:
         """A fold agent for the user's project fold (PROJECT_CHANNELS_RFC §5.5), for the `project_fold` worker task,
-        which passes the graph's project session service (`ApplicationGraph.projects.sessions`). Never routed: not
+        which passes the graph's project session service (`ApplicationGraph.projects.sessions`) and the checks the
+        fold's answer must pass (`check`, the task's `apply_fold` over the inputs it read). Never routed: not
         registered and not cached (one per fold), bound to the runtime so its call is billed and recorded. Built from
         the user's cached context (the profile read and the active check of `ensure_agents_for_user`), with Smart's
         resolver and the user's settings: the fold resolves its provider as Smart's project turn does. Raises when the
@@ -912,6 +915,7 @@ class UserAgentFactory(AgentFactoryPort):
             user_config=ctx.model_settings,
             sessions=sessions,
             user_timezone=ctx.user_profile.config.timezone,
+            check=check,
         )
         agent.bind_runtime(AgentRuntime(coordinator=self.coordinator, prompt_content_store=self.prompt_content_store,
                                         quota_service=self.quota_service, project_spend=self.project_spend))

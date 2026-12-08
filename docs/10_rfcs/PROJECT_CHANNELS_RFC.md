@@ -624,7 +624,9 @@ fresh and skips an inactive user (`tests/unit/test_locked_user_entry_points.py`)
   included), stores and writes nothing and answers 200 `failed` at once; it is never asked for again, in the delivery
   or by a redelivery, since either pays the whole session's input again, blind to what was wrong. 503 under the
   delivery cap (`MAX_FOLD_DELIVERIES`) is left to a provider error or a timeout. There is no `check_failures` block
-  any more: nothing asks the model again.
+  any more: nothing asks the model again. *Superseded (owner decision 2026-12-08):* a rejected answer is asked for
+  again in the same request, at most twice, when the first call read at least 80% of its input from cache
+  (`decisions/project_fold_cached_retry.md`).
 - *Code writes the strict lines (variant B).* The model gives an item as `fields` (`{name: value}`) and code writes its
   line; a decision's `basis` may point at the owner turn (`{"turn", "quote"}`) and code copies the owner's own words
   from it (the closest window of the turn, no similarity threshold, refused only when the quote shares no word with

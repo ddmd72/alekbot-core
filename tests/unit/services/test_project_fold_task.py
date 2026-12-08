@@ -148,7 +148,7 @@ class World:
     async def ui_text(self, user_id: str, message: UIMessage, **fields: str) -> str:
         return f"{message.value}: " + ", ".join(f"{k}={v}" for k, v in fields.items())
 
-    async def _run_fold(self, user_id, account_id, slug, seqs, blocks, live_state) -> AgentResponse:
+    async def _run_fold(self, user_id, account_id, slug, seqs, blocks, live_state, check=None) -> AgentResponse:
         self.calls.append({"seqs": list(seqs), "blocks": dict(blocks), "live_state": live_state,
                            "account_id": account_id})
         self.mono += self.call_seconds
