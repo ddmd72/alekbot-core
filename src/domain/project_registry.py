@@ -3,7 +3,8 @@ Leitner step and the checks. Pure: stdlib only, no I/O; the fold runner reads an
 
 A registry is a keyed file outside `state.md` (a catalogue, Learning's review and mistakes files, Case's chronology):
 one record per line led by its id (`project_template.LedgerFile`), edited in place by id, never deleted. The agent
-writes it while working; the fold adds what the agent missed and repairs what a check flagged, through `records` edits:
+writes it while working (a catalogue and Learning's files through its record tools, one edit at a time with
+`apply_record_edit`); the fold adds what the agent missed and repairs what a check flagged, through `records` edits:
 - `add` a record with its fields (code fills the fields it owns: a review item starts in box 1, due on the fold day,
   with no lapses; a status left out starts at its first choice; any other field left out is empty);
 - `update` some fields of a record (one line replaces every line of that id, which also repairs a repeated id);
@@ -336,6 +337,20 @@ def check_written_lines(old_text: str, new_text: str, ledger: LedgerFile) -> Lis
     return problems
 
 
+def apply_record_edit(text: str, ledger: LedgerFile, edit: RecordEdit,
+                      today: date) -> Tuple[str, List[FoldViolation]]:
+    """One record edit applied to one registry text as the agent's record tools make it
+    (`project_catalogue_write`), with the fold's own edit code: an add fills the fields code owns as the fold's add does
+    (a review item in box 1, due `today`, no lapses; a status left out at its first choice), an update replaces only the
+    fields it names, and neither writes a code-owned field or a `merged` status. Unlike the fold, the agent may write a
+    review's date and result, on an add too: it is the one who sees the owner recall. Returns the new text and the
+    violations (the text unchanged when there is one)."""
+    violations: List[FoldViolation] = []
+    lines = _apply_edit(text.split("\n"), ledger, edit, today, _Seen(lines={}, values={}), set(), violations,
+                        by_agent=True)
+    return ("\n".join(lines), violations) if not violations else (text, violations)
+
+
 def _unparsed_lines(text: str, ledger: LedgerFile) -> Set[str]:
     """The record lines (stripped) of `text` whose fields do not parse."""
     return {r.line.strip() for r in read_registry(text, ledger) if r.fields is None}
@@ -419,7 +434,9 @@ def _first_lines(records: Sequence[RegistryRecord]) -> Dict[str, str]:
     return lines
 
 
-def _names(fields: Mapping[str, str]) -> List[str]:
+def record_names(fields: Mapping[str, str]) -> List[str]:
+    """A catalogue record's names as code compares them: the name and every alias (the aliases field split at `;` or
+    `,`), each with its spaces collapsed and its case folded; empty ones dropped."""
     names = [fields.get("name", "")] + _ALIAS_SPLIT.split(fields.get("aliases", ""))
     return [n for n in (" ".join(name.split()).casefold() for name in names) if n]
 
@@ -432,9 +449,9 @@ def _duplicate_names(records: Sequence[RegistryRecord], ledger: LedgerFile,
     for record in live:
         if record.record_id in seen_ids:
             continue
-        mine = set(_names(record.fields or {}))
+        mine = set(record_names(record.fields or {}))
         for other in live:
-            if other.record_id != record.record_id and mine & set(_names(other.fields or {})):
+            if other.record_id != record.record_id and mine & set(record_names(other.fields or {})):
                 violations.append(FoldViolation(
                     FoldCheck.REGISTRY_DUPLICATE_NAME,
                     f"{ledger.path}: new record {record.record_id} shares a name or alias with {other.record_id}; "
@@ -696,9 +713,9 @@ def _own_code_fields(lines: List[str], ledger: LedgerFile, seen: _Seen, fold_dat
 
 
 def _check_written(edit: RecordEdit, ledger: LedgerFile, flagged: Set[str],
-                   violations: List[FoldViolation]) -> bool:
+                   violations: List[FoldViolation], by_agent: bool = False) -> bool:
     """The fields an add or update writes: declared, not code-owned, no `merged` status, and a review's date and
-    result only for a record a check flagged."""
+    result only for a record a check flagged, unless the agent writes it (`by_agent`: the agent records reviews)."""
     ok = True
     for name, value in edit.fields.items():
         spec = ledger.field(name)
@@ -715,7 +732,7 @@ def _check_written(edit: RecordEdit, ledger: LedgerFile, flagged: Set[str],
             violations.append(FoldViolation(
                 FoldCheck.RECORD_STATUS_INVALID, f"record {edit.record_id}: '{MERGED_STATUS}' is set by a merge edit"))
             ok = False
-        elif (ledger.role is RegistryRole.REVIEW and name in REVIEW_RESULT_FIELDS
+        elif (ledger.role is RegistryRole.REVIEW and name in REVIEW_RESULT_FIELDS and not by_agent
               and (edit.op is RecordOp.ADD or edit.record_id not in flagged)):
             violations.append(FoldViolation(
                 FoldCheck.RECORD_REVIEW_BY_FOLD,
@@ -738,14 +755,14 @@ def _complete(values: List[str], edit: RecordEdit, ledger: LedgerFile, violation
 
 
 def _apply_edit(lines: List[str], ledger: LedgerFile, edit: RecordEdit, fold_date: date, seen: _Seen,
-                flagged: Set[str], violations: List[FoldViolation]) -> List[str]:
+                flagged: Set[str], violations: List[FoldViolation], by_agent: bool = False) -> List[str]:
     positions = _positions(lines, ledger, edit.record_id)
     if edit.op is RecordOp.ADD:
         if positions:
             violations.append(FoldViolation(
                 FoldCheck.RECORD_ADD_EXISTS, f"record {edit.record_id} already exists in {ledger.path}; use update"))
             return lines
-        if not _check_written(edit, ledger, flagged, violations):
+        if not _check_written(edit, ledger, flagged, violations, by_agent):
             return lines
         values = [_initial(s, fold_date) if s.name in ledger.code_fields else edit.fields.get(s.name, _default(s))
                   for s in ledger.fields]
@@ -763,7 +780,7 @@ def _apply_edit(lines: List[str], ledger: LedgerFile, edit: RecordEdit, fold_dat
         return lines
     current = _values(lines, positions[0], ledger)
     if edit.op is RecordOp.UPDATE:
-        if not _check_written(edit, ledger, flagged, violations):
+        if not _check_written(edit, ledger, flagged, violations, by_agent):
             return lines
         base = current if current is not None else [
             _code_value(i, s, edit.record_id, seen, fold_date) if s.name in ledger.code_fields else ""

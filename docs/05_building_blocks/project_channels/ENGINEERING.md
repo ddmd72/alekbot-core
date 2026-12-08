@@ -54,6 +54,10 @@ covers:
   src/infrastructure/project_management_tools.py
   src/domain/project_proposal.py
   src/domain/project_catalogue.py
+  src/domain/project_catalogue_write.py
+  src/domain/project_catalogue_texts.py
+  src/infrastructure/project_catalogue_tools.py
+  src/services/project_registry_guard.py
   src/domain/project_cost_table.py
   src/domain/project_management_texts.py
   src/domain/project_names.py
@@ -393,14 +397,33 @@ anything landed, the baseline at the cut): `decisions/project_fold_data_safety.m
 - *Material refs.* A catalogue record with a `ref` field whose ref is `workspace:<path>`, new or changed since the
   previous fold (`seen`), must name a live file of the project's folder (`MATERIAL_REF_MISSING`). The fold task lists
   the folder (`ProjectFoldFiles.live_paths`) only when a catalogue has a `ref` field, at the call and again at a
-  re-apply (not stored on the pending fold): a file removed in between fails the re-apply's base check.
+  re-apply (not stored on the pending fold): a file removed in between fails the re-apply's base check. The agent's
+  record tools check the same at write time (below), so the check fires only for a record the fold itself adds.
 - *A material deleted with its record.* Code restores a registry record removed since the previous fold, except a
   catalogue record whose `workspace:` ref (as the previous fold left it) names no file of that same listing: the owner
-  had the file deleted and the agent removed its record with it (`project_registry.gone_file_ids`), so it stays
-  removed, with no warning and no `REGISTRY_ID_VANISHED`; the `views` pre-check uses the same listing. No extra read:
-  no listing (no `ref` field) restores every record as before; a drive or web ref is always restored. The procedure is
-  in `common/SKILL.md` ("Looking things up"); the archive keeps its links.
-- *A registry line that does not parse.* The workspace tool refuses it when the agent writes it: `create`,
+  had the file deleted and the workspace's `delete` removed its record with it (`project_registry.gone_file_ids`), so it
+  stays removed, with no warning and no `REGISTRY_ID_VANISHED`; the `views` pre-check uses the same listing. No extra
+  read: no listing (no `ref` field) restores every record as before; a drive or web ref is always restored. The archive
+  keeps its links.
+- *The record tools* (decision `project_catalogue_tool.md`). Smart writes a catalogue with `catalogue` and Learning's
+  `review.md` / `mistakes.md` with `learning` (`infrastructure/project_catalogue_tools.py`), declared on every run of a
+  project whose composed template has such a registry (`ProjectPromptContext.registries`, read with the block from
+  `project_registries_source`, frozen per generation with the prefix). The model gives meaning; code builds the line
+  (`project_catalogue_write.write_record`: the next free id as the fold counts it, `project_fold_inputs.next_free_id`;
+  today's dates in the owner's zone; the starting status; a review item's box, due and lapses and a review's date; a
+  mistake's date and times seen; a catalogue record's provenance from the run's origin, `provenance_for`), applies it
+  with the fold's own edit code (`project_registry.apply_record_edit`) and ends with `check_written_lines`. An add whose
+  name or alias equals a live record's (`record_names`), a catalogue add whose `ref` a live record holds, or a review
+  item already recorded, writes nothing and returns that record; a mistake seen again is reopened; a `workspace:` ref
+  naming no live file of the project's folder is refused. A template that does not compose gives no tools and no
+  procedure (`project_registries_source` returns None). `WorkspaceService.catalogue_record` writes the registry under the generation it read and re-reads once on a conflict; the project's
+  template comes from `ProjectRegistryGuard.catalogues`. The tools share the run's `WorkspaceSession` lock with the
+  workspace tool, so a copy and its record in one response land in that order. A workspace `delete` of a project file
+  removes every catalogue record whose ref is `workspace:<path>` and says so in its result.
+- *A registry line that does not parse.* A run that declares a record tool (`WorkspaceCall.record_tools`, set from the
+  generation's tool list) has `create`, `str_replace` and `insert` on that tool's registries refused
+  (`reason="registry"`) with a pointer to the tool. Any other registry write (a chronology; the main chat; a generation
+  whose prefix predates the tools) is checked line by line: `create`,
   `str_replace` and `insert` on a registry of the project (`ProjectRegistryGuard.ledger_for`, built by
   `build_project_basis` before the container and given to `WorkspaceService` as `registry_ledger`) check every line the write brings with the fold's reader
   (`project_registry.check_written_lines`) and answer a `Tool note:` naming each bad line and the shape; a line the file
@@ -536,8 +559,9 @@ reviewed whole when the status becomes reached or dropped; the Brief's Starting 
 measurements in progress log lines; a dictated text saved as a file in the project's folder and linked by the fold (a
 materials record, else a log line: the token's `keep`); the owner's own commitment with a day in Waiting for with him as
 who (the Goal Due view lists it from its chase day on, below); materials: texts under
-`materials/`, binaries under `files/`, drive files and URLs by ref, a materials row added when a material enters the
-work and grepped before asking again (catalogue `AGENT.md` / `FOLD.md`); "Looking things up" reads the log first for
+`materials/`, binaries under `files/`, drive files and URLs by ref, a materials record added with the `catalogue` tool
+when a material enters the work and looked up before asking again (catalogue `AGENT.md` / `FOLD.md`); "Looking things
+up" reads the log first for
 why and when, and ends with the batching rail: independent workspace operations go in one response, since every step
 re-reads the whole project context; the code side is the handler's session lock (`workspace_tools.py`), which applies
 one response's calls in emission order.

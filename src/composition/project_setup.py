@@ -21,7 +21,8 @@ from ..config.environment import EnvironmentConfig
 from ..domain.llm import Message
 from ..domain.project import Project, ProjectExecutionSetting
 from ..domain.project_packages import ProjectPackages
-from ..domain.project_template import TemplateError
+from ..domain.project_catalogue_write import record_tool_for
+from ..domain.project_template import LedgerFile, TemplateError
 from ..domain.provider_catalogue import ProviderCatalogue
 from ..domain.user import PerformanceTier
 from ..infrastructure.project_flags import cache_keepalive_enabled
@@ -38,7 +39,7 @@ from ..services.project_command_service import ProjectCommandEvents, ProjectComm
 from ..services.project_fold_scheduler import DEFAULT_CEILING_TOKENS, ProjectFoldScheduler
 from ..services.project_keepalive_scheduler import ProjectKeepaliveScheduler
 from ..services.project_owner_access import ProjectOwnerAccess
-from ..services.project_prompt_service import SkillSource
+from ..services.project_prompt_service import RegistrySource, SkillSource
 from ..services.project_registry_guard import ProjectRegistryGuard
 from ..services.project_prefix_service import ProjectPrefixService
 from ..services.project_session_service import ProjectSessionService
@@ -145,6 +146,22 @@ def project_skill_source(packages: ProjectPackages) -> SkillSource:
             logger.error("[ProjectPrompt] no procedure for %s: %s", project.record_id, e)
             return None
         return (text, text) if text.strip() else None
+    return source
+
+
+def project_registries_source(packages: ProjectPackages) -> RegistrySource:
+    """The registries a project's record tools write, from its composed template (its catalogues, Learning's files):
+    Smart declares the tools from them (decision project_catalogue_tool.md). None when the template does not compose
+    (logged at ERROR, as the procedure's source does): the block then carries no procedure either, so a module's text
+    that tells the agent to use a tool never ships without the tool."""
+    def source(project: Project) -> Optional[Tuple[LedgerFile, ...]]:
+        try:
+            template = packages.compose(project.slug, project.template,
+                                        [(m.name, m.composition_params()) for m in project.modules])
+        except TemplateError as e:
+            logger.error("[ProjectPrompt] no procedure and no record tools for %s: %s", project.record_id, e)
+            return None
+        return tuple(r for r in template.registries() if record_tool_for(r) is not None)
     return source
 
 

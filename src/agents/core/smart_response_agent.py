@@ -38,8 +38,11 @@ from ...domain.turn_event import TurnEvent
 from ...domain.untrusted_text import EXTERNAL_REMINDER, wrap_untrusted
 from ...domain.native_format import NATIVE_FORMATS_KEY, to_plain
 from ...domain.memory_fact import PROPOSE_MEMORY_FACTS_TOOL
-from ...domain.workspace import WORKSPACE_TOOL, WorkspaceReferences
-from ...infrastructure.workspace_tools import build_workspace_tool_declaration, make_workspace_handler
+from ...domain.workspace import WORKSPACE_TOOL, WorkspaceCall, WorkspaceReferences
+from ...domain.local_time import local_date
+from ...domain.project_catalogue_texts import CATALOGUE_TOOL, LEARNING_TOOL
+from ...infrastructure.workspace_tools import WorkspaceSession, build_workspace_tool_declaration, make_workspace_handler
+from ...infrastructure.project_catalogue_tools import make_record_handler, record_tool_declarations
 from ...domain.skill import DRAFT_SKILL_TOOL, USE_SKILL_TOOL, Skill, render_catalog, visible_skill_names
 from ...ports.long_turn_registry import LongTurnRegistry
 from ...infrastructure.long_turn_tools import (
@@ -855,6 +858,27 @@ class SmartResponseAgent(BaseAgent):
                 local_tools[AWAITING_ANSWERS_TOOL] = make_awaiting_answers_handler(
                     lambda args: log.record(owner, slug, args, self._user_timezone))
 
+            # The run's workspace session: the workspace tool and the project's record tools share its lock, so the
+            # calls of one response land in the order the model wrote them (a copy, then its catalogue record).
+            workspace_session = WorkspaceSession()
+            run_origin = self._run_origin(message) if self.workspace_service and prompt_user_id else ""
+
+            # The project's record tools (decision project_catalogue_tool.md): `catalogue` and `learning` write the
+            # registries code builds the lines of. Declared on every run of a project whose template has such a
+            # registry (one tool list per generation, §5.3), whoever runs it: provenance comes from the run's origin.
+            if project is not None and self.workspace_service and prompt_user_id and project.registries:
+                records, record_slug, zone = self.workspace_service, project.slug, self._user_timezone
+                record_call = WorkspaceCall(user_id=prompt_user_id, origin=run_origin,
+                                            fire_key=message.context.get("run_fire_key"))
+
+                async def write_record(name: str, args: Any) -> Any:
+                    return await records.catalogue_record(record_call, record_slug, name, args,
+                                                          local_date(time.time(), zone))
+                for declaration in record_tool_declarations(project.registries):
+                    tools.append(declaration)
+                    local_tools = dict(local_tools or {})
+                    local_tools[declaration["name"]] = make_record_handler(write_record, workspace_session)
+
             # Every path, interactive or not (D2, D5): background writes are labelled with their origin, not
             # forbidden. Outside `if skills:` — a skills-store failure must not take the workspace away (§7.1).
             if self.workspace_service and prompt_user_id:
@@ -863,7 +887,7 @@ class SmartResponseAgent(BaseAgent):
                 local_tools[WORKSPACE_TOOL] = make_workspace_handler(
                     self.workspace_service,
                     prompt_user_id,
-                    self._run_origin(message),
+                    run_origin,
                     message.context.get("run_fire_key"),
                     WorkspaceReferences(
                         skills=tuple((s.name, s.body) for s in skills),
@@ -872,6 +896,7 @@ class SmartResponseAgent(BaseAgent):
                     playbook=pilot_trace is not None,
                     playbook_tree=(pilot.served_playbook(pilot_trace)
                                    if pilot is not None and pilot_trace is not None else None),
+                    session=workspace_session,
                 )
 
             note_pointers = pilot.note_pointer_block(pilot_trace) if pilot and pilot_trace is not None else ""
@@ -949,6 +974,10 @@ class SmartResponseAgent(BaseAgent):
                                                            degraded=bool(failed_reads))
                 system_prompt, tools, response_schema = prefix.system_prompt, prefix.tool_list(), prefix.schema()
                 local_tools = self._prefix_local_tools(tools, local_tools, skills, clean_history)
+            # The record tools this request declares, its generation's prefix decides: the workspace refuses a text write
+            # to a registry one of them writes; a prefix that predates them leaves those writes to the workspace.
+            workspace_session.record_tools = frozenset(
+                {t.get("name") for t in tools} & {CATALOGUE_TOOL, LEARNING_TOOL})
 
             if asks_slot is not None and AWAITING_ANSWERS_TOOL not in {t.get("name") for t in tools}:
                 message_at, part_at = asks_slot
