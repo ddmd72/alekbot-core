@@ -148,7 +148,7 @@ class TestReads:
         assert (row["built_in"], row["effective"], row["source"]) == (True, True, "built_in")
         assert {"title_key", "hint_key", "group", "system", "account", "user", "drift", "members"} <= set(row)
 
-    async def test_a_numeric_row_is_serialized_with_its_kind_minimum_and_levels(self, world):
+    async def test_a_numeric_row_is_serialized_with_its_kind_minimum_maximum_and_levels(self, world):
         await world.accounts.compare_and_set_fields("acct-alex", {"account_defaults.semantic_search_limit": (None, 40)})
         view = await (await world.get(f"/api/admin/user:{ALEX}/view")).get_json()
         row = next(r for r in view["rows"] if r["ref"] == "semantic_search_limit")
@@ -157,9 +157,9 @@ class TestReads:
             "hint_key": "admin.semantic_search_limit.hint", "group": "admin.group.memory",
             "applies_when": "next_agent_build", "built_in": 30, "system": None, "account": 40, "user": None,
             "effective": 40, "source": "account", "drift": None, "members": [],
-            "value_kind": "integer", "minimum": 1, "levels": ["system", "account", "user"]}
+            "value_kind": "integer", "minimum": 1, "maximum": None, "levels": ["system", "account", "user"]}
         flag = next(r for r in view["rows"] if r["ref"] == "external_tasks_enabled")
-        assert (flag["value_kind"], flag["minimum"]) == ("boolean", None)
+        assert (flag["value_kind"], flag["minimum"], flag["maximum"]) == ("boolean", None, None)
         assert not any(r["ref"] == "biographical_cache_limit" for r in view["rows"])     # an ACCOUNT-level resource
         account = await (await world.get("/api/admin/account:acct-alex/view")).get_json()
         facts = next(r for r in account["rows"] if r["ref"] == "biographical_cache_limit")

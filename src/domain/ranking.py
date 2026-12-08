@@ -49,7 +49,8 @@ class Decision(str, Enum):
 @dataclass(frozen=True)
 class RankingItem:
     """One item of a table. `key` is opaque and unique within its table: the caller's handle, never shown to the
-    engine's model. `name` is the item as the engine reads it; `fits_when` is one line saying when the item fits."""
+    engine's model. `name` is the item as the engine reads it; `fits_when` is one line saying what the item holds or
+    when it fits."""
     key: str
     name: str
     fits_when: str

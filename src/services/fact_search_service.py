@@ -9,6 +9,12 @@ list and the duplicate pass; they are cached per account by fact id as unit floa
 never changes (`IN_PLACE_FIELDS`), so a reload fetches only the ids it has not seen and drops the ones gone. Label
 vectors serve the kind similarity; a re-profile rewrites them in place, so every load reads them all again. The
 account's people cards are read with each load too.
+
+Ranking (MEMORY_SEARCH_RANKING_RFC §3.2): a search given a moment, on a service built with a ranker, keeps `CANDIDATES`
+instead of `CUT` (the duplicate pass is greedy, so the first `CUT` of them are exactly today's), asks the ranker once
+within `RANK_BUDGET_S`, and returns the candidates the moment's depth keeps in the ranker's order, under today's caps:
+at most `CUT` scored facts, every fact of a set phrase (never cut by level). A failed or late ranking returns today's
+result, computed from the same lists. Without a moment or a ranker nothing of this runs.
 """
 import asyncio
 import time
@@ -23,12 +29,18 @@ from ..domain.fact_query import SCOPE_ALL, SCOPE_TOP, FactQuery
 from ..domain.fact_search_result import PhraseSearchResult
 from ..domain.fact_search_lists import (CUT, DEPTH_KNN, SearchOutcome, is_set_phrase, keep_distinct, run_search, run_set,
                                         unresolved_keys)
+from ..domain.exceptions import RankingUnavailable
 from ..domain.fact_search_rank import PRIORITY_WEIGHTS, CardRef, HomePlace, QueryPlaceKeys, card_ref, fuse_phrases
 from ..domain.fact_search_snapshot import FactSearchSnapshot
+from ..domain.memory_search_ranking import CANDIDATES, RANK_BUDGET_S, order_for_moment, ranking_request
+from ..domain.ranking import check_result
+from ..domain.request_context import get_current_user_id
+from ..domain.search_moment import Moment
 from ..domain.place_names import PlaceNames, fold, local_place_key, resolve_home
 from ..ports.embedding_service import EmbeddingService
 from ..ports.fact_search_port import FactSearchPort
 from ..ports.person_card_repository import PersonCardRepository
+from ..ports.ranker_port import RankerPort
 from ..ports.repository import FactRepository
 from ..utils.logger import logger
 from ..domain.account_log_id import short_account_id
@@ -79,9 +91,11 @@ def _rows_matrix(ids: Sequence[str], vectors: Dict[str, np.ndarray]) -> Tuple[np
 class FactSearchService(FactSearchPort):
     def __init__(
         self, repository: FactRepository, embedding_service: EmbeddingService, place_names: Callable[[], PlaceNames],
-        person_cards: PersonCardRepository,
+        person_cards: PersonCardRepository, ranker: Optional[RankerPort] = None,
     ) -> None:
+        """`ranker`: orders a search given a moment (MEMORY_SEARCH_RANKING_RFC); None = every search is today's."""
         self._repository = repository
+        self._ranker = ranker
         self._embedder = embedding_service
         self._place_loader = place_names
         self._person_cards = person_cards
@@ -94,15 +108,18 @@ class FactSearchService(FactSearchPort):
         self._dedup = SmartDeduplication(moderate_threshold=0.96, strict_threshold=0.98)
 
     async def search(
-        self, account_id: str, query: FactQuery, *, exclude: AbstractSet[str] = frozenset()
+        self, account_id: str, query: FactQuery, *, exclude: AbstractSet[str] = frozenset(),
+        moment: Optional[Moment] = None,
     ) -> List[FactEntity]:
-        return list((await self._run(account_id, [query], exclude)).facts)
+        return list((await self._run(account_id, [query], exclude, moment)).facts)
 
-    async def search_phrases(self, account_id: str, queries: Sequence[FactQuery]) -> PhraseSearchResult:
+    async def search_phrases(
+        self, account_id: str, queries: Sequence[FactQuery], *, moment: Optional[Moment] = None,
+    ) -> PhraseSearchResult:
         queries = list(queries)
         if not 1 <= len(queries) <= MAX_PHRASES:
             raise ValueError(f"search_phrases takes 1 to {MAX_PHRASES} queries, got {len(queries)}")
-        return await self._run(account_id, queries, frozenset())
+        return await self._run(account_id, queries, frozenset(), moment)
 
     async def warm(self, account_id: str) -> None:
         """Build the account's snapshot through the same guarded `_snapshot` a search uses, so a search that arrives
@@ -117,18 +134,20 @@ class FactSearchService(FactSearchPort):
                     f"ms={int((time.perf_counter() - started) * 1000)}")
 
     async def _run(
-        self, account_id: str, queries: List[FactQuery], exclude: AbstractSet[str]
+        self, account_id: str, queries: List[FactQuery], exclude: AbstractSet[str], moment: Optional[Moment],
     ) -> PhraseSearchResult:
         started = time.perf_counter()
         try:
-            return await self._search(account_id, queries, exclude, started)
+            return await self._search(account_id, queries, exclude, started,
+                                      moment if self._ranker is not None else None)
         except Exception as exc:
             logger.error(f"[FactSearch] path={queries[0].path} acc={short_account_id(account_id)} phrases={len(queries)} failed: "
                          f"{type(exc).__name__}: {exc}", exc_info=True)
             raise
 
     async def _search(
-        self, account_id: str, queries: List[FactQuery], exclude: AbstractSet[str], started: float
+        self, account_id: str, queries: List[FactQuery], exclude: AbstractSet[str], started: float,
+        moment: Optional[Moment],
     ) -> PhraseSearchResult:
         # Places first: whether an `all` phrase also has a set depends on its places reaching a key (list mode RFC §3.1).
         resolved = list(await asyncio.gather(*(self._query_places(q) for q in queries)))
@@ -144,40 +163,103 @@ class FactSearchService(FactSearchPort):
             knn_calls.append(self._nearest(account_id, "vector", subject))
             knn_calls.append(self._nearest(account_id, "label_vector", kind))
         (loaded, status), *hits = await asyncio.gather(self._snapshot(account_id, refreshed_at), *knn_calls)
+        keep = CUT if moment is None else CANDIDATES
         phrases = []
         for n, q in enumerate(queries):
-            phrases.append(await self._phrase(loaded, q, hits[2 * n], hits[2 * n + 1], by_text, exclude, resolved[n]))
-        snapshot = loaded.snapshot
+            phrases.append(await self._phrase(loaded, q, hits[2 * n], hits[2 * n + 1], by_text, exclude, resolved[n],
+                                              keep))
         outcomes = [p.outcome for p in phrases]
         sets = [p.set_outcome for p in phrases]
-        kept = self._union(loaded, outcomes, sets)
-        lists_of = [set(o.kept[:CUT]) | set(s.kept if s else ()) for o, s in zip(outcomes, sets)]
+        found = self._result(loaded, outcomes, sets, keep)
         candidates = len({fact_id for o in outcomes for fact_id in o.fused})
         lists = self._lists_text(outcomes[0], loaded, sets[0])
         modes = ",".join(self._mode_text(q, s, keys) for q, s, (keys, _) in zip(queries, sets, resolved))
         logger.info(
             f"[FactSearch] path={queries[0].path} acc={short_account_id(account_id)} phrases={len(queries)} modes={modes} "
-            f"lists={lists} cands={candidates} gate_dropped={sum(o.gate_dropped for o in (*outcomes, *filter(None, sets)))} kept={len(kept)} "
+            f"lists={lists} cands={candidates} gate_dropped={sum(o.gate_dropped for o in (*outcomes, *filter(None, sets)))} kept={len(found.facts)} "
             f"unsnapped={sum(p.unsnapped for p in phrases)} snapshot={status} "
             f"ms={int((time.perf_counter() - started) * 1000)}")
+        if moment is None:
+            return found
+        set_ids = frozenset(fact_id for s in sets if s for fact_id in s.kept)
+        return await self._ranked(account_id, queries[0], moment, found, set_ids,
+                                  lambda: self._result(loaded, outcomes, sets, CUT))
+
+    def _result(self, loaded: _Loaded, outcomes: List[SearchOutcome], sets: List[Optional[SearchOutcome]],
+                limit: int) -> PhraseSearchResult:
+        """The facts of `_union` cut to `limit`, each with the phrases whose own kept list (its first `limit`) or set
+        holds it. With `limit` = `CUT` this is today's result to whatever depth the outcomes were kept."""
+        kept = self._union(loaded, outcomes, sets, limit)
+        lists_of = [set(o.kept[:limit]) | set(s.kept if s else ()) for o, s in zip(outcomes, sets)]
+        entities = loaded.snapshot.entities
         return PhraseSearchResult(
-            tuple(snapshot.entities[fact_id] for fact_id in kept),
+            tuple(entities[fact_id] for fact_id in kept),
             tuple(tuple(n for n, found in enumerate(lists_of) if fact_id in found) for fact_id in kept))
 
-    def _union(self, loaded: _Loaded, outcomes: List[SearchOutcome], sets: List[Optional[SearchOutcome]]) -> List[str]:
+    def _union(self, loaded: _Loaded, outcomes: List[SearchOutcome], sets: List[Optional[SearchOutcome]],
+               limit: int = CUT) -> List[str]:
         """The request's result (list mode RFC §2): the `top` result of every phrase (an `all` phrase's included): one
-        phrase's kept list, or several fused among themselves (each at its own priority position) and cut to `CUT`
-        after the duplicate pass; then the members of each `all` set that the `top` result lacks, set after set in
-        phrase order, each set in its own order. A fact several phrases found appears once, at its first place."""
+        phrase's kept list, or several fused among themselves (each at its own priority position, against its own 30th
+        kept score whatever `limit` is) and cut to `limit` after the duplicate pass; then the members of each `all` set
+        that the `top` result lacks, set after set in phrase order, each set in its own order. A fact several phrases
+        found appears once, at its first place."""
         if len(outcomes) == 1:
-            top_kept = outcomes[0].kept
+            top_kept = outcomes[0].kept[:limit]
         else:
             fused = fuse_phrases(
                 [[(fact_id, o.scores[fact_id]) for fact_id in o.fused] for o in outcomes],
                 [o.scores[o.kept[:CUT][-1]] if o.kept else 0.0 for o in outcomes])
-            top_kept = keep_distinct(fused, lambda a, b: self._is_duplicate(loaded, a, b), CUT)
+            top_kept = keep_distinct(fused, lambda a, b: self._is_duplicate(loaded, a, b), limit)
         set_kept = [fact_id for s in sets if s for fact_id in s.kept]
         return list(dict.fromkeys([*top_kept, *set_kept]))
+
+    async def _ranked(
+        self, account_id: str, query: FactQuery, moment: Moment, found: PhraseSearchResult, set_ids: FrozenSet[str],
+        today_result: Callable[[], PhraseSearchResult],
+    ) -> PhraseSearchResult:
+        """The ranking stage (MEMORY_SEARCH_RANKING_RFC §3.2, §3.4): one ranking of `found` (the deep candidates) for
+        `moment`, then `order_for_moment` (a set phrase's facts exempt from the level cut), then today's caps: at most
+        `CUT` scored facts, every set fact; each fact keeps its phrase matches. A ranking that is unavailable,
+        malformed or over `RANK_BUDGET_S` returns `today_result()`. Nothing to rank: today's (empty) result."""
+        if not found.facts or self._ranker is None:
+            return today_result()
+        started = time.perf_counter()
+        request = ranking_request(found.facts, moment, query.today)
+        try:
+            answer = await asyncio.wait_for(
+                self._ranker.rank(get_current_user_id() or "", account_id, request), RANK_BUDGET_S)
+            check_result(request, answer)
+        except RankingUnavailable:
+            result, outcome = today_result(), "unavailable"
+        except asyncio.TimeoutError:
+            result, outcome = today_result(), "timeout"
+        else:
+            ordered = order_for_moment([fact.id for fact in found.facts], answer, moment.depth, set_ids)
+            result, outcome = self._capped(found, ordered, set_ids), "ranked"
+        line = (f"[FactSearch] rank path={query.path} candidates={len(found.facts)} kept={len(result.facts)} "
+                f"depth={moment.depth} outcome={outcome} ms={int((time.perf_counter() - started) * 1000)}")
+        # A log-based alert policy (docs/07_deployment/ALERTING.md, "Memory ranking unavailable") matches the prefix
+        # `[FactSearch] rank` and the `outcome=` token: keep both verbatim. A failure is a WARNING, never an ERROR: one
+        # failure must not page; the alert counts a run of them.
+        if outcome == "ranked":
+            logger.info(line)
+        else:
+            logger.warning(line)
+        return result
+
+    @staticmethod
+    def _capped(found: PhraseSearchResult, ordered: Sequence[str], set_ids: AbstractSet[str]) -> PhraseSearchResult:
+        """`ordered` under today's caps: every set fact, at most `CUT` others; each fact with its phrase matches."""
+        by_id = {fact.id: (fact, matches) for fact, matches in zip(found.facts, found.phrase_matches)}
+        kept: List[str] = []
+        scored = 0
+        for fact_id in ordered:
+            if fact_id not in set_ids:
+                if scored >= CUT:
+                    continue
+                scored += 1
+            kept.append(fact_id)
+        return PhraseSearchResult(tuple(by_id[i][0] for i in kept), tuple(by_id[i][1] for i in kept))
 
     @staticmethod
     def _mode_text(query: FactQuery, set_outcome: Optional[SearchOutcome], place_keys: AbstractSet[str]) -> str:
@@ -213,7 +295,7 @@ class FactSearchService(FactSearchPort):
     async def _phrase(
         self, loaded: _Loaded, query: FactQuery, semantic: Optional[List[str]], labels: Optional[List[str]],
         by_text: Dict[str, List[float]], exclude: AbstractSet[str],
-        resolved: Tuple[FrozenSet[str], Tuple[QueryPlaceKeys, ...]],
+        resolved: Tuple[FrozenSet[str], Tuple[QueryPlaceKeys, ...]], keep: int = CUT,
     ) -> _Phrase:
         snapshot = loaded.snapshot
         in_snapshot = set(snapshot.ids)
@@ -245,7 +327,7 @@ class FactSearchService(FactSearchPort):
             snapshot, replace(query, scope=SCOPE_TOP), semantic_ids=knn[0], label_ids=knn[1], similarity=similarity,
             query_place_keys=place_keys, is_duplicate=lambda a, b: self._is_duplicate(loaded, a, b),
             message_ids=message_ids, label_similarity=label_similarity, message_similarity=message_similarity,
-            query_places=places, home=home, cards=loaded.cards, exclude=exclude,
+            query_places=places, home=home, cards=loaded.cards, exclude=exclude, keep=keep,
         )
         return _Phrase(outcome, unsnapped, set_outcome)
 

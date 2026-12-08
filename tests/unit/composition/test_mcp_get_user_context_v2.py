@@ -46,7 +46,7 @@ class FakeMemoryAgent:
         self.account_id = account_id
         self.calls: list = []
 
-    async def search_facts(self, queries, *, path):
+    async def search_facts(self, queries, *, path, need=""):
         self.calls.append((list(queries), path))
         return PhraseSearchResult(tuple(self.facts), tuple(() for _ in self.facts))
 
@@ -111,33 +111,37 @@ def _setup(facts=(), agent_account="acc-1"):
 
 
 class TestSchema:
-    async def test_exactly_one_parameter_queries_with_the_shared_text(self):
+    async def test_exactly_two_parameters_queries_with_the_shared_text_and_need_with_its_own(self):
+        from src.composition.facts_tool_setup import NEED_FIELD_TEXT
         _, _, _, components = _setup()
         tool = next(t for t in await components.fastmcp.list_tools() if t.name == FACTS_TOOL)
         props = tool.inputSchema["properties"]
-        assert list(props) == ["queries"]
+        assert list(props) == ["queries", "need"]
         assert props["queries"]["type"] == "array"
         assert props["queries"]["items"] == {"type": "string"}
         assert props["queries"]["description"] == QUERIES_FIELD_TEXT
+        assert props["need"]["type"] == "string"
+        assert props["need"]["description"] == NEED_FIELD_TEXT
+        assert tool.inputSchema["required"] == ["queries", "need"]
         assert "anyOf" not in json.dumps(tool.inputSchema)
 
 
 class TestInput:
     async def test_a_json_encoded_array_is_accepted(self):
         tool, agent, _, _ = _setup()
-        await tool.run({"queries": json.dumps(["Clara Moreira passport expiry", "Alex passport"])}, context=_ctx())
+        await tool.run({"need": "What Alex's 2015 Skoda Fabia needs next", "queries": json.dumps(["Clara Moreira passport expiry", "Alex passport"])}, context=_ctx())
         assert agent.calls == [(["Clara Moreira passport expiry", "Alex passport"], "connector")]
 
     async def test_a_single_string_is_accepted(self):
         tool, agent, _, _ = _setup()
-        await tool.run({"queries": "Alex owns a 2015 Skoda Fabia"}, context=_ctx())
+        await tool.run({"need": "What Alex's 2015 Skoda Fabia needs next", "queries": "Alex owns a 2015 Skoda Fabia"}, context=_ctx())
         assert agent.calls == [(["Alex owns a 2015 Skoda Fabia"], "connector")]
 
     async def test_five_phrases_search_four_and_log_the_dropped_one(self, monkeypatch):
         tool, agent, _, _ = _setup()
         lines: list = []
         monkeypatch.setattr("src.composition.mcp_setup.logger.info", lambda m, *a, **k: lines.append(m))
-        await tool.run({"queries": ["a1", "b2", "c3", "d4", "e5"]}, context=_ctx())
+        await tool.run({"need": "What Alex's 2015 Skoda Fabia needs next", "queries": ["a1", "b2", "c3", "d4", "e5"]}, context=_ctx())
         assert agent.calls[0][0] == ["a1", "b2", "c3", "d4"]
         search_line = next(m for m in lines if "queries=" in m)
         assert "dropped=1" in search_line and "queries=4 lengths=[2, 2, 2, 2]" in search_line
@@ -146,7 +150,7 @@ class TestInput:
         tool, agent, resolver, _ = _setup()
         for empty in ([], ["", "  "], None, ""):
             with pytest.raises(ToolError) as err:
-                await tool.run({"queries": empty}, context=_ctx())
+                await tool.run({"need": "What Alex's 2015 Skoda Fabia needs next", "queries": empty}, context=_ctx())
             assert _NO_QUERIES in str(err.value)
         assert agent.calls == [] and resolver.users == []
 
@@ -154,7 +158,7 @@ class TestInput:
 class TestAgentCall:
     async def test_the_agent_is_asked_for_the_tokens_user_with_the_phrases_in_order(self):
         tool, agent, resolver, _ = _setup()
-        await tool.run({"queries": ["car service date", "Alex car"]}, context=_ctx(user="user-7"))
+        await tool.run({"need": "What Alex's 2015 Skoda Fabia needs next", "queries": ["car service date", "Alex car"]}, context=_ctx(user="user-7"))
         assert resolver.users == ["user-7"]
         assert agent.calls == [(["car service date", "Alex car"], "connector")]
 
@@ -163,7 +167,7 @@ class TestAgentCall:
         warnings: list = []
         monkeypatch.setattr("src.composition.mcp_setup.logger.warning", lambda m, *a, **k: warnings.append(m))
         with pytest.raises(ToolError) as err:
-            await tool.run({"queries": ["car"]}, context=_ctx(account="acc-1"))
+            await tool.run({"need": "What Alex's 2015 Skoda Fabia needs next", "queries": ["car"]}, context=_ctx(account="acc-1"))
         assert "not available for this account" in str(err.value)
         assert agent.calls == []
         assert any("another account" in w for w in warnings)
@@ -172,7 +176,7 @@ class TestAgentCall:
         tool, _, resolver, _ = _setup()
         resolver.agent = None
         with pytest.raises(ToolError) as err:
-            await tool.run({"queries": ["car"]}, context=_ctx())
+            await tool.run({"need": "What Alex's 2015 Skoda Fabia needs next", "queries": ["car"]}, context=_ctx())
         assert "Memory search is not available for this account." in str(err.value)
 
 
@@ -190,7 +194,7 @@ class TestResult:
         ]
         facts = [f.model_copy(update={"reported_date": recorded}) for f in facts]
         tool, _, _, _ = _setup(facts)
-        out = await tool.run({"queries": ["passport", "car"]}, context=_ctx())
+        out = await tool.run({"need": "What Alex's 2015 Skoda Fabia needs next", "queries": ["passport", "car"]}, context=_ctx())
         assert out == (
             f"{RESULT_EXPLANATION}\n"
             'q1 "passport": 0 found\n'
@@ -213,7 +217,7 @@ class TestResult:
         # fact.
         facts = [_fact("Alex owns a 2015 Skoda Fabia", domain="possession"), _fact("Car service on 2026-11-05")]
         tool, _, _, _ = _setup(facts)
-        out = await tool.run({"queries": ["car"]}, context=_ctx())
+        out = await tool.run({"need": "What Alex's 2015 Skoda Fabia needs next", "queries": ["car"]}, context=_ctx())
         blocks = out.split("\n\n", 1)[1].split("\n---\n")
         assert [b.splitlines()[0].split(" | ")[0] for b in blocks] == ["general", "general"]
         assert [b.splitlines()[1] for b in blocks] == ["Alex owns a 2015 Skoda Fabia", "Car service on 2026-11-05"]
@@ -221,7 +225,7 @@ class TestResult:
 
     async def test_an_empty_result_says_no_records_matched(self):
         tool, _, _, _ = _setup([])
-        assert await tool.run({"queries": ["car"]}, context=_ctx()) == "No records matched."
+        assert await tool.run({"need": "What Alex's 2015 Skoda Fabia needs next", "queries": ["car"]}, context=_ctx()) == "No records matched."
 
 
 class TestAccountLock:
@@ -245,13 +249,13 @@ class TestAccountLock:
         from src.domain.mcp import ACCOUNT_LOCKED_TOOL_ERROR
         tool, agent, store = await self._tool()
         ctx = _ctx(user="user-alex", account="acct-alex")
-        await tool.run({"queries": ["car"]}, context=ctx)
+        await tool.run({"need": "What Alex's 2015 Skoda Fabia needs next", "queries": ["car"]}, context=ctx)
         assert len(agent.calls) == 1
 
         await store.lock()
 
         with pytest.raises(ToolError) as err:
-            await tool.run({"queries": ["car"]}, context=ctx)
+            await tool.run({"need": "What Alex's 2015 Skoda Fabia needs next", "queries": ["car"]}, context=ctx)
         assert ACCOUNT_LOCKED_TOOL_ERROR in str(err.value)
         assert len(agent.calls) == 1
 
@@ -281,7 +285,7 @@ class TestGrantRecheck:
         asked: list = []
         self._deny(components, asked)
         with pytest.raises(ToolError) as err:
-            await tool.run({"queries": ["car"]}, context=_ctx_with_grant("grant-1"))
+            await tool.run({"need": "What Alex's 2015 Skoda Fabia needs next", "queries": ["car"]}, context=_ctx_with_grant("grant-1"))
         assert GRANT_REFUSED_TOOL_ERROR in str(err.value)
         assert asked == [("user-1", "grant-1")]
         assert agent.calls == [] and resolver.users == []
@@ -295,13 +299,13 @@ class TestGrantRecheck:
             return True
 
         components.authorization_service.grant_allowed = allowed
-        await tool.run({"queries": ["car"]}, context=_ctx_with_grant("grant-1"))
+        await tool.run({"need": "What Alex's 2015 Skoda Fabia needs next", "queries": ["car"]}, context=_ctx_with_grant("grant-1"))
         assert asked == [("user-1", "grant-1")] and len(agent.calls) == 1
 
     async def test_a_voice_token_is_not_checked_against_a_grant(self):
         tool, agent, _, components = _setup()
         self._deny(components)
-        await tool.run({"queries": ["car"]}, context=_ctx_with_grant(None, kind=McpTokenKind.VOICE, tools=[FACTS_TOOL]))
+        await tool.run({"need": "What Alex's 2015 Skoda Fabia needs next", "queries": ["car"]}, context=_ctx_with_grant(None, kind=McpTokenKind.VOICE, tools=[FACTS_TOOL]))
         assert len(agent.calls) == 1
 
     async def test_the_verified_oauth_token_carries_its_grant_id(self):
@@ -324,7 +328,7 @@ class TestTypeOnlyFailures:
 
         tool = _components(boom).fastmcp._tool_manager.get_tool(FACTS_TOOL)
         with pytest.raises(ToolError) as err:
-            await tool.run({"queries": [words]}, context=_ctx())
+            await tool.run({"need": "What Alex's 2015 Skoda Fabia needs next", "queries": [words]}, context=_ctx())
         assert "RuntimeError" in str(err.value) and words not in str(err.value)
 
     async def test_a_failing_grant_check_answers_the_type_only(self):
@@ -336,7 +340,7 @@ class TestTypeOnlyFailures:
 
         components.authorization_service.grant_allowed = boom
         with pytest.raises(ToolError) as err:
-            await tool.run({"queries": [words]}, context=_ctx_with_grant("grant-1"))
+            await tool.run({"need": "What Alex's 2015 Skoda Fabia needs next", "queries": [words]}, context=_ctx_with_grant("grant-1"))
         assert "RuntimeError" in str(err.value) and words not in str(err.value)
         assert agent.calls == []
 
@@ -347,7 +351,59 @@ class TestLog:
         caplog.set_level(logging.DEBUG)
         words = "Alex owns a 2015 Skoda Fabia"
         tool, _, _, _ = _setup()
-        await tool.run({"queries": [words, "car"]}, context=_ctx())
+        await tool.run({"need": "What Alex's 2015 Skoda Fabia needs next", "queries": [words, "car"]}, context=_ctx())
         line = next(r.getMessage() for r in caplog.records if r.getMessage().startswith("🔎 MCP get_user_context"))
         assert "queries=2" in line and f"lengths={[len(words), 3]}" in line
         assert words not in "\n".join(r.getMessage() for r in caplog.records)
+
+
+# ------------------------------------------------------------------------------------------------ the need
+# (MEMORY_SEARCH_RANKING_RFC §3.5) The need orders the result; a call without one is refused (no compatibility).
+
+NEED = "When the next inspection of Alex's 2015 Skoda Fabia is due"
+
+
+class NeedRecordingAgent(FakeMemoryAgent):
+    async def search_facts(self, queries, *, path, need=""):
+        self.calls.append((list(queries), path, need))
+        return PhraseSearchResult((), ())
+
+
+def _need_setup():
+    agent = NeedRecordingAgent([])
+    resolver = Resolver(agent)
+    return _components(resolver).fastmcp._tool_manager.get_tool(FACTS_TOOL), agent, resolver
+
+
+class TestNeed:
+    async def test_need_is_a_required_plain_string_with_the_field_text(self):
+        from src.composition.facts_tool_setup import NEED_FIELD_TEXT
+        _, _, _, components = _setup()
+        tool = next(t for t in await components.fastmcp.list_tools() if t.name == FACTS_TOOL)
+        assert "need" in tool.inputSchema["required"]
+        assert tool.inputSchema["properties"]["need"] == {"description": NEED_FIELD_TEXT, "title": "Need",
+                                                          "type": "string"}
+        assert NEED_FIELD_TEXT == (
+            "The user's question or the task this search serves, in one sentence, in the user's own words where you "
+            "have them. The queries find candidate facts; this sentence decides their order, so the facts that answer "
+            "it come first and the facts on its subject follow. Cover every subject your queries search for. Make it "
+            "self-contained: the ranking does not see your conversation, so name what 'it', 'he' or 'there' stands for.")
+
+    async def test_the_need_reaches_the_agent_with_the_phrases(self):
+        tool, agent, _ = _need_setup()
+        await tool.run({"queries": ["Skoda Fabia inspection at Centro de Inspeção Exemplo"], "need": NEED}, context=_ctx())
+        assert agent.calls == [(["Skoda Fabia inspection at Centro de Inspeção Exemplo"], "connector", NEED)]
+
+    @pytest.mark.parametrize("blank", ["", "   ", "\n"])
+    async def test_a_blank_need_is_refused_in_one_line_and_nothing_is_searched(self, blank):
+        tool, agent, resolver = _need_setup()
+        with pytest.raises(ToolError) as err:
+            await tool.run({"queries": ["Skoda Fabia inspection"], "need": blank}, context=_ctx())
+        assert "No need supplied" in str(err.value) and "\n" not in str(err.value)
+        assert agent.calls == [] and resolver.users == []
+
+    async def test_a_call_without_a_need_is_refused_and_nothing_is_searched(self):
+        tool, agent, resolver = _need_setup()
+        with pytest.raises(ToolError, match="need"):
+            await tool.run({"queries": ["Skoda Fabia inspection"]}, context=_ctx())
+        assert agent.calls == [] and resolver.users == []

@@ -31,7 +31,10 @@ def _domain_label(fact: FactEntity) -> str:
     return (fact_domains.label(primary, "en") if primary else None) or "general"
 
 
-def _fact_block(fact: FactEntity, matches: Sequence[int]) -> str:
+def fact_block(fact: FactEntity, matches: Sequence[int]) -> str:
+    """One fact as the reader sees it: the head line (the phrase tags when `matches` is non-empty, the domain, when,
+    recorded), the text, then the context and the metadata lines when present. The memory search ranking shows the
+    ranker the same block (`memory_search_ranking.py`)."""
     head: List[str] = []
     if matches:
         head.append("[" + ",".join(f"q{i + 1}" for i in matches) + "]")
@@ -58,5 +61,5 @@ def format_search_result(phrases: Sequence[str], result: PhraseSearchResult) -> 
         f'q{n + 1} "{phrase}": {sum(1 for m in result.phrase_matches if n in m)} found'
         for n, phrase in enumerate(phrases)
     ]
-    blocks = [_fact_block(f, m) for f, m in zip(result.facts, result.phrase_matches)]
+    blocks = [fact_block(f, m) for f, m in zip(result.facts, result.phrase_matches)]
     return "\n".join([RESULT_EXPLANATION, *header]) + "\n\n" + FACT_SEPARATOR.join(blocks)

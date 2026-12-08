@@ -448,7 +448,7 @@ async def _mcp_facts(w: World) -> None:
     from src.domain.mcp import ACCOUNT_LOCKED_TOOL_ERROR
     tool = w.mcp.fastmcp._tool_manager.get_tool(FACTS_TOOL)
     with pytest.raises(ToolError) as err:
-        await tool.run({"queries": ["car"]}, context=w.token_ctx())
+        await tool.run({"queries": ["car"], "need": "What the user's car is"}, context=w.token_ctx())
     assert ACCOUNT_LOCKED_TOOL_ERROR in str(err.value)
 
 

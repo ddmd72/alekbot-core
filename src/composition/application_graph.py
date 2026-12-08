@@ -7,7 +7,7 @@ import asyncio
 import os
 from functools import partial
 from dataclasses import dataclass, field
-from typing import Any, Optional, Tuple
+from typing import Any, Awaitable, List, Optional, Tuple
 
 from telegram import Bot
 
@@ -121,6 +121,7 @@ from src.services.task_dispatch_service import TaskDispatchService
 from src.services.task_setup_service import TaskSetupService
 from src.composition.deploy_topology import DeployTopology
 from src.ports.fact_search_port import FactSearchPort
+from src.ports.ranker_port import RankerPort
 from src.services.credential_revocation_service import CredentialRevocationService
 from src.services.drive_disconnect_service import DriveDisconnectService
 from src.services.geo_mark_service import GeoMarkService
@@ -204,12 +205,17 @@ class ApplicationGraph:
     voice_mcp_signing_key: Optional[str] = field(default=None, repr=False)
     # The one place atlas, loaded by start() so the first memory search does not pay for it.
     place_atlas: Optional[LazyAtlas] = None
+    # The memory search's ranker (MEMORY_SEARCH_RANKING_RFC §3.6), warmed by start(); None without a Gemini key.
+    search_ranker: Optional[RankerPort] = None
 
     async def start(self) -> None:
         """Create the agent-task queue if there is one, then start the billing agent and the agent factory.
-        The place table is loaded first (about 6 s), so the first search of a new instance does not time out."""
-        if self.place_atlas is not None:
-            await self.place_atlas.warm()
+        The place table is loaded first (about 6 s), so the first search of a new instance does not time out; beside it
+        the search ranker makes its cold first call (seconds on a new instance; a failure is only logged)."""
+        warm_ups: List[Awaitable[None]] = [self.place_atlas.warm()] if self.place_atlas is not None else []
+        if self.search_ranker is not None:
+            warm_ups.append(self.search_ranker.warm())
+        await asyncio.gather(*warm_ups)
         if self.agent_task_queue is not None:
             await self.agent_task_queue.create_queue_if_not_exists()
             logger.info(f"📬 Agent task queue initialized: {self.agent_task_queue.queue_name}")
@@ -298,7 +304,7 @@ def build_application_graph(config: dict, db_client: Any) -> ApplicationGraph:
     jobs = build_background_jobs(container=container, coordinator=coordinator,
                                  notification_service=notifications.service, task_queue=ops.task_queue,
                                  delivery=delivery, user_repo=identity.user_repo, languages=languages)
-    memory_search = build_memory_search(db_client, env_config, container=container)
+    memory_search = build_memory_search(db_client, env_config, container=container, gemini_api_key=config["GEMINI_API_KEY"])
     companions = build_companions(db_client, env_config, container=container, user_repo=identity.user_repo,
                                   quota_service=container.quota_service,
                                   notification_service=notifications.service, languages=languages)
@@ -370,13 +376,13 @@ def build_application_graph(config: dict, db_client: Any) -> ApplicationGraph:
         geo_marks=chat.geo_mark_service,
         external_tasks=external_tasks, user_data_export=user_data_export, user_data_import=user_data_import,
         memory_inbox=memory.memory_inbox,
-        config_admin=config_admin,
-        provider_catalogue=provider_catalogue,
+        config_admin=config_admin, provider_catalogue=provider_catalogue,
         language_service=languages.resolver, language_preferences=agents.language_preferences,
         localization=languages.localization, cipher=boot.cipher, digest_key=boot.digest_key,
         agent_task_queue=ops.task_queue, billing_agent=billing_agent,
         html_renderer=notifications.html_renderer, fact_search=memory_search.fact_search,
-        place_atlas=memory_search.place_atlas, voice_mcp_signing_key=boot.voice_mcp_signing_key, projects=projects,
+        place_atlas=memory_search.place_atlas, search_ranker=memory_search.ranker,
+        voice_mcp_signing_key=boot.voice_mcp_signing_key, projects=projects,
     )
 
 

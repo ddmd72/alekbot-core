@@ -56,6 +56,18 @@ that no phrase wins just because its scores run high. A fact that several phrase
 bonus for being found more than once is provided for, but gives nothing until there are examples to tune it on. Rank
 fusion itself serves the consolidator's own search and the companion's records.
 
+## Ordered for the moment
+
+Every score above compares a fact with the search phrases, and the phrases are a model's short summary of what is
+needed. A fact worded past them lands low or below the cut, although it answers the question. So the memory search has
+one more, last stage after the fusion: when the caller says what moment the search serves (the owner's message and the
+conversation before it, or the need the asking assistant wrote), it keeps more candidates than it would show, a ranking
+model grades each one for that moment (a direct answer, on the subject the moment implies, or off it), and the result is
+the answers first, then the facts on the subject. How sure the model must be that a fact is on the subject before it
+stays is one setting the owner can move. The ranker only orders and trims what the search found; when it is slow or
+unavailable the search's own order is returned unchanged. See
+[the memory search ranking RFC](../10_rfcs/MEMORY_SEARCH_RANKING_RFC.md).
+
 ## Keep a near-duplicate rather than lose a detail
 
 Two facts can be almost identical in meaning and still say different things: the same appointment on another day, the
@@ -90,6 +102,7 @@ duplicates itself, after seeing them side by side. No write path filters duplica
 - **Where lists are fused by rank, agreement across them is rewarded.**
 - **When in doubt, keep both facts.** Numbers and detail outrank similarity.
 - **The consolidator sees duplicates.** Deduplication is for readers, not for the writer.
+- **The ranking never costs a search.** A failed or late ranking returns the search's own order.
 
 ## Decisions behind it
 

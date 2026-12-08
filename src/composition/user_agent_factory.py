@@ -439,6 +439,7 @@ class UserAgentFactory(AgentFactoryPort):
         )
 
         semantic_limit = effective.semantic_search_limit
+        subject_confidence = effective.memory_search_subject_confidence   # the memory search ranking's depth
         facts_limit = effective.biographical_cache_limit
         principles_limit = effective.principles_cache_limit
         history_recent_full_turns = effective.history_recent_full_turns
@@ -446,7 +447,7 @@ class UserAgentFactory(AgentFactoryPort):
 
         logger.info(
             f"🔍 [UserAgentFactory] Creating agents for user {user_id[:8]}... "
-            f"semantic_limit={semantic_limit}, facts_limit={facts_limit}, "
+            f"semantic_limit={semantic_limit}, subject_confidence={subject_confidence}, facts_limit={facts_limit}, "
             f"principles_limit={principles_limit}, "
             f"history_recent_full_turns={history_recent_full_turns}, "
             f"chat_history_window={chat_history_window or 'session'}"
@@ -549,6 +550,7 @@ class UserAgentFactory(AgentFactoryPort):
             prompt_builder=prompt_builder,
             notes_port=self.notes_provider,
             prefetch_limit=semantic_limit,
+            subject_confidence=subject_confidence,
         )
 
         account_id = user_profile.account_id
@@ -569,6 +571,7 @@ class UserAgentFactory(AgentFactoryPort):
             account_id=account_id,
             user_id=user_id,
             user_location=user_profile.config.location or "",
+            subject_confidence=subject_confidence,
         )
 
         web_search_context = self.context_builder.build("web_search", effective)

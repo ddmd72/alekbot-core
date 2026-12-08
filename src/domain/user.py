@@ -260,6 +260,9 @@ class UserBotConfig(BaseModel):
     # Purpose: Account-level control over semantic search context size
     # ========================================================================
     semantic_search_limit: Optional[int] = None  # enriched_context cap (default: 30)
+    # The memory search ranking's depth (MEMORY_SEARCH_RANKING_RFC §3.4), a percent from 50 to 100; None = inherit
+    # (built-in: 80).
+    memory_search_subject_confidence: Optional[int] = None
     
     # ========================================================================
     # NEW Biographical Cache Optimization (2026-02-07): Cache context limits

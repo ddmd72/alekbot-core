@@ -15,6 +15,7 @@ about:
   src/domain/place_names.py
   src/domain/profile_*.py
   src/domain/memory_search_*.py
+  src/domain/search_moment.py
   src/domain/rrf.py
   src/domain/search.py
   src/domain/deduplication_service.py
@@ -114,6 +115,16 @@ candidates. Near-duplicates are folded and the list is cut. When several phrases
 with more weight for the earlier phrases and a bonus for a fact that several phrases found. A snapshot of the
 account's facts is reused while the baseline is unchanged, so repeated searches are cheap.
 
+The last stage orders the result for the moment the search serves. The phrases are a model's short summary of the
+need, so a fact worded past them can land low or below the cut. Each of the three searches therefore says what it
+serves: the prefetch passes the owner's message and the conversation before it, the search tool passes the need the
+main agent wrote with the owner's message, and an outside assistant must state the user's question or task in one
+sentence. The search then keeps more candidates, a ranking model grades each one (a direct answer, on the subject the
+moment implies, or off it), and the result is the answers first, then the facts on the subject. How sure the model must
+be that a fact is on the subject before it stays is one setting, at every level, that the owner moves in the Cabinet's
+administration area. The ranking only orders and trims what the search found; a slow or unavailable ranker returns
+the search's own order, and a run of such failures raises an alert.
+
 An older engine, which searches several kinds of embedding at once and combines the rankings by reciprocal rank
 fusion, is still used by exactly one caller: the consolidator, which needs to see near-duplicates in order to merge
 them.
@@ -156,11 +167,13 @@ never facts and never enter a prompt.
 - **What memory returns is never sent back into memory.** An echo would turn into a fact.
 - **Profiles are optional.** Search works without them, only less precisely. Nothing may fail because a fact has none.
 - **Voice is filtered by sensitivity.** Anything not clearly ordinary stays out of a call.
+- **The ranking never costs a search.** When it fails or is late, the search's own result is returned unchanged.
 
 ## Decisions behind it
 
 - [FACT_PROFILE_RFC](../../10_rfcs/FACT_PROFILE_RFC.md): the profile and the scored search.
 - [FACT_SEARCH_LIST_MODE_RFC](../../10_rfcs/FACT_SEARCH_LIST_MODE_RFC.md)
+- [MEMORY_SEARCH_RANKING_RFC](../../10_rfcs/MEMORY_SEARCH_RANKING_RFC.md): the search ordered for its moment.
 - [router_prefetch_once_per_message](../../04_solution_strategy/decisions/router_prefetch_once_per_message.md)
 - [smart_deduplication_keep_duplicate_over_lost_detail](../../04_solution_strategy/decisions/smart_deduplication_keep_duplicate_over_lost_detail.md)
 - [profile_question_free_replies](../../04_solution_strategy/decisions/profile_question_free_replies.md)
@@ -171,7 +184,9 @@ never facts and never enter a prompt.
 ## Where to start reading
 
 - `src/services/biographical_context_service.py`: choosing and storing the baseline.
-- `src/services/fact_search_service.py`: the scored search.
+- `src/services/fact_search_service.py`: the scored search and its ranking stage.
+- `src/domain/memory_search_ranking.py` and `src/domain/search_moment.py`: what the ranker reads and how its answer
+  orders the result.
 - `src/agents/memory_search_agent.py` and `src/domain/memory_search_format.py`: the search tool and its answer.
 - `src/agents/core/router_agent.py`: the prefetch.
 - `src/services/fact_profile_service.py` and `src/domain/fact_domains.py`: the profile and the areas of life.

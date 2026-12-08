@@ -21,10 +21,10 @@ PHRASE = "Clara's passport validity"
 
 
 class _Search(FactSearchPort):
-    async def search(self, account_id, query, *, exclude=frozenset()):
+    async def search(self, account_id, query, *, exclude=frozenset(), moment=None):
         raise AssertionError("unused")
 
-    async def search_phrases(self, account_id, queries):
+    async def search_phrases(self, account_id, queries, *, moment=None):
         return RESULT
 
 
@@ -51,9 +51,9 @@ async def test_the_connector_result_is_the_shared_formatters_output():
     class Agent:
         account_id = "acc-1"
 
-        async def search_facts(self, queries, *, path):
+        async def search_facts(self, queries, *, path, need=""):
             return RESULT
 
     tool = _components(Resolver(Agent())).fastmcp._tool_manager.get_tool(FACTS_TOOL)
-    text = await tool.run({"queries": [PHRASE]}, context=_ctx())
+    text = await tool.run({"need": "What Alex's 2015 Skoda Fabia needs next", "queries": [PHRASE]}, context=_ctx())
     assert text == format_search_result([PHRASE], RESULT)
