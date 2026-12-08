@@ -339,7 +339,7 @@ class LLMRequest(BaseModel):
     disable_safety: bool = False
     use_grounding: bool = False       # Request native search grounding; adapter decides how to implement
     use_code_execution: bool = False  # Request sandboxed Python code execution; Gemini only, others ignore
-    thinking: Optional[str] = None    # Thinking effort: "low" | "medium" | "high". None = disabled.
+    thinking: Optional[str] = None    # Thinking effort: "none" | "low" | "medium" | "high" | "xhigh" | "max". None = disabled.
     # False: ask the provider not to store the response for later retrieval. Only OpenAI has such a flag: it is
     # sent as `store=false`, so the Responses API does not keep the response for retrieval or the dashboard. It
     # is NOT a zero-retention guarantee: each provider's own retention and abuse-monitoring policies still apply.

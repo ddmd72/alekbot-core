@@ -55,6 +55,10 @@ policy (see [prompts](../prompts/README.md)). It does not cover speech models fo
   levels: the user, else the account, else the system, else a built-in default. See
   [configuration hierarchy](../configuration_hierarchy/README.md) and the concept page
   [providers and tiers](../../08_concepts/providers_and_tiers.md).
+- **Thinking effort scale.** Six levels, from no extra thinking up to the maximum. Each provider gets the level its
+  model accepts, and a level a model does not have is lowered to the nearest one it has instead of failing: the top
+  level reaches Claude, Grok and the newest OpenAI models as it is, while older OpenAI models and Gemini, which has
+  nothing above high, get their own highest level.
 - **Billing.** Every call's usage, embeddings included, is booked to whoever triggered it, at the price of the model that
   really served it. See [billing and quota](../billing_and_quota/README.md).
 - **Memory, drive, mail, tasks.** Each of them owns its own vectors; this block only produces them. See

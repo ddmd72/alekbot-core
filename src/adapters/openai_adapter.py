@@ -163,7 +163,11 @@ class OpenAIAdapter(LLMPort):
     _THINKING_OFF_EFFORT = {"gpt-6-luna": "none"}
 
     # Efforts forwarded as-is. "minimal" is rejected by the whole gpt-6 family, so it is not here.
-    _EFFORTS = ("none", "low", "medium", "high", "xhigh")
+    _EFFORTS = ("none", "low", "medium", "high", "xhigh", "max")
+
+    # Models that accept `reasoning.effort="max"` (probed 2026-12-08: gpt-6-luna, gpt-6.1-sol, gpt-6.2-sol,
+    # gpt-6-astra and gpt-6.1-terra all answered 200). Any other reasoning model gets "max" clamped to "xhigh".
+    _MAX_EFFORT_PREFIXES = ("gpt-6",)
 
     # Models that DEPRECATED `prompt_cache_retention` (GPT-5.6 and later families). On these,
     # the 24h retention param is accepted-but-ignored (probed 2026-07-13 — no 400); retention is
@@ -458,6 +462,8 @@ class OpenAIAdapter(LLMPort):
                 reasoning_effort = "low"
             else:
                 reasoning_effort = self._THINKING_OFF_EFFORT.get(model_name)
+        if reasoning_effort == "max" and not model_name.startswith(self._MAX_EFFORT_PREFIXES):
+            reasoning_effort = "xhigh"
         if reasoning_effort == "none" and any(
             model_name.startswith(p) for p in self._MIN_LOW_EFFORT_PREFIXES
         ):

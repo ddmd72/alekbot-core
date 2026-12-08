@@ -37,7 +37,7 @@
       // The models tables (CONFIG_OVERRIDE_HIERARCHY_RFC §4.9, S4). The choices mirror the registry (TIER_VALUES,
       // THINKING_EFFORTS of setting_registry.py; a test holds them equal); an agent's providers and models come from its row.
       const ADMIN_TIER_CHOICES = ["eco", "balanced", "performance", "ultra", "tier1", "tier2", "tier3"];
-      const ADMIN_THINKING_CHOICES = ["none", "low", "medium", "high", "xhigh"];
+      const ADMIN_THINKING_CHOICES = ["none", "low", "medium", "high", "xhigh", "max"];
       // Agent types by area, in the order the table shows them; an agent type not listed goes by its prefix, else "other".
       const ADMIN_AREAS = [
         ["dialogue", ["router", "quick", "smart", "postprocessing", "compute", "tasks", "external_tasks"]],
