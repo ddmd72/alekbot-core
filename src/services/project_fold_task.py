@@ -1,9 +1,10 @@
 """The `project_fold` `/worker` task: one fold of a project session (docs/10_rfcs/PROJECT_CHANNELS_RFC.md §5.5).
 
 Public interface:
-    ProjectFoldTask(store, files, packages, run_fold, user_repo, notifications, agent_budget_s, ..., alert_sink=None)
+    ProjectFoldTask(store, files, packages, run_fold, user_repo, notifications, agent_budget_s, side, ..., alert_sink)
         __call__(payload, headers) -> (body, status)        # a WorkerTask
     FoldAgentUnavailable                                    # raised by `run_fold` when no fold agent can be built
+    FoldSideServices(texts, awaiting_answers)               # the optional project services the fold's output reaches
     RunFold = (user_id, account_id, slug, seqs, blocks, live_state, check) -> AgentResponse
 
 What a fold does. The session's turns since the last fold are condensed into the project's files — a new `state.md`,
@@ -91,6 +92,9 @@ open); `settle` is idempotent, so a re-applied stored fold settles again as a no
 (503): the next delivery re-applies from the stored output. Nothing of the list is written into the project's files.
 
 One `[ProjectFold]` line per delivery (ids and counts, never file text).
+
+`FoldSideServices` lives here with the one task it feeds (the constructor stays within the arity cap), waived on purpose
+from the one-public-class rule.
 """
 from __future__ import annotations
 
@@ -217,6 +221,14 @@ _BLOCKED = {"baseline": UIMessage.PROJECT_FOLD_BLOCKED_BASELINE, "size": UIMessa
 
 class FoldAgentUnavailable(Exception):
     """`run_fold` could not build the fold agent (the user is gone or inactive): nothing to retry."""
+
+
+@dataclass(frozen=True)
+class FoldSideServices:
+    """The project services a fold's output reaches beyond the files, each optional: the drafter of the owner texts it
+    proposes (`texts`) and the awaiting-answers list it reads and settles (`awaiting_answers`)."""
+    texts: Optional["ProjectTextService"] = None
+    awaiting_answers: Optional["ProjectAwaitingAnswersService"] = None
 
 
 class _Answer(Exception):
@@ -360,8 +372,7 @@ class ProjectFoldTask:
 
     def __init__(self, *, store: ProjectStorePort, files: "ProjectFoldFiles", packages: ProjectPackages,
                  run_fold: RunFold, user_repo: UserRepository, notifications: "UserNotificationService",
-                 agent_budget_s: float, texts: Optional["ProjectTextService"] = None,
-                 awaiting_answers: Optional["ProjectAwaitingAnswersService"] = None,
+                 agent_budget_s: float, side: FoldSideServices = FoldSideServices(),
                  clock: Callable[[], datetime] = _utcnow,
                  monotonic: Callable[[], float] = time.monotonic, nonce: Callable[[], str] = _nonce,
                  alert_sink: Optional[AlertSinkPort] = None) -> None:
@@ -371,8 +382,8 @@ class ProjectFoldTask:
         self._run_fold = run_fold
         self._users = user_repo
         self._notifications = notifications
-        self._texts = texts
-        self._awaiting_answers = awaiting_answers
+        self._texts = side.texts
+        self._awaiting_answers = side.awaiting_answers
         self._agent_budget_s = agent_budget_s
         self._clock = clock
         self._monotonic = monotonic
