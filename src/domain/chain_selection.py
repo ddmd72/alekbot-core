@@ -6,12 +6,13 @@ before the merge), waiving the one-public-class rule: they are read together.
 
 Public interface:
     TURN_START_INPUT                  the input value (a key of `moment_vocabulary.INPUTS`) of a turn start
-    Cutoff(outcome, min_mass, max_moments)
+    Cutoff(outcome, min_mass, max_moments, top_min=0.0, gaps=None)
     ChainSelection(chains, unavailable, kinds)    .paths, .kind_of(index)
-    RankedChain(chain, expected, kind)
+    RankedChain(chain, expected, kind, mass)
     chain_identity(chain) -> (contour path, moment path)
     cap_moments(ranked, max_moments) -> list[RankedChain]
-    merge_ranked(groups, max_moments) -> ChainSelection
+    cut_moments(ranked, cutoff) -> list[RankedChain]
+    merge_ranked(groups, cutoff) -> ChainSelection
 """
 from __future__ import annotations
 
@@ -23,14 +24,30 @@ from .moment_vocabulary import INPUTS
 
 TURN_START_INPUT = "owner-message"
 
+# Masses are sums of probabilities: a gap or a bar met exactly must not fail on the last float digit.
+_TOLERANCE = 1e-9
+
 
 @dataclass(frozen=True)
 class Cutoff:
-    """Which ranked chains are kept: a chain is kept when its judgement puts at least `min_mass` on grade `outcome`
-    and above; the kept chains touch at most `max_moments` distinct moment files, best chain first (`cap_moments`)."""
+    """Which ranked chains are kept, in two steps.
+
+    A chain passes when its judgement puts at least `min_mass` on grade `outcome` and above (its mass).
+
+    The passing chains' distinct moment files, ordered by their best chain's mass, are then cut by rank: the first file
+    is kept when its mass is at least `top_min`; the file at position i (i >= 1) is kept when the one before it was kept
+    and the mass it falls below that one is at most `gaps[i - 1]`; never more than `max_moments` files. `gaps=None`
+    sets no gap, so the files are kept down to `max_moments` (the absolute-threshold cutoff, `top_min` 0.0). A kept
+    file keeps every chain of it that passed, so one moment on several contours is one file (`cut_moments`)."""
     outcome: int
     min_mass: float
     max_moments: int
+    top_min: float = 0.0
+    gaps: Optional[tuple[float, ...]] = None
+
+    def __post_init__(self) -> None:
+        if self.gaps is not None and self.max_moments > len(self.gaps) + 1:
+            raise ValueError(f"max_moments={self.max_moments} needs {self.max_moments - 1} gaps, got {self.gaps}")
 
 
 @dataclass(frozen=True)
@@ -54,10 +71,12 @@ class ChainSelection:
 
 @dataclass(frozen=True)
 class RankedChain:
-    """One chain with its expected grade and the input kind line it was read on."""
+    """One chain with its expected grade, the input kind line it was read on and its mass (the judgement's
+    probability of the cutoff's `outcome` and above)."""
     chain: Chain
     expected: float
     kind: str
+    mass: float
 
 
 def chain_identity(chain: Chain) -> tuple[tuple[str, ...], str]:
@@ -79,15 +98,40 @@ def cap_moments(ranked: Sequence[RankedChain], max_moments: int) -> list[RankedC
     return kept
 
 
-def merge_ranked(groups: Sequence[Sequence[RankedChain]], max_moments: int) -> ChainSelection:
-    """One chain per (contour path, moment path) across all groups, the highest `expected` kept (ties: the earlier
-    group, then the earlier position); ordered by `expected` descending (stable); capped to `max_moments` distinct
-    moment files (`cap_moments`)."""
+def _kept_files(masses: Sequence[float], cutoff: Cutoff) -> int:
+    """How many of the distinct moment files (their best masses, best first) the cutoff's rank cut keeps."""
+    kept = 0
+    for position, mass in enumerate(masses[:cutoff.max_moments]):
+        if position == 0:
+            if mass < cutoff.top_min - _TOLERANCE:
+                break
+        elif cutoff.gaps is not None and masses[position - 1] - mass > cutoff.gaps[position - 1] + _TOLERANCE:
+            break
+        kept += 1
+    return kept
+
+
+def cut_moments(ranked: Sequence[RankedChain], cutoff: Cutoff) -> list[RankedChain]:
+    """`ranked` (passing chains, best first by mass) cut by the cutoff's rank cut (`Cutoff`): each distinct moment file
+    is read at its first, best chain's mass; the kept files keep all their chains (`cap_moments`)."""
+    best: dict[str, float] = {}
+    for item in ranked:
+        best.setdefault(item.chain.moment.path, item.mass)
+    return cap_moments(ranked, _kept_files(list(best.values()), cutoff))
+
+
+def merge_ranked(groups: Sequence[Sequence[RankedChain]], cutoff: Cutoff) -> ChainSelection:
+    """One chain per (contour path, moment path) across all groups, the best kept: the higher mass, then the higher
+    `expected` (ties: the earlier group, then the earlier position); ordered the same way, best first (stable); cut by
+    the cutoff's rank cut (`cut_moments`)."""
+    def score(ranked: RankedChain) -> tuple[float, float]:
+        return (ranked.mass, ranked.expected)
+
     best: dict[tuple[tuple[str, ...], str], RankedChain] = {}
     for group in groups:
         for ranked in group:
             key = chain_identity(ranked.chain)
-            if key not in best or ranked.expected > best[key].expected:
+            if key not in best or score(ranked) > score(best[key]):
                 best[key] = ranked
-    ordered = cap_moments(sorted(best.values(), key=lambda ranked: -ranked.expected), max_moments)
+    ordered = cut_moments(sorted(best.values(), key=lambda ranked: (-ranked.mass, -ranked.expected)), cutoff)
     return ChainSelection(chains=tuple(r.chain for r in ordered), kinds=tuple(r.kind for r in ordered))

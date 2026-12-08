@@ -1060,9 +1060,13 @@ under it (no per-project switch). Off, every pilot object is `None` and every pa
     producers (reminder, draft, email review) know nothing of ranking, and a guard test forbids a service importing the
     ranking modules. A run of any other origin has no start piece (an outside worker's result is ranked when its file is
     read). Each piece is ranked by its own call, in parallel, with the run's other pieces as context
-    (`alongside`); the chains are merged, one per contour x moment with the best score, and one cutoff keeps a chain when
-    P(applicable) + P(directly applicable) is at least 0.5, best first, and the kept chains touch five DISTINCT moment files at
-    most (`chain_selection.py`, `Cutoff.max_moments`; a moment on several contours is one file and all its chains are kept).
+    (`alongside`); the chains are merged, one per contour x moment with the best score. A chain passes when its mass,
+    P(applicable) + P(directly applicable), is at least 0.5; then the owner's rank cut (2026-12-08) runs once over the
+    merged chains' DISTINCT moment files, ordered by their best chain's mass: the 1st is kept only at 0.70 or more (else
+    nothing is), the 2nd only when the 1st was kept and it is at most 0.10 below it (two cards really compete), the 3rd
+    only when the 2nd was kept and it is at most 0.05 below it (it really props up the 2nd), never more than 3
+    (`chain_selection.py`: `Cutoff.top_min`, `Cutoff.gaps`, `Cutoff.max_moments`, applied by `cut_moments`; a moment on
+    several contours is one file and all its passing chains are kept). An in-run call is cut the same way on its own.
     The candidates of a piece are cut by the project's contour and the piece's input (`src/domain/moment_cut.py`).
   - **A tool result inside the run** (`PlaybookPilot.result_guidance`, the delegation engine's hook). A result with new
     text is a decision input when its intent's `result_nature` maps to an input (`ResultNature` in
@@ -1126,7 +1130,9 @@ under it (no per-project switch). Off, every pilot object is `None` and every pa
   item, 12 s deadline. It reads the same rendered input plus an answer instruction (`ranking_texts.answer_instruction`);
   `point_judgement` (`src/domain/ranking_points.py`) turns each number into a grade distribution. It serves GRADE_EACH
   tables only. Its scale differs from the primary's, so its answer is judged on its own cutoff (`_FALLBACK_CUTOFF` /
-  `_FALLBACK_IN_RUN_CUTOFF` in `playbook_pilot_setup.py`: point >= 2.0, five distinct moment files at most), not the primary's. Any other error
+  `_FALLBACK_IN_RUN_CUTOFF` in `playbook_pilot_setup.py`: point >= 2.0, five distinct moment files at most, no rank cut:
+  every chain it keeps has mass 1.0, so gaps cannot tell its files apart), not the primary's. A run start whose pieces
+  were all ranked by the fallback is cut by the fallback's cutoff; one with both engines by the primary's. Any other error
   propagates; every fallback failure is `RankingUnavailable`. Both engines failing places nothing: the cause names both
   (`primary: ...; fallback: ...`), it is recorded as the trace failure `ranking` and the turn runs on. The `[ChainRanking]`
   result log line ends `engine=primary|fallback`. Without an Anthropic key the setup logs one warning at start and runs

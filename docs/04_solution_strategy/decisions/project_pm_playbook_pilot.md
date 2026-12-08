@@ -78,6 +78,15 @@ the first turn after a fold. One text that covers every moment is either long an
    says to apply an entry where its When line fits; the selector mode keeps its old line. (e) A specialist result's
    guidance says the entries bear on reading the result, not that they all apply.
 
+10. **A rank cut replaces the cap of five for the primary engine (owner, 2026-12-08).** The distinct moment files of a
+    ranking are ordered by their best chain's mass (P(grade >= 2)). The 1st is kept only at 0.70 or more, else nothing
+    is; the 2nd only when the 1st was kept and it is at most 0.10 below it; the 3rd only when the 2nd was kept and it is
+    at most 0.05 below it; never more than 3. Why: the first is reliably right; a second earns its place only when two
+    cards really compete, a third only when it really props up the second. It applies where the cap did: the merged
+    ranking at run start, each in-run call on its own; a kept file keeps all its passing contours (mass 0.5 or more).
+    The fallback engine keeps item 8's cutoff: it answers a point, every chain it keeps has mass 1.0, so gaps cannot
+    tell its files apart.
+
 ## Alternatives rejected
 
 - **Entries as skills.** Skills are offered to the model, chosen by it and carry a loading step of their own. A
