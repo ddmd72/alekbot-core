@@ -523,7 +523,6 @@ class PlaybookPilot:
         # pointed the same chain meanwhile. No await between the filter and the update.
         kept = [(c, k) for c, k in self._kept_chains(trace, selection) if chain_identity(c) not in trace.pointed_chains]
         trace.pointed_chains.update(chain_identity(c) for c, _ in kept)
-        self._record_parts(trace, [c for c, _ in kept])
         return kept
 
     async def _select_groups(self, trace: PlaybookTrace, groups: Sequence[str], owner_message: str, last_reply: str,
