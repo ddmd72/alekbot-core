@@ -182,8 +182,9 @@ def _on(chains, contour: Contour, path: str):
 
 
 def test_the_for_each_text():
-    assert FOR_EACH == ("A hint for several parts is one instruction for each of them, held against each part's own "
-                        "state: a subproject's is its file named in the subprojects index.")
+    assert FOR_EACH == ("A hint named for several parts (the project counts as one) applies to each, read against that "
+                        "part's own state: the project's snapshot, or the subproject's own file (the `subprojects` "
+                        "comment says where); one act may serve several.")
 
 
 def test_a_card_names_its_parts_in_record_order_whatever_the_chain_order():
