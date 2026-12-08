@@ -110,4 +110,5 @@ async def test_the_delegation_carries_the_runs_whole_context_and_call_chain():
     [received] = rig.compute.received
     assert received.context["_call_chain"] == ["notes_agent", "compute_agent"]
     assert (received.context["session_id"], received.context["origin_channel_id"]) == (f"{USER}:C1", "C1")
+    assert received.context["user_id"] == USER
     assert rig.finished()
