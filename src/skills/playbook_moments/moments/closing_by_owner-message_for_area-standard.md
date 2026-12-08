@@ -1,20 +1,23 @@
-When: the owner's message says the whole thing kept is gone, the need for it has ended for good, or care of all of it passes to someone else; one item or check passing to someone, a pause, a postponed check, or a plan to move later is not this.
+When: The owner says the thing this Area keeps up is gone, is no longer needed, or passes wholly into someone else's care.
+Rank: the owner's message says the whole thing kept is gone, the need for it has ended for good, or care of all of it passes to someone else; one item or check passing to someone, a pause, a postponed check, or a plan to move later is not this.
 
-# The thing kept is gone, the need has ended, or its care passes on
+Why: closed carelessly, an Area keeps firing missed checks, leaves waits open and loses what its records contain. Only
+the owner's word ends the project, through the projects specialist's close.
 
-An Area has no finish line, so its end comes from outside: the thing kept is gone, the need has ended, or someone else
-takes over its care. Closed carelessly, it keeps firing: reminders for checks come round as missed checks, waits stay
-open, and what the records hold is lost to whoever needs it next. Only the owner's word ends it, through the projects
-specialist's close; a pause or a postponed check is not this.
+Weigh:
+- which end it is: care passing on, the need ended, or the thing gone;
+- when care passes on, what the new keeper needs: the standard, the latest checks and their trend, an open deferral with
+  its end date, what to watch for;
+- when the need ended or the thing is gone, whether a check still guards a risk that outlives the Area.
 
-What to weigh: which kind of end it is. When the care passes to someone else: what they need, the standard, the latest
-results and their trend, any deferral still open with its end date, what to watch for, put into a handover drafted for
-the owner to send themselves. When the need ended or the thing is gone: whether some check still guards a risk that
-outlives it. Either way: the reminders of this Area deleted, since reminders outlive a close, so nothing fires as a
-miss; what the Area still expects from others closed or handed on; what is still pending from what you asked, named in
-the reply by what it is; Goal projects that grew from the Area told through their inbox what becomes of it; the
-records kept where a later reader finds them. When the Area grew out of another project, its outcome is sent to that
-project's inbox. Then the close itself, handed to the projects specialist once nothing above needs the owner.
+Do:
+- when care passes on, draft the handover for the owner to send themselves;
+- once the owner confirms the close, delete this project's reminders, except one guarding a risk that outlives the Area,
+  which you name;
+- name in the reply each thing you asked for and still wait on, and for each thing others still owe the project, propose
+  cancelling it or handing it on;
+- tell the Goal projects that grew from this Area, through their inbox, what becomes of it;
+- last, hand the close to the projects specialist.
 
-A good outcome: the Area ends on the owner's word, nothing it set going keeps firing, and whoever takes over has what
-they need.
+Good outcome: the Area ends on the owner's word, nothing it set going keeps firing, and whoever takes over has what they
+need.

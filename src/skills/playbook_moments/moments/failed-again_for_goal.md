@@ -1,28 +1,30 @@
-When: a step this goal's state lists, already failed, re-dated or fixed once as the state or the conversation shows, fails or slips once more; «again» or «still» about anything else (an outside wait, a call, a reminder), or different steps failing in turn, is not this.
+When: A step the plan lists, already failed, re-dated or fixed once, fails or slips again.
+Rank: a step this goal's state lists, already failed, re-dated or fixed once as the state or the conversation shows, fails or slips once more; «again» or «still» about anything else (an outside wait, a call, a reminder), or different steps failing in turn, is not this.
 
-# The same step failed or slipped again
+Why: a second failure after a fix says the fix aimed at the wrong level; a third identical try wastes the effort, and
+blaming the doer for faulty instructions or a faulty method makes it fail again.
 
-A step failing once is news; failing again after a fix, or slipping past a date already moved, says the fix aimed at
-the wrong level. A third identical try is the commonest waste here, and blaming the doer for a fault of the brief or
-the approach makes the next try fail the same way. A date passing in silence is a different moment.
+Weigh:
+- which level failed: the instructions the step was given, to a worker, a specialist or the owner (unclear or missing
+  something), the method (it does not work here), or the goal (the step serves something that no longer applies);
+- whether the tries still teach anything new;
+- for the owner's own step, whether it is too big or badly timed.
 
-What to weigh: a correction repeated after it has stopped teaching anything new is worth stopping rather than trying a
-third time; the question is which level failed: the brief (the step was asked unclearly or with something missing),
-the approach (this way of doing it does not work here), or the goal (the step serves something that no longer holds).
-A brief at fault is rewritten with what the last one left out, a new brief to an outside worker, created in a run that can reach the queue (waiting for the
-owner's Send in their turn, at once in a reminder's run), otherwise named for their next message; an approach at fault gets another approach or a smaller step; a goal at fault goes to the owner as a
-doubt about it. A step of the owner's own that keeps slipping is usually too big or badly timed: a smaller step,
-prepared by you, at a better moment does more than a firmer reminder. A new brief to an outside worker, or a doubt put
-to the owner, is recorded in awaiting_answers with what you will do with the answer. The lesson is said plainly so the fold keeps it.
+Do:
+- when the instructions were at fault, rewrite them with what the last ones left out, and when the step was a worker's,
+  offer its task again with the new instructions;
+- when the method was at fault, propose another method or a smaller step;
+- when the goal was at fault, put it to the owner as a doubt about the goal;
+- when the owner's own step keeps slipping, propose a smaller one at a better moment rather than a firmer reminder;
+- record a new task or a question to the owner in the awaiting-answers list.
 
-In a dispatcher goal, a second slip also says the date was unrealistic: a new estimate from the pace the work has had,
-with the slip options and your pick.
+By mode:
+- dispatcher: a second slip also says the date was unrealistic, so re-estimate from the pace the work has had, with the
+  slip options and your pick;
+- engineer, mapping: failed tests and probes are expected, and a repeat warns only once the tries stop teaching anything
+  new;
+- shaping: options turned down again usually mean an unsaid criterion or a result people disagree on, so ask about that
+  before preparing more.
 
-In an engineer or mapping goal, failed tests and probes are expected: each is judged by what it taught, and a repeat
-becomes a warning only once the tries have stopped teaching anything new.
-
-In a shaping goal, options turned down again usually mean a criterion nobody has said or a result contested between
-people: that is asked about before more options are prepared.
-
-A good outcome: the owner sees why the step keeps failing, what is different this time, and a changed next step
+Good outcome: the owner sees why the step keeps failing and what is different this time, and a changed next step is
 already moving.

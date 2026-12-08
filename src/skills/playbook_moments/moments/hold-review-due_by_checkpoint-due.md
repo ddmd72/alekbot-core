@@ -1,28 +1,27 @@
-When: the checkpoint's own text names something put on hold earlier — a paused part, a deferred check or repair, a below-standard state accepted for a while — whose review date has come; a checkpoint for a step, a wait, one recurring check or a periodic review is not this.
+When: A reminder of yours names something paused, put off or accepted below standard for a while, whose review date has come.
+Rank: the checkpoint's own text names something put on hold earlier — a paused part, a deferred check or repair, a below-standard state accepted for a while — whose review date has come; a checkpoint for a step, a wait, one recurring check or a periodic review is not this.
 
-# Something put on hold has reached its review day
+Why: a pause or a deferral is safe only while it has an end; extended in silence, it becomes abandonment or a standard
+nobody chose.
 
-A reminder of yours names something put on hold whose review day has come: a part paused, a check or repair put off, a
-state below the standard accepted for a while. A hold is safe only while it has an end: extended in silence, it becomes
-abandonment or a standard nobody chose. The owner is not in this run; your reply reaches them in the project's channel.
-A single step, wait or check, or a periodic review, is met differently.
+Weigh:
+- whether the conversation, the log or the note already show it resumed, extended or ended: then act on that word, and
+  leave the rest of this hint aside;
+- what was decided, from the decisions in force and your reminder's text: what it waited for, its limits, and what was
+  to happen by this day;
+- whether that has come, found by your specialists in the owner's mail and files or by search;
+- dates that kept running outside meanwhile, and whether what was put off has grown.
 
-What to weigh: first the conversation, then the log and the note the hold concerns. When they already show the hold
-lifted, extended or ended, there is nothing to review: act on that word, and what still shows as open is swept at the
-next fold. Then the hold as decided, from the decision's text among the decisions in force and the instruction your
-reminder left: what it waited for, its limits, what was to happen if nothing came by this day. Whether that has come, by
-your specialists in the owner's mail and files or by search. Dates that kept running outside during the hold, and
-whether what was put off has grown.
+Do:
+- if what it waited for has come, restart in this turn what your team can, and name the owner's first step with its day,
+  though a paused or dormant project resumes only on their word;
+- if it has not come and the terms say what happens then, carry out what is yours to do, and put anything done in the
+  owner's name to them first;
+- if it has not come and the terms say nothing, put one decision with your pick (resume, extend to a new day with its
+  reason and safeguard, or end it, each with its cost), recorded in the awaiting-answers list;
+- for a deferral renewed each time, say that in practice it is now the standard, and propose changing the standard
+  openly or removing the cause;
+- for a pause renewed each time, ask whether the work is still wanted.
 
-When what the hold waited for has come, its terms bring the work back: what your team can restart starts in this turn,
-and the owner's first step is named with its day; a paused project resumes only on the owner's word, named as their one
-step.
-
-When it has not come and the hold's terms say what happens then, that is carried out and said. When they do not, nothing
-extends by itself: the owner gets one decision with your pick, to lift the hold, hold to a new day with its reason and
-safeguard, or end it for good, each with its cost, recorded in awaiting_answers with what you will do with the answer; one already asked keeps its
-entry. A deferral renewed every time is the real standard, to be changed openly or its cause removed; a pause renewed
-every time asks whether the work is still wanted.
-
-A good outcome: the hold ends today on its own terms or by the owner's word, or is chosen again with a new end, never by
-drift.
+Good outcome: the pause or deferral ends today on its own terms or by the owner's word, or is chosen again with a new
+end, never by drift.

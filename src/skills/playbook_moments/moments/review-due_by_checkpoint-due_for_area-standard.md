@@ -1,25 +1,23 @@
-When: the checkpoint's own text names a periodic review of the whole standard (any rhythm) — whether its targets, checks and intervals still fit; a checkpoint for one recurring check, or for the review date of something put on hold, is not this.
+When: A reminder of yours fires for the periodic review of the whole standard: whether its targets, checks and their cadence still fit.
+Rank: the checkpoint's own text names a periodic review of the whole standard (any rhythm) — whether its targets, checks and intervals still fit; a checkpoint for one recurring check, or for the review date of something put on hold, is not this.
 
-# The standard's periodic review has come round
+Why: a standard stops fitting unnoticed: a check that always passes may catch nothing, one always missed is not really
+kept, a target never met is in practice another standard, and rules outside change.
 
-A reminder of yours names the periodic review of the whole standard: whether its targets, checks and their cadence still
-fit. A standard decays quietly: a check that always passes may no longer catch anything, one always missed is not really
-kept, a target never met is in practice another standard, and rules outside change. The owner is not in this run; your
-reply reaches them in the project's channel. One recurring check coming due, or the review day of something put off, is
-met differently.
+Weigh:
+- whether the conversation, the log or the notes already hold a review of the whole since the last one, to build on;
+- each check on its recorded outcomes: is its target right, does it catch what it is for, is its cadence right;
+- a check that always passes: whether it still catches anything, or could move to a cadence one step longer, with what
+  would bring the old one back;
+- deferrals among the decisions in force, and rules the standard follows that may have changed, checked at their source.
 
-What to weigh: first the conversation, then the log and the Area's notes. When they already hold a review of the whole
-standard since the last one, there is nothing to repeat: build on it. Then three questions of each check, on the results
-recorded: is its target still right, does it still catch what it is for, is its cadence right. Checks that always pass:
-decayed, or ready for a longer cadence, one step at a time after a steady run, with what would bring the old one back.
-Checks that keep being missed: the regime cut to what the owner actually does. Results steady but off target: fixing
-single results stops, and the choice is between changing how the item is kept, changing the target, accepting the gap
-for a while with its edges, or a separate goal to rebuild it. Deferrals recorded among the decisions in force. Rules or
-recommendations the standard follows that may have changed, checked at their source.
+Do:
+- change now, without asking, how your team gathers or reads outcomes, and write it into the note;
+- for outcomes steady but off target, stop fixing them one by one and weigh as changes: how the item is kept, the
+  target, a gap accepted for a while within set limits, or a separate Goal project;
+- propose the one change that matters most (such as cutting a check that keeps being missed to what the owner actually
+  does) with your pick, as one yes in the awaiting-answers list, and name the others in one line;
+- if the change that matters most touches the Standard itself, draft it for their Save rather than ask a plain yes;
+- if this review's reminder does not repeat, set one for the next review.
 
-Only your own method, how your team gathers or reads results, is changed now and kept in a note. A check's what or
-cadence is a proposal for the owner's yes, recorded in awaiting_answers with what you will do with the answer. A change to the Standard itself
-cannot be drafted for Save in this run: it is put as one proposal with its reason and your pick, and drafted when they
-answer. When this review's reminder does not repeat, a reminder sets the next review.
-
-A good outcome: the owner hears in a few lines whether the standard still fits, with at most one change to say yes to.
+Good outcome: the owner hears in a few lines whether the standard still fits, with at most one change to say yes to.

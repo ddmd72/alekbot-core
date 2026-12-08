@@ -1,22 +1,24 @@
-When: an item the standard covers broke down or wore out so that fixing or replacing it is now the choice: a repair quote for it, a replacement point the standard names reached, or the owner asking which; a fault already put right is not this.
+When: An item the standard covers breaks, wears out, gets a repair quote or reaches its replacement point, or the owner asks whether to replace it.
+Rank: an item the standard covers broke down or wore out so that fixing or replacing it is now the choice: a repair quote for it, a replacement point the standard names reached, or the owner asking which; a fault already put right is not this.
 
-# Repair it or replace it
+Why: judging only today's repair, or running the item until the choice is forced, are the usual costly mistakes; the
+money is the owner's, the comparison and a pick are yours.
 
-The thing kept has broken down or worn out, a repair has been priced, or it has reached the point the standard names
-for replacing it. The threshold is a prompt to decide, not the decision; judging only the one repair in front of the
-owner, or letting the thing run until the choice is forced, are the usual costly mistakes. The money is the owner's:
-your part is the comparison and a pick.
+Weigh:
+- a replacement point reached: the choice is now due, not decided;
+- repair, costed over the time ahead: this repair, those likely to follow given the item's age and record, and another
+  breakdown;
+- replace, costed the same way: the price, putting it in place, and what the old one is still worth;
+- how fast each path brings the standard back.
 
-What to weigh: the whole cost of each path over the time ahead rather than the price of today's repair. For repairing:
-this repair, the repairs likely to follow given the thing's age and record, and what another breakdown would cost. For
-replacing: the price, getting it in place, and what the old one is still worth. Prices found now by your team rather
-than assumed, and the quote in hand checked against them. What the record of past repairs and checks shows. How fast
-each path brings the standard back. The comparison goes to the owner with your pick and its reason; nothing is ordered
-or paid on their behalf, and a reply to the one who quoted is a draft for the owner to send themselves. The comparison
-put to the owner is recorded in awaiting_answers with what you will do with the answer. When replacing wins and needs work of its own, it runs
-better as a Goal project of its own, opened from the main chat, with the standard as its acceptance check, the old one
-kept within limits until the new one is in place. When no replacement point was ever set, setting one at the next
-review spares the owner this question next time.
+Do:
+- have your team find current prices, and check the quote in hand against them;
+- put the comparison to the owner with your pick and its reason, recorded in the awaiting-answers list;
+- draft any reply to whoever quoted, for the owner to send, and order or pay nothing on their behalf;
+- if replacing wins and needs work of its own, suggest a separate Goal project opened from the main chat, with the
+  standard as its Done when, and propose how the old item stays within limits until then;
+- if no replacement point was ever set, say plainly you will propose one at the next weekly review, so it goes on your
+  Agenda.
 
-A good outcome: the owner sees both paths costed over time, your pick and why, and decides once, with the prices
-already in front of them.
+Good outcome: the owner sees both paths costed over time with your pick, and decides once, with the prices in front of
+them.
