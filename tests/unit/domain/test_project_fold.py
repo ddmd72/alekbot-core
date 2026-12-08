@@ -1036,21 +1036,39 @@ def _checks(result: FoldApplication) -> Set[FoldCheck]:
 
 
 # Whether a field may be empty is the template's word only (`!`); the type's FOLD.md tells the model when to leave the
-# date or cadence its Due view reads empty (a Goal milestone with no target is `-`), and the view skips such an item.
+# date its Due view reads empty (a Goal milestone with no target is `-`), and the view skips such an item. The Area
+# template marks its cadence `!` (owner, 2026-12-08): test_an_area_check_without_a_cadence_is_refused.
 # A `!` field stays enforced: test_the_agenda_holds_five_moves_with_a_trigger_and_a_day_and_retires_each_with_its_reason.
 @pytest.mark.parametrize("kind, heading, item, line", [
     ("case", "Deadlines", {"op": "add", "id": "DL2", "text": "- · Deadline two · - · - · open"},
      "DL2 - · Deadline two · - · - · open"),
-    ("area", "Recurring checks", {"op": "add", "id": "RC2", "text": "Check two · - · -"}, "RC2 Check two · - · -"),
     ("goal", "Milestones", {"op": "add", "id": "MS2", "text": "Milestone two · - · open"},
      "MS2 Milestone two · - · open"),
 ])
-def test_an_item_without_the_date_or_cadence_its_due_view_reads_folds_and_is_never_due(kind, heading, item, line):
+def test_an_item_without_the_date_its_due_view_reads_folds_and_is_never_due(kind, heading, item, line):
     result = _typed_apply(kind, _typed_fold(kind, items=[item]))
     assert result.ok, result.violations
     assert _checks(result) == set() and list(result.warnings) == []
     assert line in result.state_text.split(f"## {heading}")[1].split("##")[0].splitlines()
     assert item["id"] not in result.state_text.split("## Due")[1].split("##")[0]
+
+
+@pytest.mark.parametrize("op, item_id", [("add", "RC2"), ("update", "RC1")])
+def test_an_area_check_without_a_cadence_is_refused(op, item_id):
+    result = _typed_apply("area", _typed_fold("area", items=[{"op": op, "id": item_id, "text": "Check two · - · -"}]))
+    assert not result.ok
+    assert _checks(result) == {FoldCheck.ITEM_FIELDS_INVALID}
+
+
+def test_an_old_area_check_without_a_cadence_folds_with_a_warning_and_is_never_due():
+    old_line = "RC1 · Check one · - · 2026-10-20"
+    old = AREA_STATE.replace("RC1 · Check one · 1w · 2026-10-20", old_line)
+    assert old != AREA_STATE
+    result = _typed_apply("area", _typed_fold("area"), state=old)
+    assert result.ok, result.violations
+    assert [w.check for w in result.warnings] == [FoldCheck.ITEM_FIELDS_INVALID]
+    assert old_line in result.state_text.split("## Recurring checks")[1].split("##")[0].splitlines()
+    assert "RC1" not in result.state_text.split("## Due")[1].split("##")[0]
 
 
 def test_an_old_milestone_without_a_target_folds_without_a_warning_and_is_never_due():

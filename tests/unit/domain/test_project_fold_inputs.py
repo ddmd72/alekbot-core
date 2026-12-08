@@ -94,7 +94,7 @@ def test_template_block_lists_every_section_registry_status_and_log_format():
     assert "next free id: MS1," in block
     area = render_template_block(AREA, {})
     assert ("cadence: a repeat interval: a whole number followed at once by d (days), w (weeks) or m (months); "
-            "empty is '-' or an empty string") in area
+            "never empty") in area
     assert "notes folder: topics" in area and "next free id" not in area
 
 
