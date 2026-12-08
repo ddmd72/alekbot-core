@@ -9,9 +9,10 @@ choice, its result and what changed; it is queued only after the write, never at
 
 Which saves get a turn (owner decisions 2026-12-03): every kind but `unbind` and `archive`, whose press ends the
 conversation in that place; a save with an option (a model switch that also starts fresh) gets none, since its
-session is folded and the switch lands at the cut. A refusal gets a turn only when it is final (the button is gone:
-`FINAL_REFUSALS`); a refusal that keeps the button (unavailable now, a fold running) gets none, as the owner presses
-again. A save by `$project save CODE` goes the same way as the button.
+session is folded and the switch lands at the cut. A refusal gets a turn only when it is final and
+the receipt does not already say all there is (`TOLD_REFUSALS`); a refusal that keeps the button (unavailable now, a
+fold running) gets none, as the owner presses again, and a stale refusal gets none, since its receipt is the whole
+answer and the turn's model cannot know that a newer draft is being saved at the same moment. A save by `$project save CODE` goes the same way as the button.
 
 Where the turn runs (`ProjectDraftEvent.channel`): a proposal of the projects specialist is answered in its place
 (`origin`), which after a create or a bind there is the project's workroom; an owner text (Brief, rules), which has no
@@ -42,7 +43,7 @@ fresh code, the project's channel as its place, and a frame that names the comma
 
 Public interface:
     DRAFT_EVENT_ORIGIN, DRAFT_EVENT_MARK_TTL_S, COMMAND_OUTCOME
-    EVENT_KINDS, FINAL_REFUSALS
+    EVENT_KINDS, TOLD_REFUSALS
     emits_on_save(kind, option) -> bool, emits_on_refusal(kind, reason, option) -> bool
     DraftEventResult                done or refused
     COMMAND_MARK, RESULT_SEP, REFUSED_END   pieces of a label a reader of it needs
@@ -95,8 +96,9 @@ DRAFT_EVENT_MARK_TTL_S: Final[int] = 7 * 24 * 3600
 
 EVENT_KINDS: Final[FrozenSet[ProjectDraftKind]] = frozenset(
     set(ProjectDraftKind) - {ProjectDraftKind.UNBIND, ProjectDraftKind.ARCHIVE})
-FINAL_REFUSALS: Final[FrozenSet[SaveRefusal]] = frozenset(
-    {SaveRefusal.NO_PROJECT, SaveRefusal.STALE, SaveRefusal.REJECTED})
+# Final refusals that get a turn. STALE is final too but left out: its receipt says what to do, and a turn could
+# contradict the newer save that made it stale.
+TOLD_REFUSALS: Final[FrozenSet[SaveRefusal]] = frozenset({SaveRefusal.NO_PROJECT, SaveRefusal.REJECTED})
 
 
 def emits_on_save(kind: ProjectDraftKind, option: Optional[str]) -> bool:
@@ -105,8 +107,8 @@ def emits_on_save(kind: ProjectDraftKind, option: Optional[str]) -> bool:
 
 
 def emits_on_refusal(kind: ProjectDraftKind, reason: SaveRefusal, option: Optional[str]) -> bool:
-    """Whether a refused save gets its turn: only a final refusal of a kind that gets one."""
-    return emits_on_save(kind, option) and reason in FINAL_REFUSALS
+    """Whether a refused save gets its turn: only a told refusal of a kind that gets one."""
+    return emits_on_save(kind, option) and reason in TOLD_REFUSALS
 
 
 class DraftEventResult(str, Enum):
