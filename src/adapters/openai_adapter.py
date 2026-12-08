@@ -106,7 +106,9 @@ class OpenAIAdapter(LLMPort):
     # ECO:         gpt-6-luna   ($0.10/$0.50) — fetch_url A/B vs gpt-5.4-nano: 4:4, -56% cost
     # BALANCED:    gpt-6-luna   — Smart dry-run A/B vs gpt-5.6-luna 7:1 (-37%), search_web 6:2 (-40%),
     #                             maps geo suite on par, no fabrication
-    # PERFORMANCE: gpt-6.1-sol  ($2/$10, cache read 0.05x)
+    # PERFORMANCE: gpt-6.2-sol  ($2/$10, cache read 0.05x; gpt-6.1-sol until 2026-12-08, same tariff, ~40% faster
+    #                             in the 2026-12-08 probe; its system prompt leads `input`, see
+    #                             _INSTRUCTIONS_AFTER_INPUT_PREFIXES)
     # ULTRA:       gpt-6-astra  ($10/$50) — top of the family; ULTRA saw no traffic in 14 days
     # TIER1:       gpt-6.1-terra ($1/$5, cache read 0.05x) — trial slot: half of Sol, ~1.5x faster, ≈ quality in a
     #                             2026-11-13 eval; selected only by an explicit tier1 override in a user's config
@@ -120,7 +122,7 @@ class OpenAIAdapter(LLMPort):
     MODEL_TIERS = {
         PerformanceTier.ECO:         "gpt-6-luna",
         PerformanceTier.BALANCED:    "gpt-6-luna",
-        PerformanceTier.PERFORMANCE: "gpt-6.1-sol",
+        PerformanceTier.PERFORMANCE: "gpt-6.2-sol",
         PerformanceTier.ULTRA:       "gpt-6-astra",
         PerformanceTier.TIER1:       "gpt-6.1-terra",
         PerformanceTier.TIER2:       "gpt-6-luna",
@@ -139,9 +141,10 @@ class OpenAIAdapter(LLMPort):
     # Pro-tier reasoning models (gpt-5.5-pro) floor at medium; the mini / nano / 5.4
     # models accept "low". Matched by name prefix; low is clamped up to medium.
     _MIN_MEDIUM_EFFORT_PREFIXES = ("gpt-5.5-pro",)
-    # Models whose minimum is "low": gpt-6.1-sol 400s on "none" (probed 2026-10-03). A "none"
-    # request is clamped up to "low".
-    _MIN_LOW_EFFORT_PREFIXES = ("gpt-6.1-sol",)
+    # Models whose minimum is "low": gpt-6.1-sol 400s on "none" (probed 2026-10-03), gpt-6.2-sol on "none" and
+    # "minimal" (probed 2026-12-08: "Supported values are: 'low', 'medium', 'high', 'xhigh', and 'max'"). A "none"
+    # request is clamped up to "low". Both reason at "medium" when `reasoning` is omitted.
+    _MIN_LOW_EFFORT_PREFIXES = ("gpt-6.1-sol", "gpt-6.2-sol")
 
     # Effort to send when the caller requests NO thinking, for models that reason when
     # `reasoning` is omitted. gpt-6-luna spends reasoning tokens by default (probed 2026-10-03);
@@ -158,6 +161,14 @@ class OpenAIAdapter(LLMPort):
     # `prompt_cache_key` for reliable prefix matching. Extend when 5.7+ ships. See
     # decisions / GPT_5_6_MIGRATION_RFC.md §3.3.
     _DEPRECATED_RETENTION_PREFIXES = ("gpt-5.6", "gpt-6")
+
+    # Models that place top-level `instructions` AFTER `input`, beyond every cache breakpoint, and bill them uncached on
+    # every request (https://developers.openai.com/api/docs/guides/prompt-caching: GPT-6.2 and later; probed
+    # 2026-12-08 on gpt-6.2-sol and gpt-6.2-astra: two identical requests, no write and no read). On these the system
+    # prompt is the leading `developer` item instead, its static part (before PROMPT_CACHE_BOUNDARY) one block with an
+    # explicit breakpoint, and no `instructions` is sent (`_system_item`). Every other model keeps `instructions`.
+    # A later model with the same rule joins with one entry here (gpt-6.2-astra follows it and is not in a tier).
+    _INSTRUCTIONS_AFTER_INPUT_PREFIXES = ("gpt-6.2-sol",)
 
     # ========================================================================
     # Provider capability declaration
@@ -220,6 +231,9 @@ class OpenAIAdapter(LLMPort):
         # Strip PROMPT_CACHE_BOUNDARY marker — OpenAI doesn't use it. Capture the static
         # prefix (before the boundary) first: it is the stable cacheable head, used to derive
         # the GPT-5.6 `prompt_cache_key`. Falls back to the full instruction when unmarked.
+        # A model that places `instructions` after `input` gets the system prompt as the leading developer item
+        # instead, built from the marked text (`_system_item`).
+        marked_system = system_instruction
         cache_key_seed = system_instruction
         if system_instruction and PROMPT_CACHE_BOUNDARY in system_instruction:
             cache_key_seed = system_instruction.split(PROMPT_CACHE_BOUNDARY, 1)[0]
@@ -275,9 +289,10 @@ class OpenAIAdapter(LLMPort):
 
         # Convert domain messages to Responses API input items. A project turn (turn-local parts after the owner's own
         # words) also marks explicit cache breakpoints, on models that take them and with caching on.
+        cache_breakpoints = bool(cache_config and cache_config.enabled and self._deprecates_retention(model_name))
         input_items = await self._convert_input(
             messages_for_conversion,
-            cache_breakpoints=bool(cache_config and cache_config.enabled and self._deprecates_retention(model_name)),
+            cache_breakpoints=cache_breakpoints,
             turn_local_at=turn_local_at,
         )
 
@@ -342,6 +357,13 @@ class OpenAIAdapter(LLMPort):
             combined_developer = "\n\n".join(developer_parts)
             input_items.insert(0, {"role": "developer", "content": combined_developer})
 
+        # GPT-6.2+: the system prompt leads `input` (before the anchor item), so its static part is a cached prefix of
+        # every request; no top-level `instructions` is sent (_INSTRUCTIONS_AFTER_INPUT_PREFIXES).
+        system_item = (self._system_item(marked_system, breakpoint=cache_breakpoints)
+                       if marked_system and self._instructions_after_input(model_name) else None)
+        if system_item:
+            input_items.insert(0, system_item)
+
         n_file_parts, file_chars = self._file_payload(input_items)
         if n_file_parts:
             logger.info(
@@ -366,7 +388,7 @@ class OpenAIAdapter(LLMPort):
             # Stored in the OpenAI dashboard for debugging, unless the caller forbids it (drive agents, §24.2).
             store=request.allow_provider_storage,
         )
-        if system_instruction:
+        if system_instruction and not system_item:
             create_kwargs["instructions"] = system_instruction
         if request.prefill_only:
             # The cache keep-alive: the answer is discarded, so the smallest output the API takes. The reasoning setting
@@ -488,6 +510,28 @@ class OpenAIAdapter(LLMPort):
         `prompt_cache_key` instead. See `_DEPRECATED_RETENTION_PREFIXES`."""
         return any(model_name.startswith(p) for p in self._DEPRECATED_RETENTION_PREFIXES)
 
+    def _instructions_after_input(self, model_name: str) -> bool:
+        """True for models (GPT-6.2+) that put top-level `instructions` after `input`, uncached. See
+        `_INSTRUCTIONS_AFTER_INPUT_PREFIXES`."""
+        return any(model_name.startswith(p) for p in self._INSTRUCTIONS_AFTER_INPUT_PREFIXES)
+
+    @staticmethod
+    def _system_item(system_instruction: str, breakpoint: bool) -> Optional[dict]:
+        """The system prompt as the leading `developer` item: the static part (before PROMPT_CACHE_BOUNDARY, or the
+        whole prompt when unmarked) one `input_text` block, carrying an explicit cache breakpoint when `breakpoint`,
+        and the dynamic part a second block after it. The breakpoint makes the static part a cached prefix that the
+        next turn reads even though the dynamic part changed (a lookup happens only at the request's own breakpoints).
+        An empty part is left out; None when both are."""
+        static, _, dynamic = system_instruction.partition(PROMPT_CACHE_BOUNDARY)
+        blocks: List[dict] = []
+        if static.strip():
+            blocks.append({"type": "input_text", "text": static})
+            if breakpoint:
+                blocks[0]["prompt_cache_breakpoint"] = {"mode": "explicit"}
+        if dynamic.strip():
+            blocks.append({"type": "input_text", "text": dynamic})
+        return {"role": "developer", "content": blocks} if blocks else None
+
     @staticmethod
     def _prompt_cache_key(seed: Optional[str]) -> Optional[str]:
         """Derive a stable `prompt_cache_key` from the static prompt prefix. Requests sharing the
@@ -594,7 +638,8 @@ class OpenAIAdapter(LLMPort):
         - Function calls:  {"type": "function_call", "call_id": "...", "name": "...", "arguments": "..."}
         - Function results: {"type": "function_call_output", "call_id": "...", "output": "..."}
 
-        System instruction is NOT included — it goes into the separate `instructions` parameter.
+        System instruction is NOT included — it goes into the separate `instructions` parameter, or, on a model of
+        `_INSTRUCTIONS_AFTER_INPUT_PREFIXES`, into the leading developer item the caller inserts (`_system_item`).
         """
         items: List[dict] = []
         marked = turn_local_at
