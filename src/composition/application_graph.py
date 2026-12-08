@@ -60,6 +60,7 @@ from src.composition.project_setup import (
     build_projects,
     main_setting_source,
     project_default_source,
+    project_registries_source,
 )
 from src.services.project_close_reminders import ProjectCloseReminders
 from src.services.project_command_service import ProjectCommandService
@@ -246,7 +247,7 @@ def build_application_graph(config: dict, db_client: Any) -> ApplicationGraph:
         alert_webhook=ops.alert_sink, cipher=boot.cipher,
         user_repo=identity.user_repo,      # the email classifier reads the user's configuration per batch
         bill_usage=True,                   # the one quota service, which bills the indexing job's account too
-        document_backends=documents, registry_ledger=project_basis.registry_guard.ledger_for)
+        document_backends=documents, registry_guard=project_basis.registry_guard)
     billing_agent = build_billing_agent(container.quota_service)
     projects = build_projects(db_client, env_config, session_store=container.session_store, users=identity.user_repo,
                               whitelist=identity.whitelist_repo, task_queue=ops.task_queue, basis=project_basis)
@@ -254,7 +255,7 @@ def build_application_graph(config: dict, db_client: Any) -> ApplicationGraph:
     pilot = install_playbook_pilot(container, sessions=projects.sessions, gemini_api_key=config["GEMINI_API_KEY"], fallback_llm=container.claude_service if config.get("ANTHROPIC_API_KEY") else None)   # PROJECT_PLAYBOOK_PILOT, read once; off (None): every path as without it
     if container.workspace_store is not None:   # a project's rules live in the workspace
         container.project_prompts = ProjectPromptService(projects.store, container.workspace_store,  # §5.3: keyed
-            playbook_skill_source(pilot, projects.packages), nonce_key=boot.digest_key, prefixes=projects.prefixes)
+            playbook_skill_source(pilot, projects.packages), nonce_key=boot.digest_key, prefixes=projects.prefixes, registries=project_registries_source(projects.packages))
     coordinator = _build_coordinator(container, ops, billing_agent)
     job_registry, image_registry, video_registry = _build_generation_registries(
         config, boot.deploy_topology, ops.task_queue)

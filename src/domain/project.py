@@ -555,6 +555,12 @@ class RequestFrame(BaseModel):
     # template: the token text alone, no fact, directive, location, skill or project block), so an uploaded token
     # reaches an open project at its next request. "": a frame stored before the field, or a template not known.
     template_digest: str = ""
+    # Whether this owner turn sent the turn anchor (`USER_TURN_SYSTEM_ANCHOR`) after the owner's words. A turn the
+    # playbook pilot runs sends none (its standing rules replace it), and OpenAI and Grok lift the anchor into the
+    # request's leading developer item: a keep-alive or a fold that added it to a turn sent without it would differ
+    # from the first input item on and read nothing from the cache. So they send it exactly when the turn did. Per
+    # turn, never part of the prefix key; True on a frame stored before the field (every turn then sent it).
+    turn_anchor: bool = True
 
 
 def text_digest(text: str) -> str:

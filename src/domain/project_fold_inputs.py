@@ -24,6 +24,7 @@ seqs, the log lines a re-applied computation adds).
 Public interface:
     project_file_path(slug, relative) -> str
     next_free_ids(template, state_text, log_text, registry_texts, *, other_states=()) -> Dict[str, str]
+    next_free_id(template, ledger, registry_text, log_text) -> str
     retired_ids_from_log(log_text, template) -> List[str]
     render_template_block(template, next_ids, *, part=False) -> str
     render_subprojects_block(children, texts, free_ids, slug, nonce, views) -> str
@@ -112,10 +113,16 @@ def next_free_ids(template: ProjectTemplate, state_text: str, log_text: str,
         prefix = section.id_prefix or ""
         free[prefix] = f"{prefix}{max(_numbers(prefix, state_lines + log_lines), default=0) + 1}"
     for ledger in template.registries():
-        moved = [line for line in log_lines if _quarantined_from(line, template, ledger.path)]
-        written = registry_texts.get(ledger.path, "").split("\n") + moved
-        free[ledger.id_prefix] = f"{ledger.id_prefix}{max(_numbers(ledger.id_prefix, written), default=0) + 1}"
+        free[ledger.id_prefix] = next_free_id(template, ledger, registry_texts.get(ledger.path, ""), log_text)
     return free
+
+
+def next_free_id(template: ProjectTemplate, ledger: LedgerFile, registry_text: str, log_text: str) -> str:
+    """The next free id of one registry, as `next_free_ids` gives it: one past the highest number of its prefix in its
+    file and in its `[quarantined]` log lines (a line code moved out keeps its id, which is never reused)."""
+    moved = [line for line in log_text.split("\n") if _quarantined_from(line, template, ledger.path)]
+    written = registry_text.split("\n") + moved
+    return f"{ledger.id_prefix}{max(_numbers(ledger.id_prefix, written), default=0) + 1}"
 
 
 def _quarantined_from(line: str, template: ProjectTemplate, path: str) -> bool:

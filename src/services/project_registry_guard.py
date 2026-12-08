@@ -1,9 +1,12 @@
 """ProjectRegistryGuard — which registry of a project a workspace path is (PROJECT_CHANNELS_RFC §5.7), so the workspace
-tool checks the lines a write brings to it with the fold's own reader (`project_registry.check_written_lines`).
+tool checks the lines a write brings to it with the fold's own reader (`project_registry.check_written_lines`), and the
+project's composed template, so the record tools find the registries they write (`catalogues`).
 
 Why at the write. A registry line the fold cannot read used to surface only at the next fold, as a check the fold's
 answer had to repair, long after the turn that wrote it. The agent that writes the line is the one that can fix it, so
-the tool refuses the write and says which line and which shape.
+the tool refuses the write and says which line and which shape. A catalogue's and Learning's records are now written by
+the record tools, which build the line in code (decision `project_catalogue_tool.md`); the line check still guards a
+registry the workspace tool writes.
 
 A path is a registry when it is `projects/<slug>/<file>` of a project the user has and `<file>` is one of the registries
 of that project's composed template. Anything else (no such project, a template that does not compose, any other file)
@@ -13,7 +16,7 @@ refuses that project too.
 from typing import Optional
 
 from ..domain.project_packages import ProjectPackages
-from ..domain.project_template import LedgerFile, TemplateError
+from ..domain.project_template import LedgerFile, ProjectTemplate, TemplateError
 from ..ports.project_store_port import ProjectStorePort
 from ..utils.logger import logger
 
@@ -21,7 +24,7 @@ _PROJECTS_FOLDER = "projects"
 
 
 class ProjectRegistryGuard:
-    """The registry declaration (`LedgerFile`) a workspace path names, or None."""
+    """The registry declaration (`LedgerFile`) a workspace path names, or None; a project's composed template."""
 
     def __init__(self, store: ProjectStorePort, packages: ProjectPackages) -> None:
         self._store = store
@@ -33,14 +36,21 @@ class ProjectRegistryGuard:
         if len(parts) < 3 or parts[0] != _PROJECTS_FOLDER:
             return None
         slug, relative = parts[1], "/".join(parts[2:])
+        template = await self.catalogues(user_id, slug)
+        if template is None:
+            return None
+        return next((ledger for ledger in template.registries() if ledger.path == relative), None)
+
+    async def catalogues(self, user_id: str, slug: str) -> Optional[ProjectTemplate]:
+        """The user's project's composed template, whose registries (its catalogues, Learning's files) the record tools
+        write; None when there is no such project or its template does not compose (logged)."""
         project = await self._store.get_project(user_id, slug)
         if project is None:
             return None
         try:
-            template = self._packages.compose(project.slug, project.template,
-                                              [(m.name, m.composition_params()) for m in project.modules])
+            return self._packages.compose(project.slug, project.template,
+                                          [(m.name, m.composition_params()) for m in project.modules])
         except TemplateError as e:
-            logger.warning("[ProjectRegistry] %s: the template does not compose; the write is not checked: %s",
+            logger.warning("[ProjectRegistry] %s: the template does not compose; its registries are not judged: %s",
                            slug, e)
             return None
-        return next((ledger for ledger in template.registries() if ledger.path == relative), None)
