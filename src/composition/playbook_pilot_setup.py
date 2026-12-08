@@ -38,14 +38,18 @@ from ..services.project_prompt_service import SkillSource, no_template_skill
 from ..utils.logger import logger
 from .project_setup import project_skill_source
 
-# The turn-start cutoff (a chain is kept when its judgement puts at least half its mass on grade 2 and above; the kept
-# chains touch five distinct moment files at most) and the ranker call's deadline.
-_TURN_START_CUTOFF = Cutoff(outcome=2, min_mass=0.5, max_moments=5)
-# The in-run cutoff, for a tool result's ranking (the same values as the turn start's).
-_IN_RUN_CUTOFF = Cutoff(outcome=2, min_mass=0.5, max_moments=5)
+# The turn-start cutoff and the ranker call's deadline. A chain passes when its judgement puts at least half its mass
+# on grade 2 and above; then the rank cut (owner, 2026-12-08) over the distinct moment files, by their best chain's
+# mass: the 1st is kept only at 0.70 or more (else nothing is); the 2nd only when it is at most 0.10 below the 1st
+# (two cards really compete); the 3rd only when it is at most 0.05 below the 2nd (it really props up the 2nd); never
+# more than 3. A kept file keeps all its passing chains.
+_TURN_START_CUTOFF = Cutoff(outcome=2, min_mass=0.5, max_moments=3, top_min=0.70, gaps=(0.10, 0.05))
+# The in-run cutoff, for a tool result's ranking (the same values as the turn start's), applied per call.
+_IN_RUN_CUTOFF = Cutoff(outcome=2, min_mass=0.5, max_moments=3, top_min=0.70, gaps=(0.10, 0.05))
 _RANKER_TIMEOUT_S = 10.0
 # The fallback engine scores a point per chain, not a distribution: point >= 2.0 ("an applicable secondary effect")
-# is kept, which cuts its 1.0-1.5 mid-table noise (RFC 5).
+# is kept, which cuts its 1.0-1.5 mid-table noise (RFC 5). Its kept chains all have mass 1.0, so the owner's rank cut
+# by mass gaps cannot apply to it: it stays on the absolute threshold with five distinct moment files at most.
 _FALLBACK_CUTOFF = Cutoff(outcome=2, min_mass=1.0, max_moments=5)
 # The in-run twin of the fallback cutoff (own constant: the in-run ranking may diverge).
 _FALLBACK_IN_RUN_CUTOFF = Cutoff(outcome=2, min_mass=1.0, max_moments=5)

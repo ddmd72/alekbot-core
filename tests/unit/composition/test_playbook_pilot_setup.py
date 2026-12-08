@@ -10,6 +10,7 @@ import pytest
 from src.adapters.filesystem_moment_playbook_loader import MOMENT_PLAYBOOK_PACKAGE_ROOT
 from src.agents.agent_runtime import AgentRuntime
 from src.composition.playbook_pilot_setup import install_playbook_pilot, playbook_skill_source, user_playbook_pilot
+from src.domain.chain_selection import Cutoff
 from src.domain.exceptions import PlaybookError
 from src.domain.workspace import WorkspaceCall
 from src.infrastructure.playbook_pilot import PlaybookPilot
@@ -182,6 +183,19 @@ def test_the_ranking_knob_is_off_unless_set_to_a_true_word(monkeypatch, value, e
     if value is not None:
         monkeypatch.setenv(RANKING_KNOB, value)
     assert playbook_ranking_enabled() is enabled
+
+
+@pytest.mark.parametrize("name, cutoff", [
+    # The primary engine: the owner's rank cut (2026-12-08) over a 0.5 pass bar.
+    ("_TURN_START_CUTOFF", Cutoff(outcome=2, min_mass=0.5, max_moments=3, top_min=0.70, gaps=(0.10, 0.05))),
+    ("_IN_RUN_CUTOFF", Cutoff(outcome=2, min_mass=0.5, max_moments=3, top_min=0.70, gaps=(0.10, 0.05))),
+    # The fallback engine (a point scale): the absolute threshold, point 2.0 or more, five files at most.
+    ("_FALLBACK_CUTOFF", Cutoff(outcome=2, min_mass=1.0, max_moments=5)),
+    ("_FALLBACK_IN_RUN_CUTOFF", Cutoff(outcome=2, min_mass=1.0, max_moments=5)),
+])
+def test_the_ranking_cutoffs(name, cutoff):
+    from src.composition import playbook_pilot_setup
+    assert getattr(playbook_pilot_setup, name) == cutoff
 
 
 class TestInstallRanked:
