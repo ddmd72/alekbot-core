@@ -30,7 +30,8 @@ def test_the_catalogue_tool_names_the_projects_kinds_and_says_which_kinds_use_ea
     props = decl["parameters"]["properties"]
     assert decl["name"] == CATALOGUE_TOOL and decl["description"] == CATALOGUE_DESCRIPTION
     assert props["kind"]["enum"] == ["materials", "suppliers"] and props["op"]["enum"] == ["add", "update"]
-    assert list(props) == ["kind", "op", "id", "name", "aliases", "description", "ref", "use", "contact", "status"]
+    assert list(props) == ["kind", "op", "id", "name", "aliases", "description", "ref", "use", "contact", "status",
+                           "member_word"]
     assert props["ref"]["description"].startswith("materials: where the material is")
     assert props["use"]["description"].startswith("materials, suppliers: what the material is for")
     assert props["contact"]["description"] == "suppliers: the record's contact, one line of text."

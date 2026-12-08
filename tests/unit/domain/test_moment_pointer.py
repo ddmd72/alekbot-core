@@ -156,15 +156,15 @@ NAMES = {
     GARDEN_SHED.path: part_name(GARDEN_SHED, "S1"),
     KITCHEN_GARDEN.path: part_name(KITCHEN_GARDEN, "S2"),
 }
-OAK_NAME = "the project Home at 12 Oak Street (area, standard)"
-S1_NAME = "the subproject Garden shed [S1] (goal, dispatcher)"
-S2_NAME = "the subproject Kitchen garden [S2] (goal, shaping)"
+OAK_NAME = "the project Home at 12 Oak Street"
+S1_NAME = "the subproject Garden shed [S1]"
+S2_NAME = "the subproject Kitchen garden [S2]"
 
 
 def test_part_names_use_plain_titles_and_a_childs_id_follows_its_title():
     assert NAMES[OAK.path] == OAK_NAME
     assert NAMES[GARDEN_SHED.path] == S1_NAME
-    assert part_name(GARDEN_SHED, None) == "the project Garden shed (goal, dispatcher)"
+    assert part_name(GARDEN_SHED, None) == "the project Garden shed"
 
 
 def test_names_phrase_joins_one_two_and_more():
