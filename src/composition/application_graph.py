@@ -271,11 +271,10 @@ def build_application_graph(config: dict, db_client: Any) -> ApplicationGraph:
     draft_events = build_draft_events(ops.task_queue, languages.localization_port, projects)
     project_commands = build_project_commands(
         projects, workspace=container.workspace_service, workspace_store=container.workspace_store,
-        bindings=routing.channel_binding_service, session_store=container.session_store,
-        route=routing.overflow_callback, batch_size=batch_size_source(container.config_service),
+        bindings=routing.channel_binding_service, session_store=container.session_store, users=identity.user_repo,
+        route=routing.overflow_callback, batch_size=batch_size_source(container.config_service), events=draft_events,
         notification_state=notifications.state_repo, slack_client=notifications.slack_app.client,
-        main_setting=project_default_source(main_setting, container.config_service.built_in.catalogue),
-        users=identity.user_repo, events=draft_events)
+        main_setting=project_default_source(main_setting, container.config_service.built_in.catalogue))
     drafts = build_project_drafts(
         db_client, env_config, projects, workspace=container.workspace_service,
         workspace_store=container.workspace_store, security=container.shared_security_port,
