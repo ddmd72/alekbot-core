@@ -5,7 +5,7 @@ import pytest
 
 from src.domain.user_guide import (
     Bullets, CaseDiagram, Command, CommandList, GuideChrome, GuideGroup, GuideLink, GuideSection, GuideSubsection,
-    Paragraph, PlaceCard, PlaceCards, QuickAnswer, SignalCard, SignalCards, Steps, Table, UserGuide, guide_to_dict,
+    ModeCell, ModeGrid, Paragraph, PlaceCard, PlaceCards, QuickAnswer, SignalCard, SignalCards, Steps, Table, UserGuide, guide_to_dict,
     render_markdown,
 )
 
@@ -216,3 +216,136 @@ def test_dict_carries_summaries_parts_and_the_home_view():
     assert data["quick_answers"] == [{"to": "one", "question": "Question one", "answer": "Answer one"}]
     assert data["common_commands"] == ["$alpha", "$gamma"]
     assert data["chrome"]["found"] == "Found: {n}" and data["chrome"]["nothing_found"] == "Nothing for {q}"
+
+
+# --- A section made of parts (groups with an id and a summary); `more` blocks; signal-card targets; the modes picture.
+
+_GRID = ModeGrid(title="Grid title", rows=("Row one", "Row two"), columns=("Column one", "Column two"),
+                 cells=(ModeCell("mode-a", "Cell A", "Text A"), ModeCell("mode-b", "Cell B", "Text B"),
+                        ModeCell("mode-c", "Cell C", "Text C"), ModeCell("mode-d", "Cell D", "Text D")),
+                 note="Grid note")
+
+
+def _parts_section(parts=None) -> GuideSection:
+    if parts is None:
+        parts = (
+            GuideGroup(id="part-a", title="Part A", summary="Summary of part A", subsections=(
+                GuideSubsection(id="sub-a", title="Sub A", blocks=(Paragraph("Lead of Sub A"),),
+                                more=(Paragraph("Tail of Sub A"), _GRID)),
+            )),
+            GuideGroup(id="part-b", title="Part B", summary="Summary of part B", subsections=(
+                _sub("sub-b", "Sub B", SignalCards(headers=("S1", "S2"), cards=(
+                    SignalCard(signal="Signal C", suggestion="Suggestion C", to="four/sub-a"),
+                    SignalCard(signal="Signal D", suggestion="Suggestion D"),
+                ))),
+            )),
+        )
+    return GuideSection(id="four", emoji="🅳", title="Section four: in parts", summary="Summary four",
+                        blocks=(Paragraph("The rule of four"),), parts=parts)
+
+
+def _parts_guide(section=None, quick=None) -> UserGuide:
+    return _split_guide(section=_parts_section() if section is None else section, start=(),
+                        quick=quick if quick is not None else (), common=())
+
+
+def _group(group_id, title="Part", summary="Summary", subsections=None) -> GuideGroup:
+    return GuideGroup(id=group_id, title=title, summary=summary,
+                      subsections=subsections or (_sub("inner", "Inner"),))
+
+
+def _card_in(to, in_more=False) -> GuideSection:
+    cards = SignalCards(headers=("S1", "S2"), cards=(SignalCard(signal="S", suggestion="X", to=to),))
+    sub = GuideSubsection(id="sub-a", title="Sub A", blocks=(Paragraph("x"),) if in_more else (cards,),
+                          more=(cards,) if in_more else ())
+    return _parts_section((_group("part-a", subsections=(sub,)),))
+
+
+def test_a_section_of_groups_is_read_as_parts_and_a_mixed_one_is_not():
+    assert _parts_section().tabbed
+    assert not _split_section().tabbed
+    assert not GuideSection(id="flat", emoji="🅵", title="Flat", summary="S", blocks=(Paragraph("x"),)).tabbed
+
+
+def test_target_resolves_a_part_and_a_subsection_inside_a_part():
+    guide = _parts_guide()
+    section, place = guide.target("four/part-b")
+    assert section.id == "four" and isinstance(place, GuideGroup) and place.id == "part-b"
+    section, place = guide.target("four/sub-a")
+    assert isinstance(place, GuideSubsection) and place.id == "sub-a"
+    assert guide.target("four/part-c") is None
+    assert guide.target("three/part-a") is None
+
+
+def test_a_quick_answer_may_name_a_part_and_markdown_names_it_like_a_subsection():
+    guide = _parts_guide(quick=(QuickAnswer(to="four/part-a", question="Question P", answer="Answer P"),))
+    assert "- **Question P** — Answer P (→ 🅳 Section four › Part A)" in render_markdown(guide)
+
+
+def test_a_signal_card_target_that_names_a_place_builds():
+    assert _parts_guide(_card_in("four/part-a")).target("four/part-a") is not None
+    assert _parts_guide(_card_in("one", in_more=True)).target("one") is not None
+
+
+@pytest.mark.parametrize("build", [
+    pytest.param(lambda: _parts_guide(_parts_section((_group("sub-x", subsections=(_sub("sub-x", "Same id"),)),))),
+                 id="group-id-equals-a-subsection-id"),
+    pytest.param(lambda: _parts_guide(_parts_section((_group("part-a"), _group("part-a", title="Other",
+                                                                               subsections=(_sub("in-b", "B"),))))),
+                 id="duplicate-group-id"),
+    pytest.param(lambda: _parts_guide(_parts_section((_group("Part_A"),))), id="bad-group-id-format"),
+    pytest.param(lambda: _parts_guide(_parts_section((_group(None),))), id="part-without-id"),
+    pytest.param(lambda: _parts_guide(_parts_section((_group("part-a", summary=None),))), id="part-without-summary"),
+    pytest.param(lambda: _parts_guide(_parts_section((_group("part-a", summary="  "),))), id="part-with-blank-summary"),
+    pytest.param(lambda: _parts_guide(_card_in("four/nope")), id="signal-card-target-names-nothing"),
+    pytest.param(lambda: _parts_guide(_card_in("nowhere", in_more=True)), id="signal-card-target-in-more-names-nothing"),
+    pytest.param(lambda: ModeGrid(title="G", rows=("R1",), columns=("C1", "C2"), cells=_GRID.cells, note="N"),
+                 id="mode-grid-one-row"),
+    pytest.param(lambda: ModeGrid(title="G", rows=("R1", "R2"), columns=("C1", "C2"), cells=_GRID.cells[:3],
+                                  note="N"), id="mode-grid-three-cells"),
+])
+def test_a_guide_whose_parts_or_new_targets_do_not_hold_is_refused(build):
+    with pytest.raises(ValueError):
+        build()
+
+
+def test_markdown_prints_a_parts_summary_under_its_heading_and_more_right_after_the_blocks():
+    md = render_markdown(_parts_guide())
+    assert ("## 🅳 Section four: in parts\n\n**In short:** Summary four\n\nThe rule of four\n\n"
+            "### Part A\n\nSummary of part A\n\n#### Sub A\n\nLead of Sub A\n\nTail of Sub A\n\n**Grid title**") in md
+    assert "### Part B\n\nSummary of part B\n\n#### Sub B" in md
+
+
+def test_markdown_renders_the_mode_grid_as_a_titled_two_by_two_table_and_its_note():
+    md = render_markdown(_parts_guide())
+    assert ("**Grid title**\n\n"
+            "|  | Column one | Column two |\n| --- | --- | --- |\n"
+            "| Row one | **Cell A** (`mode-a`): Text A | **Cell B** (`mode-b`): Text B |\n"
+            "| Row two | **Cell C** (`mode-c`): Text C | **Cell D** (`mode-d`): Text D |\n\n"
+            "Grid note") in md
+
+
+def test_a_signal_cards_target_stays_out_of_the_markdown_but_reaches_the_dict():
+    guide = _parts_guide()
+    assert "four/sub-a" not in render_markdown(guide)
+    cards = guide_to_dict(guide)["sections"][2]["parts"][1]["subsections"][0]["blocks"][0]["cards"]
+    assert [c["to"] for c in cards] == ["four/sub-a", None]
+
+
+def test_dict_carries_a_parts_id_and_summary_and_a_subsections_more():
+    data = guide_to_dict(_parts_guide())
+    assert json.loads(json.dumps(data)) == data
+    four = data["sections"][2]
+    assert [b["text"] for b in four["blocks"]] == ["The rule of four"]
+    part_a = four["parts"][0]
+    assert (part_a["kind"], part_a["id"], part_a["title"], part_a["summary"]) == (
+        "group", "part-a", "Part A", "Summary of part A")
+    sub_a = part_a["subsections"][0]
+    assert sub_a["blocks"] == [{"kind": "paragraph", "text": "Lead of Sub A"}]
+    assert sub_a["more"][0] == {"kind": "paragraph", "text": "Tail of Sub A"}
+    assert sub_a["more"][1] == {
+        "kind": "mode_grid", "title": "Grid title", "rows": ["Row one", "Row two"],
+        "columns": ["Column one", "Column two"],
+        "cells": [{"mode": f"mode-{x}", "title": f"Cell {x.upper()}", "text": f"Text {x.upper()}"} for x in "abcd"],
+        "note": "Grid note"}
+    assert "more" not in four["parts"][1]["subsections"][0]
