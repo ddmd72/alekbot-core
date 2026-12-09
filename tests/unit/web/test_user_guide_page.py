@@ -171,7 +171,7 @@ def test_a_command_is_found_by_its_dollar_name():
     assert _hits("$new") == ["c"]
 
 
-# ── A section made of parts (Projects): the landing, a part, a subsection inside a part ──
+# ── A section made of parts (Projects): the section opens its first part, a part, a subsection inside a part ──
 
 _ROUTE_CORE = _SCRIPT[_SCRIPT.index("// <route-core>"):_SCRIPT.index("// </route-core>")]
 
@@ -192,23 +192,31 @@ def test_the_route_region_is_pure():
 def test_the_router_handles_a_part_hash():
     body = _SCRIPT[_SCRIPT.index("function route()"):_SCRIPT.index("// ── The drawer")]
     assert "isTabbed(section)" in body and "placeIn(section, subId)" in body
-    assert "viewPart(section, place.part)" in body and "viewLanding(section)" in body
+    assert "viewPart(section, place.part)" in body
     assert '"sub-" + place.sub' in body
 
 
 @pytest.mark.skipif(shutil.which("node") is None, reason="node not installed")
-def test_a_part_or_a_subsection_address_leads_to_its_part_and_anything_else_to_the_landing():
+def test_the_section_address_and_an_unknown_place_open_how_it_works_and_the_landing_is_gone():
     def run(place_id: str):
         return _run_route_core(f'(() => {{ const p = core.placeIn(section("projects"), {json.dumps(place_id)}); '
                                "return [p.part && p.part.id, p.sub]; })()")
 
+    assert run("") == ["how", ""]          # `#projects`, the address `$project help` sends
+    assert run("rule") == ["how", ""]      # an address that names no part or subsection
+    assert run("how") == ["how", ""]
+    assert run("manager") == ["how", "manager"]
+    assert run("before") == ["start", "before"]
     assert run("say") == ["say", ""]
     assert run("brief") == ["say", "brief"]
     assert run("modes") == ["how", "modes"]
-    assert run("rule") == [None, ""]
-    assert run("") == [None, ""]
     assert _run_route_core('[core.isTabbed(section("projects")), core.isTabbed(section("memory")), '
                            'core.isTabbed(section("why"))]') == [True, False, False]
+    route = _SCRIPT[_SCRIPT.index("function route()"):_SCRIPT.index("// ── The drawer")]
+    assert "viewPart(section, place.part)" in route
+    assert "viewLanding" not in _SCRIPT and '"tiles"' not in _SCRIPT
+    part = _SCRIPT[_SCRIPT.index("function viewPart"):_SCRIPT.index("function viewSection")]
+    assert "shortBox(section)" in part and "ruleBox(section)" in part
 
 
 @pytest.mark.skipif(shutil.which("node") is None, reason="node not installed")

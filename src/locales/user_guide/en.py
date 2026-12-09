@@ -298,7 +298,6 @@ _CHATS = GuideSection(id="chats", emoji="💬", title="Chats: how a chat's histo
     Paragraph(
         "A chat keeps the context of the conversation for the next few days; what must live for months goes into a "
         "workspace file."),
-), more=(
     Paragraph("How history really works:"),
     Bullets((
         "**Each chat has its own history.** A channel or a direct message in Slack, a chat in Telegram: each has "
@@ -317,6 +316,7 @@ _CHATS = GuideSection(id="chats", emoji="💬", title="Chats: how a chat's histo
         "**Long-term memory is shared.** Facts about you that the bot extracted in any chat become available in "
         "all chats and in calls a few hours later.",
     )),
+), more=(
     Paragraph(
         "A special case is a **chat bound to an agent** (`$agent NAME`): all messages go straight to one "
         "specialist, for example a researcher. What you write in such a chat **does not get into your long-term "
@@ -1020,6 +1020,19 @@ _PROJECTS = GuideSection(id="projects", emoji="📌", title="Projects: how to ru
     "A project is a private Slack channel for one long piece of work. Nothing is cut there: the bot sees the "
     "whole conversation, sums it up into the project's files by itself and leads the work. To change anything, "
     "say it in words in the channel and press the button the bot sends."), blocks=_PROJECTS_RULE, parts=(
+    GuideGroup(id="how", title="How it works",
+               summary=(
+                   "How the bot leads a project, why a project, where things are kept, the types, the modes, the "
+                   "modules and the subprojects."),
+               subsections=(
+        _PROJECTS_MANAGER,
+        _PROJECTS_WHY,
+        _PROJECTS_STORAGE,
+        _PROJECTS_TYPES,
+        _PROJECTS_MODES,
+        _PROJECTS_MODULES,
+        _PROJECTS_SUBPROJECTS,
+    )),
     GuideGroup(id="start", title="Start",
                summary="Set up the main chat once, then create a project by talking or by command.",
                subsections=(
@@ -1043,19 +1056,6 @@ _PROJECTS = GuideSection(id="projects", emoji="📌", title="Projects: how to ru
         _PROJECTS_PEOPLE,
         _PROJECTS_RECIPE_RETURN,
         _PROJECTS_RECIPE_MODEL,
-    )),
-    GuideGroup(id="how", title="How it works",
-               summary=(
-                   "How the bot leads a project, why a project, where things are kept, the types, the modes, the "
-                   "modules and the subprojects."),
-               subsections=(
-        _PROJECTS_MANAGER,
-        _PROJECTS_WHY,
-        _PROJECTS_STORAGE,
-        _PROJECTS_TYPES,
-        _PROJECTS_MODES,
-        _PROJECTS_MODULES,
-        _PROJECTS_SUBPROJECTS,
     )),
     GuideGroup(id="reference", title="Reference",
                summary="Every command, how to finish a project and how to open it again.",

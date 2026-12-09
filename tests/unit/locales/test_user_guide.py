@@ -119,15 +119,15 @@ def _structure(guide: UserGuide) -> list[Any]:
 def test_english_splits_projects_into_four_fixed_parts_and_the_main_rule_as_its_intro():
     projects = next(s for s in _EN.sections if s.id == PROJECTS_SECTION_ID)
     assert [(type(p).__name__, p.id, tuple(s.id for s in p.subsections)) for p in projects.parts] == [
+        ("GuideGroup", "how", ("manager", "why", "storage", "types", "modes", "modules", "subprojects")),
         ("GuideGroup", "start", ("before", "by-talking", "by-command", "recipe-shed", "recipe-garden")),
         ("GuideGroup", "say", ("phrases", "lead", "from-other-chats", "brief", "model", "status", "people",
                                "recipe-return", "recipe-model")),
-        ("GuideGroup", "how", ("manager", "why", "storage", "types", "modes", "modules", "subprojects")),
         ("GuideGroup", "reference", ("commands", "finish", "recipe-close")),
     ]
     assert [p.title for p in projects.parts if isinstance(p, GuideGroup)] == [
-        "Start", "What to tell the bot", "How it works", "Reference"]
-    # The main rule is no longer a subsection: it is the section's intro, shown on the landing and atop each part.
+        "How it works", "Start", "What to tell the bot", "Reference"]
+    # The main rule is no longer a subsection: it is the section's intro, shown atop each part.
     assert [type(b).__name__ for b in projects.blocks] == ["Paragraph"]
     assert projects.blocks[0].text.startswith(
         "**There is one way to change something in a project: say it in words in the project's channel.**")
@@ -240,7 +240,7 @@ def test_start_connects_the_bot_right_before_the_cabinet_step(lang):
 
 # --- Projects in four parts. ---
 
-_PART_IDS = ("start", "say", "how", "reference")
+_PART_IDS = ("how", "start", "say", "reference")
 
 
 def _projects(guide: UserGuide) -> GuideSection:
@@ -343,6 +343,18 @@ def test_how_a_project_works_opens_the_how_part_and_has_its_quick_answer(lang):
     assert shape(manager) == shape(_first_of_how(_EN))
     answers = [qa for qa in GUIDES[lang].quick_answers if qa.to == "projects/manager"]
     assert len(answers) == 1 and answers[0].question.strip() and answers[0].answer.strip()
+
+
+@pytest.mark.parametrize("lang", _LANGUAGES)
+def test_projects_open_with_how_it_works_then_start_say_and_reference(lang):
+    """How it works is the first part, so `#projects` lands on it; the chat file and the help answer read the same
+    order."""
+    projects = _projects(GUIDES[lang])
+    assert [g.id for g in projects.groups()] == ["how", "start", "say", "reference"]
+    assert projects.groups()[0].subsections[0].id == "manager"
+    md = render_markdown(GUIDES[lang])
+    titles = [f"### {g.title}\n" for g in projects.groups()]
+    assert [md.index(t) for t in titles] == sorted(md.index(t) for t in titles)
 
 
 @pytest.mark.parametrize("lang", _LANGUAGES)
