@@ -212,6 +212,24 @@ def test_a_part_or_a_subsection_address_leads_to_its_part_and_anything_else_to_t
 
 
 @pytest.mark.skipif(shutil.which("node") is None, reason="node not installed")
+def test_the_section_address_and_an_unknown_place_open_how_it_works_and_the_landing_is_gone():
+    def run(place_id: str):
+        return _run_route_core(f'(() => {{ const p = core.placeIn(section("projects"), {json.dumps(place_id)}); '
+                               "return [p.part && p.part.id, p.sub]; })()")
+
+    assert run("") == ["how", ""]          # `#projects`, the address `$project help` sends
+    assert run("rule") == ["how", ""]      # an address that names no part or subsection
+    assert run("how") == ["how", ""]
+    assert run("manager") == ["how", "manager"]
+    assert run("before") == ["start", "before"]
+    route = _SCRIPT[_SCRIPT.index("function route()"):_SCRIPT.index("// ── The drawer")]
+    assert "viewPart(section, place.part)" in route
+    assert "viewLanding" not in _SCRIPT and '"tiles"' not in _SCRIPT
+    part = _SCRIPT[_SCRIPT.index("function viewPart"):_SCRIPT.index("function viewSection")]
+    assert "shortBox(section)" in part and "ruleBox(section)" in part
+
+
+@pytest.mark.skipif(shutil.which("node") is None, reason="node not installed")
 def test_search_indexes_a_subsections_more_and_the_mode_grid():
     sub = {"blocks": [{"kind": "paragraph", "text": "Lead words"}],
            "more": [{"kind": "paragraph", "text": "Folded **words**"}]}

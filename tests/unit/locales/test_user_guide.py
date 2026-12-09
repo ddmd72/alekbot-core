@@ -346,6 +346,18 @@ def test_how_a_project_works_opens_the_how_part_and_has_its_quick_answer(lang):
 
 
 @pytest.mark.parametrize("lang", _LANGUAGES)
+def test_projects_open_with_how_it_works_then_start_say_and_reference(lang):
+    """How it works is the first part, so `#projects` lands on it; the chat file and the help answer read the same
+    order."""
+    projects = _projects(GUIDES[lang])
+    assert [g.id for g in projects.groups()] == ["how", "start", "say", "reference"]
+    assert projects.groups()[0].subsections[0].id == "manager"
+    md = render_markdown(GUIDES[lang])
+    titles = [f"### {g.title}\n" for g in projects.groups()]
+    assert [md.index(t) for t in titles] == sorted(md.index(t) for t in titles)
+
+
+@pytest.mark.parametrize("lang", _LANGUAGES)
 def test_the_mode_grid_places_each_goal_mode_by_what_the_mode_vocabulary_says_it_means(lang):
     grids = [b for sub in _projects(GUIDES[lang]).subsections() for b in sub.blocks + sub.more
              if isinstance(b, ModeGrid)]
