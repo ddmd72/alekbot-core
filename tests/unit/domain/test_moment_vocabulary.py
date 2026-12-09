@@ -23,8 +23,11 @@ def test_every_value_is_hyphenated_lowercase_words_without_an_or_part():
         assert "or" not in name.split("-"), name
 
 
-def test_every_mode_has_a_type_and_every_type_has_a_mode():
-    assert {m.type for m in MODES.values()} == set(ContourType)
+def test_every_mode_has_a_type_and_only_work_and_case_have_no_mode():
+    # Owner decision (chain ranking S1, D6): `work` and `case` are contour types with no modes, on purpose.
+    with_modes = {m.type for m in MODES.values()}
+    assert with_modes == {ContourType.GOAL, ContourType.AREA}
+    assert set(ContourType) - with_modes == {ContourType.WORK, ContourType.CASE}
     for value, mode in MODES.items():
         assert mode.value == value and mode.word and mode.meaning
 
@@ -46,3 +49,19 @@ def test_a_type_group_holds_its_modes_in_vocabulary_order():
         "goal": ("goal-dispatcher", "goal-engineer", "goal-shaping", "goal-mapping"),
         "area": ("area-standard", "area-topic"),
     }
+
+
+def test_contour_types_are_the_project_types():
+    from src.domain.project_template import ProjectType
+    assert {t.value for t in ContourType} == {t.value for t in ProjectType}
+
+
+def test_only_types_with_modes_have_a_group_and_none_is_empty():
+    assert set(MODE_DIMENSION.groups) == {m.type.value for m in MODES.values()} == {"goal", "area"}
+    assert all(MODE_DIMENSION.groups.values())
+
+
+def test_checkpoint_due_is_an_input_with_its_phrases():
+    from src.domain.moment_index import INDEX_INPUT_PHRASES
+    assert "checkpoint-due" in INPUTS and INPUTS["checkpoint-due"].phrase
+    assert INDEX_INPUT_PHRASES["checkpoint-due"]

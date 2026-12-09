@@ -3,6 +3,7 @@ and `get_fact_vectors` checked against their port docstrings, on `FirestoreFactR
 fake with the index refusal ON, and on the dry-run kit's delegation over it. The Firestore behaviours they lean on
 (projection, `find_nearest`, `get_all` with `field_paths`) are parity scenarios of `tests/support/firestore_parity.py`.
 """
+import asyncio
 from datetime import datetime, timezone
 
 import pytest
@@ -152,6 +153,41 @@ async def test_an_empty_request_reads_nothing_and_a_long_one_comes_back_whole(st
     assert await repo.get_fact_vectors(ACC, []) == {}
     ids = [f"f-fact {n}" for n in range(305)]
     assert sorted(await repo.get_fact_vectors(ACC, ids)) == sorted(ids)
+
+
+async def test_the_loop_turns_between_documents_while_vectors_are_read(store, monkeypatch):
+    # Firestore decodes each document in pure Python before the stream hands it over, and a buffered stream hands the
+    # next one over without suspending: without a yield per document, a whole chunk's decode holds the event loop.
+    # The fake stream is the real one with ready documents and a decode cost per document; a ticker coroutine records
+    # every turn of the loop, so a tick between two documents is the loop running while the vectors are read.
+    for n in range(4):
+        await seed(store, f"fact {n}")
+    events: list = []
+    original = store.db.get_all
+
+    async def buffered(refs, field_paths=None, transaction=None):
+        async for snap in original(refs, field_paths=field_paths, transaction=transaction):
+            sum(range(20_000))                                   # the document's decode
+            events.append(("doc", snap.id))
+            yield snap
+
+    monkeypatch.setattr(store.db, "get_all", buffered)
+    reading = True
+
+    async def ticker():
+        while reading:
+            events.append(("tick",))
+            await asyncio.sleep(0)
+
+    ticks = asyncio.create_task(ticker())
+    await asyncio.sleep(0)
+    got = await store.repo.get_fact_vectors(ACC, [f"f-fact {n}" for n in range(4)])
+    reading = False
+    await ticks
+    assert len(got) == 4
+    docs = [i for i, event in enumerate(events) if event[0] == "doc"]
+    assert len(docs) == 4
+    assert all(("tick",) in events[a + 1:b] for a, b in zip(docs, docs[1:]))
 
 
 async def test_vectors_are_fetched_with_the_two_field_paths_only(store, monkeypatch):

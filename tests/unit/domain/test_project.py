@@ -15,11 +15,20 @@ from src.domain.project import (
     ProjectTurnDraft,
     SessionCut,
     TurnKind,
+    children_digest,
     is_valid_slug,
     parse_project_session_id,
     project_record_id,
     project_session_id,
     turns_to_history,
+)
+from src.domain.project_mode import ProjectModeEntry
+from src.domain.subproject import (
+    StructureEvent,
+    StructureEventKind,
+    Subproject,
+    SubprojectClose,
+    SubprojectSummary,
 )
 from src.domain.user import PerformanceTier
 
@@ -283,6 +292,22 @@ def test_an_owner_turn_goes_before_every_turn_stored_while_it_ran():
     assert [t.seq for t in history_order(plain)] == [1, 2, 3]
 
 
+def test_an_answered_owner_turn_carries_its_native_items_on_its_model_message_and_only_it_keeps_them():
+    from src.domain.llm import NativeItems
+    from src.domain.project import UNANSWERED_FALLBACK
+    native = NativeItems(provider="openai", model="gpt-6.2-sol", items=[{"type": "message", "id": "msg_1"}])
+    owner = _owner_turn(1, "order the felt").model_copy(update={"native": native})
+    user, model = turns_to_history([owner])
+    assert model.native == native and [p.text for p in model.parts] == ["ok"]
+    assert user.native is None
+    assert turns_to_history([_owner_turn(1, "order the felt")])[1].native is None
+    for draft in (dict(kind=TurnKind.BACKGROUND, created_at=T0, text="reminder"),
+                  dict(kind=TurnKind.OWNER, created_at=T0, started_at=T0, text="hi", unanswered=UNANSWERED_FALLBACK),
+                  dict(kind=TurnKind.MEMBER, created_at=T0, text="hi", author_user_id="u2", author_display_name="M")):
+        with pytest.raises(ValidationError):
+            ProjectTurnDraft(**draft, native=native)
+
+
 def test_a_background_turn_is_resent_as_its_run_sent_it_and_only_it_keeps_a_sent_text():
     sent = "[System: the reminder is due. Your response to this message will be read by the user.]"
     said = T0 + timedelta(minutes=3)
@@ -323,3 +348,93 @@ def test_the_prefix_key_holds_the_tokens_tools_and_schema_but_not_the_account_te
         changed = frame.model_copy(update=change)
         assert prefix_key(changed) != key and prefix_base_key(changed) == prefix_base_key(frame), change
     assert len(text_digest("SYSTEM")) == 32 and text_digest("SYSTEM") != text_digest("SYSTEM v2")
+
+
+def test_the_mode_history_round_trips_and_the_last_entry_is_the_mode():
+    first = ProjectModeEntry(mode="goal-shaping", since=T0, generation=0, proposal="K7")
+    second = ProjectModeEntry(mode="goal-engineer", since=T0 + timedelta(days=1), generation=2)
+    project = _project(template="goal", modes=[first, second])
+    assert Project(**project.model_dump()) == project
+    assert project.mode == "goal-engineer"
+    unmigrated = _project(template="goal")
+    assert unmigrated.modes == [] and unmigrated.mode is None
+
+
+def _shed_and_kitchen_garden():
+    shed = Subproject(id="S1", title="Garden shed", aliases=["shed"], description="A dry garden shed with a lock",
+                      template="goal", modes=[ProjectModeEntry(mode="goal-dispatcher", since=T0, generation=1)],
+                      created_at=T0, generation=1, proposal="K7")
+    garden = Subproject(id="S2", title="Kitchen garden", description="Beds on the lawn for radishes, lettuce and peas",
+                        template="goal", modes=[ProjectModeEntry(mode="goal-shaping", since=T0, generation=1)],
+                        created_at=T0, generation=1, proposal="K7",
+                        closed=SubprojectClose(outcome="dropped", generation=3, proposal=None, folded=True,
+                                               closed_at=T0 + timedelta(days=30),
+                                               summary=SubprojectSummary(done="Three options weighed",
+                                                                         result="The family vote split",
+                                                                         ending="Dropped for this season")))
+    return shed, garden
+
+
+def test_a_family_with_two_children_and_three_events_round_trips():
+    shed, garden = _shed_and_kitchen_garden()
+    events = [StructureEvent(kind=StructureEventKind.OPENED, subproject="S1", at=T0, proposal="K7",
+                             value="goal-dispatcher"),
+              StructureEvent(kind=StructureEventKind.OPENED, subproject="S2", at=T0, proposal="K7",
+                             value="goal-shaping"),
+              StructureEvent(kind=StructureEventKind.MOVED, subproject="S1", at=T0, proposal="K7", item="T3",
+                             source="")]
+    project = _project(slug="oak-street", template="area",
+                       modes=[ProjectModeEntry(mode="area-standard", since=T0, generation=0)],
+                       subprojects=[shed, garden], structure=events,
+                       session=ProjectSessionState(generation=3, structure_logged=2))
+    assert Project(**project.model_dump()) == project
+    assert Project.model_validate_json(project.model_dump_json()) == project
+    assert project.open_subprojects == [shed]
+    assert project.subproject("S2") == garden and project.subproject("S3") is None
+    fold = PendingFold(fold_id="fold-7f3a", generation=3, active_from_seq=16, kept_seqs=[], output={},
+                       stored_at=T0, structure_through=3, subprojects_folded={"S1": False, "S2": True})
+    assert PendingFold(**fold.model_dump()) == fold
+    cut = SessionCut(fold_id="fold-7f3a", expected_generation=3, active_from_seq=16, structure_logged=3,
+                     subproject_snapshots={"S1": "# Garden shed"}, closed_folded=["S2"])
+    assert SessionCut(**cut.model_dump()) == cut
+    session = ProjectSession(project=project, subproject_snapshots={"S1": "# Garden shed"})
+    assert ProjectSession(**session.model_dump()) == session
+
+
+def test_the_record_refuses_a_children_list_the_family_rules_refuse():
+    shed, _ = _shed_and_kitchen_garden()
+    with pytest.raises(ValidationError, match="subproject ids are unique"):
+        _project(template="area", subprojects=[shed, shed])
+
+
+def test_the_children_digest_changes_when_a_childs_mode_is_appended():
+    shed, garden = _shed_and_kitchen_garden()
+    project = _project(slug="oak-street", template="area", subprojects=[shed, garden])
+    before = children_digest(project)
+    assert before == children_digest(Project(**project.model_dump()))       # a reread record reads the same
+    moved_on = shed.model_copy(update={"modes": shed.modes + [
+        ProjectModeEntry(mode="goal-engineer", since=T0 + timedelta(days=2), generation=2, proposal="K7")]})
+    assert children_digest(project.model_copy(update={"subprojects": [moved_on, garden]})) != before
+    assert children_digest(_project()) != before
+
+
+def test_a_record_without_children_loads_and_dumps_as_before():
+    """A record stored before subprojects has neither key: it loads, keeps every field it had, and dumps them as
+    before with the two `[]` defaults beside them."""
+    project = _project(slug="the-skoda", template="area", bound_channel="C0PROJ1",
+                       modes=[ProjectModeEntry(mode="area-standard", since=T0, generation=0)])
+    stored = {k: v for k, v in project.model_dump(mode="json").items() if k not in ("subprojects", "structure")}
+    loaded = Project.model_validate(stored)
+    assert loaded == project and loaded.subprojects == [] and loaded.structure == []
+    assert loaded.open_subprojects == [] and loaded.subproject("S1") is None
+    assert loaded.model_dump(mode="json") == {**stored, "subprojects": [], "structure": []}
+
+
+def test_the_mode_history_refuses_a_mode_of_another_type_and_a_falling_generation():
+    topic = ProjectModeEntry(mode="area-topic", since=T0, generation=0)
+    with pytest.raises(ValidationError):
+        _project(template="goal", modes=[topic])
+    late = ProjectModeEntry(mode="goal-shaping", since=T0, generation=3)
+    early = ProjectModeEntry(mode="goal-engineer", since=T0, generation=2)
+    with pytest.raises(ValidationError):
+        _project(template="goal", modes=[late, early])

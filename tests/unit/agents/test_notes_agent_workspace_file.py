@@ -24,7 +24,7 @@ FILE = "projects/morning-briefing.md"
 UPDATE = ("update_self_reminder", {"note_id": NOTE_ID, "instruction": "Morning briefing: follow the workspace file."})
 CREATE = ("create_self_reminder", {"text": "Morning briefing", "instruction": "Follow the workspace file.",
                                    "due": "2030-03-10T09:00:00+00:00"})
-LINE = ("System: workspace_file=projects/morning-briefing.md will be attached by code to the reminder you create or "
+LINE = ("Tool note: workspace_file=projects/morning-briefing.md will be attached by code to the reminder you create or "
         "update in this request. Call update_self_reminder with its note_id even if nothing else changes. Keep the "
         "instruction short and let it refer to the file.")
 
@@ -39,6 +39,7 @@ def _agent(*, workspace_enabled=True, active=()):
     port.list_active_notes.return_value = list(active)
     port.create_note.return_value = _note()
     port.update_note.return_value = _note()
+    port.get_note.return_value = _note()
     port.delete_note.return_value = True
     execution_context = MagicMock(spec=AgentExecutionContext)
     execution_context.provider = AsyncMock()
@@ -65,19 +66,11 @@ def _message(query="make the morning reminder follow the briefing file", **field
 
 
 def _tools(*calls):
-    resp = MagicMock(spec=LLMResponse)
-    resp.tool_calls = [ToolCall(name=name, args=dict(args)) for name, args in calls]
-    resp.text = ""
-    resp.raw_content = None
-    return resp
+    return LLMResponse(text="", tool_calls=[ToolCall(name=name, args=dict(args)) for name, args in calls])
 
 
 def _text(text="Done."):
-    resp = MagicMock(spec=LLMResponse)
-    resp.tool_calls = []
-    resp.text = text
-    resp.raw_content = None
-    return resp
+    return LLMResponse(text=text, tool_calls=[])
 
 
 def _user_text(agent, index=0):
@@ -122,7 +115,8 @@ class TestBinding:
 
         async def llm(request, turn=0):
             await asyncio.sleep(0)
-            return _text() if not request.tools else _tools(UPDATE)
+            # One update per execution, then the closing text once its tool turn is in the history.
+            return _tools(UPDATE) if len(request.messages) == 1 else _text()
 
         agent._call_llm = llm
         bound, plain = await asyncio.gather(agent.execute(_message(workspace_file=FILE)),
@@ -150,13 +144,13 @@ class TestSystemLine:
         agent, _, _ = _agent()
         agent._call_llm = AsyncMock(side_effect=[_tools(UPDATE), _text()])
         await agent.execute(_message())
-        assert "System: workspace_file" not in _user_text(agent)
+        assert "Tool note: workspace_file" not in _user_text(agent)
 
     async def test_fillers_mean_not_provided(self):
         agent, port, _ = _agent()
         agent._call_llm = AsyncMock(side_effect=[_tools(UPDATE), _text()])
         await agent.execute(_message(workspace_file="None"))
-        assert "System:" not in _user_text(agent)
+        assert "Tool note:" not in _user_text(agent)
         update = port.update_note.call_args[0][0]
         assert update.workspace_file is None and not update.clear_workspace_file
 
@@ -205,7 +199,7 @@ class TestClearAndRender:
         await agent.execute(_message(workspace_file="REMOVE"))
         update = port.update_note.call_args[0][0]
         assert update.clear_workspace_file and update.workspace_file is None
-        assert "System: the workspace file will be removed by code" in _user_text(agent)
+        assert "Tool note: the workspace file will be removed by code" in _user_text(agent)
         assert notify.notify_raw.call_args.kwargs["text"].endswith(" · workspace file removed")
 
     async def test_the_update_receipt_names_the_file(self):

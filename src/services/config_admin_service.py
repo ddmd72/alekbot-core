@@ -304,8 +304,8 @@ class ConfigAdminService:
 
     @staticmethod
     def _edits(decl: SettingDeclaration) -> Dict[str, Any]:
-        """What a row of `decl` edits: its value kind, minimum and accepted levels (most general first)."""
-        return {"value_kind": decl.value_kind, "minimum": decl.minimum,
+        """What a row of `decl` edits: its value kind, minimum, maximum and accepted levels (most general first)."""
+        return {"value_kind": decl.value_kind, "minimum": decl.minimum, "maximum": decl.maximum,
                 "levels": tuple(level for level in Level if level in decl.levels)}
 
     @staticmethod

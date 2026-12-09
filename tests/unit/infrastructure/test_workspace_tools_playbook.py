@@ -34,3 +34,20 @@ async def test_a_handler_without_the_flag_refuses_the_playbook():
     handler = make_workspace_handler(SERVICE, "usr-1", "chat", None, WorkspaceReferences())
     result = await handler(VIEW)
     assert result.failed and "<stub-goal>" not in result.result_str
+
+
+async def test_a_handler_passes_its_playbook_tree_to_the_service():
+    from datetime import datetime, timezone
+
+    from src.domain.playbook import Playbook, PlaybookFile
+    from src.domain.skill import sha256_text
+    text = "When: when a step is reported.\n\nRead the report against the plan.\n"
+    path = "playbook/moments/step-reported.md"
+    tree = Playbook(files={path: PlaybookFile(path, text, sha256_text(text))},
+                    updated=datetime(2026, 12, 1, tzinfo=timezone.utc))
+    handler = make_workspace_handler(SERVICE, "usr-1", "chat", None, WorkspaceReferences(), playbook=True,
+                                     playbook_tree=tree)
+    own = await handler(ToolCall(name="workspace", args={"command": "view", "path": path}))
+    other = await handler(VIEW)
+    assert own.result_str.startswith("<step-reported>") and not own.failed
+    assert other.failed

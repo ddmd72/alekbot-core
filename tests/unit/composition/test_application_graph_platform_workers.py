@@ -57,3 +57,26 @@ def test_without_the_late_binding_no_telegram_worker_is_bound(monkeypatch):
 
     assert graph.telegram_adapter is not None
     assert graph.worker_handler._telegram_worker is None
+
+
+# ----------------------------------------------------------------------------- wire-drop survivors (W1)
+
+def _record_calls(monkeypatch, name):
+    """Wrap `application_graph.<name>` so each call's keyword arguments are kept; the real callee still runs."""
+    calls = []
+    real = getattr(application_graph, name)
+
+    def recording(*args, **kwargs):
+        calls.append(dict(kwargs))
+        return real(*args, **kwargs)
+
+    monkeypatch.setattr(application_graph, name, recording)
+    return calls
+
+
+def test_the_project_fold_runner_gets_the_agent_factory_of_the_graph(monkeypatch):
+    calls = _record_calls(monkeypatch, "build_project_fold")
+    graph = _build(monkeypatch)
+
+    [kwargs] = calls
+    assert kwargs["factory"] is graph.agent_factory

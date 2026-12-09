@@ -408,7 +408,8 @@ nothing. Deleting the live job, then, in a later change, the two retired task ty
   fresh" click on a model proposal, enqueue `new` at once (and acknowledge it); `unbind` is reserved for `$project off`
   and the "Unbind" click on the projects specialist's proposal, which runs the same OFF; `close` is enqueued by the
   owner's "Close project" click (the project's last fold, the only trigger a closed project folds on: its status is
-  the close's outcome). A fold drops the `state.md`
+  the close's outcome). The fold's cut also stores the day the fold's output was stored as the session's `folded_at`
+  (the ranker's PROJECT STATE date). With the awaiting-answers list wired, the fold is also shown the project's open list entries and its stored output may carry `awaiting_answers_outcomes`; after the files landed and before the cut the applier settles the entries it was shown (best effort: a failure there is logged and never holds the cut back; `docs/05_building_blocks/project_channels/ENGINEERING.md` § 14). The applier also appends one code-written `[mode]` line to `log.md` for each mode-history entry no earlier fold logged (a mode set at creation or confirmed since), counted through the pending fold so a redelivery writes the same lines once. Likewise one `[subproject]` line for each `Project.structure` event no earlier fold applied (a subproject opened, closed, renamed, re-moded or an item moved; a move made, or kept with its reason, by this fold before the model's inputs), bounded by the pending fold's `structure_through` (`docs/05_building_blocks/project_channels/ENGINEERING.md` § 15). A fold drops the `state.md`
   sections of a module detached since the last cut (`dropped_headings`). A `new` fold settles a fresh model switch
   waiting for it (`pending_execution`): its cut applies it, `empty` applies it at once, a final `failed` or
   `stale_frame` drops it with an owner notice in the project's channel (`PROJECT_MODEL_NOT_SWITCHED`). Body `{user_id, slug, generation, trigger, seq}`;
@@ -422,8 +423,9 @@ nothing. Deleting the live job, then, in a later change, the two retired task ty
   unappliable before anything of it landed: the next trigger folds afresh) or `failed` (final: the template does not
   compose, the inputs or the output are refused, the registry baseline is missing, the files are past the cut cap, the
   workspace refuses a write; the owner gets a notice for the last three; a stored output that no longer applies after
-  part of it landed, told once per stored output; an output that failed a check or is no fold object, after the one
-  heavy call a delivery makes: content is never a redelivery). 503 `retry` asks for another delivery (a provider error or a timeout of the call, no budget
+  part of it landed, told once per stored output; an output that failed a check or is no fold object, after the
+  agent's corrected retries from the cache, if its gate allowed any, with one ops alert
+  (`decisions/project_fold_cached_retry.md`): content is never a redelivery). 503 `retry` asks for another delivery (a provider error or a timeout of the call, no budget
   left before the first call, a session overtaken while read, an archive that would miss turns; each logs at WARNING
   while another delivery will come and at ERROR on the last one, which ends `failed`) up to
   `MAX_FOLD_DELIVERIES` (3) counted from `X-CloudTasks-TaskRetryCount`, then 200 `failed` (missing turns: with one owner

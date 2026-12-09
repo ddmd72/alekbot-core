@@ -16,6 +16,13 @@ The template skill text is an optional input: `skill_source(project)` returns `(
 passes the project's type `SKILL.md` followed by its attached modules' `AGENT.md` (PROJECT_CHANNELS_RFC §5.7
 "Composition"). Without a source the block holds the rules and the snapshot.
 
+The registries the project's record tools write (its catalogues, Learning's files) are an optional input too:
+`registries(project)` returns their declarations from the composed template, and Smart declares the `catalogue` and
+`learning` tools from them (decision `project_catalogue_tool.md`). They are read with the block and held with it, so
+they are frozen per generation like the block: a module attached mid-generation reaches the tools at the next one. A
+template that does not compose (None) gives no tools and no procedure, so a module text naming a tool never ships
+without it.
+
 The nonce that marks the block's file bodies (`state_snapshot`, `recent_log`) is derived, never drawn: it is the keyed
 digest (`keyed_digest`, purpose `PROJECT_BLOCK_NONCE_PURPOSE`) of what the block is held by (the user, the project's
 slug and creation instant, and the stamp: the generation), under the server's digest key, cut to 16 hex characters. So
@@ -37,7 +44,9 @@ from typing import TYPE_CHECKING, Callable, Dict, Optional, Tuple
 
 from ..domain.project import Project, ProjectExecutionSetting
 from ..domain.project_prompt import project_log_path, project_rules_path, recent_log_tail, render_project_block
+from ..domain.project_template import LedgerFile
 from ..domain.secret_digest import keyed_digest
+from ..domain.subproject import Subproject
 from ..ports.project_store_port import ProjectStorePort
 from ..ports.workspace_store_port import WorkspaceStorePort
 from ..utils.logger import logger
@@ -46,6 +55,8 @@ if TYPE_CHECKING:
     from .project_prefix_service import ProjectPrefixService
 
 SkillSource = Callable[[Project], Optional[Tuple[str, str]]]
+# None: the project's template does not compose, and the block then carries no procedure either.
+RegistrySource = Callable[[Project], Optional[Tuple[LedgerFile, ...]]]
 NonceSource = Callable[[], str]
 
 PROJECT_BLOCK_NONCE_PURPOSE = "project_block_nonce"
@@ -55,6 +66,11 @@ _NONCE_HEX = 16
 def no_template_skill(project: Project) -> Optional[Tuple[str, str]]:
     """The skill source when none is wired: no skill text."""
     return None
+
+
+def no_registries(project: Project) -> Optional[Tuple[LedgerFile, ...]]:
+    """The registry source when none is wired: no record tools."""
+    return ()
 
 
 def _stamp_text(stamp: tuple) -> str:
@@ -87,6 +103,20 @@ class ProjectPromptContext:
     # The generation's one prefix (`ProjectPrefixService`): Smart sends its system prompt, tools and schema on every
     # run of the project. None (a prompt service built without it): Smart sends what it assembled.
     prefixes: Optional["ProjectPrefixService"] = field(default=None, repr=False, compare=False)
+    # The owner-saved title and one-line purpose, read from the record on every load (not part of the cached block nor
+    # its stamp): a renamed or re-described project shows at the next turn without a new generation.
+    title: Optional[str] = None
+    description: Optional[str] = None
+    # The mode in force now, read from the record on every load and never part of the stamp: a mode change starts no
+    # generation, so the pilot's contour sees it on the next run (the cached block shows the mode of its build).
+    mode: Optional[str] = None
+    # The open children, read from the record on every load and never part of the stamp (for the pilot): a child opened
+    # or closed later in the generation shows here at the next load, while the cached block lists the children as the
+    # generation began.
+    subprojects: Tuple[Subproject, ...] = ()
+    # The registries the project's record tools write (`catalogue`, `learning`), read with the block and held with it:
+    # Smart declares the tools from them. Empty: no record tool.
+    registries: Tuple[LedgerFile, ...] = ()
 
 
 class ProjectPromptService:
@@ -94,7 +124,8 @@ class ProjectPromptService:
 
     def __init__(self, store: ProjectStorePort, workspace: WorkspaceStorePort,
                  skill_source: SkillSource = no_template_skill, nonce_source: Optional[NonceSource] = None, *,
-                 nonce_key: Optional[bytes] = None, prefixes: Optional["ProjectPrefixService"] = None) -> None:
+                 nonce_key: Optional[bytes] = None, prefixes: Optional["ProjectPrefixService"] = None,
+                 registries: RegistrySource = no_registries) -> None:
         """`nonce_key` is the server's digest key (`SECRET_DIGEST_KEY`), the default nonce's key (`block_nonce`).
         `nonce_source` replaces that nonce with a fixed one (tests that pin the block's bytes). One of the two is
         required: a block with no nonce is never built. `prefixes` is handed to every context this service loads
@@ -111,8 +142,9 @@ class ProjectPromptService:
         self._workspace = workspace
         self._skill_source = skill_source
         self._prefixes = prefixes
+        self._registries = registries
         self._lock = asyncio.Lock()
-        self._built: Dict[Tuple[str, str], Tuple[tuple, str, bool]] = {}
+        self._built: Dict[Tuple[str, str], Tuple[tuple, str, bool, Tuple[LedgerFile, ...]]] = {}
 
     async def load(self, user_id: str, slug: str) -> Optional[ProjectPromptContext]:
         """The project's prompt inputs; None when there is no such project."""
@@ -125,24 +157,33 @@ class ProjectPromptService:
             if held is not None and held[0] == stamp:
                 return ProjectPromptContext(slug, project.current_key, project.execution, held[1], held[2],
                                             project.session.generation, project.template, _stamp_text(stamp),
-                                            self._prefixes)
+                                            self._prefixes, title=project.title, description=project.description,
+                                            mode=project.mode, subprojects=tuple(project.open_subprojects),
+                                            registries=held[3])
             rules_path = project_rules_path(slug)
             entries = await self._workspace.list(user_id, rules_path)
             rules_generation = max((e.generation for e in entries if e.live), default=0)
-            skill = self._skill_source(project)
+            registries = self._registries(project)
+            # A template that does not compose has no record tools; its procedure would tell the agent to use them.
+            skill = self._skill_source(project) if registries is not None else None
             rules = await self._read_rules(user_id, rules_path) if rules_generation else ""
             log_tail = recent_log_tail(await self._read_text(user_id, project_log_path(slug)))
             snapshot = await self._store.get_state_snapshot(user_id, slug) or ""
             skill_text = skill[1] if skill else ""
             block = render_project_block(slug, skill_text, rules, snapshot, self._nonce(user_id, project, stamp),
                                          generation=project.session.generation, recent_log=log_tail,
-                                         title=project.title, aliases=project.aliases)
+                                         title=project.title, aliases=project.aliases, mode=project.mode,
+                                         subprojects=project.subprojects, structure=project.structure,
+                                         structure_logged=project.session.structure_logged)
             has_skill = bool(skill_text.strip())
-            self._built[(user_id, slug)] = (stamp, block, has_skill)
+            self._built[(user_id, slug)] = (stamp, block, has_skill, registries or ())
             logger.info("[ProjectPrompt] block rebuilt project=%s generation=%s rules_generation=%s",
                         project.record_id, stamp[0], rules_generation)
         return ProjectPromptContext(slug, project.current_key, project.execution, block, has_skill,
-                                    project.session.generation, project.template, _stamp_text(stamp), self._prefixes)
+                                    project.session.generation, project.template, _stamp_text(stamp), self._prefixes,
+                                    title=project.title, description=project.description, mode=project.mode,
+                                    subprojects=tuple(project.open_subprojects),
+                                    registries=registries or ())
 
     async def _read_rules(self, user_id: str, path: str) -> str:
         return await self._read_text(user_id, path)

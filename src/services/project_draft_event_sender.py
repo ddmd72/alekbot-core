@@ -12,7 +12,7 @@ errors propagate; the save logs them.
 (`command_event`), with the command's reply rendered in English the same way. Backend errors propagate; the command
 logs them.
 """
-from typing import Mapping, Sequence
+from typing import Mapping, Optional, Sequence
 
 from ..domain.exceptions import ProjectDraftRefused
 from ..domain.language import LanguageCode
@@ -24,6 +24,7 @@ from ..domain.project_draft_event import (
     ProjectDraftEvent,
     command_event,
     draft_event,
+    mode_command_event,
 )
 from ..domain.project_draft_receipt import refusal_answer, saved_answer
 from ..domain.project_packages import ProjectPackages
@@ -66,6 +67,13 @@ class ProjectDraftEventSender:
         await self._enqueue(command_event(user_id, code, slug, channel, module, before, command,
                                           self._english(reply), self._packages))
 
+    async def mode_set(self, user_id: str, code: str, slug: str, channel: str, mode: str, previous: Optional[str],
+                       command: str, reply: ProjectReply, subproject: str = "") -> None:
+        """A `$project mode` (`command`) set `slug` (its part `subproject`, when given) in `channel` to `mode` from
+        `previous`; `code` names this event."""
+        await self._enqueue(mode_command_event(user_id, code, slug, channel, mode, previous, command,
+                                               self._english(reply), subproject))
+
     def _english(self, reply: ProjectReply) -> str:
         def text(message: UIMessage, fields: Mapping[str, str]) -> str:
             return self._localization.get_ui_string(_MODEL_LANGUAGE, message).format(**fields)
@@ -79,7 +87,8 @@ class ProjectDraftEventSender:
              "result": event.result.value, "outcome": event.outcome, "channel": event.channel,
              "changes": list(event.changes), "reply": event.reply, "model": event.model,
              "saved_text": event.saved_text, "heading": event.heading, "module": event.module,
-             "module_text": event.module_text, "command": event.command},
+             "module_text": event.module_text, "command": event.command, "mode": event.mode,
+             "previous_mode": event.previous_mode, "structure_note": event.structure_note},
             deadline_seconds=self._deadline_s, dedup_key=event.key)
         logger.info("[ProjectDraft] turn after the save queued: %s of %s for %s (%s)", event.kind.value, event.slug,
                     event.user_id[:8], event.result.value)

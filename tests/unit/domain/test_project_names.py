@@ -158,3 +158,55 @@ def test_a_description_is_no_name():
     described = SHED.model_copy(update={"description": SHED_LINE})
     assert names_of(described) == names_of(SHED)
     assert match_projects([described], SHED_LINE).project is None
+
+
+# ------------------------------------------------------------------------------------- subprojects (SP8)
+
+def _family():
+    from src.domain.project_mode import ProjectModeEntry
+    from src.domain.subproject import Subproject, SubprojectClose, SubprojectSummary
+    mode = [ProjectModeEntry(mode="goal-dispatcher", since=T0, generation=0)]
+    shed = Subproject(id="S1", title="Garden shed", aliases=["tool shed"], description="A dry shed", template="goal",
+                      modes=mode, created_at=T0, generation=0, proposal=None)
+    fence = Subproject(id="S2", title="Fence", description="A fence", template="goal", modes=mode, created_at=T0,
+                       generation=0, proposal=None, closed=SubprojectClose(
+                           outcome="reached", summary=SubprojectSummary(done="a.", result="b.", ending="c."),
+                           closed_at=T0, generation=1, proposal=None))
+    return _project("oak-street", "Home at 12 Oak Street").model_copy(update={"subprojects": [shed, fence]})
+
+
+def test_a_family_answers_to_its_parts_titles_and_aliases_but_not_to_their_ids():
+    from src.domain.project_names import family_names_of
+    oak = _family()
+    assert family_names_of(oak) == names_of(oak) | {"garden shed", "tool shed", "fence"}
+    assert names_of(oak) == {"oak street", "home at 12 oak street"}
+
+
+def test_a_name_of_a_part_is_taken_against_every_other_project_closed_parts_too():
+    oak = _family()
+    assert "subproject S1 of project oak-street" in name_clash([oak], "other", "Tool shed", [])
+    assert "subproject S2 of project oak-street" in name_clash([oak], "other", "Other", ["fence"])
+    assert name_clash([oak], "other", "S1", []) is None
+    assert name_clash([oak], "oak-street", "Garden shed", []) is None      # its own project's names never clash
+
+
+def test_a_part_may_not_take_a_name_of_its_project_or_of_a_sibling_but_may_keep_its_own():
+    from src.domain.project_names import child_name_clash
+    oak = _family()
+    assert child_name_clash(oak, "S1", "Garden shed", ["tool shed"]) is None
+    assert "the project itself" in child_name_clash(oak, "S1", "Home at 12 Oak Street", [])
+    assert "subproject S2 of this project (closed; its names stay taken)" in child_name_clash(oak, "S1", "Fence", [])
+    assert "subproject S2" in child_name_clash(oak, "S3", "Another", ["S2"])
+    assert child_name_clash(oak, "S3", "Same", ["same"]) == "an alias is the same name as the title"
+
+
+def test_the_words_of_a_part_name_its_project_and_say_which_part():
+    oak = _family()
+    match = match_projects([oak, SHED, LEGACY], "tool shed")
+    assert (match.project, match.subproject) == (oak, "S1")
+    assert match_projects([oak], "Home at 12 Oak Street").subproject is None
+    assert match_projects([oak], "fence").subproject == "S2"
+    other = _project("fence-two", "Fence")
+    assert (match_projects([oak, other], "fence").project, match_projects([oak, other], "fence").subproject) == (other, None)
+    twin = _family().model_copy(update={"slug": "oak-street-two"})
+    assert [p.slug for p in match_projects([oak, twin], "tool shed").candidates] == ["oak-street", "oak-street-two"]

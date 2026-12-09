@@ -42,13 +42,13 @@ class _Search(FactSearchPort):
     def __init__(self, facts=(), fail=False):
         self.facts, self.fail, self.calls = list(facts), fail, []
 
-    async def search(self, account_id, query, *, exclude=frozenset()):
+    async def search(self, account_id, query, *, exclude=frozenset(), moment=None):
         self.calls.append((account_id, query, set(exclude)))
         if self.fail:
             raise RuntimeError("search exploded")
         return self.facts
 
-    async def search_phrases(self, account_id, queries):
+    async def search_phrases(self, account_id, queries, *, moment=None):
         raise AssertionError("the Router searches one query")
 
 
@@ -142,3 +142,85 @@ async def test_no_account_means_no_prefetch():
     await router.execute(message)
     assert slots.calls == [] and search.calls == []
     coordinator.route_message.assert_awaited_once()
+
+
+# ------------------------------------------------------------------------------------------------ the prefetch moment
+# (MEMORY_SEARCH_RANKING_RFC §3.1) The search is ordered for the owner's message and the conversation before it.
+
+class _MomentSearch(_Search):
+    def __init__(self):
+        super().__init__([_fact("Alex's 2015 Skoda Fabia passed its inspection at Centro de Inspeção Exemplo on 12/09/2025")])
+        self.moments = []
+
+    async def search(self, account_id, query, *, exclude=frozenset(), moment=None):
+        self.moments.append(moment)
+        return await super().search(account_id, query, exclude=exclude)
+
+
+def _with_history(router, *messages):
+    from types import SimpleNamespace
+    store = MagicMock()
+    store.load_session = AsyncMock(return_value=SimpleNamespace(history=list(messages)))
+    router.session_store = store
+    return router
+
+
+def _turn_message(text):
+    from src.domain.llm import MessagePart
+    return AgentMessage.create(
+        sender="handler", recipient="router_agent", intent=AgentIntent.QUERY, payload={"text": text},
+        context={"user_id": "usr-1", "account_id": "acc-1", "session_id": "s",
+                 "current_message_parts": [MessagePart(text=text)]})
+
+
+async def test_the_search_gets_the_owners_message_the_conversation_before_it_and_the_users_depth():
+    from datetime import datetime, timezone
+    from src.domain.llm import Message, MessagePart
+    from src.domain.ranking import ConversationTurn
+    search = _MomentSearch()
+    router, _ = _router(_Slots(), search)
+    router.subject_confidence = 65
+    asked = datetime(2026, 11, 10, 9, 0, tzinfo=timezone.utc).timestamp()
+    _with_history(router,
+                  Message(role="user", parts=[MessagePart(text="Did the Skoda pass its inspection?")], created_at=asked),
+                  Message(role="model", parts=[MessagePart(text="Yes, at Centro de Inspeção Exemplo on 12/09/2025.")]))
+    await router.execute(_turn_message("Until when?"))
+    (moment,) = search.moments
+    assert (moment.owner_message, moment.need, moment.depth) == ("Until when?", "", 65)
+    # the conversation as triage reads it: a user message carries its time stamp
+    assert moment.history == (ConversationTurn("[2026-11-10 Tue 09:00 UTC] Did the Skoda pass its inspection?",
+                                               "Yes, at Centro de Inspeção Exemplo on 12/09/2025."),)
+
+
+async def test_an_owner_message_the_bot_never_answered_joins_this_turns_message_and_no_turn_has_an_empty_reply():
+    from datetime import datetime, timezone
+    from src.domain.llm import Message, MessagePart
+    from src.domain.ranking import ConversationTurn
+    search = _MomentSearch()
+    router, _ = _router(_Slots(), search)
+    first = datetime(2026, 11, 10, 9, 0, tzinfo=timezone.utc).timestamp()
+    failed = datetime(2026, 11, 10, 9, 5, tzinfo=timezone.utc).timestamp()
+    _with_history(router,
+                  Message(role="user", parts=[MessagePart(text="Did the Skoda pass its inspection?")], created_at=first),
+                  Message(role="model", parts=[MessagePart(text="Yes, at Centro de Inspeção Exemplo on 12/09/2025.")]),
+                  Message(role="user", parts=[MessagePart(text="What is the Skoda's plate?")], created_at=failed))
+    await router.execute(_turn_message("Until when?"))
+    (moment,) = search.moments
+    # the unanswered message as triage reads it (with its time stamp), then this turn's message
+    assert moment.owner_message == "[2026-11-10 Tue 09:05 UTC] What is the Skoda's plate?\n\nUntil when?"
+    assert moment.history == (ConversationTurn("[2026-11-10 Tue 09:00 UTC] Did the Skoda pass its inspection?",
+                                               "Yes, at Centro de Inspeção Exemplo on 12/09/2025."),)
+
+
+async def test_a_first_message_has_no_conversation_and_the_built_in_depth():
+    search = _MomentSearch()
+    router, _ = _router(_Slots(), search)
+    await router.execute(_message())
+    (moment,) = search.moments
+    assert (moment.owner_message, moment.history, moment.depth) == (QUESTION, (), 80)
+
+
+def test_the_factory_function_passes_the_depth_to_the_router():
+    from src.agents.core.router_agent import create_router_agent
+    assert create_router_agent(user_id="usr-1", subject_confidence=55).subject_confidence == 55
+    assert create_router_agent(user_id="usr-1").subject_confidence == 80

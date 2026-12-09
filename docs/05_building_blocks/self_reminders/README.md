@@ -61,7 +61,9 @@ What it is not:
 
 1. **Creating.** Smart sees the active reminders in its prompt (in the main chat; a project's channel does not show
    them) and delegates a change in natural language. The specialist reads the active reminders itself, so a change asked
-   for in a project's channel works the same way. The specialist runs a small tool loop to create, update or delete, then writes a summary. Every change sends the owner a
+   for in a project's channel works the same way. The specialist runs a small tool loop to create, update or delete, and can fix a refused call in the same run. Its
+   answer to Smart is written by code from what was stored: every change with its name, time and schedule, every
+   failure, then the model's short note on what code cannot know. Every change sends the owner a
    transparency notice that shows the instruction literally, byte for byte. A reminder needs no confirmation, because
    the owner sees exactly what was stored, and Smart may also set one at Lelik's request.
 2. **Time.** A time without a zone is the owner's wall-clock time in the owner's time zone. A wall time the clocks skip is

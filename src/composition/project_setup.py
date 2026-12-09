@@ -13,6 +13,7 @@ from dataclasses import dataclass
 from typing import Any, Awaitable, Callable, List, Optional, Tuple, TypeVar, Union
 
 from ..adapters.filesystem_project_template_loader import PROJECT_PACKAGES_ROOT, load_project_packages
+from ..adapters.firestore_project_awaiting_answers import FirestoreProjectAwaitingAnswers
 from ..adapters.firestore_project_inbox import FirestoreProjectInbox
 from ..adapters.firestore_project_store import FirestoreProjectStore
 from ..adapters.slack.channel_info_adapter import SlackChannelInfoAdapter
@@ -20,7 +21,10 @@ from ..config.environment import EnvironmentConfig
 from ..domain.llm import Message
 from ..domain.project import Project, ProjectExecutionSetting
 from ..domain.project_packages import ProjectPackages
-from ..domain.project_template import TemplateError
+from ..domain.project_catalogue_write import record_tool_for
+from ..domain.project_template import LedgerFile, TemplateError
+from ..domain.provider_catalogue import ProviderCatalogue
+from ..domain.user import PerformanceTier
 from ..infrastructure.project_flags import cache_keepalive_enabled
 from ..infrastructure.turn_key import draw_turn_key
 from ..ports.notification_state_port import NotificationStatePort
@@ -35,11 +39,12 @@ from ..services.project_command_service import ProjectCommandEvents, ProjectComm
 from ..services.project_fold_scheduler import DEFAULT_CEILING_TOKENS, ProjectFoldScheduler
 from ..services.project_keepalive_scheduler import ProjectKeepaliveScheduler
 from ..services.project_owner_access import ProjectOwnerAccess
-from ..services.project_prompt_service import SkillSource
+from ..services.project_prompt_service import RegistrySource, SkillSource
 from ..services.project_registry_guard import ProjectRegistryGuard
 from ..services.project_prefix_service import ProjectPrefixService
 from ..services.project_session_service import ProjectSessionService
 from ..services.workspace_service import WorkspaceService
+from ..services.project_awaiting_answers_service import ProjectAwaitingAnswersService
 from ..utils.logger import logger
 from .project_history_reader import ProjectHistoryReader
 
@@ -95,6 +100,8 @@ class Projects:
     # The generation's one prefix (decisions/project_prefix_frozen_per_generation.md): the project prompt service hands
     # it to Smart with every project it loads.
     prefixes: Optional[ProjectPrefixService] = None
+    # The project's awaiting-answers list (the bot's short-term memory of what it asked and waits on), under each project's record.
+    awaiting_answers: Optional[FirestoreProjectAwaitingAnswers] = None
 
 
 def build_projects(db_client: Any, env_config: EnvironmentConfig, *, session_store: SessionStore,
@@ -108,7 +115,8 @@ def build_projects(db_client: Any, env_config: EnvironmentConfig, *, session_sto
     inbox = FirestoreProjectInbox(db_client, env_config.projects_collection)
     sessions = ProjectSessionService(store, draw_key=draw_turn_key,
                                      owner_allowed=access.allowed if access is not None else None, inbox=inbox)
-    return Projects(store=store, sessions=sessions, inbox=inbox, prefixes=ProjectPrefixService(store),
+    awaiting_answers = FirestoreProjectAwaitingAnswers(db_client, env_config.projects_collection)
+    return Projects(store=store, sessions=sessions, inbox=inbox, awaiting_answers=awaiting_answers, prefixes=ProjectPrefixService(store),
                     history_reader=ProjectHistoryReader(session_store, sessions),
                     packages=basis.packages,
                     fold_scheduler=ProjectFoldScheduler(
@@ -118,6 +126,13 @@ def build_projects(db_client: Any, env_config: EnvironmentConfig, *, session_sto
                     if task_queue is not None else None,
                     keepalive_scheduler=(ProjectKeepaliveScheduler(task_queue, cache_keepalive_enabled)
                                          if task_queue is not None else None))
+
+
+def build_project_awaiting_answers(projects: Projects, notes: Any) -> Optional[ProjectAwaitingAnswersService]:
+    """The awaiting-answers list's service: the store and the owner's reminder notes (a check day sets one). None without the store."""
+    if projects.awaiting_answers is None:
+        return None
+    return ProjectAwaitingAnswersService(store=projects.awaiting_answers, notes=notes)
 
 
 def project_skill_source(packages: ProjectPackages) -> SkillSource:
@@ -134,6 +149,22 @@ def project_skill_source(packages: ProjectPackages) -> SkillSource:
     return source
 
 
+def project_registries_source(packages: ProjectPackages) -> RegistrySource:
+    """The registries a project's record tools write, from its composed template (its catalogues, Learning's files):
+    Smart declares the tools from them (decision project_catalogue_tool.md). None when the template does not compose
+    (logged at ERROR, as the procedure's source does): the block then carries no procedure either, so a module's text
+    that tells the agent to use a tool never ships without the tool."""
+    def source(project: Project) -> Optional[Tuple[LedgerFile, ...]]:
+        try:
+            template = packages.compose(project.slug, project.template,
+                                        [(m.name, m.composition_params()) for m in project.modules])
+        except TemplateError as e:
+            logger.error("[ProjectPrompt] no procedure and no record tools for %s: %s", project.record_id, e)
+            return None
+        return tuple(r for r in template.registries() if record_tool_for(r) is not None)
+    return source
+
+
 def main_setting_source(config_service: Any, context_builder: Any) -> Callable[[str], Awaitable[ProjectExecutionSetting]]:
     """The user's current main-agent setting (Smart's provider, tier and thinking effort): a new project's setting."""
     async def main_setting(user_id: str) -> ProjectExecutionSetting:
@@ -142,6 +173,26 @@ def main_setting_source(config_service: Any, context_builder: Any) -> Callable[[
                                        tier=effective.agent_tier("smart"),
                                        thinking_effort=effective.agent_thinking("smart"))
     return main_setting
+
+
+# The setting a project created by `$project` runs on (owner decision 2026-12-08): OpenAI at PERFORMANCE, thinking
+# effort high. Configuration, not a model: the adapter's tier map names the model. The projects specialist proposes
+# its own setting (a tool argument), starting from the same default by its prompt (COGNITIVE_PROCESS_PROJECTS).
+PROJECT_DEFAULT_EXECUTION = ProjectExecutionSetting(provider="openai", tier=PerformanceTier.PERFORMANCE,
+                                                    thinking_effort="high")
+
+
+def project_default_source(main_setting: Callable[[str], Awaitable[ProjectExecutionSetting]],
+                           catalogue: ProviderCatalogue) -> Callable[[str], Awaitable[ProjectExecutionSetting]]:
+    """A new project's setting: `PROJECT_DEFAULT_EXECUTION` where its provider is one Smart may run on and this
+    deployment has models for, else the owner's main setting (`main_setting`), so a deployment without that provider
+    still creates projects that run."""
+    provider = PROJECT_DEFAULT_EXECUTION.provider
+    available = (provider in catalogue.allowed_providers.get("smart", ()) and bool(catalogue.models.get(provider)))
+
+    async def project_default(user_id: str) -> ProjectExecutionSetting:
+        return PROJECT_DEFAULT_EXECUTION if available else await main_setting(user_id)
+    return project_default
 
 
 def batch_size_source(config_service: Any) -> Callable[[], Awaitable[int]]:
@@ -162,7 +213,8 @@ def build_project_commands(projects: Projects, *, workspace: Optional[WorkspaceS
                            main_setting: Callable[[str], Awaitable[ProjectExecutionSetting]],
                            users: Optional[UserRepository] = None,
                            events: Optional[ProjectCommandEvents] = None) -> Optional[ProjectCommandService]:
-    """The `$project` service; None without working files (a project's files live there). The channel-visibility check
+    """The `$project` service; None without working files (a project's files live there). `main_setting` is the setting
+    a project the command creates runs on (`project_default_source`). The channel-visibility check
     (`conversations.info`) is built but off: the Slack adapter is wired only when `PROJECT_CHANNEL_VISIBILITY_CHECK` is
     "1" (owner decision: out of project scope; a general channel-visibility feature will follow)."""
     if workspace is None or workspace_store is None:

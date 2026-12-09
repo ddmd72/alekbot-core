@@ -88,7 +88,11 @@ Tasks hop), `enriched_context` (the prefetched facts, as a dict), `agent_notes` 
    has only a storage `ref` and a non-image type is a file label, not vision.
 6. Prefetch gate: `search_intent == "none"` cancels the prefetch; any other value (a missing one reads as `"topic"`)
    awaits it (`RouterAgent._finish_prefetch`: scored search of the slots query, minus the biographical baseline,
-   capped at the user's semantic search limit). Any failure returns no facts and the turn goes on.
+   ordered for the turn's moment, capped at the user's semantic search limit). The moment
+   (`RouterAgent._prefetch_moment`, `MEMORY_SEARCH_RANKING_RFC.md`) is the turn's text, the messages triage read less
+   the newest as finished turns, and the user's `memory_search_subject_confidence` (`subject_confidence`, passed by the
+   factory like `prefetch_limit`); a turn without text has none. Any failure returns no facts and the turn goes on; a
+   failed ranking alone returns the search's own order.
 7. Active reminders come from `AgentNotePort.list_active_notes`; a failure is logged and the list is empty.
 8. The routed message goes to the Smart agent through `AgentCoordinator.route_message`.
 
@@ -249,10 +253,15 @@ either history key is set.
    prepended to the owner's text in project mode: it is the first part after the owner's own words, and it, the turn
    note, a run's TurnEvent part, `email_for_triage` (a static block on an ordinary turn), the project inbox's items
    (the handler held them for this owner turn, `PROJECT_INBOX_KEY`; at most `SHOW_MAX`,
-   keyed `INBOX_HEADER`, the sender's text in the untrusted wrapper; project channels ENGINEERING § 12), the
+   keyed `INBOX_HEADER`, the sender's text in the untrusted wrapper; project channels ENGINEERING § 12), the project's
+   awaiting-answers part (every project run, after the inbox part; project channels ENGINEERING § 14), the project's mode in force (read fresh each run and handed to the playbook pilot's contour; the cached block shows the mode as of the generation start), the
    running-jobs note and the tool-result-choice note are marked `turn_local`; a note the delegation engine joins to a
    user message that holds a turn-local part (the chat-since note, the wrap-up note: `_append_user_note`) is marked
-   too, and on an ordinary turn nothing is. The own words are the bytes the
+   too, and so is, in a project request (`LLMRequest.project_layout`, which Smart sets in project mode), a wrap-up or
+   pilot note on a tool-results message; the inbox, an email under review and what arrived meanwhile are marked
+   outside text (`third_party`). On an ordinary turn nothing is. In project mode Smart also returns the turn's native
+   items when one model served the run (`NATIVE_ITEMS_METADATA_KEY`; project channels ENGINEERING § 2 "Native turn
+   history"). The own words are the bytes the
    next turn re-sends from storage (Smart returns their stamp's instant, `USER_MESSAGE_AT_METADATA_KEY`, and the stored
    turn keeps it), so the system prompt and the history up to the previous owner message stay identical between turns
    and the provider cache reads through them; the adapters put a breakpoint on the own words (Claude, OpenAI). On
@@ -284,9 +293,16 @@ composition, off by default). Smart then holds a `PlaybookPilot` and a project t
   the project block carries no template skill (the playbook replaces it).
 - On an owner turn the selector call (`pilot.select`, one call over the `common/` and project-type groups) runs among the
   pre-turn work, before the delegation loop starts; the pilot's `begin` has already recorded the run's code events.
-- Placement: each chosen or event-pointed entry's text is placed as a synthetic workspace `view` after every turn-local
-  part, once per generation; the delegation engine's `result_guidance` hook adds a `guidance` field to a delegated
-  specialist's result and places an unplaced body right after that tool turn.
+  With `PROJECT_PLAYBOOK_RANKING` on, the same step is the chain ranking instead, and it runs at the start of every
+  deciding run, not only an owner turn (`PlaybookPilot.rank_run_start`: the run's new pieces derived from its context,
+  each ranked by its own parallel call, no selector agent; `project_channels/ENGINEERING.md` § 13, ranked mode); a
+  failure places nothing.
+- Placement: each chosen or event-pointed entry's text is placed as a keyed turn-local part after the turn note and
+  event header (with `PLACED_ENTRIES_HEADER` in the selector mode; ranked: one Markdown behaviour hints block, event cards
+  then ranked cards with their relevance, and no pointer in the turn note or the event header), once per run and never stored; the delegation engine's `result_guidance` hook adds a `guidance` field to a delegated
+  specialist's result and returns the notes of bodies not yet placed in the run; the engine appends them as text parts to the user message that carries the batch's tool results (`_append_user_note`), so they ride this run only. Ranked, the same hook also ranks a tool
+  result that is a decision input, and points the cards it picks (When line and path) without placing them; the engine runs the hooks of one batch concurrently and under the turn clock (past
+  only the hooks still running are cut and their results go back unguided; a hook that finished keeps its guidance).
 - The turn note carries the pointers (the anchor, turn-local, never stored); the workspace tool is declared with the
   read-only `playbook/` root. A success calls `pilot.commit`, any other end `pilot.end`.
 

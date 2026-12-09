@@ -1,6 +1,7 @@
-"""`ProjectFoldTask`: the heavy fold call runs once per delivery. An answer refused for its content is never asked
-for again, in this delivery or another (either would pay the whole fold again, blind to what was wrong): the delivery
-ends `failed` with 200. Only a provider error or a timeout asks Cloud Tasks for another delivery. Each delivery is one
+"""`ProjectFoldTask`: the task runs the fold agent once per delivery; only the agent itself may ask a rejected answer
+again, and only from the cache (decisions/project_fold_cached_retry.md; the scripted fold call here stands for the
+agent's whole run). An answer refused for its content, by the agent or by the task's own check, is never asked for in
+another delivery (that would pay the whole fold again, blind to what was wrong): the delivery ends `failed` with 200. Only a provider error or a timeout asks Cloud Tasks for another delivery. Each delivery is one
 `project_fold.delivery` span, ERROR when it ends `failed`; the log names the failed checks, never their text.
 
 The world is `test_project_fold_task.World`: the real `FirestoreProjectStore` on `kit_db`, the in-memory workspace

@@ -15,19 +15,38 @@ A project's registry (PROJECT_CHANNELS_RFC §5.7) is checked when create, str_re
 write brings must read as a record by the fold's own reader (`project_registry.check_written_lines`), or the write is
 refused naming the lines. Which path is a registry is the project's to say (`registry_ledger`, given by composition:
 `ProjectRegistryGuard.ledger_for`); None, nothing is checked.
+
+A catalogue's and Learning's records are written by the run's record tools (`catalogue_record`, decision
+`project_catalogue_tool.md`): code builds each line (`project_catalogue_write`) and writes it under the generation it
+read, re-reading once on a conflict. A run that declares such a tool (`WorkspaceCall.record_tools`) has create,
+str_replace and insert on that registry refused (`reason="registry"`) with a pointer to the tool. A `delete` of a file of
+a project's folder also removes every catalogue record whose ref is `workspace:<that path>`, which the fold keeps removed
+(`project_registry.gone_file_ids`). The project's composed template comes from `registry_template`
+(`ProjectRegistryGuard.catalogues`); None, no record is written and none is dropped.
 """
 
 import asyncio
 import secrets
 import time
 from dataclasses import dataclass
+from datetime import date
 from typing import TYPE_CHECKING, Any, Awaitable, Callable, Dict, List, Mapping, Optional, Tuple
 
 from ..domain import drive_ref
 from ..domain.exceptions import EmailFileNotTransferable, WorkspaceConflict, WorkspaceFileTooLarge, WorkspaceRefused
 from ..domain.playbook import Playbook, PlaybookFile, is_playbook_path, playbook_path
-from ..domain.project_registry import check_written_lines
-from ..domain.project_template import LedgerFile
+from ..domain import project_catalogue_texts as record_texts
+from ..domain.project_catalogue_write import (
+    drop_records_of,
+    kind_of,
+    provenance_for,
+    record_tool_for,
+    tool_registries,
+    write_record,
+)
+from ..domain.project_fold_inputs import project_file_path
+from ..domain.project_registry import REF_FIELD, check_written_lines
+from ..domain.project_template import LOG_FILE, LedgerFile, ProjectTemplate, RegistryRole
 from ..domain.untrusted_text import EXTERNAL_REMINDER, EXTERNAL_TAG, wrap_untrusted
 from ..domain.user_drive import DriveFileTooLargeError, DriveNotConnectedError, DrivePathError, DriveRefRefused
 from ..domain.workspace import (
@@ -99,6 +118,9 @@ _CONFLICT = (
 
 # The registry a workspace path is, for the user (user_id, path); None for any other file.
 RegistryLedger = Callable[[str, str], Awaitable[Optional[LedgerFile]]]
+# A project's composed template, for the user (user_id, slug); None when there is no such project.
+RegistryTemplate = Callable[[str, str], Awaitable[Optional[ProjectTemplate]]]
+_PROJECTS = "projects"
 
 
 @dataclass
@@ -156,6 +178,7 @@ class WorkspaceService:
         nonce: Callable[[], str] = _nonce,
         registry_ledger: Optional[RegistryLedger] = None,
         playbook: Optional[Playbook] = None,
+        registry_template: Optional[RegistryTemplate] = None,
     ) -> None:
         self._store = store
         # The pilot's read-only `playbook/` root (module docstring). None → no playbook path is served.
@@ -165,12 +188,14 @@ class WorkspaceService:
         self._file_conversion = file_conversion
         # Which path is a project's registry (module docstring). None → no write is checked.
         self._registry_ledger = registry_ledger
+        # A project's composed template, for the record tools and a delete's records. None → neither.
+        self._registry_template = registry_template
 
     def with_playbook(self, playbook: Playbook) -> "WorkspaceService":
         """The same service (store, copy sources, nonce, registry ledger) that also serves `playbook` (composition, when
         the project pilot is on)."""
         return WorkspaceService(self._store, self._file_conversion, self._nonce, self._registry_ledger,
-                                playbook=playbook)
+                                playbook=playbook, registry_template=self._registry_template)
 
     async def run(self, call: WorkspaceCall, command: str, args: Mapping[str, Any]) -> WorkspaceResult:
         started = time.monotonic()
@@ -199,8 +224,9 @@ class WorkspaceService:
     async def _dispatch(
         self, call: WorkspaceCall, command: str, args: Mapping[str, Any], log: _LogFields,
     ) -> WorkspaceResult:
-        if call.playbook and self._playbook is not None:
-            served = self._playbook_command(self._playbook, command, args, log)
+        tree = call.playbook_tree or self._playbook
+        if call.playbook and tree is not None:
+            served = self._playbook_command(tree, command, args, log)
             if served is not None:
                 return served
         if command == "view":
@@ -515,6 +541,13 @@ class WorkspaceService:
         return await self._registry_ledger(call.user_id, path) if self._registry_ledger is not None else None
 
     @staticmethod
+    def _refuse_tool_registry(call: WorkspaceCall, path: str, ledger: Optional[LedgerFile]) -> None:
+        """Refuse a text write to a registry the run's record tool writes (module docstring)."""
+        tool = record_tool_for(ledger) if ledger is not None else None
+        if tool is not None and tool in call.record_tools:
+            raise WorkspaceRefused(record_texts.registry_write_refused(path, tool), reason="registry")
+
+    @staticmethod
     def _check_registry(path: str, ledger: Optional[LedgerFile], old_text: str, new_text: str) -> None:
         """Refuse a write that brings a line the fold cannot read as a record of `ledger` (module docstring)."""
         if ledger is None:
@@ -538,6 +571,7 @@ class WorkspaceService:
         log.nbytes = len(data)
         known = call.known.get(path)
         ledger = await self._ledger(call, path)
+        self._refuse_tool_registry(call, path, ledger)
         if ledger is not None:
             # An overwrite is judged against the file it replaces, so a line written before is never refused here.
             old = _decode((await self._store.read(call.user_id, path)).data) if known is not None else ""
@@ -573,6 +607,7 @@ class WorkspaceService:
         new_raw = args.get("new_str")
         new = "" if new_raw is None else str(new_raw)
         ledger = await self._ledger(call, path)
+        self._refuse_tool_registry(call, path, ledger)
         for attempt in (1, 2):
             # Self-guarding (D13): read the current generation, write under it; on 412 re-read and re-apply once.
             blob = await self._store.read(call.user_id, path)
@@ -612,6 +647,7 @@ class WorkspaceService:
             reason="stale",
         )
         ledger = await self._ledger(call, path)
+        self._refuse_tool_registry(call, path, ledger)
         for attempt in (1, 2):
             # Self-guarding like str_replace; a middle line number is only valid for the generation the model saw.
             blob = await self._store.read(call.user_id, path)
@@ -663,8 +699,10 @@ class WorkspaceService:
         log.gen = str(generation)
         await self._store.delete(call.user_id, path, generation, self._delete_meta(call))
         lines = [f"deleted workspace:{path}; restorable from history (generation {generation})"]
+        dropped, updates = await self._drop_records(call, path)
+        lines += dropped
         lines += find_references(path, call.references)
-        return WorkspaceResult(text="\n".join(lines), generations={path: None})
+        return WorkspaceResult(text="\n".join(lines), generations={**updates, path: None})
 
     async def _rename(self, call: WorkspaceCall, args: Mapping[str, Any], log: _LogFields) -> WorkspaceResult:
         src = parse_workspace_path(args.get("path"), writable=True, by_model=True)
@@ -860,6 +898,130 @@ class WorkspaceService:
             ) from None
         except PermissionError:
             raise WorkspaceRefused(f"'{source}' does not belong to this user", reason="source") from None
+
+    # -- the record tools (decision project_catalogue_tool.md) ----------------------------------------------------
+
+    async def catalogue_record(self, call: WorkspaceCall, slug: str, tool: str, args: Mapping[str, Any],
+                               today: date) -> WorkspaceResult:
+        """One `catalogue` or `learning` call (`tool`) on the project `slug`: code builds the record's line from the
+        arguments (`project_catalogue_write.write_record`, `today` the owner's day, the provenance from `call.origin`)
+        and writes the registry under the generation it read, re-reading and rebuilding once on a conflict. Never
+        raises: a refusal, a conflict twice and a store failure are results with nothing written. One `[Workspace]`
+        line, `op=<tool>`, as every command."""
+        started = time.monotonic()
+        log = _LogFields(path=f"{_PROJECTS}/{slug}/")
+        try:
+            result = await self._record(call, slug, tool, args, today, log)
+        except WorkspaceRefused as e:      # the file cap
+            log.result = f"refused:{e.reason}"
+            result = WorkspaceResult(text=record_texts.refused(str(e)), failed=True)
+        except WorkspaceConflict:
+            log.result = "conflict"
+            result = WorkspaceResult(text=record_texts.refused(record_texts.REASON_UNAVAILABLE), failed=True)
+        except Exception as e:
+            log.result = "error"
+            logger.error("❌ [Workspace] store failure op=%s user=%s: %s", tool, call.user_id[:8], e, exc_info=True)
+            result = WorkspaceResult(text=record_texts.refused(record_texts.REASON_UNAVAILABLE), failed=True)
+        self._log(tool, call, log, started)
+        return result
+
+    async def _record(self, call: WorkspaceCall, slug: str, tool: str, args: Mapping[str, Any], today: date,
+                      log: _LogFields) -> WorkspaceResult:
+        template = await self._registry_template(call.user_id, slug) if self._registry_template else None
+        registries = tool_registries(template.registries(), tool) if template is not None else ()
+        if template is None or not registries:
+            log.result = "refused:no_registry"
+            return WorkspaceResult(text=record_texts.refused(record_texts.REASON_NO_REGISTRY), failed=True)
+        kinds = [kind_of(ledger) for ledger in registries]
+        kind = str(args.get("kind") or "").strip().lower()
+        ledger = next((r for r in registries if kind_of(r) == kind), None)
+        if ledger is None:
+            log.result = "refused:kind"
+            return WorkspaceResult(text=record_texts.refused(record_texts.reason_unknown_kind(kind, kinds)),
+                                   failed=True)
+        path = project_file_path(slug, ledger.path)
+        log.path = path
+        for attempt in (1, 2):
+            text, generation = await self._registry_text(call.user_id, path)
+            log_text, _ = await self._registry_text(call.user_id, project_file_path(slug, LOG_FILE))
+            live = await self._project_files(call.user_id, slug) if ledger.field(REF_FIELD) is not None else None
+            outcome = write_record(template, ledger, text, log_text, args, today=today,
+                                   provenance=provenance_for(call.origin), live_paths=live)
+            if not outcome.written:
+                log.result = "refused:record"
+                return WorkspaceResult(text=outcome.message, failed=True)
+            data = outcome.text.encode("utf-8")
+            check_file_size(path, data)
+            try:
+                entry = await self._store.put(call.user_id, path, data, self._meta(call), generation)
+            except WorkspaceConflict:
+                if attempt == 2:
+                    raise
+                continue
+            log.gen, log.nbytes = str(entry.generation), len(data)
+            return WorkspaceResult(text=outcome.message, generations={path: entry.generation})
+        raise WorkspaceConflict(path)  # unreachable: the second attempt returns or raises
+
+    async def _registry_text(self, user_id: str, path: str) -> Tuple[str, int]:
+        """A project file's text and generation; ("", 0) when it does not exist (a write then creates it)."""
+        try:
+            blob = await self._store.read(user_id, path)
+        except FileNotFoundError:
+            return "", 0
+        return blob.data.decode("utf-8", errors="replace"), blob.entry.generation
+
+    async def _project_files(self, user_id: str, slug: str) -> List[str]:
+        """The live files of the project's folder, as workspace paths."""
+        return [e.path for e in await self._store.list(user_id, f"{_PROJECTS}/{slug}/") if e.live]
+
+    async def _drop_records(self, call: WorkspaceCall, path: str) -> Tuple[List[str], Dict[str, Optional[int]]]:
+        """After `path` was deleted: remove every catalogue record of its project whose ref names it, each registry
+        under the generation it read, re-read once on a conflict. Returns the result's lines and the registries'
+        generations. A failure is logged and said, never raised: the file is deleted either way."""
+        parts = path.split("/")
+        if self._registry_template is None or len(parts) < 3 or parts[0] != _PROJECTS:
+            return [], {}
+        lines: List[str] = []
+        updates: Dict[str, Optional[int]] = {}
+        try:
+            template = await self._registry_template(call.user_id, parts[1])
+        except Exception as e:
+            logger.error("❌ [Workspace] records of a deleted file not read user=%s: %s", call.user_id[:8], e)
+            return [], {}
+        ledgers = [r for r in (template.registries() if template is not None else ())
+                   if r.role is RegistryRole.CATALOGUE and r.field(REF_FIELD) is not None]
+        for ledger in ledgers:
+            registry = project_file_path(parts[1], ledger.path)
+            try:
+                dropped = await self._drop_from(call, registry, ledger, path, updates)
+            except Exception as e:
+                logger.error("❌ [Workspace] records of a deleted file not removed user=%s registry=%s: %s",
+                             call.user_id[:8], registry, e)
+                lines.append(record_texts.records_not_dropped(ledger.path))
+                continue
+            if dropped:
+                logger.info("[Workspace] records of a deleted file removed user=%s registry=%s ids=%s",
+                            call.user_id[:8], registry, ",".join(dropped))
+                lines.append(record_texts.records_dropped(ledger.path, dropped))
+        return lines, updates
+
+    async def _drop_from(self, call: WorkspaceCall, registry: str, ledger: LedgerFile, path: str,
+                         updates: Dict[str, Optional[int]]) -> List[str]:
+        for attempt in (1, 2):
+            text, generation = await self._registry_text(call.user_id, registry)
+            kept, dropped = drop_records_of(text, ledger, path)
+            if not dropped:
+                return []
+            try:
+                entry = await self._store.put(call.user_id, registry, kept.encode("utf-8"), self._meta(call),
+                                              generation)
+            except WorkspaceConflict:
+                if attempt == 2:
+                    raise
+                continue
+            updates[registry] = entry.generation
+            return dropped
+        raise WorkspaceConflict(registry)  # unreachable
 
     # -- background writes ------------------------------------------------------------------------------------------
 

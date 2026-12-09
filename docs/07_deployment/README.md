@@ -148,6 +148,7 @@ refuses).
 | `DRIVE_NOTES_ENABLED_DEV` | `_DRIVE_NOTES_ENABLED` → `DRIVE_NOTES_ENABLED` (both services) | optional; empty = `on`; `off` is the notes kill switch (Standing levers) |
 | `EMAIL_CARD_ONLINE_DEV` | `_EMAIL_CARD_ONLINE` → `EMAIL_CARD_ONLINE` (main) | optional; empty = `1`; `0` turns the email card step off across deploys (Standing levers) |
 | `PROJECT_PLAYBOOK_PILOT_DEV` | `_PROJECT_PLAYBOOK_PILOT` → `PROJECT_PLAYBOOK_PILOT` (main) | optional; empty = `1`; `0` turns the project playbook pilot off across deploys (Standing levers) |
+| `PROJECT_PLAYBOOK_RANKING_DEV` | `_PROJECT_PLAYBOOK_RANKING` → `PROJECT_PLAYBOOK_RANKING` (main) | optional; empty = `1`; `0` turns the pilot's chain ranking off across deploys, back to the selector (Standing levers) |
 | `VOICE_DEBUG_TRANSCRIPT_USERS_DEV` | `_VOICE_DEBUG_TRANSCRIPT_USERS` → `VOICE_DEBUG_TRANSCRIPT_USERS` (relay) | optional, debug only; empty = off; `;`-separated user ids (relay knob 8) |
 | `SANDBOX_RENDER_URL_DEV`, `SANDBOX_RENDER_SA_DEV`, `SANDBOX_RENDER_CALLERS_DEV` | `_SANDBOX_RENDER*` | see Sandbox render service |
 | `SANDBOX_VPC_NETWORK_DEV`, `SANDBOX_VPC_SUBNET_DEV` | `_SANDBOX_VPC_NETWORK`, `_SANDBOX_VPC_SUBNET` | **required**: the custom VPC and its subnet both sandbox services deploy onto with no egress; `make deploy` refuses when either is empty, and the sandbox deploy scripts exit 4 (see Sandbox network) |
@@ -170,6 +171,21 @@ refuses).
 - Never use the local names `DRIVE_TRANSCRIBE_ENABLED` / `DRIVE_TRANSCRIBE_USD_CAP` for the deploy.
 - A deploy with the switch `off` **freezes in-flight batches**: they stay at the provider with their reservations, and
   their cost is booked when transcription is switched back on.
+
+### Backup of the local `.env`
+
+The whole local `.env` (every key, secrets included) is kept in Secret Manager as the secret `LOCAL_ENV_BACKUP` of the
+project in `GOOGLE_CLOUD_PROJECT`, so a dead machine loses nothing. `.env.example` is the map of what the file holds.
+
+- **When:** `make env-backup` creates the secret if missing, compares the SHA-256 of `.env` with the latest version and adds
+  a version only when they differ (one line: `env backup: unchanged` or `new version N`; the contents are never printed).
+  `make deploy` runs it first and **stops the deploy when the backup fails**: a deploy from a `.env` nobody else has is
+  the risk the backup removes.
+- **Restore on a new machine:** sign in (`gcloud auth login`), then `make env-restore PROJECT=<gcp project id>`. It writes
+  `.env` from the latest version and sets mode 600. It refuses when `.env` exists; `FORCE=1` overwrites it after copying
+  the old file to `.env.bak`.
+- **Who can read it:** only project owners (the secret holds every other secret); grant no one else access to it.
+- A key added to `.env` reaches the backup at the next `make deploy` or `make env-backup`.
 
 ---
 
@@ -802,6 +818,20 @@ deploy key unless stated; set one by hand only for a test, a lasting value goes 
   documents (`PROTOCOL_PROJECT_STANDING_RULES`, `PROTOCOL_PLAYBOOK_SELECTOR`, `OUTPUT_FORMAT_PLAYBOOK_SELECTOR`,
   `playbook_selector_v1`, the profiles `playbook_selector` and `smart_project_pilot`) ship by `snapshot_upload.py`, not by
   deploy. Decision record: `decisions/project_pm_playbook_pilot.md`.
+- **Project playbook ranking.** `PROJECT_PLAYBOOK_RANKING` (main service; **off** unless `1`/`true`/`yes`/`on`;
+  `project_flags.playbook_ranking_enabled`, read once when the graph is built, so a change needs a new revision): under
+  the pilot, an owner turn is ranked by the chain ranking service (Gemini Decisions API) over the moment tree instead of
+  the selector over the old tree. Needs `GEMINI_API_KEY` (startup fails without it) and the pilot on. `make deploy` sets it
+  from `_PROJECT_PLAYBOOK_RANKING` (default `1`, on), fed by the deploy-only key `PROJECT_PLAYBOOK_RANKING_DEV` (`0` turns it
+  off across deploys: the rollback to the selector). **Token upload before turning it on:** the standing rules token `PROTOCOL_PROJECT_STANDING_RULES` (its
+  `playbook` paragraph was rewritten for chain lines) ships by `snapshot_upload.py`, not by deploy. Engineering map:
+  `project_channels/ENGINEERING.md` § 13.
+- **Playbook event thresholds.** `OWNER_RETURN_GAP_DAYS` (default 14) and `MANY_ITEMS_MIN` (default 5) (main service;
+  read with `os.getenv` on every project run by `src/infrastructure/playbook_pilot.py::_knob`, so a change applies on the
+  next run of a new revision's environment; unset, blank or not a positive integer is the default, an invalid value with
+  one WARNING; no deploy key): the days since the owner's last stored message after which an owner run places
+  `events/owner-returns.md`, and the outside items one run takes in at which it places `events/many-items.md`. Ranked
+  mode only. Engineering map: `project_channels/ENGINEERING.md` § 13.
 - **Project channel visibility check.** `PROJECT_CHANNEL_VISIBILITY_CHECK` (main service; **off** unless exactly `1`):
   when `1`, `$project` binding reads the channel from Slack (`conversations.info`; scopes `channels:read`,
   `groups:read`, `mpim:read`, `im:read`), refuses a public, group or outside-shared channel (and a failed lookup) and

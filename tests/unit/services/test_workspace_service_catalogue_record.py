@@ -1,0 +1,189 @@
+"""The record tools' writes (decision project_catalogue_tool.md): `WorkspaceService.catalogue_record` builds a record's
+line in code and writes the registry under the generation it read, re-reading once on a conflict; a run that declares a
+record tool has its workspace writes to that registry refused; a delete of a project file takes the file's catalogue
+records with it. Over the real `ProjectRegistryGuard`, the shipped packages and an in-memory workspace store."""
+from datetime import date
+
+import pytest
+
+from src.adapters.filesystem_project_template_loader import PROJECT_PACKAGES_ROOT, load_project_packages
+from src.adapters.firestore_project_store import FirestoreProjectStore
+from src.domain.project import AttachedModule, ProjectExecutionSetting
+from src.domain.project_catalogue_texts import CATALOGUE_TOOL, LEARNING_TOOL
+from src.domain.user import PerformanceTier
+from src.domain.workspace import WorkspaceCall
+from src.services.project_registry_guard import ProjectRegistryGuard
+from src.services.project_session_service import ProjectSessionService
+from src.services.workspace_service import WorkspaceService
+from tests.support.firestore_eval import EvalDb
+from tests.unit.services.workspace_fakes import InMemoryWorkspaceStore
+
+USER = "u1"
+SLUG = "garden-shed"
+TODAY = date(2026, 12, 8)
+MATERIALS = f"projects/{SLUG}/materials.md"
+REVIEW = f"projects/{SLUG}/review.md"
+MISTAKES = f"projects/{SLUG}/mistakes.md"
+LOG = f"projects/{SLUG}/log.md"
+FELT_FILE = f"projects/{SLUG}/materials/felt-quote.md"
+SETTING = ProjectExecutionSetting(provider="claude", tier=PerformanceTier.PERFORMANCE, thinking_effort="medium")
+HEAD = "# MA<n> · name · aliases · ref · use · description · status · first_seen · last_updated · provenance\n"
+FELT = (f"MA1 · Roofing felt quote · - · workspace:{FELT_FILE} · price the roof · - · active · 2026-12-01 · 2026-12-01 "
+        "· owner")
+ADD_FELT = {"kind": "materials", "op": "add", "name": "Roofing felt quote", "ref": f"workspace:{FELT_FILE}",
+            "use": "price the roof"}
+
+
+class World:
+    def __init__(self) -> None:
+        self.projects = FirestoreProjectStore(EvalDb(), "eval_projects")
+        self.sessions = ProjectSessionService(self.projects, draw_key=lambda: "amber-falcon-river")
+        self.store = InMemoryWorkspaceStore()
+        self.guard = ProjectRegistryGuard(self.projects, load_project_packages(PROJECT_PACKAGES_ROOT))
+        self.service = WorkspaceService(self.store, registry_ledger=self.guard.ledger_for,
+                                        registry_template=self.guard.catalogues)
+
+    def call(self, origin: str = "chat", tools=frozenset({CATALOGUE_TOOL, LEARNING_TOOL})) -> WorkspaceCall:
+        return WorkspaceCall(user_id=USER, origin=origin, fire_key=None, record_tools=frozenset(tools))
+
+    async def record(self, tool: str, args: dict, origin: str = "chat"):
+        return await self.service.catalogue_record(self.call(origin), SLUG, tool, args, TODAY)
+
+    async def run(self, command: str, args: dict, tools=frozenset({CATALOGUE_TOOL, LEARNING_TOOL})):
+        return await self.service.run(self.call(tools=tools), command, args)
+
+
+@pytest.fixture
+async def world():
+    w = World()
+    await w.sessions.create_project(USER, SLUG, "goal", SETTING, modules=[
+        AttachedModule(name="catalogue", params={"kind": "materials", "fields": ["ref", "use"]}),
+        AttachedModule(name="learning")])
+    return w
+
+
+class TestTheGuard:
+    async def test_the_projects_template_holds_its_catalogues_and_learnings_files(self, world):
+        template = await world.guard.catalogues(USER, SLUG)
+        assert [r.path for r in template.registries()] == ["materials.md", "review.md", "mistakes.md"]
+        assert await world.guard.catalogues(USER, "other-project") is None
+
+    async def test_a_subprojects_state_file_is_no_registry_of_the_family(self, world):
+        # A subproject's file is a fold-owned state file; a part has no registries of its own (the family's are the
+        # project's), so no record tool writes it and no registry check reads it.
+        for path in (f"projects/{SLUG}/subprojects/s1.md", f"projects/{SLUG}/subprojects/closed.md"):
+            assert await world.guard.ledger_for(USER, path) is None
+
+
+class TestARecordWrite:
+    async def test_an_add_writes_the_line_code_built_stamped_with_the_runs_origin(self, world):
+        world.store.seed(USER, MATERIALS, HEAD)
+        world.store.seed(USER, FELT_FILE, "Felt: 10 m², black.")
+        r = await world.record(CATALOGUE_TOOL, ADD_FELT, origin="background:external_task_deliver")
+        assert not r.failed, r.text
+        line = (f"MA1 · Roofing felt quote · - · workspace:{FELT_FILE} · price the roof · - · active · 2026-12-08 · "
+                "2026-12-08 · worker")
+        assert r.text == f"Tool note: added MA1 to materials.md, now: {line}"
+        assert world.store.live_text(USER, MATERIALS) == HEAD + line + "\n"
+        written = world.store.versions_of(USER, MATERIALS)[-1]
+        assert written.origin == "background:external_task_deliver" and r.generations == {MATERIALS: written.generation}
+
+    async def test_a_registry_not_yet_written_is_created(self, world):
+        r = await world.record(LEARNING_TOOL, {"kind": "review", "op": "add", "item": "Shed roof pitch",
+                                               "key_idea": "felt needs a slope"})
+        assert not r.failed, r.text
+        assert world.store.live_text(USER, REVIEW) == "Q1 · Shed roof pitch · felt needs a slope · - · 1 · 2026-12-08 · - · - · 0\n"
+
+    async def test_the_next_id_skips_an_id_the_log_holds_as_quarantined(self, world):
+        world.store.seed(USER, LOG, "- 2026-12-02 [quarantined] mistakes.md: M4 · a line code moved out\n")
+        r = await world.record(LEARNING_TOOL, {"kind": "mistakes", "op": "add", "what": "Cut the felt short",
+                                               "cause": "careless"})
+        assert r.text.startswith("Tool note: added M5 to mistakes.md")
+
+    async def test_a_workspace_ref_to_no_file_of_the_folder_is_refused_and_nothing_is_written(self, world):
+        world.store.seed(USER, MATERIALS, HEAD)
+        r = await world.record(CATALOGUE_TOOL, ADD_FELT)
+        assert r.failed and f"workspace:{FELT_FILE} names no file of this project's folder" in r.text
+        assert world.store.live_text(USER, MATERIALS) == HEAD
+
+    async def test_a_write_that_lost_the_race_is_rebuilt_on_the_new_text_and_written_once(self, world):
+        world.store.seed(USER, MATERIALS, HEAD)
+        world.store.seed(USER, FELT_FILE, "Felt: 10 m², black.")
+        world.store.before_put.append(lambda: world.store.seed(USER, MATERIALS, HEAD + FELT + "\n"))
+        r = await world.record(CATALOGUE_TOOL, {"kind": "materials", "op": "add", "name": "Shed door hinge"})
+        assert not r.failed, r.text
+        text = world.store.live_text(USER, MATERIALS)
+        assert text.startswith(HEAD + FELT + "\nMA2 · Shed door hinge · ")   # the other write kept, the next id taken
+
+    async def test_two_lost_races_answer_that_nothing_was_written(self, world):
+        world.store.seed(USER, MATERIALS, HEAD)
+        world.store.before_put.extend([lambda: world.store.seed(USER, MATERIALS, HEAD + "\n"),
+                                       lambda: world.store.seed(USER, MATERIALS, HEAD + "\n\n")])
+        r = await world.record(CATALOGUE_TOOL, {"kind": "materials", "op": "add", "name": "Shed door hinge"})
+        assert r.failed and r.text.startswith("Tool note: nothing was written: the project's files could not be")
+
+    async def test_a_kind_the_project_does_not_keep_is_refused(self, world):
+        r = await world.record(CATALOGUE_TOOL, {"kind": "suppliers", "op": "add", "name": "Example Hardware Co."})
+        assert r.failed and "this project keeps no 'suppliers' here; its kinds are materials" in r.text
+
+    async def test_a_project_that_does_not_exist_is_refused(self, world):
+        r = await world.service.catalogue_record(world.call(), "other-project", CATALOGUE_TOOL, ADD_FELT, TODAY)
+        assert r.failed and "this project keeps no file this tool writes" in r.text
+
+    async def test_a_store_failure_is_a_result_never_a_raise(self, world):
+        world.store.fail_next["read"] = [RuntimeError("down")]
+        r = await world.record(CATALOGUE_TOOL, ADD_FELT)
+        assert r.failed and "could not be written right now" in r.text
+
+
+class TestTheWorkspaceToolOnARegistry:
+    @pytest.mark.parametrize("path, tool", [(MATERIALS, CATALOGUE_TOOL), (REVIEW, LEARNING_TOOL),
+                                            (MISTAKES, LEARNING_TOOL)])
+    @pytest.mark.parametrize("command, args", [
+        ("create", {"content": "x\n"}), ("str_replace", {"old_str": "#", "new_str": "##"}),
+        ("insert", {"insert_line": -1, "insert_text": "x"}),
+    ])
+    async def test_a_write_to_a_registry_the_run_has_a_tool_for_is_refused_with_a_pointer(self, world, path, tool,
+                                                                                         command, args):
+        world.store.seed(USER, path, "# head\n")
+        r = await world.run(command, {"path": path, **args})
+        assert r.failed and r.text.startswith(f"Tool note: nothing was written: {path} is a project registry")
+        assert f"use {tool} to add or change a record" in r.text
+        assert world.store.live_text(USER, path) == "# head\n"
+
+    async def test_without_the_tool_in_the_run_a_well_formed_line_is_written_as_before(self, world):
+        line = "Q1 · Shed roof pitch · - · - · 1 · 2026-12-02 · - · - · 0"
+        world.store.seed(USER, REVIEW, "# head\n")
+        r = await world.run("insert", {"path": REVIEW, "insert_line": -1, "insert_text": line}, tools=frozenset())
+        assert not r.failed, r.text
+
+
+class TestADelete:
+    async def test_a_deleted_file_takes_its_catalogue_record_with_it(self, world):
+        other = FELT.replace("MA1 · Roofing felt quote", "MA2 · Shed plan").replace(f"workspace:{FELT_FILE}",
+                                                                                    "drive:dr1:abc")
+        world.store.seed(USER, MATERIALS, HEAD + FELT + "\n" + other + "\n")
+        world.store.seed(USER, FELT_FILE, "Felt: 10 m², black.")
+        r = await world.run("delete", {"path": FELT_FILE})
+        assert not r.failed, r.text
+        assert "its record MA1 in materials.md went with it" in r.text
+        assert world.store.live_text(USER, MATERIALS) == HEAD + other + "\n"
+        assert world.store.versions_of(USER, MATERIALS)[-1].origin == "chat"
+        assert r.generations[FELT_FILE] is None and r.generations[MATERIALS] > 0
+
+    async def test_a_file_no_record_names_leaves_the_catalogue_alone(self, world):
+        world.store.seed(USER, MATERIALS, HEAD + FELT + "\n")
+        world.store.seed(USER, f"projects/{SLUG}/materials/notes-draft.md", "draft")
+        before = world.store.versions_of(USER, MATERIALS)
+        r = await world.run("delete", {"path": f"projects/{SLUG}/materials/notes-draft.md"})
+        assert not r.failed and "went with it" not in r.text
+        assert world.store.versions_of(USER, MATERIALS) == before
+
+    async def test_a_record_that_cannot_be_removed_is_said_and_the_delete_stands(self, world):
+        world.store.seed(USER, MATERIALS, HEAD + FELT + "\n")
+        world.store.seed(USER, FELT_FILE, "Felt: 10 m², black.")
+        world.store.fail_next["put"] = [RuntimeError("down")]
+        r = await world.run("delete", {"path": FELT_FILE})
+        assert not r.failed
+        assert "its record in materials.md could not be removed right now" in r.text
+        assert world.store.live_text(USER, FELT_FILE) is None

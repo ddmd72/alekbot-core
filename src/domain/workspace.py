@@ -11,7 +11,7 @@ import re
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from enum import Enum
-from typing import Any, Callable, Dict, List, Mapping, Optional, Sequence, Tuple
+from typing import TYPE_CHECKING, Any, Callable, Dict, FrozenSet, List, Mapping, Optional, Sequence, Tuple
 
 from pydantic import BaseModel
 
@@ -19,6 +19,9 @@ from .drive_ref import REF_PREFIX as DRIVE_REF_PREFIX
 from .exceptions import WorkspaceFileTooLarge, WorkspaceRefused
 from .project_template import LOG_FILE as PROJECT_LOG_FILE
 from .skill import SKILL_FILE_EXTENSIONS
+
+if TYPE_CHECKING:
+    from .playbook import Playbook
 
 # The projects folder's name, as `project_fold_inputs.PROJECTS_FOLDER` spells it (not imported: that module pulls in
 # the fold's whole vocabulary).
@@ -104,13 +107,16 @@ _PROJECT = r"^projects/[a-z0-9][a-z0-9-]*/"
 _FOLD_STATE = re.compile(_PROJECT + r"state\.md$")
 _FOLD_LOG = re.compile(_PROJECT + r"log\.md$")
 _FOLD_ARCHIVE = re.compile(_PROJECT + r"archive/.+$")   # the transcript archive (`project_archive.archive_paths`)
+# A subproject's state file and the list of closed subprojects (`subproject_fold.CLOSED_SUBPROJECTS_FILE`).
+_FOLD_SUBPROJECT = re.compile(_PROJECT + r"subprojects/[^/]+\.md$")
 
 
 def is_fold_owned_path(path: str) -> bool:
     """True for the files of a project the fold owns (PROJECT_CHANNELS_RFC §5.5): its `state.md` (rewritten from the
     session at every fold), its `log.md` (the fold appends the session's lines) and every file of its transcript archive
-    `archive/` (written once by the fold, the record of what was said). A model command never changes them; background
-    writes (the fold, the module attach) do."""
+    `archive/` (written once by the fold, the record of what was said), and every file of its `subprojects/` (a part's
+    state file, and the list of closed parts). A model command never changes them; background writes (the fold, the
+    module attach, the structure applier) do."""
     return _fold_owned_note(path) is not None
 
 
@@ -128,6 +134,10 @@ def _fold_owned_note(path: str) -> Optional[str]:
         return (f"{path} is in the project's transcript archive: the fold writes each part once, when turns leave the "
                 "session, and it stays the record of what was said, so nothing changes it afterwards. You can read "
                 "it with view")
+    if _FOLD_SUBPROJECT.fullmatch(path):
+        return (f"{path} is written by the project's fold: a part of the project keeps its state file here, rebuilt "
+                "from the sessions at each fold, and the list of closed parts is rendered from the project's record, "
+                "so a change made here would collide with the fold or be lost. You can read it with view")
     return None
 
 
@@ -339,11 +349,11 @@ def binding_system_line(field: ReminderField) -> str:
     """The line code appends to NotesAgent's user message when the field is provided (§8.3, B3)."""
     if field.clear:
         return (
-            "System: the workspace file will be removed by code from the reminder you update in this request. "
+            "Tool note: the workspace file will be removed by code from the reminder you update in this request. "
             "Call update_self_reminder with its note_id even if nothing else changes."
         )
     return (
-        f"System: workspace_file={field.value} will be attached by code to the reminder you create or update in "
+        f"Tool note: workspace_file={field.value} will be attached by code to the reminder you create or update in "
         "this request. Call update_self_reminder with its note_id even if nothing else changes. Keep the "
         "instruction short and let it refer to the file."
     )
@@ -1075,6 +1085,12 @@ class WorkspaceCall:
     # The run may read the read-only `playbook/` root (the project pilot's project turns, `domain/playbook.py`); False:
     # a `playbook/` path is refused by the path rule as before.
     playbook: bool = False
+    # The call's own playbook tree (the project's slice, `domain/moment_index.py`); None: the service's tree.
+    playbook_tree: Optional["Playbook"] = None
+    # The record tools this run declares (`project_catalogue_write`: `catalogue`, `learning`): a registry one of them
+    # writes is refused to create, str_replace and insert, which point to the tool. Empty: every registry write is
+    # checked line by line as before (the main chat, a generation whose prefix predates the tools).
+    record_tools: FrozenSet[str] = frozenset()
 
 
 @dataclass(frozen=True)

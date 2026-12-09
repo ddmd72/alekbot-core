@@ -349,3 +349,59 @@ async def test_the_nonce_is_never_the_projects_key_and_changes_with_the_generati
 def test_a_service_with_neither_a_key_nor_a_nonce_source_is_refused():
     with pytest.raises(ValueError):
         ProjectPromptService(FirestoreProjectStore(EvalDb(), "eval_projects"), InMemoryWorkspaceStore())
+
+
+async def test_the_context_carries_the_records_title_and_description_and_a_change_shows_at_the_next_load(world):
+    await world.store.set_names("u1", SLUG, "Garden shed", [], expected_title=None, expected_aliases=[],
+                                description="A dry garden shed, standing and locking by June.",
+                                expected_description=None)
+    first = await world.service.load("u1", SLUG)          # the rebuilt branch
+    assert (first.title, first.description) == ("Garden shed", "A dry garden shed, standing and locking by June.")
+    await world.store.set_names("u1", SLUG, "Garden shed", [], expected_title="Garden shed", expected_aliases=[],
+                                description="A dry garden shed.",
+                                expected_description="A dry garden shed, standing and locking by June.")
+    second = await world.service.load("u1", SLUG)          # the cached-block branch, same generation
+    assert second.block is first.block and second.stamp == first.stamp
+    assert second.description == "A dry garden shed."
+
+
+async def test_a_project_without_names_has_none(world):
+    ctx = await world.service.load("u1", SLUG)
+    assert (ctx.title, ctx.description) == (None, None)
+
+
+async def test_the_mode_in_force_is_read_fresh_while_the_block_and_stamp_stay_held(world):
+    from datetime import datetime, timezone
+    from src.domain.project import project_record_id
+    from src.domain.project_mode import ProjectModeEntry
+    ref = world.store._db.collection("eval_projects").document(project_record_id("u1", SLUG))
+    await ref.update({"template": "goal"})
+    first = await world.service.load("u1", SLUG)
+    assert first.mode is None and "mode:" not in first.block
+    entry = ProjectModeEntry(mode="goal-shaping", since=datetime(2026, 12, 5, tzinfo=timezone.utc), generation=0)
+    await ref.update({"modes": [entry.model_dump()]})
+    second = await world.service.load("u1", SLUG)
+    assert second.mode == "goal-shaping"
+    assert second.block is first.block and second.stamp == first.stamp
+
+
+async def test_a_child_opened_mid_generation_shows_in_the_context_but_the_block_is_held_until_the_next_generation(world):
+    from datetime import datetime, timezone
+    from src.domain.project import project_record_id
+    from src.domain.project_mode import ProjectModeEntry
+    from src.domain.subproject import Subproject
+    ref = world.store._db.collection("eval_projects").document(project_record_id("u1", SLUG))
+    await ref.update({"template": "goal"})
+    first = await world.service.load("u1", SLUG)
+    assert first.subprojects == () and "subprojects" not in first.block
+    at = datetime(2026, 12, 7, tzinfo=timezone.utc)
+    shed = Subproject(id="S1", title="Garden shed", description="A dry garden shed", template="goal",
+                      modes=[ProjectModeEntry(mode="goal-dispatcher", since=at, generation=0)], created_at=at,
+                      generation=0, proposal="K7")
+    await ref.update({"subprojects": [shed.model_dump()]})
+    second = await world.service.load("u1", SLUG)
+    assert [c.id for c in second.subprojects] == ["S1"]
+    assert second.block is first.block and second.stamp == first.stamp
+    await _cut(world, fold_id="f2", generation=0)
+    third = await world.service.load("u1", SLUG)
+    assert "S1 · Garden shed · goal, dispatcher · A dry garden shed" in third.block

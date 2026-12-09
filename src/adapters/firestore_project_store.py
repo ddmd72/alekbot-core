@@ -12,7 +12,8 @@ Layout under the collection `{prefix}projects`:
   its `run_inputs` and `note_paths`, and `path_docs`: the paths that have a record), `folds/pending/paths/
   {sha256(path)[:32]}` (one small record per path the fold wrote or skipped), `folds/blocked` (the "cannot fold"
   notices claimed for one generation: `generation`, `kinds`), `frames/last_owner` (the request frame of the last owner
-  turn), `frames/prefix` (the generation's prefix frame, with its `prefix_key`: first writer of a key wins), `usage/summary` (what the project cost, `ProjectSpendRecorder`: `total_usd`, `by_kind.<kind>` and
+  turn), `frames/prefix` (the generation's prefix frame, with its `prefix_key`: first writer of a key wins), `state/snapshot_<id>` (one child's snapshot of the generation, with its `generation`, chunked like the parent's; written
+by the cut), `usage/summary` (what the project cost, `ProjectSpendRecorder`: `total_usd`, `by_kind.<kind>` and
   `by_day.<YYYY-MM-DD>.total` / `.<kind>`, in USD; days are never trimmed, so the first one is when counting began).
 
 A text is inline in `payload` when it fits in `chunk_bytes` (UTF-8), else split into `<doc>/chunks/{version}.{n}`
@@ -38,6 +39,8 @@ from google.api_core.exceptions import NotFound
 from google.cloud.firestore import FieldFilter
 
 from ..domain.exceptions import ProjectContentTooLarge, ProjectSessionOvertaken
+from ..domain.moment_vocabulary import MODES
+from ..domain.project_mode import ProjectModeEntry
 from ..domain.project import (
     MAX_CUT_BYTES,
     AttachedModule,
@@ -45,6 +48,7 @@ from ..domain.project import (
     ModuleAttach,
     ModuleDetach,
     FoldPathRecord,
+    ModeChange,
     NamesChange,
     PendingFold,
     Project,
@@ -59,10 +63,12 @@ from ..domain.project import (
     SessionCut,
     SnapshotReplace,
     TurnKind,
+    children_digest,
     prefix_key,
     project_record_id,
 )
 from ..domain.project_spend import DaySpend, ProjectBillingTag, ProjectSpendKind
+from ..domain.subproject import StructureChange, StructureOutcome
 from ..domain.system_fingerprint import WORDS
 from ..ports.project_spend_recorder import ProjectSpendRecorder
 from ..ports.project_store_port import ProjectStorePort
@@ -74,6 +80,7 @@ _TURNS = "turns"
 _TURN_IDS = "turn_ids"
 _CHUNKS = "chunks"
 _TURN_CONTENT = ("text", "text_parts", "tool_activity", "answer", "prompt_text", "sent_text")
+_NATIVE = "native"                    # an owner turn's native items, in the content beside the texts (may be absent)
 _FRAME_META = ("owner_seq", "saved_at")
 _PREFIX_KEY = "prefix_key"
 _FOLD_META = ("fold_id", "generation", "active_from_seq", "kept_seqs", "stored_at", "closing")
@@ -134,7 +141,7 @@ def _state(snap: Any) -> ProjectSessionState:
 
 
 def _turn_meta(turn: ProjectTurn) -> Dict[str, Any]:
-    meta = turn.model_dump(exclude=set(_TURN_CONTENT))
+    meta = turn.model_dump(exclude={*_TURN_CONTENT, _NATIVE})
     meta["kind"] = turn.kind.value
     return meta
 
@@ -161,6 +168,10 @@ class FirestoreProjectStore(ProjectStorePort, ProjectSpendRecorder):
     @staticmethod
     def _snapshot_ref(record: Any) -> Any:
         return record.collection("state").document("snapshot")
+
+    @staticmethod
+    def _child_snapshot_ref(record: Any, sid: str) -> Any:
+        return record.collection("state").document(f"snapshot_{sid}")
 
     @staticmethod
     def _fold_ref(record: Any) -> Any:
@@ -412,6 +423,78 @@ class FirestoreProjectStore(ProjectStorePort, ProjectSpendRecorder):
         logger.info("[ProjectStore] %s names: %s", project_record_id(user_id, slug), outcome.value)
         return outcome
 
+    async def append_mode(self, user_id: str, slug: str, entry: ProjectModeEntry, *,
+                          expected_current: Optional[str]) -> ModeChange:
+        ref = self._ref(user_id, slug)
+
+        @firestore.async_transactional
+        async def _append(transaction: Any) -> ModeChange:
+            snap = await self._read_record(ref, transaction)
+            if not snap.exists:
+                return ModeChange.NO_PROJECT
+            data = snap.to_dict()
+            if data.get("archived"):
+                return ModeChange.ARCHIVED
+            if MODES[entry.mode].type.value != data.get("template"):
+                return ModeChange.WRONG_TYPE
+            stored = list(data.get("modes") or [])
+            if (stored[-1]["mode"] if stored else None) != expected_current:
+                return ModeChange.CHANGED
+            transaction.update(ref, {"modes": [*stored, entry.model_dump(mode="python")]})
+            return ModeChange.SET
+
+        outcome: ModeChange = await _append(self._db.transaction())
+        logger.info("[ProjectStore] %s mode %s: %s", project_record_id(user_id, slug), entry.mode, outcome.value)
+        return outcome
+
+    async def change_structure(self, user_id: str, slug: str, change: StructureChange) -> StructureOutcome:
+        ref = self._ref(user_id, slug)
+        record_id = project_record_id(user_id, slug)
+        who = change.proposal or "command"
+
+        @firestore.async_transactional
+        async def _change(transaction: Any) -> StructureOutcome:
+            snap = await self._read_record(ref, transaction)
+            if not snap.exists:
+                return StructureOutcome.NO_PROJECT
+            data = snap.to_dict()
+            if data.get("archived"):
+                return StructureOutcome.ARCHIVED
+            project = Project(**data)
+            if change.proposal is not None and any(e.proposal == change.proposal for e in project.structure):
+                return StructureOutcome.ALREADY
+            if change.expected_digest is not None and change.expected_digest != children_digest(project):
+                return StructureOutcome.CHANGED
+            for sid, expected in change.expected_modes.items():
+                child = project.subproject(sid)
+                if child is None or child.mode != expected:
+                    return StructureOutcome.CHANGED
+            try:
+                children = [child.model_dump() for child in project.subprojects]
+                by_id = {child["id"]: child for child in children}
+                children.extend(child.model_dump() for child in change.opens)
+                by_id.update({child["id"]: child for child in children})
+                for sid, close in change.closes.items():
+                    by_id[sid]["closed"] = close.model_dump()
+                for sid, entry in change.modes.items():
+                    by_id[sid]["modes"] = [*by_id[sid]["modes"], entry.model_dump()]
+                for sid, (title, aliases, description) in change.names.items():
+                    by_id[sid].update(title=title, aliases=list(aliases), description=description)
+                events = [*(event.model_dump() for event in project.structure),
+                          *(event.model_dump() for event in change.events)]
+                rebuilt = Project(**{**data, "subprojects": children, "structure": events})
+            except (ValueError, KeyError) as exc:
+                logger.warning("[ProjectStore] %s structure %s: refused: %s", record_id, who, exc)
+                return StructureOutcome.REFUSED
+            transaction.update(ref, {"subprojects": [c.model_dump(mode="python") for c in rebuilt.subprojects],
+                                     "structure": [{**e.model_dump(mode="python"), "kind": e.kind.value}
+                                                   for e in rebuilt.structure]})
+            return StructureOutcome.APPLIED
+
+        outcome: StructureOutcome = await _change(self._db.transaction())
+        logger.info("[ProjectStore] %s structure %s: %s", record_id, who, outcome.value)
+        return outcome
+
     async def set_execution(self, user_id: str, slug: str, setting: ProjectExecutionSetting, *,
                             announce: bool = False) -> bool:
         changes: Dict[str, Any] = {"execution": _execution_doc(setting), "pending_execution": None}
@@ -484,7 +567,14 @@ class FirestoreProjectStore(ProjectStorePort, ProjectSpendRecorder):
                           turn_id: str) -> Optional[ProjectTurn]:
         if not turn_id or not turn_id.strip():
             raise ValueError("a project turn needs the caller's turn id (an empty id would merge every later append)")
-        content = json.dumps({k: getattr(draft, k) for k in _TURN_CONTENT}, ensure_ascii=False)
+        content = self._turn_content(draft)
+        if draft.native is not None and len(content.encode("utf-8")) > MAX_CONTENT_BYTES:
+            # The native items are a cache optimisation, never a reason to refuse the turn: it is stored as text, and the
+            # history replays it as text (NATIVE_TURN_HISTORY_RFC §4.2).
+            logger.warning("[ProjectStore] turn %s: %d bytes with its native items, over %d; stored as text only",
+                           _digest(turn_id)[:8], len(content.encode("utf-8")), MAX_CONTENT_BYTES)
+            draft = draft.model_copy(update={"native": None})
+            content = self._turn_content(draft)
         _check_size("turn", content)
         ref = self._ref(user_id, slug)
         marker = ref.collection(_TURN_IDS).document(_digest(turn_id))
@@ -524,6 +614,14 @@ class FirestoreProjectStore(ProjectStorePort, ProjectSpendRecorder):
         if turn is None:
             logger.error("[ProjectStore] append to missing project %s refused", project_record_id(user_id, slug))
         return turn
+
+    @staticmethod
+    def _turn_content(draft: ProjectTurnDraft) -> str:
+        """The turn's content document: its texts, and its native items when it keeps them."""
+        fields: Dict[str, Any] = {k: getattr(draft, k) for k in _TURN_CONTENT}
+        if draft.native is not None:
+            fields[_NATIVE] = draft.native.model_dump(mode="json")
+        return json.dumps(fields, ensure_ascii=False)
 
     async def load_turns(self, user_id: str, slug: str, seqs: Sequence[int]) -> List[ProjectTurn]:
         if not seqs:
@@ -565,7 +663,12 @@ class FirestoreProjectStore(ProjectStorePort, ProjectSpendRecorder):
             logger.error("[ProjectStore] %s: every session read was overtaken by a fold", ref.id)
             raise ProjectSessionOvertaken(f"project session {ref.id} kept changing while it was read")
         text = snapshot[1] if snapshot is not None else ""
-        return ProjectSession(project=project, turns=turns, state_snapshot=text or "")
+        children: Dict[str, str] = {}
+        for child in project.subprojects:
+            read = await self._read_text(self._child_snapshot_ref(ref, child.id))
+            if read is not None and read[1] is not None and read[0].get("generation") == project.session.generation:
+                children[child.id] = read[1]
+        return ProjectSession(project=project, turns=turns, state_snapshot=text or "", subproject_snapshots=children)
 
     async def get_state_snapshot(self, user_id: str, slug: str) -> Optional[str]:
         read = await self._read_text(self._snapshot_ref(self._ref(user_id, slug)))
@@ -636,7 +739,11 @@ class FirestoreProjectStore(ProjectStorePort, ProjectSpendRecorder):
     # ------------------------------------------------------------------------------------------------ fold
 
     async def save_pending_fold(self, user_id: str, slug: str, fold: PendingFold) -> Optional[PendingFold]:
-        content = json.dumps({"output": fold.output, "log_lines": list(fold.log_lines)}, ensure_ascii=False)
+        content = json.dumps({"output": fold.output, "log_lines": list(fold.log_lines),
+                              "awaiting_answers_shown": list(fold.awaiting_answers_shown),
+                              "modes_through": fold.modes_through,
+                              "structure_through": fold.structure_through,
+                              "subprojects_folded": dict(fold.subprojects_folded)}, ensure_ascii=False)
         _check_size("fold output", content)
         ref = self._ref(user_id, slug)
         fold_ref = self._fold_ref(ref)
@@ -695,6 +802,10 @@ class FirestoreProjectStore(ProjectStorePort, ProjectSpendRecorder):
                     paths[record["path"]] = _path_record(record)
         return PendingFold(**{k: data[k] for k in _FOLD_META if k in data}, output=body["output"],
                            log_lines=list(body.get("log_lines") or []),
+                           awaiting_answers_shown=list(body.get("awaiting_answers_shown") or []),
+                           modes_through=body.get("modes_through"),
+                           structure_through=body.get("structure_through"),
+                           subprojects_folded=dict(body.get("subprojects_folded") or {}),
                            run_inputs={i["path"]: int(i["generation"]) for i in data.get("run_inputs") or []},
                            note_paths=list(data.get("note_paths") or []), paths=paths)
 
@@ -842,13 +953,21 @@ class FirestoreProjectStore(ProjectStorePort, ProjectSpendRecorder):
         return texts
 
     async def commit_cut(self, user_id: str, slug: str, cut: SessionCut) -> bool:
-        _check_size("state snapshot and registry baseline", cut.state_snapshot, *cut.registry_baseline.values())
+        child_snapshots = cut.subproject_snapshots
+        _check_size("state snapshot and registry baseline", cut.state_snapshot, *cut.registry_baseline.values(),
+                    *(child_snapshots or {}).values())
         ref = self._ref(user_id, slug)
         fold_ref, snapshot_ref = self._fold_ref(ref), self._snapshot_ref(ref)
 
         @firestore.async_transactional
         async def _commit(transaction: Any) -> bool:
             snap = await self._read_record(ref, transaction)
+            child_ids = [c["id"] for c in (snap.to_dict() or {}).get("subprojects") or []] if snap.exists else []
+            for sid in (child_snapshots or {}):
+                if sid not in child_ids:
+                    child_ids.append(sid)
+            old_children = {sid: await self._child_snapshot_ref(ref, sid).get(transaction=transaction)
+                            for sid in child_ids}
             fold = await fold_ref.get(transaction=transaction)
             snapshot = await snapshot_ref.get(transaction=transaction)
             old_manifest = list((snapshot.to_dict() or {}).get("baseline") or []) if snapshot.exists else []
@@ -877,8 +996,20 @@ class FirestoreProjectStore(ProjectStorePort, ProjectSpendRecorder):
                 "session.kept_seqs": sorted(set(cut.kept_seqs)),
                 # Written by every cut, "" included, so a note never outlives the generation it was written for.
                 "session.thread": cut.thread,
+                "session.folded_at": cut.folded_at,
                 "pending_fold_id": None,
             }
+            if cut.modes_logged is not None:
+                record["session.modes_logged"] = cut.modes_logged
+            if cut.structure_logged is not None:
+                record["session.structure_logged"] = cut.structure_logged
+            if cut.closed_folded:
+                folded = set(cut.closed_folded)
+                children = list(snap.to_dict().get("subprojects") or [])
+                for child in children:
+                    if child["id"] in folded and child.get("closed"):
+                        child["closed"] = {**child["closed"], "folded": True}
+                record["subprojects"] = children
             switch = snap.to_dict().get("pending_execution")
             if switch:          # a fresh model switch waited for this fold: the next generation runs on it
                 record.update({"execution": _execution_doc(ProjectExecutionSetting(**switch)),
@@ -903,6 +1034,16 @@ class FirestoreProjectStore(ProjectStorePort, ProjectSpendRecorder):
                 if path not in cut.registry_baseline and old.exists:
                     self._delete_chunks(transaction, self._baseline_ref(ref, path), old.to_dict())
                     transaction.delete(self._baseline_ref(ref, path))
+            if child_snapshots is not None:
+                for sid, old_doc in old_children.items():
+                    old_data = old_doc.to_dict() if old_doc.exists else None
+                    child_ref = self._child_snapshot_ref(ref, sid)
+                    if sid in child_snapshots:
+                        self._put_text(transaction, child_ref, {"generation": generation}, child_snapshots[sid],
+                                       str(generation), old=old_data)
+                    elif old_data is not None:
+                        self._delete_chunks(transaction, child_ref, old_data)
+                        transaction.delete(child_ref)
             return True
 
         committed: bool = await _commit(self._db.transaction())

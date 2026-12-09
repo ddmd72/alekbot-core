@@ -19,7 +19,9 @@ from __future__ import annotations
 
 from typing import List, Mapping, Optional
 
+from .moment_vocabulary import MODES
 from .project_composition import ModuleSpec, ParamValue
+from .project_mode import modes_of
 from .project_packages import ProjectPackages, TypePackage
 from .project_template import ProjectType
 
@@ -70,6 +72,25 @@ def section_text(text: str, heading: str) -> Optional[str]:
     return "\n".join(body).strip("\n")
 
 
+# Why a type's modes are listed and what a mode does, then the tests that choose one, one text per type that has modes
+# (a type of `MODE_DIMENSION.groups` without its text fails at render, so a new type with modes gets its tests here).
+_MODES_EXPLAINED = (
+    "A mode says how the work of a project of this type is run now; the model that leads the project is pointed to "
+    "the playbook entries written for the mode in force, so a project of this type is created with one, and a later "
+    "change is proposed on its own when the work shows it.")
+_MODE_TESTS: Mapping[str, str] = {
+    "goal": (
+        "Choose by two tests read against the owner's words. Is the result clear: can it be stated as something he "
+        "could check without you, and do the people with a say agree on it? Is a way to it known? A test the "
+        "words leave open counts as not passed, so a goal whose result cannot yet be written as something to check "
+        "starts in goal-shaping, or in goal-mapping when the way is unknown too."),
+    "area": (
+        "Choose by one test read against the owner's words: does he keep a standard here, concrete enough to check "
+        "(area-standard), or does he follow a topic with no standard to keep (area-topic)? When his words leave it "
+        "open, area-topic: a standard is proposed later as a move to standard mode."),
+}
+
+
 def _type_lines(name: str, package: TypePackage) -> List[str]:
     pack = package.pack
     purpose = package_purpose(package.skill_text) or "no purpose stated"
@@ -92,6 +113,10 @@ def _type_lines(name: str, package: TypePackage) -> List[str]:
         kinds = ", ".join(f"{kind}: {prefix}" for kind, prefix in sorted(suggested.items()))
         lines.append(f"  When the work needs a catalogue of one of these kinds, give the catalogue module that kind; its "
                      f"ids then take the fixed prefix: {kinds}.")
+    own = modes_of(name)
+    if own:
+        lines.append(f"  {_MODES_EXPLAINED} {_MODE_TESTS[name]} Its modes:")
+        lines.extend(f"  mode {value}: {MODES[value].meaning}" for value in own)
     return lines
 
 

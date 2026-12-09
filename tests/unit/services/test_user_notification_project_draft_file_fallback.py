@@ -121,3 +121,14 @@ async def test_a_long_text_is_split_across_messages_in_order_never_cut():
     assert len(body) >= 3 and all(len(chunk) <= SLACK_CHUNK_SIZE for chunk in body)
     assert "".join(body).replace("\n", "") == text.replace("\n", "")
     assert sent[-1] == "`$project save ab12`"
+
+
+async def test_the_draft_file_is_uploaded_in_the_thread_the_draft_was_posted_in():
+    class ThreadChannel(Channel):
+        async def send_file(self, content: bytes, filename: str, title: str, thread_id=None) -> None:
+            self.posts.append(("file-thread", thread_id))
+
+    channel = ThreadChannel()
+    await post_project_draft_to(channel, _data("Purpose: plan the garden.\n"), _strings, None,
+                                thread_id="1729760000.000100")
+    assert ("file-thread", "1729760000.000100") in channel.posts

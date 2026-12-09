@@ -32,14 +32,17 @@ from ...domain.external_task_entry import TaskEntry, task_entry
 from ...domain.messaging import SmartResponse
 from ...domain.notify_result import EMPTY_ANSWER_ERROR, TURN_CAP_ERROR, is_empty_turn
 from ...domain.exceptions import TranscriptLockedError
-from ...domain.llm import USER_TURN_SYSTEM_ANCHOR, CacheLifetime
+from ...domain.llm import USER_TURN_SYSTEM_ANCHOR, CacheLifetime, NativeItems
 from ...domain.turn_clock import CURRENT_TURN_CLOCK, RUNNING_JOBS_HEADER
 from ...domain.turn_event import TurnEvent
 from ...domain.untrusted_text import EXTERNAL_REMINDER, wrap_untrusted
 from ...domain.native_format import NATIVE_FORMATS_KEY, to_plain
 from ...domain.memory_fact import PROPOSE_MEMORY_FACTS_TOOL
-from ...domain.workspace import WORKSPACE_TOOL, WorkspaceReferences
-from ...infrastructure.workspace_tools import build_workspace_tool_declaration, make_workspace_handler
+from ...domain.workspace import WORKSPACE_TOOL, WorkspaceCall, WorkspaceReferences
+from ...domain.local_time import local_date
+from ...domain.project_catalogue_texts import CATALOGUE_TOOL, LEARNING_TOOL
+from ...infrastructure.workspace_tools import WorkspaceSession, build_workspace_tool_declaration, make_workspace_handler
+from ...infrastructure.project_catalogue_tools import make_record_handler, record_tool_declarations
 from ...domain.skill import DRAFT_SKILL_TOOL, USE_SKILL_TOOL, Skill, render_catalog, visible_skill_names
 from ...ports.long_turn_registry import LongTurnRegistry
 from ...infrastructure.long_turn_tools import (
@@ -77,9 +80,10 @@ from ...domain.project_proposal import ProjectPlace, ProjectPlaceKind
 from ...domain.project_prompt import project_turn_note_header
 from ...domain.playbook import PlaybookTrace, with_guidance_sentence
 from ...domain.project_turn_keys import (
-    HISTORY_MARK_METADATA_KEY, HISTORY_NEXT_SEQ_KEY, LAST_PROMPT_TOKENS_METADATA_KEY, PROJECT_EXECUTION_KEY,
-    REQUEST_FRAME_METADATA_KEY, USER_MESSAGE_AT_METADATA_KEY, TOOL_ACTIVITY_METADATA_KEY,
+    HISTORY_MARK_METADATA_KEY, HISTORY_NEXT_SEQ_KEY, LAST_PROMPT_TOKENS_METADATA_KEY, NATIVE_ITEMS_METADATA_KEY,
+    PROJECT_EXECUTION_KEY, REQUEST_FRAME_METADATA_KEY, USER_MESSAGE_AT_METADATA_KEY, TOOL_ACTIVITY_METADATA_KEY,
 )
+from ...domain.system_fingerprint import wrap_system
 from ...domain.tool_history import sanitize_tool_history
 from ...domain.project_tool_activity import render_tool_activity
 from ...infrastructure.turn_key import TurnKeySource, draw_turn_key
@@ -103,12 +107,16 @@ from ...infrastructure.project_text_tools import (
     make_propose_project_text_handler,
 )
 from ...domain.project_draft import DraftOrigin
+from ...domain.project_awaiting_answers import AskEntry, entry_line
+from ...domain.project_awaiting_answers_texts import AWAITING_ANSWERS_TOOL, awaiting_answers_part_text
+from ...infrastructure.project_awaiting_answers_tools import build_awaiting_answers_declaration, make_awaiting_answers_handler
 
 if TYPE_CHECKING:
     from ...services.history_summary_service import HistorySummaryService
     from ...services.project_prefix_service import ProjectPrefix
     from ...services.project_prompt_service import ProjectPromptService
     from ...services.project_text_service import ProjectTextService
+    from ...services.project_awaiting_answers_service import ProjectAwaitingAnswersService
     from ...services.project_management_service import ProjectManagementService
     from ...services.memory_fact_service import MemoryFactService
     from ...services.skill_service import SkillService
@@ -158,6 +166,8 @@ class _EffectiveExecution:
     thinking_effort: Optional[str]
     # The override's cache lifetime (a project execution: LONG); a provider rotation rebuilds the context with it.
     cache_lifetime: CacheLifetime = CacheLifetime.STANDARD
+    # A run rebuilt on another provider after a rotation: its turn stores no native items (NATIVE_TURN_HISTORY_RFC §4.2).
+    rotated: bool = False
 
 
 class SmartResponseAgent(BaseAgent):
@@ -331,8 +341,11 @@ class SmartResponseAgent(BaseAgent):
         project_texts: Optional["ProjectTextService"] = None,
         project_management: Optional["ProjectManagementService"] = None,
         playbook_pilot: Optional["PlaybookPilot"] = None,
+        project_awaiting_answers: Optional["ProjectAwaitingAnswersService"] = None,
     ):
         super().__init__(config)
+        # The project's awaiting-answers list (the `awaiting_answers` tool and the run's "What you asked and are waiting on" part).
+        self._project_awaiting_answers = project_awaiting_answers
         self.execution_context = execution_context
         self.llm = execution_context.provider
         self._set_execution_context(execution_context)
@@ -447,6 +460,7 @@ class SmartResponseAgent(BaseAgent):
                     thinking_effort=eff.thinking_effort,
                     cache_lifetime=eff.cache_lifetime,
                     apply_model_pin=not message.context.get(PROJECT_EXECUTION_KEY),
+                    project=bool(message.context.get(PROJECT_EXECUTION_KEY)),
                 )
                 if override is None:
                     logger.warning(
@@ -478,6 +492,7 @@ class SmartResponseAgent(BaseAgent):
                     ctx=override.execution_context,
                     thinking_effort=override.thinking_effort,
                     cache_lifetime=override.cache_lifetime,
+                    rotated=True,
                 )
 
     def _resolve_effective(self, message: AgentMessage) -> _EffectiveExecution:
@@ -549,11 +564,12 @@ class SmartResponseAgent(BaseAgent):
 
     def _project_override(self, setting: ProjectExecutionSetting) -> ExecutionOverride:
         """The project's execution setting as a pinned override with the long cache lifetime (PROJECT_CHANNELS_RFC
-        §5.4): its provider, tier and thinking effort apply to every turn, whatever complexity Router reports."""
+        §5.4): its provider, tier and thinking effort apply to every turn, whatever complexity Router reports; the tier
+        is lifted to the provider's project tier floor (`AgentContextBuilder._build`)."""
         ctx = self.resolver.context_builder.resolve_for_task(
             "smart", self.user_config,
             ComplexitySettings(tier=setting.tier, provider_override=setting.provider),
-            cache_lifetime=CacheLifetime.LONG, apply_model_pin=False,
+            cache_lifetime=CacheLifetime.LONG, apply_model_pin=False, project=True,
         )
         return ExecutionOverride.for_context(ctx, setting.thinking_effort, pinned=True)
 
@@ -625,10 +641,11 @@ class SmartResponseAgent(BaseAgent):
                 # The project pilot's turn: its code events and their pointers (U8); the owner's turn also selects.
                 pilot_trace = await pilot.begin(
                     user_id=prompt_user_id or "", slug=project.slug, project_type=project.project_type,
-                    generation=project.generation,
+                    generation=project.generation, title=project.title, description=project.description, mode=project.mode,
+                    subprojects=project.subprojects,
                     run_origin=str(message.context.get("run_origin")
                                    or ("chat" if message.context.get("interactive_delivery") else "")),
-                    owner_turn=bool(message.context.get("interactive_delivery")))
+                    owner_turn=bool(message.context.get("interactive_delivery")), context=message.context)
 
             # Biographical and skills are two independent reads — fetch concurrently.
             # Each keeps its own failure handling: biographical warns and degrades to [],
@@ -655,11 +672,17 @@ class SmartResponseAgent(BaseAgent):
             pre_turn: List[Any] = [
                 _load_biographical(), self._load_skills(prompt_user_id, failed_out=failed_reads),
                 self._place_and_board(message, project is not None, prompt_user_id),
+                self._open_asks(prompt_user_id, project),
             ]
-            if pilot is not None and pilot_trace is not None and pilot_trace.owner_turn:
-                # The selectors run beside the other pre-turn reads (build plan D7).
-                pre_turn.append(pilot.select(pilot_trace, text, account_id=account_id))
-            cached_biographical, skills, (chat_place, open_projects), *_ = await asyncio.gather(*pre_turn)
+            if pilot is not None and pilot_trace is not None:
+                # The ranking of the run's start pieces (D18; none: no call) or, without it, the owner turn's selector,
+                # both beside the other pre-turn reads (build plan D7).
+                if pilot.ranked:
+                    pre_turn.append(pilot.rank_run_start(
+                        pilot_trace, self._live_message_text(message, text), message.context, account_id=account_id))
+                elif pilot_trace.owner_turn:
+                    pre_turn.append(pilot.select(pilot_trace, text, account_id=account_id))
+            cached_biographical, skills, (chat_place, open_projects), asks_open, *_ = await asyncio.gather(*pre_turn)
 
             biographical_facts = self.prompt_builder.merge_enriched_context_with_biographical(
                 enriched_context=enriched_context,
@@ -747,19 +770,25 @@ class SmartResponseAgent(BaseAgent):
 
             clean_history = self._sanitize_tool_history(conversation_history)
 
-            def end_last_user_message(text: str) -> None:
+            def end_last_user_message(text: str, third_party: bool = False) -> None:
                 # This turn's parts end the last user message, in memory only. In project mode they are marked
                 # turn-local and follow the owner's own words, which stay exactly as the next turn re-sends them from
-                # storage (§5.3): the adapters keep the own words as the cacheable prefix.
+                # storage (§5.3): the adapters keep the own words as the cacheable prefix. Outside text (the inbox, an
+                # email) is marked so: a model with a per-turn developer channel keeps it a user item
+                # (NATIVE_TURN_HISTORY_RFC §4.1).
                 last = clean_history[-1]
-                part = MessagePart(text=text, turn_local=project_mode)
+                part = MessagePart(text=text, turn_local=project_mode, third_party=third_party and project_mode)
                 clean_history[-1] = last.model_copy(update={"parts": [*last.parts, part]})
 
+            # Whether this turn sent the anchor: the stored frame records it (`RequestFrame.turn_anchor`), so the
+            # keep-alive and the fold send it exactly when the turn did.
+            turn_anchor = False
             if project_mode and clean_history and clean_history[-1].role == "user" and pilot_trace is None:
                 # The same anchor the main chat prepends, as this turn's first part after the owner's words. The
                 # project pilot sends none: its standing rules replace it (project_pm_concept.md, "What the pilot
                 # holds").
                 end_last_user_message(USER_TURN_SYSTEM_ANCHOR)
+                turn_anchor = True
 
             # The external task queue (EXTERNAL_TASK_QUEUE_RFC §5.3, E2, D11): offered as the task specialist's intent on
             # the owner's own chat turn, on the owner's request in a voice call (`ask_alek`, `send_to_chat`) or while one
@@ -821,6 +850,36 @@ class SmartResponseAgent(BaseAgent):
                                                             origin=DraftOrigin.MODEL),
                 ) if owner_present else owner_only_refusal(PROPOSE_PROJECT_TEXT_TOOL)
 
+            # The awaiting-answers list's record tool: declared on every run of the project (one tool list per generation, §5.3),
+            # whoever runs it; a run without the owner may record too (a reminder run that asks him something).
+            if project is not None and self._project_awaiting_answers is not None and prompt_user_id:
+                log, owner, slug = self._project_awaiting_answers, prompt_user_id, project.slug
+                tools.append(build_awaiting_answers_declaration())
+                local_tools = dict(local_tools or {})
+                local_tools[AWAITING_ANSWERS_TOOL] = make_awaiting_answers_handler(
+                    lambda args: log.record(owner, slug, args, self._user_timezone))
+
+            # The run's workspace session: the workspace tool and the project's record tools share its lock, so the
+            # calls of one response land in the order the model wrote them (a copy, then its catalogue record).
+            workspace_session = WorkspaceSession()
+            run_origin = self._run_origin(message) if self.workspace_service and prompt_user_id else ""
+
+            # The project's record tools (decision project_catalogue_tool.md): `catalogue` and `learning` write the
+            # registries code builds the lines of. Declared on every run of a project whose template has such a
+            # registry (one tool list per generation, §5.3), whoever runs it: provenance comes from the run's origin.
+            if project is not None and self.workspace_service and prompt_user_id and project.registries:
+                records, record_slug, zone = self.workspace_service, project.slug, self._user_timezone
+                record_call = WorkspaceCall(user_id=prompt_user_id, origin=run_origin,
+                                            fire_key=message.context.get("run_fire_key"))
+
+                async def write_record(name: str, args: Any) -> Any:
+                    return await records.catalogue_record(record_call, record_slug, name, args,
+                                                          local_date(time.time(), zone))
+                for declaration in record_tool_declarations(project.registries):
+                    tools.append(declaration)
+                    local_tools = dict(local_tools or {})
+                    local_tools[declaration["name"]] = make_record_handler(write_record, workspace_session)
+
             # Every path, interactive or not (D2, D5): background writes are labelled with their origin, not
             # forbidden. Outside `if skills:` — a skills-store failure must not take the workspace away (§7.1).
             if self.workspace_service and prompt_user_id:
@@ -829,13 +888,16 @@ class SmartResponseAgent(BaseAgent):
                 local_tools[WORKSPACE_TOOL] = make_workspace_handler(
                     self.workspace_service,
                     prompt_user_id,
-                    self._run_origin(message),
+                    run_origin,
                     message.context.get("run_fire_key"),
                     WorkspaceReferences(
                         skills=tuple((s.name, s.body) for s in skills),
                         notes=tuple(n for n in agent_notes if isinstance(n, dict)),
                     ),
                     playbook=pilot_trace is not None,
+                    playbook_tree=(pilot.served_playbook(pilot_trace)
+                                   if pilot is not None and pilot_trace is not None else None),
+                    session=workspace_session,
                 )
 
             note_pointers = pilot.note_pointer_block(pilot_trace) if pilot and pilot_trace is not None else ""
@@ -855,7 +917,27 @@ class SmartResponseAgent(BaseAgent):
                 inbox_shown = held_items[:SHOW_MAX]
                 if inbox_shown:
                     end_last_user_message(keyed_header(
-                        INBOX_HEADER, inbox_lines(inbox_shown, len(held_items) - len(inbox_shown), _nonce), turn_key))
+                        INBOX_HEADER, inbox_lines(inbox_shown, len(held_items) - len(inbox_shown), _nonce), turn_key),
+                        third_party=True)
+
+            # The awaiting-answers list's part, on every project run, even with nothing open: the title, the record-first sentence and
+            # the open entries. Turn-local, never stored; it sits after the turn note and the inbox, before the running
+            # jobs, and the placed playbook cards (their own turn-local part, added last) follow all of them.
+            # A failed read (None) says so and does not invite recording again. The instruction to record is kept only
+            # when the tool is declared in this run: a generation whose stored prefix predates the tool has none until
+            # its next fold, so the part is rendered with the instruction here and re-rendered below once the prefix is
+            # known (`render_asks`).
+            asks_slot: Optional[Tuple[int, int]] = None
+
+            def render_asks(can_record: bool) -> str:
+                return keyed_header(
+                    awaiting_answers_part_text(bool(asks_open), can_record=can_record, readable=asks_open is not None),
+                    [f"- {entry_line(e)}" for e in (asks_open or [])], turn_key)
+
+            if (project is not None and self._project_awaiting_answers is not None and clean_history
+                    and clean_history[-1].role == "user"):
+                end_last_user_message(render_asks(True))
+                asks_slot = (len(clean_history) - 1, len(clean_history[-1].parts) - 1)
 
             running = await self._load_running_jobs(prompt_user_id, message)
             if running:
@@ -871,7 +953,7 @@ class SmartResponseAgent(BaseAgent):
 
             if email_block and project_mode and clean_history and clean_history[-1].role == "user":
                 # The daily email review in a workroom: the emails are this run's input, after the own words (§5.3).
-                end_last_user_message(email_block)
+                end_last_user_message(email_block, third_party=True)
 
             clean_history = self._with_turn_event(
                 clean_history, message, turn_key, turn_local=project_mode,
@@ -893,34 +975,56 @@ class SmartResponseAgent(BaseAgent):
                                                            degraded=bool(failed_reads))
                 system_prompt, tools, response_schema = prefix.system_prompt, prefix.tool_list(), prefix.schema()
                 local_tools = self._prefix_local_tools(tools, local_tools, skills, clean_history)
+            # The record tools this request declares, its generation's prefix decides: the workspace refuses a text write
+            # to a registry one of them writes; a prefix that predates them leaves those writes to the workspace.
+            workspace_session.record_tools = frozenset(
+                {t.get("name") for t in tools} & {CATALOGUE_TOOL, LEARNING_TOOL})
 
-            request_history = clean_history
+            if asks_slot is not None and AWAITING_ANSWERS_TOOL not in {t.get("name") for t in tools}:
+                message_at, part_at = asks_slot
+                holder = clean_history[message_at]
+                parts = list(holder.parts)
+                parts[part_at] = parts[part_at].model_copy(update={"text": render_asks(False)})
+                clean_history[message_at] = holder.model_copy(update={"parts": parts})
+
             pilot_hooks: Dict[str, Any] = {}
             if pilot is not None and pilot_trace is not None and project is not None:
-                # The project pilot places the pointed entries' bodies after every turn-local part, as a synthetic
-                # workspace view (U4); the stored tool activity below starts at len(clean_history), so it keeps them.
+                # The pilot's pointed bodies ride this run as its last turn-local part, never stored (the stored tool
+                # activity below holds only real tool calls); a recurring moment is placed again in its run.
                 workspace_handler = (local_tools or {}).get(WORKSPACE_TOOL)
-                placement = await pilot.place(
-                    workspace_handler, prompt_user_id or "", project.slug, project.generation,
-                    [*pilot_trace.note_pointers, *pilot_trace.event_pointers], pilot_trace)
-                request_history = [*clean_history, *placement.messages]
+                pointed = [*pilot_trace.note_pointers, *pilot_trace.event_pointers]
+                if clean_history and clean_history[-1].role == "user":
+                    placement = await pilot.place(workspace_handler, pointed, pilot_trace)
+                    if placement.text:
+                        end_last_user_message(wrap_system(placement.text, turn_key))
+                elif pointed:
+                    # Like every other turn-local part, the body needs the user's message last. Nothing is placed (and
+                    # so nothing recorded as placed), so a later in-run placement of the same entry is not suppressed.
+                    logger.warning("[SmartResponseAgent] pilot bodies not attached: the history does not end with a "
+                                   "user message project=%s pointed=%d", project.slug, len(pointed))
                 trace, guided = pilot_trace, pilot
 
                 async def result_guidance(tc: Any, tr: Any) -> Any:
-                    return await guided.result_guidance(trace, workspace_handler, tc, tr)
+                    guidance, notes = await guided.result_guidance(trace, workspace_handler, tc, tr,
+                                                                   account_id=account_id)
+                    return guidance, [wrap_system(n, turn_key) for n in notes]
                 pilot_hooks["result_guidance"] = result_guidance
 
             engine = DelegationEngine(self.coordinator)
             base_request = LLMRequest(
                 model_name=eff.ctx.model_name,
                 system_instruction=system_prompt,
-                messages=request_history,
+                messages=clean_history,
                 tools=tools,
                 response_schema=response_schema,
                 thinking=eff.thinking_effort,
                 max_tokens=self.MAX_TOKENS,
                 turn_key=turn_key,
+                project_layout=project_mode,
             )
+            # Every response of this run, in order: the last one is the answer's call, and one served by a fallback
+            # means another model answered a call (no native record, NATIVE_TURN_HISTORY_RFC §4.2).
+            responses: List[LLMResponse] = []
 
             # Closure: every LLM call inside the engine routes through the
             # per-call provider in eff.ctx, with eff.ctx as the fallback ctx.
@@ -929,12 +1033,14 @@ class SmartResponseAgent(BaseAgent):
                 clock = CURRENT_TURN_CLOCK.get()
                 if clock is not None and req.timeout is None:
                     req = req.model_copy(update={"timeout": clock.call_timeout()})
-                return await self._call_llm(
+                response = await self._call_llm(
                     req,
                     turn,
                     llm_override=eff.ctx.provider,
                     fallback_ctx_override=eff.ctx,
                 )
+                responses.append(response)
+                return response
 
             engine_context = {
                 **message.context,
@@ -1017,6 +1123,9 @@ class SmartResponseAgent(BaseAgent):
                 # This turn's tool calls and results as text, for the project session's stored turn (§5.2).
                 this_turn = delegation_result.messages[len(clean_history):]
                 metadata["tool_activity"] = render_tool_activity(this_turn)
+                native = await self._native_items(eff, this_turn, responses)
+                if native is not None:
+                    metadata[NATIVE_ITEMS_METADATA_KEY] = native
                 # The prompt size of the turn's last model call, every input leg: the fold's ceiling (§5.5).
                 metadata[LAST_PROMPT_TOKENS_METADATA_KEY] = delegation_result.last_input_tokens
                 # The stamp of the live user message, for the stored owner turn (§5.3).
@@ -1035,9 +1144,10 @@ class SmartResponseAgent(BaseAgent):
                     item_ids=tuple(item.item_id for item in inbox_shown), generation=project.generation, note=note)
             if project:
                 # The request this turn sent, for the fold to resend (§5.5); the handler keeps it after an owner turn.
-                metadata[REQUEST_FRAME_METADATA_KEY] = (
-                    prefix.frame if prefix is not None
-                    else self._request_frame(base_request, eff, project.generation, block_stamp=project.stamp))
+                # The prefix is the generation's, the anchor this turn's own.
+                frame = (prefix.frame if prefix is not None
+                         else self._request_frame(base_request, eff, project.generation, block_stamp=project.stamp))
+                metadata[REQUEST_FRAME_METADATA_KEY] = frame.model_copy(update={"turn_anchor": turn_anchor})
             if history_summary:
                 metadata["response_summary"] = history_summary
             if summary_task:
@@ -1076,6 +1186,25 @@ class SmartResponseAgent(BaseAgent):
                 pilot.end(pilot_trace)   # a turn that did not commit reaches the trace sink uncommitted
 
     @staticmethod
+    async def _native_items(eff: _EffectiveExecution, this_turn: List[Message],
+                            responses: List[LLMResponse]) -> Optional[NativeItems]:
+        """This turn's native items for the stored owner turn (NATIVE_TURN_HISTORY_RFC §4.2), when one model served the
+        whole run: none after a rotation or a call a fallback answered. The adapter decides whether its model keeps
+        them (`LLMPort.native_items`); a failure to build them leaves the turn text, never fails it."""
+        if eff.rotated or not responses or any(r.served_by_fallback for r in responses):
+            return None
+        final = Message(role="model", parts=[MessagePart(text=responses[-1].text or "")],
+                        raw_content=responses[-1].raw_content)
+        try:
+            items = await eff.ctx.provider.native_items([*this_turn, final], eff.ctx.model_name)
+        except Exception:
+            logger.warning("[SmartResponseAgent] native items not built; the turn is stored as text", exc_info=True)
+            return None
+        if items is None:
+            return None
+        return NativeItems(provider=eff.ctx.provider_name or "", model=eff.ctx.model_name, items=items)
+
+    @staticmethod
     def _prefix_local_tools(tools: List[Dict[str, Any]], local_tools: Optional[Dict[str, Any]], skills: list,
                             history: List[Message]) -> Optional[Dict[str, Any]]:
         """This run's local handlers for the tools the generation's prefix declares (§5.3). The prefix may have been
@@ -1100,6 +1229,18 @@ class SmartResponseAgent(BaseAgent):
             return False
         chain = list(message.context.get(AgentCoordinator.CALL_CHAIN_KEY) or [])
         return chain == (list(VOICE_CALL_CHAIN) if entry is TaskEntry.VOICE else [])
+
+    @staticmethod
+    def _live_message_text(message: AgentMessage, text: str) -> str:
+        """The run's live current message: the payload text when there is one (the owner's turn), else the text of
+        the last current message part that has any (a background run's framed alert)."""
+        if text.strip():
+            return text
+        for part in reversed(message.context.get("current_message_parts") or []):
+            part_text = part.get("text") if isinstance(part, dict) else getattr(part, "text", None)
+            if isinstance(part_text, str) and part_text.strip():
+                return part_text
+        return ""
 
     @staticmethod
     def _with_turn_event(history: List[Message], message: AgentMessage, turn_key: str, *,
@@ -1220,6 +1361,17 @@ class SmartResponseAgent(BaseAgent):
         """The response schema: the project variant (its `response_summary` is a label) when the whole session is in
         view."""
         return cls._PROJECT_RESPONSE_SCHEMA if project_full else cls._RESPONSE_SCHEMA
+
+    async def _open_asks(self, user_id: Optional[str], project: Any) -> Optional[List[AskEntry]]:
+        """The project's open awaiting-answers entries; [] without a project or the service; None when the read fails."""
+        if project is None or self._project_awaiting_answers is None or not user_id:
+            return []
+        try:
+            return await self._project_awaiting_answers.list_open(user_id, project.slug)
+        except Exception as e:
+            logger.warning("[SmartResponseAgent] awaiting-answers list unreadable; part says so: %s: %s",
+                           type(e).__name__, e)
+            return None
 
     async def _load_running_jobs(self, user_id: Optional[str], message: AgentMessage) -> list:
         """The user's other long turns still running. A registry failure means none."""
@@ -1404,6 +1556,7 @@ def create_smart_response_agent(
     project_texts: Optional["ProjectTextService"] = None,
     project_management: Optional["ProjectManagementService"] = None,
     playbook_pilot: Optional["PlaybookPilot"] = None,
+    project_awaiting_answers: Optional["ProjectAwaitingAnswersService"] = None,
 ) -> SmartResponseAgent:
     """Factory function to create SmartResponseAgent."""
     agent_id = f"smart_response_agent_{user_id}" if user_id else "smart_response_agent"
@@ -1445,5 +1598,6 @@ def create_smart_response_agent(
         project_texts=project_texts,
         project_management=project_management,
         playbook_pilot=playbook_pilot,
+        project_awaiting_answers=project_awaiting_answers,
     )
 

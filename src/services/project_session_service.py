@@ -9,6 +9,7 @@ drawing function is injected
 from datetime import datetime, timezone
 from typing import Awaitable, Callable, Optional, Sequence
 
+from ..domain.llm import NativeItems
 from ..domain.project import (
     AttachedModule,
     Project,
@@ -23,6 +24,7 @@ from ..domain.project import (
     generation_history,
     parse_project_session_id,
 )
+from ..domain.project_mode import ProjectModeEntry
 from ..domain.project_tool_activity import build_turn_prompt_text
 from ..ports.project_inbox_port import ProjectInboxPort
 from ..ports.project_store_port import ProjectStorePort
@@ -56,15 +58,17 @@ class ProjectSessionService:
     async def create_project(self, user_id: str, slug: str, template: str, execution: ProjectExecutionSetting,
                              state_snapshot: str = "", modules: Sequence[AttachedModule] = (),
                              title: Optional[str] = None, aliases: Sequence[str] = (),
-                             description: Optional[str] = None) -> Project:
+                             description: Optional[str] = None,
+                             modes: Sequence[ProjectModeEntry] = ()) -> Project:
         """The user's project `slug`, created with a freshly drawn provenance key (generation 0's), the first
         generation's state snapshot, the attached `modules` (in attach order) and the owner's `title`, `aliases` and
-        `description` when it does not exist yet; an existing project is returned as stored (its key is never drawn again; the store
+        `description` and the `modes` history it starts with when it does not exist yet; an existing project is returned as stored (its key is never drawn again; the store
         draws the next generation's key at each cut)."""
         key = self._draw_key()
         project = Project(user_id=user_id, slug=slug, template=template, created_at=_now(), execution=execution,
                           provenance_key=key, session=ProjectSessionState(generation_key=key), modules=list(modules),
-                          title=title, aliases=list(aliases), description=description)
+                          title=title, aliases=list(aliases), description=description,
+                          modes=list(modes))
         if await self._store.create_project(project, state_snapshot):
             logger.info("[ProjectSession] created %s (template %s)", project.record_id, template)
             return project
@@ -114,9 +118,11 @@ class ProjectSessionService:
                                 tool_activity: str, answer: str, prompt_tokens: Optional[int],
                                 message_at: Optional[datetime] = None,
                                 text_parts: Sequence[str] = (),
-                                history_mark: Optional[int] = None) -> Optional[ProjectTurn]:
+                                history_mark: Optional[int] = None,
+                                native: Optional[NativeItems] = None) -> Optional[ProjectTurn]:
         """Store an owner turn once per `turn_id` (the chat turn's id). Its `prompt_text` is the tool activity
-        followed by the answer; `message_at` is the instant the turn's live user message was stamped with (None:
+        followed by the answer; `native` the turn's native items when its run kept them (NATIVE_TURN_HISTORY_RFC
+        §4.2: the store keeps the text alone when they do not fit); `message_at` is the instant the turn's live user message was stamped with (None:
         unknown, the history then stamps the message with the turn's `created_at`); `text_parts` are the own words as
         the live message's parts when there were several, `text` being them joined (`owner_words`); `history_mark` is
         the next seq its request's history was read at (`history_order` places the turn by it). A turn one store
@@ -125,7 +131,7 @@ class ProjectSessionService:
         return await self._append(user_id, slug, turn_id, ProjectTurnDraft(
             kind=TurnKind.OWNER, created_at=_now(), started_at=started_at, text=text, tool_activity=tool_activity,
             answer=answer, prompt_tokens=prompt_tokens, message_at=message_at, text_parts=list(text_parts),
-            history_mark=history_mark, prompt_text=build_turn_prompt_text(tool_activity, answer)))
+            history_mark=history_mark, prompt_text=build_turn_prompt_text(tool_activity, answer), native=native))
 
     async def append_unanswered_owner_turn(self, user_id: str, slug: str, *, turn_id: str, started_at: datetime,
                                            text: str, reason: str,

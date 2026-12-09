@@ -45,7 +45,7 @@ async def test_put_stores_every_field_and_a_repeated_id_returns_the_stored_item_
     assert await kit.inbox.put(first) == first
     stored = kit.docs()[first.item_id]
     assert stored["account_id"] == "acc-1" and stored["state"] == "new" and stored["purge_after"] is None
-    assert stored["addressee"] == {"kind": "project", "ref": SLUG}
+    assert stored["addressee"] == {"kind": "project", "ref": SLUG, "subproject": None}   # sent to no subproject
     assert stored["source"] == {"kind": "main_chat", "ref": "", "turn_id": "chat:turn-1"}
     assert stored["whose"] == "owner_words" and stored["file_ref"] == "workspace:notes/felt.md"
     assert stored["created_at"] == T0                       # an instant stays a timestamp

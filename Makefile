@@ -114,6 +114,12 @@ _EMAIL_CARD_ONLINE = $(or $(EMAIL_CARD_ONLINE_DEV),1)
 # (on). A deploy-only key, never the local PROJECT_PLAYBOOK_PILOT (CLAUDE.md, "Deploy-substitution trap").
 _PROJECT_PLAYBOOK_PILOT = $(or $(PROJECT_PLAYBOOK_PILOT_DEV),1)
 
+# The pilot's chain ranking (PROJECT_PLAYBOOK_RANKING): under the pilot, a run is ranked by the chain ranking
+# service instead of the selector. PROJECT_PLAYBOOK_RANKING_DEV=0 in .env turns it off across deploys (the main step's
+# --set-env-vars replaces every variable). Default 1 (on). A deploy-only key, never the local PROJECT_PLAYBOOK_RANKING
+# (CLAUDE.md, "Deploy-substitution trap").
+_PROJECT_PLAYBOOK_RANKING = $(or $(PROJECT_PLAYBOOK_RANKING_DEV),1)
+
 # Transcription of audio and video (USER_DRIVE_INDEXING_RFC §27.13). DRIVE_TRANSCRIBE_ENABLED_DEV is REQUIRED in .env and must be exactly on or off
 # (`make deploy` refuses otherwise, T-R34); the switch is on only for `on`; DRIVE_TRANSCRIBE_USD_CAP_DEV (a number, empty = the $20 monthly maximum) can only LOWER the cap. Both ride as
 # substitutions to the indexer (the cap to the main service too: the Cabinet shows it). Deploy-only keys, never the
@@ -136,7 +142,7 @@ K ?= 300
 .PHONY: help
 .PHONY: install install-dev clean auth
 .PHONY: test test-unit test-coverage test-integration test-cloud test-g2-offline lint format check
-.PHONY: deploy deploy-indexes
+.PHONY: deploy deploy-indexes env-backup env-restore
 .PHONY: start stop restart
 .PHONY: logs logs-tail logs-tail-clean logs-tail-full logs-perf fetch-logs
 .PHONY: logs-mode-clean logs-mode-full
@@ -404,6 +410,31 @@ ci: lint typecheck test-ci test-integration test-g2-offline ## PR job: lint + my
 # BUILD & DEPLOY
 # ============================================================================
 
+# Backup of the local .env in Secret Manager (docs/07_deployment/README.md, "Backup of the local .env").
+ENV_BACKUP_SECRET = LOCAL_ENV_BACKUP
+
+env-backup: ## Back up .env to Secret Manager (secret LOCAL_ENV_BACKUP) when it differs from the latest version
+	@if [ ! -f .env ]; then echo "❌ env backup: no .env here"; exit 1; fi
+	@if [ -z "$(PROJECT_ID)" ]; then echo "❌ env backup: GOOGLE_CLOUD_PROJECT is empty in .env"; exit 1; fi
+	@gcloud secrets describe $(ENV_BACKUP_SECRET) --project=$(PROJECT_ID) >/dev/null 2>&1 \
+		|| gcloud secrets create $(ENV_BACKUP_SECRET) --project=$(PROJECT_ID) --replication-policy=automatic >/dev/null \
+		|| { echo "❌ env backup: cannot create secret $(ENV_BACKUP_SECRET)"; exit 1; }
+	@local=$$(shasum -a 256 < .env | cut -d' ' -f1); \
+	remote=$$(gcloud secrets versions access latest --secret=$(ENV_BACKUP_SECRET) --project=$(PROJECT_ID) 2>/dev/null | shasum -a 256 | cut -d' ' -f1); \
+	if [ "$$local" = "$$remote" ]; then echo "env backup: unchanged"; else \
+		gcloud secrets versions add $(ENV_BACKUP_SECRET) --project=$(PROJECT_ID) --data-file=.env >/dev/null \
+		|| { echo "❌ env backup: could not add a version"; exit 1; }; \
+		n=$$(gcloud secrets versions list $(ENV_BACKUP_SECRET) --project=$(PROJECT_ID) --limit=1 --sort-by=~name --format='value(name)'); \
+		echo "env backup: new version $$n"; fi
+
+env-restore: ## New machine: PROJECT=<gcp project id> writes .env from the latest backup (FORCE=1 overwrites, old file kept as .env.bak)
+	@if [ -z "$(PROJECT)" ]; then echo "❌ usage: make env-restore PROJECT=<gcp project id> [FORCE=1]"; exit 1; fi
+	@if [ -e .env ] && [ "$(FORCE)" != "1" ]; then echo "❌ .env exists; run with FORCE=1 to overwrite it (the old file is copied to .env.bak)"; exit 1; fi
+	@if [ -e .env ]; then cp -p .env .env.bak && echo "old .env saved as .env.bak"; fi
+	@umask 077; gcloud secrets versions access latest --secret=$(ENV_BACKUP_SECRET) --project=$(PROJECT) > .env.restore.tmp \
+		|| { rm -f .env.restore.tmp; echo "❌ env restore: cannot read $(ENV_BACKUP_SECRET) (only project owners can)"; exit 1; }
+	@mv .env.restore.tmp .env && chmod 600 .env && echo "env restore: .env written"
+
 deploy: ## Build + deploy to Cloud Run (the single live environment)
 	@if [ -z "$(SERVICE_URL_DEV)" ]; then \
 		echo "❌ SERVICE_URL_DEV is empty: deploy from a checkout with the real .env (docs/07_deployment/README.md)"; \
@@ -429,9 +460,11 @@ deploy: ## Build + deploy to Cloud Run (the single live environment)
 	@echo "📝 Drive notes switch (both services): _DRIVE_NOTES_ENABLED=$(_DRIVE_NOTES_ENABLED)"
 	@echo "✉️  Email card online step: _EMAIL_CARD_ONLINE=$(_EMAIL_CARD_ONLINE)"
 	@echo "📋 Project playbook pilot: _PROJECT_PLAYBOOK_PILOT=$(_PROJECT_PLAYBOOK_PILOT)"
+	@echo "📋 Project playbook ranking: _PROJECT_PLAYBOOK_RANKING=$(_PROJECT_PLAYBOOK_RANKING)"
+	@$(MAKE) --no-print-directory env-backup
 	@echo "🚀 Build + deploy to Cloud Run ($(SERVICE_NAME))..."
 	gcloud builds submit --config=cloudbuild-dev.yaml \
-		--substitutions=_SERVICE_URL=$(SERVICE_URL_DEV),_OAUTH_REDIRECT_URI=$(SERVICE_URL_DEV)/auth/callback,_VOICE_RELAY_URL=$(_VOICE_RELAY_URL),_INDEXER_URL=$(_INDEXER_URL),_DRIVE_UPGRADE_PASS=$(_DRIVE_UPGRADE_PASS),_DRIVE_NOTES_ENABLED=$(_DRIVE_NOTES_ENABLED),_EMAIL_CARD_ONLINE=$(_EMAIL_CARD_ONLINE),_PROJECT_PLAYBOOK_PILOT=$(_PROJECT_PLAYBOOK_PILOT),_DRIVE_TRANSCRIBE_ENABLED=$(_DRIVE_TRANSCRIBE_ENABLED),_DRIVE_TRANSCRIBE_USD_CAP=$(_DRIVE_TRANSCRIBE_USD_CAP),_SANDBOX_RENDER_URL=$(_SANDBOX_RENDER_URL),_SANDBOX_RENDER_SA=$(_SANDBOX_RENDER_SA),_SANDBOX_RENDER_CALLERS=$(_SANDBOX_RENDER_CALLERS),_SANDBOX_LIGHT_SA=$(_SANDBOX_LIGHT_SA),_SANDBOX_LIGHT_URL=$(_SANDBOX_LIGHT_URL),_SANDBOX_LIGHT_CALLERS_MAIN=$(_SANDBOX_LIGHT_CALLERS_MAIN),_SANDBOX_LIGHT_CALLERS_INDEXER=$(_SANDBOX_LIGHT_CALLERS_INDEXER),_SANDBOX_VPC_NETWORK=$(_SANDBOX_VPC_NETWORK),_SANDBOX_VPC_SUBNET=$(_SANDBOX_VPC_SUBNET),_GCS_MEDIA_BUCKET=$(GCS_MEDIA_BUCKET_DEV),_VOICE_DEBUG_TRANSCRIPT_USERS='$(VOICE_DEBUG_TRANSCRIPT_USERS_DEV)' .
+		--substitutions=_SERVICE_URL=$(SERVICE_URL_DEV),_OAUTH_REDIRECT_URI=$(SERVICE_URL_DEV)/auth/callback,_VOICE_RELAY_URL=$(_VOICE_RELAY_URL),_INDEXER_URL=$(_INDEXER_URL),_DRIVE_UPGRADE_PASS=$(_DRIVE_UPGRADE_PASS),_DRIVE_NOTES_ENABLED=$(_DRIVE_NOTES_ENABLED),_EMAIL_CARD_ONLINE=$(_EMAIL_CARD_ONLINE),_PROJECT_PLAYBOOK_PILOT=$(_PROJECT_PLAYBOOK_PILOT),_PROJECT_PLAYBOOK_RANKING=$(_PROJECT_PLAYBOOK_RANKING),_DRIVE_TRANSCRIBE_ENABLED=$(_DRIVE_TRANSCRIBE_ENABLED),_DRIVE_TRANSCRIBE_USD_CAP=$(_DRIVE_TRANSCRIBE_USD_CAP),_SANDBOX_RENDER_URL=$(_SANDBOX_RENDER_URL),_SANDBOX_RENDER_SA=$(_SANDBOX_RENDER_SA),_SANDBOX_RENDER_CALLERS=$(_SANDBOX_RENDER_CALLERS),_SANDBOX_LIGHT_SA=$(_SANDBOX_LIGHT_SA),_SANDBOX_LIGHT_URL=$(_SANDBOX_LIGHT_URL),_SANDBOX_LIGHT_CALLERS_MAIN=$(_SANDBOX_LIGHT_CALLERS_MAIN),_SANDBOX_LIGHT_CALLERS_INDEXER=$(_SANDBOX_LIGHT_CALLERS_INDEXER),_SANDBOX_VPC_NETWORK=$(_SANDBOX_VPC_NETWORK),_SANDBOX_VPC_SUBNET=$(_SANDBOX_VPC_SUBNET),_GCS_MEDIA_BUCKET=$(GCS_MEDIA_BUCKET_DEV),_VOICE_DEBUG_TRANSCRIPT_USERS='$(VOICE_DEBUG_TRANSCRIPT_USERS_DEV)' .
 	@echo "✅ Deployment complete!"
 	$(PYTHON) scripts/infrastructure/check_env_drift.py --project=$(PROJECT_ID) --region=$(REGION)
 

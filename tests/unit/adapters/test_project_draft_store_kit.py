@@ -57,7 +57,7 @@ async def test_create_stores_every_field_and_a_seven_day_expiry(store):
     assert store.docs == {"u1:ab12": {
         "user_id": "u1", "slug": "garden-plan", "kind": "brief", "reason": "The owner set the purpose today.",
         "origin": "fold", "generation": 2, "fold_id": "fold-a", "title": "Garden plan",
-        "payload": {"text": "Purpose: ship the garden plan.", "base": "3f2a", "heading": "Brief"},
+        "payload": {"text": "Purpose: ship the garden plan.", "base": "3f2a", "heading": "Brief", "subproject": None},
         "created_at": NOW, "expires_at": NOW + timedelta(days=7)}}
     assert await store.repo.get_draft("u1", "ab12") == draft(title="Garden plan")
     assert await store.repo.create_draft("u1", "cd34", draft()) is True

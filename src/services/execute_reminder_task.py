@@ -11,7 +11,7 @@ from typing import TYPE_CHECKING, Any, Awaitable, Callable, Optional, Tuple
 from ..domain.config_resolution import EffectiveConfig, EffectiveFor
 from ..domain.notification_kind import NotificationKind
 from ..domain.notify_result import is_empty_answer, is_retryable_failure, is_turn_cap
-from ..domain.reminder_alert import build_reminder_alert, build_reminder_alert_summary
+from ..domain.reminder_alert import REMINDER_FRAMING_SUFFIX, build_reminder_alert, build_reminder_alert_summary
 from ..domain.ui_messages import UIMessage
 from ..domain.workspace import fire_key as workspace_fire_key
 from ..ports.agent_note_port import AgentNotePort
@@ -20,22 +20,6 @@ from ..utils.logger import logger
 
 if TYPE_CHECKING:
     from .user_notification_service import UserNotificationService
-
-
-# The reminder turn's framing, in place of `notify()`'s default (which says only "inform the user" and so leaves no way to
-# stay quiet). It first says what the reply is (a chat message), why silence can be right (a reminder may be conditional,
-# and the instruction is the only place that says so) and how a silent end looks to the system (an empty `full_response`
-# with no widget, table or file: `is_empty_turn`), then the rules. It names no language: the reply language is set by the
-# user's profile, not here.
-REMINDER_FRAMING_SUFFIX = (
-    " What you write in reply to this message is delivered to the user as a chat message. The reminder's instruction "
-    "(with the workspace file it points to) may make that message conditional. The user set the condition so they hear "
-    "from you only when it is met: a message saying it is not met is the very message they chose not to receive. So "
-    "when the condition is not met and nothing else from this turn needs the user now, end the turn with an empty "
-    "reply: an empty full_response, no widget, table or file, and no text outside the reply, because any text you "
-    "write is sent. Nothing then reaches the user, and that is the correct outcome, not a failure. In every other "
-    "case, tell the user, in your usual manner of communication."
-)
 
 
 class ExecuteReminderTask:

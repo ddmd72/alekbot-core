@@ -6,6 +6,7 @@ read tools return; and the board of open projects Smart reads in the owner's mai
 Public interface:
     GET_PROJECT_TOOL, LIST_PROJECTS_TOOL, PROPOSE_NEW_PROJECT_TOOL, PROPOSE_BIND_TOOL, PROPOSE_MODULE_ATTACH_TOOL,
     PROPOSE_MODULE_DETACH_TOOL, PROPOSE_MODEL_TOOL, PROPOSE_UNBIND_TOOL, PROPOSE_CLOSE_TOOL, PROPOSE_RENAME_TOOL,
+    PROPOSE_MODE_TOOL, PROPOSE_SUBPROJECT_TOOL, PROPOSE_RESTRUCTURE_TOOL, PROPOSE_CLOSE_SUBPROJECT_TOOL,
     SEND_TO_PROJECT_INBOX_TOOL, WITHDRAW_INBOX_ITEM_TOOL
     ANSWER_UNAVAILABLE_TURN, ANSWER_UNAVAILABLE_PLACE, ANSWER_UNAVAILABLE_SYSTEM, ANSWER_EMPTY, ANSWER_CUT,
     ANSWER_CUT_BEFORE_ANY_TOOL, ANSWER_RESULTS_HEAD, ANSWER_NOTE_HEAD, ERROR_FAILED
@@ -26,14 +27,17 @@ from __future__ import annotations
 
 from typing import Optional, Sequence, Tuple
 
+from .moment_vocabulary import MODES
 from .project import Project
 from .project_inbox import InboxDropReason, InboxItem, InboxSourceKind, InboxState, InboxWhose
 from .project_cost_table import render_ratio
 from .project_draft import ProjectDraft, ProjectDraftKind
 from .project_draft_receipt import render_model, render_module
 from .project_files import project_folder
+from .project_mode import modes_of
 from .project_names import model_name
 from .project_spend import ProjectSpend, ProjectSpendKind, format_usd
+from .subproject import StructureEvent, Subproject
 from .project_proposal import (
     ArchivePayload,
     BindPayload,
@@ -56,6 +60,10 @@ PROPOSE_MODEL_TOOL = "propose_model"
 PROPOSE_UNBIND_TOOL = "propose_unbind"
 PROPOSE_CLOSE_TOOL = "propose_close"
 PROPOSE_RENAME_TOOL = "propose_rename"
+PROPOSE_MODE_TOOL = "propose_mode"
+PROPOSE_SUBPROJECT_TOOL = "propose_subproject"
+PROPOSE_RESTRUCTURE_TOOL = "propose_restructure"
+PROPOSE_CLOSE_SUBPROJECT_TOOL = "propose_close_subproject"
 SEND_TO_PROJECT_INBOX_TOOL = "send_to_project_inbox"     # PROJECT_INBOX_RFC §4.4
 WITHDRAW_INBOX_ITEM_TOOL = "withdraw_inbox_item"
 
@@ -157,6 +165,16 @@ def render_project_files(project: Project, own: Sequence[str], per_module: Seque
             f"is now: open it by that path; when it cannot be read, say so instead of giving a precise figure.")
 
 
+def _mode(project: Project) -> str:
+    """The mode part of the project line, one text per case: the mode in force; none yet for a type that has modes (a
+    record made before modes: the token says what to do about it); nothing for a type without modes."""
+    if project.mode:
+        return f"; mode: {project.mode}"
+    if modes_of(project.template):
+        return "; mode: none yet (made before projects had modes)"
+    return ""
+
+
 def render_project(project: Project, *, state_sections: Sequence[Tuple[str, str]], model_cost: str, show_channel: bool,
                    here: Optional[str] = None, files: str = "", spend: str = "") -> str:
     """One project: its names (`model_name`), type, modules, model with its cost, channel (named only where
@@ -166,7 +184,8 @@ def render_project(project: Project, *, state_sections: Sequence[Tuple[str, str]
     live state file as it stands now."""
     modules = ", ".join(render_module(m) for m in project.modules) or "none"
     lines = [
-        f"Project {model_name(project)}{_closed(project)}: type {project.template}; modules: {modules}; model: "
+        f"Project {model_name(project)}{_closed(project)}: type {project.template}{_mode(project)}; modules: "
+        f"{modules}; model: "
         f"{render_model(project.execution)}"
         f" ({model_cost}); channel: {_channel(project, show_channel, here)}; folds so far: "
         f"{project.session.generation}; a fold is being written now: "
@@ -174,6 +193,13 @@ def render_project(project: Project, *, state_sections: Sequence[Tuple[str, str]
         f"{_session_turns(project)}.",
         f"Description: {render_description(project)}.",
     ]
+    if project.modes:
+        how = {True: "the owner's press of a proposal", False: "the owner's command"}    # no draft code: he may be quoted
+        lines.append("Mode history: " + "; ".join(
+            f"{e.mode} since {e.since.date().isoformat()} ({how[e.proposal is not None]})" for e in project.modes)
+            + " (oldest first; the last is in force).")
+    if project.open_subprojects:
+        lines.append(render_subprojects_index(project))
     if spend:
         lines.append(spend)
     if files:
@@ -181,6 +207,70 @@ def render_project(project: Project, *, state_sections: Sequence[Tuple[str, str]
     for heading, body in state_sections:
         lines.append(f"{heading} (state.md as it stands now: a saved Brief at once, the rest as of the last fold):\n"
                      f"{body if body else '-'}")
+    return "\n".join(lines)
+
+
+def _kind(child: Subproject) -> str:
+    """`type, mode` of a subproject (the type alone for one without modes)."""
+    return f"{child.template}, {child.mode}" if child.mode else child.template
+
+
+def render_subprojects_index(project: Project) -> str:
+    """The project's open subprojects, one line each (`S1 Garden shed — goal, goal-dispatcher — <purpose>`), and one
+    sentence on where a part's own state is read. No part's state and no closed part is here: the project's state
+    holds the project's own work, and each part keeps its own."""
+    parts = "\n".join(f"{c.id} {c.title} — {_kind(c)} — {c.description}" for c in project.open_subprojects)
+    return (f"Subprojects (open):\n{parts}\n"
+            "A part's own state is not shown here: get_project with the part's `subproject` shows its record and its "
+            "state as it stands now, and with `closed_subprojects` true it lists the closed parts too.")
+
+
+def render_subproject(project: Project, child: Subproject, state_sections: Sequence[Tuple[str, str]],
+                      path: str, *, opened: Optional[StructureEvent] = None,
+                      moves_in: Sequence[StructureEvent] = (), moves_out: Sequence[StructureEvent] = ()) -> str:
+    """One subproject as the specialist reads it: its record line (id, names, type, mode, purpose, when it opened),
+    its mode history, then for an open part its live state file's sections as the project's own are headed, or for a
+    closed part its outcome, close date and the three parts of its summary, and where its last state is.
+
+    The owner's press writes the record only and the next fold writes the files (`subproject_moves`), so a part opened
+    since the last fold has no file yet: with its OPENED event (`opened`) the view says so and shows the Brief it
+    opened with instead of sections. Each item a press sends into the part (`moves_in`, MOVED events no fold applied
+    yet) is listed as moving at the next fold: until then it stays where it is, under its id. So is each item a press
+    sends out of it (`moves_out`), which stays in its file until then."""
+    names = child.title + (f"; also called {', '.join(child.aliases)}" if child.aliases else "")
+    lines = [f"Subproject {child.id} of project {model_name(project)}: {names}; type {child.template}"
+             f"{'; mode: ' + child.mode if child.mode else ''}; opened {child.created_at.date().isoformat()}"
+             f"{'; replaces ' + child.replaces if child.replaces else ''}.",
+             f"Purpose: {child.description}."]
+    if child.modes:
+        how = {True: "the owner's press of a proposal", False: "the owner's command"}
+        lines.append("Mode history: " + "; ".join(
+            f"{e.mode} since {e.since.date().isoformat()} ({how[e.proposal is not None]})" for e in child.modes)
+            + " (oldest first; the last is in force).")
+    closed = child.closed
+    if closed is not None:
+        lines.append(f"Closed on {closed.closed_at.date().isoformat()} as {closed.outcome}. Done: {closed.summary.done} "
+                     f"Came of it: {closed.summary.result} Ended: {closed.summary.ending} Its last state is in "
+                     f"{path}.")
+    if opened is not None and child.closed is None:
+        lines.append(f"{child.id} was opened since the last fold, so its state file {path} is not written yet: the "
+                     "project's next fold writes it, from the Brief below and the items moved into it, and fills its "
+                     "other sections. Until then this is the part as it was opened.")
+        lines.append(f"Brief (as it was opened):\n{opened.brief or '-'}")
+    else:
+        for heading, body in state_sections:
+            lines.append(f"{heading} ({child.id}'s state file as it stands now, as of the last fold):\n"
+                         f"{body if body else '-'}")
+    if moves_in and child.closed is None:
+        lines.append(f"Items to move into {child.id}, each of which moves at the next fold: until then it stays where "
+                     "it is, under its id; an item of another kind of section takes a new id there.")
+        lines.extend(f"- {event.value or event.item} (now in {event.source or 'the project'}) — moves at the next "
+                     "fold" for event in moves_in)
+    if moves_out and child.closed is None:
+        lines.append(f"Items to move out of {child.id} at the next fold; until then they stay in its file, under their "
+                     "ids:")
+        lines.extend(f"- {event.value or event.item} (to {event.subproject or 'the project'}) — moves at the next fold"
+                     for event in moves_out)
     return "\n".join(lines)
 
 
@@ -236,7 +326,9 @@ def render_board_line(project: Project) -> str:
     """The head of the project's line on the board: its names (`model_name`: title, id, aliases) and its description
     (`render_description`). One format for every reader of the board: the specialist's list adds its setup after it,
     the main chat's `open_projects` block shows it alone."""
-    return f"{model_name(project)}: {render_description(project)}"
+    parts = ", ".join(f"{c.id} {c.title} ({c.template}{', ' + MODES[c.mode].word if c.mode else ''})"
+                      for c in project.open_subprojects)
+    return f"{model_name(project)}: {render_description(project)}" + (f"; subprojects: {parts}" if parts else "")
 
 
 def render_project_list(projects: Sequence[Project]) -> str:
@@ -362,7 +454,8 @@ def render_inbox_sent(item: InboxItem, project: Project, why: str, this_turn: Se
     withdrawn = ("it can be withdrawn while it waits: on this call when he asks, or later by its label in his main "
                  "chat" if item.source.kind is InboxSourceKind.VOICE else "it can be withdrawn by its label while it "
                  "waits")
-    return (f"{head}Item {item.label} is in the inbox of project {model_name(project)}, {mark} ({why}). {waits} "
+    part = f" (for its subproject {item.addressee.subproject})" if item.addressee.subproject else ""
+    return (f"{head}Item {item.label} is in the inbox of project {model_name(project)}{part}, {mark} ({why}). {waits} "
             f"Items this turn has sent to that project: {_inbox_items(this_turn)}. The orchestrator tells the owner in "
             f"one line where it went, under which label and how it is marked; {withdrawn}.")
 

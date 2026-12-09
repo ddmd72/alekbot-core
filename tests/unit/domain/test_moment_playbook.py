@@ -14,8 +14,8 @@ def _text(when: str = "a step of the goal was reported", body: str = "Mark the s
     return f"When: {when}\n\n{body}"
 
 
-def test_moments_is_the_one_registered_table_and_grades_each():
-    assert dict(MOMENT_TABLES) == {"moments": Decision.GRADE_EACH}
+def test_moments_grades_each_and_events_is_registered_and_never_ranked():
+    assert dict(MOMENT_TABLES) == {"moments": Decision.GRADE_EACH, "events": None}
 
 
 def test_a_playbook_loads_by_table_in_path_order_through_subfolders():
@@ -42,7 +42,7 @@ def test_a_playbook_loads_by_table_in_path_order_through_subfolders():
 
 
 def test_an_empty_playbook_has_every_registered_table_empty():
-    assert dict(load_moment_playbook({}).tables) == {"moments": ()}
+    assert dict(load_moment_playbook({}).tables) == {"moments": (), "events": ()}
 
 
 def test_overlapping_moments_are_allowed():
@@ -55,7 +55,7 @@ def test_overlapping_moments_are_allowed():
 
 @pytest.mark.parametrize("files, path, reason", [
     ({"step-reported.md": _text()}, "step-reported.md", "never at the root"),
-    ({"tone/step-reported.md": _text()}, "tone/step-reported.md", "'tone' is not a registered table (moments)"),
+    ({"tone/step-reported.md": _text()}, "tone/step-reported.md", "'tone' is not a registered table (moments, events)"),
     ({"moments/index.md": _text()}, "moments/index.md", "an index.md is generated"),
     ({"moments/goal/index.md": _text()}, "moments/goal/index.md", "an index.md is generated"),
     ({"index.md": _text()}, "index.md", "an index.md is generated"),
@@ -86,3 +86,53 @@ def test_a_file_outside_the_layout_is_refused(files, path, reason):
 def test_a_file_not_in_the_when_form_is_refused(text):
     with pytest.raises(PlaybookError, match=re.escape("moments/step-reported.md: a moment file starts with")):
         load_moment_playbook({"moments/step-reported.md": text})
+
+
+# -- the `Rank:` line (owner, 2026-12-07): the ranker's long condition, never the bot's ----------------------------------
+
+from src.domain.moment_playbook import bot_text  # noqa: E402
+
+_RANKED = ("When: the roofing felt arrived\n"
+           "Rank: the roofing felt for the garden shed was delivered, short or damaged, and the roof work can start\n"
+           "\nCheck the felt against the order.\n")
+
+
+def test_a_rank_line_after_the_when_line_is_parsed_and_the_text_follows_the_blank_line():
+    (moment,) = load_moment_playbook({"moments/felt-arrived.md": _RANKED}).tables["moments"]
+    assert moment.when == "the roofing felt arrived"
+    assert moment.rank == ("the roofing felt for the garden shed was delivered, short or damaged, and the roof work "
+                           "can start")
+    assert moment.text == "Check the felt against the order.\n"
+    assert moment.ranked_when == moment.rank
+
+
+def test_without_a_rank_line_the_ranker_reads_the_when_line():
+    (moment,) = load_moment_playbook({"moments/felt-arrived.md": "When: the felt arrived\n\nCheck it.\n"}).tables[
+        "moments"]
+    assert (moment.rank, moment.ranked_when, moment.text) == (None, "the felt arrived", "Check it.\n")
+
+
+@pytest.mark.parametrize("text", [
+    "When: x\nRank: y\nbody",               # no blank line after the Rank line
+    "When: x\nRank: \n\nbody",              # an empty Rank line
+    "When: x\nRank: y\n\n",                 # no text
+])
+def test_a_rank_line_out_of_form_is_refused(text):
+    with pytest.raises(PlaybookError, match=re.escape("moments/felt-arrived.md: a moment file starts with")):
+        load_moment_playbook({"moments/felt-arrived.md": text})
+
+
+def test_a_rank_line_after_the_blank_line_is_text():
+    (moment,) = load_moment_playbook({"moments/felt-arrived.md": "When: x\n\nRank: y\n\nbody"}).tables["moments"]
+    assert moment.rank is None and moment.text == "Rank: y\n\nbody"
+
+
+def test_an_event_card_has_no_rank_line():
+    with pytest.raises(PlaybookError, match=re.escape("events/worker-result.md: a card of the unranked 'events'")):
+        load_moment_playbook({"events/worker-result.md": _RANKED})
+
+
+def test_the_bot_text_drops_only_the_rank_line():
+    assert bot_text(_RANKED) == "When: the roofing felt arrived\n\nCheck the felt against the order.\n"
+    plain = "When: the felt arrived\n\nRank: kept as text\n"
+    assert bot_text(plain) == plain and bot_text("When: x") == "When: x"

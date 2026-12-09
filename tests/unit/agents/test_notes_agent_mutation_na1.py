@@ -52,19 +52,11 @@ def _message():
 
 
 def _tools(name, args):
-    r = MagicMock(spec=LLMResponse)
-    r.tool_calls = [ToolCall(name=name, args=dict(args))]
-    r.text = ""
-    r.raw_content = None
-    return r
+    return LLMResponse(text="", tool_calls=[ToolCall(name=name, args=dict(args))])
 
 
 def _text():
-    r = MagicMock(spec=LLMResponse)
-    r.tool_calls = []
-    r.text = "Done."
-    r.raw_content = None
-    return r
+    return LLMResponse(text="Done.", tool_calls=[])
 
 
 async def test_prompt_is_built_for_this_user_and_account():

@@ -80,10 +80,11 @@ def test_openai_model_for_tier():
     adapter = OpenAIAdapter(api_key="test-key")
 
     # GPT-6 model refresh 2026-10-03 (decisions/model_refresh_2026_10.md): ECO and BALANCED
-    # both on gpt-6-luna; PERFORMANCE on gpt-6.1-sol (terra has no GPT-6 successor).
+    # both on gpt-6-luna; PERFORMANCE on Sol (terra has no GPT-6 successor): gpt-6.2-sol since the owner's
+    # decision of 2026-12-08 (was gpt-6.1-sol).
     assert adapter.get_model_for_tier(PerformanceTier.ECO) == "gpt-6-luna"
     assert adapter.get_model_for_tier(PerformanceTier.BALANCED) == "gpt-6-luna"
-    assert adapter.get_model_for_tier(PerformanceTier.PERFORMANCE) == "gpt-6.1-sol"
+    assert adapter.get_model_for_tier(PerformanceTier.PERFORMANCE) == "gpt-6.2-sol"
 
 
 def test_openai_model_for_tier_ultra():
@@ -1114,6 +1115,20 @@ async def test_effort_none_clamped_to_medium_for_gpt55_pro():
 @pytest.mark.asyncio
 async def test_effort_xhigh_forwarded():
     captured = await _capture_reasoning("gpt-6-sol", thinking="xhigh")
+    assert captured["reasoning"]["effort"] == "xhigh"
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("model", ["gpt-6.2-sol", "gpt-6.1-sol", "gpt-6-luna", "gpt-6-astra", "gpt-6.1-terra"])
+async def test_openai_gpt6_models_receive_max_as_is(model):
+    captured = await _capture_reasoning(model, thinking="max")
+    assert captured["reasoning"]["effort"] == "max"
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("model", ["gpt-5.5-pro", "gpt-5.4-nano"])
+async def test_openai_model_without_max_is_clamped_to_xhigh(model):
+    captured = await _capture_reasoning(model, thinking="max")
     assert captured["reasoning"]["effort"] == "xhigh"
 
 

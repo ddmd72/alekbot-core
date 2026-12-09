@@ -52,4 +52,39 @@ def test_the_header_of_a_commands_turn_names_the_command_and_no_proposal():
     assert "His command made this one change and nothing more." in header
     assert "proposal n1" not in header and "pressed Save" not in header
     pressed = render_event_header(ProjectDraftKind.ATTACH, SLUG, "n1", DraftEventResult.DONE)
-    assert "pressed Save on proposal n1" in pressed
+    assert "saved proposal n1" in pressed
+
+
+# ------------------------------------------------------------------------------------------------ `$project mode`
+
+from src.domain.project_draft_event import mode_command_event  # noqa: E402
+
+
+def test_a_mode_command_event_names_the_command_and_both_modes_in_its_lines_and_frame():
+    event = mode_command_event(USER, "n1", SLUG, HERE, "goal-dispatcher", "goal-shaping",
+                               "`$project mode goal-dispatcher`", "Project now runs in mode.")
+    assert (event.kind, event.result, event.outcome, event.channel) == (
+        ProjectDraftKind.MODE, DraftEventResult.DONE, COMMAND_OUTCOME, HERE)
+    assert (event.mode, event.previous_mode) == ("goal-dispatcher", "goal-shaping")
+    assert "now runs in mode goal-dispatcher" in event.changes[0] and "instead of goal-shaping" in event.changes[0]
+    frame = event.frame()
+    assert frame.startswith(f"[System: project {SLUG} — the owner ran the command `$project mode goal-dispatcher`: done")
+    assert "mode is now goal-dispatcher" in frame and "before it was goal-shaping" in frame
+    # A first mode is said in its own words, never as a mode named "none" (RFC D19 texts per value).
+    first = mode_command_event(USER, "n2", SLUG, HERE, "goal-shaping", None, "c", "r").frame()
+    assert "; it had no mode before." in first and "before it was" not in first
+
+
+
+# ------------------------------------------------------------------------------------------------ mode texts per value
+
+def test_a_mode_set_on_a_project_without_one_says_so_and_never_names_a_mode_none():
+    first = mode_command_event(USER, "n3", SLUG, HERE, "goal-shaping", None, "`$project mode goal-shaping`", "r")
+    changed = mode_command_event(USER, "n4", SLUG, HERE, "goal-engineer", "goal-shaping",
+                                 "`$project mode goal-engineer`", "r")
+    assert "it had no mode before" in first.frame() and "shows no mode" in first.frame()
+    assert "where it had no mode before" in first.changes[0]
+    assert "had no mode" not in changed.frame() and "had no mode" not in changed.changes[0]
+    for event in (first, changed):
+        assert "was none" not in event.frame() and "instead of none" not in event.changes[0]
+        assert "until a later note like this one names another" in event.frame()

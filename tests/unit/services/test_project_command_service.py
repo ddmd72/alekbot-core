@@ -166,7 +166,7 @@ def fields(reply: ProjectReply, message: UIMessage) -> dict:
 
 async def test_create_writes_the_files_the_record_and_the_binding_and_hands_off_the_channel(world):
     await world.seed_chat(count=2)
-    reply = await world.run(f"project {SLUG} goal catalogue:kind=people,fields=role,contact learning")
+    reply = await world.run(f"project {SLUG} goal-dispatcher catalogue:kind=people,fields=role,contact learning")
     assert reply.messages() == (M.PROJECT_CREATED, M.PROJECT_MEMBERS, M.PROJECT_HISTORY_HANDED_OFF)
     assert fields(reply, M.PROJECT_CREATED) == {
         "slug": SLUG, "project": f"`{SLUG}`",
@@ -195,7 +195,7 @@ async def test_create_writes_the_files_the_record_and_the_binding_and_hands_off_
 
 async def test_a_repeat_after_files_without_a_record_completes(world):
     await WorkspaceService(world.ws).write_background("u1", f"projects/{SLUG}/state.md", "half", origin=CREATE_ORIGIN)
-    reply = await world.run(f"project {SLUG} goal")
+    reply = await world.run(f"project {SLUG} goal-dispatcher")
     assert reply.messages()[0] is M.PROJECT_CREATED
     assert await world.store.get_project("u1", SLUG) is not None
     assert world.ws.live_text("u1", f"projects/{SLUG}/state.md") == "half"     # an earlier attempt's file is reused
@@ -204,9 +204,9 @@ async def test_a_repeat_after_files_without_a_record_completes(world):
 @pytest.mark.parametrize("command, expected", [
     (f"project {SLUG}", M.PROJECT_TYPE_REQUIRED),
     (f"project {SLUG} work", M.PROJECT_TYPE_UNKNOWN),
-    (f"project {SLUG} goal catalogue:kind=rules", M.PROJECT_CREATE_REFUSED),
-    (f"project {SLUG} goal missing", M.PROJECT_CREATE_REFUSED),
-    (f"project {SLUG} goal catalogue:kind=people,kind=sources", M.PROJECT_CREATE_REFUSED),
+    (f"project {SLUG} goal-dispatcher catalogue:kind=rules", M.PROJECT_CREATE_REFUSED),
+    (f"project {SLUG} goal-dispatcher missing", M.PROJECT_CREATE_REFUSED),
+    (f"project {SLUG} goal-dispatcher catalogue:kind=people,kind=sources", M.PROJECT_CREATE_REFUSED),
 ])
 async def test_a_create_the_packages_refuse_writes_nothing(world, command, expected):
     reply = await world.run(command)
@@ -215,19 +215,21 @@ async def test_a_create_the_packages_refuse_writes_nothing(world, command, expec
 
 
 async def test_the_type_lists_come_from_the_packages(world):
-    assert fields(await world.run(f"project {SLUG}"), M.PROJECT_TYPE_REQUIRED)["types"] == "`area`, `goal`"
+    # A type with modes lists its mode words after it: a goal or an area is created by typing one (RFC D19).
+    assert fields(await world.run(f"project {SLUG}"), M.PROJECT_TYPE_REQUIRED)["types"] == (
+        "`area` (`area-standard | area-topic`), `goal` (`goal-dispatcher | goal-engineer | goal-shaping | goal-mapping`)")
     assert world.service.usage_fields()["modules"] == "`catalogue:kind=…[,fields=…][,prefix=…]`, `learning`"
 
 
 async def test_a_folder_holding_other_files_is_refused(world):
     world.ws.seed("u1", f"projects/{SLUG}/notes.md", "mine")
-    assert (await world.run(f"project {SLUG} goal")).messages() == (M.PROJECT_FOLDER_TAKEN,)
+    assert (await world.run(f"project {SLUG} goal-dispatcher")).messages() == (M.PROJECT_FOLDER_TAKEN,)
     assert (await world.store.get_project("u1", SLUG), await world.binding()) == (None, None)
 
 
 async def test_a_failed_setting_read_answers_check_failed_and_writes_nothing(world):
     world.setting_fails = True
-    assert (await world.run(f"project {SLUG} goal")).messages() == (M.PROJECT_CHECK_FAILED,)
+    assert (await world.run(f"project {SLUG} goal-dispatcher")).messages() == (M.PROJECT_CHECK_FAILED,)
     assert (world.files(), await world.binding()) == ({}, None)
 
 
@@ -306,7 +308,7 @@ async def test_every_bind_refusal_writes_nothing(world, mode, setup, channel_typ
     before = (await world.store.get_project("u1", SLUG), world.files(), await world.binding(P2))
     if setup is not None:
         await setup(world)
-    reply = await world.run(f"project {SLUG} goal" if mode == "create" else f"project {SLUG}",
+    reply = await world.run(f"project {SLUG} goal-dispatcher" if mode == "create" else f"project {SLUG}",
                             channel_type=channel_type)
     assert reply.messages() == (expected,)
     assert all(not f for _, f in reply.lines)                      # no id, name or count of anyone in the reply
@@ -328,14 +330,14 @@ async def test_an_already_bound_channel_that_is_no_longer_fit_stays_bound_and_sa
 
 async def test_a_bind_succeeds_once_the_primary_is_set(world):
     await _no_primary(world)
-    assert (await world.run(f"project {SLUG} goal")).messages() == (M.PROJECT_NO_PRIMARY_REFUSED,)
+    assert (await world.run(f"project {SLUG} goal-dispatcher")).messages() == (M.PROJECT_NO_PRIMARY_REFUSED,)
     await world.state.save_primary("u1", "telegram", "777")      # a Telegram primary counts as set
-    assert (await world.run(f"project {SLUG} goal")).messages()[0] is M.PROJECT_CREATED
+    assert (await world.run(f"project {SLUG} goal-dispatcher")).messages()[0] is M.PROJECT_CREATED
 
 
 async def test_another_users_telegram_primary_with_the_same_id_does_not_refuse(world):
     await world.state.save_primary("u2", "telegram", P1)
-    assert (await world.run(f"project {SLUG} goal")).messages()[0] is M.PROJECT_CREATED
+    assert (await world.run(f"project {SLUG} goal-dispatcher")).messages()[0] is M.PROJECT_CREATED
 
 
 @pytest.mark.parametrize("stored, expected", [
@@ -345,7 +347,7 @@ async def test_another_users_telegram_primary_with_the_same_id_does_not_refuse(w
 ], ids=["agent", "other-owner", "other-slug"])
 async def test_a_channel_holding_another_binding_is_refused(world, stored, expected):
     await world.adapter.save(stored)
-    reply = await world.run(f"project {SLUG} goal")
+    reply = await world.run(f"project {SLUG} goal-dispatcher")
     assert reply.messages() == (expected,)
     assert (await world.binding(), await world.store.get_project("u1", SLUG), world.files()) == (stored, None, {})
 
@@ -354,7 +356,7 @@ async def test_a_failed_binding_read_answers_check_failed(world):
     async def boom(channel_id):
         raise RuntimeError("down")
     world.adapter.get = boom
-    assert (await world.run(f"project {SLUG} goal")).messages() == (M.PROJECT_CHECK_FAILED,)
+    assert (await world.run(f"project {SLUG} goal-dispatcher")).messages() == (M.PROJECT_CHECK_FAILED,)
     assert world.files() == {}
 
 
@@ -388,7 +390,7 @@ async def test_already_bound_writes_no_binding_and_retries_the_hand_off(world):
 
 async def test_args_for_an_existing_project_are_ignored_and_said_so(world):
     await world.existing()
-    reply = await world.run(f"project {SLUG} area learning")
+    reply = await world.run(f"project {SLUG} area-standard learning")
     assert reply.messages() == (M.PROJECT_BOUND, M.PROJECT_MEMBERS, M.PROJECT_ARGS_IGNORED)
     assert fields(reply, M.PROJECT_ARGS_IGNORED) == {"slug": SLUG, "template": "goal"}
     assert (await world.store.get_project("u1", SLUG)).modules == []
@@ -396,13 +398,13 @@ async def test_args_for_an_existing_project_are_ignored_and_said_so(world):
 
 async def test_a_channel_with_only_the_owner_and_the_bot_has_the_no_members_line(world):
     world.lookup.channels[P1] = info(P1, members=2)
-    assert (await world.run(f"project {SLUG} goal")).messages() == (M.PROJECT_CREATED, M.PROJECT_MEMBERS_NONE)
+    assert (await world.run(f"project {SLUG} goal-dispatcher")).messages() == (M.PROJECT_CREATED, M.PROJECT_MEMBERS_NONE)
 
 
 async def test_a_failed_hand_off_keeps_the_messages_and_says_so(world):
     await world.seed_chat()
     world.route_fails = True
-    reply = await world.run(f"project {SLUG} goal")
+    reply = await world.run(f"project {SLUG} goal-dispatcher")
     assert reply.messages()[-1] is M.PROJECT_HISTORY_HANDOFF_FAILED
     assert len((await world.chat_sessions.load_session(f"u1:{P1}")).history) == 2
 
@@ -420,7 +422,7 @@ async def test_a_binding_written_between_the_check_and_the_write_survives(world,
     async def before(adapter):
         await adapter.save(competing)
     world.adapter.before_bind = before
-    reply = await world.run(f"project {SLUG} goal")
+    reply = await world.run(f"project {SLUG} goal-dispatcher")
     assert reply.messages() == (expected, M.PROJECT_LEFT_UNBOUND)
     assert await world.binding() == competing
     assert (await world.store.get_project("u1", SLUG)).bound_channel is None
@@ -431,7 +433,7 @@ async def test_the_same_project_bound_meanwhile_counts_as_bound(world):
     async def before(adapter):
         await adapter.save(project_binding())
     world.adapter.before_bind = before
-    assert (await world.run(f"project {SLUG} goal")).messages()[0] is M.PROJECT_CREATED
+    assert (await world.run(f"project {SLUG} goal-dispatcher")).messages()[0] is M.PROJECT_CREATED
     assert (await world.store.get_project("u1", SLUG)).bound_channel == P1
 
 
@@ -477,13 +479,13 @@ async def test_a_binding_that_appeared_and_vanished_answers_check_failed(world):
         reads.append(channel_id)
         return None if len(reads) > 1 else await real_get(channel_id)
     world.adapter.get = get
-    reply = await world.run(f"project {SLUG} goal")
+    reply = await world.run(f"project {SLUG} goal-dispatcher")
     assert reply.messages() == (M.PROJECT_CHECK_FAILED, M.PROJECT_LEFT_UNBOUND)
 
 
 # ------------------------------------------------------------------------------------------------ add
 
-async def _created(world: World, command: str = f"project {SLUG} goal") -> None:
+async def _created(world: World, command: str = f"project {SLUG} goal-dispatcher") -> None:
     assert (await world.run(command)).messages()[0] is M.PROJECT_CREATED
 
 
@@ -503,7 +505,7 @@ async def test_add_writes_the_files_records_the_module_and_inserts_its_sections(
 
 
 async def test_add_a_catalogue_takes_the_composed_prefix(world):
-    await _created(world, f"project {SLUG} area")
+    await _created(world, f"project {SLUG} area-standard")
     reply = await world.run("project add catalogue:kind=sources,fields=url")
     assert fields(reply, M.PROJECT_MODULE_ADDED)["module"] == "catalogue:kind=sources,fields=url"
     assert world.ws.live_text("u1", f"projects/{SLUG}/sources.md").startswith("# SR<n> · name · aliases · url ·")
@@ -638,13 +640,14 @@ async def test_off_keeps_a_record_that_names_another_channel(world):
 
 
 async def test_status_names_the_project_and_its_model(world):
-    await _created(world, f"project {SLUG} goal learning")
+    await _created(world, f"project {SLUG} goal-dispatcher learning")
     reply = await world.run("project")
     # The status now always ends with its spend line (design S6); nothing is counted for a project just created.
     assert reply.messages() == (M.PROJECT_STATUS, M.PROJECT_SPEND_NONE)
     assert fields(reply, M.PROJECT_STATUS) == {"slug": SLUG, "project": f"`{SLUG}`",
                                                "template": f"goal + {MATERIALS_LABEL} + learning",
-                                               "model": "claude · balanced · medium"}
+                                               "model": "claude · balanced · medium",
+                                               "mode": ProjectReply.of(M.PROJECT_STATUS_MODE, mode="goal-dispatcher")}
 
 
 SPEND_TODAY = _dt.datetime(2026, 12, 10, 12, 0, tzinfo=_dt.timezone.utc)
@@ -766,7 +769,7 @@ async def test_a_reserved_word_answers_talk_instead_and_reads_nothing(world, com
 
 async def test_a_workspace_refusal_at_create_answers_its_reason_and_binds_nothing(world):
     world.ws.fail_next["put"] = [WorkspaceRefused("the workspace is full", reason="caps")]
-    reply = await world.run(f"project {SLUG} goal")
+    reply = await world.run(f"project {SLUG} goal-dispatcher")
     assert reply.messages() == (M.PROJECT_CREATE_REFUSED,)
     assert fields(reply, M.PROJECT_CREATE_REFUSED) == {"reason": "the workspace is full"}
     assert (await world.store.get_project("u1", SLUG), await world.binding()) == (None, None)
@@ -774,7 +777,7 @@ async def test_a_workspace_refusal_at_create_answers_its_reason_and_binds_nothin
 
 async def test_a_file_taken_meanwhile_at_create_answers_folder_taken(world):
     world.ws.before_put = [lambda: world.ws.seed("u1", f"projects/{SLUG}/log.md", "mine")]
-    assert (await world.run(f"project {SLUG} goal")).messages() == (M.PROJECT_FOLDER_TAKEN,)
+    assert (await world.run(f"project {SLUG} goal-dispatcher")).messages() == (M.PROJECT_FOLDER_TAKEN,)
     assert (await world.store.get_project("u1", SLUG), await world.binding()) == (None, None)
 
 
@@ -818,7 +821,7 @@ async def test_add_with_no_state_file_or_the_sections_already_there_leaves_state
     assert (await world.run("project add learning")).messages() == (M.PROJECT_MODULE_ADDED,)
     assert world.ws.live_text("u1", path) is None
     await world.run("project off")
-    await _created(world, "project demo-project goal")
+    await _created(world, "project demo-project goal-dispatcher")
     path = "projects/demo-project/state.md"
     world.ws.seed("u1", path, "## Next step\nGo.\n\n## Recurring mistakes\nx\n\n## Handoff\nNothing.\n")
     generation = (await world.ws.read("u1", path)).entry.generation
@@ -864,7 +867,7 @@ async def test_a_bind_hands_off_every_other_users_session_in_the_channel(world):
     world.service._handoff._users = _Users("u1", "u2", "u3")
     await _seed(world, "u2", P1, ["x0", "x1"])
     await _seed(world, "u2", P2, ["elsewhere"])
-    await world.run(f"project {SLUG} goal")
+    await world.run(f"project {SLUG} goal-dispatcher")
     assert world.routed == [["x0", "x1"]]
     assert (await world.chat_sessions.load_session(f"u2:{P1}")).history == []
     assert len((await world.chat_sessions.load_session(f"u2:{P2}")).history) == 1
@@ -874,7 +877,7 @@ async def test_a_failing_hand_off_of_another_user_never_changes_the_owners_reply
     world.service._handoff._users = _Users("u2")
     await _seed(world, "u2", P1, ["x0"])
     world.route_fails = True
-    reply = await world.run(f"project {SLUG} goal")
+    reply = await world.run(f"project {SLUG} goal-dispatcher")
     assert reply.messages()[:2] == (M.PROJECT_CREATED, M.PROJECT_MEMBERS)
     assert len((await world.chat_sessions.load_session(f"u2:{P1}")).history) == 1
 
@@ -906,8 +909,8 @@ async def test_without_a_channel_info_port_no_lookup_runs_and_the_reply_has_no_m
 async def test_without_a_channel_info_port_the_other_bind_rules_still_hold(world):
     await _primary_here(world)
     world.service._channel_info = None
-    assert (await world.run(f"project {SLUG} goal")).messages() == (M.PROJECT_PRIMARY_REFUSED,)
-    assert (await world.run(f"project {SLUG} goal", channel_type="mpim")).messages() == (M.PROJECT_DM_REFUSED,)
+    assert (await world.run(f"project {SLUG} goal-dispatcher")).messages() == (M.PROJECT_PRIMARY_REFUSED,)
+    assert (await world.run(f"project {SLUG} goal-dispatcher", channel_type="mpim")).messages() == (M.PROJECT_DM_REFUSED,)
 
 
 # ------------------------------------------------------------------------------------------------ the projects specialist's saves
@@ -919,7 +922,8 @@ BRIEF = "Purpose: a herb bed by May.\nDone when: the bed is planted.\nOut of sco
 
 
 def new_project(project_type="goal", modules=()) -> NewProject:
-    return NewProject(project_type=project_type, modules=tuple(modules), brief=BRIEF, execution=CHOSEN)
+    mode = {"goal": "goal-dispatcher", "area": "area-standard"}.get(project_type)
+    return NewProject(project_type=project_type, modules=tuple(modules), brief=BRIEF, execution=CHOSEN, mode=mode)
 
 
 async def test_bind_refusal_is_the_bind_checks_of_a_channel(world):
@@ -1217,7 +1221,8 @@ MATERIALS = AttachedModule(name="catalogue", params={"kind": "materials", "field
 
 @pytest.mark.parametrize("project_type, other", [("goal", "learning"), ("area", "catalogue:kind=glossary")])
 async def test_every_new_goal_and_area_starts_with_its_materials_catalogue(world, project_type, other):
-    reply = await world.run(f"project {SLUG} {project_type} {other}")
+    mode = {"goal": "goal-dispatcher", "area": "area-standard"}[project_type]
+    reply = await world.run(f"project {SLUG} {mode} {other}")
     assert reply.messages()[0] is M.PROJECT_CREATED
     project = await world.store.get_project("u1", SLUG)
     assert project.modules[0] == MATERIALS and len(project.modules) == 2
@@ -1324,14 +1329,14 @@ def _rendered(reply: ProjectReply) -> str:
 async def test_a_titled_project_is_shown_title_first_and_an_untitled_one_by_its_id_alone(world):
     from src.domain.project import ProjectArchive
     from src.domain.project_proposal import NewProject
-    shed = NewProject(project_type="goal", modules=(), brief="Purpose: a dry garden shed.", execution=SETTING,
+    shed = NewProject(project_type="goal", mode="goal-dispatcher", modules=(), brief="Purpose: a dry garden shed.", execution=SETTING,
                       title="Garden shed", aliases=("shed",))
     made = await world.service.create_unbound("u1", "garden-shed", shed)
     assert made.done and "Project Garden shed (`garden-shed`) (`goal + " in _rendered(made.reply)
     stored = await world.store.get_project("u1", "garden-shed")
     assert (stored.title, stored.aliases) == ("Garden shed", ["shed"])
     await world.sessions.create_project("u1", "herb-bed", "area", SETTING)          # made before titles
-    trip = NewProject(project_type="goal", modules=(), brief="Purpose: a weekend away.", execution=SETTING,
+    trip = NewProject(project_type="goal", mode="goal-dispatcher", modules=(), brief="Purpose: a weekend away.", execution=SETTING,
                       title="Weekend in Coimbra")
     await world.service.create_unbound("u1", "coimbra-weekend", trip)
     await world.store.archive_project("u1", "coimbra-weekend", ProjectArchive(outcome="reached", archived_at=CLOSED_AT))
@@ -1343,7 +1348,7 @@ async def test_a_titled_project_is_shown_title_first_and_an_untitled_one_by_its_
 
 async def test_the_status_and_the_bind_reply_name_the_project_by_its_title(world):
     from src.domain.project_proposal import NewProject
-    shed = NewProject(project_type="goal", modules=(), brief="Purpose: a dry garden shed.", execution=SETTING,
+    shed = NewProject(project_type="goal", mode="goal-dispatcher", modules=(), brief="Purpose: a dry garden shed.", execution=SETTING,
                       title="Garden shed")
     await world.service.create_unbound("u1", "garden-shed", shed)
     bound = await world.service.bind_here("u1", "slack", P1, "channel", "garden-shed")
@@ -1411,3 +1416,46 @@ async def test_a_failed_inbox_clear_is_logged_and_the_close_stands(world, monkey
     applied = await world.service.close_project("u1", SLUG, "reached", channel_id=P2)
     assert applied.done and (await world.store.get_project("u1", SLUG)).archived is not None
     assert any(r.levelname == "ERROR" and "not cleared" in r.getMessage() for r in caplog.records)
+
+
+# ------------------------------------------------------------------------------------------------ project mode
+
+
+async def test_a_goal_or_an_area_is_never_created_without_its_mode_and_nothing_is_written(world):
+    reply = await world.run(f"project {SLUG} goal")
+    assert reply.messages() == (M.PROJECT_MODE_REQUIRED,)
+    assert fields(reply, M.PROJECT_MODE_REQUIRED)["modes"] == "`goal-dispatcher`, `goal-engineer`, `goal-shaping`, `goal-mapping`"
+    assert (await world.run("project the-skoda area")).messages() == (M.PROJECT_MODE_REQUIRED,)
+    assert world.files() == {} and await world.store.get_project("u1", SLUG) is None
+
+
+async def test_a_mode_word_in_the_type_position_creates_the_project_with_that_first_entry(world):
+    assert (await world.run(f"project {SLUG} goal-shaping")).messages()[0] is M.PROJECT_CREATED
+    project = await world.store.get_project("u1", SLUG)
+    assert (project.template, [(e.mode, e.generation, e.proposal) for e in project.modes]) == (
+        "goal", [("goal-shaping", 0, None)])
+    assert (await world.run("project the-skoda area-standard", channel=P2)).messages()[0] is M.PROJECT_CREATED
+    assert (await world.store.get_project("u1", "the-skoda")).mode == "area-standard"
+
+
+async def test_the_usage_lists_each_types_mode_words(world):
+    assert "`goal` (`goal-dispatcher | goal-engineer | goal-shaping | goal-mapping`)" in world.service.usage_fields()["types"]
+
+
+async def test_the_status_has_one_mode_sentence_per_case(world):
+    """The mode in force; none yet with the type's modes for a record made before modes; nothing for a type
+    without modes."""
+    from src.domain.project import Project
+    from src.services.project_command_service import ProjectCommandService
+    await _created(world)
+    moded = fields(await world.run("project"), M.PROJECT_STATUS)["mode"]
+    assert moded.lines == ((M.PROJECT_STATUS_MODE, {"mode": "goal-dispatcher"}),)
+    await world.sessions.create_project("u1", "garden-shed", "goal", SETTING)
+    await world.adapter.save(project_binding(P2, slug="garden-shed"))
+    await world.store.set_bound_channel("u1", "garden-shed", P2)
+    unmoded = fields(await world.run("project", channel=P2), M.PROJECT_STATUS)["mode"]
+    assert unmoded.lines == ((M.PROJECT_STATUS_NO_MODE, {
+        "modes": "`goal-dispatcher`, `goal-engineer`, `goal-shaping`, `goal-mapping`"}),)
+    work = Project.model_validate({**(await world.store.get_project("u1", "garden-shed")).model_dump(),
+                                   "template": "work"})
+    assert ProjectCommandService._status_mode(work).lines == ()

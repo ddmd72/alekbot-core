@@ -181,9 +181,9 @@ class BillingAccount(BaseModel):
 # cache_read: multiplier for cached input tokens vs full input price.
 # Claude: 0.1 (90% discount), OpenAI: 0.1 (90% discount), Gemini: 0.25 (75% discount).
 # cache_write: multiplier for cache creation tokens. Claude: 1.25 (25% surcharge), others: 0.
-# Models that embed rather than generate. They are billed on the same ledger as the LLMs but are not "the model that ran
-# the turn": labels built from the ledger's legs (the drive agent's log line and turn-limit alert) leave them out.
-EMBEDDING_MODELS = frozenset({"gemini-embedding-2"})
+# Models that embed or rank rather than generate. They are billed on the same ledger as the LLMs but are not "the model
+# that ran the turn": labels built from the ledger's legs (the drive agent's log line and turn-limit alert) leave them out.
+EMBEDDING_MODELS = frozenset({"gemini-embedding-2", "gemini-decision-1"})
 
 _PRICING_PER_MILLION_TOKENS: Dict[str, Dict[str, float]] = {
     # --- Gemini ("latest" aliases resolve to current stable generation) ---
@@ -270,6 +270,9 @@ _PRICING_PER_MILLION_TOKENS: Dict[str, Dict[str, float]] = {
     "gpt-6-luna":                        {"input": 0.10,  "output": 0.50,  "cache_read": 0.10, "cache_write": 1.25},
     "gpt-6-sol":                         {"input": 2.00,  "output": 10.00, "cache_read": 0.10, "cache_write": 1.25},
     "gpt-6.1-sol":                       {"input": 2.00,  "output": 10.00, "cache_read": 0.05, "cache_write": 1.25},
+    # gpt-6.2-sol: the 6.1 Sol's tariff (developers.openai.com/api/docs/pricing, read 2026-12-08): $2/$10, cached input
+    # $0.10 (0.05x), 30-minute write $2.50 (1.25x). Long-context tier (>272K input, 2x input) not modelled.
+    "gpt-6.2-sol":                       {"input": 2.00,  "output": 10.00, "cache_read": 0.05, "cache_write": 1.25},
     "gpt-6.1-terra":                     {"input": 1.00,  "output": 5.00,  "cache_read": 0.05, "cache_write": 1.25},
     "gpt-6-astra":                       {"input": 10.00, "output": 50.00, "cache_read": 0.10, "cache_write": 1.25},
     # --- OpenAI (gpt-5.4 family, Mar 2026; gpt-5.5-pro retained for rollback/history) ---
@@ -295,6 +298,8 @@ _PRICING_PER_MILLION_TOKENS: Dict[str, Dict[str, float]] = {
     "grok-4.3":                          {"input": 1.25,  "output": 2.50,  "cache_read": 0.16},
     # Embeddings: input tokens only. $0.20 / 1M input tokens (provider price list). No output tokens, no cache legs.
     "gemini-embedding-2":                {"input": 0.20,  "output": 0.0},
+    # Decisions API: input tokens only, $0.10 / 1M; no output, no cache legs.
+    "gemini-decision-1":                 {"input": 0.10,  "output": 0.0},
     # Retired IDs, retained for historical rows only — xAI now silently serves
     # grok-4.3 for these, so anything billed at these rates before 2026-08-14 is
     # under-reported ~5-6x. Do not route new traffic here.

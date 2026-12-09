@@ -23,6 +23,8 @@ about:
   src/skills/projects/
   src/skills/playbook/
   src/infrastructure/playbook_pilot.py
+  src/domain/subproject.py
+  src/services/project_structure_service.py
 -->
 # Project channels
 
@@ -156,9 +158,27 @@ question about where things stand, a result coming back from a helper, or the fi
 owner's messages a quick, cheap pass picks the notes that fit the message, none, one or several, and the assistant reads
 them before it answers, as guidance and not as a script. The aim is that each turn takes what the owner brought as far
 as it can go now. What stays open is the assistant's to carry, and it sets a reminder so the item comes back on its
-date instead of waiting for the owner to ask. The notes are never kept in the conversation, so they add nothing to what
-the fold has to condense. The pilot is a switch for the whole service, not for one project, and it is off until the
+date instead of waiting for the owner to ask. The notes are shown to the assistant only for the run they were picked for and are never kept in the conversation, so
+they add nothing to what the fold has to condense and earlier guidance does not weigh on later turns. A moment that comes
+up again gets its note again. The pilot is a switch for the whole service, not for one project, and it is off until the
 owner turns it on.
+
+## What the assistant keeps in mind between turns
+
+Between two turns the assistant remembers nothing of its own: each run starts from the conversation and the project's
+files. So when it asks you something and waits for the answer, or starts a piece of work whose result comes back later
+(a helper's task, a long research), it writes a short note to itself: who has to answer, what it asked and what it meant
+to do with the answer. A note may carry a check day, and the assistant is then reminded on that day. Every run of the
+project shows the assistant its open notes, so a question does not get lost in a long conversation or after a fold has
+condensed it, and the assistant remembers why it asked.
+
+The notes are working memory, not the project's record. Plan steps, what people promised to deliver, deadlines and your
+decisions are written to the project's files by the fold, from what the conversation says plainly; none of that goes into
+the notes, and nothing from the notes is copied into the files. The assistant never crosses a note off itself. After a
+session the fold reads the open notes against the conversation and marks each one answered, or no longer needed; code
+then closes it and cancels its reminder. Until then a note can show something you have already answered, so the assistant
+reads the conversation before it asks again. A project holds at most twenty open notes. Closed notes stay stored and
+come with the export of your data.
 
 ## Types and modules
 
@@ -195,7 +215,45 @@ rule lines for the fold and the checks the fold must pass. There are two:
   code moves the item between review boxes, sets its next date and counts lapses, and an item that keeps failing is
   set aside for rework.
 
+The assistant never writes these registers' lines itself. It says what a record is about (its name, what it is for,
+where it lives, how a review went) through a tool, and code builds the line: the number, the dates, the status and
+whose run it came from. A record of something the register already holds is not added twice; the assistant gets the
+existing one back to update.
+
 Types and modules are not built ahead of use; a further one is added only when a real project needs it.
+
+## Modes
+
+A goal or an area also has a mode: how the work on it is run right now. A goal is in one of four modes: shaping (its
+result cannot yet be stated as something you could check, so the work is making it clear), mapping (the result is
+clear, the way to it is not), engineer (the way is known and the work builds it) and dispatcher (the work hands out
+the pieces and tracks them). An area is in standard mode when you keep a standard there that can be checked, or in
+topic mode when you follow a subject with no standard to keep. The assistant leads the project by guidance written for
+the mode in force, so a mode the work has outgrown leads it the wrong way.
+
+A project is created with a mode: you type the mode in place of the type (the mode's name starts with the type's), or
+the assistant proposes one with the rest of the setup. When you cannot yet say what the finished result looks like, the
+goal starts in shaping. Later the assistant proposes a change when the work shows the mode no longer fits, with a
+reason and a button, and you can also type the project command with the word for the mode and the new mode in the
+project's channel. Your press or your command is the confirmation. A change keeps everything else: the files, the
+conversation and the other settings stay, and no new session generation starts. The projects before modes existed show
+"none yet" until you set one. The project's status, its view and the help page show the mode in force.
+
+Every change is kept, never overwritten: the project holds the list of modes it has been in, and the next fold writes
+one line about each change into the project's log.
+
+## Subprojects
+
+A project can hold parts, its subprojects: a piece of the work that needs the project's channel, files, rules and
+history but is led another way, with its own type, mode, brief and state. A one-off job inside a home you keep, or a
+question that still needs shaping inside a goal, is such a part. When work of another kind arrives, the assistant does
+the work, says it is a different kind of task and proposes a subproject with a button; your press opens it, and a no you
+say is remembered so it is not proposed again. The assistant can also propose a restructure (parts opened, closed or
+regrouped, items moved between them, one press) and the close of a part with a summary of what was done, what came of
+it and how it ended. Parts open and close at your press; items move into their new places, and a new part's state file
+is written, at the project's next fold. A project holds at most five open parts, and a part has no parts of its own.
+The project command lists the open parts; the subprojects word lists every part, closed ones with their summaries, and
+what waits for the next fold. Closing the project closes its open parts with it, each with its own summary.
 
 ## The fold
 
@@ -209,7 +267,10 @@ word for word into the next session, and two or three sentences on where the con
 next session as a reminder (not as a message of the owner's) so the first answer after a pause picks up the thread.
 Code applies the edits, rebuilds the state file from the template's section
 list and checks the result before anything is written: every heading present in order, nothing lost by accident, the
-size within its cap, every item number accounted for.
+size within its cap, every item number accounted for. An answer that cannot be read or fails a check is shown back to
+the model with what was wrong, at most twice, in the same request, so the next try reads the conversation from the
+same cache at about a tenth of its full price; when the first call did not read most of its input from the cache,
+there is no second try, since it would pay for the whole conversation again without knowing it would help.
 
 A fold that succeeds with nothing to report posts nothing, and the next session simply continues in context. A
 failure is first the system's problem: the fold is retried, the previous files stay, and the session keeps growing
@@ -218,7 +279,8 @@ only for a project that no longer has one), and never once per attempt: when the
 missing baseline of its registers, files grown past what one save holds, the workspace refusing a write), once for
 each reason in each session generation; when one stored fold answer can no longer finish, once for that answer and
 reason; and, after a fold that repaired a defect or left a file as someone else had just changed it, one note listing
-what it did. A fold may also propose a new brief or rules (below).
+what it did. A fold whose answer still could not be applied writes nothing and alerts the operator, not the owner;
+the next trigger folds afresh. A fold may also propose a new brief or rules (below).
 
 Why it is built this way. A model asked to rewrite a whole document shrinks it and loses detail; edits by stable
 number, checked by code, do not. Anything derived from dates or counts (the passport, what is due, review dates) is
@@ -290,4 +352,6 @@ Such messages are kept only while the project's owner is active and allowed in.
 - Decisions: `docs/04_solution_strategy/decisions/project_provenance_key_per_generation.md`,
   `prompt_cache_lifetime_class.md`, `project_fold_data_safety.md`, `project_owner_only_files.md`,
   `project_binding_safety.md`, `project_owner_texts_by_draft.md`.
+- The awaiting-answers list: `src/domain/project_awaiting_answers.py`, `src/services/project_awaiting_answers_service.py`,
+  `docs/04_solution_strategy/decisions/awaiting_answers_list.md`.
 - The owner's texts: `src/services/project_text_service.py`, `src/infrastructure/project_text_tools.py`.

@@ -7,7 +7,7 @@ the request with cache_config before forwarding to the real adapter.
 See: docs/10_rfcs/HEXAGONAL_PROMPT_CACHING_RFC.md
 """
 
-from typing import Optional, Tuple
+from typing import Any, Dict, List, Optional, Tuple
 
 from ..domain.native_format import NativeFormat
 from ..ports.llm_port import (
@@ -17,6 +17,7 @@ from ..ports.llm_port import (
     LLMResponse,
     PromptCacheConfig,
     ProviderCapabilities,
+    Message,
     MessagePart,
 )
 from ..domain.user import PerformanceTier
@@ -56,6 +57,9 @@ class CachingLLMProxy(LLMPort):
 
     def cache_keepalive_s(self, model_name: str, lifetime: CacheLifetime) -> Optional[int]:
         return self._inner.cache_keepalive_s(model_name, lifetime)
+
+    async def native_items(self, run: List[Message], model_name: str) -> Optional[List[Dict[str, Any]]]:
+        return await self._inner.native_items(run, model_name)
 
     def get_model_for_tier(self, tier: PerformanceTier) -> str:
         return self._inner.get_model_for_tier(tier)

@@ -412,3 +412,98 @@ def test_a_card_shows_no_description_line_where_there_is_none_or_it_does_not_cha
     for notice in (plain, kept, old):
         assert "Description:" not in notice.message
     assert draft_data(_described_new(), "ef56", "Brief")["description"] == SHED_LINE
+
+
+# --- the mode ------------------------------------------------------------------------------------------------------------
+
+from src.domain.project_proposal import ModePayload  # noqa: E402
+
+
+def test_a_new_project_shows_its_mode_line_and_a_mode_change_its_button():
+    new = _new()
+    new = new.model_copy(update={"payload": new.payload.model_copy(
+        update={"mode": "goal-shaping", "mode_reason": "The shed is not specified yet."})})
+    notice, _ = render(draft_data(new, "ab12"), strings)
+    # The mode line (PROJECT_NEW_MODE_LINE) follows the type line, before the modules.
+    assert notice.message.split("\n")[1:4] == ["Type: goal. Why: It ends with the bed planted.",
+                                               "Mode: goal-shaping. Why: The shed is not specified yet.",
+                                               "Modules: catalogue:kind=plants,fields=bed,sown. Why: You track each plant."]
+    change = ProjectDraft(user_id="u1", slug="herb-bed", kind=ProjectDraftKind.MODE, origin=DraftOrigin.MODEL,
+                          reason="The result is now checkable.", generation=1,
+                          payload=ModePayload(mode="goal-dispatcher", previous="goal-shaping", channel_id="C0PROJ2",
+                                              origin="slack:C0PROJ2"))
+    assert ProjectDraft(**change.model_dump()) == change
+    notice, command = render(draft_data(change, "cd34"), strings)
+    assert command == "`$project save cd34`"
+    assert notice.message.split("\n")[0] == ("Proposal: run project `herb-bed` in mode `goal-dispatcher` from now on, "
+                                              "instead of `goal-shaping`. Why: The result is now checkable.")
+    assert draft_button_label(change) is UIMessage.PROJECT_MODE_BUTTON is button_label("mode")
+
+
+
+@pytest.mark.parametrize("previous, message", [
+    ("goal-shaping", UIMessage.PROJECT_MODE_DRAFT), (None, UIMessage.PROJECT_MODE_DRAFT_FIRST)])
+def test_a_mode_proposal_has_one_text_per_previous_mode(previous, message):
+    from src.domain.project_proposal import ModePayload
+    change = ProjectDraft(user_id="u1", slug="herb-bed", kind=ProjectDraftKind.MODE, origin=DraftOrigin.MODEL,
+                          reason="The result is now checkable.", generation=1,
+                          payload=ModePayload(mode="goal-dispatcher", previous=previous, channel_id="C0PROJ2",
+                                              origin="slack:C0PROJ2"))
+    notice, _ = render(draft_data(change, "cd34"), strings)
+    fields = {"project": "`herb-bed`", "mode": "goal-dispatcher", "current": previous or "",
+              "reason": "The result is now checkable."}
+    assert notice.message.split("\n")[0] == strings(message).split("\n")[0].format(**fields)
+
+
+# ------------------------------------------------------------------------------------- subprojects (SP7)
+
+def _structure(kind: ProjectDraftKind = ProjectDraftKind.RESTRUCTURE) -> ProjectDraft:
+    from src.domain.project_proposal import CloseSpec, MoveSpec, OpenSpec, StaySpec, StructurePayload
+    from src.domain.subproject import SubprojectSummary
+    payload = StructurePayload(
+        opens=[OpenSpec(id="S1", title="Garden shed", aliases=["shed"], description="A dry garden shed, felt 10 m2",
+                        template="goal", mode="goal-dispatcher", mode_reason="The way to the shed is clear.",
+                        brief="Purpose: a dry shed.", replaces=None)],
+        closes=[CloseSpec(id="S2", outcome="dropped", summary=SubprojectSummary(
+            done="Two beds dug.", result="Soil tested.", ending="The family chose another plan."))],
+        moves=[MoveSpec(item="T3", source="", target="S1", target_heading="Notes",
+                        line="T3 · garden shed · topics/garden-shed.md")],
+        stays=[StaySpec(item="RC1", source="", reason="a goal has no place for recurring checks")],
+        children_digest="x", channel_id="C0PROJ1", origin="slack:C0PROJ1")
+    return ProjectDraft(user_id="u1", slug="oak-street", kind=kind, origin=DraftOrigin.MODEL,
+                        reason="The shed is a goal of its own.", generation=2, payload=payload,
+                        title="Home at 12 Oak Street")
+
+
+def test_a_structure_proposal_shows_each_part_move_and_stay_and_its_button():
+    notice, command = render(draft_data(_structure(), "k7"), strings)
+    lines = notice.message.split("\n")
+    assert lines[0] == ("Proposal: change the parts of project Home at 12 Oak Street (`oak-street`). Why: The shed is a "
+                        "goal of its own.")
+    assert lines[1:5] == [
+        "Open S1 · Garden shed — goal, goal-dispatcher — The way to the shed is clear.",
+        "Its purpose, the one line (at most 150 characters) I will see for this part: A dry garden shed, felt 10 m2",
+        "Its Brief: Purpose: a dry shed.",
+        "Close S2 as `dropped`"]
+    assert lines[5:8] == ["Done: Two beds dug.", "Came of it: Soil tested.", "Ended: The family chose another plan."]
+    assert lines[8:10] == ["T3 · garden shed · topics/garden-shed.md → S1",
+                           "RC1 stays: a goal has no place for recurring checks"]
+    assert lines[10] == "Nothing changes until you press «Restructure» or paste the command that follows."
+    assert command == "`$project save k7`"
+
+
+@pytest.mark.parametrize("kind, label", [(ProjectDraftKind.SUBPROJECT, "Open subproject"),
+                                          (ProjectDraftKind.RESTRUCTURE, "Restructure"),
+                                          (ProjectDraftKind.CLOSE_SUBPROJECT, "Close subproject")])
+def test_each_structure_kind_has_its_button(kind, label):
+    from src.domain.project_draft_receipt import draft_button_label
+    assert strings(draft_button_label(_structure(kind))) == label
+    assert all(en.UI_STRINGS[m.value] and uk.UI_STRINGS[m.value] and fr.UI_STRINGS[m.value] and es.UI_STRINGS[m.value]
+               for m in (UIMessage.PROJECT_STRUCTURE_DRAFT, UIMessage.PROJECT_STRUCTURE_SAVED))
+
+
+def test_a_move_to_the_project_names_the_project():
+    draft = _structure()
+    draft.payload.moves[0] = draft.payload.moves[0].model_copy(update={"source": "S1", "target": ""})
+    notice, _ = render(draft_data(draft, "k7"), strings)
+    assert "T3 · garden shed · topics/garden-shed.md → the project" in notice.message

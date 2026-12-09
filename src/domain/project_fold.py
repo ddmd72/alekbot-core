@@ -21,6 +21,11 @@ the merge leaves it alone, the cut stores it for the next generation, whose hist
 (`project_thread_note`). Over `THREAD_MAX_CHARS` it is a violation, since it is sent with every message of that
 generation.
 
+The awaiting-answers list. `awaiting_answers_outcomes` (optional, as `thread`) is the fold's verdict on the open entries of the agent's awaiting-answers list
+(`project_awaiting_answers`): `{id, outcome, note?}` by entry id. The merge and every file ignore it; `project_fold_task` applies
+it after the files landed (code closes the entries and cancels their check reminders). Nothing of the log enters
+`state.md`, `log.md` or the registries.
+
 Violations versus warnings. A violation blocks the fold: it is something the fold output did, or a structure the new
 `state.md` must not have. A defect already in the OLD `state.md` (someone edited the file) never blocks: the fold could
 not fix it and would fail forever. The merge repairs it without losing text and reports it as a warning:
@@ -106,6 +111,7 @@ from datetime import date
 from enum import Enum
 from typing import Any, Callable, Collection, Dict, List, Mapping, Optional, Sequence, Set, Tuple, Union
 
+from .project_awaiting_answers import ASK_ID_PREFIX, TEXT_MAX_CHARS, AskOutcome, AskVerdict
 from .project_checks import FoldCheck as FoldCheck
 from .project_checks import FoldViolation as FoldViolation
 from .project_checks import warning
@@ -126,9 +132,12 @@ from .project_quote_span import closest_span, quoted
 from .project_template import (
     EMPTY_FIELD,
     FIELD_SEPARATOR,
+    CODE_ONLY_TAGS,
+    MODE_TAG,
     QUARANTINED_TAG,
     RETIRED_TAG,
     SECTION_HEADING_PREFIX,
+    SUBPROJECT_TAG,
     CodeView,
     ProjectTemplate,
     ProjectType,
@@ -142,6 +151,7 @@ from .project_template import (
     read_fields,
     split_fields,
 )
+from .subproject import SUBPROJECT_ID
 from .project_views import (
     DEFAULT_LEECH_LAPSES,
     DEFAULT_REVIEW_WINDOW_DAYS,
@@ -157,7 +167,9 @@ from .project_views import (
 
 _ITEM_ID = re.compile(r"[A-Z]{1,3}\d+")
 _FOLD_KEYS = ("sections", "items", "log", "keep", "off_topic")
-_OPTIONAL_FOLD_KEYS = ("status", "records", "appends", "owner_drafts", "thread")
+_OPTIONAL_FOLD_KEYS = ("status", "records", "appends", "owner_drafts", "thread", "awaiting_answers_outcomes",
+                       "subprojects")
+_CHILD_FOLD_KEYS = ("sections", "items", "status")
 _HEADING_LIKE = re.compile(r"\s*#+\s*(.*?)[\s#]*")
 # Every line boundary str.splitlines knows except "\n": a model text with one would split differently in a reader.
 _OTHER_LINE_BREAKS = re.compile("[\r\v\f\x1c\x1d\x1e\x85\u2028\u2029]")
@@ -239,6 +251,17 @@ def render_log(entries: Sequence[LogLine], template: ProjectTemplate) -> Tuple[s
 
 
 @dataclass(frozen=True)
+class ChildFold:
+    """The fold's part for one subproject (`FoldOutput.subprojects`, by child id): the regenerated section texts of the
+    child's state file, its item edits and the status it proposes. A child has no log, no turns to keep and no
+    registries of its own: the log lines, the kept turns and the notes are the project's, in the parent's part."""
+
+    sections: Mapping[str, str]
+    items: Tuple[ItemEdit, ...]
+    status: Optional[str] = None
+
+
+@dataclass(frozen=True)
 class FoldOutput:
     """The fold JSON: regenerated section texts by heading, item edits, log lines, kept and off-topic turn numbers;
     and for a typed template the proposed status, the registry edits and the lines appended to notes by path; the
@@ -255,6 +278,8 @@ class FoldOutput:
     appends: Mapping[str, Tuple[str, ...]] = field(default_factory=dict)
     owner_drafts: Tuple[OwnerTextProposal, ...] = ()
     thread: Optional[str] = None
+    awaiting_answers_outcomes: Tuple[AskVerdict, ...] = ()   # the sweep of the awaiting-answers list; applied by the fold task, not the merge
+    subprojects: Mapping[str, ChildFold] = field(default_factory=dict)   # the parts of a family's fold, by child id
 
 
 @dataclass(frozen=True)
@@ -271,6 +296,8 @@ class FoldApplication:
     registry_texts: Mapping[str, str] = field(default_factory=dict)
     appends: Mapping[str, Tuple[str, ...]] = field(default_factory=dict)
     status: Optional[str] = None
+    child_states: Mapping[str, str] = field(default_factory=dict)      # the new state file of each folded subproject
+    child_statuses: Mapping[str, str] = field(default_factory=dict)    # the status each folded subproject now has
 
     @property
     def ok(self) -> bool:
@@ -298,7 +325,63 @@ def parse_fold_output(raw: str) -> FoldOutput:
                       records=parse_record_edits(data["records"]) if "records" in data else (),
                       appends=_parse_appends(data["appends"]) if "appends" in data else {},
                       owner_drafts=parse_owner_drafts(data["owner_drafts"]) if "owner_drafts" in data else (),
-                      thread=parse_thread(data["thread"]) if "thread" in data else None)
+                      thread=parse_thread(data["thread"]) if "thread" in data else None,
+                      awaiting_answers_outcomes=(parse_awaiting_answers_outcomes(data["awaiting_answers_outcomes"])
+                                        if "awaiting_answers_outcomes" in data else ()),
+                      subprojects=_parse_subprojects(data["subprojects"]) if "subprojects" in data else {})
+
+
+def parse_awaiting_answers_outcomes(raw: Any) -> Tuple[AskVerdict, ...]:
+    """The fold's `awaiting_answers_outcomes`: a list of `{id, outcome, note?}` (`id` is `A<digits>`, `outcome` one of
+    `AskOutcome`, `note` one line, cut to `TEXT_MAX_CHARS`). A repeated id keeps the first. Optional on purpose: the token
+    that asks for it ships after the code. A bad shape, an unknown outcome or a bad id is a ValueError."""
+    where = "fold output: awaiting_answers_outcomes"
+    if not isinstance(raw, list):
+        raise ValueError(f"{where} must be a list")
+    verdicts: Dict[str, AskVerdict] = {}
+    for item in raw:
+        if not isinstance(item, dict) or not {"id", "outcome"} <= set(item) or not set(item) <= {"id", "outcome", "note"}:
+            raise ValueError(f"{where}: each entry is an object with 'id', 'outcome' and an optional 'note'")
+        ident = item["id"]
+        if (not isinstance(ident, str) or not ident.startswith(ASK_ID_PREFIX) or not ident[1:].isascii()
+                or not ident[1:].isdigit()):
+            raise ValueError(f"{where}: id must look like {ASK_ID_PREFIX}<number>")
+        try:
+            outcome = AskOutcome(item["outcome"])
+        except ValueError:
+            raise ValueError(f"{where}: outcome must be one of {', '.join(o.value for o in AskOutcome)}") from None
+        note: Optional[str] = None
+        if item.get("note") is not None:
+            if not isinstance(item["note"], str):
+                raise ValueError(f"{where}: note must be text")
+            note = " ".join(item["note"].split()) or None
+            if note is not None and len(note) > TEXT_MAX_CHARS:
+                note = note[:TEXT_MAX_CHARS].rstrip()   # a long note is cut, never a failed fold (the domain logs nothing)
+        verdicts.setdefault(ident, AskVerdict(entry_id=ident, outcome=outcome, note=note))
+    return tuple(verdicts.values())
+
+
+def _parse_subprojects(raw: Any) -> Dict[str, ChildFold]:
+    """The fold's `subprojects`: child id (`S1`) -> `{sections, items, status}`, as the project's own `sections` and
+    `items` and `status`. A key of a part other than those three, or an id that is no subproject id, is a ValueError
+    naming it; a missing `sections` or `items` is an empty one (a regenerated section the part leaves out is a
+    violation of the fold, which the model is asked to repair)."""
+    where = "fold output: subprojects"
+    if not isinstance(raw, dict):
+        raise ValueError(f"{where} must be an object of subproject id -> part")
+    parts: Dict[str, ChildFold] = {}
+    for sid, part in raw.items():
+        if SUBPROJECT_ID.fullmatch(sid) is None:
+            raise ValueError(f"{where}: {sid!r} is not a subproject id")
+        if not isinstance(part, dict):
+            raise ValueError(f"{where}[{sid!r}] must be an object")
+        for key in part:
+            if key not in _CHILD_FOLD_KEYS:
+                raise ValueError(f"{where}[{sid!r}]: unknown field '{key}'")
+        parts[sid] = ChildFold(
+            sections=_parse_sections(part.get("sections", {})), items=_parse_items(part.get("items", [])),
+            status=_parse_status(part["status"]) if "status" in part else None)
+    return parts
 
 
 def parse_thread(raw: Any) -> Optional[str]:
@@ -416,7 +499,9 @@ def apply_fold(previous_state: str, fold: FoldOutput, template: ProjectTemplate,
                project_name: Optional[str] = None, dropped_headings: Collection[str] = (),
                owner_turns: Optional[Sequence[str]] = None,
                project_paths: Optional[Collection[str]] = None, closing: bool = False,
-               owner_turns_by_seq: Optional[Mapping[int, str]] = None) -> FoldApplication:
+               owner_turns_by_seq: Optional[Mapping[int, str]] = None,
+               mode_lines: Sequence[Tuple[date, str]] = (), notes_folders: Collection[str] = (),
+               code_lines: Sequence[Tuple[date, str, str]] = ()) -> FoldApplication:
     """Merge the fold into `previous_state` and run every check (merge violations first, then the post-fold checks).
     A model log line must be dated from `session_start` (default: `fold_date`) to `fold_date`; `retired_ids` are the
     ids retired by earlier folds, which an `add` may not reuse. `registries` holds every registry of the template by
@@ -428,7 +513,11 @@ def apply_fold(previous_state: str, fold: FoldOutput, template: ProjectTemplate,
     leaves the check that reads it out (a caller with no session or no listing). `closing` marks the fold that follows
     the owner's close: any other fold may not propose a status of the template's `close_statuses`.
     `owner_turns_by_seq` (the same turns by their number) lets a decision's basis point at its turn (`render_items`);
-    when given and `owner_turns` is not, the owner turns are its texts."""
+    when given and `owner_turns` is not, the owner turns are its texts. `mode_lines` are the `[mode]` lines code
+    writes (day, text), one per confirmed mode change no earlier fold logged; the caller computes them.
+    `notes_folders` are further folders an append and a note link may be under, besides the template's (a family's
+    notes); `code_lines` the other lines code writes (day, tag, text), rendered after the `[mode]` lines (the structure
+    lines of a family, tagged `subproject`)."""
     if owner_turns is None and owner_turns_by_seq is not None:
         owner_turns = list(owner_turns_by_seq.values())
     fold, render_violations = render_items(fold, template, fold_date, session_start or fold_date, owner_turns_by_seq)
@@ -442,9 +531,13 @@ def apply_fold(previous_state: str, fold: FoldOutput, template: ProjectTemplate,
     state_text, retired_lines, merge_violations, warnings = _merge(
         previous_state, fold, template, fold_date, session_turns=len(session_seqs), views=views, dropped=dropped)
     model_log = _check_model_log(fold, template, session_start or fold_date, fold_date)
-    log_lines = render_log(fold.log, template) + tuple(retired_lines) + registry.log_lines
+    mode_rendered = tuple(template.log_line_format.render(day, MODE_TAG, text) for day, text in mode_lines)
+    code_rendered = tuple(template.log_line_format.render(day, tag, text) for day, tag, text in code_lines)
+    log_lines = (render_log(fold.log, template) + tuple(retired_lines) + registry.log_lines + mode_rendered
+                 + code_rendered)
     checks = check_fold(previous_state, state_text, log_lines, fold, template, session_seqs, retired_ids=retired_ids,
-                        note_paths=note_paths, dropped=dropped, owner_turns=owner_turns, closing=closing)
+                        note_paths=note_paths, dropped=dropped, owner_turns=owner_turns, closing=closing,
+                        notes_folders=notes_folders)
     contradictions, flagged = _check_contradictions(fold, template, registries or {}, registry.records)
     contradictions.extend(_check_workspace_refs(template, registries or {}, registry.records, project_paths))
     warnings.extend(_old_items_unreadable(state_text, fold, template))
@@ -526,7 +619,7 @@ def check_fold(previous_state: str, new_state: str, log_lines: Sequence[str], fo
                template: ProjectTemplate, session_seqs: Collection[int], *,
                retired_ids: Collection[str] = (), note_paths: Collection[str] = (),
                dropped: Collection[str] = (), owner_turns: Optional[Sequence[str]] = None,
-               closing: bool = False) -> List[FoldViolation]:
+               closing: bool = False, notes_folders: Collection[str] = ()) -> List[FoldViolation]:
     """The post-fold checks: `check_state` on the new state; no item id of the old state gone unless a `[retired]`
     line of `log_lines` names it, and no retired id still present; no `add` of an id in `retired_ids`; every log line
     in the template's format with a known tag and a real date; every `keep` and `off_topic` number a turn of the session
@@ -545,7 +638,7 @@ def check_fold(previous_state: str, new_state: str, log_lines: Sequence[str], fo
                 FoldCheck.LOG_LINE_FORMAT, f"log line {line!r} is not in the format {log_format.template!r}"))
             continue
         day, tag, text = parsed
-        if tag not in template.log_tags and tag != QUARANTINED_TAG:
+        if tag not in template.log_tags and tag not in CODE_ONLY_TAGS:
             violations.append(FoldViolation(
                 FoldCheck.LOG_TAG_UNKNOWN, f"log line {line!r}: tag {tag!r} is not one of {list(template.log_tags)}"))
         if _date(day) is None:
@@ -584,8 +677,8 @@ def check_fold(previous_state: str, new_state: str, log_lines: Sequence[str], fo
     violations.extend(_check_decisions_logged(fold, template))
     violations.extend(_check_canonical_ids(fold, template))
     violations.extend(_check_item_fields(fold, template))
-    violations.extend(_check_appends(fold, template))
-    violations.extend(_check_note_links(new_state, fold, template, note_paths))
+    violations.extend(_check_appends(fold, template, notes_folders))
+    violations.extend(_check_note_links(new_state, fold, template, note_paths, notes_folders))
     if fold.thread is not None and len(fold.thread) > THREAD_MAX_CHARS:
         violations.append(FoldViolation(
             FoldCheck.THREAD_TOO_LONG, f"thread is {len(fold.thread)} characters, over the cap of {THREAD_MAX_CHARS}; "
@@ -764,32 +857,35 @@ def _item_shape(section: StateSection) -> str:
     return "<id>" + "".join(" · " + spec.spec_text() for spec in section.fields)
 
 
-def _note_path_ok(path: str, template: ProjectTemplate) -> bool:
-    folder = template.notes_folder
-    return folder is not None and re.fullmatch(rf"{re.escape(folder)}/[a-z0-9][a-z0-9_-]*\.md", path) is not None
+def _note_path_ok(path: str, template: ProjectTemplate, notes_folders: Collection[str] = ()) -> bool:
+    """A path under the template's notes folder or any of `notes_folders` (a family's: the parent appends to the notes
+    folder of a child's type too)."""
+    folders = [f for f in (template.notes_folder, *notes_folders) if f is not None]
+    return any(re.fullmatch(rf"{re.escape(folder)}/[a-z0-9][a-z0-9_-]*\.md", path) for folder in folders)
 
 
-def _check_appends(fold: FoldOutput, template: ProjectTemplate) -> List[FoldViolation]:
+def _check_appends(fold: FoldOutput, template: ProjectTemplate,
+                   notes_folders: Collection[str] = ()) -> List[FoldViolation]:
     """The fold appends to the type's notes only: nothing else (a Work's own files above all) is in its reach."""
     where = f"'{template.notes_folder}/<topic>.md'" if template.notes_folder else "no file in this template"
     return [FoldViolation(FoldCheck.APPEND_OUTSIDE_NOTES, f"appends[{path!r}]: the fold appends to {where}")
-            for path in fold.appends if not _note_path_ok(path, template)]
+            for path in fold.appends if not _note_path_ok(path, template, notes_folders)]
 
 
 def _check_note_links(new_state: str, fold: FoldOutput, template: ProjectTemplate,
-                      note_paths: Collection[str]) -> List[FoldViolation]:
+                      note_paths: Collection[str], notes_folders: Collection[str] = ()) -> List[FoldViolation]:
     """The notes hub (a section whose items have a `note` field, in a template with a notes folder: Goal's Notes,
     Area's Topics): every item links a note that exists, or that this fold creates by appending to it."""
     if template.notes_folder is None:
         return []
-    existing = set(note_paths) | {p for p in fold.appends if _note_path_ok(p, template)}
+    existing = set(note_paths) | {p for p in fold.appends if _note_path_ok(p, template, notes_folders)}
     violations: List[FoldViolation] = []
     for section in template.itemised_sections():
         if not any(spec.name == HUB_NOTE_FIELD for spec in section.fields):
             continue
         noun = section.fields[0].name
         for item_id, rest in _item_lines(new_state, template, section):
-            links = [token for token in re.split(r"[\s·]+", rest) if _note_path_ok(token, template)]
+            links = [token for token in re.split(r"[\s·]+", rest) if _note_path_ok(token, template, notes_folders)]
             if not links or links[0] not in existing:
                 target = links[0] if links else "no note link"
                 violations.append(FoldViolation(
@@ -1006,7 +1102,7 @@ def _parse_item_fields(raw: Any, where: str) -> Dict[str, FieldValue]:
             if set(value) != {"turn", "quote"} or not isinstance(value["turn"], int) \
                     or isinstance(value["turn"], bool):
                 raise ValueError(f"{where}.basis must be text or {{turn, quote}} with a turn number")
-            fields[name] = BasisRef(turn=value["turn"], quote=_one_line(value["quote"], f"{where}.basis.quote"))
+            fields[name] = BasisRef(turn=value["turn"], quote=_pointer_quote(value["quote"], f"{where}.basis.quote"))
             continue
         if not isinstance(value, str) or "\n" in value:
             raise ValueError(f"{where}.{name} must be one line of text")
@@ -1022,6 +1118,15 @@ def _without_own_id(text: str, item_id: str) -> str:
     if found is None or not text[found.end():].strip():
         return text
     return text[found.end():]
+
+
+def _pointer_quote(value: Any, where: str) -> str:
+    """A basis quote, on one line. The quote only points at the owner's words: code copies the words themselves from
+    the cited turn (`closest_span`). An owner who writes in short lines is quoted faithfully across those lines, so a
+    line break in the quote is whitespace like any other, never an error."""
+    if not isinstance(value, str) or not value.split():
+        raise ValueError(f"{where} must be non-empty text")
+    return " ".join(value.split())
 
 
 def _one_line(value: Any, where: str) -> str:
@@ -1104,6 +1209,15 @@ def _check_model_log(fold: FoldOutput, template: ProjectTemplate, earliest: date
             violations.append(FoldViolation(
                 FoldCheck.LOG_RETIRED_BY_MODEL,
                 f"log line {line!r}: [{QUARANTINED_TAG}] lines are written by code, for registry lines it moved out"))
+        elif tag == MODE_TAG:
+            violations.append(FoldViolation(
+                FoldCheck.LOG_RETIRED_BY_MODEL,
+                f"log line {line!r}: [{MODE_TAG}] lines are written by code, from the owner's confirmed mode changes"))
+        elif tag == SUBPROJECT_TAG:
+            violations.append(FoldViolation(
+                FoldCheck.LOG_RETIRED_BY_MODEL,
+                f"log line {line!r}: [{SUBPROJECT_TAG}] lines are written by code, from the owner's confirmed changes "
+                "of the project's subprojects"))
         when = _date(day)
         if when is not None and not earliest <= when <= latest:
             violations.append(FoldViolation(
@@ -1196,6 +1310,55 @@ def as_closing(fold: FoldOutput, output: Mapping[str, Any], outcome: str) -> Tup
     kept = {key: value for key, value in output.items() if key != "owner_drafts"}
     kept["status"] = outcome
     return replace(fold, status=outcome, owner_drafts=()), kept
+
+
+def item_lines(state_text: str, template: ProjectTemplate, heading: str) -> List[Tuple[str, str]]:
+    """The (id, line) of every item line under the first section titled `heading`, in order, each line as the file
+    holds it. Empty for a heading the template does not name, or one that is not itemised."""
+    section = next((s for s in template.itemised_sections() if s.heading == heading), None)
+    if section is None:
+        return []
+    blocks, _ = _split(state_text, template)
+    return [(item[0], line) for b in blocks if b.heading == heading for line in b.lines
+            if (item := _item(line, section)) is not None]
+
+
+def remove_items(state_text: str, template: ProjectTemplate, ids: Collection[str]) -> str:
+    """`state_text` without every line led by one of the item `ids` (in any itemised section); every other line is
+    kept as it is (a malformed heading is written back exact, as the fold does). Nothing is logged: the caller that
+    moves an item writes the structure line."""
+    wanted = {canonical_id(i) for i in ids}
+    blocks, _ = _split(state_text, template)
+    for block in blocks:
+        block.lines = [line for line in block.lines
+                       if not any((found := _item_id(line, s)) is not None and canonical_id(found) in wanted
+                                  for s in template.itemised_sections())]
+    return _render(blocks)
+
+
+def insert_items(state_text: str, template: ProjectTemplate, heading: str, lines: Sequence[str]) -> str:
+    """`state_text` with `lines` inserted after the last item of the itemised section titled `heading` (after its last
+    non-blank line when it holds none). ValueError when the template has no itemised section of that heading or the
+    state no such heading: the caller checks a home exists before it moves an item."""
+    section = next((s for s in template.itemised_sections() if s.heading == heading), None)
+    if section is None:
+        raise ValueError(f"the template has no itemised section '{heading}'")
+    blocks, _ = _split(state_text, template)
+    block = next((b for b in blocks if b.heading == heading), None)
+    if block is None:
+        raise ValueError(f"the state has no section '{heading}'")
+    at = _insert_at(block.lines, section)
+    block.lines[at:at] = list(lines)
+    return _render(blocks)
+
+
+def drop_sections(state_text: str, template: ProjectTemplate) -> str:
+    """`state_text` keeping only the sections whose heading the template names (each with its lines, in the order the
+    document holds them); a section the template does not name and the text before the first heading are dropped. The
+    skeleton of a child's state file from the skeleton of a whole project's."""
+    blocks, _ = _split(state_text, template)
+    known = set(template.headings())
+    return _render([b for b in blocks if b.heading in known])
 
 
 def _render(blocks: Sequence[_Block]) -> str:

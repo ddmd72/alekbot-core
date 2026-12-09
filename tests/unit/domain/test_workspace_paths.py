@@ -170,14 +170,14 @@ class TestWorkspaceFile:
 class TestBindingLine:
     def test_attach(self):
         assert binding_system_line(ReminderField(value="projects/morning-briefing.md")) == (
-            "System: workspace_file=projects/morning-briefing.md will be attached by code to the reminder you create "
+            "Tool note: workspace_file=projects/morning-briefing.md will be attached by code to the reminder you create "
             "or update in this request. Call update_self_reminder with its note_id even if nothing else changes. "
             "Keep the instruction short and let it refer to the file."
         )
 
     def test_remove(self):
         assert binding_system_line(ReminderField(clear=True)) == (
-            "System: the workspace file will be removed by code from the reminder you update in this request. Call "
+            "Tool note: the workspace file will be removed by code from the reminder you update in this request. Call "
             "update_self_reminder with its note_id even if nothing else changes."
         )
 

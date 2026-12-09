@@ -1,6 +1,7 @@
 """The drive specialist's model (DRIVE_SPECIALIST_RFC §5.1, owner decision 2026-10-22): claude-sonnet-5-5 at BALANCED,
-adaptive thinking at medium, failing over to OpenAI at PERFORMANCE (gpt-6.1-sol, not BALANCED's luna). Resolved through
-the real adapters' tier maps, so a tier remap that moves the specialist off the decided models fails here."""
+adaptive thinking at medium, failing over to OpenAI at PERFORMANCE (Sol, gpt-6.2-sol since 2026-12-08, not BALANCED's
+luna). Resolved through the real adapters' tier maps, so a tier remap that moves the specialist off the decided models
+fails here."""
 from unittest.mock import MagicMock
 
 from src.adapters.claude_adapter import ClaudeAdapter
@@ -28,7 +29,7 @@ def _builder(monkeypatch):
 def test_the_default_is_claude_sonnet_at_balanced_with_the_sol_fallback(monkeypatch):
     ctx = _builder(monkeypatch).build("drive", resolved(UserBotConfig()))
     assert (ctx.provider_name, ctx.tier, ctx.model_name) == ("claude", PerformanceTier.BALANCED, "claude-sonnet-5-5")
-    assert (ctx.fallback_provider_name, ctx.fallback_model_name) == ("openai", "gpt-6.1-sol")
+    assert (ctx.fallback_provider_name, ctx.fallback_model_name) == ("openai", "gpt-6.2-sol")
 
 
 def test_a_user_switch_to_openai_has_no_fallback_to_itself(monkeypatch):

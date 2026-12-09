@@ -27,7 +27,8 @@ from .provider_catalogue import ProviderCatalogue
 from .setting_registry import (
     AGENT_PROVIDERS, AGENT_THINKING, AGENT_TIERS, BIOGRAPHICAL_CACHE_LIMIT, CHAT_HISTORY_WINDOW, COMPLEXITY_PROVIDER,
     COMPLEXITY_THINKING, COMPLEXITY_TIER, CONSOLIDATION_BATCH_SIZE, CONSOLIDATION_THRESHOLD, DAILY_COST_LIMIT, EXTERNAL_TASKS_ENABLED,
-    FACT_LIFECYCLE_ENABLED, FACT_REVIEW_INTERVAL_DAYS, HISTORY_RECENT_FULL_TURNS, INTENT_ACCESS, MAX_VIDEO_DURATION_S, MODEL_PINS,
+    FACT_LIFECYCLE_ENABLED, FACT_REVIEW_INTERVAL_DAYS, HISTORY_RECENT_FULL_TURNS, INTENT_ACCESS, MAX_VIDEO_DURATION_S,
+    MEMORY_SEARCH_SUBJECT_CONFIDENCE, MODEL_PINS,
     PRINCIPLES_CACHE_LIMIT, REGISTRY, SEMANTIC_SEARCH_LIMIT, VOICE_FACT_DOMAINS, VOICE_PROVIDER, Level,
     SettingDeclaration, SettingKind, SettingRef, Source,
 )
@@ -183,6 +184,12 @@ class EffectiveConfig:
     def semantic_search_limit(self) -> int:
         """The cap of the search enrichment and of the router's prefetch."""
         return self._count(SEMANTIC_SEARCH_LIMIT)
+
+    @property
+    def memory_search_subject_confidence(self) -> int:
+        """The memory search ranking's depth: how sure, in percent, the ranker must be that a fact is on the subject
+        before a ranked search keeps it (50..100)."""
+        return self._count(MEMORY_SEARCH_SUBJECT_CONFIDENCE)
 
     @property
     def biographical_cache_limit(self) -> int:

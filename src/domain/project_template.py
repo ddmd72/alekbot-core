@@ -49,7 +49,7 @@ deleted. Its role picks the generic code that runs on it: a catalogue's duplicat
 chronology's append-only rows and Gaps view. A ledger with no fields is a reserved prefix only (the B1 shape).
 """
 import re
-from dataclasses import dataclass, replace
+from dataclasses import dataclass
 from dataclasses import field as dataclass_field
 from datetime import date
 from enum import Enum
@@ -61,6 +61,9 @@ RULES_FILE = "rules.md"     # the owner's own lines: no registry may point at it
 SECTION_HEADING_PREFIX = "## "
 RETIRED_TAG = "retired"
 QUARANTINED_TAG = "quarantined"  # code moves a registry line it cannot read to the log under this tag
+MODE_TAG = "mode"  # code writes one line per confirmed mode change (never in a template's `log_tags`)
+SUBPROJECT_TAG = "subproject"  # code writes one line per confirmed change of the project's subprojects (never listed)
+CODE_ONLY_TAGS = frozenset({QUARANTINED_TAG, MODE_TAG, SUBPROJECT_TAG})  # tags a log line may carry without the template listing them
 FIELD_SEPARATOR = " · "
 EMPTY_FIELD = "-"
 MERGED_STATUS = "merged"
@@ -420,14 +423,10 @@ _TYPE_SECTIONS: Mapping[ProjectType, Tuple[Tuple[str, Tuple[Tuple[str, FieldKind
 }
 
 
-# The field each type's Due view dates its items by: never empty in a typed template (it is made required).
-_TYPE_DUE_FIELD: Mapping[ProjectType, Tuple[str, str]] = {
-    ProjectType.GOAL: ("MS", "target"), ProjectType.AREA: ("RC", "cadence"), ProjectType.CASE: ("DL", "date")}
-
-
 def _check_type(template: ProjectTemplate) -> ProjectTemplate:
-    """A typed template holds what its type's code reads, so a view or check never meets a missing field; the
-    field its Due view dates items by is made required (an undated milestone would never show as due)."""
+    """A typed template holds what its type's code reads, so a view or check never meets a missing field. Whether a
+    field may be empty is the template's own word (`!`), written beside the type's FOLD.md that tells the model when to
+    leave it empty; code never adds it. A view reads what is there: an item without its date is simply not due."""
     if template.project_type is None:
         return template
     where = f"type: {template.project_type.value}"
@@ -443,13 +442,7 @@ def _check_type(template: ProjectTemplate) -> ProjectTemplate:
         raise TemplateError(f"{where} needs notes_folder (the topic notes its Topics items link)")
     if template.project_type is ProjectType.CASE and not template.ledgers_with_role(RegistryRole.CHRONOLOGY):
         raise TemplateError(f"{where} needs a chronology registry")
-    due = _TYPE_DUE_FIELD.get(template.project_type)
-    if due is None:
-        return template
-    sections = tuple(
-        replace(s, fields=tuple(replace(f, required=True) if f.name == due[1] else f for f in s.fields))
-        if s.id_prefix == due[0] else s for s in template.sections)
-    return replace(template, sections=sections)
+    return template
 
 
 _VIEW_NEEDS: Mapping[CodeView, Tuple[RegistryRole, ...]] = {

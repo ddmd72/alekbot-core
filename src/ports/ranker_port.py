@@ -14,3 +14,8 @@ class RankerPort(ABC):
     async def rank(self, user_id: str, account_id: str, request: RankingRequest) -> RankingResult:
         """Judge every item of every table of `request`, billed to `user_id` / `account_id`. Returns a judgement for
         every item or raises `RankingUnavailable` (never a partial result)."""
+
+    async def warm(self) -> None:
+        """Make one minimal call ahead of the first ranking, so a new instance's cold first call is not paid inside a
+        search. Optional: the default does nothing. Errors: never raised (a failed warm-up is logged)."""
+        return None

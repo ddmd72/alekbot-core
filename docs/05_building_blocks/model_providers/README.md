@@ -19,6 +19,7 @@ about:
   src/adapters/openai_adapter.py
   src/adapters/grok_adapter.py
   src/adapters/gemini_embedding_adapter.py
+  src/adapters/gemini_decision_ranker_adapter.py
   src/adapters/in_memory_provider_resilience.py
   src/utils/genai_sdk_compat.py
 -->
@@ -54,6 +55,10 @@ policy (see [prompts](../prompts/README.md)). It does not cover speech models fo
   levels: the user, else the account, else the system, else a built-in default. See
   [configuration hierarchy](../configuration_hierarchy/README.md) and the concept page
   [providers and tiers](../../08_concepts/providers_and_tiers.md).
+- **Thinking effort scale.** Six levels, from no extra thinking up to the maximum. Each provider gets the level its
+  model accepts, and a level a model does not have is lowered to the nearest one it has instead of failing: the top
+  level reaches Claude, Grok and the newest OpenAI models as it is, while older OpenAI models and Gemini, which has
+  nothing above high, get their own highest level.
 - **Billing.** Every call's usage, embeddings included, is booked to whoever triggered it, at the price of the model that
   really served it. See [billing and quota](../billing_and_quota/README.md).
 - **Memory, drive, mail, tasks.** Each of them owns its own vectors; this block only produces them. See
@@ -68,6 +73,18 @@ policy (see [prompts](../prompts/README.md)). It does not cover speech models fo
 another vendor that the agent is allowed to use. A setting naming a vendor the agent may not use is silently ignored, not
 an error. Then it takes the tier from the settings, falling back to the agent's default, and then the model from that
 vendor's tier map unless a pin is set. A fallback vendor, when the strategy defines one, is resolved at the same time.
+
+**A floor for project work.** A vendor may declare the lowest tier a project may run at, because its smaller models
+make no sense for a long, stateful project conversation. OpenAI declares its PERFORMANCE tier: a project setting, a
+rotation or a fallback that would land on its small model runs on its PERFORMANCE model instead, and a project is never
+offered a tier below the floor. The same tiers outside projects are untouched.
+
+**Where the system prompt goes.** Each vendor sends the agent's instructions where its cache can reuse them. For the
+newest OpenAI models that means the first item of the conversation rather than the separate instructions field, which
+those models place after the conversation and bill in full on every request; older OpenAI models keep the field.
+On those newest models the field becomes the channel for what concerns one turn only (the turn's hints and notes in a
+project channel): it is never kept in the history, so the conversation itself holds only what the next turn sends
+again, and a project's past turn goes back to the same model exactly as it was sent, which its cache can read whole.
 
 **The strategy table.** One table has an entry per agent type: its default vendor, the vendors it is allowed to run on,
 which vendor is its fallback, and sometimes a different tier for the fallback. This is the only place where an agent is
@@ -100,6 +117,16 @@ embedded with different roles on purpose. Batches are done one text at a time, w
 so one failure does not repeat a batch. Usage is counted into the ledger in scope; a call outside any scope lands on a
 visible tally of unbilled tokens instead of vanishing.
 
+**Ranking.** One port asks an engine to grade a list of items against one shared input, and the answer is a
+distribution over grades per item, not text. Two engines serve it, and the project
+playbook's chain ranking is its only user, behind its own switch. The primary is Google's Decisions API: not a chat
+model, no tier, a short deadline and no retry. Only when it is unavailable does the caller turn to the second engine, a
+fallback built on the chat-model port over the one Claude adapter, at the cheapest tier with low thinking; it asks the
+model for one number per item and turns the numbers into the same kind of distribution. It has its own deadline, and its
+answers are judged on their own cutoff. When both fail the result is "nothing ranked", which the caller turns into doing
+nothing. Usage is counted into the ledger in scope (the primary input tokens only, the fallback input, output and cache),
+and each valid call leaves one record of the exact input and answer.
+
 ## Principles and what must never break
 
 - **Agents ask for a tier, never a model.** A tier is not a model: changing a default tier or a tier map changes the model,
@@ -117,6 +144,8 @@ visible tally of unbilled tokens instead of vanishing.
   vector indexes. Changing either changes every vector. Only the drive index stamps its vectors and re-embeds on a change;
   every other owner of vectors needs an explicit re-embed, or old and new are compared silently.
 - **An unpriced model bills nothing and says nothing.** A model gets its price row before any tier points at it.
+- **A system prompt billed in full on every request is a silent cost.** Before a new model enters a tier map, check
+  where the vendor places the instructions relative to its cache, and probe it.
 - **Provider quirks are traps for adapter authors, not for readers.** They live next to the adapters, not here.
 - **Adding a model or adapter follows the wire-test protocol.** See the how-to for adapters.
 
@@ -149,4 +178,6 @@ visible tally of unbilled tokens instead of vanishing.
 - `src/adapters/in_memory_provider_resilience.py`: the circuit breaker.
 - `src/ports/llm_port.py`: what a vendor adapter must be.
 - `src/adapters/gemini_embedding_adapter.py`: the embedding adapter.
+- `src/adapters/gemini_decision_ranker_adapter.py`: the ranking adapter (Decisions API).
+- `src/services/llm_ranker.py`: the fallback ranking engine on the chat-model port.
 - `src/adapters/CLAUDE.md`: tier maps, parameter gates and each vendor's traps.

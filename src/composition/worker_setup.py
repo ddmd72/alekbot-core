@@ -35,7 +35,7 @@ from ..services.memory_inbox_sweep_task import MemoryInboxSweepTask
 from ..services.memory_inbox_triage_task import MemoryInboxTriageTask
 from ..services.gmail_reconnect_flag import GmailReconnectFlag
 from ..services.project_draft_event_task import ProjectDraftEventTask
-from ..services.project_fold_task import ProjectFoldTask
+from ..services.project_fold_task import FoldSideServices, ProjectFoldTask
 from ..services.project_keepalive_task import ProjectKeepaliveTask
 from ..services.provider_registry import ProviderRegistry
 from ..services.start_daily_email_review_task import StartDailyEmailReviewTask
@@ -165,7 +165,9 @@ def build_worker_tasks(*, notes_port: Optional[AgentNotePort], user_repo: UserRe
         tasks["project_fold"] = ProjectFoldTask(
             store=project_fold.store, files=project_fold.files, packages=project_fold.packages,
             run_fold=project_fold.run_fold, user_repo=user_repo, notifications=notification_service,
-            agent_budget_s=project_fold.agent_budget_s, texts=project_fold.texts)
+            agent_budget_s=project_fold.agent_budget_s,
+            side=FoldSideServices(texts=project_fold.texts, awaiting_answers=project_fold.awaiting_answers),
+            alert_sink=alert_sink)
     if project_store is None or draft_event_marks is None:
         tasks["project_draft_event"] = DisabledTask(
             "project_draft_event: projects not configured", 501, {"error": "projects not configured"})

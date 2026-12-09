@@ -31,10 +31,13 @@ Public interface:
     ModulePayload, ModelPayload, UnbindPayload   the payloads of `attach`/`detach`, `model` and `unbind`
     ArchivePayload                        the payload of `archive` (the owner's close of a project)
     RenamePayload                         the payload of `rename` (the project's title, aliases and description)
+    ModePayload                           the payload of `mode` (a mode appended to the project's or a child's history)
+    OpenSpec, CloseSpec, MoveSpec, StaySpec   one child opened, one closed, one item moved, one item that stays
+    StructurePayload                      the payload of `subproject`, `restructure` and `close_subproject`
     NewProject                            what the save of a `create` draft hands `$project`'s creation
     SMART_PROVIDERS_FROM                  the agent type whose allowed providers a project may run on
     new_project_problem(...) -> str?      the shape refusal of a new-project proposal, or None
-    execution_problem(setting, providers) -> str?
+    execution_problem(setting, providers, tier_floors) -> str?
     proposal_key(kind, origin, essentials) -> str
     origin_of(platform, channel_id) -> str
 
@@ -46,6 +49,7 @@ import hashlib
 import json
 from dataclasses import dataclass
 from enum import Enum
+from types import MappingProxyType
 from typing import Any, List, Mapping, Optional, Sequence, Tuple
 
 from pydantic import BaseModel, ConfigDict
@@ -54,7 +58,9 @@ from .project import AttachedModule, ProjectExecutionSetting, is_valid_slug
 from .project_command import RESERVED_WORDS
 from .project_cost_table import SMART_AGENT_TYPE, SMART_TIERS
 from .project_owner_text import BRIEF_MAX_CHARS, REASON_MAX_CHARS
+from .subproject import SubprojectSummary
 from .setting_registry import THINKING_EFFORTS
+from .user import PerformanceTier, lift_to_floor
 
 SMART_PROVIDERS_FROM = SMART_AGENT_TYPE
 _HEADING_LINE = "## "
@@ -114,6 +120,9 @@ class NewProjectPayload(BaseModel):
     title: Optional[str] = None            # what the owner calls it (`domain.project_names`); None: shown by its slug
     aliases: List[str] = []
     description: Optional[str] = None      # one sentence on what it is about (`domain.project_names`); None: none yet
+    # The mode the project starts in and why; Optional so a draft stored before modes still parses (its save is refused).
+    mode: Optional[str] = None
+    mode_reason: Optional[str] = None
 
 
 class BindPayload(BaseModel):
@@ -155,6 +164,18 @@ class ModelPayload(BaseModel):
     ratio: Optional[float] = None
 
 
+class ModePayload(BaseModel):
+    """What a `mode` draft writes: the mode appended to the project's history (or to the child's named by
+    `subproject`), the mode the proposal read (`previous`: the save is refused when it changed meanwhile), the
+    project's channel and the place."""
+    model_config = ConfigDict(extra="forbid")
+    mode: str
+    previous: Optional[str] = None
+    channel_id: str
+    origin: str
+    subproject: Optional[str] = None
+
+
 class UnbindPayload(BaseModel):
     """What an `unbind` draft writes: nothing but the channel the project leaves, and the place (the same channel)."""
     model_config = ConfigDict(extra="forbid")
@@ -170,6 +191,10 @@ class ArchivePayload(BaseModel):
     outcome: str
     channel_id: Optional[str] = None
     origin: str
+    # The close of each child open at the proposal, each with its own summary (one press closes the family), and the
+    # digest of the children list the proposal read (None: a project without children, or a draft from before them).
+    subproject_closes: List[CloseSpec] = []
+    children_digest: Optional[str] = None
 
 
 class RenamePayload(BaseModel):
@@ -187,6 +212,69 @@ class RenamePayload(BaseModel):
     previous_description: Optional[str] = None
     channel_id: Optional[str] = None
     origin: str
+    subproject: Optional[str] = None    # the child renamed (None: the project itself)
+
+
+class OpenSpec(BaseModel):
+    """One child a structure proposal opens: its id (the next free one at the proposal), title, aliases, purpose
+    (`description`, one line), type, mode and why, the body of its Brief, and the closed child it replaces (a type
+    change)."""
+    model_config = ConfigDict(extra="forbid")
+    id: str
+    title: str
+    aliases: List[str]
+    description: str
+    template: str
+    mode: Optional[str]
+    mode_reason: Optional[str]
+    brief: str
+    replaces: Optional[str]
+
+
+class CloseSpec(BaseModel):
+    """One child a proposal closes: its id, the outcome and the summary the owner's press writes."""
+    model_config = ConfigDict(extra="forbid")
+    id: str
+    outcome: str
+    summary: SubprojectSummary
+
+
+class MoveSpec(BaseModel):
+    """One item a proposal moves between contours (`""` the parent, or a child id; the target may be an `OpenSpec.id`):
+    the item's id, where it leaves and lands, the section heading it lands under, and the item line as read at the
+    proposal (shown to the owner). The press records the move; the next fold moves the item and decides there the id
+    it takes (`subproject_moves.apply_structure`)."""
+    model_config = ConfigDict(extra="forbid")
+    item: str
+    source: str
+    target: str
+    target_heading: str
+    line: str
+
+
+class StaySpec(BaseModel):
+    """One item the proposal leaves where it is: its id, its contour, and code's words for why it has no home."""
+    model_config = ConfigDict(extra="forbid")
+    item: str
+    source: str
+    reason: str
+
+
+class StructurePayload(BaseModel):
+    """What a `subproject`, `restructure` or `close_subproject` draft writes: the children it opens and closes, the
+    items it moves and those that stay, the digest of the children list the proposal read (the save is refused when it
+    changed), the project's channel and the place."""
+    model_config = ConfigDict(extra="forbid")
+    opens: List[OpenSpec] = []
+    closes: List[CloseSpec] = []
+    moves: List[MoveSpec] = []
+    stays: List[StaySpec] = []
+    children_digest: str
+    channel_id: str
+    origin: str
+
+
+ArchivePayload.model_rebuild()   # `subproject_closes` names CloseSpec, defined after it
 
 
 @dataclass(frozen=True)
@@ -200,6 +288,8 @@ class NewProject:
     title: Optional[str] = None
     aliases: Tuple[str, ...] = ()
     description: Optional[str] = None
+    mode: Optional[str] = None             # the mode the project starts in (None: a type without modes)
+    proposal: Optional[str] = None         # the draft code a save passes (None: from the `$project` command)
 
 
 def _text_problem(name: str, text: str, cap: int) -> Optional[str]:
@@ -230,13 +320,19 @@ def new_project_problem(slug: str, brief: str, reasons: Mapping[str, str]) -> Op
     return None
 
 
-def execution_problem(setting: ProjectExecutionSetting, providers: Sequence[str]) -> Optional[str]:
+def execution_problem(setting: ProjectExecutionSetting, providers: Sequence[str],
+                      tier_floors: Mapping[str, PerformanceTier] = MappingProxyType({})) -> Optional[str]:
     """The refusal of an execution setting Smart cannot run on, or None: a provider Smart may run on here, one of the
-    tiers a project is offered at, and a thinking effort Smart takes (or none)."""
+    tiers a project is offered at, at or above the provider's project tier floor (`tier_floors`, the catalogue's), and
+    a thinking effort Smart takes (or none)."""
     if setting.provider not in providers:
         return f"provider {setting.provider!r} is not one Smart runs on here; one of {list(providers)}"
     if setting.tier not in SMART_TIERS:
         return f"tier {setting.tier.value!r} is not offered; one of {[t.value for t in SMART_TIERS]}"
+    floor = tier_floors.get(setting.provider)
+    if floor is not None and lift_to_floor(setting.tier, floor) is not setting.tier:
+        return (f"provider {setting.provider!r} runs a project at tier {floor.value!r} or above; "
+                f"tier {setting.tier.value!r} is not offered there")
     if setting.thinking_effort is not None and setting.thinking_effort not in THINKING_EFFORTS:
         return f"thinking effort {setting.thinking_effort!r} is not one of {list(THINKING_EFFORTS)}"
     return None

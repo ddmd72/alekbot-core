@@ -8,8 +8,13 @@ session, `ProjectSession` a project with the turns of its current generation and
 a fold commits (with `FoldBaseline`, the registry texts a cut left), `AttachedModule` a module attached to the project
 (`ModuleAttach` what the store's attach came to, `ModuleDetach` what its detach came to), `ProjectArchive` the owner's
 close of the project (`ProjectArchiving` what the store's close came to), `NamesChange` what setting its title and
-aliases came to, and `RequestFrame` the request of the last owner turn the fold resends. The large texts (the state
+aliases came to, `ModeChange` what appending a mode came to, `modes` the append-only mode history (`ProjectModeEntry`, in `project_mode.py`; never rewritten), and `RequestFrame` the request of the last owner turn the fold resends. The large texts (the state
 snapshot, a pending fold's output, the frame) are stored apart from the record, so the record stays small.
+
+A project may have a family of subprojects (`domain.subproject`): its children are entries on this record
+(`subprojects`, each with one fold-owned state file), never projects of their own, so nothing that lists or runs
+projects meets a child; `structure` is the append-only list of the family's confirmed changes, one event each, logged
+by the folds past `ProjectSessionState.structure_logged`. Every other per-project resource serves the whole family.
 
 The project history has its own id, `project:{user_id}:{slug}` (`project_session_id`), carried in the turn context
 under `HISTORY_SESSION_ID_KEY`; `message.context["session_id"]` keeps naming the channel's own session (§5.2).
@@ -23,8 +28,10 @@ from typing import Any, Dict, List, Optional, Sequence, Tuple, Union
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
-from .llm import Message, MessagePart
+from .llm import Message, MessagePart, NativeItems
+from .project_mode import ProjectModeEntry, modes_problem
 from .project_thread_note import thread_note_message
+from .subproject import StructureEvent, Subproject, children_problem
 from .user import PerformanceTier
 
 PROJECT_SESSION_PREFIX = "project:"
@@ -123,6 +130,13 @@ class ProjectSessionState(BaseModel):
     # that started this generation (every cut writes it, "" when the fold wrote none), rendered as the first message
     # of this generation's history (`generation_history`, `project_thread_note`). No turn: no seq, no owner mark.
     thread: str = ""
+    # When the fold that started this generation was stored (its cut writes it): the date of the generation's state
+    # snapshot as the last fold left it. None: generation 0 (the starting skeleton) or a record from before the field.
+    folded_at: Optional[datetime] = None
+    # How many entries of `Project.modes` the folds have written a `[mode]` line for (set only by a cut).
+    modes_logged: int = 0
+    # How many entries of `Project.structure` the folds have written a `[subproject]` line for (set only by a cut).
+    structure_logged: int = 0
 
     def current_seqs(self) -> List[int]:
         """The seqs of the current generation in order: the kept turns, then `active_from_seq` .. `next_seq - 1`."""
@@ -175,6 +189,14 @@ class PendingFold(BaseModel):
     # project is closed, the store keeps only such a fold's output (`ProjectStorePort.save_pending_fold`), so a fold
     # whose call began before the close never takes the generation in its place.
     closing: bool = False
+    # The ids of the awaiting-answers entries the fold was shown: its outcomes naming any other id are dropped.
+    awaiting_answers_shown: List[str] = Field(default_factory=list)
+    # `len(Project.modes)` when the fold computed its lines (None: stored before modes; a re-apply writes no `[mode]` line).
+    modes_through: Optional[int] = None
+    # `len(Project.structure)` when the fold computed its lines (None: stored before subprojects).
+    structure_through: Optional[int] = None
+    # The children the fold folded: child id -> folded as closing.
+    subprojects_folded: Dict[str, bool] = Field(default_factory=dict)
 
     def applied(self, path: str) -> bool:
         """True when the path's write landed or was skipped: a re-apply leaves it alone."""
@@ -277,6 +299,17 @@ class NamesChange(str, Enum):
     CHANGED = "changed"
 
 
+class ModeChange(str, Enum):
+    """What appending a mode entry to a stored project's history came to (`ProjectStorePort.append_mode`): set; no
+    such project; the project is closed (its history is frozen with it); the current mode is not the one the caller
+    read (another change landed since); or the mode is not one of the project's type."""
+    SET = "set"
+    NO_PROJECT = "no_project"
+    ARCHIVED = "archived"
+    CHANGED = "changed"
+    WRONG_TYPE = "wrong_type"
+
+
 PendingFold.model_rebuild()   # `paths` names FoldPathRecord, defined after it
 
 
@@ -308,6 +341,41 @@ class Project(BaseModel):
     # One sentence in the owner's language on what the project is about (`domain.project_names`), shown on each line of
     # the projects specialist's list. Written only by the owner's save of a proposal; a project made before it has None.
     description: Optional[str] = None
+    # The mode history, oldest first, append-only: a change appends (`ProjectStorePort.append_mode`), nothing is ever
+    # rewritten, and a mode change starts no generation. `[]`: a record made before modes (unmigrated).
+    modes: List[ProjectModeEntry] = Field(default_factory=list)
+    # The family (`domain.subproject`): every child ever opened, closed ones included (ids are never reused), and the
+    # append-only list of the family's confirmed structure changes, one event each. `[]`: a project without children.
+    subprojects: List[Subproject] = Field(default_factory=list)
+    structure: List[StructureEvent] = Field(default_factory=list)
+
+    @model_validator(mode="after")
+    def _modes_fit_the_type(self) -> "Project":
+        problem = modes_problem(self.template, self.modes)
+        if problem is not None:
+            raise ValueError(problem)
+        return self
+
+    @model_validator(mode="after")
+    def _children(self) -> "Project":
+        problem = children_problem(self.subprojects)
+        if problem is not None:
+            raise ValueError(problem)
+        return self
+
+    @property
+    def open_subprojects(self) -> List[Subproject]:
+        """The children not closed, in record order."""
+        return [child for child in self.subprojects if child.is_open]
+
+    def subproject(self, sid: str) -> Optional[Subproject]:
+        """The child with this id, open or closed, or None."""
+        return next((child for child in self.subprojects if child.id == sid), None)
+
+    @property
+    def mode(self) -> Optional[str]:
+        """The current mode: the last entry of the history, None for a record without one."""
+        return self.modes[-1].mode if self.modes else None
 
     @field_validator("slug")
     @classmethod
@@ -383,6 +451,11 @@ class ProjectTurnDraft(BaseModel):
     # turn stored without it (an unanswered one, every turn stored before this field) and every other kind, which keep
     # their seq's place.
     history_mark: Optional[int] = None
+    # The turn as its provider took it, after the owner's own words (NATIVE_TURN_HISTORY_RFC §4.2): kept next to
+    # `prompt_text` for an answered owner turn whose run one model served alone, on a model whose adapter writes
+    # native items (`LLMPort.native_items`). The history replays it to that model (`turns_to_history`); every other
+    # reader and request reads the text. None: text only (every other turn, and every turn stored before this field).
+    native: Optional[NativeItems] = None
 
     @model_validator(mode="after")
     def _by_kind(self) -> "ProjectTurnDraft":
@@ -398,6 +471,8 @@ class ProjectTurnDraft(BaseModel):
             raise ValueError("only an owner turn carries the history mark of its request")
         if self.sent_text and self.kind is not TurnKind.BACKGROUND:
             raise ValueError("only a background turn keeps the text its run sent apart from its text")
+        if self.native is not None and (self.kind is not TurnKind.OWNER or self.unanswered is not None):
+            raise ValueError("only an answered owner turn keeps its native items")
         return self
 
 
@@ -414,6 +489,8 @@ class ProjectSession(BaseModel):
     project: Project
     turns: List[ProjectTurn] = Field(default_factory=list)
     state_snapshot: str = ""
+    # Child id -> its state snapshot of the current generation (written by the cut).
+    subproject_snapshots: Dict[str, str] = Field(default_factory=dict)
 
 
 class SessionCut(BaseModel):
@@ -431,6 +508,17 @@ class SessionCut(BaseModel):
     registry_baseline: Dict[str, str] = Field(default_factory=dict)
     # The next generation's note on where the conversation stopped (`ProjectSessionState.thread`); "" for none.
     thread: str = ""
+    # When the fold's output was stored (`PendingFold.stored_at`); becomes the next generation's `folded_at`.
+    folded_at: Optional[datetime] = None
+    # The watermark `ProjectSessionState.modes_logged` becomes (None: unchanged).
+    modes_logged: Optional[int] = None
+    # The watermark `ProjectSessionState.structure_logged` becomes (None: unchanged).
+    structure_logged: Optional[int] = None
+    # Child id -> its snapshot for the next generation (None: the cut leaves child snapshots alone — a caller from
+    # before subprojects).
+    subproject_snapshots: Optional[Dict[str, str]] = None
+    # The closed children whose closing this fold applied to their files: the cut sets their `SubprojectClose.folded`.
+    closed_folded: List[str] = Field(default_factory=list)
 
 
 class RequestFrame(BaseModel):
@@ -467,6 +555,12 @@ class RequestFrame(BaseModel):
     # template: the token text alone, no fact, directive, location, skill or project block), so an uploaded token
     # reaches an open project at its next request. "": a frame stored before the field, or a template not known.
     template_digest: str = ""
+    # Whether this owner turn sent the turn anchor (`USER_TURN_SYSTEM_ANCHOR`) after the owner's words. A turn the
+    # playbook pilot runs sends none (its standing rules replace it), and OpenAI and Grok lift the anchor into the
+    # request's leading developer item: a keep-alive or a fold that added it to a turn sent without it would differ
+    # from the first input item on and read nothing from the cache. So they send it exactly when the turn did. Per
+    # turn, never part of the prefix key; True on a frame stored before the field (every turn then sent it).
+    turn_anchor: bool = True
 
 
 def text_digest(text: str) -> str:
@@ -491,6 +585,14 @@ def prefix_key(frame: RequestFrame) -> str:
     content = json.dumps([frame.template_digest, frame.tools, frame.response_schema], ensure_ascii=False,
                          sort_keys=True)
     return json.dumps([json.loads(prefix_base_key(frame)), text_digest(content)], ensure_ascii=False)
+
+
+def children_digest(project: Project) -> str:
+    """The digest of the project's children list as a proposal read it: a structure change made against another list
+    is refused."""
+    blob = json.dumps([child.model_dump(mode="json") for child in project.subprojects], sort_keys=True,
+                      ensure_ascii=False)
+    return text_digest(blob)
 
 
 def message_instant(timestamp: float) -> datetime:
@@ -543,7 +645,9 @@ def turns_to_history(turns: List[ProjectTurn]) -> List[Message]:
     message (its text, as the parts it was sent in when it kept them: `text_parts`; a background turn's `sent_text` when
     it kept the text its run sent) and one model message (its prompt text), an unanswered owner turn the user message alone; a member turn is one user message (its prompt text).
     Nothing else is added: no anchor, no note, no key (§5.3). A user message carries the instant its live message was
-    stamped with when the turn stored one (`message_at`), else the turn's `created_at`."""
+    stamped with when the turn stored one (`message_at`), else the turn's `created_at`. A turn that kept its native
+    items carries them on its model message (`Message.native`): the adapter that wrote them sends them to the same
+    model, every other request the text (NATIVE_TURN_HISTORY_RFC §4.3)."""
     messages: List[Message] = []
     for turn in turns:
         at = turn.created_at.timestamp()
@@ -555,5 +659,6 @@ def turns_to_history(turns: List[ProjectTurn]) -> List[Message]:
                       ([turn.sent_text] if turn.sent_text else (turn.text_parts or [turn.text]))]
         messages.append(Message(role="user", parts=said_parts, created_at=said))
         if turn.unanswered is None:
-            messages.append(Message(role="model", parts=[MessagePart(text=turn.prompt_text)], created_at=at))
+            messages.append(Message(role="model", parts=[MessagePart(text=turn.prompt_text)], created_at=at,
+                                    native=turn.native))
     return messages

@@ -6,7 +6,9 @@ from datetime import datetime, timezone
 
 from src.agents.core.router_agent import RouterAgent
 from src.domain.agent_note import AgentNote
-from src.domain.reminder_alert import build_reminder_alert
+import pytest
+
+from src.domain.reminder_alert import REMINDER_FRAMING_SUFFIX, build_reminder_alert, reminder_alert_parts
 from tests.unit.services.test_prompt_assembly_service import TEMPLATE, _make_service
 
 UTC = timezone.utc
@@ -48,3 +50,19 @@ async def test_the_active_reminders_line_names_the_project_after_the_workspace_f
 async def test_an_unset_project_adds_nothing():
     result = await _render([{"note_id": "1", "text": "Plain", "project_slug": None}])
     assert "    - Plain [id: 1]" in result
+
+
+@pytest.mark.parametrize("note", [
+    NOTE,
+    replace(NOTE, project_slug="demo-project"),
+    replace(NOTE, recurrence="FREQ=WEEKLY;BYDAY=MO", workspace_file=None),
+    replace(NOTE, text="Felt, 10 m\u00b2", instruction="Order the felt.\n\nThen check the price.\n---\nDone."),
+])
+@pytest.mark.parametrize("suffix", ["", REMINDER_FRAMING_SUFFIX])
+def test_the_alert_parts_are_exactly_the_notes_text_and_instruction(note, suffix):
+    assert reminder_alert_parts(build_reminder_alert(note) + suffix) == (note.text, note.instruction)
+
+
+@pytest.mark.parametrize("text", ["", "a plain line", '[SELF-REMINDER] "x"', '[SELF-REMINDER] "x"\nnote_id: 1\nno end'])
+def test_text_that_is_not_an_alert_has_no_parts(text):
+    assert reminder_alert_parts(text) is None

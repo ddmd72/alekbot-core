@@ -403,11 +403,20 @@ class EmailCardAgentConfig:
 class ProjectFoldAgentConfig:
     # One model call: a full session read back from cache plus the whole fold object written out.
     call_timeout_s: int = 600
-    # The one call plus the prompt-token read; under the Cloud Tasks 30-minute ceiling.
+    # The whole agent run (the prompt-token read, the call and any corrected retries); under the Cloud Tasks 30-minute
+    # ceiling. A retry starts only while this budget still holds one `call_timeout_s`.
     timeout_ms: int = 1_320_000
-    # The heavy call runs once per delivery: an answer that is no fold object is not asked for again (a second call
-    # re-reads the whole session and re-writes the whole fold); the delivery ends `failed` and the next trigger folds.
-    max_parse_retries: int = 0
+    # Up to two corrected retries of an answer that cannot be applied (not a fold object, or one the checks refuse),
+    # in the same request: the first request + the rejected answer + a correction, so a retry reads the session from
+    # the cache the first call read (decisions/project_fold_cached_retry.md). Gated on the FIRST call: no retry when
+    # it was served by the fallback provider, reported no usage, or read less than `retry_min_cached_share` of its
+    # input from cache (a retry would then re-pay the whole session, blind); and every retry starts only while the
+    # agent's own budget (`timeout_ms`) still holds one `call_timeout_s`. A refused or exhausted retry ends the
+    # delivery `failed` with an ops alert; the next trigger folds afresh.
+    max_parse_retries: int = 2
+    # A cache hit re-pays about a tenth of the session's input (the cache read) plus the fold's tail; below this share
+    # the retry would pay most of the session again at full price, so the fold fails instead.
+    retry_min_cached_share: float = 0.80
     # The fold's own output ceiling, never Smart's: the answer is the whole fold object (every regenerated section of
     # state.md rewritten, item and record edits, log lines) as JSON text inside the full_response string, so its
     # quotes and line breaks are escaped twice; on Claude the adaptive thinking spends from the same budget. Not part
@@ -486,8 +495,11 @@ class NotesAgentConfig:
     max_tokens: int = 4096        # Reasoning models eat budget before output; CRUD tool args
                                   # (text + instruction + due + recurrence) need headroom or
                                   # OpenAI truncates JSON mid-string → JSONDecodeError → args={}
-    max_turns: int = 3            # delegation → compute → CRUD
+    max_turns: int = 5            # delegation → CRUD → a retry after a tool error → the closing text, one spare
     timeout_ms: int = 30_000      # Multi-turn with chain delegation
+    # The loop stops this many seconds before the hard timeout (or the caller's run deadline) and answers from the
+    # record of writes, so a run with a stored write always returns its receipt.
+    deadline_margin_s: float = 1.0
 
 
 NOTES = NotesAgentConfig()

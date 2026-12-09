@@ -27,7 +27,7 @@ from ..domain.turn_clock import (
 )
 from ..domain.memory_telemetry import SCOPE_CHAT_TURN
 from ..domain.notification_kind import NotificationKind
-from ..domain.llm import Message, MessagePart
+from ..domain.llm import Message, MessagePart, NativeItems
 from ..domain.user_guide import PROJECTS_SECTION_ID, render_markdown
 from ..locales.user_guide import guide_for
 from ..domain.turn_identity import TURN_ID_CONTEXT_KEY
@@ -112,8 +112,8 @@ from ..domain.project import (
 from ..domain.project_fold_task_keys import FoldTrigger
 from ..domain.project_inbox import OWNER_TEXT_KEY, PROJECT_INBOX_KEY, InboxShown, items_to_context, shown_from_metadata
 from ..domain.project_turn_keys import (
-    FALLBACK_ANSWER_METADATA_KEY, HISTORY_MARK_METADATA_KEY, LAST_PROMPT_TOKENS_METADATA_KEY, PROJECT_EXECUTION_KEY,
-    REQUEST_FRAME_METADATA_KEY, TOOL_ACTIVITY_METADATA_KEY, USER_MESSAGE_AT_METADATA_KEY,
+    FALLBACK_ANSWER_METADATA_KEY, HISTORY_MARK_METADATA_KEY, LAST_PROMPT_TOKENS_METADATA_KEY, NATIVE_ITEMS_METADATA_KEY,
+    PROJECT_EXECUTION_KEY, REQUEST_FRAME_METADATA_KEY, TOOL_ACTIVITY_METADATA_KEY, USER_MESSAGE_AT_METADATA_KEY,
 )
 from ..utils.telemetry import get_trace_ids
 
@@ -1380,13 +1380,17 @@ class ConversationHandler(ConversationHandlerPort):
         # before any turn stored while it ran (PROJECT_CHANNELS_RFC §5.3, `history_order`).
         mark = meta.get(HISTORY_MARK_METADATA_KEY)
         history_mark = mark if isinstance(mark, int) and not isinstance(mark, bool) and mark > 0 else None
+        # The turn's native items, when its run kept them (NATIVE_TURN_HISTORY_RFC §4.2): stored next to the text.
+        native = meta.get(NATIVE_ITEMS_METADATA_KEY)
+        native = native if isinstance(native, NativeItems) else None
         try:
             turn = await retry_store_write(
                 lambda: self._projects.append_owner_turn(   # type: ignore[union-attr]
                     mode.project_owner_id, mode.project_slug, turn_id=turn_id,
                     started_at=started_at or datetime.now(timezone.utc), text=text,
                     tool_activity=meta.get(TOOL_ACTIVITY_METADATA_KEY) or "", answer=answer,
-                    prompt_tokens=tokens if isinstance(tokens, int) else None, message_at=message_at, text_parts=text_parts, history_mark=history_mark),
+                    prompt_tokens=tokens if isinstance(tokens, int) else None, message_at=message_at, text_parts=text_parts, history_mark=history_mark,
+                    native=native),
                 label="Project turn save", max_attempts=3)
             self._log_project_turn("owner", mode.project_slug)
         except Exception as e:

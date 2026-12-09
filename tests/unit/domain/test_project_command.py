@@ -135,3 +135,45 @@ def test_save_takes_exactly_one_code(command, expected):
 def test_help_parses_as_the_help_subcommand_whatever_follows(command):
     assert parse_project_command(command) == ProjectCommand(K.HELP)
     assert "help" in RESERVED_WORDS
+
+
+# ------------------------------------------------------------------------------------------------ project mode
+
+def test_project_mode_takes_exactly_one_word():
+    assert parse_project_command("project mode goal-shaping") == ProjectCommand(K.MODE, mode="goal-shaping")
+    for command in ("project mode", "project mode goal-shaping goal-engineer"):
+        with pytest.raises(ProjectCommandError):
+            parse_project_command(command)
+
+
+def test_the_type_position_carries_a_mode_word_untouched_by_the_parser():
+    assert parse_project_command("project garden-shed goal-shaping") == ProjectCommand(
+        K.BIND, slug="garden-shed", project_type="goal-shaping")
+
+
+@pytest.mark.parametrize("command, expected", [
+    ("project mode s1 goal-engineer", ProjectCommand(K.MODE, mode="goal-engineer", subproject="S1")),
+    ("project mode S12 goal-shaping", ProjectCommand(K.MODE, mode="goal-shaping", subproject="S12")),
+    ("project mode goal-engineer", ProjectCommand(K.MODE, mode="goal-engineer")),
+    ("project subprojects", ProjectCommand(K.SUBPROJECTS)),
+])
+def test_a_subprojects_mode_is_addressed_by_its_id_and_subprojects_lists_them_all(command, expected):
+    assert parse_project_command(command) == expected
+
+
+@pytest.mark.parametrize("command", [
+    "project mode goal-shaping goal-engineer",      # the first word is no id
+    "project mode s0 goal-engineer",
+    "project mode s1 goal-engineer now",
+    "project subprojects all",
+])
+def test_a_command_of_a_part_that_does_not_fit_the_grammar_is_a_usage_error(command):
+    with pytest.raises(ProjectCommandError) as error:
+        parse_project_command(command)
+    assert error.value.reason == "usage"
+
+
+def test_subprojects_is_a_reserved_word_no_project_can_take():
+    assert "subprojects" in RESERVED_WORDS
+    with pytest.raises(ProjectCommandError):
+        parse_project_command("project subprojects x")

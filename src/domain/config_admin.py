@@ -194,9 +194,10 @@ class SettingRow:
     value with its source, and the drift of a SYSTEM override. For a SET: `members` (system only).
 
     What the row edits: `value_kind` (a boolean, an integer, a decimal amount, one choice, several choices, set
-    membership), for a number its `minimum` (the editor refuses a lower value; None for the other kinds), and `levels`,
-    the levels that accept the setting (most general first: the levels a row's hint may name). A stored value below the
-    minimum is shown at its level as stored and is not the effective value (the resolver skips it). What a choice row
+    membership), for a number its `minimum` and `maximum` (the editor refuses a value outside them; None for the other
+    kinds and for a bound the setting has not), and `levels`, the levels that accept the setting (most general first:
+    the levels a row's hint may name). A stored value outside the bounds is shown at its level as stored and is not the
+    effective value (the resolver skips it). What a choice row
     offers is in `AdminView.options`."""
     ref: SettingRef
     title_key: str
@@ -213,6 +214,7 @@ class SettingRow:
     members: Tuple[str, ...] = ()
     value_kind: ValueKind = ValueKind.BOOLEAN
     minimum: Optional[float] = None
+    maximum: Optional[float] = None
     levels: Tuple[Level, ...] = ()
 
 

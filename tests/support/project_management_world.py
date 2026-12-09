@@ -129,8 +129,8 @@ class ManagementWorld:
 def new_args(**over: Any) -> Dict[str, Any]:
     """The keywords of `propose_new_project` for a goal with the learning module on openai · eco."""
     args: Dict[str, Any] = dict(
-        slug=SLUG, project_type="goal", modules=[{"name": "learning", "params": []}], brief=BRIEF,
+        slug=SLUG, project_type="goal", mode="goal-dispatcher", modules=[{"name": "learning", "params": []}], brief=BRIEF,
         provider="openai", tier="eco", thinking_effort="low", type_reason="It ends once the bed is planted.",
-        modules_reason="You want to remember which herbs need what.", model_reason="Short notes need no large model.")
+        mode_reason="The bed is done when it is planted.", modules_reason="You want to remember which herbs need what.", model_reason="Short notes need no large model.")
     args.update(over)
     return args
