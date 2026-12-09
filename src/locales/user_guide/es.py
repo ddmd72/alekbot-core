@@ -128,6 +128,7 @@ _CONNECT = GuideSection(id="connect", emoji="🔌", title="Conectar el bot: Slac
     Paragraph(
         "**La regla principal.** El bot no lee todo Slack. Solo ve los chats a los que lo añadieron. Si el bot no está "
         "entre los miembros de un canal, se queda callado, escribas lo que escribas allí."),
+), more=(
     Paragraph(
         "**Quién puede hablar con el bot.** Solo una persona cuyo correo está en la lista de acceso y que ha entrado "
         "una vez en el Cabinet con Google. Ahí mismo (Cabinet → Ajustes → Conexiones, la fila «Telegram, Slack, "
@@ -176,6 +177,7 @@ _MEMORY_ASSISTANTS = GuideSubsection(id="from-assistants", title="Memoria de tus
         "Más o menos una hora después de tu último «Verdad», los elementos confirmados pasan a la memoria como "
         "cualquier otro hecho.",
     )),
+), more=(
     Bullets((
         "Un elemento que dejas sin responder durante 30 días caduca.",
         "Qué asistentes están conectados, cada cuánto ordena el bot lo que envían (cada día, cada 2 o 3 días, una "
@@ -268,6 +270,7 @@ _WORKSPACE_REMINDERS = GuideSubsection(id="reminders", title="Recordatorios: qu�
         "**Todos los recordatorios en un sitio.** La pestaña Recordatorios del Cabinet los muestra todos, incluidos "
         "los del propio bot; ahí también puedes crearlos, cambiarlos y borrarlos.",
     )),
+), more=(
     Paragraph(
         "**El bot también se pone recordatorios a sí mismo.** Por iniciativa propia puede crear, cambiar o borrar un "
         "recordatorio: para volver a algo que hablasteis, para revisar una tarea que encargó o para no perderse algo "
@@ -291,6 +294,7 @@ _WORKSPACE_MAKE = GuideSubsection(id="make", title="Lo que el bot puede hacer", 
         "segundos con calidad estándar; pide si lo quieres más largo o más nítido. Un vídeo tarda unos minutos: el "
         "bot te dice que está en camino y lo envía aquí cuando está listo.",
     )),
+), more=(
     Paragraph(
         "Los documentos también se hacen en segundo plano: el bot confirma la petición, y el archivo llega un poco "
         "después. Un archivo del chat puede ser el material: «haz un PDF con este archivo»."),
@@ -345,6 +349,7 @@ _SEARCH_DRIVE = GuideSubsection(id="drive", title="Tu Drive", blocks=(
         "**Archivos borrados**: pídele al bot que «busque en los archivos borrados». Las transcripciones de las "
         "grabaciones borradas y lo que dijiste sobre archivos borrados se guardan.",
     )),
+), more=(
     Paragraph("Conviene saber:"),
     Bullets((
         "Google Docs, Sheets y Slides se leen y se buscan, pero no se editan.",
@@ -406,6 +411,7 @@ _MEMORY = GuideSection(id="memory", emoji="🧠", title="Cómo funciona la memor
                       lifetime="30 días", writer="Tú"),
         ),
     ),
+), more=(
     Paragraph("Tres cosas que conviene saber sobre la memoria a largo plazo:"),
     Bullets((
         "**Las palabras del bot nunca se convierten en hechos.** La memoria se construye solo con lo que escribiste "
@@ -430,6 +436,7 @@ _CHATS = GuideSection(id="chats", emoji="💬", title="Los chats: cómo funciona
     Paragraph(
         "Un chat mantiene el contexto de la conversación durante los próximos días; lo que debe vivir meses va a "
         "un archivo del workspace."),
+), more=(
     Paragraph("Cómo funciona de verdad el historial:"),
     Bullets((
         "**Cada chat tiene su propio historial.** Un canal o un mensaje directo en Slack, un chat en Telegram: "
@@ -467,6 +474,57 @@ _PROJECTS_RULE = (
         "solo sirven para pocas cosas: crear, vincular, desvincular, mirar, y también añadir un módulo, guardar un "
         "borrador y fijar el modo."),
 )
+
+_PROJECTS_MANAGER = GuideSubsection(id="manager", title="Cómo funciona un proyecto: el bot es su jefe de proyecto", blocks=(
+    Paragraph(
+        "En un proyecto el bot no solo responde: es el jefe del proyecto y lleva el trabajo según los ajustes del "
+        "proyecto. Tú eres su cliente: dices lo que quieres y decides. También eres quien hace el trabajo: la mayoría "
+        "de los pasos son tuyos."),
+    Bullets((
+        "Entiende lo que quieres y divide el trabajo en pasos.",
+        "Planifica, sigue cómo van las cosas y te recuerda lo pendiente. Para lo que queda abierto, se pone "
+        "recordatorios a sí mismo.",
+        "Tiene su propio criterio: señala los riesgos cuando los ve y propone cambios en el plan, con su motivo.",
+        "No se limita a darte la razón ni a pasarte lo que trae un especialista o un trabajador externo: lo sopesa "
+        "frente al objetivo y te dice qué significa para el proyecto.",
+    )),
+), more=(
+    Paragraph(
+        "**Qué decide él y qué te pregunta.** Su propio trabajo lo decide él: las búsquedas, sus notas y registros, a "
+        "qué especialista o trabajador externo pedir algo. Lo que cambia lo que obtienes o lo que tienes que hacer "
+        "(el resultado, las fechas, tu tiempo o tu dinero) te llega como su propuesta, con el motivo. Todo lo que se "
+        "hace en tu nombre, como enviar un correo, reservar o presentar un trámite, espera tu «sí», y lo mismo borrar "
+        "o cancelar cualquier cosa tuya."),
+    Paragraph(
+        "**Con qué lo lleva.** Los ajustes del proyecto: el tipo (la forma del trabajo), el modo (cómo se lleva el "
+        "trabajo ahora), los módulos (los registros extra que lleva) y el modelo; los tres primeros se explican más "
+        "abajo. Y tus propias palabras para este proyecto: el brief (para qué es el proyecto y cuándo está terminado) "
+        "y tus reglas."),
+    Paragraph(
+        "**Por defecto** el bot lleva el trabajo como está hecho para ese tipo y ese modo. Además tiene pautas "
+        "integradas para las situaciones habituales de un proyecto: llega trabajo nuevo, una pregunta sobre cómo "
+        "vamos, vuelve un resultado de un especialista o un trabajador externo, el primer mensaje después de un "
+        "resumen."),
+    Paragraph("**Puedes ajustar cómo lo lleva**, con palabras en el canal del proyecto:"),
+    Bullets((
+        "tus reglas para este proyecto: «añade una regla: pregunta primero por el presupuesto». Donde tus reglas se "
+        "apartan del comportamiento habitual del bot, ganan las reglas;",
+        "el brief: «apunta esto en el brief»;",
+        "el modo: «pasemos esto a shaping»;",
+        "el modelo: «propón un modelo más fuerte y dime cuánto cuesta».",
+    )),
+    Paragraph(
+        "Para cada cosa llega un borrador o una propuesta con un botón, y nada cambia hasta que lo pulsas."),
+    Paragraph(
+        "**Tus habilidades también funcionan aquí.** En un proyecto responde el mismo bot, con tus habilidades, sus "
+        "herramientas y sus especialistas. Cuando una habilidad y el proyecto tiran en direcciones distintas, va "
+        "primero el proyecto: tus reglas para él y después la forma en que el bot lleva los proyectos. Una habilidad "
+        "o un hecho que añades en otro chat llega al proyecto después de su siguiente resumen (ver Para qué sirve un "
+        "proyecto)."),
+    Paragraph(
+        "Qué hace desde la primera conversación: ver Qué decirle al bot › Qué hace el bot como responsable del "
+        "proyecto."),
+))
 
 _PROJECTS_WHY = GuideSubsection(id="why", title="Para qué sirve un proyecto", blocks=(
     Paragraph(
@@ -1139,9 +1197,10 @@ _PROJECTS = GuideSection(id="projects", emoji="📌", title="Proyectos: cómo ll
     )),
     GuideGroup(id="how", title="Cómo funciona",
                summary=(
-                   "Para qué sirve un proyecto, dónde se guarda cada cosa, los tipos, los modos, los módulos y los "
-                   "subproyectos."),
+                   "Cómo lleva el bot un proyecto, para qué sirve un proyecto, dónde se guarda cada cosa, los tipos, "
+                   "los modos, los módulos y los subproyectos."),
                subsections=(
+        _PROJECTS_MANAGER,
         _PROJECTS_WHY,
         _PROJECTS_STORAGE,
         _PROJECTS_TYPES,
@@ -1187,6 +1246,7 @@ _SKILLS = GuideSection(
             "Si no te convence, di qué corregir y el bot enviará un borrador nuevo. Si te convence, pega el "
             "comando. Sin él no se guarda nada.",
         )),
+    ), more=(
         Paragraph("Conviene saber:"),
         Bullets((
             "`$skill list` muestra tus habilidades y las integradas; `$skill delete NAME` borra una.",
@@ -1208,6 +1268,7 @@ _WORKSPACE = GuideSection(id="workspace", emoji="📂", title="Workspace: los ar
         "lista de comprobación, las reglas de un asunto. Es el lugar para todo lo que debe **sobrevivir al "
         "historial del chat**. Los archivos no entran solos en cada respuesta: el bot los abre cuando la tarea lo "
         "necesita o cuando tú lo pides."),
+), more=(
     Paragraph("En qué se diferencia el workspace del resto:"),
     Bullets((
         "**No es memoria.** Los hechos sobre ti no se escriben ahí, y nada de ahí pasa a la memoria. El workspace "
@@ -1271,6 +1332,7 @@ _CASES = GuideSection(
         Paragraph(
             "La habilidad fija las reglas para trabajar con los casos, mientras que el chat y el recordatorio solo "
             "leen y añaden cosas al mismo archivo."),
+    ), more=(
         Paragraph("Cómo empezar tu primer caso:"),
         Steps((
             "Dile al bot: «quiero llevar mis asuntos como casos: para cada asunto, un archivo en el workspace con "
@@ -1309,6 +1371,7 @@ _WORKERS = GuideSection(
             "Cuando el trabajador termina, el resultado llega como un archivo al workspace, y el bot te escribe **en "
             "el mismo chat** del que salió la tarea.",
         )),
+    ), more=(
         Paragraph("Conviene saber:"),
         Bullets((
             "**Los trabajadores externos los activa el administrador**, y los propios trabajadores se conectan en el Cabinet. Si el "
@@ -1348,6 +1411,7 @@ _SEARCH = GuideSection(id="search", emoji="🔎", title="Búsqueda: dónde busca
              "«pásalo a investigación profunda…»"),
         ),
     ),
+), more=(
     Paragraph("Trucos que mejoran notablemente la búsqueda:"),
     Bullets((
         "**Nombra la fuente** si la conoces: «en mi correo», «en el Drive», «en internet». Si no, el bot puede "
@@ -1379,30 +1443,32 @@ _IMPROVE = GuideSection(id="improve", emoji="✨", title="Cómo notar que es hor
         headers=("Señal", "Qué sugerirle al bot"),
         cards=(
             SignalCard(signal="Estoy explicando el mismo orden de acciones por segunda vez",
-                       suggestion="«Conviértelo en una habilidad»", phrase="Conviértelo en una habilidad"),
+                       suggestion="«Conviértelo en una habilidad»", phrase="Conviértelo en una habilidad",
+                       to="skills"),
             SignalCard(signal="El bot no recuerda lo que acordamos hace una semana",
                        suggestion="«Crea un archivo en el workspace y anota ahí las decisiones»",
-                       phrase="Crea un archivo en el workspace y anota ahí las decisiones"),
+                       phrase="Crea un archivo en el workspace y anota ahí las decisiones", to="workspace"),
             SignalCard(signal="Un asunto se alarga durante semanas y tiene sus propias reglas",
-                       suggestion="«Abre un caso» (ver la práctica de los casos)", phrase="Abre un caso"),
+                       suggestion="«Abre un caso» (ver la práctica de los casos)", phrase="Abre un caso",
+                       to="cases"),
             SignalCard(signal="Yo mismo me acuerdo a menudo de pedir lo mismo",
                        suggestion="«Cada sábado haz X y envíamelo»: una tarea de recordatorio",
-                       phrase="Cada sábado haz X y envíamelo"),
+                       phrase="Cada sábado haz X y envíamelo", to="workspace/reminders"),
             SignalCard(signal="Los temas se mezclaron en un chat y el bot confunde el contexto",
-                       suggestion="Un canal aparte para el tema + un archivo de proyecto"),
+                       suggestion="Un canal aparte para el tema + un archivo de proyecto", to="chats"),
             SignalCard(signal="Dije algo importante en un chat y en otro el bot no lo sabe",
-                       suggestion="Esperar unas horas o enviar `$consolidate`"),
+                       suggestion="Esperar unas horas o enviar `$consolidate`", to="memory"),
             SignalCard(signal="La pregunta es demasiado grande y la respuesta es superficial",
                        suggestion="«Pasa esto a investigación profunda» (un trabajador externo)",
-                       phrase="Pasa esto a investigación profunda"),
+                       phrase="Pasa esto a investigación profunda", to="workers"),
             SignalCard(signal="El bot busca en el lugar equivocado",
                        suggestion="Nombrar la fuente; si se repite, una habilidad «para preguntas sobre X, busca "
-                                  "primero en Y»"),
+                                  "primero en Y»", to="search"),
             SignalCard(signal="El bot recordó algo falso sobre mí",
-                       suggestion="Cabinet → Memoria: borrar o corregir el hecho"),
+                       suggestion="Cabinet → Memoria: borrar o corregir el hecho", to="memory"),
             SignalCard(signal="Una habilidad se activa cuando no toca o no se activa",
                        suggestion="«Muestra la habilidad X y sugiere cómo corregir el activador»",
-                       phrase="Muestra la habilidad X y sugiere cómo corregir el activador"),
+                       phrase="Muestra la habilidad X y sugiere cómo corregir el activador", to="skills"),
         ),
     ),
     Paragraph(
@@ -1514,6 +1580,9 @@ GUIDE = UserGuide(
                     answer="Abre el Cabinet, la pestaña Memoria: borra el hecho o corrígelo."),
         QuickAnswer(to="projects/why", question="Llevar un trabajo largo durante semanas",
                     answer="Empieza un proyecto: un canal privado de Slack y «quiero un proyecto sobre…»."),
+        QuickAnswer(to="projects/manager", question="Entender cómo lleva el bot mi proyecto",
+                    answer=("Es el jefe del proyecto: planifica, sigue y te recuerda lo pendiente. Cómo lo lleva lo "
+                            "ajustas tú con tus reglas, el brief, el modo y el modelo.")),
         QuickAnswer(to="connect/slack-channels", question="Añadir el bot a un canal de Slack",
                     answer="Envía `/invite @BOTNAME` en el canal. Una mención con @ no lo añade."),
         QuickAnswer(to="skills", question="Dejar de explicar lo mismo",

@@ -4,7 +4,7 @@ chat Markdown file, the bot's help answer and the Cabinet web page), so the thre
 the content model, the Markdown renderer and the JSON-dict serializer; the texts themselves live in
 `src/locales/user_guide/`. A text field may use only two inline marks, `**bold**` and `` `code` ``: the web page
 renders exactly that subset. A section may be split into subsections (`GuideSubsection`, each linkable as
-`#<section-id>/<subsection-id>`, its `more` blocks folded under a toggle on the page), with one optional level of group
+`#<section-id>/<subsection-id>`, its `more` blocks folded under a toggle on the page, like a section's own `more`), with one optional level of group
 labels (`GuideGroup`) over consecutive subsections; a section made only of groups is read as parts, each group then
 carrying an id and a summary and its own page at `#<section-id>/<group-id>`. The guide also carries a "Start here" path, quick answers and the common commands, every link checked
 against the guide's own ids when the guide is built. The module keeps its block and structure classes together on
@@ -203,13 +203,16 @@ GuidePart = Union[GuideSubsection, GuideGroup]
 @dataclass(frozen=True)
 class GuideSection:
     """`summary` is the section's "In short" text. `blocks` is the whole body of a flat section and the intro before
-    the first part of a split one; `parts` holds its subsections and groups in reading order."""
+    the first part of a split one; `more` is the rest of that body or intro, which the Markdown prints right after
+    `blocks` and the page folds under a toggle (as a subsection's `more`); `parts` holds its subsections and groups in
+    reading order."""
     id: str
     emoji: str
     title: str
     summary: str
     blocks: tuple[GuideBlock, ...]
     parts: tuple[GuidePart, ...] = ()
+    more: tuple[GuideBlock, ...] = ()
 
     def subsections(self) -> tuple[GuideSubsection, ...]:
         """Every subsection in reading order, the ones inside a group included."""
@@ -344,6 +347,7 @@ def _check_subsection_ids(section: GuideSection) -> None:
 def _all_blocks(guide: UserGuide) -> Iterator[GuideBlock]:
     for section in guide.sections:
         yield from section.blocks
+        yield from section.more
         for subsection in section.subsections():
             yield from subsection.blocks
             yield from subsection.more
@@ -361,8 +365,8 @@ def _target_name(guide: UserGuide, to: str) -> str:
 
 def render_markdown(guide: UserGuide, page_url: Optional[str] = None) -> str:
     """The guide as one GitHub Markdown document: the title, "Start here" and "I want to…" with their targets, then
-    each section with its "In short" line, its intro blocks and its subsections (`###`; a group is `###`, then its
-    summary when it has one, over its subsections at `####`), a subsection's `more` right after its blocks; with
+    each section with its "In short" line, its intro blocks, its `more` and its subsections (`###`; a group is `###`,
+    then its summary when it has one, over its subsections at `####`), a subsection's `more` right after its blocks; with
     `page_url`, the last line links the web page. A signal card's `to` is a link of the page only."""
     parts: list[str] = [f"# {guide.title}"]
     if guide.start:
@@ -376,7 +380,7 @@ def render_markdown(guide: UserGuide, page_url: Optional[str] = None) -> str:
     for section in guide.sections:
         parts.append(f"## {section.emoji} {section.title}")
         parts.append(f"**{guide.chrome.in_short}:** {section.summary}")
-        parts.extend(_render_block(block) for block in section.blocks)
+        parts.extend(_render_block(block) for block in section.blocks + section.more)
         for part in section.parts:
             if isinstance(part, GuideGroup):
                 parts.append(f"### {part.title}")
@@ -401,12 +405,18 @@ def guide_to_dict(guide: UserGuide) -> dict[str, Any]:
         "start": _to_json(guide.start),
         "quick_answers": _to_json(guide.quick_answers),
         "common_commands": list(guide.common_commands),
-        "sections": [
-            {"id": s.id, "emoji": s.emoji, "title": s.title, "summary": s.summary,
-             "blocks": [_block_to_dict(b) for b in s.blocks], "parts": [_part_to_dict(p) for p in s.parts]}
-            for s in guide.sections
-        ],
+        "sections": [_section_to_dict(s) for s in guide.sections],
     }
+
+
+def _section_to_dict(section: GuideSection) -> dict[str, Any]:
+    """`more` appears only when the section has such blocks, as for a subsection."""
+    data: dict[str, Any] = {"id": section.id, "emoji": section.emoji, "title": section.title,
+                            "summary": section.summary, "blocks": [_block_to_dict(b) for b in section.blocks]}
+    if section.more:
+        data["more"] = [_block_to_dict(b) for b in section.more]
+    data["parts"] = [_part_to_dict(p) for p in section.parts]
+    return data
 
 
 def _render_subsection(subsection: GuideSubsection, heading: str) -> list[str]:

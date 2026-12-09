@@ -122,7 +122,7 @@ def test_english_splits_projects_into_four_fixed_parts_and_the_main_rule_as_its_
         ("GuideGroup", "start", ("before", "by-talking", "by-command", "recipe-shed", "recipe-garden")),
         ("GuideGroup", "say", ("phrases", "lead", "from-other-chats", "brief", "model", "status", "people",
                                "recipe-return", "recipe-model")),
-        ("GuideGroup", "how", ("why", "storage", "types", "modes", "modules", "subprojects")),
+        ("GuideGroup", "how", ("manager", "why", "storage", "types", "modes", "modules", "subprojects")),
         ("GuideGroup", "reference", ("commands", "finish", "recipe-close")),
     ]
     assert [p.title for p in projects.parts if isinstance(p, GuideGroup)] == [
@@ -266,7 +266,7 @@ def test_english_projects_is_made_of_four_parts_holding_every_subsection_once():
     assert projects.tabbed and projects.blocks
     assert tuple(part_id for part_id, _ in _parts_of(_EN)) == _PART_IDS
     held = [sub_id for _, sub_ids in _parts_of(_EN) for sub_id in sub_ids]
-    assert len(held) == len(set(held)) == 23
+    assert len(held) == len(set(held)) == 24
     assert set(held).isdisjoint(_PART_IDS)
     assert all(g.title.strip() and (g.summary or "").strip() for g in projects.groups())
 
@@ -289,6 +289,60 @@ def test_projects_signal_cards_link_places_of_projects_and_some_have_more_to_rea
     for to in filter(None, targets):
         section, place = _EN.target(to)
         assert section.id == PROJECTS_SECTION_ID and place is not None, to
+
+
+def _all_splits(guide: UserGuide) -> list[tuple[str, int, int]]:
+    """Per section and per subsection of the whole guide: its place, how many blocks show, how many fold under More."""
+    splits: list[tuple[str, int, int]] = []
+    for section in guide.sections:
+        splits.append((section.id, len(section.blocks), len(section.more)))
+        splits.extend((f"{section.id}/{sub.id}", len(sub.blocks), len(sub.more)) for sub in section.subsections())
+    return splits
+
+
+def _all_card_targets(guide: UserGuide) -> list[Any]:
+    blocks = [b for s in guide.sections for b in s.blocks + s.more]
+    blocks += [b for s in guide.sections for sub in s.subsections() for b in sub.blocks + sub.more]
+    return [card.to for b in blocks if isinstance(b, SignalCards) for card in b.cards]
+
+
+@pytest.mark.parametrize("lang", _LANGUAGES)
+def test_every_language_folds_the_same_blocks_under_more_in_every_section_and_links_the_same_cards(lang):
+    assert _all_splits(GUIDES[lang]) == _all_splits(_EN)
+    assert _all_card_targets(GUIDES[lang]) == _all_card_targets(_EN)
+
+
+def test_every_section_and_subsection_keeps_a_visible_lead_and_the_other_sections_fold_some_text():
+    for place, shown, _folded in _all_splits(_EN):
+        assert shown > 0, place
+    folded = {place for place, _shown, more in _all_splits(_EN) if more and not place.startswith("projects")}
+    assert {"connect", "memory", "chats", "search", "workspace/reminders", "search/drive"} <= folded
+
+
+def test_every_signal_card_of_improve_links_the_place_that_explains_it():
+    improve = next(s for s in _EN.sections if s.id == "improve")
+    cards = [card for b in improve.blocks + improve.more if isinstance(b, SignalCards) for card in b.cards]
+    assert cards and all(card.to for card in cards)
+    for card in cards:
+        section, _place = _EN.target(card.to)
+        assert section.id not in ("improve", PROJECTS_SECTION_ID), card.to
+
+
+def _first_of_how(guide: UserGuide):
+    return next(g for g in _projects(guide).groups() if g.id == "how").subsections[0]
+
+
+@pytest.mark.parametrize("lang", _LANGUAGES)
+def test_how_a_project_works_opens_the_how_part_and_has_its_quick_answer(lang):
+    manager = _first_of_how(GUIDES[lang])
+    assert manager.id == "manager" and manager.title.strip() and manager.blocks and manager.more
+
+    def shape(sub):
+        return [(b.kind, len(getattr(b, "items", ()))) for b in sub.blocks + sub.more]
+
+    assert shape(manager) == shape(_first_of_how(_EN))
+    answers = [qa for qa in GUIDES[lang].quick_answers if qa.to == "projects/manager"]
+    assert len(answers) == 1 and answers[0].question.strip() and answers[0].answer.strip()
 
 
 @pytest.mark.parametrize("lang", _LANGUAGES)

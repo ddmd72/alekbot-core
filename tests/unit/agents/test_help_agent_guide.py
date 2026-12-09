@@ -3,7 +3,7 @@ from unittest.mock import MagicMock
 
 from src.agents.help_agent import HelpAgent
 from src.domain.agent import AgentConfig, AgentIntent, AgentMessage
-from src.domain.user_guide import SECTION_IDS, GuideGroup
+from src.domain.user_guide import SECTION_IDS, GuideGroup, Paragraph
 from src.locales.user_guide import guide_for
 from src.utils.capabilities import CAPABILITIES_TEXT
 
@@ -104,7 +104,7 @@ async def test_every_subsection_and_every_part_has_its_own_address_after_its_sec
         for sub in section.subsections():
             assert f"- {section.title} › {sub.title}: {_PAGE}?lang=fr#{section.id}/{sub.id}" in lines
     projects = next(s for s in guide.sections if s.id == "projects")
-    assert len(projects.subsections()) == 23 and len(projects.groups()) == 4
+    assert len(projects.subsections()) == 24 and len(projects.groups()) == 4
 
 
 async def test_an_unlinked_group_label_has_no_address(monkeypatch):
@@ -123,6 +123,23 @@ async def test_an_unlinked_group_label_has_no_address(monkeypatch):
     expected = [f"- {memory.title} › {sub.title}: {_PAGE}?lang=fr#memory/{sub.id}" for sub in subs]
     assert lines[section_line + 1:section_line + 1 + len(expected)] == expected
     assert not any("› Label only:" in line for line in lines)
+
+
+async def test_how_a_project_works_has_its_address_first_in_the_how_part():
+    lines = (await _result_in("fr")).splitlines()
+    projects = next(s for s in guide_for("en").sections if s.id == "projects")
+    how = next(g for g in projects.groups() if g.id == "how")
+    at = lines.index(f"- {projects.title} › {how.title}: {_PAGE}?lang=fr#projects/how")
+    assert lines[at + 1] == f"- {projects.title} › {how.subsections[0].title}: {_PAGE}?lang=fr#projects/manager"
+
+
+async def test_the_answer_carries_the_text_folded_under_more_of_a_section_and_of_a_subsection():
+    text = await _result(_PAGE)
+    guide = guide_for("en")
+    folded = [b.text for s in guide.sections for b in s.more if isinstance(b, Paragraph)]
+    folded += [b.text for s in guide.sections for sub in s.subsections() for b in sub.more if isinstance(b, Paragraph)]
+    assert folded and all(paragraph in text for paragraph in folded)
+    assert any(s.more for s in guide.sections)
 
 
 async def test_every_part_has_its_own_address_right_before_its_subsections():

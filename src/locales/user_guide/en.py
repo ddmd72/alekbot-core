@@ -122,6 +122,7 @@ _CONNECT = GuideSection(id="connect", emoji="🔌", title="Connecting the bot: S
     Paragraph(
         "**The main rule.** The bot does not read the whole of Slack. It sees only the chats it was added to. If the "
         "bot is not among a channel's members, it stays silent, whatever you write there."),
+), more=(
     Paragraph(
         "**Who can talk to the bot.** Only a person whose email address is on the access list and who has signed in "
         "to the Cabinet with Google once. There, in Cabinet → Settings → Connections, the row “Telegram, Slack, "
@@ -167,6 +168,7 @@ _MEMORY_ASSISTANTS = GuideSubsection(id="from-assistants", title="Memory from yo
         "needed, then press “True” or “Not true”.",
         "About an hour after your last “True”, the confirmed items are added to memory like any other fact.",
     )),
+), more=(
     Bullets((
         "An item you leave unanswered for 30 days expires.",
         "Which assistants are connected, how often the bot sorts what they send (every day, every 2 or 3 days, once "
@@ -217,6 +219,7 @@ _MEMORY = GuideSection(id="memory", emoji="🧠", title="How memory works: where
                       writer="You"),
         ),
     ),
+), more=(
     Paragraph("Three things worth knowing about long-term memory:"),
     Bullets((
         "**The bot's words never become facts.** Memory is built only from what you wrote (or said by voice). If the "
@@ -295,6 +298,7 @@ _CHATS = GuideSection(id="chats", emoji="💬", title="Chats: how a chat's histo
     Paragraph(
         "A chat keeps the context of the conversation for the next few days; what must live for months goes into a "
         "workspace file."),
+), more=(
     Paragraph("How history really works:"),
     Bullets((
         "**Each chat has its own history.** A channel or a direct message in Slack, a chat in Telegram: each has "
@@ -331,6 +335,53 @@ _PROJECTS_RULE = (
         "are needed only for a few things: to create, bind, unbind and look, to add a module, to save a draft and to set "
         "the mode."),
 )
+
+_PROJECTS_MANAGER = GuideSubsection(id="manager", title="How a project works: the bot is its manager", blocks=(
+    Paragraph(
+        "In a project the bot does more than answer: it is the project's manager and leads the work according to the "
+        "project's settings. You are its client: you say what you want and you decide. You are also the main doer: "
+        "most of the steps are yours."),
+    Bullets((
+        "It works out what you want and breaks the work into steps.",
+        "It plans, keeps track of where things stand and reminds you. For what stays open it sets its own reminders.",
+        "It has its own view: it names risks when it sees them and proposes changes to the plan, with its reason.",
+        "It does not simply agree, or pass on what a specialist or a worker brings back: it weighs it against the "
+        "goal and tells you what it means for the project.",
+    )),
+), more=(
+    Paragraph(
+        "**What it decides, and what it asks you.** Its own work is its to decide: searches, its notes and records, "
+        "which specialist or worker to ask. What changes what you get or what you must do (the result, the dates, "
+        "your time or money) comes to you as its proposal, with the reason. Anything done in your name, such as "
+        "sending an email, booking or filing something, waits for your “yes”, and so does deleting or cancelling "
+        "anything of yours."),
+    Paragraph(
+        "**What it leads by.** The project's settings: the type (the shape of the work), the mode (how the work is "
+        "run now), the modules (the extra records it keeps) and the model; the first three are explained below. And "
+        "your own words for this project: the brief (what the project is for and when it is done) and your rules."),
+    Paragraph(
+        "**By default** the bot leads the way it is built to for that type and mode. It also has built-in guidance "
+        "for common situations in project work: new work arriving, a question about where things stand, a result "
+        "coming back from a specialist or a worker, the first message after a summing-up."),
+    Paragraph("**You can shape how it leads**, in words in the project's channel:"),
+    Bullets((
+        "your rules for this project: “add a rule: ask about the budget first”. Where your rules differ from the "
+        "bot's usual behaviour, the rules win;",
+        "the brief: “write this into the brief”;",
+        "the mode: “let's switch this to shaping”;",
+        "the model: “suggest a stronger model and tell me what it costs”.",
+    )),
+    Paragraph(
+        "Each of these comes back as a draft or a proposal with a button, and nothing changes until you press it."),
+    Paragraph(
+        "**Your skills work here too.** In a project the same bot answers, with your skills, its tools and its "
+        "specialists. Where a skill and the project pull different ways, the project comes first: your rules for it, "
+        "then the way the bot leads projects. A skill or a fact you add in another chat reaches the project after its "
+        "next summing-up (see Why you need a project)."),
+    Paragraph(
+        "What it does from the first conversation on: see What to tell the bot › What the bot does as the project's "
+        "lead."),
+))
 
 _PROJECTS_WHY = GuideSubsection(id="why", title="Why you need a project", blocks=(
     Paragraph(
@@ -994,8 +1045,11 @@ _PROJECTS = GuideSection(id="projects", emoji="📌", title="Projects: how to ru
         _PROJECTS_RECIPE_MODEL,
     )),
     GuideGroup(id="how", title="How it works",
-               summary="Why a project, where things are kept, the types, the modes, the modules and the subprojects.",
+               summary=(
+                   "How the bot leads a project, why a project, where things are kept, the types, the modes, the "
+                   "modules and the subprojects."),
                subsections=(
+        _PROJECTS_MANAGER,
         _PROJECTS_WHY,
         _PROJECTS_STORAGE,
         _PROJECTS_TYPES,
@@ -1038,6 +1092,7 @@ _SKILLS = GuideSection(id="skills", emoji="🛠", title="Skills: procedures you 
         "If it doesn't suit you, say what to fix, and the bot will send a new draft. If it suits you, paste the "
         "command. Without it nothing is saved.",
     )),
+), more=(
     Paragraph("Good to know:"),
     Bullets((
         "`$skill list` shows your skills and the built-in ones; `$skill delete NAME` deletes one.",
@@ -1065,6 +1120,7 @@ _WORKSPACE_REMINDERS = GuideSubsection(id="reminders", title="Reminders: what th
         "**All reminders in one place.** The Reminders tab of the Cabinet shows them all, the bot's own included; "
         "there you can also create, change and delete them.",
     )),
+), more=(
     Paragraph(
         "**The bot also sets reminders for itself.** On its own it may set, change or delete a reminder: to come back "
         "to something you discussed, to check on a task it handed over, or not to miss something urgent. This is on "
@@ -1088,6 +1144,7 @@ _WORKSPACE_MAKE = GuideSubsection(id="make", title="What the bot can make", bloc
         "seconds long at standard quality; ask if you want it longer or sharper. A video takes a few minutes: the "
         "bot says it is on the way and sends it here when it is ready.",
     )),
+), more=(
     Paragraph(
         "Documents are made in the background too: the bot confirms the request, and the file arrives a little "
         "later. A file from the chat can be the material: “make a PDF from this file”."),
@@ -1100,6 +1157,7 @@ _WORKSPACE = GuideSection(id="workspace", emoji="📂", title="Workspace: the bo
         "The workspace is a folder of files the bot keeps for its work: a plan, a log, a checklist, the rules of a "
         "case. It is the place for everything that must **outlive the chat history**. The files don't get into "
         "every reply by themselves: the bot opens them when the task needs it or when you ask."),
+), more=(
     Paragraph("How the workspace differs from everything else:"),
     Bullets((
         "**Not memory.** Facts about you are not written there, and nothing from there gets into memory. The "
@@ -1161,6 +1219,7 @@ _CASES = GuideSection(id="cases", emoji="🗂", title="The case practice: how to
     Paragraph(
         "The skill sets the rules for working with cases, while the chat and the reminder only read and add to the "
         "same file."),
+), more=(
     Paragraph("How to start your first case:"),
     Steps((
         "Tell the bot: “I want to keep track of things as cases: for each one, a file in the workspace with the rules, "
@@ -1198,6 +1257,7 @@ _WORKERS = GuideSection(
             "When the worker finishes, the result lands as a file in the workspace, and the bot writes to you **in "
             "the same chat** the task came from.",
         )),
+    ), more=(
         Paragraph("Good to know:"),
         Bullets((
             "**Workers are switched on by the administrator**, and the workers themselves are connected in the "
@@ -1263,6 +1323,7 @@ _SEARCH_DRIVE = GuideSubsection(id="drive", title="Your drive", blocks=(
         "**Deleted files**: ask the bot to “search in deleted files”. Transcripts of deleted recordings and what you "
         "said about deleted files are kept.",
     )),
+), more=(
     Paragraph("Good to know:"),
     Bullets((
         "Google Docs, Sheets and Slides are read and searched, but not edited.",
@@ -1315,6 +1376,7 @@ _SEARCH = GuideSection(id="search", emoji="🔎", title="Search: where the bot l
              "“send to deep research…”"),
         ),
     ),
+), more=(
     Paragraph("Tricks that noticeably improve search:"),
     Bullets((
         "**Name the source** if you know it: “in my mail”, “on the drive”, “on the internet”. Otherwise the bot may "
@@ -1346,29 +1408,30 @@ _IMPROVE = GuideSection(id="improve", emoji="✨", title="How to notice it's tim
         headers=("Signal", "What to suggest to the bot"),
         cards=(
             SignalCard(signal="I'm explaining the same order of actions for the second time",
-                       suggestion="“Turn this into a skill”", phrase="Turn this into a skill"),
+                       suggestion="“Turn this into a skill”", phrase="Turn this into a skill", to="skills"),
             SignalCard(signal="The bot doesn't remember what we agreed on a week ago",
                        suggestion="“Set up a file in the workspace and write the decisions there”",
-                       phrase="Set up a file in the workspace and write the decisions there"),
+                       phrase="Set up a file in the workspace and write the decisions there", to="workspace"),
             SignalCard(signal="Something drags on for weeks and has its own rules",
-                       suggestion="“Start a case” (see the case practice)", phrase="Start a case"),
+                       suggestion="“Start a case” (see the case practice)", phrase="Start a case", to="cases"),
             SignalCard(signal="I keep having to remember to ask the same thing myself",
                        suggestion="“Every Saturday do X and send it to me”: a reminder task",
-                       phrase="Every Saturday do X and send it to me"),
+                       phrase="Every Saturday do X and send it to me", to="workspace/reminders"),
             SignalCard(signal="Topics got mixed up in one chat, and the bot confuses the context",
-                       suggestion="A separate channel for the topic + a project file"),
+                       suggestion="A separate channel for the topic + a project file", to="chats"),
             SignalCard(signal="I said something important in one chat, and in another the bot doesn't know it",
-                       suggestion="Wait a few hours or send `$consolidate`"),
+                       suggestion="Wait a few hours or send `$consolidate`", to="memory"),
             SignalCard(signal="The question is too big, and the answer is shallow",
-                       suggestion="“Send this to deep research” (a worker)", phrase="Send this to deep research"),
+                       suggestion="“Send this to deep research” (a worker)", phrase="Send this to deep research",
+                       to="workers"),
             SignalCard(signal="The bot looks in the wrong place",
                        suggestion="Name the source; if it keeps happening, a skill “for questions about X, look in Y "
-                                  "first”"),
+                                  "first”", to="search"),
             SignalCard(signal="The bot remembered something untrue about me",
-                       suggestion="Cabinet → Memory: delete or correct the fact"),
+                       suggestion="Cabinet → Memory: delete or correct the fact", to="memory"),
             SignalCard(signal="A skill activates at the wrong time or doesn't activate at all",
                        suggestion="“Show skill X and suggest how to fix the trigger”",
-                       phrase="Show skill X and suggest how to fix the trigger"),
+                       phrase="Show skill X and suggest how to fix the trigger", to="skills"),
         ),
     ),
     Paragraph(
@@ -1475,6 +1538,9 @@ GUIDE = UserGuide(
                     answer="Open the Cabinet, the Memory tab: delete the fact or correct it."),
         QuickAnswer(to="projects/why", question="To run a long piece of work for weeks",
                     answer="Start a project: a private Slack channel and “I want a project about…”."),
+        QuickAnswer(to="projects/manager", question="To understand how the bot runs my project",
+                    answer=("It is the project's manager: it plans, keeps track and reminds you. You shape how it "
+                            "leads with your rules, the brief, the mode and the model.")),
         QuickAnswer(to="connect/slack-channels", question="To add the bot to a Slack channel",
                     answer="Send `/invite @BOTNAME` in the channel. An @mention does not add it."),
         QuickAnswer(to="skills", question="To stop explaining the same thing",
