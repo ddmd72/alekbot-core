@@ -328,7 +328,8 @@ _PROJECTS_RULE = GuideSubsection(id="rule", title="The main rule", blocks=(
     Paragraph(
         "**There is one way to change something in a project: say it in words in the project's channel.** The bot "
         "will send a proposal with a button. Until you press it, nothing changes. The `$project` commands themselves "
-        "are needed only for a few things: to create, bind, unbind and look."),
+        "are needed only for a few things: to create, bind, unbind and look, to add a module, to save a draft and to set "
+        "the mode."),
 ))
 
 _PROJECTS_WHY = GuideSubsection(id="why", title="Why you need a project", blocks=(

@@ -480,7 +480,8 @@ _PROJECTS_RULE = GuideSubsection(id="rule", title="La règle principale", blocks
     Paragraph(
         "**Il n'y a qu'une façon de changer quelque chose dans un projet : le dire avec des mots dans le canal du "
         "projet.** Le bot envoie une proposition avec un bouton. Tant que tu n'appuies pas dessus, rien ne change. "
-        "Les commandes `$project` elles-mêmes ne servent qu'à peu de choses : créer, lier, délier, regarder."),
+        "Les commandes `$project` elles-mêmes ne servent qu'à peu de choses : créer, lier, délier, regarder, et aussi "
+        "ajouter un module, enregistrer un brouillon et fixer le mode."),
 ))
 
 _PROJECTS_WHY = GuideSubsection(id="why", title="À quoi sert un projet", blocks=(
