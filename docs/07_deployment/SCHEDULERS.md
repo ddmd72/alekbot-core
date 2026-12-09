@@ -1,4 +1,5 @@
 <!-- living-doc
+audited: 2026-12-07
 covers:
   src/handlers/worker_handler.py
   src/composition/worker_setup.py

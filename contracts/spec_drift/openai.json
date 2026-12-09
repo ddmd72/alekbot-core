@@ -693,6 +693,26 @@
    ],
    "type": "object"
   },
+  "#/components/schemas/BackgroundCompletionWindowEnum": {
+   "enum": [
+    "2h",
+    "8h",
+    "soonest"
+   ],
+   "type": "string"
+  },
+  "#/components/schemas/BackgroundOptionsParam": {
+   "properties": {
+    "completion_window": {
+     "$ref": "#/components/schemas/BackgroundCompletionWindowEnum"
+    },
+    "continuation_id": {
+     "type": "string"
+    }
+   },
+   "required": [],
+   "type": "object"
+  },
   "#/components/schemas/CacheMissReasonTypeEnum": {
    "enum": [
     "context_compacted",
@@ -860,9 +880,7 @@
      ]
     },
     "type": {
-     "enum": [
-      "code_interpreter"
-     ],
+     "const": "code_interpreter",
      "type": "string"
     }
    },
@@ -927,10 +945,8 @@
      "type": "string"
     },
     "type": {
+     "const": "code_interpreter_call",
      "default": "code_interpreter_call",
-     "enum": [
-      "code_interpreter_call"
-     ],
      "type": "string"
     }
    },
@@ -1269,10 +1285,8 @@
      "type": "string"
     },
     "type": {
+     "const": "computer_screenshot",
      "default": "computer_screenshot",
-     "enum": [
-      "computer_screenshot"
-     ],
      "type": "string"
     }
    },
@@ -1367,10 +1381,8 @@
      "type": "string"
     },
     "type": {
+     "const": "computer_call_output",
      "default": "computer_call_output",
-     "enum": [
-      "computer_call_output"
-     ],
      "type": "string"
     }
    },
@@ -1731,6 +1743,9 @@
       "access_programs": {
        "$ref": "#/components/schemas/AccessProgramsParam"
       },
+      "background_options": {
+       "$ref": "#/components/schemas/BackgroundOptionsParam"
+      },
       "context_management": {
        "anyOf": [
         {
@@ -1832,6 +1847,9 @@
       "service_tier": {
        "$ref": "#/components/schemas/ServiceTierResponses"
       },
+      "storage_routing": {
+       "$ref": "#/components/schemas/storage_routing"
+      },
       "store": {
        "anyOf": [
         {
@@ -1886,10 +1904,8 @@
       {
        "anyOf": [
         {
+         "const": "auto",
          "default": "auto",
-         "enum": [
-          "auto"
-         ],
          "type": "string"
         },
         {
@@ -2031,9 +2047,7 @@
      "type": "array"
     },
     "task": {
-     "enum": [
-      "transcribe"
-     ],
+     "const": "transcribe",
      "type": "string"
     },
     "text": {
@@ -2231,9 +2245,7 @@
      "type": "string"
     },
     "type": {
-     "enum": [
-      "custom_tool_call"
-     ],
+     "const": "custom_tool_call",
      "type": "string"
     }
    },
@@ -2277,9 +2289,7 @@
      ]
     },
     "type": {
-     "enum": [
-      "custom_tool_call_output"
-     ],
+     "const": "custom_tool_call_output",
      "type": "string"
     }
    },
@@ -2336,6 +2346,9 @@
     },
     "defer_loading": {
      "type": "boolean"
+    },
+    "description": {
+     "type": "string"
     },
     "format": {
      "discriminator": {
@@ -2518,9 +2531,7 @@
      "type": "string"
     },
     "type": {
-     "enum": [
-      "message"
-     ],
+     "const": "message",
      "type": "string"
     }
    },
@@ -2638,9 +2649,7 @@
      "type": "integer"
     },
     "type": {
-     "enum": [
-      "file_path"
-     ],
+     "const": "file_path",
      "type": "string"
     }
    },
@@ -2742,9 +2751,7 @@
      "type": "string"
     },
     "type": {
-     "enum": [
-      "file_search_call"
-     ],
+     "const": "file_search_call",
      "type": "string"
     }
    },
@@ -2839,7 +2846,7 @@
     "namespace": {
      "anyOf": [
       {
-       "maxLength": 64,
+       "maxLength": 128,
        "minLength": 1,
        "pattern": "^[a-zA-Z0-9_-]+$",
        "type": "string"
@@ -3483,6 +3490,16 @@
     "defer_loading": {
      "type": "boolean"
     },
+    "description": {
+     "anyOf": [
+      {
+       "type": "string"
+      },
+      {
+       "type": "null"
+      }
+     ]
+    },
     "name": {
      "type": "string"
     },
@@ -3574,9 +3591,7 @@
      "type": "string"
     },
     "type": {
-     "enum": [
-      "function_call"
-     ],
+     "const": "function_call",
      "type": "string"
     }
    },
@@ -3634,9 +3649,7 @@
      "type": "string"
     },
     "type": {
-     "enum": [
-      "function_call_output"
-     ],
+     "const": "function_call_output",
      "type": "string"
     }
    },
@@ -3692,6 +3705,16 @@
     },
     "defer_loading": {
      "type": "boolean"
+    },
+    "description": {
+     "anyOf": [
+      {
+       "type": "string"
+      },
+      {
+       "type": "null"
+      }
+     ]
     },
     "name": {
      "maxLength": 128,
@@ -3916,7 +3939,7 @@
        "type": "string"
       },
       {
-       "default": "gpt-image-2",
+       "default": "gpt-image-2.6-sunburst",
        "enum": [
         "chatgpt-image-latest",
         "gpt-image-1",
@@ -4004,9 +4027,7 @@
      "$ref": "#/components/schemas/SvgParam"
     },
     "type": {
-     "enum": [
-      "image_generation"
-     ],
+     "const": "image_generation",
      "type": "string"
     }
    },
@@ -4273,6 +4294,9 @@
   },
   "#/components/schemas/InlineSkillParam": {
    "properties": {
+    "description": {
+     "type": "string"
+    },
     "name": {
      "type": "string"
     },
@@ -4606,9 +4630,7 @@
      "type": "string"
     },
     "type": {
-     "enum": [
-      "message"
-     ],
+     "const": "message",
      "type": "string"
     }
    },
@@ -4636,6 +4658,16 @@
      "type": "array"
     }
    ]
+  },
+  "#/components/schemas/InputRemovalReason": {
+   "enum": [
+    "end_user_mismatch",
+    "model_mismatch",
+    "organization_mismatch",
+    "prefix_mismatch",
+    "turn_boundary"
+   ],
+   "type": "string"
   },
   "#/components/schemas/InputTextContent": {
    "properties": {
@@ -4944,9 +4976,7 @@
      "type": "string"
     },
     "type": {
-     "enum": [
-      "local_shell_call"
-     ],
+     "const": "local_shell_call",
      "type": "string"
     }
    },
@@ -4983,9 +5013,7 @@
      ]
     },
     "type": {
-     "enum": [
-      "local_shell_call_output"
-     ],
+     "const": "local_shell_call_output",
      "type": "string"
     }
    },
@@ -5014,6 +5042,9 @@
   },
   "#/components/schemas/LocalSkillParam": {
    "properties": {
+    "description": {
+     "type": "string"
+    },
     "name": {
      "type": "string"
     },
@@ -5072,9 +5103,7 @@
      "type": "string"
     },
     "type": {
-     "enum": [
-      "mcp_approval_request"
-     ],
+     "const": "mcp_approval_request",
      "type": "string"
     }
    },
@@ -5116,9 +5145,7 @@
      ]
     },
     "type": {
-     "enum": [
-      "mcp_approval_response"
-     ],
+     "const": "mcp_approval_response",
      "type": "string"
     }
    },
@@ -5152,9 +5179,7 @@
      ]
     },
     "type": {
-     "enum": [
-      "mcp_approval_response"
-     ],
+     "const": "mcp_approval_response",
      "type": "string"
     }
    },
@@ -5192,9 +5217,7 @@
      "type": "array"
     },
     "type": {
-     "enum": [
-      "mcp_list_tools"
-     ],
+     "const": "mcp_list_tools",
      "type": "string"
     }
    },
@@ -5212,6 +5235,16 @@
      "anyOf": [
       {
        "type": "object"
+      },
+      {
+       "type": "null"
+      }
+     ]
+    },
+    "description": {
+     "anyOf": [
+      {
+       "type": "string"
       },
       {
        "type": "null"
@@ -5369,9 +5402,7 @@
      "type": "string"
     },
     "type": {
-     "enum": [
-      "mcp"
-     ],
+     "const": "mcp",
      "type": "string"
     }
    },
@@ -5429,9 +5460,7 @@
      "$ref": "#/components/schemas/MCPToolCallStatus"
     },
     "type": {
-     "enum": [
-      "mcp_call"
-     ],
+     "const": "mcp_call",
      "type": "string"
     }
    },
@@ -5583,8 +5612,13 @@
       "gpt-5.5-pro",
       "gpt-5.5-pro-2026-04-23",
       "gpt-5.6-cyber",
+      "gpt-6-astra-healthcare",
       "gpt-6-cyber",
       "gpt-6-rosalind",
+      "gpt-6.1-sol-healthcare",
+      "gpt-6.2-astra-healthcare",
+      "gpt-6.2-astra-law",
+      "gpt-6.2-sol-healthcare",
       "gpt-daybreak-blue-latest",
       "gpt-daybreak-red-latest",
       "gpt-rosalind-research",
@@ -5728,6 +5762,8 @@
       "gpt-6-sol",
       "gpt-6.1-sol",
       "gpt-6.1-terra",
+      "gpt-6.2-astra",
+      "gpt-6.2-sol",
       "gpt-audio-mini",
       "gpt-audio-mini-2025-12-15",
       "o1",
@@ -6272,6 +6308,9 @@
   },
   "#/components/schemas/NamespaceToolParam": {
    "properties": {
+    "description": {
+     "type": "string"
+    },
     "name": {
      "minLength": 1,
      "type": "string"
@@ -6438,9 +6477,7 @@
      ]
     },
     "role": {
-     "enum": [
-      "assistant"
-     ],
+     "const": "assistant",
      "type": "string"
     },
     "status": {
@@ -6452,9 +6489,7 @@
      "type": "string"
     },
     "type": {
-     "enum": [
-      "message"
-     ],
+     "const": "message",
      "type": "string"
     }
    },
@@ -6974,6 +7009,21 @@
     },
     "mode": {
      "$ref": "#/components/schemas/ReasoningModeEnum"
+    },
+    "summary": {
+     "anyOf": [
+      {
+       "enum": [
+        "auto",
+        "concise",
+        "detailed"
+       ],
+       "type": "string"
+      },
+      {
+       "type": "null"
+      }
+     ]
     }
    },
    "type": "object"
@@ -7010,6 +7060,37 @@
    ],
    "type": "string"
   },
+  "#/components/schemas/ReasoningInputTransformation": {
+   "properties": {
+    "action": {
+     "default": "removed",
+     "enum": [
+      "removed"
+     ],
+     "type": "string"
+    },
+    "id": {
+     "type": "string"
+    },
+    "reason": {
+     "$ref": "#/components/schemas/InputRemovalReason"
+    },
+    "type": {
+     "default": "reasoning",
+     "enum": [
+      "reasoning"
+     ],
+     "type": "string"
+    }
+   },
+   "required": [
+    "action",
+    "id",
+    "reason",
+    "type"
+   ],
+   "type": "object"
+  },
   "#/components/schemas/ReasoningItem": {
    "properties": {
     "content": {
@@ -7039,10 +7120,14 @@
      ],
      "type": "string"
     },
+    "summary": {
+     "items": {
+      "$ref": "#/components/schemas/SummaryTextContent"
+     },
+     "type": "array"
+    },
     "type": {
-     "enum": [
-      "reasoning"
-     ],
+     "const": "reasoning",
      "type": "string"
     }
    },
@@ -7199,6 +7284,12 @@
         }
        ]
       },
+      "input_transformations": {
+       "items": {
+        "$ref": "#/components/schemas/ReasoningInputTransformation"
+       },
+       "type": "array"
+      },
       "instructions": {
        "anyOf": [
         {
@@ -7240,9 +7331,7 @@
        ]
       },
       "object": {
-       "enum": [
-        "response"
-       ],
+       "const": "response",
        "type": "string"
       },
       "output": {
@@ -7354,9 +7443,7 @@
      "type": "integer"
     },
     "type": {
-     "enum": [
-      "response.audio.delta"
-     ],
+     "const": "response.audio.delta",
      "type": "string"
     }
    },
@@ -7373,9 +7460,7 @@
      "type": "integer"
     },
     "type": {
-     "enum": [
-      "response.audio.done"
-     ],
+     "const": "response.audio.done",
      "type": "string"
     }
    },
@@ -7395,9 +7480,7 @@
      "type": "integer"
     },
     "type": {
-     "enum": [
-      "response.audio.transcript.delta"
-     ],
+     "const": "response.audio.transcript.delta",
      "type": "string"
     }
    },
@@ -7415,9 +7498,7 @@
      "type": "integer"
     },
     "type": {
-     "enum": [
-      "response.audio.transcript.done"
-     ],
+     "const": "response.audio.transcript.done",
      "type": "string"
     }
    },
@@ -7443,9 +7524,7 @@
      "type": "integer"
     },
     "type": {
-     "enum": [
-      "response.code_interpreter_call_code.delta"
-     ],
+     "const": "response.code_interpreter_call_code.delta",
      "type": "string"
     }
    },
@@ -7473,9 +7552,7 @@
      "type": "integer"
     },
     "type": {
-     "enum": [
-      "response.code_interpreter_call_code.done"
-     ],
+     "const": "response.code_interpreter_call_code.done",
      "type": "string"
     }
    },
@@ -7500,9 +7577,7 @@
      "type": "integer"
     },
     "type": {
-     "enum": [
-      "response.code_interpreter_call.completed"
-     ],
+     "const": "response.code_interpreter_call.completed",
      "type": "string"
     }
    },
@@ -7526,9 +7601,7 @@
      "type": "integer"
     },
     "type": {
-     "enum": [
-      "response.code_interpreter_call.in_progress"
-     ],
+     "const": "response.code_interpreter_call.in_progress",
      "type": "string"
     }
    },
@@ -7552,9 +7625,7 @@
      "type": "integer"
     },
     "type": {
-     "enum": [
-      "response.code_interpreter_call.interpreting"
-     ],
+     "const": "response.code_interpreter_call.interpreting",
      "type": "string"
     }
    },
@@ -7602,9 +7673,7 @@
      "type": "integer"
     },
     "type": {
-     "enum": [
-      "response.completed"
-     ],
+     "const": "response.completed",
      "type": "string"
     }
    },
@@ -7657,10 +7726,8 @@
      "type": "object"
     },
     "type": {
+     "const": "configuration_update",
      "default": "configuration_update",
-     "enum": [
-      "configuration_update"
-     ],
      "type": "string"
     }
    },
@@ -7687,9 +7754,7 @@
      "type": "integer"
     },
     "type": {
-     "enum": [
-      "response.content_part.added"
-     ],
+     "const": "response.content_part.added",
      "type": "string"
     }
    },
@@ -7721,9 +7786,7 @@
      "type": "integer"
     },
     "type": {
-     "enum": [
-      "response.content_part.done"
-     ],
+     "const": "response.content_part.done",
      "type": "string"
     }
    },
@@ -7757,9 +7820,7 @@
      "type": "integer"
     },
     "type": {
-     "enum": [
-      "response.created"
-     ],
+     "const": "response.created",
      "type": "string"
     }
    },
@@ -7785,9 +7846,7 @@
      "type": "integer"
     },
     "type": {
-     "enum": [
-      "response.custom_tool_call_input.delta"
-     ],
+     "const": "response.custom_tool_call_input.delta",
      "type": "string"
     }
    },
@@ -7815,9 +7874,7 @@
      "type": "integer"
     },
     "type": {
-     "enum": [
-      "response.custom_tool_call_input.done"
-     ],
+     "const": "response.custom_tool_call_input.done",
      "type": "string"
     }
    },
@@ -7930,9 +7987,7 @@
      "type": "integer"
     },
     "type": {
-     "enum": [
-      "error"
-     ],
+     "const": "error",
      "type": "string"
     }
    },
@@ -7954,9 +8009,7 @@
      "type": "integer"
     },
     "type": {
-     "enum": [
-      "response.failed"
-     ],
+     "const": "response.failed",
      "type": "string"
     }
    },
@@ -7979,9 +8032,7 @@
      "type": "integer"
     },
     "type": {
-     "enum": [
-      "response.file_search_call.completed"
-     ],
+     "const": "response.file_search_call.completed",
      "type": "string"
     }
    },
@@ -8005,9 +8056,7 @@
      "type": "integer"
     },
     "type": {
-     "enum": [
-      "response.file_search_call.in_progress"
-     ],
+     "const": "response.file_search_call.in_progress",
      "type": "string"
     }
    },
@@ -8031,9 +8080,7 @@
      "type": "integer"
     },
     "type": {
-     "enum": [
-      "response.file_search_call.searching"
-     ],
+     "const": "response.file_search_call.searching",
      "type": "string"
     }
    },
@@ -8048,9 +8095,7 @@
   "#/components/schemas/ResponseFormatJsonObject": {
    "properties": {
     "type": {
-     "enum": [
-      "json_object"
-     ],
+     "const": "json_object",
      "type": "string"
     }
    },
@@ -8066,9 +8111,7 @@
   "#/components/schemas/ResponseFormatText": {
    "properties": {
     "type": {
-     "enum": [
-      "text"
-     ],
+     "const": "text",
      "type": "string"
     }
    },
@@ -8092,9 +8135,7 @@
      "type": "integer"
     },
     "type": {
-     "enum": [
-      "response.function_call_arguments.delta"
-     ],
+     "const": "response.function_call_arguments.delta",
      "type": "string"
     }
    },
@@ -8122,9 +8163,7 @@
      "type": "integer"
     },
     "type": {
-     "enum": [
-      "response.function_call_arguments.done"
-     ],
+     "const": "response.function_call_arguments.done",
      "type": "string"
     }
    },
@@ -8149,9 +8188,7 @@
      "type": "integer"
     },
     "type": {
-     "enum": [
-      "response.image_generation_call.completed"
-     ],
+     "const": "response.image_generation_call.completed",
      "type": "string"
     }
    },
@@ -8175,9 +8212,7 @@
      "type": "integer"
     },
     "type": {
-     "enum": [
-      "response.image_generation_call.generating"
-     ],
+     "const": "response.image_generation_call.generating",
      "type": "string"
     }
    },
@@ -8201,9 +8236,7 @@
      "type": "integer"
     },
     "type": {
-     "enum": [
-      "response.image_generation_call.in_progress"
-     ],
+     "const": "response.image_generation_call.in_progress",
      "type": "string"
     }
    },
@@ -8245,9 +8278,7 @@
      "type": "string"
     },
     "type": {
-     "enum": [
-      "response.image_generation_call.partial_image"
-     ],
+     "const": "response.image_generation_call.partial_image",
      "type": "string"
     }
    },
@@ -8270,9 +8301,7 @@
      "type": "integer"
     },
     "type": {
-     "enum": [
-      "response.in_progress"
-     ],
+     "const": "response.in_progress",
      "type": "string"
     }
    },
@@ -8292,9 +8321,7 @@
      "type": "integer"
     },
     "type": {
-     "enum": [
-      "response.incomplete"
-     ],
+     "const": "response.incomplete",
      "type": "string"
     }
    },
@@ -8349,9 +8376,7 @@
      "type": "integer"
     },
     "type": {
-     "enum": [
-      "response.mcp_call_arguments.delta"
-     ],
+     "const": "response.mcp_call_arguments.delta",
      "type": "string"
     }
    },
@@ -8379,9 +8404,7 @@
      "type": "integer"
     },
     "type": {
-     "enum": [
-      "response.mcp_call_arguments.done"
-     ],
+     "const": "response.mcp_call_arguments.done",
      "type": "string"
     }
    },
@@ -8406,9 +8429,7 @@
      "type": "integer"
     },
     "type": {
-     "enum": [
-      "response.mcp_call.completed"
-     ],
+     "const": "response.mcp_call.completed",
      "type": "string"
     }
    },
@@ -8432,9 +8453,7 @@
      "type": "integer"
     },
     "type": {
-     "enum": [
-      "response.mcp_call.failed"
-     ],
+     "const": "response.mcp_call.failed",
      "type": "string"
     }
    },
@@ -8458,9 +8477,7 @@
      "type": "integer"
     },
     "type": {
-     "enum": [
-      "response.mcp_call.in_progress"
-     ],
+     "const": "response.mcp_call.in_progress",
      "type": "string"
     }
    },
@@ -8484,9 +8501,7 @@
      "type": "integer"
     },
     "type": {
-     "enum": [
-      "response.mcp_list_tools.completed"
-     ],
+     "const": "response.mcp_list_tools.completed",
      "type": "string"
     }
    },
@@ -8510,9 +8525,7 @@
      "type": "integer"
     },
     "type": {
-     "enum": [
-      "response.mcp_list_tools.failed"
-     ],
+     "const": "response.mcp_list_tools.failed",
      "type": "string"
     }
    },
@@ -8536,9 +8549,7 @@
      "type": "integer"
     },
     "type": {
-     "enum": [
-      "response.mcp_list_tools.in_progress"
-     ],
+     "const": "response.mcp_list_tools.in_progress",
      "type": "string"
     }
    },
@@ -8562,9 +8573,7 @@
      "type": "integer"
     },
     "type": {
-     "enum": [
-      "response.output_item.added"
-     ],
+     "const": "response.output_item.added",
      "type": "string"
     }
    },
@@ -8588,9 +8597,7 @@
      "type": "integer"
     },
     "type": {
-     "enum": [
-      "response.output_item.done"
-     ],
+     "const": "response.output_item.done",
      "type": "string"
     }
    },
@@ -8630,9 +8637,7 @@
      "type": "integer"
     },
     "type": {
-     "enum": [
-      "response.output_text.annotation.added"
-     ],
+     "const": "response.output_text.annotation.added",
      "type": "string"
     }
    },
@@ -8739,7 +8744,8 @@
      ]
     },
     "prompt": {
-     "$ref": "#/components/schemas/Prompt"
+     "$ref": "#/components/schemas/Prompt",
+     "deprecated": true
     },
     "text": {
      "$ref": "#/components/schemas/ResponseTextParam"
@@ -8762,9 +8768,7 @@
      "type": "integer"
     },
     "type": {
-     "enum": [
-      "response.queued"
-     ],
+     "const": "response.queued",
      "type": "string"
     }
    },
@@ -8789,9 +8793,7 @@
        "type": "string"
       },
       "type": {
-       "enum": [
-        "summary_text"
-       ],
+       "const": "summary_text",
        "type": "string"
       }
      },
@@ -8808,9 +8810,7 @@
      "type": "integer"
     },
     "type": {
-     "enum": [
-      "response.reasoning_summary_part.added"
-     ],
+     "const": "response.reasoning_summary_part.added",
      "type": "string"
     }
    },
@@ -8838,9 +8838,7 @@
        "type": "string"
       },
       "type": {
-       "enum": [
-        "summary_text"
-       ],
+       "const": "summary_text",
        "type": "string"
       }
      },
@@ -8863,9 +8861,7 @@
      "type": "integer"
     },
     "type": {
-     "enum": [
-      "response.reasoning_summary_part.done"
-     ],
+     "const": "response.reasoning_summary_part.done",
      "type": "string"
     }
    },
@@ -8897,9 +8893,7 @@
      "type": "integer"
     },
     "type": {
-     "enum": [
-      "response.reasoning_summary_text.delta"
-     ],
+     "const": "response.reasoning_summary_text.delta",
      "type": "string"
     }
    },
@@ -8931,9 +8925,7 @@
      "type": "string"
     },
     "type": {
-     "enum": [
-      "response.reasoning_summary_text.done"
-     ],
+     "const": "response.reasoning_summary_text.done",
      "type": "string"
     }
    },
@@ -8965,9 +8957,7 @@
      "type": "integer"
     },
     "type": {
-     "enum": [
-      "response.reasoning_text.delta"
-     ],
+     "const": "response.reasoning_text.delta",
      "type": "string"
     }
    },
@@ -8999,9 +8989,7 @@
      "type": "string"
     },
     "type": {
-     "enum": [
-      "response.reasoning_text.done"
-     ],
+     "const": "response.reasoning_text.done",
      "type": "string"
     }
    },
@@ -9033,9 +9021,7 @@
      "type": "integer"
     },
     "type": {
-     "enum": [
-      "response.refusal.delta"
-     ],
+     "const": "response.refusal.delta",
      "type": "string"
     }
    },
@@ -9067,9 +9053,7 @@
      "type": "integer"
     },
     "type": {
-     "enum": [
-      "response.refusal.done"
-     ],
+     "const": "response.refusal.done",
      "type": "string"
     }
    },
@@ -9475,9 +9459,7 @@
      "type": "integer"
     },
     "type": {
-     "enum": [
-      "response.output_text.delta"
-     ],
+     "const": "response.output_text.delta",
      "type": "string"
     }
    },
@@ -9516,9 +9498,7 @@
      "type": "string"
     },
     "type": {
-     "enum": [
-      "response.output_text.done"
-     ],
+     "const": "response.output_text.done",
      "type": "string"
     }
    },
@@ -9621,9 +9601,7 @@
      "type": "integer"
     },
     "type": {
-     "enum": [
-      "response.web_search_call.completed"
-     ],
+     "const": "response.web_search_call.completed",
      "type": "string"
     }
    },
@@ -9647,9 +9625,7 @@
      "type": "integer"
     },
     "type": {
-     "enum": [
-      "response.web_search_call.in_progress"
-     ],
+     "const": "response.web_search_call.in_progress",
      "type": "string"
     }
    },
@@ -9673,9 +9649,7 @@
      "type": "integer"
     },
     "type": {
-     "enum": [
-      "response.web_search_call.searching"
-     ],
+     "const": "response.web_search_call.searching",
      "type": "string"
     }
    },
@@ -9862,6 +9836,25 @@
    ],
    "type": "object"
   },
+  "#/components/schemas/StorageRoutingParam": {
+   "additionalProperties": false,
+   "properties": {
+    "routing_key": {
+     "anyOf": [
+      {
+       "maxLength": 128,
+       "minLength": 1,
+       "type": "string"
+      },
+      {
+       "type": "null"
+      }
+     ]
+    }
+   },
+   "required": [],
+   "type": "object"
+  },
   "#/components/schemas/SummaryTextContent": {
    "properties": {
     "text": {
@@ -9959,6 +9952,9 @@
   },
   "#/components/schemas/TextResponseFormatJsonSchema": {
    "properties": {
+    "description": {
+     "type": "string"
+    },
     "name": {
      "type": "string"
     },
@@ -9977,9 +9973,7 @@
      ]
     },
     "type": {
-     "enum": [
-      "json_schema"
-     ],
+     "const": "json_schema",
      "type": "string"
     }
    },
@@ -10089,9 +10083,7 @@
      "type": "array"
     },
     "type": {
-     "enum": [
-      "allowed_tools"
-     ],
+     "const": "allowed_tools",
      "type": "string"
     }
    },
@@ -10108,9 +10100,7 @@
      "type": "string"
     },
     "type": {
-     "enum": [
-      "custom"
-     ],
+     "const": "custom",
      "type": "string"
     }
    },
@@ -10126,9 +10116,7 @@
      "type": "string"
     },
     "type": {
-     "enum": [
-      "function"
-     ],
+     "const": "function",
      "type": "string"
     }
    },
@@ -10154,9 +10142,7 @@
      "type": "string"
     },
     "type": {
-     "enum": [
-      "mcp"
-     ],
+     "const": "mcp",
      "type": "string"
     }
    },
@@ -10400,6 +10386,16 @@
     "defer_loading": {
      "type": "boolean"
     },
+    "description": {
+     "anyOf": [
+      {
+       "type": "string"
+      },
+      {
+       "type": "null"
+      }
+     ]
+    },
     "name": {
      "maxLength": 128,
      "minLength": 1,
@@ -10511,6 +10507,9 @@
   },
   "#/components/schemas/ToolSearchOutputNamespaceToolParam": {
    "properties": {
+    "description": {
+     "type": "string"
+    },
     "name": {
      "minLength": 1,
      "type": "string"
@@ -10605,6 +10604,16 @@
   },
   "#/components/schemas/ToolSearchToolParam": {
    "properties": {
+    "description": {
+     "anyOf": [
+      {
+       "type": "string"
+      },
+      {
+       "type": "null"
+      }
+     ]
+    },
     "execution": {
      "$ref": "#/components/schemas/ToolSearchExecutionType"
     },
@@ -10688,9 +10697,7 @@
      "type": "string"
     },
     "type": {
-     "enum": [
-      "transcript.text.delta"
-     ],
+     "const": "transcript.text.delta",
      "type": "string"
     }
    },
@@ -10732,9 +10739,7 @@
      "type": "string"
     },
     "type": {
-     "enum": [
-      "transcript.text.done"
-     ],
+     "const": "transcript.text.done",
      "type": "string"
     },
     "usage": {
@@ -10767,9 +10772,7 @@
      "type": "string"
     },
     "type": {
-     "enum": [
-      "transcript.text.segment"
-     ],
+     "const": "transcript.text.segment",
      "type": "string"
     }
    },
@@ -10790,9 +10793,7 @@
      "type": "number"
     },
     "type": {
-     "enum": [
-      "duration"
-     ],
+     "const": "duration",
      "type": "string"
     }
    },
@@ -10825,9 +10826,7 @@
      "type": "integer"
     },
     "type": {
-     "enum": [
-      "tokens"
-     ],
+     "const": "tokens",
      "type": "string"
     }
    },
@@ -10859,9 +10858,7 @@
      "type": "string"
     },
     "type": {
-     "enum": [
-      "transcript.text.segment"
-     ],
+     "const": "transcript.text.segment",
      "type": "string"
     }
    },
@@ -10996,6 +10993,9 @@
     "start_index": {
      "type": "integer"
     },
+    "title": {
+     "type": "string"
+    },
     "type": {
      "default": "url_citation",
      "enum": [
@@ -11110,9 +11110,7 @@
      "type": "string"
     },
     "type": {
-     "enum": [
-      "find_in_page"
-     ],
+     "const": "find_in_page",
      "type": "string"
     },
     "url": {
@@ -11136,9 +11134,7 @@
   "#/components/schemas/WebSearchActionOpenPage": {
    "properties": {
     "type": {
-     "enum": [
-      "open_page"
-     ],
+     "const": "open_page",
      "type": "string"
     },
     "url": {
@@ -11174,9 +11170,7 @@
      "items": {
       "properties": {
        "type": {
-        "enum": [
-         "url"
-        ],
+        "const": "url",
         "type": "string"
        },
        "url": {
@@ -11193,9 +11187,7 @@
      "type": "array"
     },
     "type": {
-     "enum": [
-      "search"
-     ],
+     "const": "search",
      "type": "string"
     }
    },
@@ -11249,10 +11241,8 @@
        ]
       },
       "type": {
+       "const": "approximate",
        "default": "approximate",
-       "enum": [
-        "approximate"
-       ],
        "type": "string"
       }
      },
@@ -11392,9 +11382,7 @@
      "$ref": "#/components/schemas/WebSearchCallStatus"
     },
     "type": {
-     "enum": [
-      "web_search_call"
-     ],
+     "const": "web_search_call",
      "type": "string"
     }
    },
@@ -11442,6 +11430,16 @@
     "message"
    ],
    "type": "object"
+  },
+  "#/components/schemas/storage_routing": {
+   "anyOf": [
+    {
+     "$ref": "#/components/schemas/StorageRoutingParam"
+    },
+    {
+     "type": "null"
+    }
+   ]
   }
  },
  "items": {
@@ -11694,7 +11692,7 @@
   "openapi": "3.1.0",
   "version": "2.3.0"
  },
- "retrieved": "2026-11-07",
+ "retrieved": "2026-12-07",
  "source": "openai",
  "url": "https://raw.githubusercontent.com/openai/openai-openapi/master/openapi.yaml",
  "watch": [

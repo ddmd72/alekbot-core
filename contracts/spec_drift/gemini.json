@@ -12,6 +12,20 @@
    },
    "type": "object"
   },
+  "AudioMetadata": {
+   "id": "AudioMetadata",
+   "properties": {
+    "endOffset": {
+     "format": "google-duration",
+     "type": "string"
+    },
+    "startOffset": {
+     "format": "google-duration",
+     "type": "string"
+    }
+   },
+   "type": "object"
+  },
   "AudioResponseFormat": {
    "id": "AudioResponseFormat",
    "properties": {
@@ -407,6 +421,31 @@
    },
    "type": "object"
   },
+  "DocumentMetadata": {
+   "id": "DocumentMetadata",
+   "properties": {
+    "contentLayers": {
+     "items": {
+      "enum": [
+       "CONTENT_LAYER_UNSPECIFIED",
+       "PAGE_IMAGE",
+       "PAGE_TEXT"
+      ],
+      "type": "string"
+     },
+     "type": "array"
+    },
+    "endPage": {
+     "format": "int32",
+     "type": "integer"
+    },
+    "startPage": {
+     "format": "int32",
+     "type": "integer"
+    }
+   },
+   "type": "object"
+  },
   "DynamicRetrievalConfig": {
    "id": "DynamicRetrievalConfig",
    "properties": {
@@ -453,6 +492,9 @@
       "TASK_TYPE_UNSPECIFIED"
      ],
      "type": "string"
+    },
+    "title": {
+     "type": "string"
     }
    },
    "type": "object"
@@ -487,6 +529,10 @@
       "SEMANTIC_SIMILARITY",
       "TASK_TYPE_UNSPECIFIED"
      ],
+     "type": "string"
+    },
+    "title": {
+     "deprecated": true,
      "type": "string"
     }
    },
@@ -709,6 +755,9 @@
      ],
      "type": "string"
     },
+    "description": {
+     "type": "string"
+    },
     "name": {
      "type": "string"
     },
@@ -797,6 +846,12 @@
   "FunctionResponsePart": {
    "id": "FunctionResponsePart",
    "properties": {
+    "audioMetadata": {
+     "$ref": "AudioMetadata"
+    },
+    "documentMetadata": {
+     "$ref": "DocumentMetadata"
+    },
     "fileData": {
      "$ref": "FunctionResponseFileData"
     },
@@ -810,6 +865,15 @@
       "STATIC"
      ],
      "type": "string"
+    },
+    "mediaResolution": {
+     "$ref": "V1mainMediaResolution"
+    },
+    "spreadsheetMetadata": {
+     "$ref": "SpreadsheetMetadata"
+    },
+    "videoMetadata": {
+     "$ref": "VideoMetadata"
     }
    },
    "type": "object"
@@ -1298,6 +1362,9 @@
     },
     "sourceUri": {
      "type": "string"
+    },
+    "title": {
+     "type": "string"
     }
    },
    "type": "object"
@@ -1563,6 +1630,9 @@
     "text": {
      "type": "string"
     },
+    "title": {
+     "type": "string"
+    },
     "uri": {
      "type": "string"
     }
@@ -1680,11 +1750,17 @@
   "Part": {
    "id": "Part",
    "properties": {
+    "audioMetadata": {
+     "$ref": "AudioMetadata"
+    },
     "audioTranscription": {
      "$ref": "AudioTranscription"
     },
     "codeExecutionResult": {
      "$ref": "CodeExecutionResult"
+    },
+    "documentMetadata": {
+     "$ref": "DocumentMetadata"
     },
     "executableCode": {
      "$ref": "ExecutableCode"
@@ -1720,6 +1796,9 @@
     },
     "speechMetadata": {
      "$ref": "SpeechMetadata"
+    },
+    "spreadsheetMetadata": {
+     "$ref": "SpreadsheetMetadata"
     },
     "text": {
      "type": "string"
@@ -1846,6 +1925,9 @@
     "text": {
      "type": "string"
     },
+    "title": {
+     "type": "string"
+    },
     "uri": {
      "type": "string"
     }
@@ -1859,6 +1941,9 @@
      "type": "string"
     },
     "reviewId": {
+     "type": "string"
+    },
+    "title": {
      "type": "string"
     }
    },
@@ -1978,11 +2063,17 @@
     "default": {
      "type": "any"
     },
+    "description": {
+     "type": "string"
+    },
     "enum": {
      "items": {
       "type": "string"
      },
      "type": "array"
+    },
+    "example": {
+     "type": "any"
     },
     "format": {
      "type": "string"
@@ -2045,6 +2136,9 @@
       "type": "string"
      },
      "type": "array"
+    },
+    "title": {
+     "type": "string"
     },
     "type": {
      "enum": [
@@ -2122,6 +2216,15 @@
     "multiSpeakerVoiceConfig": {
      "$ref": "MultiSpeakerVoiceConfig"
     },
+    "textNormalization": {
+     "enum": [
+      "AUTO",
+      "DISABLED",
+      "ENABLED",
+      "TEXT_NORMALIZATION_UNSPECIFIED"
+     ],
+     "type": "string"
+    },
     "voiceConfig": {
      "$ref": "VoiceConfig"
     }
@@ -2135,6 +2238,31 @@
      "type": "string"
     },
     "style": {
+     "type": "string"
+    }
+   },
+   "type": "object"
+  },
+  "SpreadsheetMetadata": {
+   "id": "SpreadsheetMetadata",
+   "properties": {
+    "contentLayers": {
+     "items": {
+      "enum": [
+       "CONTENT_LAYER_UNSPECIFIED",
+       "DATA",
+       "FORMULAS",
+       "VISUAL"
+      ],
+      "type": "string"
+     },
+     "type": "array"
+    },
+    "sheetIndex": {
+     "format": "int32",
+     "type": "integer"
+    },
+    "visibleCells": {
      "type": "string"
     }
    },
@@ -2221,7 +2349,8 @@
       "LOW",
       "MEDIUM",
       "MINIMAL",
-      "THINKING_LEVEL_UNSPECIFIED"
+      "THINKING_LEVEL_UNSPECIFIED",
+      "XHIGH"
      ],
      "type": "string"
     }
@@ -2498,6 +2627,18 @@
   "VideoMetadata": {
    "id": "VideoMetadata",
    "properties": {
+    "contentLayers": {
+     "items": {
+      "enum": [
+       "AUDIO",
+       "CONTENT_LAYER_UNSPECIFIED",
+       "FRAMES",
+       "TRANSCRIPT"
+      ],
+      "type": "string"
+     },
+     "type": "array"
+    },
     "endOffset": {
      "format": "google-duration",
      "type": "string"
@@ -2528,6 +2669,10 @@
   "Web": {
    "id": "Web",
    "properties": {
+    "title": {
+     "readOnly": true,
+     "type": "string"
+    },
     "uri": {
      "readOnly": true,
      "type": "string"
@@ -2745,10 +2890,10 @@
  },
  "kind": "discovery",
  "meta": {
-  "revision": "20261106",
+  "revision": "20261206",
   "version": "v1beta"
  },
- "retrieved": "2026-11-07",
+ "retrieved": "2026-12-07",
  "source": "gemini",
  "url": "https://generativelanguage.googleapis.com/$discovery/rest?version=v1beta",
  "watch": [

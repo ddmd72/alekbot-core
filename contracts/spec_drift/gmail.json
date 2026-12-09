@@ -194,6 +194,8 @@
     "https://mail.google.com/",
     "https://www.googleapis.com/auth/gmail.addons.current.message.action",
     "https://www.googleapis.com/auth/gmail.addons.current.message.readonly",
+    "https://www.googleapis.com/auth/gmail.messages",
+    "https://www.googleapis.com/auth/gmail.messages.readonly",
     "https://www.googleapis.com/auth/gmail.modify",
     "https://www.googleapis.com/auth/gmail.readonly"
    ]
@@ -244,6 +246,8 @@
     "https://www.googleapis.com/auth/gmail.addons.current.message.action",
     "https://www.googleapis.com/auth/gmail.addons.current.message.metadata",
     "https://www.googleapis.com/auth/gmail.addons.current.message.readonly",
+    "https://www.googleapis.com/auth/gmail.messages",
+    "https://www.googleapis.com/auth/gmail.messages.readonly",
     "https://www.googleapis.com/auth/gmail.metadata",
     "https://www.googleapis.com/auth/gmail.modify",
     "https://www.googleapis.com/auth/gmail.readonly"
@@ -294,6 +298,8 @@
    },
    "scopes": [
     "https://mail.google.com/",
+    "https://www.googleapis.com/auth/gmail.messages",
+    "https://www.googleapis.com/auth/gmail.messages.readonly",
     "https://www.googleapis.com/auth/gmail.metadata",
     "https://www.googleapis.com/auth/gmail.modify",
     "https://www.googleapis.com/auth/gmail.readonly"
@@ -302,10 +308,10 @@
  },
  "kind": "discovery",
  "meta": {
-  "revision": "20261102",
+  "revision": "20261201",
   "version": "v1"
  },
- "retrieved": "2026-11-07",
+ "retrieved": "2026-12-07",
  "source": "gmail",
  "url": "https://www.googleapis.com/discovery/v1/apis/gmail/v1/rest",
  "watch": [
