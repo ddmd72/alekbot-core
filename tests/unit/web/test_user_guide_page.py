@@ -64,7 +64,7 @@ def test_the_script_builds_nodes_and_loads_nothing_from_outside():
 
 def test_every_block_kind_of_the_model_has_a_renderer():
     kinds = _kinds()
-    assert len(kinds) == 8
+    assert len(kinds) == 9
     table = _SCRIPT[_SCRIPT.index("const RENDERERS = {"):]
     table = table[:table.index("};")]
     assert set(re.findall(r'"(\w+)":', table)) == kinds

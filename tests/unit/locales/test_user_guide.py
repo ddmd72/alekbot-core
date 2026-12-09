@@ -116,14 +116,21 @@ def _structure(guide: UserGuide) -> list[Any]:
     return [parts, [link.to for link in guide.start], [qa.to for qa in guide.quick_answers], guide.common_commands]
 
 
-def test_english_splits_projects_into_its_fixed_subsections_and_two_groups():
+def test_english_splits_projects_into_four_fixed_parts_and_the_main_rule_as_its_intro():
     projects = next(s for s in _EN.sections if s.id == PROJECTS_SECTION_ID)
-    assert [s.id for s in projects.subsections()] == [
-        "rule", "why", "storage", "types", "modes", "modules", "subprojects", "before", "by-talking", "by-command",
-        "lead", "from-other-chats", "brief", "model", "status", "commands", "finish", "people", "phrases",
-        "recipe-shed", "recipe-return", "recipe-garden", "recipe-model", "recipe-close"]
-    assert [p.title for p in projects.parts if isinstance(p, GuideGroup)] == ["How to start a project", "Recipes"]
-    assert projects.blocks == ()
+    assert [(type(p).__name__, p.id, tuple(s.id for s in p.subsections)) for p in projects.parts] == [
+        ("GuideGroup", "start", ("before", "by-talking", "by-command", "recipe-shed", "recipe-garden")),
+        ("GuideGroup", "say", ("phrases", "lead", "from-other-chats", "brief", "model", "status", "people",
+                               "recipe-return", "recipe-model")),
+        ("GuideGroup", "how", ("why", "storage", "types", "modes", "modules", "subprojects")),
+        ("GuideGroup", "reference", ("commands", "finish", "recipe-close")),
+    ]
+    assert [p.title for p in projects.parts if isinstance(p, GuideGroup)] == [
+        "Start", "What to tell the bot", "How it works", "Reference"]
+    # The main rule is no longer a subsection: it is the section's intro, shown on the landing and atop each part.
+    assert [type(b).__name__ for b in projects.blocks] == ["Paragraph"]
+    assert projects.blocks[0].text.startswith(
+        "**There is one way to change something in a project: say it in words in the project's channel.**")
     connect = next(s for s in _EN.sections if s.id == "connect")
     assert [(type(p).__name__, p.id) for p in connect.parts] == [
         ("GuideSubsection", sub_id)
