@@ -2780,7 +2780,8 @@ estimates (a file starts only if its expected cost at the primary's price fits).
 does not delete:
 - `{prefix}drive_model_usage/{user_id}:{YYYY-MM}`: `reader_usd`, `triage_usd`, `profile_usd`, `passage_usd`,
   `fallback_usd`, `calls`, and `daily: {YYYY-MM-DD: {total_usd, fallback_usd}}`; and per class `<cls>_initial_usd`,
-  the share of `<cls>_usd` the initial build paid (written only when there is one). A month's cap counts only
+  the share of `<cls>_usd` the initial build paid (written only when there is one); and `fallback_alerted_day`, the UTC
+  day the fallback alert was last posted for the user. A month's cap counts only
   `<cls>_usd − <cls>_initial_usd`: the build is spent first, so its dollars never exhaust the caps (P5 review M1); the
   Cabinet and the fallback alert read the totals. TTL 400 days;
 - `{prefix}drive_model_usage/{user_id}:initial`: `allowance_usd`, `spent_usd`, `opened_at`, `closed_at`; no TTL.
@@ -2799,7 +2800,9 @@ stay open until it is spent, which is bounded by its allowance. Sizing at the ca
 about 6 500 typical text files (a profile and five passage chunks ≈ $0.003 each). `INITIAL_BUILD_USD` = **$40**.
 
 **Fallback alert.** When the fallback served more than `FALLBACK_ALERT_SHARE` (50 %) of a user's model cost in a day
-(the `daily` map), the fan-out posts once that day to `AlertSinkPort`.
+(the `daily` map) and at least `FALLBACK_ALERT_MIN_USD` ($0.10) of it, the fan-out posts once per user and day to
+`AlertSinkPort`. The once-a-day flag is `fallback_alerted_day` in the user's month usage document, the data the alert
+reads, so all of the user's connections share it; it is written after the post.
 
 **The Cabinet** shows dollars per class this month — what each class's cap has paid, the initial build's dollars left
 out (XC-4) — the initial build's progress on its own line, and "waiting to be rebuilt" for a state the D30 gate holds
@@ -3379,6 +3382,7 @@ common-word allowance (F-D); time spans to the date fields (F-E); verified and a
 | `READER_` / `TRIAGE_` / `PROFILE_` / `PASSAGE_USD_PER_MONTH` | $4 / $3 / $4 / $20 | §25.4.5 |
 | `INITIAL_BUILD_USD` | $40 (owner minimum $20, D27) | sizing §25.4.5 |
 | `FALLBACK_ALERT_SHARE` | 0.5 a day | |
+| `FALLBACK_ALERT_MIN_USD` | $0.10 of fallback dollars a day | |
 | `ENRICH_SHARE` / `ENRICH_IN_FLIGHT` / `PASSAGE_IN_FLIGHT` / `ENRICH_FILE_BUDGET` | 40 % / 3 / 2 / 300 s | §25.4.5 |
 | `WORD_KEYS_PER_CHUNK` / `HINT_KEYS_PER_CHUNK` / `ABOUT_KEYS_PER_RECORD` | 1 500 / 60 / 600 | §25.2.6 |
 | `WRITE_BATCH_BYTES` | 6 MB | |
