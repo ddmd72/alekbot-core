@@ -6,9 +6,10 @@ from typing import Any, Iterator
 
 import pytest
 
+from src.domain.moment_vocabulary import MODES, ContourType
 from src.domain.user_guide import (
-    PROJECTS_SECTION_ID, SECTION_IDS, CaseDiagram, CommandList, GuideGroup, GuideSection, Paragraph, PlaceCards,
-    SignalCards, Table, UserGuide, render_markdown,
+    PROJECTS_SECTION_ID, SECTION_IDS, CaseDiagram, CommandList, GuideGroup, GuideSection, ModeGrid, Paragraph,
+    PlaceCards, SignalCards, Table, UserGuide, render_markdown,
 )
 from src.locales.user_guide import GUIDES, available_languages, guide_for
 
@@ -228,3 +229,70 @@ def test_start_connects_the_bot_right_before_the_cabinet_step(lang):
     assert targets.count("connect") == 1
     assert targets.index("connect") + 1 == targets.index("commands")
     assert render_markdown(GUIDES[lang]).count("🔌 ") >= 2   # the start step's target and the section heading
+
+
+# --- Projects in four parts. ---
+
+_PART_IDS = ("start", "say", "how", "reference")
+
+
+def _projects(guide: UserGuide) -> GuideSection:
+    return next(s for s in guide.sections if s.id == PROJECTS_SECTION_ID)
+
+
+def _parts_of(guide: UserGuide) -> list[tuple[Any, tuple[str, ...]]]:
+    return [(g.id, tuple(sub.id for sub in g.subsections)) for g in _projects(guide).groups()]
+
+
+def _splits(guide: UserGuide) -> list[tuple[str, int, int]]:
+    """Per Projects subsection: its id, how many blocks show and how many fold under "More"."""
+    return [(sub.id, len(sub.blocks), len(sub.more)) for sub in _projects(guide).subsections()]
+
+
+def _card_targets(guide: UserGuide) -> list[Any]:
+    return [card.to for sub in _projects(guide).subsections() for block in sub.blocks + sub.more
+            if isinstance(block, SignalCards) for card in block.cards]
+
+
+def test_english_projects_is_made_of_four_parts_holding_every_subsection_once():
+    projects = _projects(_EN)
+    assert projects.tabbed and projects.blocks
+    assert tuple(part_id for part_id, _ in _parts_of(_EN)) == _PART_IDS
+    held = [sub_id for _, sub_ids in _parts_of(_EN) for sub_id in sub_ids]
+    assert len(held) == len(set(held)) == 23
+    assert set(held).isdisjoint(_PART_IDS)
+    assert all(g.title.strip() and (g.summary or "").strip() for g in projects.groups())
+
+
+@pytest.mark.parametrize("lang", _LANGUAGES)
+def test_every_language_has_the_english_parts_with_the_same_subsections_in_each(lang):
+    assert _parts_of(GUIDES[lang]) == _parts_of(_EN)
+    assert _projects(GUIDES[lang]).tabbed
+
+
+@pytest.mark.parametrize("lang", _LANGUAGES)
+def test_every_language_folds_the_same_blocks_under_more_and_links_the_same_signal_cards(lang):
+    assert _splits(GUIDES[lang]) == _splits(_EN)
+    assert _card_targets(GUIDES[lang]) == _card_targets(_EN)
+
+
+def test_projects_signal_cards_link_places_of_projects_and_some_have_more_to_read():
+    targets = _card_targets(_EN)
+    assert any(targets)
+    for to in filter(None, targets):
+        section, place = _EN.target(to)
+        assert section.id == PROJECTS_SECTION_ID and place is not None, to
+
+
+@pytest.mark.parametrize("lang", _LANGUAGES)
+def test_the_mode_grid_places_each_goal_mode_by_what_the_mode_vocabulary_says_it_means(lang):
+    grids = [b for sub in _projects(GUIDES[lang]).subsections() for b in sub.blocks + sub.more
+             if isinstance(b, ModeGrid)]
+    assert len(grids) == 1
+    goal_modes = {value for value, mode in MODES.items() if mode.type is ContourType.GOAL}
+    assert {cell.mode for cell in grids[0].cells} == goal_modes
+    for index, cell in enumerate(grids[0].cells):
+        meaning = MODES[cell.mode].meaning
+        result_clear = meaning.startswith("the goal is clear")
+        way_clear = not meaning.startswith("neither") and meaning.endswith(("the method is clear", "the method is"))
+        assert (index // 2, index % 2) == (0 if result_clear else 1, 0 if way_clear else 1), (lang, cell.mode)
