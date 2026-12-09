@@ -225,9 +225,9 @@ Types and modules are not built ahead of use; a further one is added only when a
 ## Modes
 
 A goal or an area also has a mode: how the work on it is run right now. A goal is in one of four modes: shaping (its
-result cannot yet be stated as something you could check, so the work is making it clear), mapping (the result is
-clear, the way to it is not), engineer (the way is known and the work builds it) and dispatcher (the work hands out
-the pieces and tracks them). An area is in standard mode when you keep a standard there that can be checked, or in
+result cannot yet be stated as something you could check, so the work is making it clear), mapping (neither the
+result nor the way to it is clear yet), engineer (the result is clear and could be checked, but the way to it is not
+found yet) and dispatcher (the work hands out the pieces and tracks them). An area is in standard mode when you keep a standard there that can be checked, or in
 topic mode when you follow a subject with no standard to keep. The assistant leads the project by guidance written for
 the mode in force, so a mode the work has outgrown leads it the wrong way.
 
