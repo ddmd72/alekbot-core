@@ -95,3 +95,17 @@ async def test_every_subsection_has_its_own_address_after_its_section_and_no_gro
     assert len(projects.subsections()) == 24
     for group in (p for p in projects.parts if isinstance(p, GuideGroup)):
         assert f"› {group.title}:" not in text
+
+
+async def test_every_part_has_its_own_address_right_before_its_subsections():
+    text = await _result_in("fr")
+    lines = text.splitlines()
+    projects = next(s for s in guide_for("en").sections if s.id == "projects")
+    expected = [f"- {projects.title}: {_PAGE}?lang=fr#projects"]
+    for part in projects.groups():
+        expected.append(f"- {projects.title} › {part.title}: {_PAGE}?lang=fr#projects/{part.id}")
+        expected.extend(f"- {projects.title} › {sub.title}: {_PAGE}?lang=fr#projects/{sub.id}"
+                        for sub in part.subsections)
+    start = lines.index(expected[0])
+    assert lines[start:start + len(expected)] == expected
+    assert len(projects.groups()) == 4
