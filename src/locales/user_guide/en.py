@@ -298,7 +298,6 @@ _CHATS = GuideSection(id="chats", emoji="💬", title="Chats: how a chat's histo
     Paragraph(
         "A chat keeps the context of the conversation for the next few days; what must live for months goes into a "
         "workspace file."),
-), more=(
     Paragraph("How history really works:"),
     Bullets((
         "**Each chat has its own history.** A channel or a direct message in Slack, a chat in Telegram: each has "
@@ -317,6 +316,7 @@ _CHATS = GuideSection(id="chats", emoji="💬", title="Chats: how a chat's histo
         "**Long-term memory is shared.** Facts about you that the bot extracted in any chat become available in "
         "all chats and in calls a few hours later.",
     )),
+), more=(
     Paragraph(
         "A special case is a **chat bound to an agent** (`$agent NAME`): all messages go straight to one "
         "specialist, for example a researcher. What you write in such a chat **does not get into your long-term "

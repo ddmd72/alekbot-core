@@ -452,7 +452,6 @@ _CHATS = GuideSection(id="chats", emoji="💬", title="Les chats : comment fonct
     Paragraph(
         "Un chat garde le contexte de la conversation pour les jours qui viennent ; ce qui doit vivre des mois va "
         "dans un fichier du workspace."),
-), more=(
     Paragraph("Comment l'historique fonctionne vraiment :"),
     Bullets((
         "**Chaque chat a son propre historique.** Un canal ou un message direct dans Slack, un chat dans Telegram "
@@ -472,6 +471,7 @@ _CHATS = GuideSection(id="chats", emoji="💬", title="Les chats : comment fonct
         "**La mémoire à long terme est commune.** Les faits sur toi que le bot a extraits dans n'importe quel chat "
         "deviennent disponibles dans tous les chats et dans les appels quelques heures plus tard.",
     )),
+), more=(
     Paragraph(
         "Un cas particulier est le **chat lié à un agent** (`$agent NAME`) : tous les messages vont directement à "
         "un seul spécialiste, par exemple un chercheur. Ce que tu écris dans un tel chat **n'entre pas dans ta "
