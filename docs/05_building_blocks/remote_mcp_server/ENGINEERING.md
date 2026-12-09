@@ -1,4 +1,5 @@
 <!-- living-doc
+audited: 2026-12-07
 covers:
   src/composition/mcp_setup.py
   src/composition/mcp_sdk_oauth_provider.py
