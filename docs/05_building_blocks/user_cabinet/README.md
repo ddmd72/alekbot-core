@@ -49,7 +49,7 @@ administration area.
 It is one page with a few sections: a home with a status line per area, memory, drives, reminders and settings. It is
 built from plain static files with no build step, behind a set of JSON routes that other pages, like the voice call page,
 reuse only for their session check. Home also links a public guide page, "How to work with the bot", which needs no session;
-it shows the same guide the bot sends when asked for the guide, in the reader's language, as a small docs centre with sections, subsections and search.
+it shows the same guide the bot sends when asked for the guide, in the reader's language, as a small docs centre with sections (a long one split into parts, each its own page), subsections and search.
 
 When the bot is asked what it can do, it answers from two texts: a catalog and that same guide. The catalog is a list of
 features, each saying in a few lines what exists, where in the Cabinet it is switched on, which chat commands belong to it

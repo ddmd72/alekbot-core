@@ -12,7 +12,7 @@ from unittest.mock import MagicMock
 import pytest
 
 from src.domain import user_guide as model
-from src.locales.user_guide import available_languages
+from src.locales.user_guide import available_languages, guide_for
 from tests.unit.web.test_cabinet_external_workers_page import LANGS, _SHELL_JS, _dict
 from tests.unit.web.test_user_cabinet_app import _app
 
@@ -169,3 +169,64 @@ def test_a_title_hit_outranks_a_body_only_hit():
 @pytest.mark.skipif(shutil.which("node") is None, reason="node not installed")
 def test_a_command_is_found_by_its_dollar_name():
     assert _hits("$new") == ["c"]
+
+
+# ── A section made of parts (Projects): the landing, a part, a subsection inside a part ──
+
+_ROUTE_CORE = _SCRIPT[_SCRIPT.index("// <route-core>"):_SCRIPT.index("// </route-core>")]
+
+
+def _run_route_core(expression: str):
+    script = f"const core = new Function({json.dumps(_ROUTE_CORE + '; return {isTabbed, placeIn};')})();\n" \
+             f"const guide = {json.dumps(model.guide_to_dict(guide_for('en')), ensure_ascii=False)};\n" \
+             "const section = (id) => guide.sections.find((s) => s.id === id);\n" \
+             f"process.stdout.write(JSON.stringify({expression}));"
+    out = subprocess.run(["node", "-e", script], capture_output=True, text=True, timeout=30, check=True).stdout
+    return json.loads(out)
+
+
+def test_the_route_region_is_pure():
+    assert "document" not in _ROUTE_CORE and "window" not in _ROUTE_CORE and "GUIDE" not in _ROUTE_CORE
+
+
+def test_the_router_handles_a_part_hash():
+    body = _SCRIPT[_SCRIPT.index("function route()"):_SCRIPT.index("// ── The drawer")]
+    assert "isTabbed(section)" in body and "placeIn(section, subId)" in body
+    assert "viewPart(section, place.part)" in body and "viewLanding(section)" in body
+    assert '"sub-" + place.sub' in body
+
+
+@pytest.mark.skipif(shutil.which("node") is None, reason="node not installed")
+def test_a_part_or_a_subsection_address_leads_to_its_part_and_anything_else_to_the_landing():
+    def run(place_id: str):
+        return _run_route_core(f'(() => {{ const p = core.placeIn(section("projects"), {json.dumps(place_id)}); '
+                               "return [p.part && p.part.id, p.sub]; })()")
+
+    assert run("say") == ["say", ""]
+    assert run("brief") == ["say", "brief"]
+    assert run("modes") == ["how", "modes"]
+    assert run("rule") == [None, ""]
+    assert run("") == [None, ""]
+    assert _run_route_core('[core.isTabbed(section("projects")), core.isTabbed(section("memory")), '
+                           'core.isTabbed(section("why"))]') == [True, False, False]
+
+
+@pytest.mark.skipif(shutil.which("node") is None, reason="node not installed")
+def test_search_indexes_a_subsections_more_and_the_mode_grid():
+    sub = {"blocks": [{"kind": "paragraph", "text": "Lead words"}],
+           "more": [{"kind": "paragraph", "text": "Folded **words**"}]}
+    grid = {"kind": "mode_grid", "title": "T", "rows": ["R1", "R2"], "columns": ["C1", "C2"], "note": "N",
+            "cells": [{"mode": f"m-{i}", "title": f"Cell {i}", "text": f"Text {i}"} for i in range(4)]}
+    script = f"const core = new Function({json.dumps(_CORE + '; return {subText, blockText};')})();\n" \
+             f"process.stdout.write(JSON.stringify([core.subText({json.dumps(sub)}), " \
+             f"core.blockText({json.dumps(grid)})]));"
+    text, grid_text = json.loads(subprocess.run(["node", "-e", script], capture_output=True, text=True, timeout=30,
+                                                check=True).stdout)
+    assert "Lead words" in text and "Folded words" in text
+    assert all(f"m-{i}" in grid_text and f"Text {i}" in grid_text for i in range(4))
+
+
+def test_the_more_toggle_and_the_signal_card_link_take_their_labels_from_the_json():
+    for key in ("more", "less"):
+        assert f"chrome.{key}" in _SCRIPT, key
+    assert "card.to" in _SCRIPT[_SCRIPT.index("function renderSignalCards"):_SCRIPT.index("function renderCommandList")]
