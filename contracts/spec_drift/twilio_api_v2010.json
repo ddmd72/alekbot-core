@@ -240,6 +240,9 @@
         "CallToken": {
          "type": "string"
         },
+        "CallerDisplayName": {
+         "type": "string"
+        },
         "CallerId": {
          "type": "string"
         },
@@ -438,7 +441,7 @@
   "openapi": "3.0.1",
   "version": "1.0.0"
  },
- "retrieved": "2026-11-07",
+ "retrieved": "2026-12-07",
  "source": "twilio_api_v2010",
  "url": "https://raw.githubusercontent.com/twilio/twilio-oai/main/spec/json/twilio_api_v2010.json",
  "watch": [
