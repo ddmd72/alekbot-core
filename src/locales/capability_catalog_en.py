@@ -313,8 +313,8 @@ _PROJECTS = Feature(
         "`$project help` answers in any chat, Telegram included, with the short list of the `$project` commands and a "
         "link to the guide's Projects section.",
     ),
-    commands=("$project NAME TYPE", "$project NAME", "$project add MODULE", "$project list", "$project off",
-              "$project save CODE", "$project help"),
+    commands=("$project NAME MODE", "$project NAME", "$project add MODULE", "$project mode MODE",
+              "$project subprojects", "$project list", "$project off", "$project save CODE", "$project help"),
     guide=("projects",),
     intents=("manage_project",),
 )

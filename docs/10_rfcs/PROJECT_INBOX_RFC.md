@@ -1,6 +1,6 @@
 # RFC: Project inbox — handing information to a project without writing its files
 
-**Status:** Accepted (2026-12-04). Not built.
+**Status:** Accepted (2026-12-04). S1–S4 of §5 are built on `main`: the store and delivery (S1, S2; PR #659), sending through the projects specialist (S3; PR #662) and the board in the main chat's prompt (S4; PR #664). S5, the write gate of §4.2, is not built: a model command outside a project's channel can still write its files.
 **Related:** `PROJECT_CHANNELS_RFC.md` (sessions, generations, the fold, the cache layout),
 `docs/05_building_blocks/project_channels/ENGINEERING.md` (the map, cited below as ENG §n),
 `MCP_MEMORY_SUBMISSIONS_RFC.md` and `decisions/memory_inbox_external_submissions.md` (outside items, one owner check

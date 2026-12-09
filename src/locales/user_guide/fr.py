@@ -480,7 +480,8 @@ _PROJECTS_RULE = GuideSubsection(id="rule", title="La règle principale", blocks
     Paragraph(
         "**Il n'y a qu'une façon de changer quelque chose dans un projet : le dire avec des mots dans le canal du "
         "projet.** Le bot envoie une proposition avec un bouton. Tant que tu n'appuies pas dessus, rien ne change. "
-        "Les commandes `$project` elles-mêmes ne servent qu'à peu de choses : créer, lier, délier, regarder."),
+        "Les commandes `$project` elles-mêmes ne servent qu'à peu de choses : créer, lier, délier, regarder, et aussi "
+        "ajouter un module, enregistrer un brouillon et fixer le mode."),
 ))
 
 _PROJECTS_WHY = GuideSubsection(id="why", title="À quoi sert un projet", blocks=(
@@ -504,6 +505,14 @@ _PROJECTS_WHY = GuideSubsection(id="why", title="À quoi sert un projet", blocks
     Paragraph(
         "Quand un projet n'est pas utile : une question ponctuelle, une petite tâche d'un soir, une discussion en "
         "passant. Un chat ordinaire suffit pour ça."),
+    Paragraph(
+        "**Ce que le canal d'un projet ne fait pas.** Là, le bot ne cherche pas dans ta mémoire personnelle à chaque "
+        "message et ne voit pas la liste de tes rappels : l'un comme l'autre appartiennent au chat principal, et dans "
+        "un projet ils ne feraient que coûter de l'argent et détourner la conversation du travail. Ce que le chat "
+        "principal apprend sur toi (un nouveau fait, un souhait durable, une nouvelle compétence, l'endroit où tu es) "
+        "arrive dans le projet après sa synthèse suivante ; d'ici là, le projet travaille avec ce qu'il savait quand "
+        "sa conversation a commencé. Il en va de même pour ce que tu supprimes de ta mémoire : cela quitte le projet à "
+        "sa synthèse suivante."),
 ))
 
 _PROJECTS_STORAGE = GuideSubsection(id="storage", title="Où les choses sont gardées et combien de temps elles vivent", blocks=(
@@ -531,12 +540,21 @@ _PROJECTS_STORAGE = GuideSubsection(id="storage", title="Où les choses sont gar
              "Tant que tu ne les changes pas", "Seulement toi, avec le bouton « Enregistrer »"),
             ("L'archive des conversations (`archive/`)", "Chaque conversation passée mot pour mot, par mois",
              "Pour toujours", "La synthèse"),
+            ("Où en est un sous-projet (`subprojects/s1.md`, `s2.md`…)",
+             "Une partie du projet : son brief, son focus, sa prochaine étape",
+             "Tant que le projet vit ; mis à jour à chaque synthèse", "Seulement la synthèse"),
+            ("Les sous-projets fermés (`subprojects/closed.md`)",
+             "Chaque partie fermée, avec ce qui a été fait, ce qui en est sorti et comment elle s'est terminée",
+             "Pour toujours", "Seulement la synthèse"),
         ),
     ),
     Paragraph(
         "Tout cela se trouve dans les fichiers de travail du bot, dans le dossier `projects/NAME/`. Le bot peut "
         "ouvrir ces fichiers depuis n'importe quel autre chat aussi, si tu le demandes : « ouvre le projet "
         "garden-shed, où en est la prochaine étape ? »."),
+    Paragraph(
+        "Pour ajouter quelque chose à un projet depuis un autre chat, transmets-le plutôt : le projet s'en occupe "
+        "dans son propre canal (voir Transmettre quelque chose à un projet depuis un autre chat)."),
     Paragraph(
         "**La synthèse** (dans le système, elle s'appelle le fold), c'est quand le bot relit toute la conversation "
         "et met à jour les fichiers du projet. La conversation elle-même part entière dans l'archive, et dans le "
@@ -569,7 +587,49 @@ _PROJECTS_TYPES = GuideSubsection(id="types", title="Deux types de projet", bloc
     ),
     Paragraph(
         "Si, à l'intérieur d'un domaine, apparaît un travail qui a une fin (par exemple « refaire la plate-bande nord "
-        "d'ici le printemps »), le bot proposera d'en faire un objectif à part."),
+        "d'ici le printemps »), le bot proposera d'en faire un objectif à part, ou un sous-projet du domaine quand ce "
+        "travail a besoin des fichiers et de l'historique du domaine (voir Les sous-projets)."),
+))
+
+_PROJECTS_MODES = GuideSubsection(id="modes", title="Les modes : comment le travail est mené en ce moment", blocks=(
+    Paragraph(
+        "Un objectif ou un domaine a aussi un mode : la façon dont son travail est mené en ce moment. Le bot mène le "
+        "travail comme le mode le demande. Dans un mode, il planifie des jalons et des dates et suit les étapes ; dans "
+        "un autre, il t'aide d'abord à savoir ce que tu veux et ne planifie pas encore de dates. Un mode que le "
+        "travail a dépassé le mène donc dans la mauvaise direction."),
+    Table(
+        headers=("Mode", "Quand il convient"),
+        rows=(
+            ("`goal-dispatcher`", "Le résultat peut être vérifié, et le chemin pour y arriver est clair"),
+            ("`goal-engineer`", "Le résultat peut être vérifié, mais le chemin pour y arriver n'est pas encore trouvé"),
+            ("`goal-shaping`", "La façon de travailler est claire, mais le résultat reste à former : tu ne peux pas "
+                               "encore dire à quoi ressemblera « fini »"),
+            ("`goal-mapping`", "Rien n'est encore clair : ni le résultat, ni le chemin pour y arriver"),
+            ("`area-standard`", "Tu tiens un standard, avec des contrôles réguliers"),
+            ("`area-topic`", "Tu suis un sujet, sans standard à tenir"),
+        ),
+    ),
+    Paragraph(
+        "Par exemple : l'abri, avec le permis en poche et un abri sec qui ferme à clé d'ici juin, c'est "
+        "`goal-dispatcher`. Le jardin partagé, tenu en ordre toute la saison avec des contrôles réguliers, c'est "
+        "`area-standard`. Un potager sur environ 40 m² de pelouse, où trois options restent ouvertes (des carrés "
+        "surélevés, des bandes le long de la clôture sud, ou deux carrés et un bac à fraises), c'est `goal-shaping` : "
+        "là, le bot ne planifie pas de dates, il expose les options et ce que chacune voudrait dire."),
+    Paragraph(
+        "**Comment le mode est choisi.** Quand tu crées un projet en parlant, le bot propose le mode avec le reste, "
+        "avec son « pourquoi ». Par commande, tu tapes le mode à la place du type : `$project garden-shed "
+        "goal-dispatcher` (le nom du mode commence par son type). Quand tu ne peux pas encore dire à quoi ressemblera "
+        "le résultat fini, le bot commence un objectif en `goal-shaping` ; quand on ne sait pas si tu tiens un "
+        "standard dans un domaine, il le commence en `area-topic`."),
+    Paragraph(
+        "**Comment le mode change.** Quand le travail montre que le mode ne convient plus, le bot en propose un autre, "
+        "avec la raison et un bouton « Fixer le mode ». Tu peux aussi le demander avec des mots (« passons ça en "
+        "shaping ») ou envoyer `$project mode MODE` dans le canal du projet. Ton appui ou ta commande vaut "
+        "confirmation. Rien d'autre ne change : les fichiers, le canal et la conversation restent tels quels."),
+    Paragraph(
+        "Un projet créé avant l'arrivée des modes affiche « aucun pour l'instant » dans `$project` jusqu'à ce que tu "
+        "en fixes un. Chaque changement est gardé : le projet se souvient des modes par lesquels il est passé, et la "
+        "synthèse suivante écrit dans le journal une ligne sur chaque changement."),
 ))
 
 _PROJECTS_MODULES = GuideSubsection(id="modules", title="Les modules : ce qu'on peut ajouter à n'importe quel type", blocks=(
@@ -595,6 +655,31 @@ _PROJECTS_MODULES = GuideSubsection(id="modules", title="Les modules : ce qu'on 
         "réponds pas, c'est aussi une réponse, et il ne le proposera plus."),
 ))
 
+_PROJECTS_SUBPROJECTS = GuideSubsection(id="subprojects", title="Les sous-projets : une partie du travail menée à sa façon", blocks=(
+    Paragraph(
+        "Parfois, un travail d'un autre genre apparaît à l'intérieur d'un projet. Il a besoin du canal, des fichiers, "
+        "des règles et de l'historique du projet, mais il faut le mener autrement. Par exemple, dans l'objectif "
+        "garden-shed : une cuve à eau de pluie à côté de l'abri, jusqu'à 300 L et amovible. Un tel morceau est un "
+        "sous-projet : une partie du projet avec son propre type, son mode, son brief et son état. Toutes les parties "
+        "sont menées dans le canal du projet lui-même, dans la même conversation."),
+    Bullets((
+        "**Le bot propose, ton appui décide.** Quand un travail d'un autre genre arrive, le bot le fait, dit que "
+        "c'est une tâche d'un autre genre et propose un sous-projet avec un bouton « Ouvrir le sous-projet ». Tu "
+        "peux aussi le demander toi-même : « fais de la cuve à eau de pluie un sous-projet ». Si tu dis non, le bot "
+        "s'en souvient et ne le propose plus.",
+        "Le bot peut aussi proposer de restructurer les parties (les ouvrir, les fermer ou les regrouper, déplacer des "
+        "éléments de l'une à l'autre ; le bouton « Restructurer ») et de fermer une partie avec un court bilan : ce "
+        "qui a été fait, ce qui en est sorti et comment elle s'est terminée (le bouton « Fermer le sous-projet »).",
+        "Le fichier d'une nouvelle partie, et les éléments déplacés vers elle, apparaissent à la synthèse suivante du "
+        "projet ; d'ici là, ils restent où ils étaient.",
+        "Cinq parties au plus sont ouvertes à la fois, et une partie n'a pas de parties à elle.",
+        "`$project` liste les parties ouvertes avec leurs identifiants : S1, S2 et ainsi de suite. `$project "
+        "subprojects` liste toutes les parties, les fermées avec leur bilan, et ce qui attend la synthèse suivante. "
+        "`$project mode S1 MODE` fait passer la partie S1 dans un autre mode.",
+        "Fermer le projet ferme aussi ses parties ouvertes, chacune avec son propre bilan.",
+    )),
+))
+
 _PROJECTS_BEFORE = GuideSubsection(id="before", title="Avant le premier projet : une seule fois", blocks=(
     Steps((
         "Choisis le chat principal où arriveront les rappels, les résumés du matin et les alertes. D'habitude, ce "
@@ -612,8 +697,8 @@ _PROJECTS_BY_TALKING = GuideSubsection(id="by-talking", title="En parlant (le pl
         "Invite le bot dedans (voir Connecter le bot › Canaux Slack).",
         "Écris avec tes propres mots de quel travail il s'agit : « d'ici juin, je veux monter dans le jardin un "
         "abri sec qui ferme à clé ; j'ai déjà le permis ».",
-        "Le bot enverra toute la proposition : un nom court, le type, les modules, le brief et le modèle avec son "
-        "prix. Chaque point viendra avec un « pourquoi ».",
+        "Le bot enverra toute la proposition : un nom court, le type et son mode, les modules, le brief et le modèle "
+        "avec son prix. Chaque point viendra avec un « pourquoi ».",
         "Si quelque chose ne va pas, dis-le : « appelle-le garden-shed », « pas besoin de modules », « prends un "
         "modèle moins cher ». Le bot enverra une nouvelle proposition.",
         "Appuie sur « Créer le projet ici ». À partir de là, le canal est l'espace de travail du projet.",
@@ -627,11 +712,15 @@ _PROJECTS_BY_TALKING = GuideSubsection(id="by-talking", title="En parlant (le pl
 _PROJECTS_BY_COMMAND = GuideSubsection(id="by-command", title="Par commande (si tu sais ce que tu veux)", blocks=(
     Paragraph("Dans un nouveau canal privé où le bot est invité :"),
     Bullets((
-        "`$project garden-shed goal` : un objectif ;",
-        "`$project community-garden area` : un domaine ;",
-        "`$project community-garden area catalogue:kind=people,fields=role,contact` : un domaine avec tout de suite "
-        "un catalogue de personnes.",
+        "`$project garden-shed goal-dispatcher` : un objectif dont le résultat et le chemin sont clairs tous les "
+        "deux ;",
+        "`$project community-garden area-standard` : un domaine tenu selon un standard ;",
+        "`$project community-garden area-standard catalogue:kind=people,fields=role,contact` : un tel domaine avec "
+        "tout de suite un catalogue de personnes.",
     )),
+    Paragraph(
+        "Le mot après le nom est le mode, et le mode nomme le type : `goal-…` ou `area-…` (voir Les modes). Un simple "
+        "`goal` ou `area` ne suffit pas : le bot répond avec la liste des modes."),
     Paragraph(
         "Le nom du projet s'écrit en lettres latines minuscules, chiffres et tirets, jusqu'à 64 caractères. C'est le "
         "nom du dossier, et il ne change jamais. En revanche, le titre avec tes mots (« Abri au jardin ») et les "
@@ -663,6 +752,12 @@ _PROJECTS_LEAD = GuideSubsection(id="lead", title="Ce que fait le bot comme mene
     Paragraph(
         "Le bot pose une question à la fois et propose lui-même des options, et toi, tu corriges. Si tu veux passer "
         "tout de suite au travail, dis-le : le bot te suivra et finira la mise en place en chemin."),
+    Paragraph(
+        "**Le cadre d'abord.** Le résultat, le critère « fini » et qui a le dernier mot sont fixés avant tout le "
+        "reste, et le bot les met dans un brouillon du brief. Les jalons, les dates et le jour de la revue ne viennent "
+        "qu'après que tu as accepté ce cadre, en enregistrant le brief ou par un simple « oui ». En `goal-shaping` et "
+        "`goal-mapping`, le résultat n'est pas encore clair, donc le bot ne planifie aucune date : il expose des "
+        "options auxquelles tu réagis, et une fois le résultat clair, il propose le mode qui convient désormais."),
     Paragraph("**Ensuite, à chaque fois.**"),
     Bullets((
         "Il commence là où vous vous êtes arrêtés, pas par un résumé.",
@@ -679,12 +774,55 @@ _PROJECTS_LEAD = GuideSubsection(id="lead", title="Ce que fait le bot comme mene
         "une phrase pour que tu puisses répondre « oui ». Une proposition de sa part à laquelle tu n'as pas répondu "
         "reste une proposition."),
     Paragraph(
+        "**Ce qui reste ouvert, c'est au bot de le porter.** Quand quelque chose ne peut pas être fini maintenant, le "
+        "bot se fixe un rappel dans le projet, pour que le point revienne à sa date au lieu d'attendre que tu le "
+        "demandes."),
+    Paragraph(
+        "**Il se souvient de pourquoi il a demandé.** Quand le bot te pose une question et attend, ou lance un travail "
+        "dont le résultat reviendra plus tard (la tâche d'un aide, une longue recherche), il s'écrit une courte note : "
+        "qui doit répondre, ce qu'il a demandé et ce qu'il comptait faire de la réponse. Ainsi, ton « oui » quelques "
+        "jours plus tard retrouve encore sa question, même après une synthèse. La synthèse relit ces notes à la "
+        "lumière de la conversation et ferme celles qui ont eu leur réponse ou ne servent plus."),
+    Paragraph(
         "**Une question sans rapport dans le canal du projet** (« quel temps fait-il à Porto ? »), le bot la traite "
         "simplement et ne l'écrit pas dans le projet."),
     Paragraph(
         "**Un rappel venant du canal du projet** et qui concerne ce travail se déclenche dans le canal du projet et "
         "poursuit sa conversation. Par exemple : « chaque dimanche à 10 h, fais avec moi la revue du projet ». Les "
         "autres rappels arrivent dans le chat principal."),
+))
+
+_PROJECTS_FROM_OTHER_CHATS = GuideSubsection(id="from-other-chats", title="Transmettre quelque chose à un projet depuis un autre chat", blocks=(
+    Paragraph(
+        "Quelque chose pour un projet te vient souvent ailleurs : dans le chat principal, pendant un appel. Transmets-le "
+        "au projet. Cela attend dans la boîte de réception du projet, une courte liste de ce qui a été transmis, et le "
+        "projet s'en occupe la prochaine fois que tu écris dans son canal. Ainsi, la conversation du projet lui-même "
+        "l'apprend, et la synthèse le note."),
+    Steps((
+        "Dans le chat principal, ou pendant un appel avec le bot, dis : « transmets au projet garden-shed : Peter peut "
+        "poser la serrure le 6 février ». Nomme le projet par n'importe lequel de ses noms ; si les mots ne "
+        "correspondent exactement à aucun projet, le bot demande lequel tu veux dire.",
+        "Le bot confirme en une ligne que l'élément attend. Rien ne change encore dans le projet, et rien n'est publié "
+        "dans son canal.",
+        "`$project` dans le canal du projet montre combien de nouveaux éléments attendent.",
+        "Avec ton message suivant dans le canal du projet, le bot dit brièvement ce qui est arrivé et s'en occupe. "
+        "S'il y en a beaucoup, il en prend quelques-uns à la fois, et les autres viennent avec ton message suivant.",
+    )),
+    Paragraph("Ce qu'il est important de savoir :"),
+    Bullets((
+        "cela marche depuis le chat principal (Telegram aussi, si c'est ton chat principal), depuis un appel, et "
+        "depuis le canal d'un autre projet, où tu nommes le projet exactement ;",
+        "tes propres mots passent comme ta demande : le projet l'exécute et dit ce qui a été fait. Ce que le bot "
+        "ajoute de son propre jugement passe comme sa suggestion, et le projet te demande avant d'agir ;",
+        "un fichier passe seulement par son lien. Si le lien a expiré entre-temps, le bot dit que le fichier n'est "
+        "plus disponible ;",
+        "tu as changé d'avis avant d'aller dans le projet ? Dis dans le même chat : « finalement, ne transmets pas ça "
+        "au projet garden-shed » ;",
+        "un projet sans canal garde les éléments jusqu'à ce qu'il en ait de nouveau un. Un projet fermé ne prend "
+        "rien, et fermer un projet efface ce qui attendait ;",
+        "le bot du chat principal et des appels voit la liste de tes projets ouverts avec leur description d'une "
+        "phrase, donc il sait de quel projet tu parles.",
+    )),
 ))
 
 _PROJECTS_BRIEF = GuideSubsection(id="brief", title="Le brief et les règles : le bouton « Enregistrer »", blocks=(
@@ -745,6 +883,11 @@ _PROJECTS_STATUS = GuideSubsection(id="status", title="Le statut : où on en est
     Bullets((
         "`$project` dans le canal du projet montre quel projet c'est, son type et ses modules, où sont les fichiers "
         "et sur quel modèle il travaille.",
+        "En dessous, `$project` montre le mode (ou « aucun pour l'instant »), les sous-projets ouverts avec leurs "
+        "identifiants, ce que le projet a dépensé (sur les 7 derniers jours et depuis le début du comptage, réparti "
+        "entre ses réponses, le maintien de sa conversation prête entre deux messages, et les synthèses) et, s'il y "
+        "en a, combien d'éléments transmis depuis d'autres chats attendent. Tu peux aussi demander au bot avec des "
+        "mots ce que coûte un projet, dans son canal ou dans le chat principal.",
         "`$project list` **dans le chat principal** : tous tes projets avec leurs canaux, les projets fermés à part "
         "(avec la date et l'issue), et aussi les types et les modules disponibles. Dans les autres chats, cette "
         "commande ne répond pas, parce qu'elle montre les noms de tous tes projets, et d'autres pourraient les lire.",
@@ -763,16 +906,24 @@ _PROJECTS_COMMANDS = GuideSubsection(id="commands", title="Toutes les commandes"
             ("`$primary`", "Dans le chat principal",
              "Fait de ce chat le chat principal : les rappels et les notifications y arrivent. Nécessaire avant le "
              "premier projet"),
-            ("`$project NAME TYPE`", "Dans un nouveau canal privé",
-             "Crée un projet (`goal` ou `area`) et fait du canal son espace de travail"),
-            ("`$project NAME TYPE MODULE …`", "Au même endroit", "La même chose, avec des modules tout de suite"),
+            ("`$project NAME MODE`", "Dans un nouveau canal privé",
+             "Crée un projet et fait du canal son espace de travail. MODE nomme le type et la façon de mener le "
+             "travail : `goal-dispatcher`, `goal-engineer`, `goal-shaping`, `goal-mapping`, `area-standard` ou "
+             "`area-topic`"),
+            ("`$project NAME MODE MODULE …`", "Au même endroit", "La même chose, avec des modules tout de suite"),
             ("`$project NAME`", "Dans n'importe quel canal qui convient",
              "Lie au canal un projet que tu as déjà. S'il était dans un autre canal, le déplace ici ; la "
              "conversation continue"),
             ("`$project add MODULE`", "Dans le canal du projet",
              "Ajoute un module : `learning` ou `catalogue:kind=people,fields=role,contact`"),
+            ("`$project mode MODE`", "Dans le canal du projet",
+             "Mène désormais le projet dans un autre mode de son type ; rien d'autre ne change"),
+            ("`$project mode S1 MODE`", "Dans le canal du projet", "La même chose pour le sous-projet S1"),
+            ("`$project subprojects`", "Dans le canal du projet",
+             "Tous les sous-projets, les fermés avec leur bilan, et ce qui attend la synthèse suivante"),
             ("`$project`", "N'importe où dans Slack",
-             "Quel projet est dans ce canal, sur quel modèle, où sont les fichiers"),
+             "Quel projet est dans ce canal, sur quel modèle, où sont les fichiers ; dans le canal du projet, aussi "
+             "son mode, ses sous-projets ouverts, ses dépenses et les éléments qui attendent d'autres chats"),
             ("`$project list`", "Seulement dans le chat principal", "Tous les projets, les types et les modules"),
             ("`$project off`", "Dans le canal du projet",
              "Le canal redevient un chat ordinaire. Le projet et ses fichiers restent"),
@@ -789,6 +940,9 @@ _PROJECTS_COMMANDS = GuideSubsection(id="commands", title="Toutes les commandes"
         "Ce qui ne se fait **pas** par commande, seulement avec des mots : retirer un module, changer le modèle, le "
         "brief ou les règles, renommer, fermer ou rouvrir un projet. À `$project model`, `$project brief` ou "
         "`$project rules`, le bot répondra que ce n'est pas une commande et te demandera de le dire avec des mots."),
+    Paragraph(
+        "Le mode change des deux façons : par une proposition du bot ou par `$project mode`. Les sous-projets "
+        "s'ouvrent, se regroupent et se ferment seulement avec des mots, avec le bouton du bot."),
 ))
 
 _PROJECTS_FINISH = GuideSubsection(id="finish", title="Comment terminer", blocks=(
@@ -816,7 +970,9 @@ _PROJECTS_FINISH = GuideSubsection(id="finish", title="Comment terminer", blocks
         "pour un domaine, il note ce qui reste à finir ;",
         "les fichiers restent, et le bot peut toujours les lire. Le nom reste pris ;",
         "si le projet avait des rappels, le bot les listera dans le chat principal et demandera lesquels garder, "
-        "déplacer ou annuler.",
+        "déplacer ou annuler ;",
+        "ses sous-projets ouverts se ferment avec lui, chacun avec son propre bilan, et les éléments qui attendaient "
+        "encore d'autres chats sont effacés.",
     )),
     Paragraph(
         "Pour le rouvrir : crée un canal, invite le bot (voir Connecter le bot › Canaux Slack) et dis « ce canal est pour le projet de l'abri ». Le bot "
@@ -847,6 +1003,10 @@ _PROJECTS_PHRASES = GuideSubsection(id="phrases", title="Quoi dire au bot", bloc
             SignalCard(signal="Le travail ne finit pas, il faut l'entretenir",
                        suggestion="« C'est un domaine : je veux que le jardin soit en ordre toute la saison »",
                        phrase="C'est un domaine : je veux que le jardin soit en ordre toute la saison"),
+            SignalCard(signal="Le bot planifie des dates, mais je ne sais pas encore ce que je veux exactement",
+                       suggestion="« Passons ça en shaping »", phrase="Passons ça en shaping"),
+            SignalCard(signal="Une tâche d'un autre genre est apparue dans le projet",
+                       suggestion="« Fais-en un sous-projet »", phrase="Fais-en un sous-projet"),
             SignalCard(signal="Les mêmes personnes, lieux ou documents reviennent encore et encore",
                        suggestion="« Crée un catalogue de personnes : rôle et contact »",
                        phrase="Crée un catalogue de personnes : rôle et contact"),
@@ -872,6 +1032,9 @@ _PROJECTS_PHRASES = GuideSubsection(id="phrases", title="Quoi dire au bot", bloc
             SignalCard(signal="J'ai apporté un document ou un lien pour le travail",
                        suggestion="« Garde ça dans les documents du projet »",
                        phrase="Garde ça dans les documents du projet"),
+            SignalCard(signal="Je suis dans le chat principal et je pense à quelque chose pour un projet",
+                       suggestion="« Transmets au projet garden-shed : … »",
+                       phrase="Transmets au projet garden-shed : …"),
             SignalCard(signal="J'ai besoin de faire le point régulièrement",
                        suggestion="« Chaque dimanche à 10 h, fais avec moi la revue du projet »",
                        phrase="Chaque dimanche à 10 h, fais avec moi la revue du projet"),
@@ -889,8 +1052,8 @@ _PROJECTS_RECIPE_SHED = GuideSubsection(id="recipe-shed", title="Un abri dans le
         "Crée un canal privé « garden-shed » et invite le bot (voir Connecter le bot › Canaux Slack).",
         "Écris : « j'ai obtenu le permis pour l'abri. D'ici juin, je veux un abri sec qui tient debout et ferme à "
         "clé ; le toit doit être fait avant les pluies ».",
-        "Vérifie la proposition (le type « objectif », le brief, le modèle, le prix) et appuie sur « Créer le "
-        "projet ici ».",
+        "Vérifie la proposition (le type « objectif » et son mode, le brief, le modèle, le prix) et appuie sur "
+        "« Créer le projet ici ».",
         "Réponds aux questions du bot : combien d'heures par semaine, qui aide, s'il y a un budget. Le reste, il le "
         "proposera lui-même : les jalons, par exemple « le toit avant les pluies » et « la serrure et la porte d'ici "
         "juin », le cycle de la semaine, le jour de la revue.",
@@ -911,7 +1074,7 @@ _PROJECTS_RECIPE_RETURN = GuideSubsection(id="recipe-return", title="Revenir apr
 _PROJECTS_RECIPE_GARDEN = GuideSubsection(id="recipe-garden", title="Le jardin partagé : un domaine avec les voisins", blocks=(
     Steps((
         "Crée un canal privé « community-garden », invite le bot (voir Connecter le bot › Canaux Slack) "
-        "et envoie `$project community-garden area`.",
+        "et envoie `$project community-garden area-standard`.",
         "Dis : « c'est notre jardin partagé avec Kim et Jordan. Voici le plan de la saison 2026/27 : la plate-bande "
         "nord, les roses en mars ».",
         "Le bot proposera un standard (ce que veut dire « le jardin est en ordre ») et des contrôles réguliers. "
@@ -950,12 +1113,15 @@ _PROJECTS = GuideSection(id="projects", emoji="📌", title="Les projets : comme
     _PROJECTS_WHY,
     _PROJECTS_STORAGE,
     _PROJECTS_TYPES,
+    _PROJECTS_MODES,
     _PROJECTS_MODULES,
+    _PROJECTS_SUBPROJECTS,
     _PROJECTS_BEFORE,
     GuideGroup(title="Comment commencer un projet", subsections=(
         _PROJECTS_BY_TALKING, _PROJECTS_BY_COMMAND,
     )),
     _PROJECTS_LEAD,
+    _PROJECTS_FROM_OTHER_CHATS,
     _PROJECTS_BRIEF,
     _PROJECTS_MODEL,
     _PROJECTS_STATUS,
@@ -1260,10 +1426,13 @@ _COMMANDS = GuideSection(id="commands", emoji="⌨️", title="Aide-mémoire des
             Command("$agent list / $agent NAME / $agent off", "Lier le chat à un agent et le délier"),
             Command("$new", "Un nouveau sujet dans un canal Slack lié à un agent ; dans le canal d'un projet : faire "
                             "la synthèse maintenant et reprendre la conversation courte"),
-            Command("$project NAME TYPE", "Dans un nouveau canal Slack privé : créer un projet (`goal` ou `area`) et "
-                                          "faire du canal son espace de travail"),
+            Command("$project NAME MODE", "Dans un nouveau canal Slack privé : créer un projet et faire du canal son "
+                                          "espace de travail ; MODE nomme son type et la façon de mener le travail, "
+                                          "p. ex. `goal-dispatcher` ou `area-standard`"),
             Command("$project NAME", "Lier à ce canal un projet que tu as déjà"),
             Command("$project add MODULE", "Dans le canal du projet : ajouter un module (`learning` ou `catalogue`)"),
+            Command("$project mode MODE", "Dans le canal du projet : le mener dans un autre mode de son type"),
+            Command("$project subprojects", "Dans le canal du projet : ses sous-projets, les fermés aussi"),
             Command("$project / $project list",
                     "Quel projet ce canal contient ; tous tes projets (seulement dans le chat principal)"),
             Command("$project off",
@@ -1348,6 +1517,9 @@ GUIDE = UserGuide(
                     answer="« Envoie ça en recherche approfondie : … », puis confirme le texte."),
         QuickAnswer(to="projects/recipe-return", question="Reprendre un projet après une pause",
                     answer="Écris « où en étions-nous ? » dans le canal du projet."),
+        QuickAnswer(to="projects/from-other-chats", question="Transmettre quelque chose à un projet depuis un autre chat",
+                    answer=("Dans le chat principal, dis « transmets au projet garden-shed : … » ; cela vient avec ton "
+                            "message suivant dans le canal du projet.")),
         QuickAnswer(to="improve", question="Comprendre pourquoi le bot m'agace",
                     answer="La liste des signaux : quoi dire au bot pour chacun."),
     ),
