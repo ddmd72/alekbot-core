@@ -160,8 +160,9 @@ them before it answers, as guidance and not as a script. The aim is that each tu
 as it can go now. What stays open is the assistant's to carry, and it sets a reminder so the item comes back on its
 date instead of waiting for the owner to ask. The notes are shown to the assistant only for the run they were picked for and are never kept in the conversation, so
 they add nothing to what the fold has to condense and earlier guidance does not weigh on later turns. A moment that comes
-up again gets its note again. The pilot is a switch for the whole service, not for one project, and it is off until the
-owner turns it on.
+up again gets its note again. The pilot is a switch for the whole service, not for one project. The deployed service
+runs with it on, and the owner can turn it off with a deploy setting that lasts across deploys (see the deployment
+guide); a local instance started without that setting runs without it.
 
 ## What the assistant keeps in mind between turns
 
@@ -179,6 +180,22 @@ session the fold reads the open notes against the conversation and marks each on
 then closes it and cancels its reminder. Until then a note can show something you have already answered, so the assistant
 reads the conversation before it asks again. A project holds at most twenty open notes. Closed notes stay stored and
 come with the export of your data.
+
+## Handing something to a project from elsewhere
+
+Something for a project often comes up outside its channel: in the main chat, on a call. The owner hands it over ("pass
+this to the garden-shed project: Peter can fit the lock on 6 February"), and the projects specialist puts it in the
+project's inbox, a short list of what was handed over. Nothing runs in the project then and nothing is posted in its
+channel; the project status shows how many new items wait. With the owner's next message in the project's channel the
+assistant says briefly what came and deals with it, a few items at a time when many have piled up, so the project's own
+conversation hears of it and the fold records it. Items can be handed over from the main chat (Telegram too, when it is
+the main chat), from a call and from another project's channel, where the project is named exactly; a reminder that
+runs without the owner can hand something over as well. The owner's own words go over as his request, which the
+project carries out; what the assistant adds on its own judgement goes over as its suggestion, which the project puts
+to him before acting. A file goes over as its link only and may have expired by the time the project reads it. An item
+can be taken back while it still waits. A project without a channel keeps its items until it has one again, a closed
+project takes nothing, and closing a project clears what was waiting. So that the assistant in the main chat and on a
+call knows which project the owner means, it sees the list of his open projects with their one-sentence descriptions.
 
 ## Types and modules
 
