@@ -12,6 +12,7 @@ import subprocess
 import sys
 from pathlib import Path
 
+from src.domain.user_guide import SECTION_IDS
 from scripts.ci.living_docs import (
     cover_matches,
     effective_covers,
@@ -24,6 +25,8 @@ from scripts.ci.living_docs import (
 _NOT_AFFECTED = re.compile(r"^\s*Docs not affected:\s*(\S+)\s+[—–-]\s*(.*)$")
 _HUMAN_DOCS_LINE = re.compile(r"^Human docs:\s*(.*)$", re.MULTILINE)
 _NONE_REASON = re.compile(r"^none\s+[—–-]\s*(\S.*)$")
+_USER_GUIDE_LINE = re.compile(r"^User guide:\s*(.*)$", re.MULTILINE)
+USER_GUIDE_EN = "src/locales/user_guide/en.py"
 DECISIONS_DIR = "docs/04_solution_strategy/decisions/"
 
 
@@ -70,6 +73,36 @@ def human_docs_line_problems(name: str, text: str, human_pages: set[str]) -> lis
             if p not in human_pages]
 
 
+def parse_user_guide_line(text: str) -> tuple[str, list[str]] | None:
+    """The record's `User guide:` line: ("none", [reason]), ("sections", [id, ...]) or None when absent or empty."""
+    m = _USER_GUIDE_LINE.search(text)
+    if m is None:
+        return None
+    value = m.group(1).strip()
+    none = _NONE_REASON.match(value)
+    if none:
+        return "none", [none.group(1).strip()]
+    ids = [p.strip().strip("`") for p in value.split(",") if p.strip().strip("`")]
+    return ("sections", ids) if ids and value != "none" else None
+
+
+def user_guide_line_problems(name: str, text: str, changed: list[str]) -> list[str]:
+    """Problems of one record's `User guide:` line: present, ids are guide sections, en.py changes when ids are named."""
+    parsed = parse_user_guide_line(text)
+    if parsed is None:
+        return [f"{name}: needs a line `User guide: none — <reason>` or `User guide: <section id>[, <section id>]`"]
+    kind, values = parsed
+    if kind == "none":
+        return []
+    unknown = [v for v in values if v not in SECTION_IDS]
+    if unknown:
+        return [f"{name}: User guide names {v}, which is not a guide section ({', '.join(SECTION_IDS)})"
+                for v in unknown]
+    if USER_GUIDE_EN not in changed:
+        return [f"{name}: User guide names {', '.join(values)}, but {USER_GUIDE_EN} does not change in this PR"]
+    return []
+
+
 def decision_record_problems(
     added: list[str], changed: list[str], texts: dict[str, str], human_pages: set[str]
 ) -> list[str]:
@@ -82,6 +115,14 @@ def decision_record_problems(
         if not found and parsed is not None and parsed[0] == "paths":
             problems += [f"{record}: Human docs names {p}, which this PR does not change" for p in parsed[1]
                          if p not in changed]
+    return problems
+
+
+def user_guide_problems(added: list[str], changed: list[str], texts: dict[str, str]) -> list[str]:
+    """For each decision record added by the PR: a valid `User guide:` line."""
+    problems: list[str] = []
+    for record in sorted(a for a in added if a.startswith(DECISIONS_DIR) and a.endswith(".md")):
+        problems += user_guide_line_problems(record, texts.get(record, ""), changed)
     return problems
 
 
@@ -105,7 +146,9 @@ def main(argv: list[str] | None = None) -> int:
     missing = missing_doc_lines(changed, os.environ.get("PR_BODY", ""), docs, tracked_files(root))
     texts = {a: (root / a).read_text(encoding="utf-8") for a in added if (root / a).is_file()}
     pages = {p.relative_to(root).as_posix() for p in human_docs(root)}
-    record_problems = decision_record_problems(added, changed, texts, pages)
+    record_problems = decision_record_problems(added, changed, texts, pages) + user_guide_problems(
+        added, changed, texts
+    )
     if missing:
         print("\n".join(missing))
         print(
@@ -114,7 +157,8 @@ def main(argv: list[str] | None = None) -> int:
         )
     if record_problems:
         print("\n".join(record_problems))
-        print("A new decision record names the human page it touches and that page changes in the same PR.")
+        print("A new decision record names the human page it touches and that page changes in the same PR, and carries a"
+            " `User guide: none — <reason>` or `User guide: <section id>` line (en.py changes when sections are named).")
     return 1 if missing or record_problems else 0
 
 

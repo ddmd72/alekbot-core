@@ -57,6 +57,9 @@ describes, or when a decision changes a principle and the page is not told.
   final reading list, and it refuses a link that leads nowhere.
 - **Decision records name the page they touch.** A new decision record carries a line saying which human page it
   changes, or why it changes none, and the named page must change in the same pull request.
+- **Decision records name the user-guide sections they touch.** The same record carries a second line saying which
+  sections of the in-product guide "How to work with the bot" change, or why none does; naming a section requires the
+  guide's text to change in the same pull request, so what users are told keeps pace with what ships.
 - **The system-grew check** computes the major parts of the system from the repository (each service, each agent,
   each adapter and service package, each web app) and fails when a part is named by no human page, so a new part cannot
   arrive without a home in these pages; a mention in an engineering reference does not count.

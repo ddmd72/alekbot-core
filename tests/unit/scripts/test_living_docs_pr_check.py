@@ -69,3 +69,55 @@ def test_a_deleted_covered_file_still_requires_the_line():
 
 def test_a_doc_that_covers_none_is_never_affected():
     assert _missing(["src/a/x.py"], docs={"docs/index.md": ["none"]}) == []
+
+
+# --- the `User guide:` line of a new decision record ---------------------------------------------------------------
+
+from scripts.ci.living_docs_pr_check import USER_GUIDE_EN, user_guide_problems  # noqa: E402
+
+_REC = "docs/04_solution_strategy/decisions/new_record.md"
+
+
+def _guide(text, changed=None):
+    return user_guide_problems([_REC], changed if changed is not None else [_REC], {_REC: text})
+
+
+def test_a_new_record_without_the_user_guide_line_is_a_problem():
+    problems = _guide("# Decision\n\nHuman docs: none — internal\n")
+    assert len(problems) == 1 and "needs a line `User guide:" in problems[0]
+
+
+@pytest.mark.parametrize("sep", ["—", "–", "-"])
+def test_none_with_a_reason_passes(sep):
+    assert _guide(f"User guide: none {sep} an internal refactor\n") == []
+
+
+def test_none_without_a_reason_is_a_problem():
+    assert len(_guide("User guide: none — \n")) == 1
+
+
+def test_a_valid_section_with_en_changed_passes():
+    assert _guide("User guide: projects\n", [_REC, USER_GUIDE_EN]) == []
+
+
+def test_a_valid_section_without_en_changed_is_a_problem():
+    assert _guide("User guide: projects\n") == [
+        f"{_REC}: User guide names projects, but {USER_GUIDE_EN} does not change in this PR"
+    ]
+
+
+def test_an_unknown_section_is_a_problem_even_with_en_changed():
+    problems = _guide("User guide: nonsense\n", [_REC, USER_GUIDE_EN])
+    assert len(problems) == 1 and "nonsense, which is not a guide section" in problems[0]
+
+
+def test_two_sections_pass_with_en_changed_and_fail_without():
+    text = "User guide: projects, memory\n"
+    assert _guide(text, [_REC, USER_GUIDE_EN]) == []
+    assert _guide(text) == [f"{_REC}: User guide names projects, memory, but {USER_GUIDE_EN} does not change in this PR"]
+
+
+def test_only_added_records_are_checked():
+    assert user_guide_problems([], [_REC], {_REC: "# old record\n"}) == []
+    other = "docs/other.md"
+    assert user_guide_problems([other], [other], {other: "# not a record\n"}) == []
