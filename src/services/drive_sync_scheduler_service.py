@@ -18,8 +18,9 @@ dispatch at a time, so a user's connections tick in turn.
 
 Search v2 (§25.4.5, §25.8 as amended by D30) adds three ops alerts to the checks, each posted once through its own flag:
 an index built by v1 that awaits the owner's from-scratch rebuild (its ticks do no work); the fallback model serving
-more than FALLBACK_ALERT_SHARE of a user's model dollars in a day (once that day); enrichment that has not moved for
-DESCRIBED_STALL_AFTER while jobs are ready and budget is left (once, cleared when it moves again). "Moved" is
+more than FALLBACK_ALERT_SHARE of a user's model dollars in a day, with at least FALLBACK_ALERT_MIN_USD of them (once
+per user and day: the flag lives in the user's month usage document, so the user's connections share it); enrichment
+that has not moved for DESCRIBED_STALL_AFTER while jobs are ready and budget is left (once, cleared when it moves again). "Moved" is
 `described_grew_at`, which the tick refreshes on any enrichment progress or when no job is ready (review rv_sv2_p5
 MINOR 2), so a quiet day followed by one new file is not a stall.
 
@@ -63,8 +64,8 @@ from ..domain.drive_connection_state import ConnectionState
 from ..domain.drive_enrichment import EnrichJob, InitialBuild, JobState, UsageClass
 from ..domain.drive_index import MIGRATION_GATE_KEY, DriveIndexRecord, DriveSyncState
 from ..domain.drive_index_params import (
-    DESCRIBED_STALL_AFTER, FALLBACK_ALERT_SHARE, INACCESSIBLE_NOTICE_BATCH, INACCESSIBLE_SCAN_MAX,
-    MAX_CARD_RECORDS_PER_USER, MAX_CHUNKS_PER_USER, TICK_DEADLINE_S,
+    DESCRIBED_STALL_AFTER, FALLBACK_ALERT_MIN_USD, FALLBACK_ALERT_SHARE, INACCESSIBLE_NOTICE_BATCH,
+    INACCESSIBLE_SCAN_MAX, MAX_CARD_RECORDS_PER_USER, MAX_CHUNKS_PER_USER, TICK_DEADLINE_S,
 )
 from ..domain.drive_index_planner import is_stale, month_key
 from ..domain.drive_mounts import canonical_path
@@ -254,15 +255,15 @@ class DriveSyncSchedulerService:
                 posted += 1
             return posted   # a v1 index has no v2 usage or rebuild to watch
         day = now.astimezone(timezone.utc).date().isoformat()
-        if state.fallback_alerted_day != day:
-            usage = await self._repo.get_model_usage(scope.user_id, month_key(now))
+        usage = await self._repo.get_model_usage(scope.user_id, month_key(now))
+        if usage.fallback_alerted_day != day:
             total, fallback = usage.daily.get(day, (0.0, 0.0))
-            if total > 0 and fallback > FALLBACK_ALERT_SHARE * total:
+            if total > 0 and fallback > FALLBACK_ALERT_SHARE * total and fallback >= FALLBACK_ALERT_MIN_USD:
                 await self._alert_sink.post(
-                    f"⚠️ Drive models for {_tag(scope)}: the fallback served ${fallback:.4f} of ${total:.4f} "
+                    f"⚠️ Drive models for {scope.user_id[:8]}: the fallback served ${fallback:.4f} of ${total:.4f} "
                     f"today (over {FALLBACK_ALERT_SHARE:.0%}); the primary provider may be failing")
-                await self._repo.update_sync_flags(scope, fallback_alerted_day=day)
-                logger.warning(f"[DriveSync] drive model fallback share high for {_tag(scope)}; alerted")
+                await self._repo.mark_fallback_alerted(scope.user_id, month_key(now), day)
+                logger.warning(f"[DriveSync] drive model fallback share high for user {scope.user_id[:8]}; alerted")
                 posted += 1
         posted += await self._stall(connection, state, now)
         return posted

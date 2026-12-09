@@ -114,6 +114,7 @@ PROFILE_USD_PER_MONTH = 4.0
 PASSAGE_USD_PER_MONTH = 20.0
 INITIAL_BUILD_USD = 40.0                    # once per user (D27; owner minimum $20)
 FALLBACK_ALERT_SHARE = 0.5                  # of a user's model cost in a day
+FALLBACK_ALERT_MIN_USD = 0.10               # the fallback's dollars in a day below which no alert: one stray failover is noise
 ENRICH_SHARE = 0.40                         # at least this share of the tick start budget goes to enrichment
 ENRICH_IN_FLIGHT = 3                        # files enriched at once
 PASSAGE_IN_FLIGHT = 2                       # passage calls per file at once, all under MODEL_IN_FLIGHT

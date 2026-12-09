@@ -126,7 +126,7 @@ CARD_DISTANCE = "card_distance"
 CHUNK_VECTOR = "vector"
 CHUNK_DISTANCE = "chunk_distance"
 _TS_MIN = datetime(1, 1, 1, tzinfo=timezone.utc)   # Firestore's smallest timestamp: `>=` it excludes nulls
-_FLAGS = ("stale_alerted", "reconnect_notified", "migration_alerted", "stall_alerted", "fallback_alerted_day",
+_FLAGS = ("stale_alerted", "reconnect_notified", "migration_alerted", "stall_alerted",
           "card_cap_alerted", "chunk_cap_alerted", "disconnected_by_user_at")
 _LEASE = ("lease_owner", "lease_until")
 IN_VALUES_MAX = 30                                  # Firestore `in` limit (and the disjunction limit per query)
@@ -291,7 +291,7 @@ _STATE_READERS: Dict[str, Callable[[Any], Any]] = {
     "model_backoff_until": _dt, "model_failures": int, "model_pages_used": int, "triage_images_used": int,
     "model_backoff_by_agent": _dt_map,
     "described_count": int, "described_grew_at": _dt,
-    "migration_alerted": bool, "stall_alerted": bool, "fallback_alerted_day": str,
+    "migration_alerted": bool, "stall_alerted": bool,
     "card_cap_alerted": bool, "chunk_cap_alerted": bool,
     "disconnected_by_user_at": _dt,   # R1 (SECRETS_AT_REST_RFC §6.2 F1), a fan-out flag
     "purge_keep_transcripts": bool,
@@ -390,7 +390,7 @@ def usage_from_doc(data: Mapping[str, Any]) -> ModelUsageMonth:
     return ModelUsageMonth(**{name: float(data.get(name, 0.0))
                               for name in (*USAGE_USD_FIELDS, *USAGE_INITIAL_FIELDS, *USAGE_RESERVED_FIELDS)},
                            fallback_usd=float(data.get("fallback_usd", 0.0)), calls=int(data.get("calls", 0)),
-                           daily=daily)
+                           daily=daily, fallback_alerted_day=str(data.get("fallback_alerted_day") or ""))
 
 
 def initial_to_doc(user_id: str, build: InitialBuild) -> Dict[str, Any]:
@@ -781,7 +781,6 @@ class FirestoreDriveIndexRepository(DriveIndexRepository):
     async def update_sync_flags(self, scope: ConnectionScope, *, stale_alerted: Optional[bool] = None,
                                 reconnect_notified: Optional[bool] = None, migration_alerted: Optional[bool] = None,
                                 stall_alerted: Optional[bool] = None,
-                                fallback_alerted_day: Optional[str] = None,
                                 card_cap_alerted: Optional[bool] = None,
                                 chunk_cap_alerted: Optional[bool] = None,
                                 disconnected_by_user_at: Union[datetime, Cleared, None] = None) -> None:
@@ -789,7 +788,7 @@ class FirestoreDriveIndexRepository(DriveIndexRepository):
         never written."""
         given = {"stale_alerted": stale_alerted, "reconnect_notified": reconnect_notified,
                  "migration_alerted": migration_alerted, "stall_alerted": stall_alerted,
-                 "fallback_alerted_day": fallback_alerted_day, "card_cap_alerted": card_cap_alerted,
+                 "card_cap_alerted": card_cap_alerted,
                  "chunk_cap_alerted": chunk_cap_alerted}
         changes: Dict[str, Any] = {name: value for name, value in given.items() if value is not None}
         if disconnected_by_user_at is not None:
@@ -1694,6 +1693,11 @@ class FirestoreDriveIndexRepository(DriveIndexRepository):
                                    "fallback_usd": firestore.Increment(float(fallback_usd))}}
         if covered_usd > 0:
             data[f"{UsageClass(cls).value}_initial_usd"] = firestore.Increment(float(covered_usd))
+        await self._usage_col.document(usage_doc_id(user_id, month)).set(data, merge=True)
+
+    async def mark_fallback_alerted(self, user_id: str, month: str, day: str) -> None:
+        data: Dict[str, Any] = {"user_id": user_id, "month": month, USAGE_EXPIRES_AT: usage_expires_at(month),
+                                "fallback_alerted_day": day}
         await self._usage_col.document(usage_doc_id(user_id, month)).set(data, merge=True)
 
     async def reserve_model_usd(self, user_id: str, month: str, cls: str, delta_usd: float) -> None:

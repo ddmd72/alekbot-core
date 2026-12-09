@@ -228,7 +228,8 @@ class EnrichContext:
 @dataclass(frozen=True)
 class ModelUsageMonth:
     """`{prefix}drive_model_usage/{user_id}:{YYYY-MM}` (§25.4.5), priced at the model that ran. `daily` maps
-    `YYYY-MM-DD` to `(total_usd, fallback_usd)` (the fallback alert). `<cls>_usd` is every dollar the class spent this
+    `YYYY-MM-DD` to `(total_usd, fallback_usd)` (the fallback alert); `fallback_alerted_day` is the UTC day that alert was
+    last posted for this user ("" = never). `<cls>_usd` is every dollar the class spent this
     month (the Cabinet, the alerts); `<cls>_initial_usd` the share of it the initial build paid (D27), which the
     month's cap never counts: the build is spent first, before the caps (review rv_sv2_p5 M1)."""
     reader_usd: float = 0.0
@@ -245,6 +246,7 @@ class ModelUsageMonth:
     transcribe_usd: float = 0.0
     transcribe_initial_usd: float = 0.0     # always 0: the build never pays transcription (G8); `cap_usd` reads it
     transcribe_reserved_usd: float = 0.0    # open batch reservations made in this month (Δ106); not spent yet
+    fallback_alerted_day: str = ""
 
     def cap_usd(self, cls: str) -> float:
         """What the month's cap of `cls` has paid: the class's dollars less the initial build's share."""
