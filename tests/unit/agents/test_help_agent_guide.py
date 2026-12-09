@@ -104,7 +104,7 @@ async def test_every_subsection_and_every_part_has_its_own_address_after_its_sec
         for sub in section.subsections():
             assert f"- {section.title} › {sub.title}: {_PAGE}?lang=fr#{section.id}/{sub.id}" in lines
     projects = next(s for s in guide.sections if s.id == "projects")
-    assert len(projects.subsections()) == 23 and len(projects.groups()) == 4
+    assert len(projects.subsections()) == 24 and len(projects.groups()) == 4
 
 
 async def test_an_unlinked_group_label_has_no_address(monkeypatch):

@@ -122,7 +122,7 @@ def test_english_splits_projects_into_four_fixed_parts_and_the_main_rule_as_its_
         ("GuideGroup", "start", ("before", "by-talking", "by-command", "recipe-shed", "recipe-garden")),
         ("GuideGroup", "say", ("phrases", "lead", "from-other-chats", "brief", "model", "status", "people",
                                "recipe-return", "recipe-model")),
-        ("GuideGroup", "how", ("why", "storage", "types", "modes", "modules", "subprojects")),
+        ("GuideGroup", "how", ("manager", "why", "storage", "types", "modes", "modules", "subprojects")),
         ("GuideGroup", "reference", ("commands", "finish", "recipe-close")),
     ]
     assert [p.title for p in projects.parts if isinstance(p, GuideGroup)] == [
@@ -266,7 +266,7 @@ def test_english_projects_is_made_of_four_parts_holding_every_subsection_once():
     assert projects.tabbed and projects.blocks
     assert tuple(part_id for part_id, _ in _parts_of(_EN)) == _PART_IDS
     held = [sub_id for _, sub_ids in _parts_of(_EN) for sub_id in sub_ids]
-    assert len(held) == len(set(held)) == 23
+    assert len(held) == len(set(held)) == 24
     assert set(held).isdisjoint(_PART_IDS)
     assert all(g.title.strip() and (g.summary or "").strip() for g in projects.groups())
 
