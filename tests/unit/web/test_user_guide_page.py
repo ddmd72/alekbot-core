@@ -226,6 +226,26 @@ def test_search_indexes_a_subsections_more_and_the_mode_grid():
     assert all(f"m-{i}" in grid_text and f"Text {i}" in grid_text for i in range(4))
 
 
+def test_a_section_reads_like_a_part_open_cards_and_its_tails_under_more():
+    body = _SCRIPT[_SCRIPT.index("function viewSection"):_SCRIPT.index("// Scroll-spy")]
+    assert "appendMore(panel, section.more)" in body and "subCard(" in body
+    assert "details.row" not in _SCRIPT and "subRow" not in _SCRIPT
+    route = _SCRIPT[_SCRIPT.index("function route()"):_SCRIPT.index("// ── The drawer")]
+    known = route[route.index('"sub-" + known'):]
+    assert 'querySelectorAll("details.more")' in known[:known.index("}")]
+
+
+@pytest.mark.skipif(shutil.which("node") is None, reason="node not installed")
+def test_search_indexes_a_sections_intro_its_more_and_its_summary():
+    section = {"summary": "Short **words**", "blocks": [{"kind": "paragraph", "text": "Intro words"}],
+               "more": [{"kind": "bullets", "items": ["Folded item"]}]}
+    script = f"const core = new Function({json.dumps(_CORE + '; return {introText};')})();\n" \
+             f"process.stdout.write(JSON.stringify(core.introText({json.dumps(section)})));"
+    text = json.loads(subprocess.run(["node", "-e", script], capture_output=True, text=True, timeout=30,
+                                     check=True).stdout)
+    assert "Intro words" in text and "Folded item" in text and "Short words" in text
+
+
 def test_the_more_toggle_and_the_signal_card_link_take_their_labels_from_the_json():
     for key in ("more", "less"):
         assert f"chrome.{key}" in _SCRIPT, key

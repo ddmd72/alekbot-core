@@ -150,22 +150,12 @@
       .lrow .ls { font-size: 14px; color: var(--text-secondary); display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
       .chev { color: var(--text-muted); font-size: 18px; }
 
-      /* a section: the short answer, the rows */
+      /* a section: the short answer, its intro, its subsections as open cards (below, with a part's) */
       .short { background: var(--tint-accent); border-radius: 14px; padding: 14px var(--s4); margin: 6px 0 18px; }
       .short .lbl { font-size: 13px; font-weight: 700; color: var(--accent); margin-bottom: var(--s1); }
       .tools { display: flex; gap: var(--s2); justify-content: flex-end; margin-bottom: var(--s2); }
       .tools button { border: 0; background: none; color: var(--accent); font-size: 14px; font-weight: 500; cursor: pointer; padding: var(--s1) 6px; }
       .glabel2 { font-size: 13px; font-weight: 700; color: var(--text-muted); margin: 14px 0 0 var(--s1); }
-      .rows { display: flex; flex-direction: column; gap: var(--s2); }
-      details.row { background: var(--bg-panel-solid); border: 1px solid var(--border-light); border-radius: 14px; scroll-margin-top: 72px; }
-      details.row > summary { list-style: none; cursor: pointer; display: grid; grid-template-columns: minmax(0, 1fr) 16px; gap: var(--s1) var(--s3); padding: 14px var(--s4); align-items: center; }
-      details.row > summary::-webkit-details-marker { display: none; }
-      details.row > summary .rt { font-weight: 600; font-size: 16px; }
-      details.row > summary .rp { grid-column: 1; font-size: 14px; color: var(--text-muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-      details.row > summary .chev { grid-row: 1 / span 2; grid-column: 2; transition: transform 0.15s; }
-      details.row[open] > summary .chev { transform: rotate(90deg); }
-      details.row[open] > summary .rp { display: none; }
-      .body { padding: 0 var(--s4) 18px; display: flex; flex-direction: column; gap: var(--s3); }
       .panel { background: var(--bg-panel-solid); border: 1px solid var(--border-light); border-radius: var(--r3); padding: 20px; display: flex; flex-direction: column; gap: var(--s3); margin-bottom: var(--s3); }
       .pn { display: grid; grid-template-columns: 1fr 1fr; gap: var(--s3); margin-top: var(--s6); }
       .pn a { background: var(--bg-panel-solid); border: 1px solid var(--border-light); border-radius: 14px; padding: var(--s3) var(--s4); color: var(--text-main); }
@@ -194,6 +184,7 @@
       .subcards { display: flex; flex-direction: column; gap: var(--s3); }
       .subcard { background: var(--bg-panel-solid); border: 1px solid var(--border-light); border-radius: 14px; padding: 18px 20px; display: flex; flex-direction: column; gap: var(--s3); scroll-margin-top: 112px; }
       .subcard > h2 { margin: 0; font-size: 19px; }
+      .subcards.plain .subcard { scroll-margin-top: 72px; }
       details.more > summary { list-style: none; cursor: pointer; align-self: flex-start; display: inline-flex; gap: 6px; align-items: center; font-size: 14px; font-weight: 600; color: var(--accent); background: var(--tint-accent); border-radius: 999px; padding: 6px 14px; }
       details.more > summary::-webkit-details-marker { display: none; }
       details.more > summary::after { content: "›"; transform: rotate(90deg); transition: transform 0.15s; }
@@ -309,6 +300,7 @@
         .panel { padding: var(--s4); }
         .tiles { grid-template-columns: minmax(0, 1fr); }
         .subcard { padding: var(--s4); scroll-margin-top: 150px; }
+        .subcards.plain .subcard { scroll-margin-top: 72px; }
       }
       /* Phone: the tabs are a 2×2 grid, a table row is a card (its headers as small labels), the modes picture stacks. */
       @media (max-width: 600px) {
@@ -718,6 +710,8 @@
       }
       // A subsection's whole text: its blocks, then the ones folded under "More".
       const subText = (sub) => plain((sub.blocks || []).concat(sub.more || []).map(blockText).join(" \n "));
+      // A section's own text: its intro, the blocks folded under its "More", then its summary.
+      const introText = (section) => subText(section) + " " + plain(section.summary);
       const norm = (text) => String(text).toLowerCase().replace(/ё/g, "е").replace(/[’ʼ`]/g, "'");
       // A word of five letters or more drops its last two, a four-letter word its last one: inflected forms still meet.
       function stems(query) {
@@ -789,30 +783,17 @@
         INDEX = [];
         for (const section of GUIDE.sections) {
           const name = topic(section.title);
-          // A section made of parts: its landing (the intro) is a place of its own.
-          if (isTabbed(section) && section.blocks.length) {
-            INDEX.push({
-              to: section.id,
-              crumb: `${section.emoji} ${name}`,
-              title: name,
-              text: plain(section.blocks.map(blockText).join(" \n ") + " " + section.summary),
-            });
+          // The section's own text (its intro, with what folds under its "More") is a place of its own, then each
+          // subsection.
+          if (section.blocks.length || (section.more || []).length || !section.parts.length) {
+            INDEX.push({ to: section.id, crumb: `${section.emoji} ${name}`, title: name, text: introText(section) });
           }
-          if (section.parts.length) {
-            for (const { sub, group } of subsOf(section)) {
-              INDEX.push({
-                to: `${section.id}/${sub.id}`,
-                crumb: `${section.emoji} ${name}${group ? " › " + group : ""}`,
-                title: sub.title,
-                text: subText(sub),
-              });
-            }
-          } else {
+          for (const { sub, group } of subsOf(section)) {
             INDEX.push({
-              to: section.id,
-              crumb: `${section.emoji} ${name}`,
-              title: name,
-              text: plain(section.blocks.map(blockText).join(" \n ") + " " + section.summary),
+              to: `${section.id}/${sub.id}`,
+              crumb: `${section.emoji} ${name}${group ? " › " + group : ""}`,
+              title: sub.title,
+              text: subText(sub),
             });
           }
         }
@@ -1015,28 +996,28 @@
         renderTree(null, "");
         renderRail(null);
       }
-      function preview(blocks) {
-        const first = blocks.find((b) => b.kind === "paragraph") || blocks[0];
-        if (!first) return "";
-        const text = plain(blockText(first)).replace(/\s*\n\s*/g, " ");
-        return text.length > 110 ? text.slice(0, 110) + "…" : text;
+      // A subsection as an open card: its title, its blocks, its tail under "More".
+      function subCard(sub) {
+        const card = el("section", "subcard");
+        card.id = `sub-${sub.id}`;
+        card.dataset.id = sub.id;
+        card.appendChild(el("h2", "", sub.title));
+        renderBlocks(card, sub.blocks);
+        appendMore(card, sub.more);
+        return card;
       }
-      function subRow(sub) {
-        const details = el("details", "row");
-        details.id = `sub-${sub.id}`;
-        details.dataset.id = sub.id;
-        const summary = el("summary");
-        summary.appendChild(el("span", "rt", sub.title));
-        summary.appendChild(el("span", "chev", "›"));
-        summary.appendChild(el("span", "rp", preview(sub.blocks)));
-        details.appendChild(summary);
-        const body = el("div", "body");
-        renderBlocks(body, sub.blocks);
-        appendMore(body, sub.more);
-        details.appendChild(body);
-        return details;
+      // "Expand all" / "Collapse all": they open and close the given "More" folds.
+      function foldTools(folds) {
+        const tools = el("div", "tools");
+        const expand = el("button", "", chrome.expand_all);
+        const collapse = el("button", "", chrome.collapse_all);
+        expand.type = collapse.type = "button";
+        expand.addEventListener("click", () => folds.forEach((d) => { d.open = true; }));
+        collapse.addEventListener("click", () => folds.forEach((d) => { d.open = false; }));
+        tools.append(expand, collapse);
+        return tools;
       }
-      // A subsection's `more` blocks, folded under the "More" / "Less" toggle.
+      // A section's or a subsection's `more` blocks, folded under the "More" / "Less" toggle.
       function appendMore(parent, blocks) {
         if (!blocks || !blocks.length) return;
         const more = el("details", "more");
@@ -1084,6 +1065,7 @@
       function ruleBox(section, compact) {
         const box = el("div", compact ? "rulebox compact" : "rulebox");
         renderBlocks(box, section.blocks);
+        if (!compact) appendMore(box, section.more);
         return box;
       }
       function setTabs(section, active) {
@@ -1151,26 +1133,10 @@
         view.appendChild(el("h1", "", part.title));
         if (part.summary) view.appendChild(rich("p", "plead", part.summary));
         if (section.blocks.length) view.appendChild(ruleBox(section, true));
-        if (part.subsections.some((s) => s.more && s.more.length)) {
-          const tools = el("div", "tools");
-          const expand = el("button", "", chrome.expand_all);
-          const collapse = el("button", "", chrome.collapse_all);
-          expand.type = collapse.type = "button";
-          expand.addEventListener("click", () => view.querySelectorAll("details.more").forEach((d) => { d.open = true; }));
-          collapse.addEventListener("click", () => view.querySelectorAll("details.more").forEach((d) => { d.open = false; }));
-          tools.append(expand, collapse);
-          view.appendChild(tools);
-        }
         const cards = el("div", "subcards");
-        for (const sub of part.subsections) {
-          const card = el("section", "subcard");
-          card.id = `sub-${sub.id}`;
-          card.dataset.id = sub.id;
-          card.appendChild(el("h2", "", sub.title));
-          renderBlocks(card, sub.blocks);
-          appendMore(card, sub.more);
-          cards.appendChild(card);
-        }
+        for (const sub of part.subsections) cards.appendChild(subCard(sub));
+        const folds = [...cards.querySelectorAll("details.more")];
+        if (folds.length) view.appendChild(foldTools(folds));
         view.appendChild(cards);
         const i = section.parts.indexOf(part);
         const around = neighbours(section);
@@ -1183,63 +1149,34 @@
         renderRail(section, part);
         watch(section);
       }
+      // A section that is not made of parts reads like a part: its intro (the tail under "More"), then each subsection
+      // open, its tail under "More"; a group label, when there is one, heads its subsections.
       function viewSection(section, subId) {
         const view = $("view");
         view.textContent = "";
         $("crumbs").textContent = `${chrome.home} › ${topic(section.title)}`;
         view.appendChild(el("h1", "", `${section.emoji} ${section.title}`));
-        const short = el("div", "short");
-        short.appendChild(el("div", "lbl", chrome.in_short));
-        short.appendChild(rich("p", "", section.summary));
-        view.appendChild(short);
-        if (section.blocks.length) {
+        view.appendChild(shortBox(section));
+        if (section.blocks.length || (section.more || []).length) {
           const panel = el("div", "panel");
           renderBlocks(panel, section.blocks);
+          appendMore(panel, section.more);
           view.appendChild(panel);
         }
-        if (section.parts.length) {
-          const tools = el("div", "tools");
-          const expand = el("button", "", chrome.expand_all);
-          const collapse = el("button", "", chrome.collapse_all);
-          expand.type = collapse.type = "button";
-          expand.addEventListener("click", () => view.querySelectorAll("details.row").forEach((d) => { d.open = true; }));
-          collapse.addEventListener("click", () => view.querySelectorAll("details.row").forEach((d) => { d.open = false; }));
-          tools.append(expand, collapse);
-          view.appendChild(tools);
-          const rows = el("div", "rows");
-          for (const part of section.parts) {
-            if (part.kind === "group") {
-              rows.appendChild(el("div", "glabel2", part.title));
-              for (const sub of part.subsections) rows.appendChild(subRow(sub));
-            } else {
-              rows.appendChild(subRow(part));
-            }
-          }
-          view.appendChild(rows);
-          if (!subId) {
-            const firstRow = view.querySelector("details.row");
-            if (firstRow) firstRow.open = true;
+        const cards = el("div", "subcards plain");
+        for (const part of section.parts) {
+          if (part.kind === "group") {
+            cards.appendChild(el("div", "glabel2", part.title));
+            for (const sub of part.subsections) cards.appendChild(subCard(sub));
+          } else {
+            cards.appendChild(subCard(part));
           }
         }
-        const i = GUIDE.sections.indexOf(section);
-        const nav = el("div", "pn");
-        if (i > 0) {
-          const prev = GUIDE.sections[i - 1];
-          const a = el("a", "prev");
-          a.href = "#" + prev.id;
-          a.appendChild(el("span", "k", "← " + chrome.previous));
-          a.appendChild(document.createTextNode(`${prev.emoji} ${topic(prev.title)}`));
-          nav.appendChild(a);
-        }
-        if (i < GUIDE.sections.length - 1) {
-          const next = GUIDE.sections[i + 1];
-          const a = el("a", "next");
-          a.href = "#" + next.id;
-          a.appendChild(el("span", "k", chrome.next + " →"));
-          a.appendChild(document.createTextNode(`${next.emoji} ${topic(next.title)}`));
-          nav.appendChild(a);
-        }
-        view.appendChild(nav);
+        if (section.parts.length) view.appendChild(cards);
+        const folds = [...view.querySelectorAll("details.more")];
+        if (folds.length > 1) view.insertBefore(foldTools(folds), section.parts.length ? cards : null);
+        const { prev, next } = neighbours(section);
+        view.appendChild(pager(prev, next));
         setTabs(null);
         renderTree(section.id, subId);
         renderRail(section);
@@ -1249,7 +1186,7 @@
       function watch(section) {
         if (spy) spy.disconnect();
         spy = null;
-        const rows = [...$("view").querySelectorAll("details.row, .subcard")];
+        const rows = [...$("view").querySelectorAll(".subcard")];
         if (!rows.length || typeof IntersectionObserver === "undefined") return;
         const visible = new Set();
         spy = new IntersectionObserver((entries) => {
@@ -1290,7 +1227,7 @@
           viewSection(section, known);
           if (known) {
             target = document.getElementById("sub-" + known);
-            if (target) target.open = true;
+            if (target) target.querySelectorAll("details.more").forEach((d) => { d.open = true; });
           }
         }
         if (pending) {
