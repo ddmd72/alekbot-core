@@ -242,7 +242,8 @@ class TestTypes:
                            "passage_initial_usd",
                            # §27.10 (Δ106, G8, G9): the transcribe class, its (always-zero) build share and its open
                            # reservations, appended (positional construction unchanged)
-                           "transcribe_usd", "transcribe_initial_usd", "transcribe_reserved_usd"]),
+                           "transcribe_usd", "transcribe_initial_usd", "transcribe_reserved_usd",
+                           "fallback_alerted_day"]),   # §25.4.5: the user's fallback-alert mark, appended
         (InitialBuild, ["allowance_usd", "spent_usd", "opened_at", "closed_at"]),
         (DriveRecordLean, ["item_id", "parent_id", "name", "kind", "effective_date", "about_keys", "name_tokens", "state",
                            "scope", "has_card", "indexed_generation", "valid_until",
