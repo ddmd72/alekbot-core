@@ -656,7 +656,7 @@ _PROJECTS_FROM_OTHER_CHATS = GuideSubsection(id="from-other-chats", title="Handi
     )),
 ))
 
-_PROJECTS_BRIEF =GuideSubsection(id="brief", title="The brief and the rules: the “Save” button", blocks=(
+_PROJECTS_BRIEF = GuideSubsection(id="brief", title="The brief and the rules: the “Save” button", blocks=(
     Paragraph(
         "The **brief** (in an area it is called the “Standard”) is what the bot checks every next conversation "
         "against: the result, the “done” criterion, the starting point, the resources. The **rules** (`rules.md`) "
