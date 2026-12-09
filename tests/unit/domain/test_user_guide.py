@@ -349,3 +349,37 @@ def test_dict_carries_a_parts_id_and_summary_and_a_subsections_more():
         "cells": [{"mode": f"mode-{x}", "title": f"Cell {x.upper()}", "text": f"Text {x.upper()}"} for x in "abcd"],
         "note": "Grid note"}
     assert "more" not in four["parts"][1]["subsections"][0]
+
+
+# --- A section's own `more`: the tail of its intro (or of a flat section's body), folded on the page. ---
+
+def _section_with_more(more_cards_to=None) -> GuideSection:
+    more: tuple = (Paragraph("Tail of three"),
+                   CommandList(headers=("C1", "C2"), commands=(Command("$delta", "Does delta"),)))
+    if more_cards_to is not None:
+        more += (SignalCards(headers=("S1", "S2"), cards=(SignalCard(signal="S", suggestion="X", to=more_cards_to),)),)
+    return GuideSection(id="three", emoji="🅲", title="Section three: the details", summary="Summary three",
+                        blocks=(Paragraph("Intro three"),), more=more, parts=(_sub("sub-a", "Sub A"),))
+
+
+def test_markdown_prints_a_sections_more_right_after_its_blocks_and_before_its_subsections():
+    md = render_markdown(_split_guide(section=_section_with_more(), start=(), common=("$alpha", "$delta")))
+    assert ("## 🅲 Section three: the details\n\n**In short:** Summary three\n\nIntro three\n\nTail of three\n\n"
+            "| C1 | C2 |\n| --- | --- |\n| `$delta` | Does delta |\n\n### Sub A\n\nBody of Sub A") in md
+
+
+def test_dict_carries_a_sections_more_only_when_it_has_one():
+    data = guide_to_dict(_split_guide(section=_section_with_more(), start=(), common=("$alpha", "$delta")))
+    assert json.loads(json.dumps(data)) == data
+    three = data["sections"][2]
+    assert [b["text"] for b in three["blocks"]] == ["Intro three"]
+    assert three["more"][0] == {"kind": "paragraph", "text": "Tail of three"}
+    assert three["more"][1]["kind"] == "command_list"
+    assert all("more" not in section for section in data["sections"][:2])
+
+
+def test_a_sections_more_counts_for_common_commands_and_signal_card_targets():
+    assert _split_guide(section=_section_with_more(more_cards_to="three/sub-a"),
+                        start=(), common=("$alpha", "$delta")).target("three/sub-a") is not None
+    with pytest.raises(ValueError):
+        _split_guide(section=_section_with_more(more_cards_to="three/nope"), start=(), common=("$alpha", "$delta"))
