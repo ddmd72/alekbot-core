@@ -1114,6 +1114,17 @@ _PROJECTS = GuideSection(id="projects", emoji="📌", title="Проєкти: я�
     "Проєкт — це приватний канал у Slack під одну довгу роботу. Там нічого не обрізається: бот бачить усю "
     "розмову, сам підбиває підсумки у файли проєкту й веде роботу. Щоб щось змінити, скажи про це словами в "
     "каналі й натисни кнопку, яку надішле бот."), blocks=_PROJECTS_RULE, parts=(
+    GuideGroup(id="how", title="Як це влаштовано",
+               summary="Як бот веде проєкт, навіщо проєкт, де що зберігається, типи, режими, модулі й підпроєкти.",
+               subsections=(
+        _PROJECTS_MANAGER,
+        _PROJECTS_WHY,
+        _PROJECTS_STORAGE,
+        _PROJECTS_TYPES,
+        _PROJECTS_MODES,
+        _PROJECTS_MODULES,
+        _PROJECTS_SUBPROJECTS,
+    )),
     GuideGroup(id="start", title="Початок",
                summary="Один раз обери головний чат, а потім створи проєкт розмовою або командою.",
                subsections=(
@@ -1135,17 +1146,6 @@ _PROJECTS = GuideSection(id="projects", emoji="📌", title="Проєкти: я�
         _PROJECTS_PEOPLE,
         _PROJECTS_RECIPE_RETURN,
         _PROJECTS_RECIPE_MODEL,
-    )),
-    GuideGroup(id="how", title="Як це влаштовано",
-               summary="Як бот веде проєкт, навіщо проєкт, де що зберігається, типи, режими, модулі й підпроєкти.",
-               subsections=(
-        _PROJECTS_MANAGER,
-        _PROJECTS_WHY,
-        _PROJECTS_STORAGE,
-        _PROJECTS_TYPES,
-        _PROJECTS_MODES,
-        _PROJECTS_MODULES,
-        _PROJECTS_SUBPROJECTS,
     )),
     GuideGroup(id="reference", title="Довідка",
                summary="Усі команди, як закінчити проєкт і як відкрити його знову.",

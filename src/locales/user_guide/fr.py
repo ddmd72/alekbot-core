@@ -1205,6 +1205,19 @@ _PROJECTS = GuideSection(id="projects", emoji="📌", title="Les projets : comme
     "conversation, en fait lui-même la synthèse dans les fichiers du projet et mène le travail. Pour changer "
     "quoi que ce soit, dis-le avec des mots dans le canal et appuie sur le bouton que le bot envoie."),
     blocks=_PROJECTS_RULE, parts=(
+    GuideGroup(id="how", title="Comment ça marche",
+               summary=(
+                   "Comment le bot mène un projet, à quoi sert un projet, où les choses sont gardées, les types, les "
+                   "modes, les modules et les sous-projets."),
+               subsections=(
+        _PROJECTS_MANAGER,
+        _PROJECTS_WHY,
+        _PROJECTS_STORAGE,
+        _PROJECTS_TYPES,
+        _PROJECTS_MODES,
+        _PROJECTS_MODULES,
+        _PROJECTS_SUBPROJECTS,
+    )),
     GuideGroup(id="start", title="Commencer",
                summary="Choisis une fois le chat principal, puis crée un projet en parlant ou par commande.",
                subsections=(
@@ -1228,19 +1241,6 @@ _PROJECTS = GuideSection(id="projects", emoji="📌", title="Les projets : comme
         _PROJECTS_PEOPLE,
         _PROJECTS_RECIPE_RETURN,
         _PROJECTS_RECIPE_MODEL,
-    )),
-    GuideGroup(id="how", title="Comment ça marche",
-               summary=(
-                   "Comment le bot mène un projet, à quoi sert un projet, où les choses sont gardées, les types, les "
-                   "modes, les modules et les sous-projets."),
-               subsections=(
-        _PROJECTS_MANAGER,
-        _PROJECTS_WHY,
-        _PROJECTS_STORAGE,
-        _PROJECTS_TYPES,
-        _PROJECTS_MODES,
-        _PROJECTS_MODULES,
-        _PROJECTS_SUBPROJECTS,
     )),
     GuideGroup(id="reference", title="Référence",
                summary="Toutes les commandes, comment terminer un projet et comment le rouvrir.",

@@ -6,7 +6,8 @@ the content model, the Markdown renderer and the JSON-dict serializer; the texts
 renders exactly that subset. A section may be split into subsections (`GuideSubsection`, each linkable as
 `#<section-id>/<subsection-id>`, its `more` blocks folded under a toggle on the page, like a section's own `more`), with one optional level of group
 labels (`GuideGroup`) over consecutive subsections; a section made only of groups is read as parts, each group then
-carrying an id and a summary and its own page at `#<section-id>/<group-id>`. The guide also carries a "Start here" path, quick answers and the common commands, every link checked
+carrying an id and a summary and its own page at `#<section-id>/<group-id>`; the first part is the section's "how it
+works" and `#<section-id>` opens it. The guide also carries a "Start here" path, quick answers and the common commands, every link checked
 against the guide's own ids when the guide is built. The module keeps its block and structure classes together on
 purpose (one closed content model), a deliberate waiver of the one-public-class-per-file convention.
 """
@@ -186,7 +187,7 @@ class GuideSubsection:
 class GuideGroup:
     """A label over consecutive subsections; it holds no blocks of its own. With an `id` (the subsection id form,
     unique among the section's groups and subsections) it is a part with its own address `#<section-id>/<id>`, and
-    `summary` is its one line on the section's landing; without one it is an unlinked label."""
+    `summary` is its lead line under the part's title; without one it is an unlinked label."""
     title: str
     subsections: tuple[GuideSubsection, ...]
     id: Optional[str] = None

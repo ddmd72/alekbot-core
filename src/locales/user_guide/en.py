@@ -1020,6 +1020,19 @@ _PROJECTS = GuideSection(id="projects", emoji="📌", title="Projects: how to ru
     "A project is a private Slack channel for one long piece of work. Nothing is cut there: the bot sees the "
     "whole conversation, sums it up into the project's files by itself and leads the work. To change anything, "
     "say it in words in the channel and press the button the bot sends."), blocks=_PROJECTS_RULE, parts=(
+    GuideGroup(id="how", title="How it works",
+               summary=(
+                   "How the bot leads a project, why a project, where things are kept, the types, the modes, the "
+                   "modules and the subprojects."),
+               subsections=(
+        _PROJECTS_MANAGER,
+        _PROJECTS_WHY,
+        _PROJECTS_STORAGE,
+        _PROJECTS_TYPES,
+        _PROJECTS_MODES,
+        _PROJECTS_MODULES,
+        _PROJECTS_SUBPROJECTS,
+    )),
     GuideGroup(id="start", title="Start",
                summary="Set up the main chat once, then create a project by talking or by command.",
                subsections=(
@@ -1043,19 +1056,6 @@ _PROJECTS = GuideSection(id="projects", emoji="📌", title="Projects: how to ru
         _PROJECTS_PEOPLE,
         _PROJECTS_RECIPE_RETURN,
         _PROJECTS_RECIPE_MODEL,
-    )),
-    GuideGroup(id="how", title="How it works",
-               summary=(
-                   "How the bot leads a project, why a project, where things are kept, the types, the modes, the "
-                   "modules and the subprojects."),
-               subsections=(
-        _PROJECTS_MANAGER,
-        _PROJECTS_WHY,
-        _PROJECTS_STORAGE,
-        _PROJECTS_TYPES,
-        _PROJECTS_MODES,
-        _PROJECTS_MODULES,
-        _PROJECTS_SUBPROJECTS,
     )),
     GuideGroup(id="reference", title="Reference",
                summary="Every command, how to finish a project and how to open it again.",

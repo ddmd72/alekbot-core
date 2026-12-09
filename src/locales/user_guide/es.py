@@ -1171,6 +1171,19 @@ _PROJECTS = GuideSection(id="projects", emoji="📌", title="Proyectos: cómo ll
     "Un proyecto es un canal privado de Slack para un trabajo largo. Ahí no se recorta nada: el bot ve toda la "
     "conversación, hace él solo el resumen en los archivos del proyecto y lleva el trabajo. Para cambiar "
     "cualquier cosa, dilo con palabras en el canal y pulsa el botón que envía el bot."), blocks=_PROJECTS_RULE, parts=(
+    GuideGroup(id="how", title="Cómo funciona",
+               summary=(
+                   "Cómo lleva el bot un proyecto, para qué sirve un proyecto, dónde se guarda cada cosa, los tipos, "
+                   "los modos, los módulos y los subproyectos."),
+               subsections=(
+        _PROJECTS_MANAGER,
+        _PROJECTS_WHY,
+        _PROJECTS_STORAGE,
+        _PROJECTS_TYPES,
+        _PROJECTS_MODES,
+        _PROJECTS_MODULES,
+        _PROJECTS_SUBPROJECTS,
+    )),
     GuideGroup(id="start", title="Empezar",
                summary="Elige una vez el chat principal y luego crea un proyecto hablando o con un comando.",
                subsections=(
@@ -1194,19 +1207,6 @@ _PROJECTS = GuideSection(id="projects", emoji="📌", title="Proyectos: cómo ll
         _PROJECTS_PEOPLE,
         _PROJECTS_RECIPE_RETURN,
         _PROJECTS_RECIPE_MODEL,
-    )),
-    GuideGroup(id="how", title="Cómo funciona",
-               summary=(
-                   "Cómo lleva el bot un proyecto, para qué sirve un proyecto, dónde se guarda cada cosa, los tipos, "
-                   "los modos, los módulos y los subproyectos."),
-               subsections=(
-        _PROJECTS_MANAGER,
-        _PROJECTS_WHY,
-        _PROJECTS_STORAGE,
-        _PROJECTS_TYPES,
-        _PROJECTS_MODES,
-        _PROJECTS_MODULES,
-        _PROJECTS_SUBPROJECTS,
     )),
     GuideGroup(id="reference", title="Referencia",
                summary="Todos los comandos, cómo terminar un proyecto y cómo volver a abrirlo.",

@@ -163,7 +163,7 @@
       .pn .k { display: block; font-size: 12.5px; color: var(--text-muted); }
       .pn .next { text-align: right; grid-column: 2; }
 
-      /* a section made of parts: the landing's rule and tiles, the tabs, a part's subsections with their "More" */
+      /* a section made of parts: the tabs, the section's rule atop every part, a part's subsections with their "More" */
       .tabs { flex-basis: 100%; display: flex; gap: 6px; }
       .tabs a { font-size: 14px; font-weight: 600; color: var(--text-secondary); background: var(--bg-panel-solid); border: 1px solid var(--border-light); border-radius: 999px; padding: 6px 14px; white-space: nowrap; }
       .tabs a:hover { color: var(--text-main); border-color: var(--accent); }
@@ -174,13 +174,6 @@
       .eyebrow { display: inline-block; font-size: 14px; font-weight: 600; margin-top: var(--s2); }
       .eyebrow + h1 { margin-top: 2px; }
       .plead { font-size: 16px; color: var(--text-secondary); margin: -4px 0 var(--s4); }
-      .tiles { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--s3); counter-reset: tile; }
-      .tile { background: var(--bg-panel-solid); border: 1px solid var(--border-light); border-radius: var(--r3); padding: var(--s4); box-shadow: var(--shadow-md); color: var(--text-main); display: flex; flex-direction: column; gap: 6px; counter-increment: tile; transition: transform 0.15s; }
-      .tile:hover { transform: translateY(-2px); border-color: var(--accent); }
-      .tile .tt { display: flex; align-items: center; gap: 10px; font-weight: 700; font-size: 17px; }
-      .tile .tt::before { content: counter(tile); flex: none; width: 26px; height: 26px; border-radius: 50%; background: var(--accent); color: #ffffff; font-size: 13px; font-weight: 700; display: flex; align-items: center; justify-content: center; }
-      .tile .ts { font-size: 14.5px; color: var(--text-secondary); }
-      .tile .tl { font-size: 13px; color: var(--text-muted); margin-top: auto; padding-top: var(--s1); }
       .subcards { display: flex; flex-direction: column; gap: var(--s3); }
       .subcard { background: var(--bg-panel-solid); border: 1px solid var(--border-light); border-radius: 14px; padding: 18px 20px; display: flex; flex-direction: column; gap: var(--s3); scroll-margin-top: 112px; }
       .subcard > h2 { margin: 0; font-size: 19px; }
@@ -298,7 +291,6 @@
         .pn { grid-template-columns: 1fr; }
         .pn .next { grid-column: 1; }
         .panel { padding: var(--s4); }
-        .tiles { grid-template-columns: minmax(0, 1fr); }
         .subcard { padding: var(--s4); scroll-margin-top: 150px; }
         .subcards.plain .subcard { scroll-margin-top: 72px; }
       }
@@ -750,8 +742,8 @@
       // </search-core>
 
       // <route-core> pure functions: where an address inside a section leads (the tests run this region under node).
-      // A section made only of groups is read as parts: `#<section>` is its landing, `#<section>/<part>` a part, and
-      // `#<section>/<subsection>` the part that holds the subsection; anything else there is the landing.
+      // A section made only of groups is read as parts: `#<section>/<part>` is that part, `#<section>/<subsection>` the
+      // part that holds the subsection, and `#<section>` or anything else there the first part (its "how it works").
       const isTabbed = (section) => section.parts.length > 0 && section.parts.every((p) => p.kind === "group");
       function placeIn(section, id) {
         if (id) {
@@ -760,7 +752,7 @@
             if ((part.subsections || []).some((s) => s.id === id)) return { part, sub: id };
           }
         }
-        return { part: null, sub: "" };
+        return { part: section.parts[0] || null, sub: "" };
       }
       // </route-core>
 
@@ -914,7 +906,7 @@
           }
         }
       }
-      // A part's rail lists only the part's subsections; a landing has the common commands, as home does.
+      // A part's rail lists only the part's subsections; home has the common commands.
       function renderRail(section, part) {
         const rail = $("rail");
         rail.textContent = "";
@@ -1061,11 +1053,11 @@
         short.appendChild(rich("p", "", section.summary));
         return short;
       }
-      // The section's intro (its main rule), shown on the landing and at the top of every part.
-      function ruleBox(section, compact) {
-        const box = el("div", compact ? "rulebox compact" : "rulebox");
+      // The section's intro (its main rule), shown at the top of every part.
+      function ruleBox(section) {
+        const box = el("div", "rulebox compact");
         renderBlocks(box, section.blocks);
-        if (!compact) appendMore(box, section.more);
+        appendMore(box, section.more);
         return box;
       }
       function setTabs(section, active) {
@@ -1081,48 +1073,8 @@
           tabs.appendChild(a);
         }
       }
-      // The landing of a section made of parts: the summary box, the rule, a tile per part, the quick answers that land here.
-      function viewLanding(section) {
-        const view = $("view");
-        view.textContent = "";
-        $("crumbs").textContent = `${chrome.home} › ${topic(section.title)}`;
-        view.appendChild(el("h1", "", `${section.emoji} ${section.title}`));
-        view.appendChild(shortBox(section));
-        if (section.blocks.length) view.appendChild(ruleBox(section));
-        const tiles = el("div", "tiles");
-        for (const part of section.parts) {
-          const a = el("a", "tile");
-          a.href = `#${section.id}/${part.id}`;
-          a.appendChild(el("div", "tt", part.title));
-          a.appendChild(rich("div", "ts", part.summary || ""));
-          a.appendChild(el("div", "tl", part.subsections.map((s) => s.title).join(" · ")));
-          tiles.appendChild(a);
-        }
-        view.appendChild(tiles);
-        const answers = GUIDE.quick_answers.filter((qa) => qa.to.split("/")[0] === section.id);
-        if (answers.length) {
-          view.appendChild(el("h2", "", chrome.i_want));
-          const want = el("div", "want");
-          for (const qa of answers) {
-            const a = el("a", "qcard");
-            a.href = "#" + qa.to;
-            a.appendChild(el("div", "q", qa.question));
-            a.appendChild(rich("div", "a", qa.answer));
-            const place = placeIn(section, qa.to.split("/")[1]);
-            const sub = place.part && place.part.subsections.find((s) => s.id === place.sub);
-            a.appendChild(el("div", "go", sub ? `${sub.title} →` : targetLabel(qa.to)));
-            want.appendChild(a);
-          }
-          view.appendChild(want);
-        }
-        const { prev } = neighbours(section);
-        view.appendChild(pager(prev, section.parts.length ? partLink(section, section.parts[0]) : neighbours(section).next));
-        setTabs(null);
-        renderTree(section.id, "");
-        renderRail(null);
-        watch(section);
-      }
-      // One part of a section: the tabs, the rule, then each subsection open, its tail under "More".
+      // One part of a section: the tabs, the part's title and lead, the section's summary box and its rule, then each
+      // subsection open, its tail under "More". The section's own address opens its first part.
       function viewPart(section, part) {
         const view = $("view");
         view.textContent = "";
@@ -1132,7 +1084,8 @@
         view.appendChild(up);
         view.appendChild(el("h1", "", part.title));
         if (part.summary) view.appendChild(rich("p", "plead", part.summary));
-        if (section.blocks.length) view.appendChild(ruleBox(section, true));
+        view.appendChild(shortBox(section));
+        if (section.blocks.length) view.appendChild(ruleBox(section));
         const cards = el("div", "subcards");
         for (const sub of part.subsections) cards.appendChild(subCard(sub));
         const folds = [...cards.querySelectorAll("details.more")];
@@ -1206,7 +1159,8 @@
       }
 
       // `#home` or empty, `#<section>`, `#<section>/<subsection>`, and in a section made of parts `#<section>/<part>`
-      // (a subsection opens its part, scrolled to it with its "More" unfolded); anything unknown is home.
+      // (a subsection opens its part, scrolled to it with its "More" unfolded; the section alone opens its first part);
+      // anything unknown is home.
       function route() {
         let hash = "";
         try { hash = decodeURIComponent(location.hash.slice(1)); } catch (err) { hash = ""; }
@@ -1217,7 +1171,7 @@
         let target = null;
         if (isTabbed(section)) {
           const place = placeIn(section, subId);
-          if (place.part) viewPart(section, place.part); else viewLanding(section);
+          viewPart(section, place.part);
           if (place.sub) {
             target = document.getElementById("sub-" + place.sub);
             if (target) target.querySelectorAll("details.more").forEach((d) => { d.open = true; });
