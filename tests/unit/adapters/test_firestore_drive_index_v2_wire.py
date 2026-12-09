@@ -254,6 +254,14 @@ class TestUsageWrites:
         assert db.transactions == []
         _helpers.pbs_for_set_with_merge("projects/p/databases/d/documents/c/u:2026-10", data, merge=True)
 
+    async def test_the_fallback_alert_mark_is_one_merge_of_the_day_and_the_ttl(self, repo, db, monkeypatch):
+        sent = []
+        ref = db.collection(USAGE).document("u:2026-10")
+        monkeypatch.setattr(type(ref), "set", lambda self, data, merge=False: _capture(sent, self, data, merge))
+        await repo.mark_fallback_alerted("u", "2026-10", "2026-10-13")
+        assert sent == [("u:2026-10", {"user_id": "u", "month": "2026-10", "fallback_alerted_day": "2026-10-13",
+                                       USAGE_EXPIRES_AT: usage_expires_at("2026-10")}, True)]
+
     async def test_the_month_document_expires_and_the_initial_one_does_not(self, repo, db):
         await repo.add_model_usage("u", "2026-10", "2026-10-13", "reader", 0.5, 0.0, 1)
         await repo.spend_initial_build("u", REALM, SUBJECT, 1.0, T)

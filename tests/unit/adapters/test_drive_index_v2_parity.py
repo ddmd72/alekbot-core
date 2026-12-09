@@ -358,6 +358,14 @@ class TestUsage:
             with pytest.raises(ValueError):
                 await repo.add_model_usage("u", "2026-10", "2026-10-13", "pages", 0.1, 0.0, 1)
 
+    async def test_the_fallback_alert_mark_is_stored_beside_the_usage(self, pair):
+        for repo in (pair.mem, pair.fs):
+            await repo.mark_fallback_alerted("u", "2026-10", "2026-10-13")
+            await repo.add_model_usage("u", "2026-10", "2026-10-13", "profile", 0.25, 0.125, 1)
+        got = await pair.both("get_model_usage", "u", "2026-10")
+        assert got.fallback_alerted_day == "2026-10-13" and got.daily == {"2026-10-13": (0.25, 0.125)}
+        assert (await pair.both("get_model_usage", "u", "2026-11")).fallback_alerted_day == ""
+
 
 class TestInitialBuild:
     @pytest.mark.h1_only("reads the fake's collection map (cols) to show nothing was written")

@@ -46,7 +46,7 @@ def _cosine_distance(a: Sequence[float], b: Sequence[float]) -> float:
 
 
 # The fan-out's flags: only update_sync_flags writes them (the Firestore adapter's _FLAGS)
-_FLAG_FIELDS = ("stale_alerted", "reconnect_notified", "migration_alerted", "stall_alerted", "fallback_alerted_day",
+_FLAG_FIELDS = ("stale_alerted", "reconnect_notified", "migration_alerted", "stall_alerted",
                 "card_cap_alerted", "chunk_cap_alerted", "disconnected_by_user_at")
 
 
@@ -125,7 +125,6 @@ class InMemoryDriveIndexRepository(DriveIndexRepository):
     async def update_sync_flags(self, scope: ConnectionScope, *, stale_alerted: Optional[bool] = None,
                                 reconnect_notified: Optional[bool] = None, migration_alerted: Optional[bool] = None,
                                 stall_alerted: Optional[bool] = None,
-                                fallback_alerted_day: Optional[str] = None,
                                 card_cap_alerted: Optional[bool] = None,
                                 chunk_cap_alerted: Optional[bool] = None,
                                 disconnected_by_user_at: Union[datetime, Cleared, None] = None) -> None:
@@ -134,7 +133,7 @@ class InMemoryDriveIndexRepository(DriveIndexRepository):
             return
         given = {"stale_alerted": stale_alerted, "reconnect_notified": reconnect_notified,
                  "migration_alerted": migration_alerted, "stall_alerted": stall_alerted,
-                 "fallback_alerted_day": fallback_alerted_day, "card_cap_alerted": card_cap_alerted,
+                 "card_cap_alerted": card_cap_alerted,
                  "chunk_cap_alerted": chunk_cap_alerted}
         changes: Dict[str, Any] = {k: v for k, v in given.items() if v is not None}
         if disconnected_by_user_at is not None:
@@ -600,6 +599,11 @@ class InMemoryDriveIndexRepository(DriveIndexRepository):
         async with self._lock:
             current = self.usage.get((user_id, month), ModelUsageMonth())
             self.usage[(user_id, month)] = added_usage(current, day, cls, usd, fallback_usd, calls, covered_usd)
+
+    async def mark_fallback_alerted(self, user_id: str, month: str, day: str) -> None:
+        async with self._lock:
+            current = self.usage.get((user_id, month), ModelUsageMonth())
+            self.usage[(user_id, month)] = replace(current, fallback_alerted_day=day)
 
     async def reserve_model_usd(self, user_id: str, month: str, cls: str, delta_usd: float) -> None:
         reserved_field(cls)   # ValueError for a class with no reservations, before any write

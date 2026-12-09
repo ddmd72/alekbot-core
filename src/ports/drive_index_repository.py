@@ -60,7 +60,6 @@ class DriveIndexRepository(ABC):
     async def update_sync_flags(self, scope: ConnectionScope, *, stale_alerted: Optional[bool] = None,
                                 reconnect_notified: Optional[bool] = None, migration_alerted: Optional[bool] = None,
                                 stall_alerted: Optional[bool] = None,
-                                fallback_alerted_day: Optional[str] = None,
                                 card_cap_alerted: Optional[bool] = None,
                                 chunk_cap_alerted: Optional[bool] = None,
                                 disconnected_by_user_at: Union[datetime, Cleared, None] = None) -> None:
@@ -439,6 +438,11 @@ class DriveIndexRepository(ABC):
         (usd, fallback_usd) to `daily[day]` ("YYYY-MM-DD"; `day == ""` writes no daily entry). Not idempotent: a call that fails after
         its write committed (an ambiguous timeout, DriveIndexStoreUnavailable) may have added, so a caller must not
         retry it blindly; a retry over-counts (the safe direction: a cap closes early)."""
+
+    @abstractmethod
+    async def mark_fallback_alerted(self, user_id: str, month: str, day: str) -> None:
+        """Records that the fallback alert was posted for `day` ("YYYY-MM-DD") in the user's usage document of `month`
+        ("YYYY-MM"); one merge write, creating the document when it is absent."""
 
     @abstractmethod
     async def reserve_model_usd(self, user_id: str, month: str, cls: str, delta_usd: float) -> None:
