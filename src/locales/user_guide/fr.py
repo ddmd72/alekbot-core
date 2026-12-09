@@ -1,7 +1,7 @@
 """The user guide in French: the full text, never shortened (the model and its rules: `src/domain/user_guide.py`)."""
 from src.domain.user_guide import (
     Bullets, CaseDiagram, Command, CommandList, GuideChrome, GuideGroup, GuideLink, GuideSection, GuideSubsection,
-    Paragraph, PlaceCard, PlaceCards, QuickAnswer, SignalCard, SignalCards, Steps, Table, UserGuide,
+    ModeCell, ModeGrid, Paragraph, PlaceCard, PlaceCards, QuickAnswer, SignalCard, SignalCards, Steps, Table, UserGuide,
 )
 
 _WHY = GuideSection(id="why", emoji="🧭", title="Pourquoi cette page", summary=(
@@ -476,13 +476,13 @@ _CHATS = GuideSection(id="chats", emoji="💬", title="Les chats : comment fonct
     _CHATS_CALLS,
 ))
 
-_PROJECTS_RULE = GuideSubsection(id="rule", title="La règle principale", blocks=(
+_PROJECTS_RULE = (
     Paragraph(
         "**Il n'y a qu'une façon de changer quelque chose dans un projet : le dire avec des mots dans le canal du "
         "projet.** Le bot envoie une proposition avec un bouton. Tant que tu n'appuies pas dessus, rien ne change. "
         "Les commandes `$project` elles-mêmes ne servent qu'à peu de choses : créer, lier, délier, regarder, et aussi "
         "ajouter un module, enregistrer un brouillon et fixer le mode."),
-))
+)
 
 _PROJECTS_WHY = GuideSubsection(id="why", title="À quoi sert un projet", blocks=(
     Paragraph(
@@ -502,6 +502,7 @@ _PROJECTS_WHY = GuideSubsection(id="why", title="À quoi sert un projet", blocks
         "propose des étapes concrètes ;",
         "**rien n'entre dans la mémoire commune sur toi.** Tout ce qui est dit dans le canal reste dans le projet.",
     )),
+), more=(
     Paragraph(
         "Quand un projet n'est pas utile : une question ponctuelle, une petite tâche d'un soir, une discussion en "
         "passant. Un chat ordinaire suffit pour ça."),
@@ -552,6 +553,7 @@ _PROJECTS_STORAGE = GuideSubsection(id="storage", title="Où les choses sont gar
         "Tout cela se trouve dans les fichiers de travail du bot, dans le dossier `projects/NAME/`. Le bot peut "
         "ouvrir ces fichiers depuis n'importe quel autre chat aussi, si tu le demandes : « ouvre le projet "
         "garden-shed, où en est la prochaine étape ? »."),
+), more=(
     Paragraph(
         "Pour ajouter quelque chose à un projet depuis un autre chat, transmets-le plutôt : le projet s'en occupe "
         "dans son propre canal (voir Transmettre quelque chose à un projet depuis un autre chat)."),
@@ -597,6 +599,25 @@ _PROJECTS_MODES = GuideSubsection(id="modes", title="Les modes : comment le trav
         "travail comme le mode le demande. Dans un mode, il planifie des jalons et des dates et suit les étapes ; dans "
         "un autre, il t'aide d'abord à savoir ce que tu veux et ne planifie pas encore de dates. Un mode que le "
         "travail a dépassé le mène donc dans la mauvaise direction."),
+    ModeGrid(
+        title="Les quatre modes d'un objectif",
+        rows=("Le résultat est clair", "Le résultat n'est pas encore clair"),
+        columns=("Le chemin est clair", "Le chemin n'est pas encore clair"),
+        cells=(
+            ModeCell(mode="goal-dispatcher", title="Dates et étapes",
+                     text="Le bot planifie des jalons et des dates et suit les étapes."),
+            ModeCell(mode="goal-engineer", title="Trouver le chemin",
+                     text="Le résultat peut être vérifié ; le chemin pour y arriver n'est pas encore trouvé."),
+            ModeCell(mode="goal-shaping", title="Savoir ce que tu veux",
+                     text="Le bot ne planifie pas encore de dates : il expose les options."),
+            ModeCell(mode="goal-mapping", title="Explorer les deux",
+                     text="Ni le résultat ni le chemin pour y arriver ne sont encore clairs."),
+        ),
+        note=(
+            "Un domaine a deux modes à lui : `area-standard`, quand tu tiens un standard avec des contrôles "
+            "réguliers, et `area-topic`, quand tu suis un sujet sans standard à tenir."),
+    ),
+), more=(
     Table(
         headers=("Mode", "Quand il convient"),
         rows=(
@@ -647,6 +668,7 @@ _PROJECTS_MODULES = GuideSubsection(id="modules", title="Les modules : ce qu'on 
              "Le travail a de la matière à apprendre par cœur, ou les mêmes erreurs se répètent"),
         ),
     ),
+), more=(
     Paragraph(
         "Chaque nouveau projet a déjà un catalogue des documents : ce que c'est, où ça se trouve, à quoi ça sert. "
         "Comme ça, tu n'auras pas à apporter deux fois le même fichier."),
@@ -662,6 +684,7 @@ _PROJECTS_SUBPROJECTS = GuideSubsection(id="subprojects", title="Les sous-projet
         "garden-shed : une cuve à eau de pluie à côté de l'abri, jusqu'à 300 L et amovible. Un tel morceau est un "
         "sous-projet : une partie du projet avec son propre type, son mode, son brief et son état. Toutes les parties "
         "sont menées dans le canal du projet lui-même, dans la même conversation."),
+), more=(
     Bullets((
         "**Le bot propose, ton appui décide.** Quand un travail d'un autre genre arrive, le bot le fait, dit que "
         "c'est une tâche d'un autre genre et propose un sous-projet avec un bouton « Ouvrir le sous-projet ». Tu "
@@ -718,6 +741,7 @@ _PROJECTS_BY_COMMAND = GuideSubsection(id="by-command", title="Par commande (si 
         "`$project community-garden area-standard catalogue:kind=people,fields=role,contact` : un tel domaine avec "
         "tout de suite un catalogue de personnes.",
     )),
+), more=(
     Paragraph(
         "Le mot après le nom est le mode, et le mode nomme le type : `goal-…` ou `area-…` (voir Les modes). Un simple "
         "`goal` ou `area` ne suffit pas : le bot répond avec la liste des modes."),
@@ -735,6 +759,7 @@ _PROJECTS_BY_COMMAND = GuideSubsection(id="by-command", title="Par commande (si 
 
 _PROJECTS_LEAD = GuideSubsection(id="lead", title="Ce que fait le bot comme meneur du projet", blocks=(
     Paragraph("Tu arrives avec une intention, pas avec un plan. Le plan, c'est l'affaire du bot."),
+), more=(
     Paragraph(
         "**La première conversation.** Le bot proposera lui-même comment organiser le travail et ne demandera que "
         "ce que toi seul sais. D'habitude, dans cet ordre :"),
@@ -808,6 +833,7 @@ _PROJECTS_FROM_OTHER_CHATS = GuideSubsection(id="from-other-chats", title="Trans
         "Avec ton message suivant dans le canal du projet, le bot dit brièvement ce qui est arrivé et s'en occupe. "
         "S'il y en a beaucoup, il en prend quelques-uns à la fois, et les autres viennent avec ton message suivant.",
     )),
+), more=(
     Paragraph("Ce qu'il est important de savoir :"),
     Bullets((
         "cela marche depuis le chat principal (Telegram aussi, si c'est ton chat principal), depuis un appel, et "
@@ -842,6 +868,7 @@ _PROJECTS_BRIEF = GuideSubsection(id="brief", title="Le brief et les règles : l
         "Lis le fichier. Le bot le suivra mot pour mot.",
         "Appuie sur « Enregistrer » ou colle la commande. Le nouveau texte s'applique dès ton message suivant.",
     )),
+), more=(
     Paragraph("Ce qu'il est important de savoir :"),
     Bullets((
         "un brouillon vit une semaine ;",
@@ -858,6 +885,7 @@ _PROJECTS_MODEL = GuideSubsection(id="model", title="Le modèle et ce qu'il coû
         "proposition avec son prix. Quand il est créé par commande, il prend le réglage qu'a ton bot principal à ce "
         "moment-là. Contrairement à un chat ordinaire, un projet ne saute pas d'un modèle à l'autre selon la "
         "difficulté de la question. C'est pourquoi les réponses sont prévisibles, et le prix dépend de ton choix."),
+), more=(
     Paragraph(
         "Pour changer de modèle, dis dans le canal « propose un modèle plus fort » ou « passons à moins cher ». La "
         "proposition contiendra :"),
@@ -936,6 +964,7 @@ _PROJECTS_COMMANDS = GuideSubsection(id="commands", title="Toutes les commandes"
             ("`$help`", "N'importe où", "Toutes les commandes du bot sous forme de fichier"),
         ),
     ),
+), more=(
     Paragraph(
         "Ce qui ne se fait **pas** par commande, seulement avec des mots : retirer un module, changer le modèle, le "
         "brief ou les règles, renommer, fermer ou rouvrir un projet. À `$project model`, `$project brief` ou "
@@ -963,6 +992,7 @@ _PROJECTS_FINISH = GuideSubsection(id="finish", title="Comment terminer", blocks
             ("Tu ne tiens plus un domaine", "« ferme ce domaine »", "Dans l'archive comme « closed »"),
         ),
     ),
+), more=(
     Paragraph("Ce qui se passe à la fermeture :"),
     Bullets((
         "le canal devient un chat ordinaire ;",
@@ -996,52 +1026,58 @@ _PROJECTS_PHRASES = GuideSubsection(id="phrases", title="Quoi dire au bot", bloc
         cards=(
             SignalCard(signal="On parle de quelque chose depuis une semaine, et le bot perd le fil",
                        suggestion="« Faisons-en un projet » (dans un nouveau canal privé)",
-                       phrase="Faisons-en un projet"),
+                       phrase="Faisons-en un projet", to="projects/by-talking"),
             SignalCard(signal="Le travail finira quand il y aura un résultat",
                        suggestion="« C'est un objectif : l'abri doit tenir debout et fermer à clé d'ici juin »",
-                       phrase="C'est un objectif : l'abri doit tenir debout et fermer à clé d'ici juin"),
+                       phrase="C'est un objectif : l'abri doit tenir debout et fermer à clé d'ici juin",
+                       to="projects/types"),
             SignalCard(signal="Le travail ne finit pas, il faut l'entretenir",
                        suggestion="« C'est un domaine : je veux que le jardin soit en ordre toute la saison »",
-                       phrase="C'est un domaine : je veux que le jardin soit en ordre toute la saison"),
+                       phrase="C'est un domaine : je veux que le jardin soit en ordre toute la saison",
+                       to="projects/types"),
             SignalCard(signal="Le bot planifie des dates, mais je ne sais pas encore ce que je veux exactement",
-                       suggestion="« Passons ça en shaping »", phrase="Passons ça en shaping"),
+                       suggestion="« Passons ça en shaping »", phrase="Passons ça en shaping", to="projects/modes"),
             SignalCard(signal="Une tâche d'un autre genre est apparue dans le projet",
-                       suggestion="« Fais-en un sous-projet »", phrase="Fais-en un sous-projet"),
+                       suggestion="« Fais-en un sous-projet »", phrase="Fais-en un sous-projet",
+                       to="projects/subprojects"),
             SignalCard(signal="Les mêmes personnes, lieux ou documents reviennent encore et encore",
                        suggestion="« Crée un catalogue de personnes : rôle et contact »",
-                       phrase="Crée un catalogue de personnes : rôle et contact"),
+                       phrase="Crée un catalogue de personnes : rôle et contact", to="projects/modules"),
             SignalCard(signal="Il y a quelque chose à apprendre par cœur, ou les mêmes erreurs se répètent",
-                       suggestion="« Active le module d'apprentissage »", phrase="Active le module d'apprentissage"),
+                       suggestion="« Active le module d'apprentissage »", phrase="Active le module d'apprentissage",
+                       to="projects/modules"),
             SignalCard(signal="Le bot redemande ce qui a déjà été décidé",
-                       suggestion="« Note ça dans le brief »", phrase="Note ça dans le brief"),
+                       suggestion="« Note ça dans le brief »", phrase="Note ça dans le brief", to="projects/brief"),
             SignalCard(signal="Je veux que dans ce projet le bot fasse toujours à ma façon",
-                       suggestion="« Ajoute une règle : … »", phrase="Ajoute une règle : …"),
+                       suggestion="« Ajoute une règle : … »", phrase="Ajoute une règle : …", to="projects/brief"),
             SignalCard(signal="Les réponses sont trop faibles pour cette tâche",
                        suggestion="« Propose un modèle plus fort et dis-moi ce qu'il coûte »",
-                       phrase="Propose un modèle plus fort et dis-moi ce qu'il coûte"),
+                       phrase="Propose un modèle plus fort et dis-moi ce qu'il coûte", to="projects/model"),
             SignalCard(signal="Le projet coûte trop cher",
-                       suggestion="« Propose un modèle moins cher », ou `$new` après un gros morceau de travail"),
+                       suggestion="« Propose un modèle moins cher », ou `$new` après un gros morceau de travail",
+                       to="projects/model"),
             SignalCard(signal="La conversation est devenue très longue, ou on commence un nouveau sujet dans le projet",
-                       suggestion="`$new`"),
+                       suggestion="`$new`", to="projects/storage"),
             SignalCard(signal="Je reviens après une pause",
                        suggestion="« Où on s'est arrêtés et qu'est-ce qui vient ensuite ? »",
-                       phrase="Où on s'est arrêtés et qu'est-ce qui vient ensuite ?"),
+                       phrase="Où on s'est arrêtés et qu'est-ce qui vient ensuite ?", to="projects/recipe-return"),
             SignalCard(signal="Je veux savoir ce que le bot compte faire de lui-même",
                        suggestion="« Qu'est-ce que tu as prévu pour le projet ? »",
-                       phrase="Qu'est-ce que tu as prévu pour le projet ?"),
+                       phrase="Qu'est-ce que tu as prévu pour le projet ?", to="projects/lead"),
             SignalCard(signal="J'ai apporté un document ou un lien pour le travail",
                        suggestion="« Garde ça dans les documents du projet »",
-                       phrase="Garde ça dans les documents du projet"),
+                       phrase="Garde ça dans les documents du projet", to="projects/storage"),
             SignalCard(signal="Je suis dans le chat principal et je pense à quelque chose pour un projet",
                        suggestion="« Transmets au projet garden-shed : … »",
-                       phrase="Transmets au projet garden-shed : …"),
+                       phrase="Transmets au projet garden-shed : …", to="projects/from-other-chats"),
             SignalCard(signal="J'ai besoin de faire le point régulièrement",
                        suggestion="« Chaque dimanche à 10 h, fais avec moi la revue du projet »",
-                       phrase="Chaque dimanche à 10 h, fais avec moi la revue du projet"),
+                       phrase="Chaque dimanche à 10 h, fais avec moi la revue du projet", to="projects/lead"),
             SignalCard(signal="Je ne me souviens plus de mes projets",
-                       suggestion="`$project list` dans le chat principal"),
+                       suggestion="`$project list` dans le chat principal", to="projects/status"),
             SignalCard(signal="Le travail est fait ou abandonné",
-                       suggestion="« Ferme le projet, l'objectif est atteint » / « …, j'abandonne »"),
+                       suggestion="« Ferme le projet, l'objectif est atteint » / « …, j'abandonne »",
+                       to="projects/finish"),
         ),
     ),
 ))
@@ -1108,32 +1144,49 @@ _PROJECTS_RECIPE_CLOSE = GuideSubsection(id="recipe-close", title="Fermer et rou
 _PROJECTS = GuideSection(id="projects", emoji="📌", title="Les projets : comment mener un long travail avec le bot", summary=(
     "Un projet, c'est un canal Slack privé pour un long travail. Là, rien n'est coupé : le bot voit toute la "
     "conversation, en fait lui-même la synthèse dans les fichiers du projet et mène le travail. Pour changer "
-    "quoi que ce soit, dis-le avec des mots dans le canal et appuie sur le bouton que le bot envoie."), blocks=(), parts=(
-    _PROJECTS_RULE,
-    _PROJECTS_WHY,
-    _PROJECTS_STORAGE,
-    _PROJECTS_TYPES,
-    _PROJECTS_MODES,
-    _PROJECTS_MODULES,
-    _PROJECTS_SUBPROJECTS,
-    _PROJECTS_BEFORE,
-    GuideGroup(title="Comment commencer un projet", subsections=(
-        _PROJECTS_BY_TALKING, _PROJECTS_BY_COMMAND,
-    )),
-    _PROJECTS_LEAD,
-    _PROJECTS_FROM_OTHER_CHATS,
-    _PROJECTS_BRIEF,
-    _PROJECTS_MODEL,
-    _PROJECTS_STATUS,
-    _PROJECTS_COMMANDS,
-    _PROJECTS_FINISH,
-    _PROJECTS_PEOPLE,
-    _PROJECTS_PHRASES,
-    GuideGroup(title="Recettes", subsections=(
+    "quoi que ce soit, dis-le avec des mots dans le canal et appuie sur le bouton que le bot envoie."),
+    blocks=_PROJECTS_RULE, parts=(
+    GuideGroup(id="start", title="Commencer",
+               summary="Choisis une fois le chat principal, puis crée un projet en parlant ou par commande.",
+               subsections=(
+        _PROJECTS_BEFORE,
+        _PROJECTS_BY_TALKING,
+        _PROJECTS_BY_COMMAND,
         _PROJECTS_RECIPE_SHED,
-        _PROJECTS_RECIPE_RETURN,
         _PROJECTS_RECIPE_GARDEN,
+    )),
+    GuideGroup(id="say", title="Quoi dire au bot",
+               summary=(
+                   "Le travail de tous les jours dans le canal : les phrases à dire, le brief, le modèle et ce que "
+                   "fait le bot comme meneur."),
+               subsections=(
+        _PROJECTS_PHRASES,
+        _PROJECTS_LEAD,
+        _PROJECTS_FROM_OTHER_CHATS,
+        _PROJECTS_BRIEF,
+        _PROJECTS_MODEL,
+        _PROJECTS_STATUS,
+        _PROJECTS_PEOPLE,
+        _PROJECTS_RECIPE_RETURN,
         _PROJECTS_RECIPE_MODEL,
+    )),
+    GuideGroup(id="how", title="Comment ça marche",
+               summary=(
+                   "À quoi sert un projet, où les choses sont gardées, les types, les modes, les modules et les "
+                   "sous-projets."),
+               subsections=(
+        _PROJECTS_WHY,
+        _PROJECTS_STORAGE,
+        _PROJECTS_TYPES,
+        _PROJECTS_MODES,
+        _PROJECTS_MODULES,
+        _PROJECTS_SUBPROJECTS,
+    )),
+    GuideGroup(id="reference", title="Référence",
+               summary="Toutes les commandes, comment terminer un projet et comment le rouvrir.",
+               subsections=(
+        _PROJECTS_COMMANDS,
+        _PROJECTS_FINISH,
         _PROJECTS_RECIPE_CLOSE,
     )),
 ))
@@ -1481,6 +1534,8 @@ GUIDE = UserGuide(
         ask_bot="Demande au bot : il connaît ce guide et comprend une question par son sens, pas par ses mots.",
         copy_question="Copier la question pour le bot",
         try_shorter="Ou essaie un mot plus court.",
+        more="En savoir plus",
+        less="Réduire",
     ),
     start=(
         GuideLink(to="why", title="Ce qu'est ce bot",

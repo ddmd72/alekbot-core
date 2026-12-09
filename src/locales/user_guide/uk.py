@@ -1,7 +1,7 @@
 """The user guide in Ukrainian: the full text, never shortened (the model and its rules: `src/domain/user_guide.py`)."""
 from src.domain.user_guide import (
     Bullets, CaseDiagram, Command, CommandList, GuideChrome, GuideGroup, GuideLink, GuideSection, GuideSubsection,
-    Paragraph, PlaceCard, PlaceCards, QuickAnswer, SignalCard, SignalCards, Steps, Table, UserGuide,
+    ModeCell, ModeGrid, Paragraph, PlaceCard, PlaceCards, QuickAnswer, SignalCard, SignalCards, Steps, Table, UserGuide,
 )
 
 _WHY = GuideSection(id="why", emoji="🧭", title="Навіщо ця сторінка", summary=(
@@ -435,13 +435,13 @@ _CHATS = GuideSection(id="chats", emoji="💬", title="Чати: як працю
     _CHATS_CALLS,
 ))
 
-_PROJECTS_RULE = GuideSubsection(id="rule", title="Головне правило", blocks=(
+_PROJECTS_RULE = (
     Paragraph(
         "**Змінити щось у проєкті можна одним способом: сказати про це словами в каналі проєкту.** Бот надішле "
         "пропозицію з кнопкою. Поки ти її не натиснув, нічого не змінюється. Самі команди `$project` потрібні лише "
         "для небагатьох речей: створити, прив'язати, відв'язати, подивитися, а ще додати модуль, зберегти чернетку "
         "й задати режим."),
-))
+)
 
 _PROJECTS_WHY = GuideSubsection(id="why", title="Навіщо потрібен проєкт", blocks=(
     Paragraph(
@@ -459,6 +459,7 @@ _PROJECTS_WHY = GuideSubsection(id="why", title="Навіщо потрібен �
         "**бот веде роботу**, а не лише відповідає: сам знає, що далі, і пропонує конкретні кроки;",
         "**у спільну пам'ять про тебе нічого не потрапляє.** Усе, що сказано в каналі, лишається в проєкті.",
     )),
+), more=(
     Paragraph(
         "Коли проєкт не потрібен: разове питання, коротке завдання на один вечір, балачки. Для цього вистачає "
         "звичайного чату."),
@@ -504,6 +505,7 @@ _PROJECTS_STORAGE = GuideSubsection(id="storage", title="Де що зберіг�
     Paragraph(
         "Усе це лежить у робочих файлах бота, у теці `projects/NAME/`. Бот може відкрити ці файли й з будь-якого "
         "іншого чату, якщо попросиш: «відкрий проєкт garden-shed, що там із наступним кроком?»."),
+), more=(
     Paragraph(
         "Щоб додати щось у проєкт з іншого чату, краще передай це: проєкт візьме його до роботи у своєму каналі (див. "
         "Передати щось у проєкт з іншого чату)."),
@@ -546,6 +548,25 @@ _PROJECTS_MODES = GuideSubsection(id="modes", title="Режими: як зара
         "У цілі чи сфери є ще режим: як її робота ведеться саме зараз. Бот веде роботу так, як велить режим. В одному "
         "режимі він планує етапи й дати і стежить за кроками; в іншому спершу допомагає тобі зрозуміти, чого ти "
         "хочеш, і дат поки не планує. Тому режим, з якого робота виросла, веде її не туди."),
+    ModeGrid(
+        title="Чотири режими цілі",
+        rows=("Результат зрозумілий", "Результат ще не зрозумілий"),
+        columns=("Шлях зрозумілий", "Шлях ще не зрозумілий"),
+        cells=(
+            ModeCell(mode="goal-dispatcher", title="Дати й кроки",
+                     text="Бот планує етапи й дати і стежить за кроками."),
+            ModeCell(mode="goal-engineer", title="Пошук шляху",
+                     text="Результат можна перевірити, а шлях до нього ще не знайдено."),
+            ModeCell(mode="goal-shaping", title="Зрозуміти, чого хочеш",
+                     text="Бот поки не планує дат, а розкладає варіанти."),
+            ModeCell(mode="goal-mapping", title="Розвідати обидва",
+                     text="Поки не зрозуміло ні результат, ні шлях до нього."),
+        ),
+        note=(
+            "У сфери два власні режими: `area-standard`, коли ти тримаєш стандарт із регулярними перевірками, і "
+            "`area-topic`, коли ти стежиш за темою без стандарту."),
+    ),
+), more=(
     Table(
         headers=("Режим", "Коли підходить"),
         rows=(
@@ -595,6 +616,7 @@ _PROJECTS_MODULES = GuideSubsection(id="modules", title="Модулі: що мо
              "У роботі є матеріал напам'ять або ті самі помилки повторюються"),
         ),
     ),
+), more=(
     Paragraph(
         "У кожного нового проєкту вже є каталог матеріалів: що це, де лежить, навіщо потрібне. Так тобі не "
         "доведеться приносити той самий файл двічі."),
@@ -609,6 +631,7 @@ _PROJECTS_SUBPROJECTS = GuideSubsection(id="subprojects", title="Підпроє�
         "проєкту, але вести її треба інакше. Наприклад, усередині цілі garden-shed: бак для дощової води біля "
         "сараю, до 300 л і знімний. Такий шматок — це підпроєкт: частина проєкту з власним типом, режимом, брифом і "
         "станом. Усі частини ведуться у власному каналі проєкту, в тій самій розмові."),
+), more=(
     Bullets((
         "**Бот пропонує, вирішує твоє натискання.** Коли приходить робота іншого роду, бот робить її, каже, що це "
         "завдання іншого роду, і пропонує підпроєкт із кнопкою «Відкрити підпроєкт». Можна й попросити самому: "
@@ -662,6 +685,7 @@ _PROJECTS_BY_COMMAND = GuideSubsection(id="by-command", title="Командою 
         "`$project community-garden area-standard catalogue:kind=people,fields=role,contact`: така сфера одразу з "
         "каталогом людей.",
     )),
+), more=(
     Paragraph(
         "Слово після імені — це режим, а режим називає тип: `goal-…` або `area-…` (див. Режими). Самого `goal` чи "
         "`area` замало: бот відповість списком режимів."),
@@ -678,6 +702,7 @@ _PROJECTS_BY_COMMAND = GuideSubsection(id="by-command", title="Командою 
 
 _PROJECTS_LEAD = GuideSubsection(id="lead", title="Що робить бот як ведучий проєкту", blocks=(
     Paragraph("Ти приходиш із наміром, а не з планом. План — справа бота."),
+), more=(
     Paragraph(
         "**Перша розмова.** Бот сам запропонує, як влаштувати роботу, і спитає лише те, що знаєш тільки ти. "
         "Зазвичай по черзі:"),
@@ -744,6 +769,7 @@ _PROJECTS_FROM_OTHER_CHATS = GuideSubsection(id="from-other-chats", title="Пе�
         "З твоїм наступним повідомленням у каналі проєкту бот коротко скаже, що прийшло, і візьметься за це. Якщо "
         "назбиралося багато, він бере кілька за раз, а решта прийде з наступним повідомленням.",
     )),
+), more=(
     Paragraph("Що важливо знати:"),
     Bullets((
         "це працює з головного чату (і з Telegram, якщо він твій головний чат), із дзвінка і з каналу іншого "
@@ -775,6 +801,7 @@ _PROJECTS_BRIEF = GuideSubsection(id="brief", title="Бриф і правила:
         "Прочитай файл. Бот дотримуватиметься його слово в слово.",
         "Натисни «Зберегти» або встав команду. Новий текст діє з твого наступного повідомлення.",
     )),
+), more=(
     Paragraph("Що важливо знати:"),
     Bullets((
         "чернетка живе тиждень;",
@@ -790,6 +817,7 @@ _PROJECTS_MODEL = GuideSubsection(id="model", title="Модель і скіль�
         "ціною. Коли командою, береться налаштування, яке в цей момент стоїть у твого основного бота. На відміну від "
         "звичайного чату, проєкт не стрибає між моделями залежно від складності питання. Тому відповіді передбачувані, "
         "а ціна залежить від твого вибору."),
+), more=(
     Paragraph(
         "Щоб змінити модель, скажи в каналі «запропонуй модель сильнішу» або «давай дешевшу». У пропозиції буде:"),
     Bullets((
@@ -862,6 +890,7 @@ _PROJECTS_COMMANDS = GuideSubsection(id="commands", title="Усі команди
             ("`$help`", "Будь-де", "Усі команди бота файлом"),
         ),
     ),
+), more=(
     Paragraph(
         "Командою **не** робиться, лише словами: прибрати модуль, змінити модель, бриф чи правила, перейменувати, "
         "закрити або відкрити знову проєкт. На `$project model`, `$project brief` чи `$project rules` бот відповість, "
@@ -889,6 +918,7 @@ _PROJECTS_FINISH = GuideSubsection(id="finish", title="Як закінчити",
             ("Сферу більше не ведеш", "«закрий цю сферу»", "В архів як «closed»"),
         ),
     ),
+), more=(
     Paragraph("Що відбувається під час закриття:"),
     Bullets((
         "канал стає звичайним чатом;",
@@ -922,51 +952,55 @@ _PROJECTS_PHRASES = GuideSubsection(id="phrases", title="Що сказати б�
         cards=(
             SignalCard(signal="Говоримо про щось уже тиждень, і бот губить нитку",
                        suggestion="«Давай зробимо з цього проєкт» (у новому приватному каналі)",
-                       phrase="Давай зробимо з цього проєкт"),
+                       phrase="Давай зробимо з цього проєкт", to="projects/by-talking"),
             SignalCard(signal="Робота закінчиться, коли буде результат",
                        suggestion="«Це ціль: сарай має стояти й замикатися до червня»",
-                       phrase="Це ціль: сарай має стояти й замикатися до червня"),
+                       phrase="Це ціль: сарай має стояти й замикатися до червня", to="projects/types"),
             SignalCard(signal="Робота не закінчується, її треба підтримувати",
                        suggestion="«Це сфера: хочу, щоб город був у порядку весь сезон»",
-                       phrase="Це сфера: хочу, щоб город був у порядку весь сезон"),
+                       phrase="Це сфера: хочу, щоб город був у порядку весь сезон", to="projects/types"),
             SignalCard(signal="Бот планує дати, а я ще не знаю, чого саме хочу",
-                       suggestion="«Давай переведемо це в shaping»", phrase="Давай переведемо це в shaping"),
+                       suggestion="«Давай переведемо це в shaping»", phrase="Давай переведемо це в shaping",
+                       to="projects/modes"),
             SignalCard(signal="Усередині проєкту з'явилося завдання іншого роду",
-                       suggestion="«Зроби це підпроєктом»", phrase="Зроби це підпроєктом"),
+                       suggestion="«Зроби це підпроєктом»", phrase="Зроби це підпроєктом", to="projects/subprojects"),
             SignalCard(signal="Ті самі люди, місця чи матеріали спливають знову і знову",
                        suggestion="«Заведи каталог людей: роль і контакт»",
-                       phrase="Заведи каталог людей: роль і контакт"),
+                       phrase="Заведи каталог людей: роль і контакт", to="projects/modules"),
             SignalCard(signal="Є що вивчити напам'ять, або повторюються ті самі помилки",
-                       suggestion="«Підключи модуль навчання»", phrase="Підключи модуль навчання"),
+                       suggestion="«Підключи модуль навчання»", phrase="Підключи модуль навчання",
+                       to="projects/modules"),
             SignalCard(signal="Бот знову питає те, що вже вирішили",
-                       suggestion="«Запиши це в бриф»", phrase="Запиши це в бриф"),
+                       suggestion="«Запиши це в бриф»", phrase="Запиши це в бриф", to="projects/brief"),
             SignalCard(signal="Хочу, щоб бот у цьому проєкті завжди робив по-моєму",
-                       suggestion="«Додай правило: …»", phrase="Додай правило: …"),
+                       suggestion="«Додай правило: …»", phrase="Додай правило: …", to="projects/brief"),
             SignalCard(signal="Відповіді заслабкі для цього завдання",
                        suggestion="«Запропонуй модель сильнішу і скажи, скільки це коштує»",
-                       phrase="Запропонуй модель сильнішу і скажи, скільки це коштує"),
+                       phrase="Запропонуй модель сильнішу і скажи, скільки це коштує", to="projects/model"),
             SignalCard(signal="Проєкт коштує задорого",
-                       suggestion="«Запропонуй модель дешевшу» або `$new` після великого шматка роботи"),
+                       suggestion="«Запропонуй модель дешевшу» або `$new` після великого шматка роботи",
+                       to="projects/model"),
             SignalCard(signal="Розмова стала дуже довгою, або починаємо нову тему всередині проєкту",
-                       suggestion="`$new`"),
+                       suggestion="`$new`", to="projects/storage"),
             SignalCard(signal="Повернувся після перерви",
-                       suggestion="«Де ми зупинилися і що далі?»", phrase="Де ми зупинилися і що далі?"),
+                       suggestion="«Де ми зупинилися і що далі?»", phrase="Де ми зупинилися і що далі?",
+                       to="projects/recipe-return"),
             SignalCard(signal="Хочу знати, що бот сам збирається зробити",
                        suggestion="«Що в тебе заплановано за проєктом?»",
-                       phrase="Що в тебе заплановано за проєктом?"),
+                       phrase="Що в тебе заплановано за проєктом?", to="projects/lead"),
             SignalCard(signal="Приніс документ чи посилання для роботи",
                        suggestion="«Збережи це в матеріали проєкту»",
-                       phrase="Збережи це в матеріали проєкту"),
+                       phrase="Збережи це в матеріали проєкту", to="projects/storage"),
             SignalCard(signal="Я в головному чаті й згадав щось для проєкту",
                        suggestion="«Передай у проєкт garden-shed: …»",
-                       phrase="Передай у проєкт garden-shed: …"),
+                       phrase="Передай у проєкт garden-shed: …", to="projects/from-other-chats"),
             SignalCard(signal="Треба регулярно звірятися",
                        suggestion="«Щонеділі о 10 проводь зі мною огляд проєкту»",
-                       phrase="Щонеділі о 10 проводь зі мною огляд проєкту"),
+                       phrase="Щонеділі о 10 проводь зі мною огляд проєкту", to="projects/lead"),
             SignalCard(signal="Не пам'ятаю, які в мене проєкти",
-                       suggestion="`$project list` у головному чаті"),
+                       suggestion="`$project list` у головному чаті", to="projects/status"),
             SignalCard(signal="Роботу зроблено або покинуто",
-                       suggestion="«Закрий проєкт, ціль досягнуто» / «…, кидаю»"),
+                       suggestion="«Закрий проєкт, ціль досягнуто» / «…, кидаю»", to="projects/finish"),
         ),
     ),
 ))
@@ -1026,32 +1060,44 @@ _PROJECTS_RECIPE_CLOSE = GuideSubsection(id="recipe-close", title="Закрит�
 _PROJECTS = GuideSection(id="projects", emoji="📌", title="Проєкти: як вести з ботом довгу роботу", summary=(
     "Проєкт — це приватний канал у Slack під одну довгу роботу. Там нічого не обрізається: бот бачить усю "
     "розмову, сам підбиває підсумки у файли проєкту й веде роботу. Щоб щось змінити, скажи про це словами в "
-    "каналі й натисни кнопку, яку надішле бот."), blocks=(), parts=(
-    _PROJECTS_RULE,
-    _PROJECTS_WHY,
-    _PROJECTS_STORAGE,
-    _PROJECTS_TYPES,
-    _PROJECTS_MODES,
-    _PROJECTS_MODULES,
-    _PROJECTS_SUBPROJECTS,
-    _PROJECTS_BEFORE,
-    GuideGroup(title="Як почати проєкт", subsections=(
-        _PROJECTS_BY_TALKING, _PROJECTS_BY_COMMAND,
-    )),
-    _PROJECTS_LEAD,
-    _PROJECTS_FROM_OTHER_CHATS,
-    _PROJECTS_BRIEF,
-    _PROJECTS_MODEL,
-    _PROJECTS_STATUS,
-    _PROJECTS_COMMANDS,
-    _PROJECTS_FINISH,
-    _PROJECTS_PEOPLE,
-    _PROJECTS_PHRASES,
-    GuideGroup(title="Рецепти", subsections=(
+    "каналі й натисни кнопку, яку надішле бот."), blocks=_PROJECTS_RULE, parts=(
+    GuideGroup(id="start", title="Початок",
+               summary="Один раз обери головний чат, а потім створи проєкт розмовою або командою.",
+               subsections=(
+        _PROJECTS_BEFORE,
+        _PROJECTS_BY_TALKING,
+        _PROJECTS_BY_COMMAND,
         _PROJECTS_RECIPE_SHED,
-        _PROJECTS_RECIPE_RETURN,
         _PROJECTS_RECIPE_GARDEN,
+    )),
+    GuideGroup(id="say", title="Що сказати боту",
+               summary="Щоденна робота в каналі: фрази для бота, бриф, модель і що бот робить як ведучий.",
+               subsections=(
+        _PROJECTS_PHRASES,
+        _PROJECTS_LEAD,
+        _PROJECTS_FROM_OTHER_CHATS,
+        _PROJECTS_BRIEF,
+        _PROJECTS_MODEL,
+        _PROJECTS_STATUS,
+        _PROJECTS_PEOPLE,
+        _PROJECTS_RECIPE_RETURN,
         _PROJECTS_RECIPE_MODEL,
+    )),
+    GuideGroup(id="how", title="Як це влаштовано",
+               summary="Навіщо проєкт, де що зберігається, типи, режими, модулі й підпроєкти.",
+               subsections=(
+        _PROJECTS_WHY,
+        _PROJECTS_STORAGE,
+        _PROJECTS_TYPES,
+        _PROJECTS_MODES,
+        _PROJECTS_MODULES,
+        _PROJECTS_SUBPROJECTS,
+    )),
+    GuideGroup(id="reference", title="Довідка",
+               summary="Усі команди, як закінчити проєкт і як відкрити його знову.",
+               subsections=(
+        _PROJECTS_COMMANDS,
+        _PROJECTS_FINISH,
         _PROJECTS_RECIPE_CLOSE,
     )),
 ))
@@ -1367,6 +1413,8 @@ GUIDE = UserGuide(
         ask_bot="Спитай бота: він знає цей посібник і розуміє питання за змістом, а не за словами.",
         copy_question="Скопіювати питання для бота",
         try_shorter="Або спробуй коротше слово.",
+        more="Детальніше",
+        less="Згорнути",
     ),
     start=(
         GuideLink(to="why", title="Що це за бот",

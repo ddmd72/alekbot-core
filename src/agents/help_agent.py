@@ -17,7 +17,7 @@ from typing import Optional
 from ..agents.base_agent import BaseAgent
 from ..domain.agent import AgentMessage, AgentResponse, AgentConfig, AgentIntent
 from ..domain.language import LanguageCode
-from ..domain.user_guide import render_markdown
+from ..domain.user_guide import GuideGroup, render_markdown
 from ..locales.user_guide import guide_for
 from ..utils.capabilities import CAPABILITIES_TEXT
 
@@ -56,8 +56,13 @@ def _addresses(page_url: str, lang: Optional[str]) -> str:
     lines = [f"- {guide.title}: {base}"]
     for section in guide.sections:
         lines.append(f"- {section.title}: {base}#{section.id}")
-        # One address per subsection (a group label has none), so an answer can link the exact place.
-        lines.extend(f"- {section.title} › {sub.title}: {base}#{section.id}/{sub.id}" for sub in section.subsections())
+        # One address per subsection, and per part (a group with an id) before its subsections, so an answer can link
+        # the exact place; an unlinked group label has none.
+        for part in section.parts:
+            subsections = part.subsections if isinstance(part, GuideGroup) else (part,)
+            if isinstance(part, GuideGroup) and part.id is not None:
+                lines.append(f"- {section.title} › {part.title}: {base}#{section.id}/{part.id}")
+            lines.extend(f"- {section.title} › {sub.title}: {base}#{section.id}/{sub.id}" for sub in subsections)
     return "\n".join(lines)
 
 

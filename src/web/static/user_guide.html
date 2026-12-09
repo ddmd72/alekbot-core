@@ -68,6 +68,8 @@
         border-radius: 6px;
         overflow-wrap: anywhere;
       }
+      /* A short code word (`goal-dispatcher`) never breaks, not even at its hyphen; a longer one wraps as before. */
+      .tok { white-space: nowrap; }
       mark { background: var(--mark); color: inherit; border-radius: 3px; padding: 0 1px; }
       :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
       .status { margin-top: var(--s4); font-size: 16px; color: var(--text-muted); }
@@ -101,6 +103,8 @@
       .tree .subs a.on { background: none; color: var(--accent); }
       .tree .subs .glabel { font-size: 12px; font-weight: 600; color: var(--text-muted); padding: var(--s2) var(--s2) 2px; }
       .tree .subs a.child { padding-left: 18px; }
+      .tree a.on + .subs.parts { display: flex; }
+      .tree .subs a.part.on { background: var(--tint-accent); color: var(--accent); font-weight: 600; }
       .results { display: flex; flex-direction: column; gap: var(--s1); }
       .rcount { font-size: 13px; color: var(--text-muted); padding: 0 6px var(--s1); }
       .res { display: block; padding: 10px; border-radius: var(--r1); color: var(--text-main); cursor: pointer; border: 0; background: none; text-align: left; width: 100%; }
@@ -115,7 +119,7 @@
 
       .main { min-width: 0; }
       .topbar {
-        position: sticky; top: 0; z-index: 5; display: flex; align-items: center; gap: 10px;
+        position: sticky; top: 0; z-index: 5; display: flex; flex-wrap: wrap; align-items: center; gap: 10px;
         padding: calc(10px + env(safe-area-inset-top)) max(5vw, 16px, env(safe-area-inset-right)) 10px max(5vw, 16px, env(safe-area-inset-left));
         background: color-mix(in srgb, var(--bg-app) 88%, transparent);
         backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px);
@@ -168,6 +172,46 @@
       .pn a:hover { border-color: var(--accent); }
       .pn .k { display: block; font-size: 12.5px; color: var(--text-muted); }
       .pn .next { text-align: right; grid-column: 2; }
+
+      /* a section made of parts: the landing's rule and tiles, the tabs, a part's subsections with their "More" */
+      .tabs { flex-basis: 100%; display: flex; gap: 6px; }
+      .tabs a { font-size: 14px; font-weight: 600; color: var(--text-secondary); background: var(--bg-panel-solid); border: 1px solid var(--border-light); border-radius: 999px; padding: 6px 14px; white-space: nowrap; }
+      .tabs a:hover { color: var(--text-main); border-color: var(--accent); }
+      .tabs a.on { background: var(--accent); border-color: var(--accent); color: #ffffff; }
+      .rulebox { background: var(--bg-panel-solid); border: 1px solid var(--border-light); border-left: 4px solid var(--accent); border-radius: 14px; padding: 14px var(--s4); margin: 0 0 18px; display: flex; flex-direction: column; gap: var(--s2); }
+      .rulebox.compact { padding: 10px 14px; }
+      .rulebox.compact p { font-size: 14.5px; color: var(--text-secondary); }
+      .eyebrow { display: inline-block; font-size: 14px; font-weight: 600; margin-top: var(--s2); }
+      .eyebrow + h1 { margin-top: 2px; }
+      .plead { font-size: 16px; color: var(--text-secondary); margin: -4px 0 var(--s4); }
+      .tiles { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--s3); counter-reset: tile; }
+      .tile { background: var(--bg-panel-solid); border: 1px solid var(--border-light); border-radius: var(--r3); padding: var(--s4); box-shadow: var(--shadow-md); color: var(--text-main); display: flex; flex-direction: column; gap: 6px; counter-increment: tile; transition: transform 0.15s; }
+      .tile:hover { transform: translateY(-2px); border-color: var(--accent); }
+      .tile .tt { display: flex; align-items: center; gap: 10px; font-weight: 700; font-size: 17px; }
+      .tile .tt::before { content: counter(tile); flex: none; width: 26px; height: 26px; border-radius: 50%; background: var(--accent); color: #ffffff; font-size: 13px; font-weight: 700; display: flex; align-items: center; justify-content: center; }
+      .tile .ts { font-size: 14.5px; color: var(--text-secondary); }
+      .tile .tl { font-size: 13px; color: var(--text-muted); margin-top: auto; padding-top: var(--s1); }
+      .subcards { display: flex; flex-direction: column; gap: var(--s3); }
+      .subcard { background: var(--bg-panel-solid); border: 1px solid var(--border-light); border-radius: 14px; padding: 18px 20px; display: flex; flex-direction: column; gap: var(--s3); scroll-margin-top: 112px; }
+      .subcard > h2 { margin: 0; font-size: 19px; }
+      details.more > summary { list-style: none; cursor: pointer; align-self: flex-start; display: inline-flex; gap: 6px; align-items: center; font-size: 14px; font-weight: 600; color: var(--accent); background: var(--tint-accent); border-radius: 999px; padding: 6px 14px; }
+      details.more > summary::-webkit-details-marker { display: none; }
+      details.more > summary::after { content: "›"; transform: rotate(90deg); transition: transform 0.15s; }
+      details.more[open] > summary::after { transform: rotate(-90deg); }
+      details.more .lbl-less, details.more[open] .lbl-more { display: none; }
+      details.more[open] .lbl-less { display: inline; }
+      .more-body { display: flex; flex-direction: column; gap: var(--s3); margin-top: var(--s3); }
+      .signal-more { align-self: flex-start; font-size: 13.5px; font-weight: 600; }
+
+      /* the modes of a goal: the result down, the way across */
+      .mg { display: grid; grid-template-columns: minmax(96px, 150px) minmax(0, 1fr) minmax(0, 1fr); gap: var(--s2); margin-top: var(--s2); }
+      .mg-col { font-size: 12.5px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.04em; color: var(--text-muted); text-align: center; padding: 2px 4px; align-self: end; }
+      .mg-row { font-size: 12.5px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.04em; color: var(--text-muted); align-self: center; text-align: right; padding-right: 4px; }
+      .mg-cell { background: var(--bg-inset); border-radius: var(--r2); padding: var(--s3) 14px; display: flex; flex-direction: column; gap: 6px; }
+      .mg-t { font-weight: 700; font-size: 15.5px; }
+      .mg-cell code { align-self: flex-start; font-size: 12.5px; background: var(--bg-panel-solid); }
+      .mg-cell p { font-size: 14.5px; color: var(--text-secondary); }
+      .mg-note { font-size: 14.5px; color: var(--text-secondary); margin-top: var(--s3); }
 
       /* the right column */
       .rail { position: sticky; top: 0; height: 100vh; overflow-y: auto; padding: calc(64px + env(safe-area-inset-top)) max(16px, env(safe-area-inset-right)) var(--s5) var(--s2); }
@@ -263,6 +307,25 @@
         .pn { grid-template-columns: 1fr; }
         .pn .next { grid-column: 1; }
         .panel { padding: var(--s4); }
+        .tiles { grid-template-columns: minmax(0, 1fr); }
+        .subcard { padding: var(--s4); scroll-margin-top: 150px; }
+      }
+      /* Phone: the tabs are a 2×2 grid, a table row is a card (its headers as small labels), the modes picture stacks. */
+      @media (max-width: 600px) {
+        .tabs { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+        .tabs a { text-align: center; padding: 6px 8px; overflow: hidden; text-overflow: ellipsis; }
+        .table-wrap { border: 0; border-radius: 0; overflow: visible; }
+        .table-wrap table, .table-wrap tbody, .table-wrap tr, .table-wrap td { display: block; width: 100%; min-width: 0; }
+        .table-wrap thead { display: none; }
+        .table-wrap tr { background: var(--bg-inset); border-radius: var(--r2); padding: var(--s3) 14px; display: flex; flex-direction: column; gap: var(--s2); }
+        .table-wrap tr + tr { margin-top: var(--s2); }
+        .table-wrap td, .table-wrap tr + tr td, .table-wrap td + td { border: 0; padding: 0; }
+        .table-wrap td:first-child { font-weight: 600; }
+        .table-wrap td + td::before { content: attr(data-label); display: block; font-size: 11.5px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.04em; color: var(--text-muted); }
+        .command-line { flex-wrap: wrap; }
+        .mg { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+        .mg-corner { display: none; }
+        .mg-row { grid-column: 1 / -1; text-align: left; padding: var(--s2) 0 0; }
       }
       @media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
     </style>
@@ -283,6 +346,7 @@
         <div class="topbar">
           <button class="burger" id="burger" type="button" aria-expanded="false">☰</button>
           <div class="crumbs" id="crumbs"></div>
+          <nav class="tabs" id="tabs" hidden></nav>
         </div>
         <main class="view" id="view"></main>
         <p class="status view" id="status" role="status" hidden></p>
@@ -324,12 +388,22 @@
             node.appendChild(b);
           } else if (part.startsWith("`")) {
             const c = document.createElement("code");
-            c.textContent = part.slice(1, -1);
+            appendWords(c, part.slice(1, -1));
             node.appendChild(c);
           } else {
             node.appendChild(document.createTextNode(part));
           }
         }
+      }
+      // Code text with each short word unbreakable (`.tok`): a line breaks at a space, never inside `goal-dispatcher`.
+      // A word longer than a phone line can hold stays breakable, so it cannot push the page sideways.
+      const TOK_MAX = 24;
+      function appendWords(node, text) {
+        String(text).split(/( +)/).forEach((piece) => {
+          if (!piece) return;
+          if (piece.trim() && piece.length <= TOK_MAX) node.appendChild(el("span", "tok", piece));
+          else node.appendChild(document.createTextNode(piece));
+        });
       }
       function rich(tag, className, text) {
         const node = el(tag, className);
@@ -393,9 +467,14 @@
         thead.appendChild(head);
         table.appendChild(thead);
         const tbody = el("tbody");
+        // Each cell keeps its column's header: on a phone the row is a card and the header its small label.
         for (const row of block.rows) {
           const tr = el("tr");
-          for (const cell of row) tr.appendChild(rich("td", "", cell));
+          row.forEach((cell, i) => {
+            const td = rich("td", "", cell);
+            td.dataset.label = block.headers[i] || "";
+            tr.appendChild(td);
+          });
           tbody.appendChild(tr);
         }
         table.appendChild(tbody);
@@ -426,6 +505,12 @@
           body.appendChild(rich("p", "", `💬 ${card.suggestion}`));
           if (card.phrase) body.appendChild(copyButton(card.phrase));
           box.appendChild(body);
+          // The place that explains the card, when the card names one.
+          if (card.to) {
+            const more = el("a", "signal-more", `▸ ${chrome.more}`);
+            more.href = "#" + card.to;
+            box.appendChild(more);
+          }
           list.appendChild(box);
         }
         return list;
@@ -435,7 +520,9 @@
         for (const item of block.commands) {
           const row = el("div", "command");
           const line = el("div", "command-line");
-          line.appendChild(el("span", "command-chip", item.command));
+          const chip = el("span", "command-chip");
+          appendWords(chip, item.command);
+          line.appendChild(chip);
           line.appendChild(copyButton(item.command));
           row.appendChild(line);
           row.appendChild(rich("p", "", item.description));
@@ -571,6 +658,30 @@
         return wrap;
       }
 
+      // The modes of a goal as a 2×2: the column headers (the way), then per row its header (the result) and two cells.
+      function renderModeGrid(block) {
+        const wrap = el("div", "modegrid");
+        wrap.appendChild(el("div", "diagram-title", block.title));
+        const grid = el("div", "mg");
+        grid.appendChild(el("div", "mg-corner"));
+        for (const column of block.columns) grid.appendChild(el("div", "mg-col", column));
+        block.rows.forEach((row, r) => {
+          grid.appendChild(el("div", "mg-row", row));
+          for (const cell of block.cells.slice(r * 2, r * 2 + 2)) {
+            const box = el("div", "mg-cell");
+            box.appendChild(el("div", "mg-t", cell.title));
+            const code = el("code");
+            appendWords(code, cell.mode);
+            box.appendChild(code);
+            box.appendChild(rich("p", "", cell.text));
+            grid.appendChild(box);
+          }
+        });
+        wrap.appendChild(grid);
+        wrap.appendChild(rich("p", "mg-note", block.note));
+        return wrap;
+      }
+
       // Every block kind of the guide's model has its renderer; an unknown kind is skipped.
       const RENDERERS = {
         "paragraph": renderParagraph,
@@ -581,6 +692,7 @@
         "signal_cards": renderSignalCards,
         "command_list": renderCommandList,
         "case_diagram": renderCaseDiagram,
+        "mode_grid": renderModeGrid,
       };
       function renderBlocks(parent, blocks) {
         for (const block of blocks) {
@@ -600,9 +712,12 @@
           case "signal_cards": return b.cards.map((c) => c.signal + " " + c.suggestion).join(" \n ");
           case "command_list": return b.commands.map((c) => c.command + " " + c.description).join(" \n ");
           case "case_diagram": return [b.title, b.center_title, ...b.center_lines, b.skill_title, b.skill_note, b.chat_title, ...b.chat_lines, b.reminder_title, ...b.reminder_lines].join(" ");
+          case "mode_grid": return [b.title, ...b.rows, ...b.columns, ...b.cells.map((c) => [c.title, c.mode, c.text].join(" ")), b.note].join(" \n ");
           default: return "";
         }
       }
+      // A subsection's whole text: its blocks, then the ones folded under "More".
+      const subText = (sub) => plain((sub.blocks || []).concat(sub.more || []).map(blockText).join(" \n "));
       const norm = (text) => String(text).toLowerCase().replace(/ё/g, "е").replace(/[’ʼ`]/g, "'");
       // A word of five letters or more drops its last two, a four-letter word its last one: inflected forms still meet.
       function stems(query) {
@@ -640,6 +755,21 @@
       }
       // </search-core>
 
+      // <route-core> pure functions: where an address inside a section leads (the tests run this region under node).
+      // A section made only of groups is read as parts: `#<section>` is its landing, `#<section>/<part>` a part, and
+      // `#<section>/<subsection>` the part that holds the subsection; anything else there is the landing.
+      const isTabbed = (section) => section.parts.length > 0 && section.parts.every((p) => p.kind === "group");
+      function placeIn(section, id) {
+        if (id) {
+          for (const part of section.parts) {
+            if (part.id === id) return { part, sub: "" };
+            if ((part.subsections || []).some((s) => s.id === id)) return { part, sub: id };
+          }
+        }
+        return { part: null, sub: "" };
+      }
+      // </route-core>
+
       // ── The guide's structure: sections, subsections (with their group), the search index ──
       let GUIDE = null;
       let SECTIONS = {};
@@ -659,13 +789,22 @@
         INDEX = [];
         for (const section of GUIDE.sections) {
           const name = topic(section.title);
+          // A section made of parts: its landing (the intro) is a place of its own.
+          if (isTabbed(section) && section.blocks.length) {
+            INDEX.push({
+              to: section.id,
+              crumb: `${section.emoji} ${name}`,
+              title: name,
+              text: plain(section.blocks.map(blockText).join(" \n ") + " " + section.summary),
+            });
+          }
           if (section.parts.length) {
             for (const { sub, group } of subsOf(section)) {
               INDEX.push({
                 to: `${section.id}/${sub.id}`,
                 crumb: `${section.emoji} ${name}${group ? " › " + group : ""}`,
                 title: sub.title,
-                text: plain(sub.blocks.map(blockText).join(" \n ")),
+                text: subText(sub),
               });
             }
           } else {
@@ -779,17 +918,31 @@
           a.appendChild(el("span", "em", section.emoji));
           a.appendChild(el("span", "", topic(section.title)));
           tree.appendChild(a);
-          if (section.parts.length) {
+          if (isTabbed(section)) {
+            // A section made of parts lists its parts (shown whenever the section is open), not their subsections.
+            const box = el("div", "subs parts");
+            for (const part of section.parts) {
+              const link = el("a", "part" + (section.id === activeId && part.id === activeSub ? " on" : ""), part.title);
+              link.href = `#${section.id}/${part.id}`;
+              tree.appendChild(box).appendChild(link);
+            }
+          } else if (section.parts.length) {
             const box = el("div", "subs");
             appendOutline(box, section, activeSub, "glabel");
             tree.appendChild(box);
           }
         }
       }
-      function renderRail(section) {
+      // A part's rail lists only the part's subsections; a landing has the common commands, as home does.
+      function renderRail(section, part) {
         const rail = $("rail");
         rail.textContent = "";
-        if (section && section.parts.length) {
+        if (part) {
+          rail.appendChild(el("h4", "", chrome.on_this_page));
+          for (const sub of part.subsections) rail.appendChild(subLink(section.id, sub, "", ""));
+          return;
+        }
+        if (section && section.parts.length && !isTabbed(section)) {
           rail.appendChild(el("h4", "", chrome.on_this_page));
           appendOutline(rail, section, "", "gl");
           return;
@@ -858,6 +1011,7 @@
         }
         view.appendChild(list);
         $("crumbs").textContent = GUIDE.title;
+        setTabs(null);
         renderTree(null, "");
         renderRail(null);
       }
@@ -878,8 +1032,156 @@
         details.appendChild(summary);
         const body = el("div", "body");
         renderBlocks(body, sub.blocks);
+        appendMore(body, sub.more);
         details.appendChild(body);
         return details;
+      }
+      // A subsection's `more` blocks, folded under the "More" / "Less" toggle.
+      function appendMore(parent, blocks) {
+        if (!blocks || !blocks.length) return;
+        const more = el("details", "more");
+        const summary = el("summary");
+        summary.appendChild(el("span", "lbl-more", chrome.more));
+        summary.appendChild(el("span", "lbl-less", chrome.less));
+        more.appendChild(summary);
+        const body = el("div", "more-body");
+        renderBlocks(body, blocks);
+        more.appendChild(body);
+        parent.appendChild(more);
+      }
+      // Previous / next at the bottom of a page: `prev` and `next` are {href, label} or null.
+      function pager(prev, next) {
+        const nav = el("div", "pn");
+        if (prev) {
+          const a = el("a", "prev");
+          a.href = prev.href;
+          a.appendChild(el("span", "k", "← " + chrome.previous));
+          a.appendChild(document.createTextNode(prev.label));
+          nav.appendChild(a);
+        }
+        if (next) {
+          const a = el("a", "next");
+          a.href = next.href;
+          a.appendChild(el("span", "k", chrome.next + " →"));
+          a.appendChild(document.createTextNode(next.label));
+          nav.appendChild(a);
+        }
+        return nav;
+      }
+      const sectionLink = (s) => (s ? { href: "#" + s.id, label: `${s.emoji} ${topic(s.title)}` } : null);
+      const partLink = (section, part) => ({ href: `#${section.id}/${part.id}`, label: `${section.emoji} ${part.title}` });
+      function neighbours(section) {
+        const i = GUIDE.sections.indexOf(section);
+        return { prev: sectionLink(GUIDE.sections[i - 1]), next: sectionLink(GUIDE.sections[i + 1]) };
+      }
+      function shortBox(section) {
+        const short = el("div", "short");
+        short.appendChild(el("div", "lbl", chrome.in_short));
+        short.appendChild(rich("p", "", section.summary));
+        return short;
+      }
+      // The section's intro (its main rule), shown on the landing and at the top of every part.
+      function ruleBox(section, compact) {
+        const box = el("div", compact ? "rulebox compact" : "rulebox");
+        renderBlocks(box, section.blocks);
+        return box;
+      }
+      function setTabs(section, active) {
+        const tabs = $("tabs");
+        tabs.textContent = "";
+        tabs.hidden = !section;
+        if (!section) return;
+        tabs.setAttribute("aria-label", topic(section.title));
+        for (const part of section.parts) {
+          const a = el("a", part === active ? "on" : "", part.title);
+          a.href = `#${section.id}/${part.id}`;
+          if (part === active) a.setAttribute("aria-current", "page");
+          tabs.appendChild(a);
+        }
+      }
+      // The landing of a section made of parts: the summary box, the rule, a tile per part, the quick answers that land here.
+      function viewLanding(section) {
+        const view = $("view");
+        view.textContent = "";
+        $("crumbs").textContent = `${chrome.home} › ${topic(section.title)}`;
+        view.appendChild(el("h1", "", `${section.emoji} ${section.title}`));
+        view.appendChild(shortBox(section));
+        if (section.blocks.length) view.appendChild(ruleBox(section));
+        const tiles = el("div", "tiles");
+        for (const part of section.parts) {
+          const a = el("a", "tile");
+          a.href = `#${section.id}/${part.id}`;
+          a.appendChild(el("div", "tt", part.title));
+          a.appendChild(rich("div", "ts", part.summary || ""));
+          a.appendChild(el("div", "tl", part.subsections.map((s) => s.title).join(" · ")));
+          tiles.appendChild(a);
+        }
+        view.appendChild(tiles);
+        const answers = GUIDE.quick_answers.filter((qa) => qa.to.split("/")[0] === section.id);
+        if (answers.length) {
+          view.appendChild(el("h2", "", chrome.i_want));
+          const want = el("div", "want");
+          for (const qa of answers) {
+            const a = el("a", "qcard");
+            a.href = "#" + qa.to;
+            a.appendChild(el("div", "q", qa.question));
+            a.appendChild(rich("div", "a", qa.answer));
+            const place = placeIn(section, qa.to.split("/")[1]);
+            const sub = place.part && place.part.subsections.find((s) => s.id === place.sub);
+            a.appendChild(el("div", "go", sub ? `${sub.title} →` : targetLabel(qa.to)));
+            want.appendChild(a);
+          }
+          view.appendChild(want);
+        }
+        const { prev } = neighbours(section);
+        view.appendChild(pager(prev, section.parts.length ? partLink(section, section.parts[0]) : neighbours(section).next));
+        setTabs(null);
+        renderTree(section.id, "");
+        renderRail(null);
+        watch(section);
+      }
+      // One part of a section: the tabs, the rule, then each subsection open, its tail under "More".
+      function viewPart(section, part) {
+        const view = $("view");
+        view.textContent = "";
+        $("crumbs").textContent = `${chrome.home} › ${topic(section.title)} › ${part.title}`;
+        const up = el("a", "eyebrow", `${section.emoji} ${topic(section.title)}`);
+        up.href = "#" + section.id;
+        view.appendChild(up);
+        view.appendChild(el("h1", "", part.title));
+        if (part.summary) view.appendChild(rich("p", "plead", part.summary));
+        if (section.blocks.length) view.appendChild(ruleBox(section, true));
+        if (part.subsections.some((s) => s.more && s.more.length)) {
+          const tools = el("div", "tools");
+          const expand = el("button", "", chrome.expand_all);
+          const collapse = el("button", "", chrome.collapse_all);
+          expand.type = collapse.type = "button";
+          expand.addEventListener("click", () => view.querySelectorAll("details.more").forEach((d) => { d.open = true; }));
+          collapse.addEventListener("click", () => view.querySelectorAll("details.more").forEach((d) => { d.open = false; }));
+          tools.append(expand, collapse);
+          view.appendChild(tools);
+        }
+        const cards = el("div", "subcards");
+        for (const sub of part.subsections) {
+          const card = el("section", "subcard");
+          card.id = `sub-${sub.id}`;
+          card.dataset.id = sub.id;
+          card.appendChild(el("h2", "", sub.title));
+          renderBlocks(card, sub.blocks);
+          appendMore(card, sub.more);
+          cards.appendChild(card);
+        }
+        view.appendChild(cards);
+        const i = section.parts.indexOf(part);
+        const around = neighbours(section);
+        view.appendChild(pager(
+          i > 0 ? partLink(section, section.parts[i - 1]) : around.prev,
+          i < section.parts.length - 1 ? partLink(section, section.parts[i + 1]) : around.next,
+        ));
+        setTabs(section, part);
+        renderTree(section.id, part.id);
+        renderRail(section, part);
+        watch(section);
       }
       function viewSection(section, subId) {
         const view = $("view");
@@ -938,52 +1240,63 @@
           nav.appendChild(a);
         }
         view.appendChild(nav);
+        setTabs(null);
         renderTree(section.id, subId);
         renderRail(section);
         watch(section);
       }
-      // Scroll-spy: the outline highlights the row being read.
+      // Scroll-spy: the outline highlights the row (or a part's subsection) being read; a part's own link stays lit.
       function watch(section) {
         if (spy) spy.disconnect();
         spy = null;
-        const rows = [...$("view").querySelectorAll("details.row")];
+        const rows = [...$("view").querySelectorAll("details.row, .subcard")];
         if (!rows.length || typeof IntersectionObserver === "undefined") return;
         const visible = new Set();
         spy = new IntersectionObserver((entries) => {
           for (const e of entries) { if (e.isIntersecting) visible.add(e.target); else visible.delete(e.target); }
           const top = rows.find((r) => visible.has(r));
           if (!top) return;
-          document.querySelectorAll("#rail a, #tree .subs a").forEach((a) => {
+          document.querySelectorAll("#rail a, #tree .subs a:not(.part)").forEach((a) => {
             a.classList.toggle("on", a.dataset.id === top.dataset.id && a.getAttribute("href").startsWith("#" + section.id + "/"));
           });
-        }, { rootMargin: "-70px 0px -55% 0px" });
+        }, { rootMargin: `-${isTabbed(section) ? 130 : 70}px 0px -55% 0px` });
         rows.forEach((r) => spy.observe(r));
       }
 
-      // `#home` or empty, `#<section>`, `#<section>/<subsection>`; anything unknown is home.
+      // Opens every fold (a row, a "More") around a node, so the node shows.
+      function openAround(node) {
+        for (let d = node.closest("details"); d; d = d.parentElement ? d.parentElement.closest("details") : null) d.open = true;
+      }
+
+      // `#home` or empty, `#<section>`, `#<section>/<subsection>`, and in a section made of parts `#<section>/<part>`
+      // (a subsection opens its part, scrolled to it with its "More" unfolded); anything unknown is home.
       function route() {
         let hash = "";
         try { hash = decodeURIComponent(location.hash.slice(1)); } catch (err) { hash = ""; }
         const [sectionId, subId] = hash.split("/");
         const section = SECTIONS[sectionId];
         if (!section) { viewHome(); window.scrollTo(0, 0); pending = null; return; }
-        const known = subId && subsOf(section).some(({ sub }) => sub.id === subId) ? subId : "";
-        viewSection(section, known);
         const view = $("view");
         let target = null;
-        if (known) {
-          target = document.getElementById("sub-" + known);
-          if (target) target.open = true;
+        if (isTabbed(section)) {
+          const place = placeIn(section, subId);
+          if (place.part) viewPart(section, place.part); else viewLanding(section);
+          if (place.sub) {
+            target = document.getElementById("sub-" + place.sub);
+            if (target) target.querySelectorAll("details.more").forEach((d) => { d.open = true; });
+          }
+        } else {
+          const known = subId && subsOf(section).some(({ sub }) => sub.id === subId) ? subId : "";
+          viewSection(section, known);
+          if (known) {
+            target = document.getElementById("sub-" + known);
+            if (target) target.open = true;
+          }
         }
         if (pending) {
           markIn(target || view, pending);
-          if (!target) {
-            const m = view.querySelector("mark");
-            if (m) { const d = m.closest("details"); if (d) d.open = true; target = m; }
-          } else {
-            const m = target.querySelector("mark");
-            if (m) target = m;
-          }
+          const m = (target || view).querySelector("mark");
+          if (m) { openAround(m); target = m; }
           pending = null;
         }
         if (target) requestAnimationFrame(() => target.scrollIntoView({ block: target.tagName === "MARK" ? "center" : "start" }));

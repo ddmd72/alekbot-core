@@ -82,16 +82,58 @@ async def test_a_lang_without_a_page_adds_nothing():
     assert "?lang=" not in await _result_in("uk", page_url=None)
 
 
-async def test_every_subsection_has_its_own_address_after_its_section_and_no_group_has_one():
+def _expected_addresses(section) -> list[str]:
+    """After the section's line: per part (a group with an id) its own line, then one line per subsection."""
+    lines: list[str] = []
+    for part in section.parts:
+        if isinstance(part, GuideGroup) and part.id is not None:
+            lines.append(f"- {section.title} › {part.title}: {_PAGE}?lang=fr#{section.id}/{part.id}")
+        for sub in (part.subsections if isinstance(part, GuideGroup) else (part,)):
+            lines.append(f"- {section.title} › {sub.title}: {_PAGE}?lang=fr#{section.id}/{sub.id}")
+    return lines
+
+
+async def test_every_subsection_and_every_part_has_its_own_address_after_its_section():
     text = await _result_in("fr")
     guide = guide_for("en")
     lines = text.splitlines()
     for section in guide.sections:
         section_line = lines.index(f"- {section.title}: {_PAGE}?lang=fr#{section.id}")
-        expected = [f"- {section.title} › {sub.title}: {_PAGE}?lang=fr#{section.id}/{sub.id}"
-                    for sub in section.subsections()]
+        expected = _expected_addresses(section)
         assert lines[section_line + 1:section_line + 1 + len(expected)] == expected
+        for sub in section.subsections():
+            assert f"- {section.title} › {sub.title}: {_PAGE}?lang=fr#{section.id}/{sub.id}" in lines
     projects = next(s for s in guide.sections if s.id == "projects")
-    assert len(projects.subsections()) == 24
-    for group in (p for p in projects.parts if isinstance(p, GuideGroup)):
-        assert f"› {group.title}:" not in text
+    assert len(projects.subsections()) == 23 and len(projects.groups()) == 4
+
+
+async def test_an_unlinked_group_label_has_no_address(monkeypatch):
+    """A group without an id is a label only: its subsections follow the section's line directly."""
+    import dataclasses
+
+    import src.agents.help_agent as help_agent_module
+    guide = guide_for("en")
+    memory = next(s for s in guide.sections if s.id == "memory")
+    subs = memory.subsections()
+    labelled = dataclasses.replace(memory, parts=(GuideGroup(title="Label only", subsections=subs[:2]), *subs[2:]))
+    patched = dataclasses.replace(guide, sections=tuple(labelled if s.id == "memory" else s for s in guide.sections))
+    monkeypatch.setattr(help_agent_module, "guide_for", lambda _lang: patched)
+    lines = (await _result_in("fr")).splitlines()
+    section_line = lines.index(f"- {memory.title}: {_PAGE}?lang=fr#memory")
+    expected = [f"- {memory.title} › {sub.title}: {_PAGE}?lang=fr#memory/{sub.id}" for sub in subs]
+    assert lines[section_line + 1:section_line + 1 + len(expected)] == expected
+    assert not any("› Label only:" in line for line in lines)
+
+
+async def test_every_part_has_its_own_address_right_before_its_subsections():
+    text = await _result_in("fr")
+    lines = text.splitlines()
+    projects = next(s for s in guide_for("en").sections if s.id == "projects")
+    expected = [f"- {projects.title}: {_PAGE}?lang=fr#projects"]
+    for part in projects.groups():
+        expected.append(f"- {projects.title} › {part.title}: {_PAGE}?lang=fr#projects/{part.id}")
+        expected.extend(f"- {projects.title} › {sub.title}: {_PAGE}?lang=fr#projects/{sub.id}"
+                        for sub in part.subsections)
+    start = lines.index(expected[0])
+    assert lines[start:start + len(expected)] == expected
+    assert len(projects.groups()) == 4
