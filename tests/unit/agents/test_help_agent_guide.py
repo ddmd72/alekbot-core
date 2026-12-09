@@ -92,6 +92,6 @@ async def test_every_subsection_has_its_own_address_after_its_section_and_no_gro
                     for sub in section.subsections()]
         assert lines[section_line + 1:section_line + 1 + len(expected)] == expected
     projects = next(s for s in guide.sections if s.id == "projects")
-    assert len(projects.subsections()) == 21
+    assert len(projects.subsections()) == 24
     for group in (p for p in projects.parts if isinstance(p, GuideGroup)):
         assert f"› {group.title}:" not in text

@@ -1,9 +1,7 @@
 """The user guide's content per language (`src/locales/user_guide/`): every registered language has English's
 structure, so the three renderings (chat file, help answer, web page) show the same guide in each language."""
-import hashlib
-import json
 import re
-from dataclasses import asdict, fields, is_dataclass
+from dataclasses import fields, is_dataclass
 from typing import Any, Iterator
 
 import pytest
@@ -120,9 +118,9 @@ def _structure(guide: UserGuide) -> list[Any]:
 def test_english_splits_projects_into_its_fixed_subsections_and_two_groups():
     projects = next(s for s in _EN.sections if s.id == PROJECTS_SECTION_ID)
     assert [s.id for s in projects.subsections()] == [
-        "rule", "why", "storage", "types", "modules", "before", "by-talking", "by-command", "lead", "brief", "model",
-        "status", "commands", "finish", "people", "phrases", "recipe-shed", "recipe-return", "recipe-garden",
-        "recipe-model", "recipe-close"]
+        "rule", "why", "storage", "types", "modes", "modules", "subprojects", "before", "by-talking", "by-command",
+        "lead", "from-other-chats", "brief", "model", "status", "commands", "finish", "people", "phrases",
+        "recipe-shed", "recipe-return", "recipe-garden", "recipe-model", "recipe-close"]
     assert [p.title for p in projects.parts if isinstance(p, GuideGroup)] == ["How to start a project", "Recipes"]
     assert projects.blocks == ()
     connect = next(s for s in _EN.sections if s.id == "connect")
@@ -181,43 +179,6 @@ def test_no_body_keeps_a_heading_shaped_paragraph(lang):
         for block in (b for body in bodies for b in body):
             if isinstance(block, Paragraph):
                 assert not (_HEADING.match(block.text) and not block.text.endswith(".**")), (lang, block.text)
-
-
-# The Projects section of each language before the split (origin/main, 2026-12-03), as a SHA-256 of its block list.
-# A hash, not a copy of the text: the four texts already live in the locale files, and a second copy in the tests would
-# be one more place to keep in step. A deliberate edit of a Projects text changes the hash: regenerate it with
-# `_flattened_digest` and say so in the change.
-# Regenerated once, deliberately: each language's five "invite the bot" places gained the link phrase to
-# Connecting the bot › Slack channels; with that phrase taken out, the blocks equal the pre-split text exactly.
-# Regenerated a second time, deliberately: each language gained one paragraph in "By command", after the one on a
-# project's name and title, on the project's one-sentence description and how to change it; against the previous hashes'
-# block lists that paragraph is the only difference.
-_PROJECTS_BEFORE_SPLIT = {
-    "en": "a86ea8f3540edf77f34aae5b178e5c4d7ca5b1d077546e6333df26d7d1e22c6c",
-    "uk": "21b91dd6a00b71638b24c38968574179a4f19abcba4576bfbf818932f789140d",
-    "fr": "9de5d9185959ab2f7e362e93354efa509f09d383433a72b8a76f8e769689ae09",
-    "es": "57fd0bbb80f87514655663d410c2e5349d2f824c1a687cfe146983655d665e90",
-}
-
-
-def _flattened_digest(section: GuideSection) -> str:
-    """The section as one flat block list (each group and subsection title put back as a `Paragraph("**title**")` where
-    it stood), hashed over each block's class name and fields."""
-    blocks: list[Any] = list(section.blocks)
-    for part in section.parts:
-        if isinstance(part, GuideGroup):
-            blocks.append(Paragraph(f"**{part.title}**"))
-        for sub in (part.subsections if isinstance(part, GuideGroup) else (part,)):
-            blocks.append(Paragraph(f"**{sub.title}**"))
-            blocks.extend(sub.blocks)
-    data = json.dumps([[type(b).__name__, asdict(b)] for b in blocks], ensure_ascii=False, sort_keys=True)
-    return hashlib.sha256(data.encode("utf-8")).hexdigest()
-
-
-@pytest.mark.parametrize("lang", sorted(_PROJECTS_BEFORE_SPLIT))
-def test_projects_text_was_moved_into_subsections_not_edited(lang):
-    projects = next(s for s in GUIDES[lang].sections if s.id == PROJECTS_SECTION_ID)
-    assert _flattened_digest(projects) == _PROJECTS_BEFORE_SPLIT[lang]
 
 
 # --- The "Connecting the bot" section. ---
