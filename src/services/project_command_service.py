@@ -65,6 +65,7 @@ from ..domain.chat_channel import ChannelInfo, ChannelVisibility
 from ..domain.exceptions import WorkspaceConflict, WorkspaceRefused
 from ..domain.messaging import session_id_for
 from ..domain.project import (
+    ModeChange,
     AttachedModule,
     ModuleAttach,
     ModuleDetach,
@@ -75,6 +76,7 @@ from ..domain.project import (
 )
 from ..domain.project_draft_receipt import render_model, render_module
 from ..domain.project_inbox import InboxDropReason
+from ..domain.project_mode import ProjectModeEntry, mode_problem, modes_of, split_type_word
 from ..domain.project_names import display_name
 from ..domain.project_proposal import NewProject
 from ..domain.project_spend import ProjectSpendKind, format_usd, summarize_project_spend
@@ -87,6 +89,7 @@ from ..domain.project_command import (
     module_params,
 )
 from ..domain.project_composition import ModuleSpec
+from ..domain.subproject import queued_for, subproject_state_path
 from ..domain.project_files import (
     ATTACH_ORIGIN,
     CLOSE_ORIGIN,
@@ -103,6 +106,13 @@ from ..domain.project_fold_task_keys import FoldTrigger
 from ..domain.project_packages import ProjectPackages
 from ..domain.project_registry import check_registry
 from ..domain.project_template import STATE_FILE, ProjectTemplate, TemplateError
+from ..domain.subproject import (
+    StructureChange,
+    StructureEvent,
+    StructureEventKind,
+    StructureOutcome,
+    Subproject,
+)
 from ..domain.ui_messages import UIMessage
 from ..domain.workspace import BackgroundWrite
 from ..ports.chat_channel_info_port import ChatChannelInfoPort
@@ -159,6 +169,9 @@ class ProjectCommandEvents(Protocol):
     async def module_added(self, user_id: str, code: str, slug: str, channel: str, module: AttachedModule,
                            before: Sequence[AttachedModule], command: str, reply: ProjectReply) -> None: ...
 
+    async def mode_set(self, user_id: str, code: str, slug: str, channel: str, mode: str, previous: Optional[str],
+                       command: str, reply: ProjectReply, subproject: str = "") -> None: ...
+
 
 @dataclass(frozen=True)
 class ProjectCommandQueues:
@@ -167,6 +180,9 @@ class ProjectCommandQueues:
     (`events`; None: no such turn)."""
     folds: Optional["ProjectFoldScheduler"] = None
     events: Optional[ProjectCommandEvents] = None
+
+
+_LISTING_INDENT = "\n   "          # a continuation line under a part of `$project subprojects`
 
 
 class ProjectCommandService:
@@ -196,18 +212,21 @@ class ProjectCommandService:
         self._events = queues.events
         self._clock: Callable[[], datetime] = _utcnow     # when a close is recorded (tests set it)
 
-    async def live_state(self, user_id: str, slug: str) -> str:
-        """The project's live `state.md` as it stands now; "" when the file is absent (the projects specialist's
-        project view reads it)."""
+    async def live_state(self, user_id: str, slug: str, subproject: Optional[str] = None) -> str:
+        """The project's live `state.md` as it stands now, or a subproject's state file (`subproject`: its id); "" when
+        the file is absent (the projects specialist's project view reads it)."""
+        path = subproject_state_path(slug, subproject) if subproject else project_folder(slug) + STATE_FILE
         try:
-            blob = await self._workspace_store.read(user_id, project_folder(slug) + STATE_FILE)
+            blob = await self._workspace_store.read(user_id, path)
         except FileNotFoundError:
             return ""
         return blob.data.decode("utf-8", errors="replace")
 
     def usage_fields(self) -> Dict[str, str]:
-        """The `types` and `modules` fields of the usage and list texts, from the loaded packages."""
-        types = ", ".join(f"`{t}`" for t in sorted(t.value for t in self._packages.types))
+        """The `types` and `modules` fields of the usage and list texts, from the loaded packages; a type with modes
+        lists its mode words after it (a goal or an area is created by typing one)."""
+        types = ", ".join(f"`{t}`" + (f" (`{' | '.join(modes_of(t))}`)" if modes_of(t) else "")
+                          for t in sorted(t.value for t in self._packages.types))
         modules = ", ".join(f"`{render_spec(self._packages.modules[name].spec)}`"
                             for name in sorted(self._packages.modules))
         return {"types": types, "modules": modules}
@@ -224,6 +243,10 @@ class ProjectCommandService:
                 return await self._status(user_id, channel_id)
             if command.kind is ProjectCommandKind.OFF:
                 return await self._off(user_id, channel_id)
+            if command.kind is ProjectCommandKind.MODE:
+                return await self._set_mode(user_id, platform, channel_id, command.mode or "", command.subproject)
+            if command.kind is ProjectCommandKind.SUBPROJECTS:
+                return await self._subprojects(user_id, channel_id)
             if command.kind is ProjectCommandKind.ADD:
                 return await self._add(user_id, platform, channel_id, command.modules[0])
             return await self._bind(user_id, platform, channel_id, channel_type, command)
@@ -643,11 +666,12 @@ class ProjectCommandService:
         return self._taken_reply(now, user_id, slug)
 
     async def _create(self, user_id: str, slug: str, command: ProjectCommand) -> Union[Project, ProjectReply]:
-        """Steps 6-8 for the command: its type and modules, the owner's main-agent setting, no Brief."""
+        """Steps 6-8 for the command: its type and modules, the new-project setting (`main_setting`), no Brief."""
         types = self.usage_fields()["types"]
         if command.project_type is None:
             return ProjectReply.of(UIMessage.PROJECT_TYPE_REQUIRED, slug=slug, types=types)
-        if command.project_type not in {t.value for t in self._packages.types}:
+        project_type, mode = split_type_word(command.project_type)     # the type word may be a mode value
+        if project_type not in {t.value for t in self._packages.types}:
             return ProjectReply.of(UIMessage.PROJECT_TYPE_UNKNOWN, type=command.project_type, types=types)
         try:
             attached = [AttachedModule(name=arg.name, params=module_params(self._packages.module_package(arg.name).spec,
@@ -658,19 +682,26 @@ class ProjectCommandService:
 
         async def main_setting() -> ProjectExecutionSetting:
             return await self._main_setting(user_id)
-        return await self._create_project(user_id, slug, command.project_type, attached, main_setting, None)
+        return await self._create_project(user_id, slug, project_type, attached, main_setting, None, mode=mode)
 
     async def _create_project(self, user_id: str, slug: str, project_type: str, attached: List[AttachedModule],
                               setting_source: SettingSource, brief: Optional[str],
-                              names: Optional[NewProject] = None) -> Union[Project, ProjectReply]:
+                              names: Optional[NewProject] = None,
+                              mode: Optional[str] = None) -> Union[Project, ProjectReply]:
         """Steps 6-8: the files, then the record. A crash between leaves files stamped `CREATE_ORIGIN`; the same
         command repeated reuses them and completes. `brief`, when given, is the body of the owner-only section of the
         new `state.md` (a proposal's Brief); `setting_source` gives the execution setting, read after every check;
         `names` (a proposal's) the title, aliases and description the record is made with (none: the command's slug
-        alone)."""
+        alone). `mode` is the mode the project starts in (`names.mode` for a proposal's): a type with modes is never
+        created without one, and nothing is written before this check (the one enforcement of the rule)."""
         types = self.usage_fields()["types"]
         if project_type not in {t.value for t in self._packages.types}:
             return ProjectReply.of(UIMessage.PROJECT_TYPE_UNKNOWN, type=project_type, types=types)
+        if names is not None and mode is None:
+            mode = names.mode
+        if mode_problem(project_type, mode) is not None:
+            return ProjectReply.of(UIMessage.PROJECT_MODE_REQUIRED, slug=slug, type=project_type,
+                                   modes=", ".join(f"`{m}`" for m in modes_of(project_type)))
         try:
             attached = creation_modules(self._packages, project_type, attached)
             template = self._packages.compose(slug, project_type,
@@ -700,7 +731,9 @@ class ProjectCommandService:
         project = await self._sessions.create_project(
             user_id, slug, project_type, setting, state_snapshot=files[folder + STATE_FILE], modules=attached,
             title=names.title if names is not None else None, aliases=names.aliases if names is not None else (),
-            description=names.description if names is not None else None)
+            description=names.description if names is not None else None,
+            modes=[ProjectModeEntry(mode=mode, since=self._clock(), generation=0,
+                                    proposal=names.proposal if names is not None else None)] if mode else ())
         logger.info("[ProjectCommand] project %s of %s created (%s)", slug, user_id[:8],
                     render_template(project_type, attached))
         return project
@@ -742,6 +775,90 @@ class ProjectCommandService:
         done, reply = await self._attach(user_id, project, attached)
         if done and self._events is not None:
             await self._tell_added(self._events, user_id, project, f"{platform}:{channel_id}", attached, reply)
+        return reply
+
+    async def _set_child_mode(self, user_id: str, platform: str, channel_id: str, project: Project, sid: str,
+                              mode: str) -> ProjectReply:
+        """`$project mode <Sn> <value>`: the mode of one open subproject, appended in one write of the record with its
+        event (the typed command is the owner's confirmation, so neither carries a proposal), then the turn that tells
+        the model."""
+        slug = project.slug
+        child = project.subproject(sid)
+        if child is None or not child.is_open:
+            return ProjectReply.of(UIMessage.PROJECT_SUBPROJECT_UNKNOWN, subproject=sid,
+                                   project=display_name(slug, project.title))
+        problem = mode_problem(child.template, mode)
+        if problem is not None:
+            return ProjectReply.of(UIMessage.PROJECT_MODE_REFUSED, reason=problem)
+        if mode == child.mode:
+            return ProjectReply.of(UIMessage.PROJECT_SUBPROJECT_MODE_UNCHANGED, subproject=sid,
+                                   project=display_name(slug, project.title), mode=mode)
+        now = self._clock()
+        entry = ProjectModeEntry(mode=mode, since=now, generation=project.session.generation)
+        event = StructureEvent(kind=StructureEventKind.MODE, subproject=sid, at=now, proposal=None, value=mode,
+                               previous=child.mode)
+        outcome = await self._store.change_structure(user_id, slug, StructureChange(
+            closes={}, modes={sid: entry}, names={}, events=(event,), proposal=None, expected_digest=None,
+            expected_modes={sid: child.mode}))
+        if outcome is StructureOutcome.NO_PROJECT:
+            return ProjectReply.of(UIMessage.PROJECT_NOT_BOUND)
+        if outcome is StructureOutcome.ARCHIVED:
+            return ProjectReply.of(UIMessage.PROJECT_IS_ARCHIVED, slug=slug)
+        if outcome is not StructureOutcome.APPLIED:
+            return ProjectReply.of(UIMessage.PROJECT_MODE_REFUSED, reason="the subproject's mode changed meanwhile; "
+                                                                           "read it and send the command again")
+        logger.info("[ProjectCommand] subproject %s of %s of %s mode %s", sid, slug, user_id[:8], mode)
+        reply = ProjectReply.of(UIMessage.PROJECT_SUBPROJECT_MODE_SET, subproject=sid,
+                                project=display_name(slug, project.title), mode=mode)
+        if self._events is not None:
+            try:
+                await self._events.mode_set(user_id, self._new_id(), slug, f"{platform}:{channel_id}", mode,
+                                            child.mode, f"`$project mode {sid} {mode}`", reply, sid)
+            except Exception as e:
+                logger.error("[ProjectCommand] the turn after the mode of %s of %s for %s was not queued: %s: %s", sid,
+                             slug, user_id[:8], type(e).__name__, e)
+        return reply
+
+    async def _set_mode(self, user_id: str, platform: str, channel_id: str, mode: str,
+                        subproject: Optional[str] = None) -> ProjectReply:
+        """`$project mode <value>`: append the mode to the history of this channel's project (the typed command is the
+        owner's confirmation, so the entry carries no proposal), then queue the turn that tells the model; with a
+        subproject's id first (`$project mode S1 <value>`), that part's."""
+        own = await self._own_project(user_id, channel_id)
+        if isinstance(own, ProjectReply):
+            return own
+        slug = own.project_slug or ""
+        project = await self._store.get_project(user_id, slug)
+        if project is None:
+            return ProjectReply.of(UIMessage.PROJECT_NOT_BOUND)
+        if project.archived is not None:
+            return ProjectReply.of(UIMessage.PROJECT_IS_ARCHIVED, slug=slug)
+        if subproject:
+            return await self._set_child_mode(user_id, platform, channel_id, project, subproject, mode)
+        problem = mode_problem(project.template, mode)
+        if problem is not None:
+            return ProjectReply.of(UIMessage.PROJECT_MODE_REFUSED, reason=problem)
+        if mode == project.mode:
+            return ProjectReply.of(UIMessage.PROJECT_MODE_UNCHANGED, project=display_name(slug, project.title),
+                                   mode=mode)
+        entry = ProjectModeEntry(mode=mode, since=self._clock(), generation=project.session.generation)
+        outcome = await self._store.append_mode(user_id, slug, entry, expected_current=project.mode)
+        if outcome is ModeChange.NO_PROJECT:
+            return ProjectReply.of(UIMessage.PROJECT_NOT_BOUND)
+        if outcome is ModeChange.ARCHIVED:
+            return ProjectReply.of(UIMessage.PROJECT_IS_ARCHIVED, slug=slug)
+        if outcome is not ModeChange.SET:       # CHANGED: another change landed since the read; WRONG_TYPE: unreachable
+            return ProjectReply.of(UIMessage.PROJECT_MODE_REFUSED, reason="the project's mode changed meanwhile; "
+                                                                           "read it and send the command again")
+        logger.info("[ProjectCommand] project %s of %s mode %s", slug, user_id[:8], mode)
+        reply = ProjectReply.of(UIMessage.PROJECT_MODE_SET, project=display_name(slug, project.title), mode=mode)
+        if self._events is not None:
+            try:
+                await self._events.mode_set(user_id, self._new_id(), slug, f"{platform}:{channel_id}", mode,
+                                            project.mode, f"`$project mode {mode}`", reply)
+            except Exception as e:
+                logger.error("[ProjectCommand] the turn after the mode of %s for %s was not queued: %s: %s", slug,
+                             user_id[:8], type(e).__name__, e)
         return reply
 
     async def _tell_added(self, events: ProjectCommandEvents, user_id: str, project: Project, channel: str,
@@ -879,8 +996,86 @@ class ProjectCommandService:
         status = ProjectReply.of(UIMessage.PROJECT_STATUS, slug=project.slug,
                                  project=display_name(project.slug, project.title),
                                  template=render_template(project.template, project.modules),
-                                 model=render_model(project.execution))
-        return status + await self._spend(user_id, project.slug) + await self._inbox_waiting(user_id, project.slug)
+                                 model=render_model(project.execution), mode=self._status_mode(project))
+        return (status + self._open_subprojects(project) + await self._spend(user_id, project.slug)
+                + await self._inbox_waiting(user_id, project.slug))
+
+    @staticmethod
+    def _open_line(child: Subproject) -> ProjectReply:
+        kind = f"{child.template}, {child.mode}" if child.mode else child.template
+        return ProjectReply.of(UIMessage.PROJECT_SUBPROJECT_LINE, id=child.id, title=child.title, kind=kind,
+                               purpose=child.description)
+
+    async def _queued_lines(self, user_id: str, project: Project, child: Subproject) -> ProjectReply:
+        """What of an open part waits for the next fold (the press writes the record, the fold the files): the Brief
+        of a part whose file is not written yet (`queued_for`: a file with text is written), and the items to move into
+        it, each marked as moving then."""
+        state = await self.live_state(user_id, project.slug, child.id)
+        opened, moves_in = queued_for(project.structure, project.session.structure_logged, child.id, state)
+        lines = ProjectReply(())
+        if opened is not None:
+            # A Brief of several lines keeps the listing's indent on each of them.
+            brief = _LISTING_INDENT.join((opened.brief or "-").strip("\n").split("\n"))
+            lines = lines.then(UIMessage.PROJECT_SUBPROJECT_BRIEF_AT_FOLD, id=child.id, brief=brief)
+        for event in moves_in:
+            lines = lines.then(UIMessage.PROJECT_SUBPROJECT_MOVE_AT_FOLD, line=event.value or event.item or "",
+                               source=event.source or UIMessage.PROJECT_STRUCTURE_THE_PROJECT)
+        return lines
+
+    @classmethod
+    def _open_subprojects(cls, project: Project) -> ProjectReply:
+        """The status's tree: one line per open subproject (id, title, type and mode, purpose); closed ones never; no
+        line at all for a project with none open."""
+        if not project.open_subprojects:
+            return ProjectReply(())
+        lines = ProjectReply(())
+        for child in project.open_subprojects:
+            lines = lines + cls._open_line(child)
+        return ProjectReply.of(UIMessage.PROJECT_STATUS_SUBPROJECTS, parts=lines)
+
+    async def _subprojects(self, user_id: str, channel_id: str) -> ProjectReply:
+        """`$project subprojects`: every subproject of this channel's project, the open ones first (id, title, type and
+        mode, purpose), then the closed ones in id order with outcome, close date and the three parts of the summary;
+        in any channel that is no project's, the usage line."""
+        try:
+            binding = await self._bindings.get(channel_id)
+        except Exception:
+            logger.error("[ProjectCommand] binding of %s for %s not read", channel_id, user_id[:8], exc_info=True)
+            raise _CheckFailed() from None
+        if binding is None or not binding.is_project or binding.created_by != user_id or not binding.project_slug:
+            return ProjectReply.of(UIMessage.PROJECT_USAGE, **self.usage_fields())
+        project = await self._store.get_project(user_id, binding.project_slug)
+        if project is None:
+            return ProjectReply.of(UIMessage.PROJECT_NOT_BOUND)
+        shown = display_name(project.slug, project.title)
+        if not project.subprojects:
+            return ProjectReply.of(UIMessage.PROJECT_SUBPROJECTS_NONE, project=shown)
+        opened = ProjectReply(())
+        for child in project.open_subprojects:
+            opened = opened + self._open_line(child) + await self._queued_lines(user_id, project, child)
+        reply = (ProjectReply.of(UIMessage.PROJECT_SUBPROJECTS_OPEN, project=shown, parts=opened)
+                 if project.open_subprojects else ProjectReply.of(UIMessage.PROJECT_SUBPROJECTS_NO_OPEN, project=shown))
+        closed = ProjectReply(())
+        for child in sorted(project.subprojects, key=lambda c: int(c.id[1:])):
+            done = child.closed
+            if done is None:        # an open part: listed above
+                continue
+            kind = f"{child.template}, {child.mode}" if child.mode else child.template
+            closed = closed.then(UIMessage.PROJECT_SUBPROJECT_CLOSED_LINE, id=child.id, title=child.title, kind=kind,
+                                 date=done.closed_at.date().isoformat(), outcome=done.outcome,
+                                 done=done.summary.done, result=done.summary.result, ending=done.summary.ending)
+        return reply.then(UIMessage.PROJECT_SUBPROJECTS_CLOSED, parts=closed) if closed.lines else reply
+
+    @staticmethod
+    def _status_mode(project: Project) -> ProjectReply:
+        """The status's mode sentence, one per case: the mode in force; none yet, with the type's modes, for a record
+        made before modes; nothing for a type without modes."""
+        own = modes_of(project.template)
+        if project.mode:
+            return ProjectReply.of(UIMessage.PROJECT_STATUS_MODE, mode=project.mode)
+        if own:
+            return ProjectReply.of(UIMessage.PROJECT_STATUS_NO_MODE, modes=", ".join(f"`{m}`" for m in own))
+        return ProjectReply(())
 
     async def _inbox_waiting(self, user_id: str, slug: str) -> ProjectReply:
         """The status's inbox line, only when items wait (PROJECT_INBOX_RFC A1: an indicator, nothing is posted

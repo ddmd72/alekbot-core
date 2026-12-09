@@ -27,8 +27,10 @@ the first turn after a fold. One text that covers every moment is either long an
    project type's folder and names the entries that fit the turn. A turn can be mixed, so several entries are as
    ordinary as one or none. Its input is the generation's earlier turns as history (the owner's messages and the
    bot's answers, background answers labelled, never tool activity), then the owner's message and the bot's last reply.
-3. **Placement, not instruction.** A chosen entry's text is placed in the turn as a workspace view once per
-   generation; a turn-local note names the entry and tells Smart to read it and apply it in addition to its standing
+3. **Placement, not instruction.** A chosen entry's text rides only the run it was placed for (a turn-local
+   part at run start, a note after the tool results in a run; once per run, again in a later run when the moment
+   recurs), never as a stored tool turn: the leading model's attention is the reason (owner, 2026-12-07), since past
+   guidance should not weigh on later turns. A turn-local note names the entry and tells Smart to read it and apply it in addition to its standing
    rules, as a hint and not an algorithm, and to close the loop. The note is never stored.
 4. **Code events place entries without the selector:** an outside worker's result, a delegated specialist's result
    (the tool result carries a `guidance` field naming entries; code writes the field, never the data) and the first
@@ -47,13 +49,43 @@ the first turn after a fold. One text that covers every moment is either long an
    protocol, output format and blueprint, and the two profiles) go through `firestore_utils/snapshot_upload.py`, not by
    deploy (`CLAUDE.md` § Traps, two delivery paths).
 
-8. **A ranked mode behind its own knob.** `PROJECT_PLAYBOOK_RANKING` (off by default, under the pilot) replaces the
-   selector call with a ranking of the candidate chains of a moment tree, cut by the project's type: one call to a ranking
-   engine judges every candidate and a cutoff keeps the applicable ones (at most three). The engine grades each chain
-   from the owner's message, the project's title and purpose and the recent turns, and its price is input tokens only, so
-   a turn's cost is the size of its input. Any failure places nothing and the turn runs on. Off, the selector and the
-   old tree run unchanged; each valid ranking call is recorded in `prompt_content`, the data to calibrate the cutoff.
-   Engineering map: `ENGINEERING.md` § 13, ranked mode.
+8. **A ranked mode behind its own knob.** `PROJECT_PLAYBOOK_RANKING` (unset means off, under the pilot; the deploy sets it
+   on, `0` rolls back to the selector) replaces the selector call with a ranking of the candidate chains of a moment tree,
+   cut by the project's type. One rule decides where it runs: **only where the bot decides**; a mechanical run never
+   calls it. At the start of every deciding run (the owner's turn with the inbox items it takes, a project reminder, a
+   draft press or `$project` command, the daily email review into a workroom) the run's new pieces are derived from what
+   the run already carries, so producers know nothing of ranking, and each piece is ranked by its own call with the run's
+   other pieces as context; inside the run every tool result with new text that is a decision input (what a specialist
+   declares its result to be, or a workspace file) is ranked too and its chains reach the model through the result. A
+   cutoff keeps the applicable chains, capped at five distinct moment files (a moment on several contours is one file; all
+   its chains stay). The engine grades from the new text, the project's title and
+   purpose and the recent turns, and its price is input tokens only, so a run's cost is the size of its inputs. Any
+   failure of the primary engine falls to a second one (below); only when both fail is nothing placed and the run goes on.
+   **The fallback engine** is `LlmRanker` in `services/`, on `LLMPort` over the container's one Claude adapter at the ECO
+   tier (Haiku, thinking low, strict JSON schema, one number per chain, a deadline of 12 s). It lives in services, not as
+   an adapter: an adapter would duplicate the Claude adapter's capability gates, and adapters may not import each other.
+   Haiku over GPT Luna: the strict schema is enforced on the Claude path (the OpenAI adapter sends a schema non-strict).
+   Its numbers are judged on their own cutoff (point 2.0 or more, the same cap), since a different engine scores on a
+   different scale. It serves only tables graded item by item. Off, the selector and the old tree run unchanged; each valid ranking call
+   is recorded in `prompt_content`, the data to calibrate the cutoff. Engineering map: `ENGINEERING.md` § 13, ranked mode.
+
+9. **Selection after blind tests (owner).** (a) The cap counts distinct moment files, five, not chains: a moment that
+   applies to two parts of the project is one file to read, so it must not use up two places. (b) The ranker's request
+   carries the project's state as of the last fold, with the fold's date, and its role says the conversation after the fold
+   is newer: without the state it judged the new text blind to what the project already holds. Generation 0 has none. (c) A
+   header above ranked picks tells the leading model that the picks come from a model that does not see all it sees and
+   may miss, so it uses only entries whose When line fits; fixed event pointers get no header. (d) The ranked pointer line
+   says to apply an entry where its When line fits; the selector mode keeps its old line. (e) A specialist result's
+   guidance says the entries bear on reading the result, not that they all apply.
+
+10. **A rank cut replaces the cap of five for the primary engine (owner, 2026-12-08).** The distinct moment files of a
+    ranking are ordered by their best chain's mass (P(grade >= 2)). The 1st is kept only at 0.70 or more, else nothing
+    is; the 2nd only when the 1st was kept and it is at most 0.10 below it; the 3rd only when the 2nd was kept and it is
+    at most 0.05 below it; never more than 3. Why: the first is reliably right; a second earns its place only when two
+    cards really compete, a third only when it really props up the second. It applies where the cap did: the merged
+    ranking at run start, each in-run call on its own; a kept file keeps all its passing contours (mass 0.5 or more).
+    The fallback engine keeps item 8's cutoff: it answers a point, every chain it keeps has mass 1.0, so gaps cannot
+    tell its files apart.
 
 ## Alternatives rejected
 
@@ -67,7 +99,7 @@ the first turn after a fold. One text that covers every moment is either long an
   large model remembering to do it; a cheap separate call makes the choice every turn.
 - **Putting every entry in the standing prompt.** Grows the cached prefix with text most turns do not need, and a
   longer text is followed less closely.
-- **Storing the placed text or the guidance field in history.** A pointer lives only in its turn. Stored, it would
+- **Storing the placed text or the guidance field in history, or as a stored view turn.** A pointer and its body live only in their run. Stored, it would
   re-enter every later turn, be read by the fold as the owner's or the bot's words, and grow without bound. Stored tool
   activity keeps only its `Tool call:` and `Tool result:` lines.
 - **The selector reading tool results.** Results are too large for a small model and carry what the selector does not
@@ -86,9 +118,9 @@ harness used during the pilot are not part of the repository.
   earlier turns is untouched. As before the pilot, the next turn re-writes the previous turn's tool activity, because
   its stored form differs from the live one.
 - **Cost.** One small selector call per owner turn; nothing else is added to a turn that selects no entry.
-- **State.** The ledger of placed entries (per user, project and generation) lives in process memory and is written
-  only when the turn succeeds; a fold starts a new generation, so an entry is placed again when next pointed at.
-  A restart re-places an entry once at worst.
+- **State.** None for placement: the process-memory ledger of placed entries is gone, because a body no longer
+  outlives its run. A generation that was already live keeps the bodies it stored before this change until its next
+  fold.
 - **Model-facing text** writes the owner without gendered pronouns (a writing convention, not checked by code).
 - **Off by default.** With the knob off every pilot object is absent and every path runs as before it; the playbook tree
   is not loaded.

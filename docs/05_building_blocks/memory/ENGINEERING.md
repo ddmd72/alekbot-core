@@ -1,5 +1,5 @@
 <!-- living-doc
-audited: 2026-11-23
+audited: 2026-12-07
 covers:
   src/domain/fact_*.py
   src/domain/consolidation*.py
@@ -13,6 +13,8 @@ covers:
   src/domain/memory_write_lease.py
   src/domain/memory_search_format.py
   src/domain/memory_search_texts.py
+  src/domain/memory_search_ranking.py
+  src/domain/search_moment.py
   src/domain/new_fact_attributes.py
   src/domain/due_fact.py
   src/domain/search.py
@@ -442,9 +444,11 @@ same sessions and count toward the window.
 ### Step 2 — the sliding window overflows
 
 When the session holds more than `threshold` messages after an append, the oldest `batch_size` form a batch, repeatedly
-until the rest is back under the threshold. The values are `src/domain/settings.py::ConsolidationSettings` (threshold and batch size),
-lowered by `load_settings` only for the `is_production` environment, which is not the live one; they are global:
-`consolidation_batch_size` of the user only sizes the `$consolidate` cut (§5.4). The append is stored whole; a batch leaves the session
+until the rest is back under the threshold. The values are the SYSTEM-only settings `consolidation_threshold` and `consolidation_batch_size`
+(`src/domain/setting_registry.py`), editable in the administration area; their built-in is
+`src/domain/settings.py::ConsolidationSettings`, lowered by `consolidation_settings` (`src/config/settings.py`) only for
+the `is_production` environment, which is not the live one. Every session and `$consolidate` read the same SYSTEM level
+(`src/services/consolidation_window_resolver.py::ConsolidationWindowResolver`). The append is stored whole; a batch leaves the session
 only after it was queued (step 3). The values are read at every append, but a batch keeps the boundaries it was formed
 with (step 3), so a changed threshold or batch size applies to the messages after the batches already formed.
 The threshold also bounds what the chat sees: with the SYSTEM setting `chat_history_window` unset (its built-in),
@@ -462,8 +466,8 @@ to `OverflowRoutingService.route_overflow` and then cuts it with `FirestoreSessi
 removes exactly those messages if they still start the history). If the hand-off raises, that batch and the later ones stay
 in the session and the next append over the window hands them off again. The batch id is `handoff_key` of the messages
 (`src/domain/consolidation.py::handoff_key`) and the queue stores a batch only if its id is absent, so a repeat finds the
-first record and leaves it as it is. **A repeat is the same batch even when the window changed in between** (new
-`ConsolidationSettings` on a deploy): the append's transaction
+first record and leaves it as it is. **A repeat is the same batch even when the window changed in between** (a SYSTEM
+edit of the setting, or a new built-in on a deploy): the append's transaction
 also stores `handoff_plan` on the session, the size and `handoff_key` of each batch it formed, and the next append forms
 those batches first, as recorded, before it applies the current values to the rest
 (`src/domain/consolidation_window.py::overflow_window`). `remove_head` drops the cut batches from the plan in its own
@@ -644,7 +648,7 @@ card is settled (`src/domain/email_memory_candidate.py::SETTLED_FOR_MEMORY`), pl
 `MEMORY_CARD_WAIT` whatever its card (no online retry of `pending` exists, so strict waiting would starve those mails),
 oldest `indexed_at` first. The pass actor is `email`, whose row (`src/domain/pass_actor.py`) never sets a directive: a fact
 it creates or merges is written with `directive=false` whatever the model sent (the conversation and inbox passes keep
-the flag as sent). The message is one code header line (`EMAIL_CANDIDATES_HEADER`), then one numbered JSON object
+the flag as sent); a merge with a standing directive among its sources is refused there (`src/adapters/fact_management_adapter.py`). The message is one code header line (`EMAIL_CANDIDATES_HEADER`), then one numbered JSON object
 per mail:
 - a carded mail whose card reads back is sent as its code-filtered card (`card_candidate`: sender, subject, the sent
   moment in the owner's zone as `date`, the card's type, life areas, title, summary, verified time points, the names and
@@ -700,6 +704,9 @@ step that raises is logged and changes nothing of the run's result.
   (`src/domain/profile_reply_words.py`), and words code cannot read go to the review model (§5.6, "Profile questions in
   the review"). The store's list reads return lifecycle questions unless a reader names `scope="profile"`, `"all"` or
   `"review"`.
+- **Off the event loop:** the whole-account CPU work (classifying every fact, re-deriving stored answers, collecting open
+  points, building people cards) runs in a worker thread (`asyncio.to_thread` in `src/services/fact_profile_service.py`),
+  so the domain functions it calls must stay pure and touch no shared mutable state without a lock.
 - **Failures:** an `invalid` or `refused` reply writes only a failure count; the third failure on one fingerprint abandons
   the fact until its content changes. An `unavailable` reply is an outage: no failure is written, the rest waits.
 - **After any written profile** the step refreshes the baseline once.
@@ -810,12 +817,37 @@ directive, a principle or a `mindset` fact; principles are pinned but are not di
 Readers use the scored fact search (`src/services/fact_search_service.py::FactSearchService.search_phrases`,
 `docs/10_rfcs/FACT_PROFILE_RFC.md` §5.3): per-phrase candidate lists, a linear score, fusion over up to four phrases, a
 cut. How it ranks: it embeds the queries' subject, kinds and message in one batch and reads the account's cached snapshot
-(`src/domain/fact_search_snapshot.py`, valid while the baseline document keeps its `refreshed_at`); candidate lists come
+(`src/domain/fact_search_snapshot.py`, valid while the baseline document keeps its `refreshed_at`; building it reads
+every fact's text and label vectors, which the Firestore client decodes in pure Python, so
+`FirestoreFactRepository.get_fact_vectors` yields to the event loop after every document); candidate lists come
 from the kNN and from set membership over profile keys (labels, domain, time, kinds, places, people, home); one linear
 score with fitted weights (`src/domain/fact_search_rank.py`) orders them; a near-duplicate pass and a cut follow; several
 phrases are fused by `fuse_phrases` with priority weights and a bonus for a fact several phrases found
-(`src/domain/fact_search_lists.py`). The Router, `search_memory`, Lelik and the connector all reach it (§4.4, §4.5, §4.7). The rest of this section describes
-`enrich_context`, the older multi-vector engine, which only the consolidator's `search_existing_facts` still calls.
+(`src/domain/fact_search_lists.py`). The Router, `search_memory`, Lelik and the connector all reach it (§4.4, §4.5, §4.7).
+
+**The ranking stage** (`docs/10_rfcs/MEMORY_SEARCH_RANKING_RFC.md`). A caller that passes a `Moment`
+(`src/domain/search_moment.py`: the owner's message, the searching assistant's need, the conversation, the depth) gets
+its result ordered for that moment; a caller that passes none gets the order above. With a moment the service keeps
+`CANDIDATES` (100) instead of `CUT` (30) (the duplicate pass is greedy, so the first 30 are today's 30), builds one
+request (`src/domain/memory_search_ranking.py::ranking_request`: ROLE and TODAY, one item per candidate showing the fact
+as readers see it, three grades: not relevant, the subject the message or need implies, a direct answer) and asks the
+service's `RankerPort` (`GeminiDecisionRankerAdapter`, `gemini-decision-1`, labelled `memory_search_ranker` on its
+`prompt_content` rows and `llm.call` spans) once within `RANK_BUDGET_S` (2 s). `order_for_moment` keeps every direct
+answer (P(answer) > 0.5) and every fact the ranker is surer than the depth to be on the subject
+(P(subject or answer) > depth / 100), ordered by the expected level, ties in the search's order; today's caps follow (at
+most 30 scored facts; a set phrase's facts are all kept, never cut by level). The depth is the setting
+`memory_search_subject_confidence` (a whole number 50..100, built-in 80, every level, read once per agent build by the
+Router and `FactsMemoryAgent`; the registry refuses a value outside the bounds and skips a stored one). A ranker that is
+unavailable, malformed (`check_result`) or late returns exactly the result the same call without a moment returns. A
+fact keeps the phrases whose own kept candidate list (100 deep) holds it. One line per ranked search, no text:
+`[FactSearch] rank path=… candidates=N kept=K depth=D outcome=ranked|unavailable|timeout ms=…` (INFO when ranked,
+WARNING otherwise; the "Memory ranking unavailable" alert, `docs/07_deployment/ALERTING.md`, matches the prefix and the
+`outcome=` token). The one ranker is built in `src/composition/memory_search_setup.py` (no Gemini key: no ranker, one
+WARNING at boot, every search today's) and warmed in `ApplicationGraph.start()` beside the place atlas, so a new
+instance's cold first call (seconds) is not paid inside a search.
+
+The rest of this section describes `enrich_context`, the older multi-vector engine, which only the consolidator's
+`search_existing_facts` still calls.
 
 `SearchEnrichmentService.enrich_context` (`src/services/search_enrichment_service.py::SearchEnrichmentService`):
 1. Embeds the non-empty inputs in one batch with `RETRIEVAL_QUERY`.
@@ -842,7 +874,12 @@ process-wide semaphore caps parallel `find_nearest` calls (`firestore_repo.py`).
 The prefetch starts in parallel with triage: the slots agent (`src/agents/fact_query_slots_agent.py`) reads the turn's
 messages into a `FactQuery` whose `message` is the user's latest message, and the scored fact search runs on it
 (`src/agents/core/router_agent.py::RouterAgent._start_prefetch`). Triage returns `search_intent`; when it is `none` the
-prefetch is cancelled. The result is up to `prefetch_limit` facts minus those already in the baseline. Smart and Quick
+prefetch is cancelled. The search is ordered for the turn's moment (§4.3, the ranking stage): the owner's message, the
+conversation before it as triage reads it (`RouterAgent._prefetch_moment`) and the user's
+`memory_search_subject_confidence`; a turn without text is searched without one. The ranker never sees a turn with an
+empty reply: an owner message the bot never answered joins the next one, and one left unanswered just before this turn
+joins the owner's message (`domain/search_moment.py::owner_moment`). The result is up to `prefetch_limit`
+facts minus those already in the baseline. Smart and Quick
 receive them as `query_specific_context`, where the facts still carry the tag `semantic_lens` that splits them from the
 baseline (`src/services/prompt_builder.py`). This is the one search per message every orchestrator turn shares
 (`docs/04_solution_strategy/decisions/router_prefetch_once_per_message.md`); Smart's own `search_memory` calls are extra.
@@ -857,7 +894,9 @@ call of its own:
 1. A call without phrases is accepted and answered with a tool note naming `context.queries`.
 2. Each phrase goes through the slots agent (a failure costs that phrase its slots, not the search), then
    `FactSearchService.search_phrases` scores and fuses them. `FactQuery.message` is the user's latest message when the turn
-   has one, else the phrase. No baseline exclusion.
+   has one, else the phrase. No baseline exclusion. The result is ordered for the moment the agent builds itself
+   (§4.3, the ranking stage): the delegation's `query` (Smart's need) read with the turn's latest user text, at the
+   user's depth; a call with neither is the search's own order.
 3. The result is formatted by `src/domain/memory_search_format.py` (one formatter for the connector and this agent): an
    explanation line and one header line per phrase saying how many facts it found, then per fact a head line (a `[qN]` tag
    naming the phrases that found it, its domain label, when it applies, when it was recorded), its text, and `context:` and
@@ -873,8 +912,11 @@ Alek. A failed cache read raises, and the call is not opened on an empty context
 
 ### 4.7 The claude.ai connector (MCP)
 
-`get_user_context(queries)` (`src/composition/mcp_setup.py`) hands the phrases to the token account's `FactsMemoryAgent`
-(§4.5), the same entry point as every other caller; no model and no Router in the connector itself. The answer is the same
+`get_user_context(queries, need)` (`src/composition/facts_tool_setup.py`) hands the phrases and the need to the token
+account's `FactsMemoryAgent` (§4.5), the same entry point as every other caller; no model and no Router in the connector
+itself. `need` is required: the user's question or the task the search serves, in one sentence that covers every subject
+the queries search for and names what a pronoun stands for (the ranking does not see the client's conversation); the
+result is ordered for it (§4.3, the ranking stage), and a blank one is refused. The answer is the same
 `format_search_result` text as `search_memory` returns (§4.5). Its description ends with one sentence for a client that also
 holds the memory inbox connector (§5.7): what memory returns is already in memory and is never sent back into it, as it is
 or reworded, so a memory fed its own records does not confirm itself. Triage drops what it recognises as known (§5.7).
@@ -964,7 +1006,7 @@ re-embed), actor `backstop`, trail reason `directive cap`. A refused or failed u
 ### 5.4 `$consolidate`
 
 `ConversationHandler.handle_command` (command `consolidate`) takes the oldest `batch_size` messages of the current session
-(the user's `consolidation_batch_size`, else the global one), posts a "started" note, enqueues them (id
+(the SYSTEM `consolidation_batch_size`, as the sliding window; `ConversationHandler._get_consolidation_config`), posts a "started" note, enqueues them (id
 `batch_<handoff_key>`, as the overflow does), cuts exactly those messages with `remove_head`, then calls
 `ConsolidationService.consolidate_now` (handed over by the adapter factories as the overflow callback). It processes **at
 most one batch** inside the request, because the chat request is a Cloud Task with an 1800 s deadline and two batches at
@@ -1549,7 +1591,10 @@ search `[SearchEnrichment] Final: N facts`.
    that was updated is a **chain**: the closed document keeps the old wording and its `superseded_by` leads to the live one
    (§2.4), so look for the newest `version` of its `lineage_id`.
 6. Stored and current but not used: not in the baseline (§4.1 selection), and this message's prefetch did not rank it
-   (§4.3). Try `search_memory` with other words; check its domain and priority.
+   (§4.3). Try `search_memory` with other words; check its domain and priority. On a ranked search, the
+   `[FactSearch] rank` line says how many candidates the depth kept: a low `kept=` means the ranker judged the fact off
+   the moment's subject (its grades are in the `memory_search_ranker` row of `prompt_content`); a lower
+   `memory_search_subject_confidence` keeps more.
 7. A fact that left memory without the owner saying so: look at its last trail entry (`actor`, `reason`). `janitor` = its
    expiry passed (it is `stale`); `review` or `timeout` = the review set it aside, and it is in the next weekly digest and in
    the Cabinet's "set aside lately" for 30 days; `owner` = his own answer. A set-aside fact is brought back by telling the

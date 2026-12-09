@@ -886,6 +886,31 @@ def test_an_invalid_number_is_said_under_the_field_and_never_enters_the_set(tmp_
     assert res == {"pending": {}, "error": message, "shown": True, "open": "semantic_search_limit"}
 
 
+def _bounded_routes():
+    depth = {**_num("memory_search_subject_confidence", built_in=80, effective=80), "minimum": 50, "maximum": 100}
+    system = {**_SYSTEM_VIEW, "rows": _SYSTEM_VIEW["rows"] + _MEMORY_ROWS + [depth]}
+    return {"GET /api/admin/system/view": {"status": 200, "data": system}}
+
+
+@_node
+@pytest.mark.parametrize(("typed", "message", "pending"), [
+    ("101", "The largest value is 100.", {}), ("49", "The smallest value is 50.", {}),
+    ("100", "", {"memory_search_subject_confidence": {"value": 100, "keep": False}}),
+])
+def test_a_bounded_number_shows_its_range_and_refuses_a_value_outside_it(tmp_path, typed, message, pending):
+    res = _run(tmp_path, f"""await loadAdminEntry(); await openAdmin("system", "system");
+      adminToggleValue("memory_search_subject_confidence");
+      const html = view();
+      stub("admin-num-memory_search_subject_confidence").value = {json.dumps(typed)};
+      adminSetValue("memory_search_subject_confidence");
+      const err = stub("admin-num-memory_search_subject_confidence-err");
+      out({{ html, pending: _adminPending, error: err.textContent }});""", routes=_bounded_routes())
+    assert "Value (a whole number from 50 to 100)" in res["html"]
+    assert re.search(r'<input id="admin-num-memory_search_subject_confidence" class="c-input c-input-num" type="number"'
+                     r' inputmode="numeric" min="50" max="100" step="1"', res["html"])
+    assert (res["pending"], res["error"]) == (pending, message)
+
+
 @_node
 def test_set_enters_the_pending_set_and_reset_or_the_stored_value_takes_it_out(tmp_path):
     res = _run(tmp_path, """await loadAdminEntry(); await openAdmin("system", "system");

@@ -123,3 +123,7 @@ class TestCheckResult:
         change(judgements)
         with pytest.raises(RankingUnavailable, match=message):
             check_result(REQUEST, RankingResult.of(judgements))
+
+
+def test_a_request_without_alongside_defaults_to_an_empty_tuple():
+    assert _request(_table("t")).alongside == ()

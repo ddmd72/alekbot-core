@@ -29,6 +29,7 @@ from ..domain.config_resolution import EffectiveConfig
 from ..domain.agent import AgentConfig
 from ..domain.exceptions import UnsupportedProviderError
 from ..domain.language import LanguageCode
+from ..domain.project_fold_request import FoldAnswerCheck
 from ..domain.user import UserProfile
 from ..domain.voice_provider_profile import (
     DEFAULT_VOICE_PROVIDER,
@@ -217,7 +218,9 @@ class UserAgentFactory(AgentFactoryPort):
         self.history_reader = services.history_reader or services.session_store
         self.project_prompts = services.project_prompts
         self.project_texts = services.project_texts
+        self.project_awaiting_answers = services.project_awaiting_answers
         self.project_management = services.project_management
+        self.project_structure = services.project_structure
         self.playbook_pilot = services.playbook_pilot   # the project pilot's shared engine; None: off
         self.embedding_service = services.embedding_service
         self.fact_search = fact_search
@@ -436,6 +439,7 @@ class UserAgentFactory(AgentFactoryPort):
         )
 
         semantic_limit = effective.semantic_search_limit
+        subject_confidence = effective.memory_search_subject_confidence   # the memory search ranking's depth
         facts_limit = effective.biographical_cache_limit
         principles_limit = effective.principles_cache_limit
         history_recent_full_turns = effective.history_recent_full_turns
@@ -443,7 +447,7 @@ class UserAgentFactory(AgentFactoryPort):
 
         logger.info(
             f"🔍 [UserAgentFactory] Creating agents for user {user_id[:8]}... "
-            f"semantic_limit={semantic_limit}, facts_limit={facts_limit}, "
+            f"semantic_limit={semantic_limit}, subject_confidence={subject_confidence}, facts_limit={facts_limit}, "
             f"principles_limit={principles_limit}, "
             f"history_recent_full_turns={history_recent_full_turns}, "
             f"chat_history_window={chat_history_window or 'session'}"
@@ -499,6 +503,7 @@ class UserAgentFactory(AgentFactoryPort):
             workspace_service=self.workspace_service,
             long_turn_registry=self.long_turn_registry, external_tasks_enabled=effective.external_tasks_enabled,
             project_prompts=self.project_prompts, project_texts=self.project_texts, project_management=self.project_management,
+            project_awaiting_answers=self.project_awaiting_answers,
             playbook_pilot=user_playbook_pilot(
                 self.playbook_pilot, self.context_builder, effective, prompt_builder, user_id,
                 AgentRuntime(coordinator=self.coordinator, prompt_content_store=self.prompt_content_store,
@@ -545,6 +550,7 @@ class UserAgentFactory(AgentFactoryPort):
             prompt_builder=prompt_builder,
             notes_port=self.notes_provider,
             prefetch_limit=semantic_limit,
+            subject_confidence=subject_confidence,
         )
 
         account_id = user_profile.account_id
@@ -565,6 +571,7 @@ class UserAgentFactory(AgentFactoryPort):
             account_id=account_id,
             user_id=user_id,
             user_location=user_profile.config.location or "",
+            subject_confidence=subject_confidence,
         )
 
         web_search_context = self.context_builder.build("web_search", effective)
@@ -893,9 +900,11 @@ class UserAgentFactory(AgentFactoryPort):
         await self.ensure_agents_for_user(user_id)
         return True
 
-    async def build_project_fold_agent(self, user_id: str, sessions: ProjectSessionService) -> ProjectFoldAgent:
+    async def build_project_fold_agent(self, user_id: str, sessions: ProjectSessionService,
+                                       check: Optional[FoldAnswerCheck] = None) -> ProjectFoldAgent:
         """A fold agent for the user's project fold (PROJECT_CHANNELS_RFC §5.5), for the `project_fold` worker task,
-        which passes the graph's project session service (`ApplicationGraph.projects.sessions`). Never routed: not
+        which passes the graph's project session service (`ApplicationGraph.projects.sessions`) and the checks the
+        fold's answer must pass (`check`, the task's `apply_fold` over the inputs it read). Never routed: not
         registered and not cached (one per fold), bound to the runtime so its call is billed and recorded. Built from
         the user's cached context (the profile read and the active check of `ensure_agents_for_user`), with Smart's
         resolver and the user's settings: the fold resolves its provider as Smart's project turn does. Raises when the
@@ -910,6 +919,7 @@ class UserAgentFactory(AgentFactoryPort):
             user_config=ctx.model_settings,
             sessions=sessions,
             user_timezone=ctx.user_profile.config.timezone,
+            check=check,
         )
         agent.bind_runtime(AgentRuntime(coordinator=self.coordinator, prompt_content_store=self.prompt_content_store,
                                         quota_service=self.quota_service, project_spend=self.project_spend))
@@ -1152,6 +1162,7 @@ class UserAgentFactory(AgentFactoryPort):
             service=self.project_management,
             prompt_builder=ctx.prompt_builder,
             thinking=ctx.model_settings.agent_thinking(PROJECTS.agent_type),
+            structure=self.project_structure,
         )
 
     def _build_domain_researcher(self, user_id: str, ctx: _UserContext) -> DomainResearcherAgent:

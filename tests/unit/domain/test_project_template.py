@@ -245,7 +245,7 @@ def test_a_typed_template_parses_its_type_views_fields_and_registries():
                                                    CodeView.RECURRING_MISTAKES, None]
     milestones = template.section_with_prefix("MS")
     assert milestones is not None and milestones.fields == (
-        FieldSpec("milestone"), FieldSpec("target", FieldKind.DATE, required=True), FieldSpec("status"))
+        FieldSpec("milestone"), FieldSpec("target", FieldKind.DATE), FieldSpec("status"))
     assert template.section_with_prefix("ZZ") is None
     characters = template.ledger_for_id("CH12")
     assert characters is not None and characters.role is RegistryRole.CATALOGUE
@@ -400,13 +400,38 @@ def test_a_required_field_is_written_with_a_bang_and_refuses_an_empty_value():
     assert parse_field_spec("note", "f").accepts("")
 
 
-@pytest.mark.parametrize("project_type, prefix, field_name", [("goal", "MS", "target"), ("area", "RC", "cadence"),
-                                                              ("case", "DL", "date")])
-def test_the_field_a_types_due_view_dates_items_by_is_required(project_type, prefix, field_name):
-    template = {"goal": GOAL_TEMPLATE, "area": AREA_TEMPLATE, "case": CASE_TEMPLATE}[project_type]
+# Whether a field may be empty is the template's word only (`!`, beside the type's FOLD.md); a type adds none.
+# The Area template marks its cadence required (owner, 2026-12-08), so the Area case is pinned on a raw template below.
+@pytest.mark.parametrize("project_type, prefix, field_name", [("goal", "MS", "target"), ("case", "DL", "date")])
+def test_a_type_never_makes_the_field_its_due_view_dates_items_by_required(project_type, prefix, field_name):
+    template = {"goal": GOAL_TEMPLATE, "case": CASE_TEMPLATE}[project_type]
     section = template.section_with_prefix(prefix)
-    assert section is not None
-    assert [f.name for f in section.fields if f.required] == [field_name]
+    assert section is not None and field_name in [f.name for f in section.fields]
+    assert [f.name for f in section.fields if f.required] == []
+
+
+def test_an_area_without_the_bang_leaves_its_cadence_optional():
+    area = _typed()
+    area["type"] = "area"
+    area["notes_folder"] = "topics"
+    area["state"]["sections"][2:2] = [
+        {"heading": "Topics", "class": "itemised", "id_prefix": "T", "max_items": 9},
+        {"heading": "Recurring checks", "class": "itemised", "id_prefix": "RC", "max_items": 9,
+         "fields": ["what", "cadence:cadence", "last_done:date"]}]
+    checks = parse_project_template(area).section_with_prefix("RC")
+    assert checks is not None and [f.name for f in checks.fields if f.required] == []
+
+
+def test_a_typed_template_keeps_every_bang_its_template_writes():
+    raw = _typed()
+    raw["state"]["sections"][2]["fields"] = ["milestone", "target:date!", "status"]
+    milestones = parse_project_template(raw).section_with_prefix("MS")
+    assert milestones is not None and [f.name for f in milestones.fields if f.required] == ["target"]
+    checks = AREA_TEMPLATE.section_with_prefix("RC")
+    assert checks is not None and [f.name for f in checks.fields if f.required] == ["cadence"]
+    for template in (GOAL_TEMPLATE, AREA_TEMPLATE):
+        agenda = template.section_with_prefix("AG")
+        assert agenda is not None and [f.name for f in agenda.fields if f.required] == ["move", "trigger", "since"]
 
 
 @pytest.mark.parametrize("text, canonical, is_canonical", [("D1", "D1", True), ("D01", "D1", False),

@@ -1,4 +1,5 @@
 <!-- living-doc
+audited: 2026-12-07
 covers:
   src/composition/mcp_setup.py
   src/composition/mcp_sdk_oauth_provider.py
@@ -46,9 +47,9 @@ exocortex never calls out through this block.
 
 One authorization server fronts four protected resources, each its own FastMCP app with its own scope:
 
-- **facts**, `/mcp`, scope `user_context`: the tool `get_user_context(queries)`. It hands the phrases to the memory
-  search agent (`FactsMemoryAgent`, the same entry point Smart, Quick and Lelik use) and returns the matching facts as
-  text. The connector holds no search logic.
+- **facts**, `/mcp`, scope `user_context`: the tool `get_user_context(queries, need)`. It hands the phrases and the
+  need to the memory search agent (`FactsMemoryAgent`, the same entry point Smart, Quick and Lelik use) and returns the
+  matching facts as text, ordered for the need (`MEMORY_SEARCH_RANKING_RFC.md`). The connector holds no search logic.
 - **drive**, `/drive-mcp`, scope `drive_read`: read-only drive tools (`search_drive`, `find_passages`,
   `read_passages`, `open_drive_file`, `list_folder`, `get_note`, `get_download_link`), all thin handlers over the chat's
   own drive operations. Nothing that writes is registered. What a call may see is each drive's *connector access*
@@ -243,11 +244,20 @@ re-checks `grant_allowed` on every call, so the app's next submission is refused
 
 ### Facts tool call
 
-`src/composition/mcp_setup.py::build_mcp_components` registers one tool, `FACTS_TOOL`. The handler takes the verified
-`AlekAccessToken` from the request (none or another type is a `ToolError`), sets `RequestContext(user_id, account_id)`,
-asks `memory_search(user_id)` for that user's `FactsMemoryAgent`, refuses an agent whose `account_id` differs from the
-token's, and calls `search_facts(queries, path="connector")`. The result is `format_search_result`, plain text; zero
-results is the success text `NO_RECORDS_TEXT`, never an error and never a hint to retry.
+`src/composition/mcp_setup.py::build_mcp_components` registers one tool, `FACTS_TOOL`
+(`src/composition/facts_tool_setup.py`). The handler takes the verified `AlekAccessToken` from the request (none or
+another type is a `ToolError`), checks the account lock and the grant, refuses no phrases and then a blank `need`
+(`ToolError`, one line), sets `RequestContext(user_id, account_id)`, asks `memory_search(user_id)` for that user's
+`FactsMemoryAgent`, refuses an agent whose `account_id` differs from the token's, and calls
+`search_facts(queries, path="connector", need=need)`; the agent orders the result for `Moment(need=need)` at the user's
+`memory_search_subject_confidence`. The result is `format_search_result`, plain text; zero results is the success text
+`NO_RECORDS_TEXT`, never an error and never a hint to retry.
+
+`need` (`NEED_FIELD_TEXT`): the user's question or the task the search serves, in one sentence, in the user's own words
+where the client has them, covering every subject its queries search for and self-contained (the ranking does not see
+the client's conversation). It is required and plain (`string`, no constraint), shipped without a compatibility path: a
+client that sends only `queries` gets a validation error. A voice token's client (Lelik on xAI) reads the same schema
+from `tools/list` at call start.
 
 ### Drive tool call
 
@@ -370,7 +380,8 @@ A second access-token kind for Lelik's own calls (`LELIK_VOICE_MCP_RFC` §5), fo
 ## Invariants and traps
 
 - **Accept liberally, advertise strictly** (the tool schema). `tests/unit/composition/test_mcp_setup.py` asserts the
-  emitted `get_user_context` schema has no `null` type, only `queries` required, no `minLength`, `maxLength`,
+  emitted `get_user_context` schema has no `null` type, `queries` and `need` required (`need` since
+  `MEMORY_SEARCH_RANKING_RFC.md`, by the owner's decision: no call without it), no `minLength`, `maxLength`,
   `maxItems` or `pattern`, and no `additionalProperties: false`. FastMCP validates with pydantic, so an advertised
   constraint turns a recoverable input into a failed call and costs the client a round-trip. Bounds live in the
   description and are enforced by `normalize_queries` (a `BeforeValidator`): a bare string is one phrase, a JSON array

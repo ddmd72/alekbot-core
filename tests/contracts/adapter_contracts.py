@@ -1102,6 +1102,30 @@ def _check_openai_own_words_breakpoint(kw: dict) -> None:
     _true("prompt_cache_breakpoint" not in repr(kw.get("instructions")), "OpenAI: top-level instructions carry a breakpoint")
 
 
+def _check_openai_turn_context_own_words_breakpoint(kw: dict) -> None:
+    """A model with the per-turn channel (GPT-6.2+, NATIVE_TURN_HISTORY_RFC §4.1): the turn's context is the top-level
+    `instructions`, so no turn-local item follows the own words; only outside text (`outside_texts`) may, as a user
+    item."""
+    own = kw["own_text"]
+    outside = set(kw.get("outside_texts") or ())
+    items = kw.get("input") or []
+    at = next((i for i, item in enumerate(items) if item.get("role") == "user" and isinstance(item.get("content"), list)
+               and any(b.get("text") == own for b in item["content"])), None)
+    _not_none(at, "OpenAI 6.2+: no user item carries the own words")
+    block = next(b for b in items[at]["content"] if b.get("text") == own)
+    _eq(block.get("prompt_cache_breakpoint"), {"mode": "explicit"}, "OpenAI 6.2+: the own words carry no explicit breakpoint")
+    after = [b.get("text") if isinstance(b, dict) else None for item in items[at + 1:]
+             for b in (item["content"] if isinstance(item.get("content"), list) else [{"text": item.get("content")}])]
+    _true(all(item.get("role") == "user" and "prompt_cache_breakpoint" not in repr(item) for item in items[at + 1:]),
+          "OpenAI 6.2+: an item after the own words is not a user item without a breakpoint")
+    _true(all(text in outside for text in after), f"OpenAI 6.2+: turn context after the own words in input: {after!r}")
+    _true(bool(kw.get("instructions")), "OpenAI 6.2+: the turn context is not in top-level instructions")
+    count = sum(1 for item in items if isinstance(item.get("content"), list)
+                for b in item["content"] if "prompt_cache_breakpoint" in b)
+    _true(count <= 3, f"OpenAI 6.2+: more than 3 explicit breakpoints ({count}); a request writes at most 4 with the implicit one")
+    _true("prompt_cache_breakpoint" not in repr(kw.get("instructions")), "OpenAI 6.2+: top-level instructions carry a breakpoint")
+
+
 PROJECT_TURN_OWN_WORDS_ARE_A_CACHE_BREAKPOINT = ContractRule(
     name="PROJECT_TURN_OWN_WORDS_ARE_A_CACHE_BREAKPOINT",
     description=(
@@ -1110,10 +1134,63 @@ PROJECT_TURN_OWN_WORDS_ARE_A_CACHE_BREAKPOINT = ContractRule(
         "from storage, reads the cache through them. Claude: cache_control on the last own-words block, followed by "
         "the turn-local blocks, at most 4 breakpoints, one marker. OpenAI: prompt_cache_breakpoint explicit on the own "
         "words, the turn-local parts a separate user item after them with no breakpoint, at most 3 explicit "
-        "breakpoints, none in `instructions`. Input: the captured SDK kwargs plus `own_text`."
+        "breakpoints, none in `instructions`. OpenAI with the per-turn channel (`openai_turn_context`, GPT-6.2+, "
+        "NATIVE_TURN_HISTORY_RFC §4.1): the same breakpoints, the turn's context in `instructions` and after the own "
+        "words only outside text as user items. Input: the captured SDK kwargs plus `own_text` (and, for "
+        "`openai_turn_context`, `outside_texts`: the outside texts the request carries, default none)."
     ),
     validators={
         "claude": _check_claude_own_words_breakpoint,
         "openai": _check_openai_own_words_breakpoint,
+        "openai_turn_context": _check_openai_turn_context_own_words_breakpoint,
     },
+)
+
+
+# ---- Native turn replay on OpenAI GPT-6.2+ (docs/10_rfcs/NATIVE_TURN_HISTORY_RFC.md §4.3) ---------------------------
+
+def _is_model_output(item: dict) -> bool:
+    """An item the model produced: reasoning, a function call, or an assistant message (native or text form)."""
+    return (item.get("type") in ("reasoning", "function_call", "message") or item.get("role") == "assistant")
+
+
+def _check_openai_native_calls_whole(kw: dict) -> None:
+    """Every `function_call` in `input` keeps its reasoning item before it, inside the same model output, when the call
+    came with one (`reasoned_calls`: the call ids whose response carried reasoning), and has exactly one
+    `function_call_output` of its `call_id`, after its model output and before the next one."""
+    items = kw.get("input") or []
+    reasoned = set(kw["reasoned_calls"])
+    calls = [i for i, item in enumerate(items) if item.get("type") == "function_call"]
+    _true(bool(calls), "OpenAI native: no function_call in input (nothing to check)")
+    for at in calls:
+        call_id = items[at].get("call_id")
+        start = at
+        while start > 0 and _is_model_output(items[start - 1]):
+            start -= 1
+        if call_id in reasoned:
+            _true(any(items[i].get("type") == "reasoning" for i in range(start, at)),
+                  f"OpenAI native: function_call {call_id} came with reasoning but is replayed without it")
+        end = at
+        while end + 1 < len(items) and _is_model_output(items[end + 1]):
+            end += 1
+        stop = next((i for i in range(end + 1, len(items)) if _is_model_output(items[i])), len(items))
+        between = [i for i in range(end + 1, stop) if items[i].get("type") == "function_call_output"
+                   and items[i].get("call_id") == call_id]
+        _eq(len(between), 1, f"OpenAI native: function_call {call_id} has {len(between)} outputs before the next "
+                             f"model output (expected exactly one)")
+        everywhere = sum(1 for item in items if item.get("type") == "function_call_output"
+                         and item.get("call_id") == call_id)
+        _eq(everywhere, 1, f"OpenAI native: function_call {call_id} has {everywhere} outputs in input")
+
+
+OPENAI_NATIVE_REPLAY_KEEPS_CALLS_WHOLE = ContractRule(
+    name="OPENAI_NATIVE_REPLAY_KEEPS_CALLS_WHOLE",
+    description=(
+        "A request that replays a past turn's native items (Message.native, NATIVE_TURN_HISTORY_RFC §4.3) sends every "
+        "function_call whole: its reasoning item before it within the same model output when the call came with one "
+        "(OpenAI refuses a call replayed with its id but without its reasoning, 400), and exactly one "
+        "function_call_output of its call_id after that model output and before the next. Input: the captured SDK "
+        "kwargs plus `reasoned_calls`, the call ids whose response carried a reasoning item."
+    ),
+    validators={"openai_native": _check_openai_native_calls_whole},
 )

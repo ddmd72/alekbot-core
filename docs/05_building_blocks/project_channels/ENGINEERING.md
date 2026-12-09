@@ -54,6 +54,10 @@ covers:
   src/infrastructure/project_management_tools.py
   src/domain/project_proposal.py
   src/domain/project_catalogue.py
+  src/domain/project_catalogue_write.py
+  src/domain/project_catalogue_texts.py
+  src/infrastructure/project_catalogue_tools.py
+  src/services/project_registry_guard.py
   src/domain/project_cost_table.py
   src/domain/project_management_texts.py
   src/domain/project_names.py
@@ -68,6 +72,7 @@ covers:
   src/skills/projects/
   src/skills/playbook/
   src/domain/playbook.py
+  src/domain/run_events.py
   src/adapters/filesystem_playbook_loader.py
   src/agents/playbook_selector_agent.py
   src/infrastructure/playbook_pilot.py
@@ -78,6 +83,11 @@ covers:
   src/services/chain_ranking_service.py
   src/domain/moment_index.py
   src/domain/chain_selection.py
+  src/domain/subproject.py
+  src/domain/subproject_fold.py
+  src/domain/subproject_moves.py
+  src/domain/subproject_closes.py
+  src/services/project_structure_service.py
 -->
 # Project channels: engineering map
 
@@ -105,8 +115,28 @@ registry baseline, the pending fold, the request frame and the generation's pref
 `CHUNK_BYTES` and chunked under a per-content version past it, and refused past `MAX_CUT_BYTES` (one commit's room)
 with `ProjectContentTooLarge` before anything is written. A closed project keeps its record with `archived`
 (`ProjectArchive`: the outcome and when; § 9); nothing of it is deleted. What the project cost is one more document
-under the record, `usage/summary` (§ 11), and what other places handed to the project waits in the record's
-`project_inbox` subcollection (§ 12).
+under the record, `usage/summary` (§ 11), what other places handed to the project waits in the record's
+`project_inbox` subcollection (§ 12), and what the bot asked and waits on is the record's `project_awaiting_answers`
+subcollection (§ 14).
+
+**The mode** (`Project.modes`, `src/domain/project_mode.py`; decision `decisions/project_mode_history.md`). Every goal
+or area project has a mode (`goal-dispatcher`, `goal-engineer`, `goal-shaping`, `goal-mapping`, `area-standard`,
+`area-topic`: the values of `MODES` in `moment_vocabulary.py`, each starting with its type's name). The record keeps the
+**history**, oldest first, append-only: a `ProjectModeEntry` is `mode`, `since`, `generation` (the session generation
+when it took effect) and `proposal` (the code of the saved draft, None for the owner's own command); the current mode is
+the last entry (`Project.mode`). Nothing is rewritten or removed (`ProjectStorePort.append_mode` appends in one
+transaction and answers `ModeChange`: set, no project, archived, changed meanwhile, wrong type). The model validator
+refuses an entry whose mode belongs to another type and generations that decrease. `[]` is a record made before modes:
+it shows "none yet" and its mode is set by the owner. `ProjectSessionState.modes_logged` counts the entries a fold has
+written a `[mode]` line for; `PendingFold.modes_through` is `len(modes)` as the fold read it.
+
+**Subprojects** (`Project.subprojects`, `Project.structure`, `src/domain/subproject.py`; § 15). A child is an entry on
+its parent's record, never a `Project`: id (`S1`…, never reused), title and aliases, purpose (one line, at most 150
+characters), type (`template`), its own mode history, when and by which press it opened, its close (outcome, three-part
+summary, `folded` once a fold applied it) and the closed child it `replaces`. At most five are open. Every confirmed
+change appends one `StructureEvent` to `Project.structure` (append-only); `ProjectSessionState.structure_logged` counts
+the events a fold has applied and logged. A child's state is the fold-owned file `projects/<slug>/subprojects/<id
+lower>.md`; its snapshot of the generation is `state/snapshot_<id>` under the record.
 
 **Workspace files** (the versioned workspace bucket, `src/services/workspace_service.py`): `projects/<slug>/state.md`,
 `log.md`, `rules.md` (the owner's, never created by code), the registries and notes the type and modules declare, and
@@ -154,10 +184,12 @@ as a dict); response metadata `tool_activity`, the last call's prompt size, `req
    and the turn goes on.
 4. Smart (see the Smart map, Flow 6) returns the answer, this turn's tool activity as text
    (`src/domain/project_tool_activity.py`), the prompt size of its last call, the request frame and the instant it
-   stamped the live user message with (`USER_MESSAGE_AT_METADATA_KEY`).
+   stamped the live user message with (`USER_MESSAGE_AT_METADATA_KEY`), and, when one model served the whole run on an
+   adapter that keeps them, the turn's native items (`NATIVE_ITEMS_METADATA_KEY`, § 2 "Native turn history").
 5. `ConversationHandler._save_project_owner_turn` appends the owner turn (text, tool activity, answer, the prompt text
-   built from them, that instant as `message_at`, which `turns_to_history` stamps the user message with, and the
-   history mark Smart returns, § 2) under the chat turn id, then saves the request frame stamped with the turn's seq, then
+   built from them, that instant as `message_at`, which `turns_to_history` stamps the user message with, the
+   history mark Smart returns, § 2, and the native items when Smart returned them) under the chat turn id, then saves
+   the request frame stamped with the turn's seq, then
    `ProjectFoldScheduler.after_owner_turn` enqueues the idle fold (its delay from the stored frame's provider, § 10)
    and, over the ceiling, the ceiling fold, then, when
    the frame was stored, `ProjectKeepaliveScheduler.after_owner_turn` enqueues the first cache keep-alive ping (§ 10). A
@@ -225,6 +257,33 @@ name the turn the model read at that place (`ProjectFoldAgent._messages`, `proje
 seq itself is unchanged: the inbox take, the frame stamp and the fold's seqs use it as before. A mark below the
 generation's `active_from_seq` (the owner turn ran across a fold cut) is dropped when the turn is stored
 (`append_turn`): the turn keeps its seq's place, after the turns the cut kept.
+
+**Native turn history (OpenAI GPT-6.2+, `docs/10_rfcs/NATIVE_TURN_HISTORY_RFC.md`).** A past owner turn replayed as
+its `prompt_text` is not what its run sent, so the next turn's cache stopped at that turn's own words. On a model of
+`OpenAIAdapter._INSTRUCTIONS_AFTER_INPUT_PREFIXES` the turn also keeps its native items:
+- *Request.* Every project request (Smart's turn, the keep-alive, the fold) sets `LLMRequest.project_layout`, so the
+  adapters lay the shared history out alike, with or without turn-local parts. On those models the adapter sends the
+  turn's whole context in top-level `instructions` (never kept in history): the anchor and persona, the turn-local parts
+  after the own words, the engine's turn-local notes on a tool-results message (in a project request the delegation
+  engine marks its wrap-up and pilot notes turn-local) and each result's `guidance` field, named by its call; the
+  `function_call_output` holds the result alone. Outside text (`MessagePart.third_party`: the inbox items, an email
+  under review, what arrived while a long turn ran) stays a user item.
+- *Storage.* At the end of a project turn Smart asks the provider for `native_items(run, model)` unless the run rotated
+  (`_EffectiveExecution.rotated`) or a fallback answered a call (`served_by_fallback`); the OpenAI adapter returns the
+  run's output items as the SDK sent them (`model_dump(mode="json", exclude_unset=True)`) and the outputs as converted,
+  or None (another provider's message in the run, a tool result with a file, a call without its output, a model without
+  the channel). The handler stores them as the owner turn's `native` (`NativeItems`: provider, model, items) in the
+  turn's content document; a turn over `MAX_CONTENT_BYTES` with them is stored as text alone (logged), never refused.
+- *Replay.* `turns_to_history` puts a turn's `native` on its model message (`Message.native`, never dumped). The OpenAI
+  adapter sends the items in place of the text when `native.model` is the request's model and the model has the
+  channel; every other adapter and model sends the text. Not `raw_content`: the history is not provider-locked, so a
+  turn's first call still fails over and the other provider reads the text. Smart, the keep-alive and the fold all
+  render through `turns_to_history`, so all three replay natively with no code of their own; the fold's turns block,
+  the archive, the export (which leaves `native` out) and every other reader keep the text form.
+- *Keep-alive.* When the pinged turn kept native items for the frame's model, `ProjectKeepaliveAgent._messages` keeps
+  its model message after the own words, and the OpenAI adapter sends a prefill-only request's last native message
+  only through its last `function_call_output`: the ping re-sends the input of that turn's last call, the entry the
+  next turn reads (probe: reads the whole tail, writes nothing). Without native items the ping ends at the own words.
 
 ### 3. The project prompt
 
@@ -300,14 +359,28 @@ runner is `ProjectFoldTask`; its module docstring is the authoritative flow. In 
    (`tests/unit/agents/test_project_fold_cache_wire.py`).
 4. `apply_fold` merges and checks (`dropped_headings`: every module section heading the composed template no longer
    holds, `ProjectPackages.module_headings`, so a detached module's sections leave `state.md` here and their ids are
-   not counted as vanished). The heavy call runs once per delivery: an answer that fails a check, or is no fold
-   object (a tool call included: `MAX_PARSE_RETRIES` is 0), stores nothing and answers `failed` (200), never asked for
-   again in this delivery or another, since either would pay the whole session's input again; only a provider error or
-   a timeout asks Cloud Tasks for another delivery (503). So code writes every strict line (`render_items`, before the
+   not counted as vanished). The heavy call is asked again only from the cache
+   (`decisions/project_fold_cached_retry.md`). The task hands the agent the same check (`check`: `apply_fold` over the
+   inputs it read, the close's outcome applied) through `run_fold`, so one judge sees every answer: a tool call, an
+   empty answer, a fold object that does not parse, or one with violations. A rejected answer is asked for again in
+   the same request, up to `MAX_PARSE_RETRIES` (2) times: the first request's messages unchanged, then the rejected
+   fold text as a model message (none for a tool call or an empty answer) and a keyed correction
+   (`render_fold_correction`: what happened, the problems in the untrusted wrapper, the whole fold object asked for
+   again), both request-local, so Claude's breakpoints stay on the owner messages the first call read
+   (`tests/unit/agents/test_project_fold_cached_retry_wire.py`). The gate is measured on the first call: no retry when
+   it was re-served by the fallback provider (`rotation`), reported no usage or input (`no_usage`), or read less than
+   80% of its input from cache (`PROJECT_FOLD.retry_min_cached_share`, `cache_miss`); every retry also needs the
+   agent's budget (`timeout_ms` from the start of the fold) to hold one `call_timeout_s` (`no_time`). A refusal or
+   exhausted retries fail the call `fold_invalid_output` (the detail: the reason, the first call's cached share, the
+   provider and model, the faults by code); the task answers `failed` (200) and posts one ops alert (`alert_sink`,
+   best effort), as it does when its own check after the call refuses the answer. A redelivery never re-makes the
+   call for what an answer said; only a provider error or a timeout asks Cloud Tasks for another delivery (503). So
+   code writes every strict line (`render_items`, before the
    merge): an item given as `fields` gets its line in the template's field order (`-` for an empty one), a decision's
    `basis` given as `{turn, quote}` becomes the owner's own words from that turn (`project_quote_span.closest_span`,
-   below), each decision added gets its `[decision]` log line `<id> <decision>` unless the model's log names the id,
-   and a log entry may be `{date, tag, text}`, rendered in the template's line format. An item's text still loses a
+   below; the quote is only a pointer, so a quote across the owner's line breaks parses with its whitespace collapsed,
+   and only an empty one is a shape error), each decision added gets its `[decision]` log line `<id> <decision>`
+   unless the model's log names the id, and a log entry may be `{date, tag, text}`, rendered in the template's line format. An item's text still loses a
    leading copy of its own id. The delivery is one `project_fold.delivery` span, ERROR when it ends `failed`; the log
    names the failed checks by code only.
 5. The checked output is stored as the pending fold (`save_pending_fold`, first fold of a generation wins; on a closed
@@ -336,6 +409,13 @@ anything landed, the baseline at the cut): `decisions/project_fold_data_safety.m
   none leaves the quote check out and a pointer's quote is taken as given. A
   decision line written before the fields (one value: the decision alone) stays valid, is never reported unreadable,
   and an update must give it all three fields. No live data is migrated.
+- *The mode line.* Code writes it, never the model: for each history entry from `session.modes_logged` up to
+  `PendingFold.modes_through` the fold adds one `[mode]` log line (`mode_line`: the mode, the one before it, and
+  whether the owner's press or command confirmed it; never the proposal's code). `modes_through` is `len(project.modes)`
+  read once with the record and stored on the pending fold, so a re-apply builds the same lines, and the cut sets
+  `modes_logged` to it (`SessionCut.modes_logged`); an entry appended while the fold's call runs is the next fold's. A
+  mode set at creation is logged the same way (it has no press frame). A pending fold stored before the field
+  (`modes_through` None) writes no `[mode]` line.
 - *The notes hub.* In a template with a notes folder, every item of a section with a `note` field links a note that
   exists or is appended to now (`TOPIC_NOTE_MISSING`, named by the hub's first field: Goal `subject`, Area `topic`).
 - *Dated batches.* `FoldApplication.appends` leads each note's batch with `### <fold date> (fold)` (`NOTE_BATCH_STAMP`),
@@ -343,14 +423,33 @@ anything landed, the baseline at the cut): `decisions/project_fold_data_safety.m
 - *Material refs.* A catalogue record with a `ref` field whose ref is `workspace:<path>`, new or changed since the
   previous fold (`seen`), must name a live file of the project's folder (`MATERIAL_REF_MISSING`). The fold task lists
   the folder (`ProjectFoldFiles.live_paths`) only when a catalogue has a `ref` field, at the call and again at a
-  re-apply (not stored on the pending fold): a file removed in between fails the re-apply's base check.
+  re-apply (not stored on the pending fold): a file removed in between fails the re-apply's base check. The agent's
+  record tools check the same at write time (below), so the check fires only for a record the fold itself adds.
 - *A material deleted with its record.* Code restores a registry record removed since the previous fold, except a
   catalogue record whose `workspace:` ref (as the previous fold left it) names no file of that same listing: the owner
-  had the file deleted and the agent removed its record with it (`project_registry.gone_file_ids`), so it stays
-  removed, with no warning and no `REGISTRY_ID_VANISHED`; the `views` pre-check uses the same listing. No extra read:
-  no listing (no `ref` field) restores every record as before; a drive or web ref is always restored. The procedure is
-  in `common/SKILL.md` ("Looking things up"); the archive keeps its links.
-- *A registry line that does not parse.* The workspace tool refuses it when the agent writes it: `create`,
+  had the file deleted and the workspace's `delete` removed its record with it (`project_registry.gone_file_ids`), so it
+  stays removed, with no warning and no `REGISTRY_ID_VANISHED`; the `views` pre-check uses the same listing. No extra
+  read: no listing (no `ref` field) restores every record as before; a drive or web ref is always restored. The archive
+  keeps its links.
+- *The record tools* (decision `project_catalogue_tool.md`). Smart writes a catalogue with `catalogue` and Learning's
+  `review.md` / `mistakes.md` with `learning` (`infrastructure/project_catalogue_tools.py`), declared on every run of a
+  project whose composed template has such a registry (`ProjectPromptContext.registries`, read with the block from
+  `project_registries_source`, frozen per generation with the prefix). The model gives meaning; code builds the line
+  (`project_catalogue_write.write_record`: the next free id as the fold counts it, `project_fold_inputs.next_free_id`;
+  today's dates in the owner's zone; the starting status; a review item's box, due and lapses and a review's date; a
+  mistake's date and times seen; a catalogue record's provenance from the run's origin, `provenance_for`, or `member` when the catalogue tool's `member_word` is true), applies it
+  with the fold's own edit code (`project_registry.apply_record_edit`) and ends with `check_written_lines`. An add whose
+  name or alias equals a live record's (`record_names`), a catalogue add whose `ref` a live record holds, or a review
+  item already recorded, writes nothing and returns that record; a mistake seen again is reopened; a `workspace:` ref
+  naming no live file of the project's folder is refused. A template that does not compose gives no tools and no
+  procedure (`project_registries_source` returns None). `WorkspaceService.catalogue_record` writes the registry under the generation it read and re-reads once on a conflict; the project's
+  template comes from `ProjectRegistryGuard.catalogues`. The tools share the run's `WorkspaceSession` lock with the
+  workspace tool, so a copy and its record in one response land in that order. A workspace `delete` of a project file
+  removes every catalogue record whose ref is `workspace:<path>` and says so in its result.
+- *A registry line that does not parse.* A run that declares a record tool (`WorkspaceCall.record_tools`, set from the
+  generation's tool list) has `create`, `str_replace` and `insert` on that tool's registries refused
+  (`reason="registry"`) with a pointer to the tool. Any other registry write (a chronology; the main chat; a generation
+  whose prefix predates the tools) is checked line by line: `create`,
   `str_replace` and `insert` on a registry of the project (`ProjectRegistryGuard.ledger_for`, built by
   `build_project_basis` before the container and given to `WorkspaceService` as `registry_ledger`) check every line the write brings with the fold's reader
   (`project_registry.check_written_lines`) and answer a `Tool note:` naming each bad line and the shape; a line the file
@@ -389,8 +488,10 @@ Grammar: `src/domain/project_command.py`. Flows: `ProjectCommandService` (the ha
   (`creation_modules`: the type pack's `start_modules` ahead of the chosen ones, a chosen module of the same name and
   kind never doubled; the one place, for the command and every proposal) and the files (`creation_files`: the type skeleton minus `rules.md`, module sections inserted before Handoff, module skeletons with
   placeholders filled, `state.md` checked against the composed template), each written with `write_background` and
-  reused on a retry, then the record (setting from the user's current main-agent setting); a move unbinds the old
-  channel (`unbind_if`), then `bind_if_absent`, then `set_bound_channel`; then `ChannelSessionHandoff` hands the
+  reused on a retry, then the record (the command's setting: `PROJECT_DEFAULT_EXECUTION`, OpenAI at PERFORMANCE with
+  effort high, owner decision 2026-12-08, or the user's current main-agent setting where this deployment has no
+  OpenAI; a proposal's setting is its own, and the specialist's token starts it from the same default); a move
+  unbinds the old channel (`unbind_if`), then `bind_if_absent`, then `set_bound_channel`; then `ChannelSessionHandoff` hands the
   channel's ordinary session to the main consolidation in batch-sized chunks, each cut only after its hand-off; every
   other user's session `{user}:{channel}` in the channel is handed off the same way through their own user id
   (`list_users`; best effort, logged, never part of the owner's reply).
@@ -403,6 +504,19 @@ Grammar: `src/domain/project_command.py`. Flows: `ProjectCommandService` (the ha
   next fold re-creates missing sections).
 - **OFF**: request the unbind fold, then `unbind_if`; never refused, no channel checks. When `unbind_if` loses (the
   binding changed meanwhile) and the record still names this channel, the record's channel is cleared.
+- **Mode at creation.** A type with modes is never created without one (`mode_problem`, the one rule the command, the
+  proposal and the set-mode change share; nothing is written before it passes). In the command the type word may be a
+  mode value: `split_type_word` turns `$project garden-shed goal-shaping` into type `goal` and mode `goal-shaping`, so the
+  parser is unchanged; a bare `goal` is answered with the list of its modes (`PROJECT_MODE_REQUIRED`). The first history
+  entry is written with the record (generation 0).
+- **MODE** (`$project mode <value>`, in the bound project's channel): the typed command is the owner's confirmation. The
+  value must be a mode of the project's type (`PROJECT_MODE_REFUSED` names why), not the one in force
+  (`PROJECT_MODE_UNCHANGED`); a closed project is refused. `append_mode(expected_current=...)` appends an entry with the
+  record's current generation and no proposal; a change that landed meanwhile is refused. No generation starts. Then a
+  `mode` draft event is queued (`mode_command_event`), a system turn that tells the model the new mode as the rest of the
+  stretch's mode in force (`_mode_note`), because the cached project block still shows the mode of the generation's start.
+  `mode` is reserved, so no project is named `mode`. **STATUS** shows the mode (`PROJECT_STATUS_MODE`, or
+  `PROJECT_STATUS_NO_MODE` with the type's modes for an unmigrated record).
 - **LIST**: only in the owner's primary chat (it names every project and its channel; the closed ones after the
   others, `PROJECT_LIST_ARCHIVED`, with the outcome and the day). **STATUS**: the bound project (with its spend line,
   § 11, and, when items wait in its inbox, `PROJECT_INBOX_WAITING`, § 12). BIND of a closed
@@ -471,8 +585,9 @@ reviewed whole when the status becomes reached or dropped; the Brief's Starting 
 measurements in progress log lines; a dictated text saved as a file in the project's folder and linked by the fold (a
 materials record, else a log line: the token's `keep`); the owner's own commitment with a day in Waiting for with him as
 who (the Goal Due view lists it from its chase day on, below); materials: texts under
-`materials/`, binaries under `files/`, drive files and URLs by ref, a materials row added when a material enters the
-work and grepped before asking again (catalogue `AGENT.md` / `FOLD.md`); "Looking things up" reads the log first for
+`materials/`, binaries under `files/`, drive files and URLs by ref, a materials record added with the `catalogue` tool
+when a material enters the work and looked up before asking again (catalogue `AGENT.md` / `FOLD.md`); "Looking things
+up" reads the log first for
 why and when, and ends with the batching rail: independent workspace operations go in one response, since every step
 re-reads the whole project context; the code side is the handler's session lock (`workspace_tools.py`), which applies
 one response's calls in emission order.
@@ -497,6 +612,11 @@ plan-level items; a connected board is read at reviews and never copied. What co
 - **Due lists waits on their day** (Goal): `due_entries(..., waits=)` adds each Waiting for item whose `next_check` is
   today or past (no lead time; an item without a chase day never), as `WF<n> · <who>: <what> · <date> · <distance>`,
   sorted with the milestones; the Passport's due count includes them (`project_fold._DUE_WAITS`).
+- **Whether a field may be empty is the template's word only** (`!` in the type's `template.yaml`, beside the FOLD.md
+  that tells the model when to leave it empty): `project_template._check_type` checks that a type has the fields its
+  code reads and of the right kind, and never makes one required. A Goal milestone the owner set no date for is
+  `MS<n> · <milestone> · - · <status>`, as the Goal FOLD.md says, and the Due view simply does not list it; an Area check
+  without a cadence is likewise never due.
 - A state written before `Parked` and `Agenda` existed gains the empty sections in template order at its next fold
   (the merge re-creates a missing template section); no migration. Focus carries the cycle goal and its end date, and
   a milestone's text says what counts as reached: fold texts only, no new field.
@@ -538,7 +658,7 @@ background Smart run through `notify` in the place the proposal was made (`Proje
 or a bind there, the new workroom; an owner text, which has no place, in the project's workroom), so Smart answers the
 owner's press once and takes the step agreed before it, without waiting for his next message. Owner decisions: every
 kind but `unbind` and `archive`; no turn for a save with an option (a switch that starts fresh: its session is folded
-and the switch lands at the cut); a refusal only when it removes the button (`FINAL_REFUSALS`); `$project save CODE`
+and the switch lands at the cut); a refusal only when it removes the button and its receipt is not the whole answer (`TOLD_REFUSALS`: no project, rejected; a stale refusal gets no turn, because its receipt already says what to do and the turn's model cannot know a newer save is landing at the same moment); `$project save CODE`
 the same as the button. The run's user part is the frame `draft_event_frame` (`[System: project <slug> — the
 owner pressed Save on proposal <code> (<kind>): <done|refused>]`), stored as sent as a background turn in a workroom and
 as a pair elsewhere (the consolidator discards that pair: `CONSOLIDATION_POLICIES` `Domain_Scope.project_setup_event`);
@@ -560,7 +680,11 @@ sent, the frame is re-sent by every later request of the generation: the model r
 prefix changing; the consolidation rule names the continuation as part of the same discarded event. What
 the model reads besides is a `TurnEvent` (`src/domain/turn_event.py`): the keyed header of
 `project_draft_event_texts.render_event_header`, then the change lines and the owner's reply in English outside the key,
-appended by `SmartResponseAgent._with_turn_event` to the request only, never stored. The run is not interactive, so no
+appended by `SmartResponseAgent._with_turn_event` to the request only, never stored. The owner has already read code's
+receipt of the save or the command (or its refusal) by the time the run answers, so the header makes the answer a
+follow-up to it: it opens with a short marker in the conversation's language (the equivalent of "Update:"), does not
+repeat the receipt, and says what the change or the refusal means for the project's work; a refused save's header
+claims no approval. The run is not interactive, so no
 proposal tool is offered in it (the event approves nothing new); it has the write tools of a reminder run. A done model
 switch posts `PROJECT_MODEL_FROM_NOW` before the run (`claim_model_notice`), since the run is the first on the new
 model. Cost: one Smart turn per such press, at the project's tier (the first read on a switched model moves from the
@@ -589,7 +713,11 @@ primary chat (`PRIMARY`). The agent repeats the gate and reads the place itself 
   modules only, purpose from `SKILL.md`/`AGENT.md`, parameters from `module.yaml`; Work and Case are named as not built),
   and the cost table (`build_cost_table`: Smart's providers × ECO..ULTRA from `ProviderCatalogue`, output price from
   `billing.output_price`, a class by fixed thresholds ≤3 / ≤12 / ≤30 / above, USD per million output tokens, and the
-  ratio to the owner's main Smart setting; an unpriced model is "unknown", never free).
+  ratio to the owner's main Smart setting; an unpriced model is "unknown", never free; a tier below the provider's
+  project tier floor, `ProviderCatalogue.project_tier_floors`, is not listed and `execution_problem` refuses it:
+  OpenAI below PERFORMANCE, its Luna model, owner decision 2026-12-08). A project run resolves with `project=True`
+  (Smart's project override and rotation, the fold, the keep-alive), which lifts a stored setting below the floor
+  to it (`AgentContextBuilder._build`).
 - **Tools** (`project_management_tools.declarations`): `get_project` and `list_projects` everywhere (`list_projects`
   answers only in the primary chat; in a project channel `get_project` reads only that project, with its session's
   turn count; in an unbound channel, which other people may read, it says only whether the project exists and its
@@ -599,6 +727,15 @@ primary chat (`PRIMARY`). The agent repeats the gate and reads the place itself 
   exact count or list from the live file; the `manage_project` description says so), `propose_new_project` in `UNBOUND` and `PRIMARY`, `propose_bind` in `UNBOUND`, and in `PROJECT` the changes of
   that project: `propose_module_attach`, `propose_module_detach`, `propose_model`, `propose_unbind`; `propose_close` in
   `PROJECT` and, naming the project, in `PRIMARY` (§ 9).
+- **Modes in proposals.** `propose_new_project` requires `mode` (an enum of the built types' modes) and `mode_reason`; the
+  catalogue gives the tests that choose one (`_MODE_TESTS`: a goal whose result cannot yet be stated as something to
+  check starts in `goal-shaping`, or `goal-mapping` when the way is unknown too; an area is `area-standard` when a
+  standard is kept, else `area-topic`). `propose_mode` (`PROJECT` place only; owner's turn only: the tool is declared
+  everywhere and refused at execution like the other owner-only tools) stores a `mode` draft (`ModePayload`: the mode,
+  `previous` as read, the channel) after `mode_problem` and a check that the mode differs; the press appends the entry
+  (`proposal` = the draft's code), changes no file and starts no generation. "Never a dispatcher or engineer before the
+  result can be checked" is text (catalogue, tool descriptions, skill, moments), not a code guard
+  (`decisions/project_mode_history.md`).
 - **A proposal is a draft** of kind `create` (`NewProjectPayload`: type, modules, Brief, execution, the place's channel
   or none, the reasons, the cost class and ratio) or `bind` (`BindPayload`), stored through the one draft store and
   delivered as `PROJECT_DRAFT_DELIVERY` with a button labelled by kind ("Create project here", "Create without a
@@ -735,8 +872,13 @@ come back.
 5. `ProjectKeepaliveAgent` builds no prompt: it re-sends the stored frame (system, tools, schema, model, thinking
    effort, key) and the session's turns up to and including the frame's owner turn, rendered as Smart renders the
    history (`turns_to_history`, `_inject_timestamps`, `neutralize_history`, `sanitize_tool_history`), the answer of
-   that turn left out and the turn anchor appended as a turn-local part. That is the next turn's request up to the
-   previous owner message's own words, where the next turn's previous-user breakpoint reads (tested byte for byte, on
+   that turn left out and the turn anchor appended as a turn-local part when that turn sent one. Smart records that on
+   the frame it stores for the owner turn (`RequestFrame.turn_anchor`, per turn and outside the prefix key; a frame
+   stored before the field reads as sent): a turn the playbook pilot runs sends no anchor, and OpenAI and Grok lift the
+   anchor into the request's leading developer item, so a ping or a fold that added one would differ from the first
+   input item on. The fold follows the same flag for the anchor it puts in its final message. That is the next turn's
+   request up to the previous owner message's own words, where the next turn's previous-user breakpoint reads (tested
+   byte for byte, on
    both wires). The provider is resolved as Smart's project turn resolves it; a frame that resolution would not produce
    is refused with no call. `LLMRequest.prefill_only`: Claude sends `max_tokens` 1 on its ordinary streamed path (0 is
    refused with `stream`; 1 with adaptive thinking was probed live and read the prefix whole) and skips its
@@ -905,46 +1047,164 @@ under it (no per-project switch). Off, every pilot object is `None` and every pa
   at ECO with no reasoning, Claude fallback). Its input: the generation's earlier turns as history (owner messages and the
   bot's answers, background answers labelled, never tool activity; read by `project_history_reader` through
   `ProjectSessionService.load_session`), then the owner's message and the bot's last reply. A turn can be mixed: several
-  entries are as ordinary as one or none. (3) `place` puts a chosen entry's text into the request as a synthetic
-  workspace `view` once per generation (an entry already placed in this generation is not placed again), after every
-  turn-local part; the turn-local anchor names each entry ("read and additionally apply the instructions from <tag>"),
-  says it is a hint and not an algorithm, and carries a close-the-loop line. (4) `commit` on success (the ledger is
-  written only then) or `end` on any other outcome hands the turn's `PlaybookTrace` to the trace sink.
+  entries are as ordinary as one or none. (3) `place` puts a chosen entry's text into the request of this run only
+  (see "Placement" below): a keyed turn-local text part after the turn note and the event header, opened by
+  `PLACED_ENTRIES_HEADER` and rendered through the workspace `view` of the entry's path (`render_placed_entries`); an
+  entry is placed once within a run, and a recurring moment is placed again in the next run. The turn-local anchor names each entry ("read and additionally apply the instructions from <tag>"),
+  says it is a hint and not an algorithm, and carries a close-the-loop line. (4) `commit` on success or `end` on any other outcome hands the turn's `PlaybookTrace` to the trace sink.
+- **The mode on the contour.** `begin` takes the project's current mode (`Project.mode`, read each run) and
+  `PlaybookTrace.mode` puts it on the ranker's `Contour`, so the moments written for the mode (`_for_<mode>`) reach the run
+  and a change takes effect on the next run, mid-generation. A mode-having project with no mode (unmigrated) is logged
+  once (`no mode project=...`) and only moments open to every mode of its type reach it. The cached project block shows
+  the mode as of the generation's start (`project_prompt`); a change in between is carried by the draft event's note and
+  the fold's `[mode]` line.
 - **Code events** (`EVENT_POINTERS`, `src/domain/playbook.py`): an outside worker's result (the run `notify` starts,
   `WORKER_RESULT_RUN_ORIGIN`), a delegated specialist's result (`result_guidance`: the tool result carries a `guidance`
-  field naming entries, and an unplaced body is placed right after that tool turn; code writes the field, never the
+  field naming entries, and a body not yet placed in this run rides a note appended to the user message that carries the batch's tool
+  results; the field keeps only pointers; code writes the field, never the
   data), and the first run of a higher generation than the process last saw (the first turn after a fold). They are never
   chosen from the owner's words and ride the TurnEvent header.
-- **Ranked mode (`PROJECT_PLAYBOOK_RANKING`, under the pilot; off by default).** Off, everything above is unchanged: the
+- **Run-start events (owner, 2026-12-07).** `begin` gathers plain facts and the pure `src/domain/run_events.py::
+  events_for_run` decides; no service knows of the playbook. The facts: the run origin and `owner_turn` (Smart's
+  `interactive_delivery`), the generation, the one stored-session read (`project_generation_reader`:
+  `PlaybookGeneration.owner_turn_stored`, `last_owner_turn_at`), and the run's context (`begin(context=)`). Each event
+  fires at most once per run and points one `events/` entry (`MOMENT_EVENT_POINTERS`, ranked mode only):
+  - `project_opened` → `events/project-opened.md`: an owner run of generation 0 with no owner turn stored. A reminder or
+    a worker's result that runs first does not fire it; the first owner turn does.
+  - `owner_returns` → `events/owner-returns.md`: an owner run whose previous stored owner turn started
+    `OWNER_RETURN_GAP_DAYS` (default 14) days or more ago. The mark is the record's
+    `session.last_finished_owner_turn_started_at`: only an owner turn's append moves it and no cut resets it, so it spans
+    generations and every existing project already carries it. No mark, or no read: no event.
+  - `many_items` → `events/many-items.md`: the run takes in `MANY_ITEMS_MIN` (default 5) or more separate outside items
+    at its start (`run_inputs.outside_item_count`: on the owner's turn the inbox items the turn shows, at most
+    `SHOW_MAX` 8, plus each email of the `email_for_triage` batch; never the owner's message or a tool result).
+  Both knobs are optional `os.getenv` reads on each run (unset or not a positive integer: the default, an invalid value
+  logged). Without the stored-session read (the selector mode, or a failed read) the first two never fire.
+- **Ranked mode (`PROJECT_PLAYBOOK_RANKING`, under the pilot; on by default in the deploy).** Off, everything above is unchanged: the
   selector and the `src/skills/playbook/` tree. On, `install_playbook_pilot` serves the moment tree
   `src/skills/playbook_moments/` instead (a missing Gemini key fails startup, never a silent fall back to the selector;
   no selector agent is built). The tree: `moments/` entries are ranked, `events/` entries are placed by code on the same
-  events as above; a file is named `<moment>_by_<input>_for_<mode>.md` and its first line is `When:`; `index.md` is
+  events as above; a file is named `<moment>_by_<input>_for_<mode>.md` and its first line is `When:` (what the bot reads), optionally followed by `Rank:` (a moment card only: the longer
+  condition the ranker reads in its place, `Moment.ranked_when`; the served tree drops it, `bot_text`, so the bot never
+  sees it); `index.md` is
   generated (`src/domain/moment_index.py`), the loader is `src/adapters/filesystem_moment_playbook_loader.py`.
-  At the start of an owner turn `PlaybookPilot._rank` cuts the candidate chains by the project's contour
-  (`src/domain/moment_cut.py`), `ChainRankingService.rank_turn_start` judges them all in ONE `RankerPort.rank` call
-  (`GeminiDecisionRankerAdapter`, Decisions API, model `gemini-decision-1`), and the cutoff keeps a chain when
-  P(applicable) + P(directly applicable) is at least 0.5, three chains at most, best first. The kept chains' moments ride the
-  turn note as chain lines (`trace.note_block`) and are placed as in the selector mode; the workspace serves only the
-  project's slice of the tree for that turn (`served_playbook`, `WorkspaceCall.playbook_tree`).
+  Content: 64 moments for goal and area projects (the owner's research-backed set, rewritten and approved 2026-12); a `When:` line is the
+  condition alone. Inputs: `owner-message`, `file-read`, `web-search`, `specialist-answer`, `worker-result` and
+  `checkpoint-due` (a reminder the leading model set fell due — a reminder run's piece carries it, so the moments that
+  fire on nothing arriving, overdue steps and checks, are ranked on it).
+  **The rule: the ranker runs only where the bot decides.** A run that only performs or relays (a mechanical run, an
+  action's acknowledgement) never calls it. Two places decide, and both rank by the same service
+  (`ChainRankingService`, `GeminiDecisionRankerAdapter`, Decisions API, model `gemini-decision-1`):
+  - **The run start** (`PlaybookPilot.rank_run_start`, among Smart's pre-turn reads). The run's new pieces are DERIVED on
+    the ranking's side from what the run already carries (`src/domain/run_start_pieces.py`, pure): the owner's text and
+    the inbox items the turn takes, a project reminder's alert (a checkpoint), a draft press or a `$project` command
+    (done or refused), the daily email review's batch into a workroom (`run_inputs.py` holds the piece builders). The
+    producers (reminder, draft, email review) know nothing of ranking, and a guard test forbids a service importing the
+    ranking modules. A run of any other origin has no start piece (an outside worker's result is ranked when its file is
+    read). Each piece is ranked by its own call, in parallel, with the run's other pieces as context
+    (`alongside`); the chains are merged, one per contour x moment with the best score. A chain passes when its mass,
+    P(applicable) + P(directly applicable), is at least 0.5; then the owner's rank cut (2026-12-08) runs once over the
+    merged chains' DISTINCT moment files, ordered by their best chain's mass: the 1st is kept only at 0.70 or more (else
+    nothing is), the 2nd only when the 1st was kept and it is at most 0.10 below it (two cards really compete), the 3rd
+    only when the 2nd was kept and it is at most 0.05 below it (it really props up the 2nd), never more than 3
+    (`chain_selection.py`: `Cutoff.top_min`, `Cutoff.gaps`, `Cutoff.max_moments`, applied by `cut_moments`; a moment on
+    several contours is one file and all its passing chains are kept). An in-run call is cut the same way on its own.
+    The candidates of a piece are cut by the project's contour and the piece's input (`src/domain/moment_cut.py`).
+  - **A tool result inside the run** (`PlaybookPilot.result_guidance`, the delegation engine's hook). A result with new
+    text is a decision input when its intent's `result_nature` maps to an input (`ResultNature` in
+    `src/domain/result_nature.py`, declared per intent on `AgentDescriptor` in `agent_manifest.py`, mapped to the
+    ranking's input words only in `src/domain/ranking_result_inputs.py`: web content, file content and findings are
+    inputs, an action done and a reference lookup are not) or when it is a workspace view of a file an outside job wrote
+    (the inbox, `is_outside_written`: a `worker-result`; `src/infrastructure/playbook_tool_inputs.py`). A view of the
+    project's own files is no input: it is the bot's own record. Owner, 2026-12-07: memory search and maps are a reference lookup;
+    the to-do list and the task queue are an action done (creating, cancelling or listing a held task is the bot's own
+    write or acknowledgement); a worker's result is ranked in the run its delivery starts, when its inbox file is read (a
+    `get` of the task through the specialist is not ranked).
+    The new chains ride the result's `guidance` field as short hints only: their texts are NOT placed (owner,
+    2026-12-07: up to five in-run calls of five cards each would keep about 25 card texts in front of the model). The
+    field is one Markdown block, `## Behaviour hints for the <tool> result "<main argument>"` (`in_run_what`: the
+    intent and the query of a delegation, `workspace` and the path of a view, cut to 60 characters): the
+    delegated-result event card first, `### <path>` and its text when this call placed it (else one line), then
+    `IN_RUN_ORDER` (which also says to view a hint's file when its When fits) directly above the ranked lines,
+    `- N of M · When: … · <path>` per card (`ranked_short_cards`); a card the run placed earlier gets the same line. No note follows the tool turn. The hooks of one tool batch run concurrently and under the turn clock (past it the results go
+    back unguided); a chain is pointed once per run. A test fails an intent that does not declare its nature.
+  **Relevance.** Every ranked hint carries `N of M` (`moment_pointer.relevance_labels`): N is its card's
+  rank among the distinct cards its ranking call kept, best first, M how many that call kept (per call: the run start's
+  merged selection, each in-run call its own). "Relevance", not "priority", so no order of execution is read into it.
+  **Run start: one block, no pointer lines** (owner, 2026-12-07). Ranked, neither the turn note nor the TurnEvent header
+  carries a pointer (`note_pointer_block`, `event_pointer_block` are empty). `place` renders one Markdown block
+  (`hints_block`; the owner wants no XML mixed with Markdown): `---`, `## Behaviour hints for <what>`, the event cards
+  first, `### <path>` and their text, then the order line `RUN_START_ORDER` directly above the ranked cards (review
+  F2: it orders the ranked cards, not the event ones), `### N of M · <path>` and their text (`full_card`). A card's text is its When line, a blank line and its body without a
+  leading `# title` line and with any other heading line demoted to plain text (`card_text`; the content pass drops
+  the titles; no shipped card has an inner heading today). Values in a heading are single-line (`single_line`).
+  `<what>` names the input the block follows, one noun phrase per start-piece shape (`RUN_START_INPUT_NOUNS`: the
+  owner's message that opened this turn, the inbox items this turn shows, the reminder that started this run, the
+  button the owner pressed, the owner's command, the emails brought for review, joined with "and"), or with no piece
+  the worker's result or the event that started this run (`run_start_what`); a block of event cards only has no order
+  line. No card, no block. `PLACED_ENTRIES_HEADER`, the pointer lines and the note and push lines stay for the
+  selector mode only. What they carried that still matters lives elsewhere: "this run only, not kept, placed again
+  when it recurs" is in the standing rules' `playbook` text; which entry a text belongs to is the card's `###` path;
+  "read it against the turn" is the standing rules' "a hint is read
+  against what is actually happening in the turn"; the push to close the loop is the standing rules' lead discipline.
+  The workspace serves only the project's slice of the tree for that turn (`served_playbook`, `WorkspaceCall.playbook_tree`).
+  The ranking engine reads a ROLE text per input shape (`src/domain/chain_ranking_texts.py::role_text`).
+  **PROJECT STATE.** The request carries a PROJECT STATE section (`project_state`): each contour's `state.md` as of the
+  last fold, with the fold's date when stored; the state is never cut, and generation 0 (no fold yet) has no section.
+  The state and its date come from storage fresh in `begin` (`PlaybookTrace.state_text`, `folded_on`, `kept_lead`),
+  never from the cached project block. The date is the new stored session field `folded_at`, written by the fold's cut
+  (`PendingFold.stored_at`; absent on a session from before it, then the header says `as of the last fold`). ROLE names
+  the section only when it is there and says the conversation after the fold is newer; a generation that opens with the
+  turns the fold kept (`kept_lead`) gets another sentence, since its history starts before the fold's state.
+  **The pointer line** `SELECTOR_POINTER_LINE` (the selector mode only, knob off; the ranked pilot points nothing)
+  says "behaviour hint". The delegate tool's `guidance` sentence says the entries
+  "bear on reading this result". Moment files are
+  unchanged: a non-owner input finds no moments until the content pass, so it makes no call (one log line); the fixed
+  pointer for a specialist's answer stays. The after-fold marker is read from storage, so it survives a restart.
   **The contour** is the project: named by its title (the slug when it has none), of its type, and carrying
   `Project.description` as its purpose (read fresh on each load, `ProjectPromptContext.title/description`); a project
   without a description is ranked on its type alone (logged once). The `work` and `case` types are contour types without
   modes.
-  **Failure** places nothing: the call has a 10 s timeout, no retry (SDK retries off), and any error or an unavailable
-  engine is recorded as the trace failure `ranking` and the turn runs on. **Cost:** the call's input tokens go to the
+  **Failure** has a second engine behind it. The primary call has a 10 s timeout, no retry (SDK retries off). Only when it
+  raises `RankingUnavailable` (or its answer fails `check_result`) does `ChainRankingService` send the identical request
+  to the fallback, `LlmRanker` (`src/services/llm_ranker.py`, behind the same `RankerPort`), built on `LLMPort` over the
+  container's one Claude adapter at the ECO tier (Haiku), thinking `low`, a strict JSON schema with one number per
+  item, 12 s deadline. It reads the same rendered input plus an answer instruction (`ranking_texts.answer_instruction`);
+  `point_judgement` (`src/domain/ranking_points.py`) turns each number into a grade distribution. It serves GRADE_EACH
+  tables only. Its scale differs from the primary's, so its answer is judged on its own cutoff (`_FALLBACK_CUTOFF` /
+  `_FALLBACK_IN_RUN_CUTOFF` in `playbook_pilot_setup.py`: point >= 2.0, five distinct moment files at most, no rank cut:
+  every chain it keeps has mass 1.0, so gaps cannot tell its files apart), not the primary's. A run start whose pieces
+  were all ranked by the fallback is cut by the fallback's cutoff; one with both engines by the primary's. Any other error
+  propagates; every fallback failure is `RankingUnavailable`. Both engines failing places nothing: the cause names both
+  (`primary: ...; fallback: ...`), it is recorded as the trace failure `ranking` and the turn runs on. The `[ChainRanking]`
+  result log line ends `engine=primary|fallback`. Without an Anthropic key the setup logs one warning at start and runs
+  the primary only. **Cost:** the call's input tokens go to the
   turn's ledger (input only, output is free) and one `prompt_content` row is written per valid call (calibration data);
-  the model is not "the model that ran the turn" (`EMBEDDING_MODELS`).
+  the model is not "the model that ran the turn" (`EMBEDDING_MODELS`). The fallback bills input, output and cache tokens
+  on the run's ledger, writes one row per accepted answer (`agent_type` `chain_ranker`; the `model` column tells the
+  engines apart) and opens a span. The same adapter class serves the memory search ranking as a second, separate
+  instance (`MEMORY_SEARCH_RANKING_RFC.md`): it is built with `agent_type="memory_search_ranker"`, so its rows and
+  `llm.call` spans stay apart from the chain ranking's (`chain_ranker`, the default), and only it is warmed at start
+  (`warm()`, one minimal call). Its log lines carry `log_label="MemoryRanker"`; the chain ranking's keep the
+  default `[ChainRanker]` prefix.
 - **Smart's side.** The profile is `smart_project_pilot`: `PROTOCOL_PROJECT_STANDING_RULES` replaces
   `PROTOCOL_PROJECT_LEAD`. See Smart orchestrator § Flows, 6.
+- **Placement rides only its run.** A code-placed body is never a stored turn: at run start it is a keyed turn-local text
+  part (after the turn note and event header; ranked: the behaviour hints block; the selector mode: under
+  `PLACED_ENTRIES_HEADER`); in a run, ranked: the delegated-result event card's text inside the result's `guidance`
+  block (never stored, like the field); the selector mode: a note appended to the user message of the batch's tool
+  results (`DelegationEngine`, `_append_user_note`; the `result_guidance` hook returns note texts, no messages). A text part is not tool activity, so the store never keeps it. Within a run an entry is placed once
+  (`PlaybookTrace.placed`, guarded by `place_lock`); across runs a recurring moment is placed again. Reason (owner,
+  2026-12-07): the leading model's attention; past guidance should not weigh on later turns. Only the bot's own
+  workspace reads (a `view` it called itself) are stored. Known limit: a generation that is already live keeps the
+  bodies it stored before this change until its next fold; stored turns are not rewritten.
 - **Never stored.** The anchor and the `guidance` field live only in the turn that carries
   them. Stored tool activity keeps only its `Tool call:` / `Tool result:` lines (`project_tool_activity.py`).
-- **State** is in process memory under one `asyncio.Lock`, shared by every per-user copy: the ledger of placed
-  (path, hash) pairs per user, project and generation, the last generation seen, and the bot's last reply per project
-  (the selector's second input, kept on success). A fold starts a new generation with an empty ledger.
-- **Prompt cache.** Placements sit at the tail of the turn and the anchor is turn-local, so the cached prefix of earlier
-  turns is untouched. As before the pilot, the next turn re-writes the previous turn's tool activity, because the stored
-  form differs from the live one.
+- **State** is in process memory under one `asyncio.Lock`, shared by every per-user copy: the last generation seen, and the bot's last reply per project
+  (the selector's second input, kept on success). There is no placement ledger any more (it was a process-memory record per generation; a restart lost it).
+- **Prompt cache.** Placements sit at the tail of the turn and are turn-local, so the cached prefix of earlier turns is
+  untouched. As before the pilot, the next turn re-writes the previous turn's tool activity, because the stored form
+  differs from the live one.
 - **Prompt documents** (`PROTOCOL_PROJECT_STANDING_RULES` (its `playbook` paragraph describes the ranked chain lines as well), `PROTOCOL_PLAYBOOK_SELECTOR`, `OUTPUT_FORMAT_PLAYBOOK_SELECTOR`,
   the blueprint `playbook_selector_v1`, the profiles `playbook_selector` and `smart_project_pilot`) ship by token upload
   (`firestore_utils/snapshot_upload.py`), not by deploy: upload them before turning the knob on. Without the profile
@@ -952,6 +1212,89 @@ under it (no per-project switch). Off, every pilot object is `None` and every pa
   the turn runs silently with no lead protocol; without the selector's documents the selector chooses nothing
   (`[PlaybookSelector] prompt build failed`) and the turn runs on.
 - **Model-facing text** writes the owner without gendered pronouns (a writing convention, not checked by code).
+
+### 14. The awaiting-answers list (`awaiting_answers`)
+
+The bot's short-term memory (RAM) of what it started and waits on; never a project record (HDD: `state.md`, `log.md`,
+the registries). Owner, 2026-12-07: the asker writes the entry, because only the asker knows why it asked. Decision and alternatives:
+`decisions/awaiting_answers_list.md`.
+
+- **Record.** In a project run Smart declares the tool `awaiting_answers` (one tool list per generation, so on every run of
+  the project, whoever starts it). One call adds one entry: `asked` (`owner` | `async-call`), `question`, `why`, optional
+  `check_on` (a later day). The tool only adds. The project is the turn's, never an argument. `ProjectAwaitingAnswersService.record`
+  checks the draft (`draft_from_args`: `question`/`why` one line of at most 200 characters, `check_on` as `YYYY-MM-DD` after
+  today in the owner's zone), stores it and, with a `check_on`, creates a project reminder at 09:00 owner-local whose text
+  names the entry id; the entry keeps the note id (`reminder_note_id`). A reminder that cannot be set leaves the entry and
+  tells the model so in the result line (`Tool note:`). Result lines are `Tool error:` / `Tool note:`, never the system's voice.
+- **Visibility.** Every Smart project run gets the turn-local part "What you asked and are waiting on" (even with nothing
+  open), after the turn note and the inbox part, before the running jobs, ahead of the placed playbook cards. It is never
+  stored, so it never reaches a fold's history. The sentence "record first" is in it only when the tool is declared in the
+  run (a generation whose stored prefix predates the tool has none until its next fold: the part is re-rendered without it
+  once the prefix is known). A failed read renders a distinct text that says the list could not be read and does not
+  invite recording again. The standing rules carry the why (`PROTOCOL_PROJECT_STANDING_RULES`, key `awaiting_answers`).
+- **Sweep.** The bot never closes an entry. The fold is shown the open entries (block `awaiting_answers`, in the untrusted
+  wrapper, absent when none) and may return `awaiting_answers_outcomes`, a list of `{id, outcome: answered | not-needed, note?}`
+  (optional like `thread`; the token ships after the code). The merge ignores it and nothing is copied into `state.md`, the
+  log or the registries. `ProjectFoldTask` stores the ids it showed in the pending fold (`awaiting_answers_shown`);
+  after the files landed and before the cut `_settle_asks` hands the verdicts that name a shown id to `settle` (ids not
+  shown are dropped and logged; a close fold also closes every entry left open as `not-needed`). `settle` closes each entry
+  and deletes its reminder; it is idempotent, so a re-applied stored fold is a no-op. The list is not a project record: a
+  read that fails at the fold is a WARNING and the fold runs without the block; a `settle` that raises is a WARNING and never
+  holds the cut back (the next fold sees the entry still open and sweeps it).
+- **Storage.** One document per entry, `projects/{user_id}:{slug}/project_awaiting_answers/{A<n>}` (`AskEntry`: `entry_id`,
+  `number`, `asked`, `question`, `why`, `since`, `check_on`, `reminder_note_id`, `state` open / closed, `created_at`,
+  `outcome`, `note`, `closed_at`, `closed_by_fold`). Ids `A1`… from a counter document in `project_awaiting_answers_meta/ids`
+  (never reused). Caps: 20 open entries per project (a 21st is refused with a reason), 200 characters per text. The
+  record and the project record are never touched together, so a record never contends with turn appends. No TTL, no
+  `purge_after`, no composite index (one equality on `state`). Closed entries stay.
+- **Export.** `projects/awaiting_answers.jsonl` in the owner's data export: every entry of each project, open and closed;
+  a failed read raises, like every read of the export.
+- **Tokens (upload after deploy, not by deploy).** `PROTOCOL_PROJECT_STANDING_RULES` (key `awaiting_answers`) and
+  `OUTPUT_FORMAT_PROJECT_FOLD` (the `given` and `answer_shape` texts and the key `awaiting_answers_outcomes`). Until the fold
+  token is uploaded the fold simply returns no outcomes; the code reads the key as optional.
+
+### 15. Subprojects (`decisions/project_subprojects.md`)
+
+A part of a project that needs its resources but is led another way: its own type, mode, Brief and state file, in the
+parent's channel. Everything else per project (channel, session, fold, prefix, rules, modules, materials, notes folders,
+inbox, awaiting-answers list, reminders, spend, model) stays the parent's and serves the family. A part has no
+registries of its own: the catalogues and Learning's files are the project's, written by the record tools (`catalogue`,
+`learning`) for the whole family, and a part's state file is no registry (`ProjectRegistryGuard.ledger_for` names none
+for `subprojects/*.md`).
+
+1. **Open, restructure, close** (`ProjectStructureService`, draft kinds `subproject`, `restructure`, `close_subproject`;
+   the specialist's `propose_subproject`, `propose_restructure`, `propose_close_subproject`, project channel only). The
+   proposal checks names, purpose, type and mode, the cap of five open, a close's outcome against its type, and plans
+   the requested moves over the live files (`subproject_moves.plan_moves`: an item with no home in the target's type is
+   shown as staying; an unknown id or a family section refuses the proposal). The owner's press writes the **record
+   only**: one `change_structure` transaction (opens, closes, events: OPENED with title, type, mode and Brief; MOVED
+   with item, source and target; CLOSED with the outcome), checked against the digest of the children list the proposal
+   read; a repeated press finds its events (`ALREADY`). No workspace file is written; a pending fold does not refuse it.
+   A type change is a close as `replaced` plus an open with `replaces`.
+2. **A child's mode and names** go through `propose_mode` / `propose_rename` with `subproject`, or `$project mode Sn
+   <mode>`; each is one `change_structure` with its event.
+3. **Closing the parent with open children** closes them with it: `propose_close` carries one summary per open child,
+   and the press closes the children first, then the project.
+4. **The family fold** (`project_fold_task.py`, module docstring "The family"; `subproject_fold.apply_family_fold`). One
+   call folds the parent and every open child, plus every closed child whose close no fold applied yet (as closing);
+   the set is stored on the pending fold (`subprojects_folded`) and a re-apply rebuilds exactly that set. Before the
+   model's inputs are built, code applies the structure events past `structure_logged` (bounded by the stored
+   `structure_through`, `subproject_moves.apply_structure`): a child whose file holds nothing starts from its skeleton
+   and the Brief of its OPENED event; each moved item's line goes into its target and out of its source, in memory, its
+   id kept for the same prefix, else the family's next free id at this fold. The model reads the files after the moves;
+   the application starts from them too, so the moves reach storage through the fold's own per-path writes. One
+   `[subproject]` line per event, rendered from the event (a move dated by the fold's day; an item that stayed, with
+   why). The cut stores each open child's snapshot, marks the closing ones folded and moves the watermark. A fold that
+   folds a closing child rewrites `subprojects/closed.md` from the record.
+5. **What the models read.** The project block lists the open children (one index line each, a child opened since the
+   last fold marked as having no file yet) and one line on where closed parts' work is read; never a child's state.
+   The specialist's `get_project(subproject=)` reads one part (before its first fold: its Brief from the OPENED event)
+   and the items queued to move into or out of it. The ranker sees every open child as a contour with its snapshot; in
+   a run with children a hint names the parts its card was ranked for (`· for <names>`), and `FOR_EACH` stands under
+   the block heading when a card names several (`moment_pointer.py`).
+6. **Views and export.** `$project` lists the open children; `$project subprojects` every child, closed ones with their
+   summaries, and what waits for the next fold. The data export carries the record's `subprojects` and `structure` and
+   each open child's snapshot (`subproject_snapshots`).
 
 ## Invariants and traps
 
@@ -984,7 +1327,9 @@ under it (no per-project switch). Off, every pilot object is `None` and every pa
   reminders and no query facts, Smart drops them in project mode), a run's TurnEvent part,
   `email_for_triage` (a static block in the main chat), the inbox items, the running-jobs and tool-result-choice
   notes, a background run's live alert when its own words are the history form, and every note the delegation
-  engine joins to a message that already holds a turn-local part (the chat-since and wrap-up notes). The cache
+  engine joins to a message that already holds a turn-local part (the chat-since and wrap-up notes) or, in a project
+  request, to a tool-results message (the wrap-up and pilot notes; what arrived meanwhile is marked outside text). On a
+  GPT-6.2+ model these go to `instructions`, outside text excepted (§ 2 "Native turn history"). The cache
   keep-alive (§ 10) re-sends this prefix from the frame and the store: a change to how Smart renders the project history
   must reach `ProjectKeepaliveAgent._messages` too, or every ping misses (the byte-for-byte test,
   `tests/unit/agents/test_project_keepalive_agent.py`, fails first). The three renderings share
@@ -1024,12 +1369,23 @@ under it (no per-project switch). Off, every pilot object is `None` and every pa
 - **A catalogue kind's prefix is resolved at every composition**, never stored on the record (`_prefix`: the given
   `prefix`, else the pack's fixed one, else the kind's first two letters). Removing a kind from a pack's `catalogues`
   would renumber the ids of every project that has it: move it to `retired_catalogues` instead.
+- **The mode history is append-only and a mode change is not a generation.** Nothing overwrites or removes an entry
+  (`append_mode` only adds; the generation field records when, it does not move the session); reopening is for a type
+  change only. Creation of a goal or an area without a mode is refused in one place (`mode_problem`). The `[mode]` log
+  line is code's (`modes_logged` / `modes_through`), and carries no draft code, since the owner may be quoted the line.
 - **A closed project takes only its closing fold's output** (`save_pending_fold` checks `archived` against
   `PendingFold.closing` inside its transaction): `archive_project` and a fold's store are serialised on the record.
 - **A detached module's sections are dropped by heading** (`dropped_headings`): a heading the type's own template also
   holds (a goal's Due) is never dropped.
 - **Composite indexes: none.** `list_projects` and `primary_users_of` are single-field equalities; everything else is
   a document read or a transaction.
+- **A subproject is never a `Project`; depth 2 by construction** (`Subproject` has no children field, `extra="forbid"`).
+  Nothing that lists or runs projects meets a child.
+- **Child ids are never reused** (one past the highest ever on the record, closed children count), and **item ids are
+  one space per family**: an id leads at most one line across the parent's state and every child file; `next_free_ids`
+  counts every contour and the log, and an id a moved item left is never handed out again.
+- **Code moves items, at the fold; the press only records** (§ 15). No model writes a child file (`workspace` refuses
+  `subprojects/*.md` like `state.md`), and no press writes one either.
 - **Not built:** `$project model` as a command (the model is switched by the specialist's proposal, § 8; Smart reads
   the record's setting every turn and nothing defers a change to the cut), the Work and Case types, the last-resort mechanical cut, deletion of
   a project's data (records, turns, the `turn_ids` markers, which outlive their turns on purpose), including a closed
@@ -1048,8 +1404,10 @@ levers.
   `_PROJECT_PLAYBOOK_PILOT` (default `1`; deploy-only key `PROJECT_PLAYBOOK_PILOT_DEV`); a change needs a new revision.
 - `PROJECT_PLAYBOOK_RANKING`: read once when the graph is built (`project_flags.playbook_ranking_enabled`, same setup
   module); off unless `1`/`true`/`yes`/`on`; only meaningful with the pilot on; needs the Gemini key (§ 13, ranked mode).
-  Deployed from `_PROJECT_PLAYBOOK_RANKING` (default `0`; deploy-only key `PROJECT_PLAYBOOK_RANKING_DEV`); a change needs a
+  Deployed from `_PROJECT_PLAYBOOK_RANKING` (default `1`; deploy-only key `PROJECT_PLAYBOOK_RANKING_DEV`, `0` rolls back to the selector); a change needs a
   new revision.
+- `OWNER_RETURN_GAP_DAYS` (default 14), `MANY_ITEMS_MIN` (default 5): read on every project run
+  (`src/infrastructure/playbook_pilot.py::_knob`); not a positive integer is the default (§ 13, run-start events).
 - The cache lifetime class `long` of a project execution is not a knob (`decisions/prompt_cache_lifetime_class.md`).
 
 ## Where to start reading
@@ -1063,6 +1421,9 @@ levers.
   keep-alive.
 - `src/services/project_command_service.py::ProjectCommandService` — `$project`.
 - `src/infrastructure/playbook_pilot.py::PlaybookPilot` and `src/composition/playbook_pilot_setup.py` — the playbook pilot.
-- `src/services/chain_ranking_service.py::ChainRankingService` — the ranked mode's turn-start ranking.
+- `src/services/chain_ranking_service.py::ChainRankingService` and `src/domain/run_start_pieces.py` — the ranked mode's run-start and in-run ranking.
+- `src/domain/project_awaiting_answers.py`, `src/services/project_awaiting_answers_service.py`,
+  `src/adapters/firestore_project_awaiting_answers.py` and `src/infrastructure/project_awaiting_answers_tools.py` — the
+  awaiting-answers list.
 - `src/domain/project_spend.py` and `src/agents/base_agent.py::BaseAgent._flush_billing` — what a project costs.
 - `src/domain/project_composition.py::compose_template` — types and modules into a template.

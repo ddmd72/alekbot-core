@@ -1,0 +1,57 @@
+"""Which code events a project run starts with (`domain/run_events.py`): each trigger fires exactly when the owner's
+rule says (2026-12-07) and not otherwise."""
+from dataclasses import replace
+from datetime import datetime, timedelta, timezone
+
+import pytest
+
+from src.domain.external_task_entry import REMINDER_RUN_ORIGIN
+from src.domain.playbook import WORKER_RESULT_RUN_ORIGIN, PlaybookEvent
+from src.domain.run_events import RunEventFacts, events_for_run
+
+NOW = datetime(2026, 12, 7, 9, 0, tzinfo=timezone.utc)
+E = PlaybookEvent
+
+# An owner's message in a project of generation 2 that the owner wrote in yesterday, with nothing from outside: no event.
+PLAIN = RunEventFacts(run_origin="chat", owner_turn=True, generation=2, after_fold=False, now=NOW,
+                      owner_turn_stored=True, last_owner_turn_at=NOW - timedelta(days=1), outside_items=0)
+NEW = replace(PLAIN, generation=0, owner_turn_stored=False, last_owner_turn_at=None)
+
+
+@pytest.mark.parametrize("facts, expected", [
+    (PLAIN, ()),
+    # project opened: the first owner run of generation 0 with no owner turn ever stored
+    (NEW, (E.PROJECT_OPENED,)),
+    (replace(NEW, owner_turn=False, run_origin=REMINDER_RUN_ORIGIN), ()),          # a reminder runs first
+    (replace(NEW, owner_turn=False, run_origin=WORKER_RESULT_RUN_ORIGIN), (E.WORKER_RESULT,)),
+    (replace(NEW, owner_turn_stored=True, last_owner_turn_at=NOW - timedelta(hours=1)), ()),  # the second owner turn
+    (replace(NEW, owner_turn_stored=None), ()),                                     # storage not read
+    (replace(NEW, generation=1, after_fold=True), (E.FOLD,)),                       # past generation 0: never opened
+    # owner returns: the previous owner turn 14 days or more ago
+    (replace(PLAIN, last_owner_turn_at=NOW - timedelta(days=14)), (E.OWNER_RETURNS,)),
+    (replace(PLAIN, last_owner_turn_at=NOW - timedelta(days=40)), (E.OWNER_RETURNS,)),
+    (replace(PLAIN, last_owner_turn_at=NOW - timedelta(days=13)), ()),
+    (replace(PLAIN, last_owner_turn_at=NOW - timedelta(days=14) + timedelta(seconds=1)), ()),
+    (replace(PLAIN, last_owner_turn_at=None), ()),                                  # no mark stored
+    (replace(PLAIN, last_owner_turn_at=NOW - timedelta(days=30), owner_turn=False,
+             run_origin=REMINDER_RUN_ORIGIN), ()),                                  # a reminder is no return
+    (replace(PLAIN, last_owner_turn_at=(NOW - timedelta(days=14)).replace(tzinfo=None)),
+     (E.OWNER_RETURNS,)),                                                           # a naive stored mark reads as UTC
+    # many items: five or more outside items in the run
+    (replace(PLAIN, outside_items=4), ()),
+    (replace(PLAIN, outside_items=5), (E.MANY_ITEMS,)),
+    (replace(PLAIN, owner_turn=False, run_origin="background:daily_email_review", outside_items=12), (E.MANY_ITEMS,)),
+    # several at once, each once, in the enum's order
+    (replace(NEW, outside_items=6), (E.PROJECT_OPENED, E.MANY_ITEMS)),
+    (replace(PLAIN, run_origin=WORKER_RESULT_RUN_ORIGIN, owner_turn=False, after_fold=True, outside_items=5),
+     (E.WORKER_RESULT, E.FOLD, E.MANY_ITEMS)),
+])
+def test_the_events_of_a_run(facts, expected):
+    assert events_for_run(facts) == expected
+
+
+def test_the_thresholds_are_the_callers():
+    facts = replace(PLAIN, last_owner_turn_at=NOW - timedelta(days=3), outside_items=2)
+    assert events_for_run(facts) == ()
+    assert events_for_run(facts, owner_return_gap=timedelta(days=3), many_items_min=2) == (E.OWNER_RETURNS,
+                                                                                           E.MANY_ITEMS)

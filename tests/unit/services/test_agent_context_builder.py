@@ -11,6 +11,7 @@ from src.ports.llm_port import LLMPort, ProviderCapabilities
 from src.ports.image_generation_port import GeneratedImage, ImageGenerationPort
 from src.ports.video_generation_port import VideoGenerationPort, VideoPollResult
 from src.adapters.in_memory_provider_resilience import InMemoryProviderResilience
+from src.adapters.openai_adapter import OpenAIAdapter
 from tests.support.model_settings import resolved
 
 
@@ -642,3 +643,65 @@ def test_resolve_next_provider_without_the_pin_uses_the_tier_model(builder):
     ctx = builder.resolve_next_provider("smart", config, PerformanceTier.PERFORMANCE, attempted={"openai"},
                                         apply_model_pin=False)
     assert ctx is not None and ctx.model_name == f"{ctx.provider_name}-model-for-performance"
+
+
+# ---- a project run lands at or above the provider's project tier floor (owner decision 2026-12-08) ----
+
+def _openai_builder() -> AgentContextBuilder:
+    """Claude and Gemini fakes (no floor) next to the real OpenAI adapter: its tier map and its declared floor."""
+    reg = ProviderRegistry()
+    reg.register("claude", FakeProvider("claude"))
+    reg.register("gemini", FakeProvider("gemini"))
+    reg.register("openai", OpenAIAdapter(api_key="test-key"))
+    return AgentContextBuilder(reg, resilience_port=InMemoryProviderResilience())
+
+
+SOL = OpenAIAdapter.MODEL_TIERS[PerformanceTier.PERFORMANCE]
+LUNA = OpenAIAdapter.MODEL_TIERS[PerformanceTier.ECO]
+
+
+@pytest.mark.parametrize("tier, expected", [
+    (PerformanceTier.ECO, PerformanceTier.PERFORMANCE),
+    (PerformanceTier.BALANCED, PerformanceTier.PERFORMANCE),
+    (PerformanceTier.PERFORMANCE, PerformanceTier.PERFORMANCE),
+    (PerformanceTier.ULTRA, PerformanceTier.ULTRA),
+])
+def test_a_project_run_on_openai_never_lands_below_performance(tier, expected):
+    ctx = _openai_builder().resolve_for_task(
+        "smart", resolved(UserBotConfig()), ComplexitySettings(tier=tier, provider_override="openai"),
+        cache_lifetime=CacheLifetime.LONG, apply_model_pin=False, project=True)
+
+    assert (ctx.provider_name, ctx.tier, ctx.model_name) == ("openai", expected, OpenAIAdapter.MODEL_TIERS[expected])
+    assert ctx.model_name != LUNA
+
+
+def test_outside_a_project_openai_keeps_its_small_tier_and_other_providers_keep_theirs():
+    b, config = _openai_builder(), resolved(UserBotConfig())
+    main = b.resolve_for_task("smart", config, ComplexitySettings(tier=PerformanceTier.ECO, provider_override="openai"))
+    claude = b.resolve_for_task("smart", config, ComplexitySettings(tier=PerformanceTier.ECO, provider_override="claude"),
+                                project=True)
+
+    assert (main.tier, main.model_name) == (PerformanceTier.ECO, LUNA)
+    assert (claude.tier, claude.model_name) == (PerformanceTier.ECO, "claude-model-for-eco")
+
+
+def test_a_rotated_project_run_landing_on_openai_runs_at_the_floor():
+    config = resolved(UserBotConfig())
+    rotated = _openai_builder().resolve_next_provider("smart", config, PerformanceTier.ECO, attempted={"claude"},
+                                                      apply_model_pin=False, project=True)
+    plain = _openai_builder().resolve_next_provider("smart", config, PerformanceTier.ECO, attempted={"claude"})
+
+    assert (rotated.provider_name, rotated.tier, rotated.model_name) == ("openai", PerformanceTier.PERFORMANCE, SOL)
+    assert (plain.provider_name, plain.tier, plain.model_name) == ("openai", PerformanceTier.ECO, LUNA)
+
+
+def test_a_project_runs_fallback_to_openai_runs_at_the_floor(monkeypatch):
+    monkeypatch.setitem(AgentProviderStrategy.STRATEGIES, "smart",
+                        {**AgentProviderStrategy.STRATEGIES["smart"], "fallback": "openai"})
+    settings = ComplexitySettings(tier=PerformanceTier.BALANCED, provider_override="claude")
+    project = _openai_builder().resolve_for_task("smart", resolved(UserBotConfig()), settings, project=True)
+    main = _openai_builder().resolve_for_task("smart", resolved(UserBotConfig()), settings)
+
+    assert (project.model_name, project.fallback_provider_name, project.fallback_model_name) == (
+        "claude-model-for-balanced", "openai", SOL)
+    assert main.fallback_model_name == LUNA

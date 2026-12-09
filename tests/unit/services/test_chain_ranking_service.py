@@ -1,56 +1,11 @@
-import pytest
-
 from src.domain import ranking_texts
-from src.domain.chain_ranking_texts import MOMENT_GRADES, MOMENTS_JUDGEMENT, ROLE_TEXT, project_tree
-from src.domain.chain_selection import ChainSelection, Cutoff
-from src.domain.moment_cut import Contour
-from src.domain.moment_playbook import load_moment_playbook
+from src.domain.chain_ranking_texts import ROLE_TEXT, project_tree
+from src.domain.moment_cut import Contour, contour_kind
 from src.domain.moment_vocabulary import ContourType
-from src.domain.ranking import ConversationTurn, Judgement
-from src.services.chain_ranking_service import ChainRankingService
-from tests.support.fake_ranker import FakeRanker
 
 SHED = Contour(path=("Garden shed",), type=ContourType.GOAL)
 CAR = Contour(path=("Car",), type=ContourType.AREA)
 SHED_PURPOSE = "A dry garden shed, standing and locking by June."
-FILES = {
-    "moments/step-reported_for_goal.md": "When: a step of the goal is reported\n\nStep text.",
-    "moments/check-reported_for_area.md": "When: a check of the area is reported\n\nCheck text.",
-    "moments/new-work.md": "When: new work comes up\n\nNew work text.",
-}
-MESSAGE = "The roofing felt is ordered, 10 m²."
-HISTORY = (ConversationTurn("Price the roofing felt for the shed roof.", "The roofing felt for 10 m² is priced."),)
-CUTOFF = Cutoff(outcome=2, min_mass=0.5, max_chains=2)
-
-
-def _service(ranker, cutoff=CUTOFF, files=FILES):
-    return ChainRankingService(ranker, load_moment_playbook(files), cutoff)
-
-
-async def _rank(service, contours=(SHED, CAR), purposes=None, history=HISTORY, message=MESSAGE):
-    return await service.rank_turn_start(
-        user_id="user-12345678", account_id="acc", contours=contours,
-        purposes={SHED.path: SHED_PURPOSE} if purposes is None else purposes, history=history, owner_message=message,
-    )
-
-
-async def test_the_request_the_engine_reads():
-    ranker = FakeRanker()
-    await _rank(_service(ranker))
-    user_id, account_id, request = ranker.calls[0]
-    assert (user_id, account_id) == ("user-12345678", "acc")
-    (table,) = request.tables
-    assert table.key == "moments" and table.grades == MOMENT_GRADES and table.judgement == MOMENTS_JUDGEMENT
-    assert [item.name for item in table.items] == [
-        "`Garden shed` (goal) · owner message · new work",
-        "`Garden shed` (goal) · owner message · step reported",
-        "`Car` (area) · owner message · check reported",
-        "`Car` (area) · owner message · new work",
-    ]
-    assert [item.fits_when for item in table.items][:2] == ["new work comes up", "a step of the goal is reported"]
-    assert request.input.kind == "owner message" and request.input.text == MESSAGE
-    assert request.open_turn == "" and request.history == HISTORY
-    assert [s.title for s in request.context] == ["ROLE", "PROJECT TREE"]
 
 
 def test_project_tree_lines():
@@ -61,67 +16,92 @@ def test_project_tree_lines():
     assert project_tree((nested,), {}) == "- `Household → Garden shed` (goal)"
 
 
-async def test_the_tree_reaches_the_request():
-    ranker = FakeRanker()
-    await _rank(_service(ranker))
-    assert ranker.calls[0][2].context[1].text == project_tree((SHED, CAR), {SHED.path: SHED_PURPOSE})
-
-
-async def test_no_chain_after_the_cut_makes_no_rank_call():
-    ranker = FakeRanker()
-    service = _service(ranker, files={"moments/check-reported_for_area.md": "When: x\n\nT."})
-    selection = await _rank(service, contours=(SHED,))
-    assert selection == ChainSelection() and ranker.calls == []
-
-
-@pytest.mark.parametrize("presets, cutoff, expected", [
-    # below min_mass dropped (0.5 on grade 2+ is kept, 0.25 is not)
-    ({"step-reported_for_goal": (0.5, 0.25, 0.25, 0.0), "new-work": (0.0, 0.0, 0.5, 0.5)}, CUTOFF, ["new-work"]),
-    # ordered by expected, best first
-    ({"step-reported_for_goal": (0.0, 0.0, 0.75, 0.25), "new-work": (0.0, 0.0, 0.25, 0.75)}, CUTOFF,
-     ["new-work", "step-reported_for_goal"]),
-    # max_chains cap
-    ({"step-reported_for_goal": (0.0, 0.0, 0.75, 0.25), "new-work": (0.0, 0.0, 0.25, 0.75)},
-     Cutoff(2, 0.5, 1), ["new-work"]),
-    # ties keep cut order
-    ({"step-reported_for_goal": (0.0, 0.0, 0.5, 0.5), "new-work": (0.0, 0.0, 0.5, 0.5)}, CUTOFF,
-     ["new-work", "step-reported_for_goal"]),
-])
-async def test_the_cutoff(presets, cutoff, expected):
-    ranker = FakeRanker({("moments", f"c0:{tag}"): Judgement(p) for tag, p in presets.items()})
-    selection = await _rank(_service(ranker, cutoff), contours=(SHED,))
-    assert [c.moment.tag for c in selection.chains] == expected
-    assert selection.unavailable is None
-
-
-@pytest.mark.parametrize("ranker", [
-    FakeRanker(fail=True),
-    FakeRanker({("moments", "c0:new-work"): Judgement((0.5, 0.0, 0.0, 0.0))}),  # sums to 0.5: check_result refuses
-])
-async def test_an_unavailable_engine_gives_an_empty_selection(ranker):
-    selection = await _rank(_service(ranker), contours=(SHED,))
-    assert selection.chains == () and selection.unavailable
-
-
-async def test_another_error_propagates():
-    class Boom(FakeRanker):
-        async def rank(self, user_id, account_id, request):
-            raise RuntimeError("boom")
-
-    with pytest.raises(RuntimeError):
-        await _rank(_service(Boom()))
-
-
-async def test_paths_list_a_moment_once_for_two_contours():
-    other = Contour(path=("Garage",), type=ContourType.GOAL)
-    ranker = FakeRanker({("moments", "c0:new-work"): Judgement((0.0, 0.0, 0.0, 1.0)),
-                         ("moments", "c1:new-work"): Judgement((0.0, 0.0, 0.0, 1.0))})
-    selection = await _rank(_service(ranker, Cutoff(2, 0.5, 5)), contours=(SHED, other))
-    assert len(selection.chains) == 2
-    assert selection.paths == ("playbook/moments/new-work.md",)
-
-
 def test_role_text_names_the_headings_of_ranking_texts():
     for heading in (ranking_texts.ITEMS_HEADING, ranking_texts.HISTORY_HEADING, ranking_texts.LAST_REPLY_HEADING,
                     ranking_texts.INPUT_HEADING):
         assert heading in ROLE_TEXT
+
+
+def test_project_tree_prints_the_contour_kind_a_chain_phrase_prints():
+    contour = Contour(("Garden shed",), ContourType.GOAL, "goal-dispatcher")
+    assert project_tree((contour,), {}) == "- `Garden shed` (goal, dispatcher)"
+    assert contour_kind(contour) == "goal, dispatcher"
+
+
+# -- the subproject clause of ROLE (SP6) ---------------------------------------------------------------------------------
+
+import pytest  # noqa: E402
+
+from src.domain.chain_ranking_texts import _CHILDREN_CLAUSE, role_text  # noqa: E402
+from src.domain.chain_selection import Cutoff  # noqa: E402
+from src.domain.moment_playbook import load_moment_playbook  # noqa: E402
+from src.domain.run_inputs import InputShape, owner_text_input  # noqa: E402
+from src.services.chain_ranking_service import ChainRankingService  # noqa: E402
+from tests.support.fake_ranker import FakeRanker  # noqa: E402
+
+_FILES = {"moments/new-work.md": "When: new work comes up\n\nNew work text."}
+_PARENT = Contour(path=("Home at 12 Oak Street",), type=ContourType.AREA)
+_CHILD = Contour(path=("Home at 12 Oak Street", "Garden shed"), type=ContourType.GOAL, mode="goal-dispatcher")
+
+
+async def _role(contours):
+    ranker = FakeRanker()
+    service = ChainRankingService(ranker, load_moment_playbook(_FILES), Cutoff(2, 0.5, 5), None)
+    await service.rank_run_start(user_id="user-12345678", account_id="acc", contours=contours, purposes={},
+                                 history=(), pieces=[owner_text_input("The felt is ordered.")])
+    return ranker.calls[0][2].context[0].text
+
+
+async def test_role_holds_the_subproject_clause_only_with_a_two_part_path():
+    assert _CHILDREN_CLAUSE not in await _role((_PARENT,))
+    assert await _role((_PARENT,)) == role_text(InputShape.OWNER_TEXT, open_turn=False, alongside=False)
+    with_child = await _role((_PARENT, _CHILD))
+    assert _CHILDREN_CLAUSE in with_child
+    assert with_child == role_text(InputShape.OWNER_TEXT, open_turn=False, alongside=False, with_mode=True,
+                                   with_children=True)
+
+
+@pytest.mark.parametrize("with_mode", [False, True])
+def test_the_clause_follows_the_chains_explanation_and_changes_nothing_else(with_mode):
+    plain = role_text(InputShape.OWNER_TEXT, open_turn=False, alongside=False, with_mode=with_mode)
+    with_children = role_text(InputShape.OWNER_TEXT, open_turn=False, alongside=False, with_mode=with_mode,
+                              with_children=True)
+    assert with_children.replace(_CHILDREN_CLAUSE, "", 1) == plain
+
+
+# -- one cap per run start, by moment files (SP6 fix) ------------------------------------------------------------------
+
+from src.domain.ranking import Judgement  # noqa: E402
+from src.domain.run_inputs import checkpoint_input  # noqa: E402
+
+_TWO = {"moments/step-reported_by_owner-message.md": "When: the owner reports a step\n\nStep text.",
+        "moments/check-in.md": "When: a check is due\n\nCheck text."}
+
+
+class _ByPiece(FakeRanker):
+    """Judges each chain by the piece it is ranked on: {input kind: {chain key: judgement}}."""
+
+    def __init__(self, by_kind):
+        super().__init__()
+        self.by_kind = by_kind
+
+    async def rank(self, user_id, account_id, request):
+        self.presets = {("moments", key): j for key, j in self.by_kind.get(request.input.kind, {}).items()}
+        return await super().rank(user_id, account_id, request)
+
+
+async def test_a_contours_chain_cut_on_one_piece_stays_when_its_file_is_admitted_through_another():
+    # One moment file at most. On the owner's message the step moment beats the check-in on the parent; on the
+    # checkpoint the check-in on the shed beats everything, so the check-in file is the one admitted: every contour
+    # it passed for stays, the parent's chain from the owner's piece included.
+    weak = Judgement((0.0, 0.4, 0.6, 0.0))                 # passes, expected 1.6
+    mid, high = Judgement((0.0, 0.0, 1.0, 0.0)), Judgement((0.0, 0.0, 0.0, 1.0))
+    checkpoint = checkpoint_input("Felt check", "See whether the roofing felt arrived.")
+    ranker = _ByPiece({"owner message": {"c0:step-reported_by_owner-message": mid, "c0:check-in": weak},
+                       checkpoint.kind: {"c1:check-in": high}})
+    service = ChainRankingService(ranker, load_moment_playbook(_TWO), Cutoff(2, 0.5, 1), None)
+    selection = await service.rank_run_start(
+        user_id="user-12345678", account_id="acc", contours=(_PARENT, _CHILD), purposes={}, history=(),
+        pieces=[owner_text_input("The felt is ordered."), checkpoint])
+    assert [(c.contour.path, c.moment.tag) for c in selection.chains] == [
+        (_CHILD.path, "check-in"), (_PARENT.path, "check-in")]

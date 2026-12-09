@@ -16,10 +16,12 @@ from src.domain.project_proposal import (
     ArchivePayload,
     BindPayload,
     ModelPayload,
+    ModePayload,
     ModulePayload,
     NewProjectPayload,
     ProposalChannel,
     RenamePayload,
+    StructurePayload,
     UnbindPayload,
 )
 from src.domain.ui_messages import UIMessage
@@ -55,6 +57,10 @@ def _payload(kind: ProjectDraftKind, *, here: bool = True, reopens: bool = False
         return ArchivePayload(outcome="reached", channel_id=SHED, origin=HERE)
     if kind is ProjectDraftKind.RENAME:
         return RenamePayload(title="Garden shed", aliases=["shed"], channel_id=SHED, origin=HERE)
+    if kind is ProjectDraftKind.MODE:
+        return ModePayload(mode="goal-shaping", previous="goal-mapping", channel_id=SHED, origin=HERE)
+    if kind in (ProjectDraftKind.SUBPROJECT, ProjectDraftKind.RESTRUCTURE, ProjectDraftKind.CLOSE_SUBPROJECT):
+        return StructurePayload(children_digest="0", channel_id=SHED, origin=HERE)
     return OwnerTextPayload(text="Purpose: a garden shed by June.", base="0", heading="Brief")
 
 

@@ -526,7 +526,7 @@ CHECK_CASES += [
     ("item_fields_invalid_added", _typed_case("goal", items=[{"op": "add", "id": "MS2",
                                                               "text": "· Milestone two · someday · open"}]),
      {FoldCheck.ITEM_FIELDS_INVALID}, "item MS2: '· Milestone two · someday · open' does not parse as <id> · "
-     "milestone · target:date! · status"),
+     "milestone · target:date · status"),
     ("item_fields_invalid_old_is_a_warning", _typed_case(
         "goal", state=GOAL_STATE.replace("2026-11-20 · open", "soon · open")),
      {FoldCheck.ITEM_FIELDS_INVALID}, "item MS1 does not parse"),
@@ -759,6 +759,42 @@ CHECK_CASES += [
      lambda: list(apply_fold(STATE, parse_fold_output(json.dumps(_fold(thread="x" * (THREAD_MAX_CHARS + 1)))),
                              TEMPLATE, SESSION, FOLD_DAY).violations),
      {FoldCheck.THREAD_TOO_LONG}, f"thread is {THREAD_MAX_CHARS + 1} characters, over the cap of {THREAD_MAX_CHARS}"),
+]
+
+
+# --- a family's fold: the area with one open goal subproject (the Garden shed, S1) -----------------------------------
+
+def _family_case(parts: Dict[str, Any]) -> Case:
+    """Violations and warnings of the area's typed fold with `parts` as its `subprojects` key, folding S1."""
+    from datetime import datetime, timezone
+
+    from src.adapters.filesystem_project_template_loader import PROJECT_PACKAGES_ROOT, load_project_packages
+    from src.domain.project_mode import ProjectModeEntry
+    from src.domain.subproject import Subproject
+    from src.domain.subproject_fold import FoldChild, apply_family_fold
+
+    def run() -> List[FoldViolation]:
+        at = datetime(2026, 11, 1, tzinfo=timezone.utc)
+        shed = Subproject(id="S1", title="Garden shed", description="A dry garden shed, felt 10 m2", template="goal",
+                          modes=[ProjectModeEntry(mode="goal-dispatcher", since=at, generation=0)], created_at=at,
+                          generation=1, proposal="K7")
+        child = FoldChild(shed, load_project_packages(PROJECT_PACKAGES_ROOT).compose_child("demo-project", "goal"))
+        result = apply_family_fold(AREA_STATE, parse_fold_output(json.dumps(_typed_fold("area", subprojects=parts))),
+                                   AREA_TEMPLATE, [child], {}, SESSION, C1_DAY,
+                                   registries={"sources.md": RegistryInput("", seen="")},
+                                   note_paths=("topics/topic-alpha.md",), project_name="Demo project")
+        return list(result.violations) + list(result.warnings)
+    return run
+
+
+_SHED_PART = {"sections": {"Focus": "The roof.", "Progress": "Walls are up.", "Next step": "Order the felt."},
+              "items": [], "status": "active"}
+
+CHECK_CASES += [
+    ("subproject_part_missing", _family_case({}),
+     {FoldCheck.SUBPROJECT_PART_MISSING}, "subprojects has no part for S1 (Garden shed)"),
+    ("subproject_part_unknown", _family_case({"S1": _SHED_PART, "S9": _SHED_PART}),
+     {FoldCheck.SUBPROJECT_PART_UNKNOWN}, "subprojects['S9']: S9 is not a subproject folded in this call"),
 ]
 
 
@@ -1035,21 +1071,48 @@ def _checks(result: FoldApplication) -> Set[FoldCheck]:
     return {v.check for v in result.violations}
 
 
-@pytest.mark.parametrize("kind, item", [
-    ("case", {"op": "add", "id": "DL2", "text": "- · Deadline two · - · - · open"}),
-    ("area", {"op": "add", "id": "RC2", "text": "Check two · - · -"}),
-    ("goal", {"op": "add", "id": "MS2", "text": "Milestone two · - · open"}),
+# Whether a field may be empty is the template's word only (`!`); the type's FOLD.md tells the model when to leave the
+# date its Due view reads empty (a Goal milestone with no target is `-`), and the view skips such an item. The Area
+# template marks its cadence `!` (owner, 2026-12-08): test_an_area_check_without_a_cadence_is_refused.
+# A `!` field stays enforced: test_the_agenda_holds_five_moves_with_a_trigger_and_a_day_and_retires_each_with_its_reason.
+@pytest.mark.parametrize("kind, heading, item, line", [
+    ("case", "Deadlines", {"op": "add", "id": "DL2", "text": "- · Deadline two · - · - · open"},
+     "DL2 - · Deadline two · - · - · open"),
+    ("goal", "Milestones", {"op": "add", "id": "MS2", "text": "Milestone two · - · open"},
+     "MS2 Milestone two · - · open"),
 ])
-def test_an_item_without_the_date_or_cadence_its_due_view_reads_is_refused(kind, item):
+def test_an_item_without_the_date_its_due_view_reads_folds_and_is_never_due(kind, heading, item, line):
     result = _typed_apply(kind, _typed_fold(kind, items=[item]))
-    assert _checks(result) == {FoldCheck.ITEM_FIELDS_INVALID}
+    assert result.ok, result.violations
+    assert _checks(result) == set() and list(result.warnings) == []
+    assert line in result.state_text.split(f"## {heading}")[1].split("##")[0].splitlines()
     assert item["id"] not in result.state_text.split("## Due")[1].split("##")[0]
 
 
-def test_an_old_milestone_without_a_target_is_a_warning():
-    result = _typed_apply("goal", _typed_fold("goal"), state=GOAL_STATE.replace("2026-11-20 · open", "- · open"))
+@pytest.mark.parametrize("op, item_id", [("add", "RC2"), ("update", "RC1")])
+def test_an_area_check_without_a_cadence_is_refused(op, item_id):
+    result = _typed_apply("area", _typed_fold("area", items=[{"op": op, "id": item_id, "text": "Check two · - · -"}]))
+    assert not result.ok
+    assert _checks(result) == {FoldCheck.ITEM_FIELDS_INVALID}
+
+
+def test_an_old_area_check_without_a_cadence_folds_with_a_warning_and_is_never_due():
+    old_line = "RC1 · Check one · - · 2026-10-20"
+    old = AREA_STATE.replace("RC1 · Check one · 1w · 2026-10-20", old_line)
+    assert old != AREA_STATE
+    result = _typed_apply("area", _typed_fold("area"), state=old)
     assert result.ok, result.violations
     assert [w.check for w in result.warnings] == [FoldCheck.ITEM_FIELDS_INVALID]
+    assert old_line in result.state_text.split("## Recurring checks")[1].split("##")[0].splitlines()
+    assert "RC1" not in result.state_text.split("## Due")[1].split("##")[0]
+
+
+def test_an_old_milestone_without_a_target_folds_without_a_warning_and_is_never_due():
+    result = _typed_apply("goal", _typed_fold("goal"), state=GOAL_STATE.replace("2026-11-20 · open", "- · open"))
+    assert result.ok, result.violations
+    assert list(result.warnings) == []
+    assert "MS1 · Milestone one · - · open" in result.state_text.split("## Milestones")[1].split("##")[0].splitlines()
+    assert "MS1" not in result.state_text.split("## Due")[1].split("##")[0]
 
 
 @pytest.mark.parametrize("reason", ["Superseded by D99", "SUPERSEDED  BY D99", "superseded by D99"])
@@ -1687,3 +1750,148 @@ def test_the_closing_fold_still_sets_the_outcome(kind: str, final: str):
     result = apply_fold(state, closed, template, SESSION, C1_DAY, registries=registries,
                         note_paths=("topics/topic-alpha.md",), project_name="Demo project", closing=True)
     assert result.violations == () and result.status == final
+
+
+# --- the awaiting-answers list's outcomes: optional, parsed, never part of the files -----------------------------------------------
+
+ASK_OUTCOMES = [{"id": "A1", "outcome": "answered"},
+                {"id": "A2", "outcome": "not-needed", "note": " the felt was bought\nin town instead "}]
+
+
+def test_awaiting_answers_outcomes_are_optional_and_parse_into_verdicts():
+    assert parse_fold_output(json.dumps(_fold())).awaiting_answers_outcomes == ()
+    assert parse_fold_output(json.dumps(_fold(awaiting_answers_outcomes=[]))).awaiting_answers_outcomes == ()
+    verdicts = parse_fold_output(json.dumps(_fold(awaiting_answers_outcomes=ASK_OUTCOMES))).awaiting_answers_outcomes
+    assert [(v.entry_id, v.outcome.value, v.note) for v in verdicts] == [
+        ("A1", "answered", None), ("A2", "not-needed", "the felt was bought in town instead")]
+
+
+def test_a_repeated_awaiting_answers_id_keeps_the_first():
+    raw = [{"id": "A1", "outcome": "answered"}, {"id": "A1", "outcome": "not-needed"}, {"id": "A3", "outcome": "answered", "note": None}]
+    verdicts = parse_fold_output(json.dumps(_fold(awaiting_answers_outcomes=raw))).awaiting_answers_outcomes
+    assert [(v.entry_id, v.outcome.value) for v in verdicts] == [("A1", "answered"), ("A3", "answered")]
+
+
+@pytest.mark.parametrize("raw", [
+    "A1", {"id": "A1", "outcome": "answered"}, ["A1"], [{"id": "A1"}], [{"outcome": "answered"}],
+    [{"id": "A1", "outcome": "answered", "extra": 1}], [{"id": "A1", "outcome": "done"}],
+    [{"id": "W1", "outcome": "answered"}], [{"id": "A", "outcome": "answered"}], [{"id": "A1x", "outcome": "answered"}],
+    [{"id": "A١", "outcome": "answered"}], [{"id": 1, "outcome": "answered"}],
+    [{"id": "A1", "outcome": "answered", "note": 3}],
+])
+def test_a_bad_awaiting_answers_outcomes_shape_fails_the_parse(raw):
+    with pytest.raises(ValueError, match="awaiting_answers_outcomes"):
+        parse_fold_output(json.dumps(_fold(awaiting_answers_outcomes=raw)))
+
+
+def test_a_note_over_the_limit_is_cut_not_refused():
+    raw = [{"id": "A1", "outcome": "answered", "note": "x" * 250}]
+    (verdict,) = parse_fold_output(json.dumps(_fold(awaiting_answers_outcomes=raw))).awaiting_answers_outcomes
+    assert verdict.note == "x" * 200
+
+
+def test_the_awaiting_answers_outcomes_never_enter_the_files():
+    plain = _apply(_fold())
+    swept = _apply(_fold(awaiting_answers_outcomes=ASK_OUTCOMES))
+    assert swept.ok and plain.ok
+    assert (swept.state_text, swept.log_lines, swept.registry_texts, swept.appends, swept.status) == (
+        plain.state_text, plain.log_lines, plain.registry_texts, plain.appends, plain.status)
+    assert "felt" not in swept.state_text and not any("felt" in line for line in swept.log_lines)
+
+
+# --- the [mode] lines: code's, one per confirmed mode change ---------------------------------------------------------
+
+MODE_TEXT = "goal-dispatcher (was goal-shaping), confirmed by the owner's press of proposal K7"
+
+
+def test_a_mode_line_is_written_after_the_folds_own_lines_though_the_template_lacks_the_tag():
+    assert "mode" not in TEMPLATE.log_tags
+    result = apply_fold(STATE, parse_fold_output(json.dumps(_fold_today())), TEMPLATE, SESSION, FOLD_DAY,
+                        mode_lines=[(FOLD_DAY, MODE_TEXT)])
+    assert result.ok, result.violations
+    assert result.log_lines == (TODAY_LOG, f"- 2026-12-01 [mode] {MODE_TEXT}")
+
+
+def test_a_model_log_line_tagged_mode_is_refused():
+    fold = _fold_today(log=[TODAY_LOG, "- 2026-12-01 [mode] goal-dispatcher"])
+    result = apply_fold(STATE, parse_fold_output(json.dumps(fold)), TEMPLATE, SESSION, FOLD_DAY)
+    assert FoldCheck.LOG_RETIRED_BY_MODEL in {v.check for v in result.violations}
+    assert any("[mode] lines are written by code" in v.detail for v in result.violations)
+
+
+# --- subprojects: the output key and the text operations (SP3) ----------------------------------------------------------
+
+_PART = {"sections": {"Focus": "x"}, "items": [{"op": "add", "id": "MS3", "text": "felt · 2026-12-20 · open"}],
+         "status": "active"}
+
+
+def _raw_with(subprojects: Any) -> str:
+    return json.dumps({"sections": {}, "items": [], "log": [], "keep": [], "off_topic": [], "subprojects": subprojects})
+
+
+def test_the_subprojects_key_parses_into_one_part_per_child():
+    from src.domain.project_fold import ChildFold
+    parts = parse_fold_output(_raw_with({"S1": _PART, "S2": {"sections": {"Focus": "y"}}})).subprojects
+    assert parts["S1"] == ChildFold(sections={"Focus": "x"},
+                                    items=(ItemEdit(op=ItemOp.ADD, item_id="MS3", text="felt · 2026-12-20 · open"),),
+                                    status="active")
+    assert parts["S2"] == ChildFold(sections={"Focus": "y"}, items=(), status=None)
+    assert parse_fold_output(json.dumps({"sections": {}, "items": [], "log": [], "keep": [],
+                                         "off_topic": []})).subprojects == {}
+
+
+@pytest.mark.parametrize("subprojects, named", [
+    ({"S1": {**_PART, "log": []}}, "'log'"),
+    ({"S1": {**_PART, "keep": [1]}}, "'keep'"),
+    ({"T1": _PART}, "'T1'"),
+    ({"S0": _PART}, "'S0'"),
+    ({"S1": []}, "S1"),
+    ([], "object"),
+])
+def test_a_bad_part_is_refused_naming_it(subprojects, named):
+    with pytest.raises(ValueError, match="subprojects") as refused:
+        parse_fold_output(_raw_with(subprojects))
+    assert named in str(refused.value)
+
+
+_SKELETON = ("## Passport\nWritten by code.\n\n## Topic plan\nT1 · first\nT3 · third\n\n## Decisions in force\n"
+             "D1 kept\n\n## Open questions\nfree text\n\n## Stray\nT9 not here\n")
+
+
+def test_item_lines_are_the_id_and_the_line_of_a_section():
+    from src.domain.project_fold import item_lines
+    assert item_lines(_SKELETON, TEMPLATE, "Topic plan") == [("T1", "T1 · first"), ("T3", "T3 · third")]
+    assert item_lines(_SKELETON, TEMPLATE, "Passport") == []
+    assert item_lines(_SKELETON, TEMPLATE, "No such section") == []
+
+
+def test_remove_items_takes_the_lines_of_those_ids_and_nothing_else():
+    from src.domain.project_fold import remove_items
+    out = remove_items(_SKELETON, TEMPLATE, ["T3", "D1"])
+    assert out == _SKELETON.replace("T3 · third\n", "").replace("D1 kept\n", "")
+    assert remove_items(_SKELETON, TEMPLATE, []) == _SKELETON
+
+
+def test_insert_items_puts_the_lines_after_the_sections_last_item_and_round_trips_with_remove():
+    from src.domain.project_fold import insert_items, item_lines, remove_items
+    out = insert_items(_SKELETON, TEMPLATE, "Topic plan", ["T4 · fourth"])
+    assert [i for i, _ in item_lines(out, TEMPLATE, "Topic plan")] == ["T1", "T3", "T4"]
+    assert out.index("T4 · fourth") == out.index("T3 · third\n") + len("T3 · third\n")
+    assert remove_items(out, TEMPLATE, ["T4"]) == _SKELETON
+    empty = "## Topic plan\n\n## Decisions in force\n"
+    assert insert_items(empty, TEMPLATE, "Topic plan", ["T1 · a"]) == "## Topic plan\nT1 · a\n\n## Decisions in force\n"
+
+
+def test_insert_items_refuses_a_section_that_is_not_there():
+    from src.domain.project_fold import insert_items
+    with pytest.raises(ValueError, match="no itemised section"):
+        insert_items(_SKELETON, TEMPLATE, "Focus", ["x"])
+    with pytest.raises(ValueError, match="no section"):
+        insert_items("## Topic plan\nT1 · a\n", TEMPLATE, "Decisions in force", ["D1 x"])
+
+
+def test_drop_sections_keeps_only_the_templates_headings():
+    from src.domain.project_fold import drop_sections
+    out = drop_sections("preface\n" + _SKELETON, TEMPLATE)
+    assert "preface" not in out and "## Stray" not in out and "T9" not in out
+    assert out == _SKELETON.split("\n\n## Stray")[0] + "\n"

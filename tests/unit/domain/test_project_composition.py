@@ -293,3 +293,33 @@ def test_a_pack_lists_the_statuses_a_close_records_after_its_live_one():
 def test_a_closing_status_outside_the_types_own_words_after_the_first_is_refused(close):
     with pytest.raises(TemplateError, match="pack.close_statuses"):
         parse_type_pack({**copy.deepcopy(GOAL), "close_statuses": close})
+
+
+# --- the child template and extra log tags (SP3) -----------------------------------------------------------------------
+
+def test_the_child_template_of_a_goal_has_no_whole_project_sections_and_a_smaller_cap():
+    from src.domain.project_composition import compose_child_template, parse_type_pack
+    from src.domain.subproject import SUBPROJECT_STATE_MAX_CHARS
+    pack = parse_type_pack(GOAL)
+    child = compose_child_template("garden-shed", pack)
+    assert child.headings() == ("Passport", "Brief", "Focus", "Due", "Milestones", "Progress", "Risks", "Waiting for",
+                                "Parked", "Lessons", "Notes", "Agenda", "Next step")
+    assert not {"Decisions in force", "Open questions", "Handoff"} & set(child.headings())
+    assert child.state_max_chars == SUBPROJECT_STATE_MAX_CHARS == 6000
+    assert child.ledgers == () and child.notes_folder == "notes" and child.close_statuses == ("reached", "dropped")
+    assert child.status_values == ("active", "paused", "reached", "dropped")
+    assert child.log_tags == (*CORE_LOG_TAGS, "progress", "milestone", "risk", "waiting", "lesson")
+    assert next(s for s in child.sections if s.heading == "Next step").max_lines == NEXT_STEP_MAX_LINES
+
+
+def test_a_child_template_of_a_pack_without_due_has_no_due_section():
+    from src.domain.project_composition import compose_child_template, parse_type_pack
+    assert "Due" not in compose_child_template("a-work", parse_type_pack(WORK)).headings()
+
+
+def test_extra_log_tags_reach_the_parents_tags_once_each():
+    from src.domain.project_composition import parse_type_pack
+    pack = parse_type_pack(AREA)
+    template = compose_template("oak-street", pack, extra_log_tags=("milestone", "note", "milestone"))
+    assert template.log_tags == (*CORE_LOG_TAGS, "note", "check", "idea", "spawn", "milestone")
+    assert compose_template("oak-street", pack).log_tags == (*CORE_LOG_TAGS, "note", "check", "idea", "spawn")

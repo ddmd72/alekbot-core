@@ -37,7 +37,7 @@
       // The models tables (CONFIG_OVERRIDE_HIERARCHY_RFC §4.9, S4). The choices mirror the registry (TIER_VALUES,
       // THINKING_EFFORTS of setting_registry.py; a test holds them equal); an agent's providers and models come from its row.
       const ADMIN_TIER_CHOICES = ["eco", "balanced", "performance", "ultra", "tier1", "tier2", "tier3"];
-      const ADMIN_THINKING_CHOICES = ["none", "low", "medium", "high", "xhigh"];
+      const ADMIN_THINKING_CHOICES = ["none", "low", "medium", "high", "xhigh", "max"];
       // Agent types by area, in the order the table shows them; an agent type not listed goes by its prefix, else "other".
       const ADMIN_AREAS = [
         ["dialogue", ["router", "quick", "smart", "postprocessing", "compute", "tasks", "external_tasks"]],
@@ -1035,6 +1035,11 @@
         return Number.isInteger(row.minimum) ? row.minimum : 1;
       }
 
+      // A whole-number row's highest valid value, or null when the setting has none.
+      function adminMaximum(row) {
+        return !adminIsAmount(row) && Number.isInteger(row.maximum) ? row.maximum : null;
+      }
+
       // A row's value as the owner reads it (an amount with its currency).
       function adminRowText(row, value) {
         return adminIsAmount(row) ? (adminSet(value) ? adminMoney(value) : t("admin.none")) : adminValueText(value);
@@ -1113,8 +1118,11 @@
         const field = `admin-num-${row.ref}`;
         const hint = amount ? adminInheritHint({ ...shown, value: adminRowText(row, shown.value) },
           { ...inherited, value: adminRowText(row, inherited.value) }, level, true) : adminInheritHint(shown, inherited, level, true);
-        const label = amount ? adminFill("admin.num.label_amount", { min: adminMoney(min) }) : adminFill("admin.num.label", { min });
-        const input = amount ? `type="text" inputmode="decimal" autocomplete="off"` : `type="number" inputmode="numeric" min="${min}" step="1"`;
+        const max = adminMaximum(row);
+        const label = amount ? adminFill("admin.num.label_amount", { min: adminMoney(min) })
+          : max === null ? adminFill("admin.num.label", { min }) : adminFill("admin.num.label_range", { min, max });
+        const input = amount ? `type="text" inputmode="decimal" autocomplete="off"`
+          : `type="number" inputmode="numeric" min="${min}"${max === null ? "" : ` max="${max}"`} step="1"`;
         return `<div class="c-item${shown.pending ? " c-set-pending" : ""}">
           <button type="button" class="c-row c-set${open ? " open" : ""}" aria-expanded="${open ? "true" : "false"}" data-ref="${escapeHtml(row.ref)}" onclick="adminToggleValue(this.dataset.ref)">
             <span class="c-row-head"><span class="c-set-title">${escapeHtml(title)}</span>
@@ -1143,13 +1151,15 @@
         renderAdmin();
       }
 
-      // The typed value as a whole number at or above the row's minimum, else the reason it is refused.
-      function adminParseNumber(raw, min) {
+      // The typed value as a whole number at or above the row's minimum and at or below its maximum (null: none), else
+      // the reason it is refused.
+      function adminParseNumber(raw, min, max = null) {
         const text = String(raw ?? "").trim();
         if (!/^[0-9]+$/.test(text)) return { error: t("admin.num.not_integer") };
         const value = Number(text);
         if (!Number.isSafeInteger(value)) return { error: t("admin.num.not_integer") };
         if (value < min) return { error: adminFill("admin.num.below_min", { min }) };
+        if (max !== null && value > max) return { error: adminFill("admin.num.above_max", { max }) };
         return { value };
       }
 
@@ -1168,7 +1178,7 @@
         const input = document.getElementById(`admin-num-${ref}`);
         const error = document.getElementById(`admin-num-${ref}-err`);
         if (!row || !input) return;
-        const parsed = adminIsAmount(row) ? adminParseAmount(input.value, adminMinimum(row)) : adminParseNumber(input.value, adminMinimum(row));
+        const parsed = adminIsAmount(row) ? adminParseAmount(input.value, adminMinimum(row)) : adminParseNumber(input.value, adminMinimum(row), adminMaximum(row));
         if (parsed.error) {
           if (error) { error.textContent = parsed.error; error.classList.remove("hidden"); }
           return;

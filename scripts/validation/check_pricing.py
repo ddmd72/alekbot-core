@@ -283,6 +283,7 @@ _EXPECTED_CACHE: dict[str, dict[str, float]] = {
     "gpt-5.6-":        {"cache_read": 0.10, "cache_write": 1.25},
     "gpt-6":           {"cache_read": 0.10, "cache_write": 1.25},
     "gpt-6.1-sol":     {"cache_read": 0.05, "cache_write": 1.25},
+    "gpt-6.2-sol":     {"cache_read": 0.05, "cache_write": 1.25},
     "gpt-":            {"cache_read": 0.10},
     "o3-":             {"cache_read": 0.10},
     "o4-":             {"cache_read": 0.10},

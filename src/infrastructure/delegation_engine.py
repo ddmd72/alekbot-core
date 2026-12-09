@@ -82,8 +82,10 @@ DELEGATE_TOOL_NAME = "delegate_to_specialist"
 # A tool the calling agent serves itself (e.g. Smart's use_skill) — never goes to the coordinator.
 LocalToolHandler = Callable[[ToolCall], Awaitable[ToolResult]]
 # The caller's hook on each tool result of a batch whose results go back to the model (the project pilot): the
-# result's guidance field (None: none) and the messages to append after the batch's tool turn (a synthetic placement).
-ResultGuidance = Callable[[ToolCall, ToolResult], Awaitable[Tuple[Optional[str], List[Message]]]]
+# result's guidance field (None: none) and the notes for this run only, each appended as a text part of the user
+# message that carries the batch's results (`_append_user_note`): a text part is never stored (it is not tool
+# activity), so what a note carries rides only this run.
+ResultGuidance = Callable[[ToolCall, ToolResult], Awaitable[Tuple[Optional[str], List[str]]]]
 
 
 @dataclass
@@ -196,7 +198,8 @@ def _remove_temp_files(paths: List[str]) -> None:
             logger.warning("[DelegationEngine] temp file not removed: %s (%s)", path, exc)
 
 
-def _append_user_note(history: List[Message], text: str) -> None:
+def _append_user_note(history: List[Message], text: str, *, project: bool = False,
+                      third_party: bool = False) -> None:
     """Add a marker note without creating two user messages in a row.
 
     After a tool turn the history ends in a user message carrying tool results; the note
@@ -205,11 +208,16 @@ def _append_user_note(history: List[Message], text: str) -> None:
 
     A note that joins a message laid out as a project turn (it already carries turn-local parts: the own words, then
     this turn's parts) is turn-local too, after the own words and outside the cached prefix (PROJECT_CHANNELS_RFC §5.3).
-    Every other message (the main chat's, a tool-results message) gets an unmarked part, as before.
+    In a project request (`project`, the request's `project_layout`) a note on a tool-results message is turn-local
+    as well: a model with a per-turn developer channel sends it there, never in the stored items
+    (NATIVE_TURN_HISTORY_RFC §4.1). `third_party` marks outside text (what arrived while a long turn ran), which stays
+    a user item. Every other message (the main chat's) gets an unmarked part, as before.
     """
     if history and history[-1].role == "user":
         last = history[-1]
-        note = MessagePart(text=text, turn_local=any(p.turn_local for p in last.parts))
+        turn_local = any(p.turn_local for p in last.parts) or (
+            project and any(p.tool_response for p in last.parts))
+        note = MessagePart(text=text, turn_local=turn_local, third_party=third_party and turn_local)
         history[-1] = last.model_copy(update={"parts": [*last.parts, note]})
         return
     history.append(Message(role="user", parts=[MessagePart(text=text)]))
@@ -467,7 +475,7 @@ class DelegationEngine:
         """Run the delegation loop, wrapped in a ``delegation.loop`` tracing span.
 
         ``result_guidance``: the caller's hook on each tool result fed back to the model (the project pilot's
-        guidance field and its placement); None (every caller but the pilot's Smart) changes nothing.
+        guidance field and its placed bodies as notes); None (every caller but the pilot's Smart) changes nothing.
 
         ``offered_intents``: the intent names the caller's delegate tool offers; an intent name the model calls as a
         top-level tool is told to go through ``delegate_to_specialist`` only when it is in this set (no set, no hint).
@@ -586,12 +594,13 @@ class DelegationEngine:
 
         for turn in range(max_turns):
             if clock is not None and clock.marked:
-                await self._append_chat_since(clock, history, turn_key)
+                await self._append_chat_since(clock, history, turn_key, project=base_request.project_layout)
             wrap_up = clock is not None and (
                 budget_out or clock.in_reserve() or turn == max_turns - 1
             )
             if wrap_up:
-                _append_user_note(history, wrap_system(WRAP_UP_NOTE, turn_key) if turn_key else WRAP_UP_NOTE)
+                _append_user_note(history, wrap_system(WRAP_UP_NOTE, turn_key) if turn_key else WRAP_UP_NOTE,
+                                  project=base_request.project_layout)
             # Build request with current history
             request = base_request.model_copy(update={"messages": history})
             if wrap_up:
@@ -788,13 +797,38 @@ class DelegationEngine:
                     turn + 1, len(response.tool_calls), len(tool_results),
                     calling_agent_id,
                 )
-            follow_up: List[Message] = []
+            notes: List[str] = []
             if result_guidance is not None:
+                # One hook per result, all at once, results in call order: three specialist results of one batch
+                # would otherwise rank one after the other before the next model call. This gather is over hooks,
+                # not tool calls, so `_gathered_failure` does not apply; a hook's exception propagates.
+                pairs = list(zip(response.tool_calls, tool_results))
+                if clock is None:
+                    hooked = await asyncio.gather(*(result_guidance(tc, tr) for tc, tr in pairs))
+                else:
+                    # The ranking inside the hooks runs under the turn's clock like the tools do. Past it, only the
+                    # hooks still running are cancelled: a finished hook has already pointed its chains and placed
+                    # its bodies, so its guidance is kept; the cut ones' results go back unguided.
+                    hook_tasks = [asyncio.ensure_future(result_guidance(tc, tr)) for tc, tr in pairs]
+                    try:
+                        await asyncio.wait(hook_tasks, timeout=clock.call_timeout())
+                    except asyncio.CancelledError:
+                        for t in hook_tasks:
+                            t.cancel()
+                        raise
+                    pending = [t for t in hook_tasks if not t.done()]
+                    for t in pending:
+                        t.cancel()
+                    if pending:
+                        await asyncio.gather(*pending, return_exceptions=True)
+                        logger.warning("⏳ [DelegationEngine] Turn %s — result guidance cut at the turn budget; "
+                                       "%s of %s results go back unguided", turn + 1, len(pending), len(hook_tasks))
+                    # A finished hook's exception propagates, as under gather.
+                    hooked = [(None, []) if t in pending else t.result() for t in hook_tasks]
                 guided = []
-                for tc, tr in zip(response.tool_calls, tool_results):
-                    guidance, extra = await result_guidance(tc, tr)
+                for tr, (guidance, extra) in zip(tool_results, hooked):
                     guided.append(replace(tr, guidance=guidance) if guidance else tr)
-                    follow_up.extend(extra)
+                    notes.extend(extra)
                 tool_results = guided
             if turn_key:
                 hygiene_hits = 0
@@ -816,7 +850,8 @@ class DelegationEngine:
                     for tc, tr in zip(response.tool_calls, tool_results)
                 ]
             history.extend(build_tool_turn(response, turn_entries))
-            history.extend(follow_up)
+            for note in notes:
+                _append_user_note(history, note, project=base_request.project_layout)
 
         # Max turns exhausted
         logger.warning(
@@ -837,7 +872,7 @@ class DelegationEngine:
 
     @staticmethod
     async def _append_chat_since(
-        clock, history: List[Message], turn_key: Optional[str] = None,
+        clock, history: List[Message], turn_key: Optional[str] = None, project: bool = False,
     ) -> None:
         """RFC §5.5: what was said in this session since the run's snapshot."""
         if clock.fetch_since is None:
@@ -857,9 +892,9 @@ class DelegationEngine:
             note = wrap_system(MEANWHILE_HEADER, turn_key)
             if lines:
                 note += "\n" + "\n".join(lines)
-            _append_user_note(history, note)
+            _append_user_note(history, note, project=project, third_party=True)
         else:
-            _append_user_note(history, render_chat_since(fresh))
+            _append_user_note(history, render_chat_since(fresh), project=project, third_party=True)
 
     def _execution_mode(self, intent: str):
         """Registry mode of an intent, looked up once per engine (static data)."""

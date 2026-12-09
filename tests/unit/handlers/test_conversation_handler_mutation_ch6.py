@@ -32,3 +32,14 @@ async def test_failed_heartbeat_does_not_stop_the_cancel_watch(lt):
     assert lt.service.heartbeat.await_count == 2
     assert lt.channel.send_late_answer.call_args.args[0] == lt.ui("long_turn_cancelled")
     lt.service.finish.assert_awaited_with(lt.turn_id, LongTurnStatus.CANCELLED)
+
+
+async def test_the_ui_language_reaches_the_agent_context():
+    """498fa7a5: the turn's UI language is carried in the context Smart receives (HelpAgent reads it)."""
+    from tests.unit.handlers.test_conversation_handler_turn_id import _channel, _ctx, _handler
+
+    handler, coordinator = _handler()
+    context = _ctx({})
+    context.language = "fr"
+    await handler.handle_message(context, _channel())
+    assert coordinator.route_message.await_args.args[0].context["ui_language"] == "fr"

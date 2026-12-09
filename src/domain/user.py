@@ -43,6 +43,21 @@ class PerformanceTier(str, Enum):
     TIER3 = "tier3"
 
 
+# The ranked tiers, from the smallest model to the largest. The TIER1-3 slots are off the ladder: they hold whatever a
+# provider plugs in, so no rank says what they serve.
+TIER_LADDER: Tuple[PerformanceTier, ...] = (
+    PerformanceTier.ECO, PerformanceTier.BALANCED, PerformanceTier.PERFORMANCE, PerformanceTier.ULTRA,
+)
+
+
+def lift_to_floor(tier: PerformanceTier, floor: Optional[PerformanceTier]) -> PerformanceTier:
+    """`tier`, or `floor` when `tier` is not at or above it on `TIER_LADDER` (a slot off the ladder counts as below:
+    nothing vouches that it serves a model the floor allows). No floor: `tier` unchanged."""
+    if floor is None or floor not in TIER_LADDER:
+        return tier
+    return tier if tier in TIER_LADDER[TIER_LADDER.index(floor):] else floor
+
+
 # Registry keys (fact_domains.py) Lelik's call-start prompt carries by default: the registry's
 # `voice_open` domains (FACT_PROFILE_RFC §6 row 4); the built-in of the `voice_fact_domains` setting.
 DEFAULT_VOICE_FACT_DOMAINS = voice_open_default()
@@ -208,8 +223,8 @@ class UserBotConfig(BaseModel):
     # Purpose: Allow different providers for different agents (e.g., Gemini for router, Claude for smart)
     # ========================================================================
     agent_providers: Optional[Dict[str, str]] = None  # agent_type -> provider_name
-    # agent_type -> thinking effort: "none"/"low"/"medium"/"high"/"xhigh". Each adapter maps it to
-    # what its model accepts (e.g. Gemini xhigh → HIGH, gpt-6.1-sol none → low, Sonnet 4.6 xhigh → high).
+    # agent_type -> thinking effort: "none"/"low"/"medium"/"high"/"xhigh"/"max". Each adapter maps it to
+    # what its model accepts (e.g. Gemini xhigh/max → HIGH, gpt-5.x max → xhigh, gpt-6.1-sol none → low, Sonnet 4.6 xhigh → high).
     agent_thinking: Optional[Dict[str, str]] = None
 
     model_overrides: Dict[str, str] = Field(default_factory=dict)  # agent_type -> model name
@@ -245,6 +260,9 @@ class UserBotConfig(BaseModel):
     # Purpose: Account-level control over semantic search context size
     # ========================================================================
     semantic_search_limit: Optional[int] = None  # enriched_context cap (default: 30)
+    # The memory search ranking's depth (MEMORY_SEARCH_RANKING_RFC §3.4), a percent from 50 to 100; None = inherit
+    # (built-in: 80).
+    memory_search_subject_confidence: Optional[int] = None
     
     # ========================================================================
     # NEW Biographical Cache Optimization (2026-02-07): Cache context limits

@@ -94,7 +94,8 @@ from ..adapters.security.composite_adapter import CompositeAdapter
 from ..adapters.security.regex_adapter import RegexSecurityAdapter
 from ..services.skill_service import SkillService
 from ..services.memory_fact_service import MemoryFactService
-from ..services.workspace_service import RegistryLedger, WorkspaceService
+from ..services.project_registry_guard import ProjectRegistryGuard
+from ..services.workspace_service import WorkspaceService
 from ..adapters.firestore_memory_fact_draft_repository import FirestoreMemoryFactDraftRepository
 from ..adapters.firestore_fact_lifecycle_counters import FirestoreFactLifecycleCounters
 from ..adapters.firestore_fact_review_store import FirestoreFactReviewStore
@@ -132,9 +133,13 @@ class ServiceContainer:
     # The drafts of a project's owner texts and the owner's save (decision project_owner_texts_by_draft.md): Smart's
     # `propose_project_text`; the application graph sets it, None elsewhere.
     project_texts: Any = None
+    project_awaiting_answers: Any = None   # the project's awaiting-answers list service (Smart's `awaiting_answers` tool); set by the graph
     # The projects specialist's service (alek-ops design project_conversational_management.md): Smart's offer of
     # `manage_project` and the specialist; the application graph sets it, None elsewhere.
     project_management: Any = None
+    # The applier and proposals of a project's subprojects (`ProjectStructureService`): the projects specialist's
+    # structure tools; the application graph sets it, None elsewhere.
+    project_structure: Any = None
     # The project pilot's shared playbook engine (`playbook_pilot_setup.install_playbook_pilot`); None: the pilot is off.
     playbook_pilot: Any = None
 
@@ -150,7 +155,7 @@ class ServiceContainer:
         user_repo: Optional[UserRepository] = None,
         bill_usage: bool = False,
         document_backends: Optional[DocumentBackends] = None,
-        registry_ledger: Optional[RegistryLedger] = None,
+        registry_guard: Optional[ProjectRegistryGuard] = None,
     ) -> None:
         # ------------------------------------------------------------------
         # LLM adapters
@@ -528,8 +533,8 @@ class ServiceContainer:
         self.fact_review_store: FactReviewStore = FirestoreFactReviewStore(db_client, env_config)
 
         # Built after FileConversionService: copy sources (uploads, delivered documents) go through it (§12).
-        self.workspace_service = WorkspaceService(  # registry_ledger: a project's registry is checked when written
-            store=self.workspace_store, file_conversion=self.file_conversion_service, registry_ledger=registry_ledger,
+        self.workspace_service = WorkspaceService(  # a project's registry is checked when written, its records built
+            store=self.workspace_store, file_conversion=self.file_conversion_service, registry_ledger=registry_guard.ledger_for if registry_guard else None, registry_template=registry_guard.catalogues if registry_guard else None,
         ) if self.workspace_store else None
 
     # ------------------------------------------------------------------
@@ -568,8 +573,9 @@ class ServiceContainer:
             drive_notes_enabled=self.drive_notes_enabled,
             history_reader=self.history_reader,
             project_prompts=self.project_prompts, project_texts=self.project_texts,
-            project_management=self.project_management,
+            project_management=self.project_management, project_structure=self.project_structure,
             playbook_pilot=self.playbook_pilot,
+            project_awaiting_answers=self.project_awaiting_answers,
         )
 
     def create_fact_management_adapter(

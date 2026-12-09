@@ -471,3 +471,22 @@ async def test_a_turn_with_no_items_carries_no_inbox_part_and_returns_no_shown_i
     response, request = await _inbox_turn(world, OWN[0], [])
     assert [p.turn_local for p in request.messages[-1].parts] == [False, True, True]
     assert INBOX_SHOWN_METADATA_KEY not in response.metadata
+
+
+async def test_an_inbox_note_without_stored_tool_activity_still_records_the_shown_items(world):
+    """A run that holds the project but is no project-mode run (its context names no history session) stores no tool
+    activity, so the note has nothing to head; the shown record still carries it."""
+    project = await world.prompts.load(USER, SLUG)
+    llm = ScriptedLLM([tools(("deliver_response", {"response": "The felt is on its way."}))])
+    agent = smart_rig(llm, user_id=USER, prompt_builder=ProjectPromptBuilder(PARTS[0]), session_store=world.reader,
+                      user_timezone=ZONE)
+
+    async def held_project(_history_session_id):
+        return project
+    agent._project_context = held_project
+    item = inbox_item(FELT)
+    response = await agent.execute(smart_message(OWN[0], user_id=USER, account_id=ACCOUNT, session_id=CHANNEL,
+                                                 **{PROJECT_INBOX_KEY: items_to_context([item])}))
+    assert response.status == AgentStatus.SUCCESS
+    assert TOOL_ACTIVITY_METADATA_KEY not in response.metadata
+    assert response.metadata[INBOX_SHOWN_METADATA_KEY].item_ids == (item.item_id,)

@@ -51,10 +51,22 @@ NOT_PINNABLE = frozenset({"deep_research", "fact_query_slots"})
 
 def build_provider_catalogue(registry: ProviderRegistry) -> ProviderCatalogue:
     """The allowed providers of every agent type (`AgentProviderStrategy.STRATEGIES`) and, per registered provider, its
-    model at every tier (`get_model_for_tier`; a tier a provider does not map is left out)."""
+    model at every tier (`get_model_for_tier`; a tier a provider does not map is left out) and its project tier floor
+    (`ProviderCapabilities.project_tier_floor`, when it declares one). Like a tier, the floor is read best effort: a
+    provider whose capabilities cannot be read declares no floor and is logged, and the catalogue is still built (the
+    admin page and the cost table need it; a project run reads the floor from the live capabilities in
+    `AgentContextBuilder._build` anyway)."""
     models = {}
+    floors = {}
     for name in registry.list_available():
         provider = registry.get(name)
+        try:
+            floor = provider.get_capabilities().project_tier_floor
+        except Exception as exc:
+            logger.warning(f"⚙️ Provider catalogue: {name} declares no readable capabilities, so no project floor: {exc}")
+            floor = None
+        if isinstance(floor, PerformanceTier):
+            floors[name] = floor
         tiers = {}
         for tier in PerformanceTier:
             try:
@@ -65,7 +77,7 @@ def build_provider_catalogue(registry: ProviderRegistry) -> ProviderCatalogue:
     return ProviderCatalogue(
         allowed_providers={agent: tuple(s.get("allowed_providers", ()))
                            for agent, s in AgentProviderStrategy.STRATEGIES.items()},
-        models=models)
+        models=models, project_tier_floors=floors)
 
 
 def build_built_in_config(consolidation: Optional[ConsolidationSettings] = None,

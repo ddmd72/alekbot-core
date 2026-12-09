@@ -25,8 +25,14 @@ already in the biographical baseline. The result travels on the routed `AgentMes
 
 - One prefetch per turn shared by the whole orchestrator turn. Smart's own `search_memory` calls are extra and
   deliberate: they search all channels and do not exclude the baseline.
-- The prefetch quality is bounded by what triage extracts from the message.
+- The prefetch quality is bounded by what triage extracts from the message. Since `MEMORY_SEARCH_RANKING_RFC.md` the
+  bound is loosened: the search keeps more candidates and a ranker reads the owner's message and the conversation, so a
+  fact the extracted query missed can still lead the result.
 - `search_memory`, the claude.ai connector and the companion context share the search path, so all rank the same way.
+  The prefetch, `search_memory` and the connector are also ordered for their moment by the same last stage (the
+  prefetch: the owner's message and the conversation; `search_memory`: Smart's need with the turn's text; the
+  connector: the need the outside assistant states); the companion context passes no moment and keeps the search's
+  order.
 
 ## Revisit when
 

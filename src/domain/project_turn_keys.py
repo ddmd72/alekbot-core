@@ -22,3 +22,6 @@ FALLBACK_ANSWER_METADATA_KEY = "fallback_answer"   # on a response that is the f
 USER_MESSAGE_AT_METADATA_KEY = "user_message_at"   # the live user message's stamp instant (epoch seconds); project mode
 HISTORY_NEXT_SEQ_KEY = "project_next_seq"         # Session.metadata of a project history: the next seq when it was read
 HISTORY_MARK_METADATA_KEY = "history_mark"         # that next seq, returned by Smart in project mode for the owner turn
+# The turn's native items (`NativeItems`, NATIVE_TURN_HISTORY_RFC §4.2), set by Smart in project mode when one model of an
+# adapter that writes them served the whole run; the handler stores them on the owner turn.
+NATIVE_ITEMS_METADATA_KEY = "native_items"

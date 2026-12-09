@@ -19,6 +19,7 @@ from enum import Enum
 from dataclasses import dataclass, field
 from typing import Any, Dict, Iterable, List, Optional
 
+from ..domain.result_nature import ResultNature
 from ..utils.logger import logger
 
 
@@ -100,6 +101,10 @@ class AgentDescriptor:
     internal: bool = False
     description: str = ""
     requires_auth: bool = False
+    # What the result of each intent IS (domain/result_nature.py). Keys are exactly `capabilities`' keys for a
+    # descriptor in ALL_DESCRIPTORS (a guard test fails an intent without one); the default {} lets a test build a
+    # descriptor without it. Consumers map a nature to their own use of it.
+    result_nature: Dict[str, ResultNature] = field(default_factory=dict)
 
     # Part B: What I need (orchestrators only)
     allowed_intents: Optional[frozenset] = None

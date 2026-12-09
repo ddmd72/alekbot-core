@@ -7,7 +7,7 @@ import asyncio
 import os
 from functools import partial
 from dataclasses import dataclass, field
-from typing import Any, Optional, Tuple
+from typing import Any, Awaitable, List, Optional, Tuple
 
 from telegram import Bot
 
@@ -56,8 +56,11 @@ from src.composition.project_setup import (
     batch_size_source,
     build_project_commands,
     build_project_basis,
+    build_project_awaiting_answers,
     build_projects,
     main_setting_source,
+    project_default_source,
+    project_registries_source,
 )
 from src.services.project_close_reminders import ProjectCloseReminders
 from src.services.project_command_service import ProjectCommandService
@@ -118,6 +121,7 @@ from src.services.task_dispatch_service import TaskDispatchService
 from src.services.task_setup_service import TaskSetupService
 from src.composition.deploy_topology import DeployTopology
 from src.ports.fact_search_port import FactSearchPort
+from src.ports.ranker_port import RankerPort
 from src.services.credential_revocation_service import CredentialRevocationService
 from src.services.drive_disconnect_service import DriveDisconnectService
 from src.services.geo_mark_service import GeoMarkService
@@ -201,12 +205,17 @@ class ApplicationGraph:
     voice_mcp_signing_key: Optional[str] = field(default=None, repr=False)
     # The one place atlas, loaded by start() so the first memory search does not pay for it.
     place_atlas: Optional[LazyAtlas] = None
+    # The memory search's ranker (MEMORY_SEARCH_RANKING_RFC §3.6), warmed by start(); None without a Gemini key.
+    search_ranker: Optional[RankerPort] = None
 
     async def start(self) -> None:
         """Create the agent-task queue if there is one, then start the billing agent and the agent factory.
-        The place table is loaded first (about 6 s), so the first search of a new instance does not time out."""
-        if self.place_atlas is not None:
-            await self.place_atlas.warm()
+        The place table is loaded first (about 6 s), so the first search of a new instance does not time out; beside it
+        the search ranker makes its cold first call (seconds on a new instance; a failure is only logged)."""
+        warm_ups: List[Awaitable[None]] = [self.place_atlas.warm()] if self.place_atlas is not None else []
+        if self.search_ranker is not None:
+            warm_ups.append(self.search_ranker.warm())
+        await asyncio.gather(*warm_ups)
         if self.agent_task_queue is not None:
             await self.agent_task_queue.create_queue_if_not_exists()
             logger.info(f"📬 Agent task queue initialized: {self.agent_task_queue.queue_name}")
@@ -244,15 +253,15 @@ def build_application_graph(config: dict, db_client: Any) -> ApplicationGraph:
         alert_webhook=ops.alert_sink, cipher=boot.cipher,
         user_repo=identity.user_repo,      # the email classifier reads the user's configuration per batch
         bill_usage=True,                   # the one quota service, which bills the indexing job's account too
-        document_backends=documents, registry_ledger=project_basis.registry_guard.ledger_for)
+        document_backends=documents, registry_guard=project_basis.registry_guard)
     billing_agent = build_billing_agent(container.quota_service)
     projects = build_projects(db_client, env_config, session_store=container.session_store, users=identity.user_repo,
                               whitelist=identity.whitelist_repo, task_queue=ops.task_queue, basis=project_basis)
-    container.history_reader = projects.history_reader
-    pilot = install_playbook_pilot(container, sessions=projects.sessions, gemini_api_key=config["GEMINI_API_KEY"])   # PROJECT_PLAYBOOK_PILOT, read once; off (None): every path as without it
+    container.history_reader, container.project_awaiting_answers = projects.history_reader, build_project_awaiting_answers(projects, container.notes_adapter)
+    pilot = install_playbook_pilot(container, sessions=projects.sessions, gemini_api_key=config["GEMINI_API_KEY"], fallback_llm=container.claude_service if config.get("ANTHROPIC_API_KEY") else None)   # PROJECT_PLAYBOOK_PILOT, read once; off (None): every path as without it
     if container.workspace_store is not None:   # a project's rules live in the workspace
         container.project_prompts = ProjectPromptService(projects.store, container.workspace_store,  # §5.3: keyed
-            playbook_skill_source(pilot, projects.packages), nonce_key=boot.digest_key, prefixes=projects.prefixes)
+            playbook_skill_source(pilot, projects.packages), nonce_key=boot.digest_key, prefixes=projects.prefixes, registries=project_registries_source(projects.packages))
     coordinator = _build_coordinator(container, ops, billing_agent)
     job_registry, image_registry, video_registry = _build_generation_registries(
         config, boot.deploy_topology, ops.task_queue)
@@ -269,10 +278,10 @@ def build_application_graph(config: dict, db_client: Any) -> ApplicationGraph:
     draft_events = build_draft_events(ops.task_queue, languages.localization_port, projects)
     project_commands = build_project_commands(
         projects, workspace=container.workspace_service, workspace_store=container.workspace_store,
-        bindings=routing.channel_binding_service, session_store=container.session_store,
-        route=routing.overflow_callback, batch_size=batch_size_source(container.config_service),
+        bindings=routing.channel_binding_service, session_store=container.session_store, users=identity.user_repo,
+        route=routing.overflow_callback, batch_size=batch_size_source(container.config_service), events=draft_events,
         notification_state=notifications.state_repo, slack_client=notifications.slack_app.client,
-        main_setting=main_setting, users=identity.user_repo, events=draft_events)
+        main_setting=project_default_source(main_setting, container.config_service.built_in.catalogue))
     drafts = build_project_drafts(
         db_client, env_config, projects, workspace=container.workspace_service,
         workspace_store=container.workspace_store, security=container.shared_security_port,
@@ -285,8 +294,8 @@ def build_application_graph(config: dict, db_client: Any) -> ApplicationGraph:
                                              notes=container.notes_adapter, users=identity.user_repo,
                                              recurrence=container.recurrence_adapter,
                                              notifier=notifications.service)))
-    container.project_texts = drafts.texts
-    container.project_management = drafts.management
+    container.project_texts, container.project_management, container.project_structure = (
+        drafts.texts, drafts.management, drafts.structure)
     device_auth = build_device_auth(db_client, env_config, session_service=identity.session_service,
                                     notification_service=notifications.service,
                                     oauth_redirect_uri=boot.auth_config.oauth_redirect_uri, cipher=boot.cipher,
@@ -295,7 +304,7 @@ def build_application_graph(config: dict, db_client: Any) -> ApplicationGraph:
     jobs = build_background_jobs(container=container, coordinator=coordinator,
                                  notification_service=notifications.service, task_queue=ops.task_queue,
                                  delivery=delivery, user_repo=identity.user_repo, languages=languages)
-    memory_search = build_memory_search(db_client, env_config, container=container)
+    memory_search = build_memory_search(db_client, env_config, container=container, gemini_api_key=config["GEMINI_API_KEY"])
     companions = build_companions(db_client, env_config, container=container, user_repo=identity.user_repo,
                                   quota_service=container.quota_service,
                                   notification_service=notifications.service, languages=languages)
@@ -326,7 +335,7 @@ def build_application_graph(config: dict, db_client: Any) -> ApplicationGraph:
                                                if drafts.service is not None else None))
     user_data_export = build_user_data_export(db_client, env_config, container=container, user_repo=identity.user_repo,
                                               account_repo=identity.account_repo,
-                                              projects=projects.store, inbox=projects.inbox)
+                                              projects=projects.store, inbox=projects.inbox, awaiting_answers=projects.awaiting_answers)
     user_data_import = build_user_data_import(db_client, env_config, container=container, user_repo=identity.user_repo)
     chat, slack_adapter = _build_slack(config, db_client, container=container, coordinator=coordinator, boot=boot,
                                        identity=identity, ops=ops, routing=routing, documents=documents,
@@ -367,13 +376,13 @@ def build_application_graph(config: dict, db_client: Any) -> ApplicationGraph:
         geo_marks=chat.geo_mark_service,
         external_tasks=external_tasks, user_data_export=user_data_export, user_data_import=user_data_import,
         memory_inbox=memory.memory_inbox,
-        config_admin=config_admin,
-        provider_catalogue=provider_catalogue,
+        config_admin=config_admin, provider_catalogue=provider_catalogue,
         language_service=languages.resolver, language_preferences=agents.language_preferences,
         localization=languages.localization, cipher=boot.cipher, digest_key=boot.digest_key,
         agent_task_queue=ops.task_queue, billing_agent=billing_agent,
         html_renderer=notifications.html_renderer, fact_search=memory_search.fact_search,
-        place_atlas=memory_search.place_atlas, voice_mcp_signing_key=boot.voice_mcp_signing_key, projects=projects,
+        place_atlas=memory_search.place_atlas, search_ranker=memory_search.ranker,
+        voice_mcp_signing_key=boot.voice_mcp_signing_key, projects=projects,
     )
 
 
@@ -566,7 +575,7 @@ def _project_fold_task(container: ServiceContainer, projects: Projects, agents: 
         return None
     return build_project_fold(projects=projects, workspace=container.workspace_service,
                               workspace_store=container.workspace_store, factory=agents.factory,
-                              texts=container.project_texts)
+                              texts=container.project_texts, awaiting_answers=container.project_awaiting_answers)
 
 
 def _build_telegram(db_client: Any, env_config: EnvironmentConfig, *, chat: ChatServices, container: ServiceContainer,

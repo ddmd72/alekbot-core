@@ -111,11 +111,12 @@ class StoreSearch(FactSearchPort):
         self.store = store
         self.calls: List[Tuple[str, FactQuery]] = []
 
-    async def search(self, account_id: str, query: FactQuery, *, exclude: Any = frozenset()) -> List[FactEntity]:
+    async def search(self, account_id: str, query: FactQuery, *, exclude: Any = frozenset(),
+                     moment: Any = None) -> List[FactEntity]:
         self.calls.append((account_id, query))
         return [f for f in await self.store.repo.get_active_facts(account_id) if f.id not in exclude]
 
-    async def search_phrases(self, account_id: str, queries: Any) -> List[FactEntity]:
+    async def search_phrases(self, account_id: str, queries: Any, *, moment: Any = None) -> List[FactEntity]:
         raise AssertionError("the Router searches one query")
 
 

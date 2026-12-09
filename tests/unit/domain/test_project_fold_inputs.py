@@ -85,14 +85,16 @@ def test_template_block_lists_every_section_registry_status_and_log_format():
     assert "log.md line format: - {date} [{tag}] {text}" in block and "retired and quarantined" in block
     assert "- review.md · id prefix Q · review" in block and "- characters.md · id prefix CH · catalogue" in block
     assert "item line: MS<n> · milestone · target · status" in block
-    assert "target: a date, year-month-day in digits (YYYY-MM-DD); never empty" in block
+    assert "target: a date, year-month-day in digits (YYYY-MM-DD); empty is '-' or an empty string" in block
+    assert "since: a date, year-month-day in digits (YYYY-MM-DD); never empty" in block
     assert "box: written by code" in block
     assert "last_result: one of the words pass, partial, fail; empty is '-' or an empty string" in block
     assert "aliases: the record's other names, separated by '; '" in block
     assert "merged→<the id it was merged into>" in block
     assert "next free id: MS1," in block
     area = render_template_block(AREA, {})
-    assert "cadence: a repeat interval: a whole number followed at once by d (days), w (weeks) or m (months)" in area
+    assert ("cadence: a repeat interval: a whole number followed at once by d (days), w (weeks) or m (months); "
+            "never empty") in area
     assert "notes folder: topics" in area and "next free id" not in area
 
 
@@ -227,3 +229,93 @@ def test_the_session_block_names_the_closes_outcome_only_on_a_closed_projects_la
     assert "closing" not in block
     assert render_session_block("demo-project", "goal", 3, date(2026, 11, 20), date(2026, 11, 19), [4, 5],
                                 closing="reached") == block + "\nclosing: reached"
+
+
+def test_the_awaiting_answers_block_is_one_wrapped_line_per_entry_and_empty_without_entries():
+    from src.domain.project_awaiting_answers import AskEntry, Asked, entry_id
+    from src.domain.project_fold_inputs import render_awaiting_answers_block
+
+    entries = [AskEntry(user_id="u1", slug="garden-shed", entry_id=entry_id(n), number=n, asked=asked, question=q,
+                        why="the order waits on it", since=date(2026, 12, 1), created_at=datetime(2026, 12, 1, tzinfo=timezone.utc))
+               for n, asked, q in [(1, Asked.OWNER, "Which roofing felt to order: bitumen or rubber"),
+                                   (2, Asked.ASYNC_CALL, "the shop-price lookup for 10 m² of roofing felt")]]
+    body = render_awaiting_answers_block(entries, "garden-shed", NONCE)
+    assert body.startswith("<") and f'nonce="{NONCE}"' in body
+    assert 'ref="workspace:projects/garden-shed/awaiting-answers"' in body and 'name="awaiting-answers list"' in body
+    assert "A1 · asked owner · since 2026-12-01 — Which roofing felt to order: bitumen or rubber" in body
+    assert body.count(" · asked ") == 2
+    assert render_awaiting_answers_block([], "garden-shed", NONCE) == ""
+
+
+
+def test_template_block_names_the_mode_lines_as_written_by_code():
+    """The fold model is told the [mode] tag is code's, beside retired and quarantined, so it never writes one."""
+    assert "are mode lines, one for each mode change the owner confirmed" in render_template_block(GOAL, {})
+
+
+# --- subprojects: the family's ids, the retired reading and the block (SP3) ---------------------------------------------
+
+def _child_template():
+    return PACKAGES.compose_child("garden-shed", "goal")
+
+
+def _family_child(sid="S1", title="Garden shed", mode="goal-dispatcher", closing=None):
+    from src.domain.project_mode import ProjectModeEntry
+    from src.domain.subproject import Subproject
+    from src.domain.subproject_fold import FoldChild
+    sub = Subproject(id=sid, title=title, description="A dry garden shed, felt 10 m2", template="goal",
+                     modes=[ProjectModeEntry(mode=mode, since=T0, generation=0)], created_at=T0, generation=1,
+                     proposal="K7")
+    return FoldChild(sub, _child_template(), closing=closing)
+
+
+def test_family_next_free_ids_count_the_numbers_of_every_state():
+    area = "## Topics\nT1 · gutters · topics/gutters.md\n"
+    shed = "## Milestones\nMS7 · felt · 2026-12-20 · open\n## Agenda\nAG4 · x · y · 2026-12-07\n"
+    assert next_free_ids(AREA, area, "", {})["AG"] == "AG1"
+    own = next_free_ids(AREA, area, "", {}, other_states=[shed])
+    assert own["AG"] == "AG5" and own["T"] == "T2"
+    assert next_free_ids(_child_template(), shed, "", {}, other_states=["MS9 · x · 2026-12-20 · open"])["MS"] == "MS10"
+
+
+def test_a_moved_items_id_counts_as_retired_and_a_child_id_does_not():
+    log = "\n".join([
+        "- 2026-12-07 [retired] D1 superseded by D2",
+        "- 2026-12-07 [subproject] MS2 moved from the project to S1, confirmed by the owner's command",
+        "- 2026-12-07 [subproject] S1 opened: Garden shed (goal), confirmed by the owner's command",
+        "- 2026-12-07 [subproject] S1 closed as reached, confirmed by the owner's command",
+        "- 2026-12-07 [mode] S1 something"])
+    assert retired_ids_from_log(log, GOAL) == ["D1", "MS2"]
+
+
+def test_the_subprojects_block_renders_each_child_with_its_live_state_and_the_familys_free_ids():
+    from src.domain.project_fold_inputs import render_subprojects_block
+    s1, s2 = _family_child("S1"), _family_child("S2", "Kitchen garden", "goal-shaping", closing="reached")
+    free = {"MS": "MS4", "AG": "AG2", "D": "D9"}
+    live = "## Milestones\nMS3 · felt · 2026-12-20 · open\n"
+    block = render_subprojects_block([s2, s1], {"S1": live}, free, "oak-street", NONCE,
+                                     {"S1": ({"Due": "MS3 due 2026-12-20"}, [])})
+    assert block.index("S1 · Garden shed") < block.index("S2 · Kitchen garden")
+    assert "S1 · Garden shed · goal, goal-dispatcher · A dry garden shed, felt 10 m2\n" in block
+    assert "S2 · Kitchen garden · goal, goal-shaping · A dry garden shed, felt 10 m2 · closing as reached" in block
+    assert "next free id: MS4, AG2" in block and "D9" not in block
+    assert "log.md line format" not in block and "Decisions in force" not in block
+    assert 'ref="workspace:projects/oak-street/subprojects/s1.md" name="s1.md"' in block and "MS3 · felt" in block
+    assert "(no text yet)" in block and "MS3 due 2026-12-20" in block
+    assert render_subprojects_block([], {}, free, "oak-street", NONCE, {}) == ""
+
+
+def test_the_fold_rules_add_each_other_child_type_once_under_a_code_heading():
+    from src.domain.project_fold_inputs import render_fold_rules
+    out = render_fold_rules("Area rules.", [("catalogue", "Cat rules.")],
+                            [("goal", "Goal rules."), ("goal", "Again."), ("work", "  ")])
+    assert out == "Area rules.\n\nCat rules.\n\nFor subprojects of type goal:\nGoal rules."
+    assert render_fold_rules("Area rules.", []) == "Area rules."
+
+
+def test_a_parts_template_is_headed_by_its_own_file_name():
+    from src.domain.project_fold_inputs import render_subprojects_block
+    from src.domain.subproject import SUBPROJECT_STATE_MAX_CHARS
+    block = render_subprojects_block([_family_child("S1")], {}, {}, "oak-street", NONCE, {})
+    assert f"s1.md: at most {SUBPROJECT_STATE_MAX_CHARS} characters; its sections, in this order:" in block
+    assert "state.md: at most" not in block

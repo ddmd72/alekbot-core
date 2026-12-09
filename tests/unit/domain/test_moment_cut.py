@@ -154,3 +154,65 @@ def test_a_contour_without_modes_is_allowed_by_any_and_not_and_refused_by_only(s
     from src.domain.moment_vocabulary import ContourType
     restriction = parse_moment_name(f"m{suffix}.md").mode
     assert mode_allows(restriction, Contour(("p1",), ContourType(type_value))) is allowed
+
+
+@_pytest.mark.parametrize("suffix, value, none_allowed, value_allowed", [
+    ("", "web-search", True, True),
+    ("_by_web-search", "web-search", False, True),
+    ("_by_web-search", "file-read", False, False),
+    ("_not-by_web-search", "web-search", True, False),
+    ("_not-by_web-search", "file-read", True, True),
+])
+def test_input_allows_table(suffix, value, none_allowed, value_allowed):
+    from src.domain.moment_cut import input_allows
+    from src.domain.moment_name import parse_moment_name
+    restriction = parse_moment_name(f"m{suffix}.md").input
+    assert input_allows(restriction, None) is none_allowed
+    assert input_allows(restriction, value) is value_allowed
+
+
+def test_cut_for_an_input_without_a_value_keeps_only_moments_not_restricted_to_a_list():
+    playbook = _playbook("a-moment_by_owner-message.md", "b-moment_not-by_web-search.md", "c-moment.md")
+    assert [c.moment.tag for c in cut(playbook, "moments", (SHED,), None)] == ["b-moment_not-by_web-search", "c-moment"]
+
+
+def test_cut_for_an_input_without_a_value_reaches_exactly_these_moments_of_the_shipped_tree():
+    """Pins which shipped moments an input the vocabulary has no word for reaches on each contour, in cut order: those
+    without an input `only` list, then cut by the contour's mode (the rule itself is the test above). It goes red, on
+    purpose, when the cards change: then re-pin it."""
+    from src.adapters.filesystem_moment_playbook_loader import MOMENT_PLAYBOOK_PACKAGE_ROOT, load_moment_files
+    files, _ = load_moment_files(MOMENT_PLAYBOOK_PACKAGE_ROOT)
+    every_contour = ["bot-statement-wrong", "deadline-missed", "harm-now", "notice-arrived", "outside-demand",
+                     "outside-overdue", "owner-already-acted", "question-answered", "quotes-to-compare",
+                     "requirements-conflict", "sources-disagree", "spin-off-needed", "step-seen-done_not-by_owner-message",
+                     "unfamiliar-field"]
+    goal = ["date-near_for_goal", "failed-again_for_goal", "goal-in-doubt_for_goal", "plan-failing_for_goal",
+            "premise-changed_for_goal"]
+    by_mode = {
+        "Household": ["failed-again_for_area-standard", "repair-or-replace_for_area-standard",
+                      "rule-changed_for_area-standard"],
+        "Garden shed": goal + ["mode-no-longer-fits_for_goal-dispatcher"],
+        "Garden plan 2026/27": goal + ["mode-no-longer-fits_for_goal-shaping"],
+    }
+    expected = [(c.path[-1], tag) for c in CONTOURS for tag in sorted(every_contour + by_mode[c.path[-1]])]
+    got = [(c.contour.path[-1], c.moment.tag) for c in cut(load_moment_playbook(files), "moments", CONTOURS, None)]
+    assert got == expected
+
+
+def test_chain_phrase_with_equals_chain_phrase_for_the_vocabulary_phrase():
+    from src.domain.moment_cut import chain_item_with, chain_phrase_with
+    from src.domain.moment_vocabulary import INPUTS
+    chain = cut(_playbook("step-reported.md"), "moments", (SHED,), "web-search")[0]
+    assert chain_phrase_with(chain, INPUTS["web-search"].phrase) == chain_phrase(chain, "web-search")
+    assert chain_item_with(chain, "reminder fallen due").name.split(" · ")[1] == "reminder fallen due"
+    assert chain_item_with(chain, INPUTS["web-search"].phrase) == chain_item(chain, "web-search")
+
+
+def test_the_ranker_reads_the_rank_line_when_a_card_has_one_and_the_when_line_otherwise():
+    playbook = load_moment_playbook({
+        "moments/felt-arrived.md": "When: the felt arrived\nRank: the roofing felt for the shed was delivered\n\nCheck.",
+        "moments/step-reported.md": "When: a step was reported\n\nMark it.",
+    })
+    felt, step = cut(playbook, "moments", (SHED,), "web-search")
+    assert chain_item(felt, "web-search").fits_when == "the roofing felt for the shed was delivered"
+    assert chain_item(step, "web-search").fits_when == "a step was reported"

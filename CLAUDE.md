@@ -140,7 +140,7 @@ After a big branch switch / rebase made while the server was down: `codegraph sy
 | Tests: layout, fakes, guards, coverage gates, mutation | `tests/CLAUDE.md`, `docs/11_quality/README.md` |
 | Runtime flows (chat turn, background work, voice) | `docs/06_runtime/README.md`, `docs/06_runtime/API_REFERENCE.md` |
 | Memory: consolidation, facts, expiry and janitor, review, standing directives, `$memory save`, external submissions (the memory inbox) | `docs/05_building_blocks/memory/ENGINEERING.md` |
-| Memory search (RRF) | `docs/08_concepts/multi_vector_rrf_search.md` |
+| Memory search (RRF) | `docs/08_concepts/multi_vector_rrf_search.md`, `docs/10_rfcs/MEMORY_SEARCH_RANKING_RFC.md` |
 | User drive: storage, specialist, indexing, search, transcripts, notes | `docs/05_building_blocks/user_drive/ENGINEERING.md` |
 | Gmail indexing, daily email review | `docs/05_building_blocks/email/ENGINEERING.md`, `docs/05_building_blocks/daily_email_review/README.md`, `docs/07_deployment/SCHEDULERS.md` |
 | `/worker` task types, schedulers, queues, task dedup | `docs/07_deployment/SCHEDULERS.md`, `decisions/worker_task_dedup.md` |

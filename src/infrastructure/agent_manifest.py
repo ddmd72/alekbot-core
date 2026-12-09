@@ -41,6 +41,7 @@ from ..domain.agent_note import ABOUT_PROJECT_FIELD
 from ..domain.drive_tool_texts import COPY_FILE_NAME
 from ..domain.memory_search_texts import QUERIES_FIELD_TEXT, SEARCH_MEMORY_DESCRIPTION
 from ..domain.project_inbox_sending import QUOTED_OWNER_WORDS_FIELD
+from ..domain.result_nature import ResultNature
 from ..domain.voice_errand import SEND_TO_CHAT_INTENT
 from .agent_registry import AgentDescriptor, ExecutionMode, FanoutSpec
 
@@ -138,6 +139,9 @@ MEMORY_SEARCH = AgentDescriptor(
     capabilities={
         Intent.SEARCH_MEMORY: ExecutionMode.SYNC,
     },
+    # What the bot already knows about the owner, looked up for its own reference: no input of the playbook ranking
+    # (owner, 2026-12-07).
+    result_nature={Intent.SEARCH_MEMORY: ResultNature.REFERENCE},
     description="Personal knowledge base: search facts",
     capability_descriptions={Intent.SEARCH_MEMORY: SEARCH_MEMORY_DESCRIPTION},
     context_schemas={
@@ -154,6 +158,7 @@ WEB_SEARCH = AgentDescriptor(
         Intent.SEARCH_WEB: ExecutionMode.SYNC,
         Intent.FETCH_URL:  ExecutionMode.SYNC,
     },
+    result_nature={Intent.SEARCH_WEB: ResultNature.WEB_CONTENT, Intent.FETCH_URL: ResultNature.WEB_CONTENT},
     description="Real-time web search and URL fetching",
     capability_descriptions={
         Intent.SEARCH_WEB: (
@@ -181,6 +186,7 @@ WEB_SEARCH_LIGHT = AgentDescriptor(
     eager=False,
     internal=True,
     capabilities={Intent.SEARCH_WEB_LIGHT: ExecutionMode.SYNC},
+    result_nature={Intent.SEARCH_WEB_LIGHT: ResultNature.WEB_CONTENT},
     description="One fast grounded web lookup, answered in a few spoken sentences",
     capability_descriptions={
         Intent.SEARCH_WEB_LIGHT: (
@@ -196,6 +202,9 @@ MAPS_SEARCH = AgentDescriptor(
     agent_id="maps_search_agent",
     agent_type="maps_search",
     capabilities={Intent.MAPS_QUERY: ExecutionMode.SYNC},
+    # A place, a route or the weather looked up for the bot's own reference: no input of the playbook ranking
+    # (owner, 2026-12-07).
+    result_nature={Intent.MAPS_QUERY: ResultNature.REFERENCE},
     description="Place search, route computation, and weather lookup via Google Maps",
     capability_descriptions={
         Intent.MAPS_QUERY: (
@@ -223,6 +232,11 @@ EMAIL_SEARCH = AgentDescriptor(
         Intent.SEARCH_EMAILS:        ExecutionMode.SYNC,
         Intent.GET_EMAIL_DETAILS:    ExecutionMode.SYNC,
         Intent.OPEN_EMAIL_ATTACHMENT: ExecutionMode.SYNC,
+    },
+    result_nature={
+        Intent.SEARCH_EMAILS: ResultNature.FINDINGS,
+        Intent.GET_EMAIL_DETAILS: ResultNature.FINDINGS,
+        Intent.OPEN_EMAIL_ATTACHMENT: ResultNature.FILE_CONTENT,
     },
     # Opens its own attachments (`open_email_attachment`); the coordinator must not download a `file_ref` first.
     prefetch_file_ref=False,
@@ -271,6 +285,12 @@ COMPUTE = AgentDescriptor(
         Intent.COMPUTE_FINANCE:  ExecutionMode.SYNC,
         Intent.COMPUTE:          ExecutionMode.SYNC,
     },
+    result_nature={
+        Intent.COMPUTE_MATH: ResultNature.ACTION_DONE,
+        Intent.COMPUTE_DATETIME: ResultNature.ACTION_DONE,
+        Intent.COMPUTE_FINANCE: ResultNature.ACTION_DONE,
+        Intent.COMPUTE: ResultNature.ACTION_DONE,
+    },
     description="Precise computation via Python code execution",
     capability_descriptions={
         Intent.COMPUTE_MATH: (
@@ -309,6 +329,7 @@ DEEP_RESEARCH_AGENT = AgentDescriptor(
     agent_type="deep_research",
     eager=False,
     capabilities={Intent.DEEP_RESEARCH: ExecutionMode.SYNC},
+    result_nature={Intent.DEEP_RESEARCH: ResultNature.WEB_CONTENT},
     description="Autonomous deep research",
     capability_descriptions={
         Intent.DEEP_RESEARCH: (
@@ -341,6 +362,9 @@ TASKS = AgentDescriptor(
     capabilities={
         Intent.MANAGE_USER_TASKS: ExecutionMode.SYNC,
     },
+    # The owner's to-do list written or read back: the bot's own action or its acknowledgement, no input of the
+    # playbook ranking (owner, 2026-12-07).
+    result_nature={Intent.MANAGE_USER_TASKS: ResultNature.ACTION_DONE},
     description="User's personal task list — create, view, search, update, complete, and delete tasks.",
     capability_descriptions={
         Intent.MANAGE_USER_TASKS: (
@@ -439,6 +463,7 @@ NOTES = AgentDescriptor(
     capabilities={
         Intent.MANAGE_SELF_REMINDERS: ExecutionMode.SYNC,
     },
+    result_nature={Intent.MANAGE_SELF_REMINDERS: ResultNature.ACTION_DONE},
     allowed_intents=frozenset({
         Intent.COMPUTE_DATETIME,
         Intent.COMPUTE,
@@ -482,6 +507,7 @@ DOC_PLANNER = AgentDescriptor(
     agent_type="doc_planner",
     eager=False,
     capabilities={Intent.CREATE_DOCUMENT: ExecutionMode.ASYNC},
+    result_nature={Intent.CREATE_DOCUMENT: ResultNature.ACTION_DONE},
     description="Creates structured Word documents (DOCX) from natural language requests",
     capability_descriptions={
         Intent.CREATE_DOCUMENT: (
@@ -506,6 +532,7 @@ DOC_GENERATOR = AgentDescriptor(
     agent_type="doc_generator",
     eager=False,
     capabilities={Intent.GENERATE_DOCX_CODE: ExecutionMode.ASYNC},
+    result_nature={Intent.GENERATE_DOCX_CODE: ResultNature.ACTION_DONE},
     description="LLM-driven DOCX code generation via Node.js subprocess",
     internal=True,
     access_gated=False,  # a step of create_document: denying it breaks DocPlanner, the feature is create_document
@@ -517,6 +544,7 @@ PDF_GENERATOR = AgentDescriptor(
     agent_type="pdf_generator",
     eager=False,
     capabilities={Intent.CREATE_PDF: ExecutionMode.ASYNC},
+    result_nature={Intent.CREATE_PDF: ResultNature.ACTION_DONE},
     description="Creates professional PDF documents from natural language requests",
     capability_descriptions={
         Intent.CREATE_PDF: (
@@ -543,6 +571,7 @@ HELP = AgentDescriptor(
     agent_id="help_agent",
     agent_type="help",
     capabilities={Intent.USER_GUIDE: ExecutionMode.SYNC},
+    result_nature={Intent.USER_GUIDE: ResultNature.ACTION_DONE},
     description="System capabilities reference",
     capability_descriptions={
         Intent.USER_GUIDE: (
@@ -567,6 +596,7 @@ HTML_PAGE_GENERATOR = AgentDescriptor(
     agent_type="html_page",
     eager=False,
     capabilities={Intent.CREATE_HTML_PAGE: ExecutionMode.ASYNC},
+    result_nature={Intent.CREATE_HTML_PAGE: ResultNature.ACTION_DONE},
     description="Creates production-grade single-page HTML layouts",
     capability_descriptions={
         Intent.CREATE_HTML_PAGE: (
@@ -597,6 +627,11 @@ FILE_MANAGEMENT = AgentDescriptor(
         Intent.OPEN_FILE: ExecutionMode.SYNC,
         Intent.DELETE_FILE:        ExecutionMode.SYNC,
         Intent.SEND_FILE_TO_USER:  ExecutionMode.SYNC,
+    },
+    result_nature={
+        Intent.OPEN_FILE: ResultNature.FILE_CONTENT,
+        Intent.DELETE_FILE: ResultNature.ACTION_DONE,
+        Intent.SEND_FILE_TO_USER: ResultNature.ACTION_DONE,
     },
     # Reads files itself; the coordinator must not download a `file_ref` first (USER_DRIVE_RFC §4.4).
     prefetch_file_ref=False,
@@ -656,6 +691,7 @@ DRIVE_SPECIALIST = AgentDescriptor(
     agent_type="drive",
     eager=False,
     capabilities={Intent.WORK_WITH_DRIVE_FILES: ExecutionMode.SYNC},
+    result_nature={Intent.WORK_WITH_DRIVE_FILES: ResultNature.FINDINGS},
     allowed_intents=frozenset(),   # local tools only (§5.4)
     # The specialist resolves refs itself; the coordinator must not download a `file_ref` first (§5.1).
     prefetch_file_ref=False,
@@ -729,6 +765,9 @@ EXTERNAL_TASKS = AgentDescriptor(
     eager=False,
     internal=True,
     capabilities={Intent.WORK_WITH_EXTERNAL_TASKS: ExecutionMode.SYNC},
+    # The queue's own writes and acknowledgements (a task created, cancelled, listed) are no decision input of the
+    # playbook ranking (owner, 2026-12-07); a worker's result reaches a later run as its own input (its inbox file read).
+    result_nature={Intent.WORK_WITH_EXTERNAL_TASKS: ResultNature.ACTION_DONE},
     allowed_intents=frozenset(),   # local tools only
     description="The owner's external task queue: hands work to registered workers, reads, lists and cancels tasks",
     capability_descriptions={
@@ -761,6 +800,7 @@ PROJECTS = AgentDescriptor(
     eager=False,
     internal=True,
     capabilities={Intent.MANAGE_PROJECT: ExecutionMode.SYNC},
+    result_nature={Intent.MANAGE_PROJECT: ResultNature.ACTION_DONE},
     allowed_intents=frozenset(),   # local tools only
     description=("The owner's projects: reads them and proposes a new project, a channel's binding or a change of "
                  "a project for one click"),
@@ -772,10 +812,15 @@ PROJECTS = AgentDescriptor(
             "project or says this channel is for one of his projects, proposes the whole setup or the binding; the "
             "owner confirms the proposal with one click, and nothing changes before. It sees none of this "
             "conversation: write the owner's own description of the work, what it is for, when it is done and how he "
-            "wants it run, in full, and any correction he made to an earlier proposal. In a project's channel it proposes "
-            "changes of that project: a module added or removed, another model, or the channel made ordinary again. "
-            "For a change, write what the owner asked for in his own words and, for a module, what in the work keeps "
-            "calling for it. A project's records live in registry files in its folder, which its state, a summary or "
+            "wants it run (it chooses the project's mode from that), in full, and any correction he made to an earlier "
+            "proposal. In a project's channel it proposes changes of that project: a module added or removed, another "
+            "model, another mode, or the channel made ordinary again. For a change, write what the owner asked for in "
+            "his own words and, for a module, what in the work keeps calling for it; for a mode the owner did not ask "
+            "for, the mode and what in the work shows the one in force no longer fits, as your reading, which he "
+            "judges at the button. There it also proposes opening, restructuring and closing the project's "
+            "subprojects (parts of it led another way, each with its own type and mode): write what the part is, its "
+            "kind and why it differs from where the work landed, and which items should move to it, by their ids. A "
+            "project's records live in registry files in its folder, which its state, a summary or "
             "memory can lag behind and a search for its name can miss: for an exact count, list or record of a "
             "project's contents, ask this specialist for the project, whose view names each registry by its path, and "
             "read that file with the workspace tool; when it cannot be read, say so rather than give a precise figure."
@@ -809,6 +854,7 @@ DOMAIN_RESEARCHER = AgentDescriptor(
     eager=False,
     internal=True,  # bound channel only — not exposed to orchestrators
     capabilities={Intent.DOMAIN_RESEARCH: ExecutionMode.SYNC},
+    result_nature={Intent.DOMAIN_RESEARCH: ResultNature.FINDINGS},
     description="Interactive domain competency researcher for agent construction",
     capability_descriptions={
         Intent.DOMAIN_RESEARCH: (
@@ -831,6 +877,10 @@ IMAGE_GENERATION = AgentDescriptor(
     capabilities={
         Intent.GENERATE_IMAGE: ExecutionMode.ASYNC,
         Intent.EDIT_IMAGE: ExecutionMode.ASYNC,
+    },
+    result_nature={
+        Intent.GENERATE_IMAGE: ResultNature.ACTION_DONE,
+        Intent.EDIT_IMAGE: ResultNature.ACTION_DONE,
     },
     description="Generates and edits images via grok-imagine-image-2.0",
     capability_descriptions={
@@ -919,6 +969,10 @@ VIDEO_GENERATION = AgentDescriptor(
         Intent.GENERATE_VIDEO: ExecutionMode.SYNC,
         Intent.EDIT_VIDEO: ExecutionMode.SYNC,
     },
+    result_nature={
+        Intent.GENERATE_VIDEO: ResultNature.ACTION_DONE,
+        Intent.EDIT_VIDEO: ResultNature.ACTION_DONE,
+    },
     description="Generates and edits videos via grok-imagine-video-1.5",
     capability_descriptions={
         Intent.GENERATE_VIDEO: (
@@ -992,6 +1046,7 @@ ALEK = AgentDescriptor(
     # send_to_chat is ASYNC (§4.15.2): a Cloud Task, because Cloud Run throttles the CPU of anything left
     # running after the response is sent. The gateway posts the outcome to chat itself.
     capabilities={Intent.ASK_ALEK: ExecutionMode.SYNC, Intent.SEND_TO_CHAT: ExecutionMode.ASYNC},
+    result_nature={Intent.ASK_ALEK: ResultNature.ACTION_DONE, Intent.SEND_TO_CHAT: ResultNature.ACTION_DONE},
     dispatch_deadline_s=720,  # ASK_ALEK_TIMEOUT_MS (600 s) + 2 min overhead, as the generators
     description="Alek — the user's full exocortex, through the Router",
     capability_descriptions={

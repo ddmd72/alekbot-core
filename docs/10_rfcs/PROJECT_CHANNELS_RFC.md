@@ -624,7 +624,9 @@ fresh and skips an inactive user (`tests/unit/test_locked_user_entry_points.py`)
   included), stores and writes nothing and answers 200 `failed` at once; it is never asked for again, in the delivery
   or by a redelivery, since either pays the whole session's input again, blind to what was wrong. 503 under the
   delivery cap (`MAX_FOLD_DELIVERIES`) is left to a provider error or a timeout. There is no `check_failures` block
-  any more: nothing asks the model again.
+  any more: nothing asks the model again. *Superseded (owner decision 2026-12-08):* a rejected answer is asked for
+  again in the same request, at most twice, when the first call read at least 80% of its input from cache
+  (`decisions/project_fold_cached_retry.md`).
 - *Code writes the strict lines (variant B).* The model gives an item as `fields` (`{name: value}`) and code writes its
   line; a decision's `basis` may point at the owner turn (`{"turn", "quote"}`) and code copies the owner's own words
   from it (the closest window of the turn, no similarity threshold, refused only when the quote shares no word with
@@ -717,6 +719,14 @@ words). Optional in the parser because the token ships after the code. Map: `ENG
   `:`; a bare item adds a value to the current key; `prefix` is upper-cased). `add`, `list`, `off`, `save`, `brief`,
   `rules` and `model` are reserved and never name a project; `brief`, `rules` and `model` answer "not available yet";
   `$project save <code>` is the owner's save of a draft (§11).
+- *Modes (2026-12-07, `decisions/project_mode_history.md`).* A goal or an area is created with a mode, as a mode word in
+  the type position: `$project <slug> goal-shaping`, the parser unchanged (a mode value carries its type). `$project mode
+  <value>` sets the mode of the bound project (the typed command is the owner's confirmation); `mode` joins the
+  reserved words. The history is append-only on the record (`Project.modes`); a change starts no generation.
+- *Subprojects (2026-12-08, `decisions/project_subprojects.md`).* `$project mode Sn <value>` sets the mode of the
+  channel's project's subproject `Sn` (its id, any case), checked against the subproject's own type; `$project
+  subprojects` lists every subproject, open ones first, closed ones with their summaries; `subprojects` joins the
+  reserved words.
 - *Placement:* parsing is pure domain, the flows are `ProjectCommandService` (`src/services/`), the handler only
   dispatches and renders (it gets the service through `CommandServices.project_commands`, no new constructor argument).
 - *Not built:* `$project model` (Smart reads the record's setting on every turn and nothing applies a pending one at
@@ -987,6 +997,17 @@ A catalogue's prefix is at least two letters: the expected instances have fixed 
 from its kind (its first two letters, upper-case) unless given. A prefix that collides with a core, pack or other
 registry prefix is refused; the fixed ones clash with none (core `D`, `OQ`; packs `MS`, `RK`, `WF`, `LS`, `C`, `PT`,
 `TH`, `T`, `RC`, `ID`, `SG`, `DL`, `IS`, `MD`; registries `EV`, `Q`, `M`).
+
+**Delta (2026-12-08, decision `project_catalogue_tool.md`): the agent's records are built by code.** The agent no longer
+writes a Catalogue's or Learning's record line with the workspace tool: Smart's `catalogue` and `learning` tools take
+what the record is about (a name, aliases, a description, the kind's fields; a review item, its key idea, a review's
+result; a mistake's cause, what, why, approach and rule, that it recurred) and code builds the line: the id the fold
+would give, today's dates, the starting status, box, due and lapses, times seen, and a catalogue record's provenance
+from the run. "Searches name and aliases before creating" in the table above is code's now: an add whose name or alias
+equals a live record's writes nothing and returns that record. A `workspace:` ref is checked against the project's
+folder when written; a workspace `delete` of a project file removes the catalogue records naming it. In a run that
+declares the tools, the workspace tool refuses a text write to those registries. The fold's rules and checks are
+unchanged.
 
 **Composition.** The project record names the type and the attached modules with their parameters (§4). Code composes
 the project's template: the core with the type's pack, then each module's sections before Handoff; the core's and the

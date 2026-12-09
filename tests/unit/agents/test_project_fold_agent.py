@@ -1,6 +1,7 @@
 """ProjectFoldAgent (PROJECT_CHANNELS_RFC §5.4, §5.5): the fold request is the last owner turn's request up to its final
-message, keyed with the frame's generation key; one retry on an invalid answer; the output scrubbed of that key; no
-inline prompt; refusals the fold task branches on.
+message, keyed with the frame's generation key; a rejected answer asked for again only from the cache, up to two times
+(decisions/project_fold_cached_retry.md, pinned in `test_project_fold_agent_cached_retry`); the output scrubbed of that
+key; no inline prompt; refusals the fold task branches on.
 
 The world is real below the model: `FirestoreProjectStore` on the evaluating Firestore fake, `ProjectSessionService`,
 `ProjectPromptService` and the history reader Smart reads through. The owner turn is a real Smart over a scripted
@@ -79,7 +80,8 @@ class Resolver:
                  capabilities: Optional[ProviderCapabilities] = None) -> None:
         self.seen: List[Dict[str, Any]] = []
 
-        def resolve_for_task(agent_type, config, settings, cache_lifetime=CacheLifetime.STANDARD, apply_model_pin=True):
+        def resolve_for_task(agent_type, config, settings, cache_lifetime=CacheLifetime.STANDARD, apply_model_pin=True,
+                             project=False):
             self.seen.append({"agent_type": agent_type, "settings": settings, "cache_lifetime": cache_lifetime})
             return AgentExecutionContext(
                 agent_type=agent_type, provider=llm, model_name=model, tier=PerformanceTier.PERFORMANCE,

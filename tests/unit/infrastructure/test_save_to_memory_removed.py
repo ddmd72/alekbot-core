@@ -33,10 +33,10 @@ def test_no_descriptor_exposes_save_to_memory():
 
 
 class _UntouchedSearch(FactSearchPort):
-    async def search(self, account_id, query, *, exclude=frozenset()):
+    async def search(self, account_id, query, *, exclude=frozenset(), moment=None):
         raise AssertionError("a stale save payload must not search")
 
-    async def search_phrases(self, account_id, queries):
+    async def search_phrases(self, account_id, queries, *, moment=None):
         raise AssertionError("a stale save payload must not search")
 
 

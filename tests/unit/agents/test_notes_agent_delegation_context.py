@@ -4,6 +4,10 @@
 from those two fields and discarded everything else. That silently reset the delegation
 call chain — a cycle passing through notes would have been invisible to the guard — and
 it also dropped session_id / origin_channel_id, which async delivery relies on.
+
+Here: `execute` hands `_run` the whole context. The hop from `_run` to the delegated specialist (now the
+DelegationEngine's dispatch) is covered through the real coordinator by
+test_notes_agent_intent_gate.py::test_the_delegation_carries_the_runs_whole_context_and_call_chain.
 """
 from __future__ import annotations
 
@@ -12,7 +16,6 @@ from unittest.mock import AsyncMock, MagicMock
 import pytest
 
 from src.domain.agent import AgentMessage, AgentIntent, AgentResponse
-from src.domain.llm import LLMResponse, ToolCall
 
 
 def _agent():
@@ -90,20 +93,3 @@ class TestNotesAgentForwardsContext:
         forwarded = agent._run.await_args.args[-1]
         assert forwarded["session_id"] == "u1:C123"
         assert forwarded["origin_channel_id"] == "C123"
-
-    async def test_delegation_receives_the_context(self):
-        """End of the thread: what _run hands to handle_delegation."""
-        agent = _agent()
-        agent._build_system_prompt = AsyncMock(return_value="sys")
-        agent._build_delegate_tool_declaration = MagicMock(return_value={"name": "d"})
-        agent._call_llm = AsyncMock(return_value=LLMResponse(
-            text="",
-            tool_calls=[ToolCall(name="delegate_to_specialist",
-                                 args={"intent": "compute_math", "query": "2+2"})],
-        ))
-
-        await agent._run("q", "u1", "acc1", dict(CONTEXT))
-
-        passed = agent.coordinator.handle_delegation.await_args.kwargs["context"]
-        assert passed["_call_chain"] == ["smart_agent", "notes_agent"]
-        assert passed["user_id"] == "u1"

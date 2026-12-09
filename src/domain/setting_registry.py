@@ -17,10 +17,10 @@ Shape (what later slices add without changing it):
   model pin from the catalogue of the agent's resolved provider, checked by the write service).
 - **storage per level** — the level map (`UserProfile.config`, `BillingAccount.account_defaults`, the SYSTEM document),
   a field of the account entity itself (`ACCOUNT_ENTITY`), or the whitelist's own store.
-- **value kind and minimum** — what a row edits (`ValueKind`: a boolean, an integer, a decimal amount, one choice,
-  several choices, set membership) and, for a number, its lowest valid value; a stored value below the minimum (or not
-  of the declared form: not a list of names for several choices) is no setting (`honours`): the resolver skips it, the
-  write service refuses it, the strip tool removes it.
+- **value kind, minimum and maximum** — what a row edits (`ValueKind`: a boolean, an integer, a decimal amount, one
+  choice, several choices, set membership) and, for a number, its lowest and highest valid value; a stored value outside
+  them (or not of the declared form: not a list of names for several choices) is no setting (`honours`): the resolver
+  skips it, the write service refuses it, the strip tool removes it.
 - **value labels and reading** — what the choices are called in each UI language (`value_labels`, when they are data
   of another registry: the fact domains), and how the consumer reads a stored value when that differs from its stored
   form (`reads_as`: an old fact-domain value maps to the registry keys that replace it), so the area shows what applies.
@@ -39,6 +39,7 @@ from typing import Any, Callable, FrozenSet, Iterable, List, Mapping, Optional, 
 from .billing import DEFAULT_DAILY_COST_LIMIT
 from .fact_domains import FACT_DOMAINS, Domain
 from .user import DEFAULT_VOICE_FACT_DOMAINS, PerformanceTier, voice_domain_keys
+from .search_moment import DEFAULT_DEPTH, DEPTH_MAX, DEPTH_MIN
 from .settings import DEFAULT_FACT_REVIEW_INTERVAL_DAYS, ConsolidationSettings, SearchConfig
 from .voice_provider_profile import DEFAULT_VOICE_PROVIDER, VOICE_PROVIDER_PROFILES
 
@@ -159,6 +160,7 @@ class SettingDeclaration:
     member_format: Optional[MemberFormat] = None    # SET only
     proof: ProofRule = ProofRule()
     minimum: Optional[float] = None             # a number's lowest valid value
+    maximum: Optional[float] = None             # a number's highest valid value
     subfield: Optional[str] = None              # FAMILY only: the field of the member's stored object
     value_labels: Optional[Mapping[str, Mapping[str, str]]] = None   # value -> UI language -> label
     reads_as: Optional[Callable[[Any], Any]] = None    # a stored value as its consumer reads it (None: as stored)
@@ -177,18 +179,19 @@ class SettingDeclaration:
 
     def honours(self, stored: Any) -> bool:
         """Whether a stored (not None) value is a setting the resolver takes. A list of choices must be a list of
-        names; a number below the minimum, not an integer where one is declared, or not a finite number where an
-        amount is, is invalid input: it is skipped and the key inherits (the strip tool removes it). Without a minimum
-        every other stored value is taken."""
+        names; a number below the minimum or above the maximum, not an integer where one is declared, or not a finite
+        number where an amount is, is invalid input: it is skipped and the key inherits (the strip tool removes it).
+        Without a minimum and a maximum every other stored value is taken."""
         if self.value_type is list:
             return isinstance(stored, list) and all(isinstance(value, str) for value in stored)
-        if self.minimum is None:
+        if self.minimum is None and self.maximum is None:
             return True
         if self.value_type is float:
             number = type(stored) in (int, float) and math.isfinite(stored)
         else:
             number = type(stored) is int
-        return number and stored >= self.minimum
+        return (number and (self.minimum is None or stored >= self.minimum)
+                and (self.maximum is None or stored <= self.maximum))
 
     def read(self, stored: Any) -> Any:
         """A resolved value as its consumer reads it (`reads_as`), else as it is."""
@@ -241,7 +244,7 @@ class SettingDeclaration:
             return Invalid.BAD_VALUE
         if self.allowed_values is not None and value not in self.allowed_values:
             return Invalid.BAD_VALUE
-        if self.minimum is not None and not self.honours(value):
+        if (self.minimum is not None or self.maximum is not None) and not self.honours(value):
             return Invalid.BAD_VALUE
         if allowed is not None and value not in set(allowed):
             return Invalid.BAD_VALUE
@@ -343,6 +346,17 @@ PRINCIPLES_CACHE_LIMIT = _count(
     "principles_cache_limit", levels=_SYSTEM_AND_ACCOUNT, built_in=_SEARCH.DEFAULT_PRINCIPLES_CACHE_LIMIT,
     effects=(Effect.REBUILD_BIOGRAPHY, Effect.EVICT_AGENT_SNAPSHOT), applies_when=AppliesWhen.NEXT_TURN)
 
+# How sure the memory search ranker must be, in percent, that a fact is on the subject the moment implies before a
+# ranked search keeps it (MEMORY_SEARCH_RANKING_RFC §3.4): 50 keeps every fact more likely on the subject than not, 100
+# the direct answers only. Read once per agent build by the Router and the memory search agent: the eviction makes it
+# the next turn. A percent, not a count: it is no member of the counts of MEMORY_AND_CONTEXT, though in their group.
+MEMORY_SEARCH_SUBJECT_CONFIDENCE = SettingDeclaration(
+    key="memory_search_subject_confidence", kind=SettingKind.SCALAR, field="memory_search_subject_confidence",
+    value_type=int, group=_MEMORY_GROUP, title_key="admin.memory_search_subject_confidence.title",
+    hint_key="admin.memory_search_subject_confidence.hint", levels=_ALL_LEVELS, storage=_IN_LEVEL_MAPS,
+    effects=(Effect.EVICT_AGENT_SNAPSHOT,), applies_when=AppliesWhen.NEXT_AGENT_BUILD, built_in=DEFAULT_DEPTH,
+    minimum=DEPTH_MIN, maximum=DEPTH_MAX)
+
 HISTORY_RECENT_FULL_TURNS = _count(
     "history_recent_full_turns", levels=_ALL_LEVELS, built_in=_SEARCH.DEFAULT_HISTORY_RECENT_FULL_TURNS,
     effects=(Effect.EVICT_AGENT_SNAPSHOT,), applies_when=AppliesWhen.NEXT_AGENT_BUILD)
@@ -396,7 +410,7 @@ MEMORY_AND_CONTEXT: Tuple[SettingDeclaration, ...] = (
 MODELS_GROUP = "admin.group.models"
 TIER_VALUES: Tuple[str, ...] = tuple(tier.value for tier in PerformanceTier)
 # What every adapter maps to its model (UserBotConfig.agent_thinking).
-THINKING_EFFORTS: Tuple[str, ...] = ("none", "low", "medium", "high", "xhigh")
+THINKING_EFFORTS: Tuple[str, ...] = ("none", "low", "medium", "high", "xhigh", "max")
 COMPLEXITY_FIELD = "complexity_settings_overrides"
 
 
@@ -469,7 +483,7 @@ VOICE_AND_LIMITS: Tuple[SettingDeclaration, ...] = (VOICE_PROVIDER, VOICE_FACT_D
                                                      DAILY_COST_LIMIT)
 
 REGISTRY: Tuple[SettingDeclaration, ...] = (
-    INTENT_ACCESS, EXTERNAL_TASKS_ENABLED, WHITELIST_EMAILS, WHITELIST_DOMAINS, *MEMORY_AND_CONTEXT, FACT_LIFECYCLE_ENABLED, *MODEL_SETTINGS,
+    INTENT_ACCESS, EXTERNAL_TASKS_ENABLED, WHITELIST_EMAILS, WHITELIST_DOMAINS, *MEMORY_AND_CONTEXT, MEMORY_SEARCH_SUBJECT_CONFIDENCE, FACT_LIFECYCLE_ENABLED, *MODEL_SETTINGS,
     *VOICE_AND_LIMITS,
 )
 

@@ -71,11 +71,8 @@ def _msg() -> AgentMessage:
 
 
 async def _update(agent: NotesAgent, args: dict):
-    resp = MagicMock(spec=LLMResponse)
-    resp.tool_calls = [ToolCall(name="update_self_reminder", args=args, id="tc-1")]
-    resp.text = ""
-    resp.raw_content = None
-    with patch.object(agent, "_call_llm", return_value=resp):
+    resp = LLMResponse(text="", tool_calls=[ToolCall(name="update_self_reminder", args=args, id="tc-1")])
+    with patch.object(agent, "_call_llm", side_effect=[resp, LLMResponse(text="Done.", tool_calls=[])]):
         return await agent.execute(_msg())
 
 

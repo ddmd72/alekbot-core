@@ -149,7 +149,7 @@ steps:
   #   _PROJECT_PLAYBOOK_PILOT (default "1", on) from the deploy-only .env key PROJECT_PLAYBOOK_PILOT_DEV (Makefile), so a
   #   switch survives the next deploy (--set-env-vars replaces every variable).
   # PROJECT_PLAYBOOK_RANKING (main service only) switches the pilot's owner turns to chain ranking: the substitution
-  #   _PROJECT_PLAYBOOK_RANKING (default "0", off) from the deploy-only .env key PROJECT_PLAYBOOK_RANKING_DEV (Makefile).
+  #   _PROJECT_PLAYBOOK_RANKING (default "1", on) from the deploy-only .env key PROJECT_PLAYBOOK_RANKING_DEV (Makefile).
   # DRIVE_INDEXER_URL is this service's own URL (continuations and nudge re-queues come back here, and
   #   the /worker gate pins the token audience to it). Empty on the first pass of the two-pass first
   #   deploy (Makefile, _INDEXER_URL): the service still starts and /worker answers 503.
@@ -448,8 +448,8 @@ substitutions:
   _EMAIL_CARD_ONLINE: "1"
   # Project playbook pilot (decisions/project_pm_playbook_pilot.md): ON; the main service only. Off with PROJECT_PLAYBOOK_PILOT_DEV=0.
   _PROJECT_PLAYBOOK_PILOT: "1"
-  # Chain ranking of the pilot's owner turns (PROJECT_PLAYBOOK_RANKING): OFF; the main service only. On with PROJECT_PLAYBOOK_RANKING_DEV=1.
-  _PROJECT_PLAYBOOK_RANKING: "0"
+  # Chain ranking of the pilot's runs (PROJECT_PLAYBOOK_RANKING): ON; the main service only. Off with PROJECT_PLAYBOOK_RANKING_DEV=0.
+  _PROJECT_PLAYBOOK_RANKING: "1"
   # Transcription (RFC §27.13): OFF unless the deploy-only .env key says otherwise, so a manual `gcloud builds submit`
   # without the Makefile deploys OFF, never an empty value. The cap's empty default means the $20 monthly maximum.
   _DRIVE_TRANSCRIBE_ENABLED: "off"

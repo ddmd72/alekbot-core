@@ -48,6 +48,14 @@ class TestFieldsAreRendered:
         assert result.ok, result.violations
         assert "MS1 - · 2026-11-20 · open" in result.state_text.splitlines()
 
+    def test_a_milestone_the_owner_set_no_date_for_folds_with_the_empty_mark(self):
+        # The Goal skill tells the model to write `-` when the owner set no target date; the template's own fields
+        # (`target:date`, no `!`) are the only word on whether a field may be empty, and code adds none.
+        result = _apply([{"op": "add", "id": "MS2", "fields": {"milestone": "Milestone two", "target": "-",
+                                                               "status": "open"}}])
+        assert result.ok, result.violations
+        assert "MS2 Milestone two · - · open" in result.state_text.splitlines()
+
     def test_a_field_the_section_does_not_have_fails_the_item(self):
         result = _apply([{"op": "update", "id": "MS1", "fields": {"milestone": "M", "owner": "x"}}])
         [failure] = [v for v in result.violations if v.check is FoldCheck.ITEM_FIELDS_INVALID]
@@ -95,6 +103,18 @@ class TestTheBasisIsCopiedFromTheOwnersTurn:
         result = _apply([_decision({"turn": 2, "quote": "the shed roof waits"})])
         assert result.ok, result.violations
         assert 'D3 Decision three · 2026-11-02 · "the shed roof waits."' in result.state_text.splitlines()
+
+    def test_a_quote_across_the_owners_line_breaks_folds_with_the_owners_words_on_one_line(self):
+        turns = {2: "Shed first\nThe roof waits\nNo second-hand felt", 4: "Fine."}
+        result = _apply([_decision({"turn": 2, "quote": "The roof waits\nNo second-hand felt"})], turns=turns)
+        assert result.ok, result.violations
+        assert 'D3 Decision three · 2026-11-02 · "The roof waits No second-hand felt"' in result.state_text.splitlines()
+
+    def test_a_quote_of_only_whitespace_is_a_shape_error(self):
+        fold = {"sections": {}, "items": [_decision({"turn": 2, "quote": " \n "})], "log": [], "keep": [],
+                "off_topic": []}
+        with pytest.raises(ValueError, match="basis.quote must be non-empty text"):
+            parse_fold_output(json.dumps(fold))
 
     def test_a_turn_that_is_not_an_owner_turn_is_refused(self):
         result = _apply([_decision({"turn": 3, "quote": "Decision Three holds"})])

@@ -233,6 +233,65 @@ async def test_the_projects_area_holds_the_records_without_the_provenance_key_an
     assert (counts["projects/projects.jsonl"], counts["projects/turns.jsonl"]) == (1, 2)
 
 
+async def test_a_turns_native_items_stay_out_of_the_export(world):
+    """NATIVE_TURN_HISTORY_RFC §4.3: the export reads the text form; a turn's provider items are a cache of the
+    provider's, opaque, and never exported."""
+    from src.adapters.firestore_project_store import FirestoreProjectStore
+    from src.domain.llm import NativeItems
+    from src.domain.project import ProjectExecutionSetting
+    from src.domain.user import PerformanceTier
+    from src.services.project_session_service import ProjectSessionService
+    from tests.support.firestore_eval import EvalDb
+
+    store = FirestoreProjectStore(EvalDb(), "eval_projects")
+    sessions = ProjectSessionService(store, draw_key=lambda: "amber-falcon-river")
+    await sessions.create_project(ALEX, "demo-project", "demo-template",
+                                  ProjectExecutionSetting(provider="openai", tier=PerformanceTier.PERFORMANCE))
+    native = NativeItems(provider="openai", model="gpt-6.2-sol",
+                         items=[{"type": "reasoning", "id": "rs_1", "encrypted_content": "enc-opaque-blob"}])
+    started = await sessions.mark_owner_turn_start(ALEX, "demo-project")
+    await sessions.append_owner_turn(ALEX, "demo-project", turn_id="t1", started_at=started, text="order the felt",
+                                     tool_activity="", answer="Ordered.", prompt_tokens=100, native=native)
+    service = world.build(projects=store)
+
+    files = {}
+    async for chunk in service.export(ALEX, ALEX_ACC):
+        files.setdefault(chunk.name, bytearray()).extend(chunk.data)
+
+    [turn] = world.records({k: bytes(v) for k, v in files.items()}, "projects/turns.jsonl")
+    assert turn["data"]["answer"] == "Ordered." and "native" not in turn["data"]
+    assert b"enc-opaque-blob" not in b"".join(bytes(v) for v in files.values())
+
+
+async def test_the_projects_area_holds_a_projects_mode_history_in_its_record(world):
+    from datetime import datetime, timezone
+
+    from src.adapters.firestore_project_store import FirestoreProjectStore
+    from src.domain.project import ProjectExecutionSetting
+    from src.domain.project_mode import ProjectModeEntry
+    from src.domain.user import PerformanceTier
+    from src.services.project_session_service import ProjectSessionService
+    from tests.support.firestore_eval import EvalDb
+
+    store = FirestoreProjectStore(EvalDb(), "eval_projects")
+    sessions = ProjectSessionService(store, draw_key=lambda: "amber-falcon-river")
+    since = datetime(2026, 12, 7, 9, 0, tzinfo=timezone.utc)
+    await sessions.create_project(ALEX, "garden-shed", "goal",
+                                  ProjectExecutionSetting(provider="claude", tier=PerformanceTier.BALANCED),
+                                  modes=[ProjectModeEntry(mode="goal-shaping", since=since, generation=0)])
+    service = world.build(projects=store)
+
+    files = {}
+    async for chunk in service.export(ALEX, ALEX_ACC):
+        files.setdefault(chunk.name, bytearray()).extend(chunk.data)
+    files = {name: bytes(data) for name, data in files.items()}
+
+    [project] = world.records(files, "projects/projects.jsonl")
+    assert [(m["mode"], m["generation"], m["proposal"]) for m in project["data"]["modes"]] == [
+        ("goal-shaping", 0, None)]
+    assert project["data"]["session"]["modes_logged"] == 0
+
+
 async def test_the_projects_area_holds_each_projects_waiting_inbox_items_only(world):
     # PROJECT_INBOX_RFC S1: the open items are the owner's data; a taken one lives in the turn that showed it.
     from src.adapters.firestore_project_inbox import FirestoreProjectInbox
@@ -269,6 +328,40 @@ async def test_the_projects_area_holds_each_projects_waiting_inbox_items_only(wo
     assert counts["projects/inbox.jsonl"] == 1
 
 
+async def test_the_projects_area_holds_every_awaiting_answers_entry_open_and_closed(world):
+    from datetime import datetime, timezone
+
+    from src.adapters.firestore_project_store import FirestoreProjectStore
+    from src.domain.project import ProjectExecutionSetting
+    from src.domain.project_awaiting_answers import AskDraft, AskOutcome, AskVerdict
+    from src.domain.user import PerformanceTier
+    from src.services.project_session_service import ProjectSessionService
+    from tests.support.fake_project_awaiting_answers import FakeProjectAwaitingAnswers
+    from tests.support.firestore_eval import EvalDb
+
+    store = FirestoreProjectStore(EvalDb(), "eval_projects")
+    sessions = ProjectSessionService(store, draw_key=lambda: "amber-falcon-river")
+    await sessions.create_project(ALEX, "garden-shed", "demo-template",
+                                  ProjectExecutionSetting(provider="claude", tier=PerformanceTier.BALANCED))
+    now = datetime(2026, 12, 7, 10, 0, tzinfo=timezone.utc)
+    log = FakeProjectAwaitingAnswers()
+    for question in ("Which roofing felt to order", "The research worker's felt comparison"):
+        await log.record(ALEX, "garden-shed", AskDraft(asked="owner", question=question, why="order the felt"),
+                         now.date(), now)
+    await log.close(ALEX, "garden-shed", AskVerdict("A1", AskOutcome.ANSWERED), "fold-1", now)
+
+    files = {}
+    async for chunk in world.build(projects=store, awaiting_answers=log).export(ALEX, ALEX_ACC):
+        files.setdefault(chunk.name, bytearray()).extend(chunk.data)
+    files = {name: bytes(data) for name, data in files.items()}
+
+    records = world.records(files, "projects/awaiting_answers.jsonl")
+    assert [(r["id"], r["data"]["state"]) for r in records] == [("garden-shed:A1", "closed"),
+                                                               ("garden-shed:A2", "open")]
+    counts = {f["name"]: f.get("records") for f in json.loads(files["manifest.json"])["files"]}
+    assert counts["projects/awaiting_answers.jsonl"] == 2
+
+
 async def test_a_graph_without_the_project_store_has_no_projects_area(world):
     files = await world.files()
     assert "projects/projects.jsonl" not in files and "projects/turns.jsonl" not in files
@@ -298,3 +391,51 @@ async def test_the_projects_area_holds_no_generation_key_after_a_cut(world):
     blob = b"".join(bytes(d) for d in files.values())
 
     assert b"second-draw-key" not in blob and b"generation_key" not in blob and b"amber-falcon-river" not in blob
+
+
+async def test_the_projects_area_holds_a_projects_subprojects_and_each_open_ones_snapshot(world):
+    """Subprojects (SP10): the parts and the structure events are on the record, and the snapshot of each open part
+    rides beside the project's own, as the last fold left it."""
+    from datetime import datetime, timezone
+
+    from src.adapters.firestore_project_store import FirestoreProjectStore
+    from src.domain.project import PendingFold, ProjectExecutionSetting, SessionCut
+    from src.domain.project_mode import ProjectModeEntry
+    from src.domain.subproject import StructureChange, StructureEvent, StructureEventKind, Subproject
+    from src.domain.user import PerformanceTier
+    from src.services.project_session_service import ProjectSessionService
+    from tests.support.firestore_eval import EvalDb
+
+    store = FirestoreProjectStore(EvalDb(), "eval_projects")
+    sessions = ProjectSessionService(store, draw_key=lambda: "amber-falcon-river")
+    at = datetime(2026, 12, 7, 9, 0, tzinfo=timezone.utc)
+    project = await sessions.create_project(
+        ALEX, "oak-street", "area", ProjectExecutionSetting(provider="claude", tier=PerformanceTier.BALANCED),
+        modes=[ProjectModeEntry(mode="area-standard", since=at, generation=0)])
+    shed = Subproject(id="S1", title="Garden shed", description="A dry garden shed, felt 10 m2", template="goal",
+                      modes=[ProjectModeEntry(mode="goal-dispatcher", since=at, generation=0)], created_at=at,
+                      generation=0, proposal="K7")
+    opened = StructureEvent(kind=StructureEventKind.OPENED, subproject="S1", at=at, proposal="K7",
+                            value="goal-dispatcher", title="Garden shed", template="goal", brief="Purpose: a dry shed.")
+    assert (await store.change_structure(ALEX, "oak-street", StructureChange(
+        opens=(shed,), closes={}, modes={}, names={}, events=(opened,), proposal="K7",
+        expected_digest=None))).value == "applied"
+    await store.save_pending_fold(ALEX, "oak-street", PendingFold(
+        fold_id="f1", generation=0, active_from_seq=1, kept_seqs=[], output={}, stored_at=project.created_at,
+        structure_through=1, subprojects_folded={"S1": False}))
+    assert await store.commit_cut(ALEX, "oak-street", SessionCut(
+        fold_id="f1", expected_generation=0, active_from_seq=1, state_snapshot="# State",
+        subproject_snapshots={"S1": "## Next step\nOrder the felt."}, structure_logged=1))
+    service = world.build(projects=store)
+
+    files = {}
+    async for chunk in service.export(ALEX, ALEX_ACC):
+        files.setdefault(chunk.name, bytearray()).extend(chunk.data)
+
+    [record] = world.records({k: bytes(v) for k, v in files.items()}, "projects/projects.jsonl")
+    data = record["data"]
+    assert [(c["id"], c["title"]) for c in data["subprojects"]] == [("S1", "Garden shed")]
+    assert [(e["kind"], e["subproject"], e["brief"]) for e in data["structure"]] == [
+        ("opened", "S1", "Purpose: a dry shed.")]
+    assert data["session"]["structure_logged"] == 1
+    assert data["subproject_snapshots"] == {"S1": "## Next step\nOrder the felt."}

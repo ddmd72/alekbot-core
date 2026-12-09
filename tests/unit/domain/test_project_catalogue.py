@@ -56,3 +56,22 @@ def test_the_one_line_shape_says_each_field_starts_its_own_line_in_the_owners_te
     assert lines[shape + 1] == (f"  ' | ' only separates the fields here. In the {heading} each field starts its own "
                                 "line with its name, in this order, and its content may run over several lines, "
                                 "several items listed one per line.")
+
+
+def test_a_type_with_modes_lists_each_of_them_with_its_meaning():
+    from src.domain.moment_vocabulary import MODES
+    packages = load_project_packages(PROJECT_PACKAGES_ROOT)
+    text = render_catalogue(packages)
+    for value in ("goal-dispatcher", "goal-engineer", "goal-shaping", "goal-mapping", "area-standard", "area-topic"):
+        assert f"  mode {value}: {MODES[value].meaning}" in text
+
+
+def test_every_type_with_modes_gives_its_tests_for_choosing_one():
+    """A mode-having type with no tests text would fail at render: the catalogue explains why a mode matters and how
+    to choose it for each type before listing the modes."""
+    from src.domain.moment_vocabulary import MODE_DIMENSION
+    from src.domain.project_catalogue import _MODE_TESTS
+    assert set(_MODE_TESTS) == set(MODE_DIMENSION.groups)
+    text = render_catalogue(PACKAGES)
+    for tests in _MODE_TESTS.values():
+        assert f"{tests} Its modes:" in text

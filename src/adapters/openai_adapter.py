@@ -32,6 +32,7 @@ Migration from Chat Completions to Responses API (2026-04):
 
 import asyncio
 import base64
+import copy
 import hashlib
 import json
 import os
@@ -90,6 +91,15 @@ _OPENAI_NATIVE_FORMATS = tuple(
 ) + (NativeFormat("application/pdf", native_ceiling("pdf"), 100),)
 
 
+# The line that opens a tool result's guidance field when a GPT-6.2+ project request moves it into `instructions`
+# (NATIVE_TURN_HISTORY_RFC §4.1): the field left the result it was declared beside (the delegate tool's description
+# names it, `GUIDANCE_FIELD_SENTENCE`), so the line names that result by its call.
+_GUIDANCE_LABEL = "The guidance field of the result of call {call_id} ({name}), written by code:"
+
+# Output item types a native record may hold: what a Smart run on the Responses API returns (`native_items`).
+_NATIVE_OUTPUT_TYPES = frozenset({"reasoning", "function_call", "message"})
+
+
 def _default_filename(mime: str) -> str:
     """A neutral name for a file part that carries none (the Responses API wants one for input_file)."""
     return "document.pdf" if mime == "application/pdf" else "document"
@@ -106,7 +116,9 @@ class OpenAIAdapter(LLMPort):
     # ECO:         gpt-6-luna   ($0.10/$0.50) — fetch_url A/B vs gpt-5.4-nano: 4:4, -56% cost
     # BALANCED:    gpt-6-luna   — Smart dry-run A/B vs gpt-5.6-luna 7:1 (-37%), search_web 6:2 (-40%),
     #                             maps geo suite on par, no fabrication
-    # PERFORMANCE: gpt-6.1-sol  ($2/$10, cache read 0.05x)
+    # PERFORMANCE: gpt-6.2-sol  ($2/$10, cache read 0.05x; gpt-6.1-sol until 2026-12-08, same tariff, ~40% faster
+    #                             in the 2026-12-08 probe; its system prompt leads `input`, see
+    #                             _INSTRUCTIONS_AFTER_INPUT_PREFIXES)
     # ULTRA:       gpt-6-astra  ($10/$50) — top of the family; ULTRA saw no traffic in 14 days
     # TIER1:       gpt-6.1-terra ($1/$5, cache read 0.05x) — trial slot: half of Sol, ~1.5x faster, ≈ quality in a
     #                             2026-11-13 eval; selected only by an explicit tier1 override in a user's config
@@ -120,7 +132,7 @@ class OpenAIAdapter(LLMPort):
     MODEL_TIERS = {
         PerformanceTier.ECO:         "gpt-6-luna",
         PerformanceTier.BALANCED:    "gpt-6-luna",
-        PerformanceTier.PERFORMANCE: "gpt-6.1-sol",
+        PerformanceTier.PERFORMANCE: "gpt-6.2-sol",
         PerformanceTier.ULTRA:       "gpt-6-astra",
         PerformanceTier.TIER1:       "gpt-6.1-terra",
         PerformanceTier.TIER2:       "gpt-6-luna",
@@ -139,9 +151,10 @@ class OpenAIAdapter(LLMPort):
     # Pro-tier reasoning models (gpt-5.5-pro) floor at medium; the mini / nano / 5.4
     # models accept "low". Matched by name prefix; low is clamped up to medium.
     _MIN_MEDIUM_EFFORT_PREFIXES = ("gpt-5.5-pro",)
-    # Models whose minimum is "low": gpt-6.1-sol 400s on "none" (probed 2026-10-03). A "none"
-    # request is clamped up to "low".
-    _MIN_LOW_EFFORT_PREFIXES = ("gpt-6.1-sol",)
+    # Models whose minimum is "low": gpt-6.1-sol 400s on "none" (probed 2026-10-03), gpt-6.2-sol on "none" and
+    # "minimal" (probed 2026-12-08: "Supported values are: 'low', 'medium', 'high', 'xhigh', and 'max'"). A "none"
+    # request is clamped up to "low". Both reason at "medium" when `reasoning` is omitted.
+    _MIN_LOW_EFFORT_PREFIXES = ("gpt-6.1-sol", "gpt-6.2-sol")
 
     # Effort to send when the caller requests NO thinking, for models that reason when
     # `reasoning` is omitted. gpt-6-luna spends reasoning tokens by default (probed 2026-10-03);
@@ -150,7 +163,11 @@ class OpenAIAdapter(LLMPort):
     _THINKING_OFF_EFFORT = {"gpt-6-luna": "none"}
 
     # Efforts forwarded as-is. "minimal" is rejected by the whole gpt-6 family, so it is not here.
-    _EFFORTS = ("none", "low", "medium", "high", "xhigh")
+    _EFFORTS = ("none", "low", "medium", "high", "xhigh", "max")
+
+    # Models that accept `reasoning.effort="max"` (probed 2026-12-08: gpt-6-luna, gpt-6.1-sol, gpt-6.2-sol,
+    # gpt-6-astra and gpt-6.1-terra all answered 200). Any other reasoning model gets "max" clamped to "xhigh".
+    _MAX_EFFORT_PREFIXES = ("gpt-6",)
 
     # Models that DEPRECATED `prompt_cache_retention` (GPT-5.6 and later families). On these,
     # the 24h retention param is accepted-but-ignored (probed 2026-07-13 — no 400); retention is
@@ -158,6 +175,14 @@ class OpenAIAdapter(LLMPort):
     # `prompt_cache_key` for reliable prefix matching. Extend when 5.7+ ships. See
     # decisions / GPT_5_6_MIGRATION_RFC.md §3.3.
     _DEPRECATED_RETENTION_PREFIXES = ("gpt-5.6", "gpt-6")
+
+    # Models that place top-level `instructions` AFTER `input`, beyond every cache breakpoint, and bill them uncached on
+    # every request (https://developers.openai.com/api/docs/guides/prompt-caching: GPT-6.2 and later; probed
+    # 2026-12-08 on gpt-6.2-sol and gpt-6.2-astra: two identical requests, no write and no read). On these the system
+    # prompt is the leading `developer` item instead, its static part (before PROMPT_CACHE_BOUNDARY) one block with an
+    # explicit breakpoint, and no `instructions` is sent (`_system_item`). Every other model keeps `instructions`.
+    # A later model with the same rule joins with one entry here (gpt-6.2-astra follows it and is not in a tier).
+    _INSTRUCTIONS_AFTER_INPUT_PREFIXES = ("gpt-6.2-sol",)
 
     # ========================================================================
     # Provider capability declaration
@@ -172,6 +197,9 @@ class OpenAIAdapter(LLMPort):
         supports_system_prompt=True,
         supports_json_mode=True,
         native_grounding=True,  # {"type": "web_search"} with url_citation annotations
+        # Project work runs at PERFORMANCE or above (owner decision 2026-12-08: Luna makes no sense there): ECO,
+        # BALANCED and the TIER2/3 slots serve gpt-6-luna, so a project resolution below PERFORMANCE lands on Sol.
+        project_tier_floor=PerformanceTier.PERFORMANCE,
     )
 
     def __init__(self, api_key: str) -> None:
@@ -220,6 +248,9 @@ class OpenAIAdapter(LLMPort):
         # Strip PROMPT_CACHE_BOUNDARY marker — OpenAI doesn't use it. Capture the static
         # prefix (before the boundary) first: it is the stable cacheable head, used to derive
         # the GPT-5.6 `prompt_cache_key`. Falls back to the full instruction when unmarked.
+        # A model that places `instructions` after `input` gets the system prompt as the leading developer item
+        # instead, built from the marked text (`_system_item`).
+        marked_system = system_instruction
         cache_key_seed = system_instruction
         if system_instruction and PROMPT_CACHE_BOUNDARY in system_instruction:
             cache_key_seed = system_instruction.split(PROMPT_CACHE_BOUNDARY, 1)[0]
@@ -239,7 +270,17 @@ class OpenAIAdapter(LLMPort):
         extracted_anchor = None
         messages_for_conversion = messages
         # Read before the anchor moves: a project turn whose only turn-local part is the anchor is still laid out as one.
+        # A project request (`project_layout`: Smart's project turn, its keep-alive, the fold) is laid out as one with
+        # or without turn-local parts: its own words are the latest user message that is not a tool-results message and
+        # not request-local, so the three lay the shared history out alike.
         turn_local_at = self._turn_local_message(messages)
+        if turn_local_at is None and request.project_layout:
+            turn_local_at = self._own_words_message(messages)
+        # GPT-6.2+ project request: the turn's context goes to top-level `instructions`, the per-turn channel (rendered
+        # after `input`, never kept in history), and `input` holds only what the next turn re-sends
+        # (NATIVE_TURN_HISTORY_RFC §4.1). None: every other request, laid out as before.
+        turn_context: Optional[List[str]] = (
+            [] if turn_local_at is not None and self._instructions_after_input(model_name) else None)
         for idx in range(len(messages) - 1, -1, -1):
             message = messages[idx]
             if message.role != "user":
@@ -275,11 +316,27 @@ class OpenAIAdapter(LLMPort):
 
         # Convert domain messages to Responses API input items. A project turn (turn-local parts after the owner's own
         # words) also marks explicit cache breakpoints, on models that take them and with caching on.
+        cache_breakpoints = bool(cache_config and cache_config.enabled and self._deprecates_retention(model_name))
+        # The keep-alive after a native turn (NATIVE_TURN_HISTORY_RFC §7): a prefill-only request that ends with a
+        # model message sends it only as far as the entry the next turn reads, the input of that turn's last call (its
+        # native items through the last tool output); the answer's own items would be a write nothing reads. A last
+        # model message this request does not replay natively is left out whole, as the ping always did.
+        replayed_tail = 0
+        if request.prefill_only and messages_for_conversion and messages_for_conversion[-1].role == "model":
+            last = messages_for_conversion[-1]
+            if self._replays_native(last, model_name):
+                replayed_tail = len(last.native.items)   # type: ignore[union-attr]
+            else:
+                messages_for_conversion = messages_for_conversion[:-1]
         input_items = await self._convert_input(
             messages_for_conversion,
-            cache_breakpoints=bool(cache_config and cache_config.enabled and self._deprecates_retention(model_name)),
+            cache_breakpoints=cache_breakpoints,
             turn_local_at=turn_local_at,
+            turn_context=turn_context,
+            model_name=model_name,
         )
+        if replayed_tail:
+            input_items = self._through_last_output(input_items, replayed_tail)
 
         # Convert tools to Responses API format (internally-tagged, no nested function wrapper)
         api_tools = self._convert_tools(tools) if tools else []
@@ -337,10 +394,20 @@ class OpenAIAdapter(LLMPort):
         if persona_anchor:
             developer_parts.append(persona_anchor)
 
-        # Inject combined developer_message if we have any parts
-        if developer_parts:
+        # Inject combined developer_message if we have any parts. A GPT-6.2+ project request sends them first in the
+        # turn's `instructions` instead, followed by the turn context in the order it arose.
+        if turn_context is not None:
+            turn_context[:0] = developer_parts
+        elif developer_parts:
             combined_developer = "\n\n".join(developer_parts)
             input_items.insert(0, {"role": "developer", "content": combined_developer})
+
+        # GPT-6.2+: the system prompt leads `input` (before the anchor item), so its static part is a cached prefix of
+        # every request; no top-level `instructions` is sent (_INSTRUCTIONS_AFTER_INPUT_PREFIXES).
+        system_item = (self._system_item(marked_system, breakpoint=cache_breakpoints)
+                       if marked_system and self._instructions_after_input(model_name) else None)
+        if system_item:
+            input_items.insert(0, system_item)
 
         n_file_parts, file_chars = self._file_payload(input_items)
         if n_file_parts:
@@ -366,8 +433,10 @@ class OpenAIAdapter(LLMPort):
             # Stored in the OpenAI dashboard for debugging, unless the caller forbids it (drive agents, §24.2).
             store=request.allow_provider_storage,
         )
-        if system_instruction:
+        if system_instruction and not system_item:
             create_kwargs["instructions"] = system_instruction
+        if turn_context:
+            create_kwargs["instructions"] = "\n\n".join(turn_context)
         if request.prefill_only:
             # The cache keep-alive: the answer is discarded, so the smallest output the API takes. The reasoning setting
             # stays the request's own (below), so the request differs from a real turn's only after the prefix.
@@ -393,6 +462,8 @@ class OpenAIAdapter(LLMPort):
                 reasoning_effort = "low"
             else:
                 reasoning_effort = self._THINKING_OFF_EFFORT.get(model_name)
+        if reasoning_effort == "max" and not model_name.startswith(self._MAX_EFFORT_PREFIXES):
+            reasoning_effort = "xhigh"
         if reasoning_effort == "none" and any(
             model_name.startswith(p) for p in self._MIN_LOW_EFFORT_PREFIXES
         ):
@@ -488,6 +559,28 @@ class OpenAIAdapter(LLMPort):
         `prompt_cache_key` instead. See `_DEPRECATED_RETENTION_PREFIXES`."""
         return any(model_name.startswith(p) for p in self._DEPRECATED_RETENTION_PREFIXES)
 
+    def _instructions_after_input(self, model_name: str) -> bool:
+        """True for models (GPT-6.2+) that put top-level `instructions` after `input`, uncached. See
+        `_INSTRUCTIONS_AFTER_INPUT_PREFIXES`."""
+        return any(model_name.startswith(p) for p in self._INSTRUCTIONS_AFTER_INPUT_PREFIXES)
+
+    @staticmethod
+    def _system_item(system_instruction: str, breakpoint: bool) -> Optional[dict]:
+        """The system prompt as the leading `developer` item: the static part (before PROMPT_CACHE_BOUNDARY, or the
+        whole prompt when unmarked) one `input_text` block, carrying an explicit cache breakpoint when `breakpoint`,
+        and the dynamic part a second block after it. The breakpoint makes the static part a cached prefix that the
+        next turn reads even though the dynamic part changed (a lookup happens only at the request's own breakpoints).
+        An empty part is left out; None when both are."""
+        static, _, dynamic = system_instruction.partition(PROMPT_CACHE_BOUNDARY)
+        blocks: List[dict] = []
+        if static.strip():
+            blocks.append({"type": "input_text", "text": static})
+            if breakpoint:
+                blocks[0]["prompt_cache_breakpoint"] = {"mode": "explicit"}
+        if dynamic.strip():
+            blocks.append({"type": "input_text", "text": dynamic})
+        return {"role": "developer", "content": blocks} if blocks else None
+
     @staticmethod
     def _prompt_cache_key(seed: Optional[str]) -> Optional[str]:
         """Derive a stable `prompt_cache_key` from the static prompt prefix. Requests sharing the
@@ -528,6 +621,43 @@ class OpenAIAdapter(LLMPort):
         "Cache lifetime"): a keep-alive 25 minutes after the last request. Older models are sent the 24-hour retention:
         none."""
         return _RETENTION_30M_KEEPALIVE_S if self._deprecates_retention(model_name) else None
+
+    async def native_items(self, run: List[Message], model_name: str) -> Optional[List[Dict[str, Any]]]:
+        """The run's wire items on a GPT-6.2+ model (NATIVE_TURN_HISTORY_RFC §4.2): each call's response `output`
+        items dumped as JSON exactly as the SDK sent them inside the run (`mode="json", exclude_unset=True`, its own
+        transform of a model in `input`: a replay of the same bytes reads the cache) and
+        the `function_call_output` items converted exactly as the run's requests sent them (`_convert_input` with a
+        turn context: no guidance, no note). None, logged, when the run cannot be replayed as sent: a model message
+        that is not this adapter's item list (another provider answered a call), a tool result that carried a file
+        (its temp file is gone once the run ends), a call left without its output, or the model has no channel."""
+        if not self._instructions_after_input(model_name):
+            return None
+        if not run or run[-1].role != "model":
+            logger.warning("[OpenAIAdapter] native record skipped: the run does not end with the model's answer")
+            return None
+        for message in run:
+            if message.role == "model":
+                raw = message.raw_content
+                if not (isinstance(raw, list) and raw and all(
+                        hasattr(item, "model_dump") and getattr(item, "type", None) in _NATIVE_OUTPUT_TYPES
+                        for item in raw)):
+                    logger.warning("[OpenAIAdapter] native record skipped: a model message is not a Responses item list")
+                    return None
+            elif any(part.file_data for part in message.parts):
+                logger.info("[OpenAIAdapter] native record skipped: a tool result carried a file; the turn stays text")
+                return None
+        converted = await self._convert_input(run, turn_context=[], model_name=model_name, record=True)
+        items: List[Dict[str, Any]] = [
+            item.model_dump(mode="json", exclude_unset=True) if hasattr(item, "model_dump") else copy.deepcopy(item)
+            for item in converted]
+        calls = {i.get("call_id") for i in items if i.get("type") == "function_call"}
+        outputs = {i.get("call_id") for i in items if i.get("type") == "function_call_output"}
+        if calls != outputs:
+            logger.warning("[OpenAIAdapter] native record skipped: %d calls, %d outputs do not pair",
+                           len(calls), len(outputs))
+            return None
+        result: List[Dict[str, Any]] = json.loads(json.dumps(items, ensure_ascii=False))
+        return result
 
     def get_capabilities(self) -> ProviderCapabilities:
         return self.CAPABILITIES
@@ -575,8 +705,37 @@ class OpenAIAdapter(LLMPort):
         return max((i for i, m in enumerate(messages) if m.role == "user" and own_words_end(m) is not None
                     and not any(p.tool_call or p.tool_response for p in m.parts)), default=None)
 
+    @staticmethod
+    def _own_words_message(messages: List[Message]) -> Optional[int]:
+        """The index of the latest user message of a project request that holds own words (neither a tool-results
+        message nor the request's own tail, `request_local`), or None."""
+        return max((i for i, m in enumerate(messages) if m.role == "user" and not m.request_local
+                    and not any(p.tool_call or p.tool_response for p in m.parts)), default=None)
+
+    @staticmethod
+    def _is_turn_context(part: MessagePart) -> bool:
+        """A part a GPT-6.2+ project request sends in `instructions`: a turn-local text part that is not outside text."""
+        return bool(part.text) and part.turn_local and not part.third_party
+
+    def _replays_native(self, message: Message, model_name: str) -> bool:
+        """A past turn's model message whose stored native items this request sends in place of its text: the items
+        are of this request's model, and the model has the per-turn channel (NATIVE_TURN_HISTORY_RFC §4.3)."""
+        native = message.native
+        return (message.role == "model" and native is not None and bool(model_name) and native.model == model_name
+                and self._instructions_after_input(model_name))
+
+    @staticmethod
+    def _through_last_output(items: List[Any], replayed: int) -> List[Any]:
+        """`items` (a request's converted input, ending with the `replayed` native items of its last message) with
+        those items kept only through their last `function_call_output`; none there: all of them go."""
+        head, tail = items[:len(items) - replayed], items[len(items) - replayed:]
+        cut = max((i for i, item in enumerate(tail) if isinstance(item, dict)
+                   and item.get("type") == "function_call_output"), default=-1)
+        return head + tail[:cut + 1]
+
     async def _convert_input(self, messages: List[Message], cache_breakpoints: bool = False,
-                             turn_local_at: Optional[int] = None) -> List[dict]:
+                             turn_local_at: Optional[int] = None, turn_context: Optional[List[str]] = None,
+                             model_name: str = "", record: bool = False) -> List[dict]:
         """
         Convert domain Message objects to Responses API input format.
 
@@ -588,13 +747,21 @@ class OpenAIAdapter(LLMPort):
         storage as its previous user item, with a breakpoint at the same position: OpenAI looks a cached prefix up
         only at a breakpoint of the request itself. Any other request is converted as before.
 
+        `turn_context` (a GPT-6.2+ project request, NATIVE_TURN_HISTORY_RFC §4.1) receives the turn's context, which
+        then never enters `input`: the turn-local parts after the own words and the turn-local notes of a tool-results
+        message, in order, and each result's `guidance` field labelled with its call (the `function_call_output` holds
+        the result alone). Outside text (`MessagePart.third_party`) stays a user item. A past turn's model message whose
+        native items are of `model_name` sends them verbatim (`_replays_native`). `record` (`native_items`) leaves the
+        outside text out: it rides the run alone and is never stored.
+
         Responses API input is a list of items:
         - User messages:   {"role": "user", "content": "..."}
         - Model messages:  {"role": "assistant", "content": "..."}
         - Function calls:  {"type": "function_call", "call_id": "...", "name": "...", "arguments": "..."}
         - Function results: {"type": "function_call_output", "call_id": "...", "output": "..."}
 
-        System instruction is NOT included — it goes into the separate `instructions` parameter.
+        System instruction is NOT included — it goes into the separate `instructions` parameter, or, on a model of
+        `_INSTRUCTIONS_AFTER_INPUT_PREFIXES`, into the leading developer item the caller inserts (`_system_item`).
         """
         items: List[dict] = []
         marked = turn_local_at
@@ -606,14 +773,23 @@ class OpenAIAdapter(LLMPort):
             if idx == marked:
                 own_end = own_words_end(msg) or len(msg.parts)   # the anchor alone was turn-local: all own words
                 own = self._user_content_blocks(msg.parts[:own_end])
-                local = self._user_content_blocks(msg.parts[own_end:])
+                rest = msg.parts[own_end:]
+                if turn_context is not None:
+                    turn_context.extend(p.text for p in rest if self._is_turn_context(p) and p.text)
+                    rest = [p for p in rest if not self._is_turn_context(p)]
+                local = self._user_content_blocks(rest)
                 if own:
                     if cache_breakpoints:
                         self._mark_breakpoint(own)
                     items.append({"role": role, "content": own})
                 if local:
-                    single = len(local) == 1 and local[0].get("type") == "input_text"
+                    single = len(local) == 1 and local[0].get("type") == "input_text" and turn_context is None
                     items.append({"role": role, "content": local[0]["text"] if single else local})
+                continue
+
+            if self._replays_native(msg, model_name):
+                # A past turn replayed as its run sent it: reasoning, calls, outputs and the answer, in order.
+                items.extend(copy.deepcopy(msg.native.items))   # type: ignore[union-attr]
                 continue
 
             # Model messages with raw_content: pass output items through directly
@@ -645,7 +821,10 @@ class OpenAIAdapter(LLMPort):
 
             for part in msg.parts:
                 if part.text:
-                    content_parts.append({"type": "input_text", "text": part.text})
+                    if turn_context is not None and self._is_turn_context(part):
+                        turn_context.append(part.text)
+                    elif not record:
+                        content_parts.append({"type": "input_text", "text": part.text})
                 elif part.tool_call:
                     function_calls.append({
                         "type": "function_call",
@@ -658,10 +837,16 @@ class OpenAIAdapter(LLMPort):
                     tool_name = part.tool_response.get("name", "")
                     call_id = self._find_call_id(messages, tool_name, idx, used_call_ids)
                     used_call_ids.add(call_id)
+                    response = part.tool_response.get("response", "")
+                    if turn_context is not None and isinstance(response, dict) and "guidance" in response:
+                        # The result's guidance field is the turn's context: named by its call, sent in `instructions`.
+                        turn_context.append(_GUIDANCE_LABEL.format(call_id=call_id, name=tool_name)
+                                            + "\n" + str(response["guidance"]))
+                        response = {k: v for k, v in response.items() if k != "guidance"}
                     items.append({
                         "type": "function_call_output",
                         "call_id": call_id,
-                        "output": str(part.tool_response.get("response", "")),
+                        "output": str(response),
                     })
                 elif part.file_data:
                     if "ref" in part.file_data:

@@ -82,3 +82,16 @@ class TestFoldMessage:
     def test_an_invalid_key_is_refused(self):
         with pytest.raises(ValueError):
             render_fold_message("Fold.", {}, "not-a-key")
+
+
+def test_the_awaiting_answers_block_lands_between_rules_and_registry_lines():
+    assert FOLD_BLOCK_ORDER.index("awaiting_answers") == FOLD_BLOCK_ORDER.index("rules") + 1
+    assert FOLD_BLOCK_ORDER.index("registry_lines") == FOLD_BLOCK_ORDER.index("awaiting_answers") + 1
+    message = render_fold_message("Fold.", {"registry_lines": "r", "awaiting_answers": "a", "rules": "x"}, KEY)
+    assert message.index("rules {") < message.index("awaiting_answers {") < message.index("registry_lines {")
+
+
+def test_the_subprojects_block_follows_the_state_block():
+    assert FOLD_BLOCK_ORDER.index("subprojects") == FOLD_BLOCK_ORDER.index("state") + 1
+    message = render_fold_message("Fold.", {"state": "s", "subprojects": "p", "rules": "x"}, KEY)
+    assert message.index("state {") < message.index("subprojects {") < message.index("rules {")

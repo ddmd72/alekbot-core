@@ -205,3 +205,33 @@ async def test_unbind_if_removes_an_agent_binding_without_owner_or_slug(store):
     await store.adapter.save(binding())
     assert await store.adapter.unbind_if("C1", kind=BINDING_KIND_AGENT) is True
     assert "C1" not in store.docs
+
+
+async def test_two_unbinds_racing_on_a_bound_channel_delete_it_once(store):
+    await store.adapter.save(project())
+    rv = Rendezvous(parties=2)
+    real_document = store.adapter._collection.document
+
+    def document(channel_id):
+        ref = real_document(channel_id)
+        original = ref.get
+
+        async def get(*a, **kw):
+            snap = await original(*a, **kw)
+            await rv.arrive()
+            return snap
+        ref.get = get
+        return ref
+
+    store.adapter._collection.document = document
+
+    async def unbind():
+        try:
+            return await store.adapter.unbind_if("C1", kind=BINDING_KIND_PROJECT)
+        finally:
+            rv.done()
+
+    results = await asyncio.gather(unbind(), unbind())
+    require(rv.met and not rv.stalled, "both unbinds read the binding before either committed")
+    assert sorted(results) == [False, True]
+    assert "C1" not in store.docs

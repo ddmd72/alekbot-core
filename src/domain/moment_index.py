@@ -26,7 +26,7 @@ from typing import Mapping, Optional, Sequence
 
 from .moment_cut import Contour, mode_allows
 from .moment_name import Restriction, RestrictionKind
-from .moment_playbook import MOMENT_TABLES, Moment, load_moment_playbook
+from .moment_playbook import MOMENT_TABLES, Moment, bot_text, load_moment_playbook
 from .moment_vocabulary import INPUT_DIMENSION, MODE_DIMENSION, Dimension
 from .playbook import INDEX_FILE, PLAYBOOK_ROOT, Playbook, PlaybookEvent, PlaybookFile
 from .skill import sha256_text
@@ -37,6 +37,7 @@ INDEX_INPUT_PHRASES: Mapping[str, str] = MappingProxyType({
     "worker-result": "when an outside worker's finished or failed task brought it",
     "web-search": "when a web search result brought it",
     "specialist-answer": "when the answer of one of your own specialists inside this turn brought it",
+    "checkpoint-due": "when a reminder you set for yourself fell due and started the run",
 })
 INDEX_MODE_PHRASES: Mapping[str, str] = MappingProxyType({
     "goal": "for a goal: work toward one result that ends the work",
@@ -56,7 +57,8 @@ TABLE_LINES: Mapping[str, str] = MappingProxyType({
         "apply; each entry's name says which input and which kind of project it is for."),
     "events": (
         "entries code places when an event starts the run or reaches the turn (an outside worker's result delivered, "
-        "a specialist's answer read inside the turn, the first run after a fold); they are never ranked."),
+        "a specialist's answer read inside the turn, the first run after a fold, a new project's first turn, the "
+        "owner's return after a long gap, many outside items at once); they are never ranked."),
 })
 _FOLDER_LINE = "more entries of this table"
 _ANY_MODE = "for a project of any type"
@@ -65,6 +67,9 @@ MOMENT_EVENT_POINTERS: Mapping[PlaybookEvent, tuple[str, ...]] = MappingProxyTyp
     PlaybookEvent.WORKER_RESULT: (PLAYBOOK_ROOT + "events/worker-result.md",),
     PlaybookEvent.DELEGATED_RESULT: (PLAYBOOK_ROOT + "events/specialist-answer.md",),
     PlaybookEvent.FOLD: (PLAYBOOK_ROOT + "events/after-fold.md",),
+    PlaybookEvent.PROJECT_OPENED: (PLAYBOOK_ROOT + "events/project-opened.md",),
+    PlaybookEvent.OWNER_RETURNS: (PLAYBOOK_ROOT + "events/owner-returns.md",),
+    PlaybookEvent.MANY_ITEMS: (PLAYBOOK_ROOT + "events/many-items.md",),
 })
 
 
@@ -99,7 +104,7 @@ def moment_tree(
     ]
     tree: dict[str, PlaybookFile] = {}
     for moment in kept:
-        text = files[moment.path[len(PLAYBOOK_ROOT):]]
+        text = bot_text(files[moment.path[len(PLAYBOOK_ROOT):]])   # the bot never reads the ranker's `Rank:` line
         tree[moment.path] = PlaybookFile(path=moment.path, text=text, sha256=sha256_text(text))
     folders: dict[str, list[str]] = {}
     for table in MOMENT_TABLES:

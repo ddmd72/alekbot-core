@@ -51,7 +51,7 @@ class FoldRig:
         return ProjectFold(store=self.store, files=ProjectFoldFiles(WorkspaceService(self.workspace), self.workspace),
                            packages=PACKAGES, run_fold=self._run_fold, agent_budget_s=1320)
 
-    async def _run_fold(self, user_id, account_id, slug, seqs, blocks, live_state) -> AgentResponse:
+    async def _run_fold(self, user_id, account_id, slug, seqs, blocks, live_state, check=None) -> AgentResponse:
         self.calls += 1
         for step in self.during_call:
             await step()
