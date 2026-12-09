@@ -112,7 +112,7 @@ def full_state() -> DriveSyncState:
         triage_images_used=12, upgrade_parked_month="2026-10",
         model_backoff_by_agent={"drive_reader": T + timedelta(minutes=20), "drive_profiler": T + timedelta(minutes=5)},
         described_count=7, described_grew_at=T - timedelta(hours=2), migration_alerted=True, stall_alerted=True,
-        fallback_alerted_day="2026-10-09", purge_keep_transcripts=True,
+        purge_keep_transcripts=True,
         card_cap_alerted=True, chunk_cap_alerted=True,   # the fan-out's cap alert flags (drive_cap_alert)
         disconnected_by_user_at=T - timedelta(days=1),   # R1's deliberate-disconnect mark (SECRETS_AT_REST_RFC §6.2 F1)
         # DRIVE_FILE_NOTES_RFC §3.4: the notes step's state (part B review verdict, plus the rollback stamp)
@@ -207,6 +207,8 @@ class TestStateSerialization:
         assert doc["applied_versions"] == {"policy": 1} and "pending_reobserve" not in doc
 
     def test_round_trip_with_flags_from_the_document(self):
+        # `fallback_alerted_day` is a retired key (the mark moved to the usage document, §25.4.5) that live state
+        # documents still carry: the read ignores it
         doc = {**stored(state_to_doc(full_state())), "stale_alerted": True, "reconnect_notified": True,
                "migration_alerted": True, "stall_alerted": True, "fallback_alerted_day": "2026-10-09",
                "card_cap_alerted": True, "chunk_cap_alerted": True,

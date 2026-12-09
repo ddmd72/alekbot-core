@@ -73,7 +73,7 @@ async def test_the_fallback_serving_most_of_a_days_cost_alerts_once_that_day(env
     await svc.fan_out()
     await svc.fan_out()
     assert len([p for p in alerts.posts if "fallback" in p]) == 1
-    assert repo.states["u"].fallback_alerted_day == day
+    assert repo.usage[("u", clock.now.strftime("%Y-%m"))].fallback_alerted_day == day   # the user's mark (§25.4.5)
 
 
 async def test_a_small_fallback_share_does_not_alert(env):
