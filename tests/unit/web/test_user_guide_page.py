@@ -258,3 +258,16 @@ def test_the_more_toggle_and_the_signal_card_link_take_their_labels_from_the_jso
     for key in ("more", "less"):
         assert f"chrome.{key}" in _SCRIPT, key
     assert "card.to" in _SCRIPT[_SCRIPT.index("function renderSignalCards"):_SCRIPT.index("function renderCommandList")]
+
+
+@pytest.mark.skipif(shutil.which("node") is None, reason="node not installed")
+def test_a_rule_box_shows_its_bold_lead_and_folds_the_rest_behind_more():
+    start = _SCRIPT.index("function boldLead")
+    lead_fn = _SCRIPT[start:_SCRIPT.index("\n      }\n", start) + len("\n      }")]
+    script = f"{lead_fn}\nprocess.stdout.write(JSON.stringify([boldLead('**Say it.** Then wait.\\nMore.'), " \
+             f"boldLead('No bold here'), boldLead('**Only bold**')]));"
+    out = json.loads(subprocess.run(["node", "-e", script], capture_output=True, text=True, timeout=30,
+                                    check=True).stdout)
+    assert out == [{"lead": "**Say it.**", "rest": "Then wait.\nMore."}, None, None]
+    rule = _SCRIPT[_SCRIPT.index("function ruleBox"):_SCRIPT.index("function setTabs")]
+    assert 'rich("p", "", split.lead)' in rule and "split.rest" in rule and "appendMore(box" in rule
