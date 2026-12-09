@@ -1010,17 +1010,23 @@
         return tools;
       }
       // A section's or a subsection's `more` blocks, folded under the "More" / "Less" toggle.
-      function appendMore(parent, blocks) {
-        if (!blocks || !blocks.length) return;
+      function appendMore(parent, blocks, restText) {
+        if (!(blocks && blocks.length) && !restText) return;
         const more = el("details", "more");
         const summary = el("summary");
         summary.appendChild(el("span", "lbl-more", chrome.more));
         summary.appendChild(el("span", "lbl-less", chrome.less));
         more.appendChild(summary);
         const body = el("div", "more-body");
-        renderBlocks(body, blocks);
+        if (restText) body.appendChild(rich("p", "", restText));
+        renderBlocks(body, blocks || []);
         more.appendChild(body);
         parent.appendChild(more);
+      }
+      // A paragraph's leading **bold** sentence and what follows it; no leading bold run: null.
+      function boldLead(text) {
+        const m = /^(\*\*[^*]+\*\*)\s*([\s\S]*)$/.exec(String(text));
+        return m && m[2] ? { lead: m[1], rest: m[2] } : null;
       }
       // Previous / next at the bottom of a page: `prev` and `next` are {href, label} or null.
       function pager(prev, next) {
@@ -1056,8 +1062,16 @@
       // The section's intro (its main rule), shown at the top of every part.
       function ruleBox(section) {
         const box = el("div", "rulebox compact");
-        renderBlocks(box, section.blocks);
-        appendMore(box, section.more);
+        const first = section.blocks[0];
+        const split = first && first.kind === "paragraph" ? boldLead(first.text) : null;
+        if (split) {
+          // Folded: the bold rule sentence stays; the rest of the paragraph and the other blocks sit behind "More".
+          box.appendChild(rich("p", "", split.lead));
+          appendMore(box, section.blocks.slice(1).concat(section.more || []), split.rest);
+        } else {
+          renderBlocks(box, section.blocks);
+          appendMore(box, section.more);
+        }
         return box;
       }
       function setTabs(section, active) {
