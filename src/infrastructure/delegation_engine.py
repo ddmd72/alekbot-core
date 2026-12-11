@@ -632,14 +632,13 @@ class DelegationEngine:
         # (terminal_tool_co_emitted_calls.md, "The held reply").
         held: Optional[_HeldReply] = None
 
-        def held_result(reason: str) -> DelegationResult:
-            assert held is not None
+        def held_result(reply: _HeldReply, reason: str) -> DelegationResult:
             logger.warning(
                 "held_reply_returned reason=%s caller=%s", reason, calling_agent_id,
                 extra={"event": "held_reply_returned", "reason": reason, "calling_agent_id": calling_agent_id},
             )
             return DelegationResult(
-                text=held.text, total_tokens=total_tokens, terminal_tool_args=dict(held.args),
+                text=reply.text, total_tokens=total_tokens, terminal_tool_args=dict(reply.args),
                 delivery_items=all_delivery_items, history_contexts=accumulated_contexts or None,
                 structured_data=accumulated_structured, messages=history, async_dispatches=list(all_async),
                 last_input_tokens=last_input,
@@ -726,7 +725,7 @@ class DelegationEngine:
                                                    async_dispatches=all_async, last_input_tokens=last_input,
                                                    terminal_round=wrap_round)
                     if wrapped.failed and held is not None:
-                        return held_result("wrap_up_no_answer")
+                        return held_result(held, "wrap_up_no_answer")
                     return wrapped
 
                 # --- Terminal tool check ---
@@ -844,7 +843,7 @@ class DelegationEngine:
                 # --- No tool calls → final text response ---
                 if not response.tool_calls:
                     if held is not None and not (response.text or "").strip():
-                        return held_result("empty_answer")
+                        return held_result(held, "empty_answer")
                     logger.info(
                         "🔄 [DelegationEngine] Turn %s — no tool calls, returning text (%s chars)",
                         turn + 1, len(response.text or ""),
@@ -961,7 +960,7 @@ class DelegationEngine:
 
             # Max turns exhausted
             if held is not None:
-                return held_result("turn_cap")
+                return held_result(held, "turn_cap")
             logger.warning(
                 "⚠️ [DelegationEngine] Max turns (%s) exhausted for %s",
                 max_turns, calling_agent_id,
@@ -985,7 +984,7 @@ class DelegationEngine:
             # A repair round that raised (a provider error, a transcript lock that would make the caller rotate and
             # run the turn again over writes already done) ends the turn with the held reply.
             logger.warning("[DelegationEngine] repair round raised %s: %s", type(exc).__name__, exc, exc_info=True)
-            return held_result("error")
+            return held_result(held, "error")
 
     @staticmethod
     def _scrub_terminal_calls(response: LLMResponse, terminal_tool: Optional[str],
