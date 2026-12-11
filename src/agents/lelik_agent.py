@@ -42,7 +42,6 @@ from ..domain.system_fingerprint import wrap_system
 from ..domain.turn_identity import TURN_ID_CONTEXT_KEY
 from ..domain.user import UserBotConfig
 from ..domain.voice_errand import SEND_TO_CHAT, SEND_TO_CHAT_REQUEST
-from ..domain.voice_lesson_note import lesson_note_tool_declaration
 from ..domain.voice_delegation_outcome import VoiceDelegationOutcome
 from ..domain.voice_mcp_servers import VOICE_MCP_SERVERS_FIELD
 from ..domain.voice_mcp_token import voice_mcp_eligible
@@ -187,15 +186,14 @@ class LelikAgent(BaseAgent):
         no memory, no drive, no delegation and no send_to_chat. Its one exception, the call-local
         `set_language_pair`, is never declared here: the relay offers it mid-call only while an "Ask Lelik" cycle is
         open, and gates it in code (decisions/lelik_voice_modes.md). Every other mode declares delegate_to_specialist over
-        `available` and, when the manifest has the errand, send_to_chat. A tutor call also declares `lesson_note`, Lelik's
-        private notebook, which the relay answers at once and never delegates (domain/voice_lesson_note.py)."""
+        `available` and, when the manifest has the errand, send_to_chat. `lesson_note` (domain/voice_lesson_note.py) is not
+        offered (owner decision: terse notes added no value); the relay, the page and the call file still carry notes
+        should it come back."""
         if mode is VoiceMode.INTERPRETER:
             return []
         tools = [self._build_delegate_tool_declaration(available, turned_off)] if available else []
         if self.coordinator and self.coordinator.get_execution_mode(Intent.SEND_TO_CHAT) is not None:
             tools.append(_send_to_chat_tool_declaration())
-        if mode is VoiceMode.TUTOR:
-            tools.append(lesson_note_tool_declaration())
         return tools
 
     def _native_search_active(self) -> bool:
