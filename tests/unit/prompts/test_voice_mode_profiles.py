@@ -1,5 +1,6 @@
 """The interpreter and tutor profiles are lelik_xai with exactly two token swaps, minus the plain call's MCP tokens and
-the provenance rule. The lesson profile is the tutor profile with the lesson role in the persona slot."""
+the provenance rule. The lesson profile is the tutor profile with the lesson role in the persona slot and the lesson's
+copy of the call manners in the manners slot."""
 import re
 
 import pytest
@@ -36,10 +37,12 @@ def test_every_swapped_in_token_has_a_file(token):
     assert (pv.SNAPSHOT / "tokens" / "user" / f"{token}.groovy").exists()
 
 
-def test_the_lesson_profile_is_the_tutor_profile_with_the_lesson_role_in_the_persona_slot():
+def test_the_lesson_profile_is_the_tutor_profile_with_the_lesson_role_and_manners_swapped_in():
     tutor, lesson = pv.load_profile("lelik_xai_tutor"), pv.load_profile("lelik_xai_lesson")
-    expected = {k: v for k, v in tutor["tokens"].items() if k != "VOICE_PERSONA_TUTOR_ES"}
-    expected["VOICE_PERSONA_LESSON_ES"] = tutor["tokens"]["VOICE_PERSONA_TUTOR_ES"]
+    swaps = {"VOICE_PERSONA_TUTOR_ES": "VOICE_PERSONA_LESSON_ES", "VOICE_CALL_MANNERS": "VOICE_CALL_MANNERS_LESSON"}
+    expected = {k: v for k, v in tutor["tokens"].items() if k not in swaps}
+    for tutor_token, lesson_token in swaps.items():
+        expected[lesson_token] = tutor["tokens"][tutor_token]
 
     assert lesson["tokens"] == expected
     assert lesson["agent_id"] == "lelik_xai_lesson" and lesson["blueprint_id"] == tutor["blueprint_id"]
