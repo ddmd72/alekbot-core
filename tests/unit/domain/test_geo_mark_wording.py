@@ -90,3 +90,35 @@ class TestCallNote:
         assert note.endswith("They shared it for what they ask with it. Do not read the coordinates aloud.]")
         if address is None:
             assert "nearest street address: not available (the lookup returned no address)." in note
+
+
+AUTO = GeoSource.CALL_START
+
+
+class TestAutomaticCallStartNote:
+    """The position a call starts with by the caller's own setting (NATIVE_CALL_APP_RFC §5.6): background for the
+    call, sent without a press, and never a mark."""
+
+    @pytest.mark.parametrize("accuracy, address", [(None, None), (5.0, ADDRESS), (250.0, None)])
+    def test_the_note_says_it_was_sent_by_the_setting_and_is_background(self, accuracy, address):
+        note = render_call_note(_mark(accuracy, AUTO, address))
+        assert note.startswith("[Background for this call, not something the caller said: the caller's device sent "
+                               "its position automatically when this call started, because the caller turned this "
+                               "on in their own settings;")
+        assert note.endswith("Do not read the coordinates aloud.]")
+        assert "on purpose" not in note and "just shared" not in note and "for what they ask" not in note
+        assert "picked on the map" not in note and "the user" not in note
+        assert note.index("It is here so") < note.index("not a topic to bring up by yourself")
+
+    def test_the_position_and_address_follow_the_explanation(self):
+        note = render_call_note(_mark(5.0, AUTO))
+        assert ("Position: 41.10000, -8.60000, accurate to about 5 m; nearest street address: Main Street, "
+                "Springfield (looked up from the position, not stated by the caller).") in note
+
+    def test_an_automatic_position_is_never_a_mark_text(self):
+        with pytest.raises(ValueError):
+            render_mark_text(_mark(5.0, AUTO), "UTC")
+
+    def test_the_on_purpose_notes_are_unchanged(self):
+        assert render_call_note(_mark(5.0, GeoSource.LELIK_BUTTON)).startswith(
+            "[The caller has just shared their position at that moment, on purpose, from the voice call page: ")
