@@ -64,3 +64,13 @@ async def test_a_failed_or_refused_delivery_alerts_and_the_call_still_ends_ok():
     tutor_summary.side_effect = RuntimeError("model down")
     assert (await _submit(app)).status_code == 200
     assert alerts.post.await_count == 2
+
+
+@pytest.mark.asyncio
+async def test_a_failing_alert_after_a_failed_delivery_still_ends_the_call_ok():
+    app, _, tutor_summary, alerts = _app({"call_kind": "web", "mode": "tutor", "tutor_project": "vokabeln"})
+    tutor_summary.side_effect = RuntimeError("model down")
+    alerts.post.side_effect = RuntimeError("alert channel down")
+
+    assert (await _submit(app)).status_code == 200
+    assert alerts.post.await_count == 1
