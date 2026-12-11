@@ -1,0 +1,279 @@
+# RFC: The native call app — Lelik, the interpreter and the tutor on iOS
+
+**Status:** ACCEPTED (owner, 2026-12-11); not built
+**Owner decisions:** 2026-12-11 (§2), final. Slices, file anchors and the build order go to a private delivery plan
+written after this RFC is accepted; this RFC is the binding design.
+
+## 1. Problem
+
+On iOS a caller reaches Lelik through the web call page (`/cabinet/call` and its mode pages), opened in Safari or
+installed as a Home Screen web app. Three things make a relaxed conversation impossible, and none of them is fixable in
+a web page:
+
+1. **The call dies when the screen goes off.** The page does not stop the microphone (`call.html` keeps the call on
+   `pagehide`, VOICE_CALL_CONTROL_CHANNEL_RFC §7.2); iOS stops audio capture for any web page that is not in the
+   foreground. VOICE_WEB_TRANSPORT_RFC §3 accepted this limit and named a native app (CallKit) as the way out. The
+   caller must keep the screen on for the whole call.
+2. **Three steps of sign-in at every call.** A call start needs a passkey assertion under 5 minutes old
+   (CABINET_DEVICE_SESSIONS_RFC §7.3, §13 decision 1). The passkey sheet asks which key, then to continue, then for
+   Face ID. A native app would ask for Face ID once.
+3. **A microphone prompt at every launch.** iOS does not keep a Home Screen web app's microphone permission between
+   launches and offers no "always allow" (WebKit bug 280394, open). A native app asks once, at install.
+
+## 2. Owner decisions (2026-12-11)
+
+- **A native iOS app, written in Swift.** Android, if ever, is a separate app on the same server contract.
+  Kotlin Multiplatform and Flutter were considered and rejected (§4.1).
+- **v1 is voice calls only, in three modes:** plain Lelik, the interpreter, the tutor. Chat stays in Slack and
+  Telegram. The web call pages stay (other users, desktop browsers, the fallback); their one change is
+  the location setting of §5.6.
+- **The call screen in v1 carries:** call and hang up, live text, Ask Lelik and Show / Flip (interpreter), "To
+  project" (tutor), Share my location, and the Save menu (copy text, file to chat, file to drive). Microphone and
+  speaker pickers are replaced by the system audio-route button.
+- **The paid Apple Developer Program** (yearly fee) for TestFlight distribution.
+- **Location at call start** (owner, 2026-12-11): a Cabinet setting sends the caller's current position to Lelik at
+  the start of every call (§5.6).
+- The design of §4–§11 was approved by the owner as written (2026-12-11).
+
+## 3. Goals, non-goals, anti-goals
+
+Goals:
+1. A call keeps going with the screen off and the phone in a pocket; the lock screen shows it as a call.
+2. Opening the app and calling takes one Face ID glance; a Google sign-in only on first install, or after the
+   phone's Face ID set changed.
+3. The microphone and location permissions are asked once.
+4. Every server-side call path stays untouched: the same SFU transport, relay, providers, modes, control channel and
+   save endpoints the web page uses (VOICE_WEB_TRANSPORT_RFC goal 5 built it for this app).
+
+Non-goals (v1):
+- Incoming calls (Lelik calling the owner: PushKit), text chat, Android, iPad layouts, a Mac app.
+- Network handover during a call (Wi-Fi to cellular). The web page does not survive it either; a redial within the
+  5-minute grace needs no new Face ID.
+- Siri and the Action Button ("call Lelik" hands-free): a good fit for the voice-first rule, left for v1.1 (§11).
+- App Store release. TestFlight only.
+
+Anti-goals (a failure even if it works):
+- A second sign-in system beside device sessions. The app is one more device session: listed in the Cabinet,
+  revocable, honouring the kill switch and the account lock.
+- Any weakening of the call-start proof: the Face ID key must be at least as strong as a passkey.
+- Infrastructure details (service URLs, bundle and team ids) in the public repo.
+
+## 4. Approaches considered
+
+### 4.1 Platform
+
+| Option | For | Against |
+|---|---|---|
+| **Swift / SwiftUI, iOS only (chosen)** | The hard part (CallKit, the audio session under WebRTC, the Secure Enclave key, background audio) is written directly on Apple's APIs, where every sample and every bug report lives | Android, if it comes, rewrites the screens and the server client (about a third of the work); the server contract and design carry over |
+| Kotlin Multiplatform (+ Compose Multiplatform, stable on iOS since 1.8.0, May 2025) | Screens and server client shared with a later Android app | Two build systems and a Kotlin↔iOS bridge from day one, for an Android app with no user yet; no existing WebRTC + CallKit binding, so the hard part is still native on each side |
+| Flutter | One code base, ready plugins for WebRTC, calls, biometrics | The plugins cover exactly the hard part, in third-party code; a background-audio defect there is ours to fix in someone else's plugin |
+
+The platform-specific part is the same in every option; the shareable part is small. One platform today makes Swift
+the cheapest to build and to debug.
+
+### 4.2 Audio transport
+
+| Option | Verdict |
+|---|---|
+| **Native WebRTC to the same Cloudflare SFU (chosen)** | The server path is the web call's, unchanged. Google's libwebrtc for iOS gives Opus, jitter buffering and echo cancellation |
+| A WebSocket of PCM straight to the relay | Needs a new relay transport, and TCP on a mobile link stalls on loss; rejected |
+| A WKWebView shell around `call.html` with native CallKit | WebRTC inside a web view is muted in the background like Safari; rejected |
+
+### 4.3 The Face ID proof
+
+| Option | Verdict |
+|---|---|
+| **An app key in the Secure Enclave, usable only with the current Face ID set (chosen)** | One Face ID prompt and nothing else. Stronger than a passkey: the passcode cannot unlock it. CABINET_DEVICE_SESSIONS_RFC §12 designed it as the "native approver", and `SignerVerifierPort` was shaped to take it |
+| The existing passkeys through AuthenticationServices | No new server crypto, but the system passkey sheet the owner wants gone comes back, and it needs an associated-domains file on the sign-in host |
+
+## 5. Design
+
+### 5.1 What stays as it is
+
+The whole call path: `POST /api/voice/web-call` (with `mode`), `/connect`, `/renegotiate`, `/hangup`, `/status`,
+`/client-report`; the control socket `/ctl` (hello token, `listening`, Ask arm/disarm, `geo`, live-text frames);
+`POST /api/voice/call-text/file` (the Save menu and "To project"); `GET /api/voice/ui-language`. The app is a second
+client of these endpoints and changes none of them. The refresh, logout and `/auth/me` routes also stay: the app keeps
+the session cookies in its own cookie jar (§5.4).
+
+### 5.2 Sign-in from the app (Google, once)
+
+Google refuses OAuth inside embedded web views, so the app signs in through `ASWebAuthenticationSession`, a system
+browser sheet whose cookies the app cannot read. The session is handed over with a one-time code and PKCE:
+
+1. The app makes a random `verifier`, opens the sheet at `GET /auth/native/start?challenge=<S256(verifier)>`.
+2. `/auth/native/start` keeps the challenge in a short-lived HttpOnly cookie and runs the existing Google redirect.
+3. `/auth/callback` runs every existing check (CSRF state, whitelist, account lock). When the native cookie is
+   present it starts **no** session and sets no session cookies in that browser. It stores
+   `{user_id, account_id, challenge}` in the `EphemeralStore` under a random code (60 s) and redirects to the app's
+   callback URL with `?code=`.
+4. The app posts `{code, verifier}` to `POST /auth/native/exchange` (anonymous by design). The server takes the
+   record once (`get_and_delete`), checks `S256(verifier)`, runs `resume_session` (active user, whitelisted email,
+   existing account), starts a device session with `client = app` (§5.3) and the app's label, and answers with the
+   access token, its expiry and the refresh secret in the body.
+
+The Google redirect URI does not change. No secret ever rests in the ephemeral store: the session is made at the
+exchange. The native branch ignores a pending invite code (it stays in its cookie untouched): joining a team is a web
+action on the `/join` page. A whitelisted user signing in for the first time ever is registered by the callback as
+today. The new-sign-in chat notice fires as for any Google sign-in. `/auth/native/exchange` is a new entry point:
+it joins `test_locked_user_entry_points.py`, the offline URL map and the anonymous `PUBLIC` list.
+
+### 5.3 The app key (Face ID)
+
+**Records.** `PasskeyKind` gains `APP_KEY`; `SessionAuthKind` gains `APP_KEY`. `DeviceSession` gains
+`client: SessionClient` (`web` | `app`), set at start: `app` by the native exchange and the app-key sign-in, `web`
+everywhere else (existing records read as `web`).
+
+**Which proof a call start needs.** `call_start_allowed` reads the session's client: a `web` session needs a fresh
+assertion when the user has a live WebAuthn passkey (today's rule: today every live key is WebAuthn); an `app` session
+always needs a fresh app-key assertion. So a user whose only key is the app key still calls from the web as before, and
+the app never starts a call without Face ID. The grace stays `CALL_PASSKEY_GRACE` (5 minutes).
+
+**Each kind stays on its own routes.** The WebAuthn step-up refuses an `app` session and the app-key step-up refuses a
+`web` session, so a session's `passkey_at` is always set by the kind its client uses, and no new stored field is
+needed. Each sign-in route accepts only records of its own kind. Changes to the user's keys (`_require_fresh`) keep
+today's rule over keys of every kind: a fresh assertion of any kind or a Google sign-in under 5 minutes old (the same
+root of trust that lets a new device enrol, CABINET_DEVICE_SESSIONS_RFC §7.3).
+
+**The key.** A P-256 key generated in the Secure Enclave with access control `biometryCurrentSet`: only the current
+Face ID set unlocks it, not the passcode; re-enrolling Face ID destroys it. The private key never leaves the chip.
+
+**The verifier.** A second `SignerVerifierPort` implementation (`adapters/`, ECDSA P-256 over SHA-256 via
+`cryptography`, already a dependency). `PasskeyService` picks the verifier by the record's kind. What is signed is
+built by one pure domain function: a fixed protocol tag, the ceremony purpose (`register`, `sign_in`, `step_up`), the
+challenge and, for `step_up`, the session id. So a signature for one ceremony never passes another, and a step-up
+signature never proves another session. Challenges are single-use (`_take`); the Secure Enclave keeps no counter, so
+the record's counter stays 0 (`sign_count_advances` already accepts 0/0).
+
+**Ceremonies** (routes beside the passkey ones in `device_auth_app.py`, same nonce-cookie pattern, refusals 400 behind
+the gate):
+- **Register**, right after the Google sign-in of §5.2: the session's Google proof is under 5 minutes old, which
+  `change_proof_fresh` already accepts. The app posts the public key and a `register` signature over the challenge
+  (proof of possession). A new key from the same app install revokes that install's older app keys (the install id is a
+  random value the app keeps in the Keychain).
+- **Step-up** before a call: the app signs `step_up` over the challenge and its session id; the server records the
+  assertion on the session (`record_passkey_assertion`), and the unchanged call-start check passes.
+- **Sign-in** when the app's session has ended (idle 14 days, absolute 30 days, revoked): the app signs `sign_in`
+  with its key id; the server checks the key is live, runs `resume_session`, starts a new `app` session, and answers
+  with the tokens in the body as the exchange does. Google is needed again only when the key is gone (Face ID set
+  changed, key removed in the Cabinet, app reinstalled).
+
+The key is listed in the Cabinet with the passkeys ("iPhone app key") and removed the same way.
+
+### 5.4 The session inside the app
+
+The refresh secret lives in the Keychain (this device only, available after first unlock, so a call can refresh with
+the screen locked). After the exchange or the app-key sign-in the app writes the access token and the refresh secret
+into its URLSession cookie storage as the two `__Host-` cookies of the Cabinet host. From then on the app behaves like
+the browser: every API call carries the cookies, `/auth/refresh` rotates them through `Set-Cookie`, and the app copies
+the new refresh secret back to the Keychain. A refused refresh means the session is over: the app runs the app-key
+sign-in (§5.3), and only if that fails, the Google sign-in.
+
+### 5.5 The app
+
+**Home screen.** Three large buttons, one per mode, in the modes' existing colours (interpreter green, tutor orange),
+each starting a call in that mode. On opening, if the session lacks a fresh proof, the app runs the Face ID step-up at
+once, so the call button answers immediately; a call started more than 5 minutes later asks for Face ID again.
+
+**Calling.** The call is a CallKit outgoing call: the green status pill, the lock-screen controls, mute and hang-up from
+there. The app declares the `audio` and `voip` background modes. libwebrtc runs with manual audio: CallKit activates
+the audio session (`provider(_:didActivate:)`), the app then enables WebRTC audio. The call flow is the web page's
+(VOICE_WEB_TRANSPORT_RFC §5.2): offer, start, connected, connect, renegotiate, status polling, hangup. The idle timer
+stays enabled, so the screen goes off as usual and the call goes on.
+
+**Call screen**, by mode:
+- all modes: the timer, hang up, live text (the VOICE_CALL_LIVE_TEXT_RFC frames from `/ctl`), the system route picker
+  (`AVRoutePickerView`), Share my location (CoreLocation when-in-use, sent as the `geo` frame);
+- interpreter: Ask Lelik (arm/disarm over `/ctl`), Show and Flip (large text for the other person; keeps the screen on
+  while open);
+- tutor: To project;
+- after the call (all modes): the Save menu (copy text, file to chat, file to drive; To project for the tutor).
+
+**Languages.** The app's UI languages are the call page's four (uk, en, fr, es), chosen by the same
+`/api/voice/ui-language` answer.
+
+**Permissions.** Microphone (`NSMicrophoneUsageDescription`) and location when in use, each asked once.
+
+### 5.6 Location at call start
+
+Today a position reaches Lelik only when the caller presses Share my location: the client sends a `geo` frame over
+`/ctl`, the relay geocodes it and inserts `render_call_note(mark)` as a system note in the provider conversation. The
+note is in-call only: never in the transcript, the post-call chat note or memory (GEO_MARKS_RFC §4.7), so sending it
+on every call adds nothing to the owner's memory.
+
+- **The setting.** A per-user boolean "Send my location to Lelik when a call starts", off by default, in the Cabinet's
+  own Settings (every user sets it for themself). It applies from the next call.
+- **Which calls.** Plain Lelik calls only. The interpreter has no memory and no tools and only translates (owner
+  ruling, 2026-11-11): a position is noise there. The tutor's call is the frozen Learning baseline (no note may be
+  added around its instructions during the PoC); extending the setting to the tutor is the owner's decision after the
+  PoC.
+- **How the client learns it.** The call start answer (`POST /api/voice/web-call`) carries `send_location_at_start`
+  when the setting is on and the mode is plain Lelik; the server decides, the clients only obey. Both clients obey it:
+  the app (§5.5) and the web call page (a Cabinet setting that worked on one client only would surprise), each sending
+  one `geo` frame as soon as the control socket says `welcome`. A refused or failed position sends nothing and shows
+  the usual geo state; the call goes on.
+- **The note.** A new `GeoSource` value for the automatic share, with its own `source_phrase`, so Lelik reads it
+  truthfully: the position was sent automatically at the start of the call by the caller's own setting; it is
+  background for the conversation, to use when what the caller says makes it relevant, not a topic they raised. The
+  wording follows the repository's prompt rule (explain what it is for, then the rule) and ships by deploy
+  (`domain/geo_mark.py`).
+
+### 5.7 Repository, configuration, distribution
+
+The app lives in its own private repository: the bundle id, team id and service URL identify infrastructure. The
+service URL and the callback scheme come from a git-ignored configuration file. The server side of §5.2–§5.3 is built
+in this repository with its usual rules (hexagonal placement, tests, the living-docs contract). The app is distributed
+by TestFlight to its testers; any whitelisted user could sign in, nothing in the server is owner-specific.
+
+## 6. Security
+
+| Threat | Today (web) | With the app |
+|---|---|---|
+| An unlocked phone in another person's hands | Passkey sheet: Face ID or the passcode | App key: Face ID only (passcode refused) |
+| A stolen refresh secret | Cookie in the Home Screen app's jar | Keychain, this device only; rotation detects reuse (§7.1) |
+| A hijacked callback URL (another app claims the scheme) | n/a | The code is useless without the PKCE verifier, which never left the app |
+| `$devices off` / account lock | Revokes every session and every passkey (`revoke_all`, one transaction) | The same: the app key is a record of the passkey collection, so the kill switch revokes it too; the app then needs Google again |
+
+## 7. Failure modes
+
+| Failure | Effect | Handling |
+|---|---|---|
+| Face ID re-enrolled | The key is destroyed | App-key sign-in fails, the app runs Google and registers a new key; the old record is revoked by the install id |
+| The access token expires during a long call with the screen locked | Status polling, `/hangup` and Save need the session | The app refreshes in the background (the Keychain item is available after first unlock); a refused refresh ends nothing in the call itself, and the app signs in again before the next request |
+| A real phone call arrives during a Lelik call | CallKit asks which to keep | v1: answering it ends the Lelik call (the relay's silence logic would end it anyway) |
+| Network handover mid-call | The call drops | Redial; the 5-minute grace skips Face ID |
+| The ephemeral store loses the handoff record | The exchange fails | The app restarts the Google sheet |
+
+## 8. Test plan
+
+Server (this repository): the domain signing-input function (purposes and session binding never collide); the app-key
+verifier (valid signature, wrong purpose, wrong session, other key, malformed input); `call_start_allowed` per client
+and key kind (a web-only user unchanged); the handoff (start cookie, callback branch sets no cookies, single use,
+wrong verifier, expired code, locked and de-listed users); app-key register / step-up / sign-in routes; the entry
+point in the locked-user test; URL map pins; the location setting (start answer carries the flag only for plain Lelik
+with the setting on; the new source's note wording) and the web page sending one `geo` on `welcome`. App (its repository): unit tests for the call state machine, the `/ctl`
+frame handling and the session store; the live checklist below.
+
+## 9. Rollout
+
+1. Server slices land and deploy (dark: nothing calls them).
+2. Xcode and a Developer Program membership are set up; the first TestFlight build.
+3. Live checklist on a test iPhone: first sign-in and key enrolment; a call in each mode; screen off and phone in a
+   pocket for two minutes; lock-screen hang-up; Ask and Show in the interpreter; To project in the tutor; geo; the Save
+   menu; a redial within 5 minutes without Face ID; app-key sign-in after the app's device row is logged out in the
+   Cabinet; Google again after `$devices off`; the key listed and removable in the Cabinet; with the location setting
+   on, Lelik knows where the caller is without being told, in the app and on the web page, and an interpreter or tutor
+   call gets no position.
+
+Rollback: remove the TestFlight build; the server routes are inert without the app. The location setting is off by
+default.
+
+## 10. Left to the builder
+
+The SwiftUI structure, the libwebrtc package source, the callback scheme name, the app's label text, and the exact
+route names of §5.2–§5.3 (beside the existing ones, following their patterns).
+
+## 11. Later
+
+Siri and the Action Button starting a call (App Intents); incoming calls from Lelik (PushKit, VoIP push); text chat;
+Android on the same contract.
