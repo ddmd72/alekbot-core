@@ -1476,7 +1476,8 @@
             ? ` <span class="c-chip c-chip-ok">${escapeHtml(t("devices.current"))}</span>`
             : "";
           const kind = d.auth_kind === "google" ? t("devices.kind_google")
-            : d.auth_kind === "passkey" ? t("devices.kind_passkey") : d.auth_kind;
+            : d.auth_kind === "passkey" ? t("devices.kind_passkey")
+            : d.auth_kind === "app_key" ? t("devices.kind_app_key") : d.auth_kind;
           return `<div class="c-mini">
             <div class="c-mini-main">
               <div class="c-mini-t">${escapeHtml(d.label)}${current}</div>
@@ -1559,7 +1560,7 @@
           return `<div class="c-mini">
             <div class="c-mini-main">
               <div class="c-mini-t">${escapeHtml(p.label)}</div>
-              <div class="c-mini-s">${escapeHtml(p.platform_hint)}${synced}</div>
+              <div class="c-mini-s">${escapeHtml(p.kind === "app_key" ? t("passkeys.app_key") : p.platform_hint)}${synced}</div>
               <div class="c-mini-s">${escapeHtml(t("devices.created"))}: ${escapeHtml(when(p.created_at))} · ${used}</div>
             </div>
             <button type="button" class="c-lnk c-lnk-danger" data-id="${escapeHtml(p.id)}" onclick="removePasskey(this.dataset.id)">${escapeHtml(t("passkeys.remove"))}</button>

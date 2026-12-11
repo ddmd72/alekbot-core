@@ -345,6 +345,11 @@ PUBLIC: Dict[Tuple[str, str, str], str] = {
     ("create_device_auth_blueprint", "POST", "/auth/passkey/verify"):
         "passkey sign-in finishes before any session: a single-use challenge, a verified assertion and resume_session "
         "decide (test_device_auth_passkey_routes)",
+    ("create_device_auth_blueprint", "POST", "/auth/app-key/options"):
+        "app-key sign-in starts before any session: a random challenge under a fresh nonce, nothing of a user read",
+    ("create_device_auth_blueprint", "POST", "/auth/app-key/verify"):
+        "app-key sign-in finishes before any session: a single-use challenge, a verified signature of a live app key "
+        "and resume_session decide (test_device_auth_app_keys)",
     # reviewer edit, tidy main.py: the two public routes that moved out of main() with /worker
     ("create_main_service_blueprint", "GET", "/health"): "health check, no data",
     ("create_main_service_blueprint", "GET", "/favicon.ico"): "the static logo browsers and link-preview bots request",

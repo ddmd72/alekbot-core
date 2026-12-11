@@ -5,6 +5,7 @@
 # Line: <module.Class> <count>  # <reason> <evidence>. A count above 1 names where each instance is built; a duplicate construction is the #148 class.
 # R8: a line with count 1 is a registration and is the implementer's to add; counts above 1 are the reviewer's decision.
 
+src.adapters.app_key_signer_verifier.AppKeySignerVerifier 1  # by-design the one app-key verifier, held by PasskeyService (identity_setup.py, NATIVE_CALL_APP_RFC 5.3)
 src.adapters.bigquery_prompt_content_adapter.BigQueryPromptContentAdapter 1  # by-design single instance
 src.adapters.claude_adapter.ClaudeAdapter 1  # by-design single instance
 src.adapters.claude_deep_research_adapter.ClaudeDeepResearchAdapter 1  # by-design single instance

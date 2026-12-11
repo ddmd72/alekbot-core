@@ -109,6 +109,10 @@ POST /api/external-workers/<worker_id>/keys
 POST /api/gmail/index
 POST /api/gmail/jobs/<job_id>/cancel
 POST /api/tasks/microsoft/reindex
+POST /api/user/app-key/register/options
+POST /api/user/app-key/register/verify
+POST /api/user/app-key/step-up/options
+POST /api/user/app-key/step-up/verify
 POST /api/user/devices/<sid>/logout
 POST /api/user/devices/logout-all
 POST /api/user/devices/logout-others
@@ -148,6 +152,8 @@ POST /api/voice/web-call/<call_id>/client-report
 POST /api/voice/web-call/<call_id>/connect
 POST /api/voice/web-call/<call_id>/hangup
 POST /api/voice/web-call/<call_id>/renegotiate
+POST /auth/app-key/options
+POST /auth/app-key/verify
 POST /auth/link-oauth
 POST /auth/logout
 POST /auth/native/exchange
