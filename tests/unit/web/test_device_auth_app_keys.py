@@ -375,3 +375,37 @@ async def test_without_the_passkey_service_every_app_key_route_is_501():
     for path in NEW_ROUTES:
         resp = await world.post(path, {"credential": {"key_id": "x"}}, headers=headers)
         assert resp.status_code == 501, path
+
+
+@pytest.mark.parametrize("dropped", ["signature", "mldsa_signature"])
+async def test_every_app_key_route_needs_both_signatures_of_the_hybrid_key(w, dropped):
+    """App key v2: the P-256 and the ML-DSA-65 signature are both required at registration, step-up and sign-in; one
+    alone is refused (400 behind the gate, 401 at the anonymous sign-in) and nothing is recorded."""
+    def without(credential: dict) -> dict:
+        return {k: v for k, v in credential.items() if k != dropped}
+
+    sid, headers = await w.app_session()
+    device = AppKeyDevice()
+    options = await w.post("/api/user/app-key/register/options", headers=headers)
+    message = app_key_message(AppKeyPurpose.REGISTER, _raw((await options.get_json())["options"]), None)
+    resp = await w.post("/api/user/app-key/register/verify",
+                        {"credential": without(device.register(message)), "install_id": INSTALL}, headers=headers)
+    assert resp.status_code == 400 and await resp.get_json() == {"error": "passkey_refused"}
+    assert w.kit.repo.passkeys == {}
+    assert (await w.register(device, headers)).status_code == 201
+
+    body = await w.step_up_options(headers)
+    message = app_key_message(AppKeyPurpose.STEP_UP, _raw(body["options"]), sid)
+    resp = await w.post("/api/user/app-key/step-up/verify", {"credential": without(device.sign(message))},
+                        headers=headers)
+    assert resp.status_code == 400 and await resp.get_json() == {"error": "passkey_refused"}
+    assert (await w.start_call(headers)).status_code == 403
+
+    w.browser()
+    before = set(w.kit.repo.sessions)
+    options = await w.post("/auth/app-key/options")
+    message = app_key_message(AppKeyPurpose.SIGN_IN, _raw((await options.get_json())["options"]), None)
+    resp = await w.post("/auth/app-key/verify", {"credential": without(device.sign(message))},
+                        headers={"User-Agent": APP_UA})
+    assert resp.status_code == 401 and await resp.get_json() == {"error": "passkey_refused"}
+    assert set(w.kit.repo.sessions) == before

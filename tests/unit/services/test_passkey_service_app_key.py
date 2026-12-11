@@ -7,6 +7,7 @@ Covers: registering an app key from an app session (its install id, the one noti
 install's older app keys, the client-to-kind rule (each session proves with its own kind), the step-up and sign-in
 ceremonies, a signature never crossing a ceremony, a session or a key kind, and the kill switch ending app keys."""
 import base64
+import hashlib
 from datetime import datetime, timedelta, timezone
 
 import pytest
@@ -323,3 +324,38 @@ async def test_without_the_app_key_verifier_an_app_key_ceremony_is_refused():
         await world.service.begin_registration(ALEX, APP, kind=PasskeyKind.APP_KEY)
     with pytest.raises(PasskeyRejected, match="not configured"):
         await world.service.begin_sign_in(kind=PasskeyKind.APP_KEY)
+
+
+class TestAStoredV1AppKey:
+    """App key v1 (a P-256 key alone, stored under SHA-256 of its point) was replaced by the v2 hybrid pair outright: a
+    v1 record still in the store is refused by every ceremony as not a v2 key, and is removed like any key."""
+
+    def v1_record(self, w, device: AppKeyDevice) -> Passkey:
+        point = device.p256_public_key()
+        key_id = hashlib.sha256(point).digest()
+        record = Passkey(cred_hash=credential_hash(key_id), credential_id=key_id, user_id="user-alex",
+                         account_id="acct-alex", kind=PasskeyKind.APP_KEY, public_key=point, algorithm=-7,
+                         sign_count=0, label=APP_LABEL, platform_hint=APP_LABEL, backup_eligible=False,
+                         created_at=T0, install_id=INSTALL_A)
+        w.repo.passkeys[record.cred_hash] = record
+        return record
+
+    async def test_a_v1_record_signs_in_nobody_and_proves_no_call_start(self, w):
+        device = AppKeyDevice()
+        record = self.v1_record(w, device)
+        start = await w.service.begin_sign_in(kind=PasskeyKind.APP_KEY)
+        response = device.sign(app_key_message(AppKeyPurpose.SIGN_IN, raw(start), None), key_id=record.credential_id)
+        with pytest.raises(PasskeyRejected):
+            await w.service.finish_sign_in(start.nonce, response, kind=PasskeyKind.APP_KEY)
+        start = await w.service.begin_step_up("user-alex", "sid-app", kind=PasskeyKind.APP_KEY)
+        response = device.sign(app_key_message(AppKeyPurpose.STEP_UP, raw(start), "sid-app"),
+                               key_id=record.credential_id)
+        with pytest.raises(PasskeyRejected):
+            await w.service.finish_step_up(start.nonce, response, "user-alex", "sid-app", kind=PasskeyKind.APP_KEY)
+        assert w.repo.passkeys[record.cred_hash].last_used_at is None
+        assert (await w.repo.get("sid-app")).passkey_at is None
+
+    async def test_a_v1_record_is_removed_like_any_key(self, w):
+        record = self.v1_record(w, AppKeyDevice())
+        assert await w.service.remove("user-alex", record.cred_hash, APP) is True
+        assert await w.service.live_passkeys("user-alex") == []
