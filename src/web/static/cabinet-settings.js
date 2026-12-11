@@ -246,6 +246,8 @@
         "#settings-modes-title": "settings.modes_title",
         "#settings-modes-value": "settings.modes_value",
         "#settings-more-label": "settings.more",
+        "#settings-call-location-title": "settings.call_location.title",
+        "#settings-call-location-desc": "settings.call_location.desc",
         "#settings-dr-title": "settings.dr.title",
         "#settings-dr-desc": "settings.dr.desc",
         "#data-title": "consent.data_title",
@@ -392,6 +394,7 @@
         await loadLanguage();
         await loadVoiceLanguages();
         await loadDeepResearch();
+        await loadCallLocation();
         _settingsLoaded = true;
         renderSettingsValues();
         await openSettingsEntry();
@@ -404,6 +407,34 @@
           const data = await res.json();
           document.getElementById("dr-second-pass").checked = data.second_pass || false;
         } catch { /* silent */ }
+      }
+
+      async function loadCallLocation() {
+        try {
+          const res = await authFetch(`${API}/api/user/call-location`, { credentials: "include" });
+          if (!res.ok) return;
+          const data = await res.json();
+          document.getElementById("call-location-at-start").checked = data.send_location_at_start === true;
+        } catch { /* silent */ }
+      }
+
+      // The location switch saves at once like the others; a refused save puts it back.
+      async function saveCallLocation() {
+        const input = document.getElementById("call-location-at-start");
+        const enabled = input.checked;
+        try {
+          const res = await authFetch(`${API}/api/user/call-location`, {
+            method: "PUT",
+            credentials: "include",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ send_location_at_start: enabled }),
+          });
+          if (!res.ok) throw new Error();
+          showToast(t(enabled ? "toast.call_location_on" : "toast.call_location_off"), "success");
+        } catch {
+          input.checked = !enabled;
+          showToast(t("toast.call_location_failed"), "error");
+        }
       }
 
       // A switch saves at once; a refused save puts it back.
