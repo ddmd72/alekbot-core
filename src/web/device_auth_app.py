@@ -19,8 +19,10 @@ Behind the Cabinet gate:
 
 The app key (NATIVE_CALL_APP_RFC §5.3), the second key kind, has its own routes of the same shape; a session answers only
 on the routes of its client's kind (`wrong_client`, 400, otherwise):
-- `POST /api/user/app-key/register/options` and `/register/verify` — an `app` session registers its Face ID key, the
-  body of `verify` carrying `{"credential": {"public_key", "signature"}, "install_id"}`; 201 `{"passkey", "key_id"}`.
+- `POST /api/user/app-key/register/options` and `/register/verify` — an `app` session registers its Face ID key (the v2
+  hybrid pair, `passkey_app_key.py`), the body of `verify` carrying `{"credential": {"public_key", "mldsa_public_key",
+  "signature", "mldsa_signature"}, "install_id"}` (about 7.2 KB); 201 `{"passkey", "key_id"}`. An assertion (step-up,
+  sign-in) carries `{"credential": {"key_id", "signature", "mldsa_signature"}}`.
 - `POST /api/user/app-key/step-up/options` and `/step-up/verify` — the app key a call start of an `app` session needs;
   the options also name the session, so the app never persists it.
 

@@ -11,7 +11,8 @@ returns against them. It holds no state: everything it needs is an argument.
   key; `verify_authentication` checks the assertion against that key and counter → `PasskeyAssertion`.
 
 Every response is the browser's credential as a JSON dict, and every key, id and challenge is bytes: no library type
-crosses the port, so a second implementation (the native approver of §12, ECDSA over the challenge) fits it.
+crosses the port, so a second implementation (the native approver of §12, the app key's hybrid signatures over a bound
+message) fits it.
 Every refusal of a response, a malformed one included, raises `PasskeyRejected`.
 
 For the app key (§12, NATIVE_CALL_APP_RFC §5.3) `challenge` in `verify_registration` and `verify_authentication` is the
