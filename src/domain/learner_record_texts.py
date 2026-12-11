@@ -113,16 +113,22 @@ def measure_taken(op: str, record_id: str, until: Optional[str], line: str) -> s
 
 
 _NOTE_PREFIX: Final[str] = "Tool note: "
+RECORDS_RESEND_ONLY_REFUSED: Final[str] = (
+    "The records marked written are written: never send them again. Send again only the ones marked refused, fixed as "
+    "their reasons say.")
 
 
 def records_outcome(outcomes: Sequence[Tuple[bool, str]]) -> str:
     """A `records` call answered: one line per item in the order given, each the item's own result (`written`, its
-    text), after a head line that counts them."""
+    text), after a head line that counts them; with a refused item, a closing line saying to send again only the
+    refused ones (the call is failed as a whole, and a whole batch sent again would write the written ones twice)."""
     refused = sum(1 for written, _ in outcomes if not written)
     head = (f"Tool note: {len(outcomes)} records, answered in the order given: {len(outcomes) - refused} written, "
             f"{refused} refused.")
     lines = [f"{n}. {'written' if written else 'refused'}: {text.removeprefix(_NOTE_PREFIX)}"
              for n, (written, text) in enumerate(outcomes, 1)]
+    if refused:
+        lines.append(RECORDS_RESEND_ONLY_REFUSED)
     return "\n".join([head, *lines])
 
 

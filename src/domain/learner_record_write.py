@@ -73,6 +73,7 @@ RESULT_PARAM = "result"
 UNTIL_PARAM = "until"
 WORD_FIELD, ENTRY_FIELD, MEASURE_FIELD, USE_FIELD = "word", "entry", "measure", "use"
 _RESERVED = frozenset({KIND_PARAM, OP_PARAM, ID_PARAM})
+_MEASURE_JOIN = "; "   # between the dated entries of a word's measure field
 
 
 class _Refused(Exception):
@@ -200,7 +201,8 @@ def _held_measure(records: Sequence[Any], record_id: str) -> str:
 
 def _with_measure(fields: Mapping[str, str], held: str, today: date, label: str) -> Dict[str, str]:
     """`fields` with the model's `measure` kept as a dated entry after the entries already on the line (code dates and
-    joins them: the model gives the measure and its signal, never the history)."""
+    joins them: the model gives the measure and its signal, never the history). An entry the line already holds, same
+    day and same words, is not added again: a record sent twice (a batch re-sent after a refused item) changes nothing."""
     out = dict(fields)
     given = out.get(MEASURE_FIELD)
     if not given:
@@ -208,7 +210,10 @@ def _with_measure(fields: Mapping[str, str], held: str, today: date, label: str)
     if len(given) > texts.MAX_MEASURE_CHARS:
         raise _Refused(texts.REASON_MEASURE_TOO_LONG)
     entry = f"{today.isoformat()} {label + ': ' if label else ''}{given}"
-    out[MEASURE_FIELD] = f"{held}; {entry}" if held else entry
+    if f"{_MEASURE_JOIN}{held}{_MEASURE_JOIN}".find(f"{_MEASURE_JOIN}{entry}{_MEASURE_JOIN}") >= 0:
+        out[MEASURE_FIELD] = held
+        return out
+    out[MEASURE_FIELD] = f"{held}{_MEASURE_JOIN}{entry}" if held else entry
     return out
 
 

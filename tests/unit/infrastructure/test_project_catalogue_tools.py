@@ -259,6 +259,17 @@ async def test_a_refused_record_never_stops_the_others_and_fails_the_call(learne
     assert "W2 · der Tisch" in _learner_text(learner_world, "words.md")
 
 
+async def test_a_batch_with_a_refused_record_says_to_send_again_only_the_refused_ones(learner_world):
+    from src.domain.learner_record_texts import RECORDS_RESEND_ONLY_REFUSED
+    handler = _learner_handler(learner_world, WorkspaceSession())
+    mixed = await handler(_learner_call(records=[{"kind": "word", "op": "add", "word": "das Haus"},
+                                                 {"kind": "word", "op": "add", "word": "das Haus"}]))
+    clean = await handler(_learner_call(records=[{"kind": "word", "op": "add", "word": "die Tür"}]))
+    assert mixed.result_str.splitlines()[-1] == RECORDS_RESEND_ONLY_REFUSED
+    assert "send again only the ones marked refused" in RECORDS_RESEND_ONLY_REFUSED.lower()
+    assert RECORDS_RESEND_ONLY_REFUSED not in clean.result_str
+
+
 async def test_due_today_and_bind_tutor_are_refused_inside_records_and_the_rest_is_written(learner_world):
     from src.domain.learner_record_texts import REASON_NOT_IN_RECORDS
     bound = []
