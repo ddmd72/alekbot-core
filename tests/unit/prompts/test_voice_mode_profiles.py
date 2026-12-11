@@ -56,6 +56,6 @@ def test_the_lesson_role_reads_the_blocks_fields_and_says_to_use_each_words_mean
     # The role and the block are one contract with the call's model: every field the role reads, the block carries.
     for name in ("must_say_today", "mode", "meaning"):
         assert name in role and f"{name}: " in block
-    assert "taken from the meaning the block gives with the phrase" in role
+    assert "give its meaning in one sentence of their own language (the block gives each phrase's meaning with it)" in role
     assert doc["token_id"] == "VOICE_PERSONA_LESSON_ES" and role.startswith("## Role & Persona\n")
     assert not re.search("[Ѐ-ӿ]", role)          # model text in English; Cyrillic only ever as data
