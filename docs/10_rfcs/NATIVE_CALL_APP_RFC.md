@@ -1,6 +1,6 @@
 # RFC: The native call app — Lelik, the interpreter and the tutor on iOS
 
-**Status:** ACCEPTED (owner, 2026-12-11); not built
+**Status:** ACCEPTED (owner, 2026-12-11); the server side is implemented, the iOS app is not built
 **Owner decisions:** 2026-12-11 (§2), final. Slices, file anchors and the build order go to a private delivery plan
 written after this RFC is accepted; this RFC is the binding design.
 
