@@ -17,7 +17,7 @@ class RecordingAgent:
     def __init__(self, error=None):
         self.modes, self.error = [], error
 
-    async def session_config(self, user_id, account_id, mode=VoiceMode.LELIK):
+    async def session_config(self, user_id, account_id, mode=VoiceMode.LELIK, *, lesson=False):
         self.modes.append(mode)
         if self.error:
             raise self.error
