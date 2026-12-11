@@ -2,6 +2,8 @@
 signs to, bound to its ceremony and, for a step-up, to its session, so a signature for one never passes another; the id
 of the key pair and the stored form of the pair; and the install id's form. The pinned vectors are the ones the app's
 repository copies."""
+import base64
+
 import pytest
 
 from src.domain.passkey_app_key import (APP_PUBLIC_KEY_BYTES, AppKeyPurpose, app_key_id, app_key_message,
@@ -29,6 +31,9 @@ def test_the_key_id_is_the_pinned_hash_of_the_tag_and_both_keys():   # the vecto
     key_id = app_key_id(P256, MLDSA)
     assert key_id.hex() == "05f7c39a7c9dac29cdff10d035c3ebc6a9b09f45d6e74e2a0b72c7890405ea6c"
     assert app_key_id(P256, MLDSA[:-1] + b"\x00") != key_id and app_key_id(b"\x04" + bytes(64), MLDSA) != key_id
+    # the vector the app's repository pins, in its wire form
+    assert base64.urlsafe_b64encode(app_key_id(b"\x04" + b"\x01" * 64, b"\x02" * 1952)).rstrip(b"=") == (
+        b"KR4Z7eXz5vj0jZVw2XcPOJPkizCcLIi3nXVRuGWRTow")
 
 
 def test_the_stored_pair_is_the_p256_point_then_the_mldsa_key():
