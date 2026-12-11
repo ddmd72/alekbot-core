@@ -29,6 +29,8 @@ from src.adapters.firestore_session_store import FirestoreSessionStore
 from src.composition.project_history_reader import ProjectHistoryReader
 from src.domain.agent import AgentStatus
 from src.domain.channel_binding import BINDING_KIND_PROJECT, ChannelBinding
+from src.domain.learning_clock_texts import ALERT_FRAME, EVENT_HEADER, round_line
+from src.domain.learning_signal import LEARNING_CLOCK_ORIGIN
 from src.domain.llm import PROMPT_CACHE_BOUNDARY, LLMRequest
 from src.domain.notification_kind import NotificationKind
 from src.domain.project import (
@@ -306,7 +308,7 @@ class _Bound:
 
 _ROOM = {"channel_id_override": ROOM, "platform_override": "slack"}
 # Each background run kind as its producer calls notify (execute_reminder_task, external_task_delivery_task,
-# project_draft_event_task, daily_email_review_task): the same keywords, invented values.
+# project_draft_event_task, daily_email_review_task, learning_clock_service): the same keywords, invented values.
 _NOTIFY: Dict[str, Dict[str, Any]] = {
     "project_reminder": dict(
         system_alert="The reminder «check the shed roof» is due now.", kind=NotificationKind.REMINDER,
@@ -326,4 +328,7 @@ _NOTIFY: Dict[str, Dict[str, Any]] = {
     "daily_email_review": dict(
         system_alert="Daily email review: one new email.", kind=NotificationKind.DAILY_DIGEST,
         email_for_triage=EMAIL, origin_detail="daily_email_review", suppress_transient_retry=True, **_ROOM),
+    "learning_clock": dict(
+        system_alert=ALERT_FRAME, kind=NotificationKind.REMINDER, suppress_transient_retry=True,
+        origin_detail=LEARNING_CLOCK_ORIGIN, project_slug=SLUG, turn_event=TurnEvent(EVENT_HEADER, (round_line(3),))),
 }

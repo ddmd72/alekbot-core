@@ -1390,8 +1390,9 @@ duplicate the word clock. Everything else in this document applies to it unchang
 
 - **One prefix per generation, whatever runs the request** (RFC §5.3,
   `decisions/project_prefix_frozen_per_generation.md`). Every Smart run on a project session (an owner turn, a late
-  answer, a project reminder, an external-task delivery, a draft event, a daily email review in a workroom) sends the
-  generation's stored prefix (§ 3); the fold and the keep-alive re-send the owner turn's frame, which is that prefix;
+  answer, a project reminder, an external-task delivery, a draft event, a daily email review in a workroom, a
+  learning clock round) sends the generation's stored prefix (§ 3); the fold and the keep-alive re-send the owner
+  turn's frame, which is that prefix;
   every stored turn is re-sent as its run sent it (`text_parts`, `sent_text`, `message_at`, in `history_order`, § 2).
   Equal across processes and instants: nothing in the prefix is drawn at random (the block's nonce is derived, § 3;
   a test bans `secrets`, `uuid4` and `random` in the prefix module) or read from the clock (the time is turn-local).

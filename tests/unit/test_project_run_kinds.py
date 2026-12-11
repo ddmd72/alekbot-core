@@ -56,6 +56,9 @@ RUN_KINDS: Dict[str, Row] = {
         "draft_event", "smart", True, "the owner's press is told to Smart in the project's place"),
     "src/services/daily_email_review_task.py::DailyEmailReviewTask.__call__::notify": Row(
         "daily_email_review", "smart", True, "runs on Smart in the primary, which may be a workroom"),
+    "src/services/learning_clock_service.py::LearningClockService._tick_project::notify": Row(
+        "learning_clock", "smart", True,
+        "the day's round and code signals run on Smart in the Learning project's workroom (`project_slug`)"),
     # -- notify itself: the project path of every run it starts ---------------------------------------------------
     "src/services/user_notification_service.py::UserNotificationService.notify::history_id": Row(
         "notify", "any", True, "a run delivered into a workroom reads the project session"),
@@ -187,6 +190,6 @@ def test_every_site_that_reaches_a_project_session_is_classified():
 def test_every_row_says_why_and_the_smart_kinds_are_the_ones_the_card_names():
     assert all(row.why.strip() and row.kind for row in RUN_KINDS.values())
     assert smart_run_kinds() == sorted(["owner_turn", "late_answer", "project_reminder", "external_task_delivery",
-                                        "draft_event", "daily_email_review"])
+                                        "draft_event", "daily_email_review", "learning_clock"])
     assert {row.kind for row in RUN_KINDS.values() if row.agent in ("project_fold", "project_keepalive")} == {
         "fold", "keep_alive"}

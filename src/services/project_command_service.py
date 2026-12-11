@@ -176,11 +176,13 @@ class ProjectCommandEvents(Protocol):
 
 @dataclass(frozen=True)
 class ProjectCommandQueues:
-    """The background work a project change queues, built in composition: the fold scheduler (the folds an unbind, a
-    close and a fresh model switch request; None: no fold is queued) and the turn after a module the command attached
-    (`events`; None: no such turn)."""
+    """What a project change sets off outside the project's own record, built in composition: the fold scheduler (the
+    folds an unbind, a close and a fresh model switch request; None: no fold is queued), the turn after a module the
+    command attached (`events`; None: no such turn) and the voice tutor's binding a close releases (`tutor_binding`;
+    None: no binding to release)."""
     folds: Optional["ProjectFoldScheduler"] = None
     events: Optional[ProjectCommandEvents] = None
+    tutor_binding: Optional["TutorBindingService"] = None
 
 
 _LISTING_INDENT = "\n   "          # a continuation line under a part of `$project subprojects`
@@ -195,10 +197,9 @@ class ProjectCommandService:
                  handoff: "ChannelSessionHandoff", notification_state: NotificationStatePort,
                  channel_info: Optional[ChatChannelInfoPort],
                  main_setting: Callable[[str], Awaitable[ProjectExecutionSetting]],
-                 new_id: Callable[[], str] = _new_id,
-                 tutor_binding: Optional["TutorBindingService"] = None) -> None:
-        """`queues`: the folds a change requests and the turn after a module the command attached (module
-        docstring); `tutor_binding`: the voice tutor's binding a close releases (None: no binding to release)."""
+                 new_id: Callable[[], str] = _new_id) -> None:
+        """`queues`: the folds a change requests, the turn after a module the command attached (module docstring) and
+        the voice tutor's binding a close releases."""
         self._store = store
         self._sessions = sessions
         self._packages = packages
@@ -212,7 +213,7 @@ class ProjectCommandService:
         self._main_setting = main_setting
         self._new_id = new_id
         self._events = queues.events
-        self._tutor_binding = tutor_binding
+        self._tutor_binding = queues.tutor_binding
         self._clock: Callable[[], datetime] = _utcnow     # when a close is recorded (tests set it)
 
     async def live_state(self, user_id: str, slug: str, subproject: Optional[str] = None) -> str:

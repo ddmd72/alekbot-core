@@ -228,6 +228,6 @@ def build_project_commands(projects: Projects, *, workspace: Optional[WorkspaceS
     return ProjectCommandService(
         store=projects.store, sessions=projects.sessions, packages=projects.packages, bindings=bindings,
         workspace=workspace, workspace_store=workspace_store,
-        queues=ProjectCommandQueues(folds=projects.fold_scheduler, events=events),
+        queues=ProjectCommandQueues(folds=projects.fold_scheduler, events=events, tutor_binding=projects.tutor_binding),
         handoff=ChannelSessionHandoff(session_store, route, batch_size, users), notification_state=notification_state,
-        channel_info=channel_info, main_setting=main_setting, tutor_binding=projects.tutor_binding)
+        channel_info=channel_info, main_setting=main_setting)
