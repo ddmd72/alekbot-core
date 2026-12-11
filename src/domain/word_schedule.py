@@ -25,9 +25,9 @@ The rule:
 `due_today` is the round code composes at the moment it is asked: the words due on or before the day and not yet
 answered that day, neither parked until a later day nor dropped, the most overdue first, at most `ROUND_CAP`; the rest
 wait for tomorrow. Each word carries the direction it is asked in (`direction_for`, review rule of § 2): from the word
-to its meaning until the word has two right answers; after that a word the learner must say is asked both ways, a word
-the learner only recognises stays from the word to its meaning; in the independent stage a word to say is asked both ways from
-its first recall.
+to its meaning; a word the learner must say is asked from its meaning (or a situation) to the word from the first ask,
+because recognising a word is not yet being able to say it; a word the learner only recognises stays from the word to its
+meaning.
 
 The module holds a result word, a history entry and the clock state on purpose (one concept), waiving the
 one-public-class rule.
@@ -63,17 +63,16 @@ ADDED, STEP, DUE, RECHECK, LAPSES, HISTORY = "added", "step", "due", "recheck", 
 PARKED_UNTIL, DROPPED = "parked_until", "dropped"
 WORD_CODE_FIELDS: Final[Tuple[str, ...]] = (ADDED, STEP, DUE, RECHECK, LAPSES, HISTORY, PARKED_UNTIL, DROPPED)
 USE_SAY: Final[str] = "say"
-PASSES_TO_ASK_BOTH_WAYS: Final[int] = 2
 
 _ENTRY_JOIN: Final[str] = ", "
 
 
 class Direction(str, Enum):
-    """Which way a word is asked: from the word to its meaning, or that and from its meaning (or a situation) to the
-    word as well."""
+    """Which way a word is asked: from the word to its meaning (recognition), or from its meaning (or a situation) to
+    the word, which the learner produces (production)."""
 
     WORD_TO_MEANING = "word to meaning"
-    BOTH_WAYS = "both ways"
+    MEANING_TO_WORD = "meaning to word"
 
 
 class WordResult(str, Enum):
@@ -212,14 +211,11 @@ def out_of_rounds(clock: WordClock, today: date) -> bool:
 
 
 def direction_for(clock: WordClock, use: str, independent: bool = False) -> Direction:
-    """The way the word is asked (review rule, method § 2). A word the learner must say (`use` = say) is asked both ways
-    once it has two right answers (each on its own day, so a pause lies between), and from its first recall in the
-    independent stage; every other word - to recognise, or with no use given - is asked from the word to its
-    meaning."""
-    if use.strip().lower() != USE_SAY:
-        return Direction.WORD_TO_MEANING
-    passes = sum(1 for entry in clock.history if entry.result is WordResult.PASS)
-    return Direction.BOTH_WAYS if independent or passes >= PASSES_TO_ASK_BOTH_WAYS else Direction.WORD_TO_MEANING
+    """The way the word is asked (review rule, method § 2). A word the learner must say (`use` = say) is always asked
+    from its meaning to the word, because producing a word is the skill it trains and a round that shows the word
+    trains only recognising it; every other word - to recognise, or with no use given - is asked from the word to its
+    meaning. `clock` and `independent` do not change the direction; they stay in the signature for the callers."""
+    return Direction.MEANING_TO_WORD if use.strip().lower() == USE_SAY else Direction.WORD_TO_MEANING
 
 
 def _date(text: str) -> Optional[date]:
