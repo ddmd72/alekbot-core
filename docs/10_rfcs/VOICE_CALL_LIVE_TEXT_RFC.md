@@ -248,6 +248,10 @@ by construction: nothing new is persisted server-side, and what barge-in cut (§
   Lelik block `{question, answer}`. Capped (512 KB body, 2,000 entries; over → 413, malformed → 400). It trusts the
   entries as the owner's own text: it writes only into the caller's own drive or chat. Text is never logged (counts
   and bytes only, §4.10). Pinned in the offline URL map like every route (`src/web/CLAUDE.md`).
+  *Built later (2026-12-11):* a third target, `project`, for a tutor call bound to a Learning project: its entries may
+  also hold Lelik's private notes `{note}`, no summarizer runs, and the file goes to the project's channel and
+  workspace and starts the project's call review (409 `no_project` without an open bound project). Its design and
+  wiring are in `docs/05_building_blocks/project_channels/ENGINEERING.md` § 16.
 - **One service** (`services/`) orchestrates through what exists, by constructor injection:
   - **Title and summary:** the existing `LelikSummarizerAgent` through `CompanionExtractorPort`
     (`composition/companion_extractor_runner.py:60-105`), its output extended by one `title` field. Its `records`

@@ -100,11 +100,11 @@ covers:
   src/domain/learner_record_texts.py
   src/domain/tutor_binding.py
   src/domain/tutor_call_block.py
-  src/domain/tutor_call_summary.py
+  src/domain/tutor_call_review_texts.py
   src/services/learning_clock_service.py
   src/services/tutor_binding_service.py
   src/services/tutor_call_service.py
-  src/agents/tutor_call_summarizer_agent.py
+  src/composition/tutor_call_setup.py
 -->
 # Project channels: engineering map
 
@@ -1363,8 +1363,9 @@ duplicate the word clock. Everything else in this document applies to it unchang
 - **A voice-note turn is never judged as language.** The handler sets `SPOKEN_TURN_KEY` (`project_turn_keys`) on a chat
   turn whose owner message holds a voice note's transcript. In a Learning project's owner run Smart then ends the turn
   with the keyed note `SPOKEN_TURN_NOTE` (turn-local, never stored), and `learner_record` refuses an `update` carrying a
-  `result` with a `Tool note:` (`REASON_RESULT_SPOKEN`), unless the turn shows a `voice`-source inbox item (a tutor
-  call's summary, whose results are the call's). Typed answers and the tutor call are the judged paths.
+  `result` with a `Tool note:` (`REASON_RESULT_SPOKEN`), unless the turn shows a `voice`-source inbox item (an
+  account of a voice call, whose results are the call's). Typed answers and the tutor call are the judged paths; the
+  call review run is a `notify` run, not a voice-note turn, so the guard never applies to it.
 - **The clock and the code signal.** `LearningClockService` is the `/worker` task `learning_clock`, run hourly by its
   scheduler job (`docs/07_deployment/SCHEDULERS.md` § Learning Clock owns the task). Once per learner day, inside the
   profile's `window_start` (`learning_clock_round.round_day`, the owner's time zone), it raises the round and up to three
@@ -1387,21 +1388,33 @@ duplicate the word clock. Everything else in this document applies to it unchang
   wires only in a run with the owner present: `SmartResponseAgent._tutor_bind`) replaces a previous binding in one
   transaction and the tool answers which project lost it; closing the bound project clears the pointer
   (`ProjectCommandService`). `TutorCallService.call_context` adds to a call's session config the block drawn by code
-  (`tutor_call_block`: the profile, the project's mode, today's must-say words); a failure is logged and the call goes
-  on without it. At the call's end `deliver_summary` runs the summarizer agent (`tutor_call_summarizer_agent`, summary
-  type `lelik_summarizer_tutor_project`, required fields checked by `tutor_call_summary`) and hands the result to the
-  project's inbox as the sender's judgement, source `voice` (§ 12); the project's own run applies it with
-  `learner_record`. The service never writes `words.md`.
+  (`tutor_call_block`: the profile, the project's mode, today's must-say words, then the live-training rules
+  `TUTOR_LIVE_RULES`); a failure is logged and the call goes on without it. Nothing reaches the project when the call
+  ends: no summary is made.
+- **The call sent to the project.** The tutor call page's "to the project" button posts `/api/voice/call-text/file`
+  with `target: project` (a tutor call only; `{note}` entries, Lelik's private notes, are accepted on this target
+  alone, `call_text_file.parse_call_text_request`). `CallTextFileService` asks no model: it renders the call verbatim
+  (`call_text_markdown`, a note is one `*Lelik's note:*` line in its place) under the fixed UI-language title
+  `TUTOR_CALL_FILE_TITLE`, names it `call-<start>.md` (`call_project_filename`) and hands it to
+  `TutorCallService.send_call`. That reads the binding: no open, unarchived bound project with a channel is 409
+  `no_project`; it uploads the file in the project's channel (`notify_file_bytes`; nothing posted is 502 `failed`),
+  keeps it as `projects/<slug>/calls/<name>` (`WorkspaceService.write_background`, origin `tutor_call`) and starts the
+  project's own run through `notify` (`origin_detail` `tutor_call`, kind `EXTERNAL_TASK`: a reminder may end silent
+  and this run answers the learner who asked for it), the file's whole text as the `TurnEvent` lines and a header that
+  names the `lang-call-review` skill and the kept file (`tutor_call_review_texts`). After the post a failure (the
+  workspace write, the run) is logged and alerted and the page still gets 200. It all runs before the route answers,
+  shielded from a disconnecting page (Cloud Run throttles the CPU after the response). The run records the call's
+  results in one `learner_record` `records` batch; the service never writes `words.md`.
 - **Skills of the type.** A system skill carrying `project_types` in its frontmatter (`utils/skill_md`) is listed
-  only in a run of a project of those types (`SkillService.list_skills(project_type=)`); the Learning method skills
-  use it.
+  only in a run of a project of those types (`SkillService.list_skills(project_type=)`, the system skill loader keeps
+  the field); the Learning method skills use it (`lang-word-review`, `lang-word-leech`, `lang-call-review`).
 
 ## Invariants and traps
 
 - **One prefix per generation, whatever runs the request** (RFC §5.3,
   `decisions/project_prefix_frozen_per_generation.md`). Every Smart run on a project session (an owner turn, a late
   answer, a project reminder, an external-task delivery, a draft event, a daily email review in a workroom, a
-  learning clock round) sends the generation's stored prefix (§ 3); the fold and the keep-alive re-send the owner
+  learning clock round, a tutor call's review) sends the generation's stored prefix (§ 3); the fold and the keep-alive re-send the owner
   turn's frame, which is that prefix;
   every stored turn is re-sent as its run sent it (`text_parts`, `sent_text`, `message_at`, in `history_order`, § 2).
   Equal across processes and instants: nothing in the prefix is drawn at random (the block's nonce is derived, § 3;
@@ -1480,7 +1493,7 @@ duplicate the word clock. Everything else in this document applies to it unchang
   holds (a goal's Due) is never dropped.
 - **A Learning project's schedule is code's** (§ 16). No tool parameter, fold output or owner edit sets a word's
   `step`, `due`, `recheck`, `lapses` or `history`; a clock signal is raised once per fact; the tutor call never writes
-  `words.md`, it hands a summary to the inbox.
+  `words.md`: a call the learner sends to the project is reviewed by the project's own run.
 - **Composite indexes: none.** `list_projects` and `primary_users_of` are single-field equalities; everything else is
   a document read or a transaction.
 - **A subproject is never a `Project`; depth 2 by construction** (`Subproject` has no children field, `extra="forbid"`).

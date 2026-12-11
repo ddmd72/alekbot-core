@@ -94,7 +94,9 @@ provider, produce no summary note and are not changed by the owner's language se
 summarised, and, for a companion call only, a separate cheap model writes the one note that goes to chat history. If that
 summary fails, operators are alerted, because otherwise the failure would be silent. A short-lived handle lets a quick
 re-dial resume the provider's conversation, unless the caller ended the call with the hang-up button. Interpreter and
-tutor web pages can also keep the call's text as a file.
+tutor web pages can also keep the call's text as a file. A tutor bound to a Learning project can also send the call to
+that project: the whole call, word for word with the tutor's private notes and no summary, which the project then
+reviews (the project channels page tells the rest).
 
 ## Principles and what must never break
 
