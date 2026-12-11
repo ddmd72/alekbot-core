@@ -60,3 +60,13 @@ class NativeSignInService:
             logger.warning("⛔ Native sign-in redeem refused: verifier does not match")
             return None
         return NativeGrant(stored["user_id"], stored["account_id"])
+
+    async def burn(self, code: object) -> bool:
+        """Take `code` out of the store without redeeming it (the callback page reached in a plain browser, where the
+        app's sheet did not intercept it); True when a live code was burned. Nothing about it is returned or logged."""
+        if not isinstance(code, str) or not code:
+            return False
+        burned = await self._store.get_and_delete(_key(code)) is not None
+        if burned:
+            logger.warning("⛔ Native sign-in code burned: the callback reached a browser, not the app")
+        return burned

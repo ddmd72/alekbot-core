@@ -27,9 +27,9 @@ unknown, expired or already used nonce is refused, and a challenge serves exactl
   sign-in counts too (`DeviceSessionService.start` sets `passkey_at`).
 
 - **The app key** (NATIVE_CALL_APP_RFC §5.3) is the second key kind (`PasskeyKind.APP_KEY`), verified by a second
-  `SignerVerifierPort` (`app_key_verifier`) the ceremonies choose by `kind`. Its verifier checks a signature over the
-  bound message `app_key_message(purpose, challenge, sid)` (the session id only for a step-up), so a signature made for
-  one ceremony or session never passes another. Every challenge record stores its kind and `_take` refuses a record of
+  `SignerVerifierPort` (`app_key_verifier`) the ceremonies choose by `kind`. Its verifier checks the key's two
+  signatures (P-256 and ML-DSA-65, both required) over the bound message `app_key_message(purpose, challenge, sid)` (the
+  session id only for a step-up), so a signature made for one ceremony or session never passes another. Every challenge record stores its kind and `_take` refuses a record of
   another kind, and `_verified` a stored key of another kind: an app-key response never finishes a WebAuthn ceremony nor
   the reverse. A session proves a call start with its own client's kind (`DeviceSessionPolicy.proof_kind`): registration
   and step-up of the other kind are refused. A new app key carries the app's `install_id` and revokes the same user's

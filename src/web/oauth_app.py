@@ -12,7 +12,9 @@ Endpoints:
 - GET  /auth/login/google - Redirect to the OAuth provider (the page's "Sign in with Google" and its fallback)
 - GET  /auth/callback - OAuth callback handler (with the native cookie it hands the app a one-time code, no session)
 - GET  /auth/native/start - The native call app's Google sign-in start, with its PKCE challenge (NATIVE_CALL_APP_RFC 5.2)
+- GET  /auth/native/done - The app's https sign-in callback; reached in a plain browser it burns the code, shows a page
 - POST /auth/native/exchange - The app redeems the one-time code with its PKCE verifier for an `app` device session
+- GET  /.well-known/apple-app-site-association - Associated Domains for the app's callback (`NATIVE_APP_APPLE_ID`)
 - POST /auth/refresh - Refresh the device session (CABINET_DEVICE_SESSIONS_RFC §7.1)
 - POST /auth/logout - Logout (revoke the device session, clear cookies)
 - GET  /auth/me - Get current user info
@@ -20,6 +22,7 @@ Endpoints:
 - GET  /auth/connect/callback - The one integration connect callback (MULTI_DRIVE_RFC §5.2)
 """
 import os
+import re
 import secrets
 from typing import Dict, Optional, Tuple, TYPE_CHECKING
 from urllib.parse import urlencode
@@ -35,7 +38,7 @@ from ..domain.device_label import describe_app_device
 from ..domain.device_session import SessionAuthKind, SessionClient, SessionRevokeReason
 from ..domain.device_session_policy import RefreshOutcome
 from ..domain.exceptions import AccessDeniedError, AccountLockedError
-from ..domain.native_handoff import NATIVE_APP_CALLBACK, valid_pkce_challenge
+from ..domain.native_handoff import NATIVE_APP_CALLBACK_PATH, native_app_callback, valid_pkce_challenge
 from ..domain.safe_redirect import safe_return_path
 from ..utils.logger import logger
 from .cabinet_auth import (
@@ -72,6 +75,22 @@ _ACCOUNT_LOCKED_PAGE = (
 
 # The native app's PKCE challenge, kept across the Google round trip like `oauth_state` (NATIVE_CALL_APP_RFC 5.2).
 NATIVE_COOKIE = "__Host-native-sign-in"
+
+# The app's callback reached in a plain browser (the app's sheet intercepts it otherwise): the code is burned, never shown.
+_NATIVE_DONE_PAGE = (
+    "<!doctype html><html><head><meta charset=\"utf-8\">"
+    "<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">"
+    "<title>Open the Lelik app</title></head>"
+    "<body style=\"font-family:system-ui,sans-serif;max-width:32rem;margin:4rem auto;padding:0 1rem\">"
+    "<h1>Open the Lelik app to finish signing in</h1>"
+    "<p>This page cannot finish the sign-in. Start it again from the Lelik app.</p>"
+    "</body></html>"
+)
+
+# The optional knob naming the native app for Associated Domains, read per request: "<TEAMID>.<bundle id>" (Apple's
+# 10-character team id, then the reverse-DNS bundle id). Unset or malformed, the association file answers 404.
+NATIVE_APP_APPLE_ID_ENV = "NATIVE_APP_APPLE_ID"
+_APPLE_APP_ID = re.compile(r"^[A-Z0-9]{10}\.[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)+$")
 
 _CABINET = "/cabinet"
 _LOGIN = "/auth/login?next=/cabinet"
@@ -299,7 +318,8 @@ def create_oauth_blueprint(
                     bad.delete_cookie(NATIVE_COOKIE)
                     return bad
                 logger.info(f"✅ Native sign-in handoff issued - user: {user.user_id}")
-                response = await make_response(redirect(f"{NATIVE_APP_CALLBACK}?{urlencode({'code': handoff})}"))
+                callback = native_app_callback(auth_config.oauth_redirect_uri)
+                response = await make_response(redirect(f"{callback}?{urlencode({'code': handoff})}"))
                 response.delete_cookie("oauth_state")
                 response.delete_cookie(NATIVE_COOKIE)
                 return response
@@ -338,6 +358,41 @@ def create_oauth_blueprint(
         except Exception as e:
             logger.error(f"❌ OAuth callback failed: {e}")
             return jsonify({"error": "OAuth callback failed"}), 500
+
+    # ========================================================================
+    # GET /auth/native/done - the app's https callback, reached in a plain browser (NATIVE_CALL_APP_RFC 5.2)
+    # ========================================================================
+    @bp.route(NATIVE_APP_CALLBACK_PATH, methods=["GET"])
+    async def native_done():
+        """The app's browser sheet intercepts this URL (Associated Domains), so a request that reaches the server came
+        from a plain browser: a sign-in the app did not finish, or a link someone else opened. Any `code` in the query
+        is burned (single use, never redeemed or shown) and a short page says to open the app."""
+        if native_sign_in is not None:
+            try:
+                await native_sign_in.burn(request.args.get("code"))
+            except Exception as exc:
+                # The page answers the same: the code then lives out its 60 s, unredeemable without the verifier.
+                logger.error(f"💥 Native sign-in code burn failed: {type(exc).__name__}", exc_info=True)
+        response = await make_response(_NATIVE_DONE_PAGE, 200)
+        response.headers["Content-Type"] = "text/html; charset=utf-8"
+        response.headers["Cache-Control"] = "no-store"
+        response.headers["Referrer-Policy"] = "no-referrer"
+        return response
+
+    # ========================================================================
+    # GET /.well-known/apple-app-site-association - Associated Domains (NATIVE_CALL_APP_RFC 5.2)
+    # ========================================================================
+    @bp.route("/.well-known/apple-app-site-association", methods=["GET"])
+    async def apple_app_site_association():
+        """`{"webcredentials": {"apps": ["<TEAMID>.<bundle id>"]}}` from `NATIVE_APP_APPLE_ID`, served as JSON with no
+        redirect and no session: it lets the app's sign-in sheet take the https callback on this host. 404 while the
+        knob is unset or malformed."""
+        app_id = (os.getenv(NATIVE_APP_APPLE_ID_ENV) or "").strip()
+        if not _APPLE_APP_ID.match(app_id):
+            if app_id:
+                logger.warning(f"⚠️ {NATIVE_APP_APPLE_ID_ENV} is not <TEAMID>.<bundle id>; the association file is off")
+            return jsonify({"error": "Not found"}), 404
+        return jsonify({"webcredentials": {"apps": [app_id]}}), 200
 
     # ========================================================================
     # POST /auth/native/exchange - the app redeems its one-time code (NATIVE_CALL_APP_RFC 5.2)

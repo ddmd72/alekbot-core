@@ -150,3 +150,17 @@ async def test_a_failed_route_report_keeps_the_rejection_name(caplog):
     assert resp.status_code == 200
     line = _report_lines(caplog)[0]
     assert "err=NotAllowedError ok=False outs=3 route=phones" in line and "extra" not in line
+
+
+@pytest.mark.asyncio
+async def test_the_negotiated_crypto_keys_pass_through_capped_like_any_string(caplog):
+    client, call_id = await _started()
+    caplog.set_level(logging.INFO)
+    data = {"dtls_cipher": "TLS_ECDHE_ECDSA_WITH_AES_128_GCM_SHA256", "srtp_cipher": "AEAD_AES_128_GCM",
+            "tls_version": "FEFD", "pc_state": "connected"}
+    resp = await client.post(f"/api/voice/web-call/{call_id}/client-report", headers=AUTH,
+                             json={"stage": "live_3s", "data": {**data, "dtls_cipher": data["dtls_cipher"] + "x" * 30}})
+    assert resp.status_code == 200
+    assert _report_lines(caplog) == [
+        f"web call {call_id}: client live_3s dtls_cipher={(data['dtls_cipher'] + 'x' * 30)[:40]} pc_state=connected "
+        f"srtp_cipher=AEAD_AES_128_GCM tls_version=FEFD ua=Quart"]

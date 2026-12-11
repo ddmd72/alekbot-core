@@ -337,6 +337,11 @@ PUBLIC: Dict[Tuple[str, str, str], str] = {
     ("create_oauth_blueprint", "GET", "/auth/native/start"):
         "the app's sign-in starts before any session: validates the PKCE challenge, sets it in a cookie and only "
         "redirects to the provider, like /auth/login/google",
+    ("create_oauth_blueprint", "GET", "/auth/native/done"):
+        "the app's https sign-in callback, reached in a plain browser: it only burns the code in its query (single use, "
+        "never redeemed or shown) and shows a fixed page (test_oauth_app_native_sign_in)",
+    ("create_oauth_blueprint", "GET", "/.well-known/apple-app-site-association"):
+        "Apple fetches the Associated Domains file without a session: one fixed JSON naming the app from a knob, or 404",
     ("create_oauth_blueprint", "POST", "/auth/native/exchange"):
         "the app's sign-in finishes before any session: a single-use code bound to a PKCE verifier and resume_session "
         "decide (test_oauth_app_native_sign_in)",

@@ -62,6 +62,7 @@ _CLIENT_REPORT_KEYS = frozenset({
     "rx_packets", "rx_bytes", "rx_audio_level", "rx_samples", "rx_concealed",
     "pc_state", "ice_state", "ctx_state", "session_type",
     "route", "ok", "err", "outs",
+    "dtls_cipher", "srtp_cipher", "tls_version",     # the call's negotiated DTLS / SRTP protection (getStats transport)
 })
 _CLIENT_REPORT_MAX_BYTES = 4096
 _CLIENT_REPORT_STR_MAX = 40

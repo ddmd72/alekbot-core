@@ -1440,6 +1440,13 @@
             const receiver = pc.getReceivers().find((r) => r.track && r.track.kind === "audio");
             const stats = await receiver.getStats();
             stats.forEach((s) => {
+              if (s.type === "transport") {
+                // the negotiated DTLS and SRTP protection the call's media rests on
+                put("dtls_cipher", () => s.dtlsCipher);
+                put("srtp_cipher", () => s.srtpCipher);
+                put("tls_version", () => s.tlsVersion);
+                return;
+              }
               if (s.type !== "inbound-rtp" || s.kind === "video") return;
               const take = (k, v) => {
                 if (typeof v === "number") d[k] = v;

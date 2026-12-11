@@ -13,6 +13,7 @@ DELETE /api/user/link-platform
 DELETE /api/user/memory-inbox/apps/<grant_id>
 DELETE /api/user/reminders/<note_id>
 GET /
+GET /.well-known/apple-app-site-association
 GET /alek.jpg
 GET /api/admin/<target>/view
 GET /api/admin/accounts
@@ -61,6 +62,7 @@ GET /auth/connect/callback
 GET /auth/login
 GET /auth/login/google
 GET /auth/me
+GET /auth/native/done
 GET /auth/native/start
 GET /auth/session.js
 GET /cabinet
