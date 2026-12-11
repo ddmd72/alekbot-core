@@ -12,7 +12,7 @@ never the call's text or the title.
 
 `project` (a tutor call's "to the project" button, alek-ops `designs/learning_type_build_plan.md` §2.7) asks no model:
 the owner wants the call itself, not a cheap model's conclusions. The title is the fixed UI-language string, the name
-is the call's start (`call_project_filename`), and `TutorCallService.send_call` delivers it; without that service the
+is the call's start minute and a digest of its entries (`call_project_filename`), and `TutorCallService.send_call` delivers it; without that service the
 learner has no project to send to (`no_project`).
 """
 from __future__ import annotations
@@ -125,7 +125,8 @@ class CallTextFileService:
         text = render_call_text_file(title, started, request.duration_s, "", request.entries)
         logger.info("[CallTextFile] user=%s target=project entries=%d notes=%d bytes=%d", user_id[:8],
                     len(request.entries), sum(1 for e in request.entries if e.note), len(text.encode("utf-8")))
-        return await self._tutor_calls.send_call(user_id, account_id, text, call_project_filename(started), title)
+        name = call_project_filename(started, request.entries)
+        return await self._tutor_calls.send_call(user_id, account_id, text, name, title)
 
     async def _project_title(self, user_id: str) -> str:
         """The fixed title in the owner's UI language; the fallback title when it cannot be resolved."""

@@ -322,7 +322,7 @@ def build_application_graph(config: dict, db_client: Any) -> ApplicationGraph:
     coordinator.set_agent_factory(agents.factory)  # Enable lazy agent instantiation
     companions = build_companions(db_client, env_config, container=container, user_repo=identity.user_repo,
                                   quota_service=container.quota_service, notification_service=notifications.service, languages=languages,
-                                  projects=projects, basis=project_basis, ensure_agents=agents.factory.ensure_agents_for_user, alerts=ops.alert_sink)
+                                  projects=projects, basis=project_basis, task_queue=ops.task_queue, alerts=ops.alert_sink)
     config_admin = build_config_admin(container=container, identity=identity, device_auth=device_auth,
                                       agents=agents.factory)
     provider_catalogue = container.config_service.built_in.catalogue

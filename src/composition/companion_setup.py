@@ -2,11 +2,12 @@
 runner the voice call summarizer and the call-file summaries run through, the tutor call's project service, and the
 service that keeps a call as a file (or sends a tutor call to its project through the tutor call service)."""
 from dataclasses import dataclass
-from typing import Any, Awaitable, Callable, Optional
+from typing import Any, Optional
 
 from ..config.environment import EnvironmentConfig
 from ..ports.alert_sink import AlertSinkPort
 from ..ports.quota_service import QuotaService
+from ..ports.task_queue import TaskQueue
 from ..ports.user_repository import UserRepository
 from ..services.call_text_file_service import CallTextFileService
 from ..services.prompt_builder import PromptBuilder
@@ -30,10 +31,10 @@ def build_companions(db_client: Any, env_config: EnvironmentConfig, *, container
                      quota_service: QuotaService, notification_service: UserNotificationService,
                      languages: Languages, projects: Optional[Projects] = None,
                      basis: Optional[ProjectBasis] = None,
-                     ensure_agents: Optional[Callable[[str], Awaitable[Any]]] = None,
+                     task_queue: Optional[TaskQueue] = None,
                      alerts: Optional[AlertSinkPort] = None) -> Companions:
-    """The extractor runner, the tutor call service (with the projects, their basis and the user's agents) and the call
-    text file service built over them."""
+    """The extractor runner, the tutor call service (with the projects, their basis and the task queue that carries the
+    call review) and the call text file service built over them."""
     logger.info("🧑‍🏫 Initializing companion extractor: call summaries, call text files...")
     # repo=None is safe: the summarizer builds its prompt with include_biographical=False, the only path that reads it.
     extractor = CompanionExtractorRunner(
@@ -46,8 +47,8 @@ def build_companions(db_client: Any, env_config: EnvironmentConfig, *, container
         effective_config=container.config_service.effective_for,
     )
     tutor_calls = (build_tutor_calls(container=container, projects=projects, basis=basis, user_repo=user_repo,
-                                     notifications=notification_service, ensure_agents=ensure_agents, alerts=alerts)
-                   if projects is not None and basis is not None and ensure_agents is not None else None)
+                                     notifications=notification_service, task_queue=task_queue, alerts=alerts)
+                   if projects is not None and basis is not None and task_queue is not None else None)
     call_text_files = CallTextFileService(
         extractor=extractor,
         drive=container.user_drive_service,

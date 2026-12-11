@@ -6,9 +6,12 @@ quoted `> <source>` line and the reply under it (` …` after an interrupted one
 `**Lelik**` line; one of Lelik's private notes is one line starting with `NOTE_LABEL`. Whitespace inside a text
 collapses, so a quote stays one line.
 
-A call sent to its project (`call_project_filename`) is named by its start alone, in the form a workspace path takes
-(lowercase, no spaces), because the same name is the Slack file's and the project folder's.
+A call sent to its project (`call_project_filename`) is named by its start minute and a digest of its entries, in the
+form a workspace path takes (lowercase, no spaces), because the same name is the Slack file's, the project folder's
+and the review task's dedup key.
 """
+import hashlib
+import json
 from datetime import datetime, timedelta
 from typing import Sequence
 
@@ -27,9 +30,13 @@ def call_text_filename(started: datetime, title: str) -> str:
                                   CALL_FILE_EXTENSION)
 
 
-def call_project_filename(started: datetime) -> str:
-    """`call-YYYY-MM-DD-HHMMSS.md`, the time being the call's start in the user's zone."""
-    return f"call-{started.strftime('%Y-%m-%d-%H%M%S')}{CALL_FILE_EXTENSION}"
+def call_project_filename(started: datetime, entries: Sequence[CallTextEntry]) -> str:
+    """`call-YYYY-MM-DD-HHMM-<digest>.md`: the call's start minute in the user's zone and the first 8 hex characters
+    of the SHA-256 of its entries. A second press for the same call (its start read again a few seconds later) gives
+    the same name, so its review task dedupes; two calls started in one minute keep two names."""
+    content = json.dumps([[e.source, e.text, e.interrupted, e.lelik, e.note] for e in entries], ensure_ascii=False)
+    digest = hashlib.sha256(content.encode("utf-8")).hexdigest()[:8]
+    return f"call-{started.strftime('%Y-%m-%d-%H%M')}-{digest}{CALL_FILE_EXTENSION}"
 
 
 def _line(text: str) -> str:
