@@ -66,6 +66,8 @@ WHO_LELIK = "lelik"
 LINE_DONE = "done"
 LINE_INTERRUPTED = "interrupted"
 KIND_ASK = "ask"  # both lines of an "Ask Lelik" exchange
+KIND_NOTE = "note"  # a tutor call's lesson note (`lesson_note`): a whole Lelik line, `set` then `end` at once;
+                    # the page keeps it out of the live view and sends it with the call text to the project
 
 # Page -> relay command types each feature accepts; the hub queues only these for the session (slice 4 onward).
 # Everything else the page sends, apart from the core frames, is ignored.
