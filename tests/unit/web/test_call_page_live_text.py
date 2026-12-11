@@ -414,3 +414,33 @@ lingerLiveText("button"); resetLiveText(); finishLiveTextLinger();
 def test_the_main_page_never_waits():
     out = _run(_HANGUP + _out(w='lingerLiveText("button")'), mode=None)
     assert out == {"w": False}
+
+
+# ---------------------------------------------------------------- lesson notes (tutor page)
+
+def test_notes_are_kept_out_of_the_live_view_by_one_switch():
+    assert "      const SHOW_NOTES_LIVE = false;\n" in live_text_block()
+
+
+@needs_node
+def test_a_note_is_kept_in_the_list_in_its_place_but_not_shown():
+    out = _run("""
+send(line("l1", "caller", "set", "a line"));
+send(line("l3", "lelik", "set", "note one", { kind: "note" }));
+send(endLine("l3", "done"));
+send(line("l2", "lelik", "append", "another line"));
+send(snapshot([{ line: "l4", who: "lelik", text: "note two", status: "done", kind: "note" }]));
+""" + _out(stored="liveText.lines.map((l) => [l.line, l.kind || null, l.text])",
+           shown="lineEls().map((el) => el.textContent)"), mode="tutor")
+    assert out["stored"] == [["l1", None, "a line"], ["l2", None, "another line"], ["l3", "note", "note one"],
+                             ["l4", "note", "note two"]]
+    assert out["shown"] == ["text.youa line", "another line"]  # the caller's label, then its text
+
+
+@needs_node
+def test_with_the_switch_on_a_note_is_shown_as_its_own_line():
+    script = page_script("tutor", "showLiveText();\n").replace(
+        "const SHOW_NOTES_LIVE = false;", "const SHOW_NOTES_LIVE = true;")
+    out = run_node(script + 'send(line("l1", "lelik", "set", "note one", { kind: "note" }));\n'
+                   + _out(cls="lineEls().map((el) => el.className)", shown="lineEls().map((el) => el.textContent)"))
+    assert out == {"cls": ["text-line lelik note"], "shown": ["note one"]}

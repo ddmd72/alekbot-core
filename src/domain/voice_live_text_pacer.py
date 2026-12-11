@@ -23,6 +23,10 @@ audio stream (the `PlaybackTracker` counters):
 The cut. On barge-in the service calls `cut(played_bytes)` before the outbound audio is cleared: what was played is
 released, everything else of the open replies is dropped, and those lines stay closed to every later delta.
 
+Notes. A tutor call's lesson note (`note`) is a Lelik line of kind `note`, allocated when its tool call arrives, so
+it sits after the reply that carried it. It is not paced (it is never spoken): its whole text goes out (`set`) with its
+`end` at the next tick, and no reply event ever reaches it.
+
 Snapshot. `snapshot()` is what the page holds after every frame sent so far (text queued for the next tick is not in
 it), so a (re)connecting page gets the snapshot and then the live frames, with no line doubled.
 
@@ -33,6 +37,7 @@ from typing import Any, Dict, List, Mapping, Optional
 
 from src.domain.voice_control_protocol import (
     KIND_ASK,
+    KIND_NOTE,
     LINE_APPEND,
     LINE_DONE,
     LINE_END,
@@ -90,6 +95,19 @@ class LiveTextPacer:
         """A reply started (`response_created`): allocate a new Lelik line. `ask`: the reply answers an "Ask Lelik"
         question."""
         self._latest_lelik = self._allocate(WHO_LELIK, ask, None).number
+
+    def note(self, text: str) -> None:
+        """A lesson note (the relay's `lesson_note` call): a closed Lelik line of kind `note`, queued whole for the next
+        tick with its `done` end. Never the latest Lelik line: a reply's later deltas do not land on it. Blank text
+        allocates nothing."""
+        if not text.strip():
+            return
+        line = self._allocate(WHO_LELIK, False, None)
+        line.kind = KIND_NOTE
+        line.closed = True
+        line.released = True
+        line.out_set = text
+        line.out_end = LINE_DONE
 
     def reply_audio(self, item_id: Optional[str], start_bytes: int) -> None:
         """The first audio of a reply item arrived; `start_bytes` is `sent_bytes` where it starts. Anchors the

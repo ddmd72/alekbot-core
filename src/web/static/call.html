@@ -531,6 +531,11 @@
       .text-block .text-line.lelik {
         font-size: 1em;
       }
+      .text-line.lelik.note {
+        font-size: 0.882em;
+        font-style: italic;
+        color: var(--text-muted);
+      }
       .text-block .text-line.caller {
         font-size: 0.882em;
       }
@@ -878,6 +883,7 @@
           "show.flip": "Flip",
           "save.copy": "Copy text",
           "save.chat": "File to chat",
+          "save.project": "To project",
           "save.drive": "File to drive",
           "save.copied": "Copied",
           "save.sent": "Sent to the chat",
@@ -885,6 +891,8 @@
           "save.not_connected": "The drive is not connected",
           "save.refused": "The drive refused the file",
           "save.no_chat": "No chat to send to",
+          "save.sent_project": "Sent to the project",
+          "save.no_project": "No project is bound to the tutor",
           "save.failed": "Could not save, try again",
           "save.too_long": "The call text is too long to file",
           "save.saving": "Saving…",
@@ -935,6 +943,7 @@
           "show.flip": "Перевернути",
           "save.copy": "Копіювати текст",
           "save.chat": "Файл у чат",
+          "save.project": "В проєкт",
           "save.drive": "Файл на диск",
           "save.copied": "Скопійовано",
           "save.sent": "Надіслано в чат",
@@ -942,6 +951,8 @@
           "save.not_connected": "Диск не підключено",
           "save.refused": "Диск відхилив файл",
           "save.no_chat": "Немає чату для надсилання",
+          "save.sent_project": "Надіслано в проєкт",
+          "save.no_project": "До репетитора не прив’язано проєкт",
           "save.failed": "Не вдалося зберегти, спробуйте ще раз",
           "save.too_long": "Текст дзвінка задовгий для файлу",
           "save.saving": "Зберігаю…",
@@ -992,6 +1003,7 @@
           "show.flip": "Retourner",
           "save.copy": "Copier le texte",
           "save.chat": "Fichier dans le chat",
+          "save.project": "Vers le projet",
           "save.drive": "Fichier sur le drive",
           "save.copied": "Copié",
           "save.sent": "Envoyé dans le chat",
@@ -999,6 +1011,8 @@
           "save.not_connected": "Le drive n'est pas connecté",
           "save.refused": "Le drive a refusé le fichier",
           "save.no_chat": "Aucun chat où envoyer",
+          "save.sent_project": "Envoyé au projet",
+          "save.no_project": "Aucun projet n’est lié au tuteur",
           "save.failed": "Échec de l'enregistrement, réessayez",
           "save.too_long": "Le texte de l'appel est trop long pour un fichier",
           "save.saving": "Enregistrement…",
@@ -1049,6 +1063,7 @@
           "show.flip": "Girar",
           "save.copy": "Copiar texto",
           "save.chat": "Archivo al chat",
+          "save.project": "Al proyecto",
           "save.drive": "Archivo al drive",
           "save.copied": "Copiado",
           "save.sent": "Enviado al chat",
@@ -1056,6 +1071,8 @@
           "save.not_connected": "El drive no está conectado",
           "save.refused": "El drive rechazó el archivo",
           "save.no_chat": "No hay chat al que enviar",
+          "save.sent_project": "Enviado al proyecto",
+          "save.no_project": "No hay ningún proyecto vinculado al tutor",
           "save.failed": "No se pudo guardar, inténtalo de nuevo",
           "save.too_long": "El texto de la llamada es demasiado largo para un archivo",
           "save.saving": "Guardando…",
@@ -2171,6 +2188,11 @@
       // each (re)connect brings a `snapshot`. All frame text goes in with textContent; nothing is stored.
       // `liveText.lines` is the list a later "save as file" reads: display order, at most LIVE_TEXT_LIST_CAP.
       const LIVE_TEXT_MODES = ["interpreter", "tutor"];
+      // A tutor call's lesson notes (`kind: "note"` lines, Lelik's private notebook) are kept in `liveText.lines`, so
+      // "To project" sends them with the conversation; the live view shows them only when this is true.
+      const SHOW_NOTES_LIVE = false;
+      // The line kinds a frame may carry; any other value is ignored.
+      const LIVE_TEXT_KINDS = ["ask", "note"];
       const LIVE_TEXT_DOM_CAP = 50;
       const LIVE_TEXT_LIST_CAP = 2000;
       const LIVE_TEXT_ID = /^l\d+$/;
@@ -2274,7 +2296,7 @@
 
       function liveTextLineEl(rec, inBlock) {
         const el = document.createElement("div");
-        el.className = "text-line " + rec.who;
+        el.className = "text-line " + rec.who + (rec.kind === "note" ? " note" : "");
         const body = document.createElement("span");
         body.className = "text-body";
         body.textContent = liveTextShown(rec);
@@ -2304,7 +2326,8 @@
         });
         liveTextEls.clear();
         let block = null; // the open "Ask Lelik" block (a question split by a pause is several caller lines), waiting for its answer
-        liveText.lines.slice(-LIVE_TEXT_DOM_CAP).forEach((rec) => {
+        const visible = SHOW_NOTES_LIVE ? liveText.lines : liveText.lines.filter((rec) => rec.kind !== "note");
+        visible.slice(-LIVE_TEXT_DOM_CAP).forEach((rec) => {
           if (rec.kind !== "ask") {
             block = null;
             els.panel.append(liveTextLineEl(rec, false));
@@ -2374,8 +2397,8 @@
           rebuild = true;
         }
         rec.text = msg.op === "append" ? rec.text + text : text;
-        if (msg.kind === "ask" && rec.kind !== "ask") {
-          rec.kind = "ask";
+        if (LIVE_TEXT_KINDS.includes(msg.kind) && rec.kind !== msg.kind) {
+          rec.kind = msg.kind;
           rebuild = true;
         }
         if (liveTextTrim()) rebuild = true;
@@ -2388,7 +2411,7 @@
           if (!item || typeof item.line !== "string" || !LIVE_TEXT_ID.test(item.line)) return;
           if (typeof item.text !== "string") return;
           const status = item.status === "done" || item.status === "interrupted" ? item.status : "open";
-          const kind = item.kind === "ask" ? "ask" : undefined;
+          const kind = LIVE_TEXT_KINDS.includes(item.kind) ? item.kind : undefined;
           const rec = liveText.lines.find((l) => l.line === item.line);
           if (rec) {
             rec.text = item.text;
@@ -2610,19 +2633,26 @@
       let callFileToDrive = false; // start response `file_to_drive`
       const saveFile = {
         row: null, buttons: [], result: null, busy: false, gen: 0, duration: 0,
-        pressed: null, saved: { chat: false, drive: false }, sheet: null,
+        pressed: null, saved: { chat: false, drive: false, project: false }, sheet: null,
         say: null /* [key, extra] of the result line */, sheetSpec: null /* [ok, key, extra] of the open sheet */,
       };
 
       // Display-order lines -> request entries: an ask caller line + the Lelik line after it is one {question, answer};
-      // a caller line + the next Lelik line is {source, translation, interrupted}; a lone line pairs with "".
-      function callTextEntries(lines) {
+      // a caller line + the next Lelik line is {source, translation, interrupted}; a lone line pairs with "". A lesson
+      // note is its own {note} entry where it stands (never paired) when `withNotes` (the project target), else it is
+      // left out and the lines around it pair as if it were not there.
+      function callTextEntries(lines, withNotes) {
         const out = [];
-        for (let i = 0; i < lines.length; i++) {
-          const a = lines[i];
-          const b = lines[i + 1];
+        const kept = withNotes ? lines : lines.filter((l) => l.kind !== "note");
+        for (let i = 0; i < kept.length; i++) {
+          const a = kept[i];
+          const b = kept[i + 1];
+          if (a.kind === "note") {
+            out.push({ note: a.text });
+            continue;
+          }
           const ask = a.kind === "ask";
-          if (a.who === "caller" && b && b.who === "lelik" && (b.kind === "ask") === ask) {
+          if (a.who === "caller" && b && b.who === "lelik" && b.kind !== "note" && (b.kind === "ask") === ask) {
             out.push(
               ask
                 ? { question: a.text, answer: b.text }
@@ -2651,13 +2681,16 @@
           .join("\n\n");
       }
 
-      // Buttons are [copy, chat, drive?]; a target already filed stays disabled and marked for the rest of this text.
-      const SAVE_TARGET_BUTTON = { chat: 1, drive: 2 };
+      // Buttons are [copy, chat, project (tutor page), drive?], each target's button marked by `data-target`; a target
+      // already filed stays disabled and marked for the rest of this text.
+      function saveTargetButton(target) {
+        return saveFile.buttons.find((b) => b.getAttribute("data-target") === target) || null;
+      }
 
       function saveRefreshButtons() {
-        saveFile.buttons.forEach((b, i) => {
-          const target = i === SAVE_TARGET_BUTTON.chat ? "chat" : i === SAVE_TARGET_BUTTON.drive ? "drive" : null;
-          const filed = target !== null && saveFile.saved[target];
+        saveFile.buttons.forEach((b) => {
+          const target = b.getAttribute("data-target");
+          const filed = target !== null && saveFile.saved[target] === true;
           b.disabled = saveFile.busy || filed;
           b.classList.toggle("saved", filed);
           const label = b.getAttribute("data-label") || "";
@@ -2702,12 +2735,16 @@
         }
       }
 
-      const SAVE_REASONS = { not_connected: "save.not_connected", refused: "save.refused", no_chat: "save.no_chat" };
+      const SAVE_REASONS = {
+        not_connected: "save.not_connected", refused: "save.refused", no_chat: "save.no_chat",
+        no_project: "save.no_project",
+      };
+      const SAVE_SENT = { chat: "save.sent", project: "save.sent_project" };
 
       async function saveToTarget(target) {
         if (saveFile.busy || saveFile.saved[target]) return; // a target already filed is never filed twice
         const gen = saveFile.gen;
-        saveSetBusy(true, saveFile.buttons[SAVE_TARGET_BUTTON[target]]);
+        saveSetBusy(true, saveTargetButton(target));
         let key = "save.failed";
         let extra = "";
         let ok = false;
@@ -2720,13 +2757,13 @@
               target,
               mode: window.VOICE_MODE,
               duration_s: saveFile.duration,
-              entries: callTextEntries(liveText.lines),
+              entries: callTextEntries(liveText.lines, target === "project"),
             }),
           });
           const body = await resp.json().catch(() => ({}));
           if (resp.status === 200 && body.ok) {
             ok = true;
-            key = target === "drive" ? "save.saved" : "save.sent";
+            key = target === "drive" ? "save.saved" : SAVE_SENT[target];
             extra = target === "drive" && typeof body.path === "string" ? body.path : "";
           } else if (resp.status === 409 && SAVE_REASONS[body.reason]) {
             key = SAVE_REASONS[body.reason];
@@ -2742,9 +2779,11 @@
         openSaveSheet(ok, key, extra);
       }
 
-      // A Save more is offered while some target is still unfiled: the chat, or the drive when this call allows it.
+      // A Save more is offered while some target is still unfiled: the chat, the project on the tutor page, or the
+      // drive when this call allows it.
       function saveMoreLeft() {
-        return !saveFile.saved.chat || (callFileToDrive && !saveFile.saved.drive);
+        return !saveFile.saved.chat || (window.VOICE_MODE === "tutor" && !saveFile.saved.project)
+          || (callFileToDrive && !saveFile.saved.drive);
       }
 
       function saveSheetButton(bar, key, primary, handler) {
@@ -2810,7 +2849,7 @@
         if (saveFile.row) saveFile.row.remove();
         Object.assign(saveFile, {
           row: null, buttons: [], result: null, busy: false, duration: 0, pressed: null,
-          saved: { chat: false, drive: false }, say: null,
+          saved: { chat: false, drive: false, project: false }, say: null,
         });
         callFileToDrive = false;
         callLiveAt = 0;
@@ -2827,16 +2866,19 @@
         saveFile.duration = Math.min(Math.max(seconds, 0), 6 * 3600);
         const row = document.createElement("div");
         row.className = "save-row";
-        const actions = [["save.copy", saveCopy]];
-        actions.push(["save.chat", () => saveToTarget("chat")]);
-        if (callFileToDrive) actions.push(["save.drive", () => saveToTarget("drive")]);
-        saveFile.buttons = actions.map(([key, handler]) => {
+        const actions = [["save.copy", saveCopy, null]];
+        actions.push(["save.chat", () => saveToTarget("chat"), "chat"]);
+        // The tutor page only: the call, with Lelik's lesson notes, goes to the project the tutor is bound to.
+        if (window.VOICE_MODE === "tutor") actions.push(["save.project", () => saveToTarget("project"), "project"]);
+        if (callFileToDrive) actions.push(["save.drive", () => saveToTarget("drive"), "drive"]);
+        saveFile.buttons = actions.map(([key, handler, target]) => {
           const b = document.createElement("button");
           b.type = "button";
           b.className = "save-btn";
           b.textContent = t(key);
           b.setAttribute("data-label", t(key));
           b.setAttribute("data-key", key);
+          if (target) b.setAttribute("data-target", target);
           b.addEventListener("click", handler);
           row.append(b);
           return b;
