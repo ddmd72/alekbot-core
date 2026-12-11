@@ -40,7 +40,7 @@ _TASK_TYPES = {"execute_reminder", "video_generation_polling", "deep_research_fa
                "start_daily_email_review", "daily_email_review", "billing_daily_summary", "geo_mark_turn",
                "external_task_timer", "external_task_deliver", "external_task_wake",
                "memory_inbox_triage", "memory_inbox_final", "memory_inbox_sweep", "project_fold",
-               "project_draft_event", "project_keepalive", "learning_clock"}
+               "project_draft_event", "project_keepalive", "learning_clock", "tutor_call_review"}
 
 
 class _Factory:
@@ -349,6 +349,16 @@ async def test_without_a_project_store_or_marks_the_draft_event_task_answers_501
     deps = _deps(None, **{"project_store": object(), "draft_event_marks": object(), missing: None})
 
     task = build_worker_tasks(**deps)["project_draft_event"]
+
+    assert type(task) is DisabledTask
+    assert await task({"user_id": "usr-1"}, {}) == ({"error": "projects not configured"}, 501)
+
+
+@pytest.mark.parametrize("missing", ["project_store", "workspace_store"])
+async def test_without_a_project_store_or_workspace_the_tutor_call_review_answers_501(missing):
+    deps = _deps(None, **{"project_store": object(), "workspace_store": object(), missing: None})
+
+    task = build_worker_tasks(**deps)["tutor_call_review"]
 
     assert type(task) is DisabledTask
     assert await task({"user_id": "usr-1"}, {}) == ({"error": "projects not configured"}, 501)

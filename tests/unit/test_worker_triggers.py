@@ -94,7 +94,7 @@ def test_the_trigger_set_is_the_twelve_scheduler_types_and_the_enqueue_only_ones
         "daily_email_review", "deep_research_failed", "drive_sync", "fact_review",
         "interactive_choice", "geo_mark_turn", "external_task_timer", "external_task_deliver",
         "external_task_wake", "memory_inbox_triage", "memory_inbox_final", "project_fold",
-        "project_draft_event", "project_keepalive",
+        "project_draft_event", "project_keepalive", "tutor_call_review",
     }
     # PROJECT_CHANNELS_RFC §5.5: the fold is enqueued by its trigger scheduler alone (idle, ceiling, `$new`, unbind)
     assert {s.where.rsplit(":", 1)[0] for s in wt.enqueue_sites() if s.task_type == "project_fold"} == {
@@ -102,6 +102,13 @@ def test_the_trigger_set_is_the_twelve_scheduler_types_and_the_enqueue_only_ones
     # ENGINEERING § 7 "The turn after a save": the save's event sender alone queues the turn
     assert {s.where.rsplit(":", 1)[0] for s in wt.enqueue_sites() if s.task_type == "project_draft_event"} == {
         "src/services/project_draft_event_sender.py"}
+
+
+@pytest.mark.slow
+def test_the_call_review_is_queued_by_the_tutor_call_service_alone():
+    """ENGINEERING § 16 "The call sent to the project": the call page's send queues the review; nothing else does."""
+    assert {s.where.rsplit(":", 1)[0] for s in wt.enqueue_sites() if s.task_type == "tutor_call_review"} == {
+        "src/services/tutor_call_service.py"}
 
 
 # ----------------------------------------------------------------------------- the extractor's own tests

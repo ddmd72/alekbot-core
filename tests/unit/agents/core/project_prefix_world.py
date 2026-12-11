@@ -56,7 +56,7 @@ from src.services.project_prefix_service import ProjectPrefixService
 from src.services.project_prompt_service import ProjectPromptService
 from src.services.project_session_service import ProjectSessionService
 from src.services.project_session_target import ProjectSessionTarget
-from src.services.tutor_call_service import CALL_REVIEW_KIND as TUTOR_CALL_KIND
+from src.services.tutor_call_review_task import CALL_REVIEW_KIND as TUTOR_CALL_KIND
 from src.services.user_notification_service import UserNotificationService
 from tests.support.denied_profile import coordinator_denying
 from tests.support.fact_review_world import FakeChannelBindings, FakeNotificationState
@@ -310,7 +310,7 @@ class _Bound:
 
 _ROOM = {"channel_id_override": ROOM, "platform_override": "slack"}
 # Each background run kind as its producer calls notify (execute_reminder_task, external_task_delivery_task,
-# project_draft_event_task, daily_email_review_task, learning_clock_service, tutor_call_service): the same keywords,
+# project_draft_event_task, daily_email_review_task, learning_clock_service, tutor_call_review_task): the same keywords,
 # invented values.
 _NOTIFY: Dict[str, Dict[str, Any]] = {
     "project_reminder": dict(

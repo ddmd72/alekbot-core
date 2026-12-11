@@ -59,7 +59,7 @@ RUN_KINDS: Dict[str, Row] = {
     "src/services/learning_clock_service.py::LearningClockService._tick_project::notify": Row(
         "learning_clock", "smart", True,
         "the day's round and code signals run on Smart in the Learning project's workroom (`project_slug`)"),
-    "src/services/tutor_call_service.py::TutorCallService._start_review::notify": Row(
+    "src/services/tutor_call_review_task.py::TutorCallReviewTask.__call__::notify": Row(
         "tutor_call", "smart", True,
         "the learner's call sent to the project runs its review on Smart in the Learning project's workroom "
         "(`project_slug`)"),

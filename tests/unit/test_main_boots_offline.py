@@ -130,6 +130,9 @@ ENQUEUE_PAYLOADS: Dict[str, dict] = {
     # deadline lies far ahead, so the ping reaches the project check.
     "project_keepalive": {"user_id": "u1", "slug": "demo-project", "generation": 0, "seq": 1, "provider": "claude",
                           "model": "claude-opus-5-5", "interval_s": 3300, "deadline": 4102444800, "ping": 1},
+    # A tutor call sent to its project, as `TutorCallService` enqueues it; the account comes from the user's profile.
+    "tutor_call_review": {"user_id": "u1", "slug": "demo-project",
+                          "path": "projects/demo-project/calls/call-2026-11-02-0900-0a1b2c3d.md"},
 }
 
 # A retired type's body that a live scheduler job still posts though the script no longer names the job (it would bring
@@ -224,6 +227,9 @@ MATRIX: Dict[str, Expect] = {
     "project_keepalive": Expect(200, {"status": "no_project"},
                                 log="[ProjectKeepalive] user=u1 slug=demo-project gen=0 seq=1 ping=1 provider=claude "
                                     "status=no_project read=0 written=0 uncached=0 next=no"),
+    # The call review passes the user check (u1 is active with an account) and finds no stored project: nothing runs.
+    "tutor_call_review": Expect(200, {"status": "skipped"},
+                                log="[TutorCallReview] u1/demo-project: the project is gone or closed; nothing run"),
 }
 
 
