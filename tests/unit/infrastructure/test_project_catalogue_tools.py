@@ -179,3 +179,26 @@ async def test_bind_tutor_without_the_learner_or_with_a_failing_store_is_refused
         and REASON_TUTOR_OWNER_ONLY in no_learner.result_str
     failing = await make_learner_record_handler(records, down)(call)
     assert failing.failed and REASON_TUTOR_UNAVAILABLE in failing.result_str
+
+
+async def test_a_spoken_turn_refuses_a_words_result_and_passes_every_other_op_to_the_records():
+    from src.domain.learner_record_texts import LEARNER_RECORD_TOOL, REASON_RESULT_SPOKEN
+    from src.infrastructure.project_catalogue_tools import make_learner_record_handler
+    from src.infrastructure.delegation_engine import ToolResult
+    seen = []
+
+    async def records(call):
+        seen.append(call.args["op"])
+        return ToolResult(name=call.name, result_str="Tool note: written.")
+
+    result = {"kind": "word", "op": "update", "id": "W1", "result": "fail"}
+    spoken = make_learner_record_handler(records, None, spoken=True)
+    refused = await spoken(ToolCall(name=LEARNER_RECORD_TOOL, args=result))
+    assert refused.failed and refused.result_str.startswith("Tool note:") and REASON_RESULT_SPOKEN in refused.result_str
+    others = ({"kind": "word", "op": "add", "word": "o livro"},
+              {"kind": "word", "op": "update", "id": "W1", "meaning": "the book"}, {"op": "due_today"})
+    for args in others:
+        assert not (await spoken(ToolCall(name=LEARNER_RECORD_TOOL, args=args))).failed
+    assert seen == ["add", "update", "due_today"]
+    typed = await make_learner_record_handler(records, None)(ToolCall(name=LEARNER_RECORD_TOOL, args=result))
+    assert not typed.failed and seen == ["add", "update", "due_today", "update"]

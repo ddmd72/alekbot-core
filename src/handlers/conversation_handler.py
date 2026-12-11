@@ -113,7 +113,8 @@ from ..domain.project_fold_task_keys import FoldTrigger
 from ..domain.project_inbox import OWNER_TEXT_KEY, PROJECT_INBOX_KEY, InboxShown, items_to_context, shown_from_metadata
 from ..domain.project_turn_keys import (
     FALLBACK_ANSWER_METADATA_KEY, HISTORY_MARK_METADATA_KEY, LAST_PROMPT_TOKENS_METADATA_KEY, NATIVE_ITEMS_METADATA_KEY,
-    PROJECT_EXECUTION_KEY, REQUEST_FRAME_METADATA_KEY, TOOL_ACTIVITY_METADATA_KEY, USER_MESSAGE_AT_METADATA_KEY,
+    PROJECT_EXECUTION_KEY, REQUEST_FRAME_METADATA_KEY, SPOKEN_TURN_KEY, TOOL_ACTIVITY_METADATA_KEY,
+    USER_MESSAGE_AT_METADATA_KEY,
 )
 from ..utils.telemetry import get_trace_ids
 
@@ -883,6 +884,8 @@ class ConversationHandler(ConversationHandlerPort):
             # "transcription unavailable" alert still fires.
             voice_alerts: List[str] = []
             alert_is_the_turn = False
+            # A transcript is in the owner's message: it carries what they asked, not how they said it.
+            spoken_turn = False
             if self.audio_service and any(a.is_voice_message for a in context.attachments):
                 voice_languages = await self._get_voice_languages(context.user_id)
                 spoken: List[str] = []
@@ -915,6 +918,7 @@ class ConversationHandler(ConversationHandlerPort):
                         logger.warning(f"⚠️ Empty transcription for {label}")
                         voice_alerts.append(transcription_alert(label))
                 if spoken:
+                    spoken_turn = True
                     joined = "\n\n".join(spoken)
                     context.text = f"{context.text}\n\n{joined}" if context.text else joined
                 elif voice_alerts and not context.text:
@@ -1057,6 +1061,9 @@ class ConversationHandler(ConversationHandlerPort):
                     # platform's turn id when there is one; never written back to metadata (it gates long turns).
                     TURN_ID_CONTEXT_KEY: context.metadata.get("turn_id") or f"chat:{uuid.uuid4().hex}",
                 }
+                if spoken_turn:
+                    # Chat speech-to-text smooths grammar and words: a Learning project's run judges no answer from it.
+                    agent_context[SPOKEN_TURN_KEY] = True
                 owner_turn_started_at: Optional[datetime] = None
                 if mode.is_project:
                     # The project's history is read and written under its own id; `session_id` stays the channel's.
