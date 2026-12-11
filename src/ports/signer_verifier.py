@@ -13,6 +13,9 @@ returns against them. It holds no state: everything it needs is an argument.
 Every response is the browser's credential as a JSON dict, and every key, id and challenge is bytes: no library type
 crosses the port, so a second implementation (the native approver of §12, ECDSA over the challenge) fits it.
 Every refusal of a response, a malformed one included, raises `PasskeyRejected`.
+
+For the app key (§12, NATIVE_CALL_APP_RFC §5.3) `challenge` in `verify_registration` and `verify_authentication` is the
+bound message `app_key_message` built by the caller, and the options methods return `{"challenge": <base64url>}` only.
 """
 from abc import ABC, abstractmethod
 from typing import Any, Dict, Sequence

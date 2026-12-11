@@ -106,6 +106,7 @@ THRESHOLDS: Dict[str, float] = {
     "src/services/device_session_service.py":       100.0,
     # Passkeys (P7): the passkey record's rules, the WebAuthn verifier and the ceremony service.
     "src/domain/passkey.py":                        100.0,
+    "src/domain/passkey_app_key.py":                100.0,
     "src/adapters/webauthn_signer_verifier.py":     100.0,
     "src/services/passkey_service.py":              100.0,
     # Passkey routes (P7): the devices list, enrolment, the call-start step-up and the anonymous passkey sign-in.
