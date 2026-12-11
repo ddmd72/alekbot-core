@@ -1,19 +1,15 @@
-"""`TutorCallService`: a tutor call's block from the bound Learning project, and the call's summary into that project's
-inbox. Fakes with semantics for the workspace, the project store and the inbox; the extractor is scripted."""
+"""`TutorCallService`: a tutor call's block from the bound Learning project. Fakes with semantics for the workspace and
+the project store."""
 from datetime import date, datetime, timezone
 from types import SimpleNamespace
-from typing import Any, Dict, List
-
-import pytest
+from typing import Dict
 
 from src.adapters.filesystem_project_template_loader import load_project_packages
 from src.composition.project_setup import PROJECT_PACKAGES_ROOT
 from src.domain.learner_record_write import write_learner_record
-from src.domain.project_inbox import InboxSourceKind, InboxState, InboxWhose
 from src.domain.project_template import ProjectType, RegistryRole
 from src.domain.voice_mode import VoiceMode
-from src.ports.companion_extractor_port import CompanionExtractorPort
-from src.services.tutor_call_service import TutorCallService
+from src.services.tutor_call_service import CallDelivery, TutorCallService
 from src.services.voice_call_setup_service import VoiceCallSetupService
 from tests.support.voice_tickets import DIGEST_KEY, call_kind_key, ticket_key
 from tests.unit.web.test_voice_web_call_app import MemoryStore
@@ -21,11 +17,6 @@ from tests.unit.web.test_voice_web_call_app import MemoryStore
 NOW = datetime(2026, 3, 2, 10, 0, tzinfo=timezone.utc)
 TEMPLATE = load_project_packages(PROJECT_PACKAGES_ROOT).compose("vokabeln", ProjectType.LEARNING, [])
 WORDS, PROFILE = (TEMPLATE.ledgers_with_role(role)[0] for role in (RegistryRole.WORDS, RegistryRole.PROFILE))
-WHOLE = {
-    "active_minutes": {"words": 12}, "words": [{"word": "das Haus", "state": "used"}],
-    "step_2_verbatim": "Ich habe ein Haus.", "step_10_verbatim": "Bis morgen.", "task": "Five sentences.",
-    "could_not_say": [],
-}
 
 
 def _file(ledger, **args):
@@ -52,34 +43,12 @@ class Projects:
         return self.project if slug == "vokabeln" else None
 
 
-class Inbox:
-    def __init__(self):
-        self.items = []
-
-    async def put(self, item):
-        self.items.append(item)
-        return item
-
-    async def list_open(self, user_id, slug):
-        return [i for i in self.items if i.state is InboxState.NEW]
-
-
 class Users:
     async def get_user(self, user_id):
         return SimpleNamespace(config=SimpleNamespace(timezone="UTC"))
 
 
-class Extractor(CompanionExtractorPort):
-    def __init__(self, result: Dict[str, Any]):
-        self.result, self.calls = result, []
-
-    async def extract(self, companion_type: str, account_id: str, created_by_user_id: str,
-                      messages: List[Dict[str, Any]]) -> Dict[str, Any]:
-        self.calls.append((companion_type, messages))
-        return self.result
-
-
-def _service(bound="vokabeln", archived=None, result=None, files=None):
+def _service(bound="vokabeln", archived=None, files=None):
     async def bound_project(user_id):
         return bound
 
@@ -87,24 +56,23 @@ def _service(bound="vokabeln", archived=None, result=None, files=None):
         return TEMPLATE
     files = files if files is not None else {"projects/vokabeln/words.md": _file(WORDS, op="add", word="das Haus", use="say"),
                                              "projects/vokabeln/profile.md": _file(PROFILE, op="add", language="German")}
-    inbox, extractor = Inbox(), Extractor(result if result is not None else WHOLE)
-    service = TutorCallService(bound_project, Projects(archived), template_of, Files(files), Users(), extractor, inbox,
-                               now=lambda: NOW)
-    return service, inbox, extractor
+    delivery = CallDelivery(notifications=None, files=None, ensure_agents=None)  # type: ignore[arg-type]  # unused by call_context
+    return TutorCallService(bound_project, Projects(archived), template_of, Files(files), Users(), delivery=delivery,
+                            now=lambda: NOW)
 
 
 async def test_an_unbound_user_has_no_context():
-    service, _, _ = _service(bound=None)
+    service = _service(bound=None)
     assert await service.call_context("u1") is None
 
 
 async def test_a_closed_bound_project_has_no_context():
-    service, _, _ = _service(archived=SimpleNamespace(outcome="stopped"))
+    service = _service(archived=SimpleNamespace(outcome="stopped"))
     assert await service.call_context("u1") is None
 
 
 async def test_a_bound_open_project_gives_its_block():
-    service, _, _ = _service()
+    service = _service()
 
     context = await service.call_context("u1")
 
@@ -113,7 +81,7 @@ async def test_a_bound_open_project_gives_its_block():
 
 
 async def test_a_failing_read_gives_no_context_rather_than_failing_the_call():
-    service, _, _ = _service(files={})
+    service = _service(files={})
     service._workspace = SimpleNamespace(read=_raise)
     assert await service.call_context("u1") is None
 
@@ -137,7 +105,7 @@ def _setup(tutor):
 
 
 async def test_a_bound_tutor_call_carries_the_block_and_names_the_project_on_its_record():
-    service, _, _ = _service()
+    service = _service()
     setup, store = _setup(service)
 
     await setup.prepare("t1", "u1", "a1", "web", VoiceMode.TUTOR)
@@ -148,7 +116,7 @@ async def test_a_bound_tutor_call_carries_the_block_and_names_the_project_on_its
 
 
 async def test_an_unbound_tutor_call_and_other_modes_are_unchanged():
-    service, _, _ = _service(bound=None)
+    service = _service(bound=None)
     setup, store = _setup(service)
 
     await setup.prepare("t1", "u1", "a1", "web", VoiceMode.TUTOR)
