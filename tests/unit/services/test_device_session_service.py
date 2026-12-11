@@ -13,7 +13,7 @@ import pytest
 
 from src.adapters.file_localization_adapter import FileLocalizationAdapter
 from src.domain.billing import AccountTier, BillingAccount
-from src.domain.device_session import DeviceSession, SessionAuthKind, SessionRevokeReason
+from src.domain.device_session import DeviceSession, SessionAuthKind, SessionClient, SessionRevokeReason
 from src.domain.device_session_policy import DeviceSessionPolicy as P, RefreshOutcome, refresh_secret_hash
 from src.domain.user import UserProfile
 from src.services.device_session_service import DeviceSessionService
@@ -31,6 +31,7 @@ ALEX_ACCOUNT = BillingAccount(account_id="acct-alex", tier=AccountTier.FAMILY, i
 OTHER = UserProfile(user_id="user-other", external_user_id="firebase|other", email="other@example.com",
                     display_name="Other", account_id="acct-other")
 PHONE, MAC = "iPhone — Home Screen (call)", "Mac — Chrome"
+APP = "iPhone — Lelik app"
 KILL, LOGOUT = SessionRevokeReason.KILL_SWITCH, SessionRevokeReason.LOGOUT
 
 
@@ -188,6 +189,22 @@ class TestPasskeyStart:
         [(_, _, text)] = world.channels.sent_literal
         assert "Google" in text and "passkey" not in text
         assert session.passkey_at is None
+
+    async def test_an_app_session_keeps_its_client_and_a_google_one_is_announced(self, world):
+        session, _, _ = await world.service.start(ALEX, ALEX_ACCOUNT, label=APP, platform_hint=APP,
+                                                  auth_kind=SessionAuthKind.GOOGLE, client=SessionClient.APP)
+        assert world.repo.sessions[session.sid].client is SessionClient.APP
+        assert session.passkey_at is None and len(world.channels.sent) == 1     # the NATIVE_CALL_APP_RFC §5.2 notice
+
+    async def test_an_app_key_sign_in_proves_the_session_and_is_not_announced(self, world):
+        session, _, _ = await world.service.start(ALEX, ALEX_ACCOUNT, label=APP, platform_hint=APP,
+                                                  auth_kind=SessionAuthKind.APP_KEY, client=SessionClient.APP)
+        assert world.repo.sessions[session.sid].passkey_at == T0 and world.channels.sent == []
+
+    async def test_by_default_a_session_is_a_web_one(self, world):
+        session, _, _ = await world.service.start(ALEX, ALEX_ACCOUNT, label=MAC, platform_hint=MAC,
+                                                  auth_kind=SessionAuthKind.GOOGLE)
+        assert session.client is SessionClient.WEB
 
 
 class TestCurrent:

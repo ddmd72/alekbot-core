@@ -14,8 +14,8 @@ Both cookies live until the session's absolute end. The JWT inside the access co
 that expired JWT (`presented_session`; the record, not the token, decides what the sid may still do). Both are
 `__Host-` cookies: Secure, HttpOnly, SameSite=Lax, Path=/, no Domain.
 
-This module holds the identity, the verifier, the gate decorator and the cookie writers on purpose: they are one
-contract, and splitting them would invite a second reader of the cookie.
+This module holds the identity, the verifier, the gate decorator, the cookie writers and the native token body on
+purpose: they are one contract, and splitting them would invite a second reader of the cookie.
 """
 from dataclasses import dataclass
 from enum import Enum
@@ -157,6 +157,16 @@ def set_session_cookies(response: Any, session: DeviceSession, access_token: str
     response.set_cookie(ACCESS_COOKIE, access_token, max_age=max_age, **_COOKIE_FLAGS)
     if refresh_secret is not None:
         response.set_cookie(REFRESH_COOKIE, refresh_secret, max_age=max_age, **_COOKIE_FLAGS)
+
+
+def session_token_body(session: DeviceSession, access_token: str, refresh_secret: str) -> Dict[str, Any]:
+    """The native client's form of `set_session_cookies` (NATIVE_CALL_APP_RFC §5.2, §5.4): the native exchange and the
+    app-key sign-in answer with the tokens in the body, and the app writes the two `__Host-` cookies itself. Besides
+    the access token, its expiry and the refresh secret it carries the session's id and absolute end (the cookies'
+    lifetime). The caller sends it with `Cache-Control: no-store`."""
+    return {"access_token": access_token, "expires_at": CabinetSessionVerifier.access_expiry(access_token),
+            "refresh_secret": refresh_secret, "session_id": session.sid,
+            "session_expires_at": int(session.expires_at.timestamp())}
 
 
 def clear_session_cookies(response: Any) -> None:
