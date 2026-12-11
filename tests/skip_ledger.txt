@@ -301,7 +301,7 @@ tests/unit/web/test_cabinet_xss_sinks.py :: skipif :: shutil.which('node') is No
 tests/unit/web/test_cabinet_zip_reader.py :: skipif :: shutil.which('node') is None :: x20  # ci: node is on the ubuntu-latest runner image
 tests/unit/web/test_call_page_ask_lelik.py :: skipif :: shutil.which('node') is None :: x9  # ci: node is on the ubuntu-latest runner image
 tests/unit/web/test_call_page_control_channel.py :: skipif :: shutil.which('node') is None :: x6  # ci: node is on the ubuntu-latest runner image
-tests/unit/web/test_call_page_geo_button.py :: skipif :: shutil.which('node') is None :: x12  # ci: node is on the ubuntu-latest runner image
+tests/unit/web/test_call_page_geo_button.py :: skipif :: shutil.which('node') is None :: x7  # ci: node is on the ubuntu-latest runner image
 tests/unit/web/test_call_page_listening.py :: skipif :: shutil.which('node') is None :: x7  # ci: node is on the ubuntu-latest runner image
 tests/unit/web/test_call_page_speaker_route.py :: skipif :: shutil.which('node') is None :: x23  # ci: node is on the ubuntu-latest runner image
 tests/unit/web/test_join_page.py :: skipif :: shutil.which('node') is None :: x6  # ci: node is on the ubuntu-latest runner image
