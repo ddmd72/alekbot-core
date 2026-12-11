@@ -96,8 +96,10 @@ warm-up, a scene from the learner's life and a close, and guards Lelik's own wor
 says, so a phrase he says first can no longer count as recalled. An unbound tutor call keeps the free-conversation
 tutor. The lesson exists on the one provider that has the tutor mode.
 
-**The tutor's lesson notes.** A tutor call has one more tool: Lelik's private notebook, where he writes in a sentence or
-two what he concluded about the learner and why, in the same reply he speaks. The relay answers it at once, never sends
+**The tutor's lesson notes — switched off.** The owner switched the notebook off: the notes Lelik wrote were few and
+terse and added nothing to the project's review, so a tutor call no longer offers the tool. The path below stays in place
+should a richer note come back. The notebook was Lelik's private tool, where he wrote in a sentence or two what he
+concluded about the learner and why, in the same reply he spoke. The relay answers it at once, never sends
 it to Alek and never asks for a reply because of it, since the owner wants the voice uninterrupted; only a reply that
 wrote a note and said nothing gets a reply started, so the learner never sits in silence. The notes stay in the
 provider's conversation, so Lelik sees his own earlier ones, and they travel to the page with the call text, hidden from
