@@ -87,13 +87,19 @@ async def test_a_closed_bound_project_has_no_context():
     assert await service.call_context("u1") is None
 
 
+def _files_with_meaning():
+    return {"projects/vokabeln/words.md": _file(WORDS, op="add", word="das Haus", meaning="the house", use="say"),
+            "projects/vokabeln/profile.md": _file(PROFILE, op="add", language="German")}
+
+
 async def test_a_bound_open_project_gives_its_block():
-    service = _service()
+    service = _service(files=_files_with_meaning())
 
     context = await service.call_context("u1")
 
     assert context is not None and context.slug == "vokabeln"
-    assert 'language: "German"' in context.block and '{id: "W1", word: "das Haus"}' in context.block
+    assert 'language: "German"' in context.block
+    assert '{id: "W1", word: "das Haus", meaning: "the house"}' in context.block
 
 
 async def test_a_failing_read_gives_no_context_rather_than_failing_the_call():
@@ -121,13 +127,13 @@ def _setup(tutor):
 
 
 async def test_a_bound_tutor_call_carries_the_block_and_names_the_project_on_its_record():
-    service = _service()
+    service = _service(files=_files_with_meaning())
     setup, store = _setup(service)
 
     await setup.prepare("t1", "u1", "a1", "web", VoiceMode.TUTOR)
 
     assert store.data[ticket_key("t1")]["instructions"].startswith("base\n\n")
-    assert '{id: "W1", word: "das Haus"}' in store.data[ticket_key("t1")]["instructions"]
+    assert '{id: "W1", word: "das Haus", meaning: "the house"}' in store.data[ticket_key("t1")]["instructions"]
     assert store.data[call_kind_key("t1")] == {"call_kind": "web", "mode": "tutor", "tutor_project": "vokabeln"}
 
 

@@ -114,8 +114,11 @@ def test_the_call_review_and_the_word_round_judge_a_word_by_one_rule():
     assert "only when the learner produced it without being given it" in learning
     assert "prompted" not in learning and "summary" not in learning
     assert "a recast" in review and "is not giving it" in review and "is not giving it" in round_
-    # Only words.md's words get a result; the schedule is code's, so the answer names no dates.
-    assert "each word of words.md the call practised" in review and "name no dates" in review
+    # Only the words on the call's must_say_today list get a result (a words.md word off the list gets none); the
+    # schedule is code's, so the answer names no dates.
+    assert "one result for each word on the list that the call reached" in review
+    assert "each word of words.md the call practised" not in review and "so it gets no result" in review
+    assert "name no dates" in review
 
 
 def test_the_call_review_scores_only_the_list_the_call_opened_with_by_who_said_it_first():

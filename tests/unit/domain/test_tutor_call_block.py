@@ -41,12 +41,12 @@ def test_a_word_not_yet_due_is_not_in_the_round():
 
 def test_the_block_carries_the_profile_the_mode_and_the_words_as_quoted_values():
     profile = _write(PROFILE, "", op="add", language="German", minutes_per_day="20")
-    words = _write(WORDS, "", op="add", word='das "Haus"', use="say")
+    words = _write(WORDS, "", op="add", word='das "Haus"', meaning='the "house"', use="say")
 
     block = render_tutor_block(learner_profile(PROFILE, profile), "learning-practice", must_say_words(WORDS, words, DAY))
 
     assert 'language: "German"' in block and 'minutes_per_day: "20"' in block and 'mode: "learning-practice"' in block
-    assert '{id: "W1", word: "das \\"Haus\\""}' in block
+    assert '{id: "W1", word: "das \\"Haus\\"", meaning: "the \\"house\\""}' in block
 
 
 def test_a_project_with_no_profile_and_no_words_still_gives_an_empty_block():
