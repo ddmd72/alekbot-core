@@ -1,6 +1,6 @@
 """The start answer and the ticket field of the location at call start (NATIVE_CALL_APP_RFC §5.6): a plain Lelik call
-of a caller whose Cabinet switch is on answers `send_location_at_start` and marks its ticket for the relay; a mode call,
-a switch that is off and a switch that cannot be read leave both untouched. Real `VoiceCallSetupService`, a real
+from an app session of a caller whose Cabinet switch is on answers `send_location_at_start` and marks its ticket for the
+relay; a web or missing session, a mode call, a switch that is off and a switch that cannot be read leave both untouched. Real `VoiceCallSetupService`, a real
 user repository over the evaluating Firestore fake holding Alex (the invented cast)."""
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock
@@ -65,14 +65,6 @@ class World:
 @pytest.fixture
 def w():
     return World()
-
-
-async def test_a_plain_call_with_the_switch_on_answers_the_flag_and_marks_the_ticket(w):
-    await w.seed(True)
-    resp = await w.start()  # mode omitted: plain Lelik
-    body = await resp.get_json()
-    assert resp.status_code == 201 and body["send_location_at_start"] is True
-    assert (await w.ticket_record(body["call_id"]))[LOCATION_AT_START_FIELD] is True
 
 
 @pytest.mark.parametrize("mode", ["interpreter", "tutor"])
