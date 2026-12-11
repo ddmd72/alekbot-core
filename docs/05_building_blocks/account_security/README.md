@@ -2,6 +2,7 @@
 about:
   src/services/device_session_service.py
   src/services/passkey_service.py
+  src/services/native_sign_in_service.py
   src/services/facts_pin_service.py
   src/services/account_lock_service.py
   src/services/inactive_user_check.py
@@ -9,6 +10,7 @@ about:
   src/services/session_service.py
   src/domain/device_session*.py
   src/domain/device_label.py
+  src/domain/native_handoff.py
   src/domain/passkey*.py
   src/domain/facts_pin*.py
   src/domain/safe_redirect.py
@@ -55,6 +57,11 @@ the current visitor is really that person right now, and it can take that away a
    session. A locked person gets the "locked" page and no session.
 4. A successful sign-in starts a device session. It is a server-side record, with a label such as "iPhone" or "Mac",
    that can be revoked. The browser holds two cookies: a short-lived access token and a longer-lived renewal secret.
+
+The iPhone call app signs in once with Google too. It opens a system browser sheet, the same whitelist and account
+lock apply there, and the sheet hands the app a one-time code that only the app's own secret can redeem within a
+minute. The app then becomes one more device session, with the label "iPhone — Lelik app", and the person gets the
+usual new-sign-in notice.
 
 **Staying signed in.**
 5. A page renews its access quietly before login is ever shown. The renewal secret rotates on each use. If an older

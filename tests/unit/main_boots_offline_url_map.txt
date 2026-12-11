@@ -60,6 +60,7 @@ GET /auth/connect/callback
 GET /auth/login
 GET /auth/login/google
 GET /auth/me
+GET /auth/native/start
 GET /auth/session.js
 GET /cabinet
 GET /cabinet/assets/<name>
@@ -149,6 +150,7 @@ POST /api/voice/web-call/<call_id>/hangup
 POST /api/voice/web-call/<call_id>/renegotiate
 POST /auth/link-oauth
 POST /auth/logout
+POST /auth/native/exchange
 POST /auth/passkey/options
 POST /auth/passkey/verify
 POST /auth/refresh

@@ -41,7 +41,8 @@ USER, ACCOUNT = "u1", "a1"    # the prod_graph user (tests/support/prod_graph.py
 # The RFC §7.8 table: row -> where its check lives (what the probe of the same name drives).
 ENTRY_POINTS: Dict[str, str] = {
     "google_sign_in": "AuthenticationService.handle_oauth_callback (GET /auth/callback)",
-    "passkey_sign_in_and_refresh": "AuthenticationService.resume_session (POST /auth/refresh, POST /auth/passkey/verify)",
+    "passkey_sign_in_and_refresh": "AuthenticationService.resume_session (POST /auth/refresh, POST /auth/passkey/verify, "
+                                   "POST /auth/native/exchange)",
     "chat": "IAMService.authorize, the one IAM of the Slack and Telegram adapters (every message, queued event, "
             "slash command, button press and `$` command)",
     "worker": "create_main_service_blueprint `/worker` (inactive_users): every task type whose payload names a user",
@@ -79,6 +80,7 @@ NOT_A_USER_ENTRY: Dict[Tuple[str, str], str] = {
                        "/api/user/join-team, behind the Cabinet gate)",
     ("GET", "/auth/login"): "starts a sign-in; the callback (google_sign_in) or the passkey verify decides",
     ("GET", "/auth/login/google"): "starts a Google sign-in; the callback (google_sign_in) decides",
+    ("GET", "/auth/native/start"): "starts a Google sign-in for the app; the callback (google_sign_in) decides",
     ("POST", "/auth/passkey/options"): "a random challenge before any user is known; the verify decides",
     ("POST", "/auth/logout"): "only ends the caller's own session",
     ("POST", "/voice/relay-warmup"): "Cloud Scheduler keeps the relay warm; no user",
@@ -106,6 +108,7 @@ ROUTE_ROWS: Dict[Tuple[str, str], str] = {
     ("GET", "/auth/callback"): "google_sign_in",
     ("POST", "/auth/refresh"): "passkey_sign_in_and_refresh",
     ("POST", "/auth/passkey/verify"): "passkey_sign_in_and_refresh",
+    ("POST", "/auth/native/exchange"): "passkey_sign_in_and_refresh",
     ("POST", "/slack/events"): "chat",
     ("POST", "/slack/commands"): "chat",
     ("POST", "/slack/interactivity"): "chat",

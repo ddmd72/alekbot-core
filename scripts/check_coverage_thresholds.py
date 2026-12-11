@@ -113,6 +113,7 @@ THRESHOLDS: Dict[str, float] = {
     "src/web/device_auth_app.py":                   100.0,
     # Native sign-in (P7): the handoff values and its service.
     "src/domain/native_handoff.py":                 100.0,
+    "src/services/native_sign_in_service.py":      100.0,
     # Facts PIN and account lock (P7): the PIN record's rules, its store with the lock transaction, the PIN service and
     # the lock's follow-up.
     "src/domain/facts_pin.py":                      100.0,
