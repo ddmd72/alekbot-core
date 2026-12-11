@@ -7,6 +7,7 @@ from urllib.parse import urlparse
 
 from twilio.rest import Client as TwilioClient
 
+from ..adapters.app_key_signer_verifier import AppKeySignerVerifier
 from ..adapters.firebase_auth_adapter import FirebaseAuthAdapter
 from ..adapters.firestore_device_session_repo import FirestoreDeviceSessionRepository
 from ..adapters.firestore_account_repo import FirestoreAccountRepository
@@ -124,8 +125,9 @@ def build_device_auth(db_client: Any, env_config: EnvironmentConfig, *, session_
     and the PIN): one device store over `db_client`, whose `revoke_all` also cancels a pending reset in the PIN
     collection; the session service signs with `session_service` and its `revoke_all` revokes every MCP refresh token of
     the user through the graph's MCP client store (the stored-secrets `cipher` and `digest_key`, as `main()`'s MCP
-    wiring builds its own); the passkey service verifies with the WebAuthn relying party of `oauth_redirect_uri` and
-    keeps its challenges in their own ephemeral collection; the PIN digests codes under `digest_key`, and its store
+    wiring builds its own); the passkey service verifies with the WebAuthn relying party of `oauth_redirect_uri` and,
+    for the native call app's Face ID key (NATIVE_CALL_APP_RFC §5.3), with a second verifier, `AppKeySignerVerifier`;
+    it keeps its challenges in their own ephemeral collection; the PIN digests codes under `digest_key`, and its store
     writes the lock flag on the users collection; all announce through `notification_service`."""
     repo = FirestoreDeviceSessionRepository(db_client, env_config.device_sessions_collection,
                                             env_config.passkeys_collection,
@@ -139,8 +141,8 @@ def build_device_auth(db_client: Any, env_config: EnvironmentConfig, *, session_
     account_lock = AccountLockService(sessions, notification_service)
     pins = FirestoreFactsPinRepository(db_client, env_config.facts_pin_collection, env_config.domain_users_collection)
     facts_pin = FactsPinService(pins, repo, account_lock, notification_service, digest_key)
-    return DeviceAuth(sessions=sessions, passkeys=PasskeyService(repo, verifier, challenges, notification_service),
-                      facts_pin=facts_pin, account_lock=account_lock,
+    passkeys = PasskeyService(repo, verifier, challenges, notification_service, app_key_verifier=AppKeySignerVerifier())
+    return DeviceAuth(sessions=sessions, passkeys=passkeys, facts_pin=facts_pin, account_lock=account_lock,
                       channel_links=ChannelLinkService(repo, facts_pin, notification_service),
                       session_repo=repo, facts_pins=pins)
 
