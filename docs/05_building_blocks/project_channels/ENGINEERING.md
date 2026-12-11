@@ -1360,6 +1360,11 @@ duplicate the word clock. Everything else in this document applies to it unchang
   result answers each item in order, and the call is failed when any item is (`due_today` and `bind_tutor` are refused
   as items). Sent beside the reply on Claude or Grok, a failed `records` call holds the reply back for one repair round
   (smart_orchestrator `ENGINEERING.md` § 3 step 5), and the round's calls reach the stored turn's tool activity.
+- **A voice-note turn is never judged as language.** The handler sets `SPOKEN_TURN_KEY` (`project_turn_keys`) on a chat
+  turn whose owner message holds a voice note's transcript. In a Learning project's owner run Smart then ends the turn
+  with the keyed note `SPOKEN_TURN_NOTE` (turn-local, never stored), and `learner_record` refuses an `update` carrying a
+  `result` with a `Tool note:` (`REASON_RESULT_SPOKEN`), unless the turn shows a `voice`-source inbox item (a tutor
+  call's summary, whose results are the call's). Typed answers and the tutor call are the judged paths.
 - **The clock and the code signal.** `LearningClockService` is the `/worker` task `learning_clock`, run hourly by its
   scheduler job (`docs/07_deployment/SCHEDULERS.md` § Learning Clock owns the task). Once per learner day, inside the
   profile's `window_start` (`learning_clock_round.round_day`, the owner's time zone), it raises the round and up to three

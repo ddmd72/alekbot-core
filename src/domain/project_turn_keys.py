@@ -13,8 +13,13 @@ after an owner turn only, stamped with the stored turn's seq.
 `HISTORY_NEXT_SEQ_KEY` is the key of a project history's `Session.metadata` (set by `ProjectHistoryReader`): the seq
 the store would give the next turn, read with the history's turns (`GenerationHistory.next_seq`). Smart returns it under
 `HISTORY_MARK_METADATA_KEY` in project mode, and the handler stores it on the owner turn as its `history_mark` (§5.3).
+`SPOKEN_TURN_KEY` rides the context of a chat turn whose owner message holds the transcript of a voice note (True; absent
+otherwise), set by the handler where it transcribes (`decisions/voice_message_transcription.md`). Smart reads it in a
+Learning project's run: the transcript is the owner's request, never evidence of their language (the turn's note and
+`learner_record`'s refusal of a word's result).
 """
 PROJECT_EXECUTION_KEY = "project_execution"
+SPOKEN_TURN_KEY = "spoken_turn"
 TOOL_ACTIVITY_METADATA_KEY = "tool_activity"
 REQUEST_FRAME_METADATA_KEY = "request_frame"
 LAST_PROMPT_TOKENS_METADATA_KEY = "last_prompt_tokens"

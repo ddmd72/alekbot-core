@@ -310,3 +310,46 @@ async def test_an_item_that_is_not_an_object_is_refused_alone(learner_world):
     lines = result.result_str.splitlines()
     assert result.failed and lines[1] == f"1. refused: nothing was written: {REASON_RECORD_NOT_OBJECT}."
     assert lines[2].startswith("2. written: added W1")
+
+
+async def test_a_spoken_turn_refuses_a_words_result_and_passes_every_other_op_to_the_records():
+    from src.domain.learner_record_texts import LEARNER_RECORD_TOOL, REASON_RESULT_SPOKEN
+    from src.infrastructure.project_catalogue_tools import make_learner_record_handler
+    from src.infrastructure.delegation_engine import ToolResult
+    seen = []
+
+    async def records(call):
+        seen.append(call.args["op"])
+        return ToolResult(name=call.name, result_str="Tool note: written.")
+
+    result = {"kind": "word", "op": "update", "id": "W1", "result": "fail"}
+    spoken = make_learner_record_handler(records, None, spoken=True)
+    refused = await spoken(ToolCall(name=LEARNER_RECORD_TOOL, args=result))
+    assert refused.failed and refused.result_str.startswith("Tool note:") and REASON_RESULT_SPOKEN in refused.result_str
+    others = ({"kind": "word", "op": "add", "word": "o livro"},
+              {"kind": "word", "op": "update", "id": "W1", "meaning": "the book"}, {"op": "due_today"})
+    for args in others:
+        assert not (await spoken(ToolCall(name=LEARNER_RECORD_TOOL, args=args))).failed
+    assert seen == ["add", "update", "due_today"]
+    typed = await make_learner_record_handler(records, None)(ToolCall(name=LEARNER_RECORD_TOOL, args=result))
+    assert not typed.failed and seen == ["add", "update", "due_today", "update"]
+
+
+async def test_a_spoken_turn_refuses_a_words_result_sent_as_an_item_of_records_and_writes_the_rest():
+    from src.domain.learner_record_texts import LEARNER_RECORD_TOOL, REASON_RESULT_SPOKEN
+    from src.infrastructure.project_catalogue_tools import make_learner_record_handler
+    from src.infrastructure.delegation_engine import ToolResult
+    seen = []
+
+    async def records(call):
+        seen.append(call.args["op"])
+        return ToolResult(name=call.name, result_str="Tool note: written.")
+
+    spoken = make_learner_record_handler(records, None, spoken=True)
+    result = await spoken(ToolCall(name=LEARNER_RECORD_TOOL, args={"records": [
+        {"kind": "word", "op": "update", "id": "W1", "result": "fail"},
+        {"kind": "word", "op": "add", "word": "o livro"}]}))
+    lines = result.result_str.splitlines()
+    assert result.failed and seen == ["add"]
+    assert lines[1].startswith("1. refused:") and REASON_RESULT_SPOKEN in lines[1]
+    assert lines[2].startswith("2. written:")

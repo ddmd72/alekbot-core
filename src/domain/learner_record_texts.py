@@ -10,6 +10,7 @@ Public interface:
     OP_ADD, OP_UPDATE, OP_PARK, OP_DROP, OP_RESET, OP_DUE_TODAY, OP_BIND_TUTOR, LEARNER_OPS, WORD_MEASURE_OPS
     due_today_text(...), measure_taken(...), tutor_bound(...), records_outcome(outcomes), the REASON_* texts and the
     reason builders
+    SPOKEN_TURN_NOTE: the turn note of a run whose owner message came as a voice note
 """
 from typing import Dict, Final, Optional, Sequence, Tuple
 
@@ -164,8 +165,30 @@ REASON_RECORD_NOT_OBJECT: Final[str] = "an item of records is one record, an obj
 REASON_RECORDS_NOT_LIST: Final[str] = "records is a list of records, each an object of its fields"
 REASON_RECORDS_ALONE: Final[str] = ("a call with records carries no other field; put each record's kind, op and fields "
                                     "inside its item")
+REASON_RESULT_SPOKEN: Final[str] = (
+    "the learner's message in this turn came as a voice note, and chat speech-to-text writes what it expects to hear: "
+    "it smooths grammar and can turn a half-recalled word into a similar word of another language, so the transcript "
+    "shows neither what they recalled nor how they said it. A word's result is recorded from an answer the learner "
+    "types, or from the voice tutor's call, which hears them speak; ask them to type a short answer, or to say the "
+    "word in a call with the voice tutor"
+)
 REASON_TUTOR_OWNER_ONLY: Final[str] = "only the learner binds the voice tutor, in a turn of their own"
 REASON_TUTOR_UNAVAILABLE: Final[str] = "the binding could not be written right now; try once more"
+
+
+# The turn note of a Learning project's run whose owner message holds a voice note's transcript (`SPOKEN_TURN_KEY`):
+# wrapped as the system's by Smart, turn-local, never stored.
+SPOKEN_TURN_NOTE: Final[str] = (
+    "The learner's message in this turn reached you as the transcript of a voice note recorded in this chat. Chat "
+    "speech-to-text writes what it expects to hear rather than what was said: it smooths grammar into correct forms "
+    "and can turn a half-recalled word of the language being learnt into a similar word of another language. The "
+    "transcript is reliable for what the learner asks, tells or requests, and it is no evidence of their language: no "
+    "mistake in it is theirs to correct or to record, and no answer in it counts as a word recalled or missed, so "
+    "learner_record takes no word result in this turn. A voice tutor call's summary shown in this turn is the tutor's "
+    "account of live speech, and its results are recorded as usual. When the message answers words or an exercise, "
+    "say so in a sentence and ask the learner to type a short answer, or to practise it aloud in a call with the voice "
+    "tutor, which hears them speak."
+)
 
 
 def reason_answered_today(record_id: str, word: str, result: str) -> str:

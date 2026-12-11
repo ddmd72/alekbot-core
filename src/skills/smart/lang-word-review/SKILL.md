@@ -32,8 +32,10 @@ that; the round waits for them.
   needs to say is asked, when the word is ready for it, from its meaning or from a situation to the word as well, the
   way speech needs it. Both ways means asking it from the word to its meaning and from its meaning to the word.
 - A phrase is asked through the situation it is for, whole.
-- The learner answers in writing, or by voice for a word they need to say aloud. A voice answer arrives transcribed:
-  judge from it whether the word was pulled from memory, never how it was pronounced.
+- The learner answers in writing. A voice message in this chat cannot be judged: its transcription writes what it
+  expects to hear and can turn a half-recalled word into a similar one, so code refuses a word's result in that turn.
+  When the learner answers by voice, ask them to type the answers; a word they need to say aloud is practised in a
+  call with Lelik, whose summary brings its results here.
 
 ## Judging and recording
 

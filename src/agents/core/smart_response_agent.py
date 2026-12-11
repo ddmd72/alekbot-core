@@ -40,7 +40,9 @@ from ...domain.native_format import NATIVE_FORMATS_KEY, to_plain
 from ...domain.memory_fact import PROPOSE_MEMORY_FACTS_TOOL
 from ...domain.workspace import WORKSPACE_TOOL, WorkspaceCall, WorkspaceReferences
 from ...domain.local_time import local_date
-from ...domain.learner_record_texts import LEARNER_RECORD_TOOL, REASON_TUTOR_UNAVAILABLE, tutor_bound
+from ...domain.learner_record_texts import (
+    LEARNER_RECORD_TOOL, REASON_TUTOR_UNAVAILABLE, SPOKEN_TURN_NOTE, tutor_bound,
+)
 from ...domain.project_catalogue_texts import CATALOGUE_TOOL, LEARNING_TOOL, refused as record_refused
 from ...infrastructure.workspace_tools import WorkspaceSession, build_workspace_tool_declaration, make_workspace_handler
 from ...infrastructure.project_catalogue_tools import (
@@ -77,8 +79,9 @@ from ...domain.project import (
     text_digest,
 )
 from ...domain.project_inbox import (
-    INBOX_SHOWN_METADATA_KEY, SHOW_MAX, InboxItem, InboxShown, items_from_context,
+    INBOX_SHOWN_METADATA_KEY, SHOW_MAX, InboxItem, InboxShown, InboxSourceKind, items_from_context,
 )
+from ...domain.project_template import ProjectType
 from ...domain.project_inbox_sending import is_background_run
 from ...domain.project_inbox_texts import INBOX_HEADER, inbox_lines, inbox_note
 from ...domain.project_proposal import ProjectPlace, ProjectPlaceKind
@@ -86,7 +89,8 @@ from ...domain.project_prompt import project_turn_note_header
 from ...domain.playbook import PlaybookTrace, with_guidance_sentence
 from ...domain.project_turn_keys import (
     HISTORY_MARK_METADATA_KEY, HISTORY_NEXT_SEQ_KEY, LAST_PROMPT_TOKENS_METADATA_KEY, NATIVE_ITEMS_METADATA_KEY,
-    PROJECT_EXECUTION_KEY, REQUEST_FRAME_METADATA_KEY, USER_MESSAGE_AT_METADATA_KEY, TOOL_ACTIVITY_METADATA_KEY,
+    PROJECT_EXECUTION_KEY, REQUEST_FRAME_METADATA_KEY, SPOKEN_TURN_KEY, USER_MESSAGE_AT_METADATA_KEY,
+    TOOL_ACTIVITY_METADATA_KEY,
 )
 from ...domain.system_fingerprint import wrap_system
 from ...domain.tool_history import sanitize_tool_history
@@ -813,6 +817,14 @@ class SmartResponseAgent(BaseAgent):
             # execution when the owner is not in the run (`owner_only_refusal`).
             project_tools = project is not None
             owner_present = bool(message.context.get("interactive_delivery"))
+            # A Learning project's owner turn that came as a voice note: its transcript is the learner's request, never
+            # evidence of their language, so the run gets a note saying so and `learner_record` takes no word result
+            # from it, unless the turn shows a voice tutor call's account (the inbox), whose results are the call's.
+            spoken_learning = bool(
+                project is not None and project.project_type == ProjectType.LEARNING.value and owner_present
+                and message.context.get(SPOKEN_TURN_KEY))
+            spoken_results_refused = spoken_learning and not any(
+                item.source.kind is InboxSourceKind.VOICE for item in items_from_context(message.context)[:SHOW_MAX])
             offer_external_tasks = bool(
                 prompt_user_id and self._external_tasks_enabled
                 and (project_tools or self._entry_chain_holds(message)))
@@ -895,7 +907,7 @@ class SmartResponseAgent(BaseAgent):
                     bind = (self._tutor_bind(prompt_user_id, record_slug)
                             if owner_present and self._tutor_binding is not None else None)
                     local_tools[LEARNER_RECORD_TOOL] = make_learner_record_handler(
-                        local_tools[LEARNER_RECORD_TOOL], bind)
+                        local_tools[LEARNER_RECORD_TOOL], bind, spoken=spoken_results_refused)
 
             # Every path, interactive or not (D2, D5): background writes are labelled with their origin, not
             # forbidden. Outside `if skills:` — a skills-store failure must not take the workspace away (§7.1).
@@ -924,6 +936,9 @@ class SmartResponseAgent(BaseAgent):
                 # pilot's selected pointers ride it (U5).
                 header = project_turn_note_header(project.slug, has_skill=project.has_skill, pointers=note_pointers)
                 end_last_user_message(keyed_header(header, turn_parts, turn_key))
+            if spoken_learning and clean_history and clean_history[-1].role == "user":
+                # Code's note on how the owner's words arrived: the system's, keyed, turn-local and never stored.
+                end_last_user_message(wrap_system(SPOKEN_TURN_NOTE, turn_key))
 
             # The project's inbox (PROJECT_INBOX_RFC §4.6): what other places handed to it, held for this owner turn by
             # the handler. Shown after the owner's own words as one more turn-local part, never stored; this turn's

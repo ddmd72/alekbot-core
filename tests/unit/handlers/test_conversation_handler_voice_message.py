@@ -16,6 +16,7 @@ import pytest
 
 from src.domain.agent import AgentResponse
 from src.domain.messaging import FileAttachment, MessageContext, SmartResponse
+from src.domain.project_turn_keys import SPOKEN_TURN_KEY
 from src.domain.settings import ConsolidationSettings
 from src.handlers.conversation_handler import ConversationHandler
 from src.ports.audio_transcription_port import AudioTranscriptionPort
@@ -166,6 +167,28 @@ class TestTranscriptBecomesTheUserTurn:
                                      _make_channel(download_result="/tmp/x.m4a"))
 
         svc.transcribe.assert_awaited_once_with("/tmp/x.m4a", "audio/mp4", languages=None)
+
+
+class TestTheSpokenTurnIsMarked:
+    """The run learns that the owner's words came as a voice note: a Learning project's run judges no answer from it."""
+
+    async def test_a_transcribed_turn_carries_the_marker(self):
+        coord = _coordinator()
+        handler = _make_handler(coord, audio_service=_transcriber())
+
+        await handler.handle_message(_make_context(attachments=[VOICE.__class__(**vars(VOICE))]),
+                                     _make_channel())
+
+        assert coord.route_message.await_args.args[0].context[SPOKEN_TURN_KEY] is True
+
+    async def test_a_typed_turn_and_a_failed_voice_carry_none(self):
+        failing = _transcriber()
+        failing.transcribe = AsyncMock(side_effect=RuntimeError("provider down"))
+        for ctx, svc in ((_make_context(text="obrigado"), _transcriber()),
+                         (_make_context(attachments=[VOICE.__class__(**vars(VOICE))]), failing)):
+            coord = _coordinator()
+            await _make_handler(coord, audio_service=svc).handle_message(ctx, _make_channel())
+            assert SPOKEN_TURN_KEY not in coord.route_message.await_args.args[0].context
 
 
 class TestSpokenLanguagesComeFromUserSettings:
