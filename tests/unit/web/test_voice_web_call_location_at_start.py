@@ -107,3 +107,66 @@ async def test_an_unreadable_switch_starts_the_call_without_the_flag(caplog):
     assert resp.status_code == 201 and "send_location_at_start" not in body
     assert LOCATION_AT_START_FIELD not in await w.ticket_record(body["call_id"])
     assert "location switch unreadable" in caplog.text
+
+
+# ------------------------------------------------- only an app session gets it (owner, 2026-12-11)
+
+from src.domain.device_session import SessionClient  # noqa: E402
+from src.services.passkey_service import PasskeyService  # noqa: E402
+from tests.support.cabinet_session_kit import CabinetSessionKit  # noqa: E402
+
+
+class SessionWorld(World):
+    """`World` with the start route wired to a real device-session store, so the caller's session has a client."""
+
+    def __init__(self, client: SessionClient):
+        super().__init__()
+        self.kit = CabinetSessionKit()
+        signed_in = self.kit.sign_in_now("usr-1", "acc-1")
+        # An app session proves itself with a fresh app-key assertion before it may start a call.
+        self.kit.repo.sessions[signed_in.sid] = signed_in.session.model_copy(
+            update={"client": client, "passkey_at": self.kit.clock()})
+        self.headers = signed_in.bearer
+        passkeys = PasskeyService(self.kit.repo, MagicMock(), self.store, self.kit.notices, clock=self.kit.clock)
+        agent = MagicMock()
+        agent.session_config = AsyncMock(return_value={"instructions": "you are Lelik", "tools": []})
+        app = Quart(__name__)
+        app.register_blueprint(create_voice_web_call_blueprint(
+            cabinet_sessions=self.kit.verifier,
+            call_setup=VoiceCallSetupService(self.store, AsyncMock(), AsyncMock(return_value=agent),
+                                             digest_key=DIGEST_KEY),
+            media_room=self.room, ephemeral_store=self.store, relay_base_url=RELAY, cipher=self.cipher,
+            digest_key=DIGEST_KEY, user_repo=self.users, passkeys=passkeys))
+        self.client = app.test_client()
+
+    async def start(self, **extra):
+        return await self.client.post("/api/voice/web-call", json={"sdp": "OFFER", "mid": "0", **extra},
+                                      headers=self.headers)
+
+
+async def test_a_web_session_with_the_switch_on_gets_no_flag_and_no_ticket_field():
+    w = SessionWorld(SessionClient.WEB)
+    await w.seed(True)
+    resp = await w.start()
+    body = await resp.get_json()
+    assert resp.status_code == 201 and "send_location_at_start" not in body
+    assert LOCATION_AT_START_FIELD not in await w.ticket_record(body["call_id"])
+
+
+async def test_an_app_session_with_the_switch_on_gets_the_flag_and_the_ticket_field():
+    w = SessionWorld(SessionClient.APP)
+    await w.seed(True)
+    resp = await w.start()
+    body = await resp.get_json()
+    assert resp.status_code == 201 and body["send_location_at_start"] is True
+    assert (await w.ticket_record(body["call_id"]))[LOCATION_AT_START_FIELD] is True
+
+
+@pytest.mark.parametrize("mode", ["interpreter", "tutor"])
+async def test_an_app_session_in_a_mode_call_gets_neither(mode):
+    w = SessionWorld(SessionClient.APP)
+    await w.seed(True)
+    resp = await w.start(mode=mode)
+    body = await resp.get_json()
+    assert resp.status_code == 201 and "send_location_at_start" not in body
+    assert LOCATION_AT_START_FIELD not in await w.ticket_record(body["call_id"])
