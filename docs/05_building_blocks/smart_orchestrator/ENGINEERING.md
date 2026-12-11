@@ -177,7 +177,9 @@ Smart agent directly (`src/services/execute_reminder_task.py`).
    by a `Tool note:` that the reply was not sent, and the model fixes what the results say and replies again; a second
    refusal returns the reply as it came. Only Claude and Grok reach this branch (the reply is a tool there). The
    returned round's siblings and their results travel in `DelegationResult.terminal_round`, which Smart adds to a
-   project turn's `tool_activity`, never to `messages` (`decisions/terminal_tool_co_emitted_calls.md`).
+   project turn's `tool_activity`, never to `messages` (`decisions/terminal_tool_co_emitted_calls.md`). The wrap-up
+   call dispatches the calls sent beside its answer (a terminal call's siblings, or calls beside a text answer) the
+   same way, with no repair round, and keeps them in `terminal_round`; one with neither answer dispatches nothing.
 6. `DelegationResult.last_input_tokens` is the input size of the loop's last model call, every input leg (uncached
    input plus cache read plus cache creation), on every way the loop ends; None when that call reported no usage. In a
    project turn Smart puts it on the response metadata (`LAST_PROMPT_TOKENS_METADATA_KEY`), the stored turn keeps it,

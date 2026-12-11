@@ -5,7 +5,8 @@
 **Scope:** `src/infrastructure/delegation_engine.py` (terminal-tool branch)
 
 **Update 2026-12-11:** a refused sibling now holds Smart's reply back for one repair round, and the siblings of a
-returned terminal round reach the turn's tool activity (§ The repair round).
+returned terminal round reach the turn's tool activity (§ The repair round); the wrap-up dispatches the calls sent
+beside its answer instead of dropping them (§ The wrap-up keeps its calls).
 
 **Update 2026-10-23:** the mechanism now also runs on Claude (a string `deliver_response` for schema + client-tool requests, `claude_deliver_response_string_tool.md`). A SYNC sibling co-emitted with the terminal call is logged as `terminal_sync_sibling`; behaviour is unchanged.
 
@@ -93,7 +94,7 @@ the engine does not return. It appends the round to history as a normal tool tur
 real result, and for the terminal call a `Tool note:` that the reply was not sent because a call of the same round was
 refused, to fix what the results say and send the reply again. The loop continues. One repair round per run: a second
 refused sibling returns the reply as before. The engine never re-runs a sibling that succeeded; the note tells the
-model the done calls are done. The wrap-up call has no budget for a repair and keeps the earlier behaviour.
+model the done calls are done. The wrap-up call has no budget for a repair round (§ The wrap-up keeps its calls).
 
 **Why opt-in.** The drive specialist ends on its own terminal tool (`report`) on every provider, and its commission is
 built from the tool record, not from the model's report; holding its report back would change a flow that has no such
@@ -104,6 +105,23 @@ need. Quick, the fallback, stays as it was.
 the project turn's `tool_activity` from `messages` plus that round, so a refused write is visible in the stored turn.
 `messages` stay what the model read: the native items (OpenAI only) and every replayed history are unchanged, and no
 earlier part of the session changes. A repair round is already in `messages`, the held reply's call and note included.
+
+## The wrap-up keeps its calls (2026-12-11)
+
+**Context.** The wrap-up call (the turn clock's reserve, or the last allowed round) took the answer it gave and
+dispatched nothing (plan delta D3 of the long-running turns): calls emitted beside its terminal call, or beside a text
+answer, were logged and dropped. A tutor's records sent with the final reply were lost with them.
+
+**Decision.** The wrap-up dispatches the calls sent beside its answer exactly as the terminal branch dispatches its
+siblings (`_execute_tool_calls`, temp files noted, a local tool's history body dropped, async dispatches and metadata
+folded), with no repair round: there is no budget left for one, so a refused call is only recorded. The calls and their
+results travel in `terminal_round`, so the project turn's tool activity shows them. A text answer with calls beside it
+gets the same dispatch: on OpenAI and Gemini the reply is text, so that is where a record sent with the final reply
+sits. A wrap-up with neither an answer nor a terminal call still dispatches nothing and fails, as before.
+
+**Accepted cost.** The dispatch is not bounded by the clock (as the terminal branch is not): a slow SYNC specialist
+sent beside a wrap-up answer delays the reply past the budget, and its result is not read. A record write is fast;
+a slow sibling on the wrap-up is the rare shape.
 
 ## Not addressed here
 

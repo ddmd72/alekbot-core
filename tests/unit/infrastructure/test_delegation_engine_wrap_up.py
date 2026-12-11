@@ -100,6 +100,75 @@ async def test_step_is_tracked():
     assert steps == ["thinking"]
 
 
+class _Records:
+    """A local record tool: a word already held is refused, any other is written; every call is kept."""
+
+    def __init__(self):
+        self.held = {"das Haus"}
+        self.calls = []
+
+    async def __call__(self, tool_call):
+        from src.infrastructure.delegation_engine import ToolResult
+        word = tool_call.args["word"]
+        self.calls.append(word)
+        if word in self.held:
+            return ToolResult(name=tool_call.name, result_str=f"Tool note: nothing was written: {word} is held.",
+                              failed=True)
+        return ToolResult(name=tool_call.name, result_str=f"Tool note: added {word}.")
+
+
+def _record(word):
+    return ToolCall(name="learner_record", args={"kind": "word", "op": "add", "word": word})
+
+
+async def _wrap_up_with(response, records):
+    clock = TurnClock.start(budget_s=100, wrap_up_reserve_s=200)  # already in reserve: the first call is the wrap-up
+    calls = []
+
+    async def call_llm(req, turn):
+        calls.append(req)
+        return response
+    result = await _run(DelegationEngine(MagicMock()), call_llm, clock, local_tools={"learner_record": records},
+                        repair_refused_siblings=True)
+    return result, calls
+
+
+async def test_a_wrap_up_reply_sends_its_records_and_returns_with_no_further_round():
+    from src.domain.project_tool_activity import render_tool_activity
+    records = _Records()
+    reply = ToolCall(name="deliver_response", args={"response": "done"})
+
+    result, calls = await _wrap_up_with(LLMResponse(text="", tool_calls=[_record("die Tür"), reply]), records)
+
+    assert len(calls) == 1 and result.terminal_tool_args == {"response": "done"} and result.failed is False
+    assert records.calls == ["die Tür"]
+    activity = render_tool_activity(result.terminal_round)
+    assert 'Tool call: learner_record({"kind": "word", "op": "add", "word": "die Tür"})' in activity
+    assert "Tool result: Tool note: added die Tür." in activity and "deliver_response" not in activity
+
+
+async def test_a_record_refused_on_the_wrap_up_is_recorded_and_the_reply_still_returns():
+    from src.domain.project_tool_activity import render_tool_activity
+    records = _Records()
+    reply = ToolCall(name="deliver_response", args={"response": "done"})
+
+    result, calls = await _wrap_up_with(LLMResponse(text="", tool_calls=[_record("das Haus"), reply]), records)
+
+    # No repair round on the wrap-up: there is no budget left for one.
+    assert len(calls) == 1 and result.terminal_tool_args == {"response": "done"} and result.failed is False
+    assert "Tool result: Tool note: nothing was written: das Haus is held." in render_tool_activity(
+        result.terminal_round)
+
+
+async def test_a_wrap_up_text_answer_sends_its_records_too():
+    records = _Records()
+
+    result, calls = await _wrap_up_with(LLMResponse(text="done so far", tool_calls=[_record("die Tür")]), records)
+
+    assert len(calls) == 1 and result.text == "done so far" and records.calls == ["die Tür"]
+    assert [p.tool_call.name for p in result.terminal_round[0].parts] == ["learner_record"]
+
+
 async def test_without_use_turn_clock_an_in_reserve_clock_is_ignored():
     """A nested engine (e.g. a specialist's own DelegationEngine run SYNC from Smart)
     must not inherit the ambient clock: no wrap-up note, normal dispatch, clock.step

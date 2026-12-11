@@ -112,9 +112,10 @@ class DelegationResult:
     # uncached leg, src/adapters/CLAUDE.md "Usage legs"); None when that call reported no usage. A project turn's fold
     # ceiling reads it (PROJECT_CHANNELS_RFC §5.5).
     last_input_tokens: Optional[int] = None
-    # The terminal round's co-emitted calls and their results (a model message and the tool results answering it), for
-    # the turn's record only (a project turn's tool activity): never in `messages`, which hold what the model read, and
-    # empty when the terminal call came alone. A repair round's calls are in `messages` already.
+    # The calls sent beside the returned answer (the terminal call's siblings, or the wrap-up's calls beside its answer)
+    # and their results, as a model message and the tool results answering it, for the turn's record only (a project
+    # turn's tool activity): never in `messages`, which hold what the model read, and empty when the answer came alone.
+    # A repair round's calls are in `messages` already.
     terminal_round: List[Message] = field(default_factory=list)
 
 
@@ -657,10 +658,42 @@ class DelegationEngine:
             last_input = _input_tokens(response.usage_metadata)
 
             if wrap_up:
+                # The calls sent with the wrap-up's answer (a terminal call's siblings, or every call beside a text
+                # answer) are dispatched as the terminal branch dispatches its siblings, so the records sent with the
+                # final reply are not lost; there is no budget left for a repair round, so a refusal is only recorded.
+                beside = self._beside_wrap_up_answer(response, terminal_tool)
+                wrap_round: List[Message] = []
+                if beside:
+                    beside_results = await self._execute_tool_calls(
+                        tool_calls=beside,
+                        context=context,
+                        intent_remap=remap,
+                        intent_fanout=fanout,
+                        calling_agent_id=calling_agent_id,
+                        max_retries=max_retries,
+                        retry_backoff=retry_backoff,
+                        local_tools=local,
+                        terminal_tool=terminal_tool,
+                        allow_delegation=allow_delegation,
+                        offered_intents=offered_intents,
+                    )
+                    _note_temp_files(spent_files, beside_results)
+                    # Nobody reads these results: a local tool must not leave a body in history never followed.
+                    beside_results = [
+                        replace(r, history_context=None) if r.name in local else r for r in beside_results
+                    ]
+                    all_async.extend(r.async_intent for r in beside_results if r.async_intent)
+                    accumulated_structured = self._accumulate_tool_metadata(
+                        beside_results, accumulated_contexts, all_delivery_items, accumulated_structured,
+                    )
+                    wrap_round = build_tool_turn(
+                        response.model_copy(update={"tool_calls": beside, "raw_content": None}),
+                        self._turn_entries(beside, beside_results, turn_key, calling_agent_id, turn + 1))
                 return self._wrap_up_result(response, terminal_tool, total_tokens,
                                             all_delivery_items, accumulated_contexts,
                                             accumulated_structured, history,
-                                            async_dispatches=all_async, last_input_tokens=last_input)
+                                            async_dispatches=all_async, last_input_tokens=last_input,
+                                            terminal_round=wrap_round)
 
             # --- Terminal tool check ---
             if terminal_tool and response.tool_calls:
@@ -991,24 +1024,39 @@ class DelegationEngine:
             )
 
     @staticmethod
+    def _beside_wrap_up_answer(response: LLMResponse, terminal_tool: Optional[str]) -> List[ToolCall]:
+        """The calls the wrap-up dispatches beside its answer: a terminal call's siblings (filtered by name, so a
+        duplicate terminal call is dropped), or every call beside a text answer; none when it gave no answer."""
+        calls = list(response.tool_calls or [])
+        if terminal_tool and any(tc.name == terminal_tool for tc in calls):
+            return [tc for tc in calls if tc.name != terminal_tool]
+        if response.text and response.text.strip():
+            return calls
+        return []
+
+    @staticmethod
     def _wrap_up_result(response, terminal_tool, total_tokens, delivery_items,
                         contexts, structured, history,
-                        async_dispatches=None, last_input_tokens=None) -> DelegationResult:
-        """The budget's last call: take the answer it gave, dispatch nothing (plan delta D3).
+                        async_dispatches=None, last_input_tokens=None,
+                        terminal_round: Optional[List[Message]] = None) -> DelegationResult:
+        """The budget's last call: take the answer it gave (plan delta D3). The calls sent beside the answer were
+        dispatched by the loop (`_beside_wrap_up_answer`), their results unread and kept in `terminal_round`; there is
+        no further round.
 
         A terminal call wins; otherwise any text is the answer, even when the model also
-        asked for tools. Only a call with neither is a failure.
+        asked for tools. Only a call with neither is a failure, and its calls are not dispatched.
         """
         calls = list(response.tool_calls or [])
+        kept = list(terminal_round or [])
         terminal_call = next(
             (tc for tc in calls if tc.name == terminal_tool), None,
         ) if terminal_tool else None
         if terminal_call is not None:
-            dropped = [tc.name for tc in calls if tc is not terminal_call]
-            if dropped:
+            beside = [tc.name for tc in calls if tc is not terminal_call]
+            if beside:
                 logger.warning(
-                    "⚠️ [DelegationEngine] wrap-up: %s co-emitted with %s not dispatched",
-                    dropped, terminal_tool,
+                    "⚠️ [DelegationEngine] wrap-up: %s co-emitted with %s dispatched, results unread",
+                    beside, terminal_tool,
                 )
             return DelegationResult(text=response.text or "", total_tokens=total_tokens,
                                     terminal_tool_args=terminal_call.args or {},
@@ -1016,19 +1064,19 @@ class DelegationEngine:
                                     history_contexts=contexts or None,
                                     structured_data=structured, messages=history,
                                     async_dispatches=list(async_dispatches or []),
-                                    last_input_tokens=last_input_tokens)
+                                    last_input_tokens=last_input_tokens, terminal_round=kept)
         if response.text and response.text.strip():
             if calls:
                 logger.warning(
                     "⚠️ [DelegationEngine] wrap-up: answering with its text; tool calls %s "
-                    "not dispatched", [tc.name for tc in calls],
+                    "dispatched, results unread", [tc.name for tc in calls],
                 )
             return DelegationResult(text=response.text, total_tokens=total_tokens,
                                     delivery_items=delivery_items,
                                     history_contexts=contexts or None,
                                     structured_data=structured, messages=history,
                                     async_dispatches=list(async_dispatches or []),
-                                    last_input_tokens=last_input_tokens)
+                                    last_input_tokens=last_input_tokens, terminal_round=kept)
         logger.warning(
             "⚠️ [DelegationEngine] wrap-up call gave no answer (no text, no %s); "
             "tool calls not dispatched: %s", terminal_tool, [tc.name for tc in calls],
