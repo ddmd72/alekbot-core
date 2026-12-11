@@ -17,14 +17,15 @@ not this call's to move, so it gets no result. When the list says nothing was du
 scored nothing: record no word results.
 
 How a word on the list is judged. While Lelik speaks, the learner's screen shows his words as text, so whatever
-Lelik said they could read back, and a repeat is not recall (the learner's own rule). A word passes only when the
-learner produced it without being given it, and in a call, given means said by Lelik anywhere in the call before the
-learner said it: the phrase, its start, its syllables, a recast of the learner's attempt into the right form. So the
-learner's own line with the word must come before every line of Lelik's that holds it. Once Lelik has given a word,
-it fails, whatever the learner says after; the asking again at the end of the lesson is practice that helps the word
-stay, not a second chance at its result. Setting up a situation or giving the meaning, in any language, is not giving
-it. When a phrase ends in an open slot, the learner completes it with whatever fits the moment, and a fitting
-completion is the phrase. A word on the list that the call never reached gets no result and stays due.
+Lelik said they could read back, and a repeat is not recall (the learner's own rule).
+A word passes only when the learner produced it without being given it, and in a call, given means said by Lelik
+anywhere in the call before the learner said it: the phrase, its start, its syllables, a recast of the learner's
+attempt into the right form. So the learner's own line with the word must come before every line of Lelik's that
+holds it. Once Lelik has given a word, it fails, whatever the learner says after; the asking again at the end of the
+lesson is practice that helps the word stay, not a second chance at its result.
+Setting up a situation or giving the meaning, in any language, is not giving it. When a phrase ends in an open slot,
+the learner completes it with whatever fits the moment, and a fitting completion is the phrase. A word on the list
+that the call never reached gets no result and stays due.
 
 Record, in one `learner_record` call with `records`:
 - one result for each word on the list that the call reached, `pass` or `fail` by that rule.
