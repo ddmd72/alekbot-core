@@ -1,10 +1,11 @@
 """
 The request to keep a web call's text as one file (VOICE_CALL_LIVE_TEXT_RFC §4.11), and its parsing.
 
-The page sends the call's lines it holds in memory: a translation pair `{source, translation, interrupted?}`, a
-Lelik block `{question, answer}`, or one of Lelik's private notes of a tutor call `{note}`, in conversation order.
-Parsing is strict: a body of any other shape is refused whole, never repaired. The `project` target (the learner's
-"to the project" button, alek-ops `designs/learning_type_build_plan.md` §2.7) belongs to a tutor call only.
+The page sends the call's lines it holds in memory: a translation pair `{source, translation, interrupted?}` or a
+Lelik block `{question, answer}`, and for the `project` target (a tutor call's "to the project" button, alek-ops
+`designs/learning_type_build_plan.md` §2.7, a tutor call's only) also Lelik's private notes `{note}`, in conversation
+order. Parsing is strict: a body of any other shape (a note for the chat or the drive included) is refused whole,
+never repaired.
 
 This module holds the request's small value objects together (the one-public-class rule is waived on purpose:
 the entry, the request, the outcome and the two errors are one concept).
@@ -65,7 +66,8 @@ class CallTextFileOutcome:
     reason: str = ""
 
 
-def _entry(raw: Any) -> CallTextEntry:
+def _entry(raw: Any, notes: bool) -> CallTextEntry:
+    """One entry; a note only where `notes` (the project target), any other shape refused."""
     if not isinstance(raw, dict):
         raise ValueError("entry is not an object")
     keys = set(raw)
@@ -74,7 +76,7 @@ def _entry(raw: Any) -> CallTextEntry:
         if not isinstance(question, str) or not isinstance(answer, str):
             raise ValueError("entry texts must be strings")
         return CallTextEntry(source=question, text=answer, lelik=True)
-    if _NOTE_KEYS == keys:
+    if notes and _NOTE_KEYS == keys:
         if not isinstance(raw["note"], str):
             raise ValueError("a note must be a string")
         return CallTextEntry(source="", text=raw["note"], note=True)
@@ -113,17 +115,14 @@ def parse_call_text_request(body: Any) -> CallTextRequest:
     if len(entries) > MAX_CALL_TEXT_ENTRIES:
         raise CallTextTooLarge(f"{len(entries)} entries")
     return CallTextRequest(target=target, mode=mode, duration_s=float(duration),
-                           entries=tuple(_entry(raw) for raw in entries))
+                           entries=tuple(_entry(raw, target == TARGET_PROJECT) for raw in entries))
 
 
 def summarizer_turns(entries: Tuple[CallTextEntry, ...]) -> List[Dict[str, Union[str, bool]]]:
     """The summarizer's input contract: `request_text` is what was said, `response_text` Lelik's line after it, and
-    `kind` which of the two shapes the turn is; an exchange also says whether Lelik's line was cut off. Lelik's notes
-    are no turn of the call and the summarizer's contract has no place for them: they are left out."""
+    `kind` which of the two shapes the turn is; an exchange also says whether Lelik's line was cut off."""
     turns: List[Dict[str, Union[str, bool]]] = []
     for e in entries:
-        if e.note:
-            continue
         if e.lelik:
             turns.append({"kind": TURN_KIND_ASK, "request_text": e.source, "response_text": e.text})
         else:
