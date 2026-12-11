@@ -37,7 +37,7 @@ APP_LABEL, MAC = "iPhone — Lelik app", "Mac — Chrome"
 INSTALL_A, INSTALL_B = "install-0001-invented", "install-0002-invented"
 ALEX = UserProfile(user_id="user-alex", external_user_id="firebase|alex", email="alex@example.com",
                    display_name="Alex", account_id="acct-alex")
-HANNA = UserProfile(user_id="user-hanna", external_user_id="firebase|hanna", email="hanna@example.com",
+HANNA = UserProfile(user_id="user-hanna", external_user_id="firebase|hanna", email="hanna@example.org",
                     display_name="Hanna", account_id="acct-hanna")
 
 

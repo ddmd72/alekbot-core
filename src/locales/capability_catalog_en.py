@@ -244,7 +244,12 @@ _GEO = Feature(
         "`$geo` in your Slack direct messages with me gives a one-time link (valid for 10 minutes) that shares your "
         "position; in Telegram a location pin; in a browser call with Lelik the geo button. Your home location is "
         "never changed by it.",
+        "Send my location to Lelik when a call starts: with this switch on, every plain browser call with Lelik (the "
+        "call button on Home) starts by sending your device's current position, if the browser is allowed to share "
+        "it, so Lelik knows where you were when the call started without asking; phone calls, the interpreter and the "
+        "tutor never get it. The position itself stays in that call and is not saved to chat or memory.",
     ),
+    where=("Settings → Voice",),
     commands=("$geo",),
     guide=("chats/geo",),
 )
