@@ -3,6 +3,10 @@ catalogues, `learning` Learning's review and mistakes files, `learner_record` a 
 profile (its own operations `due_today` and `bind_tutor` are answered by Smart's handler, not written). The model gives what the record is about; code builds the
 line (`domain/project_catalogue_write.py`) and `WorkspaceService.catalogue_record` writes it.
 
+`learner_record` also takes a turn's records in one call (`records`, owner decision 2026-12-11: every model round is a
+full call the learner waits for): each item goes, in order, through the same single-record path and the same session
+lock as a call of its own; one item's refusal never stops the others, and the call is failed when any item is.
+
 The declarations are built from the registries of the project's composed template (`ProjectPromptContext.registries`):
 `catalogue` names this project's kinds and takes the union of their own fields, each parameter saying which kinds use
 it; `learning` takes the fixed meaning fields of the two Learning files. The project and the owner's day are bound by
@@ -41,10 +45,17 @@ from ..domain.learner_record_texts import (
     LEARNER_PARAMS,
     LEARNER_RECORD_DESCRIPTION,
     LEARNER_RECORD_TOOL,
+    NOT_BATCHABLE_OPS,
     OP_BIND_TUTOR,
+    REASON_NOT_IN_RECORDS,
+    REASON_RECORD_NOT_OBJECT,
+    REASON_RECORDS_ALONE,
+    REASON_RECORDS_NOT_LIST,
     REASON_TUTOR_OWNER_ONLY,
     REASON_TUTOR_UNAVAILABLE,
+    RECORDS_PARAM,
     field_description,
+    records_outcome,
 )
 from ..domain.learner_record_write import learner_kind, learner_model_fields, learner_registries
 from ..domain.project_catalogue_write import field_form, kind_of, model_fields, tool_registries
@@ -130,7 +141,8 @@ def build_learning_declaration(registries: Sequence[LedgerFile]) -> Optional[Dic
 def build_learner_record_declaration(registries: Sequence[LedgerFile]) -> Optional[Dict[str, Any]]:
     """The `learner_record` tool for a Learning project's words, journal and profile; None when it has none. Its
     parameters are the union of the files' own fields (each saying which kinds use it) and, with a words file, the
-    result; never a field code owns."""
+    result; never a field code owns. `records` takes a turn's records at once, each item with those same parameters;
+    so a call needs either `op` or `records`, and the schema requires neither."""
     files = learner_registries(registries)
     if not files:
         return None
@@ -152,8 +164,10 @@ def build_learner_record_declaration(registries: Sequence[LedgerFile]) -> Option
     if any(f.role is RegistryRole.WORDS for f in files):
         props["result"] = _string(LEARNER_PARAMS["result"], ["pass", "fail"])
         props["until"] = _string(LEARNER_PARAMS["until"])
+    item = {"type": "object", "properties": dict(props), "required": ["op"]}
+    props[RECORDS_PARAM] = {"type": "array", "description": LEARNER_PARAMS[RECORDS_PARAM], "items": item}
     return {"name": LEARNER_RECORD_TOOL, "description": LEARNER_RECORD_DESCRIPTION,
-            "parameters": {"type": "object", "properties": props, "required": ["op"]}}
+            "parameters": {"type": "object", "properties": props, "required": []}}
 
 
 def record_tool_declarations(registries: Sequence[LedgerFile]) -> List[Dict[str, Any]]:
@@ -162,11 +176,22 @@ def record_tool_declarations(registries: Sequence[LedgerFile]) -> List[Dict[str,
                         build_learner_record_declaration(registries)) if d]
 
 
+def _given(value: Any) -> bool:
+    """Whether a tool argument carries something (a model may send every declared parameter, empty)."""
+    if value is None or value is False:
+        return False
+    if isinstance(value, (list, tuple, dict)):
+        return bool(value)
+    return str(value).strip() != ""
+
+
 def make_learner_record_handler(records: LocalToolHandler, bind: Optional[TutorBind]) -> LocalToolHandler:
     """`learner_record`: `bind_tutor` binds the voice tutor through `bind` (None: refused, a run without the learner or
-    without the binding service); every other operation goes to `records` (`make_record_handler`). Never raises."""
+    without the binding service); every other operation goes to `records` (`make_record_handler`). A call with
+    `records` sends each item to `records` in order, as a call of its own (`due_today` and `bind_tutor` are refused
+    there), and answers every item in one result, failed when any item is. Never raises."""
 
-    async def handle(tool_call: ToolCall) -> ToolResult:
+    async def single(tool_call: ToolCall) -> ToolResult:
         if str((tool_call.args or {}).get("op") or "").strip().lower() != OP_BIND_TUTOR:
             return await records(tool_call)
         if bind is None:
@@ -177,6 +202,29 @@ def make_learner_record_handler(records: LocalToolHandler, bind: Optional[TutorB
             logger.error("[%s] tutor not bound: %s: %s", tool_call.name, type(e).__name__, e, exc_info=True)
             return ToolResult(name=tool_call.name, result_str=refused(REASON_TUTOR_UNAVAILABLE), failed=True)
         return ToolResult(name=tool_call.name, result_str=text)
+
+    async def item(tool_call: ToolCall, args: Any) -> ToolResult:
+        if not isinstance(args, dict):
+            return ToolResult(name=tool_call.name, result_str=refused(REASON_RECORD_NOT_OBJECT), failed=True)
+        if str(args.get("op") or "").strip().lower() in NOT_BATCHABLE_OPS:
+            return ToolResult(name=tool_call.name, result_str=refused(REASON_NOT_IN_RECORDS), failed=True)
+        return await records(tool_call.model_copy(update={"args": dict(args)}))
+
+    async def handle(tool_call: ToolCall) -> ToolResult:
+        args = dict(tool_call.args or {})
+        items = args.pop(RECORDS_PARAM, None)
+        if not _given(items):
+            return await single(tool_call.model_copy(update={"args": args}))
+        if not isinstance(items, list):
+            return ToolResult(name=tool_call.name, result_str=refused(REASON_RECORDS_NOT_LIST), failed=True)
+        if any(_given(value) for value in args.values()):
+            return ToolResult(name=tool_call.name, result_str=refused(REASON_RECORDS_ALONE), failed=True)
+        # One item after the other: each takes the session lock as a call of its own, so a workspace command of the
+        # same response is not held behind the whole batch, and the records land in the order the model gave them.
+        results = [await item(tool_call, args) for args in items]
+        return ToolResult(name=tool_call.name,
+                          result_str=records_outcome([(not r.failed, r.result_str) for r in results]),
+                          failed=any(r.failed for r in results))
 
     return handle
 

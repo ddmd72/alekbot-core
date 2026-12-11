@@ -8,7 +8,8 @@ The model says what it observed; code writes the line:
   of the day, from which code computes the word's next state at once (`word_schedule.apply_result`). A second result of
   the same word on the same day is refused with a `Tool note:`: "one first answer per contact" is held by code, not by
   the prompt. An add of a word the file already holds (case and spaces ignored) writes nothing and returns that record;
-- `journal`: add only (the journal is append-only), dated today by code;
+- `journal`: add only (the journal is append-only), dated today by code; an entry identical, whitespace aside, to one
+  already written on the same day is refused (a turn repaired after a refused sibling may send its records again);
 - `profile`: one record; add and update both write it (code creates it when the file holds none).
 - the measures on a problem word (`park`, `drop`, `reset`; method P5): each names the word by id and the `measure` taken
   with the signal that called for it, and code does the schedule part (`word_schedule.park` / `drop` / `reset`): the
@@ -41,7 +42,15 @@ from .project_registry import (
     read_registry,
     set_code_fields,
 )
-from .project_template import FieldKind, FieldSpec, LedgerFile, ProjectTemplate, RegistryRole, canonical_id
+from .project_template import (
+    JOURNAL_DATE_FIELD,
+    FieldKind,
+    FieldSpec,
+    LedgerFile,
+    ProjectTemplate,
+    RegistryRole,
+    canonical_id,
+)
 from .word_schedule import (
     DROPPED,
     PARKED_UNTIL,
@@ -150,7 +159,7 @@ def write_learner_record(template: ProjectTemplate, ledger: LedgerFile, text: st
             record_id = existing.record_id if existing is not None else next_free_id(template, ledger, text, log_text)
         elif op == texts.OP_ADD:
             record_id = next_free_id(template, ledger, text, log_text)
-            _check_add(ledger, fields, result, records)
+            _check_add(ledger, fields, result, records, today)
         else:
             if ledger.role is RegistryRole.JOURNAL:
                 raise _Refused(texts.REASON_JOURNAL_APPEND_ONLY)
@@ -247,7 +256,7 @@ def _moved(clock: WordClock, op: str, until: Optional[date], today: date) -> Wor
 
 
 def _check_add(ledger: LedgerFile, fields: Mapping[str, str], result: Optional[WordResult],
-               records: Sequence[Any]) -> None:
+               records: Sequence[Any], today: date) -> None:
     if result is not None:
         raise _Refused(texts.REASON_RESULT_ON_ADD)
     if ledger.role is RegistryRole.WORDS:
@@ -256,8 +265,15 @@ def _check_add(ledger: LedgerFile, fields: Mapping[str, str], result: Optional[W
         for record in records:
             if record.fields is not None and _key(record.fields.get(WORD_FIELD, "")) == _key(fields[WORD_FIELD]):
                 raise _Refused(texts.reason_duplicate_word(record.record_id, record.line.strip()))
-    if ledger.role is RegistryRole.JOURNAL and not fields.get(ENTRY_FIELD):
-        raise _Refused(texts.REASON_ENTRY_MISSING)
+    if ledger.role is RegistryRole.JOURNAL:
+        if not fields.get(ENTRY_FIELD):
+            raise _Refused(texts.REASON_ENTRY_MISSING)
+        entry = " ".join(fields[ENTRY_FIELD].split())
+        for record in records:
+            held = record.fields or {}
+            if (held.get(JOURNAL_DATE_FIELD) == today.isoformat()
+                    and " ".join(held.get(ENTRY_FIELD, "").split()) == entry):
+                raise _Refused(texts.reason_duplicate_entry(record.record_id))
 
 
 def _record_id(args: Mapping[str, Any], ledger: LedgerFile, records: Sequence[Any]) -> str:

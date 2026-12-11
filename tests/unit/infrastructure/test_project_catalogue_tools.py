@@ -179,3 +179,116 @@ async def test_bind_tutor_without_the_learner_or_with_a_failing_store_is_refused
         and REASON_TUTOR_OWNER_ONLY in no_learner.result_str
     failing = await make_learner_record_handler(records, down)(call)
     assert failing.failed and REASON_TUTOR_UNAVAILABLE in failing.result_str
+
+
+# --- learner_record's records: a turn's records in one call --------------------------------------------------------
+
+def test_records_takes_items_with_the_single_calls_parameters_and_neither_shape_is_required():
+    decl = record_tool_declarations(_learning_registries())[0]
+    props = decl["parameters"]["properties"]
+    records = props["records"]
+    single = {name: prop for name, prop in props.items() if name != "records"}
+    assert records["type"] == "array" and records["items"]["properties"] == single
+    assert records["items"]["required"] == ["op"] and decl["parameters"]["required"] == []
+
+
+@pytest.fixture
+async def learner_world():
+    from tests.unit.services.test_workspace_service_catalogue_record import LEARNING_SLUG
+    w = World()
+    await w.sessions.create_project(USER, LEARNING_SLUG, "learning", SETTING)
+    return w
+
+
+def _learner_handler(world, session, bind=None):
+    from src.domain.learner_record_texts import LEARNER_RECORD_TOOL
+    from src.infrastructure.project_catalogue_tools import make_learner_record_handler
+    from tests.unit.services.test_workspace_service_catalogue_record import LEARNING_SLUG
+    call = world.call(tools={LEARNER_RECORD_TOOL})
+
+    async def record(name, args):
+        return await world.service.catalogue_record(call, LEARNING_SLUG, name, args, TODAY)
+    return make_learner_record_handler(make_record_handler(record, session), bind)
+
+
+def _learner_call(**args):
+    from src.domain.learner_record_texts import LEARNER_RECORD_TOOL
+    return ToolCall(name=LEARNER_RECORD_TOOL, args=args)
+
+
+def _learner_text(world, name):
+    from tests.unit.services.test_workspace_service_catalogue_record import LEARNING_SLUG
+    return world.store.live_text(USER, f"projects/{LEARNING_SLUG}/{name}")
+
+
+async def test_a_turns_records_in_one_call_are_all_written_in_order_and_answered_one_line_each(learner_world):
+    session = WorkspaceSession()
+    result = await _learner_handler(learner_world, session)(_learner_call(records=[
+        {"kind": "word", "op": "add", "word": "das Haus", "meaning": "the house"},
+        {"kind": "word", "op": "add", "word": "die Tür"},
+        {"kind": "journal", "op": "add", "about": "call", "entry": "ten minutes of free talk"},
+    ]))
+    lines = result.result_str.splitlines()
+    assert not result.failed and lines[0] == "Tool note: 3 records, answered in the order given: 3 written, 0 refused."
+    assert lines[1].startswith("1. written: added W1 to words.md") and lines[2].startswith("2. written: added W2")
+    assert lines[3].startswith("3. written: added J1 to journal.md") and len(lines) == 4
+    words = _learner_text(learner_world, "words.md")
+    assert "W1 · das Haus · the house" in words and "W2 · die Tür" in words
+    assert f"J1 · {TODAY.isoformat()} · call · ten minutes of free talk" in _learner_text(learner_world, "journal.md")
+    assert not session.lock.locked()
+
+
+async def test_a_refused_record_never_stops_the_others_and_fails_the_call(learner_world):
+    result = await _learner_handler(learner_world, WorkspaceSession())(_learner_call(records=[
+        {"kind": "word", "op": "add", "word": "das Haus"},
+        {"kind": "word", "op": "add", "word": "das Haus"},
+        {"kind": "word", "op": "add", "word": "der Tisch"},
+    ]))
+    lines = result.result_str.splitlines()
+    assert result.failed and lines[0] == "Tool note: 3 records, answered in the order given: 2 written, 1 refused."
+    assert lines[1].startswith("1. written: added W1")
+    assert lines[2].startswith("2. refused: nothing was written: this word is already W1")
+    assert lines[3].startswith("3. written: added W2")
+    assert "W2 · der Tisch" in _learner_text(learner_world, "words.md")
+
+
+async def test_due_today_and_bind_tutor_are_refused_inside_records_and_the_rest_is_written(learner_world):
+    from src.domain.learner_record_texts import REASON_NOT_IN_RECORDS
+    bound = []
+
+    async def bind():
+        bound.append(True)
+        return "Tool note: bound."
+    result = await _learner_handler(learner_world, WorkspaceSession(), bind)(_learner_call(records=[
+        {"op": "due_today"}, {"op": "bind_tutor"}, {"kind": "word", "op": "add", "word": "das Brot"}]))
+    lines = result.result_str.splitlines()
+    assert result.failed and bound == []
+    assert lines[1] == f"1. refused: nothing was written: {REASON_NOT_IN_RECORDS}."
+    assert lines[2] == f"2. refused: nothing was written: {REASON_NOT_IN_RECORDS}."
+    assert lines[3].startswith("3. written: added W1") and "W1 · das Brot" in _learner_text(learner_world, "words.md")
+
+
+async def test_a_single_record_call_is_answered_as_before(learner_world):
+    result = await _learner_handler(learner_world, WorkspaceSession())(_learner_call(
+        kind="word", op="add", word="das Haus", records=[]))
+    assert not result.failed and result.result_str.startswith("Tool note: added W1 to words.md, now: W1 · das Haus")
+
+
+@pytest.mark.parametrize("args, reason", [
+    ({"op": "add", "records": [{"kind": "word", "op": "add", "word": "das Haus"}]}, "REASON_RECORDS_ALONE"),
+    ({"records": "das Haus"}, "REASON_RECORDS_NOT_LIST"),
+])
+async def test_a_records_call_that_is_not_a_list_of_records_alone_writes_nothing(learner_world, args, reason):
+    from src.domain import learner_record_texts as texts
+    result = await _learner_handler(learner_world, WorkspaceSession())(_learner_call(**args))
+    assert result.failed and result.result_str == f"Tool note: nothing was written: {getattr(texts, reason)}."
+    assert not _learner_text(learner_world, "words.md")
+
+
+async def test_an_item_that_is_not_an_object_is_refused_alone(learner_world):
+    from src.domain.learner_record_texts import REASON_RECORD_NOT_OBJECT
+    result = await _learner_handler(learner_world, WorkspaceSession())(_learner_call(records=[
+        "das Haus", {"kind": "word", "op": "add", "word": "das Haus"}]))
+    lines = result.result_str.splitlines()
+    assert result.failed and lines[1] == f"1. refused: nothing was written: {REASON_RECORD_NOT_OBJECT}."
+    assert lines[2].startswith("2. written: added W1")

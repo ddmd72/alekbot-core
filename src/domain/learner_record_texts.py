@@ -6,9 +6,10 @@ What a line looks like, its id, its dates and a word's schedule are code's (`lea
 never in these texts: the model says what it observed, code writes the line and computes the schedule.
 
 Public interface:
-    LEARNER_RECORD_TOOL, LEARNER_RECORD_DESCRIPTION, LEARNER_PARAMS, field_description(name, kinds, form)
+    LEARNER_RECORD_TOOL, LEARNER_RECORD_DESCRIPTION, LEARNER_PARAMS, RECORDS_PARAM, field_description(name, kinds, form)
     OP_ADD, OP_UPDATE, OP_PARK, OP_DROP, OP_RESET, OP_DUE_TODAY, OP_BIND_TUTOR, LEARNER_OPS, WORD_MEASURE_OPS
-    due_today_text(...), measure_taken(...), tutor_bound(...), the REASON_* texts and the reason builders
+    due_today_text(...), measure_taken(...), tutor_bound(...), records_outcome(outcomes), the REASON_* texts and the
+    reason builders
 """
 from typing import Dict, Final, Optional, Sequence, Tuple
 
@@ -23,6 +24,8 @@ OP_BIND_TUTOR: Final[str] = "bind_tutor"
 WORD_MEASURE_OPS: Final[Tuple[str, ...]] = (OP_PARK, OP_DROP, OP_RESET)   # a measure on a problem word: code's schedule
 LEARNER_OPS: Final[Tuple[str, ...]] = (OP_ADD, OP_UPDATE, *WORD_MEASURE_OPS, OP_DUE_TODAY, OP_BIND_TUTOR)
 MAX_MEASURE_CHARS: Final[int] = 240
+RECORDS_PARAM: Final[str] = "records"
+NOT_BATCHABLE_OPS: Final[Tuple[str, ...]] = (OP_DUE_TODAY, OP_BIND_TUTOR)   # a read and the learner's own bind
 
 LEARNER_RECORD_DESCRIPTION: Final[str] = (
     "This project's records are what the learner's schedule and every later session stand on, and only you are there "
@@ -52,6 +55,14 @@ LEARNER_PARAMS: Final[Dict[str, str]] = {
     ),
     "until": "park only: the day the word comes back into the rounds, written YYYY-MM-DD, a day after today.",
     "id": "update, park, drop or reset of a word: the word's id, as words.md or an earlier result of this tool gives it.",
+    RECORDS_PARAM: (
+        "Every record of this turn in one call. Each model round is a full call the learner waits for, and a record "
+        "written in a round of its own adds one such wait, so all the records one turn observed go together here, "
+        "each item one record with the same fields a single call takes: kind, op, id and the file's own fields. Code "
+        "writes them in the order given and answers each one, written or refused with its reason; a refused record "
+        "never stops the others, and the ones written stay written. due_today and bind_tutor are calls of their own "
+        "and are refused inside records. A call with records carries no other field."
+    ),
     "result": (
         "word, with update: the learner's first answer to the word in this contact: pass when they recalled it on "
         "their own at the first try, fail otherwise. Code records it for today and computes the word's schedule from it."
@@ -101,6 +112,20 @@ def measure_taken(op: str, record_id: str, until: Optional[str], line: str) -> s
     return f"Tool note: {done}, now: {line}"
 
 
+_NOTE_PREFIX: Final[str] = "Tool note: "
+
+
+def records_outcome(outcomes: Sequence[Tuple[bool, str]]) -> str:
+    """A `records` call answered: one line per item in the order given, each the item's own result (`written`, its
+    text), after a head line that counts them."""
+    refused = sum(1 for written, _ in outcomes if not written)
+    head = (f"Tool note: {len(outcomes)} records, answered in the order given: {len(outcomes) - refused} written, "
+            f"{refused} refused.")
+    lines = [f"{n}. {'written' if written else 'refused'}: {text.removeprefix(_NOTE_PREFIX)}"
+             for n, (written, text) in enumerate(outcomes, 1)]
+    return "\n".join([head, *lines])
+
+
 def tutor_bound(slug: str, previous: Optional[str]) -> str:
     """The binding done, naming the project that lost it when there was one."""
     if previous is None:
@@ -128,6 +153,11 @@ REASON_RESULT_ON_ADD: Final[str] = "a result is recorded with update, on the wor
 REASON_RESULT_ON_MEASURE: Final[str] = "a result is recorded with update; park, drop and reset take none"
 REASON_RESULT_NOT_WORD: Final[str] = "result belongs to a word"
 REASON_NO_WORDS: Final[str] = "this project keeps no words file"
+REASON_NOT_IN_RECORDS: Final[str] = "due_today and bind_tutor are calls of their own, never an item of records"
+REASON_RECORD_NOT_OBJECT: Final[str] = "an item of records is one record, an object of its fields"
+REASON_RECORDS_NOT_LIST: Final[str] = "records is a list of records, each an object of its fields"
+REASON_RECORDS_ALONE: Final[str] = ("a call with records carries no other field; put each record's kind, op and fields "
+                                    "inside its item")
 REASON_TUTOR_OWNER_ONLY: Final[str] = "only the learner binds the voice tutor, in a turn of their own"
 REASON_TUTOR_UNAVAILABLE: Final[str] = "the binding could not be written right now; try once more"
 
@@ -143,6 +173,11 @@ def reason_word_dropped(record_id: str, word: str) -> str:
 
 def reason_duplicate_word(record_id: str, line: str) -> str:
     return f"this word is already {record_id} in words.md, which reads: {line}. Update {record_id} instead"
+
+
+def reason_duplicate_entry(record_id: str) -> str:
+    return (f"journal.md already holds this entry for today as {record_id}, so it is not written twice; a row that "
+            "adds something new says what is new")
 
 
 def reason_unreadable_clock(record_id: str) -> str:
