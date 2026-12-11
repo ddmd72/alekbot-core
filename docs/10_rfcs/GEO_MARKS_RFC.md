@@ -344,7 +344,7 @@ The page gets a position and sends it over the control channel; Lelik receives i
 - **History:** in-call only. It is not added to the call transcript buffer, the post-call chat note or companion
   memory: each channel keeps its own marks (owner), and the call is Lelik's session. A resumed xAI call keeps it (the
   provider conversation holds it).
-- **Automatic share at call start:** NATIVE_CALL_APP_RFC §5.6, feature `geo_start`.
+- **Automatic share at call start:** NATIVE_CALL_APP_RFC §5.6, feature `geo_start`; app sessions only.
 - **Why a later slice.** It needs a refactor of the relay's control task (a consumer for non-interpreter calls), a
   secret on a second deploy unit, a relay-first deploy, a live probe that a system item inserted mid-call (possibly
   during a response) is honoured by both realtime providers, and the control channel switched on in production. None

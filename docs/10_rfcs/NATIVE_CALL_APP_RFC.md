@@ -25,14 +25,15 @@ a web page:
 - **A native iOS app, written in Swift.** Android, if ever, is a separate app on the same server contract.
   Kotlin Multiplatform and Flutter were considered and rejected (§4.1).
 - **v1 is voice calls only, in three modes:** plain Lelik, the interpreter, the tutor. Chat stays in Slack and
-  Telegram. The web call pages stay (other users, desktop browsers, the fallback); their one change is
-  the location setting of §5.6.
+  Telegram. The web call pages stay (other users, desktop browsers, the fallback) and do not change; the
+  location setting of §5.6 does not reach them.
 - **The call screen in v1 carries:** call and hang up, live text, Ask Lelik and Show / Flip (interpreter), "To
   project" (tutor), Share my location, and the Save menu (copy text, file to chat, file to drive). Microphone and
   speaker pickers are replaced by the system audio-route button.
 - **The paid Apple Developer Program** (yearly fee) for TestFlight distribution.
 - **Location at call start** (owner, 2026-12-11): a Cabinet setting sends the caller's current position to Lelik at
-  the start of every call (§5.6).
+  the start of every call (§5.6) (app only, owner 2026-12-11: on the web it would add a permission prompt at every
+  call; the geo button covers it).
 - The design of §4–§11 was approved by the owner as written (2026-12-11).
 
 ## 3. Goals, non-goals, anti-goals
@@ -210,9 +211,11 @@ on every call adds nothing to the owner's memory.
 - **How the client learns it.** The server decides, the clients only obey: when the setting is on and the mode is
   plain Lelik, the main service marks the call's ticket, and the relay then offers a new control feature `geo_start`
   in `welcome` (VOICE_CALL_CONTROL_CHANNEL_RFC §4.2: a new capability is a new feature, never a changed meaning of
-  `geo`). Both clients obey it — the app (§5.5) and the web call page (a Cabinet setting that worked on one client only
-  would surprise) — by sending one `geo_start` frame (the fields of `geo`) on the first `welcome` that offers it. A
-  client cannot make Lelik believe in a setting that is off, and an older relay never offers the feature. A refused or
+  `geo`). Only the app (§5.5) obeys it, by sending one `geo_start` frame (the fields of `geo`) on the first `welcome`
+  that offers it. The web call page never sends it (owner, 2026-12-11: it would add a location permission prompt at
+  every call, and the page has its Share my location button), so the start route marks the ticket and answers
+  `send_location_at_start` only for a session whose client is `app`; a web session, or a missing session record,
+  gets neither. A client cannot make Lelik believe in a setting that is off, and an older relay never offers the feature. A refused or
   failed position sends nothing and shows the usual geo state; the call goes on.
 - **The note.** A new `GeoSource` value for the automatic share, with its own `source_phrase`, so Lelik reads it
   truthfully: the position was sent automatically at the start of the call by the caller's own setting; it is
@@ -254,7 +257,7 @@ verifier (valid signature, wrong purpose, wrong session, other key, malformed in
 and key kind (a web-only user unchanged); the handoff (start cookie, callback branch sets no cookies, single use,
 wrong verifier, expired code, locked and de-listed users); app-key register / step-up / sign-in routes; the entry
 point in the locked-user test; URL map pins; the location setting (start answer carries the flag only for plain Lelik
-with the setting on; the new source's note wording) and the web page sending one `geo_start` on the first `welcome` that offers it. App (its repository): unit tests for the call state machine, the `/ctl`
+with the setting on and the session an app session; a web session gets no flag; the new source's note wording). App (its repository): unit tests for the call state machine, the `/ctl`
 frame handling and the session store; the live checklist below.
 
 ## 9. Rollout
