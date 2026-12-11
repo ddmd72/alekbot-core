@@ -105,9 +105,13 @@ async def test_wrap_up_with_neither_text_nor_terminal_call_fails_with_an_accurat
     async def call_llm(req, turn):
         return LLMResponse(text="", tool_calls=[_tool()])
 
+    engine = _engine()
+    # The dispatch stub's raise would be swallowed into a failed result: count the one path to any tool instead.
+    engine._execute_tool_calls = AsyncMock(side_effect=engine._execute_tool_calls)
     with caplog.at_level(logging.WARNING):
-        result = await _run(_engine(), call_llm, _in_reserve_clock())
+        result = await _run(engine, call_llm, _in_reserve_clock())
     assert result.failed is True
+    assert engine._execute_tool_calls.await_count == 0 and engine.dispatch.await_count == 0
     warning = " ".join(r.getMessage() for r in caplog.records if r.levelno == logging.WARNING)
     assert "no answer" in warning and "delegate_to_specialist" in warning
 

@@ -53,8 +53,13 @@ async def test_wrap_up_does_not_dispatch_other_tools():
     async def call_llm(req, turn):
         return LLMResponse(text="", tool_calls=[_tool()])
 
-    result = await _run(_engine(), call_llm, clock)   # engine.dispatch raises if called
+    engine = _engine()
+    # engine.dispatch raising is not enough: gather() would turn it into a failed result. _execute_tool_calls is the
+    # one path to both the coordinator and the local tools, so neither count may move.
+    engine._execute_tool_calls = AsyncMock(side_effect=engine._execute_tool_calls)
+    result = await _run(engine, call_llm, clock)
     assert result.failed is True
+    assert engine._execute_tool_calls.await_count == 0 and engine.dispatch.await_count == 0
 
 
 async def test_last_allowed_turn_is_a_wrap_up():
