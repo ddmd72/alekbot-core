@@ -123,7 +123,7 @@ _PROJECT_PLAYBOOK_RANKING = $(or $(PROJECT_PLAYBOOK_RANKING_DEV),1)
 # /.well-known/apple-app-site-association so only that app receives the https sign-in callback. A deploy-only key
 # (NATIVE_APP_APPLE_ID_DEV in .env), because the main step's --set-env-vars replaces every variable; empty → the
 # association route answers 404 and the app cannot finish a sign-in.
-_NATIVE_APP_APPLE_ID = $(NATIVE_APP_APPLE_ID_DEV)
+_NATIVE_APP_APPLE_ID = $(or $(NATIVE_APP_APPLE_ID_DEV),)
 
 # Transcription of audio and video (USER_DRIVE_INDEXING_RFC §27.13). DRIVE_TRANSCRIBE_ENABLED_DEV is REQUIRED in .env and must be exactly on or off
 # (`make deploy` refuses otherwise, T-R34); the switch is on only for `on`; DRIVE_TRANSCRIBE_USD_CAP_DEV (a number, empty = the $20 monthly maximum) can only LOWER the cap. Both ride as
