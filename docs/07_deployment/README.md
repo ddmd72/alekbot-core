@@ -838,6 +838,16 @@ deploy key unless stated; set one by hand only for a test, a lasting value goes 
   the reply states the member count. Read with `os.getenv` in `src/composition/project_setup.py::build_project_commands`
   when the graph is built (a change needs a new revision; no deploy key). Decision record:
   `decisions/project_binding_safety.md`.
+- **Native call app's Associated Domains.** `NATIVE_APP_APPLE_ID` (main service; unset by default; read with `os.getenv`
+  on every request by `src/web/oauth_app.py::apple_app_site_association`): the app's `<TEAMID>.<bundle id>`. Set, the
+  main service serves `GET /.well-known/apple-app-site-association` as `{"webcredentials": {"apps": [<value>]}}`, which
+  lets the app's sign-in sheet take its https callback `/auth/native/done` (NATIVE_CALL_APP_RFC §5.2); unset or
+  malformed, the file answers 404 and the app's Google sign-in cannot finish. The value identifies the developer
+  account and the app, so it never goes into a tracked file. **No deploy key yet:** the main step's `--set-env-vars`
+  replaces every variable, so a value set by hand (`services update --update-env-vars`) is gone after the next
+  `make deploy`. The lasting form is a deploy-only `.env` key `NATIVE_APP_APPLE_ID_DEV` passed as a substitution
+  (`_NATIVE_APP_APPLE_ID`) into the main step's `--set-env-vars`, added with the first TestFlight build; the `_DEV` name
+  keeps the deploy side apart from any local `NATIVE_APP_APPLE_ID` (the deploy-substitution trap of the root `CLAUDE.md`).
 - **Memory telemetry.** `MEMORY_TELEMETRY=off` and `MEMORY_SAMPLE_INTERVAL_S` (§ Memory telemetry sink above).
 
 **Drive indexing.**

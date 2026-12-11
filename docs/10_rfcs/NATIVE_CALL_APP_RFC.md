@@ -35,6 +35,10 @@ a web page:
   the start of every call (§5.6) (app only, owner 2026-12-11: on the web it would add a permission prompt at every
   call; the geo button covers it).
 - The design of §4–§11 was approved by the owner as written (2026-12-11).
+- **Amendment (owner, 2026-12-11):** the app key is the v2 hybrid of a P-256 and an ML-DSA-65 key, both signatures
+  required, replacing the P-256-only v1 outright (§5.3); the sign-in callback is an https URL on the service host
+  under Associated Domains, replacing the `lelik-call://` scheme (§5.2, §6); the call's client report carries the
+  negotiated DTLS and SRTP protection (`dtls_cipher`, `srtp_cipher`, `tls_version`).
 
 ## 3. Goals, non-goals, anti-goals
 
@@ -107,7 +111,11 @@ browser sheet whose cookies the app cannot read. The session is handed over with
 3. `/auth/callback` runs every existing check (CSRF state, whitelist, account lock). When the native cookie is
    present it starts **no** session and sets no session cookies in that browser. It stores
    `{user_id, account_id, challenge}` in the `EphemeralStore` under a random code (60 s) and redirects to the app's
-   callback URL with `?code=`.
+   callback URL with `?code=`: `https://<service host>/auth/native/done` (the host of the Google callback,
+   `native_app_callback`). The sheet takes it as an https callback, which iOS hands only to the app the host's
+   `/.well-known/apple-app-site-association` names (`webcredentials`, from the optional knob `NATIVE_APP_APPLE_ID`; 404
+   while unset). A plain browser that reaches `/auth/native/done` gets a page saying to open the app, and the code in its
+   query is burned (taken from the store, never redeemed or shown).
 4. The app posts `{code, verifier}` to `POST /auth/native/exchange` (anonymous by design). The server takes the
    record once (`get_and_delete`), checks `S256(verifier)`, runs `resume_session` (active user, whitelisted email,
    existing account), starts a device session with `client = app` (§5.3) and the app's label, and answers with the
@@ -136,13 +144,22 @@ needed. Each sign-in route accepts only records of its own kind. Changes to the 
 today's rule over keys of every kind: a fresh assertion of any kind or a Google sign-in under 5 minutes old (the same
 root of trust that lets a new device enrol, CABINET_DEVICE_SESSIONS_RFC §7.3).
 
-**The key.** A P-256 key generated in the Secure Enclave with access control `biometryCurrentSet`: only the current
-Face ID set unlocks it, not the passcode; re-enrolling Face ID destroys it. The private key never leaves the chip.
+**The key (v2, hybrid).** Two keys generated in the Secure Enclave with access control `biometryCurrentSet`: a P-256
+key and an ML-DSA-65 key (iOS 26 CryptoKit). Only the current Face ID set unlocks them, not the passcode; re-enrolling
+Face ID destroys them. The private keys never leave the chip. Why two: P-256 is widely suspected to be the target of the
+weakness the December 2026 joint statement on internet cryptography warns of (Chrome distrusts P-256 CA keys from
+2027-03-15), and ML-DSA is young; the server accepts a signature only when both verify, so the key holds while either
+algorithm does. v1 (P-256 alone) was removed before any app shipped.
 
-**The verifier.** A second `SignerVerifierPort` implementation (`adapters/`, ECDSA P-256 over SHA-256 via
-`cryptography`, already a dependency). `PasskeyService` picks the verifier by the record's kind. What is signed is
-built by one pure domain function: a fixed protocol tag, the ceremony purpose (`register`, `sign_in`, `step_up`), the
-challenge and, for `step_up`, the session id. So a signature for one ceremony never passes another, and a step-up
+**The verifier.** A second `SignerVerifierPort` implementation (`adapters/`, ECDSA P-256 over SHA-256 and ML-DSA-65
+with the empty context, via `cryptography`, already a dependency). `PasskeyService` picks the verifier by the record's
+kind. What both keys sign is built by one pure domain function: the tag `alek-app-key-v2`, the ceremony purpose
+(`register`, `sign_in`, `step_up`), the challenge (base64url) and, for `step_up`, the session id, one per line. The key
+id is base64url (no padding) of SHA-256(`alek-app-key-v2\n` + P-256 X9.62 point + ML-DSA-65 public key); the record
+stores the two public keys joined, and a stored key that is not such a pair (a v1 record) never verifies. Wire forms:
+register `{"credential": {"public_key", "mldsa_public_key", "signature", "mldsa_signature"}, "install_id"}` (about
+7.2 KB), step-up and sign-in `{"credential": {"key_id", "signature", "mldsa_signature"}}`; test vectors in
+`tests/unit/domain/test_passkey_app_key.py`. So a signature for one ceremony never passes another, and a step-up
 signature never proves another session. Challenges are single-use (`_take`); the Secure Enclave keeps no counter, so
 the record's counter stays 0 (`sign_count_advances` already accepts 0/0).
 
@@ -226,7 +243,8 @@ on every call adds nothing to the owner's memory.
 ### 5.7 Repository, configuration, distribution
 
 The app lives in its own private repository: the bundle id, team id and service URL identify infrastructure. The
-service URL comes from a git-ignored configuration file; the callback URL is a constant in both code bases (it is visible in every redirect and identifies nothing). The server side of §5.2–§5.3 is built
+service URL comes from a git-ignored configuration file; the callback is that host's `/auth/native/done`, and the
+app id of its association file comes from a knob (`NATIVE_APP_APPLE_ID`, never in the repo). The server side of §5.2–§5.3 is built
 in this repository with its usual rules (hexagonal placement, tests, the living-docs contract). The app is distributed
 by TestFlight to its testers; any whitelisted user could sign in, nothing in the server is owner-specific.
 
@@ -236,8 +254,9 @@ by TestFlight to its testers; any whitelisted user could sign in, nothing in the
 |---|---|---|
 | An unlocked phone in another person's hands | Passkey sheet: Face ID or the passcode | App key: Face ID only (passcode refused) |
 | A stolen refresh secret | Cookie in the Home Screen app's jar | Keychain, this device only; rotation detects reuse (§7.1) |
-| A hijacked callback URL (another app claims the scheme) | n/a | For a sign-in the app started, the code is useless without the PKCE verifier, which never left the app |
-| A sign-in an attacker started (their own challenge in a link the victim opens, a malicious app on the victim's phone claiming the scheme) | n/a | Not prevented: PKCE protects only the starter's flow. Accepted for v1 (whitelisted users, TestFlight): the new-sign-in chat notice fires at the exchange. Closing it would take an https universal-link callback |
+| A hijacked callback URL (another app claims the callback) | n/a | Closed: the callback is https on the service host, and iOS hands it only to the app the host's association file names; a custom scheme any app could claim is gone. A code that reaches a plain browser is burned. PKCE still guards the app's own flow |
+| A sign-in an attacker started (their own challenge in a link the victim opens) | n/a | Closed for the app path: the code goes only to the named app or is burned in a browser, so the attacker never holds it to redeem and register his own key (a malicious app's own web view, where the victim would type the Google password into it, is phishing and out of scope). The new-sign-in chat notice fires at every exchange |
+| P-256 broken (a quantum or classical attack on ECDSA) | Platform passkeys are ES256 (P-256), not ours to change | The app key is hybrid: a forged P-256 signature fails without the ML-DSA-65 one, and the reverse |
 | `$devices off` / account lock | Revokes every session and every passkey (`revoke_all`, one transaction) | The same: the app key is a record of the passkey collection, so the kill switch revokes it too; the app then needs Google again |
 
 ## 7. Failure modes
@@ -255,7 +274,9 @@ by TestFlight to its testers; any whitelisted user could sign in, nothing in the
 Server (this repository): the domain signing-input function (purposes and session binding never collide); the app-key
 verifier (valid signature, wrong purpose, wrong session, other key, malformed input); `call_start_allowed` per client
 and key kind (a web-only user unchanged); the handoff (start cookie, callback branch sets no cookies, single use,
-wrong verifier, expired code, locked and de-listed users); app-key register / step-up / sign-in routes; the entry
+wrong verifier, expired code, locked and de-listed users); app-key register / step-up / sign-in routes (both
+signatures required; a stored v1 record refused); the https callback, its browser page burning the code and the
+association file; the entry
 point in the locked-user test; URL map pins; the location setting (start answer carries the flag only for plain Lelik
 with the setting on and the session an app session; a web session gets no flag; the new source's note wording). App (its repository): unit tests for the call state machine, the `/ctl`
 frame handling and the session store; the live checklist below.

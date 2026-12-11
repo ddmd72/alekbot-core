@@ -61,8 +61,10 @@ the current visitor is really that person right now, and it can take that away a
 
 The iPhone call app signs in once with Google too. It opens a system browser sheet, the same whitelist and account
 lock apply there, and the sheet hands the app a one-time code that only the app's own secret can redeem within a
-minute. The app then becomes one more device session, with the label "iPhone — Lelik app", and the person gets the
-usual new-sign-in notice.
+minute. The code travels to an address on the service's own site that the phone gives only to the real app, never to
+another app pretending to be it; if that address is opened in an ordinary browser, the code is destroyed and the page
+says to open the app. The app then becomes one more device session, with the label "iPhone — Lelik app", and the
+person gets the usual new-sign-in notice.
 
 **Staying signed in.**
 5. A page renews its access quietly before login is ever shown. The renewal secret rotates on each use. If an older
@@ -105,7 +107,8 @@ usual new-sign-in notice.
 
 **The iPhone app key.**
 15. The iPhone app proves a call start with a key of its own, held in the phone and unlocked by one Face ID of the
-    current Face ID set, never by the passcode. It is registered once, right after the app's first Google sign-in, and is
+    current Face ID set, never by the passcode. The key is a pair of two different kinds, one of the established kind
+    and one built to withstand future quantum computers; every proof needs both, so the key holds while either does. It is registered once, right after the app's first Google sign-in, and is
     listed in Settings with the passkeys and removed the same way. It also signs the app back in without Google. A new
     key from the same app install replaces that install's older ones, and nobody else's. The chat command that ends all
     sessions ends the app keys too. The app's session starts a call only after that Face ID, and a signature made for
