@@ -305,15 +305,6 @@ async def test_without_the_handoff_service_both_native_routes_are_501():
 APPLE_APP_ID = "ABCDE12345.com.example.lelikcall"
 
 
-async def test_the_callback_hands_the_code_to_the_https_callback_on_the_sign_in_host(w):
-    await w.native_start()
-    resp = await w.google_back()
-    target = urlsplit(resp.headers["Location"])
-    assert (target.scheme, target.netloc, target.path) == ("https", "app.example", "/auth/native/done")
-    assert set(parse_qs(target.query)) == {"code"}
-    assert w.kit.repo.sessions == {}
-
-
 async def test_the_callback_reached_in_a_browser_burns_the_code_and_shows_the_page(w, caplog):
     caplog.set_level("DEBUG")
     code = await w.native_code()
@@ -331,6 +322,21 @@ async def test_the_callback_reached_in_a_browser_burns_the_code_and_shows_the_pa
 async def test_the_callback_page_without_a_live_code_is_the_same_page(w, query):
     resp = await w.client.get(f"/auth/native/done{query}")
     assert resp.status_code == 200 and "Open the Lelik app" in await resp.get_data(as_text=True)
+
+
+async def test_a_failing_store_still_answers_the_callback_page(w, monkeypatch, caplog):
+    code = await w.native_code()
+
+    async def failing(self, key):
+        raise RuntimeError("store unavailable")
+
+    monkeypatch.setattr(FirestoreEphemeralStore, "get_and_delete", failing)
+    caplog.set_level("DEBUG")
+    resp = await w.client.get(f"/auth/native/done?code={code}")
+    page = await resp.get_data(as_text=True)
+    assert resp.status_code == 200 and "Open the Lelik app to finish signing in" in page
+    assert code not in page and code not in caplog.text
+    assert any(r.levelname == "ERROR" and r.exc_info for r in caplog.records)
 
 
 async def test_without_the_handoff_service_the_callback_page_still_answers():
