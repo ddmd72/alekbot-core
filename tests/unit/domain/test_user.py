@@ -87,3 +87,6 @@ def test_max_video_duration_s_defaults_to_none():
 def test_max_video_duration_s_accepts_override():
     config = UserBotConfig(max_video_duration_s=20)
     assert config.max_video_duration_s == 20
+
+def test_the_switch_is_off_by_default():
+    assert UserBotConfig().send_location_at_call_start is False

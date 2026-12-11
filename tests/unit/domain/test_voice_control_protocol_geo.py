@@ -8,6 +8,8 @@ from src.domain.geo_mark import GeoSource
 from src.domain.voice_control_protocol import (
     FEATURE_ASK,
     FEATURE_GEO,
+    FEATURE_GEO_START,
+    GEO_START,
     accepted_commands,
     geo_state_frame,
     parse_geo_command,
@@ -61,3 +63,13 @@ def test_geo_state_carries_only_the_fields_given():
 def test_the_geo_feature_accepts_exactly_the_geo_command():
     assert accepted_commands([FEATURE_GEO]) == frozenset({"geo"})
     assert accepted_commands([FEATURE_ASK, FEATURE_GEO]) == frozenset({"ask_arm", "ask_disarm", "geo"})
+
+
+def test_an_automatic_frame_parses_as_a_call_start_fix():
+    fix = parse_geo_command({"type": "geo_start", "seq": 1, "latitude": 41.1, "longitude": -8.6, "accuracy": 5}, NOW)
+    assert fix.source is GeoSource.CALL_START and (fix.latitude, fix.longitude, fix.accuracy_m) == (41.1, -8.6, 5.0)
+
+
+def test_the_automatic_feature_accepts_only_its_own_command():
+    assert accepted_commands({FEATURE_GEO_START}) == frozenset({GEO_START})
+    assert GEO_START not in accepted_commands({FEATURE_GEO})

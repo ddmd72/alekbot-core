@@ -1,7 +1,8 @@
 """Voice modes: which prompt profile each provider serves per mode, and which modes end with a summary."""
 import pytest
 
-from src.domain.voice_mode import VOICE_MODES_WITH_CALL_SUMMARY, UnsupportedVoiceMode, VoiceMode
+from src.domain.voice_mode import (VOICE_MODES_WITH_CALL_SUMMARY, VOICE_MODES_WITH_LOCATION_AT_START,
+                                   UnsupportedVoiceMode, VoiceMode)
 from src.domain.voice_provider_profile import VOICE_PROVIDER_PROFILES
 
 
@@ -29,3 +30,7 @@ def test_openai_has_no_mode_profiles(mode):
 
 def test_unsupported_mode_is_a_value_error():
     assert issubclass(UnsupportedVoiceMode, ValueError)
+
+
+def test_only_a_plain_lelik_call_starts_with_a_position():
+    assert VOICE_MODES_WITH_LOCATION_AT_START == frozenset({VoiceMode.LELIK})
