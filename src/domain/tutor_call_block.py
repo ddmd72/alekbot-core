@@ -4,10 +4,12 @@
 Code draws it from the project's files and gives it to the call as data: the learner's profile, the project's current
 mode and the words the learner must say in today's round (`word_schedule.due_today` over `words.md`, the words whose
 `use` is `say`). The framing sentence above the data is model text; the data below it are values, each written as a JSON
-string so a word cannot close the block or pose as a line of it.
+string so a word cannot close the block or pose as a line of it. After the data come the live-training rules, model
+text too: how to run the lesson so that what the learner says proves recall.
 
 Public interface:
     TUTOR_BLOCK_FRAMING                                         model text: what the data are, for the call's model
+    TUTOR_LIVE_RULES                                            model text: how to run the training live
     MustSayWord(record_id, word)
     must_say_words(ledger, text, today) -> Tuple[MustSayWord, ...]
     learner_profile(ledger, text) -> Mapping[str, str]          the one profile record's fields, {} when none
@@ -34,6 +36,21 @@ TUTOR_BLOCK_FRAMING = (
     "in where the learner has to produce it, with the word given only when they cannot find it after a nudge. After "
     "the call a separate step reports which of these words the learner used, needed help with or could not say, and a "
     "word they could not say comes back in their next round in chat.")
+# How to run the training live (alek-ops `designs/learning_call_texts_draft.md` T2): rules of the lesson the project
+# gives each call, not of Lelik's persona; they follow the data block.
+TUTOR_LIVE_RULES = (
+    "The project that sends you these words measures one thing: which of them the learner can now say without being "
+    "given them. While you speak, the learner's screen shows your words as text, so anything you say in the target "
+    "language they can read back: a phrase repeated after you proves reading, not recall. Hence:\n"
+    "- When a must-say word is due, set up a moment where the learner needs it and let them try first; never put the "
+    "word or phrase into your own question.\n"
+    "- When they say they don't remember, give the situation or the meaning in their own language, not the phrase; give "
+    "the phrase itself only after their second try.\n"
+    "- When they say they don't understand a word, translate that word into their language at once, then go on in the "
+    "target language.\n"
+    "- Bring in at most one new word at a time, and none while a must-say word is still open.\n"
+    "- Praise only what they produced on their own; after a repeat, call it a repeat.\n"
+    "- Before the call ends, ask for each must-say word again through a new situation, without giving it.")
 TUTOR_BLOCK_NAME = "tutor_project"
 SAY_USE = "say"
 _VALUE_MAX = 80
@@ -81,5 +98,5 @@ def render_tutor_block(profile: Mapping[str, str], mode: str, words: Sequence[Mu
              f"    mode: {_value(mode)}",
              "    must_say_today: ["]
     lines += [f"        {{id: {_value(w.record_id)}, word: {_value(w.word)}}}" for w in words]
-    lines += ["    ]", "}"]
+    lines += ["    ]", "}", TUTOR_LIVE_RULES]
     return "\n".join(lines)

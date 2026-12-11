@@ -405,7 +405,6 @@ async def main():
                         voice_mcp_minting=voice_mcp_tools_enabled(),
                         resume_service=build_voice_resume_service(store=voice_ephemeral_store),
                         inactive_users=app.inactive_users,   # the account lock (CABINET_DEVICE_SESSIONS_RFC §7.8)
-                        tutor_summary=app.tutor_calls.deliver_summary if app.tutor_calls is not None else None,
                     )
                 )
                 logger.info(

@@ -332,6 +332,7 @@ UI_STRINGS: Dict[str, str] = {
     UIMessage.DRIVE_NOTE_ERASE_PARTIAL.value: "🗑️ Назавжди стерто нотаток: {erased}. Зараз не вдалося стерти: {left}; попроси мене стерти її ще раз.",
     UIMessage.DRIVE_NOTE_ERASE_ALL_PARTIAL.value: "🗑️ Назавжди стерто нотаток: {erased}. Зараз не вдалося стерти: {left}; надішли `$drive-notes erase-all` ще раз, щоб стерти їх.",
     UIMessage.CALL_FILES_DRIVE_FOLDER.value: "Голосові дзвінки",
+    UIMessage.TUTOR_CALL_FILE_TITLE.value: "Урок-дзвінок з Леліком",
     UIMessage.GEO_LINK_LINE.value: "📍 Відкрий посилання нижче на пристрої, який зараз з тобою, щоб поділитися, де ти. Воно спрацює один раз, протягом {minutes} хвилин.",
     UIMessage.GEO_LINK_LABEL.value: "Поділитися місцезнаходженням",
     UIMessage.GEO_SAVED.value: "📍 Місцезнаходження збережено: {address} ({accuracy}, {time})",

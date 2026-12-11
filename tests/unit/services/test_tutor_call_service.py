@@ -122,33 +122,6 @@ async def _raise(*args, **kwargs):
     raise RuntimeError("store down")
 
 
-async def test_the_summary_lands_in_the_inbox_as_a_voice_item_of_the_senders_judgement():
-    service, inbox, extractor = _service()
-
-    assert await service.deliver_summary("u1", "a1", "ticket-1", "vokabeln", [{"request_text": "Hallo"}])
-
-    (item,) = inbox.items
-    assert extractor.calls[0][0] == "voice_tutor_project"
-    assert item.source.kind is InboxSourceKind.VOICE and item.whose is InboxWhose.SENDER_JUDGEMENT
-    assert item.addressee.ref == "vokabeln" and item.quoted_owner_words == ""
-    assert "step_2_verbatim: Ich habe ein Haus." in item.text and "ticket-1" not in item.source.turn_id
-
-
-async def test_a_missing_required_field_marks_the_item_incomplete():
-    service, inbox, _ = _service(result={k: v for k, v in WHOLE.items() if k != "task"})
-
-    await service.deliver_summary("u1", "a1", "ticket-1", "vokabeln", [{"request_text": "Hallo"}])
-
-    assert "incomplete: task" in inbox.items[0].text
-
-
-async def test_a_closed_project_takes_no_summary():
-    service, inbox, extractor = _service(archived=SimpleNamespace(outcome="stopped"))
-
-    assert not await service.deliver_summary("u1", "a1", "ticket-1", "vokabeln", [{"request_text": "Hallo"}])
-    assert inbox.items == [] and extractor.calls == []
-
-
 class _Agent:
     async def session_config(self, user_id, account_id, mode=VoiceMode.LELIK):
         return {"instructions": "base", "tools": []}

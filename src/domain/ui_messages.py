@@ -197,6 +197,8 @@ class UIMessage(Enum):
     DRIVE_NOTE_ERASE_ALL_PARTIAL = "drive_note_erase_all_partial"
     # Name of the drive Inbox subfolder that holds saved voice-call text files (VOICE_CALL_LIVE_TEXT_RFC §4.11).
     CALL_FILES_DRIVE_FOLDER = "call_files_drive_folder"
+    # Title of a tutor call's file sent to its Learning project (the call page's "to the project" button).
+    TUTOR_CALL_FILE_TITLE = "tutor_call_file_title"
     # Geo marks (GEO_MARKS_RFC §4.4–4.6): the `$geo` link line (`{minutes}`) and its label, the confirmation the bot
     # posts and keeps as the model message of the pair (`{address}`, `{accuracy}`, `{time}`), the refusals, and the
     # Slack page's strings (`GeoMarkService.page_strings`; the page fills `{address}` and `{accuracy}` itself).

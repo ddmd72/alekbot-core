@@ -1,9 +1,11 @@
 """The companions' extractor and the web call's "keep as a file" (VOICE_CALL_LIVE_TEXT_RFC §4.11): the one extractor
-runner the voice call summarizer and the call-file summaries run through, and the service that keeps a call as a file."""
+runner the voice call summarizer and the call-file summaries run through, the tutor call's project service, and the
+service that keeps a call as a file (or sends a tutor call to its project through the tutor call service)."""
 from dataclasses import dataclass
-from typing import Any, Optional
+from typing import Any, Awaitable, Callable, Optional
 
 from ..config.environment import EnvironmentConfig
+from ..ports.alert_sink import AlertSinkPort
 from ..ports.quota_service import QuotaService
 from ..ports.user_repository import UserRepository
 from ..services.call_text_file_service import CallTextFileService
@@ -27,8 +29,11 @@ class Companions:
 def build_companions(db_client: Any, env_config: EnvironmentConfig, *, container: Any, user_repo: UserRepository,
                      quota_service: QuotaService, notification_service: UserNotificationService,
                      languages: Languages, projects: Optional[Projects] = None,
-                     basis: Optional[ProjectBasis] = None) -> Companions:
-    """The extractor runner and the call text file service built over it."""
+                     basis: Optional[ProjectBasis] = None,
+                     ensure_agents: Optional[Callable[[str], Awaitable[Any]]] = None,
+                     alerts: Optional[AlertSinkPort] = None) -> Companions:
+    """The extractor runner, the tutor call service (with the projects, their basis and the user's agents) and the call
+    text file service built over them."""
     logger.info("🧑‍🏫 Initializing companion extractor: call summaries, call text files...")
     # repo=None is safe: the summarizer builds its prompt with include_biographical=False, the only path that reads it.
     extractor = CompanionExtractorRunner(
@@ -40,6 +45,9 @@ def build_companions(db_client: Any, env_config: EnvironmentConfig, *, container
         language_service=languages.resolver,
         effective_config=container.config_service.effective_for,
     )
+    tutor_calls = (build_tutor_calls(container=container, projects=projects, basis=basis, user_repo=user_repo,
+                                     notifications=notification_service, ensure_agents=ensure_agents, alerts=alerts)
+                   if projects is not None and basis is not None and ensure_agents is not None else None)
     call_text_files = CallTextFileService(
         extractor=extractor,
         drive=container.user_drive_service,
@@ -48,7 +56,6 @@ def build_companions(db_client: Any, env_config: EnvironmentConfig, *, container
         localization=languages.localization_port,
         language=languages.resolver,
         prompt_content=container.prompt_content_store,
+        tutor_calls=tutor_calls,
     )
-    tutor_calls = (build_tutor_calls(container=container, projects=projects, basis=basis, user_repo=user_repo,
-                                     extractor=extractor) if projects is not None and basis is not None else None)
     return Companions(extractor_runner=extractor, call_text_files=call_text_files, tutor_calls=tutor_calls)

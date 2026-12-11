@@ -304,6 +304,7 @@ Envía tú mismo un comando, como mensaje aparte que empiece por `$`: se ejecuta
     UIMessage.DRIVE_NOTE_ERASE_PARTIAL.value: "🗑️ Notas borradas para siempre: {erased}. No borradas por ahora: {left}; pídeme que la borre de nuevo.",
     UIMessage.DRIVE_NOTE_ERASE_ALL_PARTIAL.value: "🗑️ Notas borradas para siempre: {erased}. No borradas por ahora: {left}; envía `$drive-notes erase-all` otra vez para borrarlas.",
     UIMessage.CALL_FILES_DRIVE_FOLDER.value: "Llamadas de voz",
+    UIMessage.TUTOR_CALL_FILE_TITLE.value: "Clase por llamada con Lelik",
     UIMessage.GEO_LINK_LINE.value: "📍 Abre el enlace de abajo en el dispositivo que llevas contigo para compartir dónde estás. Funciona una vez, durante {minutes} minutos.",
     UIMessage.GEO_LINK_LABEL.value: "Compartir mi ubicación",
     UIMessage.GEO_SAVED.value: "📍 Ubicación guardada: {address} ({accuracy}, {time})",

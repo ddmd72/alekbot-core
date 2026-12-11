@@ -1,8 +1,10 @@
 """
 The request to keep a web call's text as one file (VOICE_CALL_LIVE_TEXT_RFC §4.11), and its parsing.
 
-The page sends the call's lines it holds in memory: a translation pair `{source, translation, interrupted?}`, or a
-Lelik block `{question, answer}`. Parsing is strict: a body of any other shape is refused whole, never repaired.
+The page sends the call's lines it holds in memory: a translation pair `{source, translation, interrupted?}`, a
+Lelik block `{question, answer}`, or one of Lelik's private notes of a tutor call `{note}`, in conversation order.
+Parsing is strict: a body of any other shape is refused whole, never repaired. The `project` target (the learner's
+"to the project" button, alek-ops `designs/learning_type_build_plan.md` §2.7) belongs to a tutor call only.
 
 This module holds the request's small value objects together (the one-public-class rule is waived on purpose:
 the entry, the request, the outcome and the two errors are one concept).
@@ -16,11 +18,13 @@ MAX_CALL_TEXT_BODY_BYTES = 512 * 1024
 MAX_CALL_TEXT_ENTRIES = 2000
 MAX_CALL_DURATION_S = 6 * 3600
 
-CALL_TEXT_TARGETS = frozenset({"drive", "chat"})
+TARGET_PROJECT = "project"
+CALL_TEXT_TARGETS = frozenset({"drive", "chat", TARGET_PROJECT})
 
 _PAIR_KEYS = frozenset({"source", "translation"})
 _PAIR_OPTIONAL = frozenset({"interrupted"})
 _LELIK_KEYS = frozenset({"question", "answer"})
+_NOTE_KEYS = frozenset({"note"})
 
 # The summarizer turn's `kind` (its prompts name both values): a line heard on the call and Lelik's line after it
 # (a translation on the interpreter page, the teacher's reply on the tutor page), or an "Ask Lelik" block.
@@ -30,12 +34,14 @@ TURN_KIND_ASK = "ask"
 
 @dataclass(frozen=True)
 class CallTextEntry:
-    """One line of the file: what was said (`source`) and the reply (`text`); `lelik` marks a question/answer block."""
+    """One line of the file: what was said (`source`) and the reply (`text`); `lelik` marks a question/answer block,
+    `note` one of Lelik's private notes (its words in `text`, no `source`)."""
 
     source: str
     text: str
     interrupted: bool = False
     lelik: bool = False
+    note: bool = False
 
 
 @dataclass(frozen=True)
@@ -52,7 +58,7 @@ class CallTextTooLarge(ValueError):
 
 @dataclass(frozen=True)
 class CallTextFileOutcome:
-    """`reason` is one of not_connected | refused | no_chat | failed when `saved` is False."""
+    """`reason` is one of not_connected | refused | no_chat | no_project | failed when `saved` is False."""
 
     saved: bool
     path: str = ""
@@ -68,6 +74,10 @@ def _entry(raw: Any) -> CallTextEntry:
         if not isinstance(question, str) or not isinstance(answer, str):
             raise ValueError("entry texts must be strings")
         return CallTextEntry(source=question, text=answer, lelik=True)
+    if _NOTE_KEYS == keys:
+        if not isinstance(raw["note"], str):
+            raise ValueError("a note must be a string")
+        return CallTextEntry(source="", text=raw["note"], note=True)
     if _PAIR_KEYS <= keys <= (_PAIR_KEYS | _PAIR_OPTIONAL):
         source, translation = raw["source"], raw["translation"]
         interrupted = raw.get("interrupted", False)
@@ -92,6 +102,8 @@ def parse_call_text_request(body: Any) -> CallTextRequest:
         raise ValueError("unknown mode") from None
     if mode not in VOICE_MODES_WITH_CALL_FILE:
         raise ValueError("mode has no call file")
+    if target == TARGET_PROJECT and mode is not VoiceMode.TUTOR:
+        raise ValueError("only a tutor call goes to a project")
     duration = body.get("duration_s")
     if isinstance(duration, bool) or not isinstance(duration, (int, float)) or not 0 <= duration <= MAX_CALL_DURATION_S:
         raise ValueError("duration_s out of range")
@@ -106,9 +118,12 @@ def parse_call_text_request(body: Any) -> CallTextRequest:
 
 def summarizer_turns(entries: Tuple[CallTextEntry, ...]) -> List[Dict[str, Union[str, bool]]]:
     """The summarizer's input contract: `request_text` is what was said, `response_text` Lelik's line after it, and
-    `kind` which of the two shapes the turn is; an exchange also says whether Lelik's line was cut off."""
+    `kind` which of the two shapes the turn is; an exchange also says whether Lelik's line was cut off. Lelik's notes
+    are no turn of the call and the summarizer's contract has no place for them: they are left out."""
     turns: List[Dict[str, Union[str, bool]]] = []
     for e in entries:
+        if e.note:
+            continue
         if e.lelik:
             turns.append({"kind": TURN_KIND_ASK, "request_text": e.source, "response_text": e.text})
         else:

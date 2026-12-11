@@ -34,8 +34,3 @@ CALL_FILE_SUMMARIZER_TYPES: Mapping[VoiceMode, str] = MappingProxyType({
     VoiceMode.INTERPRETER: "voice_interpreter",
     VoiceMode.TUTOR: "voice_tutor",
 })
-
-# The companion type of a tutor call bound to a Learning project: a second, separate summary of the same call, with
-# required fields (`tutor_call_summary`), delivered to the project's inbox, not to a file. It runs beside
-# CALL_FILE_SUMMARIZER_TYPES[TUTOR], never in place of it.
-TUTOR_PROJECT_SUMMARIZER_TYPE = "voice_tutor_project"

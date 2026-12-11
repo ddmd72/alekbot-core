@@ -266,7 +266,8 @@ src.services.task_dispatch_service.TaskDispatchService 1  # by-design single ins
 src.services.task_indexing_service.TaskIndexingService 1  # by-design single instance
 src.services.task_setup_service.TaskSetupService 1  # by-design single instance
 src.services.tutor_binding_service.TutorBindingService 1  # by-design the one tutor binding, built once by build_projects (project_setup.py) and held by the Projects bundle, the container (learner_record's bind_tutor), the ProjectCommandService (a close releases it) and the TutorCallService (tutor_call_setup.py)
-src.services.tutor_call_service.TutorCallService 1  # by-design the graph's one, a tutor call's project block and summary
+src.services.tutor_call_service.CallDelivery 1  # by-design the TutorCallService's one bundle of what sending a call to its project needs, built by build_tutor_calls (tutor_call_setup.py)
+src.services.tutor_call_service.TutorCallService 1  # by-design the graph's one, a tutor call's project block and the call sent to its project, held by the Companions bundle and the CallTextFileService
 src.services.user_data_export_service.UserDataExportService 1  # by-design the graph's one, behind GET /api/user/export
 src.services.user_data_import_service.UserDataImportService 1  # by-design the graph's one, behind POST /api/user/import
 src.services.user_drive_service.UserDriveService 1  # by-design single instance

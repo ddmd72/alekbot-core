@@ -304,6 +304,7 @@ Envoie toi-même une commande, comme message à part commençant par `$` : elle 
     UIMessage.DRIVE_NOTE_ERASE_PARTIAL.value: "🗑️ Notes effacées définitivement : {erased}. Non effacées pour l'instant : {left} ; demande-moi de l'effacer à nouveau.",
     UIMessage.DRIVE_NOTE_ERASE_ALL_PARTIAL.value: "🗑️ Notes effacées définitivement : {erased}. Non effacées pour l'instant : {left} ; renvoie `$drive-notes erase-all` pour les effacer.",
     UIMessage.CALL_FILES_DRIVE_FOLDER.value: "Appels vocaux",
+    UIMessage.TUTOR_CALL_FILE_TITLE.value: "Leçon par appel avec Lelik",
     UIMessage.GEO_LINK_LINE.value: "📍 Ouvrez le lien ci-dessous sur l'appareil que vous avez avec vous pour partager où vous êtes. Il fonctionne une fois, pendant {minutes} minutes.",
     UIMessage.GEO_LINK_LABEL.value: "Partager ma position",
     UIMessage.GEO_SAVED.value: "📍 Position enregistrée : {address} ({accuracy}, {time})",

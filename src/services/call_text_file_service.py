@@ -9,6 +9,11 @@ or failed summary still saves the file, with the fallback title and no summary),
 UI-language string, created when missing and reused when present). Neither `save`
 nor `drive_available` raises: the route answers from the outcome. Logs carry counts, bytes and `user_id[:8]` only,
 never the call's text or the title.
+
+`project` (a tutor call's "to the project" button, alek-ops `designs/learning_type_build_plan.md` §2.7) asks no model:
+the owner wants the call itself, not a cheap model's conclusions. The title is the fixed UI-language string, the name
+is the call's start (`call_project_filename`), and `TutorCallService.send_call` delivers it; without that service the
+learner has no project to send to (`no_project`).
 """
 from __future__ import annotations
 
@@ -16,9 +21,11 @@ import asyncio
 from datetime import datetime, timedelta, timezone
 from typing import TYPE_CHECKING, Callable, Optional
 
-from ..domain.call_text_file import CallTextFileOutcome, CallTextRequest, summarizer_turns
+from ..domain.call_text_file import TARGET_PROJECT, CallTextFileOutcome, CallTextRequest, summarizer_turns
 from ..domain.call_text_markdown import (
     CALL_FILE_CONTENT_TYPE,
+    CALL_FILE_FALLBACK_TITLE,
+    call_project_filename,
     call_text_filename,
     render_call_text_file,
 )
@@ -34,6 +41,7 @@ from ..ports.user_repository import UserRepository
 from ..utils.logger import logger
 
 if TYPE_CHECKING:
+    from .tutor_call_service import TutorCallService
     from .user_drive_service import UserDriveService
     from .user_notification_service import UserNotificationService
 
@@ -55,10 +63,12 @@ class CallTextFileService:
         localization: LocalizationPort,
         language: LanguageServicePort,
         prompt_content: Optional[PromptContentStore] = None,
+        tutor_calls: Optional["TutorCallService"] = None,
         now: Callable[[], datetime] = _utcnow,
         summary_timeout_s: float = 30.0,
     ) -> None:
         self._extractor = extractor
+        self._tutor_calls = tutor_calls
         self._drive = drive
         self._notifications = notifications
         self._users = users
@@ -83,6 +93,8 @@ class CallTextFileService:
         try:
             started = local_moment(self._now() - timedelta(seconds=request.duration_s),
                                    await self._timezone(user_id))
+            if request.target == TARGET_PROJECT:
+                return await self._to_project(user_id, account_id, request, started)
             title, summary = await self._summarize(user_id, account_id, request)
             name = call_text_filename(started, title)
             data = render_call_text_file(title, started, request.duration_s, summary, request.entries).encode("utf-8")
@@ -102,6 +114,27 @@ class CallTextFileService:
         except Exception:
             logger.warning("[CallTextFile] timezone unreadable for user=%s; using UTC", user_id[:8], exc_info=True)
             return "UTC"
+
+    async def _to_project(self, user_id: str, account_id: str, request: CallTextRequest,
+                          started: datetime) -> CallTextFileOutcome:
+        """The call verbatim to the tutor's bound project: no summarizer, a code-made title."""
+        if self._tutor_calls is None:
+            logger.info("[CallTextFile] user=%s: no tutor call service; no project to send to", user_id[:8])
+            return CallTextFileOutcome(saved=False, reason="no_project")
+        title = await self._project_title(user_id)
+        text = render_call_text_file(title, started, request.duration_s, "", request.entries)
+        logger.info("[CallTextFile] user=%s target=project entries=%d notes=%d bytes=%d", user_id[:8],
+                    len(request.entries), sum(1 for e in request.entries if e.note), len(text.encode("utf-8")))
+        return await self._tutor_calls.send_call(user_id, account_id, text, call_project_filename(started), title)
+
+    async def _project_title(self, user_id: str) -> str:
+        """The fixed title in the owner's UI language; the fallback title when it cannot be resolved."""
+        try:
+            lang = await self._language.resolve_ui_language(user_id)
+            return self._localization.get_ui_string(lang, UIMessage.TUTOR_CALL_FILE_TITLE)
+        except Exception:
+            logger.warning("[CallTextFile] title language unresolved for user=%s", user_id[:8], exc_info=True)
+            return CALL_FILE_FALLBACK_TITLE
 
     async def _summarize(self, user_id: str, account_id: str, request: CallTextRequest) -> tuple[str, str]:
         """(title, summary); both empty when the summarizer fails or runs past its budget."""

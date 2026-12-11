@@ -127,7 +127,6 @@ def create_voice_control_plane_blueprint(
     voice_mcp_minting: bool = False,
     resume_service: Optional["VoiceResumeService"] = None,
     inactive_users: Optional["InactiveUserCheck"] = None,
-    tutor_summary: Optional[Callable[..., Awaitable[bool]]] = None,
 ) -> Blueprint:
     """`late_answer_sink(user_id=, account_id=, request=, output=, failed=)` posts an answer the
     relay stopped waiting for to the user's chat; `failed` means the delegation failed and `output`
@@ -141,10 +140,6 @@ def create_voice_control_plane_blueprint(
     `resume_service` (VOICE_CALL_CONTROL_CHANNEL_RFC §6.2): without it no call resumes. `/voice/submit-transcript` keeps
     the handle a finished call reports (never after a button hangup); `/voice/session-config` hands a matching handle
     to the next call of the same user, mode and provider and consumes it.
-
-    `tutor_summary(user_id=, account_id=, call_id=, slug=, turns=)` -> delivered: a tutor call that opened bound to a
-    Learning project (the `tutor_project` field of its call-kind record) gets its own summary into that project's inbox
-    at call end; None: no such summary.
 
     `inactive_users`: the account-lock check of `/voice/session-config` and `/voice/delegate`; None does not check
     (`main()` always passes it; the entry-point test pins that)."""
@@ -337,14 +332,12 @@ def create_voice_control_plane_blueprint(
                 logger.info(f"voice call {fingerprint(call_id)}: voicemail ({answered_by}), summary skipped")
             call_mode = VoiceMode.LELIK
             mode_known = False
-            tutor_slug = None
             try:
                 # The relay's call_id is the ticket, so the record `prepare` wrote is reachable from here.
                 # Missing, expired or unknown = the companion call (summary as before).
                 kind_record = await ephemeral_store.get(call_kind_key(digest_key, call_id))
                 call_mode = VoiceMode((kind_record or {}).get("mode", VoiceMode.LELIK.value))
                 mode_known = kind_record is not None
-                tutor_slug = (kind_record or {}).get("tutor_project")
             except Exception:
                 logger.warning(f"voice call {fingerprint(call_id)}: call mode lookup failed, treated as lelik", exc_info=True)
             if not voicemail:
@@ -390,25 +383,6 @@ def create_voice_control_plane_blueprint(
                     )
                 except Exception:
                     logger.error(f"voice call {fingerprint(call_id)}: summary failure alert failed", exc_info=True)
-
-            if (tutor_summary is not None and call_mode is VoiceMode.TUTOR and isinstance(tutor_slug, str)
-                    and tutor_slug and not voicemail and body.get("turns")):
-                # A tutor call bound to a Learning project: its own summary, to the project's inbox, before the
-                # response (Cloud Run throttles the CPU after it). The page's call file is a separate path.
-                try:
-                    delivered = await tutor_summary(user_id=user_id, account_id=account_id, call_id=call_id,
-                                                    slug=tutor_slug, turns=body["turns"])
-                    if not delivered:
-                        await alert_sink.post(f"Voice: the tutor call summary of call {fingerprint(call_id)} "
-                                              f"(user {user_id}) was not stored in project {tutor_slug}")
-                except Exception as exc:
-                    logger.error(f"voice call {fingerprint(call_id)}: tutor project summary failed", exc_info=True)
-                    try:
-                        await alert_sink.post(f"Voice: the tutor call summary failed for call {fingerprint(call_id)} "
-                                              f"(user {user_id}) — nothing reached project {tutor_slug}: {exc}")
-                    except Exception:
-                        logger.error(f"voice call {fingerprint(call_id)}: tutor summary failure alert failed",
-                                     exc_info=True)
 
             try:
                 turns = body.get("turns", [])
