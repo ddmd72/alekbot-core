@@ -15,6 +15,7 @@ about:
   src/adapters/firestore_device_session_repo.py
   src/adapters/firestore_facts_pin_repo.py
   src/adapters/webauthn_signer_verifier.py
+  src/adapters/app_key_signer_verifier.py
   src/web/oauth_app.py
   src/web/device_auth_app.py
   src/web/facts_pin_app.py
@@ -95,12 +96,22 @@ the current visitor is really that person right now, and it can take that away a
 14. The PIN is never stored, only a keyed digest of it, and it is never logged, echoed or shown in an answer. A wrong
     code is answered with how many attempts are left, never with an authentication error that a client might retry.
 
+**The iPhone app key.**
+15. The iPhone app proves a call start with a key of its own, held in the phone and unlocked by one Face ID of the
+    current Face ID set, never by the passcode. It is registered once, right after the app's first Google sign-in, and is
+    listed in Settings with the passkeys and removed the same way. It also signs the app back in without Google. A new
+    key from the same app install replaces that install's older ones, and nobody else's. The chat command that ends all
+    sessions ends the app keys too. The app's session starts a call only after that Face ID, and a signature made for
+    one step, one session or one kind of key never passes another.
+
 ## Principles and what must never break
 
 - **A session is a server-side record, so it can be killed.** A signed token alone cannot be revoked, and a stolen phone
   must be stoppable.
 - **Passkeys are the fast way back in, not the only way.** Google remains the recovery path. A passkey is bound to the
   host that serves the sign-in, so moving the sign-in to another domain makes every passkey useless.
+- **Each client proves a call start with its own kind of key.** A web session needs a passkey assertion when the person
+  has one; an app session always needs the app key. Neither answers on the other's routes.
 - **Every sign-in and renewal asks the stored truth.** The old token only names the person and the session.
 - **One reader of the session.** A route that reads the cookie by itself would skip the revocation check. A test fails on
   such a route.
