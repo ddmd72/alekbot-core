@@ -5,6 +5,7 @@ from zoneinfo import ZoneInfo
 from src.domain.call_text_file import CallTextEntry
 from src.domain.call_text_markdown import (
     CALL_FILE_FALLBACK_TITLE,
+    call_project_filename,
     call_text_filename,
     render_call_text_file,
 )
@@ -67,6 +68,18 @@ def test_whitespace_collapses_so_a_quote_stays_one_line():
     text = render_call_text_file("A\nB", START, 60, "x\n\ny", [CallTextEntry("one\ntwo\n\nthree", "a\tb")])
     assert "# A B\n" in text and "x y\n" in text
     assert "> one two three\n" in text and "\na b\n" in text
+
+
+def test_a_note_is_one_labelled_line_in_its_place():
+    entries = [CallTextEntry("a", "b"), CallTextEntry("", "one\n  note", note=True), CallTextEntry("", " ", note=True),
+               CallTextEntry("c", "d")]
+    text = render_call_text_file("Call", START, 60, "", entries)
+    assert text.endswith("---\n\n> a\n\nb\n\n*Lelik's note:* one note\n\n> c\n\nd\n")
+
+
+def test_a_project_file_is_named_by_the_call_start_as_a_workspace_name():
+    assert call_project_filename(START) == "call-2025-08-10-140500.md"
+    assert call_project_filename(local_moment(UTC_MIDNIGHT.utc, BERLIN)) == "call-2026-10-27-010000.md"
 
 
 def test_a_call_across_midnight_ends_on_the_next_day_clock():

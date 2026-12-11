@@ -1,7 +1,12 @@
+from unittest.mock import AsyncMock
+
 import pytest
 
 from src.adapters.filesystem_skill_loader import SYSTEM_SKILLS_ROOT, load_system_skills
 from src.domain.exceptions import SkillValidationError
+from src.ports.security_port import SecurityPort
+from src.ports.skill_repository import SkillRepository
+from src.services.skill_service import SkillService
 
 
 def _write(root, folder, text):
@@ -66,3 +71,20 @@ def test_nothing_loaded_raises(tmp_path):
 def test_every_repo_system_skill_parses():
     names = {s.name for s in load_system_skills(SYSTEM_SKILLS_ROOT)}
     assert {"skill-creator", "domain-competency-research"} <= names
+
+
+def test_a_skills_project_types_survive_the_load(tmp_path):
+    _write(tmp_path, "lang-x", "---\nname: lang-x\ndescription: Use in a Learning project.\nproject_types: [learning]\n"
+                               "---\nbody\n")
+    (skill,) = load_system_skills(tmp_path)
+    assert skill.project_types == ["learning"]
+
+
+async def test_the_call_review_skill_is_listed_only_in_a_learning_projects_run():
+    repo = AsyncMock(spec=SkillRepository)
+    repo.list_current.return_value = []
+    skills = SkillService(repo, AsyncMock(spec=SecurityPort), system_skills=load_system_skills(SYSTEM_SKILLS_ROOT))
+
+    for project_type in (None, "goal"):
+        assert "lang-call-review" not in {s.name for s in await skills.list_skills("u1", project_type=project_type)}
+    assert "lang-call-review" in {s.name for s in await skills.list_skills("u1", project_type="learning")}

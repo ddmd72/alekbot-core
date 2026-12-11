@@ -30,6 +30,7 @@ from src.services.user_drive_service import UserDriveService
 from src.services.user_notification_service import UserNotificationService
 from tests.support.drive_connection_repo import FakeDriveConnectionRepository
 from tests.support.fake_drive_adapter import FakeDriveAdapter
+from tests.unit.services.test_tutor_call_service import sending_world
 
 NOW = datetime(2025, 8, 10, 12, 10, tzinfo=timezone.utc)   # 14:10 in Rome; the call lasted 600 s
 ENTRIES = (CallTextEntry("We have a booking under RM-55120.", "Abbiamo una prenotazione con il codice RM-55120."),)
@@ -307,3 +308,70 @@ async def test_the_chat_target_writes_nothing_to_the_drive():
     w = World()
     out = await w.service.save("usr-1", "acc-1", w.request("chat"))
     assert out.saved and w.files() == {}
+
+
+# -- a tutor call sent to its Learning project ----------------------------------------------------------------------
+
+PROJECT_TITLES = {LanguageCode.EN: "Lesson call with Lelik", LanguageCode.UK: "Урок-дзвінок з Леліком"}
+TUTOR_ENTRIES = (CallTextEntry("Hola", "¡Hola! ¿Qué tal?"),
+                 CallTextEntry("", "The learner answered   without help.", note=True),
+                 CallTextEntry("Bien, gracias", "Muy bien."))
+PROJECT_NAME = "call-2025-08-10-140000.md"
+
+
+class ProjectTitleLocalization(FakeLocalization):
+    def get_ui_string(self, lang: LanguageCode, message: UIMessage) -> str:
+        assert message is UIMessage.TUTOR_CALL_FILE_TITLE
+        return PROJECT_TITLES[lang]
+
+
+def _to_project(w: World, tutor_calls) -> CallTextFileService:
+    return CallTextFileService(w.extractor, w.drive, w.notifications, w.users, localization=ProjectTitleLocalization(),
+                               language=w.language, now=lambda: NOW, tutor_calls=tutor_calls)
+
+
+def _project_request(entries=TUTOR_ENTRIES) -> CallTextRequest:
+    return CallTextRequest(target="project", mode=VoiceMode.TUTOR, duration_s=600, entries=entries)
+
+
+async def test_a_call_sent_to_its_project_is_the_call_verbatim_with_the_notes_and_asks_no_model():
+    w, sent = World(), sending_world()
+
+    out = await _to_project(w, sent.service).save("usr-1", "acc-1", _project_request())
+
+    assert out.saved and w.extractor.calls == []
+    (posted,) = sent.notes.files
+    text = posted["data"].decode("utf-8")
+    assert (posted["filename"], posted["title"]) == (PROJECT_NAME, "Lesson call with Lelik")
+    assert text == ("# Lesson call with Lelik\n\n2025-08-10 14:00–14:10\n\n---\n\n> Hola\n\n¡Hola! ¿Qué tal?\n\n"
+                    "*Lelik's note:* The learner answered without help.\n\n> Bien, gracias\n\nMuy bien.\n")
+    assert sent.store.live_text("usr-1", f"projects/vokabeln/calls/{PROJECT_NAME}") == text
+    (run,) = sent.notes.runs
+    assert run["turn_event"].lines == tuple(text.splitlines())
+    assert w.files() == {} and w.media.upload_file.await_count == 0     # neither the drive nor the chat
+
+
+async def test_the_project_files_title_follows_the_owners_ui_language():
+    w, sent = World(), sending_world()
+    w.language.lang = LanguageCode.UK
+
+    await _to_project(w, sent.service).save("usr-1", "acc-1", _project_request())
+
+    assert sent.notes.files[0]["title"] == "Урок-дзвінок з Леліком"
+    assert sent.notes.files[0]["data"].decode("utf-8").startswith("# Урок-дзвінок з Леліком\n")
+
+
+async def test_no_tutor_call_service_is_no_project():
+    w = World()
+
+    out = await _to_project(w, None).save("usr-1", "acc-1", _project_request())
+
+    assert (out.saved, out.reason) == (False, "no_project") and w.extractor.calls == []
+
+
+async def test_the_project_answer_is_the_tutor_call_services():
+    w, sent = World(), sending_world(bound=None)
+
+    out = await _to_project(w, sent.service).save("usr-1", "acc-1", _project_request())
+
+    assert (out.saved, out.reason) == (False, "no_project")
