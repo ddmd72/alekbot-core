@@ -21,7 +21,7 @@ from src.adapters.firestore_user_repo import FirestoreUserRepository
 from src.adapters.firestore_whitelist_repo import FirestoreWhitelistRepository
 from src.domain.auth import OAuthTokens, OAuthUserInfo, TokenClaims
 from src.domain.device_session import SessionAuthKind, SessionClient
-from src.domain.native_handoff import NATIVE_APP_CALLBACK, pkce_s256
+from src.domain.native_handoff import pkce_s256
 from src.ports.auth_port import AuthPort
 from src.services.auth_provider_registry import AuthProviderRegistry
 from src.services.authentication_service import AuthenticationService

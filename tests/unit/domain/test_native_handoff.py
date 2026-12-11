@@ -2,7 +2,7 @@
 challenge and a verifier, the code's lifetime and the app's callback."""
 import pytest
 
-from src.domain.native_handoff import (NATIVE_APP_CALLBACK, NATIVE_CODE_TTL_S, pkce_s256, valid_pkce_challenge,
+from src.domain.native_handoff import (NATIVE_CODE_TTL_S, pkce_s256, valid_pkce_challenge,
                                        valid_pkce_verifier)
 
 
