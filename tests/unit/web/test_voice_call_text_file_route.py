@@ -12,6 +12,9 @@ from src.domain.call_text_file import (
     CallTextFileOutcome,
 )
 from src.domain.media_room_caller_leg import CallerLeg
+from src.domain.tutor_call_block import MustSayWord
+from src.domain.tutor_lesson_opening import LessonOpening
+from src.services.voice_call_setup_service import lesson_opening_key
 from src.web.voice_web_call_app import create_voice_web_call_blueprint
 from tests.support.aes_gcm_cipher import AesGcmTestCipher
 from tests.support.cabinet_session_kit import cabinet_session_for
@@ -135,6 +138,42 @@ async def test_a_tutor_call_sent_to_its_project_reaches_the_service_with_its_not
 async def test_a_project_send_that_did_not_happen_answers_its_reason(reason, status):
     resp, body = await _post(_app(_service(CallTextFileOutcome(saved=False, reason=reason))), PROJECT_BODY)
     assert resp.status_code == status and body == {"ok": False, "reason": reason}
+
+
+OPENING = LessonOpening("vokabeln", (MustSayWord("W1", "das Haus"),))
+
+
+def _app_over(store, service):
+    """`_app` over a given voice store, so a test can seed what the last tutor call opened with."""
+    cabinet_sessions, _bearer = cabinet_session_for("u1", "a1")
+    AUTH.update(_bearer)
+    app = Quart(__name__)
+    app.register_blueprint(create_voice_web_call_blueprint(
+        cabinet_sessions=cabinet_sessions, call_setup=_setup(store), media_room=AsyncMock(), ephemeral_store=store,
+        relay_base_url="wss://relay.example.com", cipher=AesGcmTestCipher(), digest_key=b"k" * 32,
+        call_text_files=service))
+    return app
+
+
+@pytest.mark.parametrize("kept,body,expected", [
+    (True, PROJECT_BODY, OPENING),                       # the project send carries the list
+    (False, PROJECT_BODY, None),                         # none kept (expired, or no bound tutor call): not known
+    (True, BODY, None),                                  # any other target never carries it
+], ids=["project", "none-kept", "drive"])
+async def test_a_project_send_carries_the_list_the_last_tutor_call_opened_with(kept, body, expected):
+    store, service = MemoryStore(), _service(CallTextFileOutcome(saved=True))
+    if kept:
+        store.data[lesson_opening_key("u1")] = OPENING.to_record()
+
+    resp, _ = await _post(_app_over(store, service), body)
+
+    assert resp.status_code == 200 and service.save.await_args.args[2].opening == expected
+
+
+async def test_a_list_in_the_body_is_never_the_calls():
+    service = _service(CallTextFileOutcome(saved=True))
+    resp, _ = await _post(_app_over(MemoryStore(), service), {**PROJECT_BODY, "opening": OPENING.to_record()})
+    assert resp.status_code == 200 and service.save.await_args.args[2].opening is None
 
 
 async def test_a_note_for_the_drive_is_400():

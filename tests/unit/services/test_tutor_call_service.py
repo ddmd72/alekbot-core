@@ -19,8 +19,11 @@ from src.domain.learner_record_write import write_learner_record
 from src.domain.notify_result import NotifyResult
 from src.domain.project_template import ProjectType, RegistryRole
 from src.domain.voice_mode import VoiceMode
+from src.domain.tutor_call_block import MustSayWord
+from src.domain.tutor_call_review_texts import MUST_SAY_HEADING, with_must_say
+from src.domain.tutor_lesson_opening import LessonOpening
 from src.services.tutor_call_service import CallDelivery, TutorCallService
-from src.services.voice_call_setup_service import VoiceCallSetupService
+from src.services.voice_call_setup_service import VoiceCallSetupService, lesson_opening_key
 from src.services.workspace_service import WorkspaceService
 from tests.support.recording_task_queue import make_task_queue
 from tests.support.voice_tickets import DIGEST_KEY, call_kind_key, ticket_key
@@ -138,6 +141,51 @@ async def test_an_unbound_tutor_call_and_other_modes_are_unchanged():
     assert store.data[ticket_key("t1")]["instructions"] == "base"
     assert store.data[call_kind_key("t1")] == {"call_kind": "web", "mode": "tutor"}
     assert store.data[ticket_key("t2")]["instructions"] == "base"
+
+
+class _LessonAgent:
+    """Records the mode and the lesson flag each session config was asked for."""
+
+    def __init__(self):
+        self.asked: list = []
+
+    async def session_config(self, user_id, account_id, mode=VoiceMode.LELIK, *, lesson=False):
+        self.asked.append((mode, lesson))
+        return {"instructions": "base", "tools": []}
+
+
+def _lesson_setup(store, tutor, agent):
+    async def provider(user_id):
+        return agent
+    return VoiceCallSetupService(store, SimpleNamespace(post=_raise), provider, digest_key=DIGEST_KEY,
+                                 tutor_calls=tutor)
+
+
+@pytest.mark.parametrize("bound,lesson", [("vokabeln", True), (None, False)], ids=["bound", "unbound"])
+async def test_a_bound_tutor_call_is_a_lesson_and_an_unbound_one_is_not(bound, lesson):
+    agent = _LessonAgent()
+
+    await _lesson_setup(MemoryStore(), _service(bound=bound), agent).prepare("t1", "u1", "a1", "web", VoiceMode.TUTOR)
+
+    assert agent.asked == [(VoiceMode.TUTOR, lesson)]
+
+
+async def test_a_bound_tutor_call_keeps_the_list_it_opened_with_and_an_unbound_one_clears_it():
+    store = MemoryStore()
+    bound = _lesson_setup(store, _service(), _LessonAgent())
+
+    await bound.prepare("t1", "u1", "a1", "web", VoiceMode.TUTOR)
+    await bound.prepare("t2", "u1", "a1", "web", VoiceMode.INTERPRETER)      # another mode leaves it alone
+
+    assert await bound.lesson_opening("u1") == LessonOpening("vokabeln", (MustSayWord("W1", "das Haus"),))
+    await _lesson_setup(store, _service(bound=None), _LessonAgent()).prepare("t3", "u1", "a1", "web", VoiceMode.TUTOR)
+    assert await bound.lesson_opening("u1") is None and lesson_opening_key("u1") not in store.data
+
+
+async def test_an_unreadable_opening_is_none_rather_than_failing_the_send():
+    store = MemoryStore()
+    store.get = _raise
+    assert await _lesson_setup(store, _service(), _LessonAgent()).lesson_opening("u1") is None
 
 
 # -- the call sent to its project ----------------------------------------------------------------------------------
@@ -319,3 +367,38 @@ async def test_a_name_another_writer_holds_alerts_and_queues_no_review():
     (alert,) = w.alerts.posts
     assert "holds another file" in alert
     assert _review_tasks(w) == []
+
+
+def _list_part(text):
+    """The non-empty lines after the must-say heading."""
+    return [line for line in text.split(MUST_SAY_HEADING, 1)[1].splitlines() if line]
+
+
+async def test_a_sent_call_carries_the_list_it_opened_with_in_the_posted_and_the_kept_file():
+    w = sending_world()
+    opening = LessonOpening("vokabeln", (MustSayWord("W1", "das Haus"), MustSayWord("W2", 'die  "Katze"')))
+
+    await w.service.send_call("u1", "a1", CALL_TEXT, NAME, "Lesson call", opening=opening)
+
+    kept = w.store.live_text("u1", KEPT)
+    assert kept == with_must_say(CALL_TEXT, opening.words) and kept.startswith(CALL_TEXT.rstrip("\n"))
+    assert _list_part(kept) == ['- W1: "das Haus"', '- W2: "die \\"Katze\\""']   # one JSON string per word
+    assert w.notes.files[0]["data"].decode("utf-8") == kept
+
+
+async def test_an_opening_with_nothing_due_says_so():
+    w = sending_world()
+
+    await w.service.send_call("u1", "a1", CALL_TEXT, NAME, "Lesson call", opening=LessonOpening("vokabeln", ()))
+
+    assert _list_part(w.store.live_text("u1", KEPT)) == ["(none)"]
+
+
+@pytest.mark.parametrize("opening", [None, LessonOpening("other", (MustSayWord("W1", "das Haus"),))],
+                         ids=["unknown", "another-project"])
+async def test_an_unknown_opening_or_another_projects_sends_the_call_without_a_list(opening):
+    w = sending_world()
+
+    out = await w.service.send_call("u1", "a1", CALL_TEXT, NAME, "Lesson call", opening=opening)
+
+    assert out.saved and w.store.live_text("u1", KEPT) == CALL_TEXT

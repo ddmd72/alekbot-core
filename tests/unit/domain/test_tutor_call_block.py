@@ -61,3 +61,19 @@ def test_the_framing_tells_the_call_that_its_results_come_from_the_conversation_
     assert block.startswith(TUTOR_BLOCK_FRAMING)
     assert "may send the whole conversation to the project" in TUTOR_BLOCK_FRAMING
     assert "separate step" not in TUTOR_BLOCK_FRAMING and "summary" not in TUTOR_BLOCK_FRAMING
+
+
+def test_each_must_say_word_carries_its_meaning_and_no_rules_follow_the_data():
+    words = _write(WORDS, "", op="add", word="das Haus", meaning="the house", use="say")
+
+    block = render_tutor_block({}, "", must_say_words(WORDS, words, DAY))
+
+    assert '{id: "W1", word: "das Haus", meaning: "the house"}' in block
+    # How to run the lesson is the lesson role's (VOICE_PERSONA_LESSON_ES): the block ends with its data.
+    assert block.endswith("\n    ]\n}")
+
+
+def test_the_framing_judges_a_word_by_who_said_it_first_and_reads_an_empty_list_as_nothing_due():
+    assert "whether the learner said it before you said it anywhere in this call" in TUTOR_BLOCK_FRAMING
+    assert "An empty must_say_today is not a missing value: it means nothing is due today" in TUTOR_BLOCK_FRAMING
+    assert "its record id and its meaning" in TUTOR_BLOCK_FRAMING

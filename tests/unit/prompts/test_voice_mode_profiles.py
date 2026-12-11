@@ -1,7 +1,11 @@
 """The interpreter and tutor profiles are lelik_xai with exactly two token swaps, minus the plain call's MCP tokens and
-the provenance rule."""
+the provenance rule. The lesson profile is the tutor profile with the lesson role in the persona slot."""
+import re
+
 import pytest
 
+from src.domain.tutor_call_block import MustSayWord, render_tutor_block
+from src.domain.voice_provider_profile import VOICE_PROVIDER_PROFILES
 from tests.support import prompt_vocabulary as pv
 
 BASE = pv.load_profile("lelik_xai")
@@ -30,3 +34,28 @@ def test_profile_is_lelik_xai_with_the_persona_and_language_swaps(name, persona)
 @pytest.mark.parametrize("token", ["VOICE_PERSONA_INTERPRETER", "VOICE_PERSONA_TUTOR_ES", "LANG_ROLE_FIRST"])
 def test_every_swapped_in_token_has_a_file(token):
     assert (pv.SNAPSHOT / "tokens" / "user" / f"{token}.groovy").exists()
+
+
+def test_the_lesson_profile_is_the_tutor_profile_with_the_lesson_role_in_the_persona_slot():
+    tutor, lesson = pv.load_profile("lelik_xai_tutor"), pv.load_profile("lelik_xai_lesson")
+    expected = {k: v for k, v in tutor["tokens"].items() if k != "VOICE_PERSONA_TUTOR_ES"}
+    expected["VOICE_PERSONA_LESSON_ES"] = tutor["tokens"]["VOICE_PERSONA_TUTOR_ES"]
+
+    assert lesson["tokens"] == expected
+    assert lesson["agent_id"] == "lelik_xai_lesson" and lesson["blueprint_id"] == tutor["blueprint_id"]
+    assert lesson["source_file"] == "firestore_utils/uploads/lelik_xai_lesson.json"
+    # The profile the bound tutor call asks for is this file.
+    assert VOICE_PROVIDER_PROFILES["xai"].lesson_profile == lesson["agent_id"]
+
+
+def test_the_lesson_role_reads_the_blocks_fields_and_says_to_use_each_words_meaning():
+    doc = pv.ser.token_from_file((pv.SNAPSHOT / "tokens" / "user" / "VOICE_PERSONA_LESSON_ES.groovy")
+                                 .read_text(encoding="utf-8"))
+    role, block = doc["content"], render_tutor_block({}, "", (MustSayWord("W1", "w", "m"),))
+
+    # The role and the block are one contract with the call's model: every field the role reads, the block carries.
+    for name in ("must_say_today", "mode", "meaning"):
+        assert name in role and f"{name}: " in block
+    assert "taken from the meaning the block gives with the phrase" in role
+    assert doc["token_id"] == "VOICE_PERSONA_LESSON_ES" and role.startswith("## Role & Persona\n")
+    assert not re.search("[Ѐ-ӿ]", role)          # model text in English; Cyrillic only ever as data
