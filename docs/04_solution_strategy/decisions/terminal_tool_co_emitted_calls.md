@@ -119,9 +119,36 @@ results travel in `terminal_round`, so the project turn's tool activity shows th
 gets the same dispatch: on OpenAI and Gemini the reply is text, so that is where a record sent with the final reply
 sits. A wrap-up with neither an answer nor a terminal call still dispatches nothing and fails, as before.
 
-**Accepted cost.** The dispatch is not bounded by the clock (as the terminal branch is not): a slow SYNC specialist
-sent beside a wrap-up answer delays the reply past the budget, and its result is not read. A record write is fast;
-a slow sibling on the wrap-up is the rare shape.
+**Bounded by the clock.** The calls beside an answer are bounded as an ordinary batch is: the terminal branch's by
+`clock.call_timeout()` (the wrap-up's reserve kept), the wrap-up's by `clock.wrap_up_timeout()` (what is left, at
+least the wrap-up floor). At the bound the reply goes out anyway; a call that finished keeps its result, a call still
+running is cancelled and answered "not confirmed: … may or may not have been done", never "not done", since it was
+started (a record write runs shielded and may land). A cut round gets no repair round: the budget is gone. Without a
+clock (every caller but Smart) the dispatch is unbounded, as before.
+
+## The held reply (2026-12-11)
+
+**Rule.** Once a reply was held for the repair round, it is the turn's answer of last resort: when the repair does not
+end in a new answer for any reason, the engine returns the held draft as the answer, and the refusals stay in the
+turn's record (the held round is in `messages`). The reasons it covers: the repair round's model call raises (a
+`TranscriptLockedError` included), the loop reaches its turn cap, the wrap-up gives neither text nor a terminal call,
+or the model answers with empty text. Each logs `held_reply_returned reason=<error|turn_cap|wrap_up_no_answer|
+empty_answer>`.
+
+**Why at the engine.** Before it, a raise in the repair round reached Smart, which rotated providers and ran the whole
+turn again (writes already done ran a second time, and the new run could hold a reply again), and a turn cap became
+`TURN_CAP_ERROR`, after which Quick ran the prompt again. Catching at the engine leaves Smart nothing to rotate or fall
+back from once a reply exists; a raise before any reply was held propagates as before.
+
+**The held draft is scrubbed.** `_scrub_tool_calls` skips the terminal call (Smart scrubs the reply only when it
+returns as the answer), so the held call's arguments are scrubbed of the turn key before the round enters history and
+the turn's record, and the held draft returned is the scrubbed one. The provider's `raw_content` (its model's own
+output, which Claude and Grok replay within the turn) is left as it came; what the turn stores is rendered from the
+calls.
+
+**Sent again, written once.** The held note and a partly refused `records` result both say to send again only the
+items marked refused, never the ones written. A measure the word already holds for the same day, word for word, is not
+appended again (`learner_record_write._with_measure`), so a whole batch sent again by mistake does not double it.
 
 ## Not addressed here
 

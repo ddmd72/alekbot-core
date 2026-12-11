@@ -361,6 +361,28 @@ async def test_a_refused_call_beside_the_reply_gets_one_repair_round_and_both_re
     assert llm.unanswered == 0 and llm.pending() == 0
 
 
+async def test_a_repair_round_that_fails_ends_the_turn_with_the_held_reply_and_never_rotates():
+    from src.domain.exceptions import LLMError, TranscriptLockedError
+    refused = ("use_skill", {"name": "no-such-skill"})
+    first = tools(refused, ("deliver_response", {"response": "first"}))
+
+    def handler(request):
+        if len(llm.requests) == 1:
+            return first
+        return TranscriptLockedError(provider_name="stub", cause=LLMError("529 overloaded"), turn=2)
+    llm = RoutedLLM(handler)
+    rig = smart_rig(llm, skill_service=_OneSkill(), project_prompts=FixedProjectPrompts())
+
+    response = await rig.execute(smart_message("go on", history_session_id="project:u1:demo-project",
+                                               history_window="full"))
+
+    # The held draft is the answer: no provider rotation re-ran the turn (that would start again from the first call).
+    assert response.status == AgentStatus.SUCCESS and response.result.text == "first"
+    first_calls = [r for r in llm.requests if not any(p.tool_response for m in r.messages for p in m.parts)]
+    assert len(first_calls) == 1
+    assert "Tool result: Tool note: No skill named 'no-such-skill'" in response.metadata["tool_activity"]
+
+
 async def test_a_project_turn_with_no_tool_returns_an_empty_activity():
     llm = ScriptedLLM([text("done")])
 

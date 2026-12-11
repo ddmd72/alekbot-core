@@ -180,6 +180,9 @@ Smart agent directly (`src/services/execute_reminder_task.py`).
    project turn's `tool_activity`, never to `messages` (`decisions/terminal_tool_co_emitted_calls.md`). The wrap-up
    call dispatches the calls sent beside its answer (a terminal call's siblings, or calls beside a text answer) the
    same way, with no repair round, and keeps them in `terminal_round`; one with neither answer dispatches nothing.
+   Both dispatches are bounded by the turn clock; a call still running at the bound is recorded as not confirmed. Once
+   a reply was held, it is the turn's answer of last resort: a repair round that raises (a transcript lock included),
+   reaches the turn cap or ends with no answer returns the held draft, so Smart never rotates or falls back after it.
 6. `DelegationResult.last_input_tokens` is the input size of the loop's last model call, every input leg (uncached
    input plus cache read plus cache creation), on every way the loop ends; None when that call reported no usage. In a
    project turn Smart puts it on the response metadata (`LAST_PROMPT_TOKENS_METADATA_KEY`), the stored turn keeps it,
