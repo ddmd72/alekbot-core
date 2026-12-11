@@ -1343,8 +1343,8 @@ duplicate the word clock. Everything else in this document applies to it unchang
   One first result per word per day: a second is refused with a `Tool note:`. `park`, `drop` and `reset` are the
   measures on a problem word (code does the schedule part; the model gives only the day a park ends). `due_today`
   composes the round (the most overdue first, at most `ROUND_CAP`, none parked or dropped, none already answered that
-  day) and tags each word with the direction it is asked in (`direction_for`: word to meaning first, both ways for a
-  word to say after two right answers, both ways from the first recall in the independent mode).
+  day) and tags each word with the direction it is asked in (`direction_for`: a word to say is always asked meaning to word, a
+  word to recognise word to meaning).
 - **The leech threshold** (`word_leech.leech_finding`). Three fails after the first pass that bridged a pause, or more
   than four fails in the last ten results (from five results on). Once raised, a word is raised again only after two
   new fails counted from the day of the last raise. Thresholds are constants in the module; the leech rule is the only
@@ -1353,7 +1353,7 @@ duplicate the word clock. Everything else in this document applies to it unchang
   `workspace_service`). The record tool of this type, declared on every run of a Learning project like `catalogue` and
   `learning` (§ 8): ops `add`/`update` for `word`, `journal` and `profile`, the measures `park`/`drop`/`reset` (each
   with a `measure` text that code appends to the word as a dated entry, so the next signal shows what was tried),
-  `due_today` (writes nothing; independent mode asks both ways) and `bind_tutor`. A word added twice returns the
+  `due_today` (writes nothing) and `bind_tutor`. A word added twice returns the
   existing record; a profile `add` updates its one record; the result of a word carries `result`, and code computes the
   next state at once. A journal entry identical (whitespace aside) to one written the same learner day is refused.
   `records` takes a turn's records in one call: each item carries the single call's parameters and goes, in order,
