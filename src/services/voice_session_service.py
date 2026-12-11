@@ -710,7 +710,7 @@ class VoiceSessionService:
             try:
                 await asyncio.wait_for(state.session_open.wait(), timeout=_GEO_START_WAIT_S)
             except asyncio.TimeoutError:
-                pass
+                logger.debug(f"[VoiceSession] geo_start: no provider session after {_GEO_START_WAIT_S}s")
         session = state.session
         if session is None:
             await link.send(geo_state_frame(False, seq, reason=GEO_REASON_NOT_READY))
