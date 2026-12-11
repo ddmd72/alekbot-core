@@ -11,7 +11,7 @@ tokens:
   PROTOCOL_LELIK_DELEGATION_BARE:
     non_overridable: true
     order: 200
-  VOICE_CALL_MANNERS:
+  VOICE_CALL_MANNERS_LESSON:
     non_overridable: true
     order: 60
   VOICE_CARE_LELIK:
