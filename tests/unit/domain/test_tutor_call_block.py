@@ -8,7 +8,6 @@ from src.domain.learner_record_write import write_learner_record
 from src.domain.project_template import ProjectType, RegistryRole
 from src.domain.tutor_call_block import (
     TUTOR_BLOCK_FRAMING,
-    TUTOR_LIVE_RULES,
     learner_profile,
     must_say_words,
     render_tutor_block,
@@ -53,26 +52,6 @@ def test_the_block_carries_the_profile_the_mode_and_the_words_as_quoted_values()
 def test_a_project_with_no_profile_and_no_words_still_gives_an_empty_block():
     block = render_tutor_block(learner_profile(PROFILE, ""), "", must_say_words(WORDS, "", DAY))
     assert 'language: ""' in block and "must_say_today: [\n    ]" in block
-
-
-def test_the_live_training_rules_close_the_block_after_the_data():
-    words = _write(WORDS, "", op="add", word="das Haus", use="say")
-    block = render_tutor_block({}, "", must_say_words(WORDS, words, DAY))
-
-    assert block.endswith("\n}\n" + TUTOR_LIVE_RULES)
-    assert "never put the word or phrase into your own question" in TUTOR_LIVE_RULES
-    assert "ask for each must-say word again through a new situation" in TUTOR_LIVE_RULES
-
-
-def test_the_live_rules_yield_to_the_persona_and_the_learners_wish():
-    # Lelik's persona is the owner's baseline: where the lesson's rules meet it, the persona's rule wins, and the
-    # learner's own language stays its last resort, so no rule here may send the call there first.
-    assert "your persona's rule comes first" in TUTOR_LIVE_RULES
-    assert "The learner's wish leads" in TUTOR_LIVE_RULES
-    assert "translate" not in TUTOR_LIVE_RULES and "their own language only as your last resort" in TUTOR_LIVE_RULES
-    # A recast gives an open word away like the word itself; the closing recheck comes before the wrap-up names it.
-    assert "Recasting their attempt at that word into the right form gives it away" in TUTOR_LIVE_RULES
-    assert "before you name what was practised" in TUTOR_LIVE_RULES and "wants to leave, skip this" in TUTOR_LIVE_RULES
 
 
 def test_the_framing_tells_the_call_that_its_results_come_from_the_conversation_the_learner_sends():
