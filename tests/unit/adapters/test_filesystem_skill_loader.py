@@ -88,3 +88,12 @@ async def test_the_call_review_skill_is_listed_only_in_a_learning_projects_run()
     for project_type in (None, "goal"):
         assert "lang-call-review" not in {s.name for s in await skills.list_skills("u1", project_type=project_type)}
     assert "lang-call-review" in {s.name for s in await skills.list_skills("u1", project_type="learning")}
+
+
+def test_the_word_round_sends_a_spoken_word_to_the_call_review_a_learning_run_can_load():
+    skills = {s.name: s for s in load_system_skills(SYSTEM_SKILLS_ROOT)}
+    body = skills["lang-word-review"].body
+
+    # No summary of a call reaches the project any more: the learner sends the conversation, the call review judges it.
+    assert "the learner sends the call's conversation to this project" in body and "summary" not in body
+    assert "lang-call-review" in body and skills["lang-call-review"].project_types == ["learning"]

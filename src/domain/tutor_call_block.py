@@ -34,8 +34,9 @@ TUTOR_BLOCK_FRAMING = (
     "everyday tasks on their own. must_say_today lists the words due today that the learner needs to say, each with "
     "its record id. A call is where such words are said aloud, so the conversation is the place to bring each of them "
     "in where the learner has to produce it, with the word given only when they cannot find it after a nudge. After "
-    "the call a separate step reports which of these words the learner used, needed help with or could not say, and a "
-    "word they could not say comes back in their next round in chat.")
+    "the call the learner may send the whole conversation to the project as text. The project reads it and judges "
+    "from the learner's own lines which of these words they said without being given them, and records that for each "
+    "word; a call that is not sent records nothing, so its words stay due.")
 # How to run the training live (alek-ops `designs/learning_call_texts_draft.md` T2): rules of the lesson the project
 # gives each call, not of Lelik's persona; they follow the data block.
 TUTOR_LIVE_RULES = (

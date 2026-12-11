@@ -34,8 +34,9 @@ that; the round waits for them.
 - A phrase is asked through the situation it is for, whole.
 - The learner answers in writing. A voice message in this chat cannot be judged: its transcription writes what it
   expects to hear and can turn a half-recalled word into a similar one, so code refuses a word's result in that turn.
-  When the learner answers by voice, ask them to type the answers; a word they need to say aloud is practised in a
-  call with Lelik, whose summary brings its results here.
+  When the learner answers by voice, ask them to type the answers. A word they need to say aloud is practised in a
+  call with Lelik: after the call the learner sends the call's conversation to this project, and the lang-call-review
+  skill handles it, recording from it which words they said on their own.
 
 ## Judging and recording
 

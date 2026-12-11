@@ -6,7 +6,13 @@ from src.adapters.filesystem_project_template_loader import load_project_package
 from src.composition.project_setup import PROJECT_PACKAGES_ROOT
 from src.domain.learner_record_write import write_learner_record
 from src.domain.project_template import ProjectType, RegistryRole
-from src.domain.tutor_call_block import TUTOR_LIVE_RULES, learner_profile, must_say_words, render_tutor_block
+from src.domain.tutor_call_block import (
+    TUTOR_BLOCK_FRAMING,
+    TUTOR_LIVE_RULES,
+    learner_profile,
+    must_say_words,
+    render_tutor_block,
+)
 
 DAY = date(2026, 3, 2)
 TEMPLATE = load_project_packages(PROJECT_PACKAGES_ROOT).compose("vokabeln", ProjectType.LEARNING, [])
@@ -56,3 +62,12 @@ def test_the_live_training_rules_close_the_block_after_the_data():
     assert block.endswith("\n}\n" + TUTOR_LIVE_RULES)
     assert "never put the word or phrase into your own question" in TUTOR_LIVE_RULES
     assert "ask for each must-say word again through a new situation" in TUTOR_LIVE_RULES
+
+
+def test_the_framing_tells_the_call_that_its_results_come_from_the_conversation_the_learner_sends():
+    block = render_tutor_block({}, "", ())
+
+    # No step after the call reports on its own any more: the learner sends the conversation, the project judges it.
+    assert block.startswith(TUTOR_BLOCK_FRAMING)
+    assert "may send the whole conversation to the project" in TUTOR_BLOCK_FRAMING
+    assert "separate step" not in TUTOR_BLOCK_FRAMING and "summary" not in TUTOR_BLOCK_FRAMING
