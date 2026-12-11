@@ -29,7 +29,6 @@ covers:
   src/services/project_keepalive_scheduler.py
   src/domain/project_keepalive.py
   src/domain/project_cache_schedule.py
-  src/services/tutor_call_review_task.py
   scripts/infrastructure/cloudbuild_scheduler_jobs.sh
   scripts/infrastructure/setup-daily-email-review-scheduler.sh
   src/services/background_empty_answer_reporter.py
