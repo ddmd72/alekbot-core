@@ -477,7 +477,7 @@ async def main():
                         digest_key=app.digest_key,
                         call_text_files=app.call_text_files,
                         language_service=app.language_service,
-                        passkeys=app.passkeys,
+                        passkeys=app.passkeys, user_repo=app.user_repo,
                     ))
                     logger.info(
                         "✅ Voice web-call blueprint registered at /cabinet/call, /api/voice/web-call"

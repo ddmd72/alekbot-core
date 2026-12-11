@@ -46,6 +46,19 @@ async def test_prepare_stores_session_identity_and_kind_on_the_ticket():
 
 
 @pytest.mark.asyncio
+async def test_the_location_flag_rides_on_the_ticket_only_when_set():
+    from src.domain.voice_control_protocol import LOCATION_AT_START_FIELD
+    agent = MagicMock()
+    agent.session_config = AsyncMock(return_value={"instructions": "you are Lelik", "tools": []})
+    service, store, _ = _service(agent=agent)
+    await service.prepare("t1", "u1", "a1", "web", location_at_start=True)
+    await service.prepare("t2", "u1", "a1", "web")
+    writes = {c.args[0]: c.args[1] for c in store.set.await_args_list}
+    assert writes[ticket_key("t1")][LOCATION_AT_START_FIELD] is True
+    assert LOCATION_AT_START_FIELD not in writes[ticket_key("t2")]
+
+
+@pytest.mark.asyncio
 async def test_prepare_failure_releases_alerts_and_raises():
     agent = MagicMock()
     agent.session_config = AsyncMock(side_effect=RuntimeError("no prompt"))
