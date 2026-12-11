@@ -1716,3 +1716,46 @@ async def test_a_structure_change_is_applied_while_a_fold_is_pending(kit):
     assert [e.kind for e in project.structure] == [StructureEventKind.OPENED, StructureEventKind.OPENED,
                                                    StructureEventKind.MOVED, StructureEventKind.MODE]
     assert [c.id for c in project.subprojects] == ["S1", "S2"] and project.pending_fold_id is not None
+
+
+
+# ------------------------------------------------------------------------------------------------ the learning clock
+
+ROUND_DAY = date(2026, 12, 8)
+
+
+async def test_the_clock_round_is_claimed_once_a_day_and_never_on_a_closed_or_missing_project(kit):
+    from src.domain.project import ProjectArchive
+    await _seed(kit)
+    assert await kit.store.claim_clock_round("u1", "demo-project", ROUND_DAY) is True
+    assert await kit.store.claim_clock_round("u1", "demo-project", ROUND_DAY) is False
+    assert kit.records[REC]["clock"]["last_round_on"] == "2026-12-08"
+    assert (await kit.store.get_project("u1", "demo-project")).clock.last_round_on == ROUND_DAY
+    assert await kit.store.claim_clock_round("u1", "demo-project", ROUND_DAY + timedelta(days=1)) is True
+    assert await kit.store.claim_clock_round("u1", "missing", ROUND_DAY) is False
+
+    await kit.store.archive_project("u1", "demo-project", ProjectArchive(outcome="dropped", archived_at=CLOSED_AT))
+    assert await kit.store.claim_clock_round("u1", "demo-project", ROUND_DAY + timedelta(days=2)) is False
+    assert kit.records[REC]["clock"]["last_round_on"] == "2026-12-09"
+
+
+async def test_concurrent_claims_of_one_day_give_the_round_to_one(kit):
+    await _seed(kit)
+    claims = await asyncio.gather(*(kit.store.claim_clock_round("u1", "demo-project", ROUND_DAY) for _ in range(3)))
+    assert sorted(claims) == [False, False, True]
+
+
+async def test_a_signal_raise_is_recorded_once_and_the_round_mark_survives_it(kit):
+    from src.domain.learning_clock_state import RaisedSignal
+    await _seed(kit)
+    await kit.store.claim_clock_round("u1", "demo-project", ROUND_DAY)
+    raised = RaisedSignal(kind="word-leech", subject="W3", raised_on=ROUND_DAY)
+    assert await kit.store.record_signal_raise("u1", "demo-project", raised) is True
+    assert await kit.store.record_signal_raise("u1", "demo-project", raised) is False
+    later = RaisedSignal(kind="word-leech", subject="W3", raised_on=ROUND_DAY + timedelta(days=4))
+    assert await kit.store.record_signal_raise("u1", "demo-project", later) is True
+    clock = (await kit.store.get_project("u1", "demo-project")).clock
+    assert clock.last_round_on == ROUND_DAY and clock.signals == [raised, later]
+    assert clock.last_raise("word-leech", "W3") == ROUND_DAY + timedelta(days=4)
+    assert kit.records[REC]["clock"]["signals"][0] == {"kind": "word-leech", "subject": "W3", "raised_on": "2026-12-08"}
+    assert await kit.store.record_signal_raise("u1", "missing", raised) is False

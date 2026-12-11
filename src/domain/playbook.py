@@ -343,3 +343,6 @@ class PlaybookTrace:
     subprojects: Tuple[Subproject, ...] = ()
     child_states: Dict[str, str] = field(default_factory=dict, repr=False)
     card_parts: Dict[str, List[Tuple[str, ...]]] = field(default_factory=dict)
+    # The kinds of the code signals the run carries (`learning_signal`), whose cards ride `event_pointers`, placed by
+    # the table and never ranked.
+    signals: List[str] = field(default_factory=list)

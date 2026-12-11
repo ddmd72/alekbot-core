@@ -4,12 +4,15 @@ from google.cloud import firestore
 from google.cloud.firestore import FieldFilter
 from google.cloud.firestore_v1.field_path import FieldPath
 from ..domain.field_update import UNSET, FieldUpdates, expectations_hold
+from ..domain.tutor_binding import TutorBinding
 from ..domain.user import PerformanceTier, UserProfile
 from ..ports.user_repository import UserRepository
 from ..ports.account_repository import AccountRepository
 from ..config.environment import EnvironmentConfig
 from ..utils.logger import logger
 from ..utils.timer import log_execution_time
+
+_TUTOR_PROJECT = "tutor_project"   # `UserProfile.tutor_project`: the voice tutor's one bound project
 
 
 def _sanitize_user_doc(data: Dict[str, Any]) -> Dict[str, Any]:
@@ -275,6 +278,39 @@ class FirestoreUserRepository(UserRepository):
 
         written: bool = await _cas(self.db.transaction())
         return written
+
+    async def bind_tutor_project(self, user_id: str, slug: str) -> TutorBinding:
+        ref = self.users_col.document(user_id)
+
+        @firestore.async_transactional
+        async def _bind(transaction) -> TutorBinding:
+            snap = await ref.get(transaction=transaction)
+            if not snap.exists:
+                return TutorBinding(bound=False)
+            previous = (snap.to_dict() or {}).get(_TUTOR_PROJECT)
+            if previous != slug:
+                transaction.update(ref, {_TUTOR_PROJECT: slug, "updated_at": datetime.now(timezone.utc)})
+            return TutorBinding(bound=True, previous=previous if isinstance(previous, str) else None)
+
+        outcome: TutorBinding = await _bind(self.db.transaction())
+        logger.info("[TutorBinding] %s bound to %s (before: %s)", user_id[:8], slug, outcome.previous)
+        return outcome
+
+    async def clear_tutor_project(self, user_id: str, slug: str) -> bool:
+        ref = self.users_col.document(user_id)
+
+        @firestore.async_transactional
+        async def _clear(transaction) -> bool:
+            snap = await ref.get(transaction=transaction)
+            if not snap.exists or (snap.to_dict() or {}).get(_TUTOR_PROJECT) != slug:
+                return False
+            transaction.update(ref, {_TUTOR_PROJECT: firestore.DELETE_FIELD, "updated_at": datetime.now(timezone.utc)})
+            return True
+
+        cleared: bool = await _clear(self.db.transaction())
+        if cleared:
+            logger.info("[TutorBinding] %s released %s", user_id[:8], slug)
+        return cleared
 
     async def list_users(self) -> List[UserProfile]:
         return [UserProfile(**_sanitize_user_doc(doc.to_dict())) async for doc in self.users_col.stream()]

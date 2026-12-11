@@ -1,7 +1,9 @@
 """Firestore ProjectStorePort (docs/10_rfcs/PROJECT_CHANNELS_RFC.md §5.2; Firestore only, no object store).
 
 Layout under the collection `{prefix}projects`:
-- the record `{user_id}:{slug}`: `Project` fields with the session state in the map `session`; no large text;
+- the record `{user_id}:{slug}`: `Project` fields with the session state in the map `session`; no large text; a
+  Learning project's clock in the map `clock` (`last_round_on` as ISO text, `signals` a list of raises), written only
+  by `claim_clock_round` and `record_signal_raise`;
 - `turns/{seq:09d}`: the turn's metadata as fields (seq, kind, created_at, author, prompt_tokens, started_at, turn_id)
   and its content (text, full tool activity, answer, prompt text — kept apart) as one JSON string;
 - `turn_ids/{sha256(turn_id)}`: create-only marker of a stored turn (`turn_id`, `seq`), so a retried append is not
@@ -39,6 +41,7 @@ from google.api_core.exceptions import NotFound
 from google.cloud.firestore import FieldFilter
 
 from ..domain.exceptions import ProjectContentTooLarge, ProjectSessionOvertaken
+from ..domain.learning_clock_state import LearningClockState, RaisedSignal
 from ..domain.moment_vocabulary import MODES
 from ..domain.project_mode import ProjectModeEntry
 from ..domain.project import (
@@ -133,6 +136,8 @@ def _draw_key() -> str:
 def _record_doc(project: Project) -> Dict[str, Any]:
     data = project.model_dump()
     data["execution"]["tier"] = project.execution.tier.value
+    if project.clock is not None:      # its days stored as ISO text (Firestore holds no bare date)
+        data["clock"] = project.clock.model_dump(mode="json")
     return data
 
 
@@ -1130,6 +1135,47 @@ class FirestoreProjectStore(ProjectStorePort, ProjectSpendRecorder):
             logger.warning("[ProjectStore] prefix of %s:%s replaced on every read", user_id[:8], slug)
             return None
         return RequestFrame(**{k: data[k] for k in _FRAME_META}, **json.loads(text))
+
+    # ------------------------------------------------------------------------------------------------ learning clock
+
+    async def claim_clock_round(self, user_id: str, slug: str, day: date) -> bool:
+        ref = self._ref(user_id, slug)
+
+        @firestore.async_transactional
+        async def _claim(transaction: Any) -> bool:
+            snap = await self._read_record(ref, transaction)
+            if not snap.exists or snap.to_dict().get("archived"):
+                return False
+            clock = LearningClockState(**(snap.to_dict().get("clock") or {}))
+            if clock.last_round_on == day:
+                return False
+            transaction.update(ref, {"clock.last_round_on": day.isoformat()})
+            return True
+
+        claimed: bool = await _claim(self._db.transaction())
+        logger.info("[ProjectStore] %s round of %s: %s", project_record_id(user_id, slug), day.isoformat(),
+                    "claimed" if claimed else "not claimed")
+        return claimed
+
+    async def record_signal_raise(self, user_id: str, slug: str, raised: RaisedSignal) -> bool:
+        ref = self._ref(user_id, slug)
+
+        @firestore.async_transactional
+        async def _record(transaction: Any) -> bool:
+            snap = await self._read_record(ref, transaction)
+            if not snap.exists or snap.to_dict().get("archived"):
+                return False
+            clock = LearningClockState(**(snap.to_dict().get("clock") or {}))
+            if any(held.key == raised.key for held in clock.signals):
+                return False
+            signals = [held.model_dump(mode="json") for held in clock.signals] + [raised.model_dump(mode="json")]
+            transaction.update(ref, {"clock.signals": signals})
+            return True
+
+        recorded: bool = await _record(self._db.transaction())
+        logger.info("[ProjectStore] %s signal %s: %s", project_record_id(user_id, slug), raised.key,
+                    "recorded" if recorded else "not recorded")
+        return recorded
 
     # ------------------------------------------------------------------------------------------------ spend
 

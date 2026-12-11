@@ -38,6 +38,7 @@ INDEX_INPUT_PHRASES: Mapping[str, str] = MappingProxyType({
     "web-search": "when a web search result brought it",
     "specialist-answer": "when the answer of one of your own specialists inside this turn brought it",
     "checkpoint-due": "when a reminder you set for yourself fell due and started the run",
+    "code-signal": "when code raised a fact from the project's records and started the run with it",
 })
 INDEX_MODE_PHRASES: Mapping[str, str] = MappingProxyType({
     "goal": "for a goal: work toward one result that ends the work",
@@ -50,6 +51,11 @@ INDEX_MODE_PHRASES: Mapping[str, str] = MappingProxyType({
     "goal-mapping": "for a goal where neither the result nor the way is clear yet",
     "area-standard": "for an area kept to a standard on a cadence",
     "area-topic": "for an area followed as a topic of interest, with no standard",
+    "learning": "for a learning project: a learner building a language, with code keeping the schedule",
+    "learning-words": "for a learning project at the stage of building words",
+    "learning-sentences": "for a learning project at the stage of building sentences",
+    "learning-grammar": "for a learning project at the stage of working on grammar",
+    "learning-independent": "for a learning project at the stage of independent use",
 })
 TABLE_LINES: Mapping[str, str] = MappingProxyType({
     "moments": (

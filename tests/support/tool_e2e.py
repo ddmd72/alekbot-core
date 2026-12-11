@@ -6,7 +6,8 @@ nothing: `StubPromptBuilder` (returns a fixed prompt and records its calls), `Em
 that never overrides (`MagicMock(spec=TaskExecutionResolver)`, never asserted on: the one internal mock the package
 allows), `UserBotConfig()`, no repository (no biographical read), a registry-less `AgentCoordinator()` (no delegate
 intents), no project prompt service (a `project:` history id then fails the turn; `FixedProjectPrompts` serves one)
-and no playbook pilot (a project turn runs as with `PROJECT_PLAYBOOK_PILOT` off).
+no playbook pilot (a project turn runs as with `PROJECT_PLAYBOOK_PILOT` off) and no tutor binding (`learner_record`'s
+`bind_tutor` is refused).
 A given object is passed through unchanged.
 
 `smart_message(text, ...)` is the message a chat turn delivers: `interactive_delivery` is set only when `interactive`
@@ -127,6 +128,7 @@ def smart_rig(
     project_management: Optional[Any] = None,
     playbook_pilot: Optional[Any] = None,
     project_awaiting_answers: Optional[Any] = None,
+    tutor_binding: Optional[Any] = None,
 ) -> SmartResponseAgent:
     """A real Smart over `llm`; see the module docstring for what each None means."""
     ctx = execution_context if execution_context is not None else _execution_context(llm, "smart")
@@ -160,6 +162,7 @@ def smart_rig(
         project_management=project_management,
         playbook_pilot=playbook_pilot,
         project_awaiting_answers=project_awaiting_answers,
+        tutor_binding=tutor_binding,
     )
 
 

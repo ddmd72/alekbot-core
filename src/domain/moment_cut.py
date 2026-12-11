@@ -31,7 +31,7 @@ from typing import Optional, Sequence
 
 from .moment_name import Restriction, RestrictionKind
 from .moment_playbook import Moment, MomentPlaybook
-from .moment_vocabulary import INPUTS, MODE_DIMENSION, MODES, ContourType
+from .moment_vocabulary import INPUTS, MODE_DIMENSION, MODES, OWN_CARDS_ONLY, ContourType
 from .ranking import RankingItem
 
 _PATH_JOIN = " → "
@@ -97,7 +97,13 @@ def mode_allows(restriction: Restriction, contour: Contour) -> bool:
     `for_area` and `not-for_goal` do not). A contour whose type has no modes (`work`, `case`) has no value for a list
     to name: an ANY or a NOT restriction allows it, an ONLY one refuses it (an `only` list names modes of other types; a
     `not` list never names this type, for the same reason as below). Why `not` lets it through: a `not` moment is a general moment wrong in one
-    place, and while every contour is mode-less a conservative rule would silence such moments everywhere."""
+    place, and while every contour is mode-less a conservative rule would silence such moments everywhere.
+
+    A contour of a type in `OWN_CARDS_ONLY` (Learning) is first held to its own cards: only an `only` list passes it (a
+    general moment and a `not` list never do), and that list must allow it by the rules above, so it names this type's
+    modes."""
+    if contour.type in OWN_CARDS_ONLY and restriction.kind is not RestrictionKind.ONLY:
+        return False
     if contour.mode is not None:
         return restriction.allows(contour.mode)
     if restriction.kind is RestrictionKind.ANY:

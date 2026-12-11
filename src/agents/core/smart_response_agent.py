@@ -15,7 +15,7 @@ import secrets
 import time
 from dataclasses import dataclass, replace
 from datetime import datetime, timezone
-from typing import TYPE_CHECKING, Optional, Dict, Any, List, Tuple
+from typing import TYPE_CHECKING, Any, Awaitable, Callable, Dict, List, Optional, Tuple
 
 from ..base_agent import BaseAgent
 from ...infrastructure.agent_config import SMART
@@ -40,9 +40,14 @@ from ...domain.native_format import NATIVE_FORMATS_KEY, to_plain
 from ...domain.memory_fact import PROPOSE_MEMORY_FACTS_TOOL
 from ...domain.workspace import WORKSPACE_TOOL, WorkspaceCall, WorkspaceReferences
 from ...domain.local_time import local_date
-from ...domain.project_catalogue_texts import CATALOGUE_TOOL, LEARNING_TOOL
+from ...domain.learner_record_texts import LEARNER_RECORD_TOOL, REASON_TUTOR_UNAVAILABLE, tutor_bound
+from ...domain.project_catalogue_texts import CATALOGUE_TOOL, LEARNING_TOOL, refused as record_refused
 from ...infrastructure.workspace_tools import WorkspaceSession, build_workspace_tool_declaration, make_workspace_handler
-from ...infrastructure.project_catalogue_tools import make_record_handler, record_tool_declarations
+from ...infrastructure.project_catalogue_tools import (
+    make_learner_record_handler,
+    make_record_handler,
+    record_tool_declarations,
+)
 from ...domain.skill import DRAFT_SKILL_TOOL, USE_SKILL_TOOL, Skill, render_catalog, visible_skill_names
 from ...ports.long_turn_registry import LongTurnRegistry
 from ...infrastructure.long_turn_tools import (
@@ -117,6 +122,7 @@ if TYPE_CHECKING:
     from ...services.project_prompt_service import ProjectPromptService
     from ...services.project_text_service import ProjectTextService
     from ...services.project_awaiting_answers_service import ProjectAwaitingAnswersService
+    from ...services.tutor_binding_service import TutorBindingService
     from ...services.project_management_service import ProjectManagementService
     from ...services.memory_fact_service import MemoryFactService
     from ...services.skill_service import SkillService
@@ -342,8 +348,11 @@ class SmartResponseAgent(BaseAgent):
         project_management: Optional["ProjectManagementService"] = None,
         playbook_pilot: Optional["PlaybookPilot"] = None,
         project_awaiting_answers: Optional["ProjectAwaitingAnswersService"] = None,
+        tutor_binding: Optional["TutorBindingService"] = None,
     ):
         super().__init__(config)
+        # The voice tutor's binding: `learner_record`'s `bind_tutor` in a Learning project's run (None: refused).
+        self._tutor_binding = tutor_binding
         # The project's awaiting-answers list (the `awaiting_answers` tool and the run's "What you asked and are waiting on" part).
         self._project_awaiting_answers = project_awaiting_answers
         self.execution_context = execution_context
@@ -670,7 +679,9 @@ class SmartResponseAgent(BaseAgent):
             # The turn's place is read once, here: the projects board needs it before the prompt, the projects
             # specialist's offer reuses it below (`_offer_projects`).
             pre_turn: List[Any] = [
-                _load_biographical(), self._load_skills(prompt_user_id, failed_out=failed_reads),
+                _load_biographical(), self._load_skills(
+                    prompt_user_id, failed_out=failed_reads,
+                    project_type=(project.project_type or None) if project else None),
                 self._place_and_board(message, project is not None, prompt_user_id),
                 self._open_asks(prompt_user_id, project),
             ]
@@ -879,6 +890,12 @@ class SmartResponseAgent(BaseAgent):
                     tools.append(declaration)
                     local_tools = dict(local_tools or {})
                     local_tools[declaration["name"]] = make_record_handler(write_record, workspace_session)
+                if LEARNER_RECORD_TOOL in local_tools:
+                    # Only the learner binds the voice tutor, on a turn of their own (owner decision R3).
+                    bind = (self._tutor_bind(prompt_user_id, record_slug)
+                            if owner_present and self._tutor_binding is not None else None)
+                    local_tools[LEARNER_RECORD_TOOL] = make_learner_record_handler(
+                        local_tools[LEARNER_RECORD_TOOL], bind)
 
             # Every path, interactive or not (D2, D5): background writes are labelled with their origin, not
             # forbidden. Outside `if skills:` — a skills-store failure must not take the workspace away (§7.1).
@@ -978,7 +995,7 @@ class SmartResponseAgent(BaseAgent):
             # The record tools this request declares, its generation's prefix decides: the workspace refuses a text write
             # to a registry one of them writes; a prefix that predates them leaves those writes to the workspace.
             workspace_session.record_tools = frozenset(
-                {t.get("name") for t in tools} & {CATALOGUE_TOOL, LEARNING_TOOL})
+                {t.get("name") for t in tools} & {CATALOGUE_TOOL, LEARNING_TOOL, LEARNER_RECORD_TOOL})
 
             if asks_slot is not None and AWAITING_ANSWERS_TOOL not in {t.get("name") for t in tools}:
                 message_at, part_at = asks_slot
@@ -1362,6 +1379,17 @@ class SmartResponseAgent(BaseAgent):
         view."""
         return cls._PROJECT_RESPONSE_SCHEMA if project_full else cls._RESPONSE_SCHEMA
 
+    def _tutor_bind(self, user_id: str, slug: str) -> Callable[[], Awaitable[str]]:
+        """`learner_record`'s bind_tutor for this run: binds the voice tutor to `slug` and says which project lost it."""
+        service = self._tutor_binding
+
+        async def bind() -> str:
+            if service is None:
+                return record_refused(REASON_TUTOR_UNAVAILABLE)
+            outcome = await service.bind(user_id, slug)
+            return tutor_bound(slug, outcome.previous) if outcome.bound else record_refused(REASON_TUTOR_UNAVAILABLE)
+        return bind
+
     async def _open_asks(self, user_id: Optional[str], project: Any) -> Optional[List[AskEntry]]:
         """The project's open awaiting-answers entries; [] without a project or the service; None when the read fails."""
         if project is None or self._project_awaiting_answers is None or not user_id:
@@ -1396,13 +1424,15 @@ class SmartResponseAgent(BaseAgent):
         logger.warning("🗂️ [SmartResponseAgent] run_origin missing; workspace writes are labelled background:unknown")
         return "background:unknown"
 
-    async def _load_skills(self, user_id: Optional[str], failed_out: Optional[List[str]] = None) -> List[Skill]:
+    async def _load_skills(
+        self, user_id: Optional[str], failed_out: Optional[List[str]] = None, project_type: Optional[str] = None,
+    ) -> List[Skill]:
         """The user's skills for this request. Optional procedures: a store failure means no skills (and `skills` is
         appended to `failed_out`, when given)."""
         if not self.skill_service or not user_id:
             return []
         try:
-            return await self.skill_service.list_skills(user_id)
+            return await self.skill_service.list_skills(user_id, project_type=project_type)
         except Exception as e:
             logger.warning("🧩 [SmartResponseAgent] Skills unavailable this request: %s", e)
             if failed_out is not None:
@@ -1557,6 +1587,7 @@ def create_smart_response_agent(
     project_management: Optional["ProjectManagementService"] = None,
     playbook_pilot: Optional["PlaybookPilot"] = None,
     project_awaiting_answers: Optional["ProjectAwaitingAnswersService"] = None,
+    tutor_binding: Optional["TutorBindingService"] = None,
 ) -> SmartResponseAgent:
     """Factory function to create SmartResponseAgent."""
     agent_id = f"smart_response_agent_{user_id}" if user_id else "smart_response_agent"
@@ -1599,5 +1630,6 @@ def create_smart_response_agent(
         project_management=project_management,
         playbook_pilot=playbook_pilot,
         project_awaiting_answers=project_awaiting_answers,
+        tutor_binding=tutor_binding,
     )
 

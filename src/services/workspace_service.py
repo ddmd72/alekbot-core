@@ -22,7 +22,9 @@ read, re-reading once on a conflict. A run that declares such a tool (`Workspace
 str_replace and insert on that registry refused (`reason="registry"`) with a pointer to the tool. A `delete` of a file of
 a project's folder also removes every catalogue record whose ref is `workspace:<that path>`, which the fold keeps removed
 (`project_registry.gone_file_ids`). The project's composed template comes from `registry_template`
-(`ProjectRegistryGuard.catalogues`); None, no record is written and none is dropped.
+(`ProjectRegistryGuard.catalogues`); None, no record is written and none is dropped. A Learning project's
+`learner_record` goes the same way, its lines built by `learner_record_write`; its `due_today` reads the words file and
+answers with the round code computes now, writing nothing.
 """
 
 import asyncio
@@ -36,6 +38,8 @@ from ..domain import drive_ref
 from ..domain.exceptions import EmailFileNotTransferable, WorkspaceConflict, WorkspaceFileTooLarge, WorkspaceRefused
 from ..domain.playbook import Playbook, PlaybookFile, is_playbook_path, playbook_path
 from ..domain import project_catalogue_texts as record_texts
+from ..domain.learner_record_texts import LEARNER_RECORD_TOOL, OP_DUE_TODAY
+from ..domain.learner_record_write import due_today_result, learner_kind, write_learner_record
 from ..domain.project_catalogue_write import (
     drop_records_of,
     kind_of,
@@ -120,6 +124,9 @@ _CONFLICT = (
 RegistryLedger = Callable[[str, str], Awaitable[Optional[LedgerFile]]]
 # A project's composed template, for the user (user_id, slug); None when there is no such project.
 RegistryTemplate = Callable[[str, str], Awaitable[Optional[ProjectTemplate]]]
+# A project's current mode, for the user (user_id, slug); None when it has none or there is no such project.
+ProjectMode = Callable[[str, str], Awaitable[Optional[str]]]
+_INDEPENDENT_MODE = "learning-independent"   # the stage where a word to say is asked both ways from its first recall
 _PROJECTS = "projects"
 
 
@@ -179,6 +186,7 @@ class WorkspaceService:
         registry_ledger: Optional[RegistryLedger] = None,
         playbook: Optional[Playbook] = None,
         registry_template: Optional[RegistryTemplate] = None,
+        project_mode: Optional[ProjectMode] = None,
     ) -> None:
         self._store = store
         # The pilot's read-only `playbook/` root (module docstring). None → no playbook path is served.
@@ -190,12 +198,15 @@ class WorkspaceService:
         self._registry_ledger = registry_ledger
         # A project's composed template, for the record tools and a delete's records. None → neither.
         self._registry_template = registry_template
+        # A project's current mode, read for a learning round's direction of asking. None → the default direction.
+        self._project_mode = project_mode
 
     def with_playbook(self, playbook: Playbook) -> "WorkspaceService":
         """The same service (store, copy sources, nonce, registry ledger) that also serves `playbook` (composition, when
         the project pilot is on)."""
         return WorkspaceService(self._store, self._file_conversion, self._nonce, self._registry_ledger,
-                                playbook=playbook, registry_template=self._registry_template)
+                                playbook=playbook, registry_template=self._registry_template,
+                                project_mode=self._project_mode)
 
     async def run(self, call: WorkspaceCall, command: str, args: Mapping[str, Any]) -> WorkspaceResult:
         started = time.monotonic()
@@ -932,9 +943,13 @@ class WorkspaceService:
         if template is None or not registries:
             log.result = "refused:no_registry"
             return WorkspaceResult(text=record_texts.refused(record_texts.REASON_NO_REGISTRY), failed=True)
-        kinds = [kind_of(ledger) for ledger in registries]
+        learner = tool == LEARNER_RECORD_TOOL
+        name_of = learner_kind if learner else kind_of
+        if learner and str(args.get("op") or "").strip().lower() == OP_DUE_TODAY:
+            return await self._due_today(call, slug, registries, today, log)
+        kinds = [name_of(ledger) for ledger in registries]
         kind = str(args.get("kind") or "").strip().lower()
-        ledger = next((r for r in registries if kind_of(r) == kind), None)
+        ledger = next((r for r in registries if name_of(r) == kind), None)
         if ledger is None:
             log.result = "refused:kind"
             return WorkspaceResult(text=record_texts.refused(record_texts.reason_unknown_kind(kind, kinds)),
@@ -945,8 +960,9 @@ class WorkspaceService:
             text, generation = await self._registry_text(call.user_id, path)
             log_text, _ = await self._registry_text(call.user_id, project_file_path(slug, LOG_FILE))
             live = await self._project_files(call.user_id, slug) if ledger.field(REF_FIELD) is not None else None
-            outcome = write_record(template, ledger, text, log_text, args, today=today,
-                                   provenance=provenance_for(call.origin), live_paths=live)
+            outcome = (write_learner_record(template, ledger, text, log_text, args, today=today) if learner
+                       else write_record(template, ledger, text, log_text, args, today=today,
+                                         provenance=provenance_for(call.origin), live_paths=live))
             if not outcome.written:
                 log.result = "refused:record"
                 return WorkspaceResult(text=outcome.message, failed=True)
@@ -961,6 +977,20 @@ class WorkspaceService:
             log.gen, log.nbytes = str(entry.generation), len(data)
             return WorkspaceResult(text=outcome.message, generations={path: entry.generation})
         raise WorkspaceConflict(path)  # unreachable: the second attempt returns or raises
+
+    async def _due_today(self, call: WorkspaceCall, slug: str, registries: Tuple[LedgerFile, ...], today: date,
+                         log: _LogFields) -> WorkspaceResult:
+        """`learner_record`'s `due_today`: the round code composes now from the project's words file; nothing is
+        written."""
+        words = next((r for r in registries if r.role is RegistryRole.WORDS), None)
+        if words is None:
+            log.result = "refused:no_registry"
+            return WorkspaceResult(text=record_texts.refused(record_texts.REASON_NO_REGISTRY), failed=True)
+        path = project_file_path(slug, words.path)
+        log.path = path
+        text, _ = await self._registry_text(call.user_id, path)
+        mode = await self._project_mode(call.user_id, slug) if self._project_mode else None
+        return WorkspaceResult(text=due_today_result(words, text, today, independent=mode == _INDEPENDENT_MODE))
 
     async def _registry_text(self, user_id: str, path: str) -> Tuple[str, int]:
         """A project file's text and generation; ("", 0) when it does not exist (a write then creates it)."""

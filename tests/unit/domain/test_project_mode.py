@@ -14,7 +14,8 @@ from src.domain.project_mode import (
 
 T0 = datetime(2026, 12, 7, 9, 0, tzinfo=timezone.utc)
 GOAL_MODES = ("goal-dispatcher", "goal-engineer", "goal-shaping", "goal-mapping")
-ALL_MODES = GOAL_MODES + ("area-standard", "area-topic")
+LEARNING_MODES = ("learning-words", "learning-sentences", "learning-grammar", "learning-independent")
+ALL_MODES = GOAL_MODES + ("area-standard", "area-topic") + LEARNING_MODES
 
 
 @pytest.mark.parametrize("project_type, mode, problem", [

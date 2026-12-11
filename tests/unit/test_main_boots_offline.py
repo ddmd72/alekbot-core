@@ -152,6 +152,8 @@ MATRIX: Dict[str, Expect] = {
                                          "conflicts": 0, "no_decision": 0, "breaker_tripped": 0, "review_enqueued": 0,
                                          "purge_overdue": 0, "dry_run": False}),
     "fire_due_reminders": Expect(200, {"claim_lost": 0, "enqueued": 0, "skipped": 0}),
+    # The learning clock's hourly tick: u1 is seeded but holds no Learning project, so the pass counts nothing.
+    "learning_clock": Expect(200, {"projects": 0, "raised": 0, "skipped": 0, "errors": 0}),
     # The memory inbox's daily tick (MCP_MEMORY_SUBMISSIONS_RFC §10.1) over an empty inbox: nothing to expire or enqueue.
     "memory_inbox_sweep": Expect(200, {"expired": 0, "triage_enqueued": 0, "final_backstop": 0}),
     "renew_all_task_subscriptions": Expect(200, {"enqueued": 1, "status": "ok"}),

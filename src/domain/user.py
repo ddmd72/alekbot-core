@@ -413,6 +413,10 @@ class UserProfile(BaseModel):
     # ConsentKind value -> the accepted text version (domain/consent.py)
     consents: Dict[str, ConsentRecord] = Field(default_factory=dict)
 
+    # The Learning project the voice tutor's calls are bound to (domain/tutor_binding.py): one pointer, so one binding;
+    # written only by `UserRepository.bind_tutor_project` / `clear_tutor_project`. None: no binding.
+    tutor_project: Optional[str] = None
+
     # Metadata
     created_at: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))
     updated_at: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))

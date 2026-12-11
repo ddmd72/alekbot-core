@@ -323,3 +323,33 @@ def test_extra_log_tags_reach_the_parents_tags_once_each():
     template = compose_template("oak-street", pack, extra_log_tags=("milestone", "note", "milestone"))
     assert template.log_tags == (*CORE_LOG_TAGS, "note", "check", "idea", "spawn", "milestone")
     assert compose_template("oak-street", pack).log_tags == (*CORE_LOG_TAGS, "note", "check", "idea", "spawn")
+
+
+# --- the Learning type (owner decisions R7: its own tool, never the Learning module) ----------------------------------
+
+def _shipped():
+    from src.adapters.filesystem_project_template_loader import load_project_packages
+    from src.composition.project_setup import PROJECT_PACKAGES_ROOT
+    return load_project_packages(PROJECT_PACKAGES_ROOT)
+
+
+def test_the_learning_module_is_refused_on_a_learning_project_and_still_attaches_to_a_goal():
+    packages = _shipped()
+    with pytest.raises(TemplateError, match="the learning module is never attached to a learning project"):
+        packages.compose("vokabeln", ProjectType.LEARNING, [("learning", {})])
+    with pytest.raises(TemplateError, match="never attached"):
+        packages.compose("vokabeln", ProjectType.LEARNING, [("catalogue", {"kind": "materials"}), ("learning", {})])
+    goal = packages.compose("garden-plan", ProjectType.GOAL, [("learning", {})])
+    assert {r.role for r in goal.registries()} >= {RegistryRole.REVIEW, RegistryRole.MISTAKES}
+
+
+def test_a_learning_project_holds_its_words_journal_and_profile_and_no_due():
+    template = _shipped().compose("vokabeln", ProjectType.LEARNING, [])
+    assert [(r.path, r.role) for r in template.registries()] == [
+        ("words.md", RegistryRole.WORDS), ("journal.md", RegistryRole.JOURNAL), ("profile.md", RegistryRole.PROFILE)]
+    words, journal, _ = template.registries()
+    # code owns the clock and the measures' effect (parked_until, dropped); the model sets only `measure` itself
+    assert words.code_fields == ("added", "step", "due", "recheck", "lapses", "history", "parked_until", "dropped") \
+        and not words.append_only
+    assert journal.code_fields == ("date",) and journal.append_only
+    assert "Due" not in template.headings()

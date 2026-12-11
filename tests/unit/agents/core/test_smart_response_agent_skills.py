@@ -133,7 +133,7 @@ async def test_biographical_and_skills_load_concurrently():
         await asyncio.wait_for(skills_started.wait(), timeout=1.0)
         return []
 
-    async def _skills(user_id):
+    async def _skills(user_id, project_type=None):
         skills_started.set()
         await asyncio.wait_for(bio_started.wait(), timeout=1.0)
         return [SKILL]
@@ -178,3 +178,13 @@ async def test_load_skills_without_failed_out_degrades_to_no_skills():
     agent, _llm, _builder = _agent(service)
 
     assert await agent._load_skills("u1") == []
+
+
+async def test_load_skills_passes_the_runs_project_type_to_the_service():
+    service = _service([SKILL])
+    agent, _llm, _builder = _agent(service)
+
+    await agent._load_skills("u1", project_type="learning")
+    await agent._load_skills("u1")
+
+    assert [c.kwargs["project_type"] for c in service.list_skills.await_args_list] == ["learning", None]

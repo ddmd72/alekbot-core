@@ -88,6 +88,23 @@ covers:
   src/domain/subproject_moves.py
   src/domain/subproject_closes.py
   src/services/project_structure_service.py
+  src/domain/moment_vocabulary.py
+  src/domain/run_inputs.py
+  src/domain/word_schedule.py
+  src/domain/word_leech.py
+  src/domain/learning_signal.py
+  src/domain/learning_clock_state.py
+  src/domain/learning_clock_round.py
+  src/domain/learning_clock_texts.py
+  src/domain/learner_record_write.py
+  src/domain/learner_record_texts.py
+  src/domain/tutor_binding.py
+  src/domain/tutor_call_block.py
+  src/domain/tutor_call_summary.py
+  src/services/learning_clock_service.py
+  src/services/tutor_binding_service.py
+  src/services/tutor_call_service.py
+  src/agents/tutor_call_summarizer_agent.py
 -->
 # Project channels: engineering map
 
@@ -547,7 +564,7 @@ project channel; `$geo` refuses it like any bound channel.
 composed bare, with each module and with all modules: a package that does not compose fails startup. A project's
 template is `ProjectPackages.compose` (the shared core, the type pack, the modules before Handoff,
 `src/domain/project_composition.py::compose_template`); the fold's inputs and checks read the composed template.
-Built: the Goal and Area types, the Catalogue and Learning modules. The Goal skeleton's Brief is `Purpose`, `Done when`,
+Built: the Goal, Area and Learning types (§ 16), the Catalogue and Learning modules. The Goal skeleton's Brief is `Purpose`, `Done when`,
 `Starting point`, `Resources`, `Out of scope`, `Constraints`; the Area's Standard is `Purpose`, `Standard to keep`, `Out
 of scope`, `Constraints` (the specialist's catalogue reads these starting shapes from the skeletons). The Goal keeps
 notes in `notes/` with a `Notes` hub (`N`, `subject · note`); the Area in `topics/` with `Topics`. Both start every new
@@ -1296,12 +1313,86 @@ for `subprojects/*.md`).
    summaries, and what waits for the next fold. The data export carries the record's `subprojects` and `structure` and
    each open child's snapshot (`subproject_snapshots`).
 
+### 16. The Learning type (`ProjectType.LEARNING`)
+
+A project type for learning a language, with the bot as the tutor. Its package is `src/skills/projects/types/learning/`
+(`template.yaml`, `skeleton/`, `SKILL.md`, `FOLD.md`). It is the one type that brings its own registries, so the
+`learning` module is refused on it (`project_composition.REFUSED_MODULES`, `module_refused`): its review boxes would
+duplicate the word clock. Everything else in this document applies to it unchanged.
+
+- **Modes.** Four, `learning-words`, `learning-sentences`, `learning-grammar`, `learning-independent`
+  (`moment_vocabulary.MODES`, contour `ContourType.LEARNING`): the learner's stage, by what they can join together in
+  speech. The mode history, the change by proposal and the `[mode]` log line are the ones of § 5 and
+  `decisions/project_mode_history.md`.
+- **Own cards only.** The type is in `OWN_CARDS_ONLY` (`moment_vocabulary`): `moment_cut.mode_allows` lets a moment
+  card reach its contour only through an `only` list that names the type's modes (`for_learning-words`, `for_learning`
+  and the like). A general card and a `not` list never reach it, so no card written for another type's method leads a
+  lesson.
+- **Registries and their roles.** `RegistryRole.WORDS`, `JOURNAL`, `PROFILE` and the field kind `TIME`
+  (`project_template`): `words.md` (the vocabulary), `journal.md` (append-only, dated by code, the category field is
+  `about`) and `profile.md` (one record: `language`, `minutes_per_day`, `window_start`). The fold core runs generic code
+  on a role and the type brings none.
+- **Code-owned word fields.** A word's `added`, `step`, `due`, `recheck`, `lapses` and `history` are written by code
+  only (`project_registry.set_code_fields`; `word_schedule.WORD_CODE_FIELDS`); the model has no parameter for them, and
+  the fold validates them (`word_schedule.clock_problem`) and never recomputes them. The journal's `date` is code's too.
+- **The word clock** (`word_schedule`, pure). Steps `STEP_DAYS` (1, 4, 10, 25, 60, 150 days; the last repeats, nothing
+  leaves review). `apply_result` is run when the record tool writes a result, so "due today" is true between folds: a
+  pass on a due word moves it one step up; a pass before it is due is recorded and moves nothing; a fail sets `recheck`
+  and `due` to tomorrow and lowers the step by two (never below the first), a failed recheck keeps the lowered step.
+  One first result per word per day: a second is refused with a `Tool note:`. `park`, `drop` and `reset` are the
+  measures on a problem word (code does the schedule part; the model gives only the day a park ends). `due_today`
+  composes the round (the most overdue first, at most `ROUND_CAP`, none parked or dropped, none already answered that
+  day) and tags each word with the direction it is asked in (`direction_for`: word to meaning first, both ways for a
+  word to say after two right answers, both ways from the first recall in the independent mode).
+- **The leech threshold** (`word_leech.leech_finding`). Three fails after the first pass that bridged a pause, or more
+  than four fails in the last ten results (from five results on). Once raised, a word is raised again only after two
+  new fails counted from the day of the last raise. Thresholds are constants in the module; the leech rule is the only
+  signal kind today.
+- **`learner_record`** (`project_catalogue_tools`, `learner_record_write`, `learner_record_texts`; a branch of
+  `workspace_service`). The record tool of this type, declared on every run of a Learning project like `catalogue` and
+  `learning` (§ 8): ops `add`/`update` for `word`, `journal` and `profile`, the measures `park`/`drop`/`reset` (each
+  with a `measure` text that code appends to the word as a dated entry, so the next signal shows what was tried),
+  `due_today` (writes nothing; independent mode asks both ways) and `bind_tutor`. A word added twice returns the
+  existing record; a profile `add` updates its one record; the result of a word carries `result`, and code computes the
+  next state at once.
+- **The clock and the code signal.** `LearningClockService` is the `/worker` task `learning_clock`, run hourly by its
+  scheduler job (`docs/07_deployment/SCHEDULERS.md` § Learning Clock owns the task). Once per learner day, inside the
+  profile's `window_start` (`learning_clock_round.round_day`, the owner's time zone), it raises the round and up to three
+  signals into the project's own run (`run_origin` `background:learning_clock`, `learning_signal.
+  LEARNING_CLOCK_RUN_ORIGIN`). A signal is a line of the run's TurnEvent (`CodeSignal.line`, read back by `signals_in`,
+  by the table's priority, at most `MAX_SIGNALS_PER_TURN`; a signal over the cap waits for a later day and is recorded
+  only when taken). The input is `InputShape.CODE_SIGNAL` (`run_inputs.code_signal_input`, the branch of
+  `run_start_pieces`): it is placed **by table, not ranked**: `PlaybookPilot._signal_pointers` maps each signal's kind
+  to its card (`SIGNAL_CARDS`) and puts the card in the run; a card the tree does not hold places nothing (logged). The
+  model reads a card as guidance and the fact as data; the code-written texts are in `learning_clock_texts`.
+- **`Project.clock`** (`LearningClockState`: `last_round_on`, `signals` of `RaisedSignal`; optional, a project made
+  before or of another type has none). Two transactions own it, `ProjectStorePort.claim_clock_round` (takes the learner's
+  day once; false for a missing or closed project) and `record_signal_raise` (refuses a key it holds; the key is
+  `<kind>:<subject>:<day>`, so one fact is raised once). The rhythm is stored state, never a Cloud Tasks name. Both
+  are written before the run starts, so a retried tick raises nothing twice and a round claimed but not delivered is
+  not raised again that day.
+- **The tutor binding.** The voice tutor (Lelik, `VoiceMode.TUTOR`) is bound to one Learning project at a time: the
+  pointer is one field on the user's record (`UserProfile.tutor_project`, `TutorBinding`), so two bindings are
+  impossible by construction. `TutorBindingService.bind` (called through `learner_record`'s `bind_tutor`, which Smart
+  wires only in a run with the owner present: `SmartResponseAgent._tutor_bind`) replaces a previous binding in one
+  transaction and the tool answers which project lost it; closing the bound project clears the pointer
+  (`ProjectCommandService`). `TutorCallService.call_context` adds to a call's session config the block drawn by code
+  (`tutor_call_block`: the profile, the project's mode, today's must-say words); a failure is logged and the call goes
+  on without it. At the call's end `deliver_summary` runs the summarizer agent (`tutor_call_summarizer_agent`, summary
+  type `lelik_summarizer_tutor_project`, required fields checked by `tutor_call_summary`) and hands the result to the
+  project's inbox as the sender's judgement, source `voice` (§ 12); the project's own run applies it with
+  `learner_record`. The service never writes `words.md`.
+- **Skills of the type.** A system skill carrying `project_types` in its frontmatter (`utils/skill_md`) is listed
+  only in a run of a project of those types (`SkillService.list_skills(project_type=)`); the Learning method skills
+  use it.
+
 ## Invariants and traps
 
 - **One prefix per generation, whatever runs the request** (RFC §5.3,
   `decisions/project_prefix_frozen_per_generation.md`). Every Smart run on a project session (an owner turn, a late
-  answer, a project reminder, an external-task delivery, a draft event, a daily email review in a workroom) sends the
-  generation's stored prefix (§ 3); the fold and the keep-alive re-send the owner turn's frame, which is that prefix;
+  answer, a project reminder, an external-task delivery, a draft event, a daily email review in a workroom, a
+  learning clock round) sends the generation's stored prefix (§ 3); the fold and the keep-alive re-send the owner
+  turn's frame, which is that prefix;
   every stored turn is re-sent as its run sent it (`text_parts`, `sent_text`, `message_at`, in `history_order`, § 2).
   Equal across processes and instants: nothing in the prefix is drawn at random (the block's nonce is derived, § 3;
   a test bans `secrets`, `uuid4` and `random` in the prefix module) or read from the clock (the time is turn-local).
@@ -1377,6 +1468,9 @@ for `subprojects/*.md`).
   `PendingFold.closing` inside its transaction): `archive_project` and a fold's store are serialised on the record.
 - **A detached module's sections are dropped by heading** (`dropped_headings`): a heading the type's own template also
   holds (a goal's Due) is never dropped.
+- **A Learning project's schedule is code's** (§ 16). No tool parameter, fold output or owner edit sets a word's
+  `step`, `due`, `recheck`, `lapses` or `history`; a clock signal is raised once per fact; the tutor call never writes
+  `words.md`, it hands a summary to the inbox.
 - **Composite indexes: none.** `list_projects` and `primary_users_of` are single-field equalities; everything else is
   a document read or a transaction.
 - **A subproject is never a `Project`; depth 2 by construction** (`Subproject` has no children field, `extra="forbid"`).
@@ -1427,3 +1521,5 @@ levers.
   awaiting-answers list.
 - `src/domain/project_spend.py` and `src/agents/base_agent.py::BaseAgent._flush_billing` — what a project costs.
 - `src/domain/project_composition.py::compose_template` — types and modules into a template.
+- `src/domain/word_schedule.py`, `src/services/learning_clock_service.py` and `src/services/tutor_call_service.py` — the
+  Learning type's word clock, daily round and tutor call.

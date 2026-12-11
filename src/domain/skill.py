@@ -11,6 +11,7 @@ from typing import Any, Dict, Iterable, List, Mapping, Optional, Sequence, Tuple
 from pydantic import BaseModel, field_validator, model_validator
 
 from .llm import Message
+from .project_template import ProjectType
 
 MAX_NAME_LEN = 64
 MAX_DESCRIPTION_LEN = 250
@@ -164,6 +165,8 @@ class Skill(BaseModel):
     body: str
     version: int = 0  # 0 = not saved yet
     files: List[SkillFile] = []
+    # System skills only: the project types whose run lists this skill. Empty: listed everywhere.
+    project_types: List[str] = []
 
     @field_validator("name")
     @classmethod
@@ -188,6 +191,15 @@ class Skill(BaseModel):
             raise ValueError("body must not be empty")
         return v
 
+    @field_validator("project_types")
+    @classmethod
+    def _project_types(cls, v: List[str]) -> List[str]:
+        known = {t.value for t in ProjectType}
+        unknown = [t for t in v if t not in known]
+        if unknown:
+            raise ValueError(f"unknown project types {unknown}; known: {sorted(known)}")
+        return v
+
     @field_validator("files")
     @classmethod
     def _files(cls, v: List[SkillFile]) -> List[SkillFile]:
@@ -208,7 +220,8 @@ class Skill(BaseModel):
 def render_skill_md(skill: Skill) -> str:
     # JSON string literal is valid YAML, so the frontmatter parses back identically.
     description = json.dumps(skill.description, ensure_ascii=False)
-    return f"---\nname: {skill.name}\ndescription: {description}\n---\n{skill.body}\n"
+    scope = f"project_types: {json.dumps(skill.project_types)}\n" if skill.project_types else ""
+    return f"---\nname: {skill.name}\ndescription: {description}\n{scope}---\n{skill.body}\n"
 
 
 def merge_manifest(

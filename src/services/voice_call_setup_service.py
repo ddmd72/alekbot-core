@@ -22,11 +22,14 @@ from src.utils.logger import logger
 
 if TYPE_CHECKING:  # type-only: services/ must not import agents/ at runtime
     from src.agents.lelik_agent import LelikAgent
+    from src.services.tutor_call_service import TutorCallService
 
 
 # The one-call marker's field naming the call that holds it (`one_call_owner` of its ticket). A marker without it (written
 # before the field existed) is released by any call of the user, as before.
 ONE_CALL_OWNER_FIELD = "owner"
+# The call-kind record's field naming the Learning project a tutor call opened bound to (absent: an unbound call).
+TUTOR_PROJECT_FIELD = "tutor_project"
 
 
 def one_call_marker_key(user_id: str) -> str:
@@ -69,7 +72,9 @@ class VoiceCallSetupService:
 
     def __init__(self, ephemeral_store: EphemeralStore, alert_sink: AlertSinkPort,
                  lelik_agent_provider: Callable[[str], Awaitable[Optional["LelikAgent"]]],
-                 *, digest_key: bytes, ticket_ttl_s: int = 300, one_call_ttl_s: int = 3600) -> None:
+                 *, digest_key: bytes, ticket_ttl_s: int = 300, one_call_ttl_s: int = 3600,
+                 tutor_calls: Optional["TutorCallService"] = None) -> None:
+        self._tutor = tutor_calls
         self._store = ephemeral_store
         self._digest_key = digest_key
         self._alerts = alert_sink
@@ -118,12 +123,19 @@ class VoiceCallSetupService:
             if agent is None:
                 raise RuntimeError("voice companion is not configured on this deployment")
             session = await agent.session_config(user_id=user_id, account_id=account_id, mode=mode)
+            kind_record = {"call_kind": call_kind, "mode": mode.value}
+            # A tutor call bound to an open Learning project carries that project's block, appended as data after the
+            # prompt; the slug rides the call-kind record so the call's summary goes to the project the call opened with.
+            tutor = await self._tutor.call_context(user_id) if mode is VoiceMode.TUTOR and self._tutor is not None else None
+            if tutor is not None:
+                session = {**session, "instructions": f"{session['instructions']}\n\n{tutor.block}"}
+                kind_record[TUTOR_PROJECT_FIELD] = tutor.slug
             # identity wins over anything the session carried: /voice/delegate trusts these ids.
             await self._store.set(ticket_key(self._digest_key, ticket), {
                 **session, "user_id": user_id, "account_id": account_id, "call_kind": call_kind, "mode": mode.value,
                 **control,
             }, ttl_s=self._ticket_ttl_s)
-            await self._store.set(call_kind_key(self._digest_key, ticket), {"call_kind": call_kind, "mode": mode.value}, ttl_s=self._one_call_ttl_s)
+            await self._store.set(call_kind_key(self._digest_key, ticket), kind_record, ttl_s=self._one_call_ttl_s)
         except UnsupportedVoiceMode:
             # A refusal, not a fault: free the marker and ticket, no alert; the caller answers 409.
             logger.warning(f"voice setup: mode {mode.value!r} unavailable for {user_id}")

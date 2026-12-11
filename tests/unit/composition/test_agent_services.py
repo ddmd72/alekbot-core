@@ -44,6 +44,7 @@ _CONTAINER_ATTRIBUTE = {
     "playbook_pilot": "playbook_pilot",
     "project_awaiting_answers": "project_awaiting_answers",
     "project_structure": "project_structure",
+    "tutor_binding": "tutor_binding",
 }
 
 

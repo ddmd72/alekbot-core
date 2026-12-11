@@ -77,6 +77,7 @@ class AgentServices:
     project_prompts: Optional[Any] = None   # a project turn's prompt block, key and setting for Smart (PROJECT_CHANNELS_RFC §5.3)
     project_texts: Optional[Any] = None   # Smart's `propose_project_text` (decision project_owner_texts_by_draft.md)
     project_awaiting_answers: Optional[Any] = None   # Smart's `awaiting_answers` tool and the run's awaiting-answers part (the awaiting-answers list slice)
+    tutor_binding: Optional[Any] = None   # the voice tutor's binding: `learner_record`'s bind_tutor (`TutorBindingService`)
     project_management: Optional[Any] = None   # Smart's `manage_project` offer and the projects specialist (design S1)
     project_structure: Optional[Any] = None   # the projects specialist's structure tools (subprojects: `ProjectStructureService`)
     playbook_pilot: Optional[Any] = None   # the project pilot's engine (playbook_pilot_setup); None: the pilot is off

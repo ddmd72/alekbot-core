@@ -15,6 +15,7 @@ from ..ports.alert_sink import AlertSinkPort
 from ..ports.dedup_store import DedupStore
 from ..ports.project_store_port import ProjectStorePort
 from ..ports.user_repository import UserRepository
+from ..ports.workspace_store_port import WorkspaceStorePort
 from ..services.billing_daily_summary_task import BillingDailySummaryTask
 from ..services.background_empty_answer_reporter import BackgroundEmptyAnswerReporter
 from ..services.daily_email_review_task import DailyEmailReviewTask
@@ -34,6 +35,7 @@ from ..services.memory_inbox_final_task import MemoryInboxFinalTask
 from ..services.memory_inbox_sweep_task import MemoryInboxSweepTask
 from ..services.memory_inbox_triage_task import MemoryInboxTriageTask
 from ..services.gmail_reconnect_flag import GmailReconnectFlag
+from ..services.learning_clock_service import LearningClockService, TemplateOf as RegistryTemplate
 from ..services.project_draft_event_task import ProjectDraftEventTask
 from ..services.project_fold_task import FoldSideServices, ProjectFoldTask
 from ..services.project_keepalive_task import ProjectKeepaliveTask
@@ -69,13 +71,16 @@ def build_worker_tasks(*, notes_port: Optional[AgentNotePort], user_repo: UserRe
                        project_store: Optional[ProjectStorePort] = None,
                        draft_event_marks: Optional[DedupStore] = None,
                        project_keepalive: Optional[ProjectKeepalive] = None,
+                       workspace_store: Optional[WorkspaceStorePort] = None,
+                       registry_template: Optional[RegistryTemplate] = None,
                        ) -> Mapping[str, WorkerTask]:
     """Task type -> runner for every task served outside `WorkerHandler`. `geo_mark_turn` is the platform's runner of
     a queued `$geo` question (the Slack adapter's entry); None: the task answers 501. `external_tasks` None (no task
     queue): the three external task types answer 501; `workspace` None: a delivered result gets no workspace copy.
     `memory_inbox` None (no task queue) or `account_repo` None: the three memory inbox task types answer 501.
     `project_fold` None (no workspace): the fold answers 501. `project_store` or `draft_event_marks` None: the turn
-    after a project draft's save answers 501. `project_keepalive` None (no task queue): the cache ping answers 501."""
+    after a project draft's save answers 501. `project_keepalive` None (no task queue): the cache ping answers 501.
+    `project_store`, `workspace_store` or `registry_template` None: the learning clock answers 501."""
     tasks: Dict[str, WorkerTask] = {}
     empty_answer_reporter = BackgroundEmptyAnswerReporter(alert_sink=alert_sink)
     if notes_port is None:
@@ -182,4 +187,11 @@ def build_worker_tasks(*, notes_port: Optional[AgentNotePort], user_repo: UserRe
         tasks["project_keepalive"] = ProjectKeepaliveTask(
             store=project_keepalive.store, users=user_repo, long_turns=project_keepalive.long_turns,
             scheduler=project_keepalive.scheduler, run_ping=project_keepalive.run_ping)
+    if project_store is None or workspace_store is None or registry_template is None:
+        tasks["learning_clock"] = DisabledTask(
+            "learning_clock: projects or workspace not configured", 501, {"error": "projects not configured"})
+    else:
+        tasks["learning_clock"] = LearningClockService(
+            users=user_repo, projects=project_store, workspace=workspace_store, template_of=registry_template,
+            notifications=notification_service, ensure_agents=ensure_agents)
     return tasks

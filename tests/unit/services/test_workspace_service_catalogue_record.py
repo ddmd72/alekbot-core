@@ -187,3 +187,83 @@ class TestADelete:
         assert not r.failed
         assert "its record in materials.md could not be removed right now" in r.text
         assert world.store.live_text(USER, FELT_FILE) is None
+
+
+
+# --- a Learning project's learner_record (its own tool, owner decision R7) --------------------------------------------
+
+LEARNING_SLUG = "vokabeln"
+WORDS_FILE = f"projects/{LEARNING_SLUG}/words.md"
+
+
+@pytest.fixture
+async def learner():
+    w = World()
+    await w.sessions.create_project(USER, LEARNING_SLUG, "learning", SETTING)
+    return w
+
+
+class TestTheLearnerRecord:
+    async def _record(self, world, args: dict, today: date = TODAY):
+        from src.domain.learner_record_texts import LEARNER_RECORD_TOOL
+        call = world.call(tools={LEARNER_RECORD_TOOL})
+        return await world.service.catalogue_record(call, LEARNING_SLUG, LEARNER_RECORD_TOOL, args, today)
+
+    async def test_a_word_and_its_result_are_written_by_kind_and_the_workspace_may_not_write_the_file(self, learner):
+        from src.domain.learner_record_texts import LEARNER_RECORD_TOOL
+        added = await self._record(learner, {"kind": "word", "op": "add", "word": "das Haus", "meaning": "the house"})
+        assert not added.failed, added.text
+        passed = await self._record(learner, {"kind": "word", "op": "update", "id": "W1", "result": "pass"})
+        # the words now carry `measure` (after `use`) and the code-owned `parked_until` and `dropped` (both empty here)
+        assert not passed.failed and "W1 · das Haus · the house · - · - · 2026-12-08 · 1 · 2026-12-09 · - · 0 · " \
+            "2026-12-08 pass · - · -" in learner.store.live_text(USER, WORDS_FILE)
+        again = await self._record(learner, {"kind": "word", "op": "update", "id": "W1", "result": "fail"})
+        assert again.failed and "already has today's result, pass" in again.text
+        written = await learner.service.run(learner.call(tools={LEARNER_RECORD_TOOL}), "create",
+                                            {"path": WORDS_FILE, "file_text": "W1 · x\n"})
+        assert written.failed and "learner_record" in written.text
+
+    async def test_due_today_answers_with_the_round_computed_now_and_writes_nothing(self, learner):
+        for word in ("das Haus", "der Tisch"):
+            await self._record(learner, {"kind": "word", "op": "add", "word": word})
+        versions = len(learner.store.versions_of(USER, WORDS_FILE))
+        due = await self._record(learner, {"op": "due_today"})
+        assert not due.failed and due.text.splitlines() == [
+            "Tool note: 2 words are due on 2026-12-08, the most overdue first.",
+            "W1 · das Haus · word to meaning", "W2 · der Tisch · word to meaning"]   # each word's asking direction
+        assert len(learner.store.versions_of(USER, WORDS_FILE)) == versions
+
+    async def test_an_unknown_kind_names_the_three(self, learner):
+        r = await self._record(learner, {"kind": "words", "op": "add", "word": "das Haus"})
+        assert r.failed and "its kinds are word, journal, profile" in r.text
+
+
+class TestTheRoundsDirectionFollowsTheProjectsMode:
+    """`due_today` reads the project's current mode: only the independent stage asks a word to say both ways from its
+    first recall."""
+
+    async def _round(self, mode):
+        from datetime import datetime, timezone
+
+        from src.domain.learner_record_texts import LEARNER_RECORD_TOOL
+        from src.domain.project_mode import ProjectModeEntry
+        world = World()
+        world.service = WorkspaceService(world.store, registry_ledger=world.guard.ledger_for,
+                                         registry_template=world.guard.catalogues, project_mode=world.guard.mode_of)
+        since = datetime(2026, 12, 1, tzinfo=timezone.utc)
+        modes = [ProjectModeEntry(mode=mode, since=since, generation=0)] if mode else []
+        await world.sessions.create_project(USER, "vokabeln", "learning", SETTING, modes=modes)
+        call = world.call(tools={LEARNER_RECORD_TOOL})
+        await world.service.catalogue_record(call, "vokabeln", LEARNER_RECORD_TOOL,
+                                             {"kind": "word", "op": "add", "word": "das Haus", "use": "say"}, TODAY)
+        return await world.service.catalogue_record(call, "vokabeln", LEARNER_RECORD_TOOL, {"op": "due_today"}, TODAY)
+
+    @pytest.mark.parametrize("mode, direction", [
+        ("learning-independent", "both ways"),
+        ("learning-words", "word to meaning"),
+        ("learning-grammar", "word to meaning"),
+        (None, "word to meaning"),
+    ])
+    async def test_a_word_to_say_is_asked_both_ways_only_in_the_independent_stage(self, mode, direction):
+        answer = await self._round(mode)
+        assert not answer.failed and f"W1 · das Haus · {direction}" in answer.text

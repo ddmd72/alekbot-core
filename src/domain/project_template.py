@@ -14,7 +14,7 @@ The module holds several small types of one concept (the template spec) on purpo
 Shape of the mapping (unknown keys are refused, so a typo never passes silently)::
 
     name: <slug>
-    type: goal | work | area | case     # optional; a composed template carries it (project_composition)
+    type: goal | work | area | case | learning   # optional; a composed template carries it (project_composition)
     status_values: [<word>, ...]        # optional; required with `type`: the values the fold may propose
     close_statuses: [<word>, ...]       # optional: statuses of `status_values` only the owner's close sets
     notes_folder: <slug>                # optional: the type's append-only notes folder (Goal: notes, Area: topics)
@@ -35,18 +35,21 @@ Shape of the mapping (unknown keys are refused, so a typo never passes silently)
     ledgers:                          # optional: the registries (§5.7)
       - path: <file>.md
         id_prefix: <A-Z, 1-3 letters>
-        role: catalogue | review | mistakes | chronology   # optional: which generic checks and views apply
+        role: catalogue | review | mistakes | chronology | words | journal | profile   # optional: which generic
+                                                                                     # checks and views apply
         fields: [<field spec>, ...]                        # optional: the record's fields after the id
 
-A field spec is `name` (text), `name:date` (ISO date), `name:int`, `name:cadence` (`<n>d`, `<n>w` or `<n>m`) or
-`name:a|b|c` (one of the words). A record or item line is its id followed by its fields, each led by ` · `
+A field spec is `name` (text), `name:date` (ISO date), `name:int`, `name:cadence` (`<n>d`, `<n>w` or `<n>m`),
+`name:time` (`HH:MM`, 24 hours) or `name:a|b|c` (one of the words). A record or item line is its id followed by its fields, each led by ` · `
 (`CH3 · Name one · - · active`); `-` stands for an empty field. A `status` field never is empty, and its value
 `merged` is written `merged→<id>`, naming the record it was merged into.
 
 A registry is a keyed file outside `state.md` (§5.7): one record per line led by its id, edited in place by id, never
 deleted. Its role picks the generic code that runs on it: a catalogue's duplicate-name check, review's Leitner step
 (code owns its `box`, `due` and `lapses`), the mistakes and review lines of the Recurring mistakes view, and the
-chronology's append-only rows and Gaps view. A ledger with no fields is a reserved prefix only (the B1 shape).
+chronology's append-only rows and Gaps view; Learning's word clock (code owns a word's `added`, `step`, `due`,
+`recheck`, `lapses` and `history`, computed when its result is written, `word_schedule`), its append-only journal and the
+learner's profile, whose typed fields the clock reads. A ledger with no fields is a reserved prefix only (the B1 shape).
 """
 import re
 from dataclasses import dataclass
@@ -54,6 +57,8 @@ from dataclasses import field as dataclass_field
 from datetime import date
 from enum import Enum
 from typing import Any, Dict, List, Mapping, Optional, Tuple
+
+from .word_schedule import ADDED, DUE, HISTORY, LAPSES, RECHECK, STEP, WORD_CODE_FIELDS
 
 STATE_FILE = "state.md"
 LOG_FILE = "log.md"
@@ -79,6 +84,7 @@ _LEDGER_PATH = re.compile(r"[a-z0-9][a-z0-9_-]*\.md")
 _FIELD_NAME = re.compile(r"[a-z][a-z0-9_]*")
 _CHOICE = re.compile(r"[a-z][a-z0-9_-]*")
 _CADENCE = re.compile(r"([1-9]\d*)([dwm])")
+_TIME = re.compile(r"(\d{2}):(\d{2})")
 _ANY_ID = re.compile(r"[A-Z]{1,3}\d+")
 _CANONICAL_ID = re.compile(r"[A-Z]{1,3}[1-9]\d*")
 REQUIRED_MARK = "!"
@@ -114,6 +120,7 @@ class ProjectType(str, Enum):
     WORK = "work"
     AREA = "area"
     CASE = "case"
+    LEARNING = "learning"
 
 
 class RegistryRole(str, Enum):
@@ -123,6 +130,9 @@ class RegistryRole(str, Enum):
     REVIEW = "review"
     MISTAKES = "mistakes"
     CHRONOLOGY = "chronology"
+    WORDS = "words"            # Learning's words: the word clock (`word_schedule`)
+    JOURNAL = "journal"        # Learning's journal: append-only rows, dated by code
+    PROFILE = "profile"        # the learner's profile: one record of the typed fields the clock reads
 
 
 class FieldKind(str, Enum):
@@ -132,6 +142,7 @@ class FieldKind(str, Enum):
     DATE = "date"
     INT = "int"
     CADENCE = "cadence"
+    TIME = "time"
     CHOICE = "choice"
 
 
@@ -164,6 +175,8 @@ class FieldSpec:
             return value.isascii() and value.isdigit()
         if self.kind is FieldKind.CADENCE:
             return _CADENCE.fullmatch(value) is not None
+        if self.kind is FieldKind.TIME:
+            return parse_clock_time(value) is not None
         if self.kind is FieldKind.CHOICE:
             if value in self.choices and value != MERGED_STATUS:
                 return True
@@ -180,6 +193,15 @@ def parse_iso_date(text: str) -> Optional[date]:
         return date.fromisoformat(text)
     except ValueError:
         return None
+
+
+def parse_clock_time(text: str) -> Optional[Tuple[int, int]]:
+    """`HH:MM` (24 hours, two digits each) as (hour, minute), or None."""
+    found = _TIME.fullmatch(text)
+    if found is None:
+        return None
+    hour, minute = int(found.group(1)), int(found.group(2))
+    return (hour, minute) if hour < 24 and minute < 60 else None
 
 
 def is_canonical_id(text: str) -> bool:
@@ -262,12 +284,21 @@ class StateSection:
         return re.compile(rf"\s*(?:[-*]\s+)?({re.escape(self.id_prefix)}\d+)(?:\s+(.*?))?\s*")
 
 
+JOURNAL_DATE_FIELD = "date"                     # a journal row's day: code's, the day it is written
+MINUTES_PER_DAY_FIELD = "minutes_per_day"       # the profile's minutes a day for words (the clock reads it)
+WINDOW_START_FIELD = "window_start"             # the profile's daily round window start, HH:MM (the clock reads it)
 _ROLE_FIELDS: Mapping[RegistryRole, Tuple[Tuple[str, FieldKind], ...]] = {
     RegistryRole.CATALOGUE: (("name", FieldKind.TEXT), ("aliases", FieldKind.TEXT), (STATUS_FIELD, FieldKind.CHOICE)),
     RegistryRole.REVIEW: (("box", FieldKind.INT), ("due", FieldKind.DATE), ("last_reviewed", FieldKind.DATE),
                           ("last_result", FieldKind.CHOICE), ("lapses", FieldKind.INT)),
     RegistryRole.MISTAKES: (("what", FieldKind.TEXT), ("times_seen", FieldKind.INT), (STATUS_FIELD, FieldKind.CHOICE)),
     RegistryRole.CHRONOLOGY: (("event_date", FieldKind.DATE),),
+    RegistryRole.WORDS: (("word", FieldKind.TEXT), (ADDED, FieldKind.DATE), (STEP, FieldKind.INT),
+                         (DUE, FieldKind.DATE), (RECHECK, FieldKind.DATE), (LAPSES, FieldKind.INT),
+                         (HISTORY, FieldKind.TEXT)),
+    RegistryRole.JOURNAL: ((JOURNAL_DATE_FIELD, FieldKind.DATE), ("entry", FieldKind.TEXT)),
+    RegistryRole.PROFILE: (("language", FieldKind.TEXT), (MINUTES_PER_DAY_FIELD, FieldKind.INT),
+                           (WINDOW_START_FIELD, FieldKind.TIME)),
 }
 _ROLE_CHOICES: Mapping[Tuple[RegistryRole, str], Tuple[str, ...]] = {
     (RegistryRole.CATALOGUE, STATUS_FIELD): ("active", "inactive", MERGED_STATUS),
@@ -275,6 +306,12 @@ _ROLE_CHOICES: Mapping[Tuple[RegistryRole, str], Tuple[str, ...]] = {
     (RegistryRole.MISTAKES, STATUS_FIELD): ("open", "fixed"),
 }
 REVIEW_CODE_FIELDS = ("box", "due", "lapses")
+# The fields only code writes, by role (the fold never writes one; the record tool computes them).
+_CODE_FIELDS: Mapping[RegistryRole, Tuple[str, ...]] = {
+    RegistryRole.REVIEW: REVIEW_CODE_FIELDS,
+    RegistryRole.WORDS: WORD_CODE_FIELDS,
+    RegistryRole.JOURNAL: (JOURNAL_DATE_FIELD,),
+}
 
 
 @dataclass(frozen=True)
@@ -289,13 +326,14 @@ class LedgerFile:
 
     @property
     def append_only(self) -> bool:
-        """Rows are never edited once written (the chronology): the fold may only add."""
-        return self.role is RegistryRole.CHRONOLOGY
+        """Rows are never edited once written (the chronology, Learning's journal): the fold may only add."""
+        return self.role in (RegistryRole.CHRONOLOGY, RegistryRole.JOURNAL)
 
     @property
     def code_fields(self) -> Tuple[str, ...]:
-        """Fields only code writes (review's box, due and lapses: the effect of a review result is code's)."""
-        return REVIEW_CODE_FIELDS if self.role is RegistryRole.REVIEW else ()
+        """Fields only code writes (review's box, due and lapses: the effect of a review result is code's; a word's
+        clock; a journal row's date)."""
+        return _CODE_FIELDS.get(self.role, ()) if self.role is not None else ()
 
     @property
     def statuses(self) -> Tuple[str, ...]:
@@ -420,6 +458,11 @@ _TYPE_SECTIONS: Mapping[ProjectType, Tuple[Tuple[str, Tuple[Tuple[str, FieldKind
     ProjectType.WORK: (),
     ProjectType.AREA: (("T", ()), ("RC", (("cadence", FieldKind.CADENCE), ("last_done", FieldKind.DATE)))),
     ProjectType.CASE: (("DL", (("date", FieldKind.DATE), (STATUS_FIELD, FieldKind.TEXT))),),
+    ProjectType.LEARNING: (),
+}
+# The registries each type's code reads (Learning's clock reads the words and the profile; its tool writes the journal).
+_TYPE_ROLES: Mapping[ProjectType, Tuple[RegistryRole, ...]] = {
+    ProjectType.LEARNING: (RegistryRole.WORDS, RegistryRole.JOURNAL, RegistryRole.PROFILE),
 }
 
 
@@ -442,6 +485,9 @@ def _check_type(template: ProjectTemplate) -> ProjectTemplate:
         raise TemplateError(f"{where} needs notes_folder (the topic notes its Topics items link)")
     if template.project_type is ProjectType.CASE and not template.ledgers_with_role(RegistryRole.CHRONOLOGY):
         raise TemplateError(f"{where} needs a chronology registry")
+    for role in _TYPE_ROLES.get(template.project_type, ()):
+        if len(template.ledgers_with_role(role)) != 1:
+            raise TemplateError(f"{where} needs exactly one {role.value} registry")
     return template
 
 
@@ -565,11 +611,12 @@ def parse_field_spec(raw: Any, field_path: str) -> FieldSpec:
         raise TemplateError(f"{field_path}: the field name must be lower-case letters, digits and '_'")
     if not kind_text:
         return FieldSpec(name, required=required)
-    if kind_text in (FieldKind.DATE.value, FieldKind.INT.value, FieldKind.CADENCE.value):
+    if kind_text in (FieldKind.DATE.value, FieldKind.INT.value, FieldKind.CADENCE.value, FieldKind.TIME.value):
         return FieldSpec(name, FieldKind(kind_text), required=required)
     choices = tuple(kind_text.split("|"))
     if len(choices) < 2 or not all(_CHOICE.fullmatch(c) for c in choices) or len(set(choices)) != len(choices):
-        raise TemplateError(f"{field_path}: the kind must be date, int, cadence or two or more distinct words a|b")
+        raise TemplateError(f"{field_path}: the kind must be date, int, cadence, time or two or more distinct words "
+                            "a|b")
     return FieldSpec(name, FieldKind.CHOICE, choices, required=required)
 
 

@@ -77,6 +77,8 @@ SHIPPED_MOMENTS = (
     "topic-news_for_area-topic",
     "unfamiliar-field",
     "watch-missed_by_owner-message_for_area-topic",
+    # the learning type's own card, raised by the learning clock's code signal
+    "word-leech_by_code-signal_for_learning",
 )
 SHIPPED_EVENTS = (
     "events/worker-result.md", "events/specialist-answer.md", "events/after-fold.md",

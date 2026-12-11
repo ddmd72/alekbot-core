@@ -28,6 +28,7 @@ from typing import Any, Dict, List, Optional, Sequence, Tuple, Union
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
+from .learning_clock_state import LearningClockState
 from .llm import Message, MessagePart, NativeItems
 from .project_mode import ProjectModeEntry, modes_problem
 from .project_thread_note import thread_note_message
@@ -348,6 +349,9 @@ class Project(BaseModel):
     # append-only list of the family's confirmed structure changes, one event each. `[]`: a project without children.
     subprojects: List[Subproject] = Field(default_factory=list)
     structure: List[StructureEvent] = Field(default_factory=list)
+    # A Learning project's clock (`domain.learning_clock_state`): the day of the last round and every signal raised.
+    # None: never ticked (and any other type); written only by `claim_clock_round` and `record_signal_raise`.
+    clock: Optional[LearningClockState] = None
 
     @model_validator(mode="after")
     def _modes_fit_the_type(self) -> "Project":

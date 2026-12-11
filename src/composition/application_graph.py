@@ -39,6 +39,7 @@ from src.domain.provider_catalogue import ProviderCatalogue
 from src.services.config_admin_service import ConfigAdminService
 from src.composition.external_task_setup import build_external_task_service, build_task_files, wake_own_hosts
 from src.composition.companion_setup import Companions, build_companions
+from src.services.tutor_call_service import TutorCallService
 from src.composition.file_delivery_setup import FileDelivery, build_file_delivery
 from src.composition.identity_setup import Identity, build_device_auth, build_identity
 from src.composition.integrations_setup import Integrations, build_integrations
@@ -49,6 +50,7 @@ from src.composition.memory_setup import Memory, build_memory
 from src.composition.notification_setup import Notifications, build_notifications
 from src.composition.operations_setup import Operations, build_billing_agent, build_operations
 from src.composition.project_fold_setup import ProjectFold, build_project_fold
+from src.services.learning_clock_service import TemplateOf
 from src.composition.project_keepalive_setup import ProjectKeepalive, build_project_keepalive
 from src.composition.playbook_pilot_setup import install_playbook_pilot, playbook_skill_source
 from src.composition.project_setup import (
@@ -180,6 +182,7 @@ class ApplicationGraph:
     short_link_service: Optional[ShortLinkService]
     companion_extractor_runner: CompanionExtractorRunner
     call_text_files: CallTextFileService    # the web call's "keep as a file" (VOICE_CALL_LIVE_TEXT_RFC §4.11)
+    tutor_calls: Optional[TutorCallService]  # a tutor call on its bound Learning project's words; None without the workspace
     geo_marks: Optional[GeoMarkService]     # the `$geo` page's routes (GEO_MARKS_RFC §4.5); None without a task queue
     external_tasks: Optional[ExternalTaskService]    # the external task queue (EXTERNAL_TASK_QUEUE_RFC); None without a task queue
     config_admin: ConfigAdminService         # the administration area's write service (CONFIG_OVERRIDE_HIERARCHY_RFC §4.7)
@@ -257,7 +260,7 @@ def build_application_graph(config: dict, db_client: Any) -> ApplicationGraph:
     billing_agent = build_billing_agent(container.quota_service)
     projects = build_projects(db_client, env_config, session_store=container.session_store, users=identity.user_repo,
                               whitelist=identity.whitelist_repo, task_queue=ops.task_queue, basis=project_basis)
-    container.history_reader, container.project_awaiting_answers = projects.history_reader, build_project_awaiting_answers(projects, container.notes_adapter)
+    container.history_reader, container.project_awaiting_answers, container.tutor_binding = projects.history_reader, build_project_awaiting_answers(projects, container.notes_adapter), projects.tutor_binding
     pilot = install_playbook_pilot(container, sessions=projects.sessions, gemini_api_key=config["GEMINI_API_KEY"], fallback_llm=container.claude_service if config.get("ANTHROPIC_API_KEY") else None)   # PROJECT_PLAYBOOK_PILOT, read once; off (None): every path as without it
     if container.workspace_store is not None:   # a project's rules live in the workspace
         container.project_prompts = ProjectPromptService(projects.store, container.workspace_store,  # §5.3: keyed
@@ -307,7 +310,7 @@ def build_application_graph(config: dict, db_client: Any) -> ApplicationGraph:
     memory_search = build_memory_search(db_client, env_config, container=container, gemini_api_key=config["GEMINI_API_KEY"])
     companions = build_companions(db_client, env_config, container=container, user_repo=identity.user_repo,
                                   quota_service=container.quota_service,
-                                  notification_service=notifications.service, languages=languages)
+                                  notification_service=notifications.service, languages=languages, projects=projects, basis=project_basis)
     external_tasks = build_external_task_service(
         db_client, env_config, task_queue=ops.task_queue, user_repo=identity.user_repo,
         inactive_users=identity.inactive_users, digest_key=boot.digest_key, cipher=boot.cipher,
@@ -350,7 +353,7 @@ def build_application_graph(config: dict, db_client: Any) -> ApplicationGraph:
         notifications=notifications, jobs=jobs, companions=companions, agents=agents, integrations=integrations,
         memory=memory, video_registry=video_registry, languages=languages, slack_adapter=slack_adapter,
         external_tasks=external_tasks, project_fold=_project_fold_task(container, projects, agents),
-        project_store=projects.store,
+        project_store=projects.store, registry_template=project_basis.registry_guard.catalogues,
         project_keepalive=build_project_keepalive(projects=projects, factory=agents.factory))
     telegram_adapter = _build_telegram(db_client, env_config, chat=chat, container=container, identity=identity,
                                        ops=ops, languages=languages, notifications=notifications,
@@ -373,7 +376,7 @@ def build_application_graph(config: dict, db_client: Any) -> ApplicationGraph:
         task_dispatch=jobs.task_dispatch, file_token_service=delivery.file_token_service,
         media_storage=delivery.media_storage, short_link_service=delivery.short_link_service,
         companion_extractor_runner=companions.extractor_runner, call_text_files=companions.call_text_files,
-        geo_marks=chat.geo_mark_service,
+        tutor_calls=companions.tutor_calls, geo_marks=chat.geo_mark_service,
         external_tasks=external_tasks, user_data_export=user_data_export, user_data_import=user_data_import,
         memory_inbox=memory.memory_inbox,
         config_admin=config_admin, provider_catalogue=provider_catalogue,
@@ -516,6 +519,7 @@ def _build_worker_handler(db_client: Any, env_config: EnvironmentConfig, *, cont
                           external_tasks: Optional[ExternalTaskService],
                           project_fold: Optional[ProjectFold] = None,
                           project_store: Optional[ProjectStorePort] = None,
+                          registry_template: Optional[TemplateOf] = None,
                           project_keepalive: Optional[ProjectKeepalive] = None) -> WorkerHandler:
     """`/worker`: Cloud Tasks is at-least-once, so claims keyed by task name stop a redelivered task from running twice
     (a claim whose attempt died is taken over by the retry; the 1 h TTL is garbage collection and the done-window, not
@@ -560,7 +564,8 @@ def _build_worker_handler(db_client: Any, env_config: EnvironmentConfig, *, cont
             account_repo=identity.account_repo, geo_mark_turn=slack_adapter.handle_geo_mark_turn,
             external_tasks=external_tasks, workspace=container.workspace_service,
             memory_inbox=memory.memory_inbox, effective_config=container.config_service.effective_for,
-            project_fold=project_fold, project_store=project_store,
+            project_fold=project_fold, project_store=project_store, workspace_store=container.workspace_store,
+            registry_template=registry_template,
             # One turn per project draft and outcome; 7 days outlive the draft's own life.
             draft_event_marks=FirestoreDedupStore(
                 db_client=db_client, collection_name=env_config.worker_task_dedup_collection,

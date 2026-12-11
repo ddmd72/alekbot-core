@@ -31,7 +31,12 @@ from tests.unit.domain.project_type_fixtures import (
 )
 
 SHIPPED = load_project_packages(PROJECT_PACKAGES_ROOT)
+# The types that take every module and start each project with a catalogue (the composition tables below run over
+# these).
 TYPES = (ProjectType.GOAL, ProjectType.AREA)
+# Every shipped type package: Learning refuses the learning module (`project_composition.REFUSED_MODULES`) and starts
+# with no module, so it stays out of TYPES' tables.
+SHIPPED_TYPES = TYPES + (ProjectType.LEARNING,)
 # Each type with no module, each module alone, and both (a catalogue under a kind the type expects, or a free one).
 MODULE_SETS: Dict[str, Tuple[Tuple[str, Mapping[str, object]], ...]] = {
     "none": (),
@@ -52,9 +57,9 @@ def _copy(tmp_path: Path) -> Path:
 # --- the shipped packages ----------------------------------------------------------------------------------------------
 
 def test_every_shipped_package_loads():
-    assert set(SHIPPED.types) == set(TYPES)
+    assert set(SHIPPED.types) == set(SHIPPED_TYPES)
     assert set(SHIPPED.modules) == {"catalogue", "learning"}
-    for project_type in TYPES:
+    for project_type in SHIPPED_TYPES:
         assert set(SHIPPED.types[project_type].skeleton) == {"state.md", "log.md", "rules.md"}
     assert set(SHIPPED.modules["learning"].skeleton) == {"review.md", "mistakes.md"}
     assert set(SHIPPED.modules["catalogue"].skeleton) == {"{kind}.md"}
@@ -157,9 +162,9 @@ def test_the_registry_skeletons_pass_the_module_checks(own_fields: Tuple[str, ..
 
 
 def test_an_unknown_type_or_module_is_refused_with_the_known_ones():
-    with pytest.raises(TemplateError, match="known: \\['area', 'goal'\\]"):
+    with pytest.raises(TemplateError, match="known: \\['area', 'goal', 'learning'\\]"):
         SHIPPED.compose("demo-project", "work")
-    with pytest.raises(TemplateError, match="known: \\['area', 'goal'\\]"):
+    with pytest.raises(TemplateError, match="known: \\['area', 'goal', 'learning'\\]"):
         SHIPPED.compose("demo-project", "not-a-type")
     with pytest.raises(TemplateError, match="known: \\['catalogue', 'learning'\\]"):
         SHIPPED.compose("demo-project", ProjectType.GOAL, [("register", {})])
@@ -215,7 +220,7 @@ def test_dot_entries_and_plain_files_beside_packages_are_skipped(tmp_path):
     (root / "types/goal/skeleton/topics").mkdir()
     (root / "types/goal/skeleton/topics/hub.md").write_text("# Hub\n", encoding="utf-8")
     packages = load_project_packages(root)
-    assert set(packages.types) == set(TYPES)
+    assert set(packages.types) == set(SHIPPED_TYPES)
     assert set(packages.types[ProjectType.GOAL].skeleton) == {"state.md", "log.md", "rules.md", "topics/hub.md"}
 
 
@@ -230,11 +235,13 @@ def test_a_module_needs_no_skeleton_and_no_module_is_needed(tmp_path):
         text = template.read_text(encoding="utf-8")
         assert "\nstart_modules:" in text
         template.write_text(text[:text.index("\nstart_modules:") + 1], encoding="utf-8")
+    learning = root / "types" / ProjectType.LEARNING.value / "template.yaml"
+    assert "start_modules:" not in learning.read_text(encoding="utf-8")   # Learning starts with no module as shipped
     shutil.rmtree(root / "modules/learning/skeleton")
     assert load_project_packages(root).modules["learning"].skeleton == {}
     shutil.rmtree(root / "modules/learning")
     packages = load_project_packages(root)
-    assert packages.modules == {} and set(packages.types) == set(TYPES)
+    assert packages.modules == {} and set(packages.types) == set(SHIPPED_TYPES)
 
 
 # --- a broken package fails startup naming its file -------------------------------------------------------------------
@@ -366,3 +373,13 @@ def test_a_goal_closes_as_reached_or_dropped_and_an_area_as_closed():
     area = SHIPPED.types[ProjectType.AREA].pack
     assert (area.status_values, area.close_statuses) == (("active", "dormant", "closed"), ("closed",))
     assert "closed" in SHIPPED.compose("demo-project", "area", []).status_values
+
+
+def test_the_learning_type_ships_its_text_files():
+    package = SHIPPED.types[ProjectType.LEARNING]
+    assert package.skill_text.strip() and package.fold_text.strip()
+
+
+def test_the_learning_skeleton_state_passes_under_its_bare_template():
+    template = SHIPPED.compose("demo-project", ProjectType.LEARNING)
+    assert check_state(SHIPPED.types[ProjectType.LEARNING].skeleton["state.md"], template) == []

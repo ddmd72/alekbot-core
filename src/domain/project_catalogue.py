@@ -88,6 +88,13 @@ _MODE_TESTS: Mapping[str, str] = {
         "Choose by one test read against the owner's words: does he keep a standard here, concrete enough to check "
         "(area-standard), or does he follow a topic with no standard to keep (area-topic)? When his words leave it "
         "open, area-topic: a standard is proposed later as a move to standard mode."),
+    # Learning PoC: no stage logic in code; the learner names the stage (build plan §2.3).
+    "learning": (
+        "The mode is the learner's stage: what they can already join together in a sentence, read from their speech. It "
+        "sets how the tutor teaches - what comes first, how much is modelled before a task, which part of the work "
+        "takes the larger share - and nothing judges it for the learner yet, so it comes from the learner. Match their "
+        "own description of how they speak to the modes below; when their words leave it open, ask them which "
+        "description fits before proposing the project."),
 }
 
 

@@ -114,3 +114,68 @@ def test_the_catalogue_schema_has_member_word_as_an_optional_boolean():
 
 def test_the_learning_schema_has_no_member_word():
     assert "member_word" not in build_learning_declaration(TEMPLATE.registries())["parameters"]["properties"]
+
+
+
+# --- learner_record (a Learning project's own tool) -------------------------------------------------------------------
+
+def _learning_registries():
+    from src.adapters.filesystem_project_template_loader import load_project_packages
+    from src.composition.project_setup import PROJECT_PACKAGES_ROOT
+    from src.domain.project_template import ProjectType
+    return load_project_packages(PROJECT_PACKAGES_ROOT).compose("vokabeln", ProjectType.LEARNING, []).registries()
+
+
+def test_the_learner_tool_takes_the_kinds_meaning_fields_and_a_result_and_never_a_clock_field():
+    from src.domain.learner_record_texts import LEARNER_RECORD_TOOL
+    from src.domain.word_schedule import WORD_CODE_FIELDS
+    decls = record_tool_declarations(_learning_registries())
+    assert [d["name"] for d in decls] == [LEARNER_RECORD_TOOL]
+    props = decls[0]["parameters"]["properties"]
+    assert props["kind"]["enum"] == ["word", "journal", "profile"]
+    # the measures on a problem word are ops of their own (park, drop, reset); the model gives the measure, code moves the clock
+    assert props["op"]["enum"] == ["add", "update", "park", "drop", "reset", "due_today", "bind_tutor"]
+    assert props["result"]["enum"] == ["pass", "fail"] and props["use"]["enum"] == ["say", "recognise"]
+    assert {"word", "meaning", "measure", "about", "entry", "language", "minutes_per_day", "window_start"} <= set(props)
+    assert not set(WORD_CODE_FIELDS) & set(props) and "date" not in props
+    assert {"parked_until", "dropped"} <= set(WORD_CODE_FIELDS) and not {"parked_until", "dropped"} & set(props)
+    assert decls[0]["parameters"]["required"] == ["op"]
+    assert [d["name"] for d in record_tool_declarations(TEMPLATE.registries())] == [CATALOGUE_TOOL, LEARNING_TOOL]
+
+
+async def test_bind_tutor_goes_to_the_binding_and_every_other_op_to_the_records():
+    from src.domain.learner_record_texts import LEARNER_RECORD_TOOL
+    from src.infrastructure.project_catalogue_tools import make_learner_record_handler
+    from src.infrastructure.delegation_engine import ToolResult
+    seen = []
+
+    async def records(call):
+        seen.append(call.args["op"])
+        return ToolResult(name=call.name, result_str="Tool note: written.")
+
+    async def bind():
+        return "Tool note: the tutor is bound to vocabulario; palavras lost it."
+
+    handler = make_learner_record_handler(records, bind)
+    bound = await handler(ToolCall(name=LEARNER_RECORD_TOOL, args={"op": "bind_tutor"}))
+    assert not bound.failed and bound.result_str == "Tool note: the tutor is bound to vocabulario; palavras lost it."
+    assert not (await handler(ToolCall(name=LEARNER_RECORD_TOOL, args={"op": "due_today"}))).failed
+    assert seen == ["due_today"]
+
+
+async def test_bind_tutor_without_the_learner_or_with_a_failing_store_is_refused_and_never_raises():
+    from src.domain.learner_record_texts import LEARNER_RECORD_TOOL, REASON_TUTOR_OWNER_ONLY, REASON_TUTOR_UNAVAILABLE
+    from src.infrastructure.project_catalogue_tools import make_learner_record_handler
+
+    async def records(call):
+        raise AssertionError("bind_tutor never reaches the records")
+
+    async def down():
+        raise RuntimeError("store down")
+
+    call = ToolCall(name=LEARNER_RECORD_TOOL, args={"op": "bind_tutor"})
+    no_learner = await make_learner_record_handler(records, None)(call)
+    assert no_learner.failed and no_learner.result_str.startswith("Tool note:") \
+        and REASON_TUTOR_OWNER_ONLY in no_learner.result_str
+    failing = await make_learner_record_handler(records, down)(call)
+    assert failing.failed and REASON_TUTOR_UNAVAILABLE in failing.result_str

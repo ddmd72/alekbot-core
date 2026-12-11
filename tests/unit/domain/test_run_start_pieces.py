@@ -125,3 +125,26 @@ def test_a_reminder_run_piece_carries_the_checkpoint_due_value():
     message = f"[System: {build_reminder_alert(note)}{REMINDER_FRAMING_SUFFIX}]"
     [piece] = run_start_pieces({}, message, "background:execute_reminder", False)
     assert piece.value == "checkpoint-due"
+
+
+def _clock_context(*lines: str) -> dict:
+    return {TURN_EVENT_KEY: TurnEvent(header="Today's round: 7 words are due.", lines=lines).to_context()}
+
+
+def test_a_learning_clock_run_brings_one_code_signal_per_signal_line_and_none_for_the_round():
+    from src.domain.learning_signal import LEARNING_CLOCK_RUN_ORIGIN, CodeSignal, SignalKind
+    leech = CodeSignal(SignalKind.WORD_LEECH, "word W3 'die Tür': the third fail after its first pass")
+    context = _clock_context("W1 · das Haus", leech.line(), "W2 · der Tisch")
+    pieces = run_start_pieces(context, "[System: the learning clock]", LEARNING_CLOCK_RUN_ORIGIN, False)
+    assert [(p.shape, p.value, p.kind, p.text) for p in pieces] == [
+        (InputShape.CODE_SIGNAL, "code-signal", "fact code raised, word-leech", leech.fact)]
+    assert run_start_pieces(_clock_context("W1 · das Haus"), "[System: x]", LEARNING_CLOCK_RUN_ORIGIN, False) == ()
+    assert run_start_pieces({}, "[System: x]", LEARNING_CLOCK_RUN_ORIGIN, False) == ()
+
+
+def test_a_learning_clock_run_carries_at_most_three_signals():
+    from src.domain.learning_signal import LEARNING_CLOCK_RUN_ORIGIN, CodeSignal, SignalKind
+    lines = [CodeSignal(SignalKind.WORD_LEECH, f"word W{n}: the third fail after its first pass").line()
+             for n in range(1, 6)]
+    pieces = run_start_pieces(_clock_context(*lines), "[System: x]", LEARNING_CLOCK_RUN_ORIGIN, False)
+    assert [p.text for p in pieces] == [f"word W{n}: the third fail after its first pass" for n in (1, 2, 3)]

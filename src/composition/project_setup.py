@@ -43,6 +43,7 @@ from ..services.project_prompt_service import RegistrySource, SkillSource
 from ..services.project_registry_guard import ProjectRegistryGuard
 from ..services.project_prefix_service import ProjectPrefixService
 from ..services.project_session_service import ProjectSessionService
+from ..services.tutor_binding_service import TutorBindingService
 from ..services.workspace_service import WorkspaceService
 from ..services.project_awaiting_answers_service import ProjectAwaitingAnswersService
 from ..utils.logger import logger
@@ -102,6 +103,8 @@ class Projects:
     prefixes: Optional[ProjectPrefixService] = None
     # The project's awaiting-answers list (the bot's short-term memory of what it asked and waits on), under each project's record.
     awaiting_answers: Optional[FirestoreProjectAwaitingAnswers] = None
+    # The voice tutor's one binding to a Learning project (the user's record); None without the user repository.
+    tutor_binding: Optional[TutorBindingService] = None
 
 
 def build_projects(db_client: Any, env_config: EnvironmentConfig, *, session_store: SessionStore,
@@ -117,6 +120,7 @@ def build_projects(db_client: Any, env_config: EnvironmentConfig, *, session_sto
                                      owner_allowed=access.allowed if access is not None else None, inbox=inbox)
     awaiting_answers = FirestoreProjectAwaitingAnswers(db_client, env_config.projects_collection)
     return Projects(store=store, sessions=sessions, inbox=inbox, awaiting_answers=awaiting_answers, prefixes=ProjectPrefixService(store),
+                    tutor_binding=TutorBindingService(users) if users is not None else None,
                     history_reader=ProjectHistoryReader(session_store, sessions),
                     packages=basis.packages,
                     fold_scheduler=ProjectFoldScheduler(
@@ -224,6 +228,6 @@ def build_project_commands(projects: Projects, *, workspace: Optional[WorkspaceS
     return ProjectCommandService(
         store=projects.store, sessions=projects.sessions, packages=projects.packages, bindings=bindings,
         workspace=workspace, workspace_store=workspace_store,
-        queues=ProjectCommandQueues(folds=projects.fold_scheduler, events=events),
+        queues=ProjectCommandQueues(folds=projects.fold_scheduler, events=events, tutor_binding=projects.tutor_binding),
         handoff=ChannelSessionHandoff(session_store, route, batch_size, users), notification_state=notification_state,
         channel_info=channel_info, main_setting=main_setting)

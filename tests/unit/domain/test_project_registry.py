@@ -591,3 +591,48 @@ def test_a_padded_row_with_a_changed_code_field_gets_it_back_from_the_seen_row_u
     reset = next(w for w in result.warnings if w.check is FoldCheck.REGISTRY_CODE_FIELD_RESET)
     assert "['box']" in reset.detail
     assert result.texts["review.md"] == SEEN_LEECH
+
+
+# --- Learning's words: the fold validates the word clock and never recomputes it ---------------------------------------
+
+def _learning_template() -> Any:
+    from src.adapters.filesystem_project_template_loader import load_project_packages
+    from src.composition.project_setup import PROJECT_PACKAGES_ROOT
+    from src.domain.project_template import ProjectType
+    return load_project_packages(PROJECT_PACKAGES_ROOT).compose("vokabeln", ProjectType.LEARNING, [])
+
+
+WORD_SEEN = ("W1 · das Haus · the house · say · - · 2026-10-01 · 2 · 2026-11-03 · - · 0 · "
+             "2026-10-01 pass, 2026-10-30 pass · - · -\n")
+# The record tool wrote a fail since the previous fold: the clock moved between folds.
+WORD_NOW = ("W1 · das Haus · the house · say · - · 2026-10-01 · 1 · 2026-11-02 · 2026-11-02 · 1 · "
+            "2026-10-01 pass, 2026-10-30 pass, 2026-11-01 fail · - · -\n")
+
+
+def _learning_run(words: str, seen: str, edits: Optional[List[Dict[str, Any]]] = None) -> RegistryResult:
+    inputs = {"words.md": RegistryInput(words, seen=seen), "journal.md": RegistryInput("", seen=""),
+              "profile.md": RegistryInput("", seen="")}
+    return _apply(edits or [], inputs, template=_learning_template())
+
+
+def test_the_fold_keeps_the_clock_the_record_tool_wrote_since_the_previous_fold():
+    result = _learning_run(WORD_NOW, WORD_SEEN)
+    assert not result.violations and not result.warnings
+    assert "words.md" not in result.texts and dict(result.records["words.md"])["W1"]["step"] == "1"
+
+
+def test_a_word_whose_clock_does_not_hold_together_is_kept_as_written_out_of_the_views_with_a_warning():
+    broken = WORD_NOW.replace(" · 1 · 2026-10-01 pass", " · 0 · 2026-10-01 pass")   # lapses no longer count the fail
+    result = _learning_run(broken, WORD_SEEN)
+    assert not result.violations
+    assert [w.check for w in result.warnings] == [FoldCheck.REGISTRY_LINE_MALFORMED]
+    assert "words.md" not in result.texts and result.records["words.md"] == ()
+
+
+def test_a_word_the_fold_adds_starts_its_clock_and_the_fold_never_writes_one():
+    added = _learning_run(WORD_SEEN, WORD_SEEN, [{"op": "add", "id": "W2", "fields": {"word": "der Tisch"}}])
+    assert not added.violations
+    assert _lines(added, "words.md")[-1] == f"W2 · der Tisch · - · - · - · {FOLD_DAY} · 0 · {FOLD_DAY} · - · 0 · - · - · -"
+    for field in ("due", "parked_until", "dropped"):
+        refused = _learning_run(WORD_SEEN, WORD_SEEN, [{"op": "update", "id": "W1", "fields": {field: "2026-12-01"}}])
+        assert [v.check for v in refused.violations] == [FoldCheck.RECORD_CODE_FIELD], field

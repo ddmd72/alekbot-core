@@ -19,6 +19,10 @@ the pack's, the modules', once each.
 template meets every rule of a hand-written one: an id prefix used twice (a catalogue colliding with a pack, two
 catalogues of one kind) is refused with the reason, at creation or at attach.
 
+A module may be refused on a type (`REFUSED_MODULES`): the Learning module never attaches to the Learning type, whose own
+record tool and word clock do that work (owner decision R7, alek-ops `designs/learning_type_build_plan.md` §4); a
+composition holding it is refused at creation and at attach.
+
 A module's registry entries may hold placeholders filled from its parameters: `{name}` in a text takes that string
 parameter, and a fields item that is exactly `{name}` splices that list parameter (nothing when it is not given).
 `{prefix}` is special: the `prefix` parameter when given, else the fixed prefix the pack expects for that `kind`
@@ -58,7 +62,7 @@ The module holds several small types of one concept (the composition) on purpose
 import re
 from dataclasses import dataclass
 from dataclasses import field as dataclass_field
-from typing import Any, Dict, List, Mapping, Optional, Sequence, Set, Tuple, Union
+from typing import Any, Dict, FrozenSet, List, Mapping, Optional, Sequence, Set, Tuple, Union
 
 from .subproject import SUBPROJECT_STATE_MAX_CHARS
 from .project_template import (
@@ -102,6 +106,13 @@ _PLACEHOLDER = re.compile(r"\{([a-z][a-z0-9_]*)\}")
 _PREFIX_PARAM = "prefix"
 _KIND_PARAM = "kind"
 _KIND = re.compile(r"[a-z][a-z0-9-]*")
+# The modules a type never takes (module docstring), by type.
+REFUSED_MODULES: Mapping[ProjectType, FrozenSet[str]] = {ProjectType.LEARNING: frozenset({"learning"})}
+
+
+def module_refused(project_type: ProjectType, module_name: str) -> bool:
+    """Whether a project of `project_type` never takes the module `module_name`."""
+    return module_name in REFUSED_MODULES.get(project_type, frozenset())
 
 
 @dataclass(frozen=True)
@@ -297,7 +308,11 @@ def compose_template(name: str, pack: TypePack, modules: Sequence[ModuleAttachme
     of all three. `extra_log_tags` are appended to the tags (once each): the parent of a family accepts the model's
     family log lines tagged with a child type's tags. Raises TemplateError with the reason when the composition is
     invalid (a parameter missing or unknown, a placeholder with no value, a prefix used twice, a setting given two
-    values)."""
+    values, a module the type refuses)."""
+    for attachment in modules:
+        if module_refused(pack.project_type, attachment.module.name):
+            raise TemplateError(f"modules: the {attachment.module.name} module is never attached to a "
+                                f"{pack.project_type.value} project")
     resolved = [_resolve_ledgers(index, attachment, pack) for index, attachment in enumerate(modules)]
     with_due = pack.has_due or any(a.module.brings_due for a in modules)
     sections = [*core_before_pack(pack, with_due=with_due), *pack.sections, *CORE_AFTER_PACK,

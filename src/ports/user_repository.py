@@ -1,6 +1,7 @@
 from abc import ABC, abstractmethod
 from typing import List, Optional, Sequence
 from ..domain.field_update import FieldUpdates
+from ..domain.tutor_binding import TutorBinding
 from ..domain.user import UserProfile
 
 class UserRepository(ABC):
@@ -169,6 +170,19 @@ class UserRepository(ABC):
         expected value; then each path is written with its new value, or removed for `UNSET` (domain/field_update.py),
         and updated_at is set. Paths are segments of field names; a segment never contains a dot. False, and nothing
         written, when the user is missing or any stored value differs."""
+        pass
+
+    @abstractmethod
+    async def bind_tutor_project(self, user_id: str, slug: str) -> TutorBinding:
+        """In one transaction: the user's `tutor_project` set to `slug` (domain/tutor_binding.py: one pointer, so one
+        binding); the result names the project it held before (None: none). `bound` False, nothing written, when the
+        user is missing."""
+        pass
+
+    @abstractmethod
+    async def clear_tutor_project(self, user_id: str, slug: str) -> bool:
+        """In one transaction: `tutor_project` removed when it names `slug` (the bound project closed). False, nothing
+        written, when the user is missing or the pointer names another project or none."""
         pass
 
     @abstractmethod
