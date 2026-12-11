@@ -5,6 +5,7 @@ import pytest
 from src.adapters.filesystem_project_template_loader import PROJECT_PACKAGES_ROOT
 from src.adapters.filesystem_skill_loader import SYSTEM_SKILLS_ROOT, load_system_skills
 from src.domain.exceptions import SkillValidationError
+from src.domain.tutor_call_review_texts import MUST_SAY_HEADING
 from src.ports.security_port import SecurityPort
 from src.ports.skill_repository import SkillRepository
 from src.services.skill_service import SkillService
@@ -113,5 +114,23 @@ def test_the_call_review_and_the_word_round_judge_a_word_by_one_rule():
     assert "only when the learner produced it without being given it" in learning
     assert "prompted" not in learning and "summary" not in learning
     assert "a recast" in review and "is not giving it" in review and "is not giving it" in round_
-    # Only words.md's words get a result; the schedule is code's, so the answer names no dates.
-    assert "each word of words.md the call practised" in review and "name no dates" in review
+    # Only the words on the call's must_say_today list get a result (a words.md word off the list gets none); the
+    # schedule is code's, so the answer names no dates.
+    assert "one result for each word on the list that the call reached" in review
+    assert "each word of words.md the call practised" not in review and "so it gets no result" in review
+    assert "name no dates" in review
+
+
+def test_the_call_review_scores_only_the_list_the_call_opened_with_by_who_said_it_first():
+    review = " ".join({s.name: s.body for s in load_system_skills(SYSTEM_SKILLS_ROOT)}["lang-call-review"].split())
+
+    # The list is the kept file's last part (`with_must_say`): only its words get a result; no list, no results.
+    assert "must_say_today" in MUST_SAY_HEADING and "must_say_today as Lelik was given it" in review
+    assert "Only those words get a result from this call" in review
+    assert "or the file has no list, the call scored nothing: record no word results" in review
+    # Given means said by Lelik first, anywhere in the call; the closing re-ask is practice, not a second chance.
+    assert "given means said by Lelik anywhere in the call before the learner said it" in review
+    assert "not a second chance at its result" in review
+    assert "completes it with whatever fits" in review
+    # Lelik's notes are off the review's evidence.
+    assert "note" not in review

@@ -13,6 +13,9 @@ from src.domain.drive_connection import DriveConnection
 from src.domain.drive_user_settings import DriveUserSettings
 from src.domain.language import LanguageCode
 from src.domain.notification import NotificationChannel
+from src.domain.tutor_call_block import MustSayWord
+from src.domain.tutor_call_review_texts import MUST_SAY_HEADING
+from src.domain.tutor_lesson_opening import LessonOpening
 from src.domain.ui_messages import StatusType, UIMessage
 from src.domain.user import UserBotConfig, UserProfile
 from src.domain.voice_mode import VoiceMode
@@ -388,3 +391,15 @@ async def test_the_project_answer_is_the_tutor_call_services():
     out = await _to_project(w, sent.service).save("usr-1", "acc-1", _project_request())
 
     assert (out.saved, out.reason) == (False, "no_project")
+
+
+async def test_the_list_the_route_put_on_the_request_ends_the_kept_call_file():
+    w, sent = World(), sending_world()
+    opening = LessonOpening("vokabeln", (MustSayWord("W1", "das Haus"),))
+
+    out = await _to_project(w, sent.service).save("usr-1", "acc-1", replace(_project_request(), opening=opening))
+
+    (posted,) = sent.notes.files
+    text = posted["data"].decode("utf-8")
+    assert out.saved and text.endswith(f'{MUST_SAY_HEADING}\n\n- W1: "das Haus"\n')
+    assert sent.store.live_text("usr-1", f"projects/vokabeln/calls/{posted['filename']}") == text

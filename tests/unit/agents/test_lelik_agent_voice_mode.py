@@ -36,6 +36,16 @@ async def test_session_config_uses_the_modes_profile(mode, expected):
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("lesson,expected", [(True, "lelik_xai_lesson"), (False, "lelik_xai_tutor")])
+async def test_a_lesson_tutor_call_is_built_from_the_lesson_profile(lesson, expected):
+    agent, prompt_builder = _agent(VOICE_PROVIDER_PROFILES["xai"])
+
+    await agent.session_config(user_id="u1", account_id="a1", mode=VoiceMode.TUTOR, lesson=lesson)
+
+    assert prompt_builder.build_for_agent.await_args.kwargs["agent_type"] == expected
+
+
+@pytest.mark.asyncio
 async def test_default_mode_is_lelik():
     agent, prompt_builder = _agent(VOICE_PROVIDER_PROFILES["xai"])
 

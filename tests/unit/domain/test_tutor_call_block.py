@@ -8,7 +8,6 @@ from src.domain.learner_record_write import write_learner_record
 from src.domain.project_template import ProjectType, RegistryRole
 from src.domain.tutor_call_block import (
     TUTOR_BLOCK_FRAMING,
-    TUTOR_LIVE_RULES,
     learner_profile,
     must_say_words,
     render_tutor_block,
@@ -42,37 +41,17 @@ def test_a_word_not_yet_due_is_not_in_the_round():
 
 def test_the_block_carries_the_profile_the_mode_and_the_words_as_quoted_values():
     profile = _write(PROFILE, "", op="add", language="German", minutes_per_day="20")
-    words = _write(WORDS, "", op="add", word='das "Haus"', use="say")
+    words = _write(WORDS, "", op="add", word='das "Haus"', meaning='the "house"', use="say")
 
     block = render_tutor_block(learner_profile(PROFILE, profile), "learning-practice", must_say_words(WORDS, words, DAY))
 
     assert 'language: "German"' in block and 'minutes_per_day: "20"' in block and 'mode: "learning-practice"' in block
-    assert '{id: "W1", word: "das \\"Haus\\""}' in block
+    assert '{id: "W1", word: "das \\"Haus\\"", meaning: "the \\"house\\""}' in block
 
 
 def test_a_project_with_no_profile_and_no_words_still_gives_an_empty_block():
     block = render_tutor_block(learner_profile(PROFILE, ""), "", must_say_words(WORDS, "", DAY))
     assert 'language: ""' in block and "must_say_today: [\n    ]" in block
-
-
-def test_the_live_training_rules_close_the_block_after_the_data():
-    words = _write(WORDS, "", op="add", word="das Haus", use="say")
-    block = render_tutor_block({}, "", must_say_words(WORDS, words, DAY))
-
-    assert block.endswith("\n}\n" + TUTOR_LIVE_RULES)
-    assert "never put the word or phrase into your own question" in TUTOR_LIVE_RULES
-    assert "ask for each must-say word again through a new situation" in TUTOR_LIVE_RULES
-
-
-def test_the_live_rules_yield_to_the_persona_and_the_learners_wish():
-    # Lelik's persona is the owner's baseline: where the lesson's rules meet it, the persona's rule wins, and the
-    # learner's own language stays its last resort, so no rule here may send the call there first.
-    assert "your persona's rule comes first" in TUTOR_LIVE_RULES
-    assert "The learner's wish leads" in TUTOR_LIVE_RULES
-    assert "translate" not in TUTOR_LIVE_RULES and "their own language only as your last resort" in TUTOR_LIVE_RULES
-    # A recast gives an open word away like the word itself; the closing recheck comes before the wrap-up names it.
-    assert "Recasting their attempt at that word into the right form gives it away" in TUTOR_LIVE_RULES
-    assert "before you name what was practised" in TUTOR_LIVE_RULES and "wants to leave, skip this" in TUTOR_LIVE_RULES
 
 
 def test_the_framing_tells_the_call_that_its_results_come_from_the_conversation_the_learner_sends():
@@ -82,3 +61,19 @@ def test_the_framing_tells_the_call_that_its_results_come_from_the_conversation_
     assert block.startswith(TUTOR_BLOCK_FRAMING)
     assert "may send the whole conversation to the project" in TUTOR_BLOCK_FRAMING
     assert "separate step" not in TUTOR_BLOCK_FRAMING and "summary" not in TUTOR_BLOCK_FRAMING
+
+
+def test_each_must_say_word_carries_its_meaning_and_no_rules_follow_the_data():
+    words = _write(WORDS, "", op="add", word="das Haus", meaning="the house", use="say")
+
+    block = render_tutor_block({}, "", must_say_words(WORDS, words, DAY))
+
+    assert '{id: "W1", word: "das Haus", meaning: "the house"}' in block
+    # How to run the lesson is the lesson role's (VOICE_PERSONA_LESSON_ES): the block ends with its data.
+    assert block.endswith("\n    ]\n}")
+
+
+def test_the_framing_judges_a_word_by_who_said_it_first_and_reads_an_empty_list_as_nothing_due():
+    assert "whether the learner said it before you said it anywhere in this call" in TUTOR_BLOCK_FRAMING
+    assert "An empty must_say_today is not a missing value: it means nothing is due today" in TUTOR_BLOCK_FRAMING
+    assert "its record id and its meaning" in TUTOR_BLOCK_FRAMING

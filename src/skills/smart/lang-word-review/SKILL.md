@@ -28,9 +28,11 @@ that; the round waits for them.
   answered between other things, and mixed topics make each word be pulled from memory rather than guessed from its
   neighbours.
 - Ask each word in the direction due_today gives it, without giving its answer away. Code sets the direction from the
-  word's results, its use and the stage, because recognising a word is not yet being able to say it: a word the learner
-  needs to say is asked, when the word is ready for it, from its meaning or from a situation to the word as well, the
-  way speech needs it. Both ways means asking it from the word to its meaning and from its meaning to the word.
+  word's use, because recognising a word is not yet being able to say it. "word to meaning" is recognition: show the word
+  and ask what it means. "meaning to word" is production: give the meaning, or a situation the word is for, and the
+  learner produces the word or phrase in the language being learned; never show the word. Code asks every word the
+  learner needs to say in the production direction from its first ask, since speech needs the word to come out of
+  memory, and a word to recognise stays in recognition.
 - A phrase is asked through the situation it is for, whole.
 - The learner answers in writing. A voice message in this chat cannot be judged: its transcription writes what it
   expects to hear and can turn a half-recalled word into a similar one, so code refuses a word's result in that turn.

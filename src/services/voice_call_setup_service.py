@@ -14,6 +14,7 @@ import asyncio
 from typing import TYPE_CHECKING, Awaitable, Callable, Optional
 
 from src.domain.secret_digest import fingerprint
+from src.domain.tutor_lesson_opening import LessonOpening
 from src.domain.voice_control_protocol import LOCATION_AT_START_FIELD
 from src.domain.voice_mode import UnsupportedVoiceMode, VoiceMode
 from src.domain.voice_ticket_keys import call_kind_key, one_call_owner, ticket_key
@@ -31,10 +32,19 @@ if TYPE_CHECKING:  # type-only: services/ must not import agents/ at runtime
 ONE_CALL_OWNER_FIELD = "owner"
 # The call-kind record's field naming the Learning project a tutor call opened bound to (absent: an unbound call).
 TUTOR_PROJECT_FIELD = "tutor_project"
+# How long a tutor call's opening list waits for the learner to send the call to its project (`lesson_opening`). Keyed
+# by the user, not the call: the page's call record is deleted at hang-up, before the button can be pressed, and one
+# user has one call at a time, so the last tutor call's opening is the one the page still shows. A day covers a call
+# sent the evening after; past it the call goes without its list and the review records no word results.
+LESSON_OPENING_TTL_S = 24 * 3600
 
 
 def one_call_marker_key(user_id: str) -> str:
     return f"voice_one_call:{user_id}"
+
+
+def lesson_opening_key(user_id: str) -> str:
+    return f"voice_tutor_lesson:{user_id}"
 
 
 async def release_one_call_marker(store: EphemeralStore, digest_key: bytes, user_id: str, ticket: str) -> bool:
@@ -69,7 +79,8 @@ class VoiceCallSetupError(Exception):
 class VoiceCallSetupService:
     """Everything a call needs before any audio flows, whatever the transport
     (VOICE_WEB_TRANSPORT_RFC §5.5): the one-call-per-user marker, Lelik's warm session on the
-    ticket the relay redeems, and the call kind the pickup note and the summary header follow."""
+    ticket the relay redeems, and the call kind the pickup note and the summary header follow; for a tutor call also
+    the opening must_say_today the «В проект» route reads back (`lesson_opening`)."""
 
     def __init__(self, ephemeral_store: EphemeralStore, alert_sink: AlertSinkPort,
                  lelik_agent_provider: Callable[[str], Awaitable[Optional["LelikAgent"]]],
@@ -128,11 +139,13 @@ class VoiceCallSetupService:
             agent = await self._lelik(user_id)
             if agent is None:
                 raise RuntimeError("voice companion is not configured on this deployment")
-            session = await agent.session_config(user_id=user_id, account_id=account_id, mode=mode)
-            kind_record = {"call_kind": call_kind, "mode": mode.value}
-            # A tutor call bound to an open Learning project carries that project's block, appended as data after the
-            # prompt; the slug rides the call-kind record so the call's summary goes to the project the call opened with.
+            # A tutor call bound to an open Learning project is a lesson: its prompt is the provider's lesson profile
+            # (Lelik's lesson role), and the project's block is appended as data after the prompt; the slug rides the
+            # call-kind record so the call's summary goes to the project the call opened with.
             tutor = await self._tutor.call_context(user_id) if mode is VoiceMode.TUTOR and self._tutor is not None else None
+            session = await agent.session_config(user_id=user_id, account_id=account_id, mode=mode,
+                                                 lesson=tutor is not None)
+            kind_record = {"call_kind": call_kind, "mode": mode.value}
             if tutor is not None:
                 session = {**session, "instructions": f"{session['instructions']}\n\n{tutor.block}"}
                 kind_record[TUTOR_PROJECT_FIELD] = tutor.slug
@@ -142,6 +155,8 @@ class VoiceCallSetupService:
                 **control,
             }, ttl_s=self._ticket_ttl_s)
             await self._store.set(call_kind_key(self._digest_key, ticket), kind_record, ttl_s=self._one_call_ttl_s)
+            if mode is VoiceMode.TUTOR and self._tutor is not None:
+                await self._keep_opening(user_id, tutor.opening if tutor is not None else None)
         except UnsupportedVoiceMode:
             # A refusal, not a fault: free the marker and ticket, no alert; the caller answers 409.
             logger.warning(f"voice setup: mode {mode.value!r} unavailable for {user_id}")
@@ -158,6 +173,24 @@ class VoiceCallSetupService:
                              exc_info=True)
             await self._alerts.post(f"Voice: call preparation failed for user {user_id}: {exc}")
             raise VoiceCallSetupError(str(exc)) from exc
+
+    async def _keep_opening(self, user_id: str, opening: Optional[LessonOpening]) -> None:
+        """The tutor call's opening list, kept under the user for the «В проект» route; a tutor call without a bound
+        project deletes the previous call's, so its file never carries another call's list."""
+        key = lesson_opening_key(user_id)
+        if opening is None:
+            await self._store.delete(key)
+        else:
+            await self._store.set(key, opening.to_record(), ttl_s=LESSON_OPENING_TTL_S)
+
+    async def lesson_opening(self, user_id: str) -> Optional[LessonOpening]:
+        """What the user's last tutor call opened with (`prepare` kept it); None when there is none, it expired, or it
+        cannot be read (logged). Never raises: the call is then sent without its list."""
+        try:
+            return LessonOpening.from_record(await self._store.get(lesson_opening_key(user_id)))
+        except Exception:
+            logger.error(f"voice setup: the lesson opening of {user_id[:8]} could not be read", exc_info=True)
+            return None
 
     async def release(self, ticket: str, user_id: str) -> None:
         """Delete the ticket, and the one-call marker while it is still this call's (`release_one_call_marker`)."""

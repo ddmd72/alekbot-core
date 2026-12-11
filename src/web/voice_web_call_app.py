@@ -20,11 +20,17 @@ import json
 import os
 import secrets
 import uuid
+from dataclasses import replace
 from typing import Any, Optional, Set
 
 from quart import Blueprint, Response, g, jsonify, request, send_file
 
-from src.domain.call_text_file import MAX_CALL_TEXT_BODY_BYTES, CallTextTooLarge, parse_call_text_request
+from src.domain.call_text_file import (
+    MAX_CALL_TEXT_BODY_BYTES,
+    TARGET_PROJECT,
+    CallTextTooLarge,
+    parse_call_text_request,
+)
 from src.domain.voice_control_protocol import control_token_digest
 from src.domain.voice_mode import (
     VOICE_MODES_WITH_CALL_FILE, VOICE_MODES_WITH_LOCATION_AT_START, UnsupportedVoiceMode, VoiceMode)
@@ -314,7 +320,8 @@ def create_voice_web_call_blueprint(cabinet_sessions, call_setup, media_room, ep
     @auth_required
     async def call_text_file():
         """Keep the call's text as a file in the chat or the drive Inbox (VOICE_CALL_LIVE_TEXT_RFC §4.11), or send a
-        tutor call to its bound Learning project (`target: project`; 409 `no_project` when there is none). The owner is
+        tutor call to its bound Learning project (`target: project`; 409 `no_project` when there is none) with the
+        must_say_today list the user's last tutor call opened with (`VoiceCallSetupService.lesson_opening`). The owner is
         always the JWT user. The save runs shielded from the handler: Quart cancels a handler whose client disconnects,
         and a save cut halfway leaves a half-done side effect (a project's call posted in its channel but not kept, or
         kept with no review queued). The save takes seconds: the project's review runs later, in a worker task."""
@@ -335,6 +342,9 @@ def create_voice_web_call_blueprint(cabinet_sessions, call_setup, media_room, ep
             return jsonify({"error": "too large"}), 413
         except ValueError:
             return jsonify({"error": "bad request"}), 400
+        if parsed.target == TARGET_PROJECT:
+            # The list the call opened with, kept by `prepare`: the call review scores only its words.
+            parsed = replace(parsed, opening=await call_setup.lesson_opening(g.user_id))
         task = asyncio.ensure_future(call_text_files.save(g.user_id, g.account_id, parsed))
         _IN_FLIGHT_SAVES.add(task)
         task.add_done_callback(_IN_FLIGHT_SAVES.discard)

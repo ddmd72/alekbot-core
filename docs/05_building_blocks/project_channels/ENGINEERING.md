@@ -101,6 +101,7 @@ covers:
   src/domain/tutor_binding.py
   src/domain/tutor_call_block.py
   src/domain/tutor_call_review_texts.py
+  src/domain/tutor_lesson_opening.py
   src/services/learning_clock_service.py
   src/services/tutor_binding_service.py
   src/services/tutor_call_service.py
@@ -1343,8 +1344,8 @@ duplicate the word clock. Everything else in this document applies to it unchang
   One first result per word per day: a second is refused with a `Tool note:`. `park`, `drop` and `reset` are the
   measures on a problem word (code does the schedule part; the model gives only the day a park ends). `due_today`
   composes the round (the most overdue first, at most `ROUND_CAP`, none parked or dropped, none already answered that
-  day) and tags each word with the direction it is asked in (`direction_for`: word to meaning first, both ways for a
-  word to say after two right answers, both ways from the first recall in the independent mode).
+  day) and tags each word with the direction it is asked in (`direction_for`: a word to say is always asked meaning to word, a
+  word to recognise word to meaning).
 - **The leech threshold** (`word_leech.leech_finding`). Three fails after the first pass that bridged a pause, or more
   than four fails in the last ten results (from five results on). Once raised, a word is raised again only after two
   new fails counted from the day of the last raise. Thresholds are constants in the module; the leech rule is the only
@@ -1353,7 +1354,7 @@ duplicate the word clock. Everything else in this document applies to it unchang
   `workspace_service`). The record tool of this type, declared on every run of a Learning project like `catalogue` and
   `learning` (§ 8): ops `add`/`update` for `word`, `journal` and `profile`, the measures `park`/`drop`/`reset` (each
   with a `measure` text that code appends to the word as a dated entry, so the next signal shows what was tried),
-  `due_today` (writes nothing; independent mode asks both ways) and `bind_tutor`. A word added twice returns the
+  `due_today` (writes nothing) and `bind_tutor`. A word added twice returns the
   existing record; a profile `add` updates its one record; the result of a word carries `result`, and code computes the
   next state at once. A journal entry identical (whitespace aside) to one written the same learner day is refused.
   `records` takes a turn's records in one call: each item carries the single call's parameters and goes, in order,
@@ -1389,16 +1390,27 @@ duplicate the word clock. Everything else in this document applies to it unchang
   wires only in a run with the owner present: `SmartResponseAgent._tutor_bind`) replaces a previous binding in one
   transaction and the tool answers which project lost it; closing the bound project clears the pointer
   (`ProjectCommandService`). `TutorCallService.call_context` adds to a call's session config the block drawn by code
-  (`tutor_call_block`: the profile, the project's mode, today's must-say words, then the live-training rules
-  `TUTOR_LIVE_RULES`); a failure is logged and the call goes on without it. Nothing reaches the project when the call
-  ends: no summary is made.
+  (`tutor_call_block`: the profile, the project's mode, today's must-say words, each with its id and its `meaning`
+  from `words.md`; an empty list means nothing is due); a failure is logged and the call goes on without it. A tutor
+  call with the block is a lesson: `VoiceCallSetupService.prepare` asks `LelikAgent.session_config(lesson=True)`, which
+  builds the provider's `lesson_profile` (`VoiceProviderProfile`; on xAI `lelik_xai_lesson`, `lelik_xai_tutor` with
+  Lelik's lesson role `VOICE_PERSONA_LESSON_ES` in the persona slot), and the role states how the lesson runs and how
+  a word is judged; an unbound tutor call keeps `lelik_xai_tutor`. Only xAI has the tutor and lesson profiles (OpenAI
+  refuses the tutor mode). `prepare` also keeps the call's opening list (`tutor_lesson_opening.LessonOpening`: slug,
+  ids, words) in the voice store under the user for a day (`lesson_opening_key`), and a tutor call without a block
+  deletes it. Nothing reaches the project when the call ends: no summary is made.
 - **The call sent to the project.** The tutor call page's "to the project" button posts `/api/voice/call-text/file`
   with `target: project` (a tutor call only; `{note}` entries, Lelik's private notes, are accepted on this target
   alone, `call_text_file.parse_call_text_request`). `CallTextFileService` asks no model: it renders the call verbatim
   (`call_text_markdown`, a note is one `*Lelik's note:*` line in its place) under the fixed UI-language title
   `TUTOR_CALL_FILE_TITLE`, names it `call-<start minute>-<digest of the entries>.md` (`call_project_filename`) and
-  hands it to `TutorCallService.send_call`. That reads the binding: no open, unarchived bound project with a channel is
-  409 `no_project`; it uploads the file in the project's channel (`notify_file_bytes`; nothing posted is 502 `failed`),
+  hands it to `TutorCallService.send_call` with the opening list the route read back
+  (`VoiceCallSetupService.lesson_opening`, put on `CallTextRequest.opening`; never taken from the body). That reads the
+  binding: no open, unarchived bound project with a channel is 409 `no_project`; an opening that names this project
+  is appended as the file's last part (`with_must_say`: `**must_say_today at the call's start**`, one
+  `- <id>: "<word>"` line per word, `(none)` when nothing was due), and without one the file goes without a list
+  (logged). The opening is keyed by the user, not the call: the page's call record is deleted at hang-up, and one
+  user has one call at a time. It uploads the file in the project's channel (`notify_file_bytes`; nothing posted is 502 `failed`),
   keeps it as `projects/<slug>/calls/<name>` (`WorkspaceService.write_background`, origin `tutor_call`) and queues one
   `tutor_call_review` worker task (`docs/07_deployment/SCHEDULERS.md`; dedup key `<user>:<path>`, so a second press of
   the same call keeps the same file and merges its task with the first). The route answers in seconds: the upload, the
@@ -1409,8 +1421,10 @@ duplicate the word clock. Everything else in this document applies to it unchang
   through `notify` (`origin_detail` `tutor_call`, kind `EXTERNAL_TASK`: a reminder may end silent and this run answers
   the learner who asked for it; the account from the fresh profile; nothing for a locked user or a project closed
   since the press), the file's whole text as the `TurnEvent` lines and a header that names the `lang-call-review`
-  skill and the kept file (`tutor_call_review_texts`). The run records the call's results in one `learner_record`
-  `records` batch; nothing on this path writes `words.md`.
+  skill and the kept file and explains the list part (`tutor_call_review_texts`). The skill scores only the listed
+  words: a word passes only when the learner said it before Lelik said it, its start or a recast of it anywhere in
+  the call (the closing re-ask is practice); no list, or `(none)`, records no word results. The run records the call's
+  results in one `learner_record` `records` batch; nothing on this path writes `words.md`.
 - **Skills of the type.** A system skill carrying `project_types` in its frontmatter (`utils/skill_md`) is listed
   only in a run of a project of those types (`SkillService.list_skills(project_type=)`, the system skill loader keeps
   the field); the Learning method skills use it (`lang-word-review`, `lang-word-leech`, `lang-call-review`).

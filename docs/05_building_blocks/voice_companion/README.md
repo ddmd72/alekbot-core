@@ -91,6 +91,12 @@ a tool that only translates must have nothing that a mistranslated phrase could 
 only while the owner is setting the language pair, and it changes that pair and nothing else. The tutor is the same session with another persona. Both are limited to one
 provider, produce no summary note and are not changed by the owner's language setting.
 
+**The lesson.** A tutor bound to an open Learning project does not just talk: Lelik takes a third persona, the teacher
+leading a short lesson, and gets the phrases due today with their meanings. The lesson role leads the call through a
+warm-up, a scene from the learner's life and a close, and guards Lelik's own words: the learner's screen shows what he
+says, so a phrase he says first can no longer count as recalled. An unbound tutor call keeps the free-conversation
+tutor. The lesson exists on the one provider that has the tutor mode.
+
 **The tutor's lesson notes — switched off.** The owner switched the notebook off: the notes Lelik wrote were few and
 terse and added nothing to the project's review, so a tutor call no longer offers the tool. The path below stays in place
 should a richer note come back. The notebook was Lelik's private tool, where he wrote in a sentence or two what he
@@ -106,8 +112,9 @@ summarised, and, for a companion call only, a separate cheap model writes the on
 summary fails, operators are alerted, because otherwise the failure would be silent. A short-lived handle lets a quick
 re-dial resume the provider's conversation, unless the caller ended the call with the hang-up button. Interpreter and
 tutor web pages can also keep the call's text as a file. A tutor bound to a Learning project can also send the call to
-that project: the whole call, word for word with the tutor's private notes and no summary, which the project then
-reviews (the project channels page tells the rest).
+that project: the whole call, word for word with the tutor's private notes and no summary, and the list of phrases the
+lesson began with, which the project then reviews, scoring only those phrases (the project channels page tells the
+rest).
 
 ## Principles and what must never break
 

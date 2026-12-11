@@ -6,27 +6,35 @@ Model-read text. The alert frame is the run's own message (`[System: ...]`, kept
 again on later turns), so it names only what started the run and where the call's file is kept, for a later turn to
 open. The event header, keyed for this run alone, says what the run is, how the file's lines read and which skill to
 work by; the event's lines are the file itself, so the run needs no read round. The file's layout is
-`call_text_markdown`'s. The review runs only on a kept file: the worker task reads its text from the workspace.
+`call_text_markdown`'s, plus one last part `with_must_say` appends when the call's opening list is known
+(`domain.tutor_lesson_opening`): the call's must_say_today as the call began, the only words the review scores. The
+review runs only on a kept file: the worker task reads its text from the workspace.
 
 Public interface:
     TUTOR_CALL_ORIGIN, TUTOR_CALL_RUN_ORIGIN       `notify`'s origin_detail and the run's `run_origin`
     CALL_REVIEW_SKILL
     call_file_path(slug, name) -> str              the kept file's workspace path
     is_call_file_path(slug, path) -> bool
+    MUST_SAY_HEADING
+    with_must_say(text, words) -> str              the file with the call's opening must_say_today appended
     alert_frame(path) -> str
     event_header(path) -> str
 """
 from __future__ import annotations
 
-from typing import Final
+import json
+from typing import Final, Sequence
 
 from .call_text_markdown import NOTE_LABEL
 from .project_fold_inputs import project_file_path
+from .tutor_call_block import MustSayWord
 
 TUTOR_CALL_ORIGIN: Final[str] = "tutor_call"
 TUTOR_CALL_RUN_ORIGIN: Final[str] = f"background:{TUTOR_CALL_ORIGIN}"
 CALL_REVIEW_SKILL: Final[str] = "lang-call-review"
 _CALLS_FOLDER: Final[str] = "calls/"
+MUST_SAY_HEADING: Final[str] = "**must_say_today at the call's start**"
+_NONE_DUE: Final[str] = "(none)"
 
 
 def call_file_path(slug: str, name: str) -> str:
@@ -39,6 +47,13 @@ def is_call_file_path(slug: str, path: str) -> bool:
     prefix = call_file_path(slug, "")
     name = path[len(prefix):] if path.startswith(prefix) else ""
     return bool(name) and "/" not in name
+
+
+def with_must_say(text: str, words: Sequence[MustSayWord]) -> str:
+    """The call file with a last part: `MUST_SAY_HEADING`, then one `- <id>: "<word>"` line per word (each a JSON
+    string, so a word cannot pose as a line of the file), or `(none)` when nothing was due."""
+    lines = [f"- {w.record_id}: {json.dumps(' '.join(w.word.split()), ensure_ascii=False)}" for w in words]
+    return "\n".join([text.rstrip("\n"), "", "---", "", MUST_SAY_HEADING, "", *(lines or [_NONE_DUE])]) + "\n"
 
 
 def alert_frame(path: str) -> str:
@@ -57,5 +72,8 @@ def event_header(path: str) -> str:
         "call's time span, a line starting with > is what the learner said and the line under it is Lelik's reply; a "
         "block under **Lelik** is a question the learner put to Lelik aside and his answer; a line starting with "
         f"{NOTE_LABEL} is a private note Lelik wrote during the call for this project, which the learner never heard. "
-        f"Load the {CALL_REVIEW_SKILL} skill with use_skill and work by it. The learner reads your answer in this "
+        f"After the call's lines, a last part under {MUST_SAY_HEADING} lists the words due today that Lelik was given "
+        "when the call began, each as its record id in words.md and the word; "
+        f"{_NONE_DUE} there means nothing was due. A file without that part was sent when that list could not be "
+        f"recovered. Load the {CALL_REVIEW_SKILL} skill with use_skill and work by it. The learner reads your answer in this "
         "channel.")

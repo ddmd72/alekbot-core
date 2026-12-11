@@ -4,13 +4,15 @@ TutorCallService — a tutor call (`VoiceMode.TUTOR`) on the words of the Learni
 and the call runs exactly as before.
 
 Two moments:
-- `call_context(user_id)`, at call start: the bound project's slug and the block the call's session config carries
-  (`domain/tutor_call_block`): the learner's profile, the project's mode and today's must-say words, read from the
-  project's files and drawn by code. A failure is logged and answers None: a call is never refused for a missing block.
+- `call_context(user_id)`, at call start: the bound project's slug, the block the call's session config carries
+  (`domain/tutor_call_block`): the learner's profile, the project's mode and today's must-say words with their meanings,
+  read from the project's files and drawn by code, and those words themselves (the call's opening list). A failure is
+  logged and answers None: a call is never refused for a missing block.
 - `send_call(...)`, when the learner presses the call page's "to the project" button: the call's file (the whole call
-  verbatim with Lelik's notes, rendered by the caller; no model summary) is posted in the bound project's Slack channel,
-  kept in the project's workspace under `calls/`, and one `tutor_call_review` worker task is queued for the project's
-  own run "call review" (`TutorCallReviewTask`, which reads the kept file). The route answers in seconds: the run takes
+  verbatim with Lelik's notes, rendered by the caller; no model summary) gets the call's opening must_say_today as its
+  last part when the opening is known and names this project (`tutor_call_review_texts.with_must_say`), is posted in
+  the bound project's Slack channel, kept in the project's workspace under `calls/`, and one `tutor_call_review` worker
+  task is queued for the project's own run "call review" (`TutorCallReviewTask`, which reads the kept file). The route answers in seconds: the run takes
   minutes, and Cloud Run throttles the CPU once a response is sent, so it never runs in the route. The run records the
   results with `learner_record`; nothing here writes `words.md`.
 
@@ -20,21 +22,22 @@ one-public-class rule is waived on purpose, they are the service's own arguments
 Public interface:
     TutorCallService(bound_project, projects, template_of, workspace, users, *, delivery, now=...)
     call_context(user_id) -> Optional[TutorCallContext]
-    send_call(user_id, account_id, text, name, title) -> CallTextFileOutcome     never raises
+    send_call(user_id, account_id, text, name, title, opening=None) -> CallTextFileOutcome     never raises
 """
 from __future__ import annotations
 
 from dataclasses import dataclass
 from datetime import datetime, timezone
-from typing import TYPE_CHECKING, Awaitable, Callable, Optional
+from typing import TYPE_CHECKING, Awaitable, Callable, Optional, Tuple
 
 from ..domain.call_text_file import CallTextFileOutcome
 from ..domain.project import Project
 from ..domain.project_awaiting_answers import local_today
 from ..domain.project_fold_inputs import project_file_path
 from ..domain.project_template import ProjectTemplate, RegistryRole
-from ..domain.tutor_call_block import learner_profile, must_say_words, render_tutor_block
-from ..domain.tutor_call_review_texts import TUTOR_CALL_ORIGIN, call_file_path
+from ..domain.tutor_call_block import MustSayWord, learner_profile, must_say_words, render_tutor_block
+from ..domain.tutor_call_review_texts import TUTOR_CALL_ORIGIN, call_file_path, with_must_say
+from ..domain.tutor_lesson_opening import LessonOpening
 from ..domain.workspace import BackgroundWrite
 from ..ports.alert_sink import AlertSinkPort
 from ..ports.project_store_port import ProjectStorePort
@@ -56,6 +59,11 @@ def _utcnow() -> datetime:
 class TutorCallContext:
     slug: str
     block: str
+    words: Tuple[MustSayWord, ...] = ()
+
+    @property
+    def opening(self) -> LessonOpening:
+        return LessonOpening(self.slug, self.words)
 
 
 @dataclass(frozen=True)
@@ -122,16 +130,19 @@ class TutorCallService:
             fields = learner_profile(profile, await self._text(user_id, project.slug, profile.path))
             due = must_say_words(words, await self._text(user_id, project.slug, words.path), today)
             mode = project.modes[-1].mode if project.modes else ""
-            return TutorCallContext(project.slug, render_tutor_block(fields, mode, due))
+            return TutorCallContext(project.slug, render_tutor_block(fields, mode, due), due)
         except Exception:
             logger.error("[TutorCall] %s: the project block could not be built; call runs without it", user_id[:8],
                          exc_info=True)
             return None
 
-    async def send_call(self, user_id: str, account_id: str, text: str, name: str, title: str) -> CallTextFileOutcome:
+    async def send_call(self, user_id: str, account_id: str, text: str, name: str, title: str,
+                        opening: Optional[LessonOpening] = None) -> CallTextFileOutcome:
         """Post the call's file in the bound project's channel, keep it in the project's workspace and queue the call
         review task. `no_project` when the learner has no open bound project with a channel; `failed` when nothing
-        reached the channel. Once the file is posted the answer is saved: a later failure is logged and alerted."""
+        reached the channel. Once the file is posted the answer is saved: a later failure is logged and alerted.
+        `opening` (what the call began with) is written into the file only when it names this project: an opening of
+        another project, or none, leaves the file without a list, and the review then records no word results."""
         try:
             project = await self._open_project(user_id, await self._bound_project(user_id))
         except Exception:
@@ -141,6 +152,11 @@ class TutorCallService:
         if project is None or not project.bound_channel:
             logger.info("[TutorCall] %s: no open bound project with a channel; call not sent", user_id[:8])
             return CallTextFileOutcome(saved=False, reason="no_project")
+        if opening is not None and opening.slug == project.slug:
+            text = with_must_say(text, opening.words)
+        else:
+            logger.warning("[TutorCall] %s: the call's opening list is not known for project %s; sent without it",
+                           user_id[:8], project.slug)
         data = text.encode("utf-8")
         posted = await self._delivery.notifications.notify_file_bytes(
             user_id, account_id, data, name, title, channel_id_override=project.bound_channel, platform_override="slack")
