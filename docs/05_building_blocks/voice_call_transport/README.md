@@ -92,7 +92,8 @@ behave alike. An idle web track is fed silence, because the media network drops 
 end, and asks the main service to run each trip to Alek. A locked account is refused at redemption.
 
 **The control channel.** The call page opens a socket to the same relay process that runs its call. Over it travel the
-Ask and position buttons, live call text, and a signal that the page has started listening to Lelik. The web greeting waits
+Ask and position buttons, the one automatic position at the start of a plain call (offered only when the call asks for
+it), live call text, and a signal that the page has started listening to Lelik. The web greeting waits
 for that signal, with a limit, so it is not over before the browser can hear it.
 
 **The relay needs a warm start.** Its cold start is slower than the media network's patience, and the scheduler cannot
