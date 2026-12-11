@@ -121,7 +121,7 @@ class _Skills:
     def __init__(self, account: Account) -> None:
         self.account = account
 
-    async def list_skills(self, user_id):
+    async def list_skills(self, user_id, project_type=None):
         from src.domain.skill import Skill
         return [Skill(name=n, description=d, body="Look at the roof first.", version=1) for n, d in self.account.skills]
 

@@ -30,6 +30,11 @@ class ProjectRegistryGuard:
         self._store = store
         self._packages = packages
 
+    async def mode_of(self, user_id: str, slug: str) -> Optional[str]:
+        """The project's current mode (the last entry of its mode history), None when it has none or no such project."""
+        project = await self._store.get_project(user_id, slug)
+        return project.mode if project is not None else None
+
     async def ledger_for(self, user_id: str, path: str) -> Optional[LedgerFile]:
         """The registry `path` (a workspace path, no `workspace:` prefix) is, in the user's project; None otherwise."""
         parts = path.split("/")

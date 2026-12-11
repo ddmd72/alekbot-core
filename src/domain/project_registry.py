@@ -76,6 +76,7 @@ from .project_template import (
 )
 from .project_views import LEITNER_INTERVALS_DAYS, Record, leitner_step
 from .ui_messages import UIMessage
+from .word_schedule import clock_problem, new_word
 
 ALIAS_SEPARATOR = "; "
 REF_FIELD = "ref"
@@ -175,8 +176,34 @@ def read_registry(text: str, ledger: LedgerFile) -> List[RegistryRecord]:
     for line in text.split("\n"):
         found = pattern.fullmatch(line)
         if found is not None:
-            records.append(RegistryRecord(found.group(1), line, read_fields(found.group(2) or "", ledger.fields)))
+            records.append(RegistryRecord(found.group(1), line, _record_fields(found.group(2) or "", ledger)))
     return records
+
+
+def _record_fields(rest: str, ledger: LedgerFile) -> Optional[Mapping[str, str]]:
+    """A record line's fields, or None when it does not parse. A word whose code fields are no clock state
+    (`word_schedule.clock_problem`) does not parse either: the fold validates the clock and never recomputes it, so such
+    a line stays as written, out of the views, and the owner is told once (a kept unparsed line)."""
+    fields = read_fields(rest, ledger.fields)
+    if fields is not None and ledger.role is RegistryRole.WORDS and clock_problem(fields) is not None:
+        return None
+    return fields
+
+
+def set_code_fields(text: str, ledger: LedgerFile, record_id: str, values: Mapping[str, str]) -> str:
+    """`text` with the code-owned fields of the one readable record `record_id` set to `values` (the record tool's
+    clock step; no other writer may set them). Raises ValueError when the record is not one readable line or a name is
+    not a code field."""
+    unknown = [name for name in values if name not in ledger.code_fields]
+    if unknown:
+        raise ValueError(f"{ledger.path}: {unknown} are not code fields")
+    lines = text.split("\n")
+    positions = _positions(lines, ledger, record_id)
+    current = _values(lines, positions[0], ledger) if len(positions) == 1 else None
+    if current is None:
+        raise ValueError(f"{ledger.path}: {record_id} is not one readable record")
+    new = [values.get(spec.name, value) for spec, value in zip(ledger.fields, current)]
+    return "\n".join(_replace(lines, positions, join_fields(record_id, new)))
 
 
 def apply_registries(template: ProjectTemplate, inputs: Mapping[str, RegistryInput], edits: Sequence[RecordEdit],
@@ -597,7 +624,7 @@ def _apply_one(ledger: LedgerFile, current: List[str], seen_text: Optional[str],
     flagged = _flagged(lines, ledger, fold_date)
     for edit in edits:
         lines = _apply_edit(lines, ledger, edit, fold_date, seen, flagged, violations)
-    if ledger.code_fields:
+    if ledger.role is RegistryRole.REVIEW:   # a word's clock is the record tool's, written between folds: kept
         lines = _own_code_fields(lines, ledger, seen, fold_date, warnings)
     if edited:
         violations.extend(_uncorrected(lines, ledger, edited, seen.lines, warnings))
@@ -662,8 +689,14 @@ def _flagged(lines: Sequence[str], ledger: LedgerFile, fold_date: date) -> Set[s
     return flagged
 
 
-def _initial(spec: FieldSpec, fold_date: date) -> str:
-    """The value code gives a code-owned field of a new review item: box 1, due on the fold day, 0 lapses."""
+def _initial(spec: FieldSpec, fold_date: date, ledger: Optional[LedgerFile] = None) -> str:
+    """The value code gives a code-owned field of a new record: a review item in box 1, due on the fold day, 0 lapses;
+    a word as `word_schedule.new_word` starts it; a journal row dated the day it is written."""
+    role = ledger.role if ledger is not None else None
+    if role is RegistryRole.WORDS:
+        return new_word(fold_date).fields()[spec.name]
+    if role is RegistryRole.JOURNAL:
+        return fold_date.isoformat()
     return {"box": "1", "due": fold_date.isoformat()}.get(spec.name, "0")
 
 
@@ -764,7 +797,7 @@ def _apply_edit(lines: List[str], ledger: LedgerFile, edit: RecordEdit, fold_dat
             return lines
         if not _check_written(edit, ledger, flagged, violations, by_agent):
             return lines
-        values = [_initial(s, fold_date) if s.name in ledger.code_fields else edit.fields.get(s.name, _default(s))
+        values = [_initial(s, fold_date, ledger) if s.name in ledger.code_fields else edit.fields.get(s.name, _default(s))
                   for s in ledger.fields]
         if _complete(values, edit, ledger, violations):
             lines.insert(_insert_at(lines, ledger), join_fields(edit.record_id, values))

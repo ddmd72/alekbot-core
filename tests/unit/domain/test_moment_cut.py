@@ -216,3 +216,47 @@ def test_the_ranker_reads_the_rank_line_when_a_card_has_one_and_the_when_line_ot
     felt, step = cut(playbook, "moments", (SHED,), "web-search")
     assert chain_item(felt, "web-search").fits_when == "the roofing felt for the shed was delivered"
     assert chain_item(step, "web-search").fits_when == "a step was reported"
+
+
+# --- a type that gets only its own cards (Learning) ------------------------------------------------------------------
+
+WORDS_STAGE = Contour(path=("Vokabeln",), type=ContourType.LEARNING, mode="learning-words")
+
+
+@pytest.mark.parametrize("file_name, reaches_learning", [
+    ("step-reported.md", False),                                  # a general card: never on a Learning contour
+    ("step-reported_by_owner-message.md", False),
+    ("step-reported_not-for_goal.md", False),                     # a `not` list is no own card
+    ("step-reported_for_goal-dispatcher.md", False),
+    ("step-reported_for_learning.md", True),
+    ("step-reported_for_learning-words.md", True),
+    ("step-reported_for_learning-grammar.md", False),             # another stage of the type
+    ("step-reported_for_goal-dispatcher-or-learning-words.md", True),
+])
+def test_a_learning_contour_gets_only_cards_whose_only_list_names_its_mode(file_name, reaches_learning):
+    chains = cut(_playbook(file_name), "moments", (WORDS_STAGE, SHED), "owner-message")
+    assert (WORDS_STAGE in {c.contour for c in chains}) is reaches_learning
+
+
+def test_the_general_cards_still_reach_goal_and_area_beside_a_learning_contour():
+    chains = cut(_playbook("step-reported.md", "step-reported_not-for_goal.md"), "moments",
+                 (WORDS_STAGE, HOUSEHOLD, SHED), "owner-message")
+    assert [(c.contour.path[-1], c.moment.tag) for c in chains] == [
+        ("Household", "step-reported"), ("Household", "step-reported_not-for_goal"), ("Garden shed", "step-reported")]
+
+
+def test_a_learning_contour_without_a_mode_takes_only_a_card_for_the_whole_type():
+    bare = Contour(path=("Vokabeln",), type=ContourType.LEARNING)
+    assert mode_allows(_playbook("step-reported_for_learning.md").tables["moments"][0].name.mode, bare)
+    assert not mode_allows(_playbook("step-reported_for_learning-words.md").tables["moments"][0].name.mode, bare)
+    assert not mode_allows(_playbook("step-reported.md").tables["moments"][0].name.mode, bare)
+
+
+def test_no_shipped_general_card_reaches_a_learning_contour():
+    from src.adapters.filesystem_moment_playbook_loader import MOMENT_PLAYBOOK_PACKAGE_ROOT, load_moment_files
+    files, _ = load_moment_files(MOMENT_PLAYBOOK_PACKAGE_ROOT)
+    chains = cut(load_moment_playbook(files), "moments", (WORDS_STAGE,), "owner-message")
+    assert all("learning-words" in c.moment.name.mode.values for c in chains), chains
+    # The leech card's name parses (the texts lane writes the card): an `only` list of every Learning mode.
+    leech = _playbook("word-leech_by_code-signal_for_learning.md").tables["moments"][0]
+    assert leech.name.input.values == {"code-signal"} and mode_allows(leech.name.mode, WORDS_STAGE)

@@ -23,7 +23,7 @@ from typing import Any, Callable, Dict, List, Mapping, Sequence, Tuple
 
 import yaml
 
-from ..domain.project_composition import ModuleSpec, ParamValue, parse_module_spec, parse_type_pack
+from ..domain.project_composition import ModuleSpec, ParamValue, module_refused, parse_module_spec, parse_type_pack
 from ..domain.project_fold import check_state
 from ..domain.project_packages import ModulePackage, ProjectPackages, TypePackage
 from ..domain.project_template import STATE_FILE, TemplateError
@@ -98,10 +98,12 @@ def load_project_packages(root: Path) -> ProjectPackages:
 def _validate_type(packages: ProjectPackages, project_type: Any, template_file: Path,
                    module_files: Mapping[str, Path]) -> None:
     """The type composes bare, with each module alone, with every module at once and with the modules a new project
-    of it starts with, and its skeleton `state.md` passes the structural check under its bare template."""
+    of it starts with, and its skeleton `state.md` passes the structural check under its bare template. A module the
+    type refuses (`project_composition.REFUSED_MODULES`) is left out: its composition is refused on purpose."""
     package = packages.types[project_type]
     kinds = {**package.pack.catalogues, **package.pack.retired_catalogues}
-    samples = {name: _samples(module.spec, kinds) for name, module in packages.modules.items()}
+    samples = {name: _samples(module.spec, kinds) for name, module in packages.modules.items()
+               if not module_refused(project_type, name)}
     combos: List[List[Tuple[str, Mapping[str, ParamValue]]]] = [[]]
     if package.pack.start_modules:
         combos.append(list(package.pack.start_modules))

@@ -134,6 +134,7 @@ class ServiceContainer:
     # `propose_project_text`; the application graph sets it, None elsewhere.
     project_texts: Any = None
     project_awaiting_answers: Any = None   # the project's awaiting-answers list service (Smart's `awaiting_answers` tool); set by the graph
+    tutor_binding: Any = None   # the voice tutor's binding (`TutorBindingService`: learner_record's bind_tutor); set by the graph
     # The projects specialist's service (alek-ops design project_conversational_management.md): Smart's offer of
     # `manage_project` and the specialist; the application graph sets it, None elsewhere.
     project_management: Any = None
@@ -535,6 +536,7 @@ class ServiceContainer:
         # Built after FileConversionService: copy sources (uploads, delivered documents) go through it (§12).
         self.workspace_service = WorkspaceService(  # a project's registry is checked when written, its records built
             store=self.workspace_store, file_conversion=self.file_conversion_service, registry_ledger=registry_guard.ledger_for if registry_guard else None, registry_template=registry_guard.catalogues if registry_guard else None,
+            project_mode=registry_guard.mode_of if registry_guard else None,
         ) if self.workspace_store else None
 
     # ------------------------------------------------------------------
@@ -576,6 +578,7 @@ class ServiceContainer:
             project_management=self.project_management, project_structure=self.project_structure,
             playbook_pilot=self.playbook_pilot,
             project_awaiting_answers=self.project_awaiting_answers,
+            tutor_binding=self.tutor_binding,
         )
 
     def create_fact_management_adapter(

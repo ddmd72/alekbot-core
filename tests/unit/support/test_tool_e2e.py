@@ -141,6 +141,7 @@ PASSTHROUGH = [
     ("project_management", "_project_management"),
     ("playbook_pilot", "_playbook_pilot"),
     ("project_awaiting_answers", "_project_awaiting_answers"),
+    ("tutor_binding", "_tutor_binding"),
 ]
 
 

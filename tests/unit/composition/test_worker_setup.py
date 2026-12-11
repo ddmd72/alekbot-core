@@ -40,7 +40,7 @@ _TASK_TYPES = {"execute_reminder", "video_generation_polling", "deep_research_fa
                "start_daily_email_review", "daily_email_review", "billing_daily_summary", "geo_mark_turn",
                "external_task_timer", "external_task_deliver", "external_task_wake",
                "memory_inbox_triage", "memory_inbox_final", "memory_inbox_sweep", "project_fold",
-               "project_draft_event", "project_keepalive"}
+               "project_draft_event", "project_keepalive", "learning_clock"}
 
 
 class _Factory:

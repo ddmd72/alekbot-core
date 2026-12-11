@@ -1,0 +1,149 @@
+"""Model texts of a Learning project's record tool, `learner_record` (alek-ops `designs/learning_type_build_plan.md` §2.4,
+owner decision R7: the type's own tool, never the Learning module's `learning`). Each explains first, then gives the
+rule; none carries an example. They refer to the learner as "the learner" or "they", never by a gendered pronoun.
+
+What a line looks like, its id, its dates and a word's schedule are code's (`learner_record_write`, `word_schedule`) and
+never in these texts: the model says what it observed, code writes the line and computes the schedule.
+
+Public interface:
+    LEARNER_RECORD_TOOL, LEARNER_RECORD_DESCRIPTION, LEARNER_PARAMS, field_description(name, kinds, form)
+    OP_ADD, OP_UPDATE, OP_PARK, OP_DROP, OP_RESET, OP_DUE_TODAY, OP_BIND_TUTOR, LEARNER_OPS, WORD_MEASURE_OPS
+    due_today_text(...), measure_taken(...), tutor_bound(...), the REASON_* texts and the reason builders
+"""
+from typing import Dict, Final, Optional, Sequence, Tuple
+
+LEARNER_RECORD_TOOL: Final[str] = "learner_record"
+OP_ADD: Final[str] = "add"
+OP_UPDATE: Final[str] = "update"
+OP_PARK: Final[str] = "park"
+OP_DROP: Final[str] = "drop"
+OP_RESET: Final[str] = "reset"
+OP_DUE_TODAY: Final[str] = "due_today"
+OP_BIND_TUTOR: Final[str] = "bind_tutor"
+WORD_MEASURE_OPS: Final[Tuple[str, ...]] = (OP_PARK, OP_DROP, OP_RESET)   # a measure on a problem word: code's schedule
+LEARNER_OPS: Final[Tuple[str, ...]] = (OP_ADD, OP_UPDATE, *WORD_MEASURE_OPS, OP_DUE_TODAY, OP_BIND_TUTOR)
+MAX_MEASURE_CHARS: Final[int] = 240
+
+LEARNER_RECORD_DESCRIPTION: Final[str] = (
+    "This project's records are what the learner's schedule and every later session stand on, and only you are there "
+    "when the learner answers, so you write them here, at the moment you observe something. words.md holds each word "
+    "or phrase being learned, with its schedule; journal.md holds one dated row per contact, measure or note; "
+    "profile.md holds the learner's own numbers the clock reads. Code keeps the schedule: when you record a word's "
+    "result, code computes when the word comes back, whether it needs a check the next day and which way it is asked, "
+    "and it builds every line, its id and its dates. You give only what you observed and what you decided. A result is "
+    "the learner's first answer to a word in a contact, recorded in the turn it came; code keeps one result per word a "
+    "day and refuses a later one. due_today returns the words due now, computed at the moment you ask, each with the "
+    "way it is asked. park, drop and reset move the schedule of a word that keeps failing; each carries the measure "
+    "you took and the signal that called for it, which code keeps on the word's line so the next signal shows what was "
+    "tried. bind_tutor connects the voice tutor's calls to this project, on the learner's own request; a learner has "
+    "one such binding, so binding here releases any other project, and the result names it. Records are never "
+    "deleted, and a journal row is never changed: a correction is a new row."
+)
+
+LEARNER_PARAMS: Final[Dict[str, str]] = {
+    "kind": "Which file the record belongs to: word, journal or profile. due_today and bind_tutor take none.",
+    "op": (
+        "add for a word or a journal row the file does not hold yet, and for the profile; update for a word named by "
+        "id (its meaning, its use, a measure, or with result the learner's first answer of the day), and for the "
+        "profile. park, drop and reset act on a word that keeps failing, named by id, each with measure: park takes it "
+        "out of the rounds until the day given as until, drop takes it out for good, reset puts it back on the first "
+        "step, due tomorrow. due_today lists the words due now; bind_tutor connects the voice tutor's calls to this "
+        "project."
+    ),
+    "until": "park only: the day the word comes back into the rounds, written YYYY-MM-DD, a day after today.",
+    "id": "update, park, drop or reset of a word: the word's id, as words.md or an earlier result of this tool gives it.",
+    "result": (
+        "word, with update: the learner's first answer to the word in this contact: pass when they recalled it on "
+        "their own at the first try, fail otherwise. Code records it for today and computes the word's schedule from it."
+    ),
+}
+
+# Meanings of the template's own fields; a field without one is described by its form.
+FIELD_MEANINGS: Final[Dict[str, str]] = {
+    "word": ("the word or phrase being learned, written as it is spelled in the language being learned. Required by "
+             "add."),
+    "meaning": "what it means, in the learner's own language.",
+    "measure": ("what you did about the word and the signal that called for it, in one line; code dates the entry "
+                "and keeps it after the earlier ones, so the next signal shows what was tried."),
+    "use": ("say when the learner needs to produce the word themselves, recognise when they only need to understand "
+            "it; code asks a word to say both ways once it is known."),
+    "about": "what the row records: a round, a call, a live contact, a measure taken, or a note.",
+    "entry": ("what happened, in a line or two that a session weeks later can read without this conversation. "
+              "Required by add."),
+    "language": "the language being learned.",
+    "minutes_per_day": "the minutes a day the learner gives to words, as they said them.",
+    "window_start": ("the time of day the learner's daily round of words may start, in the learner's own time zone; "
+                     "the clock starts the round then."),
+}
+
+
+def field_description(name: str, kinds: Sequence[str], form: str) -> str:
+    """A record field: which kinds use it, what it holds (its meaning, else the value's form)."""
+    meaning = FIELD_MEANINGS.get(name)
+    return f"{', '.join(kinds)}: {meaning}" if meaning else f"{', '.join(kinds)}: the record's {name.replace('_', ' ')}, {form}."
+
+
+# --- results -----------------------------------------------------------------------------------------------------------
+
+def due_today_text(today: str, lines: Sequence[str], later: int) -> str:
+    """The round as code computed it now: the due words' lines, most overdue first, and how many wait for tomorrow."""
+    if not lines:
+        return f"Tool note: no word is due on {today}."
+    rest = f" {later} more are due and wait for tomorrow's round." if later else ""
+    return (f"Tool note: {len(lines)} words are due on {today}, the most overdue first.{rest}\n"
+            + "\n".join(lines))
+
+
+def measure_taken(op: str, record_id: str, until: Optional[str], line: str) -> str:
+    """A measure on a word done: what code did to its schedule, and the line as code wrote it."""
+    done = {OP_PARK: f"parked {record_id} until {until}", OP_DROP: f"dropped {record_id} from the rounds",
+            OP_RESET: f"put {record_id} back on the first step, due tomorrow"}[op]
+    return f"Tool note: {done}, now: {line}"
+
+
+def tutor_bound(slug: str, previous: Optional[str]) -> str:
+    """The binding done, naming the project that lost it when there was one."""
+    if previous is None:
+        return f"Tool note: the voice tutor's calls are now bound to this project ({slug})."
+    if previous == slug:
+        return f"Tool note: the voice tutor's calls were already bound to this project ({slug}); nothing changed."
+    return (f"Tool note: the voice tutor's calls are now bound to this project ({slug}); the project {previous} lost "
+            "them, so its learner calls no longer reach it.")
+
+
+REASON_OP: Final[str] = "op is add, update, park, drop, reset, due_today or bind_tutor"
+REASON_MEASURE_MISSING: Final[str] = ("park, drop and reset carry measure, what you did and the signal that called for it, "
+                                      "so the next signal shows what was tried")
+REASON_UNTIL_MISSING: Final[str] = "park carries until, the day the word comes back into the rounds"
+REASON_UNTIL_NOT_PARK: Final[str] = "until belongs to park alone; leave it out of every other op"
+REASON_MEASURE_ON_NOT_WORD: Final[str] = "park, drop and reset act on a word of words.md"
+REASON_NO_MEASURE_FIELDS: Final[str] = ("this project's words.md has no fields for measures, so code cannot move a word's "
+                                        "schedule here")
+REASON_MEASURE_TOO_LONG: Final[str] = f"measure is one line of at most {MAX_MEASURE_CHARS} characters"
+REASON_UNTIL_INVALID: Final[str] = "until is a day after today, written YYYY-MM-DD"
+REASON_WORD_MISSING: Final[str] = "add needs the word"
+REASON_ENTRY_MISSING: Final[str] = "add needs the entry"
+REASON_JOURNAL_APPEND_ONLY: Final[str] = "a journal row is never changed; write a new row that corrects it"
+REASON_RESULT_ON_ADD: Final[str] = "a result is recorded with update, on the word once it is added"
+REASON_RESULT_ON_MEASURE: Final[str] = "a result is recorded with update; park, drop and reset take none"
+REASON_RESULT_NOT_WORD: Final[str] = "result belongs to a word"
+REASON_NO_WORDS: Final[str] = "this project keeps no words file"
+REASON_TUTOR_OWNER_ONLY: Final[str] = "only the learner binds the voice tutor, in a turn of their own"
+REASON_TUTOR_UNAVAILABLE: Final[str] = "the binding could not be written right now; try once more"
+
+
+def reason_answered_today(record_id: str, word: str, result: str) -> str:
+    return (f"{record_id} ({word}) already has today's result, {result}; code counts the first answer of a contact, one "
+            "a word a day")
+
+
+def reason_word_dropped(record_id: str, word: str) -> str:
+    return f"{record_id} ({word}) was dropped from the rounds, so code takes no result or measure for it"
+
+
+def reason_duplicate_word(record_id: str, line: str) -> str:
+    return f"this word is already {record_id} in words.md, which reads: {line}. Update {record_id} instead"
+
+
+def reason_unreadable_clock(record_id: str) -> str:
+    return f"{record_id}'s schedule in words.md does not read as one, so code cannot compute its next step; the fold reports it"

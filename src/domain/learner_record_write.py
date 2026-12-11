@@ -1,0 +1,316 @@
+"""A Learning project's record tool, `learner_record`, builds its registry lines in code (alek-ops
+`designs/learning_type_build_plan.md` §2.4; the pattern of `project_catalogue_write`). Pure: stdlib and domain; the
+workspace service reads and writes the files.
+
+The model says what it observed; code writes the line:
+- `word`: add gives the word, its meaning and its use, and code starts its clock (`word_schedule.new_word`: added and
+  due today, not yet passed); update changes those fields by id, and with `result` records the learner's first answer
+  of the day, from which code computes the word's next state at once (`word_schedule.apply_result`). A second result of
+  the same word on the same day is refused with a `Tool note:`: "one first answer per contact" is held by code, not by
+  the prompt. An add of a word the file already holds (case and spaces ignored) writes nothing and returns that record;
+- `journal`: add only (the journal is append-only), dated today by code;
+- `profile`: one record; add and update both write it (code creates it when the file holds none).
+- the measures on a problem word (`park`, `drop`, `reset`; method P5): each names the word by id and the `measure` taken
+  with the signal that called for it, and code does the schedule part (`word_schedule.park` / `drop` / `reset`): the
+  model gives only the day a park ends (`until`), never a step or a due. Every `measure` the model gives, on these or on
+  a plain add or update, is kept by code as a dated entry after the earlier ones, so the next signal shows what was tried.
+The model never gives a code field: the tool takes no such parameter. `due_today` reads the words and lists the round
+code composes now (`word_schedule.due_today`); it writes nothing.
+
+Every write runs the fold's own edit code (`project_registry.apply_record_edit`, `set_code_fields`) and ends with the
+write-time check (`check_written_lines`), so a line the tool writes is one the fold reads.
+
+Public interface:
+    LEARNER_ROLES, learner_kind(ledger) -> str, learner_registries(registries) -> tuple
+    learner_model_fields(ledger) -> tuple[FieldSpec, ...]
+    write_learner_record(template, ledger, text, log_text, args, *, today) -> RecordOutcome
+    due_today_result(ledger, text, today, *, independent=False) -> str
+"""
+from datetime import date
+from typing import Any, Dict, Mapping, Optional, Sequence, Tuple
+
+from . import learner_record_texts as texts
+from . import project_catalogue_texts as record_texts
+from .project_catalogue_write import ID_PARAM, KIND_PARAM, OP_PARAM, RecordOutcome, clean_value, field_form
+from .project_fold_inputs import next_free_id
+from .project_registry import (
+    RecordEdit,
+    RecordOp,
+    apply_record_edit,
+    check_written_lines,
+    read_registry,
+    set_code_fields,
+)
+from .project_template import FieldKind, FieldSpec, LedgerFile, ProjectTemplate, RegistryRole, canonical_id
+from .word_schedule import (
+    DROPPED,
+    PARKED_UNTIL,
+    DueWord,
+    WordClock,
+    WordResult,
+    apply_result,
+    clock_from_fields,
+    direction_for,
+    drop,
+    due_today,
+    park,
+    reset,
+)
+
+LEARNER_ROLES: Mapping[RegistryRole, str] = {
+    RegistryRole.WORDS: "word", RegistryRole.JOURNAL: "journal", RegistryRole.PROFILE: "profile",
+}
+RESULT_PARAM = "result"
+UNTIL_PARAM = "until"
+WORD_FIELD, ENTRY_FIELD, MEASURE_FIELD, USE_FIELD = "word", "entry", "measure", "use"
+_RESERVED = frozenset({KIND_PARAM, OP_PARAM, ID_PARAM})
+
+
+class _Refused(Exception):
+    """A request the tool answers with nothing written; carries the reason."""
+
+
+def learner_kind(ledger: LedgerFile) -> str:
+    """The kind the tool names a registry by: word, journal or profile."""
+    role = ledger.role
+    return LEARNER_ROLES[role] if role is not None and role in LEARNER_ROLES else ledger.path.removesuffix(".md")
+
+
+def learner_registries(registries: Sequence[LedgerFile]) -> Tuple[LedgerFile, ...]:
+    """The registries the tool writes, in the template's order."""
+    return tuple(r for r in registries if r.role in LEARNER_ROLES)
+
+
+def learner_model_fields(ledger: LedgerFile) -> Tuple[FieldSpec, ...]:
+    """The fields the model gives, in the line's order: every field but code's and a tool parameter's name."""
+    return tuple(s for s in ledger.fields if s.name not in ledger.code_fields and s.name not in _RESERVED)
+
+
+def _given(value: Any) -> bool:
+    return value is not None and value is not False and str(value).strip() != ""
+
+
+def _fields(ledger: LedgerFile, args: Mapping[str, Any]) -> Dict[str, str]:
+    """The model's field values given (an empty one is not given); a parameter the record has no field for, or a value
+    invalid for its field, is refused."""
+    own = {spec.name: spec for spec in learner_model_fields(ledger)}
+    takes = set(own) | ({RESULT_PARAM, UNTIL_PARAM} if ledger.role is RegistryRole.WORDS else set())
+    for name, value in args.items():
+        if name not in _RESERVED and name not in takes and _given(value):
+            if name == RESULT_PARAM:
+                raise _Refused(texts.REASON_RESULT_NOT_WORD)
+            raise _Refused(record_texts.reason_not_a_field(name, learner_kind(ledger), sorted(takes)))
+    fields: Dict[str, str] = {}
+    for name, spec in own.items():
+        if not _given(args.get(name)):
+            continue
+        value = clean_value(args[name])
+        if spec.kind is FieldKind.CHOICE:
+            value = value.lower()
+        if value and not spec.accepts(value):
+            raise _Refused(record_texts.reason_invalid(name, field_form(spec)))
+        if value:
+            fields[name] = value
+    return fields
+
+
+def _result(args: Mapping[str, Any]) -> Optional[WordResult]:
+    if not _given(args.get(RESULT_PARAM)):
+        return None
+    try:
+        return WordResult(clean_value(args[RESULT_PARAM]).lower())
+    except ValueError:
+        raise _Refused(record_texts.reason_invalid(RESULT_PARAM, "one of pass, fail")) from None
+
+
+def _key(text: str) -> str:
+    return " ".join(text.split()).casefold()
+
+
+def write_learner_record(template: ProjectTemplate, ledger: LedgerFile, text: str, log_text: str,
+                         args: Mapping[str, Any], *, today: date) -> RecordOutcome:
+    """One add or update of a record of `ledger` (a registry of `template`; `text` its current text, `log_text` the
+    project's `log.md`, for the quarantined ids) from the tool's arguments. Never raises for the model's input: a
+    refusal is an outcome with nothing written."""
+    try:
+        op = clean_value(args.get(OP_PARAM) or "").lower()
+        if op not in (texts.OP_ADD, texts.OP_UPDATE, *texts.WORD_MEASURE_OPS):
+            raise _Refused(texts.REASON_OP)
+        fields = _fields(ledger, args)
+        result = _result(args)
+        records = read_registry(text, ledger)
+        until = _until(args, today)
+        if op in texts.WORD_MEASURE_OPS:
+            return _measure_outcome(ledger, text, records, args, op, fields, result, until, today)
+        if until is not None:
+            raise _Refused(texts.REASON_UNTIL_NOT_PARK)
+        if ledger.role is RegistryRole.PROFILE:
+            existing = next((r for r in records), None)
+            op = texts.OP_UPDATE if existing is not None else texts.OP_ADD
+            record_id = existing.record_id if existing is not None else next_free_id(template, ledger, text, log_text)
+        elif op == texts.OP_ADD:
+            record_id = next_free_id(template, ledger, text, log_text)
+            _check_add(ledger, fields, result, records)
+        else:
+            if ledger.role is RegistryRole.JOURNAL:
+                raise _Refused(texts.REASON_JOURNAL_APPEND_ONLY)
+            record_id = _record_id(args, ledger, records)
+        fields = _with_measure(fields, _held_measure(records, record_id), today, "")
+        new_text = _apply(ledger, text, op, record_id, fields, today)
+        if result is not None:
+            new_text = _record_result(ledger, new_text, record_id, result, today)
+        elif op == texts.OP_UPDATE and not fields:
+            raise _Refused(record_texts.REASON_NOTHING_GIVEN)
+    except _Refused as refusal:
+        return RecordOutcome(text=text, message=record_texts.refused(str(refusal)))
+    problems = check_written_lines(text, new_text, ledger)
+    if problems:
+        return RecordOutcome(text=text, message=record_texts.refused(record_texts.reason_not_read_back(problems)))
+    line = next((r.line.strip() for r in read_registry(new_text, ledger) if r.record_id == record_id), "")
+    return RecordOutcome(text=new_text, message=record_texts.written(op, record_id, ledger.path, line), written=True,
+                         record_id=record_id, line=line)
+
+
+def _until(args: Mapping[str, Any], today: date) -> Optional[date]:
+    """The day a park ends, given with `park` only: a day after today."""
+    if not _given(args.get(UNTIL_PARAM)):
+        return None
+    try:
+        until = date.fromisoformat(clean_value(args[UNTIL_PARAM]))
+    except ValueError:
+        raise _Refused(texts.REASON_UNTIL_INVALID) from None
+    if until <= today:
+        raise _Refused(texts.REASON_UNTIL_INVALID)
+    return until
+
+
+def _held_measure(records: Sequence[Any], record_id: str) -> str:
+    record = next((r for r in records if r.record_id == record_id), None)
+    return (record.fields or {}).get(MEASURE_FIELD, "") if record is not None and record.fields is not None else ""
+
+
+def _with_measure(fields: Mapping[str, str], held: str, today: date, label: str) -> Dict[str, str]:
+    """`fields` with the model's `measure` kept as a dated entry after the entries already on the line (code dates and
+    joins them: the model gives the measure and its signal, never the history)."""
+    out = dict(fields)
+    given = out.get(MEASURE_FIELD)
+    if not given:
+        return out
+    if len(given) > texts.MAX_MEASURE_CHARS:
+        raise _Refused(texts.REASON_MEASURE_TOO_LONG)
+    entry = f"{today.isoformat()} {label + ': ' if label else ''}{given}"
+    out[MEASURE_FIELD] = f"{held}; {entry}" if held else entry
+    return out
+
+
+def _measure_outcome(ledger: LedgerFile, text: str, records: Sequence[Any], args: Mapping[str, Any], op: str,
+                     fields: Mapping[str, str], result: Optional[WordResult], until: Optional[date],
+                     today: date) -> RecordOutcome:
+    """`park`, `drop` or `reset` on one word: the measure recorded with it, the schedule moved by code."""
+    if ledger.role is not RegistryRole.WORDS:
+        raise _Refused(texts.REASON_MEASURE_ON_NOT_WORD)
+    if ledger.field(PARKED_UNTIL) is None or ledger.field(DROPPED) is None or ledger.field(MEASURE_FIELD) is None:
+        raise _Refused(texts.REASON_NO_MEASURE_FIELDS)
+    if result is not None:
+        raise _Refused(texts.REASON_RESULT_ON_MEASURE)
+    if not fields.get(MEASURE_FIELD):
+        raise _Refused(texts.REASON_MEASURE_MISSING)
+    if op == texts.OP_PARK and until is None:
+        raise _Refused(texts.REASON_UNTIL_MISSING)
+    if op != texts.OP_PARK and until is not None:
+        raise _Refused(texts.REASON_UNTIL_NOT_PARK)
+    record_id = _record_id(args, ledger, records)
+    record = next(r for r in records if r.record_id == record_id)
+    clock = clock_from_fields(record.fields or {})
+    word = (record.fields or {}).get(WORD_FIELD, "")
+    if clock is None:
+        raise _Refused(texts.reason_unreadable_clock(record_id))
+    if clock.dropped is not None:
+        raise _Refused(texts.reason_word_dropped(record_id, word))
+    moved = _moved(clock, op, until, today)
+    new_text = _apply(ledger, text, texts.OP_UPDATE, record_id,
+                      _with_measure(fields, _held_measure(records, record_id), today, op), today)
+    new_text = set_code_fields(new_text, ledger, record_id, moved.fields())
+    problems = check_written_lines(text, new_text, ledger)
+    if problems:
+        raise _Refused(record_texts.reason_not_read_back(problems))
+    line = next((r.line.strip() for r in read_registry(new_text, ledger) if r.record_id == record_id), "")
+    return RecordOutcome(text=new_text, message=texts.measure_taken(op, record_id, until.isoformat() if until else None,
+                                                                     line),
+                         written=True, record_id=record_id, line=line)
+
+
+def _moved(clock: WordClock, op: str, until: Optional[date], today: date) -> WordClock:
+    if op == texts.OP_PARK and until is not None:
+        return park(clock, until, today)
+    return drop(clock, today) if op == texts.OP_DROP else reset(clock, today)
+
+
+def _check_add(ledger: LedgerFile, fields: Mapping[str, str], result: Optional[WordResult],
+               records: Sequence[Any]) -> None:
+    if result is not None:
+        raise _Refused(texts.REASON_RESULT_ON_ADD)
+    if ledger.role is RegistryRole.WORDS:
+        if not fields.get(WORD_FIELD):
+            raise _Refused(texts.REASON_WORD_MISSING)
+        for record in records:
+            if record.fields is not None and _key(record.fields.get(WORD_FIELD, "")) == _key(fields[WORD_FIELD]):
+                raise _Refused(texts.reason_duplicate_word(record.record_id, record.line.strip()))
+    if ledger.role is RegistryRole.JOURNAL and not fields.get(ENTRY_FIELD):
+        raise _Refused(texts.REASON_ENTRY_MISSING)
+
+
+def _record_id(args: Mapping[str, Any], ledger: LedgerFile, records: Sequence[Any]) -> str:
+    raw = clean_value(args.get(ID_PARAM) or "").upper()
+    if not raw:
+        raise _Refused(record_texts.REASON_ID_MISSING)
+    record_id = canonical_id(raw)
+    record = next((r for r in records if r.record_id == record_id), None)
+    if record is None:
+        raise _Refused(record_texts.reason_unknown_id(record_id, ledger.path))
+    if record.fields is None:
+        if ledger.role is RegistryRole.WORDS:
+            raise _Refused(texts.reason_unreadable_clock(record_id))
+        raise _Refused(record_texts.reason_unreadable(record_id, ledger.path))
+    return record_id
+
+
+def _apply(ledger: LedgerFile, text: str, op: str, record_id: str, fields: Mapping[str, str], today: date) -> str:
+    """The model's fields written by the fold's own edit code (an add starts the code fields as code does)."""
+    if op == texts.OP_UPDATE and not fields:
+        return text
+    edit = RecordEdit(RecordOp.ADD if op == texts.OP_ADD else RecordOp.UPDATE, record_id, dict(fields))
+    new_text, violations = apply_record_edit(text, ledger, edit, today)
+    if violations:
+        raise _Refused(record_texts.reason_not_read_back([v.detail for v in violations]))
+    return new_text
+
+
+def _record_result(ledger: LedgerFile, text: str, record_id: str, result: WordResult, today: date) -> str:
+    """The word's clock after today's first answer, written into its code fields."""
+    record = next((r for r in read_registry(text, ledger) if r.record_id == record_id), None)
+    clock = clock_from_fields(record.fields) if record is not None and record.fields is not None else None
+    if record is None or clock is None:
+        raise _Refused(texts.reason_unreadable_clock(record_id))
+    if clock.dropped is not None:
+        raise _Refused(texts.reason_word_dropped(record_id, (record.fields or {}).get(WORD_FIELD, "")))
+    if clock.answered_on(today):
+        held = clock.history[-1].result.value
+        raise _Refused(texts.reason_answered_today(record_id, (record.fields or {}).get(WORD_FIELD, ""), held))
+    if clock.history and clock.history[-1].day > today:
+        raise _Refused(texts.reason_answered_today(record_id, (record.fields or {}).get(WORD_FIELD, ""),
+                                                   clock.history[-1].result.value))
+    return set_code_fields(text, ledger, record_id, apply_result(clock, result, today).fields())
+
+
+def due_today_result(ledger: LedgerFile, text: str, today: date, *, independent: bool = False) -> str:
+    """The tool's answer to `due_today`: the round code composes now from `text` (words.md), one line per word with the
+    direction it is asked in (`word_schedule.direction_for`; `independent`: the learner is at the independent stage)."""
+    words = [DueWord(r.record_id, r.fields.get(WORD_FIELD, ""), clock,
+                     direction_for(clock, r.fields.get(USE_FIELD, ""), independent))
+             for r in read_registry(text, ledger)
+             if r.fields is not None and (clock := clock_from_fields(r.fields)) is not None]
+    now, later = due_today(words, today)
+    lines = [f"{w.record_id} · {w.word} · {w.direction.value}" + (" · recheck" if w.clock.recheck is not None else "")
+             + (f" · due since {w.clock.due.isoformat()}" if w.clock.due < today else "") for w in now]
+    return texts.due_today_text(today.isoformat(), lines, len(later))

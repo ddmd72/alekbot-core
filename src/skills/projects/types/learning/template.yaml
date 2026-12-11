@@ -1,0 +1,30 @@
+# The Learning type (alek-ops designs/learning_type_build_plan.md §2, PoC): an adult building a language, the bot a tutor.
+# Code keeps the schedule and the thresholds; the bot runs the procedures and records what it observes with the type's
+# own record tool (learner_record). The pack sits inside the shared core (Passport, Brief, Focus, the pack, Decisions in
+# force, Open questions, Next step, Handoff); code composes it (src/domain/project_composition.py) and refuses a
+# composition that does not parse, or that attaches the learning module (owner decision R7).
+type: learning
+max_chars: 12000                 # the state.md size cap
+has_due: false                   # the words due are the clock's, computed when asked (learner_record due_today)
+status_values: [active, paused, stopped]
+close_statuses: [stopped]        # what the owner's close of a Learning project records
+log_tags: [round, measure, call]
+ledgers:
+  # The words: code owns added, step, due, recheck, lapses, history, parked_until and dropped (src/domain/word_schedule.py);
+  # the model gives the word, its meaning, whether the learner must say it or only recognise it, and the measures taken
+  # on it (code dates each entry of `measure`).
+  - path: words.md
+    id_prefix: W
+    role: words
+    fields: ["word!", meaning, "use:say|recognise", measure, "added:date", "step:int", "due:date", "recheck:date",
+             "lapses:int", history, "parked_until:date", "dropped:date"]
+  # The journal: one append-only row per contact, measure or note, dated by code.
+  - path: journal.md
+    id_prefix: J
+    role: journal
+    fields: ["date:date", "about:round|call|contact|measure|note", "entry!"]
+  # The learner's profile: one record of the numbers the clock reads, written from the learner's own words.
+  - path: profile.md
+    id_prefix: PR
+    role: profile
+    fields: ["language!", "minutes_per_day:int", "window_start:time"]

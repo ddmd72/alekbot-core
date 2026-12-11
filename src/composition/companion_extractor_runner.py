@@ -25,7 +25,8 @@ from ..agents.agent_runtime import AgentRuntime
 from ..agents.lelik_summarizer_agent import LelikSummarizerAgent
 from ..domain.agent import AgentIntent, AgentConfig, AgentMessage, AgentStatus
 from ..domain.companion_extraction import EXTRACTION_TASK
-from ..domain.voice_mode import CALL_FILE_SUMMARIZER_TYPES, VoiceMode
+from ..agents.tutor_call_summarizer_agent import TutorCallSummarizerAgent
+from ..domain.voice_mode import CALL_FILE_SUMMARIZER_TYPES, TUTOR_PROJECT_SUMMARIZER_TYPE, VoiceMode
 from ..infrastructure.agent_config import VOICE_SUMMARIZER
 from ..ports.companion_extractor_port import CompanionExtractorPort
 from ..ports.language_service_port import LanguageServicePort
@@ -40,11 +41,14 @@ _CALL_FILE_PROFILES = {
 _EXTRACTORS = {
     "voice": ("lelik_summarizer", LelikSummarizerAgent),
     **{companion_type: ("lelik_summarizer", LelikSummarizerAgent) for companion_type in _CALL_FILE_PROFILES},
+    # A bound tutor call's second summary (required fields, to the project's inbox); its prompt is its own profile.
+    TUTOR_PROJECT_SUMMARIZER_TYPE: ("lelik_summarizer", TutorCallSummarizerAgent),
 }
 
 _TIMEOUTS_MS = {
     "voice": VOICE_SUMMARIZER.timeout_ms,
     **{companion_type: VOICE_SUMMARIZER.timeout_ms for companion_type in _CALL_FILE_PROFILES},
+    TUTOR_PROJECT_SUMMARIZER_TYPE: VOICE_SUMMARIZER.timeout_ms,
 }
 
 

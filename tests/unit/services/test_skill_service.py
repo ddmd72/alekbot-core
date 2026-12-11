@@ -81,3 +81,21 @@ async def test_real_security_adapter_rejects_an_injection(repo):
         await SkillService(repo, real).save("u1", "a1", evil)
 
     repo.save_version.assert_not_awaited()
+
+
+_SCOPED = Skill(name="lang-round", description="Use in a Learning project.", body="b", project_types=["learning"])
+
+
+async def test_scoped_skill_is_listed_only_in_a_run_of_its_project_type(repo, security):
+    service = SkillService(repo, security, system_skills=[_SCOPED, SKILL])
+
+    assert [s.name for s in await service.list_skills("u1")] == ["flight-status"]
+    assert [s.name for s in await service.list_skills("u1", project_type="goal")] == ["flight-status"]
+    assert [s.name for s in await service.list_skills("u1", project_type="learning")] == ["flight-status", "lang-round"]
+
+
+async def test_unscoped_system_skill_is_listed_everywhere(repo, security):
+    service = SkillService(repo, security, system_skills=[SKILL])
+
+    for project_type in (None, "goal", "learning"):
+        assert await service.list_skills("u1", project_type=project_type) == [SKILL]

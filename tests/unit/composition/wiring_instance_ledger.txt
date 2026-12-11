@@ -264,7 +264,8 @@ src.services.start_daily_email_review_task.StartDailyEmailReviewTask 1  # by-des
 src.services.task_dispatch_service.TaskDispatchService 1  # by-design single instance
 src.services.task_indexing_service.TaskIndexingService 1  # by-design single instance
 src.services.task_setup_service.TaskSetupService 1  # by-design single instance
-src.services.user_data_export_service.UserDataExportService 1  # by-design the graph's one, behind GET /api/user/export
+src.services.tutor_call_service.TutorCallService 1  # by-design the graph's one, a tutor call's project block and summary
+src.services.user_data_export_service.UserDataExportService 1 # by-design the graph's one, behind GET /api/user/export
 src.services.user_data_import_service.UserDataImportService 1  # by-design the graph's one, behind POST /api/user/import
 src.services.user_drive_service.UserDriveService 1  # by-design single instance
 src.services.user_notification_service.UserNotificationService 1  # by-design single instance

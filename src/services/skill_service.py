@@ -62,7 +62,9 @@ class SkillService:
     def is_system(self, name: str) -> bool:
         return name in self._system_skills
 
-    async def list_skills(self, user_id: str) -> List[Skill]:
+    async def list_skills(self, user_id: str, project_type: Optional[str] = None) -> List[Skill]:
+        """The user's visible skills. A skill scoped by `project_types` is listed only in a run of a project of one
+        of those types (`project_type`; None: the main chat or a project-less run)."""
         try:
             custom = await self._repo.list_current(user_id)
         except Exception as e:
@@ -74,7 +76,8 @@ class SkillService:
                 logger.warning("⚠️ [Skills] Custom skill %s shadows a system skill for user %s",
                                skill.name, user_id[:8])
         merged = merge_visible_skills(self._system_skills, custom)
-        return sorted(merged.values(), key=lambda s: s.name)
+        visible = [s for s in merged.values() if not s.project_types or project_type in s.project_types]
+        return sorted(visible, key=lambda s: s.name)
 
     async def list_owned(self, user_id: str) -> Tuple[List[Skill], List[Skill]]:
         custom = await self._repo.list_current(user_id)

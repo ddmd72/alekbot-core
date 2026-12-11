@@ -215,9 +215,12 @@ async def test_a_create_the_packages_refuse_writes_nothing(world, command, expec
 
 
 async def test_the_type_lists_come_from_the_packages(world):
-    # A type with modes lists its mode words after it: a goal or an area is created by typing one (RFC D19).
+    # A type with modes lists its mode words after it: a goal, an area or a learning project is created by typing one
+    # (RFC D19).
     assert fields(await world.run(f"project {SLUG}"), M.PROJECT_TYPE_REQUIRED)["types"] == (
-        "`area` (`area-standard | area-topic`), `goal` (`goal-dispatcher | goal-engineer | goal-shaping | goal-mapping`)")
+        "`area` (`area-standard | area-topic`), "
+        "`goal` (`goal-dispatcher | goal-engineer | goal-shaping | goal-mapping`), "
+        "`learning` (`learning-words | learning-sentences | learning-grammar | learning-independent`)")
     assert world.service.usage_fields()["modules"] == "`catalogue:kind=…[,fields=…][,prefix=…]`, `learning`"
 
 
@@ -1459,3 +1462,40 @@ async def test_the_status_has_one_mode_sentence_per_case(world):
     work = Project.model_validate({**(await world.store.get_project("u1", "garden-shed")).model_dump(),
                                    "template": "work"})
     assert ProjectCommandService._status_mode(work).lines == ()
+
+
+
+# ------------------------------------------------------------------------------------------------ the tutor binding
+
+def _with_tutor(world):
+    from src.adapters.firestore_user_repo import FirestoreUserRepository
+    from src.services.tutor_binding_service import TutorBindingService
+    users = FirestoreUserRepository(world.db, SimpleNamespace(domain_users_collection="eval_users",
+                                                              is_production=False), None)
+    world.service._tutor_binding = TutorBindingService(users)
+    return users
+
+
+async def test_a_close_releases_the_tutor_binding_that_names_the_project_and_no_other(world):
+    from src.domain.user import UserProfile
+    users = _with_tutor(world)
+    await users.create_user(UserProfile(user_id="u1", account_id="a1", display_name="Learner", email="learner@example.com"))
+    await world.existing(bound_channel=P2)
+    tutor = world.service._tutor_binding
+    await tutor.bind("u1", "palavras")
+    assert (await world.service.close_project("u1", SLUG, "reached", channel_id=P2)).done
+    assert await tutor.bound_project("u1") == "palavras"          # bound elsewhere: this close leaves it
+
+    await world.store.reopen_project("u1", SLUG)
+    assert (await tutor.bind("u1", SLUG)).previous == "palavras"
+    assert (await world.service.close_project("u1", SLUG, "reached", channel_id=None)).done
+    assert await tutor.bound_project("u1") is None
+
+
+async def test_a_failed_tutor_release_is_logged_and_the_close_stands(world, monkeypatch, caplog):
+    users = _with_tutor(world)
+    monkeypatch.setattr(users, "clear_tutor_project", AsyncMock(side_effect=RuntimeError("store down")))
+    await world.existing(bound_channel=P2)
+    applied = await world.service.close_project("u1", SLUG, "reached", channel_id=P2)
+    assert applied.done and (await world.store.get_project("u1", SLUG)).archived is not None
+    assert any(r.levelname == "ERROR" and "not released" in r.getMessage() for r in caplog.records)

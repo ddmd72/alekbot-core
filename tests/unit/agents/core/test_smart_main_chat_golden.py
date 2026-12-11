@@ -51,7 +51,7 @@ _NONCE = re.compile(r'nonce="[0-9a-f]+"')
 
 
 class _Skills:
-    async def list_skills(self, user_id):
+    async def list_skills(self, user_id, project_type=None):
         from src.domain.skill import Skill
         return [Skill(name="shed-check", description="When the shed is checked after a storm",
                       body="Look at the roof first.", version=1)]

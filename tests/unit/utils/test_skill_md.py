@@ -31,3 +31,23 @@ def test_round_trips_render():
 def test_invalid_inputs_raise_skill_validation_error(text):
     with pytest.raises(SkillValidationError):
         parse_skill_md(text)
+
+
+def test_project_types_key_is_parsed():
+    text = "---\nname: a\ndescription: d\nproject_types: [learning]\n---\nbody\n"
+    assert parse_skill_md(text).project_types == ["learning"]
+
+
+def test_project_types_round_trips_render():
+    s = Skill(name="a", description="d", body="b", project_types=["learning", "goal"])
+    assert parse_skill_md(render_skill_md(s)) == s
+
+
+def test_absent_project_types_means_unscoped():
+    assert parse_skill_md("---\nname: a\ndescription: d\n---\nb\n").project_types == []
+
+
+@pytest.mark.parametrize("value", ["[hobby]", "learning", "[1]"])
+def test_bad_project_types_are_refused(value):
+    with pytest.raises(SkillValidationError):
+        parse_skill_md(f"---\nname: a\ndescription: d\nproject_types: {value}\n---\nb\n")

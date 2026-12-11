@@ -1537,3 +1537,68 @@ class TestHintsNameTheirParts:
         assert f"- 1 of 1 · When: {card_when(_text(pilot, CHOOSE))} · {CHOOSE} · for {S2_NAME}" in lines
         events = [ln for ln in lines if (ln.startswith("### ") or ln.startswith("- ")) and CHOOSE not in ln]
         assert events and all(" · for " not in ln for ln in events)
+
+
+
+# --- a learning clock run: its code signals' cards are placed by the table, never ranked (owner decision R1 (b)) ------
+
+LEECH_CARD = "playbook/moments/word-leech_by_code-signal_for_learning.md"
+_LEARNING_TREE = moment_tree({**_FILES, "moments/word-leech_by_code-signal_for_learning.md":
+                              "When: a word keeps failing\n\nPick one measure and record it."}, _UPDATED)
+_NO_LEECH_TREE = moment_tree({k: v for k, v in _FILES.items() if k != "moments/word-leech_by_code-signal_for_learning.md"},
+                             _UPDATED)
+
+
+class TestCodeSignals:
+    @staticmethod
+    def _context(*facts: str) -> Dict[str, Any]:
+        from src.domain.learning_signal import CodeSignal, SignalKind
+        from src.domain.turn_event import TURN_EVENT_KEY, TurnEvent
+        lines = ("W1 · das Haus", *(CodeSignal(SignalKind.WORD_LEECH, fact).line() for fact in facts))
+        return {TURN_EVENT_KEY: TurnEvent(header="Today's round: 1 word is due.", lines=lines).to_context()}
+
+    @staticmethod
+    async def _begin(pilot, context):
+        from src.domain.learning_signal import LEARNING_CLOCK_RUN_ORIGIN
+        return await pilot.begin(user_id=USER, slug="vokabeln", project_type="learning", generation=1,
+                                 run_origin=LEARNING_CLOCK_RUN_ORIGIN, owner_turn=False, title="Vokabeln",
+                                 mode="learning-words", context=context)
+
+    async def test_a_signal_points_to_its_card_by_the_table_and_the_ranker_is_never_called(self):
+        ranker = Ranker()
+        pilot = PlaybookPilot(_LEARNING_TREE, ranker=ranker, clock=lambda: NOW, event_pointers=MOMENT_EVENT_POINTERS)
+        context = self._context("word W3 'die Tür': the third fail after its first pass")
+        trace = await self._begin(pilot, context)
+        assert trace.signals == ["word-leech"] and trace.event_pointers == [LEECH_CARD]
+        assert await pilot.rank_run_start(trace, "[System: the learning clock]", context, account_id="a") == []
+        assert ranker.calls == [] and trace.inputs_ranked == [] and trace.relevance == {}
+        assert [p.shape for p in trace.run_pieces] == [InputShape.CODE_SIGNAL]
+        placement = await pilot.place(_handler(_LEARNING_TREE), trace.event_pointers, trace)
+        assert placement.text.startswith("---\n## Behaviour hints for the facts code raised that started this run")
+        assert "Pick one measure and record it." in placement.text and placement.placed[0][0] == LEECH_CARD
+
+    async def test_several_signals_of_one_kind_place_its_card_once(self):
+        pilot = PlaybookPilot(_LEARNING_TREE, ranker=Ranker(), clock=lambda: NOW, event_pointers=MOMENT_EVENT_POINTERS)
+        trace = await self._begin(pilot, self._context("word W3", "word W5", "word W8", "word W9"))
+        assert trace.signals == ["word-leech"] * 3 and trace.event_pointers == [LEECH_CARD]
+
+    async def test_the_shipped_tree_places_the_shipped_leech_card(self):
+        pilot = _ranked(Ranker())
+        trace = await self._begin(pilot, self._context("word W3"))
+        assert trace.signals == ["word-leech"] and trace.event_pointers == [LEECH_CARD]
+        placement = await pilot.place(_handler(MOMENT_TREE), trace.event_pointers, trace)
+        assert [path for path, *_ in placement.placed] == [LEECH_CARD]
+
+    async def test_a_card_the_tree_does_not_hold_places_nothing_and_the_pilot_still_starts(self, caplog):
+        assert _NO_LEECH_TREE.get(LEECH_CARD) is None
+        pilot = PlaybookPilot(_NO_LEECH_TREE, ranker=Ranker(), clock=lambda: NOW, event_pointers=MOMENT_EVENT_POINTERS)
+        trace = await self._begin(pilot, self._context("word W3"))
+        assert trace.signals == ["word-leech"] and trace.event_pointers == []
+        assert "signal word-leech has no card in the tree" in caplog.text
+
+    async def test_another_runs_turn_event_brings_no_signal(self):
+        pilot = PlaybookPilot(_LEARNING_TREE, ranker=Ranker(), clock=lambda: NOW, event_pointers=MOMENT_EVENT_POINTERS)
+        trace = await pilot.begin(user_id=USER, slug="vokabeln", project_type="learning", generation=1,
+                                  run_origin="background:execute_reminder", owner_turn=False, mode="learning-words",
+                                  context=self._context("word W3"))
+        assert trace.signals == [] and trace.event_pointers == []

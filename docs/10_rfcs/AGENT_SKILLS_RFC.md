@@ -69,6 +69,8 @@ description: "Use when the owner asks about a flight's status, delay, gate or ar
 - body: markdown; the whole `SKILL.md` is capped just under the Firestore document limit (1 MiB, `MAX_SKILL_MD_BYTES` = 1 MiB − 32 KB). The cap is a storage bound, not a style limit (owner, 2026-10-05: an earlier 20 KB cap had no basis and rejected real drafts). Concision is guidance for the author.
 - **No files and no scripts in deliveries A and B.** Reference material went in the body. Text files are delivery C (§15); binaries come later with their own bucket. Executing scripts needs a sandbox and its own RFC.
 
+**Optional key `project_types`** (system skills; a list of `ProjectType` values, e.g. `[learning]`; an unknown value is refused at load). A scoped skill is listed in Smart's catalog only in a run of a project of a listed type (`SkillService.list_skills(user_id, project_type)`; the main chat passes none). A skill without the key is listed everywhere, as before (owner decision, Learning PoC).
+
 **Parsing.** Frontmatter is read with `yaml.safe_load` (PyYAML is already a dependency) in `src/utils/skill_md.py`, shared by the seeding script and delivery B's filesystem adapter; `domain/` holds a pydantic `Skill` model that validates the result.
 
 ## 5. The skill tools

@@ -310,7 +310,7 @@ def test_the_scripted_calls_use_every_declared_field():
 # --- project mode: this turn's tool activity comes back in the response metadata (PROJECT_CHANNELS_RFC §5.2) -----
 
 class _OneSkill:
-    async def list_skills(self, user_id):
+    async def list_skills(self, user_id, project_type=None):
         return [Skill(name="demo-skill", description="Use for the demo.", body="1. Do the demo.", version=1)]
 
 

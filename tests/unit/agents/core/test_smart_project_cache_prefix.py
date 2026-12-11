@@ -236,7 +236,7 @@ class _Skills:
     def __init__(self) -> None:
         self.drafts: list = []
 
-    async def list_skills(self, user_id):
+    async def list_skills(self, user_id, project_type=None):
         from src.domain.skill import Skill
         return [Skill(name=SHED_SKILL, description="When the shed is checked after a storm",
                       body="Look at the roof first.", version=1)]

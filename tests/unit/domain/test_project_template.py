@@ -446,3 +446,42 @@ def test_a_work_type_needs_no_particular_section():
     raw = _typed()
     raw["type"] = "work"
     assert parse_project_template(raw).project_type is ProjectType.WORK
+
+
+_LEARNING_LEDGERS = [
+    {"path": "words.md", "id_prefix": "W", "role": "words",
+     "fields": ["word!", "added:date", "step:int", "due:date", "recheck:date", "lapses:int", "history"]},
+    {"path": "journal.md", "id_prefix": "J", "role": "journal", "fields": ["date:date", "entry!"]},
+    {"path": "profile.md", "id_prefix": "PR", "role": "profile",
+     "fields": ["language!", "minutes_per_day:int", "window_start:time"]},
+]
+
+
+def test_a_learning_type_needs_one_registry_of_each_role_its_clock_and_tool_read():
+    raw = _typed()
+    raw["type"] = "learning"
+    raw["state"]["sections"] = [s for s in raw["state"]["sections"] if s.get("view") != "recurring_mistakes"]
+    raw["ledgers"] = copy.deepcopy(_LEARNING_LEDGERS)
+    assert parse_project_template(raw).project_type is ProjectType.LEARNING
+    for missing in ("words", "journal", "profile"):
+        raw["ledgers"] = [entry for entry in copy.deepcopy(_LEARNING_LEDGERS) if entry["role"] != missing]
+        with pytest.raises(TemplateError, match=f"^type: learning needs exactly one {missing} registry"):
+            parse_project_template(raw)
+
+
+@pytest.mark.parametrize("role, field_spec", [("words", "step:int"), ("words", "history"), ("profile", "window_start:time"),
+                                              ("journal", "date:date")])
+def test_a_learning_role_needs_the_fields_its_code_reads(role, field_spec):
+    from src.domain.project_template import parse_ledger
+    entry = copy.deepcopy(next(e for e in _LEARNING_LEDGERS if e["role"] == role))
+    entry["fields"] = [f for f in entry["fields"] if f != field_spec]
+    with pytest.raises(TemplateError, match=f"a {role} registry needs '{field_spec.split(':')[0]}'"):
+        parse_ledger(entry, "ledgers[0]")
+
+
+@pytest.mark.parametrize("value, accepted", [("07:30", True), ("00:00", True), ("23:59", True), ("24:00", False),
+                                             ("7:30", False), ("07:60", False), ("0730", False), ("", True)])
+def test_a_time_field_holds_hours_and_minutes(value, accepted):
+    spec = parse_field_spec("window_start:time", "f")
+    assert spec.kind is FieldKind.TIME and spec.spec_text() == "window_start:time"
+    assert spec.accepts(value) is accepted

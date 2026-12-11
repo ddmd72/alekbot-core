@@ -68,6 +68,9 @@ What they are not:
    owner as a rendered preview, with a save command. **Only the owner pasting that command saves it.** Listing and
    deleting skills are owner commands too.
 5. System skills are read from the repository at startup. A malformed one stops the boot instead of quietly vanishing.
+6. A system skill may name the project types it belongs to. Such a skill is offered only while the bot works in a
+   project of one of those types; in the main chat and in other projects it is not offered. A skill that names no
+   type is offered everywhere. A skill naming a type that does not exist stops the boot.
 
 **The workspace.**
 1. Smart gets one tool, with a small set of commands: view, search, create, edit, insert, copy, rename, delete,

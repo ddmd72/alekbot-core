@@ -207,6 +207,17 @@ as one of a few types, each a preset over one shared core of sections:
 - an **Area** holds an ongoing zone with no end: topics with their own notes, recurring checks, ideas, and goals it
   spawned. It may also be a topic of interest with no standard to keep.
 
+A third type, **Learning**, is for learning a language with the assistant as the tutor. It keeps the learner's words,
+a journal of the work and a profile (the language, the minutes a day, the time of day the practice starts), and it runs
+in four modes by what the learner can already say: separate words, simple sentences, grammar, and independent speech.
+It takes only guidance written for those modes, none borrowed from other kinds of project. The review schedule of each
+word is kept by code, not by the assistant: the assistant says how the learner answered, and code decides when the word
+comes back, which way it is asked, and when a word that keeps failing needs another approach (set aside for a while,
+dropped, or started over). Once a day, at the learner's chosen time, the project starts a round of its own, with the
+words due and any word that needs attention. The learner can also bind the voice tutor to one Learning project: the
+call then knows the learner's profile and the words to practise, and at its end a short summary of how it went is handed
+to the project, which records the results itself.
+
 Two more types, Work (a body of created work kept consistent with its own canon) and Case (an open matter driven by
 outside events, with a chronology), are designed on the same parts and come next.
 

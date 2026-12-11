@@ -126,6 +126,7 @@ if TYPE_CHECKING:
     from .channel_session_handoff import ChannelSessionHandoff
     from .project_fold_scheduler import ProjectFoldScheduler
     from .project_session_service import ProjectSessionService
+    from .tutor_binding_service import TutorBindingService
     from .workspace_service import WorkspaceService
 
 _DM_TYPES = ("im", "mpim")
@@ -194,9 +195,10 @@ class ProjectCommandService:
                  handoff: "ChannelSessionHandoff", notification_state: NotificationStatePort,
                  channel_info: Optional[ChatChannelInfoPort],
                  main_setting: Callable[[str], Awaitable[ProjectExecutionSetting]],
-                 new_id: Callable[[], str] = _new_id) -> None:
+                 new_id: Callable[[], str] = _new_id,
+                 tutor_binding: Optional["TutorBindingService"] = None) -> None:
         """`queues`: the folds a change requests and the turn after a module the command attached (module
-        docstring)."""
+        docstring); `tutor_binding`: the voice tutor's binding a close releases (None: no binding to release)."""
         self._store = store
         self._sessions = sessions
         self._packages = packages
@@ -210,6 +212,7 @@ class ProjectCommandService:
         self._main_setting = main_setting
         self._new_id = new_id
         self._events = queues.events
+        self._tutor_binding = tutor_binding
         self._clock: Callable[[], datetime] = _utcnow     # when a close is recorded (tests set it)
 
     async def live_state(self, user_id: str, slug: str, subproject: Optional[str] = None) -> str:
@@ -399,6 +402,8 @@ class ProjectCommandService:
             queued = await self._folds.request(user_id, slug, FoldTrigger.CLOSE) if self._folds is not None else False
             await self._release(user_id, slug, {c for c in (channel_id, project.bound_channel) if c is not None})
             await self._clear_inbox(user_id, slug)
+            if self._tutor_binding is not None:     # the voice tutor's binding goes with its project (owner, R3)
+                await self._tutor_binding.release(user_id, slug)
             logger.info("[ProjectCommand] project %s of %s closed as %s (%s, fold queued=%s)", slug, user_id[:8],
                         closed_as, outcome_of.value, queued)
             message = UIMessage.PROJECT_CLOSED if queued else UIMessage.PROJECT_CLOSED_FOLD_NOT_QUEUED

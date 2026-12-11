@@ -5,7 +5,7 @@
 `<moment>` is hyphenated words (`[a-z0-9]+(-[a-z0-9]+)*`; it may itself hold `-or-`, as in `spawn-or-absorb-goal`:
 only a value list splits on it). A dimension (input, then mode: `domain/moment_vocabulary.py`) is left out when the
 moment is not restricted in it, or names an `only` list (`_by_`, `_for_`) or a `not` list (`_not-by_`, `_not-for_`) of
-vocabulary values joined by `-or-`. In a mode list a contour type (`goal`, `area`) stands for every mode of that type.
+vocabulary values joined by `-or-`. In a mode list a contour type (`goal`, `area`, `learning`) stands for every mode of that type.
 
 Every set of attributes has exactly one name, so two names never mean the same moment: the role order is fixed (by,
 then for); a list holds no repeat and follows vocabulary order (a type sits where its first mode would); a list naming

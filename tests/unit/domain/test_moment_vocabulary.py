@@ -24,9 +24,10 @@ def test_every_value_is_hyphenated_lowercase_words_without_an_or_part():
 
 
 def test_every_mode_has_a_type_and_only_work_and_case_have_no_mode():
-    # Owner decision (chain ranking S1, D6): `work` and `case` are contour types with no modes, on purpose.
+    # Owner decision (chain ranking S1, D6): `work` and `case` are contour types with no modes, on purpose; `learning`
+    # has its four stage modes (alek-ops build plan learning_type_build_plan.md).
     with_modes = {m.type for m in MODES.values()}
-    assert with_modes == {ContourType.GOAL, ContourType.AREA}
+    assert with_modes == {ContourType.GOAL, ContourType.AREA, ContourType.LEARNING}
     assert set(ContourType) - with_modes == {ContourType.WORK, ContourType.CASE}
     for value, mode in MODES.items():
         assert mode.value == value and mode.word and mode.meaning
@@ -48,6 +49,7 @@ def test_a_type_group_holds_its_modes_in_vocabulary_order():
     assert dict(MODE_DIMENSION.groups) == {
         "goal": ("goal-dispatcher", "goal-engineer", "goal-shaping", "goal-mapping"),
         "area": ("area-standard", "area-topic"),
+        "learning": ("learning-words", "learning-sentences", "learning-grammar", "learning-independent"),
     }
 
 
@@ -57,7 +59,7 @@ def test_contour_types_are_the_project_types():
 
 
 def test_only_types_with_modes_have_a_group_and_none_is_empty():
-    assert set(MODE_DIMENSION.groups) == {m.type.value for m in MODES.values()} == {"goal", "area"}
+    assert set(MODE_DIMENSION.groups) == {m.type.value for m in MODES.values()} == {"goal", "area", "learning"}
     assert all(MODE_DIMENSION.groups.values())
 
 

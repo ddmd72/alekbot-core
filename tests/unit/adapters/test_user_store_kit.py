@@ -314,3 +314,32 @@ async def test_a_stored_config_with_the_retired_keys_loads_and_a_field_write_lea
     stored = docs(repo)["u1"]["config"]
     assert stored["location"] == "Springfield"
     assert {key: stored[key] for key in RETIRED_CONFIG_KEYS} == RETIRED_CONFIG_KEYS
+
+
+
+# --- the tutor binding (one learning project per user drives the voice tutor) ----------------------------------------
+
+async def test_binding_the_tutor_elsewhere_replaces_it_and_names_the_project_that_lost_it(repo):
+    from src.domain.tutor_binding import TutorBinding
+    await repo.create_user(UserProfile(user_id="u1", account_id="a1", display_name="Learner", email="learner@example.com",
+                                       created_at=T0, updated_at=T0))
+    assert await repo.bind_tutor_project("u1", "vocabulario") == TutorBinding(bound=True, previous=None)
+    assert docs(repo)["u1"]["tutor_project"] == "vocabulario"
+    assert await repo.bind_tutor_project("u1", "vocabulario") == TutorBinding(bound=True, previous="vocabulario")
+    assert await repo.bind_tutor_project("u1", "palavras") == TutorBinding(bound=True, previous="vocabulario")
+    assert (await repo.get_user("u1")).tutor_project == "palavras"
+    assert await repo.bind_tutor_project("u9", "palavras") == TutorBinding(bound=False)
+    assert "u9" not in docs(repo)
+
+
+async def test_the_binding_is_cleared_only_by_the_project_it_names(repo):
+    await repo.create_user(UserProfile(user_id="u1", account_id="a1", display_name="Learner", email="learner@example.com",
+                                       created_at=T0, updated_at=T0))
+    await repo.bind_tutor_project("u1", "palavras")
+    assert await repo.clear_tutor_project("u1", "vocabulario") is False
+    assert docs(repo)["u1"]["tutor_project"] == "palavras"
+    assert await repo.clear_tutor_project("u1", "palavras") is True
+    assert "tutor_project" not in docs(repo)["u1"]
+    assert (await repo.get_user("u1")).tutor_project is None
+    assert await repo.clear_tutor_project("u1", "palavras") is False
+    assert await repo.clear_tutor_project("u9", "palavras") is False

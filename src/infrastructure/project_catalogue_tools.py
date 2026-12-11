@@ -1,5 +1,6 @@
 """Smart's record tools in a project run (decision `project_catalogue_tool.md`): `catalogue` writes the project's
-catalogues, `learning` Learning's review and mistakes files. The model gives what the record is about; code builds the
+catalogues, `learning` Learning's review and mistakes files, `learner_record` a Learning project's words, journal and
+profile (its own operations `due_today` and `bind_tutor` are answered by Smart's handler, not written). The model gives what the record is about; code builds the
 line (`domain/project_catalogue_write.py`) and `WorkspaceService.catalogue_record` writes it.
 
 The declarations are built from the registries of the project's composed template (`ProjectPromptContext.registries`):
@@ -16,7 +17,9 @@ Public interface:
     record_tool_declarations(registries) -> List[dict]
     build_catalogue_declaration(registries) -> Optional[dict]
     build_learning_declaration(registries) -> Optional[dict]
+    build_learner_record_declaration(registries) -> Optional[dict]
     make_record_handler(record, session) -> LocalToolHandler
+    make_learner_record_handler(records, bind) -> LocalToolHandler
 """
 import asyncio
 from typing import Any, Awaitable, Callable, Dict, List, Mapping, Optional, Sequence
@@ -33,6 +36,17 @@ from ..domain.project_catalogue_texts import (
     kind_field_description,
     refused,
 )
+from ..domain.learner_record_texts import (
+    LEARNER_OPS,
+    LEARNER_PARAMS,
+    LEARNER_RECORD_DESCRIPTION,
+    LEARNER_RECORD_TOOL,
+    OP_BIND_TUTOR,
+    REASON_TUTOR_OWNER_ONLY,
+    REASON_TUTOR_UNAVAILABLE,
+    field_description,
+)
+from ..domain.learner_record_write import learner_kind, learner_model_fields, learner_registries
 from ..domain.project_catalogue_write import field_form, kind_of, model_fields, tool_registries
 from ..domain.project_template import FieldSpec, LedgerFile, RegistryRole
 from ..domain.workspace import WorkspaceResult
@@ -42,6 +56,8 @@ from .workspace_tools import WorkspaceSession
 
 # A record call: (tool name, arguments) -> the write's result; the caller binds the user, the project and the day.
 RecordCall = Callable[[str, Mapping[str, Any]], Awaitable[WorkspaceResult]]
+# `learner_record`'s bind_tutor: binds the voice tutor to the run's project and returns the tool's text.
+TutorBind = Callable[[], Awaitable[str]]
 
 _OPS = ["add", "update"]
 _CATALOGUE_BASE = ("name", "aliases", "description")
@@ -111,9 +127,58 @@ def build_learning_declaration(registries: Sequence[LedgerFile]) -> Optional[Dic
             "parameters": {"type": "object", "properties": props, "required": ["kind", "op"]}}
 
 
+def build_learner_record_declaration(registries: Sequence[LedgerFile]) -> Optional[Dict[str, Any]]:
+    """The `learner_record` tool for a Learning project's words, journal and profile; None when it has none. Its
+    parameters are the union of the files' own fields (each saying which kinds use it) and, with a words file, the
+    result; never a field code owns."""
+    files = learner_registries(registries)
+    if not files:
+        return None
+    props: Dict[str, Any] = {
+        "kind": _string(LEARNER_PARAMS["kind"], [learner_kind(f) for f in files]),
+        "op": _string(LEARNER_PARAMS["op"], list(LEARNER_OPS)),
+        "id": _string(LEARNER_PARAMS["id"]),
+    }
+    used_by: Dict[str, List[str]] = {}
+    specs: Dict[str, FieldSpec] = {}
+    for ledger in files:
+        for spec in learner_model_fields(ledger):
+            used_by.setdefault(spec.name, []).append(learner_kind(ledger))
+            specs.setdefault(spec.name, spec)
+    for name, kinds in used_by.items():
+        spec = specs[name]
+        choices = [c for c in spec.choices] if spec.choices else None
+        props[name] = _string(field_description(name, kinds, field_form(spec)), choices)
+    if any(f.role is RegistryRole.WORDS for f in files):
+        props["result"] = _string(LEARNER_PARAMS["result"], ["pass", "fail"])
+        props["until"] = _string(LEARNER_PARAMS["until"])
+    return {"name": LEARNER_RECORD_TOOL, "description": LEARNER_RECORD_DESCRIPTION,
+            "parameters": {"type": "object", "properties": props, "required": ["op"]}}
+
+
 def record_tool_declarations(registries: Sequence[LedgerFile]) -> List[Dict[str, Any]]:
     """The record tools this project's registries call for, `catalogue` first."""
-    return [d for d in (build_catalogue_declaration(registries), build_learning_declaration(registries)) if d]
+    return [d for d in (build_catalogue_declaration(registries), build_learning_declaration(registries),
+                        build_learner_record_declaration(registries)) if d]
+
+
+def make_learner_record_handler(records: LocalToolHandler, bind: Optional[TutorBind]) -> LocalToolHandler:
+    """`learner_record`: `bind_tutor` binds the voice tutor through `bind` (None: refused, a run without the learner or
+    without the binding service); every other operation goes to `records` (`make_record_handler`). Never raises."""
+
+    async def handle(tool_call: ToolCall) -> ToolResult:
+        if str((tool_call.args or {}).get("op") or "").strip().lower() != OP_BIND_TUTOR:
+            return await records(tool_call)
+        if bind is None:
+            return ToolResult(name=tool_call.name, result_str=refused(REASON_TUTOR_OWNER_ONLY), failed=True)
+        try:
+            text = await bind()
+        except Exception as e:
+            logger.error("[%s] tutor not bound: %s: %s", tool_call.name, type(e).__name__, e, exc_info=True)
+            return ToolResult(name=tool_call.name, result_str=refused(REASON_TUTOR_UNAVAILABLE), failed=True)
+        return ToolResult(name=tool_call.name, result_str=text)
+
+    return handle
 
 
 def make_record_handler(record: RecordCall, session: WorkspaceSession) -> LocalToolHandler:
