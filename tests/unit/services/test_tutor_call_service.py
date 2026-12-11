@@ -19,6 +19,7 @@ from src.domain.voice_mode import VoiceMode
 from src.services.tutor_call_service import CallDelivery, TutorCallService
 from src.services.voice_call_setup_service import VoiceCallSetupService
 from src.services.workspace_service import WorkspaceService
+from tests.support.recording_task_queue import make_task_queue
 from tests.support.voice_tickets import DIGEST_KEY, call_kind_key, ticket_key
 from tests.unit.services.workspace_fakes import InMemoryWorkspaceStore
 from tests.unit.web.test_voice_web_call_app import MemoryStore
@@ -65,7 +66,7 @@ def _service(bound="vokabeln", archived=None, files=None):
         return TEMPLATE
     files = files if files is not None else {"projects/vokabeln/words.md": _file(WORDS, op="add", word="das Haus", use="say"),
                                              "projects/vokabeln/profile.md": _file(PROFILE, op="add", language="German")}
-    delivery = CallDelivery(notifications=None, files=None, ensure_agents=None)  # type: ignore[arg-type]  # unused by call_context
+    delivery = CallDelivery(notifications=None, files=None, queue=None, review_deadline_s=0)  # type: ignore[arg-type]  # unused by call_context
     return TutorCallService(bound_project, Projects(archived), template_of, Files(files), Users(), delivery=delivery,
                             now=lambda: NOW)
 
@@ -139,6 +140,7 @@ async def test_an_unbound_tutor_call_and_other_modes_are_unchanged():
 # -- the call sent to its project ----------------------------------------------------------------------------------
 
 CHANNEL = "C0LESSON"
+REVIEW_DEADLINE_S = 1200
 NAME = "call-2026-03-02-100000.md"
 KEPT = f"projects/vokabeln/calls/{NAME}"
 CALL_TEXT = ("# Lesson call\n\n2026-03-02 10:00–10:10\n\n---\n\n> Hallo\n\nHallo! Wie geht es dir?\n\n"
@@ -195,15 +197,13 @@ def sending_world(bound="vokabeln", archived=None, channel: Optional[str] = CHAN
     async def template_of(user_id, slug):
         return TEMPLATE
 
-    store, notes, alerts, ensured = InMemoryWorkspaceStore(), Notifications(**notifications), Alerts(), []
-
-    async def ensure_agents(user_id):
-        ensured.append(user_id)
-    delivery = CallDelivery(notifications=notes, files=WorkspaceService(store), ensure_agents=ensure_agents,  # type: ignore[arg-type]
-                            alerts=alerts)
+    store, notes, alerts = InMemoryWorkspaceStore(), Notifications(**notifications), Alerts()
+    queue, tasks = make_task_queue()
+    delivery = CallDelivery(notifications=notes, files=WorkspaceService(store), queue=queue,  # type: ignore[arg-type]
+                            review_deadline_s=REVIEW_DEADLINE_S, alerts=alerts)
     service = TutorCallService(bound_project, BoundProjects(archived, channel), template_of, store, Users(),
                                delivery=delivery, now=lambda: NOW)
-    return SimpleNamespace(service=service, notes=notes, store=store, alerts=alerts, ensured=ensured)
+    return SimpleNamespace(service=service, notes=notes, store=store, alerts=alerts, tasks=tasks)
 
 
 async def test_a_sent_call_is_posted_in_the_projects_channel_kept_and_its_review_run_starts_with_the_whole_text():
