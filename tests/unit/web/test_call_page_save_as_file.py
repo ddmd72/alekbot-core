@@ -258,3 +258,98 @@ reply = { status: 200, body: { ok: true, path: "<img src=x onerror=alert(1)>" } 
 callFileToDrive = true; endLiveText(); btns()[2].click(); await tick();
 """ + _out(result="sheetLine()", kids="sheetOf().querySelector('.save-sheet-text').children.length"))
     assert "<img" in out["result"] and out["kids"] == 0
+
+
+# ---------------------------------------------------------------- the tutor page: "To project" and lesson notes
+
+# A tutor call: the reply, Lelik's note after it, a silent note-only response (its reply line was dropped by the
+# relay), then the reply that followed it (neutral strings only).
+_TUTOR_CALL = """
+send(line("l1", "caller", "set", "a line"));
+send(line("l2", "lelik", "append", "another line"));
+send(endLine("l2", "done"));
+send(line("l3", "lelik", "set", "note one", { kind: "note" }));
+send(endLine("l3", "done"));
+send(line("l4", "caller", "set", "a third line"));
+send(line("l6", "lelik", "set", "note two", { kind: "note" }));
+send(endLine("l6", "done"));
+send(line("l7", "lelik", "append", "a fourth line"));
+send(endLine("l7", "done"));
+"""
+
+
+def _tutor(body: str) -> dict:
+    return _run(_FETCH + _SHEET + _TUTOR_CALL + body, mode="tutor")
+
+
+@needs_node
+def test_the_tutor_page_offers_to_project_next_to_file_to_chat():
+    out = _tutor("endLiveText(); const plain = labels(); resetLiveText(); callFileToDrive = true; showLiveText();\n"
+                 + _TUTOR_CALL + "endLiveText();\n" + _out(plain="plain", withDrive="labels()"))
+    assert out["plain"] == ["save.copy", "save.chat", "save.project"]
+    assert out["withDrive"] == ["save.copy", "save.chat", "save.project", "save.drive"]
+
+
+@needs_node
+def test_to_project_posts_the_call_with_the_notes_in_their_places():
+    out = _tutor("""
+callLiveAt = Date.now() - 60000; endLiveText();
+btns()[2].click(); await tick();
+""" + _out(call="calls[0]", result="sheetLine()", disabled="btns().map((b) => b.disabled)"))
+    body = out["call"]["body"]
+    assert out["call"]["url"] == "/api/voice/call-text/file"
+    assert body["target"] == "project" and body["mode"] == "tutor"
+    assert body["entries"] == [
+        {"source": "a line", "translation": "another line", "interrupted": False},
+        {"note": "note one"},
+        {"source": "a third line", "translation": "", "interrupted": False},
+        {"note": "note two"},
+        {"source": "", "translation": "a fourth line", "interrupted": False},
+    ]
+    assert out["result"] == "save.sent_project"
+    assert out["disabled"] == [False, False, True]   # the project is filed; the chat is still free
+
+
+@needs_node
+def test_file_to_chat_and_copy_leave_the_notes_out():
+    out = _tutor("""
+endLiveText(); btns()[1].click(); await tick();
+""" + _out(entries="calls[0].body.entries", target="calls[0].body.target",
+           plain="callTextPlain(callTextEntries(liveText.lines))"))
+    assert out["target"] == "chat"
+    assert out["entries"] == [
+        {"source": "a line", "translation": "another line", "interrupted": False},
+        {"source": "a third line", "translation": "a fourth line", "interrupted": False},
+    ]
+    assert "note" not in out["plain"]
+
+
+@pytest.mark.parametrize(
+    "status, body, expected",
+    [
+        (409, {"ok": False, "reason": "no_project"}, "save.no_project"),
+        (413, {}, "save.too_long"),
+        (400, {}, "save.failed"),
+        (502, {}, "save.failed"),
+    ],
+)
+@needs_node
+def test_to_project_result_line_per_status(status, body, expected):
+    out = _tutor(f"reply = {{ status: {status}, body: {__import__('json').dumps(body)} }};\n"
+                 + "endLiveText(); btns()[2].click(); await tick();\n"
+                 + _out(target="calls[0].body.target", result="sheetLine()", d="btns().map((b) => b.disabled)"))
+    assert out["target"] == "project" and out["result"] == expected
+    assert out["d"] == [False, False, False]   # a failed target is not filed
+
+
+@needs_node
+def test_save_more_stays_offered_on_the_tutor_page_until_the_project_is_filed_too():
+    out = _tutor("""
+endLiveText();
+btns()[1].click(); await tick();
+const afterChat = sheetOf().querySelectorAll(".save-sheet-btn").map((b) => b.textContent);
+sheetOf().querySelectorAll(".save-sheet-btn")[0].click();
+btns()[2].click(); await tick();
+""" + _out(afterChat="afterChat", afterProject='sheetOf().querySelectorAll(".save-sheet-btn").map((b) => b.textContent)'))
+    assert out["afterChat"] == ["save.more", "save.done"]
+    assert out["afterProject"] == ["save.done"]
