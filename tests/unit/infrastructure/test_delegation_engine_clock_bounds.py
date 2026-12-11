@@ -40,27 +40,53 @@ def _in_reserve_clock():
 # --- I1: wrap-up branches --------------------------------------------------------
 
 
-async def test_wrap_up_with_text_and_tool_calls_returns_the_text_as_success(caplog):
+def _dispatching_engine():
+    """The wrap-up dispatches the calls beside its answer (decision terminal_tool_co_emitted_calls.md, § The wrap-up
+    keeps its calls): a delegation gets a real result here."""
+    engine = DelegationEngine(MagicMock())
+    engine.dispatch = AsyncMock(return_value=ToolResult(name="delegate_to_specialist", result_str="found it"))
+    return engine
+
+
+async def test_wrap_up_with_text_and_tool_calls_dispatches_the_calls_and_returns_the_text(caplog):
+    from src.domain.project_tool_activity import render_tool_activity
+    engine, seen = _dispatching_engine(), []
+
     async def call_llm(req, turn):
+        seen.append(req)
         return LLMResponse(text="here is what I have", tool_calls=[_tool(), _tool(name="use_skill")])
 
     with caplog.at_level(logging.WARNING):
-        result = await _run(_engine(), call_llm, _in_reserve_clock())
-    assert result.failed is False
-    assert result.text == "here is what I have"
+        result = await _run(engine, call_llm, _in_reserve_clock())
+    assert result.failed is False and result.text == "here is what I have"
+    assert len(seen) == 1   # no further round: the results are recorded, never read
+    assert [c.args[0].name for c in engine.dispatch.await_args_list] == ["delegate_to_specialist"]
+    activity = render_tool_activity(result.terminal_round)
+    assert 'Tool call: delegate_to_specialist({"intent": "search_web", "query": "q"})' in activity
+    assert "Tool result: found it" in activity and "Tool call: use_skill(" in activity
+    assert not [p for m in result.messages for p in m.parts if p.tool_call]   # the record never enters history
     warning = " ".join(r.getMessage() for r in caplog.records if r.levelno == logging.WARNING)
     assert "delegate_to_specialist" in warning and "use_skill" in warning
 
 
-async def test_wrap_up_terminal_call_logs_dropped_siblings(caplog):
+async def test_wrap_up_terminal_call_dispatches_its_siblings_and_records_them(caplog):
+    from src.domain.project_tool_activity import render_tool_activity
+    engine, seen = _dispatching_engine(), []
+
     async def call_llm(req, turn):
+        seen.append(req)
         return LLMResponse(text="", tool_calls=[
             ToolCall(name="deliver_response", args={"text": "final"}), _tool()])
 
     with caplog.at_level(logging.WARNING):
-        result = await _run(_engine(), call_llm, _in_reserve_clock())
-    assert result.failed is False
-    assert result.terminal_tool_args == {"text": "final"}
+        result = await _run(engine, call_llm, _in_reserve_clock())
+    assert result.failed is False and result.terminal_tool_args == {"text": "final"}
+    assert len(seen) == 1   # no repair round on the wrap-up
+    assert [c.args[0].name for c in engine.dispatch.await_args_list] == ["delegate_to_specialist"]
+    activity = render_tool_activity(result.terminal_round)
+    assert 'Tool call: delegate_to_specialist({"intent": "search_web", "query": "q"})' in activity
+    assert "Tool result: found it" in activity and "deliver_response" not in activity
+    assert not [p for m in result.messages for p in m.parts if p.tool_call]
     warning = " ".join(r.getMessage() for r in caplog.records if r.levelno == logging.WARNING)
     assert "delegate_to_specialist" in warning
 

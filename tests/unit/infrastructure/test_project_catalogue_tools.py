@@ -139,7 +139,14 @@ def test_the_learner_tool_takes_the_kinds_meaning_fields_and_a_result_and_never_
     assert {"word", "meaning", "measure", "about", "entry", "language", "minutes_per_day", "window_start"} <= set(props)
     assert not set(WORD_CODE_FIELDS) & set(props) and "date" not in props
     assert {"parked_until", "dropped"} <= set(WORD_CODE_FIELDS) and not {"parked_until", "dropped"} & set(props)
-    assert decls[0]["parameters"]["required"] == ["op"]
+    # A batch call carries `records` and no top-level `op`, so the top level requires nothing (code refuses a call with
+    # neither; a top-level anyOf is refused by Anthropic's input_schema); each item requires `op`, takes the single
+    # call's parameters and, like it, never a clock field.
+    assert decls[0]["parameters"]["required"] == []
+    item = props["records"]["items"]
+    assert props["records"]["type"] == "array" and item["type"] == "object" and item["required"] == ["op"]
+    assert item["properties"] == {name: prop for name, prop in props.items() if name != "records"}
+    assert not set(WORD_CODE_FIELDS) & set(item["properties"]) and "date" not in item["properties"]
     assert [d["name"] for d in record_tool_declarations(TEMPLATE.registries())] == [CATALOGUE_TOOL, LEARNING_TOOL]
 
 
