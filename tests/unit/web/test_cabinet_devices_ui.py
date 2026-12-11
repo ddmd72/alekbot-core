@@ -191,3 +191,46 @@ def test_the_offer_stays_hidden(kwargs, fetched):
 def test_blocked_storage_shows_the_offer_and_never_breaks_the_page():
     out = _offer(store="null", dismiss="true")
     assert out["shownAfterLoad"] is True and out["hiddenAtEnd"] is True
+
+
+# ---------------------------------------------------------------- the iPhone app key (NATIVE_CALL_APP_RFC §5.3)
+
+@pytest.mark.parametrize("key", ["passkeys.app_key", "devices.kind_app_key"])
+def test_the_app_key_strings_are_in_all_four_languages(key):
+    assert len(re.findall(r'"' + re.escape(key) + r'": "[^"]+"', _HTML)) == 4
+
+
+@pytest.mark.skipif(_NODE, reason="node not installed")
+def test_an_app_key_row_says_iphone_app_key_and_removes_its_own_key():
+    keys = [{"id": "k1", "kind": "app_key", "label": "iPhone — Lelik app", "platform_hint": "iPhone — Lelik app",
+             "synced": False, "created_at": "2026-11-20T10:00:00+00:00", "last_used_at": None}]
+    script = f"""
+      const els = {{"passkeys-list": {{innerHTML: ""}}}};
+      const document = {{getElementById: (id) => els[id]}};
+      const t = (k) => k;
+      {_function("escapeHtml")}
+      {_function("renderPasskeys")}
+      renderPasskeys({json.dumps(keys)});
+      process.stdout.write(els["passkeys-list"].innerHTML);
+    """
+    html = subprocess.run(["node", "-e", script], capture_output=True, text=True, timeout=30, check=True).stdout
+    assert "passkeys.app_key" in html and 'data-id="k1"' in html and "removePasskey(this.dataset.id)" in html
+    assert 'c-mini-s">iPhone — Lelik app' not in html
+
+
+@pytest.mark.skipif(_NODE, reason="node not installed")
+def test_an_app_key_session_names_its_kind():
+    devices = [{"sid": "s1", "label": "iPhone — Lelik app", "platform_hint": "iPhone — Lelik app",
+                "auth_kind": "app_key", "is_current": False, "created_at": "2026-11-20T10:00:00+00:00",
+                "last_seen_at": "2026-11-21T10:00:00+00:00"}]
+    script = f"""
+      const els = {{"devices-list": {{innerHTML: ""}}}};
+      const document = {{getElementById: (id) => els[id]}};
+      const t = (k) => k;
+      {_function("escapeHtml")}
+      {_function("renderDevices")}
+      renderDevices({json.dumps(devices)});
+      process.stdout.write(els["devices-list"].innerHTML);
+    """
+    html = subprocess.run(["node", "-e", script], capture_output=True, text=True, timeout=30, check=True).stdout
+    assert "devices.kind_app_key" in html and "app_key" not in html.replace("devices.kind_app_key", "")
