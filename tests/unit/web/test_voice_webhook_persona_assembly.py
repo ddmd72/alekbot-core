@@ -85,7 +85,7 @@ async def test_answer_webhook_builds_the_persona_for_the_ticket_identity():
     await client.post(await _answer_path(), form={"CallSid": "CA1", "AnsweredBy": "human"})
 
     factory.assert_awaited_once_with("u1")
-    agent.session_config.assert_awaited_once_with(user_id="u1", account_id="a1", mode=VoiceMode.LELIK)
+    agent.session_config.assert_awaited_once_with(user_id="u1", account_id="a1", mode=VoiceMode.LELIK, lesson=False)
 
 
 @pytest.mark.asyncio
