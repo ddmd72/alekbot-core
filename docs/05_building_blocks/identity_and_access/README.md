@@ -52,6 +52,9 @@ that, nearly every other block takes an account identity with each request and f
 [multi-tenancy](../../08_concepts/multi_tenancy.md)). The effective value of a setting is also resolved from the person,
 then the account (see [configuration hierarchy](../configuration_hierarchy/README.md)).
 
+The iPhone call app is one more door: it signs in with Google through the same access list and account lock, and its
+sessions are described in [account security](../account_security/README.md).
+
 ## How it works
 
 1. **Account first, person second.** When a new person signs in on the web and is allowed, the system creates a new
