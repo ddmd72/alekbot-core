@@ -15,19 +15,25 @@ class VoiceProviderProfile:
     session: VoiceSessionSpec
     # Prompt profile per non-default mode; a provider without an entry does not offer that mode.
     mode_profiles: Mapping[VoiceMode, str] = field(default_factory=dict)
+    # The prompt profile of a tutor call bound to an open Learning project: Lelik's lesson role in the persona slot, the
+    # call's block appended as data. None: such a call keeps the provider's tutor profile.
+    lesson_profile: Optional[str] = None
     # The provider can run a web search of its own inside the session (xAI's server-side `web_search`,
     # XaiRealtimeAdapter). Used only when the LELIK_XAI_NATIVE_SEARCH switch is on: Lelik is then not offered the
     # delegated light web search, one search path rather than two (owner decision 2026-11-08; native vs delegated is
     # decided by a side-by-side quality comparison).
     builtin_web_search: bool = False
 
-    def prompt_profile_for(self, mode: VoiceMode) -> str:
+    def prompt_profile_for(self, mode: VoiceMode, *, lesson: bool = False) -> str:
+        """The mode's profile; `lesson` (a tutor call bound to an open Learning project) picks `lesson_profile` when the
+        provider has one. A mode the provider does not offer raises, lesson or not."""
         if mode == VoiceMode.LELIK:
             return self.prompt_profile
         try:
-            return self.mode_profiles[mode]
+            profile = self.mode_profiles[mode]
         except KeyError:
             raise UnsupportedVoiceMode(f"voice mode {mode.value!r} is not available for provider {self.session.provider!r}") from None
+        return self.lesson_profile if lesson and mode is VoiceMode.TUTOR and self.lesson_profile else profile
 
 
 VOICE_PROVIDER_PROFILES: Dict[str, VoiceProviderProfile] = {
@@ -37,6 +43,8 @@ VOICE_PROVIDER_PROFILES: Dict[str, VoiceProviderProfile] = {
         prompt_profile="lelik_xai",
         session=VoiceSessionSpec("xai", TurnOwnership.PROVIDER, voice="castor", reasoning_effort="high"),
         mode_profiles={VoiceMode.INTERPRETER: "lelik_xai_interpreter", VoiceMode.TUTOR: "lelik_xai_tutor"},
+        # The «урок» role (project_channels ENGINEERING § 16); lelik_xai_tutor stays the unbound tutor call's.
+        lesson_profile="lelik_xai_lesson",
         builtin_web_search=True,
     ),
     # Lelik as tuned through 2026-09-29 (VOICE_COMPANION_RFC §4.15).
