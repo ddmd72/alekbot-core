@@ -124,6 +124,21 @@ def test_a_measure_is_recorded_dated_and_kept_after_the_earlier_ones():
     assert _fields(out.text)["measure"].endswith(f"; {later.isoformat()} reset: signal: failed again")
 
 
+def test_a_measure_sent_again_the_same_day_is_kept_once_and_a_new_day_or_text_still_adds_one():
+    text = _write("", op="add", word="das Haus", measure="first hook").text
+    hooked = _write(text, op="update", id="W1", measure="picture: a house on a hill").text
+    again = _write(hooked, op="update", id="W1", measure="picture: a house on a hill")
+    assert again.written and _fields(again.text)["measure"] == _fields(hooked)["measure"]
+    reset = _write(hooked, op="reset", id="W1", measure="signal: failed again").text
+    reset_again = _write(reset, op="reset", id="W1", measure="signal: failed again").text
+    assert _fields(reset_again)["measure"] == _fields(reset)["measure"]
+    later = DAY + timedelta(days=3)
+    next_day = _write(hooked, today=later, op="update", id="W1", measure="picture: a house on a hill").text
+    assert _fields(next_day)["measure"].endswith(f"; {later.isoformat()} picture: a house on a hill")
+    other = _write(hooked, op="update", id="W1", measure="first hook again").text
+    assert _fields(other)["measure"].endswith(f"; {DAY.isoformat()} first hook again")
+
+
 def test_a_measure_operation_needs_its_measure_and_a_known_word():
     text = _write("", op="add", word="das Haus").text
     for op in ("drop", "reset"):

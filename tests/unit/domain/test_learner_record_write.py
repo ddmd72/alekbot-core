@@ -110,3 +110,20 @@ def test_due_today_lists_the_round_most_overdue_first_capped():
     assert lines[1].startswith(f"W{ROUND_CAP + 2} · wort{ROUND_CAP + 1} · word to meaning · due since") \
         and len(lines) == ROUND_CAP + 1
     assert due_today_result(WORDS, "", DAY) == f"Tool note: no word is due on {DAY.isoformat()}."
+
+
+def test_a_journal_entry_written_today_is_not_written_again_whitespace_aside():
+    first = _write(JOURNAL, "", op="add", about="call", entry="ten minutes of free talk")
+    again = _write(JOURNAL, first.text, op="add", about="call", entry="  ten minutes  of free\ntalk ")
+    assert not again.written and again.text == first.text
+    assert again.message.startswith("Tool note: nothing was written:") and "already holds this entry for today as J1" \
+        in again.message
+
+
+def test_a_different_journal_entry_or_the_same_one_the_next_day_is_written():
+    first = _write(JOURNAL, "", op="add", about="call", entry="ten minutes of free talk")
+    other = _write(JOURNAL, first.text, op="add", about="call", entry="fifteen minutes of free talk")
+    assert other.written and other.record_id == "J2"
+    tomorrow = DAY + timedelta(days=1)
+    next_day = _write(JOURNAL, other.text, today=tomorrow, op="add", about="call", entry="ten minutes of free talk")
+    assert next_day.written and next_day.line == f"J3 · {tomorrow.isoformat()} · call · ten minutes of free talk"

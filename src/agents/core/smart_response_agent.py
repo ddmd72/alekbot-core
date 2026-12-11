@@ -1093,6 +1093,8 @@ class SmartResponseAgent(BaseAgent):
                 use_turn_clock=True,
                 turn_key=turn_key,
                 offered_intents=frozenset(item["name"] for item in offered),
+                # A refused call sent beside the reply holds the reply back once (a record the reply speaks of).
+                repair_refused_siblings=True,
                 **pilot_hooks,
             )
 
@@ -1152,9 +1154,10 @@ class SmartResponseAgent(BaseAgent):
                 "response_length": len(smart_response.text),
             }
             if project_mode:
-                # This turn's tool calls and results as text, for the project session's stored turn (§5.2).
+                # This turn's tool calls and results as text, for the project session's stored turn (§5.2), the calls
+                # sent beside the reply included (they are not in `messages`, which the native items are built from).
                 this_turn = delegation_result.messages[len(clean_history):]
-                metadata["tool_activity"] = render_tool_activity(this_turn)
+                metadata["tool_activity"] = render_tool_activity([*this_turn, *delegation_result.terminal_round])
                 native = await self._native_items(eff, this_turn, responses)
                 if native is not None:
                     metadata[NATIVE_ITEMS_METADATA_KEY] = native

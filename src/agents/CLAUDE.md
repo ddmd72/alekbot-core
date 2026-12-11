@@ -236,8 +236,8 @@ Map: agent → where it is documented (intents: `src/infrastructure/agent_manife
   (`decisions/claude_deliver_response_string_tool.md`). Failure semantics (`empty_answer`) and the log greps are in that
   decision.
 - **A terminal tool can arrive with real work in the same batch:** the engine must dispatch every co-emitted
-  non-terminal call and fold its `delivery_items`/`history_context` before returning the terminal answer
-  (`decisions/terminal_tool_co_emitted_calls.md`).
+  non-terminal call and fold its `delivery_items`/`history_context` before returning the terminal answer; for Smart a
+  refused one holds the reply back for one repair round (`decisions/terminal_tool_co_emitted_calls.md`).
 - **Provider blocks are 200s, not exceptions** (`LLMResponse.finish_reason`). Single-shot generation agents use
   `_call_llm_recitation_aware()`; **never in delegation loops** (the directive assumes the last user message is the
   whole assignment). Only `GeminiAdapter` maps the reason (`decisions/gemini_finish_reason_surfaced.md`).

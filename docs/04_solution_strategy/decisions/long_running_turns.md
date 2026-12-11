@@ -3,6 +3,9 @@
 **Date:** 2026-10-05
 **Status:** Accepted — implemented on `feat/long-running-turns`
 
+**Update 2026-12-11:** D3 changed: the wrap-up now dispatches the calls sent beside its answer (no further round), so
+records sent with the final reply are not lost (`terminal_tool_co_emitted_calls.md` § The wrap-up keeps its calls).
+
 ## Context
 
 Smart's turn timeout (300 s) cut work that routinely needed more: Logfire data

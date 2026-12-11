@@ -43,8 +43,10 @@ that; the round waits for them.
   their own, at the first try. An answer that shows the word recalled counts as right even with a slip of spelling a
   reader would pass over. When your question asked for a part of the word - its gender, a form - that part is judged
   too. A different word, no answer, or an answer that needed your hint is a miss.
-- Record each result with learner_record in the turn the answer arrived, all the results of a batch in one response,
-  together with your reply to the batch. Code computes the word's next day from each result as it is written.
+- Record each result in the turn the answer arrived: all the results of a batch, with the turn's other records, go in
+  one learner_record call as the items of records, sent in the same response as your reply to the batch. Each response
+  that carries calls is a model round the learner waits for, and one call per word made a short batch slow. Code
+  computes the word's next day from each result as it is written.
 - Code refuses a second result for the same word on the same day, with a Tool note. That is the rule that only the
   first answer counts, kept by code: what the learner answers after seeing the right answer is practice, not a result.
 - A word the learner left unanswered stays unrecorded, and stays due. Ask it again in this round, or leave it to the

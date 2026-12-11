@@ -112,6 +112,11 @@ class DelegationResult:
     # uncached leg, src/adapters/CLAUDE.md "Usage legs"); None when that call reported no usage. A project turn's fold
     # ceiling reads it (PROJECT_CHANNELS_RFC §5.5).
     last_input_tokens: Optional[int] = None
+    # The calls sent beside the returned answer (the terminal call's siblings, or the wrap-up's calls beside its answer)
+    # and their results, as a model message and the tool results answering it, for the turn's record only (a project
+    # turn's tool activity): never in `messages`, which hold what the model read, and empty when the answer came alone.
+    # A repair round's calls are in `messages` already.
+    terminal_round: List[Message] = field(default_factory=list)
 
 
 def _input_tokens(usage: Any) -> Optional[int]:
@@ -176,6 +181,28 @@ def _format_result(intent: str, result: Any) -> str:
 
 
 _BUDGET_ENDED_RESULT = "not finished: turn budget ended"
+# A call sent beside the answer that had not answered when the turn's time ran out: it was started, so it may have been
+# done; nothing says it was not.
+_NOT_CONFIRMED_RESULT = ("Tool note: not confirmed: the turn's time ran out before this call answered, so it may or "
+                         "may not have been done.")
+
+
+def _reply_held_note(terminal_tool: str) -> str:
+    """The terminal call's result in a repair round (terminal_tool_co_emitted_calls.md): the reply was held back because
+    a call of the same round was refused, so the model fixes that and replies again. Claims nothing was sent."""
+    return (f"Tool note: this reply was not sent to the user. A call you made in the same round was refused or failed, "
+            "and the result of every call of that round is beside this one. What a result says was done or written is "
+            "done: repeat none of it. Where a call answers item by item, send again only the items it marks refused, "
+            "fixed as their reasons say, never the items it marks written. Then call "
+            f"{terminal_tool} again with the reply, changed wherever it spoke of what was refused.")
+
+
+@dataclass(frozen=True)
+class _HeldReply:
+    """The reply held back for the repair round, its arguments scrubbed of the turn key: the turn's answer of last resort
+    when the repair does not end in a new answer."""
+    args: Dict[str, Any]
+    text: str
 
 
 def _note_temp_files(paths: List[str], results: List["ToolResult"]) -> None:
@@ -471,11 +498,17 @@ class DelegationEngine:
         turn_key: Optional[str] = None,
         offered_intents: FrozenSet[str] = frozenset(),
         result_guidance: Optional[ResultGuidance] = None,
+        repair_refused_siblings: bool = False,
     ) -> DelegationResult:
         """Run the delegation loop, wrapped in a ``delegation.loop`` tracing span.
 
         ``result_guidance``: the caller's hook on each tool result fed back to the model (the project pilot's
         guidance field and its placed bodies as notes); None (every caller but the pilot's Smart) changes nothing.
+
+        ``repair_refused_siblings``: when a call co-emitted with the terminal call is refused or fails, hold the reply
+        back once per run and give the model one more round with every result of that round
+        (terminal_tool_co_emitted_calls.md, "The repair round"). Smart passes True; every other caller keeps the
+        terminal answer as it came.
 
         ``offered_intents``: the intent names the caller's delegate tool offers; an intent name the model calls as a
         top-level tool is told to go through ``delegate_to_specialist`` only when it is in this set (no set, no hint).
@@ -509,6 +542,7 @@ class DelegationEngine:
                     temp_files=temp_files,
                     offered_intents=offered_intents,
                     result_guidance=result_guidance,
+                    repair_refused_siblings=repair_refused_siblings,
                 )
             finally:
                 _remove_temp_files(temp_files)
@@ -532,6 +566,7 @@ class DelegationEngine:
         temp_files: Optional[List[str]] = None,
         offered_intents: FrozenSet[str] = frozenset(),
         result_guidance: Optional[ResultGuidance] = None,
+        repair_refused_siblings: bool = False,
     ) -> DelegationResult:
         """Run the delegation loop.
 
@@ -591,97 +626,76 @@ class DelegationEngine:
         # Set when a tool batch ran out of budget: the next call is the wrap-up even if
         # the clock's integer rounding still leaves it a hair outside the reserve.
         budget_out = False
+        # The reply held back for the run's one repair round (repair_refused_siblings). Once set it is the turn's answer
+        # of last resort: every way the repair fails to end in a new answer (a raise, the turn cap, a wrap-up or a reply
+        # with no answer) returns it, so the caller never rotates or falls back over writes already done
+        # (terminal_tool_co_emitted_calls.md, "The held reply").
+        held: Optional[_HeldReply] = None
 
-        for turn in range(max_turns):
-            if clock is not None and clock.marked:
-                await self._append_chat_since(clock, history, turn_key, project=base_request.project_layout)
-            wrap_up = clock is not None and (
-                budget_out or clock.in_reserve() or turn == max_turns - 1
+        def held_result(reply: _HeldReply, reason: str) -> DelegationResult:
+            logger.warning(
+                "held_reply_returned reason=%s caller=%s", reason, calling_agent_id,
+                extra={"event": "held_reply_returned", "reason": reason, "calling_agent_id": calling_agent_id},
             )
-            if wrap_up:
-                _append_user_note(history, wrap_system(WRAP_UP_NOTE, turn_key) if turn_key else WRAP_UP_NOTE,
-                                  project=base_request.project_layout)
-            # Build request with current history
-            request = base_request.model_copy(update={"messages": history})
-            if wrap_up:
-                request = request.model_copy(update={"timeout": clock.wrap_up_timeout()})
-            if clock is not None:
-                clock.step = "thinking"
-
-            logger.info(
-                "🔄 [DelegationEngine] Turn %s/%s (history=%s msgs, caller=%s)",
-                turn + 1, max_turns, len(history), calling_agent_id,
+            return DelegationResult(
+                text=reply.text, total_tokens=total_tokens, terminal_tool_args=dict(reply.args),
+                delivery_items=all_delivery_items, history_contexts=accumulated_contexts or None,
+                structured_data=accumulated_structured, messages=history, async_dispatches=list(all_async),
+                last_input_tokens=last_input,
             )
 
-            response: LLMResponse = await call_llm(request, turn + 1)
-            if turn_key and response.tool_calls:
-                response = _scrub_tool_calls(
-                    response, turn_key, terminal_tool, calling_agent_id, turn + 1,
+        try:
+            for turn in range(max_turns):
+                if clock is not None and clock.marked:
+                    await self._append_chat_since(clock, history, turn_key, project=base_request.project_layout)
+                wrap_up = clock is not None and (
+                    budget_out or clock.in_reserve() or turn == max_turns - 1
                 )
+                if wrap_up:
+                    _append_user_note(history, wrap_system(WRAP_UP_NOTE, turn_key) if turn_key else WRAP_UP_NOTE,
+                                      project=base_request.project_layout)
+                # Build request with current history
+                request = base_request.model_copy(update={"messages": history})
+                if wrap_up:
+                    request = request.model_copy(update={"timeout": clock.wrap_up_timeout()})
+                if clock is not None:
+                    clock.step = "thinking"
 
-            # TEMP tool-id tracing (2026-06-29 tool_use_id orphan hunt): does the LIVE
-            # response carry tool-call ids? Pinpoints whether id loss is at parse-time
-            # (SDK/adapter) vs downstream history handling.
-            if response.tool_calls:
                 logger.info(
-                    "🔎 [DelegationEngine] turn %s live response: raw_content=%s tool_calls=%s",
-                    turn + 1, response.raw_content is not None,
-                    [(tc.name, tc.thought_signature) for tc in response.tool_calls],
+                    "🔄 [DelegationEngine] Turn %s/%s (history=%s msgs, caller=%s)",
+                    turn + 1, max_turns, len(history), calling_agent_id,
                 )
 
-            if response.usage_metadata:
-                total_tokens += response.usage_metadata.total_tokens
-            last_input = _input_tokens(response.usage_metadata)
-
-            if wrap_up:
-                return self._wrap_up_result(response, terminal_tool, total_tokens,
-                                            all_delivery_items, accumulated_contexts,
-                                            accumulated_structured, history,
-                                            async_dispatches=all_async, last_input_tokens=last_input)
-
-            # --- Terminal tool check ---
-            if terminal_tool and response.tool_calls:
-                terminal_call = next(
-                    (tc for tc in response.tool_calls if tc.name == terminal_tool),
-                    None,
-                )
-                if terminal_call:
-                    logger.info(
-                        "🔄 [DelegationEngine] Turn %s — terminal tool '%s' received",
-                        turn + 1, terminal_tool,
+                response: LLMResponse = await call_llm(request, turn + 1)
+                if turn_key and response.tool_calls:
+                    response = _scrub_tool_calls(
+                        response, turn_key, terminal_tool, calling_agent_id, turn + 1,
                     )
-                    # The model may commit to work in the SAME turn it delivers its
-                    # answer, and that is a legitimate shape rather than a malformed
-                    # turn: GrokAdapter synthesizes the terminal tool as a REAL
-                    # function (constrained JSON and function calling compete on xAI
-                    # — see grok_adapter.py), so "dispatch the page generation AND
-                    # say one line in chat" arrives as two tool calls in one batch.
-                    # Returning here without dispatching them dropped the work
-                    # silently — the 2026-08-17 briefing composed a full newspaper,
-                    # called create_html_page next to deliver_response, and no page
-                    # was ever enqueued.
-                    #
-                    # These calls are fire-and-forget by construction: the model has
-                    # already written its answer, so no result is fed back to it.
-                    # We still dispatch them, because the model COMMITTED to them —
-                    # an async generation hop must reach its queue, and a
-                    # delete_file or a document save must actually happen. Filtering
-                    # by name (not identity) also drops a duplicate terminal call
-                    # instead of dispatching it as an empty-intent delegation.
-                    siblings = [
-                        tc for tc in response.tool_calls if tc.name != terminal_tool
-                    ]
-                    if siblings:
-                        self._warn_sync_siblings(
-                            siblings, remap, terminal_tool, turn + 1, calling_agent_id,
-                        )
-                        logger.info(
-                            "🔄 [DelegationEngine] Turn %s — dispatching %s co-emitted "
-                            "call(s) before returning: %s",
-                            turn + 1, len(siblings), [tc.name for tc in siblings],
-                        )
-                        sibling_results = await self._execute_tool_calls(
-                            tool_calls=siblings,
+
+                # TEMP tool-id tracing (2026-06-29 tool_use_id orphan hunt): does the LIVE
+                # response carry tool-call ids? Pinpoints whether id loss is at parse-time
+                # (SDK/adapter) vs downstream history handling.
+                if response.tool_calls:
+                    logger.info(
+                        "🔎 [DelegationEngine] turn %s live response: raw_content=%s tool_calls=%s",
+                        turn + 1, response.raw_content is not None,
+                        [(tc.name, tc.thought_signature) for tc in response.tool_calls],
+                    )
+
+                if response.usage_metadata:
+                    total_tokens += response.usage_metadata.total_tokens
+                last_input = _input_tokens(response.usage_metadata)
+
+                if wrap_up:
+                    # The calls sent with the wrap-up's answer (a terminal call's siblings, or every call beside a text
+                    # answer) are dispatched as the terminal branch dispatches its siblings, so the records sent with the
+                    # final reply are not lost; there is no budget left for a repair round, so a refusal is only recorded.
+                    beside = self._beside_wrap_up_answer(response, terminal_tool)
+                    wrap_round: List[Message] = []
+                    if beside:
+                        beside_results, _cut = await self._execute_tool_calls_bounded(
+                            tool_calls=beside,
+                            timeout=clock.wrap_up_timeout() if clock is not None else None,
                             context=context,
                             intent_remap=remap,
                             intent_fanout=fanout,
@@ -693,24 +707,150 @@ class DelegationEngine:
                             allow_delegation=allow_delegation,
                             offered_intents=offered_intents,
                         )
-                        # Nobody reads a sibling's result: the answer is already written.
-                        # A local tool (use_skill) must not leave a body in history that was never followed.
-                        _note_temp_files(spent_files, sibling_results)
-                        sibling_results = [
-                            replace(r, history_context=None) if r.name in local else r
-                            for r in sibling_results
+                        _note_temp_files(spent_files, beside_results)
+                        # Nobody reads these results: a local tool must not leave a body in history never followed.
+                        beside_results = [
+                            replace(r, history_context=None) if r.name in local else r for r in beside_results
                         ]
-                        all_async.extend(r.async_intent for r in sibling_results if r.async_intent)
+                        all_async.extend(r.async_intent for r in beside_results if r.async_intent)
                         accumulated_structured = self._accumulate_tool_metadata(
-                            sibling_results,
-                            accumulated_contexts,
-                            all_delivery_items,
-                            accumulated_structured,
+                            beside_results, accumulated_contexts, all_delivery_items, accumulated_structured,
                         )
+                        wrap_round = build_tool_turn(
+                            response.model_copy(update={"tool_calls": beside, "raw_content": None}),
+                            self._turn_entries(beside, beside_results, turn_key, calling_agent_id, turn + 1))
+                    wrapped = self._wrap_up_result(response, terminal_tool, total_tokens,
+                                                   all_delivery_items, accumulated_contexts,
+                                                   accumulated_structured, history,
+                                                   async_dispatches=all_async, last_input_tokens=last_input,
+                                                   terminal_round=wrap_round)
+                    if wrapped.failed and held is not None:
+                        return held_result(held, "wrap_up_no_answer")
+                    return wrapped
+
+                # --- Terminal tool check ---
+                if terminal_tool and response.tool_calls:
+                    terminal_call = next(
+                        (tc for tc in response.tool_calls if tc.name == terminal_tool),
+                        None,
+                    )
+                    if terminal_call:
+                        logger.info(
+                            "🔄 [DelegationEngine] Turn %s — terminal tool '%s' received",
+                            turn + 1, terminal_tool,
+                        )
+                        # The model may commit to work in the SAME turn it delivers its
+                        # answer, and that is a legitimate shape rather than a malformed
+                        # turn: GrokAdapter synthesizes the terminal tool as a REAL
+                        # function (constrained JSON and function calling compete on xAI
+                        # — see grok_adapter.py), so "dispatch the page generation AND
+                        # say one line in chat" arrives as two tool calls in one batch.
+                        # Returning here without dispatching them dropped the work
+                        # silently — the 2026-08-17 briefing composed a full newspaper,
+                        # called create_html_page next to deliver_response, and no page
+                        # was ever enqueued.
+                        #
+                        # Their results are not fed back when every one of them went through: the model has already
+                        # written its answer. We still dispatch them, because the model COMMITTED to them — an async
+                        # generation hop must reach its queue, and a delete_file or a document save must actually happen.
+                        # A refused or failed one holds the reply back once when the caller asks for it
+                        # (repair_refused_siblings): the round goes into history as a normal tool turn, the terminal call
+                        # answered by a note that the reply was not sent, and the model replies again having read every
+                        # result. Filtering by name (not identity) also drops a duplicate terminal call instead of
+                        # dispatching it as an empty-intent delegation.
+                        siblings = [
+                            tc for tc in response.tool_calls if tc.name != terminal_tool
+                        ]
+                        sibling_round: List[Message] = []
+                        if siblings:
+                            self._warn_sync_siblings(
+                                siblings, remap, terminal_tool, turn + 1, calling_agent_id,
+                            )
+                            logger.info(
+                                "🔄 [DelegationEngine] Turn %s — dispatching %s co-emitted "
+                                "call(s) before returning: %s",
+                                turn + 1, len(siblings), [tc.name for tc in siblings],
+                            )
+                            # Bounded like an ordinary batch: past the budget the reply goes out anyway, and the calls
+                            # still running are recorded as not confirmed (they may have been done), never as not done.
+                            sibling_results, cut = await self._execute_tool_calls_bounded(
+                                tool_calls=siblings,
+                                timeout=clock.call_timeout() if clock is not None else None,
+                                context=context,
+                                intent_remap=remap,
+                                intent_fanout=fanout,
+                                calling_agent_id=calling_agent_id,
+                                max_retries=max_retries,
+                                retry_backoff=retry_backoff,
+                                local_tools=local,
+                                terminal_tool=terminal_tool,
+                                allow_delegation=allow_delegation,
+                                offered_intents=offered_intents,
+                            )
+                            _note_temp_files(spent_files, sibling_results)
+                            repair = (repair_refused_siblings and held is None and not cut
+                                      and any(r.failed for r in sibling_results))
+                            if not repair:
+                                # Nobody reads these results: a local tool (use_skill) must not leave a body in history
+                                # that was never followed.
+                                sibling_results = [
+                                    replace(r, history_context=None) if r.name in local else r
+                                    for r in sibling_results
+                                ]
+                            all_async.extend(r.async_intent for r in sibling_results if r.async_intent)
+                            accumulated_structured = self._accumulate_tool_metadata(
+                                sibling_results,
+                                accumulated_contexts,
+                                all_delivery_items,
+                                accumulated_structured,
+                            )
+                            entries = self._turn_entries(siblings, sibling_results, turn_key, calling_agent_id, turn + 1)
+                            if repair:
+                                # The held reply enters history and the turn's record as the final reply would leave
+                                # the turn: with the turn key scrubbed from its arguments (`_scrub_tool_calls` skips the
+                                # terminal call, whose args Smart scrubs only when it returns as the answer).
+                                response = self._scrub_terminal_calls(response, terminal_tool, turn_key)
+                                held_call = next(tc for tc in response.tool_calls if tc.name == terminal_tool)
+                                held = _HeldReply(args=dict(held_call.args or {}), text=response.text or "")
+                                logger.warning(
+                                    "terminal_repair_round turn=%s terminal=%s refused=%s caller=%s",
+                                    turn + 1, terminal_tool,
+                                    [r.name for r in sibling_results if r.failed], calling_agent_id,
+                                    extra={"event": "terminal_repair_round", "calling_agent_id": calling_agent_id},
+                                )
+                                answered = iter(entries)
+                                history.extend(build_tool_turn(response, [
+                                    (tc, _reply_held_note(terminal_tool)) if tc.name == terminal_tool
+                                    else next(answered)
+                                    for tc in response.tool_calls
+                                ]))
+                                continue
+                            sibling_round = build_tool_turn(
+                                response.model_copy(update={"tool_calls": siblings, "raw_content": None}), entries)
+                        return DelegationResult(
+                            text=response.text or "",
+                            total_tokens=total_tokens,
+                            terminal_tool_args=terminal_call.args or {},
+                            delivery_items=all_delivery_items,
+                            history_contexts=accumulated_contexts or None,
+                            structured_data=accumulated_structured,
+                            messages=history,
+                            async_dispatches=list(all_async),
+                            last_input_tokens=last_input,
+                            terminal_round=sibling_round,
+                        )
+
+                # --- No tool calls → final text response ---
+                if not response.tool_calls:
+                    if held is not None and not (response.text or "").strip():
+                        return held_result(held, "empty_answer")
+                    logger.info(
+                        "🔄 [DelegationEngine] Turn %s — no tool calls, returning text (%s chars)",
+                        turn + 1, len(response.text or ""),
+                    )
                     return DelegationResult(
                         text=response.text or "",
                         total_tokens=total_tokens,
-                        terminal_tool_args=terminal_call.args or {},
                         delivery_items=all_delivery_items,
                         history_contexts=accumulated_contexts or None,
                         structured_data=accumulated_structured,
@@ -719,156 +859,169 @@ class DelegationEngine:
                         last_input_tokens=last_input,
                     )
 
-            # --- No tool calls → final text response ---
-            if not response.tool_calls:
+                # --- Execute tool calls (one parallel batch) ---
                 logger.info(
-                    "🔄 [DelegationEngine] Turn %s — no tool calls, returning text (%s chars)",
-                    turn + 1, len(response.text or ""),
+                    "🔄 [DelegationEngine] Turn %s — dispatching %s tool call(s)",
+                    turn + 1, len(response.tool_calls),
                 )
-                return DelegationResult(
-                    text=response.text or "",
-                    total_tokens=total_tokens,
-                    delivery_items=all_delivery_items,
-                    history_contexts=accumulated_contexts or None,
-                    structured_data=accumulated_structured,
-                    messages=history,
-                    async_dispatches=list(all_async),
-                    last_input_tokens=last_input,
+                if clock is not None:
+                    clock.step = "tool: " + ", ".join(sorted({tc.name for tc in response.tool_calls}))
+                batch = self._execute_tool_calls(
+                    tool_calls=response.tool_calls,
+                    context=context,
+                    intent_remap=remap,
+                    intent_fanout=fanout,
+                    calling_agent_id=calling_agent_id,
+                    max_retries=max_retries,
+                    retry_backoff=retry_backoff,
+                    local_tools=local,
+                    terminal_tool=terminal_tool,
+                    allow_delegation=allow_delegation,
+                    offered_intents=offered_intents,
                 )
-
-            # --- Execute tool calls (one parallel batch) ---
-            logger.info(
-                "🔄 [DelegationEngine] Turn %s — dispatching %s tool call(s)",
-                turn + 1, len(response.tool_calls),
-            )
-            if clock is not None:
-                clock.step = "tool: " + ", ".join(sorted({tc.name for tc in response.tool_calls}))
-            batch = self._execute_tool_calls(
-                tool_calls=response.tool_calls,
-                context=context,
-                intent_remap=remap,
-                intent_fanout=fanout,
-                calling_agent_id=calling_agent_id,
-                max_retries=max_retries,
-                retry_backoff=retry_backoff,
-                local_tools=local,
-                terminal_tool=terminal_tool,
-                allow_delegation=allow_delegation,
-                offered_intents=offered_intents,
-            )
-            if clock is None:
-                tool_results = await batch
-            else:
-                # A batch started just before the reserve must not eat the wrap-up's time.
-                try:
-                    tool_results = await asyncio.wait_for(batch, timeout=clock.call_timeout())
-                except asyncio.TimeoutError:
-                    logger.warning(
-                        "⏳ [DelegationEngine] Turn %s — tool batch %s cut at the turn budget; "
-                        "wrap-up next",
-                        turn + 1, [tc.name for tc in response.tool_calls],
-                    )
-                    tool_results = [
-                        ToolResult(name=tc.name, result_str=_BUDGET_ENDED_RESULT, failed=True)
-                        for tc in response.tool_calls
-                    ]
-                    budget_out = True
-
-            _note_temp_files(spent_files, tool_results)
-            # --- Accumulate metadata ---
-            all_async.extend(r.async_intent for r in tool_results if r.async_intent)
-            accumulated_structured = self._accumulate_tool_metadata(
-                tool_results,
-                accumulated_contexts,
-                all_delivery_items,
-                accumulated_structured,
-            )
-
-            # --- Append model message + tool responses to history ---
-            # Guard: tool_calls and tool_results must be 1:1. zip() would silently
-            # truncate on a skew, leaving a tool_use with no tool_result (or vice
-            # versa) — exactly the shape Anthropic rejects with a 400 on the next
-            # turn. Surface it loudly instead of corrupting history silently.
-            if len(tool_results) != len(response.tool_calls):
-                logger.error(
-                    "❌ [DelegationEngine] Turn %s — tool_call/tool_result count "
-                    "mismatch: %s calls vs %s results (caller=%s). History tool "
-                    "turn will be skewed; downstream Claude request may 400.",
-                    turn + 1, len(response.tool_calls), len(tool_results),
-                    calling_agent_id,
-                )
-            notes: List[str] = []
-            if result_guidance is not None:
-                # One hook per result, all at once, results in call order: three specialist results of one batch
-                # would otherwise rank one after the other before the next model call. This gather is over hooks,
-                # not tool calls, so `_gathered_failure` does not apply; a hook's exception propagates.
-                pairs = list(zip(response.tool_calls, tool_results))
                 if clock is None:
-                    hooked = await asyncio.gather(*(result_guidance(tc, tr) for tc, tr in pairs))
+                    tool_results = await batch
                 else:
-                    # The ranking inside the hooks runs under the turn's clock like the tools do. Past it, only the
-                    # hooks still running are cancelled: a finished hook has already pointed its chains and placed
-                    # its bodies, so its guidance is kept; the cut ones' results go back unguided.
-                    hook_tasks = [asyncio.ensure_future(result_guidance(tc, tr)) for tc, tr in pairs]
+                    # A batch started just before the reserve must not eat the wrap-up's time.
                     try:
-                        await asyncio.wait(hook_tasks, timeout=clock.call_timeout())
-                    except asyncio.CancelledError:
-                        for t in hook_tasks:
-                            t.cancel()
-                        raise
-                    pending = [t for t in hook_tasks if not t.done()]
-                    for t in pending:
-                        t.cancel()
-                    if pending:
-                        await asyncio.gather(*pending, return_exceptions=True)
-                        logger.warning("⏳ [DelegationEngine] Turn %s — result guidance cut at the turn budget; "
-                                       "%s of %s results go back unguided", turn + 1, len(pending), len(hook_tasks))
-                    # A finished hook's exception propagates, as under gather.
-                    hooked = [(None, []) if t in pending else t.result() for t in hook_tasks]
-                guided = []
-                for tr, (guidance, extra) in zip(tool_results, hooked):
-                    guided.append(replace(tr, guidance=guidance) if guidance else tr)
-                    notes.extend(extra)
-                tool_results = guided
-            if turn_key:
-                hygiene_hits = 0
-                turn_entries = []
-                for tc, tr in zip(response.tool_calls, tool_results):
-                    clean, n = neutralize_system_tag(tr.result_str)
-                    hygiene_hits += n
-                    turn_entries.append((tc, clean, tr.file_data, tr.guidance) if tr.guidance
-                                        else (tc, clean, tr.file_data))
-                if hygiene_hits:
-                    logger.warning(
-                        "🔑 [DelegationEngine] system-tag neutralised in tool results: "
-                        "%s occurrence(s) (caller=%s, turn=%s)",
-                        hygiene_hits, calling_agent_id, turn + 1,
-                    )
-            else:
-                turn_entries = [
-                    (tc, tr.result_str, tr.file_data, tr.guidance) if tr.guidance else (tc, tr.result_str, tr.file_data)
-                    for tc, tr in zip(response.tool_calls, tool_results)
-                ]
-            history.extend(build_tool_turn(response, turn_entries))
-            for note in notes:
-                _append_user_note(history, note, project=base_request.project_layout)
+                        tool_results = await asyncio.wait_for(batch, timeout=clock.call_timeout())
+                    except asyncio.TimeoutError:
+                        logger.warning(
+                            "⏳ [DelegationEngine] Turn %s — tool batch %s cut at the turn budget; "
+                            "wrap-up next",
+                            turn + 1, [tc.name for tc in response.tool_calls],
+                        )
+                        tool_results = [
+                            ToolResult(name=tc.name, result_str=_BUDGET_ENDED_RESULT, failed=True)
+                            for tc in response.tool_calls
+                        ]
+                        budget_out = True
 
-        # Max turns exhausted
-        logger.warning(
-            "⚠️ [DelegationEngine] Max turns (%s) exhausted for %s",
-            max_turns, calling_agent_id,
-        )
-        return DelegationResult(
-            text="",
-            total_tokens=total_tokens,
-            delivery_items=all_delivery_items,
-            history_contexts=accumulated_contexts or None,
-            structured_data=accumulated_structured,
-            messages=history,
-            failed=True,
-            async_dispatches=list(all_async),
-            last_input_tokens=last_input,
-        )
+                _note_temp_files(spent_files, tool_results)
+                # --- Accumulate metadata ---
+                all_async.extend(r.async_intent for r in tool_results if r.async_intent)
+                accumulated_structured = self._accumulate_tool_metadata(
+                    tool_results,
+                    accumulated_contexts,
+                    all_delivery_items,
+                    accumulated_structured,
+                )
+
+                # --- Append model message + tool responses to history ---
+                # Guard: tool_calls and tool_results must be 1:1. zip() would silently
+                # truncate on a skew, leaving a tool_use with no tool_result (or vice
+                # versa) — exactly the shape Anthropic rejects with a 400 on the next
+                # turn. Surface it loudly instead of corrupting history silently.
+                if len(tool_results) != len(response.tool_calls):
+                    logger.error(
+                        "❌ [DelegationEngine] Turn %s — tool_call/tool_result count "
+                        "mismatch: %s calls vs %s results (caller=%s). History tool "
+                        "turn will be skewed; downstream Claude request may 400.",
+                        turn + 1, len(response.tool_calls), len(tool_results),
+                        calling_agent_id,
+                    )
+                notes: List[str] = []
+                if result_guidance is not None:
+                    # One hook per result, all at once, results in call order: three specialist results of one batch
+                    # would otherwise rank one after the other before the next model call. This gather is over hooks,
+                    # not tool calls, so `_gathered_failure` does not apply; a hook's exception propagates.
+                    pairs = list(zip(response.tool_calls, tool_results))
+                    if clock is None:
+                        hooked = await asyncio.gather(*(result_guidance(tc, tr) for tc, tr in pairs))
+                    else:
+                        # The ranking inside the hooks runs under the turn's clock like the tools do. Past it, only the
+                        # hooks still running are cancelled: a finished hook has already pointed its chains and placed
+                        # its bodies, so its guidance is kept; the cut ones' results go back unguided.
+                        hook_tasks = [asyncio.ensure_future(result_guidance(tc, tr)) for tc, tr in pairs]
+                        try:
+                            await asyncio.wait(hook_tasks, timeout=clock.call_timeout())
+                        except asyncio.CancelledError:
+                            for t in hook_tasks:
+                                t.cancel()
+                            raise
+                        pending = [t for t in hook_tasks if not t.done()]
+                        for t in pending:
+                            t.cancel()
+                        if pending:
+                            await asyncio.gather(*pending, return_exceptions=True)
+                            logger.warning("⏳ [DelegationEngine] Turn %s — result guidance cut at the turn budget; "
+                                           "%s of %s results go back unguided", turn + 1, len(pending), len(hook_tasks))
+                        # A finished hook's exception propagates, as under gather.
+                        hooked = [(None, []) if t in pending else t.result() for t in hook_tasks]
+                    guided = []
+                    for tr, (guidance, extra) in zip(tool_results, hooked):
+                        guided.append(replace(tr, guidance=guidance) if guidance else tr)
+                        notes.extend(extra)
+                    tool_results = guided
+                turn_entries = self._turn_entries(response.tool_calls, tool_results, turn_key, calling_agent_id, turn + 1)
+                history.extend(build_tool_turn(response, turn_entries))
+                for note in notes:
+                    _append_user_note(history, note, project=base_request.project_layout)
+
+            # Max turns exhausted
+            if held is not None:
+                return held_result(held, "turn_cap")
+            logger.warning(
+                "⚠️ [DelegationEngine] Max turns (%s) exhausted for %s",
+                max_turns, calling_agent_id,
+            )
+            return DelegationResult(
+                text="",
+                total_tokens=total_tokens,
+                delivery_items=all_delivery_items,
+                history_contexts=accumulated_contexts or None,
+                structured_data=accumulated_structured,
+                messages=history,
+                failed=True,
+                async_dispatches=list(all_async),
+                last_input_tokens=last_input,
+            )
+        except asyncio.CancelledError:
+            raise
+        except Exception as exc:
+            if held is None:
+                raise
+            # A repair round that raised (a provider error, a transcript lock that would make the caller rotate and
+            # run the turn again over writes already done) ends the turn with the held reply.
+            logger.warning("[DelegationEngine] repair round raised %s: %s", type(exc).__name__, exc, exc_info=True)
+            return held_result(held, "error")
+
+    @staticmethod
+    def _scrub_terminal_calls(response: LLMResponse, terminal_tool: Optional[str],
+                              turn_key: Optional[str]) -> LLMResponse:
+        """`response` with the turn key scrubbed from every terminal call's arguments (the other calls are scrubbed on
+        arrival). `raw_content` is the provider's own record of what its model wrote and is replayed as it came within
+        the turn; what the turn stores is rendered from the calls."""
+        if not turn_key:
+            return response
+        calls = []
+        for tc in response.tool_calls:
+            if tc.name == terminal_tool:
+                args, _ = _scrub_args(tc.args or {}, turn_key)
+                tc = tc.model_copy(update={"args": args})
+            calls.append(tc)
+        return response.model_copy(update={"tool_calls": calls})
+
+    @staticmethod
+    def _turn_entries(tool_calls: List[ToolCall], tool_results: List[ToolResult], turn_key: Optional[str],
+                      calling_agent_id: str, turn: int) -> List[Tuple[Any, ...]]:
+        """`build_tool_turn`'s entries for a round's calls and results, in call order: with a turn key, a system tag in a
+        result is neutralised first (the tool-result hygiene)."""
+        hygiene_hits = 0
+        entries: List[Tuple[Any, ...]] = []
+        for tc, tr in zip(tool_calls, tool_results):
+            text = tr.result_str
+            if turn_key:
+                text, n = neutralize_system_tag(text)
+                hygiene_hits += n
+            entries.append((tc, text, tr.file_data, tr.guidance) if tr.guidance else (tc, text, tr.file_data))
+        if hygiene_hits:
+            logger.warning(
+                "🔑 [DelegationEngine] system-tag neutralised in tool results: "
+                "%s occurrence(s) (caller=%s, turn=%s)",
+                hygiene_hits, calling_agent_id, turn,
+            )
+        return entries
 
     @staticmethod
     async def _append_chat_since(
@@ -941,24 +1094,39 @@ class DelegationEngine:
             )
 
     @staticmethod
+    def _beside_wrap_up_answer(response: LLMResponse, terminal_tool: Optional[str]) -> List[ToolCall]:
+        """The calls the wrap-up dispatches beside its answer: a terminal call's siblings (filtered by name, so a
+        duplicate terminal call is dropped), or every call beside a text answer; none when it gave no answer."""
+        calls = list(response.tool_calls or [])
+        if terminal_tool and any(tc.name == terminal_tool for tc in calls):
+            return [tc for tc in calls if tc.name != terminal_tool]
+        if response.text and response.text.strip():
+            return calls
+        return []
+
+    @staticmethod
     def _wrap_up_result(response, terminal_tool, total_tokens, delivery_items,
                         contexts, structured, history,
-                        async_dispatches=None, last_input_tokens=None) -> DelegationResult:
-        """The budget's last call: take the answer it gave, dispatch nothing (plan delta D3).
+                        async_dispatches=None, last_input_tokens=None,
+                        terminal_round: Optional[List[Message]] = None) -> DelegationResult:
+        """The budget's last call: take the answer it gave (plan delta D3). The calls sent beside the answer were
+        dispatched by the loop (`_beside_wrap_up_answer`), their results unread and kept in `terminal_round`; there is
+        no further round.
 
         A terminal call wins; otherwise any text is the answer, even when the model also
-        asked for tools. Only a call with neither is a failure.
+        asked for tools. Only a call with neither is a failure, and its calls are not dispatched.
         """
         calls = list(response.tool_calls or [])
+        kept = list(terminal_round or [])
         terminal_call = next(
             (tc for tc in calls if tc.name == terminal_tool), None,
         ) if terminal_tool else None
         if terminal_call is not None:
-            dropped = [tc.name for tc in calls if tc is not terminal_call]
-            if dropped:
+            beside = [tc.name for tc in calls if tc is not terminal_call]
+            if beside:
                 logger.warning(
-                    "⚠️ [DelegationEngine] wrap-up: %s co-emitted with %s not dispatched",
-                    dropped, terminal_tool,
+                    "⚠️ [DelegationEngine] wrap-up: %s co-emitted with %s dispatched, results unread",
+                    beside, terminal_tool,
                 )
             return DelegationResult(text=response.text or "", total_tokens=total_tokens,
                                     terminal_tool_args=terminal_call.args or {},
@@ -966,19 +1134,19 @@ class DelegationEngine:
                                     history_contexts=contexts or None,
                                     structured_data=structured, messages=history,
                                     async_dispatches=list(async_dispatches or []),
-                                    last_input_tokens=last_input_tokens)
+                                    last_input_tokens=last_input_tokens, terminal_round=kept)
         if response.text and response.text.strip():
             if calls:
                 logger.warning(
                     "⚠️ [DelegationEngine] wrap-up: answering with its text; tool calls %s "
-                    "not dispatched", [tc.name for tc in calls],
+                    "dispatched, results unread", [tc.name for tc in calls],
                 )
             return DelegationResult(text=response.text, total_tokens=total_tokens,
                                     delivery_items=delivery_items,
                                     history_contexts=contexts or None,
                                     structured_data=structured, messages=history,
                                     async_dispatches=list(async_dispatches or []),
-                                    last_input_tokens=last_input_tokens)
+                                    last_input_tokens=last_input_tokens, terminal_round=kept)
         logger.warning(
             "⚠️ [DelegationEngine] wrap-up call gave no answer (no text, no %s); "
             "tool calls not dispatched: %s", terminal_tool, [tc.name for tc in calls],
@@ -1024,6 +1192,38 @@ class DelegationEngine:
     # ------------------------------------------------------------------ #
     # Tool execution — uniform parallel                                   #
     # ------------------------------------------------------------------ #
+
+    async def _execute_tool_calls_bounded(
+        self, tool_calls: List[ToolCall], timeout: Optional[float], **kwargs: Any,
+    ) -> Tuple[List[ToolResult], bool]:
+        """The calls sent beside an answer, dispatched as one parallel batch (`_execute_tool_calls`) and bounded by
+        `timeout` (None: unbounded). A call still running at the bound is cancelled and answered as not confirmed (it
+        was started, so it may have been done); a call that finished keeps its result. Returns the results in call
+        order and whether the bound cut any call."""
+        if timeout is None or not tool_calls:
+            return await self._execute_tool_calls(tool_calls=tool_calls, **kwargs), False
+        legs = [asyncio.ensure_future(self._execute_tool_calls(tool_calls=[tc], **kwargs)) for tc in tool_calls]
+        try:
+            await asyncio.wait(legs, timeout=timeout)
+        except asyncio.CancelledError:
+            for leg in legs:
+                leg.cancel()
+            raise
+        pending = [leg for leg in legs if not leg.done()]
+        for leg in pending:
+            leg.cancel()
+        if pending:
+            await asyncio.gather(*pending, return_exceptions=True)
+            logger.warning(
+                "⏳ [DelegationEngine] calls beside the answer cut at the turn budget: %s",
+                [tc.name for tc, leg in zip(tool_calls, legs) if leg in pending],
+            )
+        results = [
+            ToolResult(name=tc.name, result_str=_NOT_CONFIRMED_RESULT, failed=True) if leg in pending
+            else leg.result()[0]
+            for tc, leg in zip(tool_calls, legs)
+        ]
+        return results, bool(pending)
 
     async def _execute_tool_calls(
         self,

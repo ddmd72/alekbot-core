@@ -1354,7 +1354,12 @@ duplicate the word clock. Everything else in this document applies to it unchang
   with a `measure` text that code appends to the word as a dated entry, so the next signal shows what was tried),
   `due_today` (writes nothing; independent mode asks both ways) and `bind_tutor`. A word added twice returns the
   existing record; a profile `add` updates its one record; the result of a word carries `result`, and code computes the
-  next state at once.
+  next state at once. A journal entry identical (whitespace aside) to one written the same learner day is refused.
+  `records` takes a turn's records in one call: each item carries the single call's parameters and goes, in order,
+  through the same write and the same session lock as a call of its own; a refused item never stops the others, the
+  result answers each item in order, and the call is failed when any item is (`due_today` and `bind_tutor` are refused
+  as items). Sent beside the reply on Claude or Grok, a failed `records` call holds the reply back for one repair round
+  (smart_orchestrator `ENGINEERING.md` § 3 step 5), and the round's calls reach the stored turn's tool activity.
 - **A voice-note turn is never judged as language.** The handler sets `SPOKEN_TURN_KEY` (`project_turn_keys`) on a chat
   turn whose owner message holds a voice note's transcript. In a Learning project's owner run Smart then ends the turn
   with the keyed note `SPOKEN_TURN_NOTE` (turn-local, never stored), and `learner_record` refuses an `update` carrying a
