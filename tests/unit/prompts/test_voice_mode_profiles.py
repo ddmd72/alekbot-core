@@ -1,5 +1,6 @@
 """The interpreter and tutor profiles are lelik_xai with exactly two token swaps, minus the plain call's MCP tokens and
-the provenance rule. The lesson profile is the tutor profile with the lesson role in the persona slot."""
+the provenance rule. The lesson profile is the tutor profile with the lesson role in the persona slot and the lesson's
+copy of the call manners in the manners slot."""
 import re
 
 import pytest
@@ -36,10 +37,12 @@ def test_every_swapped_in_token_has_a_file(token):
     assert (pv.SNAPSHOT / "tokens" / "user" / f"{token}.groovy").exists()
 
 
-def test_the_lesson_profile_is_the_tutor_profile_with_the_lesson_role_in_the_persona_slot():
+def test_the_lesson_profile_is_the_tutor_profile_with_the_lesson_role_and_manners_swapped_in():
     tutor, lesson = pv.load_profile("lelik_xai_tutor"), pv.load_profile("lelik_xai_lesson")
-    expected = {k: v for k, v in tutor["tokens"].items() if k != "VOICE_PERSONA_TUTOR_ES"}
-    expected["VOICE_PERSONA_LESSON_ES"] = tutor["tokens"]["VOICE_PERSONA_TUTOR_ES"]
+    swaps = {"VOICE_PERSONA_TUTOR_ES": "VOICE_PERSONA_LESSON_ES", "VOICE_CALL_MANNERS": "VOICE_CALL_MANNERS_LESSON"}
+    expected = {k: v for k, v in tutor["tokens"].items() if k not in swaps}
+    for tutor_token, lesson_token in swaps.items():
+        expected[lesson_token] = tutor["tokens"][tutor_token]
 
     assert lesson["tokens"] == expected
     assert lesson["agent_id"] == "lelik_xai_lesson" and lesson["blueprint_id"] == tutor["blueprint_id"]
@@ -59,3 +62,25 @@ def test_the_lesson_role_reads_the_blocks_fields_and_says_to_use_each_words_mean
     assert "give its meaning in one sentence of their own language (the block gives each phrase's meaning with it)" in role
     assert doc["token_id"] == "VOICE_PERSONA_LESSON_ES" and role.startswith("## Role & Persona\n")
     assert not re.search("[Ѐ-ӿ]", role)          # model text in English; Cyrillic only ever as data
+
+
+def test_the_lesson_profile_manners_token_differs_from_the_shared_one_only_by_the_repeat_sentence():
+    shared = pv.ser.token_from_file(pv.token_path("VOICE_CALL_MANNERS").read_text(encoding="utf-8"))
+    lesson = pv.ser.token_from_file(pv.token_path("VOICE_CALL_MANNERS_LESSON").read_text(encoding="utf-8"))
+
+    assert lesson["content"] == shared["content"].replace("same phrase or opener", "same opener")
+    assert lesson["content"].rstrip().endswith("Do not repeat the same opener twice in a call.\n}")
+    for key in ("category", "class"):
+        assert lesson[key] == shared[key]
+    assert lesson["metadata"]["override_by"] == shared["metadata"]["override_by"]
+    assert lesson["token_id"] == "VOICE_CALL_MANNERS_LESSON"
+
+
+def test_every_other_lelik_profile_keeps_the_shared_manners_token():
+    for name in ("lelik_xai", "lelik_xai_interpreter", "lelik_xai_tutor"):
+        tokens = pv.load_profile(name)["tokens"]
+        assert tokens["VOICE_CALL_MANNERS"] == {"order": 60, "non_overridable": True}
+        assert "VOICE_CALL_MANNERS_LESSON" not in tokens
+    lesson = pv.load_profile("lelik_xai_lesson")["tokens"]
+    assert "VOICE_CALL_MANNERS" not in lesson
+    assert lesson["VOICE_CALL_MANNERS_LESSON"] == {"order": 60, "non_overridable": True}
