@@ -18,8 +18,10 @@ from pydantic import BaseModel, ConfigDict
 
 
 class PasskeyKind(str, Enum):
-    """Which verifier the key belongs to: a WebAuthn passkey (the only kind; §12 names a later second one)."""
+    """Which verifier the key belongs to: a WebAuthn passkey, or the native call app's Secure Enclave key (the second
+    kind §12 names; NATIVE_CALL_APP_RFC §5.3)."""
     WEBAUTHN = "webauthn"
+    APP_KEY = "app_key"
 
 
 def credential_hash(credential_id: bytes) -> str:
@@ -43,7 +45,9 @@ class Passkey(BaseModel):
     `credential_id` is the raw credential id (not a secret: the browser hands it to anyone who asks the
     authenticator; kept so a new registration can exclude the user's existing ones). `public_key` is the COSE-encoded
     key and `algorithm` its COSE algorithm id. `backup_eligible` is the BE flag, fixed at registration (F3).
-    `last_used_at` is None until the first sign-in with it; `revoked_at` is None while it is not revoked."""
+    `last_used_at` is None until the first sign-in with it; `revoked_at` is None while it is not revoked.
+    `install_id` is the app install that registered an app key (a random value the app keeps in its Keychain); None
+    for a WebAuthn passkey."""
 
     model_config = ConfigDict(frozen=True)
 
@@ -61,3 +65,4 @@ class Passkey(BaseModel):
     created_at: datetime
     last_used_at: Optional[datetime] = None
     revoked_at: Optional[datetime] = None
+    install_id: Optional[str] = None

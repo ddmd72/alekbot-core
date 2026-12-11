@@ -4,7 +4,7 @@ import hashlib
 
 import pytest
 
-from src.domain.passkey import credential_hash, sign_count_advances
+from src.domain.passkey import PasskeyKind, credential_hash, sign_count_advances
 
 
 def test_the_address_is_sha256_hex_of_the_raw_credential_id():
@@ -17,3 +17,7 @@ def test_the_address_is_sha256_hex_of_the_raw_credential_id():
 ])
 def test_the_counter_rule(stored, presented, advances):
     assert sign_count_advances(stored, presented) is advances
+
+
+def test_the_kinds_are_webauthn_and_app_key():
+    assert [k.value for k in PasskeyKind] == ["webauthn", "app_key"]

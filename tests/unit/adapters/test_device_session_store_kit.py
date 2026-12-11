@@ -12,7 +12,7 @@ import pytest
 
 from src.adapters.firestore_device_session_repo import FirestoreDeviceSessionRepository
 from src.adapters.firestore_facts_pin_repo import FirestoreFactsPinRepository
-from src.domain.device_session import DeviceSession, SessionAuthKind, SessionRevokeReason
+from src.domain.device_session import DeviceSession, SessionAuthKind, SessionClient, SessionRevokeReason
 from src.domain.device_session_policy import DeviceSessionPolicy as P, RefreshOutcome, refresh_secret_hash
 from src.domain.passkey import Passkey, PasskeyKind
 from tests.support.device_session_repo import FakeDeviceSessionRepository
@@ -181,8 +181,25 @@ class TestPortRules:
         assert (await repo.get_passkey("key-z")).revoked_at is None
         assert await repo.revoke_all("user-nobody", KILL, now) == 0
 
+    async def test_an_app_session_round_trips_its_client(self, repo):
+        stored = session().model_copy(update={"client": SessionClient.APP, "auth_kind": SessionAuthKind.APP_KEY})
+        assert await repo.create(stored)
+        assert await repo.get("sid-1") == stored
+
+    async def test_revoke_all_revokes_app_keys_with_the_passkeys(self, repo):   # NATIVE_CALL_APP_RFC §6, the kill switch
+        await repo.add_passkey(passkey("key-1"))
+        await repo.add_passkey(passkey("key-2").model_copy(update={"kind": PasskeyKind.APP_KEY,
+                                                                   "install_id": "install-0001-invented"}))
+        await repo.revoke_all("user-alex", KILL, T0)
+        assert all(p.revoked_at == T0 for p in await repo.list_passkeys("user-alex"))
+
 
 class TestPasskeyRules:
+    async def test_an_app_key_round_trips_its_kind_and_install(self, repo):
+        key = passkey().model_copy(update={"kind": PasskeyKind.APP_KEY, "install_id": "install-0001-invented"})
+        assert await repo.add_passkey(key)
+        assert await repo.get_passkey("key-1") == key
+
     async def test_a_passkey_round_trips_with_every_field(self, repo):
         stored = passkey(sign_count=7, backup_eligible=False, label="Mac — Chrome", platform_hint="Mac — Chrome {x}",
                          last_used_at=T0 + timedelta(hours=2, microseconds=7), revoked_at=T0 + timedelta(hours=3))
@@ -246,6 +263,23 @@ class TestPasskeyRules:
 # ---------------------------------------------------------------------------------------------- Firestore only
 
 class TestFirestoreDocuments:
+    async def test_a_web_session_stores_no_client_and_a_record_without_one_reads_web(self, kit_db):
+        repo, db = firestore_repo(kit_db)
+        await repo.create(session())
+        assert "client" not in db.collection(SESSIONS).docs["sid-1"]
+        assert (await repo.get("sid-1")).client is SessionClient.WEB
+
+    async def test_an_app_session_stores_its_client(self, kit_db):
+        repo, db = firestore_repo(kit_db)
+        await repo.create(session().model_copy(update={"client": SessionClient.APP}))
+        assert db.collection(SESSIONS).docs["sid-1"]["client"] == "app"
+
+    async def test_a_webauthn_passkey_stores_no_install_id(self, kit_db):
+        repo, db = firestore_repo(kit_db)
+        await repo.add_passkey(passkey())
+        assert "install_id" not in db.collection(PASSKEYS).docs["key-1"]
+        assert (await repo.get_passkey("key-1")).install_id is None
+
     async def test_the_stored_document_holds_values_and_never_the_secret(self, kit_db):
         repo, db = firestore_repo(kit_db)
         await repo.create(session())

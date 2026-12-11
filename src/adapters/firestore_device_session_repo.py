@@ -3,15 +3,15 @@
 
 Collection `{prefix}auth_device_sessions_v1` (`EnvironmentConfig.device_sessions_collection`), doc id = the random
 `sid`. Stored fields: `sid, user_id, account_id, label, platform_hint, auth_kind, auth_at, created_at, last_seen_at,
-expires_at, refresh_hash, prev_refresh_hash, rotated_at, revoked_at, revoke_reason, purge_after, passkey_at`, and
-`facts_unlocked_until` once a facts PIN unlock or relock wrote it (absent reads as None) (enums as their values,
-timestamps tz-aware UTC). The refresh secret itself is never stored, only its SHA-256. `purge_after` is the
+expires_at, refresh_hash, prev_refresh_hash, rotated_at, revoked_at, revoke_reason, purge_after, passkey_at`,
+`facts_unlocked_until` once a facts PIN unlock or relock wrote it (absent reads as None), and `client` only when not
+the default (an `app` session; absent reads as `web`) (enums as their values, timestamps tz-aware UTC). The refresh secret itself is never stored, only its SHA-256. `purge_after` is the
 Firestore TTL field (a TTL policy on it is a rollout step, not code).
 
 Passkeys: collection `{prefix}auth_passkeys_v1` (`EnvironmentConfig.passkeys_collection`), doc id = `cred_hash` (the
 SHA-256 hex of the credential id). Stored fields: `cred_hash, credential_id, user_id, account_id, kind, public_key,
-algorithm, sign_count, label, platform_hint, backup_eligible, created_at, last_used_at, revoked_at` (the id and the key
-as bytes). No TTL: a revoked passkey stays as a record.
+algorithm, sign_count, label, platform_hint, backup_eligible, created_at, last_used_at, revoked_at`, and `install_id`
+only when not the default (an app key; absent reads as None) (the id and the key as bytes). No TTL: a revoked passkey stays as a record.
 
 - `create` and `add_passkey` never overwrite; `refresh`, `revoke`, `record_passkey_assertion`, `touch_passkey`,
   `revoke_passkey` and `revoke_all` are one transaction each, so the refresh decision is taken on the record its write replaces, two refreshes of one
@@ -32,7 +32,7 @@ from typing import Any, Dict, List, Optional, Tuple
 from google.cloud import firestore
 from google.cloud.firestore import FieldFilter
 
-from ..domain.device_session import DeviceSession, SessionAuthKind, SessionRevokeReason
+from ..domain.device_session import DeviceSession, SessionAuthKind, SessionClient, SessionRevokeReason
 from ..domain.device_session_policy import DeviceSessionPolicy, RefreshOutcome
 from ..domain.passkey import Passkey, PasskeyKind, sign_count_advances
 from ..ports.device_session_repository import DeviceSessionRepository
@@ -58,10 +58,13 @@ def _encode(fields: Dict[str, Any]) -> Dict[str, Any]:
 
 
 def _to_doc(session: DeviceSession) -> Dict[str, Any]:
-    """Every field in declaration order; `facts_unlocked_until` only once set (a new session is never unlocked)."""
+    """Every field in declaration order; `facts_unlocked_until` only once set (a new session is never unlocked), and
+    `client` only when not `web` (so a web session's document keeps its pre-app shape)."""
     fields = dict(session)
     if fields["facts_unlocked_until"] is None:
         del fields["facts_unlocked_until"]
+    if fields["client"] is SessionClient.WEB:
+        del fields["client"]
     return _encode(fields)
 
 
@@ -72,12 +75,17 @@ def _from_doc(data: Dict[str, Any]) -> DeviceSession:
         platform_hint=data["platform_hint"], auth_kind=SessionAuthKind(data["auth_kind"]),
         refresh_hash=data["refresh_hash"], prev_refresh_hash=data.get("prev_refresh_hash"),
         revoke_reason=SessionRevokeReason(reason) if reason is not None else None,
+        client=SessionClient(data.get("client", "web")),
         **{name: _utc(data.get(name)) for name in _TIME_FIELDS},
     )
 
 
 def _passkey_to_doc(passkey: Passkey) -> Dict[str, Any]:
-    return _encode(dict(passkey))    # every field, in declaration order
+    """Every field in declaration order; `install_id` only when set (a WebAuthn passkey has none)."""
+    fields = dict(passkey)
+    if fields["install_id"] is None:
+        del fields["install_id"]
+    return _encode(fields)
 
 
 def _passkey_from_doc(data: Dict[str, Any]) -> Passkey:
@@ -86,6 +94,7 @@ def _passkey_from_doc(data: Dict[str, Any]) -> Passkey:
         account_id=data["account_id"], kind=PasskeyKind(data["kind"]), public_key=bytes(data["public_key"]),
         algorithm=data["algorithm"], sign_count=data["sign_count"], label=data["label"],
         platform_hint=data["platform_hint"], backup_eligible=data["backup_eligible"],
+        install_id=data.get("install_id"),
         **{name: _utc(data.get(name)) for name in _PASSKEY_TIME_FIELDS},
     )
 
