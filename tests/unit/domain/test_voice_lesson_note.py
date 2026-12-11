@@ -19,6 +19,14 @@ def test_the_declaration_takes_one_required_string_note():
     assert LESSON_NOTE_OK == "ok"
 
 
+def test_the_description_places_a_note_after_the_spoken_reply_and_promises_no_answer():
+    description = lesson_note_tool_declaration()["description"]
+
+    # A note written before the reply, or one the model waits on, delays what the learner hears.
+    assert "after your spoken reply, at the end of the same response" in description
+    assert "nothing waits for it" in description and "answered at once" not in description
+
+
 def test_a_note_is_kept_stripped():
     assert parse_lesson_note(json.dumps({NOTE: "  note one \n"})) == "note one"
 

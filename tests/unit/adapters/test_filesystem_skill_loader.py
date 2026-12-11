@@ -2,6 +2,7 @@ from unittest.mock import AsyncMock
 
 import pytest
 
+from src.adapters.filesystem_project_template_loader import PROJECT_PACKAGES_ROOT
 from src.adapters.filesystem_skill_loader import SYSTEM_SKILLS_ROOT, load_system_skills
 from src.domain.exceptions import SkillValidationError
 from src.ports.security_port import SecurityPort
@@ -97,3 +98,20 @@ def test_the_word_round_sends_a_spoken_word_to_the_call_review_a_learning_run_ca
     # No summary of a call reaches the project any more: the learner sends the conversation, the call review judges it.
     assert "the learner sends the call's conversation to this project" in body and "summary" not in body
     assert "lang-call-review" in body and skills["lang-call-review"].project_types == ["learning"]
+
+
+def test_the_call_review_and_the_word_round_judge_a_word_by_one_rule():
+    skills = {s.name: s.body for s in load_system_skills(SYSTEM_SKILLS_ROOT)}
+    review, round_ = skills["lang-call-review"], skills["lang-word-review"]
+
+    learning = (PROJECT_PACKAGES_ROOT / "types" / "learning" / "SKILL.md").read_text(encoding="utf-8")
+
+    # A result in a call and in the chat round mean the same thing, so the schedule code computes from them agrees; the
+    # Learning type's own text states the same rule and no older call states ("prompted") or summary.
+    for body in (review, round_):
+        assert "A word passes only when the learner produced it without being given it" in body
+    assert "only when the learner produced it without being given it" in learning
+    assert "prompted" not in learning and "summary" not in learning
+    assert "a recast" in review and "is not giving it" in review and "is not giving it" in round_
+    # Only words.md's words get a result; the schedule is code's, so the answer names no dates.
+    assert "each word of words.md the call practised" in review and "name no dates" in review

@@ -6,7 +6,9 @@ reply) and never delegates it. The note stays in the provider session's history,
 it also travels to the call page as a `note` line, so the page's «В проект» button sends it, between the lines of the
 conversation, to the project that plans the learner's lessons. The page keeps notes out of the live view.
 
-The description is the owner's text (alek-ops `alekbot/designs/learning_call_texts_draft.md` T1), used verbatim.
+The description is the owner's text (alek-ops `alekbot/designs/learning_call_texts_draft.md` T1), with one change
+from the texts' review: when to write a note (after the spoken reply, at the end of the same response, waited on by
+nothing) in place of "answered at once".
 """
 import json
 from typing import Any, Dict, Optional
@@ -17,15 +19,16 @@ NOTE = "note"
 LESSON_NOTE_OK = "ok"
 
 _DESCRIPTION = (
-    "Your private notebook for this lesson. What you write here is never spoken or shown to the learner: it is "
-    "answered at once and you go on talking. After the call the learner may send the whole conversation, with your "
+    "Your private notebook for this lesson. What you write here is never spoken or shown to the learner. Write it after "
+    "your spoken reply, at the end of the same response; it needs no answer and nothing waits for it. After the call "
+    "the learner may send the whole conversation, with your "
     "notes between the lines, to the project that plans their lessons. A model there reads it to decide what the "
     "learner can now say on their own, what to bring back, and what to ask of you next time. It sees what was said "
     "but not why you did what you did; your notes are the only place that why survives, and you will see your own "
     "earlier notes later in this call. Write one whenever you conclude something about the learner or the lesson: "
     "what they produced on their own and what you had to give them, what they misheard or mispronounced, why you "
-    "changed the topic, the pace or the language, what you would do differently. One or two sentences each, in the "
-    "same response as your spoken reply, never mentioned aloud."
+    "changed the topic, the pace or the language, what you would do differently. One or two sentences each, never "
+    "mentioned aloud."
 )
 _NOTE_DESCRIPTION = "What you concluded and why, in one or two sentences."
 

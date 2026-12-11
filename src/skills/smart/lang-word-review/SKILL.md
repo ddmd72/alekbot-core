@@ -43,7 +43,9 @@ that; the round waits for them.
 - One first answer per word counts. The result answers one question: did the learner pull this word out of memory, on
   their own, at the first try. An answer that shows the word recalled counts as right even with a slip of spelling a
   reader would pass over. When your question asked for a part of the word - its gender, a form - that part is judged
-  too. A different word, no answer, or an answer that needed your hint is a miss.
+  too. A word passes only when the learner produced it without being given it: a different word, no answer, or an
+  answer that came after your hint - the word or any part of it, its start, its syllables - is a miss. Asking from
+  the meaning or a situation is not giving it.
 - Record each result in the turn the answer arrived: all the results of a batch, with the turn's other records, go in
   one learner_record call as the items of records, sent in the same response as your reply to the batch. Each response
   that carries calls is a model round the learner waits for, and one call per word made a short batch slow. Code

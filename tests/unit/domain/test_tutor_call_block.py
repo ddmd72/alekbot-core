@@ -64,6 +64,17 @@ def test_the_live_training_rules_close_the_block_after_the_data():
     assert "ask for each must-say word again through a new situation" in TUTOR_LIVE_RULES
 
 
+def test_the_live_rules_yield_to_the_persona_and_the_learners_wish():
+    # Lelik's persona is the owner's baseline: where the lesson's rules meet it, the persona's rule wins, and the
+    # learner's own language stays its last resort, so no rule here may send the call there first.
+    assert "your persona's rule comes first" in TUTOR_LIVE_RULES
+    assert "The learner's wish leads" in TUTOR_LIVE_RULES
+    assert "translate" not in TUTOR_LIVE_RULES and "their own language only as your last resort" in TUTOR_LIVE_RULES
+    # A recast gives an open word away like the word itself; the closing recheck comes before the wrap-up names it.
+    assert "Recasting their attempt at that word into the right form gives it away" in TUTOR_LIVE_RULES
+    assert "before you name what was practised" in TUTOR_LIVE_RULES and "wants to leave, skip this" in TUTOR_LIVE_RULES
+
+
 def test_the_framing_tells_the_call_that_its_results_come_from_the_conversation_the_learner_sends():
     block = render_tutor_block({}, "", ())
 
