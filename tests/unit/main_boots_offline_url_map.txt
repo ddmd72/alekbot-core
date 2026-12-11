@@ -31,6 +31,7 @@ GET /api/gmail/status
 GET /api/tasks/microsoft/lists
 GET /api/tasks/microsoft/status
 GET /api/tasks/status
+GET /api/user/call-location
 GET /api/user/deep-research
 GET /api/user/devices
 GET /api/user/export
@@ -193,6 +194,7 @@ PUT /api/drive/primary
 PUT /api/external-workers/<worker_id>/wake
 PUT /api/gmail/auto-index
 PUT /api/gmail/daily-review
+PUT /api/user/call-location
 PUT /api/user/deep-research
 PUT /api/user/location
 PUT /api/user/memory-inbox/settings

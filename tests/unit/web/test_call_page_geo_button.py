@@ -235,3 +235,69 @@ def test_losing_the_channel_or_the_end_of_the_call_hides_the_button():
     """)
     assert out["afterBye"]["hidden"] is True and out["afterBye"]["status"] is None
     assert out["shown"]["hidden"] is False and out["hidden"]["hidden"] is True
+
+
+# ---------------------------------------------------------------- the automatic fix at call start (NATIVE_CALL_APP_RFC §5.6)
+
+_AUTO_OPEN = """
+        openControl({ url: %s, token: %s }, 1); showGeo(); armGeoAtStart(%s);
+        const ws = sockets[sockets.length - 1]; ws.open();
+        ws.says({ type: "welcome", v: 1, features: %s });
+        const geoOut = () => ws.sent.filter((f) => f.type.startsWith("geo"));
+"""
+
+
+def _auto(body: str, armed: bool = True, features=("geo", "geo_start")):
+    opening = _AUTO_OPEN % (json.dumps(URL), json.dumps(TOKEN), "true" if armed else "false", json.dumps(list(features)))
+    return _run(opening + body)
+
+
+@needs_node
+def test_the_automatic_fix_goes_out_once_on_a_welcome_that_offers_it():
+    out = _auto("""
+        positionCalls[0].ok({ coords: { latitude: 41.1, longitude: -8.6, accuracy: 5 } });
+        console.log(JSON.stringify(geoOut()));""")
+    assert out == [{"type": "geo_start", "seq": 1, "latitude": 41.1, "longitude": -8.6, "accuracy": 5}]
+
+
+@needs_node
+def test_the_automatic_fix_is_sent_once_across_reconnects():
+    out = _auto("""
+        positionCalls[0].ok({ coords: { latitude: 41.1, longitude: -8.6, accuracy: 5 } });
+        ws.says({ type: "geo_state", ok: true, seq: 1 });
+        ws.says({ type: "welcome", v: 1, features: ["geo", "geo_start"] });     // a reconnect welcomes again
+        console.log(JSON.stringify({ sent: geoOut().length, asked: positionCalls.length }));""")
+    assert out == {"sent": 1, "asked": 1}
+
+
+@needs_node
+@pytest.mark.parametrize("armed, features", [(False, ["geo", "geo_start"]), (True, ["geo"])])
+def test_no_automatic_fix_without_both_the_answer_and_the_feature(armed, features):
+    out = _auto("""console.log(JSON.stringify({ asked: positionCalls.length, sent: geoOut().length }));""",
+                armed=armed, features=features)
+    assert out == {"asked": 0, "sent": 0}
+
+
+@needs_node
+def test_a_refused_position_sends_nothing_and_shows_the_usual_state():
+    out = _auto("""
+        positionCalls[0].err({ code: 1 });
+        console.log(JSON.stringify({ sent: geoOut().length, shown: view() }));""")
+    assert out["sent"] == 0 and out["shown"]["status"] == "geo.denied" and out["shown"]["disabled"] is False
+
+
+@needs_node
+def test_the_button_still_sends_a_plain_geo_after_the_automatic_one():
+    out = _auto("""
+        positionCalls[0].ok({ coords: { latitude: 41.1, longitude: -8.6, accuracy: 5 } });
+        ws.says({ type: "geo_state", ok: true, seq: 1 });
+        geo.btn.click();
+        positionCalls[1].ok({ coords: { latitude: 41.1, longitude: -8.6, accuracy: 40 } });
+        console.log(JSON.stringify(geoOut().map((f) => [f.type, f.seq])));""")
+    assert out == [["geo_start", 1], ["geo", 2]]
+
+
+def test_the_start_answer_arms_the_automatic_fix_after_showing_the_button():
+    assert "const sendsLocationAtStart = startBody.send_location_at_start === true;" in HTML
+    assert HTML.index("if (connectBody.control) showGeo();") < HTML.index(
+        "if (connectBody.control) armGeoAtStart(sendsLocationAtStart);")

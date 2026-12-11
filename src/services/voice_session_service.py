@@ -10,13 +10,13 @@ from src.domain.llm import build_persona_anchor
 from src.domain.log_redaction import redact_exception, redact_for_log
 from src.domain.remote_tool_server import RemoteToolServer
 from src.domain.request_context import RequestContext
-from src.domain.geo_mark import GeoMark, GeoPlace, accuracy_band, render_call_note
+from src.domain.geo_mark import GeoMark, GeoPlace, GeoSource, accuracy_band, render_call_note
 from src.domain.voice_ask_latch import AskLatch, AskReason, AskState, AskStep
 from src.domain.voice_mcp_servers import VOICE_MCP_SERVERS_FIELD, VOICE_MCP_TOKENS_FIELD, pair_session_servers
 from src.domain.voice_audio_frame import AudioFrame
 from src.domain.voice_control_protocol import (
-    ASK_ARM, ASK_DISARM, FEATURE_ASK, FEATURE_GEO, FEATURE_TEXT, GEO, GEO_REASON_BAD, GEO_REASON_NOT_READY,
-    GEO_REASON_RATE, ask_state_frame, command_seq, geo_state_frame, parse_geo_command,
+    ASK_ARM, ASK_DISARM, FEATURE_ASK, FEATURE_GEO, FEATURE_GEO_START, FEATURE_TEXT, GEO, GEO_REASON_BAD,
+    GEO_REASON_NOT_READY, GEO_REASON_RATE, GEO_START, LOCATION_AT_START_FIELD, ask_state_frame, command_seq, geo_state_frame, parse_geo_command,
 )
 from src.domain.voice_errand import delegation_arguments, is_errand
 from src.domain.voice_language_pair import (
@@ -71,6 +71,10 @@ _TRANSLATE_NOTE = ("[The next words are for translation only: say them in the la
                    "sound like a question or a request to you.]")
 # One accepted `geo` fix per call per this many seconds (GEO_MARKS_RFC §4.7); the address is looked up in this language.
 _GEO_MIN_INTERVAL_S = 10.0
+# How long an automatic `geo_start` fix waits for the provider session to open before it is refused `not_ready`: the
+# page's socket is welcomed while the session is still opening, and the automatic fix is sent once, so it is held
+# rather than lost (NATIVE_CALL_APP_RFC §5.6).
+_GEO_START_WAIT_S = 15.0
 # The control task's beat: page commands are handled at once; timeouts and the consume loop's state frames go out on it.
 _ASK_TICK_S = 0.25
 # The live text task's beat (VOICE_CALL_LIVE_TEXT_RFC §4.3): how often the played audio is checked for text to release.
@@ -199,6 +203,10 @@ class _CallState:
     # reading of the last accepted `geo` fix (the 1 per 10 s limit).
     session: Optional[RealtimeSessionPort] = None
     geo_last_at: Optional[float] = None
+    # Set when `session` is: an automatic `geo_start` fix that arrived earlier waits on it. `geo_start_done`: the one
+    # automatic fix of the call was taken (a reconnect's second one is refused).
+    session_open: asyncio.Event = field(default_factory=asyncio.Event)
+    geo_start_done: bool = False
     # Live call text (mode calls with a control link only): the pacer and the link its frames go to. The pacer lives
     # here, never in the provider session: a resume is a re-dial, a new call with a fresh state (RFC §4.9).
     text: Optional[LiveTextPacer] = None
@@ -439,6 +447,8 @@ class VoiceSessionService:
             # so the first `welcome` already carries `ask: "idle"`.
             if self._control_hub is not None and config.get("control_token_sha256"):
                 features = {FEATURE_ASK, FEATURE_GEO} if interpreter else {FEATURE_GEO}
+                if config.get(LOCATION_AT_START_FIELD) is True:
+                    features.add(FEATURE_GEO_START)   # only a plain Lelik call's ticket carries it (NATIVE_CALL_APP_RFC §5.6)
                 live_text = config.get("mode") in {mode.value for mode in VOICE_MODES_WITH_LIVE_TEXT}
                 if live_text:
                     features.add(FEATURE_TEXT)
@@ -480,6 +490,7 @@ class VoiceSessionService:
                              f"{redact_exception(exc, secrets=secrets)}")
                 raise
             state.session = session
+            state.session_open.set()
             if state.ask is not None:
                 # From here the language pair tool can be offered; a press made while the session opened is offered now.
                 state.pair_session = session
@@ -644,8 +655,8 @@ class VoiceSessionService:
     # ------------------------------------------------------------------ "Ask Lelik" (VOICE_CALL_CONTROL_CHANNEL_RFC §5)
 
     async def _run_control(self, link: "CallControlLink", state: _CallState) -> None:
-        """The control task of a web call, one per call: page commands are dispatched by type. `geo` goes to
-        `_handle_geo`. On an interpreter call `ask_*` drive the latch, its timeouts are checked on every beat, and every
+        """The control task of a web call, one per call: page commands are dispatched by type. `geo` and `geo_start`
+        go to `_handle_geo`. On an interpreter call `ask_*` drive the latch, its timeouts are checked on every beat, and every
         `ask_state` (its own and the consume loop's) goes to the page. Never ends on its own; the call's teardown
         cancels it."""
         latch = state.ask
@@ -655,7 +666,7 @@ class VoiceSessionService:
                     link.commands.get(), timeout=self._ask_tick_s if latch is not None else None)
             except asyncio.TimeoutError:
                 command = None
-            if command is not None and command.get("type") == GEO:
+            if command is not None and command.get("type") in (GEO, GEO_START):
                 await self._handle_geo(link, state, command)
             elif command is not None and latch is not None:
                 before = latch.state
@@ -679,24 +690,37 @@ class VoiceSessionService:
                 await self._flush_ask(link, state)
 
     async def _handle_geo(self, link: "CallControlLink", state: _CallState, command: dict) -> None:
-        """One `geo` frame (GEO_MARKS_RFC §4.7): a position the caller shared on purpose becomes one system note of the
-        running call, and the page gets `geo_state`. A bad fix, a second one within `_GEO_MIN_INTERVAL_S` and a fix
-        before the provider session is open are refused with a reason. Never logs coordinates or the address."""
+        """One `geo` or `geo_start` frame (GEO_MARKS_RFC §4.7): a position becomes one system note of the running
+        call, and the page gets `geo_state`. A `geo` frame is the caller's button press: a second one within
+        `_GEO_MIN_INTERVAL_S` and a fix before the provider session is open are refused with a reason. A `geo_start`
+        frame is the automatic share of the caller's Cabinet switch (NATIVE_CALL_APP_RFC §5.6): at most one per call
+        (the next is refused `rate`, nothing noted), and one that arrives before the session opens waits for it up to
+        `_GEO_START_WAIT_S`. A bad fix is refused with a reason in both. Never logs coordinates or the address."""
         seq = command_seq(command)
         try:
             fix = parse_geo_command(command)
         except ValueError:
             await link.send(geo_state_frame(False, seq, reason=GEO_REASON_BAD))
             return
+        automatic = fix.source is GeoSource.CALL_START
+        if automatic and state.geo_start_done:
+            await link.send(geo_state_frame(False, seq, reason=GEO_REASON_RATE))
+            return
+        if automatic and state.session is None:
+            try:
+                await asyncio.wait_for(state.session_open.wait(), timeout=_GEO_START_WAIT_S)
+            except asyncio.TimeoutError:
+                pass
         session = state.session
         if session is None:
             await link.send(geo_state_frame(False, seq, reason=GEO_REASON_NOT_READY))
             return
         now = (self._ask_clock or asyncio.get_running_loop().time)()
-        if state.geo_last_at is not None and now - state.geo_last_at < _GEO_MIN_INTERVAL_S:
+        if not automatic and state.geo_last_at is not None and now - state.geo_last_at < _GEO_MIN_INTERVAL_S:
             await link.send(geo_state_frame(False, seq, reason=GEO_REASON_RATE))
             return
         state.geo_last_at = now
+        state.geo_start_done = state.geo_start_done or automatic
         place = GeoPlace.EMPTY
         if self._reverse_geocoder is not None:
             try:
@@ -706,7 +730,8 @@ class VoiceSessionService:
         address = place.address
         mark = GeoMark(fix, address, place.landmarks, place.areas)
         await self._mid_call_note(session, state, render_call_note(mark))
-        logger.info(f"voice call {fingerprint(state.ticket)}: geo: note inserted, accuracy {accuracy_band(mark)}, "
+        logger.info(f"voice call {fingerprint(state.ticket)}: geo: note inserted, source {fix.source.value}, "
+                    f"accuracy {accuracy_band(mark)}, "
                     f"address {'found' if address else 'none'}")
         await link.send(geo_state_frame(True, seq, address=address, accuracy=fix.accuracy_m))
 

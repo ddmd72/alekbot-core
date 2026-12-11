@@ -1911,6 +1911,46 @@ def create_user_cabinet_blueprint(
             return jsonify({"error": "Internal server error"}), 500
 
     # =========================================================================
+    # Location at call start (NATIVE_CALL_APP_RFC §5.6)
+    # =========================================================================
+
+    @bp.route("/api/user/call-location", methods=["GET"])
+    @auth_required
+    async def call_location_get():
+        """Return whether a plain Lelik call starts with the caller's position."""
+        try:
+            user = await user_repo.get_user(g.user_id)
+            if not user:
+                return jsonify({"error": "User not found"}), 404
+            return jsonify({"send_location_at_start": user.config.send_location_at_call_start}), 200
+        except Exception as exc:
+            logger.error(f"Error fetching call-location setting: {exc}", exc_info=True)
+            return jsonify({"error": "Internal server error"}), 500
+
+    @bp.route("/api/user/call-location", methods=["PUT"])
+    @auth_required
+    async def call_location_set():
+        """Update the switch. Body: {\"send_location_at_start\": bool}"""
+        try:
+            body, bad_body = await _json_object_body()
+            if bad_body is not None:
+                return bad_body
+            enabled = body.get("send_location_at_start")
+            if not isinstance(enabled, bool):
+                return jsonify({"error": "send_location_at_start (bool) required"}), 400
+
+            user = await user_repo.get_user(g.user_id)
+            if not user:
+                return jsonify({"error": "User not found"}), 404
+
+            user.config.send_location_at_call_start = enabled
+            await user_repo.update_user_fields(user, ("config.send_location_at_call_start",))
+            return jsonify({"send_location_at_start": enabled}), 200
+        except Exception as exc:
+            logger.error(f"Error updating call-location setting: {exc}", exc_info=True)
+            return jsonify({"error": "Internal server error"}), 500
+
+    # =========================================================================
     # Tasks integration endpoints
     # =========================================================================
 
