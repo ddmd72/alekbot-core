@@ -72,3 +72,12 @@ async def test_a_malformed_redeem_is_none(world, code, verifier):
 
 async def test_an_unknown_code_is_none(world):
     assert await world.service.redeem("code-0001-invented", VERIFIER) is None
+
+
+async def test_a_burned_code_never_redeems_and_only_a_live_one_counts():       # the callback page in a plain browser
+    store = FirestoreEphemeralStore(EvalDb(), "t_native")
+    service = NativeSignInService(store)
+    code = await service.issue("user-alex", "acct-alex", pkce_s256(VERIFIER))
+    assert await service.burn(code) is True
+    assert await service.redeem(code, VERIFIER) is None
+    assert [await service.burn(c) for c in (code, "code-0001-invented", "", None, 1)] == [False] * 5

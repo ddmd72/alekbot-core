@@ -297,3 +297,61 @@ async def test_without_the_handoff_service_both_native_routes_are_501():
     start = await world.client.get(f"/auth/native/start?challenge={CHALLENGE}")
     exchange = await world.client.post("/auth/native/exchange", json={"code": "c", "verifier": VERIFIER})
     assert (start.status_code, exchange.status_code) == (501, 501)
+
+
+# ---------------------------------------------------------------- the https callback and Associated Domains
+
+APPLE_APP_ID = "ABCDE12345.com.example.lelikcall"
+
+
+async def test_the_callback_hands_the_code_to_the_https_callback_on_the_sign_in_host(w):
+    await w.native_start()
+    resp = await w.google_back()
+    target = urlsplit(resp.headers["Location"])
+    assert (target.scheme, target.netloc, target.path) == ("https", "app.example", "/auth/native/done")
+    assert set(parse_qs(target.query)) == {"code"}
+    assert w.kit.repo.sessions == {}
+
+
+async def test_the_callback_reached_in_a_browser_burns_the_code_and_shows_the_page(w, caplog):
+    caplog.set_level("DEBUG")
+    code = await w.native_code()
+    resp = await w.client.get(f"/auth/native/done?code={code}")
+    page = await resp.get_data(as_text=True)
+    assert resp.status_code == 200 and resp.headers["Content-Type"] == "text/html; charset=utf-8"
+    assert resp.headers["Cache-Control"] == "no-store" and "Open the Lelik app to finish signing in" in page
+    assert code not in page and code not in caplog.text and _set_cookie_names(resp) == set()
+    late = await w.client.post("/auth/native/exchange", json={"code": code, "verifier": VERIFIER})
+    assert late.status_code == 400 and await late.get_json() == {"error": "invalid_grant"}
+    assert w.kit.repo.sessions == {}
+
+
+@pytest.mark.parametrize("query", ["", "?code=", "?code=code-0001-invented"])
+async def test_the_callback_page_without_a_live_code_is_the_same_page(w, query):
+    resp = await w.client.get(f"/auth/native/done{query}")
+    assert resp.status_code == 200 and "Open the Lelik app" in await resp.get_data(as_text=True)
+
+
+async def test_without_the_handoff_service_the_callback_page_still_answers():
+    resp = await World(with_service=False).client.get("/auth/native/done?code=code-0001-invented")
+    assert resp.status_code == 200 and "Open the Lelik app" in await resp.get_data(as_text=True)
+
+
+async def test_the_association_file_names_the_app_for_web_credentials(w, monkeypatch):
+    monkeypatch.setenv("NATIVE_APP_APPLE_ID", APPLE_APP_ID)
+    resp = await w.client.get("/.well-known/apple-app-site-association")
+    assert resp.status_code == 200 and resp.headers["Content-Type"] == "application/json"
+    assert await resp.get_json() == {"webcredentials": {"apps": [APPLE_APP_ID]}}
+    assert "Location" not in resp.headers and _set_cookie_names(resp) == set()
+
+
+@pytest.mark.parametrize("value", [None, "", "  ", "com.example.lelikcall", "abcde12345.com.example.lelikcall",
+                                   "ABCDE1234.com.example.lelikcall", "ABCDE12345.lelikcall",
+                                   "ABCDE12345.com.example.lelik call"])
+async def test_without_a_valid_app_id_the_association_file_is_404(w, monkeypatch, value):
+    if value is None:
+        monkeypatch.delenv("NATIVE_APP_APPLE_ID", raising=False)
+    else:
+        monkeypatch.setenv("NATIVE_APP_APPLE_ID", value)
+    resp = await w.client.get("/.well-known/apple-app-site-association")
+    assert resp.status_code == 404

@@ -81,6 +81,10 @@ NOT_A_USER_ENTRY: Dict[Tuple[str, str], str] = {
     ("GET", "/auth/login"): "starts a sign-in; the callback (google_sign_in) or the passkey verify decides",
     ("GET", "/auth/login/google"): "starts a Google sign-in; the callback (google_sign_in) decides",
     ("GET", "/auth/native/start"): "starts a Google sign-in for the app; the callback (google_sign_in) decides",
+    ("GET", "/auth/native/done"): "the app's sign-in callback reached in a browser: burns the code, redeems nothing; "
+                                  "the exchange (passkey_sign_in_and_refresh) decides",
+    ("GET", "/.well-known/apple-app-site-association"): "the Associated Domains file: one fixed JSON from a knob, "
+                                                        "no user data",
     ("POST", "/auth/passkey/options"): "a random challenge before any user is known; the verify decides",
     ("POST", "/auth/app-key/options"): "a random challenge before any user is known; the verify decides",
     ("POST", "/auth/logout"): "only ends the caller's own session",

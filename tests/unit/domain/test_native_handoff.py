@@ -1,9 +1,9 @@
 """The native sign-in handoff's values (NATIVE_CALL_APP_RFC §5.2): PKCE S256 (RFC 7636), the accepted forms of a
-challenge and a verifier, the code's lifetime and the app's callback."""
+challenge and a verifier, the code's lifetime and the app's https callback on the sign-in host."""
 import pytest
 
-from src.domain.native_handoff import (NATIVE_CODE_TTL_S, pkce_s256, valid_pkce_challenge,
-                                       valid_pkce_verifier)
+from src.domain.native_handoff import (NATIVE_APP_CALLBACK_PATH, NATIVE_CODE_TTL_S, native_app_callback, pkce_s256,
+                                       valid_pkce_challenge, valid_pkce_verifier)
 
 
 def test_s256_matches_the_rfc_7636_appendix_b_vector():
@@ -22,5 +22,19 @@ def test_a_verifier_is_43_to_128_unreserved_characters(value, ok):
     assert valid_pkce_verifier(value) is ok
 
 
-def test_the_code_lives_a_minute_and_the_callback_is_a_custom_scheme():
-    assert NATIVE_CODE_TTL_S == 60 and NATIVE_APP_CALLBACK.split("://")[0] not in ("http", "https")
+def test_the_code_lives_a_minute():
+    assert NATIVE_CODE_TTL_S == 60
+
+
+@pytest.mark.parametrize("redirect_uri, callback", [
+    ("https://alek.example.com/auth/callback", "https://alek.example.com/auth/native/done"),
+    ("https://alek.example.com:8443/auth/callback?x=1", "https://alek.example.com:8443/auth/native/done"),
+    ("http://localhost:8080/auth/callback", "https://localhost:8080/auth/native/done")])
+def test_the_callback_is_https_on_the_sign_in_host(redirect_uri, callback):
+    assert native_app_callback(redirect_uri) == callback and NATIVE_APP_CALLBACK_PATH == "/auth/native/done"
+
+
+@pytest.mark.parametrize("redirect_uri", ["", "/auth/callback", "urn:example:callback"])
+def test_a_sign_in_uri_without_a_host_has_no_callback(redirect_uri):
+    with pytest.raises(ValueError):
+        native_app_callback(redirect_uri)
