@@ -368,7 +368,11 @@ def create_oauth_blueprint(
         from a plain browser: a sign-in the app did not finish, or a link someone else opened. Any `code` in the query
         is burned (single use, never redeemed or shown) and a short page says to open the app."""
         if native_sign_in is not None:
-            await native_sign_in.burn(request.args.get("code"))
+            try:
+                await native_sign_in.burn(request.args.get("code"))
+            except Exception as exc:
+                # The page answers the same: the code then lives out its 60 s, unredeemable without the verifier.
+                logger.error(f"💥 Native sign-in code burn failed: {type(exc).__name__}", exc_info=True)
         response = await make_response(_NATIVE_DONE_PAGE, 200)
         response.headers["Content-Type"] = "text/html; charset=utf-8"
         response.headers["Cache-Control"] = "no-store"
