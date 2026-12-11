@@ -37,3 +37,12 @@ def describe_device(user_agent: str, return_path: str) -> Tuple[str, str]:
     on_call_page = path == _CALL_PAGES or path.startswith(_CALL_PAGES + "/")
     label = f"{platform_hint} (call)" if on_call_page else platform_hint
     return label, platform_hint
+
+
+def describe_app_device(user_agent: str) -> Tuple[str, str]:
+    """(label, platform_hint) of a session the native call app starts (NATIVE_CALL_APP_RFC §5.2, §5.3): both
+    "{device} — Lelik app", e.g. "iPhone — Lelik app". The app's User-Agent is untrusted like a browser's: only the
+    device word is taken from it (no browser, no entry point: the app is one)."""
+    device = _first(user_agent, _DEVICES) or "Unknown device"
+    label = f"{device} — Lelik app"
+    return label, label

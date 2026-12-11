@@ -111,6 +111,8 @@ THRESHOLDS: Dict[str, float] = {
     "src/services/passkey_service.py":              100.0,
     # Passkey routes (P7): the devices list, enrolment, the call-start step-up and the anonymous passkey sign-in.
     "src/web/device_auth_app.py":                   100.0,
+    # Native sign-in (P7): the handoff values and its service.
+    "src/domain/native_handoff.py":                 100.0,
     # Facts PIN and account lock (P7): the PIN record's rules, its store with the lock transaction, the PIN service and
     # the lock's follow-up.
     "src/domain/facts_pin.py":                      100.0,
