@@ -19,7 +19,7 @@ Public interface:
     build_learning_declaration(registries) -> Optional[dict]
     build_learner_record_declaration(registries) -> Optional[dict]
     make_record_handler(record, session) -> LocalToolHandler
-    make_learner_record_handler(records, bind) -> LocalToolHandler
+    make_learner_record_handler(records, bind, *, spoken=False) -> LocalToolHandler
 """
 import asyncio
 from typing import Any, Awaitable, Callable, Dict, List, Mapping, Optional, Sequence
@@ -42,6 +42,8 @@ from ..domain.learner_record_texts import (
     LEARNER_RECORD_DESCRIPTION,
     LEARNER_RECORD_TOOL,
     OP_BIND_TUTOR,
+    OP_UPDATE,
+    REASON_RESULT_SPOKEN,
     REASON_TUTOR_OWNER_ONLY,
     REASON_TUTOR_UNAVAILABLE,
     field_description,
@@ -162,12 +164,19 @@ def record_tool_declarations(registries: Sequence[LedgerFile]) -> List[Dict[str,
                         build_learner_record_declaration(registries)) if d]
 
 
-def make_learner_record_handler(records: LocalToolHandler, bind: Optional[TutorBind]) -> LocalToolHandler:
+def make_learner_record_handler(records: LocalToolHandler, bind: Optional[TutorBind], *,
+                                spoken: bool = False) -> LocalToolHandler:
     """`learner_record`: `bind_tutor` binds the voice tutor through `bind` (None: refused, a run without the learner or
-    without the binding service); every other operation goes to `records` (`make_record_handler`). Never raises."""
+    without the binding service); every other operation goes to `records` (`make_record_handler`). `spoken`: the run's
+    owner message came as a voice note and no voice tutor call's account is shown with it, so an update carrying a
+    word's result is refused: the transcript is no evidence of recall. Never raises."""
 
     async def handle(tool_call: ToolCall) -> ToolResult:
-        if str((tool_call.args or {}).get("op") or "").strip().lower() != OP_BIND_TUTOR:
+        args = tool_call.args or {}
+        op = str(args.get("op") or "").strip().lower()
+        if spoken and op == OP_UPDATE and str(args.get("result") or "").strip():
+            return ToolResult(name=tool_call.name, result_str=refused(REASON_RESULT_SPOKEN), failed=True)
+        if op != OP_BIND_TUTOR:
             return await records(tool_call)
         if bind is None:
             return ToolResult(name=tool_call.name, result_str=refused(REASON_TUTOR_OWNER_ONLY), failed=True)

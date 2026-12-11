@@ -1355,6 +1355,11 @@ duplicate the word clock. Everything else in this document applies to it unchang
   `due_today` (writes nothing; independent mode asks both ways) and `bind_tutor`. A word added twice returns the
   existing record; a profile `add` updates its one record; the result of a word carries `result`, and code computes the
   next state at once.
+- **A voice-note turn is never judged as language.** The handler sets `SPOKEN_TURN_KEY` (`project_turn_keys`) on a chat
+  turn whose owner message holds a voice note's transcript. In a Learning project's owner run Smart then ends the turn
+  with the keyed note `SPOKEN_TURN_NOTE` (turn-local, never stored), and `learner_record` refuses an `update` carrying a
+  `result` with a `Tool note:` (`REASON_RESULT_SPOKEN`), unless the turn shows a `voice`-source inbox item (a tutor
+  call's summary, whose results are the call's). Typed answers and the tutor call are the judged paths.
 - **The clock and the code signal.** `LearningClockService` is the `/worker` task `learning_clock`, run hourly by its
   scheduler job (`docs/07_deployment/SCHEDULERS.md` § Learning Clock owns the task). Once per learner day, inside the
   profile's `window_start` (`learning_clock_round.round_day`, the owner's time zone), it raises the round and up to three
