@@ -112,6 +112,10 @@ class DelegationResult:
     # uncached leg, src/adapters/CLAUDE.md "Usage legs"); None when that call reported no usage. A project turn's fold
     # ceiling reads it (PROJECT_CHANNELS_RFC §5.5).
     last_input_tokens: Optional[int] = None
+    # The terminal round's co-emitted calls and their results (a model message and the tool results answering it), for
+    # the turn's record only (a project turn's tool activity): never in `messages`, which hold what the model read, and
+    # empty when the terminal call came alone. A repair round's calls are in `messages` already.
+    terminal_round: List[Message] = field(default_factory=list)
 
 
 def _input_tokens(usage: Any) -> Optional[int]:
@@ -176,6 +180,15 @@ def _format_result(intent: str, result: Any) -> str:
 
 
 _BUDGET_ENDED_RESULT = "not finished: turn budget ended"
+
+
+def _reply_held_note(terminal_tool: str) -> str:
+    """The terminal call's result in a repair round (terminal_tool_co_emitted_calls.md): the reply was held back because
+    a call of the same round was refused, so the model fixes that and replies again. Claims nothing was sent."""
+    return (f"Tool note: this reply was not sent to the user. A call you made in the same round was refused or failed, "
+            "and the result of every call of that round is beside this one. The calls whose results say they were "
+            "done are done: repeat none of them. Fix what the refused results say, then call "
+            f"{terminal_tool} again with the reply, changed wherever it spoke of what was refused.")
 
 
 def _note_temp_files(paths: List[str], results: List["ToolResult"]) -> None:
@@ -471,11 +484,17 @@ class DelegationEngine:
         turn_key: Optional[str] = None,
         offered_intents: FrozenSet[str] = frozenset(),
         result_guidance: Optional[ResultGuidance] = None,
+        repair_refused_siblings: bool = False,
     ) -> DelegationResult:
         """Run the delegation loop, wrapped in a ``delegation.loop`` tracing span.
 
         ``result_guidance``: the caller's hook on each tool result fed back to the model (the project pilot's
         guidance field and its placed bodies as notes); None (every caller but the pilot's Smart) changes nothing.
+
+        ``repair_refused_siblings``: when a call co-emitted with the terminal call is refused or fails, hold the reply
+        back once per run and give the model one more round with every result of that round
+        (terminal_tool_co_emitted_calls.md, "The repair round"). Smart passes True; every other caller keeps the
+        terminal answer as it came.
 
         ``offered_intents``: the intent names the caller's delegate tool offers; an intent name the model calls as a
         top-level tool is told to go through ``delegate_to_specialist`` only when it is in this set (no set, no hint).
@@ -509,6 +528,7 @@ class DelegationEngine:
                     temp_files=temp_files,
                     offered_intents=offered_intents,
                     result_guidance=result_guidance,
+                    repair_refused_siblings=repair_refused_siblings,
                 )
             finally:
                 _remove_temp_files(temp_files)
@@ -532,6 +552,7 @@ class DelegationEngine:
         temp_files: Optional[List[str]] = None,
         offered_intents: FrozenSet[str] = frozenset(),
         result_guidance: Optional[ResultGuidance] = None,
+        repair_refused_siblings: bool = False,
     ) -> DelegationResult:
         """Run the delegation loop.
 
@@ -591,6 +612,8 @@ class DelegationEngine:
         # Set when a tool batch ran out of budget: the next call is the wrap-up even if
         # the clock's integer rounding still leaves it a hair outside the reserve.
         budget_out = False
+        # The run's one repair round (repair_refused_siblings) is spent.
+        repaired = False
 
         for turn in range(max_turns):
             if clock is not None and clock.marked:
@@ -661,16 +684,18 @@ class DelegationEngine:
                     # called create_html_page next to deliver_response, and no page
                     # was ever enqueued.
                     #
-                    # These calls are fire-and-forget by construction: the model has
-                    # already written its answer, so no result is fed back to it.
-                    # We still dispatch them, because the model COMMITTED to them —
-                    # an async generation hop must reach its queue, and a
-                    # delete_file or a document save must actually happen. Filtering
-                    # by name (not identity) also drops a duplicate terminal call
-                    # instead of dispatching it as an empty-intent delegation.
+                    # Their results are not fed back when every one of them went through: the model has already
+                    # written its answer. We still dispatch them, because the model COMMITTED to them — an async
+                    # generation hop must reach its queue, and a delete_file or a document save must actually happen.
+                    # A refused or failed one holds the reply back once when the caller asks for it
+                    # (repair_refused_siblings): the round goes into history as a normal tool turn, the terminal call
+                    # answered by a note that the reply was not sent, and the model replies again having read every
+                    # result. Filtering by name (not identity) also drops a duplicate terminal call instead of
+                    # dispatching it as an empty-intent delegation.
                     siblings = [
                         tc for tc in response.tool_calls if tc.name != terminal_tool
                     ]
+                    sibling_round: List[Message] = []
                     if siblings:
                         self._warn_sync_siblings(
                             siblings, remap, terminal_tool, turn + 1, calling_agent_id,
@@ -693,13 +718,16 @@ class DelegationEngine:
                             allow_delegation=allow_delegation,
                             offered_intents=offered_intents,
                         )
-                        # Nobody reads a sibling's result: the answer is already written.
-                        # A local tool (use_skill) must not leave a body in history that was never followed.
                         _note_temp_files(spent_files, sibling_results)
-                        sibling_results = [
-                            replace(r, history_context=None) if r.name in local else r
-                            for r in sibling_results
-                        ]
+                        repair = (repair_refused_siblings and not repaired
+                                  and any(r.failed for r in sibling_results))
+                        if not repair:
+                            # Nobody reads these results: a local tool (use_skill) must not leave a body in history
+                            # that was never followed.
+                            sibling_results = [
+                                replace(r, history_context=None) if r.name in local else r
+                                for r in sibling_results
+                            ]
                         all_async.extend(r.async_intent for r in sibling_results if r.async_intent)
                         accumulated_structured = self._accumulate_tool_metadata(
                             sibling_results,
@@ -707,6 +735,24 @@ class DelegationEngine:
                             all_delivery_items,
                             accumulated_structured,
                         )
+                        entries = self._turn_entries(siblings, sibling_results, turn_key, calling_agent_id, turn + 1)
+                        if repair:
+                            repaired = True
+                            logger.warning(
+                                "terminal_repair_round turn=%s terminal=%s refused=%s caller=%s",
+                                turn + 1, terminal_tool,
+                                [r.name for r in sibling_results if r.failed], calling_agent_id,
+                                extra={"event": "terminal_repair_round", "calling_agent_id": calling_agent_id},
+                            )
+                            answered = iter(entries)
+                            history.extend(build_tool_turn(response, [
+                                (tc, _reply_held_note(terminal_tool)) if tc.name == terminal_tool
+                                else next(answered)
+                                for tc in response.tool_calls
+                            ]))
+                            continue
+                        sibling_round = build_tool_turn(
+                            response.model_copy(update={"tool_calls": siblings, "raw_content": None}), entries)
                     return DelegationResult(
                         text=response.text or "",
                         total_tokens=total_tokens,
@@ -717,6 +763,7 @@ class DelegationEngine:
                         messages=history,
                         async_dispatches=list(all_async),
                         last_input_tokens=last_input,
+                        terminal_round=sibling_round,
                     )
 
             # --- No tool calls → final text response ---
@@ -830,25 +877,7 @@ class DelegationEngine:
                     guided.append(replace(tr, guidance=guidance) if guidance else tr)
                     notes.extend(extra)
                 tool_results = guided
-            if turn_key:
-                hygiene_hits = 0
-                turn_entries = []
-                for tc, tr in zip(response.tool_calls, tool_results):
-                    clean, n = neutralize_system_tag(tr.result_str)
-                    hygiene_hits += n
-                    turn_entries.append((tc, clean, tr.file_data, tr.guidance) if tr.guidance
-                                        else (tc, clean, tr.file_data))
-                if hygiene_hits:
-                    logger.warning(
-                        "🔑 [DelegationEngine] system-tag neutralised in tool results: "
-                        "%s occurrence(s) (caller=%s, turn=%s)",
-                        hygiene_hits, calling_agent_id, turn + 1,
-                    )
-            else:
-                turn_entries = [
-                    (tc, tr.result_str, tr.file_data, tr.guidance) if tr.guidance else (tc, tr.result_str, tr.file_data)
-                    for tc, tr in zip(response.tool_calls, tool_results)
-                ]
+            turn_entries = self._turn_entries(response.tool_calls, tool_results, turn_key, calling_agent_id, turn + 1)
             history.extend(build_tool_turn(response, turn_entries))
             for note in notes:
                 _append_user_note(history, note, project=base_request.project_layout)
@@ -869,6 +898,27 @@ class DelegationEngine:
             async_dispatches=list(all_async),
             last_input_tokens=last_input,
         )
+
+    @staticmethod
+    def _turn_entries(tool_calls: List[ToolCall], tool_results: List[ToolResult], turn_key: Optional[str],
+                      calling_agent_id: str, turn: int) -> List[Tuple[Any, ...]]:
+        """`build_tool_turn`'s entries for a round's calls and results, in call order: with a turn key, a system tag in a
+        result is neutralised first (the tool-result hygiene)."""
+        hygiene_hits = 0
+        entries: List[Tuple[Any, ...]] = []
+        for tc, tr in zip(tool_calls, tool_results):
+            text = tr.result_str
+            if turn_key:
+                text, n = neutralize_system_tag(text)
+                hygiene_hits += n
+            entries.append((tc, text, tr.file_data, tr.guidance) if tr.guidance else (tc, text, tr.file_data))
+        if hygiene_hits:
+            logger.warning(
+                "🔑 [DelegationEngine] system-tag neutralised in tool results: "
+                "%s occurrence(s) (caller=%s, turn=%s)",
+                hygiene_hits, calling_agent_id, turn,
+            )
+        return entries
 
     @staticmethod
     async def _append_chat_since(

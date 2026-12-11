@@ -167,3 +167,104 @@ class TestSiblingFailureIsContained:
         coordinator.handle_delegation.assert_awaited_once()
         assert result.terminal_tool_args == {"full_response": "here is your answer"}
         assert result.failed is False
+
+
+# --- the repair round: a refused sibling holds the reply back once (repair_refused_siblings) --------------------------
+
+RECORD = "learner_record"
+
+
+def _record_call(word: str) -> ToolCall:
+    return ToolCall(name=RECORD, args={"kind": "word", "op": "add", "word": word}, thought_signature=f"id-{word}")
+
+
+class _Records:
+    """A local record tool: a word already held is refused, any other is written; every call is kept."""
+
+    def __init__(self, held=("das Haus",)):
+        self.held = set(held)
+        self.calls = []
+
+    async def __call__(self, tool_call: ToolCall):
+        from src.infrastructure.delegation_engine import ToolResult
+        word = tool_call.args["word"]
+        self.calls.append(word)
+        if word in self.held:
+            return ToolResult(name=tool_call.name, result_str=f"Tool note: nothing was written: {word} is held.",
+                              failed=True)
+        self.held.add(word)
+        return ToolResult(name=tool_call.name, result_str=f"Tool note: added {word}.")
+
+
+async def _run_repair(responses, records, repair=True):
+    engine = DelegationEngine(coordinator=MagicMock(spec=AgentCoordinator))
+    call_llm = AsyncMock(side_effect=list(responses))
+    result = await engine.execute(
+        call_llm=call_llm, base_request=_base_request(), context={"user_id": "u1"}, max_turns=5,
+        terminal_tool=TERMINAL, calling_agent_id="smart_u1", local_tools={RECORD: records},
+        repair_refused_siblings=repair,
+    )
+    return result, call_llm
+
+
+def _tool_responses(message: Message):
+    return [(p.tool_response["name"], p.tool_response["response"]["result"]) for p in message.parts if p.tool_response]
+
+
+class TestTheRepairRound:
+    async def test_a_refused_sibling_holds_the_reply_back_for_one_round_with_every_result_answered(self):
+        records = _Records()
+        first = LLMResponse(text="", tool_calls=[_record_call("die Tür"), _record_call("das Haus"),
+                                                 _terminal_call("first reply")])
+        second = LLMResponse(text="", tool_calls=[_terminal_call("fixed reply")])
+
+        result, call_llm = await _run_repair([first, second], records)
+
+        assert call_llm.await_count == 2 and result.terminal_tool_args == {"full_response": "fixed reply"}
+        # The second call read the whole round as a normal tool turn: every call answered, the reply held back.
+        seen = call_llm.await_args_list[1].args[0].messages
+        assert [p.tool_call.name for p in seen[-2].parts] == [RECORD, RECORD, TERMINAL]
+        answered = _tool_responses(seen[-1])
+        assert answered[:2] == [(RECORD, "Tool note: added die Tür."),
+                                (RECORD, "Tool note: nothing was written: das Haus is held.")]
+        assert answered[2][0] == TERMINAL and answered[2][1].startswith("Tool note: this reply was not sent")
+        assert "[System" not in answered[2][1]
+        # The written sibling is never run again by the engine.
+        assert records.calls == ["die Tür", "das Haus"]
+        assert result.messages == seen and result.terminal_round == []
+
+    async def test_a_second_refusal_returns_the_reply_as_it_came(self):
+        records = _Records()
+        first = LLMResponse(text="", tool_calls=[_record_call("das Haus"), _terminal_call("first reply")])
+        second = LLMResponse(text="", tool_calls=[_record_call("das Haus"), _terminal_call("second reply")])
+
+        result, call_llm = await _run_repair([first, second], records)
+
+        assert call_llm.await_count == 2 and result.terminal_tool_args == {"full_response": "second reply"}
+        assert result.failed is False and records.calls == ["das Haus", "das Haus"]
+        # The second round's refusal is kept for the turn's record, beside the history the model read.
+        assert [p.tool_call.name for p in result.terminal_round[0].parts] == [RECORD]
+        assert _tool_responses(result.terminal_round[1]) == [
+            (RECORD, "Tool note: nothing was written: das Haus is held.")]
+
+    async def test_siblings_that_all_went_through_return_the_reply_at_once_and_are_kept_for_the_record(self):
+        records = _Records()
+        response = LLMResponse(text="", tool_calls=[_record_call("die Tür"), _terminal_call("reply")])
+
+        result, call_llm = await _run_repair([response], records)
+
+        assert call_llm.await_count == 1 and result.terminal_tool_args == {"full_response": "reply"}
+        assert [m.role for m in result.messages] == ["user"]   # the history the model read: the opening message
+        call, answer = result.terminal_round
+        assert [p.tool_call.name for p in call.parts] == [RECORD] and call.raw_content is None
+        assert _tool_responses(answer) == [(RECORD, "Tool note: added die Tür.")]
+
+    async def test_without_the_repair_a_refused_sibling_still_returns_at_once(self):
+        records = _Records()
+        response = LLMResponse(text="", tool_calls=[_record_call("das Haus"), _terminal_call("reply")])
+
+        result, call_llm = await _run_repair([response], records, repair=False)
+
+        assert call_llm.await_count == 1 and result.terminal_tool_args == {"full_response": "reply"}
+        assert _tool_responses(result.terminal_round[1]) == [
+            (RECORD, "Tool note: nothing was written: das Haus is held.")]

@@ -1354,7 +1354,12 @@ duplicate the word clock. Everything else in this document applies to it unchang
   with a `measure` text that code appends to the word as a dated entry, so the next signal shows what was tried),
   `due_today` (writes nothing; independent mode asks both ways) and `bind_tutor`. A word added twice returns the
   existing record; a profile `add` updates its one record; the result of a word carries `result`, and code computes the
-  next state at once.
+  next state at once. A journal entry identical (whitespace aside) to one written the same learner day is refused.
+  `records` takes a turn's records in one call: each item carries the single call's parameters and goes, in order,
+  through the same write and the same session lock as a call of its own; a refused item never stops the others, the
+  result answers each item in order, and the call is failed when any item is (`due_today` and `bind_tutor` are refused
+  as items). Sent beside the reply on Claude or Grok, a failed `records` call holds the reply back for one repair round
+  (smart_orchestrator `ENGINEERING.md` § 3 step 5), and the round's calls reach the stored turn's tool activity.
 - **The clock and the code signal.** `LearningClockService` is the `/worker` task `learning_clock`, run hourly by its
   scheduler job (`docs/07_deployment/SCHEDULERS.md` § Learning Clock owns the task). Once per learner day, inside the
   profile's `window_start` (`learning_clock_round.round_day`, the owner's time zone), it raises the round and up to three

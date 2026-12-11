@@ -328,6 +328,39 @@ async def test_a_project_turn_returns_its_tool_activity_in_the_metadata():
     assert llm.unanswered == 0 and llm.pending() == 0
 
 
+async def test_calls_sent_beside_the_reply_are_in_the_tool_activity_with_their_results():
+    llm = ScriptedLLM([tools(("use_skill", {"name": "demo-skill"}), ("deliver_response", {"response": "done"}))])
+    rig = smart_rig(llm, skill_service=_OneSkill(), project_prompts=FixedProjectPrompts())
+
+    response = await rig.execute(smart_message("go on", history_session_id="project:u1:demo-project",
+                                               history_window="full"))
+
+    activity = response.metadata["tool_activity"]
+    assert response.result.text == "done"
+    assert 'Tool call: use_skill({"name": "demo-skill"})' in activity and "1. Do the demo." in activity
+    assert "deliver_response" not in activity   # the reply is the answer, never a call of the record
+    assert llm.unanswered == 0 and llm.pending() == 0
+
+
+async def test_a_refused_call_beside_the_reply_gets_one_repair_round_and_both_refusals_are_recorded():
+    refused = ("use_skill", {"name": "no-such-skill"})
+    llm = ScriptedLLM([tools(refused, ("deliver_response", {"response": "first"})),
+                       tools(refused, ("deliver_response", {"response": "second"}))])
+    rig = smart_rig(llm, skill_service=_OneSkill(), project_prompts=FixedProjectPrompts())
+
+    response = await rig.execute(smart_message("go on", history_session_id="project:u1:demo-project",
+                                               history_window="full"))
+
+    # One repair round, then the reply returns even though the call was refused again.
+    assert response.result.text == "second" and len(llm.requests) == 2
+    held = [result for name, result in tool_results(llm) if name == "deliver_response"]
+    assert len(held) == 1 and held[0].startswith("Tool note: this reply was not sent")
+    activity = response.metadata["tool_activity"]
+    assert activity.count('Tool call: use_skill({"name": "no-such-skill"})') == 2
+    assert activity.count("Tool result: Tool note: No skill named 'no-such-skill'") == 2
+    assert llm.unanswered == 0 and llm.pending() == 0
+
+
 async def test_a_project_turn_with_no_tool_returns_an_empty_activity():
     llm = ScriptedLLM([text("done")])
 

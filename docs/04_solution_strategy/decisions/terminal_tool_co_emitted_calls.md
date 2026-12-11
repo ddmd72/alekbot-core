@@ -4,6 +4,9 @@
 **Status:** Accepted
 **Scope:** `src/infrastructure/delegation_engine.py` (terminal-tool branch)
 
+**Update 2026-12-11:** a refused sibling now holds Smart's reply back for one repair round, and the siblings of a
+returned terminal round reach the turn's tool activity (§ The repair round).
+
 **Update 2026-10-23:** the mechanism now also runs on Claude (a string `deliver_response` for schema + client-tool requests, `claude_deliver_response_string_tool.md`). A SYNC sibling co-emitted with the terminal call is logged as `terminal_sync_sibling`; behaviour is unchanged.
 
 ## Context
@@ -75,6 +78,32 @@ rather than dispatched as an empty-intent delegation.
 - Tests: `tests/unit/infrastructure/test_delegation_engine_terminal_siblings.py` (7 cases; 5 fail
   without the fix). Docs corrected in root `CLAUDE.md`, `src/agents/CLAUDE.md`,
   `src/adapters/CLAUDE.md`, `IMPLEMENTATION_ROADMAP.md`.
+
+## The repair round (2026-12-11)
+
+**Context.** In a Learning project the tutor sends its records (`learner_record`) beside the reply, in one response,
+so the learner waits for one model round, not one per record. On Claude and Grok the reply is a real tool call
+(`deliver_response`: Claude's string tool on schema + client tools, Grok's synthesized function), so the records
+arrive as siblings of the terminal call; OpenAI and Gemini answer in native text and never reach this branch (their
+adapters declare no `deliver_response`). Under the decision above a refused record was dispatched, its refusal never
+read, and the reply that spoke of it went out: the record was lost and nobody knew.
+
+**Decision.** When the caller passes `repair_refused_siblings=True` (Smart alone) and any sibling result is `failed`,
+the engine does not return. It appends the round to history as a normal tool turn (`build_tool_turn`): every sibling's
+real result, and for the terminal call a `Tool note:` that the reply was not sent because a call of the same round was
+refused, to fix what the results say and send the reply again. The loop continues. One repair round per run: a second
+refused sibling returns the reply as before. The engine never re-runs a sibling that succeeded; the note tells the
+model the done calls are done. The wrap-up call has no budget for a repair and keeps the earlier behaviour.
+
+**Why opt-in.** The drive specialist ends on its own terminal tool (`report`) on every provider, and its commission is
+built from the tool record, not from the model's report; holding its report back would change a flow that has no such
+need. Quick, the fallback, stays as it was.
+
+**The turn's record.** A returned terminal round's siblings and their results travel in `DelegationResult.terminal_round`
+(a model message carrying only the siblings and the tool results answering it), never in `messages`. Smart renders
+the project turn's `tool_activity` from `messages` plus that round, so a refused write is visible in the stored turn.
+`messages` stay what the model read: the native items (OpenAI only) and every replayed history are unchanged, and no
+earlier part of the session changes. A repair round is already in `messages`, the held reply's call and note included.
 
 ## Not addressed here
 

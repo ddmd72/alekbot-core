@@ -172,7 +172,12 @@ Smart agent directly (`src/services/execute_reminder_task.py`).
    clock Smart is bounded by `clock.max_loop_turns` instead (`src/domain/turn_clock.py`). Exhausting the turns returns
    `DelegationResult(failed=True)`; both agents turn that into `TURN_CAP_ERROR`.
 5. A turn that calls `deliver_response` ends the loop. Calls emitted beside it are still dispatched, their results are
-   not read (`decisions/terminal_tool_co_emitted_calls.md`).
+   not read when all of them went through. When one is refused or fails, Smart's reply is held back once per run
+   (`repair_refused_siblings`): the round goes into history as a normal tool turn, the `deliver_response` call answered
+   by a `Tool note:` that the reply was not sent, and the model fixes what the results say and replies again; a second
+   refusal returns the reply as it came. Only Claude and Grok reach this branch (the reply is a tool there). The
+   returned round's siblings and their results travel in `DelegationResult.terminal_round`, which Smart adds to a
+   project turn's `tool_activity`, never to `messages` (`decisions/terminal_tool_co_emitted_calls.md`).
 6. `DelegationResult.last_input_tokens` is the input size of the loop's last model call, every input leg (uncached
    input plus cache read plus cache creation), on every way the loop ends; None when that call reported no usage. In a
    project turn Smart puts it on the response metadata (`LAST_PROMPT_TOKENS_METADATA_KEY`), the stored turn keeps it,
