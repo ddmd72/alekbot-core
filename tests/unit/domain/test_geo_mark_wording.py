@@ -10,6 +10,9 @@ from src.domain.geo_mark import GeoFix, GeoMark, GeoSource, render_call_note, re
 AT = datetime(2026, 11, 18, 18, 40, tzinfo=timezone.utc)
 ADDRESS = "Main Street, Springfield"
 UNKNOWN_CLOSENESS = " — no accuracy came with it, so how close it is to the spot is unknown"
+# Every source the owner shares on purpose: all but the automatic call-start position, which is never a mark and whose
+# call note has its own frame (NATIVE_CALL_APP_RFC §5.6; pinned by TestAutomaticCallStartNote).
+SHARED_ON_PURPOSE = [source for source in GeoSource if source is not GeoSource.CALL_START]
 
 
 def _mark(accuracy, source, address=ADDRESS) -> GeoMark:
@@ -33,7 +36,7 @@ class TestMarkText:
         assert "may be a point picked on the map rather than where the user was" in text
         assert "how close it is to the spot is unknown" not in text
 
-    @pytest.mark.parametrize("source", list(GeoSource))
+    @pytest.mark.parametrize("source", SHARED_ON_PURPOSE)
     @pytest.mark.parametrize("accuracy", [5.0, 40.0, 250.0])
     def test_a_fix_with_accuracy_is_their_position_at_that_moment(self, source, accuracy):
         text = render_mark_text(_mark(accuracy, source), "UTC")
@@ -50,7 +53,7 @@ class TestMarkText:
         assert "Nearest street address: not available (the lookup returned no address)\n" in text
         assert "did not answer" not in text
 
-    @pytest.mark.parametrize("source", list(GeoSource))
+    @pytest.mark.parametrize("source", SHARED_ON_PURPOSE)
     @pytest.mark.parametrize("accuracy", [None, 5.0, 250.0])
     def test_the_closing_describes_and_never_rules(self, source, accuracy):
         closing = render_mark_text(_mark(accuracy, source), "UTC").split("\n")[-1]
@@ -82,7 +85,7 @@ class TestCallNote:
         assert note.startswith("[The caller has just shared a point, on purpose, as a Telegram location: ")
         assert "rather than where the caller was" in note and "the user" not in note
 
-    @pytest.mark.parametrize("source", list(GeoSource))
+    @pytest.mark.parametrize("source", SHARED_ON_PURPOSE)
     @pytest.mark.parametrize("accuracy,address", [(None, None), (5.0, ADDRESS), (250.0, None)])
     def test_the_note_claims_nothing_its_accuracy_cannot_hold(self, source, accuracy, address):
         note = render_call_note(_mark(accuracy, source, address))
@@ -118,6 +121,21 @@ class TestAutomaticCallStartNote:
     def test_an_automatic_position_is_never_a_mark_text(self):
         with pytest.raises(ValueError):
             render_mark_text(_mark(5.0, AUTO), "UTC")
+
+    @pytest.mark.parametrize("address", [ADDRESS, None])
+    @pytest.mark.parametrize("accuracy", [None, 5.0, 40.0, 250.0])
+    def test_the_refusal_holds_under_every_accuracy_and_address(self, accuracy, address):
+        with pytest.raises(ValueError, match="never stored as a mark"):
+            render_mark_text(_mark(accuracy, AUTO, address), "UTC")
+
+    @pytest.mark.parametrize("accuracy, address", [(None, None), (5.0, ADDRESS), (250.0, None)])
+    def test_the_note_claims_nothing_its_accuracy_cannot_hold(self, accuracy, address):
+        note = render_call_note(_mark(accuracy, AUTO, address))
+        assert "where they are now" not in note and "current position" not in note
+        if accuracy is not None:
+            assert "no accuracy" not in note
+        if address is None:
+            assert "nearest street address: not available (the lookup returned no address)." in note
 
     def test_the_on_purpose_notes_are_unchanged(self):
         assert render_call_note(_mark(5.0, GeoSource.LELIK_BUTTON)).startswith(
