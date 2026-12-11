@@ -161,7 +161,7 @@ async def test_a_page_that_goes_away_does_not_cut_the_save():
         if messages:
             return messages.pop(0)
         await started.wait()
-        return {"type": "http.disconnect"}          # the client goes away while the call review runs
+        return {"type": "http.disconnect"}          # the client goes away while the save runs
 
     async def send(message):
         pass
