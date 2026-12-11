@@ -310,3 +310,37 @@ def test_seq_rises_strictly_across_ticks_and_snapshots():
 
     assert seqs == list(range(1, len(seqs) + 1))
     assert len(seqs) == 6  # set, append, snapshot, append, end, snapshot
+
+
+# ------------------------------------------------------------------ lesson notes (tutor calls)
+
+
+def test_a_note_is_a_whole_lelik_line_after_its_reply_sent_at_once_while_the_reply_waits_for_its_audio():
+    pacer = LiveTextPacer(BPM)
+    _reply(pacer, start=0)
+    pacer.reply_delta("item-a8", _P1, 0, sent_bytes=0)
+    pacer.reply_delta("item-a8", _P2, 500, sent_bytes=0)
+    pacer.note("note one")
+
+    frames = pacer.tick(0)
+    assert [(f["line"], f["op"], f.get("who"), f.get("kind"), f.get("text", f.get("status"))) for f in frames] == [
+        ("l1", "append", "lelik", None, _P1),
+        ("l2", "set", "lelik", "note", "note one"), ("l2", "end", None, None, "done")]
+
+    # The reply's later text still lands on the reply's line, not on the note.
+    pacer.reply_delta("item-a8", _P3, 600, sent_bytes=0)
+    pacer.reply_done()
+    assert _ops(pacer.tick(600 * BPM)) == [("l1", "append", _P2 + _P3), ("l1", "end", "done")]
+    assert [(line["line"], line.get("kind"), line["text"]) for line in pacer.snapshot()["lines"]] == [
+        ("l1", None, _P1 + _P2 + _P3), ("l2", "note", "note one")]
+
+
+def test_a_cut_keeps_a_note_and_a_blank_note_allocates_nothing():
+    pacer = LiveTextPacer(BPM)
+    _reply(pacer, start=0)
+    pacer.reply_delta("item-a8", _P1, 100, sent_bytes=0)
+    pacer.note("   ")
+    pacer.note("note one")
+    pacer.cut(0)   # the barge-in drops the unplayed reply, which had nothing shown
+
+    assert _ops(pacer.tick(0)) == [("l2", "set", "note one"), ("l2", "end", "done")]

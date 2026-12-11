@@ -1,31 +1,35 @@
-"""`TutorCallService`: a tutor call's block from the bound Learning project, and the call's summary into that project's
-inbox. Fakes with semantics for the workspace, the project store and the inbox; the extractor is scripted."""
+"""`TutorCallService`: a tutor call's block from the bound Learning project, and the call sent to that project (posted in
+its channel, kept in its workspace, its review queued as a `tutor_call_review` worker task). Fakes with semantics for
+the workspace (the real `WorkspaceService` over the in-memory store), the project store and the queue (the real
+`GcpTaskQueue` over the Cloud Tasks fake that refuses a used task name); the Slack upload is recorded at the
+notification service's boundary, its answer scripted, and so is any run (the route starts none). The review run itself:
+`test_tutor_call_review_task.py`."""
+import hashlib
+import json
 from datetime import date, datetime, timezone
 from types import SimpleNamespace
-from typing import Any, Dict, List
+from typing import Dict, Optional
 
 import pytest
 
 from src.adapters.filesystem_project_template_loader import load_project_packages
 from src.composition.project_setup import PROJECT_PACKAGES_ROOT
+from src.domain.agent import AgentStatus
 from src.domain.learner_record_write import write_learner_record
-from src.domain.project_inbox import InboxSourceKind, InboxState, InboxWhose
+from src.domain.notify_result import NotifyResult
 from src.domain.project_template import ProjectType, RegistryRole
 from src.domain.voice_mode import VoiceMode
-from src.ports.companion_extractor_port import CompanionExtractorPort
-from src.services.tutor_call_service import TutorCallService
+from src.services.tutor_call_service import CallDelivery, TutorCallService
 from src.services.voice_call_setup_service import VoiceCallSetupService
+from src.services.workspace_service import WorkspaceService
+from tests.support.recording_task_queue import make_task_queue
 from tests.support.voice_tickets import DIGEST_KEY, call_kind_key, ticket_key
+from tests.unit.services.workspace_fakes import InMemoryWorkspaceStore
 from tests.unit.web.test_voice_web_call_app import MemoryStore
 
 NOW = datetime(2026, 3, 2, 10, 0, tzinfo=timezone.utc)
 TEMPLATE = load_project_packages(PROJECT_PACKAGES_ROOT).compose("vokabeln", ProjectType.LEARNING, [])
 WORDS, PROFILE = (TEMPLATE.ledgers_with_role(role)[0] for role in (RegistryRole.WORDS, RegistryRole.PROFILE))
-WHOLE = {
-    "active_minutes": {"words": 12}, "words": [{"word": "das Haus", "state": "used"}],
-    "step_2_verbatim": "Ich habe ein Haus.", "step_10_verbatim": "Bis morgen.", "task": "Five sentences.",
-    "could_not_say": [],
-}
 
 
 def _file(ledger, **args):
@@ -52,34 +56,12 @@ class Projects:
         return self.project if slug == "vokabeln" else None
 
 
-class Inbox:
-    def __init__(self):
-        self.items = []
-
-    async def put(self, item):
-        self.items.append(item)
-        return item
-
-    async def list_open(self, user_id, slug):
-        return [i for i in self.items if i.state is InboxState.NEW]
-
-
 class Users:
     async def get_user(self, user_id):
         return SimpleNamespace(config=SimpleNamespace(timezone="UTC"))
 
 
-class Extractor(CompanionExtractorPort):
-    def __init__(self, result: Dict[str, Any]):
-        self.result, self.calls = result, []
-
-    async def extract(self, companion_type: str, account_id: str, created_by_user_id: str,
-                      messages: List[Dict[str, Any]]) -> Dict[str, Any]:
-        self.calls.append((companion_type, messages))
-        return self.result
-
-
-def _service(bound="vokabeln", archived=None, result=None, files=None):
+def _service(bound="vokabeln", archived=None, files=None):
     async def bound_project(user_id):
         return bound
 
@@ -87,24 +69,23 @@ def _service(bound="vokabeln", archived=None, result=None, files=None):
         return TEMPLATE
     files = files if files is not None else {"projects/vokabeln/words.md": _file(WORDS, op="add", word="das Haus", use="say"),
                                              "projects/vokabeln/profile.md": _file(PROFILE, op="add", language="German")}
-    inbox, extractor = Inbox(), Extractor(result if result is not None else WHOLE)
-    service = TutorCallService(bound_project, Projects(archived), template_of, Files(files), Users(), extractor, inbox,
-                               now=lambda: NOW)
-    return service, inbox, extractor
+    delivery = CallDelivery(notifications=None, files=None, queue=None, review_deadline_s=0)  # type: ignore[arg-type]  # unused by call_context
+    return TutorCallService(bound_project, Projects(archived), template_of, Files(files), Users(), delivery=delivery,
+                            now=lambda: NOW)
 
 
 async def test_an_unbound_user_has_no_context():
-    service, _, _ = _service(bound=None)
+    service = _service(bound=None)
     assert await service.call_context("u1") is None
 
 
 async def test_a_closed_bound_project_has_no_context():
-    service, _, _ = _service(archived=SimpleNamespace(outcome="stopped"))
+    service = _service(archived=SimpleNamespace(outcome="stopped"))
     assert await service.call_context("u1") is None
 
 
 async def test_a_bound_open_project_gives_its_block():
-    service, _, _ = _service()
+    service = _service()
 
     context = await service.call_context("u1")
 
@@ -113,40 +94,13 @@ async def test_a_bound_open_project_gives_its_block():
 
 
 async def test_a_failing_read_gives_no_context_rather_than_failing_the_call():
-    service, _, _ = _service(files={})
+    service = _service(files={})
     service._workspace = SimpleNamespace(read=_raise)
     assert await service.call_context("u1") is None
 
 
 async def _raise(*args, **kwargs):
     raise RuntimeError("store down")
-
-
-async def test_the_summary_lands_in_the_inbox_as_a_voice_item_of_the_senders_judgement():
-    service, inbox, extractor = _service()
-
-    assert await service.deliver_summary("u1", "a1", "ticket-1", "vokabeln", [{"request_text": "Hallo"}])
-
-    (item,) = inbox.items
-    assert extractor.calls[0][0] == "voice_tutor_project"
-    assert item.source.kind is InboxSourceKind.VOICE and item.whose is InboxWhose.SENDER_JUDGEMENT
-    assert item.addressee.ref == "vokabeln" and item.quoted_owner_words == ""
-    assert "step_2_verbatim: Ich habe ein Haus." in item.text and "ticket-1" not in item.source.turn_id
-
-
-async def test_a_missing_required_field_marks_the_item_incomplete():
-    service, inbox, _ = _service(result={k: v for k, v in WHOLE.items() if k != "task"})
-
-    await service.deliver_summary("u1", "a1", "ticket-1", "vokabeln", [{"request_text": "Hallo"}])
-
-    assert "incomplete: task" in inbox.items[0].text
-
-
-async def test_a_closed_project_takes_no_summary():
-    service, inbox, extractor = _service(archived=SimpleNamespace(outcome="stopped"))
-
-    assert not await service.deliver_summary("u1", "a1", "ticket-1", "vokabeln", [{"request_text": "Hallo"}])
-    assert inbox.items == [] and extractor.calls == []
 
 
 class _Agent:
@@ -164,7 +118,7 @@ def _setup(tutor):
 
 
 async def test_a_bound_tutor_call_carries_the_block_and_names_the_project_on_its_record():
-    service, _, _ = _service()
+    service = _service()
     setup, store = _setup(service)
 
     await setup.prepare("t1", "u1", "a1", "web", VoiceMode.TUTOR)
@@ -175,7 +129,7 @@ async def test_a_bound_tutor_call_carries_the_block_and_names_the_project_on_its
 
 
 async def test_an_unbound_tutor_call_and_other_modes_are_unchanged():
-    service, _, _ = _service(bound=None)
+    service = _service(bound=None)
     setup, store = _setup(service)
 
     await setup.prepare("t1", "u1", "a1", "web", VoiceMode.TUTOR)
@@ -184,3 +138,184 @@ async def test_an_unbound_tutor_call_and_other_modes_are_unchanged():
     assert store.data[ticket_key("t1")]["instructions"] == "base"
     assert store.data[call_kind_key("t1")] == {"call_kind": "web", "mode": "tutor"}
     assert store.data[ticket_key("t2")]["instructions"] == "base"
+
+
+# -- the call sent to its project ----------------------------------------------------------------------------------
+
+CHANNEL = "C0LESSON"
+REVIEW_DEADLINE_S = 1200
+NAME = "call-2026-03-02-100000.md"
+KEPT = f"projects/vokabeln/calls/{NAME}"
+CALL_TEXT = ("# Lesson call\n\n2026-03-02 10:00–10:10\n\n---\n\n> Hallo\n\nHallo! Wie geht es dir?\n\n"
+             "*Lelik's note:* The learner greeted without help.\n")
+
+
+class BoundProjects(Projects):
+    """The project with its Slack channel (a Learning project's workroom)."""
+
+    def __init__(self, archived=None, channel: Optional[str] = CHANNEL):
+        super().__init__(archived)
+        self.project.bound_channel = channel
+
+
+class Notifications:
+    """The notification service's two calls, recorded: the Slack upload (answers `posted`) and a project run (answers
+    `result`; the sending starts none, the review task one)."""
+
+    def __init__(self, posted=True, result: Optional[NotifyResult] = None):
+        self.posted = posted
+        self.result = result or NotifyResult(delivered=True, agent_status=AgentStatus.SUCCESS, turn_started=True)
+        self.files: list = []
+        self.runs: list = []
+
+    async def notify_file_bytes(self, user_id, account_id, file_bytes, filename, title, channel_id_override=None,
+                                platform_override=None):
+        self.files.append(dict(user_id=user_id, data=file_bytes, filename=filename, title=title,
+                               channel=channel_id_override, platform=platform_override))
+        return self.posted
+
+    async def notify(self, user_id, account_id, system_alert, *, kind, **kwargs):
+        self.runs.append(dict(user_id=user_id, account_id=account_id, system_alert=system_alert, kind=kind, **kwargs))
+        return self.result
+
+
+class Alerts:
+    def __init__(self):
+        self.posts: list = []
+
+    async def post(self, text):
+        self.posts.append(text)
+
+
+def sending_world(bound="vokabeln", archived=None, channel: Optional[str] = CHANNEL, **notifications):
+    """A `TutorCallService` able to send a call: the bound project, the real workspace service over the in-memory store,
+    recorded notifications and alerts."""
+    async def bound_project(user_id):
+        if isinstance(bound, Exception):
+            raise bound
+        return bound
+
+    async def template_of(user_id, slug):
+        return TEMPLATE
+
+    store, notes, alerts = InMemoryWorkspaceStore(), Notifications(**notifications), Alerts()
+    queue, tasks = make_task_queue()
+    delivery = CallDelivery(notifications=notes, files=WorkspaceService(store), queue=queue,  # type: ignore[arg-type]
+                            review_deadline_s=REVIEW_DEADLINE_S, alerts=alerts)
+    service = TutorCallService(bound_project, BoundProjects(archived, channel), template_of, store, Users(),
+                               delivery=delivery, now=lambda: NOW)
+    return SimpleNamespace(service=service, notes=notes, store=store, alerts=alerts, tasks=tasks)
+
+
+@pytest.mark.parametrize("world", [
+    dict(bound=None),                                            # no binding
+    dict(archived=SimpleNamespace(outcome="stopped")),           # the bound project was closed
+    dict(bound="gone"),                                          # the pointer names no project
+    dict(channel=None),                                          # a project with no channel to post in
+], ids=["unbound", "closed", "missing", "no-channel"])
+async def test_no_open_bound_project_with_a_channel_is_no_project_and_nothing_is_sent(world):
+    w = sending_world(**world)
+
+    out = await w.service.send_call("u1", "a1", CALL_TEXT, NAME, "Lesson call")
+
+    assert (out.saved, out.reason) == (False, "no_project")
+    assert w.notes.files == [] and w.notes.runs == [] and w.store.live_text("u1", KEPT) is None
+
+
+async def test_an_unreadable_binding_is_failed_and_nothing_is_sent():
+    w = sending_world(bound=RuntimeError("store down"))
+
+    out = await w.service.send_call("u1", "a1", CALL_TEXT, NAME, "Lesson call")
+
+    assert (out.saved, out.reason) == (False, "failed")
+    assert w.notes.files == [] and w.notes.runs == []
+
+
+async def test_a_failed_upload_is_failed_and_neither_kept_nor_reviewed():
+    w = sending_world(posted=False)
+
+    out = await w.service.send_call("u1", "a1", CALL_TEXT, NAME, "Lesson call")
+
+    assert (out.saved, out.reason) == (False, "failed")
+    assert w.notes.runs == [] and w.store.live_text("u1", KEPT) is None
+
+
+def _review_tasks(w):
+    """(task name's last segment, dispatch deadline in seconds, decoded body) of every queued call review."""
+    return [(r["task"]["name"].rsplit("/", 1)[-1], r["task"]["dispatch_deadline"].seconds,
+             json.loads(r["task"]["http_request"]["body"]))
+            for r in w.tasks.create_task_requests if b'"tutor_call_review"' in r["task"]["http_request"]["body"]]
+
+
+async def test_a_sent_call_is_posted_in_the_projects_channel_kept_and_its_review_queued_not_run():
+    w = sending_world()
+
+    out = await w.service.send_call("u1", "a1", CALL_TEXT, NAME, "Lesson call")
+
+    assert (out.saved, out.reason) == (True, "")
+    (posted,) = w.notes.files
+    assert (posted["channel"], posted["platform"], posted["filename"]) == (CHANNEL, "slack", NAME)
+    assert posted["data"] == CALL_TEXT.encode("utf-8") and posted["title"] == "Lesson call"
+    assert w.store.live_text("u1", KEPT) == CALL_TEXT
+    (task,) = _review_tasks(w)
+    assert task == (f"tutor_call_review-{hashlib.sha256(f'u1:{KEPT}'.encode()).hexdigest()[:32]}", REVIEW_DEADLINE_S,
+                    {"task_type": "tutor_call_review", "user_id": "u1", "slug": "vokabeln", "path": KEPT})
+    assert w.notes.runs == [] and w.alerts.posts == []           # the run is the worker's, never the route's
+
+
+async def test_a_second_press_of_the_same_call_keeps_one_file_and_queues_one_review():
+    w = sending_world()
+
+    first = await w.service.send_call("u1", "a1", CALL_TEXT, NAME, "Lesson call")
+    second = await w.service.send_call("u1", "a1", CALL_TEXT, NAME, "Lesson call")
+
+    assert first.saved and second.saved
+    assert len(w.store.versions_of("u1", KEPT)) == 1
+    assert len(_review_tasks(w)) == 1 and w.alerts.posts == []
+
+
+@pytest.mark.parametrize("world", [dict(bound=None), dict(posted=False)], ids=["no-project", "upload-failed"])
+async def test_nothing_is_queued_when_nothing_was_posted(world):
+    w = sending_world(**world)
+
+    out = await w.service.send_call("u1", "a1", CALL_TEXT, NAME, "Lesson call")
+
+    assert not out.saved and _review_tasks(w) == []
+
+
+async def test_a_review_not_queued_after_the_post_still_answers_saved_and_alerts():
+    w = sending_world()
+
+    def refuse(request, **kwargs):
+        raise RuntimeError("queue down")
+    w.tasks.create_task = refuse
+
+    out = await w.service.send_call("u1", "a1", CALL_TEXT, NAME, "Lesson call")
+
+    assert out.saved and w.store.live_text("u1", KEPT) == CALL_TEXT
+    (alert,) = w.alerts.posts
+    assert "vokabeln" in alert and "not queued" in alert
+
+
+async def test_a_file_not_kept_after_the_post_alerts_and_queues_no_review():
+    w = sending_world()
+    w.store.fail_next["put"] = [RuntimeError("bucket down")]
+
+    out = await w.service.send_call("u1", "a1", CALL_TEXT, NAME, "Lesson call")
+
+    assert out.saved
+    (alert,) = w.alerts.posts
+    assert "not kept" in alert and "no review" in alert
+    assert _review_tasks(w) == []
+
+
+async def test_a_name_another_writer_holds_alerts_and_queues_no_review():
+    w = sending_world()
+    w.store.seed("u1", KEPT, "another file", origin="chat")
+
+    out = await w.service.send_call("u1", "a1", CALL_TEXT, NAME, "Lesson call")
+
+    assert out.saved and w.store.live_text("u1", KEPT) == "another file"
+    (alert,) = w.alerts.posts
+    assert "holds another file" in alert
+    assert _review_tasks(w) == []

@@ -4,6 +4,20 @@ import pytest
 from src.domain.voice_mode import UnsupportedVoiceMode, VoiceMode
 from src.domain.voice_provider_profile import VOICE_PROVIDER_PROFILES
 from tests.unit.agents.test_lelik_agent_voice_profile import _agent
+from tests.unit.agents.test_lelik_session_config_mcp_servers import _config, _lelik
+
+
+# The tutor's lesson notes (domain/voice_lesson_note.py): declared in a tutor call only, beside its usual tools.
+@pytest.mark.asyncio
+@pytest.mark.parametrize("mode,expected", [
+    (VoiceMode.TUTOR, {"delegate_to_specialist", "send_to_chat", "lesson_note"}),
+    (VoiceMode.LELIK, {"delegate_to_specialist", "send_to_chat"}),
+    (VoiceMode.INTERPRETER, set()),
+])
+async def test_only_a_tutor_call_declares_the_lesson_note_tool(mode, expected):
+    config = await _config(_lelik(), mode)
+
+    assert {tool["name"] for tool in config["tools"]} == expected
 
 
 @pytest.mark.asyncio

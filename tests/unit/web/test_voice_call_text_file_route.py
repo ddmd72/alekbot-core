@@ -1,4 +1,5 @@
 """`POST /api/voice/call-text/file` and the start response's `file_to_drive` flag."""
+import asyncio
 import json
 from unittest.mock import AsyncMock, MagicMock
 
@@ -116,6 +117,64 @@ async def test_a_mode_without_a_call_file_is_400():
 async def test_a_failed_save_answers_its_reason(reason, status):
     resp, body = await _post(_app(_service(CallTextFileOutcome(saved=False, reason=reason))))
     assert resp.status_code == status and body == {"ok": False, "reason": reason}
+
+
+PROJECT_BODY = {"target": "project", "mode": "tutor", "duration_s": 30,
+                "entries": [{"source": "Hola", "translation": "¡Hola!"}, {"note": "Said without help."}]}
+
+
+async def test_a_tutor_call_sent_to_its_project_reaches_the_service_with_its_notes():
+    service = _service(CallTextFileOutcome(saved=True))
+    resp, body = await _post(_app(service), PROJECT_BODY)
+    assert resp.status_code == 200 and body == {"ok": True, "path": ""}
+    request = service.save.await_args.args[2]
+    assert request.target == "project" and [e.note for e in request.entries] == [False, True]
+
+
+@pytest.mark.parametrize("reason,status", [("no_project", 409), ("failed", 502)])
+async def test_a_project_send_that_did_not_happen_answers_its_reason(reason, status):
+    resp, body = await _post(_app(_service(CallTextFileOutcome(saved=False, reason=reason))), PROJECT_BODY)
+    assert resp.status_code == status and body == {"ok": False, "reason": reason}
+
+
+async def test_a_note_for_the_drive_is_400():
+    service = _service()
+    resp, _ = await _post(_app(service), {**PROJECT_BODY, "target": "drive"})
+    assert resp.status_code == 400
+    service.save.assert_not_awaited()
+
+
+async def test_a_page_that_goes_away_does_not_cut_the_save():
+    started, release, finished = asyncio.Event(), asyncio.Event(), asyncio.Event()
+
+    async def save(user_id, account_id, request):
+        started.set()
+        await release.wait()
+        finished.set()
+        return CallTextFileOutcome(saved=True)
+    service = _service()
+    service.save = save
+    app = _app(service)
+    messages = [{"type": "http.request", "body": json.dumps(PROJECT_BODY).encode(), "more_body": False}]
+
+    async def receive():
+        if messages:
+            return messages.pop(0)
+        await started.wait()
+        return {"type": "http.disconnect"}          # the client goes away while the save runs
+
+    async def send(message):
+        pass
+    scope = {"type": "http", "http_version": "1.1", "asgi": {"spec_version": "2.1"}, "method": "POST",
+             "scheme": "https", "path": "/api/voice/call-text/file", "raw_path": b"/api/voice/call-text/file",
+             "query_string": b"", "root_path": "", "client": ("127.0.0.1", 1), "server": ("localhost", 443),
+             "headers": [(k.lower().encode(), v.encode()) for k, v in AUTH.items()]
+             + [(b"content-type", b"application/json")], "extensions": {}}
+
+    await asyncio.wait_for(app(scope, receive, send), 5)    # Quart cancels the handler on the disconnect
+    release.set()
+
+    await asyncio.wait_for(finished.wait(), 5)
 
 
 async def _start(app, mode=None):

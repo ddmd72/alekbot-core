@@ -308,9 +308,6 @@ def build_application_graph(config: dict, db_client: Any) -> ApplicationGraph:
                                  notification_service=notifications.service, task_queue=ops.task_queue,
                                  delivery=delivery, user_repo=identity.user_repo, languages=languages)
     memory_search = build_memory_search(db_client, env_config, container=container, gemini_api_key=config["GEMINI_API_KEY"])
-    companions = build_companions(db_client, env_config, container=container, user_repo=identity.user_repo,
-                                  quota_service=container.quota_service,
-                                  notification_service=notifications.service, languages=languages, projects=projects, basis=project_basis)
     external_tasks = build_external_task_service(
         db_client, env_config, task_queue=ops.task_queue, user_repo=identity.user_repo,
         inactive_users=identity.inactive_users, digest_key=boot.digest_key, cipher=boot.cipher,
@@ -323,6 +320,9 @@ def build_application_graph(config: dict, db_client: Any) -> ApplicationGraph:
                           notification_service=notifications.service, languages=languages, memory_search=memory_search,
                           external_tasks=external_tasks, projects=projects.sessions)
     coordinator.set_agent_factory(agents.factory)  # Enable lazy agent instantiation
+    companions = build_companions(db_client, env_config, container=container, user_repo=identity.user_repo,
+                                  quota_service=container.quota_service, notification_service=notifications.service, languages=languages,
+                                  projects=projects, basis=project_basis, task_queue=ops.task_queue, alerts=ops.alert_sink)
     config_admin = build_config_admin(container=container, identity=identity, device_auth=device_auth,
                                       agents=agents.factory)
     provider_catalogue = container.config_service.built_in.catalogue

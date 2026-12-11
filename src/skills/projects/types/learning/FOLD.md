@@ -24,8 +24,9 @@ in them is repair.
   computed them when each result or measure was written; at the fold it checks them against the schedule and never
   computes them again, and it refuses an edit that writes them. A failing check on one of these fields is a defect of
   the system, not of the session: write nothing to that row, and name it in Handoff as a defect of the schedule.
-- When the session shows an answer the learner gave to a word, or a result from the summary of a call with Lelik, that
-  the agent's tool activity did not record, the fold cannot record it either. Name the word in Handoff as a result the
+- When the session shows an answer the learner gave to a word, or a result of a call with Lelik the learner sent to
+  the project (the lang-call-review run records those), that the agent's tool activity did not record, the fold cannot
+  record it either. Name the word in Handoff as a result the
   session missed; the word stays due, and a round brings it back.
 - A repaired value takes the form template gives its field.
 

@@ -20,6 +20,7 @@ import json
 import os
 import secrets
 import uuid
+from typing import Any, Set
 
 from quart import Blueprint, Response, g, jsonify, request, send_file
 
@@ -64,6 +65,9 @@ _CLIENT_REPORT_UA_MAX = 120
 # the page's start request has no timeout of its own. Past the bound the start answers 409 as before.
 _REPLACE_WAIT_S = 30.0
 _REPLACE_POLL_S = 0.25
+
+# Strong references to shielded call-file saves whose handler may already be gone (asyncio keeps only weak ones).
+_IN_FLIGHT_SAVES: Set["asyncio.Future[Any]"] = set()
 
 
 def _control_channel_on() -> bool:
@@ -290,8 +294,11 @@ def create_voice_web_call_blueprint(cabinet_sessions, call_setup, media_room, ep
     @bp.route("/api/voice/call-text/file", methods=["POST"])
     @auth_required
     async def call_text_file():
-        """Keep the call's text as a file in the chat or the drive Inbox (VOICE_CALL_LIVE_TEXT_RFC §4.11). The owner is
-        always the JWT user."""
+        """Keep the call's text as a file in the chat or the drive Inbox (VOICE_CALL_LIVE_TEXT_RFC §4.11), or send a
+        tutor call to its bound Learning project (`target: project`; 409 `no_project` when there is none). The owner is
+        always the JWT user. The save runs shielded from the handler: Quart cancels a handler whose client disconnects,
+        and a save cut halfway leaves a half-done side effect (a project's call posted in its channel but not kept, or
+        kept with no review queued). The save takes seconds: the project's review runs later, in a worker task."""
         if call_text_files is None:
             return jsonify({"error": "unavailable"}), 503
         if (request.content_length or 0) > MAX_CALL_TEXT_BODY_BYTES:
@@ -309,7 +316,10 @@ def create_voice_web_call_blueprint(cabinet_sessions, call_setup, media_room, ep
             return jsonify({"error": "too large"}), 413
         except ValueError:
             return jsonify({"error": "bad request"}), 400
-        outcome = await call_text_files.save(g.user_id, g.account_id, parsed)
+        task = asyncio.ensure_future(call_text_files.save(g.user_id, g.account_id, parsed))
+        _IN_FLIGHT_SAVES.add(task)
+        task.add_done_callback(_IN_FLIGHT_SAVES.discard)
+        outcome = await asyncio.shield(task)
         if outcome.saved:
             return jsonify({"ok": True, "path": outcome.path})
         status = 502 if outcome.reason == "failed" else 409

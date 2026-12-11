@@ -1,43 +1,51 @@
 """
 TutorCallService — a tutor call (`VoiceMode.TUTOR`) on the words of the Learning project the tutor is bound to
-(alek-ops `designs/learning_type_build_plan.md` §4). With no binding, or a closed project, nothing here applies and the
-call runs exactly as before.
+(alek-ops `designs/learning_type_build_plan.md` §4, §2.7). With no binding, or a closed project, nothing here applies
+and the call runs exactly as before.
 
 Two moments:
 - `call_context(user_id)`, at call start: the bound project's slug and the block the call's session config carries
   (`domain/tutor_call_block`): the learner's profile, the project's mode and today's must-say words, read from the
   project's files and drawn by code. A failure is logged and answers None: a call is never refused for a missing block.
-- `deliver_summary(...)`, at call end, before the route answers (Cloud Run throttles CPU after the response): a separate
-  summarizer call with required fields (`domain/tutor_call_summary`), handed to the project's inbox as the sender's
-  judgement (source `voice`). The project's own run applies the results with `learner_record`; this service never
-  writes `words.md`.
+- `send_call(...)`, when the learner presses the call page's "to the project" button: the call's file (the whole call
+  verbatim with Lelik's notes, rendered by the caller; no model summary) is posted in the bound project's Slack channel,
+  kept in the project's workspace under `calls/`, and one `tutor_call_review` worker task is queued for the project's
+  own run "call review" (`TutorCallReviewTask`, which reads the kept file). The route answers in seconds: the run takes
+  minutes, and Cloud Run throttles the CPU once a response is sent, so it never runs in the route. The run records the
+  results with `learner_record`; nothing here writes `words.md`.
+
+The module also holds the two small value objects of the service's moments (`TutorCallContext`, `CallDelivery`): the
+one-public-class rule is waived on purpose, they are the service's own arguments and answers.
 
 Public interface:
-    TutorCallService(bound_project, projects, template_of, workspace, users, extractor, inbox, now=...)
+    TutorCallService(bound_project, projects, template_of, workspace, users, *, delivery, now=...)
     call_context(user_id) -> Optional[TutorCallContext]
-    deliver_summary(user_id, account_id, call_id, slug, turns) -> bool     False: nothing stored (logged)
+    send_call(user_id, account_id, text, name, title) -> CallTextFileOutcome     never raises
 """
+from __future__ import annotations
+
 from dataclasses import dataclass
 from datetime import datetime, timezone
-from typing import Any, Awaitable, Callable, Dict, List, Optional
+from typing import TYPE_CHECKING, Awaitable, Callable, Optional
 
+from ..domain.call_text_file import CallTextFileOutcome
 from ..domain.project import Project
 from ..domain.project_awaiting_answers import local_today
 from ..domain.project_fold_inputs import project_file_path
-from ..domain.project_inbox import (
-    MAX_OPEN_ITEMS, TEXT_MAX_CHARS, InboxAddressee, InboxItem, InboxSource, InboxSourceKind, InboxWhose,
-    inbox_item_id)
 from ..domain.project_template import ProjectTemplate, RegistryRole
-from ..domain.secret_digest import fingerprint
 from ..domain.tutor_call_block import learner_profile, must_say_words, render_tutor_block
-from ..domain.tutor_call_summary import check_tutor_summary, render_summary_text
-from ..domain.voice_mode import TUTOR_PROJECT_SUMMARIZER_TYPE
-from ..ports.companion_extractor_port import CompanionExtractorPort
-from ..ports.project_inbox_port import ProjectInboxPort
+from ..domain.tutor_call_review_texts import TUTOR_CALL_ORIGIN, call_file_path
+from ..domain.workspace import BackgroundWrite
+from ..ports.alert_sink import AlertSinkPort
 from ..ports.project_store_port import ProjectStorePort
+from ..ports.task_queue import TaskQueue
 from ..ports.user_repository import UserRepository
 from ..ports.workspace_store_port import WorkspaceStorePort
 from ..utils.logger import logger
+
+if TYPE_CHECKING:
+    from .user_notification_service import UserNotificationService
+    from .workspace_service import WorkspaceService
 
 
 def _utcnow() -> datetime:
@@ -50,6 +58,19 @@ class TutorCallContext:
     block: str
 
 
+@dataclass(frozen=True)
+class CallDelivery:
+    """What sending a call to its project needs: the Slack upload (`notifications`), the workspace write (`files`), the
+    review task's queue and dispatch deadline (`queue`, `review_deadline_s`: the run's notification budget) and the
+    ops alert of a failure after the upload."""
+
+    notifications: "UserNotificationService"
+    files: "WorkspaceService"
+    queue: TaskQueue
+    review_deadline_s: int
+    alerts: Optional[AlertSinkPort] = None
+
+
 class TutorCallService:
     def __init__(
         self,
@@ -58,8 +79,8 @@ class TutorCallService:
         template_of: Callable[[str, str], Awaitable[Optional[ProjectTemplate]]],
         workspace: WorkspaceStorePort,
         users: UserRepository,
-        extractor: CompanionExtractorPort,
-        inbox: ProjectInboxPort,
+        *,
+        delivery: CallDelivery,
         now: Callable[[], datetime] = _utcnow,
     ) -> None:
         self._bound_project = bound_project
@@ -67,8 +88,7 @@ class TutorCallService:
         self._template_of = template_of
         self._workspace = workspace
         self._users = users
-        self._extractor = extractor
-        self._inbox = inbox
+        self._delivery = delivery
         self._now = now
 
     async def _open_project(self, user_id: str, slug: Optional[str]) -> Optional[Project]:
@@ -108,25 +128,65 @@ class TutorCallService:
                          exc_info=True)
             return None
 
-    async def deliver_summary(self, user_id: str, account_id: str, call_id: str, slug: str,
-                              turns: List[Dict[str, Any]]) -> bool:
-        """Summarize the call and put the result in the project's inbox. Raises when the summarizer fails (the route
-        alerts); False, logged, when the project is closed or its inbox is full."""
-        if await self._open_project(user_id, slug) is None:
-            logger.info("[TutorCall] %s: project %s is closed; the call summary is not delivered", user_id[:8], slug)
-            return False
-        extraction = await self._extractor.extract(TUTOR_PROJECT_SUMMARIZER_TYPE, account_id, user_id, turns)
-        summary = check_tutor_summary(extraction)
-        if summary.incomplete:
-            logger.warning("[TutorCall] %s: summary of call %s is incomplete: %s", user_id[:8], fingerprint(call_id),
-                           ",".join(summary.incomplete))
-        text = render_summary_text(summary, TEXT_MAX_CHARS)
-        turn_id = f"call:{fingerprint(call_id)}"
-        if len(await self._inbox.list_open(user_id, slug)) >= MAX_OPEN_ITEMS:
-            logger.error("[TutorCall] %s: inbox of %s is full; call summary not stored", user_id[:8], slug)
-            return False
-        await self._inbox.put(InboxItem(
-            item_id=inbox_item_id(turn_id, slug, "", text), user_id=user_id, account_id=account_id,
-            addressee=InboxAddressee(ref=slug), source=InboxSource(kind=InboxSourceKind.VOICE, ref="", turn_id=turn_id),
-            whose=InboxWhose.SENDER_JUDGEMENT, text=text, created_at=self._now()))
-        return True
+    async def send_call(self, user_id: str, account_id: str, text: str, name: str, title: str) -> CallTextFileOutcome:
+        """Post the call's file in the bound project's channel, keep it in the project's workspace and queue the call
+        review task. `no_project` when the learner has no open bound project with a channel; `failed` when nothing
+        reached the channel. Once the file is posted the answer is saved: a later failure is logged and alerted."""
+        try:
+            project = await self._open_project(user_id, await self._bound_project(user_id))
+        except Exception:
+            logger.error("[TutorCall] %s: the bound project could not be read; call not sent", user_id[:8],
+                         exc_info=True)
+            return CallTextFileOutcome(saved=False, reason="failed")
+        if project is None or not project.bound_channel:
+            logger.info("[TutorCall] %s: no open bound project with a channel; call not sent", user_id[:8])
+            return CallTextFileOutcome(saved=False, reason="no_project")
+        data = text.encode("utf-8")
+        posted = await self._delivery.notifications.notify_file_bytes(
+            user_id, account_id, data, name, title, channel_id_override=project.bound_channel, platform_override="slack")
+        if not posted:
+            logger.error("[TutorCall] %s: the call's file was not posted in project %s", user_id[:8], project.slug)
+            return CallTextFileOutcome(saved=False, reason="failed")
+        logger.info("[TutorCall] %s: call file posted in project %s bytes=%d", user_id[:8], project.slug, len(data))
+        path = await self._keep(user_id, project.slug, name, text)
+        if path:
+            await self._queue_review(user_id, project.slug, path)
+        return CallTextFileOutcome(saved=True)
+
+    async def _keep(self, user_id: str, slug: str, name: str, text: str) -> str:
+        """The workspace path the file is kept at; "" when it could not be (logged and alerted: no review then, the
+        review reads the kept file). A second press of the same call finds its own file (`REUSED`) and keeps it."""
+        path = call_file_path(slug, name)
+        try:
+            outcome = await self._delivery.files.write_background(user_id, path, text, origin=TUTOR_CALL_ORIGIN)
+        except Exception as exc:
+            await self._failed(user_id, slug, f"the call's file was posted but not kept in the workspace, so it gets "
+                                              f"no review: {exc}", exc)
+            return ""
+        if outcome is BackgroundWrite.TAKEN:
+            await self._failed(user_id, slug, f"the call's file was posted but {path} holds another file, so it gets "
+                                              "no review")
+            return ""
+        return path
+
+    async def _queue_review(self, user_id: str, slug: str, path: str) -> None:
+        """One `tutor_call_review` worker task, named by the kept file: a second press of the same call is the same
+        task while it lives."""
+        try:
+            await self._delivery.queue.enqueue_worker_task(
+                "tutor_call_review", {"user_id": user_id, "slug": slug, "path": path},
+                deadline_seconds=self._delivery.review_deadline_s, dedup_key=f"{user_id}:{path}")
+        except Exception as exc:
+            await self._failed(user_id, slug, f"the call's file was posted and kept as {path} but its review was not "
+                                              f"queued: {exc}", exc)
+            return
+        logger.info("[TutorCall] %s: call review of %s queued", user_id[:8], slug)
+
+    async def _failed(self, user_id: str, slug: str, what: str, exc: Optional[BaseException] = None) -> None:
+        logger.error("[TutorCall] %s/%s: %s", user_id[:8], slug, what, exc_info=exc)
+        if self._delivery.alerts is None:
+            return
+        try:
+            await self._delivery.alerts.post(f"Tutor call to project {slug} (user {user_id[:8]}): {what}")
+        except Exception:
+            logger.error("[TutorCall] %s: the failure alert failed", user_id[:8], exc_info=True)

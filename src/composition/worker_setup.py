@@ -42,6 +42,7 @@ from ..services.project_keepalive_task import ProjectKeepaliveTask
 from ..services.provider_registry import ProviderRegistry
 from ..services.start_daily_email_review_task import StartDailyEmailReviewTask
 from ..services.task_dispatch_service import TaskDispatchService
+from ..services.tutor_call_review_task import TutorCallReviewTask
 from ..services.user_notification_service import UserNotificationService
 from ..services.video_generation_delivery import deliver_video
 from ..services.video_generation_polling_task import VideoGenerationPollingTask
@@ -80,7 +81,8 @@ def build_worker_tasks(*, notes_port: Optional[AgentNotePort], user_repo: UserRe
     `memory_inbox` None (no task queue) or `account_repo` None: the three memory inbox task types answer 501.
     `project_fold` None (no workspace): the fold answers 501. `project_store` or `draft_event_marks` None: the turn
     after a project draft's save answers 501. `project_keepalive` None (no task queue): the cache ping answers 501.
-    `project_store`, `workspace_store` or `registry_template` None: the learning clock answers 501."""
+    `project_store`, `workspace_store` or `registry_template` None: the learning clock answers 501, as the tutor call
+    review does without either of the first two."""
     tasks: Dict[str, WorkerTask] = {}
     empty_answer_reporter = BackgroundEmptyAnswerReporter(alert_sink=alert_sink)
     if notes_port is None:
@@ -194,4 +196,10 @@ def build_worker_tasks(*, notes_port: Optional[AgentNotePort], user_repo: UserRe
         tasks["learning_clock"] = LearningClockService(
             users=user_repo, projects=project_store, workspace=workspace_store, template_of=registry_template,
             notifications=notification_service, ensure_agents=ensure_agents)
+    if project_store is None or workspace_store is None:
+        tasks["tutor_call_review"] = DisabledTask(
+            "tutor_call_review: projects or workspace not configured", 501, {"error": "projects not configured"})
+    else:
+        tasks["tutor_call_review"] = TutorCallReviewTask(users=user_repo, projects=project_store, workspace=workspace_store,
+                                                         notification_service=notification_service, ensure_agents=ensure_agents)
     return tasks

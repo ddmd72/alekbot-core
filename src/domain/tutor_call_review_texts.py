@@ -1,0 +1,61 @@
+"""A tutor call sent to its Learning project (the "to the project" button, alek-ops
+`designs/learning_type_build_plan.md` §2.7): where its file is kept, and the text code hands to the call review run the
+`tutor_call_review` worker task starts (the alert frame and the TurnEvent header). Pure: stdlib only.
+
+Model-read text. The alert frame is the run's own message (`[System: ...]`, kept in the project's history and sent
+again on later turns), so it names only what started the run and where the call's file is kept, for a later turn to
+open. The event header, keyed for this run alone, says what the run is, how the file's lines read and which skill to
+work by; the event's lines are the file itself, so the run needs no read round. The file's layout is
+`call_text_markdown`'s. The review runs only on a kept file: the worker task reads its text from the workspace.
+
+Public interface:
+    TUTOR_CALL_ORIGIN, TUTOR_CALL_RUN_ORIGIN       `notify`'s origin_detail and the run's `run_origin`
+    CALL_REVIEW_SKILL
+    call_file_path(slug, name) -> str              the kept file's workspace path
+    is_call_file_path(slug, path) -> bool
+    alert_frame(path) -> str
+    event_header(path) -> str
+"""
+from __future__ import annotations
+
+from typing import Final
+
+from .call_text_markdown import NOTE_LABEL
+from .project_fold_inputs import project_file_path
+
+TUTOR_CALL_ORIGIN: Final[str] = "tutor_call"
+TUTOR_CALL_RUN_ORIGIN: Final[str] = f"background:{TUTOR_CALL_ORIGIN}"
+CALL_REVIEW_SKILL: Final[str] = "lang-call-review"
+_CALLS_FOLDER: Final[str] = "calls/"
+
+
+def call_file_path(slug: str, name: str) -> str:
+    """`projects/<slug>/calls/<name>`: a project's sent calls keep their own folder in the project's."""
+    return project_file_path(slug, _CALLS_FOLDER + name)
+
+
+def is_call_file_path(slug: str, path: str) -> bool:
+    """True for a file directly in `slug`'s calls folder."""
+    prefix = call_file_path(slug, "")
+    name = path[len(prefix):] if path.startswith(prefix) else ""
+    return bool(name) and "/" not in name
+
+
+def alert_frame(path: str) -> str:
+    """The run's stored message: the learner sent a call, and where its file is kept."""
+    return (f"The learner sent a voice lesson with Lelik to this project, and its file is kept as workspace:{path}; "
+            "the call is in the event below.")
+
+
+def event_header(path: str) -> str:
+    """The keyed header over the file's lines."""
+    return (
+        "This run was started by the learner: after a voice lesson with Lelik, the voice tutor bound to this project, "
+        "they pressed the button on the call page that sends the whole call to this project. The call's text was "
+        f"posted in this channel as a file and kept as workspace:{path}, where a later turn can open it. The lines "
+        "below are that file, whole and verbatim, so nothing needs to be opened in this run. After the title and the "
+        "call's time span, a line starting with > is what the learner said and the line under it is Lelik's reply; a "
+        "block under **Lelik** is a question the learner put to Lelik aside and his answer; a line starting with "
+        f"{NOTE_LABEL} is a private note Lelik wrote during the call for this project, which the learner never heard. "
+        f"Load the {CALL_REVIEW_SKILL} skill with use_skill and work by it. The learner reads your answer in this "
+        "channel.")

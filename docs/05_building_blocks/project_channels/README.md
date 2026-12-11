@@ -215,8 +215,9 @@ word is kept by code, not by the assistant: the assistant says how the learner a
 comes back, which way it is asked, and when a word that keeps failing needs another approach (set aside for a while,
 dropped, or started over). Once a day, at the learner's chosen time, the project starts a round of its own, with the
 words due and any word that needs attention. The learner can also bind the voice tutor to one Learning project: the
-call then knows the learner's profile and the words to practise, and at its end a short summary of how it went is handed
-to the project, which records the results itself.
+call then knows the learner's profile, the words to practise and how to train them live. When the learner wants, the
+call page sends the whole call, word for word with the tutor's own notes and no summary, to the project's channel as a
+file; the project then reviews it, records the results itself and answers the learner there.
 
 Two more types, Work (a body of created work kept consistent with its own canon) and Case (an open matter driven by
 outside events, with a chronology), are designed on the same parts and come next.

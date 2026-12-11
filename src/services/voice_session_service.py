@@ -23,6 +23,7 @@ from src.domain.voice_language_pair import (
     PAIR_TOOL_ALREADY, PAIR_TOOL_BAD, PAIR_TOOL_REFUSED, SET_LANGUAGE_PAIR, LanguagePair, language_pair_tool_declaration,
     parse_language_pair,
 )
+from src.domain.voice_lesson_note import LESSON_NOTE, LESSON_NOTE_OK, parse_lesson_note
 from src.domain.voice_live_text_pacer import LiveTextPacer
 from src.domain.voice_mode import VOICE_MODES_WITH_LIVE_TEXT, VoiceMode
 from src.domain.voice_call_buffer import VoiceCallBuffer, VoiceTurnSegment
@@ -207,6 +208,9 @@ class _CallState:
     text_outbox: List[dict] = field(default_factory=list)
     # The provider's conversation id (xAI), reported with the transcript so a re-dial can resume.
     resume_handle: Optional[str] = None
+    # A tutor call's lesson notes (`lesson_note`), in call order: answered at once, kept here and sent to the page as
+    # `note` lines. Never logged as text.
+    lesson_notes: List[str] = field(default_factory=list)
     # The interpreter's language pair (decisions/lelik_voice_modes.md § Interpreter behaviour): set by the caller
     # through "Ask Lelik" with the one tool the relay offers while an Ask cycle is open; call-local, never stored.
     language_pair: Optional[LanguagePair] = None
@@ -885,6 +889,22 @@ class VoiceSessionService:
             await self._update_pair_session(state, instructions=f"{state.pair_base_instructions}\n\n{pair.block()}")
         await self._reply_or_owe(session, state)
 
+    async def _take_lesson_note(self, session: RealtimeSessionPort, state: _CallState, payload: dict) -> None:
+        """A `lesson_note` call (tutor calls): answered first, with no response requested and nothing awaited before
+        it; then the note is kept and queued for the page as a `note` line. An empty or malformed note is answered too
+        and keeps nothing. The text is never logged."""
+        call_id = payload.get("call_id")
+        await session.submit_tool_result(call_id, LESSON_NOTE_OK)
+        note = parse_lesson_note(payload.get("arguments"))
+        if note is None:
+            logger.info(f"voice call {fingerprint(state.ticket)}: lesson note {call_id} empty or malformed, answered")
+            return
+        state.lesson_notes.append(note)
+        if state.text is not None:
+            state.text.note(note)
+        logger.info(f"voice call {fingerprint(state.ticket)}: lesson note {len(state.lesson_notes)} taken "
+                    f"({len(note)} chars)")
+
     @staticmethod
     def _apply_ask(state: _CallState, step: AskStep) -> None:
         """Record a step's report for the page: the state a reconnecting page gets in `welcome`, and an `ask_state`
@@ -926,6 +946,9 @@ class VoiceSessionService:
         pending_request_text = ""
         pending_response_text = ""
         tool_called = False  # Per response: this or a barge-in explains an empty transcript.
+        # Per response: it carried a lesson note. A note is answered with no response of its own, so a response that
+        # carried one and nothing else (no speech, no other tool call, not cut by the caller) owes a reply.
+        noted = False
         async for event in session.receive_events():
             if event.type == "response_created":
                 self._debug(state, f"response_created (active={state.response_active}, reason={state.response_reason})")
@@ -944,6 +967,7 @@ class VoiceSessionService:
                 state.response_active = True
                 state.response_cancelled = False
                 tool_called = False
+                noted = False
                 if state.pair_followup_pending:
                     # The first response after an accepted pair call is its follow-up: its response_done ends the cycle.
                     state.pair_followup_started = True
@@ -1057,6 +1081,11 @@ class VoiceSessionService:
                     self._apply_ask(state, state.ask.reply_audio())
                     await self._sync_pair_tool_offer(state)
                 await send_outbound_audio(event.payload["frame"])
+            elif event.type == "tool_call" and event.payload.get("name") == LESSON_NOTE:
+                # First, before the cancelled-response check and any delegation: a note is answered at once, even in a
+                # response the caller cut (the function_call item needs its output), and never leaves the relay.
+                noted = True
+                await self._take_lesson_note(session, state, event.payload)
             elif event.type == "tool_call":
                 # Also for a language pair call: the response made a tool call, which explains an empty transcript.
                 tool_called = True
@@ -1112,8 +1141,17 @@ class VoiceSessionService:
                     started_at=turn_start or datetime.now(timezone.utc),
                     ended_at=datetime.now(timezone.utc),
                 ))
-                if not (pending_response_text or tool_called or state.response_cancelled):
+                if not (pending_response_text or tool_called or noted or state.response_cancelled):
                     logger.info(f"voice call {fingerprint(ticket)}: response done with an empty transcript")
+                if noted and not (pending_response_text or state.response_audible or tool_called
+                                  or state.response_cancelled):
+                    # The response only wrote a note: without a reply the caller would sit in silence. Owed here, before
+                    # the queued answers and the remote calls below, so whichever reply starts first carries it and no
+                    # second one follows (`_reply_if_owed` below starts it when nothing else did).
+                    logger.info(f"voice call {fingerprint(ticket)}: response wrote a lesson note and said nothing, "
+                                f"reply owed")
+                    self._owe_reply(state)
+                noted = False
                 pending_request_text = ""
                 pending_response_text = ""
                 # No dispatch filler after a delegating turn (removed 2026-09-29, RFC §4.15): the
