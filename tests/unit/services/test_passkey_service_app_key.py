@@ -136,7 +136,7 @@ class TestAppKeyRegistration:
         assert w.repo.passkeys == {stored.cred_hash: stored}
         assert stored == Passkey(
             cred_hash=credential_hash(device.key_id()), credential_id=device.key_id(), user_id="user-alex",
-            account_id="acct-alex", kind=PasskeyKind.APP_KEY, public_key=device.public_key(), algorithm=-7,
+            account_id="acct-alex", kind=PasskeyKind.APP_KEY, public_key=device.public_key(), algorithm=-65537,
             sign_count=0, label=APP_LABEL, platform_hint=APP_LABEL, backup_eligible=False, created_at=T0,
             install_id=INSTALL_A)
         assert len(w.channels.sent) == 1                                      # the "Passkey added" notice

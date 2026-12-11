@@ -178,7 +178,7 @@ async def test_the_callback_hands_a_code_to_the_app_and_starts_no_session(w):
     await w.native_start()
     resp = await w.google_back()
     target = urlsplit(resp.headers["Location"])
-    assert f"{target.scheme}://{target.netloc}{target.path}" == NATIVE_APP_CALLBACK
+    assert f"{target.scheme}://{target.netloc}{target.path}" == "https://app.example/auth/native/done"
     assert set(parse_qs(target.query)) == {"code"}
     assert ACCESS_COOKIE not in _set_cookie_names(resp) and REFRESH_COOKIE not in _set_cookie_names(resp)
     assert _deleted(resp, NATIVE_COOKIE) and _deleted(resp, "oauth_state")
@@ -190,7 +190,8 @@ async def test_a_pending_invite_stays_in_its_cookie(w):
     await w.native_start()
     resp = await w.google_back()
     assert not _deleted(resp, "invite_code") and "invite_code" not in _headers(resp)
-    assert urlsplit(resp.headers["Location"]).scheme == "lelik-call"
+    target = urlsplit(resp.headers["Location"])
+    assert f"{target.scheme}://{target.netloc}{target.path}" == "https://app.example/auth/native/done"
 
 
 async def test_the_exchange_starts_an_app_session_and_answers_the_tokens(w):
