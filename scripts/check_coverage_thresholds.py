@@ -108,6 +108,7 @@ THRESHOLDS: Dict[str, float] = {
     "src/domain/passkey.py":                        100.0,
     "src/domain/passkey_app_key.py":                100.0,
     "src/adapters/webauthn_signer_verifier.py":     100.0,
+    "src/adapters/app_key_signer_verifier.py":      100.0,
     "src/services/passkey_service.py":              100.0,
     # Passkey routes (P7): the devices list, enrolment, the call-start step-up and the anonymous passkey sign-in.
     "src/web/device_auth_app.py":                   100.0,
