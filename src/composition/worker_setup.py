@@ -81,8 +81,8 @@ def build_worker_tasks(*, notes_port: Optional[AgentNotePort], user_repo: UserRe
     `memory_inbox` None (no task queue) or `account_repo` None: the three memory inbox task types answer 501.
     `project_fold` None (no workspace): the fold answers 501. `project_store` or `draft_event_marks` None: the turn
     after a project draft's save answers 501. `project_keepalive` None (no task queue): the cache ping answers 501.
-    `project_store`, `workspace_store` or `registry_template` None: the learning clock answers 501. `project_store` or
-    `workspace_store` None: the tutor call review answers 501."""
+    `project_store`, `workspace_store` or `registry_template` None: the learning clock answers 501, as the tutor call
+    review does without either of the first two."""
     tasks: Dict[str, WorkerTask] = {}
     empty_answer_reporter = BackgroundEmptyAnswerReporter(alert_sink=alert_sink)
     if notes_port is None:
@@ -200,7 +200,6 @@ def build_worker_tasks(*, notes_port: Optional[AgentNotePort], user_repo: UserRe
         tasks["tutor_call_review"] = DisabledTask(
             "tutor_call_review: projects or workspace not configured", 501, {"error": "projects not configured"})
     else:
-        tasks["tutor_call_review"] = TutorCallReviewTask(
-            users=user_repo, projects=project_store, workspace=workspace_store,
-            notification_service=notification_service, ensure_agents=ensure_agents)
+        tasks["tutor_call_review"] = TutorCallReviewTask(users=user_repo, projects=project_store, workspace=workspace_store,
+                                                         notification_service=notification_service, ensure_agents=ensure_agents)
     return tasks
