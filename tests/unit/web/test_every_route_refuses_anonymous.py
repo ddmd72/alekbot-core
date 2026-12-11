@@ -334,11 +334,22 @@ PUBLIC: Dict[Tuple[str, str, str], str] = {
         "the shared silent-refresh script: static, no secret, and a page loads it before it has a session",
     ("create_oauth_blueprint", "GET", "/auth/login/google"):
         "the sign-in page's Google path: only redirects to the provider, like /auth/login",
+    ("create_oauth_blueprint", "GET", "/auth/native/start"):
+        "the app's sign-in starts before any session: validates the PKCE challenge, sets it in a cookie and only "
+        "redirects to the provider, like /auth/login/google",
+    ("create_oauth_blueprint", "POST", "/auth/native/exchange"):
+        "the app's sign-in finishes before any session: a single-use code bound to a PKCE verifier and resume_session "
+        "decide (test_oauth_app_native_sign_in)",
     ("create_device_auth_blueprint", "POST", "/auth/passkey/options"):
         "passkey sign-in starts before any session: a random challenge under a fresh nonce, nothing of a user read",
     ("create_device_auth_blueprint", "POST", "/auth/passkey/verify"):
         "passkey sign-in finishes before any session: a single-use challenge, a verified assertion and resume_session "
         "decide (test_device_auth_passkey_routes)",
+    ("create_device_auth_blueprint", "POST", "/auth/app-key/options"):
+        "app-key sign-in starts before any session: a random challenge under a fresh nonce, nothing of a user read",
+    ("create_device_auth_blueprint", "POST", "/auth/app-key/verify"):
+        "app-key sign-in finishes before any session: a single-use challenge, a verified signature of a live app key "
+        "and resume_session decide (test_device_auth_app_keys)",
     # reviewer edit, tidy main.py: the two public routes that moved out of main() with /worker
     ("create_main_service_blueprint", "GET", "/health"): "health check, no data",
     ("create_main_service_blueprint", "GET", "/favicon.ico"): "the static logo browsers and link-preview bots request",

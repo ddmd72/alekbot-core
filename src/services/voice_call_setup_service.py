@@ -15,6 +15,7 @@ from typing import TYPE_CHECKING, Awaitable, Callable, Optional
 
 from src.domain.secret_digest import fingerprint
 from src.domain.tutor_lesson_opening import LessonOpening
+from src.domain.voice_control_protocol import LOCATION_AT_START_FIELD
 from src.domain.voice_mode import UnsupportedVoiceMode, VoiceMode
 from src.domain.voice_ticket_keys import call_kind_key, one_call_owner, ticket_key
 from src.ports.alert_sink import AlertSinkPort
@@ -122,10 +123,15 @@ class VoiceCallSetupService:
         return True
 
     async def prepare(self, ticket: str, user_id: str, account_id: str, call_kind: str,
-                      mode: VoiceMode = VoiceMode.LELIK, *, control_token_sha256: Optional[str] = None) -> None:
+                      mode: VoiceMode = VoiceMode.LELIK, *, control_token_sha256: Optional[str] = None,
+                      location_at_start: bool = False) -> None:
         """`control_token_sha256` (web calls, VOICE_CALL_CONTROL_CHANNEL_RFC §4.1) rides on the ticket record, so the
-        relay gets it with the session config; only the digest, never the token."""
-        control = {"control_token_sha256": control_token_sha256} if control_token_sha256 else {}
+        relay gets it with the session config; only the digest, never the token. `location_at_start` (NATIVE_CALL_APP_RFC
+        §5.6) writes `LOCATION_AT_START_FIELD` on the record, which orders the relay to offer the `geo_start` feature;
+        absent otherwise, so existing records are unchanged."""
+        control: dict = {"control_token_sha256": control_token_sha256} if control_token_sha256 else {}
+        if location_at_start:
+            control[LOCATION_AT_START_FIELD] = True
         # The ticket writes sit inside the same failure handling as the persona assembly: on the
         # phone path the marker is already at its full call TTL here, so a store failure that
         # escaped without a release would lock the owner out of calling for an hour.

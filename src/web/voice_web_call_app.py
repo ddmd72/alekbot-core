@@ -21,7 +21,7 @@ import os
 import secrets
 import uuid
 from dataclasses import replace
-from typing import Any, Set
+from typing import Any, Optional, Set
 
 from quart import Blueprint, Response, g, jsonify, request, send_file
 
@@ -32,10 +32,12 @@ from src.domain.call_text_file import (
     parse_call_text_request,
 )
 from src.domain.voice_control_protocol import control_token_digest
-from src.domain.voice_mode import VOICE_MODES_WITH_CALL_FILE, UnsupportedVoiceMode, VoiceMode
+from src.domain.voice_mode import (
+    VOICE_MODES_WITH_CALL_FILE, VOICE_MODES_WITH_LOCATION_AT_START, UnsupportedVoiceMode, VoiceMode)
 from src.domain.voice_resume import BUTTON_END_TTL_S
 from src.domain.voice_ticket_keys import button_end_key
 from src.ports.media_room_port import MediaRoomError
+from src.ports.user_repository import UserRepository
 from src.services.voice_call_setup_service import VoiceCallSetupError
 from src.utils.logger import logger
 from src.web.cabinet_auth import make_auth_required
@@ -86,7 +88,8 @@ def create_voice_web_call_blueprint(cabinet_sessions, call_setup, media_room, ep
                                     relay_base_url: str, call_ttl_s: int = 3600, *, cipher,
                                     digest_key: bytes, replace_wait_s: float = _REPLACE_WAIT_S,
                                     replace_poll_s: float = _REPLACE_POLL_S, call_text_files=None,
-                                    language_service=None, passkeys=None) -> Blueprint:
+                                    language_service=None, passkeys=None,
+                                    user_repo: Optional[UserRepository] = None) -> Blueprint:
     bp = Blueprint("voice_web_call", __name__)
     auth_required = make_auth_required(cabinet_sessions)
     web_calls = WebCallMedia(media_room, ephemeral_store, call_setup, cipher, digest_key)
@@ -141,6 +144,19 @@ def create_voice_web_call_blueprint(cabinet_sessions, call_setup, media_room, ep
         except Exception:  # the flag only hides a button; it never fails the start
             logger.warning("web call: drive flag unreadable", exc_info=True)
             return False
+
+    async def _location_at_start(mode: VoiceMode, user_id: str) -> bool:
+        """Whether this call starts with the caller's position (NATIVE_CALL_APP_RFC §5.6): a plain Lelik call of a
+        caller whose Cabinet switch is on. False without a user repository, outside the mode set, for a missing user,
+        or when the read fails: the switch only adds a note, it never fails the start."""
+        if user_repo is None or mode not in VOICE_MODES_WITH_LOCATION_AT_START:
+            return False
+        try:
+            user = await user_repo.get_user(user_id)
+        except Exception:
+            logger.warning("web call: location switch unreadable", exc_info=True)
+            return False
+        return user is not None and user.config.send_location_at_call_start is True
 
     static_dir = os.path.join(os.path.dirname(os.path.abspath(__file__)), "static")
 
@@ -251,9 +267,11 @@ def create_voice_web_call_blueprint(cabinet_sessions, call_setup, media_room, ep
         if (not await call_setup.claim(g.user_id, holder_fields, ttl_s=_TICKET_TTL_S)
                 and not await _replace_running_call(call_id, holder_fields)):
             return jsonify({"error": "a call is already in progress"}), 409
+        at_start = await _location_at_start(mode, g.user_id)
         try:
             await call_setup.prepare(ticket, g.user_id, g.account_id, "web", mode,
-                                     control_token_sha256=control_token_digest(control_token))
+                                     control_token_sha256=control_token_digest(control_token),
+                                     **({"location_at_start": True} if at_start else {}))
         except UnsupportedVoiceMode:
             # prepare has already released the marker and ticket, exactly as for its other failures.
             return jsonify({"error": "mode_unavailable"}), 409
@@ -280,7 +298,8 @@ def create_voice_web_call_blueprint(cabinet_sessions, call_setup, media_room, ep
         # (`voice_control_plane_app.session_config`), not just because the offer/answer
         # succeeded here. Extending it this early would hold the marker for up to an hour even
         # if the relay never shows up.
-        return jsonify({"call_id": call_id, "sdp": leg.answer_sdp, "file_to_drive": file_to_drive}), 201
+        return jsonify({"call_id": call_id, "sdp": leg.answer_sdp, "file_to_drive": file_to_drive,
+                        **({"send_location_at_start": True} if at_start else {})}), 201
 
     @bp.route("/api/voice/ui-language")
     @auth_required

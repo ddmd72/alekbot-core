@@ -26,17 +26,27 @@ unknown, expired or already used nonce is refused, and a challenge serves exactl
   assertion must come from a passkey of that user, and it is recorded on that session (`passkey_at`). A passkey
   sign-in counts too (`DeviceSessionService.start` sets `passkey_at`).
 
+- **The app key** (NATIVE_CALL_APP_RFC §5.3) is the second key kind (`PasskeyKind.APP_KEY`), verified by a second
+  `SignerVerifierPort` (`app_key_verifier`) the ceremonies choose by `kind`. Its verifier checks a signature over the
+  bound message `app_key_message(purpose, challenge, sid)` (the session id only for a step-up), so a signature made for
+  one ceremony or session never passes another. Every challenge record stores its kind and `_take` refuses a record of
+  another kind, and `_verified` a stored key of another kind: an app-key response never finishes a WebAuthn ceremony nor
+  the reverse. A session proves a call start with its own client's kind (`DeviceSessionPolicy.proof_kind`): registration
+  and step-up of the other kind are refused. A new app key carries the app's `install_id` and revokes the same user's
+  older app keys of that install (nothing else); the kill switch (`revoke_all`) ends app keys with the passkeys.
+
 Every refusal raises `PasskeyRejected` and is logged without the nonce, the challenge or the response.
 """
 import base64
 import hashlib
 import secrets
 from datetime import datetime, timezone
-from typing import TYPE_CHECKING, Any, Callable, ClassVar, Dict, List, NoReturn, Tuple
+from typing import TYPE_CHECKING, Any, Callable, ClassVar, Dict, List, NoReturn, Optional, Tuple
 
 from ..domain.device_session import DeviceSession
 from ..domain.device_session_policy import DeviceSessionPolicy
 from ..domain.passkey import Passkey, PasskeyKind, credential_hash
+from ..domain.passkey_app_key import AppKeyPurpose, app_key_message, valid_install_id
 from ..domain.passkey_ceremony import CeremonyStart, PasskeyFreshRequired, PasskeyRejected
 from ..domain.ui_messages import UIMessage
 from ..domain.user import UserProfile
@@ -85,72 +95,89 @@ class PasskeyService:
     CHALLENGE_TTL_S: ClassVar[int] = 300
 
     def __init__(self, repo: DeviceSessionRepository, verifier: SignerVerifierPort, challenges: EphemeralStore,
-                 notifications: "UserNotificationService", *, clock: Callable[[], datetime] = _utcnow,
+                 notifications: "UserNotificationService", *, app_key_verifier: Optional[SignerVerifierPort] = None,
+                 clock: Callable[[], datetime] = _utcnow,
                  new_nonce: Callable[[], str] = _new_nonce, new_challenge: Callable[[], bytes] = _new_challenge) -> None:
         self._repo = repo
         self._verifier = verifier
         self._challenges = challenges
         self._notifications = notifications
+        self._app_key_verifier = app_key_verifier
         self._clock = clock
         self._new_nonce = new_nonce
         self._new_challenge = new_challenge
 
     # ------------------------------------------------------------------ enrolment
 
-    async def begin_registration(self, user: UserProfile, session: DeviceSession) -> CeremonyStart:
-        """Start adding a passkey from `session` (live, the caller's gate checked it) of `user`. The user's live
-        passkeys are excluded, so the browser refuses to register one of them again."""
+    async def begin_registration(self, user: UserProfile, session: DeviceSession, *,
+                                 kind: PasskeyKind = PasskeyKind.WEBAUTHN) -> CeremonyStart:
+        """Start adding a key of `kind` from `session` (live, the caller's gate checked it) of `user`; the session's
+        client must be the one that proves with that kind. The user's live passkeys are excluded, so the browser
+        refuses to register one of them again."""
+        verifier = self._verifier_for(kind)
         if session.user_id != user.user_id:
             _refuse(f"session {session.sid[:8]} is not a session of {user.user_id[:8]}")
+        if DeviceSessionPolicy.proof_kind(session.client) is not kind:
+            _refuse(f"a {session.client.value} session cannot register a {kind.value} key")
         await self._require_fresh(user.user_id, session)
-        live = [p.credential_id for p in await self._repo.list_passkeys(user.user_id) if p.revoked_at is None]
+        live = [p.credential_id for p in await self._repo.list_passkeys(user.user_id)
+                if p.revoked_at is None and p.kind is PasskeyKind.WEBAUTHN]
         challenge, nonce = self._new_challenge(), self._new_nonce()
         name = user.email or user.user_id
-        options = await self._verifier.registration_options(
+        options = await verifier.registration_options(
             user_id=user.user_id, user_name=name, display_name=user.display_name or name, challenge=challenge,
             exclude_credential_ids=live)
-        await self._challenges.set(_key(nonce), {"purpose": _REGISTER, "challenge": _b64(challenge),
+        await self._challenges.set(_key(nonce), {"purpose": _REGISTER, "challenge": _b64(challenge), "kind": kind.value,
                                                  "user_id": user.user_id, "sid": session.sid}, self.CHALLENGE_TTL_S)
         return CeremonyStart(nonce=nonce, options=options)
 
     async def finish_registration(self, nonce: str, response: Dict[str, Any], user: UserProfile,
-                                  session: DeviceSession) -> Passkey:
-        """Verify the browser's new credential for the challenge `nonce` names, store the passkey and tell the owner.
-        The challenge must have been begun by this user in this session."""
-        record = await self._take(nonce, _REGISTER)
+                                  session: DeviceSession, *, kind: PasskeyKind = PasskeyKind.WEBAUTHN,
+                                  install_id: Optional[str] = None) -> Passkey:
+        """Verify the new credential for the challenge `nonce` names, store the key and tell the owner. The challenge
+        must have been begun by this user in this session, for this `kind`. An app key needs the app's `install_id`
+        and revokes the user's older app keys of that install."""
+        verifier = self._verifier_for(kind)
+        record = await self._take(nonce, _REGISTER, kind)
         if record.get("user_id") != user.user_id or record.get("sid") != session.sid or session.user_id != user.user_id:
             _refuse(f"registration challenge not begun by {user.user_id[:8]} in session {session.sid[:8]}")
+        if kind is PasskeyKind.APP_KEY and not valid_install_id(install_id):
+            _refuse("an app key needs a valid install id")
         await self._require_fresh(user.user_id, session)
-        verified = await self._verifier.verify_registration(response, challenge=self._challenge_of(record))
+        verified = await verifier.verify_registration(response, challenge=self._signed(record, kind))
         now = self._clock()
         passkey = Passkey(
             cred_hash=credential_hash(verified.credential_id), credential_id=verified.credential_id,
-            user_id=user.user_id, account_id=session.account_id, kind=PasskeyKind.WEBAUTHN,
+            user_id=user.user_id, account_id=session.account_id, kind=kind,
             public_key=verified.public_key, algorithm=verified.algorithm, sign_count=verified.sign_count,
             label=session.label, platform_hint=session.platform_hint, backup_eligible=verified.backup_eligible,
-            created_at=now)
+            created_at=now, install_id=install_id if kind is PasskeyKind.APP_KEY else None)
         if not await self._repo.add_passkey(passkey):
             _refuse(f"credential {passkey.cred_hash[:8]} is already registered")
-        logger.info(f"🔑 Passkey enrolled: user={user.user_id[:8]} key={passkey.cred_hash[:8]} "
+        logger.info(f"🔑 Passkey enrolled: user={user.user_id[:8]} key={passkey.cred_hash[:8]} kind={kind.value} "
                     f"synced={passkey.backup_eligible}")
+        if kind is PasskeyKind.APP_KEY:
+            await self._revoke_older_app_keys(passkey, now)
         await self._notify(passkey, UIMessage.PASSKEY_ADDED_NOTICE, now)
         return passkey
 
     # ------------------------------------------------------------------ sign-in
 
-    async def begin_sign_in(self) -> CeremonyStart:
-        """Start a sign-in with any passkey of this relying party (no user named)."""
+    async def begin_sign_in(self, *, kind: PasskeyKind = PasskeyKind.WEBAUTHN) -> CeremonyStart:
+        """Start a sign-in with any key of `kind` (no user named)."""
+        verifier = self._verifier_for(kind)
         challenge, nonce = self._new_challenge(), self._new_nonce()
-        options = await self._verifier.authentication_options(challenge=challenge)
-        await self._challenges.set(_key(nonce), {"purpose": _SIGN_IN, "challenge": _b64(challenge)},
+        options = await verifier.authentication_options(challenge=challenge)
+        await self._challenges.set(_key(nonce), {"purpose": _SIGN_IN, "challenge": _b64(challenge), "kind": kind.value},
                                    self.CHALLENGE_TTL_S)
         return CeremonyStart(nonce=nonce, options=options)
 
-    async def finish_sign_in(self, nonce: str, response: Dict[str, Any]) -> str:
+    async def finish_sign_in(self, nonce: str, response: Dict[str, Any], *,
+                             kind: PasskeyKind = PasskeyKind.WEBAUTHN) -> str:
         """Verify the browser's assertion for the challenge `nonce` names and record the passkey's use. Returns the
         passkey's user_id; the caller still runs `resume_session` (active user, whitelist, account) before a session."""
-        record = await self._take(nonce, _SIGN_IN)
-        passkey, sign_count = await self._verified(record, response)
+        record = await self._take(nonce, _SIGN_IN, kind)
+        passkey, sign_count = await self._verified(record, response, kind)
         await self._touch(passkey, sign_count)
         logger.info(f"🔑 Passkey sign-in: user={passkey.user_id[:8]} key={passkey.cred_hash[:8]}")
         return passkey.user_id
@@ -162,31 +189,37 @@ class PasskeyService:
         return [p for p in await self._repo.list_passkeys(user_id) if p.revoked_at is None]
 
     async def call_start_allowed(self, user_id: str, sid: str) -> bool:
-        """Whether session `sid` of `user_id` may start a voice call now: always for a user without a live passkey,
-        otherwise only when a passkey assertion proved that session less than `CALL_PASSKEY_GRACE` ago. Read from
-        the store, never from a cache: a store error propagates (the caller refuses)."""
-        if not await self.live_passkeys(user_id):
-            return True
+        """Whether session `sid` of `user_id` may start a voice call now (`DeviceSessionPolicy.call_start_allowed`:
+        each client proves with its own key kind). Read from the store, never from a cache: a store error propagates
+        (the caller refuses)."""
+        live_kinds = {p.kind for p in await self.live_passkeys(user_id)}
         session = await self._repo.get(sid)
-        if session is None or session.user_id != user_id:
-            return False
-        return DeviceSessionPolicy.passkey_fresh(session, self._clock())
+        return DeviceSessionPolicy.call_start_allowed(session, user_id, live_kinds, self._clock())
 
-    async def begin_step_up(self, user_id: str, sid: str) -> CeremonyStart:
-        """Start the step-up of session `sid` (live, the caller's gate checked it) of `user_id`."""
+    async def begin_step_up(self, user_id: str, sid: str, *, kind: PasskeyKind = PasskeyKind.WEBAUTHN) -> CeremonyStart:
+        """Start the step-up of session `sid` (live, the caller's gate checked it) of `user_id` with a key of `kind`.
+        A stored session of the user whose client proves with another kind is refused; a missing session still gets a
+        challenge and is refused at `record_passkey_assertion`."""
+        verifier = self._verifier_for(kind)
+        stored = await self._repo.get(sid)
+        if stored is not None and stored.user_id == user_id:
+            proves_with = DeviceSessionPolicy.proof_kind(stored.client)
+            if proves_with is not kind:
+                _refuse(f"a {stored.client.value} session steps up with a {proves_with.value} key")
         challenge, nonce = self._new_challenge(), self._new_nonce()
-        options = await self._verifier.authentication_options(challenge=challenge)
-        await self._challenges.set(_key(nonce), {"purpose": _STEP_UP, "challenge": _b64(challenge),
+        options = await verifier.authentication_options(challenge=challenge)
+        await self._challenges.set(_key(nonce), {"purpose": _STEP_UP, "challenge": _b64(challenge), "kind": kind.value,
                                                  "user_id": user_id, "sid": sid}, self.CHALLENGE_TTL_S)
         return CeremonyStart(nonce=nonce, options=options)
 
-    async def finish_step_up(self, nonce: str, response: Dict[str, Any], user_id: str, sid: str) -> None:
+    async def finish_step_up(self, nonce: str, response: Dict[str, Any], user_id: str, sid: str, *,
+                             kind: PasskeyKind = PasskeyKind.WEBAUTHN) -> None:
         """Verify the assertion for the step-up challenge `nonce` names, begun by `user_id` in session `sid`, from a
         passkey of that user; record the passkey's use and the assertion on the session."""
-        record = await self._take(nonce, _STEP_UP)
+        record = await self._take(nonce, _STEP_UP, kind)
         if record.get("user_id") != user_id or record.get("sid") != sid:
             _refuse(f"step-up challenge not begun by {user_id[:8]} in session {sid[:8]}")
-        passkey, sign_count = await self._verified(record, response)
+        passkey, sign_count = await self._verified(record, response, kind)
         if passkey.user_id != user_id:
             _refuse(f"credential {passkey.cred_hash[:8]} is not a passkey of {user_id[:8]}")
         await self._touch(passkey, sign_count)
@@ -226,28 +259,56 @@ class PasskeyService:
         logger.warning(f"⛔ Passkey change refused: user={user_id[:8]} sid={session.sid[:8]} has no fresh proof")
         raise PasskeyFreshRequired(f"session {session.sid[:8]} has no fresh passkey assertion or Google sign-in")
 
-    async def _take(self, nonce: str, purpose: str) -> Dict[str, Any]:
-        """Consume the challenge record `nonce` names; refused when absent, expired, used, or of another ceremony."""
+    def _verifier_for(self, kind: PasskeyKind) -> SignerVerifierPort:
+        """The verifier of `kind`; an app key without its verifier is refused."""
+        if kind is PasskeyKind.WEBAUTHN:
+            return self._verifier
+        if self._app_key_verifier is None:
+            _refuse("app keys not configured")
+        return self._app_key_verifier
+
+    async def _take(self, nonce: str, purpose: str, kind: PasskeyKind) -> Dict[str, Any]:
+        """Consume the challenge record `nonce` names; refused when absent, expired, used, or of another ceremony or
+        kind (a record without a kind reads `webauthn`)."""
         record = await self._challenges.get_and_delete(_key(nonce))
         if record is None:
             _refuse(f"{purpose} challenge unknown, expired or already used")
         if record.get("purpose") != purpose:
             _refuse(f"{purpose} challenge is of another ceremony")
+        if record.get("kind", PasskeyKind.WEBAUTHN.value) != kind.value:
+            _refuse(f"{purpose} challenge is of another kind")
         return record
 
-    async def _verified(self, record: Dict[str, Any], response: Dict[str, Any]) -> Tuple[Passkey, int]:
-        """The live passkey an assertion names and the counter it reported, once the assertion verified against the
-        record's challenge and the passkey's key, and its user handle is that passkey's user. Nothing is written."""
-        cred_hash = credential_hash(await self._verifier.credential_id_of(response))
+    async def _verified(self, record: Dict[str, Any], response: Dict[str, Any],
+                        kind: PasskeyKind) -> Tuple[Passkey, int]:
+        """The live key of `kind` an assertion names and the counter it reported, once the assertion verified against
+        the record's challenge (the bound message, for an app key) and the key, and (WebAuthn) its user handle is that
+        passkey's user. Nothing is written."""
+        verifier = self._verifier_for(kind)
+        cred_hash = credential_hash(await verifier.credential_id_of(response))
         passkey = await self._repo.get_passkey(cred_hash)
         if passkey is None or passkey.revoked_at is not None:
             _refuse(f"credential {cred_hash[:8]} is not a live passkey")
-        verified = await self._verifier.verify_authentication(
-            response, challenge=self._challenge_of(record), public_key=passkey.public_key,
+        if passkey.kind is not kind:
+            _refuse(f"credential {cred_hash[:8]} is not a key of this kind")
+        verified = await verifier.verify_authentication(
+            response, challenge=self._signed(record, kind), public_key=passkey.public_key,
             sign_count=passkey.sign_count)
-        if verified.user_handle != passkey.user_id.encode("utf-8"):
+        if kind is PasskeyKind.WEBAUTHN and verified.user_handle != passkey.user_id.encode("utf-8"):
             _refuse(f"credential {cred_hash[:8]} answered with another user handle than its passkey's")
         return passkey, verified.sign_count
+
+    async def _revoke_older_app_keys(self, new: Passkey, now: datetime) -> None:
+        """Revoke the same user's live app keys of the same install other than `new` (a new key from an install
+        replaces that install's older ones); another user's, another install's and WebAuthn keys are never touched."""
+        revoked = 0
+        for key in await self._repo.list_passkeys(new.user_id):
+            if (key.kind is PasskeyKind.APP_KEY and key.user_id == new.user_id and key.install_id == new.install_id
+                    and key.cred_hash != new.cred_hash and key.revoked_at is None
+                    and await self._repo.revoke_passkey(key.cred_hash, now)):
+                revoked += 1
+        if revoked:
+            logger.info(f"🔑 App key replaced: user={new.user_id[:8]} key={new.cred_hash[:8]} revoked={revoked}")
 
     async def _touch(self, passkey: Passkey, sign_count: int) -> None:
         """Record the passkey's use; refused when it was revoked meanwhile or its counter did not advance."""
@@ -255,8 +316,14 @@ class PasskeyService:
             _refuse(f"credential {passkey.cred_hash[:8]} use not recorded (revoked, or its counter did not advance)")
 
     @staticmethod
-    def _challenge_of(record: Dict[str, Any]) -> bytes:
-        return base64.urlsafe_b64decode(record["challenge"])
+    def _signed(record: Dict[str, Any], kind: PasskeyKind) -> bytes:
+        """What the verifier is handed as `challenge`: the raw challenge for WebAuthn; for an app key the bound message
+        of the record's purpose (and, for a step-up, its session)."""
+        raw = base64.urlsafe_b64decode(record["challenge"])
+        if kind is PasskeyKind.WEBAUTHN:
+            return raw
+        purpose = AppKeyPurpose(record["purpose"])
+        return app_key_message(purpose, raw, record["sid"] if purpose is AppKeyPurpose.STEP_UP else None)
 
     async def _notify(self, passkey: Passkey, message: UIMessage, now: datetime) -> None:
         """A passkey notice; a failure is logged and never fails the ceremony."""

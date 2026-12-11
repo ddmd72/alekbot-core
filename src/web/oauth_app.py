@@ -10,7 +10,9 @@ Endpoints:
 - GET  /auth/login - The sign-in page: passkey first, Google second (CABINET_DEVICE_SESSIONS_RFC §7.3); with `?provider=`,
   the Google redirect itself
 - GET  /auth/login/google - Redirect to the OAuth provider (the page's "Sign in with Google" and its fallback)
-- GET  /auth/callback - OAuth callback handler
+- GET  /auth/callback - OAuth callback handler (with the native cookie it hands the app a one-time code, no session)
+- GET  /auth/native/start - The native call app's Google sign-in start, with its PKCE challenge (NATIVE_CALL_APP_RFC 5.2)
+- POST /auth/native/exchange - The app redeems the one-time code with its PKCE verifier for an `app` device session
 - POST /auth/refresh - Refresh the device session (CABINET_DEVICE_SESSIONS_RFC §7.1)
 - POST /auth/logout - Logout (revoke the device session, clear cookies)
 - GET  /auth/me - Get current user info
@@ -29,16 +31,19 @@ from ..services.auth_provider_registry import AuthProviderRegistry
 from ..config.auth import AuthConfig
 from ..domain.consent import is_current
 from ..domain.device_label import describe_device
-from ..domain.device_session import SessionAuthKind, SessionRevokeReason
+from ..domain.device_label import describe_app_device
+from ..domain.device_session import SessionAuthKind, SessionClient, SessionRevokeReason
 from ..domain.device_session_policy import RefreshOutcome
 from ..domain.exceptions import AccessDeniedError, AccountLockedError
+from ..domain.native_handoff import NATIVE_APP_CALLBACK, valid_pkce_challenge
 from ..domain.safe_redirect import safe_return_path
 from ..utils.logger import logger
 from .cabinet_auth import (
-    REFRESH_COOKIE, CabinetSessionVerifier, Refusal, clear_session_cookies, set_session_cookies,
+    REFRESH_COOKIE, CabinetSessionVerifier, Refusal, clear_session_cookies, session_token_body, set_session_cookies,
 )
 
 if TYPE_CHECKING:
+    from ..services.native_sign_in_service import NativeSignInService
     from ..services.oauth_connect_service import OAuthConnectService
     from ..composition.connector_registry import ConnectorRegistry
     from ..ports.user_repository import UserRepository
@@ -65,6 +70,9 @@ _ACCOUNT_LOCKED_PAGE = (
     "</body></html>"
 )
 
+# The native app's PKCE challenge, kept across the Google round trip like `oauth_state` (NATIVE_CALL_APP_RFC 5.2).
+NATIVE_COOKIE = "__Host-native-sign-in"
+
 _CABINET = "/cabinet"
 _LOGIN = "/auth/login?next=/cabinet"
 _JOIN = "/join"
@@ -84,6 +92,7 @@ def create_oauth_blueprint(
     user_repo: 'UserRepository',
     connect_service: Optional['OAuthConnectService'] = None,
     connectors: Optional['ConnectorRegistry'] = None,
+    native_sign_in: Optional['NativeSignInService'] = None,
 ) -> Blueprint:
     """
     Create Quart Blueprint with OAuth endpoints.
@@ -97,6 +106,7 @@ def create_oauth_blueprint(
         connect_service: the integration connect flow (`/auth/connect/<kind>`, `/auth/connect/callback`); without it
             both answer 501 (the start also without `connectors`)
         connectors: the connector registry: which kinds exist and which realms have an edge
+        native_sign_in: the native app's one-time handoff code (`/auth/native/*`); without it both answer 501
         user_repo: reads the user's consents: a connect of a kind whose spec carries a consent starts only with a current one
 
     Returns:
@@ -116,10 +126,11 @@ def create_oauth_blueprint(
         return response
 
     async def _html_refusal(page: str):
-        """A refused sign-in: `page` with 403, and the CSRF state cookie deleted."""
+        """A refused sign-in: `page` with 403, and the CSRF state and native cookies deleted."""
         response = await make_response(page, 403)
         response.headers["Content-Type"] = "text/html; charset=utf-8"
         response.delete_cookie("oauth_state")
+        response.delete_cookie(NATIVE_COOKIE)
         return response
 
     static_dir = os.path.join(os.path.dirname(os.path.abspath(__file__)), "static")
@@ -149,9 +160,12 @@ def create_oauth_blueprint(
         """The Google redirect of the sign-in page."""
         return await _google_login()
 
-    async def _google_login():
+    async def _google_login(native_challenge: Optional[str] = None):
         """
         Initiate OAuth flow by redirecting to OAuth provider.
+
+        `native_challenge` is the native app's PKCE challenge: it is kept in the native cookie. Every other start deletes
+        that cookie, so an abandoned native start can never turn a later web sign-in into a handoff to the app.
 
         Query parameters:
         - provider: OAuth provider name (default: from config)
@@ -204,12 +218,31 @@ def create_oauth_blueprint(
                 secure=True,  # HTTPS only in production
                 samesite="lax",
             )
+            if native_challenge is not None:
+                response.set_cookie(NATIVE_COOKIE, native_challenge, max_age=600, httponly=True, secure=True,
+                                    samesite="Lax", path="/")
+            else:
+                response.delete_cookie(NATIVE_COOKIE)
 
             return response
 
         except Exception as e:
             logger.error(f"❌ OAuth login failed: {e}")
             return jsonify({"error": "OAuth login failed"}), 500
+
+    # ========================================================================
+    # GET /auth/native/start - the native call app's Google sign-in (NATIVE_CALL_APP_RFC 5.2)
+    # ========================================================================
+    @bp.route("/auth/native/start", methods=["GET"])
+    async def native_start():
+        """Start the app's Google sign-in: `?challenge=` is its PKCE S256 challenge (43 base64url characters; anything
+        else is 400 and sets nothing). The challenge rides in `NATIVE_COOKIE` to the callback, which hands the app a code."""
+        if native_sign_in is None:
+            return jsonify({"error": "Native sign-in not configured"}), 501
+        challenge = request.args.get("challenge")
+        if not valid_pkce_challenge(challenge):
+            return jsonify({"error": "Invalid challenge"}), 400
+        return await _google_login(native_challenge=challenge)
 
     # ========================================================================
     # GET /auth/callback - OAuth callback handler
@@ -230,6 +263,10 @@ def create_oauth_blueprint(
         4. Start a device session (label and platform hint from the User-Agent, untrusted)
         5. Set the session cookies
         6. Redirect to the invite's confirm page (`/join?code=`) when an invite code is pending, else to next_url
+
+        The native branch (the native cookie is present, NATIVE_CALL_APP_RFC 5.2): after the same checks, steps 4-5
+        are replaced by a one-time code bound to the app's challenge and a redirect to the app's callback; no session
+        and no session cookie is made here, and a pending invite or `auth_next` stays untouched.
         """
         code = request.args.get("code")
         state = request.args.get("state")
@@ -250,6 +287,22 @@ def create_oauth_blueprint(
                 code=code,
                 redirect_uri=auth_config.oauth_redirect_uri,
             )
+
+            native_challenge = request.cookies.get(NATIVE_COOKIE)
+            if native_challenge is not None and native_sign_in is not None:
+                try:
+                    handoff = await native_sign_in.issue(user.user_id, account.account_id, native_challenge)
+                except ValueError:
+                    logger.warning("⚠️ Native sign-in callback with a tampered challenge cookie")
+                    bad = await make_response(jsonify({"error": "Invalid challenge"}), 400)
+                    bad.delete_cookie("oauth_state")
+                    bad.delete_cookie(NATIVE_COOKIE)
+                    return bad
+                logger.info(f"✅ Native sign-in handoff issued - user: {user.user_id}")
+                response = await make_response(redirect(f"{NATIVE_APP_CALLBACK}?{urlencode({'code': handoff})}"))
+                response.delete_cookie("oauth_state")
+                response.delete_cookie(NATIVE_COOKIE)
+                return response
 
             next_url = safe_return_path(request.cookies.get("auth_next"))  # a pre-fix cookie may hold anything
             label, platform_hint = describe_device(request.headers.get("User-Agent", ""), next_url)
@@ -285,6 +338,41 @@ def create_oauth_blueprint(
         except Exception as e:
             logger.error(f"❌ OAuth callback failed: {e}")
             return jsonify({"error": "OAuth callback failed"}), 500
+
+    # ========================================================================
+    # POST /auth/native/exchange - the app redeems its one-time code (NATIVE_CALL_APP_RFC 5.2)
+    # ========================================================================
+    @bp.route("/auth/native/exchange", methods=["POST"])
+    async def native_exchange():
+        """
+        `{"code", "verifier"}` -> the app's device session in the body (`session_token_body`, `Cache-Control: no-store`).
+        A malformed body, an unknown, used or expired code or a wrong verifier is 400 `invalid_grant` (a wrong verifier
+        burns the code). A user locked, taken off the whitelist or moved to another account since the callback is 403
+        `access_denied` and no session is made. The new-sign-in notice fires as for any Google sign-in.
+        """
+        if native_sign_in is None:
+            return jsonify({"error": "Native sign-in not configured"}), 501
+        body = await request.get_json(silent=True)
+        code = body.get("code") if isinstance(body, dict) else None
+        verifier = body.get("verifier") if isinstance(body, dict) else None
+        grant = await native_sign_in.redeem(code, verifier) if isinstance(code, str) and isinstance(verifier, str) else None
+        if grant is None:
+            return jsonify({"error": "invalid_grant"}), 400
+        try:
+            user, account = await auth_service.resume_session(grant.user_id)
+        except AccessDeniedError:
+            return jsonify({"error": "access_denied"}), 403
+        if account.account_id != grant.account_id:
+            logger.warning(f"⛔ Native exchange refused: account of user {grant.user_id} changed since the sign-in")
+            return jsonify({"error": "access_denied"}), 403
+        label, platform_hint = describe_app_device(request.headers.get("User-Agent", ""))
+        session, access_token, refresh_secret = await device_sessions.start(
+            user, account, label=label, platform_hint=platform_hint, auth_kind=SessionAuthKind.GOOGLE,
+            client=SessionClient.APP)
+        logger.info(f"✅ Native sign-in exchanged - user: {user.user_id}, sid: {session.sid[:8]}")
+        response = await make_response(jsonify(session_token_body(session, access_token, refresh_secret)))
+        response.headers["Cache-Control"] = "no-store"
+        return response
 
     # ========================================================================
     # POST /auth/refresh - Refresh the device session (CABINET_DEVICE_SESSIONS_RFC §7.1 "Refresh")

@@ -10,6 +10,10 @@ The rendered texts are descriptions, never imperatives: `render_mark_text` is pe
 consolidator reads every user message as the owner's own words, so a rule there would become a standing directive.
 `render_call_note` is a system item of a running call, never persisted, so it may state a rule.
 
+The automatic call-start share is a call note only, never a mark (`GeoSource.CALL_START`, NATIVE_CALL_APP_RFC §5.6):
+the caller's own setting sends one position when a plain Lelik call starts, without a press, so its note has its own
+frame (background, not something the caller said), and `render_mark_text` refuses it.
+
 The module holds several public names on purpose: the mark's values, their constants and their pure renderers.
 """
 import math
@@ -28,10 +32,12 @@ PRECISE_ACCURACY_M = 100
 
 
 class GeoSource(str, Enum):
-    """The entry point a fix came from."""
+    """The entry point a fix came from. `CALL_START` is the automatic position a call starts with by the caller's own
+    setting (NATIVE_CALL_APP_RFC §5.6): a call note only, never a mark."""
     SLACK_LINK = "slack_geo"
     TELEGRAM_PIN = "telegram_pin"
     LELIK_BUTTON = "lelik_button"
+    CALL_START = "call_start"
 
 
 def _number(value: Any, name: str) -> float:
@@ -218,6 +224,8 @@ _SOURCE_PHRASES = {
     GeoSource.SLACK_LINK: "from the location link in Slack",
     GeoSource.TELEGRAM_PIN: "as a Telegram location",
     GeoSource.LELIK_BUTTON: "from the voice call page",
+    GeoSource.CALL_START: ("automatically when this call started, because the caller turned this on in their own "
+                           "settings"),
 }
 
 _MARK_CLOSING = (
@@ -329,8 +337,11 @@ def _utc_offset(moment: datetime) -> str:
 
 
 def render_mark_text(mark: GeoMark, zone: str) -> str:
-    """The history text of a mark (RFC §4.2): a user-message part, `[Geo mark: …]`, never the owner's own words."""
+    """The history text of a mark (RFC §4.2): a user-message part, `[Geo mark: …]`, never the owner's own words.
+    ValueError for an automatic call-start position: it is never stored as a mark (GEO_MARKS_RFC §4.7)."""
     fix = mark.fix
+    if fix.source is GeoSource.CALL_START:
+        raise ValueError("an automatic call-start position is never stored as a mark")
     local = local_shared_at(mark, zone)
     return "\n".join([
         f"[Geo mark: the user shared {_position_phrase(fix)}, on purpose, {_SOURCE_PHRASES[fix.source]}]",
@@ -344,8 +355,18 @@ def render_mark_text(mark: GeoMark, zone: str) -> str:
 
 
 def render_call_note(mark: GeoMark) -> str:
-    """The system note a running call receives (RFC §4.7): never persisted by us, so it may state a rule."""
+    """The system note a running call receives (RFC §4.7): never persisted by us, so it may state a rule. The automatic
+    call-start position (NATIVE_CALL_APP_RFC §5.6) gets its own frame: what it is and why it is there first, then the
+    two rules."""
     fix = mark.fix
+    if fix.source is GeoSource.CALL_START:
+        return ("[Background for this call, not something the caller said: the caller's device sent its position "
+                f"{_SOURCE_PHRASES[fix.source]}; the caller pressed nothing and may not have it in mind. It is here so "
+                "that, when something the caller says depends on where they are, you know where they were when the call "
+                "started without asking; they may have moved since, and it is not a topic to bring up by yourself. "
+                f"Position: {_coordinates(fix)}{_accuracy_clause(mark, 'caller')}; nearest street address: "
+                f"{_address_clause(mark.address, 'caller')}{_landmarks_clause(mark.landmarks)}{_areas_clause(mark.areas)}. "
+                "Do not read the coordinates aloud.]")
     return (f"[The caller has just shared {_position_phrase(fix)}, on purpose, {_SOURCE_PHRASES[fix.source]}: "
             f"{_coordinates(fix)}{_accuracy_clause(mark, 'caller')}; nearest street address: "
             f"{_address_clause(mark.address, 'caller')}{_landmarks_clause(mark.landmarks)}"

@@ -22,6 +22,11 @@ VOICE_MODES_WITH_LIVE_TEXT = frozenset({VoiceMode.INTERPRETER, VoiceMode.TUTOR})
 # The modes whose web call page lets the caller keep the call's text as a file (VOICE_CALL_LIVE_TEXT_RFC §4.11).
 VOICE_MODES_WITH_CALL_FILE = frozenset({VoiceMode.INTERPRETER, VoiceMode.TUTOR})
 
+# The calls the caller's "send my location when a call starts" switch applies to (NATIVE_CALL_APP_RFC §5.6 "Which
+# calls"): plain Lelik only. The interpreter only translates, so a position is noise there; the tutor's call is the
+# frozen Learning baseline, and extending the switch to it is the owner's decision after the PoC.
+VOICE_MODES_WITH_LOCATION_AT_START = frozenset({VoiceMode.LELIK})
+
 
 class UnsupportedVoiceMode(ValueError):
     """The user's voice provider has no prompt profile for the requested mode."""

@@ -5,8 +5,9 @@ from datetime import datetime, timedelta, timezone
 
 import pytest
 
-from src.domain.device_session import DeviceSession, SessionAuthKind, SessionRevokeReason
+from src.domain.device_session import DeviceSession, SessionAuthKind, SessionClient, SessionRevokeReason
 from src.domain.device_session_policy import DeviceSessionPolicy as P, RefreshOutcome, refresh_secret_hash
+from src.domain.passkey import PasskeyKind
 
 T0 = datetime(2026, 11, 1, 9, 0, tzinfo=timezone.utc)
 CURRENT, PREVIOUS, OTHER = refresh_secret_hash("current"), refresh_secret_hash("previous"), refresh_secret_hash("x")
@@ -87,3 +88,37 @@ def test_decide_refresh(record, presented, now, outcome):
 def test_passkey_fresh_is_an_assertion_under_five_minutes_old(passkey_at, now, fresh):
     assert P.CALL_PASSKEY_GRACE == timedelta(minutes=5)
     assert P.passkey_fresh(session(passkey_at=passkey_at), now) is fresh
+
+
+# ---------------------------------------------------------------------------------------------- the call-start rule
+# per client (NATIVE_CALL_APP_RFC §5.3)
+
+FRESH = T0 - P.CALL_PASSKEY_GRACE + timedelta(seconds=1)
+STALE = T0 - P.CALL_PASSKEY_GRACE
+
+
+@pytest.mark.parametrize("client, passkey_at, kinds, allowed", [
+    (SessionClient.WEB, None, set(), True),                                   # no key: as today
+    (SessionClient.WEB, None, {PasskeyKind.APP_KEY}, True),                   # an app key alone: the web as before
+    (SessionClient.WEB, None, {PasskeyKind.WEBAUTHN}, False),
+    (SessionClient.WEB, FRESH, {PasskeyKind.WEBAUTHN}, True),
+    (SessionClient.WEB, STALE, {PasskeyKind.WEBAUTHN, PasskeyKind.APP_KEY}, False),
+    (SessionClient.APP, None, set(), False),                                  # the app never calls without Face ID
+    (SessionClient.APP, FRESH, set(), True),
+    (SessionClient.APP, STALE, {PasskeyKind.APP_KEY}, False),
+])
+def test_a_call_start_needs_the_proof_of_its_client(client, passkey_at, kinds, allowed):
+    s = session().model_copy(update={"client": client, "passkey_at": passkey_at})
+    assert P.call_start_allowed(s, s.user_id, kinds, T0) is allowed
+
+
+@pytest.mark.parametrize("session_case", [None, "another-user"])
+def test_an_unknown_or_foreign_session_is_allowed_only_without_a_webauthn_key(session_case):
+    s = None if session_case is None else session().model_copy(update={"user_id": "user-hanna"})
+    assert P.call_start_allowed(s, "user-alex", set(), T0) is True
+    assert P.call_start_allowed(s, "user-alex", {PasskeyKind.WEBAUTHN}, T0) is False
+
+
+def test_each_client_is_proved_by_its_own_kind():
+    assert P.proof_kind(SessionClient.WEB) is PasskeyKind.WEBAUTHN
+    assert P.proof_kind(SessionClient.APP) is PasskeyKind.APP_KEY

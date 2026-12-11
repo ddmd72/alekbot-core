@@ -108,6 +108,7 @@ from src.services.external_task_service import ExternalTaskService
 from src.services.facts_pin_service import FactsPinService
 from src.services.channel_link_service import ChannelLinkService
 from src.services.inactive_user_check import InactiveUserCheck
+from src.services.native_sign_in_service import NativeSignInService
 from src.services.passkey_service import PasskeyService
 from src.services.call_text_file_service import CallTextFileService
 from src.services.fact_answer_service import FactAnswerService
@@ -160,6 +161,7 @@ class ApplicationGraph:
     session_service: SessionService
     device_sessions: DeviceSessionService    # revocable Cabinet sessions (CABINET_DEVICE_SESSIONS_RFC §7.1)
     passkeys: PasskeyService                 # passkey enrolment and sign-in (CABINET_DEVICE_SESSIONS_RFC §7.3)
+    native_sign_in: NativeSignInService      # the native call app's one-time sign-in code (NATIVE_CALL_APP_RFC §5.2)
     facts_pin: FactsPinService               # the opt-in facts PIN and duress code (§7.7); routes in web/facts_pin_app.py
     account_lock: AccountLockService         # what follows the account lock (§7.8); fired by facts_pin
     channel_links: ChannelLinkService        # the fresh proof and facts PIN a Cabinet channel link needs (§7.3, §7.7)
@@ -368,7 +370,7 @@ def build_application_graph(config: dict, db_client: Any) -> ApplicationGraph:
         device_sessions=device_sessions, passkeys=device_auth.passkeys, facts_pin=device_auth.facts_pin,
         account_lock=device_auth.account_lock, channel_links=device_auth.channel_links, inactive_users=identity.inactive_users,
         auth_service=identity.auth_service, auth_registry=identity.auth_registry, auth_config=boot.auth_config,
-        deploy_topology=boot.deploy_topology,
+        deploy_topology=boot.deploy_topology, native_sign_in=device_auth.native_sign_in,
         connect_service=integrations.connect, credential_revocation=integrations.credential_revocation,
         drive_disconnect_service=integrations.drive_disconnect, task_setup_service=integrations.task_setup,
         reconnect_service=integrations.reconnect, purge_windows=integrations.purge_windows,

@@ -17,6 +17,12 @@ The `text` feature (VOICE_CALL_LIVE_TEXT_RFC §4.7, mode calls) is relay -> page
 (`set`/`append`/`end`) and one `snapshot` per (re)connect, each with `v` and the call's own `seq`, one counter shared by
 both frame types. The page joins `append` texts verbatim, reads `end` as a status only and orders lines by the number
 in `l<n>`. Nothing goes page -> relay, so the feature has no `FEATURE_COMMANDS` entry.
+
+The `geo_start` feature (NATIVE_CALL_APP_RFC §5.6) is one automatic position at call start: the page sends
+`geo_start {seq, latitude, longitude, accuracy}` (the fields of `geo`) on the first `welcome` that offers it, and the
+relay answers with `geo_state` as for `geo`, taking at most one per call. The relay offers it only when the call's
+ticket carries `LOCATION_AT_START_FIELD`, which the main service writes only for a plain Lelik call with the caller's
+switch on, so a client cannot make Lelik believe in a setting that is off, and an older relay never offers it.
 """
 import hashlib
 import json
@@ -39,6 +45,9 @@ PING_INTERVAL_S = 20.0
 FEATURE_ASK = "ask"  # slice 4: the "Ask Lelik" latch, interpreter mode only (RFC §5)
 FEATURE_GEO = "geo"  # the "share my position" button, every web call with a control link (GEO_MARKS_RFC §4.7)
 FEATURE_TEXT = "text"  # live call text, mode calls only (VOICE_CALL_LIVE_TEXT_RFC §4.7); relay -> page only
+# one automatic position at call start, offered only when the ticket carries `LOCATION_AT_START_FIELD`
+# (NATIVE_CALL_APP_RFC §5.6)
+FEATURE_GEO_START = "geo_start"
 
 # "Ask Lelik" frames (RFC §4.2): the page presses (`ask_arm {seq}`) or presses again before speaking
 # (`ask_disarm {seq}`); the relay answers every transition with `ask_state {state, seq?, reason?}`.
@@ -54,6 +63,10 @@ GEO_STATE = "geo_state"
 GEO_REASON_BAD = "bad"
 GEO_REASON_RATE = "rate"
 GEO_REASON_NOT_READY = "not_ready"
+# The automatic position at call start (NATIVE_CALL_APP_RFC §5.6): the fields of `geo`, answered by `geo_state`.
+GEO_START = "geo_start"
+# The call ticket's field that orders the relay to offer `FEATURE_GEO_START`.
+LOCATION_AT_START_FIELD = "location_at_start"
 
 # Live text frames, relay -> page (VOICE_CALL_LIVE_TEXT_RFC §4.7).
 LINE = "line"
@@ -74,6 +87,7 @@ KIND_NOTE = "note"  # a tutor call's lesson note (`lesson_note`): a whole Lelik 
 FEATURE_COMMANDS: Mapping[str, FrozenSet[str]] = {
     FEATURE_ASK: frozenset({ASK_ARM, ASK_DISARM}),
     FEATURE_GEO: frozenset({GEO}),
+    FEATURE_GEO_START: frozenset({GEO_START}),
 }
 
 # Core frame types, handled by the `/ctl` handler itself and never queued.
@@ -158,14 +172,18 @@ def ask_state_frame(state: str, seq: Optional[int] = None, reason: Optional[str]
 
 
 def parse_geo_command(frame: Mapping[str, Any], now: Optional[datetime] = None) -> GeoFix:
-    """The fix a `geo` frame carries, validated by `GeoFix.parse`; the page's `accuracy` is optional. `now` is the
-    instant the fix counts as shared (the relay's clock when None). ValueError for anything else: a missing or
-    non-numeric coordinate, a value out of range, a negative accuracy."""
-    if frame.get("type") != GEO:
+    """The fix a `geo` frame (source `LELIK_BUTTON`) or a `geo_start` frame (source `CALL_START`) carries, validated
+    by `GeoFix.parse`; the page's `accuracy` is optional. `now` is the instant the fix counts as shared (the relay's
+    clock when None). ValueError for anything else: another frame type, a missing or non-numeric coordinate, a value
+    out of range, a negative accuracy."""
+    source = _GEO_SOURCES.get(frame.get("type"))
+    if source is None:
         raise ValueError("not a geo frame")
     shared_at = now if now is not None else datetime.now(timezone.utc)
-    return GeoFix.parse(frame.get("latitude"), frame.get("longitude"), frame.get("accuracy"), shared_at,
-                        GeoSource.LELIK_BUTTON)
+    return GeoFix.parse(frame.get("latitude"), frame.get("longitude"), frame.get("accuracy"), shared_at, source)
+
+
+_GEO_SOURCES: Mapping[Any, GeoSource] = {GEO: GeoSource.LELIK_BUTTON, GEO_START: GeoSource.CALL_START}
 
 
 def geo_state_frame(ok: bool, seq: Optional[int] = None, address: Optional[str] = None,

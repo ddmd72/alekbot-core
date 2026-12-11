@@ -149,6 +149,7 @@ After a big branch switch / rebase made while the server was down: `codegraph sy
 | Long-running turns | `docs/05_building_blocks/long_running_turns/README.md`, `decisions/long_running_turns.md` |
 | Project channels (`$project`, project session and generations, the fold, types and modules) | `docs/05_building_blocks/project_channels/README.md`, `docs/05_building_blocks/project_channels/ENGINEERING.md`, `docs/10_rfcs/PROJECT_CHANNELS_RFC.md` |
 | Voice companion (Lelik): phone, web transport, providers | `docs/05_building_blocks/voice_companion/README.md`, `docs/05_building_blocks/voice_call_transport/README.md`, `docs/10_rfcs/VOICE_COMPANION_RFC.md`, `VOICE_WEB_TRANSPORT_RFC.md`, `VOICE_MULTI_PROVIDER_RFC.md`, `decisions/lelik_voice_modes.md` |
+| Native call app (iOS; server side: app sign-in handoff, app key, call-start position) | `docs/10_rfcs/NATIVE_CALL_APP_RFC.md` |
 | Remote MCP server | `docs/05_building_blocks/remote_mcp_server/ENGINEERING.md`; drive connector `docs/10_rfcs/DRIVE_MCP_CONNECTOR_RFC.md` |
 | External task queue (outside workers, the task specialist, every chat-created task waits for the owner's confirmation, worker keys) | `docs/05_building_blocks/external_task_queue/ENGINEERING.md`, `docs/10_rfcs/EXTERNAL_TASK_QUEUE_RFC.md`, `decisions/external_task_specialist.md` |
 | Untrusted-content sandbox | `docs/05_building_blocks/untrusted_content_sandbox/README.md`, `decisions/sandbox_render_service.md`, `docs/10_rfcs/UNTRUSTED_CONTENT_SANDBOX_RFC.md` |

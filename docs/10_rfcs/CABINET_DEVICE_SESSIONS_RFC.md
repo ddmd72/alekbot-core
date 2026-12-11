@@ -558,7 +558,8 @@ the PIN, or on top of it. The session record and `SignerVerifierPort` already ca
 **Native approver app.** A Kotlin Multiplatform app on one phone holds a biometric-only key, bound to the current
 biometric set. It is a second `SignerVerifierPort` implementation (ECDSA over the challenge and `sid`), and its key is
 a `Passkey`-like record with `kind = approver_app`. It approves a web session by signing an `EphemeralStore`
-challenge bound to that `sid`. The session, the gate, the devices list and the lock do not change.
+challenge bound to that `sid`. The session, the gate, the devices list and the lock do not change. The app key of
+[NATIVE_CALL_APP_RFC](./NATIVE_CALL_APP_RFC.md) §5.3 realises this (in Swift, not Kotlin Multiplatform).
 
 ## 13. Decisions
 

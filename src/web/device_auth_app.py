@@ -17,7 +17,17 @@ Behind the Cabinet gate:
   decision 1): `options` answers `{"required": false}` when the call may start as it is, else the assertion options;
   `verify` records the assertion on this session.
 
+The app key (NATIVE_CALL_APP_RFC §5.3), the second key kind, has its own routes of the same shape; a session answers only
+on the routes of its client's kind (`wrong_client`, 400, otherwise):
+- `POST /api/user/app-key/register/options` and `/register/verify` — an `app` session registers its Face ID key, the
+  body of `verify` carrying `{"credential": {"public_key", "signature"}, "install_id"}`; 201 `{"passkey", "key_id"}`.
+- `POST /api/user/app-key/step-up/options` and `/step-up/verify` — the app key a call start of an `app` session needs;
+  the options also name the session, so the app never persists it.
+
 Anonymous by design (the sign-in page runs them before any session exists):
+- `POST /auth/app-key/options` and `/auth/app-key/verify` — sign-in with the app key: the same stored-identity checks,
+  a new `app_key` session of client `app`, and the tokens in the body (`session_token_body`, `Cache-Control: no-store`,
+  no cookies: the app writes them itself).
 - `POST /auth/passkey/options` — a sign-in challenge for any passkey of this relying party.
 - `POST /auth/passkey/verify` — the assertion; on success the same stored-identity checks as a refresh
   (`resume_session`: active user, whitelisted email, existing account), a new `passkey` session, the session cookies
@@ -30,19 +40,20 @@ Without the passkey service every passkey route answers 501.
 
 `label` and `platform_hint` are User-Agent text: untrusted. They travel in JSON as data, and the page escapes them.
 """
+import base64
 from typing import TYPE_CHECKING, Any, Dict, Optional
 
 from quart import Blueprint, g, jsonify, make_response, request
 
-from ..domain.device_label import describe_device
-from ..domain.device_session import DeviceSession, SessionAuthKind, SessionRevokeReason
+from ..domain.device_label import describe_app_device, describe_device
+from ..domain.device_session import DeviceSession, SessionAuthKind, SessionClient, SessionRevokeReason
 from ..domain.exceptions import AccessDeniedError
-from ..domain.passkey import Passkey
+from ..domain.passkey import Passkey, PasskeyKind
 from ..domain.passkey_ceremony import PasskeyFreshRequired, PasskeyRejected
 from ..domain.safe_redirect import safe_return_path
 from ..services.device_session_service import DeviceSessionService
 from ..utils.logger import logger
-from .cabinet_auth import CabinetSessionVerifier, make_auth_required, set_session_cookies
+from .cabinet_auth import CabinetSessionVerifier, make_auth_required, session_token_body, set_session_cookies
 
 if TYPE_CHECKING:
     from ..services.authentication_service import AuthenticationService
@@ -51,6 +62,9 @@ if TYPE_CHECKING:
 SIGN_IN_COOKIE = "__Host-passkey-sign-in"
 REGISTER_COOKIE = "__Host-passkey-register"
 STEP_UP_COOKIE = "__Host-passkey-step-up"
+APP_KEY_REGISTER_COOKIE = "__Host-app-key-register"
+APP_KEY_STEP_UP_COOKIE = "__Host-app-key-step-up"
+APP_KEY_SIGN_IN_COOKIE = "__Host-app-key-sign-in"
 _NONCE_FLAGS: Dict[str, Any] = {"secure": True, "httponly": True, "samesite": "Strict", "path": "/"}
 
 
@@ -69,6 +83,7 @@ def _row(session: DeviceSession, current_sid: Optional[str]) -> dict:
 def _passkey_row(passkey: Passkey) -> dict:
     return {
         "id": passkey.cred_hash,
+        "kind": passkey.kind.value,
         "label": passkey.label,
         "platform_hint": passkey.platform_hint,
         "synced": passkey.backup_eligible,
@@ -109,6 +124,10 @@ def create_device_auth_blueprint(verifier: CabinetSessionVerifier, device_sessio
 
     def _unconfigured():
         return jsonify({"error": "Passkeys not configured"}), 501
+
+    def _wrong_client():
+        # 400, never 401, as every refusal of a gated ceremony: a session of one client on the routes of the other.
+        return jsonify({"error": "wrong_client"}), 400
 
     def _passkey_required():
         # 400, never 401: authFetch answers a 401 with a refresh and a re-send (src/web/CLAUDE.md).
@@ -174,6 +193,8 @@ def create_device_auth_blueprint(verifier: CabinetSessionVerifier, device_sessio
             start = await passkeys.begin_registration(user, session)
         except PasskeyFreshRequired:
             return _passkey_required()
+        except PasskeyRejected:
+            return _wrong_client()
         return await _with_nonce({"options": start.options}, REGISTER_COOKIE, start.nonce, passkeys.CHALLENGE_TTL_S)
 
     @bp.route("/api/user/passkeys/register/verify", methods=["POST"])
@@ -225,7 +246,10 @@ def create_device_auth_blueprint(verifier: CabinetSessionVerifier, device_sessio
             return _unconfigured()
         if await passkeys.call_start_allowed(g.user_id, g.session_id):
             return jsonify({"required": False}), 200
-        start = await passkeys.begin_step_up(g.user_id, g.session_id)
+        try:
+            start = await passkeys.begin_step_up(g.user_id, g.session_id)
+        except PasskeyRejected:
+            return _wrong_client()
         return await _with_nonce({"required": True, "options": start.options}, STEP_UP_COOKIE, start.nonce,
                                  passkeys.CHALLENGE_TTL_S)
 
@@ -281,6 +305,135 @@ def create_device_auth_blueprint(verifier: CabinetSessionVerifier, device_sessio
             response = await make_response(jsonify({"next": next_url}), 200)
             set_session_cookies(response, session, access_token, refresh_secret)
         _spend(response, SIGN_IN_COOKIE)
+        return response
+
+    # ------------------------------------------------------------------ app key of the signed-in app session
+
+    async def _app_session():
+        """The caller's own live session when it belongs to the app; None for a web session or one that ended."""
+        session = await device_sessions.current(g.user_id, g.session_id)
+        return session if session is not None and session.client is SessionClient.APP else None
+
+    @bp.route("/api/user/app-key/register/options", methods=["POST"])
+    @auth_required
+    async def app_key_register_options():
+        if passkeys is None or auth_service is None:
+            return _unconfigured()
+        session = await _app_session()
+        if session is None:
+            return _wrong_client()
+        try:
+            user, _ = await auth_service.resume_session(g.user_id)
+        except AccessDeniedError:
+            return jsonify({"error": "Access not authorized"}), 403
+        try:
+            start = await passkeys.begin_registration(user, session, kind=PasskeyKind.APP_KEY)
+        except PasskeyFreshRequired:
+            return _passkey_required()
+        except PasskeyRejected:
+            return jsonify({"error": "passkey_refused"}), 400
+        return await _with_nonce({"options": start.options}, APP_KEY_REGISTER_COOKIE, start.nonce,
+                                 passkeys.CHALLENGE_TTL_S)
+
+    @bp.route("/api/user/app-key/register/verify", methods=["POST"])
+    @auth_required
+    async def app_key_register_verify():
+        if passkeys is None or auth_service is None:
+            return _unconfigured()
+        nonce, credential = request.cookies.get(APP_KEY_REGISTER_COOKIE), await _credential()
+        if not nonce or credential is None:
+            return jsonify({"error": "No app key ceremony to finish"}), 400
+        session = await _app_session()
+        if session is None:
+            return _wrong_client()
+        try:
+            user, _ = await auth_service.resume_session(g.user_id)
+        except AccessDeniedError:
+            return jsonify({"error": "Access not authorized"}), 403
+        body = await request.get_json(silent=True)
+        try:
+            passkey = await passkeys.finish_registration(
+                nonce, credential, user, session, kind=PasskeyKind.APP_KEY, install_id=body.get("install_id"))
+        except PasskeyFreshRequired:
+            response = await make_response(jsonify({"error": "passkey_required"}), 400)
+        except PasskeyRejected:
+            response = await make_response(jsonify({"error": "passkey_refused"}), 400)
+        else:
+            key_id = base64.urlsafe_b64encode(passkey.credential_id).rstrip(b"=").decode("ascii")
+            response = await make_response(jsonify({"passkey": _passkey_row(passkey), "key_id": key_id}), 201)
+        _spend(response, APP_KEY_REGISTER_COOKIE)
+        return response
+
+    @bp.route("/api/user/app-key/step-up/options", methods=["POST"])
+    @auth_required
+    async def app_key_step_up_options():
+        if passkeys is None:
+            return _unconfigured()
+        if await _app_session() is None:
+            return _wrong_client()
+        if await passkeys.call_start_allowed(g.user_id, g.session_id):
+            return jsonify({"required": False}), 200
+        try:
+            start = await passkeys.begin_step_up(g.user_id, g.session_id, kind=PasskeyKind.APP_KEY)
+        except PasskeyRejected:
+            return jsonify({"error": "passkey_refused"}), 400
+        options = {**start.options, "session_id": g.session_id}
+        return await _with_nonce({"required": True, "options": options}, APP_KEY_STEP_UP_COOKIE, start.nonce,
+                                 passkeys.CHALLENGE_TTL_S)
+
+    @bp.route("/api/user/app-key/step-up/verify", methods=["POST"])
+    @auth_required
+    async def app_key_step_up_verify():
+        if passkeys is None:
+            return _unconfigured()
+        nonce, credential = request.cookies.get(APP_KEY_STEP_UP_COOKIE), await _credential()
+        if not nonce or credential is None:
+            return jsonify({"error": "No app key ceremony to finish"}), 400
+        try:
+            await passkeys.finish_step_up(nonce, credential, g.user_id, g.session_id, kind=PasskeyKind.APP_KEY)
+        except PasskeyRejected:
+            response = await make_response(jsonify({"error": "passkey_refused"}), 400)
+        else:
+            response = await make_response(jsonify({"ok": True}), 200)
+        _spend(response, APP_KEY_STEP_UP_COOKIE)
+        return response
+
+    # ------------------------------------------------------------------ app-key sign-in (anonymous)
+
+    @bp.route("/auth/app-key/options", methods=["POST"])
+    async def app_key_sign_in_options():
+        if passkeys is None or auth_service is None:
+            return _unconfigured()
+        try:
+            start = await passkeys.begin_sign_in(kind=PasskeyKind.APP_KEY)
+        except PasskeyRejected:
+            return _unconfigured()
+        return await _with_nonce({"options": start.options}, APP_KEY_SIGN_IN_COOKIE, start.nonce,
+                                 passkeys.CHALLENGE_TTL_S)
+
+    @bp.route("/auth/app-key/verify", methods=["POST"])
+    async def app_key_sign_in_verify():
+        if passkeys is None or auth_service is None:
+            return _unconfigured()
+        nonce, credential = request.cookies.get(APP_KEY_SIGN_IN_COOKIE), await _credential()
+        if not nonce or credential is None:
+            return jsonify({"error": "No app key ceremony to finish"}), 400
+        try:
+            user_id = await passkeys.finish_sign_in(nonce, credential, kind=PasskeyKind.APP_KEY)
+            user, account = await auth_service.resume_session(user_id)
+        except PasskeyRejected:
+            response = await make_response(jsonify({"error": "passkey_refused"}), 401)
+        except AccessDeniedError:
+            response = await make_response(jsonify({"error": "access_denied"}), 403)
+        else:
+            label, platform_hint = describe_app_device(request.headers.get("User-Agent", ""))
+            session, access_token, refresh_secret = await device_sessions.start(
+                user, account, label=label, platform_hint=platform_hint, auth_kind=SessionAuthKind.APP_KEY,
+                client=SessionClient.APP)
+            logger.info(f"✅ App key sign-in success - user: {user.user_id[:8]}, sid: {session.sid[:8]}")
+            response = await make_response(jsonify(session_token_body(session, access_token, refresh_secret)), 200)
+            response.headers["Cache-Control"] = "no-store"
+        _spend(response, APP_KEY_SIGN_IN_COOKIE)
         return response
 
     return bp

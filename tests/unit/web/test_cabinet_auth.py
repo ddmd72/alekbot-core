@@ -15,7 +15,7 @@ from quart import Quart, g, jsonify, make_response
 from src.domain.device_session_policy import DeviceSessionPolicy
 from src.web.cabinet_auth import (
     ACCESS_COOKIE, REFRESH_COOKIE, CabinetSessionVerifier, clear_session_cookies, make_auth_required,
-    set_session_cookies,
+    session_token_body, set_session_cookies,
 )
 from tests.support.cabinet_session_kit import KIT_SECRET, CabinetSessionKit
 
@@ -185,3 +185,13 @@ class TestCookies:
             assert headers[name].startswith(f"{name}=;")
             for flag in ("Secure", "Path=/", "Max-Age=0"):
                 assert flag in headers[name]
+
+
+async def test_the_token_body_carries_the_session_and_both_expiries():
+    kit = CabinetSessionKit()
+    signed = await kit.sign_in()
+    body = session_token_body(signed.session, signed.access_token, signed.refresh_secret)
+    assert body == {"access_token": signed.access_token,
+                    "expires_at": CabinetSessionVerifier.access_expiry(signed.access_token),
+                    "refresh_secret": signed.refresh_secret, "session_id": signed.sid,
+                    "session_expires_at": int(signed.session.expires_at.timestamp())}

@@ -324,6 +324,10 @@ class UserBotConfig(BaseModel):
     # the built-in is DEFAULT_VOICE_PROVIDER, VOICE_MULTI_PROVIDER_RFC §4.2); consumers take the resolved value.
     voice_provider: Optional[str] = None
 
+    # The caller's own switch (Cabinet → Settings → Voice): a plain Lelik call starts with one automatic position
+    # (NATIVE_CALL_APP_RFC §5.6); off by default; read at call start.
+    send_location_at_call_start: bool = False
+
     # Gmail auto-indexing schedule
     # gmail_auto_index: enable daily incremental indexing via Cloud Scheduler
     # gmail_auto_index_hour: local hour (0-23) in user's timezone when indexing fires

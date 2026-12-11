@@ -9,7 +9,7 @@ import pytest
 
 from src.domain.geo_mark import GeoFix, GeoMark, GeoPlace, GeoSource, render_call_note
 from src.domain.voice_audio_frame import AudioFrame
-from src.domain.voice_control_protocol import control_token_digest
+from src.domain.voice_control_protocol import LOCATION_AT_START_FIELD, control_token_digest
 from src.domain.voice_playback_tracker import PlaybackTracker
 from src.domain.voice_provider_profile import VOICE_PROVIDER_PROFILES
 from src.domain.voice_turn_ownership import TurnOwnership
@@ -255,3 +255,99 @@ async def test_the_interpreters_ask_flow_is_unchanged_next_to_a_geo_frame():
     assert [(f["state"], f.get("seq")) for f in asks] == [("armed", 1), ("idle", 2)]
     assert len(call.geo_notes()) == 1 and _ASK_NOTE not in [t for _, t in call.provider.conversation]
     await call.end()
+
+
+# ---------------------------------------------------------------- the automatic fix at call start (NATIVE_CALL_APP_RFC §5.6)
+
+class _RecordingPlane(_ControlPlane):
+    def __init__(self, config: dict) -> None:
+        super().__init__(config)
+        self.transcripts: List[dict] = []
+
+    async def submit_transcript(self, **kwargs: Any) -> None:
+        self.transcripts.append(kwargs)
+
+
+class _StartCall(_Call):
+    """A call whose ticket carries the location flag (or not): the same harness over a config with one more key."""
+
+    def __init__(self, geocoder: Optional[ReverseGeocodingPort], *, flag: bool = True,
+                 open_gate: Optional[asyncio.Event] = None) -> None:
+        super().__init__(None, geocoder, open_gate=open_gate)
+        config = dict(self.service._control_plane._config)
+        if flag:
+            config[LOCATION_AT_START_FIELD] = True
+        self.plane = _RecordingPlane(config)
+        self.service._control_plane = self.plane
+
+    def start_notes(self) -> List[str]:
+        return [text for role, text in self.provider.conversation if role == "system" and text == _expected_start_note(ADDRESS)]
+
+
+def _geo_start(seq: int = 1, **overrides) -> dict:
+    return {"type": "geo_start", "seq": seq, "latitude": 41.1, "longitude": -8.6, "accuracy": 5, **overrides}
+
+
+def _expected_start_note(address: Optional[str]) -> str:
+    fix = GeoFix.parse(41.1, -8.6, 5, datetime.now(timezone.utc), GeoSource.CALL_START)
+    return render_call_note(GeoMark(fix=fix, address=address))
+
+
+@pytest.mark.asyncio
+async def test_the_feature_is_offered_only_when_the_ticket_says_so():
+    call = await _StartCall(None).start()
+    assert call.page.frames()[0]["features"] == ["geo", "geo_start"]
+    await call.end()
+    call = await _StartCall(None, flag=False).start()
+    assert call.page.frames()[0]["features"] == ["geo"]
+    await call.end()
+
+
+@pytest.mark.asyncio
+async def test_an_automatic_fix_becomes_the_call_start_note():
+    call = await _StartCall(_Geocoder()).start()
+    await call.page_says(_geo_start())
+    assert call.start_notes() == [_expected_start_note(ADDRESS)]
+    assert call.geo_states() == [{"type": "geo_state", "ok": True, "seq": 1, "address": ADDRESS, "accuracy": 5.0}]
+    await call.end()
+
+
+@pytest.mark.asyncio
+async def test_an_automatic_fix_before_the_session_opens_waits_for_it():
+    gate = asyncio.Event()
+    call = await _StartCall(_Geocoder(), open_gate=gate).start()
+    await call.page_says(_geo_start())
+    assert call.geo_states() == [] and call.provider.conversation == []
+    gate.set()
+    await asyncio.sleep(_SETTLE_S)
+    assert call.geo_states() == [{"type": "geo_state", "ok": True, "seq": 1, "address": ADDRESS, "accuracy": 5.0}]
+    assert len(call.start_notes()) == 1
+    await call.end()
+
+
+@pytest.mark.asyncio
+async def test_a_second_automatic_fix_is_refused_and_notes_nothing():
+    call = await _StartCall(_Geocoder()).start()
+    await call.page_says(_geo_start(1))
+    call.clock.now += 60.0
+    await call.page_says(_geo_start(2))
+    assert call.geo_states()[1] == {"type": "geo_state", "ok": False, "seq": 2, "reason": "rate"}
+    assert len(call.start_notes()) == 1
+    await call.end()
+
+
+@pytest.mark.asyncio
+async def test_an_automatic_frame_without_the_feature_is_ignored():
+    call = await _StartCall(_Geocoder(), flag=False).start()
+    await call.page_says(_geo_start())
+    assert call.geo_states() == [] and call.start_notes() == []
+    await call.end()
+
+
+@pytest.mark.asyncio
+async def test_the_automatic_note_never_reaches_the_transcript():
+    call = await _StartCall(_Geocoder()).start()
+    await call.page_says(_geo_start())
+    assert len(call.start_notes()) == 1
+    await call.end()
+    assert call.plane.transcripts and ADDRESS not in repr(call.plane.transcripts[0]["buffer"])

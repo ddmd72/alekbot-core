@@ -3,9 +3,10 @@
 A sign-in `start`s a session: a stored record (`DeviceSessionRepository`), an access JWT carrying its `sid`
 (`SessionService.create_device_access_token`, `DeviceSessionPolicy.ACCESS_TTL`), and a random refresh secret whose
 SHA-256 alone is stored; a Google sign-in tells the owner through `UserNotificationService.notify_ui_notice` (the platform hint is
-untrusted, sent literally). A passkey sign-in sends no notice: the passkey was announced when it was enrolled and
-signing in with it needs that device's biometrics (§7.5). A passkey
-sign-in also counts as the session's first passkey assertion (`passkey_at`, read by a call start, §7.3). A `refresh` presents the secret: the repository decides and writes in one transaction
+untrusted, sent literally). A passkey or app-key sign-in sends no notice: the key was announced when it was enrolled
+and signing in with it needs that device's biometrics (§7.5; NATIVE_CALL_APP_RFC §5.3). A passkey or app-key
+sign-in also counts as the session's first assertion (`passkey_at`, read by a call start, §7.3). A session's `client`
+is the caller's: `app` for the native exchange and the app-key sign-in, `web` (the default) everywhere else. A `refresh` presents the secret: the repository decides and writes in one transaction
 (rotate, grace, replay → revoked, dead). The gate asks `is_live(sid)`, answered from a per-instance cache for at most
 `GATE_CACHE_TTL` (the revocation latency bound), else from the record.
 
@@ -27,7 +28,7 @@ from datetime import datetime, timezone
 from typing import TYPE_CHECKING, Awaitable, Callable, Dict, List, Optional, Tuple
 
 from ..domain.billing import BillingAccount
-from ..domain.device_session import DeviceSession, SessionAuthKind, SessionRevokeReason
+from ..domain.device_session import DeviceSession, SessionAuthKind, SessionClient, SessionRevokeReason
 from ..domain.device_session_policy import DeviceSessionPolicy, RefreshOutcome, refresh_secret_hash
 from ..domain.device_session_refresh import RefreshResult
 from ..domain.ui_messages import UIMessage
@@ -82,9 +83,11 @@ class DeviceSessionService:
     # ------------------------------------------------------------------ sign-in and refresh
 
     async def start(self, user: UserProfile, account: BillingAccount, *, label: str, platform_hint: str,
-                    auth_kind: SessionAuthKind) -> Tuple[DeviceSession, str, str]:
-        """Create the session of a new sign-in and announce it when it is a Google sign-in. Returns the record, the access token and the refresh
-        secret (the caller sets the cookies; the secret is never stored)."""
+                    auth_kind: SessionAuthKind,
+                    client: SessionClient = SessionClient.WEB) -> Tuple[DeviceSession, str, str]:
+        """Create the session of a new sign-in by `client` and announce it when it is a Google sign-in; a passkey or
+        app-key sign-in starts proved (`passkey_at`). Returns the record, the access token and the refresh secret (the
+        caller sets the cookies, or the native client gets them in the body; the secret is never stored)."""
         now = self._clock()
         secret = self._new_secret()
         session = DeviceSession(
@@ -92,14 +95,15 @@ class DeviceSessionService:
             platform_hint=platform_hint, auth_kind=auth_kind, auth_at=now, created_at=now, last_seen_at=now,
             expires_at=DeviceSessionPolicy.absolute_end(now), refresh_hash=refresh_secret_hash(secret),
             purge_after=DeviceSessionPolicy.purge_after(now),
-            passkey_at=now if auth_kind is SessionAuthKind.PASSKEY else None)
+            passkey_at=now if auth_kind in (SessionAuthKind.PASSKEY, SessionAuthKind.APP_KEY) else None,
+            client=client)
         version = await self._read_version(session.sid)
         if not await self._repo.create(session):
             logger.error(f"💥 Device session id collision: sid={session.sid[:8]} user={user.user_id[:8]}")
             raise RuntimeError("device session id is taken")
         await self._remember(session.sid, session, now, version)
         access_token = self._sessions.create_device_access_token(user, account, session.sid, now)
-        if auth_kind is not SessionAuthKind.PASSKEY:
+        if auth_kind is SessionAuthKind.GOOGLE:
             await self._announce(session, now)
         return session, access_token, secret
 

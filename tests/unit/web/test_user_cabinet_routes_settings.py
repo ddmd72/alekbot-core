@@ -45,6 +45,8 @@ _SETTINGS = [
     ("/api/gmail/auto-index", {"enabled": True, "hour": 6}, "gmail_auto_index", True, "enabled"),
     ("/api/gmail/daily-review", {"enabled": True, "hour": 21}, "gmail_daily_review", True, "enabled"),
     ("/api/user/deep-research", {"second_pass": True}, "deep_research_second_pass", True, "second_pass"),
+    ("/api/user/call-location", {"send_location_at_start": True}, "send_location_at_call_start", True,
+     "send_location_at_start"),
 ]
 _IDS = [s[0].rsplit("/", 1)[1] for s in _SETTINGS]
 
@@ -87,6 +89,8 @@ class TestMalformedValuesAreRefusedAndNothingIsWritten:
         ("/api/gmail/daily-review", {"enabled": 1, "hour": 5}),
         ("/api/user/deep-research", {}),
         ("/api/user/deep-research", {"second_pass": "true"}),
+        ("/api/user/call-location", {}),
+        ("/api/user/call-location", {"send_location_at_start": "yes"}),
     ])
     async def test_it_is_400_and_the_stored_user_is_unchanged(self, world, path, body):
         before = dict(world.user_doc("usr-1"))

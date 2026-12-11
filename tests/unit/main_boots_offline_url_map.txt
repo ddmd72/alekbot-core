@@ -31,6 +31,7 @@ GET /api/gmail/status
 GET /api/tasks/microsoft/lists
 GET /api/tasks/microsoft/status
 GET /api/tasks/status
+GET /api/user/call-location
 GET /api/user/deep-research
 GET /api/user/devices
 GET /api/user/export
@@ -60,6 +61,7 @@ GET /auth/connect/callback
 GET /auth/login
 GET /auth/login/google
 GET /auth/me
+GET /auth/native/start
 GET /auth/session.js
 GET /cabinet
 GET /cabinet/assets/<name>
@@ -108,6 +110,10 @@ POST /api/external-workers/<worker_id>/keys
 POST /api/gmail/index
 POST /api/gmail/jobs/<job_id>/cancel
 POST /api/tasks/microsoft/reindex
+POST /api/user/app-key/register/options
+POST /api/user/app-key/register/verify
+POST /api/user/app-key/step-up/options
+POST /api/user/app-key/step-up/verify
 POST /api/user/devices/<sid>/logout
 POST /api/user/devices/logout-all
 POST /api/user/devices/logout-others
@@ -147,8 +153,11 @@ POST /api/voice/web-call/<call_id>/client-report
 POST /api/voice/web-call/<call_id>/connect
 POST /api/voice/web-call/<call_id>/hangup
 POST /api/voice/web-call/<call_id>/renegotiate
+POST /auth/app-key/options
+POST /auth/app-key/verify
 POST /auth/link-oauth
 POST /auth/logout
+POST /auth/native/exchange
 POST /auth/passkey/options
 POST /auth/passkey/verify
 POST /auth/refresh
@@ -185,6 +194,7 @@ PUT /api/drive/primary
 PUT /api/external-workers/<worker_id>/wake
 PUT /api/gmail/auto-index
 PUT /api/gmail/daily-review
+PUT /api/user/call-location
 PUT /api/user/deep-research
 PUT /api/user/location
 PUT /api/user/memory-inbox/settings

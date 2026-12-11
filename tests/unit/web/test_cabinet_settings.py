@@ -194,6 +194,15 @@ def test_the_rows_that_open_no_body_navigate_save_or_leave():
     assert 'onchange="saveDeepResearch()"' in _SETTINGS
 
 
+def test_the_location_switch_sits_in_the_voice_group_and_saves_at_once():
+    voice = _SETTINGS[_SETTINGS.index('id="settings-voice-label"'):_SETTINGS.index('id="settings-more-label"')]
+    assert 'class="c-switch" id="call-location-at-start" onchange="saveCallLocation()"' in voice
+
+
+def test_opening_settings_reads_the_location_switch():
+    assert "await loadCallLocation();" in _function("loadSettings")
+
+
 def test_the_drive_card_stays_in_drives_and_settings_holds_no_drive_operation():
     assert 'id="drive-container"' in _element("section-drives") and 'id="drive-container"' not in _SETTINGS
     assert "integration-card" not in _HTML and "integration-bento" not in _HTML

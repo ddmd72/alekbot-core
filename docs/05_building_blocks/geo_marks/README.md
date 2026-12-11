@@ -57,12 +57,20 @@ and forwarded locations are not taken as marks.
 **Lelik.** The share button sends the position to the relay, which looks up the address and inserts one note into the
 running call. The note exists only inside that call.
 
+**Lelik, at call start.** The owner may turn on a switch in the Cabinet that sends the position once at the start of
+every plain Lelik call (never an interpreter or a tutor call). The page sends it by itself, once per call, when the
+control channel opens; the relay holds it until the call's session is open and takes at most one. The note says the
+position was sent by the setting and is background, not something the owner asked to be used. Like every call note it is
+never stored. The switch is off by default and applies from the next call.
+
 **The lookup.** A reverse geocoding service returns the nearest address plus nearby landmarks and areas, nearest first.
 Any failure gives an empty place, and an empty place is a valid mark: the text just says the lookup found nothing.
 
 ## Principles and what must never break
 
 - **Sharing is opt-in, always.** No mark exists unless the owner pressed, sent or tapped.
+- **A position the owner did not press for is never described as shared on purpose.** The automatic share at call start
+  has its own source and note, which say it came from the owner's setting.
 - **Almost nothing is stored.** The only stored thing is a short-lived link record. The mark itself is history text.
 - **The mark text describes, never commands.** It is saved in a user message, and the consolidator reads those as the
   owner's own words, so a rule written there would become a standing directive. Only the note inside a running call, which

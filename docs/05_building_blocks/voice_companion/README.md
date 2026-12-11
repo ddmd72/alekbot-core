@@ -58,7 +58,8 @@ writes no facts.
 - **Drive.** When that feature is switched on, a companion call on the default provider can reach a read-only slice of
   the drive through a per-call token. See
   [remote MCP server](../remote_mcp_server/README.md).
-- **Places.** The owner can share a position during a call. See [geo marks](../geo_marks/README.md).
+- **Places.** The owner can share a position during a call, or automatically at the start of a plain call by the owner's
+  Cabinet switch. See [geo marks](../geo_marks/README.md).
 
 ## How it works
 

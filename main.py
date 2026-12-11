@@ -128,7 +128,7 @@ async def main():
             auth_registry=app.auth_registry,
             auth_config=app.auth_config,
             connect_service=app.connect_service,
-            connectors=app.container.connectors, user_repo=app.user_repo,
+            connectors=app.container.connectors, user_repo=app.user_repo, native_sign_in=app.native_sign_in,
         )
 
         # The remote MCP server's components are built before the Cabinet: the Cabinet lists and revokes the task
@@ -477,7 +477,7 @@ async def main():
                         digest_key=app.digest_key,
                         call_text_files=app.call_text_files,
                         language_service=app.language_service,
-                        passkeys=app.passkeys,
+                        passkeys=app.passkeys, user_repo=app.user_repo,
                     ))
                     logger.info(
                         "✅ Voice web-call blueprint registered at /cabinet/call, /api/voice/web-call"

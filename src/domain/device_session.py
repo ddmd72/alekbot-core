@@ -5,8 +5,8 @@ The record behind a device's refresh cookie: who owns it, how and when it was si
 read these fields are `DeviceSessionPolicy`'s. `label` and `platform_hint` come from the User-Agent: untrusted text,
 shown literally and never obeyed.
 
-This module holds the record and the two enums of its fields (`SessionAuthKind`, `SessionRevokeReason`) on purpose:
-they have no meaning apart from it.
+This module holds the record and the three enums of its fields (`SessionAuthKind`, `SessionClient`,
+`SessionRevokeReason`) on purpose: they have no meaning apart from it.
 """
 from datetime import datetime
 from enum import Enum
@@ -16,9 +16,18 @@ from pydantic import BaseModel, ConfigDict
 
 
 class SessionAuthKind(str, Enum):
-    """How the session was signed in: a Google OAuth login, or a passkey assertion (§7.3)."""
+    """How the session was signed in: a Google OAuth login, a passkey assertion (§7.3), or an app-key assertion of the
+    native call app (NATIVE_CALL_APP_RFC §5.3)."""
     GOOGLE = "google"
     PASSKEY = "passkey"
+    APP_KEY = "app_key"
+
+
+class SessionClient(str, Enum):
+    """Which client holds the session: a browser, or the native call app (NATIVE_CALL_APP_RFC §5.3). Set at start,
+    never changed."""
+    WEB = "web"
+    APP = "app"
 
 
 class SessionRevokeReason(str, Enum):
@@ -40,7 +49,9 @@ class DeviceSession(BaseModel):
     `passkey_at` is when a passkey assertion last proved this session (its passkey sign-in, or the step-up a call start
     asks for, §7.3); None until one did. A call start reads it (`DeviceSessionPolicy.passkey_fresh`).
     `facts_unlocked_until` is when the facts PIN's unlock of this session ends (§7.7); None while it was never unlocked
-    or after a relock."""
+    or after a relock.
+    `client` is set at start: `app` by the native exchange and the app-key sign-in, `web` everywhere else; a stored
+    record without it reads `web`."""
 
     model_config = ConfigDict(frozen=True)
 
@@ -62,3 +73,4 @@ class DeviceSession(BaseModel):
     purge_after: datetime
     passkey_at: Optional[datetime] = None
     facts_unlocked_until: Optional[datetime] = None
+    client: SessionClient = SessionClient.WEB

@@ -16,15 +16,22 @@ A voice call start asks for a passkey assertion not older than `CALL_PASSKEY_GRA
 §7.3, §13 decision 1): about a second of Face ID guards an unlocked phone in another person's hands, and the grace lets
 a redial after a dropped call through without asking again. `passkey_fresh` is that rule on the session's `passkey_at`.
 
+The rule reads the session's client (NATIVE_CALL_APP_RFC §5.3, `call_start_allowed`): a `web` session needs a fresh
+assertion when the user has a live WebAuthn passkey; an `app` session always needs a fresh app-key assertion. So a user
+whose only key is the app key still calls from the web as before, and the app never starts a call without Face ID.
+Each client is proved by its own kind (`proof_kind`): its step-up route accepts only that kind, so `passkey_at` on a
+session is always set by the kind its client uses.
+
 This module holds `RefreshOutcome` and the secret hash next to the policy on purpose: they are the policy's vocabulary.
 """
 import hashlib
 import hmac
 from datetime import datetime, timedelta
 from enum import Enum
-from typing import ClassVar, Optional
+from typing import AbstractSet, ClassVar, Optional
 
-from .device_session import DeviceSession, SessionAuthKind
+from .device_session import DeviceSession, SessionAuthKind, SessionClient
+from .passkey import PasskeyKind
 
 
 class RefreshOutcome(str, Enum):
@@ -79,6 +86,26 @@ class DeviceSessionPolicy:
     def passkey_fresh(cls, session: DeviceSession, now: datetime) -> bool:
         """Whether a passkey assertion proved `session` less than `CALL_PASSKEY_GRACE` before `now`."""
         return session.passkey_at is not None and now < session.passkey_at + cls.CALL_PASSKEY_GRACE
+
+    @classmethod
+    def proof_kind(cls, client: SessionClient) -> PasskeyKind:
+        """The key kind whose assertion proves a session of `client`: WebAuthn for the browser, the app key for the
+        native app."""
+        return PasskeyKind.APP_KEY if client is SessionClient.APP else PasskeyKind.WEBAUTHN
+
+    @classmethod
+    def call_start_allowed(cls, session: Optional[DeviceSession], user_id: str, live_kinds: AbstractSet[PasskeyKind],
+                           now: datetime) -> bool:
+        """Whether `user_id` may start a voice call from `session` at `now`, given the kinds of the user's live keys.
+        An `app` session of the user needs a fresh assertion whatever keys are live; otherwise a fresh assertion is
+        needed only when a WebAuthn passkey is live (today's web rule, unchanged), and then only the user's own session
+        can carry it. An unknown or foreign session counts as no proof."""
+        own = session is not None and session.user_id == user_id
+        if own and session is not None and session.client is SessionClient.APP:
+            return cls.passkey_fresh(session, now)
+        if PasskeyKind.WEBAUTHN not in live_kinds:
+            return True
+        return own and session is not None and cls.passkey_fresh(session, now)
 
     @classmethod
     def change_proof_fresh(cls, session: DeviceSession, now: datetime) -> bool:
