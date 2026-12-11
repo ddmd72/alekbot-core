@@ -1,6 +1,9 @@
 """The call file's name and Markdown layout (pure functions)."""
+import re
 from datetime import datetime
 from zoneinfo import ZoneInfo
+
+import pytest
 
 from src.domain.call_text_file import CallTextEntry
 from src.domain.call_text_markdown import (
@@ -77,9 +80,25 @@ def test_a_note_is_one_labelled_line_in_its_place():
     assert text.endswith("---\n\n> a\n\nb\n\n*Lelik's note:* one note\n\n> c\n\nd\n")
 
 
-def test_a_project_file_is_named_by_the_call_start_as_a_workspace_name():
-    assert call_project_filename(START) == "call-2025-08-10-140500.md"
-    assert call_project_filename(local_moment(UTC_MIDNIGHT.utc, BERLIN)) == "call-2026-10-27-010000.md"
+PROJECT_ENTRIES = [CallTextEntry("a", "b"), CallTextEntry("", "a note", note=True)]
+
+
+def test_a_project_file_is_named_by_the_call_start_minute_and_its_entries_as_a_workspace_name():
+    name = call_project_filename(START, PROJECT_ENTRIES)
+    assert re.fullmatch(r"call-2025-08-10-1405-[0-9a-f]{8}\.md", name)
+    assert call_project_filename(local_moment(UTC_MIDNIGHT.utc, BERLIN), PROJECT_ENTRIES).startswith("call-2026-10-27-0100-")
+    # A second press reads the start again seconds later: the same call keeps its name.
+    assert call_project_filename(START.replace(second=40), PROJECT_ENTRIES) == name
+
+
+@pytest.mark.parametrize("other", [
+    [CallTextEntry("a", "c"), CallTextEntry("", "a note", note=True)],                   # another reply
+    [CallTextEntry("a", "b"), CallTextEntry("", "a note")],                              # a note is not a line
+    [CallTextEntry("a", "b", interrupted=True), CallTextEntry("", "a note", note=True)],  # cut off
+    [CallTextEntry("a", "b", lelik=True), CallTextEntry("", "a note", note=True)],       # an aside to Lelik
+], ids=["text", "note", "interrupted", "lelik"])
+def test_two_calls_started_in_one_minute_keep_two_names(other):
+    assert call_project_filename(START, other) != call_project_filename(START, PROJECT_ENTRIES)
 
 
 def test_a_call_across_midnight_ends_on_the_next_day_clock():

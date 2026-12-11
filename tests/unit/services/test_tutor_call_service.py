@@ -1,7 +1,11 @@
 """`TutorCallService`: a tutor call's block from the bound Learning project, and the call sent to that project (posted in
-its channel, kept in its workspace, the call review run started). Fakes with semantics for the workspace (the real
-`WorkspaceService` over the in-memory store) and the project store; the Slack upload and the run are recorded at the
-notification service's boundary, their answers scripted."""
+its channel, kept in its workspace, its review queued as a `tutor_call_review` worker task). Fakes with semantics for
+the workspace (the real `WorkspaceService` over the in-memory store), the project store and the queue (the real
+`GcpTaskQueue` over the Cloud Tasks fake that refuses a used task name); the Slack upload is recorded at the
+notification service's boundary, its answer scripted, and so is any run (the route starts none). The review run itself:
+`test_tutor_call_review_task.py`."""
+import hashlib
+import json
 from datetime import date, datetime, timezone
 from types import SimpleNamespace
 from typing import Dict, Optional
@@ -12,7 +16,6 @@ from src.adapters.filesystem_project_template_loader import load_project_package
 from src.composition.project_setup import PROJECT_PACKAGES_ROOT
 from src.domain.agent import AgentStatus
 from src.domain.learner_record_write import write_learner_record
-from src.domain.notification_kind import NotificationKind
 from src.domain.notify_result import NotifyResult
 from src.domain.project_template import ProjectType, RegistryRole
 from src.domain.voice_mode import VoiceMode
@@ -156,11 +159,12 @@ class BoundProjects(Projects):
 
 
 class Notifications:
-    """The notification service's two calls the sending makes, recorded: the Slack upload (answers `posted`) and the
-    project's run (answers a delivered or undelivered result, or raises `run_error`)."""
+    """The notification service's two calls, recorded: the Slack upload (answers `posted`) and a project run (answers
+    `result`; the sending starts none, the review task one)."""
 
-    def __init__(self, posted=True, delivered=True, run_error: Optional[Exception] = None):
-        self.posted, self.delivered, self.run_error = posted, delivered, run_error
+    def __init__(self, posted=True, result: Optional[NotifyResult] = None):
+        self.posted = posted
+        self.result = result or NotifyResult(delivered=True, agent_status=AgentStatus.SUCCESS, turn_started=True)
         self.files: list = []
         self.runs: list = []
 
@@ -171,11 +175,8 @@ class Notifications:
         return self.posted
 
     async def notify(self, user_id, account_id, system_alert, *, kind, **kwargs):
-        if self.run_error is not None:
-            raise self.run_error
         self.runs.append(dict(user_id=user_id, account_id=account_id, system_alert=system_alert, kind=kind, **kwargs))
-        return NotifyResult(delivered=self.delivered, agent_status=AgentStatus.SUCCESS,
-                            error=None if self.delivered else "agent_failed", turn_started=True)
+        return self.result
 
 
 class Alerts:
@@ -204,28 +205,6 @@ def sending_world(bound="vokabeln", archived=None, channel: Optional[str] = CHAN
     service = TutorCallService(bound_project, BoundProjects(archived, channel), template_of, store, Users(),
                                delivery=delivery, now=lambda: NOW)
     return SimpleNamespace(service=service, notes=notes, store=store, alerts=alerts, tasks=tasks)
-
-
-async def test_a_sent_call_is_posted_in_the_projects_channel_kept_and_its_review_run_starts_with_the_whole_text():
-    w = sending_world()
-
-    out = await w.service.send_call("u1", "a1", CALL_TEXT, NAME, "Lesson call")
-
-    assert (out.saved, out.reason) == (True, "")
-    (posted,) = w.notes.files
-    assert (posted["channel"], posted["platform"], posted["filename"]) == (CHANNEL, "slack", NAME)
-    assert posted["data"] == CALL_TEXT.encode("utf-8") and posted["title"] == "Lesson call"
-    assert w.store.live_text("u1", KEPT) == CALL_TEXT
-    (run,) = w.notes.runs
-    assert run["project_slug"] == "vokabeln" and run["origin_detail"] == "tutor_call"
-    assert run["agent_id_override"] == "smart_response_agent_u1" and run["account_id"] == "a1"
-    # A reminder may end silent; this run answers the learner who asked for it.
-    assert run["kind"] is NotificationKind.EXTERNAL_TASK
-    event = run["turn_event"]
-    assert event.lines == tuple(CALL_TEXT.splitlines())          # the run needs no read round
-    assert "lang-call-review" in event.header and f"workspace:{KEPT}" in event.header
-    assert f"workspace:{KEPT}" in run["system_alert"]           # the stored frame names the file for later turns
-    assert w.ensured == ["u1"] and w.alerts.posts == []
 
 
 @pytest.mark.parametrize("world", [
@@ -261,20 +240,64 @@ async def test_a_failed_upload_is_failed_and_neither_kept_nor_reviewed():
     assert w.notes.runs == [] and w.store.live_text("u1", KEPT) is None
 
 
-@pytest.mark.parametrize("notifications", [dict(delivered=False), dict(run_error=RuntimeError("model down"))],
-                         ids=["not-delivered", "raised"])
-async def test_a_review_run_that_fails_after_the_post_still_answers_saved_and_alerts(notifications):
-    w = sending_world(**notifications)
+def _review_tasks(w):
+    """(task name's last segment, dispatch deadline in seconds, decoded body) of every queued call review."""
+    return [(r["task"]["name"].rsplit("/", 1)[-1], r["task"]["dispatch_deadline"].seconds,
+             json.loads(r["task"]["http_request"]["body"]))
+            for r in w.tasks.create_task_requests if b'"tutor_call_review"' in r["task"]["http_request"]["body"]]
+
+
+async def test_a_sent_call_is_posted_in_the_projects_channel_kept_and_its_review_queued_not_run():
+    w = sending_world()
 
     out = await w.service.send_call("u1", "a1", CALL_TEXT, NAME, "Lesson call")
 
-    assert out.saved
+    assert (out.saved, out.reason) == (True, "")
+    (posted,) = w.notes.files
+    assert (posted["channel"], posted["platform"], posted["filename"]) == (CHANNEL, "slack", NAME)
+    assert posted["data"] == CALL_TEXT.encode("utf-8") and posted["title"] == "Lesson call"
     assert w.store.live_text("u1", KEPT) == CALL_TEXT
+    (task,) = _review_tasks(w)
+    assert task == (f"tutor_call_review-{hashlib.sha256(f'u1:{KEPT}'.encode()).hexdigest()[:32]}", REVIEW_DEADLINE_S,
+                    {"task_type": "tutor_call_review", "user_id": "u1", "slug": "vokabeln", "path": KEPT})
+    assert w.notes.runs == [] and w.alerts.posts == []           # the run is the worker's, never the route's
+
+
+async def test_a_second_press_of_the_same_call_keeps_one_file_and_queues_one_review():
+    w = sending_world()
+
+    first = await w.service.send_call("u1", "a1", CALL_TEXT, NAME, "Lesson call")
+    second = await w.service.send_call("u1", "a1", CALL_TEXT, NAME, "Lesson call")
+
+    assert first.saved and second.saved
+    assert len(w.store.versions_of("u1", KEPT)) == 1
+    assert len(_review_tasks(w)) == 1 and w.alerts.posts == []
+
+
+@pytest.mark.parametrize("world", [dict(bound=None), dict(posted=False)], ids=["no-project", "upload-failed"])
+async def test_nothing_is_queued_when_nothing_was_posted(world):
+    w = sending_world(**world)
+
+    out = await w.service.send_call("u1", "a1", CALL_TEXT, NAME, "Lesson call")
+
+    assert not out.saved and _review_tasks(w) == []
+
+
+async def test_a_review_not_queued_after_the_post_still_answers_saved_and_alerts():
+    w = sending_world()
+
+    def refuse(request, **kwargs):
+        raise RuntimeError("queue down")
+    w.tasks.create_task = refuse
+
+    out = await w.service.send_call("u1", "a1", CALL_TEXT, NAME, "Lesson call")
+
+    assert out.saved and w.store.live_text("u1", KEPT) == CALL_TEXT
     (alert,) = w.alerts.posts
-    assert "vokabeln" in alert and "review run" in alert
+    assert "vokabeln" in alert and "not queued" in alert
 
 
-async def test_a_file_not_kept_after_the_post_alerts_and_the_run_still_starts_with_the_text():
+async def test_a_file_not_kept_after_the_post_alerts_and_queues_no_review():
     w = sending_world()
     w.store.fail_next["put"] = [RuntimeError("bucket down")]
 
@@ -282,7 +305,17 @@ async def test_a_file_not_kept_after_the_post_alerts_and_the_run_still_starts_wi
 
     assert out.saved
     (alert,) = w.alerts.posts
-    assert "not kept" in alert
-    (run,) = w.notes.runs
-    assert run["turn_event"].lines == tuple(CALL_TEXT.splitlines()) and "workspace:" not in run["turn_event"].header
-    assert "workspace:" not in run["system_alert"]
+    assert "not kept" in alert and "no review" in alert
+    assert _review_tasks(w) == []
+
+
+async def test_a_name_another_writer_holds_alerts_and_queues_no_review():
+    w = sending_world()
+    w.store.seed("u1", KEPT, "another file", origin="chat")
+
+    out = await w.service.send_call("u1", "a1", CALL_TEXT, NAME, "Lesson call")
+
+    assert out.saved and w.store.live_text("u1", KEPT) == "another file"
+    (alert,) = w.alerts.posts
+    assert "holds another file" in alert
+    assert _review_tasks(w) == []
