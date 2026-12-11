@@ -43,7 +43,7 @@ import secrets
 from datetime import datetime, timezone
 from typing import TYPE_CHECKING, Any, Callable, ClassVar, Dict, List, NoReturn, Optional, Tuple
 
-from ..domain.device_session import DeviceSession
+from ..domain.device_session import DeviceSession, SessionClient
 from ..domain.device_session_policy import DeviceSessionPolicy
 from ..domain.passkey import Passkey, PasskeyKind, credential_hash
 from ..domain.passkey_app_key import AppKeyPurpose, app_key_message, valid_install_id
@@ -195,6 +195,12 @@ class PasskeyService:
         live_kinds = {p.kind for p in await self.live_passkeys(user_id)}
         session = await self._repo.get(sid)
         return DeviceSessionPolicy.call_start_allowed(session, user_id, live_kinds, self._clock())
+
+    async def session_client(self, sid: str) -> Optional[SessionClient]:
+        """Which client holds session `sid` (`DeviceSession.client`), or None when no record is stored. Read from the
+        store like `call_start_allowed`; a store error propagates."""
+        session = await self._repo.get(sid)
+        return session.client if session is not None else None
 
     async def begin_step_up(self, user_id: str, sid: str, *, kind: PasskeyKind = PasskeyKind.WEBAUTHN) -> CeremonyStart:
         """Start the step-up of session `sid` (live, the caller's gate checked it) of `user_id` with a key of `kind`.

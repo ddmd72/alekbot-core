@@ -31,6 +31,7 @@ from src.domain.call_text_file import (
     CallTextTooLarge,
     parse_call_text_request,
 )
+from src.domain.device_session import SessionClient
 from src.domain.voice_control_protocol import control_token_digest
 from src.domain.voice_mode import (
     VOICE_MODES_WITH_CALL_FILE, VOICE_MODES_WITH_LOCATION_AT_START, UnsupportedVoiceMode, VoiceMode)
@@ -145,18 +146,22 @@ def create_voice_web_call_blueprint(cabinet_sessions, call_setup, media_room, ep
             logger.warning("web call: drive flag unreadable", exc_info=True)
             return False
 
-    async def _location_at_start(mode: VoiceMode, user_id: str) -> bool:
+    async def _location_at_start(mode: VoiceMode, user_id: str, sid: str) -> bool:
         """Whether this call starts with the caller's position (NATIVE_CALL_APP_RFC §5.6): a plain Lelik call of a
-        caller whose Cabinet switch is on. False without a user repository, outside the mode set, for a missing user,
-        or when the read fails: the switch only adds a note, it never fails the start."""
+        caller whose Cabinet switch is on, started from an app session (a web page never sends it: it would add a
+        permission prompt at every call, and the page has its geo button). False without a user repository or the
+        passkey service, outside the mode set, for a web or missing session, a missing user, or when a read fails:
+        the switch only adds a note, it never fails the start."""
         if user_repo is None or mode not in VOICE_MODES_WITH_LOCATION_AT_START:
             return False
         try:
             user = await user_repo.get_user(user_id)
+            if user is None or user.config.send_location_at_call_start is not True:
+                return False
+            return passkeys is not None and await passkeys.session_client(sid) is SessionClient.APP
         except Exception:
             logger.warning("web call: location switch unreadable", exc_info=True)
             return False
-        return user is not None and user.config.send_location_at_call_start is True
 
     static_dir = os.path.join(os.path.dirname(os.path.abspath(__file__)), "static")
 
@@ -267,7 +272,7 @@ def create_voice_web_call_blueprint(cabinet_sessions, call_setup, media_room, ep
         if (not await call_setup.claim(g.user_id, holder_fields, ttl_s=_TICKET_TTL_S)
                 and not await _replace_running_call(call_id, holder_fields)):
             return jsonify({"error": "a call is already in progress"}), 409
-        at_start = await _location_at_start(mode, g.user_id)
+        at_start = await _location_at_start(mode, g.user_id, g.session_id)
         try:
             await call_setup.prepare(ticket, g.user_id, g.account_id, "web", mode,
                                      control_token_sha256=control_token_digest(control_token),

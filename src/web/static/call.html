@@ -1851,12 +1851,8 @@
       // It exists only while the call's `welcome.features` lists `geo`. A tap takes one fix with getCurrentPosition
       // (high accuracy, fresh, 15 s) and sends it as `geo {seq, latitude, longitude, accuracy}`; the relay answers
       // `geo_state`. The Permissions API is never used: the browser's own prompt is the only permission step.
-      // The caller's Cabinet switch (NATIVE_CALL_APP_RFC §5.6): when the start answer said `send_location_at_start`
-      // (`armGeoAtStart`), the first `welcome` that lists `geo_start` makes the page send one `geo_start` frame, the
-      // same fields as `geo`; never again for this call (a reconnect's `welcome` finds it spent).
       const GEO_TIMEOUT_MS = 15000;
       const geo = { offered: false, seq: 0, busy: false, btn: null, status: null, visible: false,
-                    atStart: false /* an automatic fix is still owed to this call */,
                     result: null /* { key | text } of the status line */ };
 
       function geoSetResult(result) {
@@ -1902,10 +1898,6 @@
         } else if (msg.type === "welcome") {
           geo.offered = Array.isArray(msg.features) && msg.features.includes("geo");
           renderGeo();
-          if (geo.atStart && geo.offered && msg.features.includes("geo_start") && !geo.busy) {
-            geo.atStart = false;
-            sendFix("geo_start");
-          }
         } else if (msg.type === "geo_state" && geo.offered && msg.seq === geo.seq) {
           geo.busy = false;
           if (msg.ok === true) {
@@ -1918,12 +1910,6 @@
 
       function pressGeo() {
         if (!geo.visible || !geo.offered || geo.busy) return;
-        sendFix("geo");
-      }
-
-      // One fix as a `type` frame (`geo` on a tap, `geo_start` for the automatic share); a refused or failed position
-      // sends nothing and shows the usual state.
-      function sendFix(type) {
         if (!navigator.geolocation || typeof navigator.geolocation.getCurrentPosition !== "function") {
           geoSetResult({ ok: false, key: "geo.insecure" });
           return;
@@ -1937,7 +1923,7 @@
           (pos) => {
             if (!geo.busy || geo.seq !== seq) return;
             const c = pos.coords;
-            const frame = { type, seq, latitude: c.latitude, longitude: c.longitude, accuracy: c.accuracy };
+            const frame = { type: "geo", seq, latitude: c.latitude, longitude: c.longitude, accuracy: c.accuracy };
             if (!sendControl(frame)) {
               geo.busy = false;
               geoSetResult({ ok: false, key: "geo.failed" });
@@ -1952,13 +1938,8 @@
         );
       }
 
-      function armGeoAtStart(on) {
-        geo.atStart = on === true;
-      }
-
       function showGeo() {
         geo.visible = true;
-        geo.atStart = false;
         geo.offered = false;
         geo.busy = false;
         geo.result = null;
@@ -1967,7 +1948,6 @@
 
       function hideGeo() {
         geo.visible = false;
-        geo.atStart = false;
         geo.offered = false;
         geo.busy = false;
         geo.result = null;
@@ -3141,7 +3121,6 @@
           }
           callId = startedCallId;
           callFileToDrive = startBody.file_to_drive === true;
-          const sendsLocationAtStart = startBody.send_location_at_start === true;
           await pc.setRemoteDescription({ type: "answer", sdp: startBody.sdp });
           await waitForConnected(pc);
 
@@ -3184,8 +3163,6 @@
           if (connectBody.control) showLiveText();
           // Hidden until the channel's `welcome` lists `geo`.
           if (connectBody.control) showGeo();
-          // The caller's switch asks for one position at the start: sent on the first `welcome` that offers it.
-          if (connectBody.control) armGeoAtStart(sendsLocationAtStart);
           // /renegotiate is done: the page hears Lelik's track, so the relay may greet now (the frame
           // goes out once the channel is welcomed). Never awaited; the call does not wait on it.
           controlListening(myToken);
