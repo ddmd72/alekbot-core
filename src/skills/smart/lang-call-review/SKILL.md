@@ -32,8 +32,9 @@ Record, in one `learner_record` call with `records`:
 - one journal entry for the call: what was practised, each error with its right form, what Lelik did that helped or
   hurt the learner.
 
-Words and phrases that came up in the call and are not in words.md are candidates (in a call with no list they are
-the phrases the lesson taught): name them in your answer and add them only if the learner says so.
+Words and phrases that came up in the call and are not in words.md are candidates (in a call where nothing was due they
+are the phrases the lesson taught): name them in your answer and add them only if the learner says so.
 
 Then answer the learner in the project, briefly: what counted as said, what comes back, one thing to do next time.
-When a word comes back is code's schedule, computed from the results you record, so name no dates.
+When a word comes back is code's schedule, computed from the results you record, so name no dates. When the file has no
+list, tell the learner the call's words were not recorded and stay due.
