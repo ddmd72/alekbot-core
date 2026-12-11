@@ -839,7 +839,7 @@ deploy key unless stated; set one by hand only for a test, a lasting value goes 
   when the graph is built (a change needs a new revision; no deploy key). Decision record:
   `decisions/project_binding_safety.md`.
 - **Native call app's Associated Domains.** `NATIVE_APP_APPLE_ID` (main service; unset by default; read with `os.getenv`
-  on every request by `src/web/oauth_app.py::apple_app_site_association`): the app's `<TEAMID>.<bundle id>`. Set, the
+  on every request by the association route of `src/web/oauth_app.py::create_oauth_blueprint`): the app's `<TEAMID>.<bundle id>`. Set, the
   main service serves `GET /.well-known/apple-app-site-association` as `{"webcredentials": {"apps": [<value>]}}`, which
   lets the app's sign-in sheet take its https callback `/auth/native/done` (NATIVE_CALL_APP_RFC §5.2); unset or
   malformed, the file answers 404 and the app's Google sign-in cannot finish. The value identifies the developer
