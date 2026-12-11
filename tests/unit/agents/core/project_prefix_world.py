@@ -46,6 +46,7 @@ from src.domain.project_turn_keys import (
 )
 from src.domain.system_fingerprint import render_session_key
 from src.domain.turn_event import TurnEvent
+from src.domain.tutor_call_review_texts import TUTOR_CALL_ORIGIN, alert_frame, event_header
 from src.domain.turn_identity import TURN_ID_CONTEXT_KEY
 from src.domain.user import PerformanceTier, UserBotConfig
 from src.infrastructure.notification_sla import NOTIFICATION_SLA
@@ -55,6 +56,7 @@ from src.services.project_prefix_service import ProjectPrefixService
 from src.services.project_prompt_service import ProjectPromptService
 from src.services.project_session_service import ProjectSessionService
 from src.services.project_session_target import ProjectSessionTarget
+from src.services.tutor_call_service import CALL_REVIEW_KIND as TUTOR_CALL_KIND
 from src.services.user_notification_service import UserNotificationService
 from tests.support.denied_profile import coordinator_denying
 from tests.support.fact_review_world import FakeChannelBindings, FakeNotificationState
@@ -308,7 +310,8 @@ class _Bound:
 
 _ROOM = {"channel_id_override": ROOM, "platform_override": "slack"}
 # Each background run kind as its producer calls notify (execute_reminder_task, external_task_delivery_task,
-# project_draft_event_task, daily_email_review_task, learning_clock_service): the same keywords, invented values.
+# project_draft_event_task, daily_email_review_task, learning_clock_service, tutor_call_service): the same keywords,
+# invented values.
 _NOTIFY: Dict[str, Dict[str, Any]] = {
     "project_reminder": dict(
         system_alert="The reminder «check the shed roof» is due now.", kind=NotificationKind.REMINDER,
@@ -331,4 +334,9 @@ _NOTIFY: Dict[str, Dict[str, Any]] = {
     "learning_clock": dict(
         system_alert=ALERT_FRAME, kind=NotificationKind.REMINDER, suppress_transient_retry=True,
         origin_detail=LEARNING_CLOCK_ORIGIN, project_slug=SLUG, turn_event=TurnEvent(EVENT_HEADER, (round_line(3),))),
+    "tutor_call": dict(
+        system_alert=alert_frame(f"projects/{SLUG}/calls/call-2026-11-02-090000.md"), kind=TUTOR_CALL_KIND,
+        suppress_transient_retry=True, origin_detail=TUTOR_CALL_ORIGIN, project_slug=SLUG,
+        turn_event=TurnEvent(event_header(f"projects/{SLUG}/calls/call-2026-11-02-090000.md"),
+                             ("# Lesson call", "", "> Hola", "", "¡Hola!"))),
 }
