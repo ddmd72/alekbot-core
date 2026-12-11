@@ -150,7 +150,7 @@ the gate):
 - **Register**, right after the Google sign-in of §5.2: the session's Google proof is under 5 minutes old, which
   `change_proof_fresh` already accepts. The app posts the public key and a `register` signature over the challenge
   (proof of possession). A new key from the same app install revokes that install's older app keys (the install id is a
-  random value the app keeps in the Keychain).
+  random value the app keeps in the Keychain, stored on the key record).
 - **Step-up** before a call: the app signs `step_up` over the challenge and its session id; the server records the
   assertion on the session (`record_passkey_assertion`), and the unchanged call-start check passes.
 - **Sign-in** when the app's session has ended (idle 14 days, absolute 30 days, revoked): the app signs `sign_in`
@@ -207,21 +207,23 @@ on every call adds nothing to the owner's memory.
   ruling, 2026-11-11): a position is noise there. The tutor's call is the frozen Learning baseline (no note may be
   added around its instructions during the PoC); extending the setting to the tutor is the owner's decision after the
   PoC.
-- **How the client learns it.** The call start answer (`POST /api/voice/web-call`) carries `send_location_at_start`
-  when the setting is on and the mode is plain Lelik; the server decides, the clients only obey. Both clients obey it:
-  the app (§5.5) and the web call page (a Cabinet setting that worked on one client only would surprise), each sending
-  one `geo` frame as soon as the control socket says `welcome`. A refused or failed position sends nothing and shows
-  the usual geo state; the call goes on.
+- **How the client learns it.** The server decides, the clients only obey: when the setting is on and the mode is
+  plain Lelik, the main service marks the call's ticket, and the relay then offers a new control feature `geo_start`
+  in `welcome` (VOICE_CALL_CONTROL_CHANNEL_RFC §4.2: a new capability is a new feature, never a changed meaning of
+  `geo`). Both clients obey it — the app (§5.5) and the web call page (a Cabinet setting that worked on one client only
+  would surprise) — by sending one `geo_start` frame (the fields of `geo`) on the first `welcome` that offers it. A
+  client cannot make Lelik believe in a setting that is off, and an older relay never offers the feature. A refused or
+  failed position sends nothing and shows the usual geo state; the call goes on.
 - **The note.** A new `GeoSource` value for the automatic share, with its own `source_phrase`, so Lelik reads it
   truthfully: the position was sent automatically at the start of the call by the caller's own setting; it is
-  background for the conversation, to use when what the caller says makes it relevant, not a topic they raised. The
-  wording follows the repository's prompt rule (explain what it is for, then the rule) and ships by deploy
+  background for the conversation, to use when what the caller says makes it relevant, not a topic they raised. It is
+  a call note only, never stored as a mark. The wording follows the repository's prompt rule (explain what it is for, then the rule) and ships by deploy
   (`domain/geo_mark.py`).
 
 ### 5.7 Repository, configuration, distribution
 
 The app lives in its own private repository: the bundle id, team id and service URL identify infrastructure. The
-service URL and the callback scheme come from a git-ignored configuration file. The server side of §5.2–§5.3 is built
+service URL comes from a git-ignored configuration file; the callback URL is a constant in both code bases (it is visible in every redirect and identifies nothing). The server side of §5.2–§5.3 is built
 in this repository with its usual rules (hexagonal placement, tests, the living-docs contract). The app is distributed
 by TestFlight to its testers; any whitelisted user could sign in, nothing in the server is owner-specific.
 
@@ -231,7 +233,8 @@ by TestFlight to its testers; any whitelisted user could sign in, nothing in the
 |---|---|---|
 | An unlocked phone in another person's hands | Passkey sheet: Face ID or the passcode | App key: Face ID only (passcode refused) |
 | A stolen refresh secret | Cookie in the Home Screen app's jar | Keychain, this device only; rotation detects reuse (§7.1) |
-| A hijacked callback URL (another app claims the scheme) | n/a | The code is useless without the PKCE verifier, which never left the app |
+| A hijacked callback URL (another app claims the scheme) | n/a | For a sign-in the app started, the code is useless without the PKCE verifier, which never left the app |
+| A sign-in an attacker started (their own challenge in a link the victim opens, a malicious app on the victim's phone claiming the scheme) | n/a | Not prevented: PKCE protects only the starter's flow. Accepted for v1 (whitelisted users, TestFlight): the new-sign-in chat notice fires at the exchange. Closing it would take an https universal-link callback |
 | `$devices off` / account lock | Revokes every session and every passkey (`revoke_all`, one transaction) | The same: the app key is a record of the passkey collection, so the kill switch revokes it too; the app then needs Google again |
 
 ## 7. Failure modes
@@ -251,7 +254,7 @@ verifier (valid signature, wrong purpose, wrong session, other key, malformed in
 and key kind (a web-only user unchanged); the handoff (start cookie, callback branch sets no cookies, single use,
 wrong verifier, expired code, locked and de-listed users); app-key register / step-up / sign-in routes; the entry
 point in the locked-user test; URL map pins; the location setting (start answer carries the flag only for plain Lelik
-with the setting on; the new source's note wording) and the web page sending one `geo` on `welcome`. App (its repository): unit tests for the call state machine, the `/ctl`
+with the setting on; the new source's note wording) and the web page sending one `geo_start` on the first `welcome` that offers it. App (its repository): unit tests for the call state machine, the `/ctl`
 frame handling and the session store; the live checklist below.
 
 ## 9. Rollout
@@ -270,7 +273,7 @@ default.
 
 ## 10. Left to the builder
 
-The SwiftUI structure, the libwebrtc package source, the callback scheme name, the app's label text, and the exact
+The SwiftUI structure, the libwebrtc package source, the app's label text, and the exact
 route names of §5.2–§5.3 (beside the existing ones, following their patterns).
 
 ## 11. Later
