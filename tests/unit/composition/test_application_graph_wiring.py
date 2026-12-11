@@ -496,3 +496,9 @@ def test_the_committed_ledgers_parse_and_use_the_vocabulary():
     assert nones and counts
     assert not [e for e in nones if "doc_delivery_service" in e.key], "D1 is fixed: no doc_delivery_service line"
     wiring_ledger.parse_counts(counts)
+
+
+@pytest.mark.slow
+async def test_the_native_handoff_shares_the_passkey_challenge_store(prod_graph):
+    """NATIVE_CALL_APP_RFC 5.2: the handoff code lives in the passkey challenge collection, so no new collection."""
+    assert prod_graph.app.native_sign_in._store is prod_graph.app.passkeys._challenges
