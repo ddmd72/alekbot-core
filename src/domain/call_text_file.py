@@ -5,14 +5,16 @@ The page sends the call's lines it holds in memory: a translation pair `{source,
 Lelik block `{question, answer}`, and for the `project` target (a tutor call's "to the project" button, alek-ops
 `designs/learning_type_build_plan.md` §2.7, a tutor call's only) also Lelik's private notes `{note}`, in conversation
 order. Parsing is strict: a body of any other shape (a note for the chat or the drive included) is refused whole,
-never repaired.
+never repaired. The request's `opening` is never the page's: the route fills it for the `project` target from what the
+call opened with (`domain.tutor_lesson_opening`), so the call review scores the list the call was given.
 
 This module holds the request's small value objects together (the one-public-class rule is waived on purpose:
 the entry, the request, the outcome and the two errors are one concept).
 """
 from dataclasses import dataclass
-from typing import Any, Dict, List, Tuple, Union
+from typing import Any, Dict, List, Optional, Tuple, Union
 
+from .tutor_lesson_opening import LessonOpening
 from .voice_mode import VOICE_MODES_WITH_CALL_FILE, VoiceMode
 
 MAX_CALL_TEXT_BODY_BYTES = 512 * 1024
@@ -51,6 +53,8 @@ class CallTextRequest:
     mode: VoiceMode
     duration_s: float
     entries: Tuple[CallTextEntry, ...]
+    # Set by the route, never parsed from the body: the tutor call's opening must_say_today (None: not known).
+    opening: Optional[LessonOpening] = None
 
 
 class CallTextTooLarge(ValueError):

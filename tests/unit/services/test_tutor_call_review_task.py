@@ -9,6 +9,8 @@ import pytest
 from src.domain.agent import AgentStatus
 from src.domain.notification_kind import NotificationKind
 from src.domain.notify_result import NotifyResult
+from src.domain.tutor_call_block import MustSayWord
+from src.domain.tutor_call_review_texts import MUST_SAY_HEADING, with_must_say
 from src.services.tutor_call_review_task import TutorCallReviewTask
 from tests.unit.services.test_tutor_call_service import CALL_TEXT, KEPT, Notifications
 from tests.unit.services.workspace_fakes import InMemoryWorkspaceStore
@@ -108,6 +110,20 @@ async def test_a_turn_that_never_started_is_503_so_cloud_tasks_retries():
     _, status = await w.task(dict(PAYLOAD), {})
 
     assert status == 503
+
+
+async def test_the_review_reads_the_list_the_kept_file_ends_with_and_the_header_says_how_to_read_it():
+    listed = with_must_say(CALL_TEXT, (MustSayWord("W1", "das Haus"),))
+    w = _world(kept=False)
+    w.task._workspace.seed("u1", KEPT, listed, origin="tutor_call")
+
+    await w.task(dict(PAYLOAD), {})
+
+    event = w.notes.runs[0]["turn_event"]
+    assert event.lines == tuple(listed.splitlines()) and event.lines[-1] == '- W1: "das Haus"'
+    # The header names the part and its two other states: nothing due, and no list at all.
+    assert MUST_SAY_HEADING in event.header and "(none)" in event.header
+    assert "A file without that part" in event.header
 
 
 async def test_a_started_turn_that_failed_is_final():

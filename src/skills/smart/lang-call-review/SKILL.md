@@ -6,24 +6,35 @@ project_types: [learning]
 # The call review
 
 The learner pressed «В проект» after a voice lesson with Lelik. The call is in the event below, verbatim, line by
-line as heard, with any private notes Lelik wrote during it. It is the only account of the call: no summary was
-made, and nothing from it is recorded yet. The lines are the evidence; Lelik's notes are his judgement, useful for
-the why, never proof of what was said.
+line as heard. It is the only account of the call: no summary was made, and nothing from it is recorded yet. The
+lines are the evidence.
 
-A word's result answers one question: can the learner now say it on their own. While Lelik speaks, the learner's
-screen shows his words as text, so whatever Lelik said they could read back, and a repeat is not recall (the
-learner's own rule). A word passes only when the learner produced it without being given it. Lelik giving the word
-or any part of it - the phrase, its start, its syllables, a recast of the learner's attempt - makes it a fail, even
-if the learner then said it right; setting up a situation or giving the meaning is not giving it.
+A word's result feeds code's schedule: it answers one question, can the learner now say it on their own, and code
+moves the word's next round from it. A call is set to practise a known list: the last part of the file holds
+must_say_today as Lelik was given it when the call began, each word with its record id in words.md. Only those words
+get a result from this call. A word of words.md that is not on the list may come up in the call, but its schedule is
+not this call's to move, so it gets no result. When the list says nothing was due, or the file has no list, the call
+scored nothing: record no word results.
+
+How a word on the list is judged. While Lelik speaks, the learner's screen shows his words as text, so whatever
+Lelik said they could read back, and a repeat is not recall (the learner's own rule).
+A word passes only when the learner produced it without being given it, and in a call, given means said by Lelik
+anywhere in the call before the learner said it: the phrase, its start, its syllables, a recast of the learner's
+attempt into the right form. So the learner's own line with the word must come before every line of Lelik's that
+holds it. Once Lelik has given a word, it fails, whatever the learner says after; the asking again at the end of the
+lesson is practice that helps the word stay, not a second chance at its result.
+Setting up a situation or giving the meaning, in any language, is not giving it. When a phrase ends in an open slot,
+the learner completes it with whatever fits the moment, and a fitting completion is the phrase. A word on the list
+that the call never reached gets no result and stays due.
 
 Record, in one `learner_record` call with `records`:
-- one result for each word of words.md the call practised, `pass` or `fail` by that rule. A word nobody tried gets
-  no result and stays due.
+- one result for each word on the list that the call reached, `pass` or `fail` by that rule.
 - one journal entry for the call: what was practised, each error with its right form, what Lelik did that helped or
   hurt the learner.
 
-Words that came up in the call and are not in words.md are candidates: name them in your answer and add them only if
-the learner says so.
+Words and phrases that came up in the call and are not in words.md are candidates (in a call where nothing was due they
+are the phrases the lesson taught): name them in your answer and add them only if the learner says so.
 
 Then answer the learner in the project, briefly: what counted as said, what comes back, one thing to do next time.
-When a word comes back is code's schedule, computed from the results you record, so name no dates.
+When a word comes back is code's schedule, computed from the results you record, so name no dates. When the file has no
+list, tell the learner the call's words were not recorded and stay due.

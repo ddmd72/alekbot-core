@@ -78,7 +78,7 @@ FIELD_MEANINGS: Final[Dict[str, str]] = {
     "measure": ("what you did about the word and the signal that called for it, in one line; code dates the entry "
                 "and keeps it after the earlier ones, so the next signal shows what was tried."),
     "use": ("say when the learner needs to produce the word themselves, recognise when they only need to understand "
-            "it; code asks a word to say both ways once it is known."),
+            "it; code always asks a word to say from its meaning to the word."),
     "about": "what the row records: a round, a call, a live contact, a measure taken, or a note.",
     "entry": ("what happened, in a line or two that a session weeks later can read without this conversation. "
               "Required by add."),

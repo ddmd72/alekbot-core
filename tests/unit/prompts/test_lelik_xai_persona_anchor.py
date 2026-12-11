@@ -20,6 +20,10 @@ def test_the_other_voice_prompts_build_no_anchor(profile):
     assert build_persona_anchor(render_static(profile)) is None
 
 
+def test_the_lesson_prompt_builds_no_anchor_like_the_tutor_prompt_it_replaces():
+    assert build_persona_anchor(render_static("lelik_xai_lesson")) is None
+
+
 def test_the_openai_lelik_prompt_still_builds_an_anchor():
     assert build_persona_anchor(render_static("lelik")) is not None
 

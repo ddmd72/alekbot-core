@@ -133,14 +133,16 @@ class LelikAgent(BaseAgent):
             task_id=str(uuid4()), agent_id=self.agent_id, result={"call_sid": call_sid, "purpose": purpose},
         )
 
-    async def session_config(self, user_id: str, account_id: str, mode: VoiceMode = VoiceMode.LELIK) -> Dict[str, Any]:
+    async def session_config(self, user_id: str, account_id: str, mode: VoiceMode = VoiceMode.LELIK, *,
+                             lesson: bool = False) -> Dict[str, Any]:
         """Instructions + tools for the realtime session. Raises on failure: no call
-        opens on an empty context."""
+        opens on an empty context. `lesson`: a tutor call bound to an open Learning project, built from the provider's
+        lesson profile (`VoiceProviderProfile.prompt_profile_for`)."""
         context = await self._persona.assemble(user_id, account_id)
         # Only a LELIK-mode call has the opening note, and so the key that marks it (local: never self.*).
         key = self._turn_key_source() if mode is VoiceMode.LELIK else None
         instructions = await self._prompt_builder.build_for_agent(
-            agent_type=self._voice_profile.prompt_profile_for(mode),
+            agent_type=self._voice_profile.prompt_profile_for(mode, lesson=lesson),
             user_id=user_id,
             account_id=account_id,
             biographical_facts=context.biographical_facts,

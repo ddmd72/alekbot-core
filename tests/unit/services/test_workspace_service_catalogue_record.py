@@ -239,10 +239,10 @@ class TestTheLearnerRecord:
 
 
 class TestTheRoundsDirectionFollowsTheProjectsMode:
-    """`due_today` reads the project's current mode: only the independent stage asks a word to say both ways from its
-    first recall."""
+    """`due_today` lists each word with the way it is asked: a word to say is asked from its meaning to the word in
+    every stage, the independent one included, and any other word from the word to its meaning in every stage."""
 
-    async def _round(self, mode):
+    async def _round(self, mode, use):
         from datetime import datetime, timezone
 
         from src.domain.learner_record_texts import LEARNER_RECORD_TOOL
@@ -255,15 +255,11 @@ class TestTheRoundsDirectionFollowsTheProjectsMode:
         await world.sessions.create_project(USER, "vokabeln", "learning", SETTING, modes=modes)
         call = world.call(tools={LEARNER_RECORD_TOOL})
         await world.service.catalogue_record(call, "vokabeln", LEARNER_RECORD_TOOL,
-                                             {"kind": "word", "op": "add", "word": "das Haus", "use": "say"}, TODAY)
+                                             {"kind": "word", "op": "add", "word": "das Haus", "use": use}, TODAY)
         return await world.service.catalogue_record(call, "vokabeln", LEARNER_RECORD_TOOL, {"op": "due_today"}, TODAY)
 
-    @pytest.mark.parametrize("mode, direction", [
-        ("learning-independent", "both ways"),
-        ("learning-words", "word to meaning"),
-        ("learning-grammar", "word to meaning"),
-        (None, "word to meaning"),
-    ])
-    async def test_a_word_to_say_is_asked_both_ways_only_in_the_independent_stage(self, mode, direction):
-        answer = await self._round(mode)
+    @pytest.mark.parametrize("mode", ["learning-independent", "learning-words", "learning-grammar", None])
+    @pytest.mark.parametrize("use, direction", [("say", "meaning to word"), ("recognise", "word to meaning")])
+    async def test_a_word_to_say_is_asked_meaning_to_word_in_every_stage(self, mode, use, direction):
+        answer = await self._round(mode, use)
         assert not answer.failed and f"W1 · das Haus · {direction}" in answer.text

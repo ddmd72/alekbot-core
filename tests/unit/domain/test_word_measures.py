@@ -11,11 +11,9 @@ from src.domain.learner_record_write import due_today_result, write_learner_reco
 from src.domain.project_registry import read_registry
 from src.domain.project_template import ProjectType, RegistryRole
 from src.domain.word_schedule import (
-    Direction,
     HistoryEntry,
     WordClock,
     WordResult,
-    direction_for,
     due_today,
     DueWord,
     out_of_rounds,
@@ -172,33 +170,20 @@ def _clock(*results: str) -> WordClock:
     return WordClock(added=DAY - timedelta(days=30), step=1, due=DAY, recheck=None, lapses=0, history=history)
 
 
-@pytest.mark.parametrize("results, use, independent, expected", [
-    ((), "say", False, Direction.WORD_TO_MEANING),
-    (("pass",), "say", False, Direction.WORD_TO_MEANING),
-    (("pass", "pass"), "say", False, Direction.BOTH_WAYS),
-    (("pass", "fail", "pass"), "say", False, Direction.BOTH_WAYS),
-    (("fail", "fail", "pass"), "say", False, Direction.WORD_TO_MEANING),
-    (("pass", "pass", "pass", "pass"), "recognise", False, Direction.WORD_TO_MEANING),
-    (("pass", "pass"), "", False, Direction.WORD_TO_MEANING),
-    ((), "say", True, Direction.BOTH_WAYS),
-    ((), "recognise", True, Direction.WORD_TO_MEANING),
-])
-def test_the_direction_follows_the_use_the_right_answers_and_the_stage(results, use, independent, expected):
-    assert direction_for(_clock(*results), use, independent) is expected
-
-
 def test_due_today_returns_each_word_with_its_direction():
+    # A word to say is asked from its meaning whatever its passes and the stage; any other word from the word.
     text = _write("", op="add", word="das Haus", use="say").text
     text = _write(text, op="add", word="die Tür", use="recognise").text
     for n in range(2):
         for wid in ("W1", "W2"):
             text = _write(text, today=DAY + timedelta(days=n), op="update", id=wid, result="pass").text
     answer = due_today_result(WORDS, text, DAY + timedelta(days=60))
-    assert "W1 · das Haus · both ways" in answer and "W2 · die Tür · word to meaning" in answer
-    assert "W1 · das Haus · both ways" in due_today_result(WORDS, text, DAY + timedelta(days=60), independent=True)
+    assert "W1 · das Haus · meaning to word" in answer and "W2 · die Tür · word to meaning" in answer
+    later = due_today_result(WORDS, text, DAY + timedelta(days=60), independent=True)
+    assert "W1 · das Haus · meaning to word" in later and "W2 · die Tür · word to meaning" in later
     fresh = _write("", op="add", word="der Tisch", use="say").text
-    assert "W1 · der Tisch · word to meaning" in due_today_result(WORDS, fresh, DAY)
-    assert "W1 · der Tisch · both ways" in due_today_result(WORDS, fresh, DAY, independent=True)
+    assert "W1 · der Tisch · meaning to word" in due_today_result(WORDS, fresh, DAY)
+    assert "W1 · der Tisch · meaning to word" in due_today_result(WORDS, fresh, DAY, independent=True)
 
 
 def test_a_word_is_out_of_rounds_while_parked_until_a_later_day_or_once_dropped():

@@ -126,7 +126,7 @@ RegistryLedger = Callable[[str, str], Awaitable[Optional[LedgerFile]]]
 RegistryTemplate = Callable[[str, str], Awaitable[Optional[ProjectTemplate]]]
 # A project's current mode, for the user (user_id, slug); None when it has none or there is no such project.
 ProjectMode = Callable[[str, str], Awaitable[Optional[str]]]
-_INDEPENDENT_MODE = "learning-independent"   # the stage where a word to say is asked both ways from its first recall
+_INDEPENDENT_MODE = "learning-independent"   # the last stage of a Learning project; due_today is told whether the project is in it
 _PROJECTS = "projects"
 
 
