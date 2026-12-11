@@ -250,7 +250,8 @@ by construction: nothing new is persisted server-side, and what barge-in cut (§
   and bytes only, §4.10). Pinned in the offline URL map like every route (`src/web/CLAUDE.md`).
   *Built later (2026-12-11):* a third target, `project`, for a tutor call bound to a Learning project: its entries may
   also hold Lelik's private notes `{note}`, no summarizer runs, and the file goes to the project's channel and
-  workspace and starts the project's call review (409 `no_project` without an open bound project). Its design and
+  workspace and queues the project's call review as a worker task, so the page gets its answer in seconds (409
+  `no_project` without an open bound project). Its design and
   wiring are in `docs/05_building_blocks/project_channels/ENGINEERING.md` § 16.
 - **One service** (`services/`) orchestrates through what exists, by constructor injection:
   - **Title and summary:** the existing `LelikSummarizerAgent` through `CompanionExtractorPort`

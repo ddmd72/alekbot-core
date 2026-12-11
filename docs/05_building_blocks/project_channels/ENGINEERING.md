@@ -104,6 +104,7 @@ covers:
   src/services/learning_clock_service.py
   src/services/tutor_binding_service.py
   src/services/tutor_call_service.py
+  src/services/tutor_call_review_task.py
   src/composition/tutor_call_setup.py
 -->
 # Project channels: engineering map
@@ -1395,16 +1396,21 @@ duplicate the word clock. Everything else in this document applies to it unchang
   with `target: project` (a tutor call only; `{note}` entries, Lelik's private notes, are accepted on this target
   alone, `call_text_file.parse_call_text_request`). `CallTextFileService` asks no model: it renders the call verbatim
   (`call_text_markdown`, a note is one `*Lelik's note:*` line in its place) under the fixed UI-language title
-  `TUTOR_CALL_FILE_TITLE`, names it `call-<start>.md` (`call_project_filename`) and hands it to
-  `TutorCallService.send_call`. That reads the binding: no open, unarchived bound project with a channel is 409
-  `no_project`; it uploads the file in the project's channel (`notify_file_bytes`; nothing posted is 502 `failed`),
-  keeps it as `projects/<slug>/calls/<name>` (`WorkspaceService.write_background`, origin `tutor_call`) and starts the
-  project's own run through `notify` (`origin_detail` `tutor_call`, kind `EXTERNAL_TASK`: a reminder may end silent
-  and this run answers the learner who asked for it), the file's whole text as the `TurnEvent` lines and a header that
-  names the `lang-call-review` skill and the kept file (`tutor_call_review_texts`). After the post a failure (the
-  workspace write, the run) is logged and alerted and the page still gets 200. It all runs before the route answers,
-  shielded from a disconnecting page (Cloud Run throttles the CPU after the response). The run records the call's
-  results in one `learner_record` `records` batch; the service never writes `words.md`.
+  `TUTOR_CALL_FILE_TITLE`, names it `call-<start minute>-<digest of the entries>.md` (`call_project_filename`) and
+  hands it to `TutorCallService.send_call`. That reads the binding: no open, unarchived bound project with a channel is
+  409 `no_project`; it uploads the file in the project's channel (`notify_file_bytes`; nothing posted is 502 `failed`),
+  keeps it as `projects/<slug>/calls/<name>` (`WorkspaceService.write_background`, origin `tutor_call`) and queues one
+  `tutor_call_review` worker task (`docs/07_deployment/SCHEDULERS.md`; dedup key `<user>:<path>`, so a second press of
+  the same call keeps the same file and merges its task with the first). The route answers in seconds: the upload, the
+  write and the enqueue run shielded from a disconnecting page, so a cut never leaves a posted call unkept or a kept
+  one unreviewed; the review, which takes minutes, never runs in the route (Cloud Run throttles the CPU once a
+  response is sent). After the post a failure (the workspace write, the enqueue) is logged and alerted, no review
+  follows, and the page still gets 200. `TutorCallReviewTask` reads the kept file and starts the project's own run
+  through `notify` (`origin_detail` `tutor_call`, kind `EXTERNAL_TASK`: a reminder may end silent and this run answers
+  the learner who asked for it; the account from the fresh profile; nothing for a locked user or a project closed
+  since the press), the file's whole text as the `TurnEvent` lines and a header that names the `lang-call-review`
+  skill and the kept file (`tutor_call_review_texts`). The run records the call's results in one `learner_record`
+  `records` batch; nothing on this path writes `words.md`.
 - **Skills of the type.** A system skill carrying `project_types` in its frontmatter (`utils/skill_md`) is listed
   only in a run of a project of those types (`SkillService.list_skills(project_type=)`, the system skill loader keeps
   the field); the Learning method skills use it (`lang-word-review`, `lang-word-leech`, `lang-call-review`).

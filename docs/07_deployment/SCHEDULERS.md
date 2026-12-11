@@ -29,6 +29,7 @@ covers:
   src/services/project_keepalive_scheduler.py
   src/domain/project_keepalive.py
   src/domain/project_cache_schedule.py
+  src/services/tutor_call_review_task.py
   scripts/infrastructure/cloudbuild_scheduler_jobs.sh
   scripts/infrastructure/setup-daily-email-review-scheduler.sh
   src/services/background_empty_answer_reporter.py
@@ -99,6 +100,7 @@ All Scheduler jobs POST to the main service, with OIDC (`/health` keep-alive exc
 | `project_fold` | Cloud Task | `ProjectFoldTask` | Folds a project's session into its files and cuts the session (`PROJECT_CHANNELS_RFC.md` §5.5); see § Tasks without a Scheduler job; 501 without a workspace |
 | `project_keepalive` | Cloud Task | `ProjectKeepaliveTask` | One read of a project's prompt cache that keeps it alive between owner turns (`decisions/project_cache_keepalive.md`); see § Tasks without a Scheduler job; 501 without a task queue |
 | `project_draft_event` | Cloud Task | `ProjectDraftEventTask` | The turn that follows the owner's save of a project draft: one Smart run in the proposal's place (see § Tasks without a Scheduler job); 501 without the project store or its marks |
+| `tutor_call_review` | Cloud Task | `TutorCallReviewTask` | The call review run of a tutor call the learner sent to its Learning project: one Smart run in the project's workroom over the kept call file (see § Tasks without a Scheduler job); 501 without the project store or the workspace |
 | `billing_daily_summary` | Scheduler | `BillingDailySummaryTask` | Daily per-account usage report; 501 without the alert sink or account repo |
 | `deep_research_failed`, `geo_mark_turn` | Cloud Task | `DeepResearchFailedTask`, `GeoMarkTurnTask` | See below |
 | `external_task_timer` | Cloud Task | `ExternalTaskTimerTask` → `ExternalTaskService.on_timer` | Lease, deadline and hold timers of the external task queue; no Scheduler job; 501 without a task queue |
@@ -123,6 +125,7 @@ A task type whose budget can exceed 10 minutes must pass `deadline_seconds` to `
 | `drive_sync` (every enqueue) | `src/domain/drive_index_params.py::TICK_DEADLINE_S` |
 | `memory_inbox_triage`, `memory_inbox_final` (the sweep's enqueue, a deferral, a retry, the confirmation's own task) | `src/domain/memory_inbox_task_keys.py::INBOX_DEADLINE_S` (1800 s, the review's value); a deferral is delayed by `LEASE_BUSY_RETRY_DELAY_S` |
 | `project_draft_event` | `dispatch_deadline_s(EXTERNAL_TASK)`, the SLA kind its turn runs under (`project_draft_event_task.DRAFT_EVENT_KIND`), passed to `ProjectDraftEventSender` by composition |
+| `tutor_call_review` | `dispatch_deadline_s(EXTERNAL_TASK)`, the SLA kind its run takes (`tutor_call_review_task.CALL_REVIEW_KIND`), passed to `TutorCallService` in its `CallDelivery` by composition |
 | `project_fold` (every trigger) | `src/domain/project_fold_task_keys.py::FOLD_DEADLINE_S` (1800 s); one fold call is made only while its agent budget plus `DEADLINE_RESERVE_S` (120 s) is left |
 | `project_keepalive` | `src/domain/project_keepalive.py::KEEPALIVE_DEADLINE_S` (300 s): one prefill-only call, cut at 120 s (`PROJECT_KEEPALIVE.call_timeout_s`) |
 | `fact_review` (janitor enqueue, the review's own deferral) | `src/domain/fact_review_task_keys.py::REVIEW_DEADLINE_S`; the `next` send released by an answer sets none (it takes no lease and makes no model call); the review's own deferral is delayed by `LEASE_BUSY_RETRY_DELAY_S` |
@@ -467,6 +470,21 @@ nothing. Deleting the live job, then, in a later change, the two retired task ty
   `failed` (the call failed: no retry, the chain ends), `missed` (the ping read no more than it wrote or sent uncached:
   the chain ends) or `pinged`. The call is `ProjectKeepaliveAgent` (agent type `project_keepalive`: its own billing
   and `prompt_content` row); its answer is discarded and nothing is stored or delivered.
+- **`tutor_call_review`** is enqueued by `TutorCallService.send_call` when the learner presses the tutor call page's
+  "to the project" button (`/api/voice/call-text/file`, `target: project`), after the call's file was posted in the
+  bound Learning project's channel and kept as `projects/<slug>/calls/<name>`: the route answers in seconds and the
+  review, which takes minutes, runs here (Cloud Run throttles the CPU once a response is sent). Body `{user_id, slug,
+  path}`, never the account (the runner reads it from the fresh profile); dedup key `<user_id>:<path>`, where the name
+  is the call's start minute and a digest of its entries (`call_text_markdown.call_project_filename`), so a second
+  press of the same call keeps the same file and its task merges with the first while it lives. A file not kept, or a
+  failed enqueue, after the post is logged at ERROR and ops-alerted; the page still gets 200. The runner answers 400 on
+  a body that names no file directly in the project's `calls/` folder; 200 `skipped` (no active profile with an
+  account, the project gone or closed since the press), 200 `gone` (the kept file is not there, logged at ERROR), 503
+  when the turn never started (Cloud Tasks retries), else 200 `reviewed`: once started, every outcome is final. The
+  run goes through `notify` (kind `EXTERNAL_TASK`, run origin `background:tutor_call`, Smart, `project_slug`) with the
+  file's whole text as the `TurnEvent` lines under a header naming the `lang-call-review` skill
+  (`src/domain/tutor_call_review_texts.py`); it records the call's results with `learner_record`
+  (`docs/05_building_blocks/project_channels/ENGINEERING.md` § 16).
 - **`geo_mark_turn`** is enqueued by `GeoMarkService.redeem_link` (`POST /geo/<link_id>`) when the owner wrote text after
   `$geo`; a failed enqueue appends the question and the mark to the session instead. `GeoMarkTurnTask` hands the payload
   to the Slack adapter's turn runner, which re-authorizes the user and runs the turn: 400 on a missing key or another
