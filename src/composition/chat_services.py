@@ -10,6 +10,7 @@ from ..handlers.conversation_handler import ConversationHandler
 from ..infrastructure.agent_coordinator import AgentCoordinator
 from ..ports.interactive_message_port import InteractiveMessagePort
 from ..services.channel_binding_service import ChannelBindingService
+from ..services.command_confirmation.registry import Confirmations
 from ..services.consolidation_service import ConsolidationService
 from ..services.device_session_service import DeviceSessionService
 from ..services.document_delivery_service import DocumentDeliveryService
@@ -53,6 +54,7 @@ class ChatServices:
     project_commands: Optional[Any] = None   # `$project` (PROJECT_CHANNELS_RFC §5.6); None without working files
     project_drafts: Optional[Any] = None   # `$project save` of a project draft (project_owner_texts_by_draft.md)
     task_send_buttons: Optional[InteractiveMessagePort] = None   # the Slack Send button of a held task (Memory's)
+    confirmations: Optional[Confirmations] = None   # the commands confirmed by code (Memory's, shared with their button)
 
 
 def build_conversation_handler(chat: ChatServices, rich_content: RichContentService, *,
@@ -85,5 +87,5 @@ def build_conversation_handler(chat: ChatServices, rich_content: RichContentServ
                                  guide_page_url=chat.guide_page_url, projects=chat.projects,
                                  project_folds=chat.project_folds, project_keepalive=chat.project_keepalive,
                                  project_commands=chat.project_commands,
-                                 project_drafts=chat.project_drafts),
+                                 project_drafts=chat.project_drafts, confirmations=chat.confirmations),
     )

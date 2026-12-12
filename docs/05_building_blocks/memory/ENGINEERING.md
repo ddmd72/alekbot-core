@@ -965,10 +965,14 @@ is the Cabinet's restore of facts from the owner's own data export (§5.8).
    (`src/services/memory_fact_service.py::MemoryFactService.propose`).
 2. The draft is stored under a 4-hex-character code for `DRAFT_TTL` with the session it came from
    (`src/adapters/firestore_memory_fact_draft_repository.py`). The owner gets the facts as `memory-facts.txt` and a separate
-   `$memory save <code>` message.
-3. Pasting the command (`ConversationHandler._handle_memory_command`) runs `MemoryFactService.confirm`: it appends a
-   **user/model pair** to the origin session (the user part "[System: the owner reviewed and confirmed these facts …]" plus
-   one line per fact) and only then deletes the draft. A failed append keeps the draft for a retry.
+   `$memory save <code>` message; on Slack that message also carries a «Save facts» button (binding `confirm_command`,
+   `decisions/confirm_command_button.md`).
+3. Pasting the command (`ConversationHandler._handle_memory_command`) or pressing the button (`ConfirmCommandChoice`, the
+   owner's press only) runs the same `MemorySaveConfirmation` (`src/services/command_confirmation/memory_save.py`) and so
+   `MemoryFactService.confirm`: it appends a **user/model pair** to the origin session (the user part "[System: the owner
+   reviewed and confirmed these facts …]" plus one line per fact; the fallback session is the chat session of the channel
+   the command or the button came from) and only then deletes the draft. A failed append keeps the draft for a retry
+   (and keeps the button).
 4. From there the pair is an ordinary pair of messages: it becomes facts at the channel's next overflow (§7). Until then
    `search_memory` cannot find them; Smart sees the pair while it is in the session (and, when `chat_history_window`
    sets a count, among the last that many messages).
@@ -1248,8 +1252,9 @@ one path (`FactAnswerService.apply`, source `digit`, `button` or `cabinet`), whi
   `interactive_choice` task; the worker applies it through the same path (`InteractiveChoiceService`). The click must come
   from the question's own user, on the question's own message. The same click path, wired in `memory_setup.py`, also
   answers the «Send» button of a held external task (binding `external_task_send`,
-  `external_task_queue/README.md`) and the «Save» button of a project draft (binding `project_draft_save`,
-  `decisions/project_owner_texts_by_draft.md`).
+  `external_task_queue/README.md`), the «Save» button of a project draft (binding `project_draft_save`,
+  `decisions/project_owner_texts_by_draft.md`) and the confirm button of a command confirmed by code, `$memory save`
+  among them (binding `confirm_command`, `decisions/confirm_command_button.md`).
 - **A reply in words.** Recorded on the question (capped by `MAX_REPLY_CHARS`) and acknowledged. When it answers the
   *current* question, the same transaction gives up the slot and the next question is released at once; the question stays
   `asked`. The review is shown the words once on its next run, which applies them and closes the question. It never

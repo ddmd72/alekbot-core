@@ -31,13 +31,9 @@ from ..domain.llm import Message, MessagePart, NativeItems
 from ..domain.user_guide import PROJECTS_SECTION_ID, render_markdown
 from ..locales.user_guide import guide_for
 from ..domain.turn_identity import TURN_ID_CONTEXT_KEY
-from ..domain.exceptions import (
-    MemoryDraftNotFound,
-    ProjectDraftRefused,
-    SkillCapExceeded,
-    SkillDraftNotFound,
-    SkillNameReserved,
-    SkillRejected,
+from ..domain.exceptions import ProjectDraftRefused, SkillNameReserved
+from ..domain.confirm_command import (
+    DRIVE_NOTES_ERASE, DRIVE_NOTES_ERASE_ALL, MEMORY_SAVE, SKILL_SAVE, ConfirmationResult, Family,
 )
 from ..domain.drive_note import (
     DRIVE_NOTE_ERASE_DELIVERY, DRIVE_NOTE_RECEIPT_DELIVERY, DriveNoteRefused, NoteRefusal,
@@ -48,7 +44,7 @@ from ..domain.history_context_block import history_context_block
 from ..domain.device_session import SessionRevokeReason
 from ..domain.facts_pin_chat import is_code_command, reply_for
 from ..domain.facts_pin_policy import PinSurface
-from ..domain.drive_note_receipt import render_drive_note_erase, render_drive_note_erased, render_drive_note_receipt
+from ..domain.drive_note_receipt import render_drive_note_erase, render_drive_note_receipt
 from ..domain.external_task_receipt import EXTERNAL_TASK_RECEIPT_DELIVERY, send_refusal_reply
 from ..domain.project_draft import SaveRefusal
 from ..domain.project_draft_receipt import (
@@ -70,12 +66,13 @@ from ..domain.skill import (
     SKILL_PREVIEW_DELIVERY,
     fold_skill_contexts,
     human_size,
-    skill_saved_note,
 )
 from ..infrastructure.agent_coordinator import AgentCoordinator
 from .command_services import CommandServices
 from ..ports.conversation_handler_port import ConversationHandlerPort
 from ..services.localization_service import LocalizationService
+from ..services.command_confirmation.registry import command_confirmations
+from ..services.project_session_target import ProjectSessionTarget
 
 if TYPE_CHECKING:
     from ..composition.user_agent_factory import UserAgentFactory
@@ -98,6 +95,7 @@ from ..domain.settings import ConsolidationSettings
 from ..services.rich_content_service import RichContentService
 from ..services.user_notification_service import (
     UserNotificationService,
+    post_confirm_command_to,
     post_project_draft_to,
     post_task_receipt_to,
 )
@@ -260,6 +258,15 @@ class ConversationHandler(ConversationHandlerPort):
         self._device_sessions = commands.device_sessions   # `$devices` (CABINET_DEVICE_SESSIONS_RFC §7.5, §7.6)
         self._guide_page_base = commands.guide_page_url   # `$guide`'s link line; None leaves the file without one
         self._facts_pin = commands.facts_pin   # `$<digits>`, `$pin cancel` (CABINET_DEVICE_SESSIONS_RFC §7.9, §7.7)
+        # The commands confirmed by code by family (decision confirm_command_button.md): the composition's registry, the
+        # one the confirm button's click handler answers from; without it, built here from the services above. The
+        # confirm button is posted only with the composition's registry (its click path answers it).
+        self._confirmations = commands.confirmations if commands.confirmations is not None else command_confirmations(
+            memory_facts=self._memory_facts, skills=self._skill_service, drive_notes=self._drive_notes,
+            sessions=lambda: self.agent_factory.get_session_store(),
+            projects=(ProjectSessionTarget(channel_binding_service.port, self._projects)
+                      if channel_binding_service is not None and self._projects is not None else None))
+        self._confirm_buttons = self._task_send_buttons if commands.confirmations is not None else None
         # turn_ids whose long-turn flow runs in this process (final review C1). With one
         # instance, a RUNNING record not in here belongs to an attempt that died. Plain
         # set ops with no await between test and change, so no lock is needed.
@@ -291,8 +298,10 @@ class ConversationHandler(ConversationHandlerPort):
         response_channel: ResponseChannel,
         thread_id: Optional[str],
         user_id: str,
+        owner_platform_id: Optional[str] = None,
     ) -> None:
-        """Dispatch a DeliveryItem to its appropriate handler."""
+        """Dispatch a DeliveryItem to its appropriate handler. `owner_platform_id` is the owner's own user id on the
+        channel's platform: a command confirmed by code gets its confirm button only with it."""
         if item.type == "html_gcs_link":
             if not self._rich_content_service:
                 logger.warning("⚠️ [ConversationHandler] html_gcs_link item but no RichContentService configured")
@@ -372,11 +381,11 @@ class ConversationHandler(ConversationHandlerPort):
             except Exception as e:
                 logger.error("⚠️ [ConversationHandler] document delivery failed: %s", e, exc_info=True)
         elif item.type == SKILL_PREVIEW_DELIVERY:
-            await self._deliver_skill_preview(item, response_channel, thread_id)
+            await self._deliver_skill_preview(item, response_channel, thread_id, owner_platform_id)
         elif item.type == MEMORY_PREVIEW_DELIVERY:
-            await self._deliver_memory_preview(item, response_channel, thread_id)
+            await self._deliver_memory_preview(item, response_channel, thread_id, owner_platform_id)
         elif item.type in (DRIVE_NOTE_RECEIPT_DELIVERY, DRIVE_NOTE_ERASE_DELIVERY):
-            await self._deliver_drive_note_receipt(item, response_channel, thread_id)
+            await self._deliver_drive_note_receipt(item, response_channel, thread_id, owner_platform_id)
         elif item.type == EXTERNAL_TASK_RECEIPT_DELIVERY:
             await self._deliver_external_task_receipt(item, response_channel, thread_id)
         elif item.type == PROJECT_DRAFT_DELIVERY:
@@ -389,11 +398,13 @@ class ConversationHandler(ConversationHandlerPort):
         item: DeliveryItem,
         response_channel: ResponseChannel,
         thread_id: Optional[str],
+        owner_platform_id: Optional[str] = None,
     ) -> None:
         """Deliver a `SKILL_PREVIEW_DELIVERY` item: the SKILL.md file first (text posts
         truncate and reformat), then each model-written file (Task 6's `files`), then a
         localized change-summary message (Task 6's `summary`, when non-empty), then the
-        save command last — the easiest thing to copy and paste back.
+        save command last — the easiest thing to copy and paste back; on Slack it carries the
+        confirm button too (`post_confirm_command_to`).
 
         On the first failed post (any file, or the summary), send the existing
         `SKILL_PREVIEW_DELIVERY_FAILED` notice and return WITHOUT the command — the owner
@@ -457,7 +468,8 @@ class ConversationHandler(ConversationHandlerPort):
                 return
 
         try:
-            await response_channel.send_message(f"`{item.data['command']}`", thread_id)
+            await self._post_confirm_command(
+                response_channel, f"`{item.data['command']}`", language, owner_platform_id, thread_id)
         except Exception as e:
             logger.error("⚠️ [ConversationHandler] skill_preview command send failed: %s", e, exc_info=True)
 
@@ -466,10 +478,11 @@ class ConversationHandler(ConversationHandlerPort):
         item: DeliveryItem,
         response_channel: ResponseChannel,
         thread_id: Optional[str],
+        owner_platform_id: Optional[str] = None,
     ) -> None:
         """Deliver a `MEMORY_PREVIEW_DELIVERY` item: a literal notice (the facts in `memory-facts.txt`, then the count
-        line), then the save command alone. If the file or the line fails, the command is not sent: the owner must never
-        confirm facts they were not shown."""
+        line), then the save command alone, on Slack with its confirm button (`post_confirm_command_to`). If the file or
+        the line fails, the command is not sent: the owner must never confirm facts they were not shown."""
         language = getattr(response_channel, "language", None)
 
         def strings(message: UIMessage) -> str:
@@ -491,7 +504,8 @@ class ConversationHandler(ConversationHandlerPort):
                              notice_err, exc_info=True)
             return
         try:
-            await response_channel.send_message(f"`{item.data['command']}`", thread_id)
+            await self._post_confirm_command(
+                response_channel, f"`{item.data['command']}`", language, owner_platform_id, thread_id)
         except Exception as e:
             logger.error("⚠️ [ConversationHandler] memory_preview command send failed: %s", e, exc_info=True)
 
@@ -500,11 +514,14 @@ class ConversationHandler(ConversationHandlerPort):
         item: DeliveryItem,
         response_channel: ResponseChannel,
         thread_id: Optional[str],
+        owner_platform_id: Optional[str] = None,
     ) -> None:
         """Deliver a drive-note DeliveryItem (DRIVE_FILE_NOTES_RFC §4.6, §4.8) with the shared renderer the call path
         uses too. A receipt is one message: the stored note verbatim. An erase request is its line, then the command
-        alone (the receipt and the line are text the bot did not write: sent literally; the command is the bot's own); when the line fails the command is not sent (the owner never confirms what he was not shown). A failed
-        post is logged and never fails the turn: the note is stored either way."""
+        alone, on Slack with its confirm button (`post_confirm_command_to`) (the receipt and the line are text the bot
+        did not write: sent literally; the command is the bot's own); when the line fails the command is not sent (the
+        owner never confirms what he was not shown). A failed post is logged and never fails the turn: the note is
+        stored either way."""
         language = getattr(response_channel, "language", None)
 
         def strings(message: UIMessage) -> str:
@@ -514,11 +531,30 @@ class ConversationHandler(ConversationHandlerPort):
             if item.type == DRIVE_NOTE_ERASE_DELIVERY:
                 line, command = render_drive_note_erase(item.data, strings)
                 await response_channel.send_literal(line, thread_id)
-                await response_channel.send_message(command, thread_id)
+                await self._post_confirm_command(response_channel, command, language, owner_platform_id, thread_id)
             else:
                 await response_channel.send_literal(render_drive_note_receipt(item.data, strings), thread_id)
         except Exception as e:
             logger.error("⚠️ [ConversationHandler] %s delivery failed: %s", item.type, e, exc_info=True)
+
+    async def _post_confirm_command(
+        self, response_channel: ResponseChannel, command_text: str, language: Optional[str],
+        owner_platform_id: Optional[str], thread_id: Optional[str],
+    ) -> None:
+        """The command of a command confirmed by code, with its confirm button where there is one
+        (`post_confirm_command_to`), its label in the channel's language."""
+        def strings(message: UIMessage) -> str:
+            return self._ui_string_for_language(language, message)
+
+        await post_confirm_command_to(response_channel, command_text, strings, self._confirm_buttons,
+                                      owner_platform_id, thread_id)
+
+    @staticmethod
+    def _owner_platform_id(context: MessageContext) -> Optional[str]:
+        """The owner's own user id on the turn's platform, for a confirm button only he may press: Slack's user id of
+        the turn (`slack_user_id`); None elsewhere (no buttons there)."""
+        value = context.metadata.get("slack_user_id")
+        return value if isinstance(value, str) and value else None
 
     async def _deliver_external_task_receipt(
         self,
@@ -1223,7 +1259,8 @@ class ConversationHandler(ConversationHandlerPort):
             # Dispatch typed delivery items (e.g. grounding attribution widget from WebSearchAgent).
             for item in response.delivery_items:
                 await self._deliver_item(
-                    item, response_channel, thread_id_for_reply, user_id=context.user_id
+                    item, response_channel, thread_id_for_reply, user_id=context.user_id,
+                    owner_platform_id=self._owner_platform_id(context),
                 )
 
             # Save to History — skipped for a bound channel (the platform API is its session store).
@@ -1795,7 +1832,8 @@ class ConversationHandler(ConversationHandlerPort):
                              lt.turn_id, e, exc_info=True)
             for item in response.delivery_items:
                 try:
-                    await self._deliver_item(item, response_channel, None, user_id=context.user_id)
+                    await self._deliver_item(item, response_channel, None, user_id=context.user_id,
+                                             owner_platform_id=self._owner_platform_id(context))
                 except Exception as e:
                     logger.error("❌ [LongTurn] %s delivery item %s failed after the answer: %s",
                                  lt.turn_id, item.type, e, exc_info=True)
@@ -2639,7 +2677,8 @@ class ConversationHandler(ConversationHandlerPort):
                         self._ui_string(context, UIMessage.SKILL_USAGE), thread_id=context.thread_id,
                     )
                     return
-                await self._handle_skill_save(parts[2], context, response_channel)
+                await self._confirm_command(SKILL_SAVE, parts[2], UIMessage.SKILL_UNAVAILABLE, context,
+                                            response_channel)
 
             elif sub == "list":
                 if len(parts) != 2:
@@ -2673,12 +2712,8 @@ class ConversationHandler(ConversationHandlerPort):
     async def _handle_memory_command(
         self, command: str, context: MessageContext, response_channel: ResponseChannel,
     ) -> None:
-        """Handle `$memory save CODE`; anything else prints usage.
-
-        `MemoryFactService.confirm` appends the confirmed facts to history as one user/model pair
-        (so the consolidator reads them as the owner's own statement) and deletes the draft only
-        after that; a failed append keeps it for a retry.
-        """
+        """Handle `$memory save CODE`; anything else prints usage. The confirmation is the registry's
+        (`MemorySaveConfirmation`), the one the Slack confirm button runs too."""
         if not self._memory_facts:
             await response_channel.send_message(
                 self._ui_string(context, UIMessage.MEMORY_UNAVAILABLE), thread_id=context.thread_id,
@@ -2699,30 +2734,7 @@ class ConversationHandler(ConversationHandlerPort):
             )
             return
 
-        try:
-            count = await self._memory_facts.confirm(
-                context.user_id, code, fallback_session_id=context.session_id,
-            )
-        except MemoryDraftNotFound as e:
-            logger.info("ℹ️ [ConversationHandler] Memory save: no draft %r for user %s: %s",
-                        code, context.user_id[:8], e)
-            await response_channel.send_message(
-                self._ui_string(context, UIMessage.MEMORY_DRAFT_NOT_FOUND, code=code),
-                thread_id=context.thread_id,
-            )
-            return
-        except Exception as e:
-            # The service deletes the draft only after the append, so it is still there to retry.
-            logger.error("❌ [ConversationHandler] Memory save %r failed for user %s: %s",
-                         code, context.user_id[:8], e, exc_info=True)
-            await response_channel.send_message(
-                self._ui_string(context, UIMessage.MEMORY_UNAVAILABLE), thread_id=context.thread_id,
-            )
-            return
-
-        await response_channel.send_message(
-            self._ui_string(context, UIMessage.MEMORY_SAVED, count=count), thread_id=context.thread_id,
-        )
+        await self._confirm_command(MEMORY_SAVE, code, UIMessage.MEMORY_UNAVAILABLE, context, response_channel)
 
     # ------------------------------------------------------------------
     # External task commands (EXTERNAL_TASK_QUEUE_RFC §5.3)
@@ -2793,7 +2805,9 @@ class ConversationHandler(ConversationHandlerPort):
             if sub == "erase-all" and len(parts) == 2:
                 await self._drive_notes_request_erase_all(self._drive_notes, context, response_channel)
             elif sub in ("erase", "erase-all") and len(parts) == 3:
-                await self._drive_notes_erase(self._drive_notes, parts[2], context, response_channel)
+                family = DRIVE_NOTES_ERASE if sub == "erase" else DRIVE_NOTES_ERASE_ALL
+                await self._confirm_command(family, parts[2], UIMessage.DRIVE_NOTES_UNAVAILABLE, context,
+                                            response_channel)
             else:
                 await response_channel.send_message(
                     self._ui_string(context, UIMessage.DRIVE_NOTES_USAGE), thread_id=context.thread_id,
@@ -2819,86 +2833,34 @@ class ConversationHandler(ConversationHandlerPort):
             return
         line, command = render_drive_note_erase(request.delivery_data(), self._drive_note_strings(context))
         await response_channel.send_message(line, thread_id=context.thread_id)
-        await response_channel.send_message(command, thread_id=context.thread_id)
+        await self._post_confirm_command(response_channel, command, context.language,
+                                         self._owner_platform_id(context), context.thread_id)
 
-    async def _drive_notes_erase(
-        self, notes: "DriveNoteService", code: str, context: MessageContext, response_channel: ResponseChannel,
+    async def _confirm_command(
+        self, family: Family, code: str, unavailable: UIMessage, context: MessageContext,
+        response_channel: ResponseChannel,
     ) -> None:
-        try:
-            count = await notes.erase(context.user_id, code)
-        except DriveNoteRefused as e:
-            logger.info("ℹ️ [ConversationHandler] drive-notes erase refused for user %s: %s",
-                        context.user_id[:8], e.reason.value)
-            if e.reason is NoteRefusal.CONFLICT:
-                text = render_drive_note_erased(int(e.detail.get("erased", 0)), int(e.detail.get("left", 0)),
-                                                self._drive_note_strings(context), str(e.detail.get("scope") or ""))
-            elif e.reason is NoteRefusal.NO_SUCH_ERASE_REQUEST:
-                text = self._ui_string(context, UIMessage.DRIVE_NOTES_NO_SUCH_REQUEST)
-            else:
-                text = self._ui_string(context, UIMessage.DRIVE_NOTES_UNAVAILABLE)
-            await response_channel.send_message(text, thread_id=context.thread_id)
-            return
-        await response_channel.send_message(
-            render_drive_note_erased(count, 0, self._drive_note_strings(context)), thread_id=context.thread_id,
-        )
+        """A typed command confirmed by code, past its usage checks: the registry's confirmation of `family` (the one
+        the Slack confirm button runs too), answered in the turn's thread. Without one, the family's `unavailable`
+        line."""
+        confirmation = self._confirmations.get(family)
+        if confirmation is None:
+            result = ConfirmationResult(self._ui_string(context, unavailable))
+        else:
+            result = await confirmation.confirm(
+                context.user_id, context.account_id, code, context.session_id, self._drive_note_strings(context),
+                channel_id=context.metadata.get("channel"))
+        if result.literal:
+            await response_channel.send_literal(result.text, context.thread_id)
+        else:
+            await response_channel.send_message(result.text, thread_id=context.thread_id)
 
     def _drive_note_strings(self, context: MessageContext) -> Callable[[UIMessage], str]:
-        """Part A's renderers read raw UI strings (they fill the counts themselves)."""
+        """Raw UI strings in the turn's language, for the renderers and confirmations that fill the fields themselves
+        (part A's drive-note renderers, `CommandConfirmationPort`)."""
         def strings(message: UIMessage) -> str:
             return self._ui_string(context, message)
         return strings
-
-    async def _handle_skill_save(
-        self, code: str, context: MessageContext, response_channel: ResponseChannel,
-    ) -> None:
-        try:
-            name, version = await self._skill_service.save_draft(context.user_id, context.account_id, code)
-        except SkillDraftNotFound as e:
-            logger.info("ℹ️ [ConversationHandler] Skill save: no draft %r for user %s: %s",
-                        code, context.user_id[:8], e)
-            await response_channel.send_message(
-                self._ui_string(context, UIMessage.SKILL_DRAFT_NOT_FOUND, code=code),
-                thread_id=context.thread_id,
-            )
-            return
-        except (SkillRejected, SkillNameReserved, SkillCapExceeded) as e:
-            logger.warning("⚠️ [ConversationHandler] Skill save %r rejected for user %s: %s",
-                           code, context.user_id[:8], e)
-            await response_channel.send_message(
-                self._ui_string(context, UIMessage.SKILL_NOT_SAVED, reason=str(e)),
-                thread_id=context.thread_id,
-            )
-            return
-
-        await response_channel.send_message(
-            self._ui_string(context, UIMessage.SKILL_SAVED, name=name, version=version),
-            thread_id=context.thread_id,
-        )
-
-        # The skill is already saved — a history-append failure is logged, never raised.
-        try:
-            note = skill_saved_note(name, version)
-            model_text = f"Saved skill {name} v{version}."
-            project_id = await self._project_history_id(context)
-            if project_id is not None:
-                await self._projects.append_background_turn(   # type: ignore[union-attr]
-                    context.user_id, project_id[1], turn_id=f"skill-saved:{uuid.uuid4().hex}", text=note,
-                    tool_activity="", answer=model_text, prompt_tokens=None)
-                return
-            session_store = self.agent_factory.get_session_store()
-            await session_store.append_messages_batch(
-                session_id=context.session_id,
-                owner_id=context.user_id,
-                messages=[
-                    Message(role="user", parts=[MessagePart(text=note)]),
-                    Message(role="model", parts=[MessagePart(text=model_text, full_text=model_text)]),
-                ],
-            )
-        except Exception as e:
-            logger.error(
-                "❌ [ConversationHandler] Failed to append skill-save history pair for %s v%s (user %s): %s",
-                name, version, context.user_id[:8], e, exc_info=True,
-            )
 
     async def _handle_skill_list(
         self, context: MessageContext, response_channel: ResponseChannel,

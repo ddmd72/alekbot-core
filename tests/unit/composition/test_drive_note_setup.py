@@ -106,8 +106,31 @@ def test_both_main_sites_pass_the_gated_service():
     [built] = [n for n in ast.walk(tree) if isinstance(n, ast.Assign) and isinstance(n.value, ast.Call)
                and ast.unparse(n.value.func) == "ChatServices"]
     keywords = {k.arg: ast.unparse(k.value) for k in built.value.keywords}
-    assert keywords["drive_note_service"] == ("command_drive_note_service(container.drive_note_service, "
-                                              "container.drive_notes_enabled)")
+    # The gated service is built once in the graph and has two consumers (decision confirm_command_button.md): the
+    # `ChatServices` keyword is a parameter of its builder function, which the graph passes the one gated name, and the
+    # confirm registry receives that same name and hands it to `command_confirmations` as its drive notes.
+    [builder_fn] = [f for f in tree.body if isinstance(f, ast.FunctionDef) and any(n is built for n in ast.walk(f))]
+    param = keywords["drive_note_service"]
+    assert param in {a.arg for a in builder_fn.args.args + builder_fn.args.kwonlyargs}, param
+    [builder_call] = [n for n in ast.walk(tree) if isinstance(n, ast.Call) and ast.unparse(n.func) == builder_fn.name]
+    gated = {k.arg: ast.unparse(k.value) for k in builder_call.keywords}[param]
+    bindings = [n for n in ast.walk(tree) if isinstance(n, (ast.Assign, ast.AnnAssign, ast.AugAssign, ast.NamedExpr))
+                and gated in [ast.unparse(t) for t in (n.targets if isinstance(n, ast.Assign) else [n.target])]]
+    assert [ast.unparse(n.value) for n in bindings] == [
+        "command_drive_note_service(container.drive_note_service, container.drive_notes_enabled)"]
+    [graph_fn] = [f for f in tree.body if isinstance(f, ast.FunctionDef) and any(n is bindings[0] for n in ast.walk(f))]
+    assert any(n is builder_call for n in ast.walk(graph_fn))
+    [registry_call] = [n for n in ast.walk(graph_fn) if isinstance(n, ast.Call)
+                       and ast.unparse(n.func) == "build_command_confirmations"]
+    [registry_fn] = [f for f in trees["src/composition/confirm_command_setup.py"].body
+                     if isinstance(f, ast.FunctionDef) and f.name == "build_command_confirmations"]
+    registry_params = [a.arg for a in registry_fn.args.args]
+    received = ({registry_params[i]: ast.unparse(a) for i, a in enumerate(registry_call.args)}
+                | {k.arg: ast.unparse(k.value) for k in registry_call.keywords})
+    [registry_param] = [p for p, value in received.items() if value == gated]
+    [handed] = [{k.arg: ast.unparse(k.value) for k in n.keywords} for n in ast.walk(registry_fn)
+                if isinstance(n, ast.Call) and ast.unparse(n.func) == "command_confirmations"]
+    assert handed["drive_notes"] == registry_param
     assert keywords["memory_fact_service"] == "container.memory_fact_service"
     [name] = [ast.unparse(t) for t in built.targets]
     factories = {ast.unparse(n.func): {k.arg: ast.unparse(k.value) for k in n.keywords} for n in ast.walk(tree)
