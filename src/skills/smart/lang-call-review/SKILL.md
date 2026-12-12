@@ -25,7 +25,7 @@ anywhere in the call before the learner said it: the phrase, its start, its syll
 attempt into the right form. So the learner's own line with the word must come before every line of Lelik's that
 holds it. Once Lelik has given a word, it fails, whatever the learner says after; the asking again at the end of the
 lesson is practice that helps the word stay, not a second chance at its result.
-Setting up a situation or giving the meaning, in any language, is not giving it. When a phrase ends in an open slot,
+Setting up a situation or giving the meaning, in the learner's own language, is not giving it. When a phrase ends in an open slot,
 the learner completes it with whatever fits the moment, and a fitting completion is the phrase. A word on the list
 that the call never reached gets no result and stays due.
 

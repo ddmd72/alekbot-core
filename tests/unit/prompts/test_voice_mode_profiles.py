@@ -100,3 +100,24 @@ def test_the_lesson_role_names_how_to_talk_practise_today_and_the_send_tool():
     assert "When must_say_today and practise_today are both empty" in role
     # The learner may ask during the call; the tool is named.
     assert "call send_call_to_project" in role
+
+
+def test_the_lesson_delegation_token_is_the_bare_one_without_the_send_to_chat_block():
+    bare = pv.ser.token_from_file(pv.token_path("PROTOCOL_LELIK_DELEGATION_BARE").read_text(encoding="utf-8"))
+    lesson = pv.ser.token_from_file(pv.token_path("PROTOCOL_LELIK_DELEGATION_LESSON").read_text(encoding="utf-8"))
+
+    without_send = re.sub(r"\n\n    send_to_chat \{.*?\n    \}\n", "\n", bare["content"], flags=re.S)
+    assert "send_to_chat" in bare["content"] and "send_to_chat" not in lesson["content"]
+    assert lesson["content"] == without_send
+    for key in ("category", "class"):
+        assert lesson[key] == bare[key]
+    assert lesson["metadata"]["override_by"] == bare["metadata"]["override_by"]
+    assert lesson["token_id"] == "PROTOCOL_LELIK_DELEGATION_LESSON"
+    # Only the lesson profile swaps it in; the others keep the bare token.
+    for name in ("lelik_xai", "lelik_xai_interpreter", "lelik_xai_tutor"):
+        tokens = pv.load_profile(name)["tokens"]
+        assert tokens["PROTOCOL_LELIK_DELEGATION_BARE"] == {"order": 200, "non_overridable": True}
+        assert "PROTOCOL_LELIK_DELEGATION_LESSON" not in tokens
+    lesson_tokens = pv.load_profile("lelik_xai_lesson")["tokens"]
+    assert "PROTOCOL_LELIK_DELEGATION_BARE" not in lesson_tokens
+    assert lesson_tokens["PROTOCOL_LELIK_DELEGATION_LESSON"] == {"order": 200, "non_overridable": True}
