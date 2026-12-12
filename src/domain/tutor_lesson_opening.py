@@ -3,13 +3,15 @@
 
 The call review scores only the words this list names (project_channels ENGINEERING § 16). The list is drawn when the
 call starts, and the learner sends the call to the project later: by then a word may no longer be due, or another may
-have become due, so the review never recomputes the list. `VoiceCallSetupService.prepare` keeps the opening in the
-voice store under the user (one call at a time per user), the «В проект» route reads it back and it travels on the
-`CallTextRequest` to `TutorCallService.send_call`, which writes it into the kept call file.
+have become due, so the review never recomputes the list. `VoiceCallSetupService.prepare` writes the opening on the
+call's call-kind record (`OPENING_FIELD`), the end-of-call report hands it to `TutorCallHandoff`, which keeps it with
+the call's turns, and it travels on the `CallTextRequest` to `TutorCallService.send_call`, which writes it into the
+kept call file. A tutor call without one is not bound to a project.
 
 `from_record` refuses anything but the shape `to_record` writes (None): a stored value is never repaired.
 
 Public interface:
+    OPENING_FIELD
     LessonOpening(slug, words)
     LessonOpening.to_record() -> dict
     LessonOpening.from_record(value) -> Optional[LessonOpening]
@@ -20,6 +22,9 @@ from typing import Any, Dict, Optional, Tuple
 from .tutor_call_block import MustSayWord
 
 _SLUG, _WORDS, _ID, _WORD = "slug", "words", "id", "word"
+
+# The call-kind record's field a tutor call bound to a Learning project carries its opening under (absent: unbound).
+OPENING_FIELD = "tutor_opening"
 
 
 @dataclass(frozen=True)

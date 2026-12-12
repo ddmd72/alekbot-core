@@ -21,9 +21,9 @@ from src.domain.project_template import ProjectType, RegistryRole
 from src.domain.voice_mode import VoiceMode
 from src.domain.tutor_call_block import MustSayWord
 from src.domain.tutor_call_review_texts import MUST_SAY_HEADING, with_must_say
-from src.domain.tutor_lesson_opening import LessonOpening
+from src.domain.tutor_lesson_opening import OPENING_FIELD, LessonOpening
 from src.services.tutor_call_service import CallDelivery, TutorCallService
-from src.services.voice_call_setup_service import VoiceCallSetupService, lesson_opening_key
+from src.services.voice_call_setup_service import VoiceCallSetupService
 from src.services.workspace_service import WorkspaceService
 from tests.support.recording_task_queue import make_task_queue
 from tests.support.voice_tickets import DIGEST_KEY, call_kind_key, ticket_key
@@ -137,6 +137,16 @@ async def test_a_bound_tutor_call_carries_the_block_and_names_the_project_on_its
     assert store.data[call_kind_key("t1")] == {"call_kind": "web", "mode": "tutor", "tutor_project": "vokabeln"}
 
 
+async def test_a_bound_tutor_calls_opening_rides_its_call_kind_record():
+    setup, store = _setup(_service(files=_files_with_meaning()))
+
+    await setup.prepare("t1", "u1", "a1", "web", VoiceMode.TUTOR)
+
+    record = store.data[call_kind_key("t1")]
+    assert LessonOpening.from_record(record[OPENING_FIELD]) == LessonOpening("vokabeln", (MustSayWord("W1", "das Haus"),))
+    assert not any(key.startswith("voice_tutor_lesson") for key in store.data)    # no per-user copy any more
+
+
 async def test_an_unbound_tutor_call_and_other_modes_are_unchanged():
     service = _service(bound=None)
     setup, store = _setup(service)
@@ -174,24 +184,6 @@ async def test_a_bound_tutor_call_is_a_lesson_and_an_unbound_one_is_not(bound, l
     await _lesson_setup(MemoryStore(), _service(bound=bound), agent).prepare("t1", "u1", "a1", "web", VoiceMode.TUTOR)
 
     assert agent.asked == [(VoiceMode.TUTOR, lesson)]
-
-
-async def test_a_bound_tutor_call_keeps_the_list_it_opened_with_and_an_unbound_one_clears_it():
-    store = MemoryStore()
-    bound = _lesson_setup(store, _service(), _LessonAgent())
-
-    await bound.prepare("t1", "u1", "a1", "web", VoiceMode.TUTOR)
-    await bound.prepare("t2", "u1", "a1", "web", VoiceMode.INTERPRETER)      # another mode leaves it alone
-
-    assert await bound.lesson_opening("u1") == LessonOpening("vokabeln", (MustSayWord("W1", "das Haus"),))
-    await _lesson_setup(store, _service(bound=None), _LessonAgent()).prepare("t3", "u1", "a1", "web", VoiceMode.TUTOR)
-    assert await bound.lesson_opening("u1") is None and lesson_opening_key("u1") not in store.data
-
-
-async def test_an_unreadable_opening_is_none_rather_than_failing_the_send():
-    store = MemoryStore()
-    store.get = _raise
-    assert await _lesson_setup(store, _service(), _LessonAgent()).lesson_opening("u1") is None
 
 
 # -- the call sent to its project ----------------------------------------------------------------------------------

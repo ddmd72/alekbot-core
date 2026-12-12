@@ -10,11 +10,12 @@ UI-language string, created when missing and reused when present). Neither `save
 nor `drive_available` raises: the route answers from the outcome. Logs carry counts, bytes and `user_id[:8]` only,
 never the call's text or the title.
 
-`project` (a tutor call's "to the project" button, alek-ops `designs/learning_type_build_plan.md` §2.7) asks no model:
-the owner wants the call itself, not a cheap model's conclusions. The title is the fixed UI-language string, the name
-is the call's start minute and a digest of its entries (`call_project_filename`), and `TutorCallService.send_call` delivers it with the
-call's opening must_say_today the route put on the request; without that service the learner has no project to send to
-(`no_project`).
+`project` (a tutor call sent to its Learning project, alek-ops `designs/learning_type_build_plan.md` §2.7) asks no
+model: the owner wants the call itself, not a cheap model's conclusions. Its request comes from `TutorCallHandoff`,
+built from the call's reported turns, with the call's opening must_say_today and its start (the learner may send it
+hours later, so the start is never "now minus the duration"). The title is the fixed UI-language string, the name is the
+call's start minute and a digest of its entries (`call_project_filename`), and `TutorCallService.send_call` delivers
+it; without that service the learner has no project to send to (`no_project`).
 """
 from __future__ import annotations
 
@@ -92,8 +93,9 @@ class CallTextFileService:
     async def save(self, user_id: str, account_id: str, request: CallTextRequest) -> CallTextFileOutcome:
         """Summarize, render and deliver the call's text. Never raises."""
         try:
-            started = local_moment(self._now() - timedelta(seconds=request.duration_s),
-                                   await self._timezone(user_id))
+            # A request that knows its start (a tutor call sent later) keeps it; otherwise the call has just ended.
+            moment = request.started or self._now() - timedelta(seconds=request.duration_s)
+            started = local_moment(moment, await self._timezone(user_id))
             if request.target == TARGET_PROJECT:
                 return await self._to_project(user_id, account_id, request, started)
             title, summary = await self._summarize(user_id, account_id, request)
@@ -124,8 +126,8 @@ class CallTextFileService:
             return CallTextFileOutcome(saved=False, reason="no_project")
         title = await self._project_title(user_id)
         text = render_call_text_file(title, started, request.duration_s, "", request.entries)
-        logger.info("[CallTextFile] user=%s target=project entries=%d notes=%d bytes=%d", user_id[:8],
-                    len(request.entries), sum(1 for e in request.entries if e.note), len(text.encode("utf-8")))
+        logger.info("[CallTextFile] user=%s target=project entries=%d bytes=%d", user_id[:8],
+                    len(request.entries), len(text.encode("utf-8")))
         name = call_project_filename(started, request.entries)
         return await self._tutor_calls.send_call(user_id, account_id, text, name, title, opening=request.opening)
 

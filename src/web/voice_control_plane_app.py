@@ -22,7 +22,9 @@ Three Quart routes consumed by the relay side (`CallControlPlanePort` /
   out — this MUST happen even if usage recording or the summary consumer
   raises, since a stuck marker would permanently lock the user out of ever
   calling again. Released only while it still names this call: a phone dial
-  may have taken it over from a replaced web call (`release_one_call_marker`).
+  may have taken it over from a replaced web call (`release_one_call_marker`). A tutor call's report then goes to
+  `TutorCallHandoff.call_ended` (kept for its project, or sent there when the learner asked Lelik to:
+  `send_to_project`); a failure there is alerted and never holds the marker.
 - `POST /voice/delegate` — relay forwards one `delegate_to_specialist` tool
   call raised inside the live realtime session (RFC §4.7). Runs it through
   `LelikAgent.delegate` (the same `DelegationEngine` path a text orchestrator
@@ -106,6 +108,7 @@ def _forget_delegation(task: asyncio.Task) -> None:
 if TYPE_CHECKING:  # type-only: web/ must not import agents/ at runtime (REQ-ARCH-15)
     from src.agents.lelik_agent import LelikAgent
     from src.services.inactive_user_check import InactiveUserCheck
+    from src.services.tutor_call_handoff_service import TutorCallHandoff
     from src.services.voice_mcp_token_service import VoiceMcpTokenService
     from src.services.voice_resume_service import VoiceResumeService
 
@@ -127,6 +130,7 @@ def create_voice_control_plane_blueprint(
     voice_mcp_minting: bool = False,
     resume_service: Optional["VoiceResumeService"] = None,
     inactive_users: Optional["InactiveUserCheck"] = None,
+    tutor_handoff: Optional["TutorCallHandoff"] = None,
 ) -> Blueprint:
     """`late_answer_sink(user_id=, account_id=, request=, output=, failed=)` posts an answer the
     relay stopped waiting for to the user's chat; `failed` means the delegation failed and `output`
@@ -142,7 +146,10 @@ def create_voice_control_plane_blueprint(
     to the next call of the same user, mode and provider and consumes it.
 
     `inactive_users`: the account-lock check of `/voice/session-config` and `/voice/delegate`; None does not check
-    (`main()` always passes it; the entry-point test pins that)."""
+    (`main()` always passes it; the entry-point test pins that).
+
+    `tutor_handoff`: where `/voice/submit-transcript` hands a tutor call's turns (kept for its Learning project, or sent
+    there when the report carries `send_to_project`); None keeps nothing."""
     bp = Blueprint("voice_control_plane", __name__)
 
     async def _voice_mcp_tokens_for(ticket: str, config: dict) -> Optional[dict]:
@@ -332,6 +339,7 @@ def create_voice_control_plane_blueprint(
                 logger.info(f"voice call {fingerprint(call_id)}: voicemail ({answered_by}), summary skipped")
             call_mode = VoiceMode.LELIK
             mode_known = False
+            kind_record = None
             try:
                 # The relay's call_id is the ticket, so the record `prepare` wrote is reachable from here.
                 # Missing, expired or unknown = the companion call (summary as before).
@@ -350,6 +358,8 @@ def create_voice_control_plane_blueprint(
             except Exception:
                 logger.error(f"voice call {fingerprint(call_id)}: one-call marker release failed, retried at the end",
                              exc_info=True)
+            if call_mode is VoiceMode.TUTOR and tutor_handoff is not None and not voicemail:
+                await _hand_off_tutor_call(call_id, user_id, account_id, kind_record, body)
             summarised = call_mode in VOICE_MODES_WITH_CALL_SUMMARY
             if not summarised:
                 logger.info(f"[Voice] call summary skipped: mode={call_mode.value}")
@@ -460,6 +470,21 @@ def create_voice_control_plane_blueprint(
             # voice_amd:{call_id} is left to its TTL: nothing reads it after this point.
 
         return jsonify({"ok": True}), 200
+
+    async def _hand_off_tutor_call(call_id: str, user_id: str, account_id: str, kind_record: Optional[dict],
+                                   body: dict) -> None:
+        """The tutor call's turns to its handoff; a failure is alerted (the learner's call would otherwise never reach
+        the project, with nothing said) and never raised."""
+        try:
+            await tutor_handoff.call_ended(user_id, account_id, kind_record, body.get("turns", []),
+                                           body.get("send_to_project") is True)
+        except Exception as exc:
+            logger.error(f"voice call {fingerprint(call_id)}: the tutor call's handoff failed", exc_info=True)
+            try:
+                await alert_sink.post(f"Voice: tutor call {fingerprint(call_id)} (user {user_id}) was not kept for "
+                                      f"its project: {type(exc).__name__}")
+            except Exception:
+                logger.error(f"voice call {fingerprint(call_id)}: tutor handoff failure alert failed", exc_info=True)
 
     async def _keep_for_chat(body: dict, user_id: str, account_id: str, outcome: VoiceDelegationOutcome,
                              call_mode: VoiceMode) -> None:

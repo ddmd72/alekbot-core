@@ -4,6 +4,7 @@ about:
   src/services/voice_session_service.py
   src/services/voice_resume_service.py
   src/services/call_text_file_service.py
+  src/services/tutor_call_handoff_service.py
   src/services/lelik_persona_service.py
   src/ports/realtime_session_port.py
   src/adapters/openai_realtime_adapter.py
@@ -100,6 +101,21 @@ warm-up, a scene from the learner's life and a close, and guards Lelik's own wor
 says, so a phrase he says first can no longer count as recalled. An unbound tutor call keeps the free-conversation
 tutor. The lesson exists on the one provider that has the tutor mode.
 
+A lesson has two tools: the trip to Alek, and sending the call to the learner's Learning project, in place of the
+errand to the chat. The learner may ask Lelik for it at any point in the call, in any words; Lelik answers at once that
+the call goes when it ends, and the call goes on. A lesson never reaches the project as Lelik's retelling: the
+project's review judges who said a phrase first, which only the call's own text shows. An unbound tutor call keeps
+the errand to the chat.
+
+**How a lesson reaches its project.** The learner sends it either by asking Lelik during the call or with the "To
+project" button after it, and both take one path on the main service. When a tutor call ends, the relay's end report
+carries the call's turns, and the main service keeps them for a day, with the list of phrases the lesson began with
+and the call's start time. If the learner asked Lelik, the call is sent right then; otherwise the button sends the
+kept call, waiting a few seconds when it is pressed before the report has arrived. Either way the project receives
+the call once: a second press, or the button after asking Lelik, is answered as done and sends nothing again. The text
+sent is the server's own record of the call, never the lines the page or the app holds, so a reply the caller cut
+off shows only what was heard up to the cut.
+
 **The tutor's lesson notes — switched off.** The owner switched the notebook off: the notes Lelik wrote were few and
 terse and added nothing to the project's review, so a tutor call no longer offers the tool. The path below stays in place
 should a richer note come back. The notebook was Lelik's private tool, where he wrote in a sentence or two what he
@@ -107,8 +123,8 @@ concluded about the learner and why, in the same reply he spoke. The relay answe
 it to Alek and never asks for a reply because of it, since the owner wants the voice uninterrupted; only a reply that
 wrote a note and said nothing gets a reply started, so the learner never sits in silence. The notes stay in the
 provider's conversation, so Lelik sees his own earlier ones, and they travel to the page with the call text, hidden from
-the live view. After the call, the page's "To project" button sends the conversation with the notes between its lines
-to the project the tutor is bound to; the chat and drive files and the copied text leave the notes out.
+the live view. The call sent to the project no longer carries them: it is built from the call's reported turns, which
+hold no notes; the chat and drive files and the copied text leave the notes out.
 
 **Ending.** When a call ends, usage is billed per model, a voicemail verdict is weighed so an answering machine is not
 summarised, and, for a companion call only, a separate cheap model decides whether the call leaves a note and writes it.
@@ -119,10 +135,10 @@ to the owner's memory inbox together with the place the call was made from (the 
 the last one the caller shared, in words only), headed by a line saying it is an AI-written summary of the owner's call. A failure
 there is logged and never touches the chat. If the summary fails, operators are alerted, because otherwise the failure would be silent. A short-lived handle lets a quick
 re-dial resume the provider's conversation, unless the caller ended the call with the hang-up button. Interpreter and
-tutor web pages can also keep the call's text as a file. A tutor bound to a Learning project can also send the call to
-that project: the whole call, word for word with the tutor's private notes and no summary, and the list of phrases the
-lesson began with, which the project then reviews, scoring only those phrases (the project channels page tells the
-rest).
+tutor web pages can also keep the call's text as a file. A tutor call bound to a Learning project is kept for a day so
+the learner can send it to that project (see "How a lesson reaches its project" above): the whole call, word for word
+and with no summary, and the list of phrases the lesson began with, which the project then reviews, scoring only those
+phrases (the project channels page tells the rest).
 
 ## Principles and what must never break
 

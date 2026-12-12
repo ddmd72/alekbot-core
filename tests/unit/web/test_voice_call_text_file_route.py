@@ -14,7 +14,6 @@ from src.domain.call_text_file import (
 from src.domain.media_room_caller_leg import CallerLeg
 from src.domain.tutor_call_block import MustSayWord
 from src.domain.tutor_lesson_opening import LessonOpening
-from src.services.voice_call_setup_service import lesson_opening_key
 from src.web.voice_web_call_app import create_voice_web_call_blueprint
 from tests.support.aes_gcm_cipher import AesGcmTestCipher
 from tests.support.cabinet_session_kit import cabinet_session_for
@@ -155,25 +154,56 @@ def _app_over(store, service):
     return app
 
 
-@pytest.mark.parametrize("kept,body,expected", [
-    (True, PROJECT_BODY, OPENING),                       # the project send carries the list
-    (False, PROJECT_BODY, None),                         # none kept (expired, or no bound tutor call): not known
-    (True, BODY, None),                                  # any other target never carries it
-], ids=["project", "none-kept", "drive"])
-async def test_a_project_send_carries_the_list_the_last_tutor_call_opened_with(kept, body, expected):
-    store, service = MemoryStore(), _service(CallTextFileOutcome(saved=True))
-    if kept:
-        store.data[lesson_opening_key("u1")] = OPENING.to_record()
-
-    resp, _ = await _post(_app_over(store, service), body)
-
-    assert resp.status_code == 200 and service.save.await_args.args[2].opening == expected
-
-
 async def test_a_list_in_the_body_is_never_the_calls():
     service = _service(CallTextFileOutcome(saved=True))
     resp, _ = await _post(_app_over(MemoryStore(), service), {**PROJECT_BODY, "opening": OPENING.to_record()})
     assert resp.status_code == 200 and service.save.await_args.args[2].opening is None
+
+
+def _app_with_handoff(handoff, service):
+    """`_app` with the tutor call's handoff, as `main()` wires it."""
+    cabinet_sessions, _bearer = cabinet_session_for("u1", "a1")
+    AUTH.update(_bearer)
+    app = Quart(__name__)
+    app.register_blueprint(create_voice_web_call_blueprint(
+        cabinet_sessions=cabinet_sessions, call_setup=_setup(MemoryStore()), media_room=AsyncMock(),
+        ephemeral_store=MemoryStore(), relay_base_url="wss://relay.example.com", cipher=AesGcmTestCipher(),
+        digest_key=b"k" * 32, call_text_files=service, tutor_handoff=handoff))
+    return app
+
+
+REPORTED_TURNS = [{"request_text": "Sí, vamos", "response_text": "Muy bien", "started_at": "2026-03-02T09:50:00+00:00",
+                   "ended_at": "2026-03-02T09:51:00+00:00", "finish_reason": "completed"}]
+APP_BODY = {"target": "project", "mode": "tutor", "duration_s": 30, "entries": [PAIR]}   # the iOS app's old body
+
+
+@pytest.mark.parametrize("body", [APP_BODY, {k: v for k, v in APP_BODY.items() if k != "entries"}],
+                         ids=["old-body-with-entries", "body-without-entries"])
+async def test_a_project_send_sends_the_reported_call_once_whatever_the_body_carries(body):
+    from src.services.tutor_call_handoff_service import TutorCallHandoff
+    service = _service(CallTextFileOutcome(saved=True))
+    handoff = TutorCallHandoff(MemoryStore(), service, digest_key=b"k" * 32, wait_s=0.0)
+    await handoff.call_ended("u1", "a1", {"mode": "tutor", "tutor_opening": OPENING.to_record()}, REPORTED_TURNS,
+                             send_requested=False)
+    app = _app_with_handoff(handoff, service)
+
+    first, _ = await _post(app, body)
+    second, again = await _post(app, body)
+
+    assert first.status_code == 200 and second.status_code == 200 and again["ok"] is True
+    (request,) = [call.args[2] for call in service.save.await_args_list]
+    assert [(e.source, e.text) for e in request.entries] == [("Sí, vamos", "Muy bien")] and request.opening == OPENING
+
+
+async def test_a_project_send_with_no_call_kept_is_409_no_call():
+    from src.services.tutor_call_handoff_service import TutorCallHandoff
+    service = _service()
+    handoff = TutorCallHandoff(MemoryStore(), service, digest_key=b"k" * 32, wait_s=0.0)
+
+    resp, body = await _post(_app_with_handoff(handoff, service), APP_BODY)
+
+    assert resp.status_code == 409 and body == {"ok": False, "reason": "no_call"}
+    service.save.assert_not_awaited()
 
 
 async def test_a_note_for_the_drive_is_400():

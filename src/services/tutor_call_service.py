@@ -8,8 +8,9 @@ Two moments:
   (`domain/tutor_call_block`): the learner's profile, the project's mode and today's must-say words with their meanings,
   read from the project's files and drawn by code, and those words themselves (the call's opening list). A failure is
   logged and answers None: a call is never refused for a missing block.
-- `send_call(...)`, when the learner presses the call page's "to the project" button: the call's file (the whole call
-  verbatim with Lelik's notes, rendered by the caller; no model summary) gets the call's opening must_say_today as its
+- `send_call(...)`, when the learner sends the call to the project (the call page's button after the call, or asking
+  Lelik during it; `TutorCallHandoff`): the call's file (the whole call verbatim, rendered by the caller from the
+  call's reported turns; no model summary) gets the call's opening must_say_today as its
   last part when the opening is known and names this project (`tutor_call_review_texts.with_must_say`), is posted in
   the bound project's Slack channel, kept in the project's workspace under `calls/`, and one `tutor_call_review` worker
   task is queued for the project's own run "call review" (`TutorCallReviewTask`, which reads the kept file). The route answers in seconds: the run takes

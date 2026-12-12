@@ -1,7 +1,8 @@
 """Store keys derived from a voice ticket (SECRETS_AT_REST_RFC §2.5, S4).
 
 A ticket is a bearer credential: nothing stores it raw. Each key is a keyed digest of the ticket under its own
-purpose, so the ticket is recoverable from no key and one purpose's key opens no other purpose's record.
+purpose, so the ticket is recoverable from no key and one purpose's key opens no other purpose's record. The tutor
+call's handoff record (`tutor_call_key`) is keyed by the user, digested the same way under its own purpose.
 """
 from src.domain.secret_digest import keyed_digest
 
@@ -26,6 +27,12 @@ def amd_key(key: bytes, ticket: str) -> str:
 def button_end_key(key: bytes, ticket: str) -> str:
     """The marker that the caller ended this call with the hang-up button (such a call is never resumed)."""
     return f"voice_button_end:{keyed_digest(key, 'voice_button_end', ticket)}"
+
+
+def tutor_call_key(key: bytes, user_id: str) -> str:
+    """The user's last tutor call kept for its Learning project (`TutorCallHandoff`): one call at a time per user, and
+    the call record a ticket opens is gone by the time the learner presses the button after the call."""
+    return f"tutor_call:{keyed_digest(key, 'tutor_call', user_id)}"
 
 
 def one_call_owner(key: bytes, ticket: str) -> str:

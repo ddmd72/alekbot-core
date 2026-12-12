@@ -21,6 +21,20 @@ async def test_no_mode_declares_the_lesson_note_tool(mode, expected):
     assert {tool["name"] for tool in config["tools"]} == expected
 
 
+# A lesson (a tutor call bound to an open Learning project) reaches the project only as the call's own text
+# (domain/voice_call_to_project.py): it declares send_call_to_project instead of send_to_chat; an unbound tutor call
+# keeps send_to_chat.
+@pytest.mark.asyncio
+@pytest.mark.parametrize("lesson,expected", [
+    (True, {"delegate_to_specialist", "send_call_to_project"}),
+    (False, {"delegate_to_specialist", "send_to_chat"}),
+], ids=["lesson", "unbound-tutor"])
+async def test_a_lesson_declares_send_call_to_project_in_place_of_send_to_chat(lesson, expected):
+    config = await _lelik().session_config(user_id="usr-1", account_id="acc-1", mode=VoiceMode.TUTOR, lesson=lesson)
+
+    assert {tool["name"] for tool in config["tools"]} == expected
+
+
 @pytest.mark.asyncio
 @pytest.mark.parametrize("mode,expected", [
     (VoiceMode.LELIK, "lelik_xai"),

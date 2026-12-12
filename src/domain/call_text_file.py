@@ -73,7 +73,8 @@ class CallTextTooLarge(ValueError):
 
 @dataclass(frozen=True)
 class CallTextFileOutcome:
-    """`reason` is one of not_connected | refused | no_chat | no_project | failed when `saved` is False."""
+    """`reason` is one of not_connected | refused | no_chat | no_project | no_call | failed when `saved` is False
+    (`no_call`: a tutor call sent to its project with no call kept to send, `TutorCallHandoff`)."""
 
     saved: bool
     path: str = ""
