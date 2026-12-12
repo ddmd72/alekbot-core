@@ -510,3 +510,30 @@ async def test_delegate_of_another_user_reaches_lelik():
                                                             "request": "what is on my list"})
 
     assert response.status_code == 503 and w.lelik_asked == ["user-other"]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("sent,forwarded", [
+    ("nearest street address 12 Oak Street, Springfield", "nearest street address 12 Oak Street, Springfield"),
+    ("  ", None),
+    (42, None),
+    (None, None),
+])
+async def test_submit_transcript_forwards_the_call_place_only_when_there_is_one(app_and_deps, sent, forwarded):
+    """Where the call was made from reaches the summary consumer (sent with a kept note to the memory inbox) only as a
+    non-empty string; otherwise the consumer is called exactly as before."""
+    app, ephemeral_store, quota_service, prompt_content_store, summary_consumer, _, alert_sink = app_and_deps
+    payload = {"call_id": "c1", "user_id": "u1", "account_id": "a1", "transcript_text": "hi there",
+               "usage_by_model": {}, "turns": [{"request_text": "hi", "response_text": "hello"}]}
+    if sent is not None:
+        payload["call_place"] = sent
+
+    response = await app.test_client().post("/voice/submit-transcript", json=payload,
+                                            headers={"Authorization": "Bearer x"})
+
+    assert response.status_code == 200
+    kwargs = summary_consumer.await_args.kwargs
+    if forwarded is None:
+        assert "call_place" not in kwargs
+    else:
+        assert kwargs["call_place"] == forwarded

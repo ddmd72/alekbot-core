@@ -176,6 +176,11 @@ class SubmittingClient:
     client_name: str
 
 
+# The inbox source of a kept Lelik call note (decisions/lelik_call_summary_keep.md), submitted by code rather than by
+# an MCP grant; an ordinary client in every other respect, with its own per-client count under the same caps.
+LELIK_CALL_CLIENT = SubmittingClient(client_id="system:lelik_call", client_name="Lelik call")
+
+
 @dataclass(frozen=True)
 class SubmissionDraft:
     """One normalised item of a tool call, before it is stored; `cut` names the fields cut at their char cap."""

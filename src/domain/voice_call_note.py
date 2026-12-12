@@ -2,8 +2,45 @@ from datetime import datetime
 from typing import Any, Dict, List, Optional
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
+from .memory_inbox import Basis, SubmissionDraft
+from .memory_inbox_items import normalize_items
+
 # Marks the delivered call note in chat and in history; PROTOCOL_VOICE_PARTNER names it.
 CALL_NOTE_PREFIX = "📞 "
+
+# Heads a kept call note in the memory inbox, so the triage that reads the item knows its source from the item itself:
+# the note is a model's retelling, written to the owner, and may be wrong (decisions/lelik_call_summary_keep.md).
+CALL_NOTE_SUBMISSION_HEAD = (
+    "An AI-written summary of the owner's call with Lelik, the owner's voice assistant, made right after the call and "
+    "addressed to the owner as \"you\"; it may misremember or merge what was said."
+)
+
+
+def caller_spoke(turns: List[Dict[str, Any]]) -> bool:
+    """True when at least one turn holds words of the caller. A call leaves a note only for what the caller
+    brought into it (decisions/lelik_call_summary_keep.md), so a call where only Lelik spoke has nothing to note."""
+    return any(str(turn.get("request_text") or "").strip() for turn in turns)
+
+
+def call_note_submission(summary: str, call_place: Optional[str], turns: List[Dict[str, Any]],
+                         timezone: str) -> SubmissionDraft:
+    """A kept call note as one memory-inbox item (decisions/lelik_call_summary_keep.md): the note, an AI retelling of
+    the owner's call written to the owner, headed by `CALL_NOTE_SUBMISSION_HEAD` and followed by where the owner called
+    from when the relay knew it; basis `said`, since the retelling reports what the owner said; `said_when` the call's
+    start on the owner's clock. Normalised and capped as every tool item is (`normalize_items`), so the inbox's limits
+    hold here too."""
+    note = f"{CALL_NOTE_SUBMISSION_HEAD}\n\n{summary}"
+    information = f"{note}\n\nWhere you called from: {call_place}" if call_place else note
+    starts = [datetime.fromisoformat(t["started_at"]) for t in turns if t.get("started_at")]
+    said_when = ""
+    if starts:
+        try:
+            zone = ZoneInfo(timezone or "UTC")
+        except (ZoneInfoNotFoundError, KeyError):
+            zone = ZoneInfo("UTC")
+        said_when = f"{min(starts).astimezone(zone):%Y-%m-%d %H:%M}"
+    [draft] = normalize_items([{"information": information, "basis": Basis.SAID.value, "said_when": said_when}]).drafts
+    return draft
 
 
 def late_answer_text(request: str, output: str) -> str:

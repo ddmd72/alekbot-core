@@ -68,8 +68,10 @@ The whole system turns on one cycle:
 4. The next message already sees the new facts.
 
 Memory is not everything the system stores. The drive index, the mail index and the agent workspace are separate
-stores with their own pages. A project channel feeds no facts either. A phone call with Lelik reaches memory only as a short summary left in the owner's main chat, which is then
-consolidated like any other message.
+stores with their own pages. A project channel feeds no facts either. A phone call with Lelik reaches memory only through the note it leaves in the owner's main chat, and it leaves one only
+when the owner brought something worth remembering into the call. That note is an AI retelling of the call and may be
+wrong, so memory never learns from it directly: it goes, with where the owner called from, to the same Cabinet queue as
+what outside assistants send, and only what the owner marks true there is stored.
 
 This page is the umbrella. Each part of memory has its own page, listed under "How it fits".
 

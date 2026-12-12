@@ -12,6 +12,7 @@ about:
   src/agents/lelik_summarizer_agent.py
   src/agents/alek_gateway_agent.py
   src/composition/voice_resume_setup.py
+  src/composition/voice_call_summary.py
   src/domain/lelik_context.py
   src/domain/voice_*.py
   src/domain/call_text_*.py
@@ -49,8 +50,10 @@ writes no facts.
   is declared by each provider adapter and by a profile, never branched on.
 - **Alek.** A trip to Alek goes through a gateway that hands the request to the owner's normal Smart orchestrator, so
   the answer has memory behind it. See [Smart orchestrator](../smart_orchestrator/README.md).
-- **Memory and chat.** A companion call writes one summary note in the primary chat history, which memory consolidation
-  reads like any other message. More can reach the chat afterwards: answers from trips to Alek that the caller never
+- **Memory and chat.** A companion call in which the caller brought something worth remembering writes one note in the
+  primary chat history; a call that was only a lookup or a greeting writes nothing. Memory never learns from that note
+  directly: the note and the place the call was made from go to the owner's memory inbox in the Cabinet, where the owner
+  marks each claim true or not true. See [memory](../memory/README.md). More can reach the chat afterwards: answers from trips to Alek that the caller never
   heard are posted once after the call ends, and errands the caller asked to send to chat are posted there by Alek. No
   fact is written from a call; whatever reaches memory goes through chat and consolidation. See
   [conversation sessions](../conversation_sessions/README.md) and
@@ -108,8 +111,13 @@ the live view. After the call, the page's "To project" button sends the conversa
 to the project the tutor is bound to; the chat and drive files and the copied text leave the notes out.
 
 **Ending.** When a call ends, usage is billed per model, a voicemail verdict is weighed so an answering machine is not
-summarised, and, for a companion call only, a separate cheap model writes the one note that goes to chat history. If that
-summary fails, operators are alerted, because otherwise the failure would be silent. A short-lived handle lets a quick
+summarised, and, for a companion call only, a separate cheap model decides whether the call leaves a note and writes it.
+A call leaves a note only for what the caller brought into it: something about their life, a decision or plan, or a
+request left open; when in doubt, it keeps. A call where the caller said nothing never reaches that model, and a call
+that was only a lookup answered aloud leaves nothing in the chat or the history. After a kept note is posted, it goes
+to the owner's memory inbox together with the place the call was made from (the automatic call-start position, else
+the last one the caller shared, in words only), headed by a line saying it is an AI-written summary of the owner's call. A failure
+there is logged and never touches the chat. If the summary fails, operators are alerted, because otherwise the failure would be silent. A short-lived handle lets a quick
 re-dial resume the provider's conversation, unless the caller ended the call with the hang-up button. Interpreter and
 tutor web pages can also keep the call's text as a file. A tutor bound to a Learning project can also send the call to
 that project: the whole call, word for word with the tutor's private notes and no summary, and the list of phrases the
@@ -120,9 +128,13 @@ rest).
 
 - **Lelik is light, Alek is deep.** Capability lives in one place; the voice only delegates to it.
 - **The interpreter holds nothing dangerous.** The rule does not depend on any switch.
-- **The system never writes memory from a call.** The call writes one summary note in chat, and late answers and
-  errands may add their own messages there; consolidation decides what becomes memory. Only the companion call leaves
-  the summary; interpreter and tutor are tools, not conversations to remember.
+- **The system never writes memory from a call.** A call writes at most one note in chat, and late answers and
+  errands may add their own messages there; consolidation decides what becomes memory. The note is a model's retelling
+  of the call and may be wrong, so consolidation ignores it and its facts reach memory only when the owner confirms them
+  in the memory inbox. Only the companion call leaves
+  a note, and only when the caller brought something worth remembering into it; interpreter and tutor are tools, not conversations to remember.
+- **A note about nothing is noise.** It is carried by Alek in every later turn and read by the next call, so Lelik's
+  own lines that came from memory are never retold as news.
 - **A late answer reaches chat once; a late failure never.** This is an owner rule.
 - **Never end a call by accident.** Several provider events end the call if they arrive wrongly: asking for a reply while
   one is already running, cancelling when nothing is running, deleting an item that is not there. The loop keeps a single
@@ -148,6 +160,7 @@ rest).
 - [Voice modes](../../04_solution_strategy/decisions/lelik_voice_modes.md),
   [warm context](../../04_solution_strategy/decisions/lelik_warm_context.md),
   [send to chat](../../04_solution_strategy/decisions/lelik_send_to_chat.md),
+  [a call leaves a note only for what the caller brought](../../04_solution_strategy/decisions/lelik_call_summary_keep.md),
   [one source for spoken delivery](../../04_solution_strategy/decisions/lelik_delivery_single_source.md),
   [call opening](../../04_solution_strategy/decisions/lelik_call_opening.md),
   [greeting holds caller audio](../../04_solution_strategy/decisions/voice_greeting_holds_caller_audio.md).

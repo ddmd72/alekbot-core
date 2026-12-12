@@ -8,7 +8,7 @@ tokens:
   LANG_MIRROR:
     non_overridable: false
     order: 300
-  OUTPUT_FORMAT_LELIK_SUMMARIZER:
+  OUTPUT_FORMAT_LELIK_SUMMARIZER_COMPANION:
     non_overridable: true
     order: 400
   VOICE_CARE_LELIK:
@@ -20,4 +20,4 @@ tokens:
     order: 20
   VOICE_TEMPERAMENT_LELIK:
     order: 50
-uploaded_by: lelik_summarizer_voice_2026-10-21
+uploaded_by: lelik_call_summary_keep

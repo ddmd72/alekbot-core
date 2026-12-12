@@ -103,8 +103,11 @@ or the fact lifecycle ends by updating this file.
 What it is not: the drive index, the agent workspace and the Gmail index are separate stores (only Stage 3, §3 step 8,
 reads indexed mail into facts, see [email](../email/ENGINEERING.md)). Every session's overflow goes to
 consolidation (`src/services/overflow_routing_service.py::OverflowRoutingService`; the text tutor's own extraction
-branch is gone, `decisions/text_tutor_removed.md`). Lelik's phone calls reach memory only as the
-call-summary pair written into the primary channel's history, which is consolidated like any other message.
+branch is gone, `decisions/text_tutor_removed.md`). A Lelik call writes its
+call-note pair into the primary channel's history only when the summarizer keeps the call (`keep=true`; a lookup call
+writes no pair, `decisions/lelik_call_summary_keep.md`). The note is a model message there, from which the consolidator
+takes no facts (the echo rule in `Domain_Scope`); a kept note's facts reach memory only through the memory inbox
+(§5.7), which the call consumer feeds after the chat delivery.
 
 **Links.** RFCs (design records; where they differ from this file, the code and this file win):
 `docs/10_rfcs/DELIBERATE_FACT_MANAGEMENT_RFC.md`, `docs/10_rfcs/CLUSTER_REVIEW_RFC.md`,
@@ -180,8 +183,8 @@ Decision records (`docs/04_solution_strategy/decisions/`): `fact_s1_defects.md`,
 5. At the end the baseline cache is rebuilt, so the next message sees the new facts (§3 step 9).
 
 There is no other writer of facts in normal operation. The bot never saves facts itself (§5.1). The one other path is the
-memory inbox (§5.7): what an outside assistant sent about the owner becomes facts only after the owner checks each item in
-the Cabinet, and only the inbox's final pass, a consolidator pass, writes them. The owner can invalidate
+memory inbox (§5.7): what an outside assistant sent about the owner, or the retelling a Lelik call left, becomes facts
+only after the owner checks each item in the Cabinet, and only the inbox's final pass, a consolidator pass, writes them. The owner can invalidate
 a fact from the Cabinet (§5.2). A daily zero-LLM job, the janitor, only moves a fact whose expiry has passed from
 `current` to `stale` (§5.5). What becomes of a stale fact is decided by the **review pass** (§5.6): it brings the fact
 back, sets it aside, rewrites it as history, or asks the owner one question at a time in the primary chat. The owner's
@@ -952,7 +955,8 @@ can show twice or be missed once at a page boundary; reload the list.
 
 The bot never writes facts. The consolidator reads every user message as the owner's own words, so a bot-written save let
 procedures and file notes become facts and directives (`docs/04_solution_strategy/decisions/memory_facts_owner_confirmed.md`). The owner-confirmed path for text that is not the owner's
-own words to this bot, an outside assistant's, is the memory inbox (§5.7), never this session pair. The third path
+own words to this bot, an outside assistant's or a Lelik call's retelling, is the memory inbox (§5.7), never this
+session pair. The third path
 is the Cabinet's restore of facts from the owner's own data export (§5.8).
 
 1. On interactive turns only, Smart has the local tool `propose_memory_facts` (`src/agents/core/smart_response_agent.py`).
@@ -1318,6 +1322,16 @@ write-only MCP tool; they wait as submissions; a daily triage condenses the wort
 checks each candidate in the Cabinet; one hour after the owner's last confirmation a final consolidator pass is the only writer
 of facts. External text never enters a chat session, as a user-role message or otherwise, so none of it can be read as the
 owner's own words before the owner has attested it.
+
+**Sources.** A registered MCP client, or code: a kept Lelik call note is one more ordinary source, with the rules of
+an outside assistant and nothing built for it alone (`decisions/lelik_call_summary_keep.md`). After posting the note
+to the chat, `src/composition/voice_call_summary.py` submits it through `MemoryInboxService.submit` under the client
+`LELIK_CALL_CLIENT` (`system:lelik_call`, name `Lelik call`, `src/domain/memory_inbox.py`) as one item
+(`call_note_submission`: the code-written `CALL_NOTE_SUBMISSION_HEAD`, which tells triage the item is an AI-written
+summary of the owner's call that may be wrong, then the note, then `Where you called from: <place>` when the relay
+reported `call_place`; basis `said`; `said_when` the call's start on the owner's clock; normalised by
+`normalize_items`). It counts against the same day caps under its own client key; a refused or failed submit is a
+WARNING or an ERROR naming the call's fingerprint, never the text, and never touches the chat.
 
 **Intake.** The fourth MCP resource, `/memory-inbox-mcp`, scope `memory_submit` (registrable, never a default scope), has
 one tool, `submit_user_information(items)` (remote MCP map: `docs/05_building_blocks/remote_mcp_server/README.md`). The

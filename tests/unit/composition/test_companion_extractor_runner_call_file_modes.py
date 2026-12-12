@@ -21,6 +21,8 @@ _TURNS = [{"request_text": "We have a booking under RM-55120.", "response_text":
           {"request_text": "Is this Albergo Immaginario?",
            "response_text": "È questo l'Albergo Immaginario?"}]
 _ANSWER = json.dumps({"title": "Check-in at Albergo Immaginario", "summary": "Alex Doe checked in at Albergo Immaginario with booking RM-55120."})
+# The companion call answers in its own format, with keep (decisions/lelik_call_summary_keep.md).
+_COMPANION_ANSWER = json.dumps({"keep": True, "title": "Check-in at Albergo Immaginario", "summary": "Alex Doe checked in at Albergo Immaginario with booking RM-55120."})
 
 
 class _PromptBuilder:
@@ -98,10 +100,12 @@ async def test_a_file_mode_runs_the_summarizer_with_its_profile_and_the_owners_l
 async def test_the_companion_call_keeps_its_profile_and_never_reads_the_language():
     language = _Language(LanguageCode.EN)
     runner, contexts, prompts = _runner(language)
+    contexts.llm.generate_content.return_value = MagicMock(text=_COMPANION_ANSWER, usage_metadata=MagicMock(total_tokens=9))
 
     result = await runner.extract("voice", "acc-1", "user-1", _TURNS)
 
     assert result["summary"] == "Alex Doe checked in at Albergo Immaginario with booking RM-55120."
+    assert result["keep"] is True
     [(built, kwargs)] = prompts.builds
     assert built == "lelik_summarizer"
     assert "extra_static_blocks" not in kwargs

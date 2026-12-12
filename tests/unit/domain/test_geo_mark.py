@@ -6,8 +6,8 @@ from datetime import datetime, timedelta, timezone
 import pytest
 
 from src.domain.geo_mark import (
-    LINK_ID_PATTERN, PRECISE_ACCURACY_M, GeoFix, GeoLinkBinding, GeoMark, GeoSource, accuracy_band, local_shared_at,
-    render_call_note, render_mark_text,
+    LINK_ID_PATTERN, PRECISE_ACCURACY_M, GeoArea, GeoFix, GeoLinkBinding, GeoMark, GeoSource, accuracy_band,
+    call_place_text, local_shared_at, render_call_note, render_mark_text,
 )
 
 AT = datetime(2026, 11, 18, 18, 40, tzinfo=timezone.utc)
@@ -205,3 +205,21 @@ class TestRenderCallNote:
         assert "41.10000, -8.60000" in note
         assert (ADDRESS in note) == (address is not None)
         assert "Is the Iron Temple gym open?" not in note
+
+
+class TestCallPlaceText:
+    """Where a call was made from, sent with a kept call note to the memory inbox: words only, never coordinates."""
+
+    @pytest.mark.parametrize("address,areas,expected", [
+        (ADDRESS, (), f"nearest street address {ADDRESS}"),
+        (ADDRESS, (GeoArea("Springfield", "WITHIN"),),
+         f"nearest street address {ADDRESS}; the position is within Springfield"),
+        (None, (GeoArea("Springfield", "NEAR"),), "the position is near Springfield"),
+        (None, (), None),
+        (None, (GeoArea("Springfield", "UNKNOWN_KIND"),), None),
+    ])
+    def test_the_address_and_areas_in_words(self, address, areas, expected):
+        for source in (GeoSource.CALL_START, GeoSource.LELIK_BUTTON):
+            text = call_place_text(GeoMark(_fix(source=source), address, (), areas))
+            assert text == expected
+            assert text is None or ("41.1" not in text and "-8.6" not in text)

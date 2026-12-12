@@ -51,3 +51,21 @@ async def test_submit_transcript_posts_buffer_payload():
     assert call.kwargs["json"]["user_id"] == "u1"
     assert call.kwargs["json"]["account_id"] == "a1"
     assert call.kwargs["json"]["usage_by_model"] == {"gpt-realtime-2.1": {"audio_input_tokens": 10}}
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("place", [None, "", "nearest street address 12 Oak Street, Springfield"])
+async def test_submit_transcript_carries_the_call_place_only_when_there_is_one(place):
+    """Where the call was made from (words, never coordinates), sent with a kept call note to the memory inbox."""
+    fake_client = AsyncMock()
+    fake_client.post.return_value = MagicMock()
+    adapter = HttpCallControlPlaneAdapter("https://main.example.com", lambda: "tok", http_client=fake_client)
+    buffer = VoiceCallBuffer(call_id="c1", turns=[], usage_by_model={}, transcript_text="")
+
+    await adapter.submit_transcript(call_id="c1", user_id="u1", account_id="a1", buffer=buffer, call_place=place)
+
+    payload = fake_client.post.await_args.kwargs["json"]
+    if place:
+        assert payload["call_place"] == place
+    else:
+        assert "call_place" not in payload
