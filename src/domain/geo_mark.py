@@ -102,6 +102,7 @@ class GeoPlace:
     address: Optional[str]
     landmarks: Tuple[GeoLandmark, ...]
     areas: Tuple[GeoArea, ...]
+    country_code: Optional[str] = None
     EMPTY: ClassVar["GeoPlace"]
 
 

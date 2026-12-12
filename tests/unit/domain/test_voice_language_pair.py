@@ -89,13 +89,17 @@ class TestTexts:
         assert ok.endswith("one short sentence in German confirming the pair, said once.")
 
     def test_block_and_note_give_the_direction_both_ways(self):
-        assert "words in German you say in Portuguese; words in any other language you say in German" in (
-            self.PAIR.block())
-        assert self.PAIR.block().startswith("Language pair for this call.")
+        block = self.PAIR.block()
+        assert block.startswith("Language pair for this call.")
+        assert "the caller speaks German; the person they are talking to speaks Portuguese." in block
+        assert "Words in Portuguese you say in German; words in German you say in Portuguese." in block
+        assert block.endswith("Words in any other language go by who said them: the caller's into Portuguese, the "
+                              "other person's into German.")
         note = self.PAIR.note()
         assert note.startswith("[") and note.endswith("]")
-        assert "If these words are in German, say them in Portuguese; if they are in any other language, say them in " \
-               "German." in note
+        assert "If these words are in Portuguese, say them in German; if they are in German, say them in Portuguese; " \
+               "if they are in another language, say the caller's words in Portuguese and the other person's words " \
+               "in German." in note
 
     def test_refusals_are_tool_errors(self):
         assert PAIR_TOOL_REFUSED.startswith("Tool error: ") and PAIR_TOOL_REFUSED.endswith("Nothing changed.")

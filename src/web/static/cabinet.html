@@ -566,6 +566,19 @@
                 <label class="c-row-title" for="call-location-at-start"><span id="settings-call-location-title">Send my location to Lelik when a call starts in the app</span><span class="c-row-sub" id="settings-call-location-desc">Plain Lelik calls only. Applies from the next call.</span></label>
                 <input type="checkbox" class="c-switch" id="call-location-at-start" onchange="saveCallLocation()" />
               </div>
+              <div class="c-item">
+                <button type="button" class="c-row" id="srow-interp" aria-expanded="false" aria-controls="srow-interp-body" onclick="toggleSettingsRow('interp')">
+                  <span class="c-row-title" id="settings-interp-title">Interpreter languages</span><span class="c-row-value" id="settings-interp-value"></span>
+                  <svg class="c-chev" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="9 6 15 12 9 18"/></svg>
+                </button>
+                <div class="c-row-body hidden" id="srow-interp-body">
+                  <p class="c-hint" id="settings-interp-desc">Used when the app doesn't know where you are; your current location comes first.</p>
+                  <label class="c-hint" for="interp-mine" id="settings-interp-mine-label">My language</label>
+                  <select id="interp-mine" onchange="saveInterpreterLanguages()"></select>
+                  <label class="c-hint" for="interp-target" id="settings-interp-target-label">Translate into</label>
+                  <select id="interp-target" onchange="saveInterpreterLanguages()"></select>
+                </div>
+              </div>
             </div>
 
             <h2 class="c-glabel" id="settings-more-label">More</h2>

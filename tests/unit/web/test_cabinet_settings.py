@@ -108,6 +108,10 @@ _OPERATIONS = {
     "uilang": [("markup", "setLangUI(this.value); saveLanguage()")],
     "reply": [("markup", "setLangMirror(true); saveLanguage()"), ("markup", "setLangMirror(false); saveLanguage()")],
     "voice": [("markup", "saveVoiceLanguages()")],
+    # The interpreter's default pair: both selects save at once to the pair route.
+    "interp": [("markup", 'id="interp-mine" onchange="saveInterpreterLanguages()"'),
+               ("markup", 'id="interp-target" onchange="saveInterpreterLanguages()"'),
+               ("saveInterpreterLanguages", "authFetch(`${API}/api/user/interpreter-languages`")],
     "platforms": [("platformItem", "linkPlatform('${id}', '${label}')"), ("platformItem", "unlinkPlatform('${id}')"),
                   ("renderPlatforms", 'platformItem("telegram"'), ("renderPlatforms", 'platformItem("slack"'),
                   ("renderPlatforms", 'platformItem("phone"')],
@@ -171,7 +175,8 @@ _TARGETS = {"platformItem": None, "renderPlatforms": "platforms-container", "ren
             "resumePasskeyFlow": "passkeys-resume-hint", "generateTeamInvite": "generated-code-container",
             "loadCodes": "codes-list-container", "renderExternalWorkers": "workers-list",
             "renderDataPrivacy": "data-consents", "downloadMyData": "data-export-btn",
-            "askExportPassphrase": None, "startEncryptedDownload": None, "downloadEncrypted": "data-export-btn"}
+            "askExportPassphrase": None, "startEncryptedDownload": None, "downloadEncrypted": "data-export-btn",
+            "saveInterpreterLanguages": None}
 
 
 @pytest.mark.parametrize("row", sorted(_OPERATIONS))

@@ -25,6 +25,7 @@ from ..services.fact_answer_service import FactAnswerService
 from ..services.external_task_service import ExternalTaskService
 from ..domain.provider_catalogue import ProviderCatalogue
 from ..domain.user_guide import guide_to_dict
+from ..domain.voice_language_pair import LANGUAGE_NAMES
 from ..locales.user_guide import guide_for
 from ..services.config_admin_service import ConfigAdminService
 from ..services.memory_inbox_service import MemoryInboxService
@@ -1948,6 +1949,52 @@ def create_user_cabinet_blueprint(
             return jsonify({"send_location_at_start": enabled}), 200
         except Exception as exc:
             logger.error(f"Error updating call-location setting: {exc}", exc_info=True)
+            return jsonify({"error": "Internal server error"}), 500
+
+    # =========================================================================
+    # Interpreter default language pair
+    # =========================================================================
+
+    @bp.route("/api/user/interpreter-languages", methods=["GET"])
+    @auth_required
+    async def interpreter_languages_get():
+        """Return the interpreter's default pair (null = unset) and the codes the pickers offer."""
+        try:
+            user = await user_repo.get_user(g.user_id)
+            if not user:
+                return jsonify({"error": "User not found"}), 404
+            return jsonify({"my_language": user.config.interpreter_my_language,
+                            "target_language": user.config.interpreter_target_language,
+                            "languages": list(LANGUAGE_NAMES)}), 200
+        except Exception as exc:
+            logger.error(f"Error fetching interpreter languages: {exc}", exc_info=True)
+            return jsonify({"error": "Internal server error"}), 500
+
+    @bp.route("/api/user/interpreter-languages", methods=["PUT"])
+    @auth_required
+    async def interpreter_languages_set():
+        """Set the pair. Body: {"my_language": code | null, "target_language": code | null}; null clears."""
+        try:
+            body, bad_body = await _json_object_body()
+            if bad_body is not None:
+                return bad_body
+            if "my_language" not in body or "target_language" not in body:
+                return jsonify({"error": "my_language and target_language required"}), 400
+            mine, target = body["my_language"], body["target_language"]
+            for value in (mine, target):
+                if value is not None and not (isinstance(value, str) and value in LANGUAGE_NAMES):
+                    return jsonify({"error": "my_language and target_language must be a supported language code or null"}), 400
+
+            user = await user_repo.get_user(g.user_id)
+            if not user:
+                return jsonify({"error": "User not found"}), 404
+            user.config.interpreter_my_language = mine
+            user.config.interpreter_target_language = target
+            await user_repo.update_user_fields(
+                user, ("config.interpreter_my_language", "config.interpreter_target_language"))
+            return jsonify({"my_language": mine, "target_language": target}), 200
+        except Exception as exc:
+            logger.error(f"Error updating interpreter languages: {exc}", exc_info=True)
             return jsonify({"error": "Internal server error"}), 500
 
     # =========================================================================

@@ -47,6 +47,8 @@ _SETTINGS = [
     ("/api/user/deep-research", {"second_pass": True}, "deep_research_second_pass", True, "second_pass"),
     ("/api/user/call-location", {"send_location_at_start": True}, "send_location_at_call_start", True,
      "send_location_at_start"),
+    ("/api/user/interpreter-languages", {"my_language": "en", "target_language": "de"}, "interpreter_my_language", "en",
+     "my_language"),
 ]
 _IDS = [s[0].rsplit("/", 1)[1] for s in _SETTINGS]
 
@@ -91,6 +93,11 @@ class TestMalformedValuesAreRefusedAndNothingIsWritten:
         ("/api/user/deep-research", {"second_pass": "true"}),
         ("/api/user/call-location", {}),
         ("/api/user/call-location", {"send_location_at_start": "yes"}),
+        ("/api/user/interpreter-languages", {}),
+        ("/api/user/interpreter-languages", {"my_language": "en"}),
+        ("/api/user/interpreter-languages", {"my_language": "en", "target_language": "xx"}),
+        ("/api/user/interpreter-languages", {"my_language": "English", "target_language": None}),
+        ("/api/user/interpreter-languages", {"my_language": ["en"], "target_language": None}),
     ])
     async def test_it_is_400_and_the_stored_user_is_unchanged(self, world, path, body):
         before = dict(world.user_doc("usr-1"))
@@ -110,6 +117,23 @@ class TestMalformedValuesAreRefusedAndNothingIsWritten:
     async def test_a_body_that_is_not_json_is_a_4xx(self, world, path):
         resp = await world.client.put(path, headers={**world.token(ALEX), "Content-Type": "application/json"}, data="{nope")
         assert 400 <= resp.status_code < 500
+
+
+class TestInterpreterLanguages:
+    async def test_a_fresh_user_has_no_pair_and_the_pickers_get_the_closed_set(self, world):
+        data = await (await world.client.get("/api/user/interpreter-languages", headers=world.token(ALEX))).get_json()
+        assert data["my_language"] is None and data["target_language"] is None
+        assert data["languages"][0] == "ar" and "en" in data["languages"] and "uk" in data["languages"]
+
+    async def test_both_fields_are_stored_and_null_clears_them_at_field_level(self, world):
+        h = world.token(ALEX)
+        resp = await world.client.put("/api/user/interpreter-languages", headers=h,
+                                      json={"my_language": "en", "target_language": "de"})
+        assert resp.status_code == 200
+        assert (_config(world)["interpreter_my_language"], _config(world)["interpreter_target_language"]) == ("en", "de")
+        await world.client.put("/api/user/interpreter-languages", headers=h,
+                               json={"my_language": None, "target_language": None})
+        assert _config(world)["interpreter_my_language"] is None and _config(world)["interpreter_target_language"] is None
 
 
 class TestSettingsReads:

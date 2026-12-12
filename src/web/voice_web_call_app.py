@@ -20,7 +20,7 @@ import json
 import os
 import secrets
 import uuid
-from typing import Any, Optional, Set
+from typing import Any, Optional, Set, Tuple
 
 from quart import Blueprint, Response, g, jsonify, request, send_file
 
@@ -146,22 +146,36 @@ def create_voice_web_call_blueprint(cabinet_sessions, call_setup, media_room, ep
             logger.warning("web call: drive flag unreadable", exc_info=True)
             return False
 
-    async def _location_at_start(mode: VoiceMode, user_id: str, sid: str) -> bool:
-        """Whether this call starts with the caller's position (NATIVE_CALL_APP_RFC §5.6): a plain Lelik call of a
-        caller whose Cabinet switch is on, started from an app session (a web page never sends it: it would add a
-        permission prompt at every call, and the page has its geo button). False without a user repository or the
-        passkey service, outside the mode set, for a web or missing session, a missing user, or when a read fails:
-        the switch only adds a note, it never fails the start."""
+    async def _call_settings(mode: VoiceMode, user_id: str, sid: str) -> Tuple[bool, Optional[dict]]:
+        """What the caller's stored settings add to this call, from one fresh user read: `(at_start, interpreter_languages)`.
+
+        `at_start`: whether the call starts with the caller's position (NATIVE_CALL_APP_RFC §5.6): a Lelik or interpreter
+        call of a caller whose Cabinet switch is on, started from an app session (a web page never sends it: it would add
+        a permission prompt at every call, and the page has its geo button). `interpreter_languages`: an interpreter
+        call's default pair `{"mine", "target"}`: mine is the Cabinet value, else the user's conversation (UI) language;
+        target the Cabinet value or None (the relay resolves the rest). Without a user repository, outside the mode
+        set, for a missing user, or when a read fails the answer is `(False, None)`: the settings only add to the call,
+        they never fail the start."""
         if user_repo is None or mode not in VOICE_MODES_WITH_LOCATION_AT_START:
-            return False
+            return False, None
         try:
             user = await user_repo.get_user(user_id)
-            if user is None or user.config.send_location_at_call_start is not True:
-                return False
-            return passkeys is not None and await passkeys.session_client(sid) is SessionClient.APP
+            if user is None:
+                return False, None
+            at_start = (user.config.send_location_at_call_start is True and passkeys is not None
+                        and await passkeys.session_client(sid) is SessionClient.APP)
+            if mode is not VoiceMode.INTERPRETER:
+                return at_start, None
+            mine = user.config.interpreter_my_language
+            if mine is None and language_service is not None:
+                language = await language_service.resolve_ui_language(user_id)
+                mine = getattr(language, "value", language)
+            if mine is None:
+                return at_start, None
+            return at_start, {"mine": mine, "target": user.config.interpreter_target_language}
         except Exception:
-            logger.warning("web call: location switch unreadable", exc_info=True)
-            return False
+            logger.warning("web call: location switch unreadable (call settings left out)", exc_info=True)
+            return False, None
 
     static_dir = os.path.join(os.path.dirname(os.path.abspath(__file__)), "static")
 
@@ -272,11 +286,13 @@ def create_voice_web_call_blueprint(cabinet_sessions, call_setup, media_room, ep
         if (not await call_setup.claim(g.user_id, holder_fields, ttl_s=_TICKET_TTL_S)
                 and not await _replace_running_call(call_id, holder_fields)):
             return jsonify({"error": "a call is already in progress"}), 409
-        at_start = await _location_at_start(mode, g.user_id, g.session_id)
+        at_start, interpreter_languages = await _call_settings(mode, g.user_id, g.session_id)
         try:
             await call_setup.prepare(ticket, g.user_id, g.account_id, "web", mode,
                                      control_token_sha256=control_token_digest(control_token),
-                                     **({"location_at_start": True} if at_start else {}))
+                                     **({"location_at_start": True} if at_start else {}),
+                                     **({"interpreter_languages": interpreter_languages}
+                                        if interpreter_languages is not None else {}))
         except UnsupportedVoiceMode:
             # prepare has already released the marker and ticket, exactly as for its other failures.
             return jsonify({"error": "mode_unavailable"}), 409

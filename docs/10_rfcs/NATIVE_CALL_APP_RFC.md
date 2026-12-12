@@ -221,12 +221,14 @@ on every call adds nothing to the owner's memory.
 
 - **The setting.** A per-user boolean "Send my location to Lelik when a call starts", off by default, in the Cabinet's
   own Settings (every user sets it for themself). It applies from the next call.
-- **Which calls.** Plain Lelik calls only. The interpreter has no memory and no tools and only translates (owner
-  ruling, 2026-11-11): a position is noise there. The tutor's call is the frozen Learning baseline (no note may be
-  added around its instructions during the PoC); extending the setting to the tutor is the owner's decision after the
-  PoC.
+- **Which calls.** Plain Lelik calls and, since the amendment of 2026-12-12, interpreter calls. The interpreter
+  still has no memory and no tools, but the place the caller is in picks the language to translate into (the
+  Cabinet's interpreter default pair, `lelik_voice_modes.md` § Interpreter behaviour), so the position is no longer
+  noise there; the call-start position note stays on interpreter calls. The tutor's call is the frozen Learning
+  baseline (no note may be added around its instructions during the PoC); extending the setting to the tutor is the
+  owner's decision after the PoC.
 - **How the client learns it.** The server decides, the clients only obey: when the setting is on and the mode is
-  plain Lelik, the main service marks the call's ticket, and the relay then offers a new control feature `geo_start`
+  plain Lelik or interpreter, the main service marks the call's ticket, and the relay then offers a new control feature `geo_start`
   in `welcome` (VOICE_CALL_CONTROL_CHANNEL_RFC §4.2: a new capability is a new feature, never a changed meaning of
   `geo`). Only the app (§5.5) obeys it, by sending one `geo_start` frame (the fields of `geo`) on the first `welcome`
   that offers it. The web call page never sends it (owner, 2026-12-11: it would add a location permission prompt at

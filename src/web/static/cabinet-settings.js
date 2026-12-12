@@ -248,6 +248,10 @@
         "#settings-more-label": "settings.more",
         "#settings-call-location-title": "settings.call_location.title",
         "#settings-call-location-desc": "settings.call_location.desc",
+        "#settings-interp-title": "settings.interp.title",
+        "#settings-interp-desc": "settings.interp.desc",
+        "#settings-interp-mine-label": "settings.interp.mine",
+        "#settings-interp-target-label": "settings.interp.target",
         "#settings-dr-title": "settings.dr.title",
         "#settings-dr-desc": "settings.dr.desc",
         "#data-title": "consent.data_title",
@@ -267,7 +271,7 @@
         "#workers-label-input": "workers.label_placeholder", "#workers-description-input": "workers.description_placeholder" });
 
       // Every row that opens a body: the button is #srow-<id>, the body #srow-<id>-body.
-      const SETTINGS_ROWS = ["account", "tz", "city", "uilang", "reply", "voice", "platforms", "mail", "todo", "inbox", "workers",
+      const SETTINGS_ROWS = ["account", "tz", "city", "uilang", "reply", "voice", "interp", "platforms", "mail", "todo", "inbox", "workers",
         "pin", "devices", "passkeys", "lost", "data", "team"];
       let _openSettingsRow = "";
 
@@ -395,6 +399,7 @@
         await loadVoiceLanguages();
         await loadDeepResearch();
         await loadCallLocation();
+        await loadInterpreterLanguages();
         _settingsLoaded = true;
         renderSettingsValues();
         await openSettingsEntry();
@@ -434,6 +439,68 @@
         } catch {
           input.checked = !enabled;
           showToast(t("toast.call_location_failed"), "error");
+        }
+      }
+
+      // The interpreter's default pair: two selects, each with a first option for "unset" (null). Language names come
+      // from the browser in the interface language; a code it cannot name shows as the code.
+      let _interpLanguages = [];
+
+      function interpLanguageName(code) {
+        try { return new Intl.DisplayNames([_currentLang], { type: "language" }).of(code) || code; } catch { return code; }
+      }
+
+      function fillInterpSelect(id, firstKey, codes, value) {
+        const select = document.getElementById(id);
+        select.textContent = "";
+        const first = document.createElement("option");
+        first.value = "";
+        first.textContent = t(firstKey);
+        select.appendChild(first);
+        for (const code of codes) {
+          const option = document.createElement("option");
+          option.value = code;
+          option.textContent = interpLanguageName(code);
+          select.appendChild(option);
+        }
+        select.value = value || "";
+      }
+
+      function renderInterpreterLanguages(mine, target) {
+        fillInterpSelect("interp-mine", "settings.interp.mine_unset", _interpLanguages, mine);
+        fillInterpSelect("interp-target", "settings.interp.target_unset", _interpLanguages, target);
+        const mineText = mine ? interpLanguageName(mine) : t("settings.interp.mine_unset");
+        const targetText = target ? interpLanguageName(target) : t("settings.interp.target_unset");
+        setSettingsValue("settings-interp-value", `${mineText} → ${targetText}`);
+      }
+
+      async function loadInterpreterLanguages() {
+        try {
+          const res = await authFetch(`${API}/api/user/interpreter-languages`, { credentials: "include" });
+          if (!res.ok) return;
+          const data = await res.json();
+          _interpLanguages = data.languages || [];
+          renderInterpreterLanguages(data.my_language, data.target_language);
+        } catch { /* silent */ }
+      }
+
+      // Both selects save together at once; a refused save reads the stored pair back.
+      async function saveInterpreterLanguages() {
+        const mine = document.getElementById("interp-mine").value || null;
+        const target = document.getElementById("interp-target").value || null;
+        try {
+          const res = await authFetch(`${API}/api/user/interpreter-languages`, {
+            method: "PUT",
+            credentials: "include",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ my_language: mine, target_language: target }),
+          });
+          if (!res.ok) throw new Error();
+          renderInterpreterLanguages(mine, target);
+          showToast(t("toast.interp_saved"), "success");
+        } catch {
+          showToast(t("toast.interp_failed"), "error");
+          await loadInterpreterLanguages();
         }
       }
 
