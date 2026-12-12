@@ -22,6 +22,7 @@ audio stream (the `PlaybackTracker` counters):
 
 The cut. On barge-in the service calls `cut(played_bytes)` before the outbound audio is cleared: what was played is
 released, everything else of the open replies is dropped, and those lines stay closed to every later delta.
+`reply_shown` then gives a reply line's text up to the cut, for the call's record of the turn.
 
 Notes. A tutor call's lesson note (`note`) is a Lelik line of kind `note`, allocated when its tool call arrives, so
 it sits after the reply that carried it. It is not paced (it is never spoken): its whole text goes out (`set`) with its
@@ -187,6 +188,21 @@ class LiveTextPacer:
                 continue
             frames.extend(self._flush(line))
         return frames
+
+    def reply_shown(self, item_id: Optional[str]) -> Optional[str]:
+        """The text of the Lelik reply line bound to `item_id` (None: the latest reply's line) that the page holds or
+        gets at the next tick: shown plus queued. After `cut` that is exactly what was played up to the cut, so a
+        barged-in turn records only what was heard. "" when the line was dropped with nothing released; None when no
+        reply line is bound to the item (or none exists yet)."""
+        number = self._item_line.get(item_id) if item_id is not None else self._latest_lelik
+        if number is None:
+            return None
+        line = self._lines.get(number)
+        if line is None:
+            return ""  # dropped by the cut or the reply's end with nothing released
+        if line.who != WHO_LELIK:
+            return None
+        return line.shown_text + line.out_text
 
     def snapshot(self) -> Dict[str, Any]:
         """A `snapshot` frame (a fresh `seq`) of what the page holds now: the kept lines that have text, oldest first,

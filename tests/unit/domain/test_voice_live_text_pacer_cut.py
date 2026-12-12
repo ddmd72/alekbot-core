@@ -270,3 +270,40 @@ def test_stats_count_lines_phrases_offsets_releases_and_drops():
     pacer.cut(500)
 
     assert dict(pacer.stats) == {"lines": 2, "phrases": 3, "phrases_with_offset": 2, "released": 2, "dropped": 1}
+
+
+# ------------------------------------------------------------------ reply_shown
+
+
+def test_reply_shown_after_a_cut_is_what_was_played_whether_sent_or_still_queued():
+    pacer = LiveTextPacer(BPM)
+    _three_phrase_reply(pacer)
+    pacer.tick(0)               # the first phrase is on the page
+    pacer.cut(1000 * BPM)       # the second played: queued for the next tick, the third dropped
+
+    assert pacer.reply_shown("item-a8") == _P1 + _P2
+    assert pacer.reply_shown(None) == _P1 + _P2   # no item: the latest reply's line
+    pacer.tick(1000 * BPM)
+    assert pacer.reply_shown("item-a8") == _P1 + _P2
+
+
+def test_reply_shown_is_empty_for_a_reply_cut_before_anything_played_and_none_for_no_reply():
+    pacer = LiveTextPacer(BPM)
+    assert pacer.reply_shown(None) is None
+    assert pacer.reply_shown("item-a8") is None
+
+    pacer.reply_started()
+    pacer.reply_audio("item-a8", 1000 * BPM)
+    pacer.reply_delta("item-a8", _P1, 0, sent_bytes=0)
+    pacer.cut(0)
+
+    assert pacer.reply_shown("item-a8") == ""
+    assert pacer.reply_shown(None) == ""
+
+
+def test_reply_shown_never_reads_a_caller_line():
+    pacer = LiveTextPacer(BPM)
+    _shown_line(pacer, 1, _CALLER)
+    pacer.tick(0)
+
+    assert pacer.reply_shown("item-u1") is None

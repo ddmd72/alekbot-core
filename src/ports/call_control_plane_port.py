@@ -16,7 +16,8 @@ class CallControlPlanePort(ABC):
     @abstractmethod
     async def submit_transcript(self, call_id: str, user_id: str, account_id: str, buffer: VoiceCallBuffer,
                                 resume_handle: Optional[str] = None, resume_provider: Optional[str] = None,
-                                provider: Optional[str] = None, call_place: Optional[str] = None) -> None:
+                                provider: Optional[str] = None, call_place: Optional[str] = None,
+                                send_to_project: bool = False) -> None:
         """Flush the call-scoped buffer at call end. No retry on failure
         (RFC §4.7 corner-case table: transport failure fails loudly, does
         not re-run).
@@ -31,6 +32,8 @@ class CallControlPlanePort(ABC):
         `provider` is the realtime provider of the call, recorded with each turn (absent when no session existed).
         `call_place` is where the call was made from, in words (never coordinates), when a position was shared on it:
         the main service sends it with a kept call note to the owner's memory inbox (decisions/lelik_call_summary_keep.md).
+        `send_to_project`: the learner asked Lelik during a tutor call to send it to their Learning project
+        (`domain/voice_call_to_project.py`); the main service builds the call's file from `buffer.turns` and sends it.
         """
 
     @abstractmethod

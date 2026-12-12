@@ -26,7 +26,8 @@ from src.domain.voice_language_pair import (
 from src.domain.voice_lesson_note import LESSON_NOTE, LESSON_NOTE_OK, parse_lesson_note
 from src.domain.voice_live_text_pacer import LiveTextPacer
 from src.domain.voice_mode import VOICE_MODES_WITH_LIVE_TEXT, VoiceMode
-from src.domain.voice_call_buffer import VoiceCallBuffer, VoiceTurnSegment
+from src.domain.voice_call_buffer import FINISH_INTERRUPTED, VoiceCallBuffer, VoiceTurnSegment
+from src.domain.voice_call_to_project import SEND_CALL_TO_PROJECT, SEND_CALL_TO_PROJECT_OK
 from src.domain.voice_playback_tracker import PlaybackTracker
 from src.domain.voice_provider_profile import LEGACY_VOICE_SESSION
 from src.domain.voice_relay_call_options import VoiceRelayCallOptions
@@ -224,6 +225,9 @@ class _CallState:
     # A tutor call's lesson notes (`lesson_note`), in call order: answered at once, kept here and sent to the page as
     # `note` lines. Never logged as text.
     lesson_notes: List[str] = field(default_factory=list)
+    # The learner asked Lelik to send this call to their Learning project (`send_call_to_project`): reported with the
+    # transcript, and the main service sends the call's turns there. Never unset once set.
+    send_to_project: bool = False
     # The interpreter's language pair (decisions/lelik_voice_modes.md § Interpreter behaviour): set by the caller
     # through "Ask Lelik" with the one tool the relay offers while an Ask cycle is open; call-local, never stored.
     language_pair: Optional[LanguagePair] = None
@@ -616,6 +620,8 @@ class VoiceSessionService:
                        if state.resume_handle else {}),
                     # Only a call with a known place adds it (likewise).
                     **({"call_place": call_place} if call_place else {}),
+                    # Only a call the learner asked to send to their project adds it (likewise).
+                    **({"send_to_project": True} if state.send_to_project else {}),
                 )
 
     async def _wait_for_web_listener(self, ticket: str, link: Optional["CallControlLink"],
@@ -944,6 +950,19 @@ class VoiceSessionService:
         logger.info(f"voice call {fingerprint(state.ticket)}: lesson note {len(state.lesson_notes)} taken "
                     f"({len(note)} chars)")
 
+    async def _mark_send_to_project(self, session: RealtimeSessionPort, state: _CallState, payload: dict) -> None:
+        """A `send_call_to_project` call of a response the caller did not cut: answered at once with the OK text, the
+        call marked (asking again marks nothing new), then a reply through the owed-reply path, since no provider speaks
+        a tool result by itself (no response.create while one is active)."""
+        call_id = payload.get("call_id")
+        await session.submit_tool_result(call_id, SEND_CALL_TO_PROJECT_OK)
+        self._debug(state, f"tool output {call_id}: {SEND_CALL_TO_PROJECT_OK}")
+        again = state.send_to_project
+        state.send_to_project = True
+        logger.info(f"voice call {fingerprint(state.ticket)}: send to project {'asked again' if again else 'marked'} "
+                    f"({call_id})")
+        await self._reply_or_owe(session, state)
+
     @staticmethod
     def _apply_ask(state: _CallState, step: AskStep) -> None:
         """Record a step's report for the page: the state a reconnecting page gets in `welcome`, and an `ask_state`
@@ -1135,6 +1154,9 @@ class VoiceSessionService:
                     logger.info(f"voice call {fingerprint(ticket)}: delegation {call_id} skipped (response cancelled)")
                     await session.submit_tool_result(call_id, _CANCELLED_TOOL_CALL)
                     self._debug(state, f"tool output {call_id}: {_CANCELLED_TOOL_CALL}")
+                elif event.payload.get("name") == SEND_CALL_TO_PROJECT:
+                    # Call-local: answered at once and marked, never delegated; sent with the call's end report.
+                    await self._mark_send_to_project(session, state, event.payload)
                 elif state.ask is not None and event.payload.get("name") == SET_LANGUAGE_PAIR:
                     # Interpreter calls only: call-local state, never a delegation.
                     await self._handle_language_pair(session, state, event.payload)
@@ -1174,12 +1196,22 @@ class VoiceSessionService:
                     # hardcode a specific model string (REQ-ARCH-01 layer rule:
                     # provider-specific model ids live in adapters/, not services/).
                     buffer.add_usage(event.payload.get("model", _UNKNOWN_MODEL_LABEL), **usage)
-                buffer.add_turn(VoiceTurnSegment(
+                response_text = pending_response_text
+                if state.response_cancelled and state.text is not None:
+                    # The caller cut the reply: the turn keeps what was played and shown up to the cut, not what the
+                    # provider generated past it ("" when nothing was heard).
+                    shown = state.text.reply_shown(state.item_id)
+                    if shown is not None:
+                        response_text = shown
+                segment = VoiceTurnSegment(
                     request_text=pending_request_text,
-                    response_text=pending_response_text,
+                    response_text=response_text,
                     started_at=turn_start or datetime.now(timezone.utc),
                     ended_at=datetime.now(timezone.utc),
-                ))
+                )
+                if state.response_cancelled:
+                    segment.finish_reason = FINISH_INTERRUPTED
+                buffer.add_turn(segment)
                 if not (pending_response_text or tool_called or noted or state.response_cancelled):
                     logger.info(f"voice call {fingerprint(ticket)}: response done with an empty transcript")
                 if noted and not (pending_response_text or state.response_audible or tool_called

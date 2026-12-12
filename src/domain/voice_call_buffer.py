@@ -2,6 +2,11 @@ from dataclasses import dataclass, field
 from datetime import datetime
 from typing import Dict, List
 
+# A turn's `finish_reason`: the reply ran to its end, or the caller cut it (its `response_text` then holds only what
+# was heard up to the cut, when the call has live text).
+FINISH_COMPLETED = "completed"
+FINISH_INTERRUPTED = "interrupted"
+
 
 @dataclass
 class VoiceTurnSegment:
@@ -12,7 +17,7 @@ class VoiceTurnSegment:
     response_text: str
     started_at: datetime
     ended_at: datetime
-    finish_reason: str = "completed"
+    finish_reason: str = FINISH_COMPLETED
 
 
 @dataclass
