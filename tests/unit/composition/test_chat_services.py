@@ -38,6 +38,7 @@ HELD_AS = {
     "project_keepalive": "_project_keepalive",   # the cache keep-alive's first ping (project_cache_keepalive.md)
     "project_commands": "_project_commands",   # `$project` (PROJECT_CHANNELS_RFC §5.6)
     "project_drafts": "_project_drafts",   # `$project save` (decision project_owner_texts_by_draft.md)
+    "confirmations": "_confirmations",   # the commands confirmed by code (decision confirm_command_button.md)
 }
 
 
