@@ -110,6 +110,11 @@ provider's conversation, so Lelik sees his own earlier ones, and they travel to 
 the live view. After the call, the page's "To project" button sends the conversation with the notes between its lines
 to the project the tutor is bound to; the chat and drive files and the copied text leave the notes out.
 
+**An idle line hangs up.** Calls go on in the background on purpose, and the speech provider bills every minute of an
+open session, a silent one too. So the relay ends any call, in every mode and on every transport, after five minutes in
+which nobody on the line started to speak and Lelik played no reply audio. It says no goodbye: the call ends exactly as
+if the relay had hung up, with the usual summary and billing, and the phone or the page sees an ordinary end.
+
 **Ending.** When a call ends, usage is billed per model, a voicemail verdict is weighed so an answering machine is not
 summarised, and, for a companion call only, a separate cheap model decides whether the call leaves a note and writes it.
 A call leaves a note only for what the caller brought into it: something about their life, a decision or plan, or a
