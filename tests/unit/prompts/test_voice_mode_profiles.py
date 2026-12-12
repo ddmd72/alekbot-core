@@ -84,3 +84,19 @@ def test_every_other_lelik_profile_keeps_the_shared_manners_token():
     lesson = pv.load_profile("lelik_xai_lesson")["tokens"]
     assert "VOICE_CALL_MANNERS" not in lesson
     assert lesson["VOICE_CALL_MANNERS_LESSON"] == {"order": 60, "non_overridable": True}
+
+
+def test_the_lesson_role_names_how_to_talk_practise_today_and_the_send_tool():
+    doc = pv.ser.token_from_file((pv.SNAPSHOT / "tokens" / "user" / "VOICE_PERSONA_LESSON_ES.groovy")
+                                 .read_text(encoding="utf-8"))
+    role = " ".join(doc["content"].split())
+
+    # how_to_talk outranks the role's own defaults, and a request made in the call holds to its end.
+    assert "it outranks every default in this text about language, pace and the length of your turns" in role
+    assert "that request holds from then to the end of the call" in role
+    # practise_today is practice only: its results are already recorded.
+    assert "practise_today lists phrases the learner already answered today" in role
+    assert "nothing in this call changes it" in role
+    assert "When must_say_today and practise_today are both empty" in role
+    # The learner may ask during the call; the tool is named.
+    assert "call send_call_to_project" in role
