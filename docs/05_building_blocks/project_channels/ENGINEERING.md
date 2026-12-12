@@ -1333,9 +1333,8 @@ duplicate the word clock. Everything else in this document applies to it unchang
 - **Registries and their roles.** `RegistryRole.WORDS`, `JOURNAL`, `PROFILE` and the field kind `TIME`
   (`project_template`): `words.md` (the vocabulary), `journal.md` (append-only, dated by code, the category field is
   `about`) and `profile.md` (one record: `language`, `minutes_per_day`, `window_start`, `how_to_talk`, the learner's standing wish
-  on how to be talked to in chat and in calls). A registry line with fewer fields than declared reads its missing
-  trailing fields as empty (`read_fields`, `_counted`) and the next write rewrites it whole, so a new field never makes
-  old lines unreadable. The fold core runs generic code
+  on how to be talked to in chat and in calls). A registry line must hold exactly the declared number of fields, so a
+  profile written before `how_to_talk` existed is migrated once, as data, when the field is deployed. The fold core runs generic code
   on a role and the type brings none.
 - **Code-owned word fields.** A word's `added`, `step`, `due`, `recheck`, `lapses` and `history` are written by code
   only (`project_registry.set_code_fields`; `word_schedule.WORD_CODE_FIELDS`); the model has no parameter for them, and

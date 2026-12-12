@@ -253,13 +253,10 @@ def join_fields(record_id: str, values: List[str]) -> str:
 
 
 def read_fields(rest: str, specs: Tuple[FieldSpec, ...]) -> Optional[Dict[str, str]]:
-    """The fields of a line's rest by name, or None when it holds more fields than declared or a value is invalid for
-    its kind. A line with fewer fields (written before a field was added) reads its missing trailing fields as empty;
-    the next write rewrites it whole."""
+    """The fields of a line's rest by name, or None when the count differs or a value is invalid for its kind."""
     values = split_fields(rest)
-    if len(values) > len(specs):
+    if len(values) != len(specs):
         return None
-    values += [""] * (len(specs) - len(values))
     if not all(spec.accepts(value) for spec, value in zip(specs, values)):
         return None
     return {spec.name: value for spec, value in zip(specs, values)}

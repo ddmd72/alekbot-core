@@ -138,14 +138,3 @@ def test_the_profile_declares_how_to_talk_and_the_tool_writes_it_whole():
     record = read_registry(second.text, PROFILE)[0]
     assert record.fields["how_to_talk"] == "explain in German" and record.fields["language"] == "German"
 
-
-def test_an_older_three_field_profile_line_reads_with_the_new_field_empty_and_keeps_its_clock_fields():
-    old = "PR1 · German · 20 · 07:30\n"
-
-    record = read_registry(old, PROFILE)[0]
-
-    assert record.fields == {"language": "German", "minutes_per_day": "20", "window_start": "07:30", "how_to_talk": ""}
-    rewritten = _write(PROFILE, old, op="update", how_to_talk="short turns")
-    assert rewritten.written
-    assert read_registry(rewritten.text, PROFILE)[0].fields["window_start"] == "07:30"
-    assert "07:30 · short turns" in rewritten.text
