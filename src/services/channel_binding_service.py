@@ -24,6 +24,11 @@ class ChannelBindingService:
         # while it awaited the port: a value read before a bind and written after it would undo the bind for the TTL.
         self._versions: Dict[str, int] = {}
 
+    @property
+    def port(self) -> ChannelBindingPort:
+        """The port under the cache, for a reader that must see the binding uncached (`ProjectSessionTarget`)."""
+        return self._port
+
     async def get(self, channel_id: str) -> Optional[ChannelBinding]:
         """Return binding for channel. Cache miss → Firestore lookup."""
         cached = self._cache.get(channel_id)

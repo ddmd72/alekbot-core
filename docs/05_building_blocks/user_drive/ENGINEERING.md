@@ -1175,7 +1175,8 @@ to a disconnected drive are dormant and appear there labelled.
 
 **Erase.** `delete_note` keeps the history. Erasing needs a code: `erase_note` sends one for one note, and the owner types
 `$drive-notes erase-all` for all of them; pasting `$drive-notes erase <code>` (or `erase-all <code>`) runs it before any model
-call. A code works once, for a short time. **The switch:** `DRIVE_NOTES_ENABLED` (read with `os.getenv` in
+call, and on Slack the command's own «Erase» button, which only the owner can press, runs the same
+`DriveNoteEraseConfirmation` (`decisions/confirm_command_button.md`). A code works once, for a short time. **The switch:** `DRIVE_NOTES_ENABLED` (read with `os.getenv` in
 `src/composition/drive_note_setup.py`, default on, one deploy key for the main service and the indexer): off, there is no note
 tool, the `$drive-notes` commands answer "not available" and the indexer does no notes work; reads go on.
 **Known residuals:** content read during an owner turn could steer the specialist into a note the owner did not confirm (the

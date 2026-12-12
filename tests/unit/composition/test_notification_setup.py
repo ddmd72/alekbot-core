@@ -88,3 +88,15 @@ def test_the_one_interactive_router_is_built_here_and_the_service_posts_the_send
     assert router["slack"]._client is built.slack_app.client
     assert router["telegram"]._channels is built.channel_factory
     assert built.service._task_send_buttons is built.interactive
+
+
+def test_the_bundle_holds_the_services_project_target_for_the_confirm_buttons_registry(monkeypatch):
+    """One project target: the notification service's (the owner's Slack id of a call's confirm button) is the one the
+    graph hands the registry of the commands confirmed by code (decision confirm_command_button.md)."""
+    monkeypatch.setenv("APP_ENV", "test")
+    target = object()
+    built = build_notifications({"SLACK_BOT_TOKEN": "xoxb-test-1"}, EvalDb(), EnvironmentConfig(),
+                                coordinator=COORDINATOR, session_store=SESSIONS, media_storage=MEDIA,  # type: ignore[arg-type]
+                                link_service=LINKS, languages=LANGUAGES, project_target=target)  # type: ignore[arg-type]
+
+    assert built.project_target is target and built.service._project_target is target

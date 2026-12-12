@@ -19,6 +19,8 @@ from ..infrastructure.agent_coordinator import AgentCoordinator
 from ..ports.choice_handler_port import ChoiceHandlerPort
 from ..ports.interactive_message_port import InteractiveMessagePort
 from ..services.cabinet_fact_service import CabinetFactService
+from ..services.command_confirmation.registry import Confirmations
+from ..services.confirm_command_choice import ConfirmCommandChoice
 from ..services.consolidation_service import ConsolidationService
 from ..services.external_task_send_choice import ExternalTaskSendChoice
 from ..services.external_task_service import ExternalTaskService
@@ -48,7 +50,9 @@ class Memory:
     ops alert sink); `/worker` then answers their tasks with 501. `task_send_buttons` is the interactive-message router
     for the chat handler's Slack buttons (the Send button on a held external task, the Save button of a project text
     draft), set only when the click service answers one of them (a queue, and the external task service or the
-    project texts); None: the command goes alone. `memory_inbox` (the outside
+    project texts, or the commands confirmed by code); None: the command goes alone. `confirmations` is the registry of
+    the commands confirmed by code (decision confirm_command_button.md), the one the chat handler's typed commands and
+    the confirm button's click handler share; None when the graph passed none. `memory_inbox` (the outside
     assistants' submissions, MCP_MEMORY_SUBMISSIONS_RFC) is None without a task queue."""
 
     consolidation_service: ConsolidationService
@@ -59,16 +63,18 @@ class Memory:
     cabinet_facts: CabinetFactService
     task_send_buttons: Optional[InteractiveMessagePort] = None
     memory_inbox: Optional[MemoryInbox] = None
+    confirmations: Optional[Confirmations] = None
 
 
 def build_memory(db_client: Any, env_config: EnvironmentConfig, *, container: Any, coordinator: AgentCoordinator,
                  agent_factory: Any, identity: Identity, ops: Operations, routing: SessionRouting,
                  memory_search: MemorySearch, notifications: Notifications, languages: Languages,
                  cabinet_memory_url: str, external_tasks: Optional[ExternalTaskService] = None,
-                 project_save_choice: Optional[ChoiceHandlerPort] = None) -> Memory:
+                 project_save_choice: Optional[ChoiceHandlerPort] = None,
+                 confirmations: Optional[Confirmations] = None) -> Memory:
     """The services over the container's fact store, built after the agent factory (consolidation and the review run
     agents). `external_tasks` adds the Send button of a held external task to the one click path, `project_save_choice`
-    the Save button of a project text draft. Two optional knobs are read here with os.getenv: FACT_PROFILER_MAX_PER_RUN (the profile step's cap) and
+    the Save button of a project text draft, `confirmations` the confirm button of the commands confirmed by code. Two optional knobs are read here with os.getenv: FACT_PROFILER_MAX_PER_RUN (the profile step's cap) and
     FACT_LIFECYCLE_SWEEP_DRY_RUN (the janitor is log-only unless it is an explicit off value)."""
     owner_zones = OwnerTimezoneResolver(account_repo=identity.account_repo, user_repo=identity.user_repo)
     lease = FirestoreMemoryWriteLease(db_client, env_config)
@@ -110,9 +116,10 @@ def build_memory(db_client: Any, env_config: EnvironmentConfig, *, container: An
         container=container, coordinator=coordinator, agent_factory=agent_factory, identity=identity, ops=ops,
         routing=routing, memory_search=memory_search, notifications=notifications, languages=languages,
         owner_zones=owner_zones, lease=lease, profile_step=profile_step, cabinet_memory_url=cabinet_memory_url,
-        external_tasks=external_tasks, project_save_choice=project_save_choice)
+        external_tasks=external_tasks, project_save_choice=project_save_choice, confirmations=confirmations)
     return Memory(consolidation_service=consolidation, fact_lifecycle_sweep=sweep, fact_answers=answers,
                   interactive_choice=choice, fact_review=review, task_send_buttons=buttons, memory_inbox=memory_inbox,
+                  confirmations=confirmations,
                   # The Cabinet's fact writes (the owner's delete), over the same fact repository the agents use.
                   cabinet_facts=CabinetFactService(container.repository, container.biographical_context_service))
 
@@ -122,7 +129,8 @@ def _build_fact_review(*, container: Any, coordinator: AgentCoordinator, agent_f
                        notifications: Notifications, languages: Languages, owner_zones: OwnerTimezoneResolver,
                        lease: FirestoreMemoryWriteLease, profile_step: Any, cabinet_memory_url: str,
                        external_tasks: Optional[ExternalTaskService],
-                       project_save_choice: Optional[ChoiceHandlerPort] = None) -> Tuple[
+                       project_save_choice: Optional[ChoiceHandlerPort] = None,
+                       confirmations: Optional[Confirmations] = None) -> Tuple[
                            Optional[FactAnswerService], Optional[InteractiveChoiceService], Optional[FactReviewService],
                            Optional[InteractiveMessagePort]]:
     """The memory review, the owner's answers and the click handler, and the router for the Send button when the click
@@ -174,12 +182,16 @@ def _build_fact_review(*, container: Any, coordinator: AgentCoordinator, agent_f
         handlers[send.kind] = send
     if answers is not None and project_save_choice is not None:
         handlers[project_save_choice.kind] = project_save_choice
+    if answers is not None and confirmations is not None:   # the button form of `$memory save`, `$skill save`, …
+        confirm = ConfirmCommandChoice(confirmations, languages.resolver, languages.localization_port)
+        handlers[confirm.kind] = confirm
     choice = InteractiveChoiceService(
         iam=identity.iam_service,
         handlers=handlers,
         interactive=interactive,
     ) if answers is not None else None
-    buttons = (interactive if choice is not None and (external_tasks is not None or project_save_choice is not None)
+    buttons = (interactive if choice is not None and (external_tasks is not None or project_save_choice is not None
+                                                      or confirmations is not None)
                else None)
     # Needs its answer path (and so the queue, for the deferral and the next question) and its ops sink.
     review = FactReviewService(

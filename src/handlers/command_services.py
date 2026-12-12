@@ -7,9 +7,11 @@ stays under the arity cap (`tests/unit/architecture/test_arch_constructor_arity_
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import TYPE_CHECKING, Optional
+from typing import TYPE_CHECKING, Mapping, Optional
 
 if TYPE_CHECKING:
+    from ..domain.confirm_command import Family
+    from ..ports.command_confirmation_port import CommandConfirmationPort
     from ..ports.interactive_message_port import InteractiveMessagePort
     from ..services.device_session_service import DeviceSessionService
     from ..services.drive_note_service import DriveNoteService
@@ -36,7 +38,8 @@ class CommandServices:
     facts_pin: Optional["FactsPinService"] = None   # `$<digits>` (the duress code / PIN), `$pin cancel` (§7.9, §7.7)
     external_tasks: Optional["ExternalTaskService"] = None   # `$task send` (EXTERNAL_TASK_QUEUE_RFC §5.3)
     # The Slack buttons on a command message: «Send» of a held task (`$task send`), «Save» of a project text draft
-    # (`$project save`); None: the command alone.
+    # (`$project save`), the confirm button of a command confirmed by code (with `confirmations`); None: the command
+    # alone.
     task_send_buttons: Optional["InteractiveMessagePort"] = None
     projects: Optional["ProjectSessionService"] = None   # project channels: the project session (PROJECT_CHANNELS_RFC §5.1)
     # The fold's triggers (§5.5): idle and ceiling after an owner turn, `$new` in the owner's project channel.
@@ -46,3 +49,7 @@ class CommandServices:
     project_commands: Optional["ProjectCommandService"] = None   # `$project` (§5.6); None without working files
     # `$project save CODE`, the owner's save of a project draft of any kind (decision project_owner_texts_by_draft.md).
     project_drafts: Optional["ProjectDraftService"] = None
+    # The commands confirmed by code (`$memory save`, `$skill save`, `$drive-notes erase[-all]`) by family, the same
+    # registry the confirm button's click handler answers from (decision confirm_command_button.md); None: the handler
+    # builds them from the services above.
+    confirmations: Optional[Mapping["Family", "CommandConfirmationPort"]] = None

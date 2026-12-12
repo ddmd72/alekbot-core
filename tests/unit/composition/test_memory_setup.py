@@ -194,3 +194,21 @@ def test_the_save_button_of_a_project_draft_joins_the_click_path_and_brings_the_
     assert memory.interactive_choice._handlers["project_draft_save"] is save
     assert memory.task_send_buttons is memory.interactive_choice._interactive
     assert build().memory.task_send_buttons is None      # neither the external tasks nor the drafts: no buttons
+
+
+@pytest.mark.parametrize("queue", ["QUEUE", None])
+def test_the_commands_confirmed_by_code_join_the_click_path_and_bring_the_buttons(build, queue):
+    build()     # the knobs the fixture clears
+    confirmations = {("memory", "save"): object()}
+    memory = build_memory(EvalDb(), EnvironmentConfig(), container=_container(), coordinator=COORDINATOR,  # type: ignore[arg-type]
+                          agent_factory=FACTORY, identity=IDENTITY, ops=SimpleNamespace(task_queue=queue, alert_sink="ALERT"),
+                          routing=ROUTING, memory_search=SEARCH, notifications=NOTIFICATIONS, languages=LANGUAGES,
+                          cabinet_memory_url=URL, confirmations=confirmations)  # type: ignore[arg-type]
+    assert memory.confirmations is confirmations       # the chat handlers' typed commands answer from the same registry
+    if queue is None:
+        assert (memory.interactive_choice, memory.task_send_buttons) == (None, None)
+        return
+    confirm = memory.interactive_choice._handlers["confirm_command"]
+    assert confirm._confirmations == confirmations
+    assert (confirm._language, confirm._localization) == (LANGUAGES.resolver, LANGUAGES.localization_port)
+    assert memory.task_send_buttons is memory.interactive_choice._interactive

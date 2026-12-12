@@ -90,8 +90,8 @@ RUN_KINDS: Dict[str, Row] = {
         "the reply was the fallback's; the owner's words are stored alone and the next request re-sends them"),
     "src/handlers/conversation_handler.py::ConversationHandler._store_member_turn::write:append_member_turn": Row(
         "member_turn", "none", False, _NO_RUN),
-    "src/handlers/conversation_handler.py::ConversationHandler._handle_skill_save::write:append_background_turn": Row(
-        "skill_saved_note", "none", False, _NO_RUN),
+    "src/services/command_confirmation/skill_save.py::SkillSaveConfirmation._append_saved_pair::"
+    "write:append_background": Row("skill_saved_note", "none", False, _NO_RUN),
     "src/services/long_turn_service.py::LongTurnService._append_project_pair::write:append_background_turn": Row(
         "late_pair", "none", False, "a failed, cancelled or lost long turn's note; " + _NO_RUN),
     "src/services/long_turn_service.py::LongTurnService.save_late_answer::write:_append_project_pair": Row(
