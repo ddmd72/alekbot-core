@@ -1,6 +1,6 @@
 from dataclasses import dataclass, field
 from datetime import datetime
-from typing import Dict, List
+from typing import Dict, List, Optional
 
 # A turn's `finish_reason`: the reply ran to its end, or the caller cut it (its `response_text` then holds only what
 # was heard up to the cut, when the call has live text).
@@ -20,6 +20,10 @@ class VoiceTurnSegment:
     finish_reason: str = FINISH_COMPLETED
 
 
+def _transcript_lines(segment: VoiceTurnSegment) -> str:
+    return f"\nUser: {segment.request_text}\nLelik: {segment.response_text}"
+
+
 @dataclass
 class VoiceCallBuffer:
     """Call-scoped accumulator held by VoiceSessionService, flushed once via
@@ -32,7 +36,16 @@ class VoiceCallBuffer:
 
     def add_turn(self, segment: VoiceTurnSegment) -> None:
         self.turns.append(segment)
-        self.transcript_text += f"\nUser: {segment.request_text}\nLelik: {segment.response_text}"
+        self.transcript_text += _transcript_lines(segment)
+
+    def cut_reply(self, segment: VoiceTurnSegment, shown: Optional[str]) -> None:
+        """A recorded turn whose reply the caller cut after it was recorded: it now says `interrupted` and, when the
+        call has live text (`shown` is not None), holds only what was shown up to the cut; the transcript follows."""
+        segment.finish_reason = FINISH_INTERRUPTED
+        if shown is None or shown == segment.response_text:
+            return
+        segment.response_text = shown
+        self.transcript_text = "".join(_transcript_lines(turn) for turn in self.turns)
 
     def recent_exchanges(self, limit: int) -> List[Dict[str, str]]:
         """The last `limit` turns as spoken lines, for a delegation's call_context (RFC §4.7)."""
