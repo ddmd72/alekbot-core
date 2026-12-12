@@ -244,11 +244,15 @@ _GEO = Feature(
         "`$geo` in your Slack direct messages with me gives a one-time link (valid for 10 minutes) that shares your "
         "position; in Telegram a location pin; in a browser call with Lelik the geo button. Your home location is "
         "never changed by it.",
-        "Send my location to Lelik when a call starts in the app: with this switch on, every plain call with Lelik "
-        "started from the iPhone app begins by sending your current position, if the app may use location, so Lelik "
-        "knows where you were when the call started without asking. Browser calls, phone calls, the interpreter and "
-        "the tutor never get it; in a browser call the geo button shares your position on demand. The position itself "
-        "stays in that call and is not saved to chat or memory.",
+        "Send my location to Lelik when a call starts in the app: with this switch on, every plain or interpreter call "
+        "with Lelik started from the iPhone app begins by sending your current position, if the app may use location, "
+        "so Lelik knows where you were when the call started without asking. Browser calls, phone calls and the tutor "
+        "never get it; in a browser call the geo button shares your position on demand. The position itself stays in "
+        "that call and is not saved to chat or memory.",
+        "Interpreter languages: your language and the language the interpreter translates into when it does not know "
+        "where you are. An interpreter call translates into the main language of the country you are in when the call "
+        "learns your position, otherwise into the language set here, otherwise into English; your language is the one "
+        "set here or, if none, your conversation language. Asking Lelik during the call changes the pair for that call.",
     ),
     where=("Settings → Voice",),
     commands=("$geo",),
