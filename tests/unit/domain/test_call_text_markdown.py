@@ -73,7 +73,7 @@ def test_whitespace_collapses_so_a_quote_stays_one_line():
     assert "> one two three\n" in text and "\na b\n" in text
 
 
-PROJECT_ENTRIES = [CallTextEntry("a", "b"), CallTextEntry("", "a note", note=True)]
+PROJECT_ENTRIES = [CallTextEntry("a", "b"), CallTextEntry("", "a note")]
 
 
 def test_a_project_file_is_named_by_the_call_start_minute_and_its_entries_as_a_workspace_name():
@@ -85,9 +85,9 @@ def test_a_project_file_is_named_by_the_call_start_minute_and_its_entries_as_a_w
 
 
 @pytest.mark.parametrize("other", [
-    [CallTextEntry("a", "c"), CallTextEntry("", "a note", note=True)],                   # another reply
-    [CallTextEntry("a", "b", interrupted=True), CallTextEntry("", "a note", note=True)],  # cut off
-    [CallTextEntry("a", "b", lelik=True), CallTextEntry("", "a note", note=True)],       # an aside to Lelik
+    [CallTextEntry("a", "c"), CallTextEntry("", "a note")],                   # another reply
+    [CallTextEntry("a", "b", interrupted=True), CallTextEntry("", "a note")],  # cut off
+    [CallTextEntry("a", "b", lelik=True), CallTextEntry("", "a note")],       # an aside to Lelik
 ], ids=["text", "interrupted", "lelik"])
 def test_two_calls_started_in_one_minute_keep_two_names(other):
     assert call_project_filename(START, other) != call_project_filename(START, PROJECT_ENTRIES)

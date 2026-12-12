@@ -317,7 +317,7 @@ async def test_the_chat_target_writes_nothing_to_the_drive():
 
 PROJECT_TITLES = {LanguageCode.EN: "Lesson call with Lelik", LanguageCode.UK: "Урок-дзвінок з Леліком"}
 TUTOR_ENTRIES = (CallTextEntry("Hola", "¡Hola! ¿Qué tal?"),
-                 CallTextEntry("", "The learner answered   without help.", note=True),
+                 CallTextEntry("", "The learner answered   without help."),
                  CallTextEntry("Bien, gracias", "Muy bien."))
 PROJECT_NAME_START = "call-2025-08-10-1400-"     # the call's start minute in Rome, then the entries' digest
 
