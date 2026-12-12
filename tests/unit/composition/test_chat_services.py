@@ -87,3 +87,11 @@ def test_the_bundle_is_frozen():
 
     with pytest.raises(dataclasses.FrozenInstanceError):
         chat.skill_service = MagicMock()  # type: ignore[misc]
+
+
+def test_the_commands_confirmed_by_code_reach_the_handler_as_the_registry_their_button_answers_from():
+    chat = ChatServices(coordinator=MagicMock(), agent_factory=MagicMock(), confirmations={("memory", "save"): object()})  # type: ignore[dict-item]
+
+    handler = build_conversation_handler(chat, MagicMock())
+
+    assert handler._confirmations is chat.confirmations

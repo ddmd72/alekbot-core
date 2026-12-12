@@ -154,7 +154,11 @@ src.services.channel_binding_service.ChannelBindingService 1  # by-design single
 src.services.channel_link_service.ChannelLinkService 1  # by-design the one check a Cabinet channel link needs, over the device session store and FactsPinService (identity_setup.py, CABINET_DEVICE_SESSIONS_RFC 7.3)
 src.services.channel_session_handoff.ChannelSessionHandoff 1  # by-design the one hand-off of a bound channel's session over the container's session store and the overflow route, built by build_project_commands and held by the one $project service (PROJECT_CHANNELS_RFC 5.6)
 src.services.config_admin_service.ConfigAdminService 1  # by-design single instance (config_admin_setup.py)
+src.services.command_confirmation.drive_note_erase.DriveNoteEraseConfirmation 1  # by-design the one confirmation of $drive-notes erase and erase-all, in the one registry built by build_command_confirmations and shared by both chat handlers and ConfirmCommandChoice (decisions/confirm_command_button.md)
+src.services.command_confirmation.memory_save.MemorySaveConfirmation 1  # by-design the one confirmation of $memory save, in the one registry built by build_command_confirmations and shared by both chat handlers and ConfirmCommandChoice (decisions/confirm_command_button.md)
+src.services.command_confirmation.skill_save.SkillSaveConfirmation 1  # by-design the one confirmation of $skill save, in the one registry built by build_command_confirmations and shared by both chat handlers and ConfirmCommandChoice (decisions/confirm_command_button.md)
 src.services.configuration_service.ConfigurationService 1  # by-design single instance
+src.services.confirm_command_choice.ConfirmCommandChoice 1  # by-design the one confirm-button click handler, registered in the one InteractiveChoiceService as its confirm_command handler (memory_setup.py, decisions/confirm_command_button.md)
 src.services.consolidation_service.ConsolidationService 1  # by-design single instance
 src.services.consolidation_window_resolver.ConsolidationWindowResolver 1  # by-design the session store's one window resolver, built in ServiceContainer over the shared ConfigurationService
 src.services.credential_revocation_service.CredentialRevocationService 1  # by-design the one revoke rule, held by the connect service and the Cabinet disconnects (integrations_setup.py, MULTI_DRIVE_RFC 4.3)
