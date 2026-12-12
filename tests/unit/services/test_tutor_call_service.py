@@ -148,7 +148,9 @@ async def test_a_bound_tutor_call_carries_the_block_and_names_the_project_on_its
 
     assert store.data[ticket_key("t1")]["instructions"].startswith("base\n\n")
     assert '{id: "W1", word: "das Haus", meaning: "the house"}' in store.data[ticket_key("t1")]["instructions"]
-    assert store.data[call_kind_key("t1")] == {"call_kind": "web", "mode": "tutor", "tutor_project": "vokabeln"}
+    assert store.data[call_kind_key("t1")] == {"call_kind": "web", "mode": "tutor",
+                                               "tutor_opening": {"slug": "vokabeln",
+                                                                 "words": [{"id": "W1", "word": "das Haus"}]}}
 
 
 async def test_a_bound_tutor_calls_opening_rides_its_call_kind_record():

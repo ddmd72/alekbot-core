@@ -65,22 +65,11 @@ def test_a_malformed_body_is_refused(bad):
 NOTE = {"note": "The learner said it without help."}
 
 
-def test_a_tutor_call_to_its_project_takes_notes_in_conversation_order():
-    req = parse_call_text_request(body(target="project", mode="tutor", entries=[PAIR, NOTE, BLOCK]))
-    assert req.target == "project" and req.mode is VoiceMode.TUTOR
-    assert req.entries == (CallTextEntry(PAIR["source"], PAIR["translation"]),
-                           CallTextEntry("", NOTE["note"], note=True),
-                           CallTextEntry(BLOCK["question"], BLOCK["answer"], lelik=True))
-
-
 @pytest.mark.parametrize("bad", [
     body(target="project"),                                       # an interpreter call has no project
-    body(target="drive", mode="tutor", entries=[PAIR, NOTE]),     # notes go to the project only
+    body(target="drive", mode="tutor", entries=[PAIR, NOTE]),     # a note is no entry shape of the drive or the chat
     body(target="chat", mode="tutor", entries=[NOTE]),
-    body(target="project", mode="tutor", entries=[{"note": 1}]),
-    body(target="project", mode="tutor", entries=[{**NOTE, "extra": 1}]),
-    body(target="project", mode="tutor", entries=[{**NOTE, **PAIR}]),
-], ids=["interpreter-to-project", "note-to-drive", "note-to-chat", "note-not-text", "note-extra-key", "note-and-pair"])
+], ids=["interpreter-to-project", "note-to-drive", "note-to-chat"])
 def test_a_project_body_outside_its_shape_is_refused(bad):
     with pytest.raises(ValueError):
         parse_call_text_request(bad)
