@@ -102,6 +102,20 @@ async def test_a_bound_open_project_gives_its_block():
     assert '{id: "W1", word: "das Haus", meaning: "the house"}' in context.block
 
 
+async def test_the_block_carries_how_to_talk_and_the_words_already_answered_today():
+    words = _file(WORDS, op="add", word="das Haus", meaning="the house", use="say")
+    words = write_learner_record(TEMPLATE, WORDS, words.decode(), "", {"op": "update", "id": "W1", "result": "pass"},
+                                 today=date(2026, 3, 2)).text.encode()
+    profile = _file(PROFILE, op="add", language="German", how_to_talk="explain in English")
+    service = _service(files={"projects/vokabeln/words.md": words, "projects/vokabeln/profile.md": profile})
+
+    context = await service.call_context("u1")
+
+    assert context is not None and context.words == ()
+    assert 'how_to_talk: "explain in English"' in context.block
+    assert '{word: "das Haus", meaning: "the house"}' in context.block
+
+
 async def test_a_failing_read_gives_no_context_rather_than_failing_the_call():
     service = _service(files={})
     service._workspace = SimpleNamespace(read=_raise)

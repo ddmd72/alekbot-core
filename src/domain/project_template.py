@@ -253,10 +253,13 @@ def join_fields(record_id: str, values: List[str]) -> str:
 
 
 def read_fields(rest: str, specs: Tuple[FieldSpec, ...]) -> Optional[Dict[str, str]]:
-    """The fields of a line's rest by name, or None when the count differs or a value is invalid for its kind."""
+    """The fields of a line's rest by name, or None when it holds more fields than declared or a value is invalid for
+    its kind. A line with fewer fields (written before a field was added) reads its missing trailing fields as empty;
+    the next write rewrites it whole."""
     values = split_fields(rest)
-    if len(values) != len(specs):
+    if len(values) > len(specs):
         return None
+    values += [""] * (len(specs) - len(values))
     if not all(spec.accepts(value) for spec, value in zip(specs, values)):
         return None
     return {spec.name: value for spec, value in zip(specs, values)}
@@ -287,6 +290,7 @@ class StateSection:
 JOURNAL_DATE_FIELD = "date"                     # a journal row's day: code's, the day it is written
 MINUTES_PER_DAY_FIELD = "minutes_per_day"       # the profile's minutes a day for words (the clock reads it)
 WINDOW_START_FIELD = "window_start"             # the profile's daily round window start, HH:MM (the clock reads it)
+HOW_TO_TALK_FIELD = "how_to_talk"               # the profile's standing wish on how to talk with the learner (chat and calls)
 _ROLE_FIELDS: Mapping[RegistryRole, Tuple[Tuple[str, FieldKind], ...]] = {
     RegistryRole.CATALOGUE: (("name", FieldKind.TEXT), ("aliases", FieldKind.TEXT), (STATUS_FIELD, FieldKind.CHOICE)),
     RegistryRole.REVIEW: (("box", FieldKind.INT), ("due", FieldKind.DATE), ("last_reviewed", FieldKind.DATE),
@@ -298,7 +302,7 @@ _ROLE_FIELDS: Mapping[RegistryRole, Tuple[Tuple[str, FieldKind], ...]] = {
                          (HISTORY, FieldKind.TEXT)),
     RegistryRole.JOURNAL: ((JOURNAL_DATE_FIELD, FieldKind.DATE), ("entry", FieldKind.TEXT)),
     RegistryRole.PROFILE: (("language", FieldKind.TEXT), (MINUTES_PER_DAY_FIELD, FieldKind.INT),
-                           (WINDOW_START_FIELD, FieldKind.TIME)),
+                           (WINDOW_START_FIELD, FieldKind.TIME), (HOW_TO_TALK_FIELD, FieldKind.TEXT)),
 }
 _ROLE_CHOICES: Mapping[Tuple[RegistryRole, str], Tuple[str, ...]] = {
     (RegistryRole.CATALOGUE, STATUS_FIELD): ("active", "inactive", MERGED_STATUS),

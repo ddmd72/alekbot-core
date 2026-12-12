@@ -519,9 +519,12 @@ def _record_at(lines: Sequence[str], position: int, ledger: LedgerFile) -> Optio
 
 
 def _counted(rest: str, ledger: LedgerFile) -> Optional[List[str]]:
-    """The field values of a record's rest when their count matches the declaration."""
+    """The field values of a record's rest, one per declared field: a line with fewer fields reads its missing trailing
+    fields as empty; None when it holds more than declared."""
     values = split_fields(rest)
-    return values if len(values) == len(ledger.fields) else None
+    if len(values) > len(ledger.fields):
+        return None
+    return values + [""] * (len(ledger.fields) - len(values))
 
 
 def _values(lines: Sequence[str], position: int, ledger: LedgerFile) -> Optional[List[str]]:
