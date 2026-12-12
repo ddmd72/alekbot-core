@@ -1,8 +1,11 @@
 """A tutor call sent to the learner's project by asking Lelik (domain/voice_call_to_project.py), and the record of a turn
 the caller cut. The relay answers `send_call_to_project` at once, marks the call, owes the reply that tells the learner,
 and reports the mark with the call's end; a call of a response the caller cut is not run. A barged-in turn records only
-what was played up to the cut, and says it was interrupted: the project's file is built from these turns."""
+what was shown up to the cut, and says it was interrupted, whether the cut came during the response or after its end:
+the project's file is built from these turns."""
 from typing import Any, List, Tuple
+
+import pytest
 
 from src.domain.voice_call_buffer import VoiceCallBuffer
 from src.domain.voice_call_to_project import SEND_CALL_TO_PROJECT, SEND_CALL_TO_PROJECT_OK
@@ -102,50 +105,70 @@ class TestAsked:
         assert "send_to_project" not in control.submit_transcript.await_args.kwargs
 
 
+_WHOLE = LELIK_FIRST + LELIK_SECOND + LELIK_THIRD
+
+
+@pytest.mark.parametrize("provider", ["xai", "openai"], ids=["provider-owned", "relay-owned"])
 class TestTurnRecord:
-    """Relay-owned turns (the barge-in cancels the response) with the live text on, as a tutor web call has."""
+    """A turn's recorded reply is what the caller was shown, on both barge-in paths, with the live text on as a tutor
+    web call has: the reply is generated long before it has played, so the caller usually cuts it after its
+    response_done, and sometimes while it is still being generated."""
 
     @staticmethod
-    async def _call_with_buffer() -> Tuple[_Call, List[VoiceCallBuffer]]:
-        call = await _Call("tutor", provider="openai").start()
+    async def _call_with_buffer(provider: str) -> Tuple[_Call, List[VoiceCallBuffer]]:
+        call = await _Call("tutor", provider=provider).start()
         reported: List[VoiceCallBuffer] = []
 
         async def submit_transcript(**kwargs: Any) -> None:
             reported.append(kwargs["buffer"])
 
         call.service._control_plane.submit_transcript = submit_transcript  # type: ignore[method-assign]
+        if provider == "openai":
+            await call.says("response_done")   # the pickup's response, which the relay started
         return call, reported
 
-    async def test_a_barged_in_turn_records_what_was_played_and_says_it_was_interrupted(self):
-        call, reported = await self._call_with_buffer()
-        await call.says("response_done")            # the pickup's response
+    @staticmethod
+    async def _reply(call: _Call) -> None:
         await call.says("response_created")
         await call.audio(1600)
         await call.delta(LELIK_FIRST, 0)
-        await call.delta(LELIK_SECOND, 100)          # starts at byte 800
-        await call.says("model_transcript", text=LELIK_FIRST + LELIK_SECOND + LELIK_THIRD)
-        await call.play(400)                         # the first phrase was heard, the second was not
+        await call.delta(LELIK_SECOND, 100)    # starts at byte 800
+        await call.says("model_transcript", text=_WHOLE)
+
+    async def test_a_cut_after_the_response_ended_rewrites_the_last_turn(self, provider):
+        call, reported = await self._call_with_buffer(provider)
+        await self._reply(call)
+        await call.says("response_done")
+        await call.play(400)                    # the first phrase was heard, the second was not
+        await call.says("speech_started", item_id="item-u1")
+        await call.end()
+
+        buffer = reported[0]
+        turn = buffer.turns[-1]
+        assert (turn.response_text, turn.finish_reason) == (LELIK_FIRST, "interrupted")
+        assert buffer.transcript_text.endswith(f"\nLelik: {LELIK_FIRST}") and _WHOLE not in buffer.transcript_text
+
+    async def test_a_cut_during_the_response_records_the_shown_text_at_its_end(self, provider):
+        call, reported = await self._call_with_buffer(provider)
+        await self._reply(call)
+        await call.play(400)
         await call.says("speech_started", item_id="item-u1")
         await call.says("response_done")
         await call.end()
 
         turn = reported[0].turns[-1]
-        assert turn.response_text == LELIK_FIRST
-        assert turn.finish_reason == "interrupted"
+        assert (turn.response_text, turn.finish_reason) == (LELIK_FIRST, "interrupted")
 
-    async def test_a_turn_that_ran_to_its_end_keeps_its_whole_text(self):
-        call, reported = await self._call_with_buffer()
+    async def test_a_call_with_no_cut_keeps_every_turn_whole(self, provider):
+        call, reported = await self._call_with_buffer(provider)
+        await self._reply(call)
         await call.says("response_done")
-        await call.says("response_created")
-        await call.audio(1600)
-        await call.delta(LELIK_FIRST, 0)
-        await call.says("model_transcript", text=LELIK_FIRST + LELIK_SECOND)
-        await call.says("response_done")
+        await call.play(1600)
         await call.end()
 
         turn = reported[0].turns[-1]
-        assert turn.response_text == LELIK_FIRST + LELIK_SECOND
-        assert turn.finish_reason == "completed"
+        assert (turn.response_text, turn.finish_reason) == (_WHOLE, "completed")
+        assert reported[0].transcript_text.endswith(f"\nLelik: {_WHOLE}")
 
 
 async def test_a_barged_in_turn_without_live_text_keeps_the_provider_text_and_says_it_was_interrupted():
