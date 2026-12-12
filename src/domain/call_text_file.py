@@ -45,14 +45,12 @@ TURN_KIND_ASK = "ask"
 
 @dataclass(frozen=True)
 class CallTextEntry:
-    """One line of the file: what was said (`source`) and the reply (`text`); `lelik` marks a question/answer block,
-    `note` one of Lelik's private notes (its words in `text`, no `source`)."""
+    """One line of the file: what was said (`source`) and the reply (`text`); `lelik` marks a question/answer block."""
 
     source: str
     text: str
     interrupted: bool = False
     lelik: bool = False
-    note: bool = False
 
 
 @dataclass(frozen=True)

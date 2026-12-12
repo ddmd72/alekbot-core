@@ -73,13 +73,6 @@ def test_whitespace_collapses_so_a_quote_stays_one_line():
     assert "> one two three\n" in text and "\na b\n" in text
 
 
-def test_a_note_is_one_labelled_line_in_its_place():
-    entries = [CallTextEntry("a", "b"), CallTextEntry("", "one\n  note", note=True), CallTextEntry("", " ", note=True),
-               CallTextEntry("c", "d")]
-    text = render_call_text_file("Call", START, 60, "", entries)
-    assert text.endswith("---\n\n> a\n\nb\n\n*Lelik's note:* one note\n\n> c\n\nd\n")
-
-
 PROJECT_ENTRIES = [CallTextEntry("a", "b"), CallTextEntry("", "a note", note=True)]
 
 
@@ -93,10 +86,9 @@ def test_a_project_file_is_named_by_the_call_start_minute_and_its_entries_as_a_w
 
 @pytest.mark.parametrize("other", [
     [CallTextEntry("a", "c"), CallTextEntry("", "a note", note=True)],                   # another reply
-    [CallTextEntry("a", "b"), CallTextEntry("", "a note")],                              # a note is not a line
     [CallTextEntry("a", "b", interrupted=True), CallTextEntry("", "a note", note=True)],  # cut off
     [CallTextEntry("a", "b", lelik=True), CallTextEntry("", "a note", note=True)],       # an aside to Lelik
-], ids=["text", "note", "interrupted", "lelik"])
+], ids=["text", "interrupted", "lelik"])
 def test_two_calls_started_in_one_minute_keep_two_names(other):
     assert call_project_filename(START, other) != call_project_filename(START, PROJECT_ENTRIES)
 

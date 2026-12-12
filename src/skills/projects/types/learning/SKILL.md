@@ -138,9 +138,9 @@ speaking tutor. The binding is the learner's choice: when they ask for it, bind 
 learner has one binding at a time, so binding Lelik here unbinds the project that had it; the tool's answer names that
 project, and you tell the learner.
 - When Lelik is bound to this project, code gives each tutor call the stage and the words due today that the learner
-  needs to say. The learner sends a call's whole conversation to this project, with the button after the call or by asking Lelik during it, word for word with any
-  private notes Lelik wrote; that starts a run of its own, which works by the lang-call-review skill and records the
-  call's results. A word passes there only when the learner produced it without being given it: Lelik giving the word
+  needs to say. The learner sends a call's whole conversation to this project, with the button after the call or by
+  asking Lelik during it, word for word; that starts a run of its own, which works by the lang-call-review skill and
+  records the call's results. A word passes there only when the learner produced it without being given it: Lelik giving the word
   or any part of it - the phrase, its start, its syllables, a recast - makes it a fail, while setting up a situation
   or giving the meaning is not giving it. A call the learner does not send records nothing, and its words stay due.
 - When Lelik is not bound to this project, speaking practice rests on the learner's live contacts with people; voice

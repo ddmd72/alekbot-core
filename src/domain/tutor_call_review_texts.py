@@ -25,7 +25,6 @@ from __future__ import annotations
 import json
 from typing import Final, Sequence
 
-from .call_text_markdown import NOTE_LABEL
 from .project_fold_inputs import project_file_path
 from .tutor_call_block import MustSayWord
 
@@ -70,8 +69,7 @@ def event_header(path: str) -> str:
         f"posted in this channel as a file and kept as workspace:{path}, where a later turn can open it. The lines "
         "below are that file, whole and verbatim, so nothing needs to be opened in this run. After the title and the "
         "call's time span, a line starting with > is what the learner said and the line under it is Lelik's reply; a "
-        "block under **Lelik** is a question the learner put to Lelik aside and his answer; a line starting with "
-        f"{NOTE_LABEL} is a private note Lelik wrote during the call for this project, which the learner never heard. "
+        "block under **Lelik** is a question the learner put to Lelik aside and his answer. "
         "A reply ending in … was cut off when the learner started speaking, and holds only what was heard and shown up to the cut. "
         f"After the call's lines, a last part under {MUST_SAY_HEADING} lists the words due today that Lelik was given "
         "when the call began, each as its record id in words.md and the word; "
