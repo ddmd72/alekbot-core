@@ -80,6 +80,11 @@ class UIMessage(Enum):
     DRIVE_NOTES_UNAVAILABLE = "drive_notes_unavailable"
     DRIVE_NOTES_NONE = "drive_notes_none"
     DRIVE_NOTES_NO_SUCH_REQUEST = "drive_notes_no_such_request"
+    # The Slack confirm button on a command confirmed by code (domain/confirm_command.py): one label per family; a press
+    # gets the command's own replies.
+    CONFIRM_SAVE_FACTS_BUTTON = "confirm_save_facts_button"
+    CONFIRM_SAVE_SKILL_BUTTON = "confirm_save_skill_button"
+    CONFIRM_ERASE_NOTES_BUTTON = "confirm_erase_notes_button"
     # Long-running turns (LONG_RUNNING_TURNS_RFC §3, §5.3–5.7).
     LONG_TURN_NOTICE = "long_turn_notice"
     LATE_ANSWER_PREFIX = "late_answer_prefix"

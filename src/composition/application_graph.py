@@ -47,6 +47,7 @@ from src.composition.language_setup import Languages, build_languages
 from src.composition.memory_inbox_setup import MemoryInbox
 from src.composition.memory_search_setup import build_memory_search
 from src.composition.memory_setup import Memory, build_memory
+from src.composition.confirm_command_setup import build_command_confirmations
 from src.composition.notification_setup import Notifications, build_notifications
 from src.composition.operations_setup import Operations, build_billing_agent, build_operations
 from src.composition.project_fold_setup import ProjectFold, build_project_fold
@@ -334,7 +335,7 @@ def build_application_graph(config: dict, db_client: Any) -> ApplicationGraph:
     memory = build_memory(db_client, env_config, container=container, coordinator=coordinator,
                           agent_factory=agents.factory, identity=identity, ops=ops, routing=routing,
                           memory_search=memory_search, notifications=notifications, languages=languages,
-                          cabinet_memory_url=boot.deploy_topology.cabinet_memory_url, external_tasks=external_tasks,
+                          cabinet_memory_url=boot.deploy_topology.cabinet_memory_url, external_tasks=external_tasks, confirmations=build_command_confirmations(container, notifications.project_target),
                           project_save_choice=(ProjectDraftSaveChoice(drafts.service, projects.store,
                                                                       languages.resolver, languages.localization_port)
                                                if drafts.service is not None else None))
@@ -489,6 +490,7 @@ def _build_slack(config: dict, db_client: Any, *, container: ServiceContainer, c
         facts_pin=facts_pin,
         external_tasks=external_tasks,
         task_send_buttons=memory.task_send_buttons,
+        confirmations=memory.confirmations,   # the commands confirmed by code, shared with the confirm button
         guide_page_url=boot.deploy_topology.cabinet_guide_url,
         projects=projects,
         project_folds=project_folds,

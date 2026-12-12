@@ -20,6 +20,7 @@ from datetime import datetime, timezone
 from typing import Any, Callable, Dict, Mapping, Optional, Protocol, Sequence, TYPE_CHECKING
 
 from ..domain.agent import AgentMessage, AgentIntent, AgentResponse, AgentStatus, DeliveryItem
+from ..domain.confirm_command import BUTTON_LABELS, CONFIRM_BUTTON_PLATFORMS, confirm_button_message, parse_command
 from ..domain.drive_note import DRIVE_NOTE_ERASE_DELIVERY
 from ..domain.drive_note_receipt import (
     drive_note_call_event, drive_note_call_posted, drive_note_late_event, render_drive_note_erase, render_drive_note_receipt,
@@ -141,6 +142,36 @@ async def post_task_receipt_to(channel: Any, data: Mapping[str, Any], strings: C
     await channel.send_message(command, thread_id)
 
 
+async def post_confirm_command_to(channel: Any, command_text: str, strings: Callable[[UIMessage], str],
+                                  buttons: Optional[InteractiveMessagePort], owner_platform_id: Optional[str],
+                                  thread_id: Optional[str] = None) -> None:
+    """Post the command of a command confirmed by code (`$memory save`, `$skill save`, `$drive-notes erase[-all]`) to
+    `channel` (a `ResponseChannel`), the one implementation the chat turn (`ConversationHandler`) and a call's drive-note
+    erase request (`UserNotificationService.notify_drive_note_receipt`) share (decision `confirm_command_button.md`).
+    `command_text` is the command as the message shows it (in backticks). On a platform with buttons
+    (`CONFIRM_BUTTON_PLATFORMS`), with `buttons` wired, the owner's platform user id known and a label for the command's
+    family, the command message is the interactive message of `confirm_button_message`: the same command text with one
+    button whose press confirms as the pasted command does, in `thread_id` when there is one. Anywhere else, or when that
+    message cannot be built or posted (logged), the command is sent alone, as plain text: the command always reaches the
+    owner. The caller sends nothing here when the preview or the notice before it failed."""
+    platform = getattr(channel, "platform", None)
+    command = parse_command(command_text)
+    label = BUTTON_LABELS.get(command.family) if command is not None else None
+    if (buttons is not None and platform in CONFIRM_BUTTON_PLATFORMS and owner_platform_id and command is not None
+            and label is not None):
+        try:
+            message = confirm_button_message(owner_platform_id, command, strings(label))
+            if thread_id:
+                await buttons.post_reply(platform, channel.channel_id, message, thread_id)
+            else:
+                await buttons.post(platform, channel.channel_id, message)
+            return
+        except Exception as e:
+            logger.error("⚠️ [ConfirmCommand] the confirm button was not posted, the command goes alone: %s",
+                         type(e).__name__, exc_info=True)
+    await channel.send_message(command_text, thread_id)
+
+
 async def post_project_draft_to(channel: Any, data: Mapping[str, Any], strings: Callable[[UIMessage], str],
                                 buttons: Optional[InteractiveMessagePort], thread_id: Optional[str] = None) -> None:
     """Post a project draft to `channel` (a `ResponseChannel`), the one implementation the chat turn
@@ -222,8 +253,8 @@ class UserNotificationService:
         # path posts to them; the lock notice alone bypasses it (`notify_ui_notice_all_channels`). None: no check.
         self._inactive_users = inactive_users
         # The «Send» button of a held external task's receipt that a create posts itself (a voice request,
-        # `post_task_receipt`) and the «Save» button of a fold's project draft (`post_project_draft`); None:
-        # the command goes alone.
+        # `post_task_receipt`), the «Save» button of a fold's project draft (`post_project_draft`) and the confirm
+        # button of a call's drive-note erase request (`notify_drive_note_receipt`); None: the command goes alone.
         self._task_send_buttons = task_send_buttons
         # A channel that is a project's workroom keeps its history in the project session (PROJECT_CHANNELS_RFC §5.2);
         # None: every channel's pair goes to the session store as before.
@@ -540,7 +571,8 @@ class UserNotificationService:
         `call=False` is a LATE receipt on a chat turn (the write landed after the answer, design Δ10): chat wording in
         the history pair, and the run's origin channel (`channel_id_override` / `platform_override`) when it has one.
         The receipt and the erase request's line are sent literally (the note's words and a path are not the bot's);
-        the erase command alone is the bot's own text, sent as a message. Every failure is logged and swallowed: the note is stored whatever happens here."""
+        the erase command alone is the bot's own text, sent as a message, on Slack with its confirm button
+        (`post_confirm_command_to`; the owner's Slack identity is read from his user record). Every failure is logged and swallowed: the note is stored whatever happens here."""
         if self._localization is None:
             logger.error(f"[Notification] No localization wired: drive note {item.type} not posted for {user_id[:8]}")
             return
@@ -574,7 +606,8 @@ class UserNotificationService:
         try:
             await response_channel.send_literal(posts[0])
             if item.type == DRIVE_NOTE_ERASE_DELIVERY:
-                await response_channel.send_message(posts[1])
+                await post_confirm_command_to(response_channel, posts[1], strings, self._task_send_buttons,
+                                              await self._owner_platform_id(user_id, channel_info.platform))
         except Exception as exc:
             logger.error(f"[Notification] drive note {item.type} delivery failed for {user_id[:8]} "
                          f"(platform={channel_info.platform}): {exc}", exc_info=True)
@@ -604,6 +637,14 @@ class UserNotificationService:
         lang = await self._ui_language(user_id)
         localization = self._localization
         return lambda message: localization.get_ui_string(lang, message)
+
+    async def _owner_platform_id(self, user_id: str, platform: str) -> Optional[str]:
+        """The owner's own user id on `platform`, for a confirm button only the owner may press: on a platform with
+        buttons, their identity in the user record (`ProjectSessionTarget.owner_slack_id`, a failed read is None);
+        None anywhere else or without the reader, and the command then goes alone."""
+        if platform not in CONFIRM_BUTTON_PLATFORMS or self._project_target is None:
+            return None
+        return await self._project_target.owner_slack_id(user_id)
 
     async def _ui_language(self, user_id: str) -> LanguageCode:
         if self._language is None:
