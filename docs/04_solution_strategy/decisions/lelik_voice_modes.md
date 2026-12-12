@@ -62,6 +62,16 @@ depend on it alone. The persona token (`VOICE_PERSONA_INTERPRETER`) lets a set p
 or the first words. The texts were validated in a probe; what is recorded here is the behaviour, not numbers from live
 calls.
 
+**Default pair (owner, 2026-12-12).** The Cabinet holds the interpreter's default pair (my language; language to
+translate into, `UserBotConfig.interpreter_my_language` / `interpreter_target_language`, two selects in Settings →
+Voice, routes `/api/user/interpreter-languages`). At call open code resolves the pair so the model never guesses: my
+language is the Cabinet value, else the user's conversation (UI) language; the target is first the language of the
+place the caller is in (the country of the position the call learns, `domain/country_language.py`), then the Cabinet
+target, then English. The web start route reads both Cabinet values in one fresh user read and writes them on the
+ticket as `interpreter_languages` (`{"mine", "target"}`, interpreter calls only); a failed read means no field and
+today's behaviour. A pair the caller set by voice during the call (the flow above) is never replaced by a later fix.
+The call-start position now also reaches interpreter calls (same switch, app sessions only); the tutor stays excluded.
+
 Universal: the caller's language is the one they speak on the call, and the other language is learned
 from the other person's first words. Without a press of the **"Ask Lelik"** button Lelik only translates:
 everything either side says, even nonsense, even words that sound meant for him (owner, 2026-11-08). The

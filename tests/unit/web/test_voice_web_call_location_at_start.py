@@ -1,6 +1,6 @@
 """The start answer and the ticket field of the location at call start (NATIVE_CALL_APP_RFC §5.6): a plain Lelik call
 from an app session of a caller whose Cabinet switch is on answers `send_location_at_start` and marks its ticket for the
-relay; a web or missing session, a mode call, a switch that is off and a switch that cannot be read leave both untouched. Real `VoiceCallSetupService`, a real
+relay, and so does an interpreter call (its place sets the default pair); a web or missing session, a tutor call, a switch that is off and a switch that cannot be read leave both untouched. Real `VoiceCallSetupService`, a real
 user repository over the evaluating Firestore fake holding Alex (the invented cast)."""
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock
@@ -159,11 +159,12 @@ async def test_an_app_session_with_the_switch_on_gets_the_flag_and_the_ticket_fi
     assert (await w.ticket_record(body["call_id"]))[LOCATION_AT_START_FIELD] is True
 
 
-@pytest.mark.parametrize("mode", ["interpreter", "tutor"])
-async def test_an_app_session_in_a_mode_call_gets_neither(mode):
+async def test_an_app_session_in_a_tutor_call_gets_neither():
+    # An interpreter call gets both now (the place it learns sets the default pair's other language):
+    # test_an_interpreter_app_call_with_the_switch_on_gets_the_flag.
     w = SessionWorld(SessionClient.APP)
     await w.seed(True)
-    resp = await w.start(mode=mode)
+    resp = await w.start(mode="tutor")
     body = await resp.get_json()
     assert resp.status_code == 201 and "send_location_at_start" not in body
     assert LOCATION_AT_START_FIELD not in await w.ticket_record(body["call_id"])
@@ -185,3 +186,65 @@ async def test_a_session_with_no_stored_record_gets_neither():
     body = await resp.get_json()
     assert resp.status_code == 201 and "send_location_at_start" not in body
     assert LOCATION_AT_START_FIELD not in await w.ticket_record(body["call_id"])
+
+
+# ------------------------------------------------- the interpreter call: the position flag and the default pair
+
+from src.domain.voice_language_pair import INTERPRETER_LANGUAGES_FIELD  # noqa: E402
+
+
+class InterpreterWorld(SessionWorld):
+    """`SessionWorld` with the language service wired, as the main service wires it."""
+
+    def __init__(self, client: SessionClient, ui_language: str = "en"):
+        super().__init__(client)
+        agent = MagicMock()
+        agent.session_config = AsyncMock(return_value={"instructions": "you are the interpreter", "tools": []})
+        app = Quart(__name__)
+        app.register_blueprint(create_voice_web_call_blueprint(
+            cabinet_sessions=self.kit.verifier,
+            call_setup=VoiceCallSetupService(self.store, AsyncMock(), AsyncMock(return_value=agent),
+                                             digest_key=DIGEST_KEY),
+            media_room=self.room, ephemeral_store=self.store, relay_base_url=RELAY, cipher=self.cipher,
+            digest_key=DIGEST_KEY, user_repo=self.users,
+            passkeys=PasskeyService(self.kit.repo, MagicMock(), self.store, self.kit.notices, clock=self.kit.clock),
+            language_service=SimpleNamespace(resolve_ui_language=AsyncMock(return_value=ui_language))))
+        self.client = app.test_client()
+
+    async def set_pair(self, mine, target) -> None:
+        user = await self.users.get_user("usr-1")
+        user.config.interpreter_my_language, user.config.interpreter_target_language = mine, target
+        await self.users.update_user_fields(
+            user, ("config.interpreter_my_language", "config.interpreter_target_language"))
+
+
+async def test_an_interpreter_app_call_with_the_switch_on_gets_the_flag():
+    w = InterpreterWorld(SessionClient.APP)
+    await w.seed(True)
+    body = await (await w.start(mode="interpreter")).get_json()
+    assert body["send_location_at_start"] is True
+    assert (await w.ticket_record(body["call_id"]))[LOCATION_AT_START_FIELD] is True
+
+
+async def test_the_ticket_carries_the_cabinet_pair():
+    w = InterpreterWorld(SessionClient.WEB)
+    await w.seed(False)
+    await w.set_pair("en", "de")
+    body = await (await w.start(mode="interpreter")).get_json()
+    assert (await w.ticket_record(body["call_id"]))[INTERPRETER_LANGUAGES_FIELD] == {"mine": "en", "target": "de"}
+
+
+async def test_an_unset_cabinet_language_falls_back_to_the_conversation_language():
+    w = InterpreterWorld(SessionClient.WEB, ui_language="en")
+    await w.seed(False)
+    body = await (await w.start(mode="interpreter")).get_json()
+    assert (await w.ticket_record(body["call_id"]))[INTERPRETER_LANGUAGES_FIELD] == {"mine": "en", "target": None}
+
+
+@pytest.mark.parametrize("mode", ["lelik", "tutor"])
+async def test_only_an_interpreter_call_carries_the_pair(mode):
+    w = InterpreterWorld(SessionClient.APP)
+    await w.seed(True)
+    await w.set_pair("en", "de")
+    body = await (await w.start(mode=mode)).get_json()
+    assert INTERPRETER_LANGUAGES_FIELD not in await w.ticket_record(body["call_id"])

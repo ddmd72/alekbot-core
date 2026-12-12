@@ -58,11 +58,12 @@ and forwarded locations are not taken as marks.
 running call. The note exists only inside that call.
 
 **Lelik, at call start.** The owner may turn on a switch in the Cabinet that sends the position once at the start of
-plain Lelik call started from the native app (never an interpreter or a tutor call, and never a call from the web
+Lelik or interpreter call started from the native app (never a tutor call, and never a call from the web
 page: it would add a permission prompt at every call, and the page has the share button). The app sends it by itself,
 once per call, when the control channel opens; the relay holds it until the call's session is open and takes at most one. The note says the
 position was sent by the setting and is background, not something the owner asked to be used. Like every call note it is
-never stored. The switch is off by default and applies from the next call.
+never stored. The switch is off by default and applies from the next call. On an interpreter call the position also
+picks the language to translate into (the country's main language), unless the caller already set the pair.
 
 **Where a call was made from.** When a companion call leaves a note, the place of the call goes with it to the owner's
 memory inbox: the address and areas of the call-start position, else of the last position the owner shared on the call,

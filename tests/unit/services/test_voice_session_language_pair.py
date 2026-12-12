@@ -11,9 +11,11 @@ from typing import Any, AsyncIterator, List, Optional
 
 import pytest
 
+from src.domain.geo_mark import GeoPlace
 from src.domain.voice_audio_frame import AudioFrame
-from src.domain.voice_control_protocol import control_token_digest
+from src.domain.voice_control_protocol import LOCATION_AT_START_FIELD, control_token_digest
 from src.domain.voice_language_pair import (
+    INTERPRETER_LANGUAGES_FIELD,
     PAIR_TOOL_ALREADY,
     PAIR_TOOL_BAD,
     PAIR_TOOL_REFUSED,
@@ -25,6 +27,7 @@ from src.domain.voice_provider_profile import VOICE_PROVIDER_PROFILES
 from src.domain.voice_turn_ownership import TurnOwnership
 from src.handlers.call_control_handler import CallControlHandler
 from src.ports.realtime_session_port import RealtimeSessionEvent, RealtimeSessionPort
+from src.ports.reverse_geocoding_port import ReverseGeocodingPort
 from src.services.call_control_hub import CallControlHub
 from src.services.voice_session_service import (
     _ASK_NOTE,
@@ -42,6 +45,10 @@ _SETTLE_S = 0.03
 _DECL = language_pair_tool_declaration()
 UK_FR = LanguagePair(caller="uk", other="fr")
 EN_ES = LanguagePair(caller="en", other="es")
+EN_DE = LanguagePair(caller="en", other="de")
+EN_PT = LanguagePair(caller="en", other="pt")
+PT_EN = LanguagePair(caller="pt", other="en")
+PT_DE = LanguagePair(caller="pt", other="de")
 
 
 class _Provider(RealtimeSessionPort):
@@ -58,6 +65,8 @@ class _Provider(RealtimeSessionPort):
         # Set by a test to hold open() / an update in flight; an update is on the wire only once its send returned.
         self.hold_open: Optional[asyncio.Event] = None
         self.hold_update: Optional[asyncio.Event] = None
+        # Set by a test: the session cannot be updated mid-call (as a provider without session.update).
+        self.unsupported = False
 
     async def open(self, instructions: str, reasoning_effort: str, tools: List[Any]) -> None:
         if self.hold_open is not None:
@@ -79,6 +88,8 @@ class _Provider(RealtimeSessionPort):
             yield event
 
     async def update_session(self, instructions: Optional[str] = None, tools: Optional[Any] = None) -> None:
+        if self.unsupported:
+            raise NotImplementedError
         if self.hold_update is not None:
             await self.hold_update.wait()
         self.wire.append(("update", instructions, None if tools is None else list(tools)))
@@ -168,18 +179,24 @@ async def _noop(*args: Any) -> None:
 class _Call:
     """One web call in `mode` with the page's control socket attached."""
 
-    def __init__(self, mode: str = "interpreter", provider: str = "xai") -> None:
+    def __init__(self, mode: str = "interpreter", provider: str = "xai", languages: Any = None,
+                 geocoder: Optional[ReverseGeocodingPort] = None) -> None:
         self.hub = CallControlHub()
         self.provider = _Provider()
         self.clock = _Clock()
         self.ends = asyncio.Event()
-        self.control_plane = _ControlPlane({
+        config = {
             "instructions": BASE, "user_id": "usr-1", "account_id": "acc-1", "tools": [],
             "call_kind": "web", "mode": mode, "voice": VOICE_PROVIDER_PROFILES[provider].session.to_dict(),
-            "control_token_sha256": control_token_digest(TOKEN)})
+            "control_token_sha256": control_token_digest(TOKEN)}
+        if languages is not None:
+            # The ticket of an interpreter call with a default pair; the app shares its position at call start.
+            config[INTERPRETER_LANGUAGES_FIELD] = languages
+            config[LOCATION_AT_START_FIELD] = True
+        self.control_plane = _ControlPlane(config)
         self.service = VoiceSessionService(
             realtime_session_factory=lambda spec: self.provider, control_plane=self.control_plane,
-            alert_sink=_Alerts(), control=VoiceControl(self.hub), ask_clock=self.clock, ask_tick_s=0.005)
+            alert_sink=_Alerts(), control=VoiceControl(self.hub, geocoder), ask_clock=self.clock, ask_tick_s=0.005)
         self.page = FakeControlSocket()
         self._tasks: List[asyncio.Task] = []
 
@@ -218,6 +235,15 @@ class _Call:
     async def pair_call(self, call_id: str, caller: Any = "uk", other: Any = "fr", raw: Optional[str] = None) -> None:
         arguments = raw if raw is not None else json.dumps({"caller_language": caller, "other_language": other})
         await self.says("tool_call", call_id=call_id, name="set_language_pair", arguments=arguments)
+
+    async def shares(self, frame_type: str, seq: int) -> None:
+        """The page shares a position (`geo_start`: the automatic one at call start; `geo`: the caller's button)."""
+        self.page.page_says({"type": frame_type, "seq": seq, "latitude": 41.1, "longitude": -8.6, "accuracy": 20})
+        await asyncio.sleep(_SETTLE_S)
+        self.clock.now += 11.0   # past the button's rate window
+
+    def geo_states(self) -> List[dict]:
+        return [frame for frame in self.page.frames() if frame["type"] == "geo_state"]
 
     async def tick(self, seconds: float) -> None:
         self.clock.now += seconds
@@ -527,3 +553,143 @@ async def test_the_same_code_twice_gets_the_two_different_codes_error():
     assert call.provider.tool_results() == [
         ("call-1", "Tool error: the two languages must be two different codes from the list. Nothing changed.")]
     assert call.provider.instruction_updates() == []
+
+
+# ---------------------------------------------------------------- the default pair (ticket field) and the place's language
+
+class _Geocoder(ReverseGeocodingPort):
+    """Answers every position with the same country (or none)."""
+
+    def __init__(self, country_code: Optional[str]) -> None:
+        self.country_code = country_code
+
+    async def look_up(self, latitude: float, longitude: float) -> GeoPlace:
+        return GeoPlace("12 Oak Street, Springfield", (), (), self.country_code)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(("languages", "pair"), [
+    pytest.param({"mine": "en", "target": "de"}, EN_DE, id="cabinet-target"),
+    pytest.param({"mine": "pt", "target": None}, PT_EN, id="no-target-english"),
+    pytest.param({"mine": "pt", "target": "pt"}, PT_EN, id="target-equal-to-mine-skipped"),
+])
+async def test_a_default_pair_opens_the_session_with_its_block_and_names_it_in_every_note(languages, pair):
+    call = await _Call(languages=languages).start()
+    await call.utterance("item-u1")
+    await call.end()
+
+    assert call.provider.wire[0] == ("open", f"{BASE}\n\n{pair.block()}", [])
+    assert call.provider.system_notes()[-1] == pair.note()
+    assert _TRANSLATE_NOTE not in call.provider.system_notes()
+    assert call.provider.updates() == []
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("languages", [
+    pytest.param({"mine": "xx", "target": "de"}, id="unknown-mine"),
+    pytest.param({"mine": None, "target": "de"}, id="no-mine"),
+    pytest.param("en", id="not-a-mapping"),
+])
+async def test_a_default_without_a_usable_language_of_the_caller_opens_as_without_one(languages):
+    call = await _Call(languages=languages, geocoder=_Geocoder("PT")).start()
+    await call.shares("geo_start", 1)
+    await call.utterance("item-u1")
+    await call.end()
+
+    assert call.provider.wire[0] == ("open", BASE, [])
+    assert call.provider.system_notes()[-1] == _TRANSLATE_NOTE
+    assert call.provider.updates() == []
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("frame_type", ["geo_start", "geo"])
+async def test_a_place_sets_the_other_language_once_and_the_next_note_names_it(frame_type):
+    call = await _Call(languages={"mine": "en", "target": "de"}, geocoder=_Geocoder("PT")).start()
+    await call.shares(frame_type, 1)
+    assert call.provider.instruction_updates() == [f"{BASE}\n\n{EN_PT.block()}"]
+
+    await call.shares("geo", 2)               # the same country again: nothing to change
+    await call.utterance("item-u1")
+    await call.end()
+
+    assert call.provider.instruction_updates() == [f"{BASE}\n\n{EN_PT.block()}"]
+    assert call.provider.system_notes()[-1] == EN_PT.note()
+    assert [state["ok"] for state in call.geo_states()] == [True, True]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("country", [
+    pytest.param(None, id="no-country"),
+    pytest.param("AQ", id="country-without-a-language"),
+    pytest.param("GB", id="country-of-the-callers-language"),
+])
+async def test_a_place_with_no_other_language_keeps_the_default(country):
+    call = await _Call(languages={"mine": "en", "target": "de"}, geocoder=_Geocoder(country)).start()
+    await call.shares("geo_start", 1)
+    await call.utterance("item-u1")
+    await call.end()
+
+    assert call.provider.instruction_updates() == []
+    assert call.provider.system_notes()[-1] == EN_DE.note()
+
+
+@pytest.mark.asyncio
+async def test_a_pair_the_caller_set_is_never_replaced_by_a_later_place():
+    call = await _Call(languages={"mine": "en", "target": "de"}, geocoder=_Geocoder("PT")).start()
+    await _ask_and_set(call, "item-u1", "call-1", "pt", "de")
+    await call.shares("geo", 2)
+    await call.utterance("item-u2")
+    await call.end()
+
+    assert call.provider.wire[0] == ("open", f"{BASE}\n\n{EN_DE.block()}", [])
+    # The caller's block replaces the default one (never stacked), and the place changes nothing after it.
+    assert call.provider.instruction_updates() == [f"{BASE}\n\n{PT_DE.block()}"]
+    assert call.provider.system_notes()[-1] == PT_DE.note()
+    assert call.provider.create_while_active == 0
+
+
+@pytest.mark.asyncio
+async def test_a_pair_the_caller_sets_while_a_place_update_is_in_flight_stands():
+    call = await _Call(languages={"mine": "en", "target": "de"}, geocoder=_Geocoder("PT")).start()
+    await call.press()
+    await call.utterance("item-u1")
+    await call.says("response_created")
+    call.provider.hold_update = asyncio.Event()
+    await call.shares("geo", 1)                   # the place's update is being sent ...
+    await call.pair_call("call-1", "pt", "de")    # ... when the caller's pair is accepted
+    call.provider.hold_update.set()
+    await asyncio.sleep(_SETTLE_S)
+    await call.says("response_done")
+    await call.says("response_created")
+    await call.says("response_done")
+    await call.utterance("item-u2")
+    await call.end()
+
+    assert call.provider.instruction_updates() == [f"{BASE}\n\n{EN_PT.block()}", f"{BASE}\n\n{PT_DE.block()}"]
+    assert call.provider.system_notes()[-1] == PT_DE.note()
+
+
+@pytest.mark.asyncio
+async def test_a_session_that_cannot_be_updated_keeps_the_default_and_still_takes_the_share():
+    call = await _Call(languages={"mine": "en", "target": "de"}, geocoder=_Geocoder("PT")).start()
+    call.provider.unsupported = True
+    await call.shares("geo_start", 1)
+    await call.shares("geo", 2)
+    await call.utterance("item-u1")
+    await call.end()
+
+    assert call.provider.updates() == []
+    assert call.provider.system_notes()[-1] == EN_DE.note()
+    assert [state["ok"] for state in call.geo_states()] == [True, True]
+
+
+@pytest.mark.asyncio
+async def test_without_the_field_a_place_changes_nothing():
+    call = await _Call(geocoder=_Geocoder("PT")).start()
+    await call.shares("geo", 1)
+    await call.utterance("item-u1")
+    await call.end()
+
+    assert call.provider.wire[0] == ("open", BASE, [])
+    assert call.provider.updates() == []
+    assert call.provider.system_notes()[-1] == _TRANSLATE_NOTE

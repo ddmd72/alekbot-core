@@ -58,7 +58,7 @@ class GoogleGeocodingAdapter(ReverseGeocodingPort):
         except Exception as exc:
             logger.warning("[Geocoding] malformed address_descriptor: %s", type(exc).__name__)
             landmarks, areas = (), ()
-        return GeoPlace(address, landmarks, areas)
+        return GeoPlace(address, landmarks, areas, _country_code(body))
 
 
 def _first_address(body: Any) -> Optional[str]:
@@ -73,6 +73,25 @@ def _first_address(body: Any) -> Optional[str]:
         logger.warning("[Geocoding] status=OK without a formatted address")
         return None
     return address.strip()
+
+
+def _country_code(body: Any) -> Optional[str]:
+    """The upper-cased two-letter `short_name` of the first result's `country` component; None when absent or odd."""
+    results = body.get("results") if isinstance(body, dict) else None
+    first = results[0] if isinstance(results, list) and results else None
+    components = first.get("address_components") if isinstance(first, dict) else None
+    if not isinstance(components, list):
+        return None
+    for component in components:
+        if not isinstance(component, dict):
+            continue
+        types = component.get("types")
+        if isinstance(types, list) and "country" in types:
+            code = component.get("short_name")
+            if isinstance(code, str) and len(code.strip()) == 2 and code.strip().isalpha():
+                return code.strip().upper()
+            return None
+    return None
 
 
 def _name(entry: Any) -> Optional[str]:

@@ -10,6 +10,7 @@ from src.domain.llm import build_persona_anchor
 from src.domain.log_redaction import redact_exception, redact_for_log
 from src.domain.remote_tool_server import RemoteToolServer
 from src.domain.request_context import RequestContext
+from src.domain.country_language import country_language
 from src.domain.geo_mark import GeoMark, GeoPlace, GeoSource, accuracy_band, call_place_text, render_call_note
 from src.domain.voice_ask_latch import AskLatch, AskReason, AskState, AskStep
 from src.domain.voice_mcp_servers import VOICE_MCP_SERVERS_FIELD, VOICE_MCP_TOKENS_FIELD, pair_session_servers
@@ -20,8 +21,8 @@ from src.domain.voice_control_protocol import (
 )
 from src.domain.voice_errand import delegation_arguments, is_errand
 from src.domain.voice_language_pair import (
-    PAIR_TOOL_ALREADY, PAIR_TOOL_BAD, PAIR_TOOL_REFUSED, SET_LANGUAGE_PAIR, LanguagePair, language_pair_tool_declaration,
-    parse_language_pair,
+    INTERPRETER_LANGUAGES_FIELD, PAIR_TOOL_ALREADY, PAIR_TOOL_BAD, PAIR_TOOL_REFUSED, SET_LANGUAGE_PAIR, LanguagePair,
+    default_language_pair, language_pair_tool_declaration, parse_language_pair,
 )
 from src.domain.voice_lesson_note import LESSON_NOTE, LESSON_NOTE_OK, parse_lesson_note
 from src.domain.voice_live_text_pacer import LiveTextPacer
@@ -138,6 +139,11 @@ def _request_label(arguments: dict) -> str:
     return f"{arguments.get('intent', '')}: {arguments.get('query', '')}"[:_REQUEST_LABEL_CHARS]
 
 
+def _code_or_none(value: object) -> Optional[str]:
+    """A language code read from the ticket's default pair; None when it is not a string."""
+    return value if isinstance(value, str) else None
+
+
 class _Answer(NamedTuple):
     call_id: str
     output: str
@@ -244,9 +250,15 @@ class _CallState:
     reply_cut_item: Optional[str] = None
     last_reply: Optional[VoiceTurnSegment] = None
     last_reply_item: Optional[str] = None
-    # The interpreter's language pair (decisions/lelik_voice_modes.md § Interpreter behaviour): set by the caller
-    # through "Ask Lelik" with the one tool the relay offers while an Ask cycle is open; call-local, never stored.
+    # The interpreter's language pair (decisions/lelik_voice_modes.md § Interpreter behaviour): opened from the ticket's
+    # default, or set by the caller through "Ask Lelik" with the one tool the relay offers while an Ask cycle is open;
+    # call-local, never stored.
     language_pair: Optional[LanguagePair] = None
+    # The default pair's inputs from the ticket (`INTERPRETER_LANGUAGES_FIELD`: the caller's language and the Cabinet
+    # target): the call opens with the pair they give, and a place the call learns can change its other language.
+    # `pair_from_caller`: the caller set the pair through Lelik, and no place replaces it from then on.
+    pair_default: Optional[dict] = None
+    pair_from_caller: bool = False
     # The open provider session the offer and the instructions update go to (interpreter calls, set after open()), and
     # what the session opened with: the pair block is appended to those instructions, and a withdraw restores the tools.
     pair_session: Optional[RealtimeSessionPort] = None
@@ -470,13 +482,14 @@ class VoiceSessionService:
                 state.ask = AskLatch(self._ask_clock or asyncio.get_running_loop().time, translate_unmarked=True)
                 state.pair_base_instructions = config["instructions"]
                 state.pair_base_tools = list(config.get("tools", []))
+                self._open_default_pair(state, config.get(INTERPRETER_LANGUAGES_FIELD))
             # First, so the page's control socket can attach while the provider session opens. Only an interpreter
             # call offers "Ask Lelik" (RFC §4.2 "Features per call"); its state is set before any socket can attach,
             # so the first `welcome` already carries `ask: "idle"`.
             if self._control_hub is not None and config.get("control_token_sha256"):
                 features = {FEATURE_ASK, FEATURE_GEO} if interpreter else {FEATURE_GEO}
                 if config.get(LOCATION_AT_START_FIELD) is True:
-                    features.add(FEATURE_GEO_START)   # only a plain Lelik call's ticket carries it (NATIVE_CALL_APP_RFC §5.6)
+                    features.add(FEATURE_GEO_START)   # only a Lelik or interpreter call's ticket carries it (NATIVE_CALL_APP_RFC §5.6)
                 live_text = config.get("mode") in {mode.value for mode in VOICE_MODES_WITH_LIVE_TEXT}
                 if live_text:
                     features.add(FEATURE_TEXT)
@@ -507,7 +520,11 @@ class VoiceSessionService:
             try:
                 # The handle and the servers go only when there are some: a provider without resumption or MCP never
                 # sees the argument. A resumed session gets its servers too (its session.update follows the replay).
-                await session.open(instructions=config["instructions"],
+                # An interpreter call with a default pair opens with its block; `pair_base_instructions` stays the base,
+                # so a later pair replaces the block, never stacks a second one.
+                opening = (config["instructions"] if state.language_pair is None
+                           else f"{config['instructions']}\n\n{state.language_pair.block()}")
+                await session.open(instructions=opening,
                                    reasoning_effort=self._reasoning_effort or spec.reasoning_effort,
                                    tools=config.get("tools", []),
                                    **({"resume_handle": resume_handle} if resume_handle else {}),
@@ -732,7 +749,9 @@ class VoiceSessionService:
         `_GEO_MIN_INTERVAL_S` and a fix before the provider session is open are refused with a reason. A `geo_start`
         frame is the automatic share of the caller's Cabinet switch (NATIVE_CALL_APP_RFC §5.6): at most one per call
         (the next is refused `rate`, nothing noted), and one that arrives before the session opens waits for it up to
-        `_GEO_START_WAIT_S`. A bad fix is refused with a reason in both. Never logs coordinates or the address."""
+        `_GEO_START_WAIT_S`. A bad fix is refused with a reason in both. On an interpreter call with a default pair the
+        place's country can change the pair's other language first (`_pair_from_place`). Never logs coordinates or the
+        address."""
         seq = command_seq(command)
         try:
             fix = parse_geo_command(command)
@@ -764,6 +783,7 @@ class VoiceSessionService:
                 place = await self._reverse_geocoder.look_up(fix.latitude, fix.longitude)
             except Exception as exc:     # the port never raises; a broken adapter still never fails the share
                 logger.warning(f"voice call {fingerprint(state.ticket)}: geo: geocoder raised {type(exc).__name__}")
+        await self._pair_from_place(state, place.country_code)
         address = place.address
         mark = GeoMark(fix, address, place.landmarks, place.areas)
         await self._mid_call_note(session, state, render_call_note(mark))
@@ -920,6 +940,44 @@ class VoiceSessionService:
             return False
         return True
 
+    @staticmethod
+    def _open_default_pair(state: _CallState, languages: object) -> None:
+        """The pair an interpreter call opens with, from the ticket's `INTERPRETER_LANGUAGES_FIELD`: the caller's
+        language and, as the other one, the Cabinet target or English (no place is known yet). No field, or one with no
+        usable language of the caller, opens with no pair, as before."""
+        if not isinstance(languages, dict):
+            return
+        state.pair_default = languages
+        state.language_pair = default_language_pair(_code_or_none(languages.get("mine")), None,
+                                                     _code_or_none(languages.get("target")))
+        if state.language_pair is not None:
+            logger.info(f"voice call {fingerprint(state.ticket)}: language pair from settings "
+                        f"({state.language_pair.caller}→caller, {state.language_pair.other}→other)")
+
+    async def _pair_from_place(self, state: _CallState, country_code: Optional[str]) -> None:
+        """A place the call learned (a `geo_start` or a mid-call `geo`) sets the other language of a default pair to the
+        language of that country. Nothing changes when the call has no default, the caller set the pair through Lelik,
+        the session cannot be updated, or the pair would stay the same. The pair changes only once the session took the
+        new block; logs the pair codes only."""
+        default = state.pair_default
+        if default is None or state.pair_from_caller or state.pair_unsupported:
+            return
+        pair = default_language_pair(_code_or_none(default.get("mine")), country_language(country_code),
+                                     _code_or_none(default.get("target")))
+        if pair is None or pair == state.language_pair:
+            return
+        async with state.pair_lock:
+            if state.pair_from_caller:
+                return
+            if not await self._update_pair_session(state, instructions=f"{state.pair_base_instructions}\n\n{pair.block()}"):
+                return
+            # The caller may have set a pair while the update was in flight: theirs stands, and its own update follows.
+            if state.pair_from_caller:
+                return
+            state.language_pair = pair
+        logger.info(f"voice call {fingerprint(state.ticket)}: geo: language pair from the place "
+                    f"({pair.caller}→caller, {pair.other}→other)")
+
     async def _handle_language_pair(self, session: RealtimeSessionPort, state: _CallState, payload: dict) -> None:
         """A `set_language_pair` call of an interpreter call. Accepted only when its codes are two different ones of
         the closed set, one of the caller turns committed since the latest arm is the one the Ask note marked, and no
@@ -942,6 +1000,8 @@ class VoiceSessionService:
             self._debug(state, f"tool output {call_id}: {output}")
             await self._reply_or_owe(session, state)
             return
+        # Before any await: a place share running now must not replace the caller's pair.
+        state.pair_from_caller = True
         state.language_pair = pair
         state.pair_accepted_since_arm = True
         state.pair_followup_pending = True

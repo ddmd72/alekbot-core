@@ -92,7 +92,10 @@ once, whichever side finishes second. A late failure never reaches chat.
 **Modes.** The ordinary mode is the companion call. Two more modes start from their own web page. The interpreter
 translates between two languages and is given nothing that acts, on purpose: no trip to Alek, no chat, no drive, because
 a tool that only translates must have nothing that a mistranslated phrase could act on. Its one exception is offered
-only while the owner is setting the language pair, and it changes that pair and nothing else. The tutor is the same session with another persona. Both are limited to one
+only while the owner is setting the language pair, and it changes that pair and nothing else. A call opens with a
+default pair that code resolves: the owner's language from the Cabinet (else the conversation language), and the
+language to translate into from the place the caller is in, then the Cabinet, then English; saying a pair by voice
+replaces it for that call. The tutor is the same session with another persona. Both are limited to one
 provider, produce no summary note and are not changed by the owner's language setting.
 
 **The lesson.** A tutor bound to an open Learning project does not just talk: Lelik takes a third persona, the teacher

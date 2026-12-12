@@ -328,6 +328,11 @@ class UserBotConfig(BaseModel):
     # (NATIVE_CALL_APP_RFC §5.6); off by default; read at call start.
     send_location_at_call_start: bool = False
 
+    # The interpreter's default pair (Cabinet → Settings → Voice): the caller's language and the language to translate
+    # into, ISO 639-1 codes of voice_language_pair.LANGUAGE_NAMES; None = unset (the call resolves its own).
+    interpreter_my_language: Optional[str] = None
+    interpreter_target_language: Optional[str] = None
+
     # Gmail auto-indexing schedule
     # gmail_auto_index: enable daily incremental indexing via Cloud Scheduler
     # gmail_auto_index_hour: local hour (0-23) in user's timezone when indexing fires

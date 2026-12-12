@@ -43,6 +43,7 @@ GET /api/user/facts/browse
 GET /api/user/facts/domain-counts
 GET /api/user/facts/recently-closed
 GET /api/user/facts/review-queue
+GET /api/user/interpreter-languages
 GET /api/user/invite-codes
 GET /api/user/language
 GET /api/user/location
@@ -198,6 +199,7 @@ PUT /api/gmail/auto-index
 PUT /api/gmail/daily-review
 PUT /api/user/call-location
 PUT /api/user/deep-research
+PUT /api/user/interpreter-languages
 PUT /api/user/location
 PUT /api/user/memory-inbox/settings
 PUT /api/user/reminders/<note_id>
