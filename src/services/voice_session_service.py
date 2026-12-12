@@ -85,6 +85,10 @@ _LIVE_TEXT_TICK_S = 0.1
 _RESUME_NOTE = ("[The call dropped and the caller has just dialled back. The conversation above is the same one, "
                 "continuing. Speak first, in your own words, and show you know where it stopped.]")
 _WATCHDOG_TICK_S = 0.25
+# A call in which nobody has spoken and Lelik has played no reply audio for this long is ended by the relay (owner,
+# 2026-12-12: «таймаут 5 минут»). Calls go on in the background on purpose, so a forgotten one stayed open, and the
+# realtime provider bills its minutes even on a silent line. Every mode and every transport, whoever owns the turns.
+_IDLE_HANGUP_S = 300.0
 # Thinking cue: 20 ms μ-law frames, paced in real time with a short lead, so stopping it
 # never leaves more than ~100 ms queued in front of Lelik's first word.
 _CUE_FRAME_BYTES = 160
@@ -163,6 +167,9 @@ class _CallState:
     cue_tail_until: float = 0.0
     caller_speaking: bool = False
     silence_prompted: bool = False
+    # The service clock's reading of the call's last activity (speech started by anyone on the line, or reply audio):
+    # the idle hang-up counts from it (_IDLE_HANGUP_S).
+    active_at: float = 0.0
     item_id: Optional[str] = None
     item_start_bytes: int = 0
     # Built once per call from the session instructions; None when the prompt carries
@@ -315,7 +322,8 @@ class VoiceSessionService:
         `control` (web calls only; its `hub` is VOICE_CALL_CONTROL_CHANNEL_RFC §4.3): a call whose session config carries
         `control_token_sha256` opens its control link there for the call's life. An interpreter call's link offers
         "Ask Lelik" (RFC §5): `ask_clock` is the latch's clock (the event loop's time when None; tests pass their
-        own), `ask_tick_s` the control task's beat. `control.reverse_geocoder` (optional): the nearest street address of a
+        own), `ask_tick_s` the control task's beat. The same clock and beat drive the `geo` rate limit and, on every
+        call, the idle hang-up (_IDLE_HANGUP_S). `control.reverse_geocoder` (optional): the nearest street address of a
         position the caller shares with the page's `geo` button (GEO_MARKS_RFC §4.7); without it the call's note names
         no address.
 
@@ -444,6 +452,7 @@ class VoiceSessionService:
         forward_task: Optional[asyncio.Task] = None
         consume_task: Optional[asyncio.Task] = None
         watchdog_task: Optional[asyncio.Task] = None
+        idle_task: Optional[asyncio.Task] = None
         cue_task: Optional[asyncio.Task] = None
         control_task: Optional[asyncio.Task] = None
         text_task: Optional[asyncio.Task] = None
@@ -569,15 +578,19 @@ class VoiceSessionService:
             # The watchdog never ends on its own; the call ends with the audio streams.
             if state.turn_ownership is TurnOwnership.RELAY:
                 watchdog_task = asyncio.ensure_future(self._watch_silence(session, state))
+            # Every call, whoever owns the turns: the silence watchdog above exists only under relay ownership.
+            idle_task = asyncio.ensure_future(self._watch_idle(state))
             if self._thinking_cue and send_cue_audio is not None:
                 cue_task = asyncio.ensure_future(self._play_cue(state, send_cue_audio))
-            # The watchdog ends only to hang up after a long silence (hangup_after_silence_s).
-            call_loops = {task for task in (forward_task, consume_task, watchdog_task) if task is not None}
+            # The watchdog ends only to hang up after a long silence (hangup_after_silence_s), the idle watch only
+            # after _IDLE_HANGUP_S with no activity: either ends the call like a hang-up, through the teardown below.
+            call_loops = {task for task in (forward_task, consume_task, watchdog_task, idle_task) if task is not None}
             await asyncio.wait(call_loops, return_when=asyncio.FIRST_COMPLETED)
         finally:
             # 1. The call's own loops first, so nothing (the watchdog, a flush) starts a response
             #    on a call that is ending.
-            loops = [task for task in (forward_task, consume_task, watchdog_task, cue_task, control_task, text_task)
+            loops = [task for task in (forward_task, consume_task, watchdog_task, idle_task, cue_task, control_task,
+                                       text_task)
                      if task is not None]
             if state.pending_barge_in is not None:
                 loops.append(state.pending_barge_in)
@@ -1046,6 +1059,7 @@ class VoiceSessionService:
                     state.text.reply_started(
                         ask=state.ask is not None and state.ask.state is AskState.AWAITING_REPLY)
             elif event.type == "speech_started":
+                state.active_at = self._now()  # anyone on the line: the caller, or another person in the room
                 self._debug(state, f"speech_started {event.payload.get('item_id')}")
                 if state.ask is not None:
                     # First, before anything else is sent: a note created now lands right before the caller's turn
@@ -1124,6 +1138,7 @@ class VoiceSessionService:
                 # A result that landed while the caller spoke is replied to after their turn, when nothing took it up.
                 await self._reply_if_owed(session, state)
             elif event.type == "audio_delta":
+                state.active_at = self._now()
                 if not state.response_audible:
                     state.response_audible = True
                     if state.response_reason == "pickup":
@@ -1386,6 +1401,22 @@ class VoiceSessionService:
             else:
                 note = _SILENCE_NOTE.format(seconds=round(self._silence_timeout_s))
                 await self._start_response(session, state, note, "silence")
+
+    def _now(self) -> float:
+        """The service clock (`ask_clock`; the event loop's time when None)."""
+        return (self._ask_clock or asyncio.get_running_loop().time)()
+
+    async def _watch_idle(self, state: _CallState) -> None:
+        """Returns, and so ends the call, once nobody has started speaking and no reply audio has come for
+        _IDLE_HANGUP_S. Counted from the watch's start, and from each activity the event loop stamps on the state."""
+        state.active_at = self._now()
+        while True:
+            await asyncio.sleep(self._ask_tick_s)
+            idle_s = self._now() - state.active_at
+            if idle_s >= _IDLE_HANGUP_S:
+                logger.info(f"voice call {fingerprint(state.ticket)}: hanging up, reason=idle "
+                            f"(no speech or reply audio for {round(idle_s)} s)")
+                return
 
     @staticmethod
     def _cue_tail_queued(state: _CallState) -> bool:
