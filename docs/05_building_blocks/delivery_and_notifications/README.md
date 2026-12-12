@@ -10,6 +10,7 @@ about:
   src/ports/notification_channel_factory_port.py
   src/ports/notification_state_port.py
   src/ports/interactive_message_port.py
+  src/services/command_confirmation/
   src/domain/link_previews.py
   src/domain/notification.py
   src/domain/notification_kind.py
@@ -88,7 +89,10 @@ Some notifications skip the agent entirely and post fixed or given text, a file 
 write, such as a quoted outside message, can be posted literally so that nothing in it is obeyed or formatted.
 
 **Interactive messages.** Sometimes the system asks the owner to pick one of a few options: a memory review question,
-a profile question, or the button that releases a held task to an outside worker. The question is described once,
+a profile question, the button that releases a held task to an outside worker, or the confirm button on a command the
+owner would otherwise paste back with its code (saving proposed facts, saving a drafted skill, erasing drive notes): a
+press does what the pasted command does, only the owner's press counts, and the command text stays in the message so it
+can still be pasted. The question is described once,
 without a platform. A thin router picks the adapter for the platform. Slack shows buttons; a press comes back as a
 queued task, is applied, and the message is redrawn. Telegram shows a plain numbered list. A reply to the message that is
 just the option's number works on every platform, so a platform without buttons loses nothing.
