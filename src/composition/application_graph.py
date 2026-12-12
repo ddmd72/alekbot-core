@@ -80,6 +80,7 @@ from src.composition.companion_extractor_runner import CompanionExtractorRunner
 from src.composition.fact_profile_setup import LazyAtlas
 from src.composition.document_service_setup import DocumentBackends, build_document_backends
 from src.composition.drive_note_setup import command_drive_note_service
+from src.services.drive_note_service import DriveNoteService
 from src.composition.service_container import ServiceContainer
 from src.composition.chat_services import ChatServices
 from src.composition.platform_kit import PlatformKit, register_late_platform
@@ -326,8 +327,8 @@ def build_application_graph(config: dict, db_client: Any) -> ApplicationGraph:
     companions = build_companions(db_client, env_config, container=container, user_repo=identity.user_repo,
                                   quota_service=container.quota_service, notification_service=notifications.service, languages=languages,
                                   projects=projects, basis=project_basis, task_queue=ops.task_queue, alerts=ops.alert_sink)
-    config_admin = build_config_admin(container=container, identity=identity, device_auth=device_auth,
-                                      agents=agents.factory)
+    config_admin = build_config_admin(container=container, identity=identity, device_auth=device_auth, agents=agents.factory)
+    drive_notes = command_drive_note_service(container.drive_note_service, container.drive_notes_enabled)
     provider_catalogue = container.config_service.built_in.catalogue
     integrations = build_integrations(db_client, env_config, container=container, boot=boot, ops=ops,
                                       user_repo=identity.user_repo, notification_service=notifications.service,
@@ -335,7 +336,7 @@ def build_application_graph(config: dict, db_client: Any) -> ApplicationGraph:
     memory = build_memory(db_client, env_config, container=container, coordinator=coordinator,
                           agent_factory=agents.factory, identity=identity, ops=ops, routing=routing,
                           memory_search=memory_search, notifications=notifications, languages=languages,
-                          cabinet_memory_url=boot.deploy_topology.cabinet_memory_url, external_tasks=external_tasks, confirmations=build_command_confirmations(container, notifications.project_target),
+                          cabinet_memory_url=boot.deploy_topology.cabinet_memory_url, external_tasks=external_tasks, confirmations=build_command_confirmations(container, drive_notes, notifications.project_target),
                           project_save_choice=(ProjectDraftSaveChoice(drafts.service, projects.store,
                                                                       languages.resolver, languages.localization_port)
                                                if drafts.service is not None else None))
@@ -347,7 +348,7 @@ def build_application_graph(config: dict, db_client: Any) -> ApplicationGraph:
                                        identity=identity, ops=ops, routing=routing, documents=documents,
                                        delivery=delivery, languages=languages, notifications=notifications,
                                        agents=agents, memory=memory, device_sessions=device_sessions,
-                                       facts_pin=device_auth.facts_pin, external_tasks=external_tasks,
+                                       facts_pin=device_auth.facts_pin, drive_notes=drive_notes, external_tasks=external_tasks,
                                        projects=projects.sessions, project_folds=projects.fold_scheduler,
                                        project_keepalive=projects.keepalive_scheduler,
                                        project_commands=project_commands, project_drafts=drafts.service)
@@ -450,7 +451,7 @@ def _build_slack(config: dict, db_client: Any, *, container: ServiceContainer, c
                  documents: DocumentBackends, delivery: FileDelivery, languages: Languages,
                  notifications: Notifications, agents: Agents, memory: Memory,
                  device_sessions: DeviceSessionService,
-                 facts_pin: FactsPinService,
+                 facts_pin: FactsPinService, drive_notes: Optional[DriveNoteService],
                  external_tasks: Optional[ExternalTaskService] = None,
                  projects: Optional[ProjectSessionService] = None,
                  project_folds: Optional[ProjectFoldScheduler] = None,
@@ -482,7 +483,7 @@ def _build_slack(config: dict, db_client: Any, *, container: ServiceContainer, c
         skill_service=container.skill_service,
         memory_fact_service=container.memory_fact_service,
         fact_answers=memory.fact_answers,
-        drive_note_service=command_drive_note_service(container.drive_note_service, container.drive_notes_enabled),
+        drive_note_service=drive_notes,
         long_turn_service=agents.long_turn_service,
         doc_delivery_service=delivery.doc_delivery_service,
         geo_mark_service=geo_marks,
