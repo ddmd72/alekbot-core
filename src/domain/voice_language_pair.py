@@ -165,9 +165,8 @@ def default_language_pair(mine: Optional[str], place: Optional[str], target: Opt
     the place the caller is in, the Cabinet `target`, English that is a known code and differs from `mine`.
 
     None when `mine` is unknown or nothing qualifies."""
-    if mine not in LANGUAGE_NAMES:
+    if mine is None or mine not in LANGUAGE_NAMES:
         return None
-    assert mine is not None
     for candidate in (place, target, "en"):
         if candidate is not None and candidate in LANGUAGE_NAMES and candidate != mine:
             return LanguagePair(caller=mine, other=candidate)
