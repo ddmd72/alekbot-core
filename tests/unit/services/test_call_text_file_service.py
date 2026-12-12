@@ -317,7 +317,7 @@ async def test_the_chat_target_writes_nothing_to_the_drive():
 
 PROJECT_TITLES = {LanguageCode.EN: "Lesson call with Lelik", LanguageCode.UK: "Урок-дзвінок з Леліком"}
 TUTOR_ENTRIES = (CallTextEntry("Hola", "¡Hola! ¿Qué tal?"),
-                 CallTextEntry("", "The learner answered   without help.", note=True),
+                 CallTextEntry("", "The learner answered   without help."),
                  CallTextEntry("Bien, gracias", "Muy bien."))
 PROJECT_NAME_START = "call-2025-08-10-1400-"     # the call's start minute in Rome, then the entries' digest
 
@@ -337,7 +337,7 @@ def _project_request(entries=TUTOR_ENTRIES) -> CallTextRequest:
     return CallTextRequest(target="project", mode=VoiceMode.TUTOR, duration_s=600, entries=entries)
 
 
-async def test_a_call_sent_to_its_project_is_the_call_verbatim_with_the_notes_and_asks_no_model():
+async def test_a_call_sent_to_its_project_is_the_call_verbatim_and_asks_no_model():
     w, sent = World(), sending_world()
 
     out = await _to_project(w, sent.service).save("usr-1", "acc-1", _project_request())
@@ -347,7 +347,7 @@ async def test_a_call_sent_to_its_project_is_the_call_verbatim_with_the_notes_an
     text, name = posted["data"].decode("utf-8"), posted["filename"]
     assert name.startswith(PROJECT_NAME_START) and name.endswith(".md") and posted["title"] == "Lesson call with Lelik"
     assert text == ("# Lesson call with Lelik\n\n2025-08-10 14:00–14:10\n\n---\n\n> Hola\n\n¡Hola! ¿Qué tal?\n\n"
-                    "*Lelik's note:* The learner answered without help.\n\n> Bien, gracias\n\nMuy bien.\n")
+                    "The learner answered without help.\n\n> Bien, gracias\n\nMuy bien.\n")   # a reply with nothing said before it
     assert sent.store.live_text("usr-1", f"projects/vokabeln/calls/{name}") == text
     (body,) = sent.tasks.created_bodies()                               # the review reads the kept file
     assert body["path"] == f"projects/vokabeln/calls/{name}" and sent.notes.runs == []

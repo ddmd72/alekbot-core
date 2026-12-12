@@ -41,6 +41,7 @@ from ..domain.remote_tool_server import RemoteToolServer
 from ..domain.system_fingerprint import wrap_system
 from ..domain.turn_identity import TURN_ID_CONTEXT_KEY
 from ..domain.user import UserBotConfig
+from ..domain.voice_call_to_project import send_call_to_project_tool_declaration
 from ..domain.voice_errand import SEND_TO_CHAT, SEND_TO_CHAT_REQUEST
 from ..domain.voice_delegation_outcome import VoiceDelegationOutcome
 from ..domain.voice_mcp_servers import VOICE_MCP_SERVERS_FIELD
@@ -161,7 +162,7 @@ class LelikAgent(BaseAgent):
             # The provider searches the web itself inside the session; the delegated light search would be a second path.
             available = [intent for intent in available if intent["name"] != Intent.SEARCH_WEB_LIGHT]
         mcp_servers = self._mcp_servers_for(mode)
-        tools = self._tool_declarations(mode, available, turned_off)
+        tools = self._tool_declarations(mode, available, turned_off, lesson=lesson)
         session = replace(self._voice_profile.session, builtin_search=native_search)
         config: Dict[str, Any] = {"instructions": instructions, "tools": tools, "voice": session.to_dict()}
         if mcp_servers:
@@ -182,19 +183,23 @@ class LelikAgent(BaseAgent):
         )
 
     def _tool_declarations(
-        self, mode: VoiceMode, available: List[Dict[str, Any]], turned_off: bool = False,
+        self, mode: VoiceMode, available: List[Dict[str, Any]], turned_off: bool = False, *, lesson: bool = False,
     ) -> List[Dict[str, Any]]:
         """The session's tools. An interpreter call opens with none (owner rule, 2026-11-11): it only translates, with
         no memory, no drive, no delegation and no send_to_chat. Its one exception, the call-local
         `set_language_pair`, is never declared here: the relay offers it mid-call only while an "Ask Lelik" cycle is
         open, and gates it in code (decisions/lelik_voice_modes.md). Every other mode declares delegate_to_specialist over
-        `available` and, when the manifest has the errand, send_to_chat. `lesson_note` (domain/voice_lesson_note.py) is not
-        offered (owner decision: terse notes added no value); the relay, the page and the call file still carry notes
-        should it come back."""
+        `available` and, when the manifest has the errand, send_to_chat. A lesson (`lesson`: a tutor call bound to an
+        open Learning project) declares send_call_to_project in send_to_chat's place: the lesson reaches the learner's
+        project only as the call's own text (domain/voice_call_to_project.py), never as a retelling posted to the chat;
+        an unbound tutor call keeps send_to_chat. `lesson_note` (domain/voice_lesson_note.py) is not offered (owner
+        decision: terse notes added no value); the relay and the page still carry notes should it come back."""
         if mode is VoiceMode.INTERPRETER:
             return []
         tools = [self._build_delegate_tool_declaration(available, turned_off)] if available else []
-        if self.coordinator and self.coordinator.get_execution_mode(Intent.SEND_TO_CHAT) is not None:
+        if lesson:
+            tools.append(send_call_to_project_tool_declaration())
+        elif self.coordinator and self.coordinator.get_execution_mode(Intent.SEND_TO_CHAT) is not None:
             tools.append(_send_to_chat_tool_declaration())
         return tools
 

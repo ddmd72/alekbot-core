@@ -134,3 +134,16 @@ def test_the_call_review_scores_only_the_list_the_call_opened_with_by_who_said_i
     assert "completes it with whatever fits" in review
     # Lelik's notes are off the review's evidence.
     assert "note" not in review
+
+
+def test_the_call_review_gives_practised_words_no_result_and_records_a_standing_how_to_talk_wish():
+    review = " ".join({s.name: s.body for s in load_system_skills(SYSTEM_SKILLS_ROOT)}["lang-call-review"].split())
+
+    # Words already answered today are not on the list: no result, the journal names them as practised.
+    assert "They are not on the list and get no result" in review
+    assert "The journal entry names them as practised" in review
+    # A standing wish goes to the profile's how_to_talk, whole; a request about one moment stays in the journal.
+    assert "it belongs in the profile's how_to_talk" in review
+    assert "an update replaces it, so write it whole" in review
+    assert "A request about one moment stays in the journal entry" in review
+    assert "- how_to_talk in the profile, when the call showed a standing wish." in review

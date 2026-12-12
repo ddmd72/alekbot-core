@@ -26,7 +26,8 @@ from src.domain.voice_language_pair import (
 from src.domain.voice_lesson_note import LESSON_NOTE, LESSON_NOTE_OK, parse_lesson_note
 from src.domain.voice_live_text_pacer import LiveTextPacer
 from src.domain.voice_mode import VOICE_MODES_WITH_LIVE_TEXT, VoiceMode
-from src.domain.voice_call_buffer import VoiceCallBuffer, VoiceTurnSegment
+from src.domain.voice_call_buffer import FINISH_INTERRUPTED, VoiceCallBuffer, VoiceTurnSegment
+from src.domain.voice_call_to_project import SEND_CALL_TO_PROJECT, SEND_CALL_TO_PROJECT_OK
 from src.domain.voice_playback_tracker import PlaybackTracker
 from src.domain.voice_provider_profile import LEGACY_VOICE_SESSION
 from src.domain.voice_relay_call_options import VoiceRelayCallOptions
@@ -231,6 +232,18 @@ class _CallState:
     # A tutor call's lesson notes (`lesson_note`), in call order: answered at once, kept here and sent to the page as
     # `note` lines. Never logged as text.
     lesson_notes: List[str] = field(default_factory=list)
+    # The learner asked Lelik to send this call to their Learning project (`send_call_to_project`): reported with the
+    # transcript, and the main service sends the call's turns there. Never unset once set.
+    send_to_project: bool = False
+    # A turn's recorded reply is what the caller was shown (`_cut_reply`, the one place a barge-in records a cut). The
+    # call's buffer; `reply_cut`: the active response was cut, so its response_done records it as cut, with the item
+    # its line is bound to (None: the latest reply line); `last_reply`: the last recorded turn that played audio, which
+    # a cut after its response_done rewrites, with its item.
+    buffer: Optional[VoiceCallBuffer] = None
+    reply_cut: bool = False
+    reply_cut_item: Optional[str] = None
+    last_reply: Optional[VoiceTurnSegment] = None
+    last_reply_item: Optional[str] = None
     # The interpreter's language pair (decisions/lelik_voice_modes.md § Interpreter behaviour): set by the caller
     # through "Ask Lelik" with the one tool the relay offers while an Ask cycle is open; call-local, never stored.
     language_pair: Optional[LanguagePair] = None
@@ -434,6 +447,7 @@ class VoiceSessionService:
         mcp_servers: Sequence[RemoteToolServer] = (),
     ) -> None:
         buffer = VoiceCallBuffer(call_id=ticket)
+        state.buffer = buffer
         session: Optional[RealtimeSessionPort] = None
         forward_task: Optional[asyncio.Task] = None
         consume_task: Optional[asyncio.Task] = None
@@ -629,6 +643,8 @@ class VoiceSessionService:
                        if state.resume_handle else {}),
                     # Only a call with a known place adds it (likewise).
                     **({"call_place": call_place} if call_place else {}),
+                    # Only a call the learner asked to send to their project adds it (likewise).
+                    **({"send_to_project": True} if state.send_to_project else {}),
                 )
 
     async def _wait_for_web_listener(self, ticket: str, link: Optional["CallControlLink"],
@@ -957,6 +973,19 @@ class VoiceSessionService:
         logger.info(f"voice call {fingerprint(state.ticket)}: lesson note {len(state.lesson_notes)} taken "
                     f"({len(note)} chars)")
 
+    async def _mark_send_to_project(self, session: RealtimeSessionPort, state: _CallState, payload: dict) -> None:
+        """A `send_call_to_project` call of a response the caller did not cut: answered at once with the OK text, the
+        call marked (asking again marks nothing new), then a reply through the owed-reply path, since no provider speaks
+        a tool result by itself (no response.create while one is active)."""
+        call_id = payload.get("call_id")
+        await session.submit_tool_result(call_id, SEND_CALL_TO_PROJECT_OK)
+        self._debug(state, f"tool output {call_id}: {SEND_CALL_TO_PROJECT_OK}")
+        again = state.send_to_project
+        state.send_to_project = True
+        logger.info(f"voice call {fingerprint(state.ticket)}: send to project {'asked again' if again else 'marked'} "
+                    f"({call_id})")
+        await self._reply_or_owe(session, state)
+
     @staticmethod
     def _apply_ask(state: _CallState, step: AskStep) -> None:
         """Record a step's report for the page: the state a reconnecting page gets in `welcome`, and an `ask_state`
@@ -1018,6 +1047,7 @@ class VoiceSessionService:
                 turn_start = datetime.now(timezone.utc)
                 state.response_active = True
                 state.response_cancelled = False
+                state.reply_cut = False
                 tool_called = False
                 noted = False
                 if state.pair_followup_pending:
@@ -1053,8 +1083,7 @@ class VoiceSessionService:
                         state.speech_in_greeting_guard = True
                     elif state.turn_ownership is TurnOwnership.PROVIDER:
                         # The provider stops its own reply; what it already sent is still queued here.
-                        if state.text is not None:
-                            state.text.cut(state.playback.played_bytes)  # before the clear: it counts the queue as played
+                        self._cut_reply(state)  # before the clear: it counts the queue as played
                         await clear_outbound_audio()
                         logger.info(f"voice call {fingerprint(ticket)}: caller spoke over the reply, queued audio dropped")
                     elif self._barge_in_min_speech_s > 0:
@@ -1150,6 +1179,9 @@ class VoiceSessionService:
                     logger.info(f"voice call {fingerprint(ticket)}: delegation {call_id} skipped (response cancelled)")
                     await session.submit_tool_result(call_id, _CANCELLED_TOOL_CALL)
                     self._debug(state, f"tool output {call_id}: {_CANCELLED_TOOL_CALL}")
+                elif event.payload.get("name") == SEND_CALL_TO_PROJECT:
+                    # Call-local: answered at once and marked, never delegated; sent with the call's end report.
+                    await self._mark_send_to_project(session, state, event.payload)
                 elif state.ask is not None and event.payload.get("name") == SET_LANGUAGE_PAIR:
                     # Interpreter calls only: call-local state, never a delegation.
                     await self._handle_language_pair(session, state, event.payload)
@@ -1189,12 +1221,25 @@ class VoiceSessionService:
                     # hardcode a specific model string (REQ-ARCH-01 layer rule:
                     # provider-specific model ids live in adapters/, not services/).
                     buffer.add_usage(event.payload.get("model", _UNKNOWN_MODEL_LABEL), **usage)
-                buffer.add_turn(VoiceTurnSegment(
+                segment = VoiceTurnSegment(
                     request_text=pending_request_text,
                     response_text=pending_response_text,
                     started_at=turn_start or datetime.now(timezone.utc),
                     ended_at=datetime.now(timezone.utc),
-                ))
+                )
+                if state.reply_cut:
+                    # Cut while active (`_cut_reply`): the turn keeps what was shown up to the cut, not what the
+                    # provider generated past it ("" when nothing was heard).
+                    shown = state.text.reply_shown(state.reply_cut_item) if state.text is not None else None
+                    if shown is not None:
+                        segment.response_text = shown
+                    segment.finish_reason = FINISH_INTERRUPTED
+                buffer.add_turn(segment)
+                if state.response_audible and not state.reply_cut:
+                    # Its audio may still be playing: a cut from here on rewrites this turn.
+                    state.last_reply, state.last_reply_item = segment, state.item_id
+                elif state.reply_cut:
+                    state.last_reply = None
                 if not (pending_response_text or tool_called or noted or state.response_cancelled):
                     logger.info(f"voice call {fingerprint(ticket)}: response done with an empty transcript")
                 if noted and not (pending_response_text or state.response_audible or tool_called
@@ -1231,6 +1276,24 @@ class VoiceSessionService:
                 await self._alert_sink.post(f"Voice call {fingerprint(ticket)} provider error: {message}")
                 return
 
+    @staticmethod
+    def _cut_reply(state: _CallState) -> None:
+        """The caller cut Lelik (every barge-in, relay- or provider-owned; called BEFORE the outbound audio is cleared):
+        the live text keeps what was played, and the call's record follows it, since a turn's recorded reply is what the
+        caller was shown. A response still active is recorded as cut at its response_done; otherwise the last recorded
+        turn that played audio is rewritten now, once."""
+        if state.text is not None:
+            state.text.cut(state.playback.played_bytes)
+        if state.response_active:
+            state.reply_cut = True
+            # Its own item only once its audio began: before that `item_id` may still name the previous reply's.
+            state.reply_cut_item = state.item_id if state.response_audible else None
+            return
+        if state.last_reply is not None and state.buffer is not None:
+            shown = state.text.reply_shown(state.last_reply_item) if state.text is not None else None
+            state.buffer.cut_reply(state.last_reply, shown)
+            state.last_reply = None
+
     async def _barge_in(
         self, session: RealtimeSessionPort, state: _CallState,
         clear_outbound_audio: Callable[[], Awaitable[None]],
@@ -1242,8 +1305,7 @@ class VoiceSessionService:
         # and cut the item to the heard part, so the model resumes from where it was
         # actually interrupted instead of believing it finished the reply.
         heard_ms = state.playback.played_ms_since(state.item_start_bytes)
-        if state.text is not None:
-            state.text.cut(state.playback.played_bytes)  # same read, before the clear
+        self._cut_reply(state)  # same read, before the clear
         cancelled = state.response_active
         await clear_outbound_audio()
         # Guarded: response.cancel with nothing in flight is a provider error that would

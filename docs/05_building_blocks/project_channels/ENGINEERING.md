@@ -106,6 +106,7 @@ covers:
   src/services/tutor_binding_service.py
   src/services/tutor_call_service.py
   src/services/tutor_call_review_task.py
+  src/services/tutor_call_handoff_service.py
   src/composition/tutor_call_setup.py
 -->
 # Project channels: engineering map
@@ -1332,7 +1333,9 @@ duplicate the word clock. Everything else in this document applies to it unchang
   lesson.
 - **Registries and their roles.** `RegistryRole.WORDS`, `JOURNAL`, `PROFILE` and the field kind `TIME`
   (`project_template`): `words.md` (the vocabulary), `journal.md` (append-only, dated by code, the category field is
-  `about`) and `profile.md` (one record: `language`, `minutes_per_day`, `window_start`). The fold core runs generic code
+  `about`) and `profile.md` (one record: `language`, `minutes_per_day`, `window_start`, `how_to_talk`, the learner's standing wish
+  on how to be talked to in chat and in calls). A registry line must hold exactly the declared number of fields, so a
+  profile written before `how_to_talk` existed is migrated once, as data, when the field is deployed. The fold core runs generic code
   on a role and the type brings none.
 - **Code-owned word fields.** A word's `added`, `step`, `due`, `recheck`, `lapses` and `history` are written by code
   only (`project_registry.set_code_fields`; `word_schedule.WORD_CODE_FIELDS`); the model has no parameter for them, and
@@ -1390,34 +1393,52 @@ duplicate the word clock. Everything else in this document applies to it unchang
   wires only in a run with the owner present: `SmartResponseAgent._tutor_bind`) replaces a previous binding in one
   transaction and the tool answers which project lost it; closing the bound project clears the pointer
   (`ProjectCommandService`). `TutorCallService.call_context` adds to a call's session config the block drawn by code
-  (`tutor_call_block`: the profile, the project's mode, today's must-say words, each with its id and its `meaning`
-  from `words.md`; an empty list means nothing is due); a failure is logged and the call goes on without it. A tutor
+  (`tutor_call_block`: the profile with `how_to_talk` (capped at 400 characters), the project's mode, today's must-say
+  words, each with its id and its `meaning` from `words.md`; an empty list means nothing is due; and `practise_today`,
+  the say words whose result for today is already recorded (`practise_words`: today's fails first, then by id, at most a
+  round), each with its `meaning` and no id, since the call's review never scores them); a failure is logged and the call goes on without it. A tutor
   call with the block is a lesson: `VoiceCallSetupService.prepare` asks `LelikAgent.session_config(lesson=True)`, which
   builds the provider's `lesson_profile` (`VoiceProviderProfile`; on xAI `lelik_xai_lesson`, `lelik_xai_tutor` with
   Lelik's lesson role `VOICE_PERSONA_LESSON_ES` in the persona slot), and the role states how the lesson runs and how
   a word is judged; an unbound tutor call keeps `lelik_xai_tutor`. Only xAI has the tutor and lesson profiles (OpenAI
-  refuses the tutor mode). `prepare` also keeps the call's opening list (`tutor_lesson_opening.LessonOpening`: slug,
-  ids, words) in the voice store under the user for a day (`lesson_opening_key`), and a tutor call without a block
-  deletes it. Nothing reaches the project when the call ends: no summary is made.
-- **The call sent to the project.** The tutor call page's "to the project" button posts `/api/voice/call-text/file`
-  with `target: project` (a tutor call only; `{note}` entries, Lelik's private notes, are accepted on this target
-  alone, `call_text_file.parse_call_text_request`). `CallTextFileService` asks no model: it renders the call verbatim
-  (`call_text_markdown`, a note is one `*Lelik's note:*` line in its place) under the fixed UI-language title
-  `TUTOR_CALL_FILE_TITLE`, names it `call-<start minute>-<digest of the entries>.md` (`call_project_filename`) and
-  hands it to `TutorCallService.send_call` with the opening list the route read back
-  (`VoiceCallSetupService.lesson_opening`, put on `CallTextRequest.opening`; never taken from the body). That reads the
-  binding: no open, unarchived bound project with a channel is 409 `no_project`; an opening that names this project
-  is appended as the file's last part (`with_must_say`: `**must_say_today at the call's start**`, one
-  `- <id>: "<word>"` line per word, `(none)` when nothing was due), and without one the file goes without a list
-  (logged). The opening is keyed by the user, not the call: the page's call record is deleted at hang-up, and one
-  user has one call at a time. It uploads the file in the project's channel (`notify_file_bytes`; nothing posted is 502 `failed`),
-  keeps it as `projects/<slug>/calls/<name>` (`WorkspaceService.write_background`, origin `tutor_call`) and queues one
-  `tutor_call_review` worker task (`docs/07_deployment/SCHEDULERS.md`; dedup key `<user>:<path>`, so a second press of
-  the same call keeps the same file and merges its task with the first). The route answers in seconds: the upload, the
-  write and the enqueue run shielded from a disconnecting page, so a cut never leaves a posted call unkept or a kept
-  one unreviewed; the review, which takes minutes, never runs in the route (Cloud Run throttles the CPU once a
+  refuses the tutor mode). `prepare` also writes the call's opening (`tutor_lesson_opening.LessonOpening`: slug, ids,
+  words) on the call's call-kind record (`OPENING_FIELD`, `tutor_opening`); an unbound tutor call has none. A lesson
+  declares `send_call_to_project` in place of `send_to_chat` (`LelikAgent._tool_declarations`): the lesson reaches the
+  project only as the call's own text, never as a retelling posted to the chat; an unbound tutor call keeps
+  `send_to_chat`. No summary is made when a tutor call ends.
+- **The call sent to the project.** One server path, `TutorCallHandoff` (`services/tutor_call_handoff_service.py`), for
+  both ways the learner sends a call: asking Lelik during it, or the call page's button after it. The call's text is
+  the server's own record, the turns the relay reported at the call's end, never the page's lines. At every tutor
+  call's end report (`/voice/submit-transcript`, after the one-call marker is released) `call_ended` gets the call-kind
+  record and the turns, and keeps one record under the user for a day (`voice_ticket_keys.tutor_call_key`, a keyed
+  digest of the user id: `{turns, opening, started, duration_s}`; the start and length are the first turn's start to
+  the last turn's end). When the learner asked Lelik (`send_call_to_project`; the relay marks the call and its report
+  carries `send_to_project: true`) and the call is bound, the record is written as `{sent: true}` first and the call
+  is saved at once, so a button pressed meanwhile answers ok and sends nothing; a send that did not go through keeps
+  the call for the button. A call with no text keeps nothing and removes the previous one. A handoff failure is
+  logged and alerted, and never holds the marker. The button posts `/api/voice/call-text/file` with `target:
+  project` (a tutor call only; any entries in the body, the iOS app still sends them, are not read,
+  `call_text_file.parse_call_text_request`), and the route calls `requested`: it polls for the record up to 20 s (the
+  report lands seconds after the page's bye), then claims it (`get_and_delete`). Nothing is 409 `no_call`; a call
+  that opened unbound is 409 `no_project`; `sent` answers 200 with no second send (and stays, so a later press
+  answers the same); a kept call is saved and the record becomes `{sent: true}`, or, when the send did not go
+  through, goes back so a later press tries again. Saving builds the request from the turns
+  (`call_text_file.entries_from_turns`: one exchange per turn, cut with `…` when the turn's `finish_reason` is
+  `interrupted`, a turn with neither text left out) with the opening and the start on `CallTextRequest.opening` /
+  `started`; `CallTextFileService` asks no model: it renders the call verbatim (`call_text_markdown`) under the fixed
+  UI-language title `TUTOR_CALL_FILE_TITLE` with the call's own start time, names it
+  `call-<start minute>-<digest of the entries>.md` (`call_project_filename`) and hands it to
+  `TutorCallService.send_call`. That reads the binding: no open, unarchived bound project with a channel is
+  `no_project`; an opening that names this project is appended as the file's last part (`with_must_say`:
+  `**must_say_today at the call's start**`, one `- <id>: "<word>"` line per word, `(none)` when nothing was due), and
+  without one the file goes without a list (logged). It uploads the file in the project's channel
+  (`notify_file_bytes`; nothing posted is 502 `failed`), keeps it as `projects/<slug>/calls/<name>`
+  (`WorkspaceService.write_background`, origin `tutor_call`) and queues one `tutor_call_review` worker task
+  (`docs/07_deployment/SCHEDULERS.md`; dedup key `<user>:<path>`). The route answers in seconds: the wait, the upload,
+  the write and the enqueue run shielded from a disconnecting page, so a cut never leaves a posted call unkept or a
+  kept one unreviewed; the review, which takes minutes, never runs in a route (Cloud Run throttles the CPU once a
   response is sent). After the post a failure (the workspace write, the enqueue) is logged and alerted, no review
-  follows, and the page still gets 200. `TutorCallReviewTask` reads the kept file and starts the project's own run
+  follows, and the send still counts as done. `TutorCallReviewTask` reads the kept file and starts the project's own run
   through `notify` (`origin_detail` `tutor_call`, kind `EXTERNAL_TASK`: a reminder may end silent and this run answers
   the learner who asked for it; the account from the fresh profile; nothing for a locked user or a project closed
   since the press), the file's whole text as the `TurnEvent` lines and a header that names the `lang-call-review`

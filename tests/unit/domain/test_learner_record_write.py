@@ -92,9 +92,9 @@ def test_the_journal_is_dated_by_code_and_never_changed():
 
 def test_the_profile_is_one_record_written_by_add_or_update():
     first = _write(PROFILE, "", op="update", language="German", minutes_per_day="20", window_start="07:30")
-    assert first.written and first.line == "PR1 · German · 20 · 07:30"
+    assert first.written and first.line == "PR1 · German · 20 · 07:30 · -"    # how_to_talk not said yet
     second = _write(PROFILE, first.text, op="add", minutes_per_day="30")
-    assert second.written and second.line == "PR1 · German · 30 · 07:30"
+    assert second.written and second.line == "PR1 · German · 30 · 07:30 · -"
     assert "window_start must be" in _write(PROFILE, second.text, op="update", window_start="25:00").message
 
 
@@ -127,3 +127,14 @@ def test_a_different_journal_entry_or_the_same_one_the_next_day_is_written():
     tomorrow = DAY + timedelta(days=1)
     next_day = _write(JOURNAL, other.text, today=tomorrow, op="add", about="call", entry="ten minutes of free talk")
     assert next_day.written and next_day.line == f"J3 · {tomorrow.isoformat()} · call · ten minutes of free talk"
+
+
+def test_the_profile_declares_how_to_talk_and_the_tool_writes_it_whole():
+    assert PROFILE.field("how_to_talk") is not None
+    first = _write(PROFILE, "", op="add", language="German", how_to_talk="explain in English, short turns")
+    assert first.written
+    second = _write(PROFILE, first.text, op="update", how_to_talk="explain in German")
+
+    record = read_registry(second.text, PROFILE)[0]
+    assert record.fields["how_to_talk"] == "explain in German" and record.fields["language"] == "German"
+

@@ -31,6 +31,7 @@ from src.composition.memory_inbox_mcp_setup import build_memory_inbox_mcp_for
 from src.composition.drive_link_setup import build_drive_link_service
 from src.composition.voice_mcp_setup import build_voice_mcp_tokens, voice_mcp_tools_enabled
 from src.composition.voice_resume_setup import build_voice_resume_service
+from src.composition.tutor_call_setup import build_tutor_call_handoff
 from src.web.drive_link_app import create_drive_link_blueprint
 
 
@@ -329,6 +330,10 @@ async def main():
                     notification_service=app.notification_service,
                     memory_inbox=app.memory_inbox.service if app.memory_inbox is not None else None,
                 )
+                # A tutor call's way to its Learning project: the end-of-call report keeps (or sends) the call, the call
+                # page's button sends the kept one. One instance over the voice tickets store, shared by both blueprints.
+                tutor_handoff = build_tutor_call_handoff(store=voice_ephemeral_store, digest_key=app.digest_key,
+                                                         call_text_files=app.call_text_files)
 
                 async def _voice_late_answer_sink(*, user_id, account_id, request, output, failed=False):
                     # An answer the relay stopped waiting for (300 s timeout, or the call ended):
@@ -380,6 +385,7 @@ async def main():
                         voice_mcp_minting=voice_mcp_tools_enabled(),
                         resume_service=build_voice_resume_service(store=voice_ephemeral_store),
                         inactive_users=app.inactive_users,   # the account lock (CABINET_DEVICE_SESSIONS_RFC §7.8)
+                        tutor_handoff=tutor_handoff,
                     )
                 )
                 logger.info(
@@ -452,7 +458,7 @@ async def main():
                         digest_key=app.digest_key,
                         call_text_files=app.call_text_files,
                         language_service=app.language_service,
-                        passkeys=app.passkeys, user_repo=app.user_repo,
+                        passkeys=app.passkeys, user_repo=app.user_repo, tutor_handoff=tutor_handoff,
                     ))
                     logger.info(
                         "✅ Voice web-call blueprint registered at /cabinet/call, /api/voice/web-call"

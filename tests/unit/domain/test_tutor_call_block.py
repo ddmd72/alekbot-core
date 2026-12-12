@@ -6,10 +6,12 @@ from src.adapters.filesystem_project_template_loader import load_project_package
 from src.composition.project_setup import PROJECT_PACKAGES_ROOT
 from src.domain.learner_record_write import write_learner_record
 from src.domain.project_template import ProjectType, RegistryRole
+from src.domain.word_schedule import ROUND_CAP
 from src.domain.tutor_call_block import (
     TUTOR_BLOCK_FRAMING,
     learner_profile,
     must_say_words,
+    practise_words,
     render_tutor_block,
 )
 
@@ -77,3 +79,57 @@ def test_the_framing_judges_a_word_by_who_said_it_first_and_reads_an_empty_list_
     assert "whether the learner said it before you said it anywhere in this call" in TUTOR_BLOCK_FRAMING
     assert "An empty must_say_today is not a missing value: it means nothing is due today" in TUTOR_BLOCK_FRAMING
     assert "its record id and its meaning" in TUTOR_BLOCK_FRAMING
+
+
+def _answered(*results):
+    """A words file whose words (all `say`, one per result) were added and answered on DAY."""
+    text = ""
+    for index, result in enumerate(results, start=1):
+        text = _write(WORDS, text, op="add", word=f"w{index}", meaning=f"m{index}", use="say")
+        text = _write(WORDS, text, op="update", id=f"W{index}", result=result)
+    return text
+
+
+def test_practise_words_are_the_say_words_already_answered_today_fails_first_then_by_id():
+    text = _answered("pass", "fail", "pass", "fail")
+
+    found = practise_words(WORDS, text, DAY)
+
+    assert [w.record_id for w in found] == ["W2", "W4", "W1", "W3"]
+    assert found[0].meaning == "m2"
+
+
+def test_practise_words_leave_out_recognise_dropped_and_not_answered_words():
+    text = _write(WORDS, "", op="add", word="a", use="recognise")
+    text = _write(WORDS, text, op="update", id="W1", result="pass")
+    text = _write(WORDS, text, op="add", word="b", use="say")
+    text = _write(WORDS, text, op="update", id="W2", result="pass")
+    text = _write(WORDS, text, op="add", word="c", use="say")
+    text = _write(WORDS, text, op="update", id="W3", result="pass")
+    text = _write(WORDS, text, op="drop", id="W3", measure="not needed")
+    text = _write(WORDS, text, op="add", word="d", use="say")  # added, not answered
+
+    assert [w.word for w in practise_words(WORDS, text, DAY)] == ["b"]
+    assert practise_words(WORDS, text, DAY + timedelta(days=1)) == ()
+
+
+def test_practise_words_are_capped_at_a_round():
+    text = _answered(*(["pass"] * (ROUND_CAP + 2)))
+    assert len(practise_words(WORDS, text, DAY)) == ROUND_CAP
+
+
+def test_the_block_renders_practise_today_without_ids_and_empty_when_none():
+    full = render_tutor_block({}, "", (), practise_words(WORDS, _answered("pass"), DAY))
+    empty = render_tutor_block({}, "", (), ())
+
+    assert '        {word: "w1", meaning: "m1"}' in full and "id:" not in full.split("practise_today: [")[-1]
+    assert "practise_today: [\n    ]" in empty and "must_say_today: [\n    ]" in empty
+    assert "practise_today lists the words the learner must say whose result for today is already recorded" in full
+
+
+def test_the_block_carries_how_to_talk_capped_at_400_characters():
+    block = render_tutor_block({"how_to_talk": "x" * 500}, "", ())
+
+    assert f'how_to_talk: "{"x" * 400}"' in block and "x" * 401 not in block
+    assert "how_to_talk is how the learner wants to be talked to" in block
+    assert 'how_to_talk: ""' in render_tutor_block({}, "", ())

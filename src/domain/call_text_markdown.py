@@ -3,8 +3,7 @@ The call's text as one Markdown file (VOICE_CALL_LIVE_TEXT_RFC §4.11): pure fun
 
 Layout: `# <title>`, the call's local time span, the summary paragraph if there is one, `---`, then each entry as a
 quoted `> <source>` line and the reply under it (` …` after an interrupted one); a Lelik block is preceded by a
-`**Lelik**` line; one of Lelik's private notes is one line starting with `NOTE_LABEL`. Whitespace inside a text
-collapses, so a quote stays one line.
+`**Lelik**` line. Whitespace inside a text collapses, so a quote stays one line.
 
 A call sent to its project (`call_project_filename`) is named by its start minute and a digest of its entries, in the
 form a workspace path takes (lowercase, no spaces), because the same name is the Slack file's, the project folder's
@@ -21,7 +20,6 @@ from .user_drive import stamped_drive_filename
 CALL_FILE_EXTENSION = ".md"
 CALL_FILE_CONTENT_TYPE = "text/markdown; charset=utf-8"
 CALL_FILE_FALLBACK_TITLE = "Call"
-NOTE_LABEL = "*Lelik's note:*"
 
 
 def call_text_filename(started: datetime, title: str) -> str:
@@ -34,7 +32,7 @@ def call_project_filename(started: datetime, entries: Sequence[CallTextEntry]) -
     """`call-YYYY-MM-DD-HHMM-<digest>.md`: the call's start minute in the user's zone and the first 8 hex characters
     of the SHA-256 of its entries. A second press for the same call (its start read again a few seconds later) gives
     the same name, so its review task dedupes; two calls started in one minute keep two names."""
-    content = json.dumps([[e.source, e.text, e.interrupted, e.lelik, e.note] for e in entries], ensure_ascii=False)
+    content = json.dumps([[e.source, e.text, e.interrupted, e.lelik] for e in entries], ensure_ascii=False)
     digest = hashlib.sha256(content.encode("utf-8")).hexdigest()[:8]
     return f"call-{started.strftime('%Y-%m-%d-%H%M')}-{digest}{CALL_FILE_EXTENSION}"
 
@@ -52,10 +50,6 @@ def render_call_text_file(title: str, started: datetime, duration_s: float, summ
         parts += [_line(summary), ""]
     parts += ["---", ""]
     for entry in entries:
-        if entry.note:
-            if _line(entry.text):
-                parts += [f"{NOTE_LABEL} {_line(entry.text)}", ""]
-            continue
         if entry.lelik:
             parts += ["**Lelik**", ""]
         if _line(entry.source):

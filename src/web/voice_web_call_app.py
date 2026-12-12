@@ -20,7 +20,6 @@ import json
 import os
 import secrets
 import uuid
-from dataclasses import replace
 from typing import Any, Optional, Set
 
 from quart import Blueprint, Response, g, jsonify, request, send_file
@@ -91,7 +90,7 @@ def create_voice_web_call_blueprint(cabinet_sessions, call_setup, media_room, ep
                                     digest_key: bytes, replace_wait_s: float = _REPLACE_WAIT_S,
                                     replace_poll_s: float = _REPLACE_POLL_S, call_text_files=None,
                                     language_service=None, passkeys=None,
-                                    user_repo: Optional[UserRepository] = None) -> Blueprint:
+                                    user_repo: Optional[UserRepository] = None, tutor_handoff=None) -> Blueprint:
     bp = Blueprint("voice_web_call", __name__)
     auth_required = make_auth_required(cabinet_sessions)
     web_calls = WebCallMedia(media_room, ephemeral_store, call_setup, cipher, digest_key)
@@ -325,12 +324,13 @@ def create_voice_web_call_blueprint(cabinet_sessions, call_setup, media_room, ep
     @bp.route("/api/voice/call-text/file", methods=["POST"])
     @auth_required
     async def call_text_file():
-        """Keep the call's text as a file in the chat or the drive Inbox (VOICE_CALL_LIVE_TEXT_RFC §4.11), or send a
-        tutor call to its bound Learning project (`target: project`; 409 `no_project` when there is none) with the
-        must_say_today list the user's last tutor call opened with (`VoiceCallSetupService.lesson_opening`). The owner is
-        always the JWT user. The save runs shielded from the handler: Quart cancels a handler whose client disconnects,
-        and a save cut halfway leaves a half-done side effect (a project's call posted in its channel but not kept, or
-        kept with no review queued). The save takes seconds: the project's review runs later, in a worker task."""
+        """Keep the call's text as a file in the chat or the drive Inbox (VOICE_CALL_LIVE_TEXT_RFC §4.11), or send the
+        user's last tutor call to its bound Learning project (`target: project`, `TutorCallHandoff.requested`: the
+        call the relay reported, never the body's lines; 409 `no_call` when no call is kept, `no_project` when it opened
+        unbound). The owner is always the JWT user. The save runs shielded from the handler: Quart cancels a handler
+        whose client disconnects, and a save cut halfway leaves a half-done side effect (a project's call posted in its
+        channel but not kept, or kept with no review queued). The save takes seconds (a project send may first wait up
+        to 20 s for the call's end report): the project's review runs later, in a worker task."""
         if call_text_files is None:
             return jsonify({"error": "unavailable"}), 503
         if (request.content_length or 0) > MAX_CALL_TEXT_BODY_BYTES:
@@ -349,9 +349,12 @@ def create_voice_web_call_blueprint(cabinet_sessions, call_setup, media_room, ep
         except ValueError:
             return jsonify({"error": "bad request"}), 400
         if parsed.target == TARGET_PROJECT:
-            # The list the call opened with, kept by `prepare`: the call review scores only its words.
-            parsed = replace(parsed, opening=await call_setup.lesson_opening(g.user_id))
-        task = asyncio.ensure_future(call_text_files.save(g.user_id, g.account_id, parsed))
+            if tutor_handoff is None:
+                return jsonify({"error": "unavailable"}), 503
+            saving = tutor_handoff.requested(g.user_id, g.account_id)
+        else:
+            saving = call_text_files.save(g.user_id, g.account_id, parsed)
+        task = asyncio.ensure_future(saving)
         _IN_FLIGHT_SAVES.add(task)
         task.add_done_callback(_IN_FLIGHT_SAVES.discard)
         outcome = await asyncio.shield(task)

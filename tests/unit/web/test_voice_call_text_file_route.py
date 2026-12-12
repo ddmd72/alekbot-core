@@ -14,7 +14,7 @@ from src.domain.call_text_file import (
 from src.domain.media_room_caller_leg import CallerLeg
 from src.domain.tutor_call_block import MustSayWord
 from src.domain.tutor_lesson_opening import LessonOpening
-from src.services.voice_call_setup_service import lesson_opening_key
+from src.services.tutor_call_handoff_service import TutorCallHandoff
 from src.web.voice_web_call_app import create_voice_web_call_blueprint
 from tests.support.aes_gcm_cipher import AesGcmTestCipher
 from tests.support.cabinet_session_kit import cabinet_session_for
@@ -125,55 +125,82 @@ async def test_a_failed_save_answers_its_reason(reason, status):
 PROJECT_BODY = {"target": "project", "mode": "tutor", "duration_s": 30,
                 "entries": [{"source": "Hola", "translation": "¡Hola!"}, {"note": "Said without help."}]}
 
-
-async def test_a_tutor_call_sent_to_its_project_reaches_the_service_with_its_notes():
-    service = _service(CallTextFileOutcome(saved=True))
-    resp, body = await _post(_app(service), PROJECT_BODY)
-    assert resp.status_code == 200 and body == {"ok": True, "path": ""}
-    request = service.save.await_args.args[2]
-    assert request.target == "project" and [e.note for e in request.entries] == [False, True]
-
-
-@pytest.mark.parametrize("reason,status", [("no_project", 409), ("failed", 502)])
-async def test_a_project_send_that_did_not_happen_answers_its_reason(reason, status):
-    resp, body = await _post(_app(_service(CallTextFileOutcome(saved=False, reason=reason))), PROJECT_BODY)
-    assert resp.status_code == status and body == {"ok": False, "reason": reason}
-
-
 OPENING = LessonOpening("vokabeln", (MustSayWord("W1", "das Haus"),))
 
 
-def _app_over(store, service):
-    """`_app` over a given voice store, so a test can seed what the last tutor call opened with."""
-    cabinet_sessions, _bearer = cabinet_session_for("u1", "a1")
-    AUTH.update(_bearer)
-    app = Quart(__name__)
-    app.register_blueprint(create_voice_web_call_blueprint(
-        cabinet_sessions=cabinet_sessions, call_setup=_setup(store), media_room=AsyncMock(), ephemeral_store=store,
-        relay_base_url="wss://relay.example.com", cipher=AesGcmTestCipher(), digest_key=b"k" * 32,
-        call_text_files=service))
-    return app
+async def _handoff_with_a_kept_call(service, kind_record):
+    """The real handoff over a voice store, holding one tutor call the relay reported (`REPORTED_TURNS`)."""
+    handoff = TutorCallHandoff(MemoryStore(), service, digest_key=b"k" * 32, wait_s=0.0)
+    await handoff.call_ended("u1", "a1", kind_record, REPORTED_TURNS, send_requested=False)
+    return handoff
 
 
-@pytest.mark.parametrize("kept,body,expected", [
-    (True, PROJECT_BODY, OPENING),                       # the project send carries the list
-    (False, PROJECT_BODY, None),                         # none kept (expired, or no bound tutor call): not known
-    (True, BODY, None),                                  # any other target never carries it
-], ids=["project", "none-kept", "drive"])
-async def test_a_project_send_carries_the_list_the_last_tutor_call_opened_with(kept, body, expected):
-    store, service = MemoryStore(), _service(CallTextFileOutcome(saved=True))
-    if kept:
-        store.data[lesson_opening_key("u1")] = OPENING.to_record()
-
-    resp, _ = await _post(_app_over(store, service), body)
-
-    assert resp.status_code == 200 and service.save.await_args.args[2].opening == expected
+@pytest.mark.parametrize("kind_record,outcome,reason,status", [
+    ({"mode": "tutor"}, CallTextFileOutcome(saved=True), "no_project", 409),        # the call opened unbound
+    ({"mode": "tutor", "tutor_opening": OPENING.to_record()}, CallTextFileOutcome(saved=False, reason="failed"),
+     "failed", 502),
+], ids=["no_project-409", "failed-502"])
+async def test_a_project_send_that_did_not_happen_answers_its_reason(kind_record, outcome, reason, status):
+    service = _service(outcome)
+    handoff = await _handoff_with_a_kept_call(service, kind_record)
+    resp, body = await _post(_app_with_handoff(handoff, service), PROJECT_BODY)
+    assert resp.status_code == status and body == {"ok": False, "reason": reason}
 
 
 async def test_a_list_in_the_body_is_never_the_calls():
     service = _service(CallTextFileOutcome(saved=True))
-    resp, _ = await _post(_app_over(MemoryStore(), service), {**PROJECT_BODY, "opening": OPENING.to_record()})
-    assert resp.status_code == 200 and service.save.await_args.args[2].opening is None
+    handoff = await _handoff_with_a_kept_call(service, {"mode": "tutor", "tutor_opening": OPENING.to_record()})
+    other = LessonOpening("other", (MustSayWord("W9", "der Baum"),))
+
+    resp, _ = await _post(_app_with_handoff(handoff, service), {**PROJECT_BODY, "opening": other.to_record()})
+
+    assert resp.status_code == 200 and service.save.await_args.args[2].opening == OPENING   # the call's, never the body's
+
+
+def _app_with_handoff(handoff, service):
+    """`_app` with the tutor call's handoff, as `main()` wires it."""
+    cabinet_sessions, _bearer = cabinet_session_for("u1", "a1")
+    AUTH.update(_bearer)
+    app = Quart(__name__)
+    app.register_blueprint(create_voice_web_call_blueprint(
+        cabinet_sessions=cabinet_sessions, call_setup=_setup(MemoryStore()), media_room=AsyncMock(),
+        ephemeral_store=MemoryStore(), relay_base_url="wss://relay.example.com", cipher=AesGcmTestCipher(),
+        digest_key=b"k" * 32, call_text_files=service, tutor_handoff=handoff))
+    return app
+
+
+REPORTED_TURNS = [{"request_text": "Sí, vamos", "response_text": "Muy bien", "started_at": "2026-03-02T09:50:00+00:00",
+                   "ended_at": "2026-03-02T09:51:00+00:00", "finish_reason": "completed"}]
+APP_BODY = {"target": "project", "mode": "tutor", "duration_s": 30, "entries": [PAIR]}   # the iOS app's old body
+
+
+@pytest.mark.parametrize("body", [APP_BODY, {k: v for k, v in APP_BODY.items() if k != "entries"}],
+                         ids=["old-body-with-entries", "body-without-entries"])
+async def test_a_project_send_sends_the_reported_call_once_whatever_the_body_carries(body):
+    from src.services.tutor_call_handoff_service import TutorCallHandoff
+    service = _service(CallTextFileOutcome(saved=True))
+    handoff = TutorCallHandoff(MemoryStore(), service, digest_key=b"k" * 32, wait_s=0.0)
+    await handoff.call_ended("u1", "a1", {"mode": "tutor", "tutor_opening": OPENING.to_record()}, REPORTED_TURNS,
+                             send_requested=False)
+    app = _app_with_handoff(handoff, service)
+
+    first, _ = await _post(app, body)
+    second, again = await _post(app, body)
+
+    assert first.status_code == 200 and second.status_code == 200 and again["ok"] is True
+    (request,) = [call.args[2] for call in service.save.await_args_list]
+    assert [(e.source, e.text) for e in request.entries] == [("Sí, vamos", "Muy bien")] and request.opening == OPENING
+
+
+async def test_a_project_send_with_no_call_kept_is_409_no_call():
+    from src.services.tutor_call_handoff_service import TutorCallHandoff
+    service = _service()
+    handoff = TutorCallHandoff(MemoryStore(), service, digest_key=b"k" * 32, wait_s=0.0)
+
+    resp, body = await _post(_app_with_handoff(handoff, service), APP_BODY)
+
+    assert resp.status_code == 409 and body == {"ok": False, "reason": "no_call"}
+    service.save.assert_not_awaited()
 
 
 async def test_a_note_for_the_drive_is_400():
@@ -193,7 +220,8 @@ async def test_a_page_that_goes_away_does_not_cut_the_save():
         return CallTextFileOutcome(saved=True)
     service = _service()
     service.save = save
-    app = _app(service)
+    app = _app_with_handoff(
+        await _handoff_with_a_kept_call(service, {"mode": "tutor", "tutor_opening": OPENING.to_record()}), service)
     messages = [{"type": "http.request", "body": json.dumps(PROJECT_BODY).encode(), "more_body": False}]
 
     async def receive():

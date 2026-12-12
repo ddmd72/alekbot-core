@@ -69,3 +69,21 @@ async def test_submit_transcript_carries_the_call_place_only_when_there_is_one(p
         assert payload["call_place"] == place
     else:
         assert "call_place" not in payload
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("send", [False, True])
+async def test_submit_transcript_carries_the_send_to_project_mark_only_when_set(send):
+    """The learner asked Lelik to send the tutor call to their project: the main service sends the call's turns there."""
+    fake_client = AsyncMock()
+    fake_client.post.return_value = MagicMock()
+    adapter = HttpCallControlPlaneAdapter("https://main.example.com", lambda: "tok", http_client=fake_client)
+    buffer = VoiceCallBuffer(call_id="c1", turns=[], usage_by_model={}, transcript_text="")
+
+    await adapter.submit_transcript(call_id="c1", user_id="u1", account_id="a1", buffer=buffer, send_to_project=send)
+
+    payload = fake_client.post.await_args.kwargs["json"]
+    if send:
+        assert payload["send_to_project"] is True
+    else:
+        assert "send_to_project" not in payload

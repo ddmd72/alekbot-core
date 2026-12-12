@@ -1,6 +1,6 @@
 """The interpreter and tutor profiles are lelik_xai with exactly two token swaps, minus the plain call's MCP tokens and
-the provenance rule. The lesson profile is the tutor profile with the lesson role in the persona slot and the lesson's
-copy of the call manners in the manners slot."""
+the provenance rule. The lesson profile is the tutor profile with the lesson role in the persona slot, the lesson's
+copy of the call manners in the manners slot and the lesson's copy of the delegation protocol in the delegation slot."""
 import re
 
 import pytest
@@ -37,9 +37,10 @@ def test_every_swapped_in_token_has_a_file(token):
     assert (pv.SNAPSHOT / "tokens" / "user" / f"{token}.groovy").exists()
 
 
-def test_the_lesson_profile_is_the_tutor_profile_with_the_lesson_role_and_manners_swapped_in():
+def test_the_lesson_profile_is_the_tutor_profile_with_the_lesson_role_manners_and_delegation_swapped_in():
     tutor, lesson = pv.load_profile("lelik_xai_tutor"), pv.load_profile("lelik_xai_lesson")
-    swaps = {"VOICE_PERSONA_TUTOR_ES": "VOICE_PERSONA_LESSON_ES", "VOICE_CALL_MANNERS": "VOICE_CALL_MANNERS_LESSON"}
+    swaps = {"VOICE_PERSONA_TUTOR_ES": "VOICE_PERSONA_LESSON_ES", "VOICE_CALL_MANNERS": "VOICE_CALL_MANNERS_LESSON",
+             "PROTOCOL_LELIK_DELEGATION_BARE": "PROTOCOL_LELIK_DELEGATION_LESSON"}
     expected = {k: v for k, v in tutor["tokens"].items() if k not in swaps}
     for tutor_token, lesson_token in swaps.items():
         expected[lesson_token] = tutor["tokens"][tutor_token]
@@ -84,3 +85,40 @@ def test_every_other_lelik_profile_keeps_the_shared_manners_token():
     lesson = pv.load_profile("lelik_xai_lesson")["tokens"]
     assert "VOICE_CALL_MANNERS" not in lesson
     assert lesson["VOICE_CALL_MANNERS_LESSON"] == {"order": 60, "non_overridable": True}
+
+
+def test_the_lesson_role_names_how_to_talk_practise_today_and_the_send_tool():
+    doc = pv.ser.token_from_file((pv.SNAPSHOT / "tokens" / "user" / "VOICE_PERSONA_LESSON_ES.groovy")
+                                 .read_text(encoding="utf-8"))
+    role = " ".join(doc["content"].split())
+
+    # how_to_talk outranks the role's own defaults, and a request made in the call holds to its end.
+    assert "it outranks every default in this text about language, pace and the length of your turns" in role
+    assert "that request holds from then to the end of the call" in role
+    # practise_today is practice only: its results are already recorded.
+    assert "practise_today lists phrases the learner already answered today" in role
+    assert "nothing in this call changes it" in role
+    assert "When must_say_today and practise_today are both empty" in role
+    # The learner may ask during the call; the tool is named.
+    assert "call send_call_to_project" in role
+
+
+def test_the_lesson_delegation_token_is_the_bare_one_without_the_send_to_chat_block():
+    bare = pv.ser.token_from_file(pv.token_path("PROTOCOL_LELIK_DELEGATION_BARE").read_text(encoding="utf-8"))
+    lesson = pv.ser.token_from_file(pv.token_path("PROTOCOL_LELIK_DELEGATION_LESSON").read_text(encoding="utf-8"))
+
+    without_send = re.sub(r"\n\n    send_to_chat \{.*?\n    \}\n", "\n", bare["content"], flags=re.S)
+    assert "send_to_chat" in bare["content"] and "send_to_chat" not in lesson["content"]
+    assert lesson["content"] == without_send
+    for key in ("category", "class"):
+        assert lesson[key] == bare[key]
+    assert lesson["metadata"]["override_by"] == bare["metadata"]["override_by"]
+    assert lesson["token_id"] == "PROTOCOL_LELIK_DELEGATION_LESSON"
+    # Only the lesson profile swaps it in; the others keep the bare token.
+    for name in ("lelik_xai", "lelik_xai_interpreter", "lelik_xai_tutor"):
+        tokens = pv.load_profile(name)["tokens"]
+        assert tokens["PROTOCOL_LELIK_DELEGATION_BARE"] == {"order": 200, "non_overridable": True}
+        assert "PROTOCOL_LELIK_DELEGATION_LESSON" not in tokens
+    lesson_tokens = pv.load_profile("lelik_xai_lesson")["tokens"]
+    assert "PROTOCOL_LELIK_DELEGATION_BARE" not in lesson_tokens
+    assert lesson_tokens["PROTOCOL_LELIK_DELEGATION_LESSON"] == {"order": 200, "non_overridable": True}

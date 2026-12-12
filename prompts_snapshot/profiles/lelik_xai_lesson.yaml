@@ -8,7 +8,7 @@ tokens:
   LANG_ROLE_FIRST:
     non_overridable: true
     order: 300
-  PROTOCOL_LELIK_DELEGATION_BARE:
+  PROTOCOL_LELIK_DELEGATION_LESSON:
     non_overridable: true
     order: 200
   VOICE_CALL_MANNERS_LESSON:
