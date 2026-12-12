@@ -27,4 +27,4 @@ ledgers:
   - path: profile.md
     id_prefix: PR
     role: profile
-    fields: ["language!", "minutes_per_day:int", "window_start:time"]
+    fields: ["language!", "minutes_per_day:int", "window_start:time", how_to_talk]

@@ -1333,7 +1333,9 @@ duplicate the word clock. Everything else in this document applies to it unchang
   lesson.
 - **Registries and their roles.** `RegistryRole.WORDS`, `JOURNAL`, `PROFILE` and the field kind `TIME`
   (`project_template`): `words.md` (the vocabulary), `journal.md` (append-only, dated by code, the category field is
-  `about`) and `profile.md` (one record: `language`, `minutes_per_day`, `window_start`). The fold core runs generic code
+  `about`) and `profile.md` (one record: `language`, `minutes_per_day`, `window_start`, `how_to_talk`, the learner's standing wish
+  on how to be talked to in chat and in calls). A registry line must hold exactly the declared number of fields, so a
+  profile written before `how_to_talk` existed is migrated once, as data, when the field is deployed. The fold core runs generic code
   on a role and the type brings none.
 - **Code-owned word fields.** A word's `added`, `step`, `due`, `recheck`, `lapses` and `history` are written by code
   only (`project_registry.set_code_fields`; `word_schedule.WORD_CODE_FIELDS`); the model has no parameter for them, and
@@ -1391,8 +1393,10 @@ duplicate the word clock. Everything else in this document applies to it unchang
   wires only in a run with the owner present: `SmartResponseAgent._tutor_bind`) replaces a previous binding in one
   transaction and the tool answers which project lost it; closing the bound project clears the pointer
   (`ProjectCommandService`). `TutorCallService.call_context` adds to a call's session config the block drawn by code
-  (`tutor_call_block`: the profile, the project's mode, today's must-say words, each with its id and its `meaning`
-  from `words.md`; an empty list means nothing is due); a failure is logged and the call goes on without it. A tutor
+  (`tutor_call_block`: the profile with `how_to_talk` (capped at 400 characters), the project's mode, today's must-say
+  words, each with its id and its `meaning` from `words.md`; an empty list means nothing is due; and `practise_today`,
+  the say words whose result for today is already recorded (`practise_words`: today's fails first, then by id, at most a
+  round), each with its `meaning` and no id, since the call's review never scores them); a failure is logged and the call goes on without it. A tutor
   call with the block is a lesson: `VoiceCallSetupService.prepare` asks `LelikAgent.session_config(lesson=True)`, which
   builds the provider's `lesson_profile` (`VoiceProviderProfile`; on xAI `lelik_xai_lesson`, `lelik_xai_tutor` with
   Lelik's lesson role `VOICE_PERSONA_LESSON_ES` in the persona slot), and the role states how the lesson runs and how

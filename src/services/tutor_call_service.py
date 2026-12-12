@@ -36,7 +36,8 @@ from ..domain.project import Project
 from ..domain.project_awaiting_answers import local_today
 from ..domain.project_fold_inputs import project_file_path
 from ..domain.project_template import ProjectTemplate, RegistryRole
-from ..domain.tutor_call_block import MustSayWord, learner_profile, must_say_words, render_tutor_block
+from ..domain.tutor_call_block import (MustSayWord, learner_profile, must_say_words, practise_words,
+                                       render_tutor_block)
 from ..domain.tutor_call_review_texts import TUTOR_CALL_ORIGIN, call_file_path, with_must_say
 from ..domain.tutor_lesson_opening import LessonOpening
 from ..domain.workspace import BackgroundWrite
@@ -129,9 +130,11 @@ class TutorCallService:
             user = await self._users.get_user(user_id)
             today = local_today(self._now(), user.config.timezone if user is not None else "UTC")
             fields = learner_profile(profile, await self._text(user_id, project.slug, profile.path))
-            due = must_say_words(words, await self._text(user_id, project.slug, words.path), today)
+            words_text = await self._text(user_id, project.slug, words.path)
+            due = must_say_words(words, words_text, today)
+            practise = practise_words(words, words_text, today)
             mode = project.modes[-1].mode if project.modes else ""
-            return TutorCallContext(project.slug, render_tutor_block(fields, mode, due), due)
+            return TutorCallContext(project.slug, render_tutor_block(fields, mode, due, practise), due)
         except Exception:
             logger.error("[TutorCall] %s: the project block could not be built; call runs without it", user_id[:8],
                          exc_info=True)

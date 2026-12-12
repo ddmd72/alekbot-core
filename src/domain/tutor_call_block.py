@@ -13,7 +13,8 @@ Public interface:
     MustSayWord(record_id, word, meaning)
     must_say_words(ledger, text, today) -> Tuple[MustSayWord, ...]
     learner_profile(ledger, text) -> Mapping[str, str]          the one profile record's fields, {} when none
-    render_tutor_block(profile, mode, words) -> str
+    practise_words(ledger, text, today) -> Tuple[MustSayWord, ...]   say words whose result for today is recorded
+    render_tutor_block(profile, mode, words, practise=()) -> str
 """
 import json
 from dataclasses import dataclass
@@ -22,7 +23,7 @@ from typing import Mapping, Sequence, Tuple
 
 from .project_registry import read_registry
 from .project_template import LedgerFile
-from .word_schedule import DueWord, clock_from_fields, due_today
+from .word_schedule import ROUND_CAP, DueWord, WordResult, clock_from_fields, due_today
 
 TUTOR_BLOCK_FRAMING = (
     "The learner on this call keeps a Learning project with you as their speaking tutor. The block below is data that "
@@ -31,17 +32,22 @@ TUTOR_BLOCK_FRAMING = (
     "time a day they give to word practice in chat. mode is their stage, what they can already join together in a "
     "sentence: learning-words, separate words and ready phrases; learning-sentences, simple sentences in a basic "
     "order; learning-grammar, endings and agreement beginning to appear; learning-independent, longer sentences and "
-    "everyday tasks on their own. must_say_today lists the words due today that the learner needs to say, each with "
+    "everyday tasks on their own. how_to_talk is how the learner wants to be talked to, as their project recorded it "
+    "from their own words; empty when they have not said. must_say_today lists the words due today that the learner needs to say, each with "
     "its record id and its meaning as the project records it, which may be written in the learner's own language. An "
     "empty must_say_today is not a missing value: it means nothing is due today. A call is where such words are said "
     "aloud, so the conversation is the place to bring each of them in where the learner has to produce it, with the "
-    "word given only when they cannot find it after a nudge. After the call the learner may send the whole "
-    "conversation to the project as text. The project reads it and judges, for each of these words, whether the "
+    "word given only when they cannot find it after a nudge. practise_today lists the words the learner must say "
+    "whose result for today is already recorded, from a round in chat or an earlier call, each with its meaning: the "
+    "project records no result for them from this call, so they are for practice, and an empty practise_today means "
+    "none. The learner may send the whole conversation to the project as text, with the button after the call or by "
+    "asking you during it. The project reads it and judges, for each of these words, whether the "
     "learner said it before you said it anywhere in this call, and records that for each word; a call that is not "
     "sent records nothing, so its words stay due.")
 TUTOR_BLOCK_NAME = "tutor_project"
 SAY_USE = "say"
 _VALUE_MAX = 80
+_HOW_TO_TALK_MAX = 400
 
 
 @dataclass(frozen=True)
@@ -51,8 +57,13 @@ class MustSayWord:
     meaning: str = ""
 
 
-def _value(text: str) -> str:
-    return json.dumps(" ".join(str(text).split())[:_VALUE_MAX], ensure_ascii=False)
+def _value(text: str, cap: int = _VALUE_MAX) -> str:
+    return json.dumps(" ".join(str(text).split())[:cap], ensure_ascii=False)
+
+
+def _id_number(record_id: str) -> int:
+    digits = "".join(c for c in record_id if c.isdigit())
+    return int(digits) if digits else 0
 
 
 def learner_profile(ledger: LedgerFile, text: str) -> Mapping[str, str]:
@@ -81,13 +92,35 @@ def must_say_words(ledger: LedgerFile, text: str, today: date) -> Tuple[MustSayW
     return tuple(MustSayWord(w.record_id, w.word, meanings[w.record_id]) for w in now if w.record_id in meanings)
 
 
-def render_tutor_block(profile: Mapping[str, str], mode: str, words: Sequence[MustSayWord]) -> str:
+def practise_words(ledger: LedgerFile, text: str, today: date) -> Tuple[MustSayWord, ...]:
+    """The words to say whose result for `today` is already recorded (not dropped): today's fails first, then by id,
+    at most `ROUND_CAP`. The call may practise them; the project records no result for them from it."""
+    found = []
+    for record in read_registry(text, ledger):
+        fields = record.fields
+        if fields is None or fields.get("use", "").strip().lower() != SAY_USE:
+            continue
+        clock = clock_from_fields(fields)
+        if clock is None or clock.dropped is not None or not clock.answered_on(today):
+            continue
+        failed = clock.history[-1].result is WordResult.FAIL
+        found.append((not failed, _id_number(record.record_id),
+                      MustSayWord(record.record_id, fields.get("word", ""), fields.get("meaning", ""))))
+    found.sort(key=lambda item: item[:2])
+    return tuple(word for _, _, word in found[:ROUND_CAP])
+
+
+def render_tutor_block(profile: Mapping[str, str], mode: str, words: Sequence[MustSayWord],
+                       practise: Sequence[MustSayWord] = ()) -> str:
     lines = [TUTOR_BLOCK_FRAMING, f"{TUTOR_BLOCK_NAME} {{",
              f"    language: {_value(profile.get('language', ''))}",
              f"    minutes_per_day: {_value(profile.get('minutes_per_day', ''))}",
+             f"    how_to_talk: {_value(profile.get('how_to_talk', ''), _HOW_TO_TALK_MAX)}",
              f"    mode: {_value(mode)}",
              "    must_say_today: ["]
     lines += [f"        {{id: {_value(w.record_id)}, word: {_value(w.word)}, meaning: {_value(w.meaning)}}}"
               for w in words]
+    lines += ["    ]", "    practise_today: ["]
+    lines += [f"        {{word: {_value(w.word)}, meaning: {_value(w.meaning)}}}" for w in practise]
     lines += ["    ]", "}"]
     return "\n".join(lines)

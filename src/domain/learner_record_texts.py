@@ -86,6 +86,11 @@ FIELD_MEANINGS: Final[Dict[str, str]] = {
     "minutes_per_day": "the minutes a day the learner gives to words, as they said them.",
     "window_start": ("the time of day the learner's daily round of words may start, in the learner's own time zone; "
                      "the clock starts the round then."),
+    "how_to_talk": ("how the learner wants to be talked to, in this chat and in calls with Lelik: which language "
+                    "explains, the order of languages, the pace, how long a question or a turn may be, in the "
+                    "learner's own terms. An update replaces the whole value, so write it whole, keeping what the "
+                    "learner has not changed. Lelik gets it at the start of every call and holds to it over his "
+                    "defaults."),
 }
 
 

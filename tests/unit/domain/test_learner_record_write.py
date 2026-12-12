@@ -127,3 +127,14 @@ def test_a_different_journal_entry_or_the_same_one_the_next_day_is_written():
     tomorrow = DAY + timedelta(days=1)
     next_day = _write(JOURNAL, other.text, today=tomorrow, op="add", about="call", entry="ten minutes of free talk")
     assert next_day.written and next_day.line == f"J3 · {tomorrow.isoformat()} · call · ten minutes of free talk"
+
+
+def test_the_profile_declares_how_to_talk_and_the_tool_writes_it_whole():
+    assert PROFILE.field("how_to_talk") is not None
+    first = _write(PROFILE, "", op="add", language="German", how_to_talk="explain in English, short turns")
+    assert first.written
+    second = _write(PROFILE, first.text, op="update", how_to_talk="explain in German")
+
+    record = read_registry(second.text, PROFILE)[0]
+    assert record.fields["how_to_talk"] == "explain in German" and record.fields["language"] == "German"
+
