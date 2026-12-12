@@ -23,5 +23,5 @@ class CompanionExtractorPort(ABC):
 
         Returns {"records": [{"text": str, "domain": str, "tags": [str]}], "summary": str}
         (the voice summarizer's types — "voice" and each CALL_FILE_SUMMARIZER_TYPES value — add "title": str and
-        always return no records).
+        always return no records; "voice" adds "keep": bool, false when the call leaves no note).
         Raises on failure (unknown companion_type, missing user, LLM/parse error)."""

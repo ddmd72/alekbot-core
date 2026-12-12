@@ -40,7 +40,7 @@ class HttpCallControlPlaneAdapter(CallControlPlanePort):
 
     async def submit_transcript(self, call_id: str, user_id: str, account_id: str, buffer: VoiceCallBuffer,
                                 resume_handle: Optional[str] = None, resume_provider: Optional[str] = None,
-                                provider: Optional[str] = None) -> None:
+                                provider: Optional[str] = None, call_place: Optional[str] = None) -> None:
         payload = {
             "call_id": call_id,
             "user_id": user_id,
@@ -63,6 +63,8 @@ class HttpCallControlPlaneAdapter(CallControlPlanePort):
         if resume_handle:
             payload["resume_handle"] = resume_handle
             payload["resume_provider"] = resume_provider
+        if call_place:
+            payload["call_place"] = call_place
         response = await self._client.post(
             f"{self._base_url}/voice/submit-transcript", json=payload, headers=await self._headers(),
             timeout=_SUBMIT_TRANSCRIPT_TIMEOUT_S,

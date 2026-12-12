@@ -1,6 +1,7 @@
 """One summarizer, one prompt per call mode (VOICE_CALL_LIVE_TEXT_RFC §4.11): the interpreter and tutor profiles render
 their own cognitive text and the shared output format, take the language from the owner_language block and never
-mirror the transcript; the companion profile keeps its text, and no shared text speaks of one mode."""
+mirror the transcript; the companion profile keeps its character with its own output format, and no shared text speaks
+of one mode."""
 import re
 from pathlib import Path
 
@@ -17,9 +18,9 @@ _FILE_MODES = {
     "lelik_summarizer_interpreter": "COGNITIVE_PROCESS_LELIK_SUMMARIZER_INTERPRETER",
     "lelik_summarizer_tutor": "COGNITIVE_PROCESS_LELIK_SUMMARIZER_TUTOR",
 }
-# The companion's own tokens; the rest of its profile is exactly the live companion call's character
-# (`_live_call_character`), derived so that this file names no character token.
-_COMPANION_OWN = {"COGNITIVE_PROCESS_LELIK_SUMMARIZER", "LANG_MIRROR", "OUTPUT_FORMAT_LELIK_SUMMARIZER"}
+# The companion's own tokens, its output format its own (decisions/lelik_call_summary_keep.md); the rest of its profile is
+# exactly the live companion call's character (`_live_call_character`), derived so that this file names no character token.
+_COMPANION_OWN = {"COGNITIVE_PROCESS_LELIK_SUMMARIZER", "LANG_MIRROR", "OUTPUT_FORMAT_LELIK_SUMMARIZER_COMPANION"}
 _COMPANION_CHARACTER_COUNT = 4
 
 
@@ -71,7 +72,7 @@ def _live_call_character() -> set:
     return {token_id for token_id, (cls, _) in tokens.items() if cls == "properties" and token_id.endswith("_LELIK")}
 
 
-def test_the_companion_profile_is_unchanged():
+def test_the_companion_profile_is_its_own_tokens_and_the_live_call_character():
     character = _live_call_character()
     assert len(character) == _COMPANION_CHARACTER_COUNT
     expected = _COMPANION_OWN | character
@@ -87,7 +88,9 @@ def test_the_companion_text_is_the_chat_note_again_with_one_emoji_clause():
     assert "first word of summary" not in text
 
 
-@pytest.mark.parametrize("token_id", ["COGNITIVE_PROCESS_LELIK_SUMMARIZER", "OUTPUT_FORMAT_LELIK_SUMMARIZER"])
+@pytest.mark.parametrize("token_id", [
+    "COGNITIVE_PROCESS_LELIK_SUMMARIZER", "OUTPUT_FORMAT_LELIK_SUMMARIZER", "OUTPUT_FORMAT_LELIK_SUMMARIZER_COMPANION",
+])
 def test_no_text_the_companion_reads_speaks_of_one_mode(token_id):
     """A sentence that cannot hold for one mode is fixed in code (a text per mode), never with a clause per mode."""
     text = _content(token_id).lower()

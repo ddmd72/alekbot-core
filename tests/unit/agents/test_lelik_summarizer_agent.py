@@ -12,9 +12,9 @@ from src.ports.llm_port import AgentExecutionContext, LLMPort, ProviderCapabilit
 from src.ports.prompt_builder_port import PromptBuilderPort
 
 _SUMMARY_TEXT = "Discussed the Q3 budget with Lukas Weber."
-# The summarizer's output contract (OUTPUT_FORMAT_LELIK_SUMMARIZER, VOICE_CALL_LIVE_TEXT_RFC §4.11): one {title, summary}
-# JSON object; the summary is the text the call's note carries.
-_SUMMARY_JSON = json.dumps({"title": "Budget call", "summary": _SUMMARY_TEXT})
+# The companion call's output contract (OUTPUT_FORMAT_LELIK_SUMMARIZER_COMPANION, decisions/lelik_call_summary_keep.md):
+# one {keep, title, summary} JSON object; a kept note's summary is the text the call's note carries.
+_SUMMARY_JSON = json.dumps({"keep": True, "title": "Budget call", "summary": _SUMMARY_TEXT})
 
 
 @pytest.fixture
@@ -80,6 +80,7 @@ async def test_execute_returns_summary_and_discards_records(agent, mock_llm):
 
     assert response.status == AgentStatus.SUCCESS
     assert response.result["records"] == []
+    assert response.result["keep"] is True
     assert "Q3 budget" in response.result["summary"]
     mock_llm.generate_content.assert_called_once()
 

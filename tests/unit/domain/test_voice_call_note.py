@@ -1,6 +1,8 @@
 """call_event_text — the system half of a call's history pair."""
 from datetime import datetime, timedelta, timezone
 
+import pytest
+
 from src.domain.voice_call_note import call_event_text
 
 _START = datetime(2026, 9, 22, 20, 7, 56, tzinfo=timezone.utc)
@@ -38,3 +40,15 @@ def test_window_spans_first_turn_start_to_last_turn_end():
 def test_no_turns_means_no_window():
     from src.domain.voice_call_note import call_event_from_turns
     assert call_event_from_turns([], "UTC").startswith("[System: phone call with Lelik ended.")
+
+
+@pytest.mark.parametrize("turns,spoke", [
+    ([], False),
+    ([{"request_text": "", "response_text": "Hi! Did the Q3 budget get sorted?"}], False),
+    ([{"request_text": " \n\t", "response_text": "Hello?"}, {"response_text": "Bye."}], False),
+    ([{"request_text": None, "response_text": "Hello?"}], False),
+    ([{"request_text": "", "response_text": "Hi!"}, {"request_text": "Yes, sorted.", "response_text": "Great."}], True),
+])
+def test_caller_spoke_is_true_only_for_a_word_of_the_caller(turns, spoke):
+    from src.domain.voice_call_note import caller_spoke
+    assert caller_spoke(turns) is spoke

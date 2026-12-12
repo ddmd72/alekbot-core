@@ -354,6 +354,20 @@ def render_mark_text(mark: GeoMark, zone: str) -> str:
     ])
 
 
+def call_place_text(mark: GeoMark) -> Optional[str]:
+    """Where a call was made from, in words, sent with the call's kept note to the owner's memory inbox
+    (decisions/lelik_call_summary_keep.md): the nearest street address and the areas around the position, never the
+    coordinates. A description, never an imperative: the owner reads it on a card and memory may keep it once the owner
+    confirms. None when the lookup named neither."""
+    items = []
+    if mark.address:
+        items.append(f"nearest street address {mark.address}")
+    areas = _area_items(mark.areas)
+    if areas:
+        items.append("the position is " + ", ".join(areas))
+    return "; ".join(items) or None
+
+
 def render_call_note(mark: GeoMark) -> str:
     """The system note a running call receives (RFC §4.7): never persisted by us, so it may state a rule. The automatic
     call-start position (NATIVE_CALL_APP_RFC §5.6) gets its own frame: what it is and why it is there first, then the

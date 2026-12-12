@@ -51,9 +51,14 @@ def _message(**extra):
 
 
 async def test_no_profile_in_the_payload_is_the_companion_call():
-    agent, prompts, _ = _agent()
+    agent, prompts, llm = _agent()
+    # The companion call answers in its own format, {keep, title, summary} (decisions/lelik_call_summary_keep.md).
+    llm.generate_content.return_value = MagicMock(
+        text=json.dumps({"keep": True, "title": "Weekend in Coimbra", "summary": "We practised the past tense."}),
+        usage_metadata=MagicMock(total_tokens=5))
     response = await agent.execute(_message())
     assert response.status is AgentStatus.SUCCESS
+    assert response.result["keep"] is True
     [(built, kwargs)] = prompts.builds
     assert built == COMPANION_PROFILE == "lelik_summarizer"
     assert "extra_static_blocks" not in kwargs

@@ -317,43 +317,18 @@ async def main():
                         on_cloud_run=bool(os.getenv("K_SERVICE")),
                     )
 
-                async def _voice_summary_consumer(*, call_id, user_id, account_id, transcript_text, turns):
-                    # LelikSummarizerAgent-backed consumer (Task 15). Reuses
-                    # companion_extractor_runner (built by build_application_graph,
-                    # "Initializing companion extractor") with companion_type="voice" — turns are already
-                    # {"request_text", "response_text", ...} dicts (see
-                    # HttpCallControlPlaneAdapter.submit_transcript), the same
-                    # List[dict] shape CompanionExtractorRunner.extract() expects,
-                    # so no reshaping is needed before handing them over.
-                    from src.domain.secret_digest import fingerprint
-                    extraction = await app.companion_extractor_runner.extract(
-                        companion_type="voice",
-                        account_id=account_id,
-                        created_by_user_id=user_id,
-                        messages=turns,
-                    )
-                    summary = extraction.get("summary") or ""
-                    if not summary:
-                        logger.warning(f"voice call {fingerprint(call_id)}: summarizer returned an empty summary, nothing to deliver")
-                        return
-                    from src.domain.voice_call_note import call_event_from_turns
-                    from src.domain.voice_ticket_keys import call_kind_key
-                    profile = await app.user_repo.get_user(user_id)
-                    try:
-                        kind_record = await voice_ephemeral_store.get(call_kind_key(app.digest_key, call_id))
-                        call_kind = (kind_record or {}).get("call_kind", "phone")
-                    except Exception:
-                        # The summary is the last stop of the call pipeline — a
-                        # lookup failure here must not lose it. Fall back to the
-                        # default header and keep delivering.
-                        logger.warning(f"voice call {fingerprint(call_id)}: failed to read call kind, defaulting to phone", exc_info=True)
-                        call_kind = "phone"
-                    await app.notification_service.notify_call_summary(
-                        user_id, account_id, summary,
-                        call_event=call_event_from_turns(
-                            turns, profile.config.timezone if profile else "UTC", call_kind=call_kind
-                        ),
-                    )
+                # The companion call's end-of-call note (LelikSummarizerAgent through companion_extractor_runner):
+                # a call leaves a note only for what the caller brought into it, and a kept note's facts reach memory
+                # only through the owner's memory inbox (decisions/lelik_call_summary_keep.md).
+                from src.composition.voice_call_summary import build_voice_summary_consumer
+                _voice_summary_consumer = build_voice_summary_consumer(
+                    extractor=app.companion_extractor_runner,
+                    user_repo=app.user_repo,
+                    ephemeral_store=voice_ephemeral_store,
+                    digest_key=app.digest_key,
+                    notification_service=app.notification_service,
+                    memory_inbox=app.memory_inbox.service if app.memory_inbox is not None else None,
+                )
 
                 async def _voice_late_answer_sink(*, user_id, account_id, request, output, failed=False):
                     # An answer the relay stopped waiting for (300 s timeout, or the call ended):
