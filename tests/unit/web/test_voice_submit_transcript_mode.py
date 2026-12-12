@@ -130,3 +130,21 @@ async def test_a_failed_tutor_handoff_is_alerted_and_the_marker_is_still_release
 
     assert response.status_code == 200 and "voice_one_call:u1" not in store.data
     assert "tutor call" in alerts.post.await_args.args[0]
+
+
+@pytest.mark.asyncio
+async def test_a_failed_tutor_handoff_whose_alert_fails_too_is_logged_and_the_marker_is_still_released(caplog):
+    import logging
+
+    from src.services.tutor_call_handoff_service import TutorCallHandoff
+    caplog.set_level(logging.ERROR)
+    store = _Store({"call_kind": "web", "mode": "tutor", "tutor_opening": _OPENING})
+    handoff = TutorCallHandoff(store, _Files(), digest_key=DIGEST_KEY, wait_s=0.0)
+    alerts = AsyncMock()
+    alerts.post.side_effect = RuntimeError("alert webhook down")
+
+    response = await _submit_tutor(_tutor_app(store, handoff, alerts), [{"request_text": 1}])   # a malformed turn
+
+    assert response.status_code == 200 and (await response.get_json()) == {"ok": True}
+    assert "voice_one_call:u1" not in store.data
+    assert any("tutor handoff failure alert failed" in r.getMessage() for r in caplog.records)
