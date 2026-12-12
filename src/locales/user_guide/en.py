@@ -287,7 +287,10 @@ _CHATS_CALLS = GuideSubsection(id="calls", title="Calls with Lelik", blocks=(
         "sound is clearer. How the call screen opens is set in Cabinet → Settings → Voice → Call modes.",
         "During the call Lelik checks your memory and quick facts on the web himself. An errand (“remind me…”, "
         "“send me the links”) he hands to the bot and goes on talking; the bot reports the result in chat.",
-        "When you hang up, a short note about the call lands in chat, and the bot remembers the call from then on.",
+        "When you hang up, a short note lands in chat if you told Lelik something worth remembering: about your "
+        "life, a decision or plan, or a request still open. The note also waits in Cabinet → Memory → From your "
+        "assistants, and it becomes memory only once you press “True” on what it got right. A call that was only a "
+        "quick question, like the weather, leaves no note.",
     )),
 ))
 

@@ -351,3 +351,48 @@ async def test_the_automatic_note_never_reaches_the_transcript():
     assert len(call.start_notes()) == 1
     await call.end()
     assert call.plane.transcripts and ADDRESS not in repr(call.plane.transcripts[0]["buffer"])
+
+
+# ---------------------------------------------------------------- the call's place, reported for a kept call note
+
+async def _report(*frames: dict, geocoder: Optional[ReverseGeocodingPort] = None) -> dict:
+    call = await _StartCall(geocoder or _Geocoder()).start()
+    for frame in frames:
+        await call.page_says(frame)
+        call.clock.now += 11.0
+    await call.end()
+    [report] = call.plane.transcripts
+    assert ADDRESS not in repr(report["buffer"])
+    return report
+
+
+@pytest.mark.asyncio
+async def test_the_call_start_place_is_reported_with_the_transcript_and_wins_over_a_later_share():
+    place = f"nearest street address {ADDRESS}"
+    assert (await _report(_geo_start()))["call_place"] == place
+    other = _Geocoder(address="Main Street, Springfield")
+    call = await _StartCall(other).start()
+    await call.page_says(_geo_start())
+    other.address = "Main Square, Springfield"
+    call.clock.now += 11.0
+    await call.page_says(_geo(2))
+    await call.end()
+    assert call.plane.transcripts[0]["call_place"] == "nearest street address Main Street, Springfield"
+
+
+@pytest.mark.asyncio
+async def test_without_a_call_start_place_the_last_shared_place_is_reported():
+    geocoder = _Geocoder(address="Main Street, Springfield")
+    call = await _StartCall(geocoder, flag=False).start()
+    await call.page_says(_geo(1))
+    geocoder.address = "Main Square, Springfield"
+    call.clock.now += 11.0
+    await call.page_says(_geo(2))
+    await call.end()
+    assert call.plane.transcripts[0]["call_place"] == "nearest street address Main Square, Springfield"
+
+
+@pytest.mark.asyncio
+async def test_no_place_is_reported_without_a_share_or_without_an_address():
+    assert "call_place" not in await _report()
+    assert "call_place" not in await _report(_geo_start(), geocoder=_Geocoder(address=None))

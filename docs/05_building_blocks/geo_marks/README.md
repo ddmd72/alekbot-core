@@ -64,6 +64,11 @@ once per call, when the control channel opens; the relay holds it until the call
 position was sent by the setting and is background, not something the owner asked to be used. Like every call note it is
 never stored. The switch is off by default and applies from the next call.
 
+**Where a call was made from.** When a companion call leaves a note, the place of the call goes with it to the owner's
+memory inbox: the address and areas of the call-start position, else of the last position the owner shared on the call,
+in words and never as coordinates. It is not a mark and never reaches the chat; it becomes memory only if the owner
+confirms it. See [voice companion](../voice_companion/README.md).
+
 **The lookup.** A reverse geocoding service returns the nearest address plus nearby landmarks and areas, nearest first.
 Any failure gives an empty place, and an empty place is a valid mark: the text just says the lookup found nothing.
 

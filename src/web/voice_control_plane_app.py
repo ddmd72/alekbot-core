@@ -353,6 +353,9 @@ def create_voice_control_plane_blueprint(
             summarised = call_mode in VOICE_MODES_WITH_CALL_SUMMARY
             if not summarised:
                 logger.info(f"[Voice] call summary skipped: mode={call_mode.value}")
+            # Where the call was made from, in words (the relay never sends coordinates): only for the memory-inbox
+            # text of a kept note (decisions/lelik_call_summary_keep.md). Never logged.
+            call_place = body.get("call_place")
             try:
                 if not voicemail and summarised:
                     await summary_consumer(
@@ -361,6 +364,9 @@ def create_voice_control_plane_blueprint(
                         account_id=account_id,
                         transcript_text=body["transcript_text"],
                         turns=body.get("turns", []),
+                        # Only a call with a known place adds it (other calls are consumed exactly as before).
+                        **({"call_place": call_place.strip()}
+                           if isinstance(call_place, str) and call_place.strip() else {}),
                     )
             except Exception as exc:
                 # An alert, not just a log line. This `except` is the last stop

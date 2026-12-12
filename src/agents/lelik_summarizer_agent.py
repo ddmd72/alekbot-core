@@ -8,9 +8,12 @@ not manifest-registered (never reached via delegate_to_specialist).
 
 The one thing the summarizer must not be is the participant it summarizes —
 this always runs as a separate cheap-tier model, never Lelik itself (RFC
-§4.9). Its output is one JSON object {"title", "summary"} (OUTPUT_FORMAT_LELIK_SUMMARIZER):
-summary is the note posted to the caller's chat or opening a saved call file,
-title names that file (RFC docs/10_rfcs/VOICE_CALL_LIVE_TEXT_RFC.md §4.11). A
+§4.9). A call kept as a file gets one JSON object {"title", "summary"} (OUTPUT_FORMAT_LELIK_SUMMARIZER):
+summary is the note opening the saved call file, title names that file (RFC
+docs/10_rfcs/VOICE_CALL_LIVE_TEXT_RFC.md §4.11). The companion call gets {"keep", "title", "summary"}
+(OUTPUT_FORMAT_LELIK_SUMMARIZER_COMPANION): keep says whether the call leaves a note at all, because a call
+leaves a trace only for what the caller brought into it (decisions/lelik_call_summary_keep.md); summary is then
+the note posted to the caller's chat, and keep=true with an empty summary is invalid output. A
 call summary has no records to extract (Lelik has no companion memory store, RFC §4.9), so "records" is always an empty list, fixed in code — never asked of
 the LLM, never parsed from it. No multi-turn tool loop, no
 dedup-search-before-write; the only repeat is the parse retry.
@@ -40,10 +43,22 @@ MAX_PARSE_RETRIES = VOICE_SUMMARIZER.max_parse_retries
 # The companion call's profile: its note goes to the caller's chat, and an absent payload "profile" means this call.
 COMPANION_PROFILE = "lelik_summarizer"
 
+# A call kept as a file always opens with a note.
 _RESPONSE_SCHEMA = {
     "type": "object",
     "required": ["title", "summary"],
     "properties": {
+        "title": {"type": "string"},
+        "summary": {"type": "string"},
+    },
+}
+
+# The companion call leaves a note only when keep is true.
+_COMPANION_RESPONSE_SCHEMA = {
+    "type": "object",
+    "required": ["keep", "title", "summary"],
+    "properties": {
+        "keep": {"type": "boolean"},
         "title": {"type": "string"},
         "summary": {"type": "string"},
     },
@@ -113,6 +128,7 @@ class LelikSummarizerAgent(BaseAgent):
                 error=f"PromptBuilder failed: {e}",
             )
 
+        companion = profile == COMPANION_PROFILE
         batch_text = json.dumps(messages, ensure_ascii=False)
         history: List[Message] = [Message(role="user", parts=[MessagePart(text=batch_text)])]
 
@@ -124,12 +140,12 @@ class LelikSummarizerAgent(BaseAgent):
                     messages=history,
                     max_tokens=self.MAX_TOKENS,
                     response_mime_type="application/json",
-                    response_schema=_RESPONSE_SCHEMA,
+                    response_schema=_COMPANION_RESPONSE_SCHEMA if companion else _RESPONSE_SCHEMA,
                 )
                 response = await self._call_llm(request, turn=attempt)
                 raw = response.text or ""
                 try:
-                    parsed = self._parse_response(raw)
+                    parsed = self._parse_response(raw, companion=companion)
                 except ValueError as parse_err:
                     logger.warning(f"⚠️ lelik_summarizer: invalid output (attempt {attempt}/{MAX_PARSE_RETRIES + 1}): "
                                    f"{parse_err}")
@@ -151,8 +167,9 @@ class LelikSummarizerAgent(BaseAgent):
             )
 
     @staticmethod
-    def _parse_response(text: str) -> dict:
-        """The output object -> {"records": [], "title", "summary"}; ValueError when it is not that object."""
+    def _parse_response(text: str, companion: bool = False) -> dict:
+        """The output object -> {"records": [], "title", "summary"}, plus "keep" for the companion call;
+        ValueError when it is not that object. A companion note that is kept and empty is not that object."""
         try:
             data = json.loads(text)
         except json.JSONDecodeError as e:
@@ -162,4 +179,12 @@ class LelikSummarizerAgent(BaseAgent):
         title, summary = data.get("title"), data.get("summary")
         if not isinstance(title, str) or not isinstance(summary, str):
             raise ValueError(f"title and summary must both be strings; keys present: {sorted(data.keys())}")
-        return {"records": [], "title": title.strip(), "summary": summary.strip()}
+        parsed = {"records": [], "title": title.strip(), "summary": summary.strip()}
+        if not companion:
+            return parsed
+        keep = data.get("keep")
+        if not isinstance(keep, bool):
+            raise ValueError(f"keep must be true or false; keys present: {sorted(data.keys())}")
+        if keep and not parsed["summary"]:
+            raise ValueError("keep is true but summary is empty: a kept note has text")
+        return {**parsed, "keep": keep}

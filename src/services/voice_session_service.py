@@ -10,7 +10,7 @@ from src.domain.llm import build_persona_anchor
 from src.domain.log_redaction import redact_exception, redact_for_log
 from src.domain.remote_tool_server import RemoteToolServer
 from src.domain.request_context import RequestContext
-from src.domain.geo_mark import GeoMark, GeoPlace, GeoSource, accuracy_band, render_call_note
+from src.domain.geo_mark import GeoMark, GeoPlace, GeoSource, accuracy_band, call_place_text, render_call_note
 from src.domain.voice_ask_latch import AskLatch, AskReason, AskState, AskStep
 from src.domain.voice_mcp_servers import VOICE_MCP_SERVERS_FIELD, VOICE_MCP_TOKENS_FIELD, pair_session_servers
 from src.domain.voice_audio_frame import AudioFrame
@@ -207,6 +207,11 @@ class _CallState:
     # automatic fix of the call was taken (a reconnect's second one is refused).
     session_open: asyncio.Event = field(default_factory=asyncio.Event)
     geo_start_done: bool = False
+    # Where the call was made from, in words (never coordinates), reported with the transcript; it goes with a kept
+    # call note to the owner's memory inbox (decisions/lelik_call_summary_keep.md): the automatic call-start position wins, else the
+    # last position the caller shared. Never logged.
+    place_at_start: Optional[str] = None
+    place_last_shared: Optional[str] = None
     # Live call text (mode calls with a control link only): the pacer and the link its frames go to. The pacer lives
     # here, never in the provider session: a resume is a re-dial, a new call with a fresh state (RFC §4.9).
     text: Optional[LiveTextPacer] = None
@@ -599,6 +604,7 @@ class VoiceSessionService:
                              f"{type(exc).__name__}", exc_info=True)
                 raise
             finally:
+                call_place = state.place_at_start or state.place_last_shared
                 await self._control_plane.submit_transcript(
                     call_id=ticket,
                     user_id=config["user_id"],
@@ -608,6 +614,8 @@ class VoiceSessionService:
                     # Only a provider that issued a handle adds the arguments (other calls report exactly as before).
                     **({"resume_handle": state.resume_handle, "resume_provider": spec.provider}
                        if state.resume_handle else {}),
+                    # Only a call with a known place adds it (likewise).
+                    **({"call_place": call_place} if call_place else {}),
                 )
 
     async def _wait_for_web_listener(self, ticket: str, link: Optional["CallControlLink"],
@@ -730,6 +738,12 @@ class VoiceSessionService:
         address = place.address
         mark = GeoMark(fix, address, place.landmarks, place.areas)
         await self._mid_call_note(session, state, render_call_note(mark))
+        place_text = call_place_text(mark)
+        if place_text is not None:
+            if automatic:
+                state.place_at_start = place_text
+            else:
+                state.place_last_shared = place_text
         logger.info(f"voice call {fingerprint(state.ticket)}: geo: note inserted, source {fix.source.value}, "
                     f"accuracy {accuracy_band(mark)}, "
                     f"address {'found' if address else 'none'}")

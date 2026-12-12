@@ -258,8 +258,11 @@ _CHATS_CALLS = GuideSubsection(id="calls", title="Les appels avec Lelik", blocks
         "Pendant l'appel, Lelik vérifie lui-même ta mémoire et des faits rapides sur internet. Une course (« rappelle-"
         "moi… », « envoie-moi les liens »), il la confie au bot et continue de parler ; le bot donne le résultat "
         "dans le chat.",
-        "Quand tu raccroches, une courte note sur l'appel arrive dans le chat, et le bot se souvient de l'appel "
-        "ensuite.",
+        "Quand tu raccroches, une courte note arrive dans le chat si tu as dit à Lelik quelque chose qui vaut d'être "
+        "retenu : sur ta vie, une décision ou un projet, ou une demande restée ouverte. La note t'attend aussi dans "
+        "Cabinet → Mémoire → De vos assistants, et elle n'entre dans la mémoire qu'une fois que tu appuies sur "
+        "« Vrai » pour ce qu'elle dit de juste. Un appel qui n'était qu'une question rapide, comme la météo, ne "
+        "laisse pas de note.",
     )),
 ))
 

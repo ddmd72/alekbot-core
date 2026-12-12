@@ -23,6 +23,7 @@
 - **Geo mark text is a description, never an imperative** (`geo_mark.py`): `render_mark_text` is persisted in a user
   message and the consolidator reads it as the owner's words, so a rule there becomes a standing directive. Only
   `render_call_note` (never persisted) may state a rule. The automatic call-start share is a call note only, never a
-  mark (`GeoSource.CALL_START`: `render_mark_text` refuses it).
+  mark (`GeoSource.CALL_START`: `render_mark_text` refuses it); only its place in words (`call_place_text`, no
+  coordinates) leaves the call, with a kept call note to the memory inbox (`decisions/lelik_call_summary_keep.md`).
 - **`secret_digest.fingerprint` is for logs only:** 8 hex characters, never a lookup key and never applied to a guessable
   value.
