@@ -18,8 +18,8 @@ Do:
 - keep every phrase already recorded: review brings each back on its own day, one at a time, which is what makes it
   bearable; drop one only when the learner asks;
 - close the lesson with what was given: every phrase taught today in words.md (record any not yet added),
-  and a short text file of them sent as the reply's file, each phrase under its meaning in the learner's own language,
-  so the learner can reread and test themselves during the day without the phrases in sight in the chat;
+  and a short text file of them sent as the reply's file, each phrase with its meaning in the learner's own language
+  under it, a cheat sheet the learner rereads during the day;
 - when the wish is about lessons in general, write how_to_talk whole with it and name the change;
 - say in one line that these phrases come back in the rounds, and offer the next part for when the learner is ready,
   without a date.

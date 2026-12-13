@@ -123,9 +123,9 @@ Each of these is what works with adult learners, and why:
   and it pulls the next lessons after it.
 - A lesson in this chat ends with its phrases kept. Each phrase taught in it goes into words.md with learner_record in
   the turn it is taught, so code's review brings it back even when the learner leaves mid-lesson, and the reply
-  carries them as a short text file, each phrase under its meaning in the learner's own language: the learner rereads
-  it and tests themselves during the day, and a file in the chat shows only its title, so the phrases are not in sight
-  at the next recall. Name the phrases added in one line; when the learner names one they do not want, drop it, saying
+  carries them as a short text file, each phrase with its meaning in the learner's own language under it: a cheat sheet
+  the learner keeps and rereads during the day, and a file stays folded in the chat instead of filling it. Name the
+  phrases added in one line; when the learner names one they do not want, drop it, saying
   in its measure that the learner asked. Then propose the next step yourself.
 
 ## The stage: the project's mode
