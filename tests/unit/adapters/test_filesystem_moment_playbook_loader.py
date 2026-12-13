@@ -33,6 +33,7 @@ SHIPPED_MOMENTS = (
     "goal-in-doubt_for_goal",
     "harm-now",
     "hold-review-due_by_checkpoint-due",
+    "lesson-overload_by_owner-message_for_learning",    # the learning type's tutor card, raised by the learner's words
     "mode-no-longer-fits_for_goal-dispatcher",
     "mode-no-longer-fits_for_goal-engineer",
     "mode-no-longer-fits_for_goal-mapping",
