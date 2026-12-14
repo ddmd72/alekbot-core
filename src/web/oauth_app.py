@@ -27,7 +27,6 @@ import secrets
 from typing import Dict, Optional, Tuple, TYPE_CHECKING
 from urllib.parse import urlencode
 from quart import Blueprint, request, jsonify, redirect, make_response, send_file
-from werkzeug.exceptions import RequestEntityTooLarge
 
 from ..services.authentication_service import AuthenticationService
 from ..services.device_session_service import DeviceSessionService
@@ -409,16 +408,11 @@ def create_oauth_blueprint(
         """
         if native_sign_in is None:
             return jsonify({"error": "Native sign-in not configured"}), 501
-        request.max_content_length = NATIVE_EXCHANGE_BODY_CAP_BYTES
-        if (request.content_length or 0) > NATIVE_EXCHANGE_BODY_CAP_BYTES:
+        request.max_content_length = NATIVE_EXCHANGE_BODY_CAP_BYTES      # Quart answers 413 itself past it
+        raw = await request.get_data()      # read under the cap here: `get_json(silent=True)` would swallow a 413
+        if len(raw) > NATIVE_EXCHANGE_BODY_CAP_BYTES:
             return jsonify({"error": "too_large"}), 413
-        try:
-            raw = await request.get_data()      # read under the cap here: `get_json(silent=True)` would swallow a 413
-            if len(raw) > NATIVE_EXCHANGE_BODY_CAP_BYTES:
-                return jsonify({"error": "too_large"}), 413
-            body = await request.get_json(silent=True)
-        except RequestEntityTooLarge:
-            return jsonify({"error": "too_large"}), 413
+        body = await request.get_json(silent=True)
         code = body.get("code") if isinstance(body, dict) else None
         verifier = body.get("verifier") if isinstance(body, dict) else None
         grant = await native_sign_in.redeem(code, verifier) if isinstance(code, str) and isinstance(verifier, str) else None

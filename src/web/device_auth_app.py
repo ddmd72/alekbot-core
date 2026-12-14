@@ -46,7 +46,6 @@ import base64
 from typing import TYPE_CHECKING, Any, Dict, Optional
 
 from quart import Blueprint, g, jsonify, make_response, request
-from werkzeug.exceptions import RequestEntityTooLarge
 
 from ..domain.device_label import describe_app_device, describe_device
 from ..domain.device_session import DeviceSession, SessionAuthKind, SessionClient, SessionRevokeReason
@@ -421,16 +420,11 @@ def create_device_auth_blueprint(verifier: CabinetSessionVerifier, device_sessio
     async def app_key_sign_in_verify():
         if passkeys is None or auth_service is None:
             return _unconfigured()
-        request.max_content_length = ANONYMOUS_BODY_CAP_BYTES
-        if (request.content_length or 0) > ANONYMOUS_BODY_CAP_BYTES:
+        request.max_content_length = ANONYMOUS_BODY_CAP_BYTES      # Quart answers 413 itself past it
+        raw = await request.get_data()      # read under the cap here: `get_json(silent=True)` would swallow a 413
+        if len(raw) > ANONYMOUS_BODY_CAP_BYTES:
             return jsonify({"error": "too_large"}), 413
-        try:
-            raw = await request.get_data()      # read under the cap here: `get_json(silent=True)` would swallow a 413
-            if len(raw) > ANONYMOUS_BODY_CAP_BYTES:
-                return jsonify({"error": "too_large"}), 413
-            nonce, credential = request.cookies.get(APP_KEY_SIGN_IN_COOKIE), await _credential()
-        except RequestEntityTooLarge:
-            return jsonify({"error": "too_large"}), 413
+        nonce, credential = request.cookies.get(APP_KEY_SIGN_IN_COOKIE), await _credential()
         if not nonce or credential is None:
             return jsonify({"error": "No app key ceremony to finish"}), 400
         try:
