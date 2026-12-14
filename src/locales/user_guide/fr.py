@@ -613,8 +613,9 @@ _PROJECTS_STORAGE = GuideSubsection(id="storage", title="Où les choses sont gar
     ),
     Paragraph(
         "Tout cela se trouve dans les fichiers de travail du bot, dans le dossier `projects/NAME/`. Le bot peut "
-        "ouvrir ces fichiers depuis n'importe quel autre chat aussi, si tu le demandes : « ouvre le projet "
-        "garden-shed, où en est la prochaine étape ? »."),
+        "ouvrir ces fichiers depuis le chat principal aussi, si tu le demandes : « ouvre le projet garden-shed, où "
+        "en est la prochaine étape ? ». Pas depuis le canal d'un autre projet : le canal d'un projet ne travaille "
+        "qu'avec ses propres fichiers et avec ce qui n'appartient à aucun projet."),
 ), more=(
     Paragraph(
         "Pour ajouter quelque chose à un projet depuis un autre chat, transmets-le plutôt : le projet s'en occupe "

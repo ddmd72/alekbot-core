@@ -23,6 +23,7 @@ from ..domain.workspace import (
     MAX_PATH_CHARS,
     MUTATING_COMMANDS,
     WORKSPACE_TOOL,
+    ProjectSlugsSeen,
     WorkspaceCall,
     WorkspaceReferences,
     WorkspaceResult,
@@ -197,11 +198,13 @@ def _log_refusal(command: str, user_id: str, origin: str, fire_key: Optional[str
 
 
 class WorkspaceSession:
-    """One execution attempt's state: generations seen, the command lock, shielded mutations still in flight, and the
-    record tools the run declares (`WorkspaceCall.record_tools`)."""
+    """One execution attempt's state: generations seen, the command lock, shielded mutations still in flight, the
+    record tools the run declares (`WorkspaceCall.record_tools`) and the owner's project slugs once the project gate has
+    read them (`WorkspaceCall.project_slugs`)."""
 
     def __init__(self) -> None:
         self.record_tools: FrozenSet[str] = frozenset()
+        self.project_slugs = ProjectSlugsSeen()
         self.generations: Dict[str, int] = {}
         self.line_generations: Dict[str, int] = {}   # line numbers seen by grep; not "viewed" (D18)
         self.lock = asyncio.Lock()
@@ -264,7 +267,7 @@ def make_workspace_handler(
                 user_id=user_id, origin=origin, fire_key=fire_key, known=dict(state.generations),
                 line_known=dict(state.line_generations),
                 references=references, playbook=playbook, playbook_tree=playbook_tree,
-                record_tools=state.record_tools,
+                record_tools=state.record_tools, project_slugs=state.project_slugs,
             )
             if command in MUTATING_COMMANDS:
                 task = asyncio.ensure_future(mutate(call, command, args))

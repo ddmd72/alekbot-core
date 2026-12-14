@@ -591,8 +591,9 @@ _PROJECTS_STORAGE = GuideSubsection(id="storage", title="Dónde se guarda cada c
     ),
     Paragraph(
         "Todo esto está en los archivos de trabajo del bot, en la carpeta `projects/NAME/`. El bot también puede "
-        "abrir estos archivos desde cualquier otro chat, si se lo pides: «abre el proyecto garden-shed, ¿cómo va el "
-        "siguiente paso?»."),
+        "abrir estos archivos desde el chat principal, si se lo pides: «abre el proyecto garden-shed, ¿cómo va el "
+        "siguiente paso?». Desde el canal de otro proyecto, no: el canal de un proyecto trabaja solo con sus propios "
+        "archivos y con lo que no pertenece a ningún proyecto."),
 ), more=(
     Paragraph(
         "Para añadir algo a un proyecto desde otro chat, mejor pásaselo: el proyecto lo retoma en su propio canal "

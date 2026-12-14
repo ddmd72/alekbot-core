@@ -29,7 +29,7 @@ from ..domain.drive_open_texts import ROUTE_ORCHESTRATOR
 from ..domain.drive_outcome import DriveOutcome
 from ..domain.skill import SKILL_REF_PREFIX
 from ..domain.drive_ref import is_drive_ref
-from ..domain.workspace import WORKSPACE_REF_PREFIX
+from ..domain.workspace import WORKSPACE_REF_PREFIX, refusal_line
 from ..infrastructure.agent_manifest import Intent
 from ..infrastructure.drive_operations import DriveOperations
 from ..domain.document_limits import MAX_VIDEO_ATTACH_BYTES
@@ -38,7 +38,7 @@ from ..domain.document_open import ACTION_SEND
 from ..domain.document_read import INTERACTIVE_OPEN_S, OPEN_MARGIN_S
 from ..domain.email_open_texts import active_kind_refusal_note
 from ..domain.email_ref import escape_email_name
-from ..domain.exceptions import FileNotResolved
+from ..domain.exceptions import FileNotResolved, WorkspaceRefused
 from ..domain.file_ref import FileRefKind, classify_ref
 from ..domain.user_drive import DriveAccessRefused, DriveRefRefused, drive_filename
 from ..ports.file_storage_port import FileStoragePort
@@ -197,6 +197,8 @@ class FileManagementAgent(BaseAgent):
             resolved = await self._conversion.resolve_file(ref, user_id, action=ACTION_SEND)
         except (FileNotResolved, DriveRefRefused, DriveAccessRefused) as e:
             return self._answer(message, e.line)
+        except WorkspaceRefused as e:   # the workspace's project gate, or its project list unread: an answer
+            return self._answer(message, refusal_line(e))
         except (FileNotFoundError, PermissionError) as e:
             logger.warning("FileManagementAgent: send_file_to_user could not read '%s': %s", ref, type(e).__name__)
             return self._fail(message, f"File '{ref}' was not found (or is not the user's); nothing was sent. "

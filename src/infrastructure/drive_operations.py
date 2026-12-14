@@ -135,7 +135,9 @@ from ..domain.user_drive import (
 from ..domain.document_limits import (
     MAX_VIDEO_ATTACH_BYTES, OPEN_MAX_CHARS,
 )
-from ..domain.workspace import WORKSPACE_REF_PREFIX, is_binary_path, parse_workspace_path, workspace_kind
+from ..domain.workspace import (
+    FOREIGN_PROJECT, WORKSPACE_REF_PREFIX, is_binary_path, parse_workspace_path, refusal_line, workspace_kind,
+)
 from ..domain.drive_open_bound import bound, cut_line, path_subject, refusal_text, refuses
 from ..domain.drive_open_bound_info import OpenBoundInfo
 from ..domain.drive_text_extent import ExtentState, TextExtent
@@ -760,6 +762,11 @@ class DriveOperations:
                 )
             return _fail(DriveOp.OPEN, error, OutcomeClass.NOT_FOUND)
         except Exception as e:
+            if isinstance(e, WorkspaceRefused) and e.reason == FOREIGN_PROJECT:
+                # The workspace's project gate (decision project_workspace_gate.md): an answer, not a failure, so the
+                # model is not told to correct its input and try again.
+                logger.info("DriveOperations: open refused by the project gate '%s'", ref)
+                return DriveOutcome(op=DriveOp.OPEN, cls=OutcomeClass.REFUSED, success=True, text=refusal_line(e))
             logger.error("DriveOperations: fetch failed '%s': %s", ref, e, exc_info=True)
             if ref.startswith(WORKSPACE_REF_PREFIX):
                 return _fail(DriveOp.OPEN, f"The workspace could not be read right now ({type(e).__name__}); try "
@@ -1005,6 +1012,8 @@ class DriveOperations:
             return data
         except DriveItemNotFoundError:
             raise
+        except WorkspaceRefused as e:   # the workspace's project gate, or its project list unread
+            raise _Refusal(refusal_line(e), OutcomeClass.REFUSED)
         except EmailFileNotTransferable as e:
             raise _Refusal(str(e), OutcomeClass.REFUSED)
         except FileNotFoundError:
