@@ -1148,9 +1148,14 @@ Map: `docs/05_building_blocks/project_channels/ENGINEERING.md` § 8.
 
 - Nothing in a project session reaches consolidation: there is no window, so no overflow hand-off, and the session
   never becomes the last-active channel. `propose_memory_facts` is not offered there.
-- Smart in any channel reaches project files with the `workspace` tool it already has; the passport at the top of
-  `state.md` answers "how is project X going" with a short view. The transcript archive is a set of workspace files like
-  any other, so it is reachable from any channel when asked. Nothing is pushed into other channels.
+- Smart reaches project files with the `workspace` tool it already has; the passport at the top of `state.md` answers
+  "how is project X going" with a short view. The transcript archive is a set of workspace files like any other.
+  Nothing is pushed into other channels.
+- **Who reads which project's files** (delta 2026-12-14, the owner's decision of that day; built with
+  `PROJECT_INBOX_RFC.md` §5 S5): a run of no project (the main chat, a call, an ordinary background run) reads every
+  project's files; a run bound to a project (a turn or background run of its workroom, or its own reminder) reads its
+  own project's files and everything that belongs to no project, never another project's folder. Writes follow
+  `PROJECT_INBOX_RFC.md` §4.2: only the project's own runs write its folder. Both rules live in `parse_workspace_path`.
 
 ### 5.10 Placement (to be checked against `tests/unit/test_req_arch_01_hexagonal_isolation.py`)
 

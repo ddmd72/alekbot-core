@@ -86,6 +86,12 @@ What they are not:
 6. Binary files (PDF, images, scans) live in two kinds of folder only: the account-wide binary-files folder and a
    project's own files folder, so a project's files go with the project. Both are copy-only: the model
    cannot create or edit them and search skips them; the file-opening tool opens them by their workspace path.
+7. A project's folder belongs to that project. Only the project's own work changes it; any other run is refused. A run
+   bound to a project reads its own folder and everything that belongs to no project, never another project's folder,
+   and its listings and searches leave the other projects out. A run that belongs to no project, such as the main chat,
+   reads every folder. The same rule holds wherever a workspace file is read: the workspace tool, the file-opening tool,
+   a file handed to a specialist or used as a picture's reference, a skill drafted from a file, a task's attachment.
+   See [project channels](../project_channels/README.md).
 
 ## Principles and what must never break
 
@@ -100,8 +106,10 @@ What they are not:
   adapter retires the live file instead, so every earlier version stays restorable.
 - **A retry that landed is not a conflict.** If a write already went through, a repeated request reports success.
 - **Background writes are allowed, and labelled.** Every version records who wrote it: chat, a background task, or a
-  voice tool. Origin labels, history and restore are the safety net, not write gates. Files in the inbox folder are
-  written from outside the bot, so reading them wraps the text as outside content.
+  voice tool. Origin labels, history and restore are the safety net, not write gates, with one exception: a project's
+  folder, which only that project's own work changes (item 7). Files in the inbox folder are written from outside the
+  bot, so reading them wraps the text as outside content.
+- **Which project a run belongs to is decided by code**, from where the run came from, never from what a model says.
 - **The workspace has no injection defence of its own.** The bot can schedule any instruction for itself, so the real
   defence is the system-turn fingerprint that marks who is speaking, not rules about folders. See
   [system voice](../system_voice/README.md) and [trust and untrusted content](../../08_concepts/trust_and_untrusted_content.md).
@@ -118,6 +126,8 @@ What they are not:
   contract, reminders, and the review criterion.
 - [Agent skills](../../04_solution_strategy/decisions/agent_skills.md) and
   [agent workspace storage](../../04_solution_strategy/decisions/agent_workspace_storage.md).
+- [Project workspace gate](../../04_solution_strategy/decisions/project_workspace_gate.md): who writes and who reads a
+  project's folder.
 - [System turn fingerprint RFC](../../10_rfcs/SYSTEM_TURN_FINGERPRINT_RFC.md): why the defence is who is speaking.
 
 ## Where to start reading
