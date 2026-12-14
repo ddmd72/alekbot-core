@@ -316,6 +316,45 @@ the most recently active session stays, and the caller's own session stays in it
 needed. Line 2 of a device in the Cabinet and in `$devices` is the last-active age only; the sign-in method is no longer
 shown. The new-sign-in notice, the step-up and the per-session facts-PIN unlock are unchanged.
 
+*Amended again 2026-12-14 (the device cookie, idle end, place, model hint, new-device notice):* the label rule above is
+replaced. One owner can have several devices of one model ("Mac — Chrome" on two Macs), and a label cannot tell them
+apart, so a sign-in on one ended the other. The rule is now:
+- **Device identity is a cookie.** Every web sign-in (Google callback, passkey verify) gives the browser a long-lived
+  device cookie, `__Host-device` (32 random bytes, `secrets.token_urlsafe`; httpOnly, Secure, SameSite=Lax, path `/`,
+  400 days, the session cookies' flags) and reuses the one the browser already has (`cabinet_auth.device_cookie_value`).
+  The session stores its digest as `device_key` (`device_key_of`: SHA-256 of a fixed prefix and the value, the pattern of
+  `refresh_secret_hash`; the value is 256 random bits, so no key is needed); the value itself is stored nowhere. An
+  app-key sign-in's `device_key` is the install (`app_device_key_of(install_id)`, another prefix, so it never equals a
+  cookie's). The native exchange carries no install identity and gets none.
+- **Supersede by `device_key` only.** `start` revokes as `superseded` every other live session of the user with the same
+  `device_key`; a session without one supersedes nothing and is never superseded. The label is display only.
+- **Idle end on the list.** A session unused for `IDLE_TTL` (14 days) was already dead to `refresh`; `list_for_user` now
+  also revokes it with reason `idle` and does not list it. This replaces the label-group cleanup and `keep_sid`: a
+  browser that lost its cookie leaves a session nobody uses again, and this is how it goes.
+- **Place.** `start` names the sign-in's city and country from the rightmost `X-Forwarded-For` entry
+  (`client_address`) through `GeoLocatorPort` (a local GeoLite2 City database,
+  [signin_location_geolite.md](../04_solution_strategy/decisions/signin_location_geolite.md)), in the user's UI language
+  (the user's, else the account's, else English), and stores `geo_city` / `geo_country`; the address is never stored or
+  logged. The lookup is bounded at 5 s and any failure leaves the place unknown; it never fails the sign-in.
+- **Model hint.** The Cabinet posts `screen.width`, `screen.height`, `devicePixelRatio` and `maxTouchPoints` once per tab
+  to `POST /api/user/devices/current/screen` (authenticated, JSON only, 1 KiB cap). The server maps the untrusted values
+  through one table of Apple default display points (`src/domain/screen_model.py`) to a label ("MacBook Pro 14″",
+  "iPhone 15 Pro"), or "Mac · W×H" for a Mac of no listed size, or nothing, and writes it on the caller's own live
+  session only, once (`set_model_hint`). Only the label is stored, and only a value the table could produce is shown.
+  It is display only, never identity.
+- **The lines.** Line 1 is `<model hint or device> · <app>`; line 2 is `<city>, <country> · signed in <day> · active
+  <age>`, each unknown part left out, in the Cabinet and in `$devices`. The GeoLite attribution sits under the Cabinet
+  list.
+- **The notice.** It is sent when the new session's `device_key` was never held by this user (no session, live or
+  revoked), whatever the sign-in kind: "New sign-in: {device}{place}, just now. Not you? `$devices off` signs out
+  everywhere." (four locales; `{device}` is line 1 in vocabulary words, `{place}` the stored city and country). A known
+  browser, the supersede and an app-key sign-in (its key was registered from a session of that install, already
+  announced) send none. A sign-in without a `device_key` (the native exchange) is announced when it is a Google one, as
+  before. Compared with the paragraph above: a Google sign-in in a known browser is no longer announced, a passkey
+  sign-in in a new browser now is (a synced passkey reaches new devices), and the notice no longer carries the platform
+  hint or the time. It stays a literal UI notice through `notify_ui_notice`, never a turn, so `wrap_system` does not
+  apply.
+
 ### 7.6 Kill switch: `$devices off` and recovery
 
 `revoke_all(user_id)` revokes, in one Firestore transaction, every session of the user, every passkey and any pending
