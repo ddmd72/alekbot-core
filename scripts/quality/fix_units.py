@@ -6,7 +6,8 @@ A fix unit is a first-parent unit (git_units.py) whose title starts with `fix` (
 whitespace, and that changes at least one src file. The window is half-open in UTC, [since 00:00, until 00:00);
 defaults: until = the last Monday on or before today, since = seven days before it (friction's week). `--limit N`
 keeps the N oldest.
-Per fix: what it touched (`layers`, `src_lines_changed`), whether it came with a test (`tests_added`,
+Per fix: what it touched (`layers`, `src_lines_changed`), where the defect lived (`defect_layer`: the layer holding
+most of the src lines the fix deleted or replaced; for an add-only fix, the layer with most src lines changed), whether it came with a test (`tests_added`,
 `existing_test_files_modified`, `has_regression_test`), and `fixed_lines_age_days`: the src lines the fix deleted or
 replaced, blamed on its first parent; `min_age_days` is the age at the fix's date of the most recent commit among
 them, `max_age_days` of the oldest. `min_age_on_main_days` / `max_age_on_main_days` count instead from the date of the
@@ -27,7 +28,7 @@ from datetime import date, datetime, time, timedelta, timezone
 from typing import Any, Callable, Sequence
 
 from scripts.quality.git_units import (
-    EXISTING_STATUSES, SRC, TEST, BlameLine, GitHistoryError, GitParseError, Unit, path_class, read_blame, read_commit,
+    EXISTING_STATUSES, SRC, TEST, BlameLine, FileChange, GitHistoryError, GitParseError, Unit, path_class, read_blame, read_commit,
     read_descendants, read_first_parent_chain, read_hunks, read_units,
 )
 
@@ -50,6 +51,18 @@ def layer_of(path: str) -> str:
     if parts[0] != "src":
         return "entry"
     return f"src/{parts[1]}" if len(parts) > 2 else "src"
+
+
+def defect_layer(src: Sequence[FileChange], blamed: Sequence[BlameLine]) -> str:
+    """The layer the wrong lines lived in: most blamed lines; an add-only fix falls back to most src lines changed.
+    Ties go to the name that sorts first, so the answer is stable."""
+    weights: Counter[str] = Counter()
+    if blamed:
+        weights.update(layer_of(ln.path) for ln in blamed)
+    else:
+        for f in src:
+            weights[layer_of(f.path)] += f.lines
+    return min(weights, key=lambda layer: (-weights[layer], layer)) if weights else ""
 
 
 def blame_ages(lines: Sequence[BlameLine], at: datetime) -> dict[str, Any]:
@@ -96,6 +109,7 @@ def fix_record(unit: Unit, blamed: Sequence[BlameLine], introducers: list[dict[s
         "pr": unit.pr,
         "title": unit.title,
         "layers": sorted({layer_of(f.path) for f in src}),
+        "defect_layer": defect_layer(src, blamed),
         "src_lines_changed": sum(f.lines for f in src),
         "tests_added": tests_added,
         "existing_test_files_modified": sum(1 for f in tests if f.status in EXISTING_STATUSES),
