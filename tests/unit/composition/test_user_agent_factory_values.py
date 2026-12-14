@@ -6,6 +6,7 @@ the process environment (the Twilio client reads its own when handed `None`), an
 and an explicit Smart thinking effort, so a value dropped on the way to an agent differs from the default the agent falls
 back to. Every check reads the attribute that holds the value in the object production uses.
 """
+from pathlib import Path
 from typing import AsyncIterator
 from zoneinfo import ZoneInfo
 
@@ -146,3 +147,40 @@ async def test_the_consolidation_agent_runs_the_pinned_claude_model(user_graph):
 
     assert cached["consolidation_agent"].model_name == CONSOLIDATION.claude_model
     assert cached["consolidation_agent"].execution_context.tier is PerformanceTier.PERFORMANCE
+
+
+async def _rebuild(user_graph, *, pilot=None, subject_confidence=None):
+    """Evict the user's agents and build them again, with the project pilot and the user's search depth given."""
+    app = user_graph.app
+    factory = app.agent_factory
+    factory.playbook_pilot = pilot
+    profile = await app.user_repo.get_user(USER_ID)
+    profile.config.memory_search_subject_confidence = subject_confidence
+    await app.user_repo.update_user_fields(profile, ["config"])
+    factory.invalidate_user_cache(USER_ID)
+    return await factory.ensure_agents_for_user(USER_ID)
+
+
+async def test_the_playbook_selector_is_bound_to_the_factorys_own_runtime_collaborators(user_graph):
+    """The selector inside Smart's pilot bills, captures prompt content and delegates through the factory's objects
+    (MUT-wire: coordinator, prompt_content_store, quota_service, project_spend of the `AgentRuntime` handed to it)."""
+    from src.adapters.filesystem_playbook_loader import load_playbook
+    from src.infrastructure.playbook_pilot import PlaybookPilot
+
+    stub = Path(__file__).resolve().parents[3] / "scripts" / "validation" / "playbook_pilot" / "stub_playbook"
+    factory = user_graph.app.agent_factory
+    cached = await _rebuild(user_graph, pilot=PlaybookPilot(load_playbook(stub)))
+
+    selector = cached["smart_agent"]._playbook_pilot._selector.__self__
+    for name in ("coordinator", "prompt_content_store", "quota_service", "project_spend"):
+        assert getattr(factory, name) is not None, name
+    assert selector.coordinator is factory.coordinator
+    assert selector._prompt_content_store is factory.prompt_content_store
+    assert selector._quota_service is factory.quota_service
+    assert selector._project_spend is factory.project_spend
+
+
+async def test_the_users_memory_search_depth_reaches_the_router(user_graph):
+    cached = await _rebuild(user_graph, subject_confidence=95)
+
+    assert cached["router_agent"].subject_confidence == 95
