@@ -2,7 +2,7 @@
 
 Saving rejects flagged text — a skill is followed verbatim. Custom skills are drafted
 by the model (`draft`) before the owner confirms them by code (`save_draft`), or saved
-directly by the owner (`save`). A custom skill can shadow a system skill of the same
+directly by the owner (`save`), or seeded once from a default copy when absent (`seed`). A custom skill can shadow a system skill of the same
 name, but a *new* custom skill cannot claim a system name (`SkillNameReserved`).
 """
 
@@ -28,6 +28,8 @@ from ..domain.skill import (
     DraftResult,
     Skill,
     SkillFileChange,
+    SkillSeedOutcome,
+    SkillSeedResult,
     change_summary,
     is_delivered_ref,
     merge_manifest,
@@ -120,6 +122,29 @@ class SkillService:
         version = await self._repo.save_version(user_id, account_id, skill, cap=MAX_CUSTOM_SKILLS_PER_USER)
         logger.info("💾 [Skills] Saved %s v%s for user %s", skill.name, version, user_id[:8])
         return version
+
+    async def seed(self, user_id: str, account_id: str, skill: Skill) -> SkillSeedResult:
+        """Give the user a default copy of `skill` only when the user has no skill of that name
+        (VOICE_NOTES_RFC §10.2 step 3). An existing skill of that name, the owner's edited version
+        included, is never touched: `save` would store a new version over it.
+
+        A refusal (the custom-skill cap, the security check, a reserved name) is logged as an ERROR
+        and returned, never raised: a default skill must not block the work that seeds it. Backend
+        errors propagate. Whether a user is seeded once and never again (a deleted skill is not
+        restored) is the caller's marker; this method only reads the skill's current state.
+        """
+        if await self._repo.get_current(user_id, skill.name) is not None:
+            logger.info("🌱 [Skills] Seed of %s skipped for user %s: a skill of that name exists",
+                        skill.name, user_id[:8])
+            return SkillSeedResult(SkillSeedOutcome.PRESENT)
+        try:
+            version = await self.save(user_id, account_id, skill)
+        except (SkillCapExceeded, SkillRejected, SkillNameReserved) as e:
+            logger.error("❌ [Skills] Seed of %s refused for user %s: %s: %s",
+                         skill.name, user_id[:8], type(e).__name__, e)
+            return SkillSeedResult(SkillSeedOutcome.REFUSED, reason=f"{type(e).__name__}: {e}")
+        logger.info("🌱 [Skills] Seeded %s v%s for user %s", skill.name, version, user_id[:8])
+        return SkillSeedResult(SkillSeedOutcome.CREATED, version=version)
 
     async def draft(
         self, user_id: str, skill: Skill, changes: Sequence[SkillFileChange] = (),
