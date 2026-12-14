@@ -1,11 +1,11 @@
 """The voice note type's contract with the phone and the inbox (docs/10_rfcs/VOICE_NOTES_RFC.md §8, §10)."""
 import hashlib
 import uuid
-from datetime import datetime
+from datetime import datetime, time
 
 import pytest
 
-from src.domain.owner_inbox_policy import InboxSchedule
+from src.domain.owner_inbox_policy import InboxSchedule, Provenance
 from src.domain.voice_note import MAX_UPLOAD_BYTES, VOICE_NOTE_POLICY, note_submit_message
 from src.domain.voice_note import voice_note_file_text, voice_note_path
 from src.domain.workspace import is_code_owned_path, parse_workspace_path
@@ -24,6 +24,12 @@ def test_the_signed_message_is_pinned_byte_for_byte():
 def test_a_body_digest_of_the_wrong_size_is_refused():
     with pytest.raises(ValueError):
         note_submit_message(NOTE_ID, b"short", 1)
+
+
+def test_the_policy_is_once_a_day_at_0830_and_the_notes_are_the_owners_own_words():
+    assert VOICE_NOTE_POLICY.settings.schedule is InboxSchedule.DAILY
+    assert VOICE_NOTE_POLICY.settings.run_times == (time(8, 30),) and VOICE_NOTE_POLICY.settings.expire_days == 90
+    assert VOICE_NOTE_POLICY.invariants.provenance is Provenance.OWNER_DEVICE
 
 
 def test_the_upload_cap_admits_a_five_minute_24_khz_note_with_the_largest_header():

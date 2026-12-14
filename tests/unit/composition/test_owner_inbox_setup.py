@@ -133,3 +133,18 @@ def test_every_registrations_type_id_is_its_built_instances_id(registration):
 
     assert built is None or built.type_id == registration.type_id
     assert built is None or built.policy == registration.policy
+
+
+@pytest.mark.parametrize("custom, system, present", [
+    (["voice-notes"], [], True),
+    (["shopping-list"], [], False),
+    ([], ["voice-notes"], False),            # only the owner's own skill is his protocol
+])
+async def test_the_wake_up_asks_whether_the_owner_has_his_own_voice_notes_skill(custom, system, present):
+    from src.composition.owner_inbox_types import voice_notes_skill_present
+
+    class Skills:
+        async def list_owned(self, user_id):
+            return ([SimpleNamespace(name=n) for n in custom], [SimpleNamespace(name=n) for n in system])
+
+    assert await voice_notes_skill_present(Skills())("usr-1") is present         # type: ignore[arg-type]

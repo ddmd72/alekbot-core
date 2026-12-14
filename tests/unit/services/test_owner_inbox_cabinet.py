@@ -79,3 +79,88 @@ async def test_a_run_that_cannot_be_queued_is_not_started(monkeypatch):
 
     assert await cabinet_of(world).process_now(OWNER, VOICE) is CabinetProcessResult.NOT_STARTED
     assert (await world.item("n1")).state is OwnerInboxState.PENDING
+
+
+# ------------------------------------------------------------------------------------------------ the notes list (phase 2)
+
+async def failed_note(world: ChatWorld, source: str, user: str = OWNER) -> str:
+    """A note whose prepare failed MAX_ATTEMPTS times (`failed` at `prepare`)."""
+    from src.domain.owner_inbox import MAX_ATTEMPTS, InboxStep, attempt_failed
+    await world.service.receive(VOICE, user, f"acc-{user[-1]}", source, {"text": "call dad"},
+                                world.now - timedelta(minutes=3), f"h-{source}")
+    for _ in range(MAX_ATTEMPTS):
+        item = await world.item(source, user=user)
+        assert await world.inbox.repo.apply(attempt_failed(item, InboxStep.PREPARE, "prepare: RuntimeError", world.now))
+    return item_id_for(user, VOICE, source)
+
+
+async def test_the_notes_list_has_each_status_newest_first_and_never_another_users_or_a_discarded_note():
+    world = ChatWorld()
+    await world.pending("call dad", "handed", occurred=world.now - timedelta(minutes=40))
+    await world.service.run(OWNER, [VOICE])
+    world.now += timedelta(minutes=1)
+    new = await world.pending("roofing felt (10 m²) priced and ordered", "new", occurred=world.now - timedelta(minutes=30))
+    being_prepared = await received(world, "processing")
+    failed = await failed_note(world, "failed")
+    await world.pending("call dad", "clara", user=OTHER, account="acc-2")
+    world.voice.prepare = _discarding                     # type: ignore[method-assign]
+    await received(world, "empty")
+    await world.service.prepare(item_id_for(OWNER, VOICE, "empty"))
+    await world.inbox.repo.set_due(OWNER, VOICE, world.now + timedelta(hours=20))
+
+    notes = await cabinet_of(world).notes(OWNER)
+
+    by_source = {n.item_id: n for n in notes}
+    assert [n.status.value for n in notes] == ["processing", "failed", "new", "handed"]       # newest occurred first
+    assert item_id_for(OWNER, VOICE, "empty") not in by_source
+    assert (await world.item("empty")).state is OwnerInboxState.DISCARDED
+    entry = by_source[new.item_id]
+    assert entry.lines == ("roofing felt (10 m²) priced and ordered",)
+    assert (entry.schedule, entry.next_run_at) == ("daily", world.now + timedelta(hours=20))
+    handed = next(n for n in notes if n.status.value == "handed")
+    assert (handed.schedule, handed.next_run_at, handed.status_at) == (None, None, world.now - timedelta(minutes=1))
+    assert by_source[failed].failed_step == "prepare" and by_source[being_prepared].failed_step is None
+
+
+async def _discarding(item):
+    from src.domain.owner_inbox import PrepareDiscard
+    return PrepareDiscard(reason="empty_transcript")
+
+
+async def test_a_render_that_raises_leaves_the_note_listed_with_no_lines_and_an_unregistered_type_is_skipped():
+    world = ChatWorld()
+    await world.pending("call dad", "n1")
+    world.voice.render_fails = True
+
+    [entry] = await cabinet_of(world).notes(OWNER)
+    without_voice = OwnerInboxCabinet(world.inbox.repo, {MEMORY: world.types[MEMORY]}, world.service, world.settings)
+
+    assert entry.lines == () and entry.status.value == "new"
+    assert await without_voice.notes(OWNER) == []
+
+
+async def test_retry_from_the_cabinet_puts_a_failed_note_back_and_refuses_the_rest():
+    from src.domain.owner_inbox import RetryOutcome
+    world = ChatWorld()
+    failed = await failed_note(world, "n1")
+    pending = await world.pending("call dad", "n2")
+    cabinet = cabinet_of(world)
+
+    answers = [await cabinet.retry(OTHER, failed), await cabinet.retry(OWNER, failed),
+               await cabinet.retry(OWNER, pending.item_id), await cabinet.retry(OWNER, "i-unknown")]
+
+    assert answers == [RetryOutcome.OTHER_USER, RetryOutcome.RETRIED, RetryOutcome.STALE, RetryOutcome.NOT_FOUND]
+    assert (await world.item("n1")).state is OwnerInboxState.RECEIVED
+
+
+async def test_process_now_queues_one_run_and_hands_nothing_in_the_request():
+    world = ChatWorld()
+    await world.pending("call dad", "n1")
+
+    assert await cabinet_of(world).process_now(OWNER, VOICE) is CabinetProcessResult.STARTED
+
+    assert process_tasks(world) == [{"task_type": "owner_inbox_process", "user_id": OWNER, "type_id": VOICE}]
+    assert world.voice.executed == [] and (await world.item("n1")).state is OwnerInboxState.PENDING
+    answer, status = await OwnerInboxProcessTask(service=world.service)(
+        {"user_id": OWNER, "type_id": VOICE}, {})
+    assert (status, answer["handed"]) == (200, 1) and (await world.item("n1")).state is OwnerInboxState.DONE

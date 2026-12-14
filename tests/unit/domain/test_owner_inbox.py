@@ -11,8 +11,12 @@ from src.domain.owner_inbox import (
     InboxStep,
     OwnerInboxItem,
     OwnerInboxState,
+    HandOutcome,
     attempt_failed,
+    expired,
+    handed,
     item_id_for,
+    prepare_discarded,
     prepared,
     received_item,
     retried,
@@ -82,3 +86,47 @@ def test_a_transition_its_state_does_not_take_is_refused(name, attempt):
 def test_an_inconsistent_item_does_not_build(changes):
     with pytest.raises(ValidationError):
         OwnerInboxItem.model_validate({**received().model_dump(), **changes})
+
+
+# ------------------------------------------------------------------------------------------------ phase 2: hand-over
+
+def test_the_happy_path_is_received_pending_then_done_by_the_hand_over_with_purge_after():
+    step = handed(pending(), "wake:voice_notes_wake:k1", LATER, RETAIN)
+
+    assert (step.expect_state, step.expect_state_at) == (S.PENDING, AT)
+    done = step.item
+    assert done.state is S.DONE and done.state_at == LATER and done.effect_ref == "wake:voice_notes_wake:k1"
+    assert done.purge_after == LATER + RETAIN and done.is_final
+
+
+def test_a_discard_at_prepare_ends_a_received_item_discarded_and_final():
+    step = prepare_discarded(received(), LATER, RETAIN)
+
+    assert (step.expect_state, step.expect_state_at) == (S.RECEIVED, AT)
+    assert step.item.state is S.DISCARDED and step.item.purge_after == LATER + RETAIN
+
+
+def test_only_a_failed_item_expires_and_it_loses_its_failed_step():
+    gone = expired(failed_at(InboxStep.PREPARE, received()), LATER + timedelta(days=90), RETAIN).item
+
+    assert gone.state is S.EXPIRED and gone.failed_step is None
+    assert gone.purge_after == LATER + timedelta(days=90) + RETAIN
+
+
+@pytest.mark.parametrize("name, attempt", [
+    ("hand over a received item", lambda: handed(received(), None, LATER, RETAIN)),
+    ("hand over a done item", lambda: handed(handed(pending(), None, AT, RETAIN).item, None, LATER, RETAIN)),
+    ("discard a pending item at prepare", lambda: prepare_discarded(pending(), LATER, RETAIN)),
+    ("expire a pending item", lambda: expired(pending(), LATER, RETAIN)),
+    ("expire a received item", lambda: expired(received(), LATER, RETAIN)),
+])
+def test_a_hand_over_discard_or_expiry_its_state_does_not_take_is_refused(name, attempt):
+    with pytest.raises(IllegalTransition):
+        attempt()
+
+
+def test_a_hand_over_that_did_not_start_hands_no_item():
+    assert HandOutcome.not_started() == HandOutcome(False, {})
+    assert HandOutcome.handed({"i1": "ref"}).refs == {"i1": "ref"}
+    with pytest.raises(ValueError):
+        HandOutcome(False, {"i1": "ref"})

@@ -233,3 +233,96 @@ async def test_process_now_without_the_service_is_501_and_a_failing_one_a_fixed_
 
     assert (missing.status_code, await missing.get_json()) == (501, {"error": "Inbox not configured"})
     assert (failing.status_code, await failing.get_json()) == (500, {"error": "Internal server error"})
+
+
+
+# ------------------------------------------------------------------------------------------------ the notes list and Retry
+
+async def _failed(page: Page, source: str = "n1", user: str = OWNER) -> str:
+    from src.domain.owner_inbox import MAX_ATTEMPTS, InboxStep, attempt_failed, item_id_for
+    world = page.world
+    await world.service.receive(VOICE, user, f"acc-{user[-1]}", source, {"text": "call dad"},
+                                world.now - timedelta(minutes=3), f"h-{source}")
+    for _ in range(MAX_ATTEMPTS):
+        item = await world.item(source, user=user)
+        assert await world.inbox.repo.apply(attempt_failed(item, InboxStep.PREPARE, "prepare: RuntimeError", world.now))
+    return item_id_for(user, VOICE, source)
+
+
+async def retry(page: Page, item_id: str):
+    return await page.client.post(f"{LIST}/{item_id}/retry", headers=page.headers)
+
+
+async def test_the_list_is_the_session_users_notes_with_their_status_as_json():
+    page = Page()
+    new = await page.world.pending("call dad", "n1")
+    due = page.world.now + timedelta(hours=20)
+    await page.world.inbox.repo.set_due(OWNER, VOICE, due)
+    await page.world.pending("call dad", "c1", user=OTHER, account="acc-2")
+
+    resp = await page.get()
+
+    assert resp.status_code == 200
+    assert await resp.get_json() == {"notes": [{
+        "item_id": new.item_id, "type_id": "voice_note", "status": "new",
+        "occurred_at": new.occurred_at.isoformat(), "received_at": new.received_at.isoformat(),
+        "status_at": new.state_at.isoformat(), "lines": ["call dad"], "schedule": "daily",
+        "next_run_at": due.isoformat(), "failed_step": None}]}
+
+
+async def test_a_failed_note_is_listed_with_its_step_and_retry_puts_it_back():
+    page = Page()
+    item_id = await _failed(page)
+
+    [entry] = (await (await page.get()).get_json())["notes"]
+    resp = await retry(page, item_id)
+
+    assert (entry["status"], entry["failed_step"], entry["schedule"]) == ("failed", "prepare", None)
+    assert resp.status_code == 200 and await resp.get_json() == {"status": "retried"}
+    assert (await page.world.item("n1")).state is OwnerInboxState.RECEIVED
+
+
+async def test_retry_answers_409_for_a_note_that_did_not_fail_403_for_another_users_and_404_for_an_unknown_one():
+    page = Page()
+    pending = await page.world.pending("call dad", "n1")
+    claras = await _failed(page, "c1", user=OTHER)
+
+    answers = [await retry(page, pending.item_id), await retry(page, claras), await retry(page, "i-unknown")]
+
+    assert [(r.status_code, await r.get_json()) for r in answers] == [
+        (409, {"error": "stale"}), (403, {"error": "other_user"}), (404, {"error": "not_found"})]
+    assert (await page.world.item("c1", user=OTHER)).state is OwnerInboxState.FAILED
+
+
+async def test_retry_is_refused_without_a_session_behind_a_locked_pin_and_answers_501_and_500():
+    page = Page()
+    item_id = await _failed(page)
+    locked = Page(facts_pin=LockedPin())
+
+    class Raising:
+        async def retry(self, user_id, item_id):
+            raise RuntimeError("store down with a secret detail")
+
+    anonymous = await page.client.post(f"{LIST}/{item_id}/retry", headers={})
+    behind_pin = await retry(locked, item_id)
+    missing = await retry(Page(configured=False), item_id)
+    failing = await retry(Page(cabinet=Raising()), item_id)
+
+    assert anonymous.status_code == 401
+    assert (behind_pin.status_code, (await behind_pin.get_json())["error"]) == (403, "facts_locked")
+    assert (missing.status_code, await missing.get_json()) == (501, {"error": "Inbox not configured"})
+    assert (failing.status_code, await failing.get_json()) == (500, {"error": "Internal server error"})
+    assert (await page.world.item("n1")).state is OwnerInboxState.FAILED
+
+
+async def test_the_list_is_refused_behind_a_locked_pin_and_answers_501_and_a_fixed_500():
+    class Raising:
+        async def notes(self, user_id):
+            raise RuntimeError("store down with a secret detail")
+
+    answers = [await Page(facts_pin=LockedPin()).get(), await Page(configured=False).get(),
+               await Page(cabinet=Raising()).get()]
+
+    assert [(r.status_code, await r.get_json()) for r in answers][1:] == [
+        (501, {"error": "Inbox not configured"}), (500, {"error": "Internal server error"})]
+    assert (answers[0].status_code, (await answers[0].get_json())["error"]) == (403, "facts_locked")

@@ -52,3 +52,15 @@ async def test_a_picker_of_another_user_or_an_unknown_one_is_ignored():
                                    OWNER, OWNER_ACCOUNT)
     assert world.poster.shown == [] and world.notifier.posted == []
     assert (await world.item("n1")).state is OwnerInboxState.PENDING
+
+
+async def test_picker_ok_queues_only_the_ticked_kinds_runs_and_hands_nothing_in_the_press():
+    world = ChatWorld()
+    ref, selection = await _picker(world)
+
+    assert await world.pick_choice.handle(press(selection.binding, "ok", ref, [MEMORY]), OWNER, OWNER_ACCOUNT) is None
+
+    assert [b for kind, b in world.tasks.worker_tasks() if kind == "owner_inbox_process"] == [
+        {"task_type": "owner_inbox_process", "user_id": OWNER, "type_id": MEMORY}]
+    assert (await world.item("m1", MEMORY)).state is OwnerInboxState.PENDING
+    assert world.memory.executed == [] and [keep for _, _, keep in world.poster.shown] == [False]

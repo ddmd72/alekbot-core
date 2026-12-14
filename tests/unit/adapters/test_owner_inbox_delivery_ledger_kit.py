@@ -67,3 +67,18 @@ async def test_the_raw_document_carries_the_lookup_fields(store):
     assert raw["item_ids"] == ["i1", "i2"]
     assert raw["purge_after"] == AT + timedelta(days=30)
     assert raw["kind"] == "digest"
+
+
+async def test_a_picker_is_stored_as_a_picker_with_its_message_key_and_purge_after(store):
+    await store.ledger.record(digest())
+    raw = store.docs["s1"]
+    assert (raw["kind"], raw["message_key"], raw["purge_after"]) == (
+        "picker", "slack:D001:1700000000.000100", AT + timedelta(days=30))
+
+
+async def test_a_phase_one_digest_record_is_no_picker_for_get_or_a_reply(store):
+    await store.ledger.record(digest())
+    store.docs["s1"] = {**store.docs["s1"], "kind": "digest"}
+
+    assert await store.ledger.get("s1") is None
+    assert await store.ledger.by_message("usr-1", REF) is None

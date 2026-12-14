@@ -244,3 +244,48 @@ async def test_finish_run_releases_only_its_own_lock_and_marks_a_good_run(store)
     assert held.run_id == "r1" and held.last_run_at is None
     assert failed.run_id is None and failed.lock_until is None and failed.last_run_at is None
     assert good.run_id is None and good.last_run_at == AT + timedelta(minutes=5)
+
+
+# ------------------------------------------------------------------------------------------------ phase 2
+
+async def test_apply_refuses_a_transition_computed_from_an_older_entry_into_the_same_state(store):
+    one = item()
+    await stored(store, one)
+    pending = await moved(store, prepared(one, NOTE, AT))
+    stale = handed(pending, "ref-1", AT + timedelta(minutes=2), RETAIN)
+    back = pending.model_copy(update={"state_at": AT + timedelta(minutes=1)})     # left pending and came back
+    store.items[one.item_id] = {**store.items[one.item_id], "state_at": back.state_at}
+
+    assert await store.repo.apply(stale) is False
+    assert store.items[one.item_id]["state"] == "pending"
+
+
+async def test_finish_run_counts_the_runs_that_did_not_start_and_a_good_run_clears_the_count(store):
+    await store.repo.ensure_schedule("u1", "a1", VOICE, AT)
+    assert store.schedules[f"u1:{VOICE}"]["failed_runs"] == 0
+    for n, ok in enumerate((False, False, True)):
+        at = AT + timedelta(minutes=n)
+        assert await store.repo.take_run_lock("u1", VOICE, f"r{n}", at, at + timedelta(minutes=30))
+        await store.repo.finish_run("u1", VOICE, f"r{n}", at, ok=ok)
+        if n == 1:
+            assert (await store.repo.schedule("u1", VOICE)).failed_runs == 2
+    state = await store.repo.schedule("u1", VOICE)
+    assert (state.failed_runs, state.last_run_at) == (0, AT + timedelta(minutes=2))
+
+
+async def test_a_phase_one_item_reads_without_its_proposal_and_decision_fields(store):
+    done = await a_done(store)
+    store.items[done.item_id] = {**store.items[done.item_id], "revision": 1, "proposed_at": AT, "corrections": [],
+                                 "proposal": {"revision": 1, "action": "keep"},
+                                 "decision": {"option": "accept", "surface": "chat", "at": AT}}
+
+    assert await store.repo.get(done.item_id) == done
+    assert [i.item_id for i in await store.repo.list_items("u1", {OwnerInboxState.DONE})] == [done.item_id]
+
+
+async def test_a_phase_one_schedule_without_a_failed_count_reads_as_zero(store):
+    await store.repo.ensure_schedule("u1", "a1", VOICE, AT)
+    raw = {k: v for k, v in store.schedules[f"u1:{VOICE}"].items() if k != "failed_runs"}
+    store.schedules[f"u1:{VOICE}"] = raw
+
+    assert (await store.repo.schedule("u1", VOICE)).failed_runs == 0

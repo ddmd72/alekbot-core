@@ -8,7 +8,7 @@ from typing import List, Optional, Sequence
 
 import pytest
 
-from src.domain.owner_inbox import OwnerInboxItem, received_item
+from src.domain.owner_inbox import InboxRunContext, OwnerInboxItem, PrepareDiscard, received_item
 from src.domain.voice_note import VOICE_NOTE_POLICY
 from src.ports.audio_transcription_port import AudioTranscriptionPort
 from src.ports.sealed_note_opener_port import NoteOpenError
@@ -232,3 +232,57 @@ async def test_on_final_deletes_the_sealed_blob_and_an_absent_blob_is_fine(rig):
     await rig.type.on_final(rig.item())
     assert rig.media.objects == {}
     await rig.type.on_final(rig.item())
+
+
+# ---------------------------------------------------------------------------------------------- hand (§10.4)
+
+def _with_file(rig: Rig, source: str, recorded: str) -> OwnerInboxItem:
+    item = rig.item(source, transcript=CALL_DAD, recorded=recorded)
+    return item.model_copy(update={"payload": {**item.payload, "file_path": f"references/voice-notes/{source}.md"}})
+
+
+async def test_hand_wakes_the_bot_once_with_the_paths_oldest_first_and_hands_every_note(rig):
+    later = _with_file(rig, "n2", "2026-12-14T18:00:00+00:00")
+    earlier = _with_file(rig, "n1", "2026-12-14T09:00:00+00:00")
+    earlier = earlier.model_copy(update={"occurred_at": NOW.replace(hour=9)})
+    later = later.model_copy(update={"occurred_at": NOW.replace(hour=18)})
+
+    outcome = await rig.type.hand([later, earlier], InboxRunContext("u1", "a1", "Europe/Lisbon", NOW))
+
+    assert rig.wake.calls == [("u1", ["references/voice-notes/n1.md", "references/voice-notes/n2.md"])]
+    assert outcome.started and outcome.refs == {earlier.item_id: "wake:voice_notes_wake:k1",
+                                                later.item_id: "wake:voice_notes_wake:k1"}
+
+
+async def test_a_wake_up_that_never_started_hands_nothing(rig):
+    rig.wake.fire_key = None
+
+    outcome = await rig.type.hand([_with_file(rig, "n1", "2026-12-14T09:00:00+00:00")],
+                                  InboxRunContext("u1", "a1", "Europe/Lisbon", NOW))
+
+    assert not outcome.started and outcome.refs == {}
+
+
+async def test_a_note_without_its_file_gets_it_before_the_wake_up(rig):
+    item = rig.item(transcript=CALL_DAD)                    # prepared in phase 1: no file_path
+
+    await rig.type.hand([item], InboxRunContext("u1", "a1", "Europe/Lisbon", NOW))
+
+    assert rig.wake.calls == [("u1", [NOTE_PATH])]
+    assert rig.workspace.live_text("u1", NOTE_PATH).endswith(CALL_DAD) and rig.asked == ["u1"]
+
+
+async def test_render_names_the_notes_file(rig):
+    item = rig.item(transcript=CALL_DAD, file_path=NOTE_PATH)
+    assert (await rig.type.render(item))[-1] == f"workspace:{NOTE_PATH}"
+
+
+@pytest.mark.parametrize("pcm, text", [(PCM, "  \n"), (b"", CALL_DAD)])
+async def test_a_blank_transcript_or_an_empty_recording_is_the_types_own_discard(pcm, text):
+    rig = Rig(text)
+    await rig.store_note(pcm)
+
+    answer = await rig.type.prepare(rig.item())
+
+    assert answer == PrepareDiscard(reason="empty_transcript")
+    assert [p for (_, p) in rig.workspace.objects] == []
