@@ -25,6 +25,9 @@ about:
   src/ports/user_repository.py
   src/ports/whitelist_repository.py
   src/config/auth.py
+  src/web/public_rate_limit.py
+  src/domain/public_route_limits.py
+  src/domain/token_bucket.py
 -->
 # Identity and access
 
@@ -87,7 +90,12 @@ sessions are described in [account security](../account_security/README.md).
    drops the record shortly after that.
 7. **Roles.** An account member is an owner, a member or a viewer. The owner may invite. Role and tier shown in a session
    come from the stored account at each sign-in and renewal, never from an older token.
-8. **The system owner is a different thing.** The one identity that may open the owner-only administration area is not an
+8. **Strangers are slowed at the open doors.** The doors anyone can knock on before proving who they are (the sign-in
+   steps, registering an outside assistant, its token exchange, the one-time and file links, the invitation and consent
+   pages) each allow a client address a short burst and then a few calls a minute; past that the answer is "too many
+   requests, try again in a moment". Provider callbacks, signed-in calls and plain pages are never slowed. The count is
+   kept in each running copy of the service, not shared between copies.
+9. **The system owner is a different thing.** The one identity that may open the owner-only administration area is not an
    account role. Being the owner of an account grants nothing there.
 
 ## Principles and what must never break
@@ -118,6 +126,8 @@ sessions are described in [account security](../account_security/README.md).
   address off the access list is refused rather than added, and how long finished invitations are kept.
 - [Link platform identity under a transaction](../../04_solution_strategy/decisions/link_platform_identity_transaction_toctou.md):
   what binding a platform identity protects against, and what it still does not.
+- [Per-client limit on public routes](../../04_solution_strategy/decisions/public_route_rate_limit.md): why the open
+  doors are limited in memory per client address, and why not at a load balancer or in a shared counter.
 - [Configuration override hierarchy](../../10_rfcs/CONFIG_OVERRIDE_HIERARCHY_RFC.md): where account-level settings
   live.
 
