@@ -44,7 +44,7 @@ route limits concurrent scrypt runs.
 A data export holds the most private text the system stores; an archive in plain form is a liability once it leaves
 the page. A restore into a new or emptied installation is the use that makes the
 backup worth having. Facts are the one write path where the text is the owner's own, already confirmed once, and chosen
-again explicitly at restore time.
+again explicitly at restore time. The memory parts are restored by the account owner only (a member's batch is 403 `owner_only`).
 
 ## Rejected
 

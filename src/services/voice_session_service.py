@@ -221,6 +221,9 @@ class _CallState:
     # automatic fix of the call was taken (a reconnect's second one is refused).
     session_open: asyncio.Event = field(default_factory=asyncio.Event)
     geo_start_done: bool = False
+    # The relay offered `geo_start` to the page (the ticket carried the Cabinet switch): an automatic fix of a call that
+    # did not offer it is refused as a second one.
+    geo_start_offered: bool = False
     # Where the call was made from, in words (never coordinates), reported with the transcript; it goes with a kept
     # call note to the owner's memory inbox (decisions/lelik_call_summary_keep.md): the automatic call-start position wins, else the
     # last position the caller shared. Never logged.
@@ -489,7 +492,8 @@ class VoiceSessionService:
             if self._control_hub is not None and config.get("control_token_sha256"):
                 features = {FEATURE_ASK, FEATURE_GEO} if interpreter else {FEATURE_GEO}
                 if config.get(LOCATION_AT_START_FIELD) is True:
-                    features.add(FEATURE_GEO_START)   # only a Lelik or interpreter call's ticket carries it (NATIVE_CALL_APP_RFC §5.6)
+                    features.add(FEATURE_GEO_START)
+                    state.geo_start_offered = True   # only a Lelik or interpreter call's ticket carries it (NATIVE_CALL_APP_RFC §5.6)
                 live_text = config.get("mode") in {mode.value for mode in VOICE_MODES_WITH_LIVE_TEXT}
                 if live_text:
                     features.add(FEATURE_TEXT)
@@ -759,7 +763,7 @@ class VoiceSessionService:
             await link.send(geo_state_frame(False, seq, reason=GEO_REASON_BAD))
             return
         automatic = fix.source is GeoSource.CALL_START
-        if automatic and state.geo_start_done:
+        if automatic and (state.geo_start_done or not state.geo_start_offered):
             await link.send(geo_state_frame(False, seq, reason=GEO_REASON_RATE))
             return
         if automatic and state.session is None:

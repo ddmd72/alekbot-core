@@ -181,7 +181,7 @@ as a dict); response metadata `tool_activity`, the last call's prompt size, `req
 1. `ConversationHandler._binding_for_turn` reads the binding fresh (never the five-minute cache);
    `ConversationHandler._resolve_session_mode` checks a project binding before any other binding kind.
 2. A sender other than the binding's creator: `ConversationHandler._store_member_turn` stores a member turn on the
-   owner's project session (labelled with the display name; no Router, no Smart) when `ProjectOwnerAccess.allowed`
+   owner's project session (the display name as the label outside, the text inside the untrusted wrapper (`domain/project_member_turn.py`) and cut to `MEMBER_TEXT_MAX_CHARS` at store time; no Router, no Smart) when `ProjectOwnerAccess.allowed`
    finds the stored owner active and whitelisted; otherwise it is dropped. An `app_mention` in a project channel is
    dropped: the same text arrives as a plain message event.
 3. The owner's turn: the handler puts the history keys and the setting on the context, marks the owner turn's start
@@ -650,7 +650,7 @@ plan-level items; a connected board is read at reviews and never copied. What co
 7-day `expires_at`, TTL registry; a draft is a `ProjectDraft` with a `kind` and the kind's `payload`; codes are drawn by
 the port's `store_draft`), one delivery (`PROJECT_DRAFT_DELIVERY`, `post_project_draft_to`: the kind's literal notice,
 then the command, with the Save button on Slack; shared by the chat turn's `DeliveryItem` and the fold's post; the notice's file upload is retried twice on a transient failure — `ChannelFileUploadTransient`, which the Slack adapter raises for a 5xx, timeout or lost connection — after 1 s and 3 s, and when it still fails the same text goes inline, literally, split in order by the channel, one WARNING logged, then the command as usual), one
-command (`$project save CODE`) and one button binding (`project_draft_save`, `ProjectDraftSaveChoice`), both ending in
+command (`$project save CODE`) and one button binding (`project_draft_save`, `ProjectDraftSaveChoice`; its id carries the asking owner's platform id, `<owner>:<slug>`, and another clicker is ignored silently, a bare-slug binding posted earlier falling back to the project check), both ending in
 `ProjectDraftService.save`, which reads the draft under the owner's id and dispatches it to the applier of its kind
 (`build_project_drafts` wires the map; a kind with no applier is refused as unavailable). Kinds built: `brief` and
 `rules`, both drafted and applied by `ProjectTextService`; `create`, `bind`, `attach`, `detach`, `model`, `unbind` and
@@ -1008,7 +1008,7 @@ the store, the delivery, the sending (item 7) and the board in the main chat (it
    The provenance is `domain/project_inbox_sending.py`, from the run's context alone (the tools have no source or
    whose field): the source is `main_chat`, `project` (the sending project's slug: another project's channel, a
    background run in a workroom, or a project's own reminder), `voice` or `background` (its `run_origin`); `owner_words`
-   only when the quote, normalised as a decision quote, is found in `OWNER_TEXT_KEY` (`MessageContext.text`, set by the
+   only when the quote, normalised as a decision quote, has at least `QUOTE_MIN_WORDS` (3) words and is found, on word boundaries, in `OWNER_TEXT_KEY` (`MessageContext.text`, set by the
    chat handler; never `current_message_parts`, whose labels would pass), on a call always, with only his own lines as
    the quote (`CALL_OWNER_WORDS_KEY`: the Alek gateway joins his last two runs of `user`-role exchanges of the
    structured call context, so a request followed by Lelik's offer and his "yes" keeps the request, or the one run when
