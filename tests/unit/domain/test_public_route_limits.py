@@ -1,7 +1,7 @@
 """The client key of the public-route limit, and which route classes are limited."""
 import pytest
 
-from src.domain.external_task_http import UNKNOWN_ADDRESS
+from src.domain.client_address import UNKNOWN_ADDRESS
 from src.domain.public_route_limits import PUBLIC_LIMITS, RouteClass, client_key
 
 
