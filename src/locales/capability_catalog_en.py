@@ -371,15 +371,20 @@ _VOICE_NOTES = Feature(
     id="voice-notes",
     title="Voice notes and the inbox",
     what=(
-        "In the iPhone app you can record a voice note for me even on a locked phone, by asking Siri (\"Ask Alek to "
-        "write this down\") or from the app's control; it is encrypted on the phone and sent when there is a network, "
-        "so a note recorded offline waits in the app and goes out later.",
-        "I transcribe each note and put it in your inbox: the place where what arrived outside our chat waits for "
-        "your decision. A voice message you send me in chat is not a voice note and does not go there.",
-        "The inbox posts one digest in chat at its scheduled times, where you decide each item; `$inbox` brings it "
-        "now and `$inbox status` says what waits and when it next runs.",
-        "The Cabinet's Inbox tab lists the same items with the same decisions and what was decided in the last 30 "
-        "days; it is closed by the same PIN as Memory.",
+        "In the iPhone app you can record a voice note for me even on a locked phone (once it has been unlocked since "
+        "it was switched on), by asking Siri (\"Ask Alek to write this down\") or from the app's control; it is "
+        "encrypted on the phone and sent when there is a network, so a note recorded offline waits in the app and "
+        "goes out later.",
+        "I transcribe each note and put it in your inbox, where it waits for your decision; today the inbox holds "
+        "only voice notes from the iPhone app. It is not my memory inbox, whose items from other assistants you "
+        "confirm in the Cabinet's Memory tab, and not the drive's Inbox folder. A voice message you send me in chat "
+        "is not a voice note and does not go there.",
+        "The inbox posts one digest in chat at its scheduled times; `$inbox` brings it now and `$inbox status` says "
+        "what waits and when it next runs.",
+        "In the digest you keep a note or send it to the Cabinet's Inbox tab; a note you leave undecided moves there "
+        "by itself after a week. The tab lists everything still waiting, where a note can also be discarded (only "
+        "there), and what was decided in the last 30 days; when Memory is closed behind its PIN, the same PIN closes "
+        "this tab.",
         "A kept voice note is saved as text in your workspace, one file per month, and does not become memory "
         "facts by itself.",
     ),
