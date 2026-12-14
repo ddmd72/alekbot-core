@@ -271,6 +271,10 @@ class ConfigAdminService:
             self._evict([user_id])
             await self._account_lock.lock(user_id, InactiveReason.OPERATOR)
         elif action is AdminAction.UNLOCK:
+            # An unlock readmits a locked user (and clears their facts PIN): as a settings change that widens access, it
+            # needs the owner's fresh proof.
+            if not await self._proof_fresh(actor):
+                return self._refused(actor, target, AdminRefusal.PROOF_REQUIRED, preview)
             if not await self._facts_pins.operator_unlock(user_id, self._clock()):
                 return self._refused(actor, target, AdminRefusal.STALE, preview)
         elif action is AdminAction.RESET_USER_CACHE:

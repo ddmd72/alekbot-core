@@ -380,6 +380,13 @@ class TestActions:
         assert result.applied and world.user_doc(CLARA)["is_active"] is True
         assert CLARA not in world.db.collection(PINS).docs
 
+    async def test_an_unlock_without_a_fresh_proof_is_refused_and_writes_nothing(self, world):
+        await world.users.compare_and_set_fields(CLARA, {"is_active": (True, False),
+                                                         "inactive_reason": (None, "operator")})
+        world.stale_proof()
+        result = await self.apply(world, AdminTarget.user(CLARA), AdminAction.UNLOCK)
+        assert result.refusal is AdminRefusal.PROOF_REQUIRED and world.user_doc(CLARA)["is_active"] is False
+
     async def test_unlocking_an_active_user_is_refused(self, world):
         result = await self.apply(world, AdminTarget.user(ALEX), AdminAction.UNLOCK)
         assert result.refusal is AdminRefusal.NOT_LOCKED
