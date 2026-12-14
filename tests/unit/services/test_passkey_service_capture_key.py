@@ -22,7 +22,9 @@ BODY = hashlib.sha256(b"a sealed note").digest()
 MESSAGE = note_submit_message(NOTE_ID, BODY, 1797240600)
 
 
-async def register_capture(w, device, session=APP, install_id=INSTALL_A):
+async def register_capture(w, device, session=APP, install_id=INSTALL_A, *, stepped_up=True):
+    if stepped_up:      # a capture key needs a fresh app-key step-up on the session (round-3 audit F5)
+        assert await w.repo.record_passkey_assertion(session.sid, session.user_id, w.clock.now)
     start = await w.service.begin_registration(ALEX, session, kind=PasskeyKind.CAPTURE_KEY)
     message = app_key_message(AppKeyPurpose.REGISTER, raw(start), None)
     return await w.service.finish_registration(

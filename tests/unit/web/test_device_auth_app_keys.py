@@ -414,7 +414,10 @@ async def test_every_app_key_route_needs_both_signatures_of_the_hybrid_key(w, dr
 # ---------------------------------------------------------------------------------------------- the capture key
 # (VOICE_NOTES_RFC §6.2): the same ceremony on its own routes and cookie, kept apart from the app key.
 
-async def _register_capture(w, device, headers, install_id=INSTALL):
+async def _register_capture(w, device, headers, install_id=INSTALL, *, stepped_up=True):
+    if stepped_up:      # a capture key needs a fresh app-key step-up on the session (round-3 audit F5)
+        sid = next(s.sid for s in w.kit.repo.sessions.values() if s.client is SessionClient.APP)
+        assert await w.kit.repo.record_passkey_assertion(sid, w.user_id(), w.kit.clock())
     options = await w.post("/api/user/capture-key/register/options", headers=headers)
     assert options.status_code == 200
     message = app_key_message(AppKeyPurpose.REGISTER, _raw((await options.get_json())["options"]), None)

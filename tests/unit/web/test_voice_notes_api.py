@@ -23,7 +23,13 @@ UPLOAD = "/voice-notes/v1/notes"
 class RecordingIntake:
     def __init__(self) -> None:
         self.calls = []
+        self.key_checks = []
+        self.key_refusal = None
         self.answer = NoteSubmitOutcome(200, {"status": "accepted", "note_id": NOTE_ID, "key_version": "1"})
+
+    async def check_key(self, key_id):
+        self.key_checks.append(key_id)
+        return self.key_refusal
 
     async def submit(self, headers, body):
         self.calls.append((headers, body))
@@ -207,3 +213,39 @@ async def test_a_report_needs_an_app_session(rig):
     assert (await rig.client.post("/api/voice-notes/report", json=body)).status_code == 401
     resp = await rig.client.post("/api/voice-notes/report", json=body, headers=(await rig.kit.sign_in()).bearer)
     assert resp.status_code == 400
+
+
+# ---------------------------------------------------------------------------------------------- the key before the body
+# (round-3 audit F3) and a retired key version (F4)
+
+async def test_a_body_is_never_read_for_an_unknown_key(rig, monkeypatch):
+    from quart.wrappers.request import Request
+
+    async def read(self, *args, **kwargs):
+        raise AssertionError("the body was read for a key the server does not know")
+
+    monkeypatch.setattr(Request, "get_data", read)
+    rig.intake.key_refusal = NoteSubmitOutcome(401, {"error": "unknown_key"})
+
+    resp = await rig.client.post(UPLOAD, data=b"x" * 5000, headers=good_headers(**{"Content-Length": "5000"}))
+
+    assert resp.status_code == 401 and await resp.get_json() == {"error": "unknown_key"}
+    assert rig.intake.key_checks == [KEY_ID] and rig.intake.calls == []
+
+
+async def test_a_revoked_key_is_401_without_reading_the_body(rig, monkeypatch):
+    from quart.wrappers.request import Request
+
+    async def read(self, *args, **kwargs):
+        raise AssertionError("the body was read for a revoked key")
+
+    monkeypatch.setattr(Request, "get_data", read)
+    rig.intake.key_refusal = NoteSubmitOutcome(401, {"error": "capture_key_revoked"})
+    resp = await rig.client.post(UPLOAD, data=b"x", headers=good_headers())
+    assert resp.status_code == 401 and await resp.get_json() == {"error": "capture_key_revoked"}
+
+
+async def test_a_410_key_retired_from_the_service_is_passed_through(rig):
+    rig.intake.answer = NoteSubmitOutcome(410, {"error": "key_retired"})
+    resp = await rig.client.post(UPLOAD, data=b"x", headers=good_headers())
+    assert resp.status_code == 410 and await resp.get_json() == {"error": "key_retired"}
