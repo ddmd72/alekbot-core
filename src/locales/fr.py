@@ -541,7 +541,7 @@ Envoie toi-même une commande, comme message à part commençant par `$` : elle 
     UIMessage.DEVICES_USAGE.value: "`$devices` liste les appareils connectés à votre Cabinet ; `$devices off` les déconnecte tous.",
     UIMessage.DEVICES_LIST_HEADER.value: "Appareils connectés à votre Cabinet ({count}) :",
     UIMessage.DEVICES_LIST_EMPTY.value: "Aucun appareil n'est connecté à votre Cabinet.",
-    UIMessage.DEVICES_LIST_LINE.value: "• {device} · {app} — {sign_in}, dernière activité {active}",
+    UIMessage.DEVICES_LIST_LINE.value: "• {device} · {app} — dernière activité {active}",
     UIMessage.DEVICES_LIST_FOOTER.value: "Pour terminer une session, allez dans le Cabinet : Paramètres → Sécurité → Appareils. `$devices off` les déconnecte toutes d'un coup.",
     UIMessage.DEVICES_UNKNOWN.value: "Appareil inconnu",
     UIMessage.DEVICES_APP_BROWSER.value: "navigateur",

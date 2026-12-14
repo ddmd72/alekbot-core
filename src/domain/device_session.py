@@ -32,12 +32,14 @@ class SessionClient(str, Enum):
 
 class SessionRevokeReason(str, Enum):
     """Why a session was revoked: the owner's logout, a row of the devices list, the kill switch (`$devices off`), a
-    refresh secret presented after it had been rotated away (a replay), or the account lock (§7.8)."""
+    refresh secret presented after it had been rotated away (a replay), the account lock (§7.8), or a newer sign-in of
+    the same device and client taking its place (`superseded`)."""
     LOGOUT = "logout"
     DEVICE_LIST = "device_list"
     KILL_SWITCH = "kill_switch"
     REPLAY = "replay"
     ACCOUNT_LOCK = "account_lock"
+    SUPERSEDED = "superseded"
 
 
 class DeviceSession(BaseModel):

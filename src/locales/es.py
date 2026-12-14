@@ -541,7 +541,7 @@ Envía tú mismo un comando, como mensaje aparte que empiece por `$`: se ejecuta
     UIMessage.DEVICES_USAGE.value: "`$devices` muestra los dispositivos con sesión iniciada en tu Cabinet; `$devices off` cierra todas.",
     UIMessage.DEVICES_LIST_HEADER.value: "Dispositivos con sesión iniciada en tu Cabinet ({count}):",
     UIMessage.DEVICES_LIST_EMPTY.value: "Ningún dispositivo tiene sesión iniciada en tu Cabinet.",
-    UIMessage.DEVICES_LIST_LINE.value: "• {device} · {app} — {sign_in}, última actividad {active}",
+    UIMessage.DEVICES_LIST_LINE.value: "• {device} · {app} — última actividad {active}",
     UIMessage.DEVICES_LIST_FOOTER.value: "Para cerrar una sesión, ve al Cabinet: Ajustes → Seguridad → Dispositivos. `$devices off` cierra todas a la vez.",
     UIMessage.DEVICES_UNKNOWN.value: "Dispositivo desconocido",
     UIMessage.DEVICES_APP_BROWSER.value: "navegador",

@@ -177,7 +177,7 @@ Two consequences:
 | `refresh_hash`, `prev_refresh_hash`, `rotated_at` | The rotating refresh secret |
 | `passkey_at` | When a passkey assertion last proved the session (its passkey sign-in, or the step-up before a call, §7.3) |
 | `facts_unlocked_until` | §7.7 |
-| `revoked_at`, `revoke_reason` | Set by logout, the devices list, the kill switch or the account lock |
+| `revoked_at`, `revoke_reason` | Set by logout, the devices list, the kill switch, the account lock, or a newer sign-in of the same device (`superseded`, §7.5) |
 | `purge_after` | Firestore TTL field: `last_seen_at` + 30 days |
 
 Every query is a single equality on `user_id`, so no composite index is needed. Every client passes `database=`.
@@ -307,6 +307,14 @@ enrolled, whose enrolment was already announced, and signing in with it needs th
 threat the notice catches is someone signing in with the Google account. Adding or removing a passkey sends a
 notice of its own, and so does approving an MCP connector on the consent page ("Connector approved: {client}, {time}";
 the client's registered name is untrusted text, sent literally).
+
+*Amended 2026-12-14:* a new sign-in replaces the old one. `DeviceSessionService.start` revokes every other live session of
+the user with the same device identity (stored `label` and `client`; the platform hint is untrusted text and no part of
+it) with reason `superseded`, sends no notice, and never revokes the new session; a refresh of a superseded session is
+dead like any revoked one. `list_for_user` applies the rule once to duplicates that already exist: of each identity group
+the most recently active session stays, and the caller's own session stays in its group (`keep_sid`), so no migration is
+needed. Line 2 of a device in the Cabinet and in `$devices` is the last-active age only; the sign-in method is no longer
+shown. The new-sign-in notice, the step-up and the per-session facts-PIN unlock are unchanged.
 
 ### 7.6 Kill switch: `$devices off` and recovery
 

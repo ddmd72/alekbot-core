@@ -569,7 +569,7 @@ UI_STRINGS: Dict[str, str] = {
     UIMessage.DEVICES_USAGE.value: "`$devices` показує пристрої, з яких виконано вхід у Кабінет; `$devices off` виходить з усіх.",
     UIMessage.DEVICES_LIST_HEADER.value: "Пристрої, з яких виконано вхід у Кабінет ({count}):",
     UIMessage.DEVICES_LIST_EMPTY.value: "Жоден пристрій не ввійшов у Кабінет.",
-    UIMessage.DEVICES_LIST_LINE.value: "• {device} · {app} — {sign_in}, остання активність {active}",
+    UIMessage.DEVICES_LIST_LINE.value: "• {device} · {app} — остання активність {active}",
     UIMessage.DEVICES_LIST_FOOTER.value: "Завершити сесію можна в Кабінеті: Налаштування → Безпека → Пристрої. `$devices off` виходить з усіх одразу.",
     UIMessage.DEVICES_UNKNOWN.value: "Невідомий пристрій",
     UIMessage.DEVICES_APP_BROWSER.value: "браузер",

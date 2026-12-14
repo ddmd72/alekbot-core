@@ -15,6 +15,10 @@ a version counter read before the await and compared under the lock right before
 `ChannelBindingService._versions`): a read that began before a revocation never writes its live record back.
 `revoke_all` cannot know the sids of reads in flight, so it advances an epoch that is part of every version.
 
+A sign-in replaces the session it makes redundant: `start` revokes every other live session of the user with the same
+device identity (`label` and `client`, reason `superseded`, no notice), and `list_for_user` applies the same rule once
+to duplicates that already exist, keeping the most recently active (and the caller's own current session).
+
 `revoke_all` (the kill switch, §7.6) also ends every MCP connector grant of the user through the injected
 `revoke_connector_grants` (the MCP refresh-token store's user-wide revocation), so this service imports nothing of MCP;
 it runs even when the session revocation raised.
@@ -51,6 +55,12 @@ def _new_sid() -> str:
 
 def _new_secret() -> str:
     return secrets.token_urlsafe(32)    # 32 random bytes
+
+
+def _identity(session: DeviceSession) -> Tuple[str, SessionClient]:
+    """What makes two sessions the same device: its stored label and the client (an app and a web session on one phone
+    are two). The platform hint is untrusted User-Agent text and no part of it."""
+    return session.label, session.client
 
 
 def _notice_time(now: datetime) -> str:
@@ -102,6 +112,7 @@ class DeviceSessionService:
             logger.error(f"💥 Device session id collision: sid={session.sid[:8]} user={user.user_id[:8]}")
             raise RuntimeError("device session id is taken")
         await self._remember(session.sid, session, now, version)
+        await self._supersede_older(session, now)
         access_token = self._sessions.create_device_access_token(user, account, session.sid, now)
         if auth_kind is SessionAuthKind.GOOGLE:
             await self._announce(session, now)
@@ -191,12 +202,50 @@ class DeviceSessionService:
             return None
         return session
 
-    async def list_for_user(self, user_id: str) -> List[DeviceSession]:
-        """The user's live sessions, oldest first."""
+    async def list_for_user(self, user_id: str, keep_sid: Optional[str] = None) -> List[DeviceSession]:
+        """The user's live sessions, oldest first, after duplicates are retired: of the live sessions sharing one device
+        identity (`label`, `client`) only the most recently active stays, and `keep_sid` (the caller's own session)
+        stays in its group whatever its activity. The others are revoked as `superseded`; a failed revoke is logged and
+        the session is left in the list."""
         now = self._clock()
-        return [s for s in await self._repo.list_for_user(user_id) if DeviceSessionPolicy.is_live(s, now)]
+        live = [s for s in await self._repo.list_for_user(user_id) if DeviceSessionPolicy.is_live(s, now)]
+        groups: Dict[Tuple[str, SessionClient], List[DeviceSession]] = {}
+        for session in live:
+            groups.setdefault(_identity(session), []).append(session)
+        retired = set()
+        for group in groups.values():
+            keeper = next((s for s in group if s.sid == keep_sid), None) or max(
+                group, key=lambda s: (s.last_seen_at, s.created_at))
+            for session in group:
+                if session.sid != keeper.sid and await self._retire(session):
+                    retired.add(session.sid)
+        return [s for s in live if s.sid not in retired]
 
     # ------------------------------------------------------------------ helpers
+
+    async def _retire(self, session: DeviceSession) -> bool:
+        """Revoke `session` as superseded; False (logged) when it could not be."""
+        try:
+            await self._repo.revoke(session.sid, SessionRevokeReason.SUPERSEDED, self._clock())
+            await self._forget(session.sid)
+        except Exception as exc:
+            logger.error(f"💥 Superseded device session not revoked: user={session.user_id[:8]} "
+                         f"sid={session.sid[:8]}: {exc}", exc_info=True)
+            return False
+        logger.info(f"🔒 Device session superseded: user={session.user_id[:8]} sid={session.sid[:8]}")
+        return True
+
+    async def _supersede_older(self, new: DeviceSession, now: datetime) -> None:
+        """Retire every other live session of `new`'s user with its device identity. Never fails the sign-in."""
+        try:
+            others = await self._repo.list_for_user(new.user_id)
+        except Exception as exc:
+            logger.error(f"💥 Superseded sessions not listed: user={new.user_id[:8]}: {exc}", exc_info=True)
+            return
+        for session in others:
+            if (session.sid != new.sid and _identity(session) == _identity(new)
+                    and DeviceSessionPolicy.is_live(session, now)):
+                await self._retire(session)
 
     def _version(self, sid: str) -> Tuple[int, int]:
         return self._epoch, self._versions.get(sid, 0)

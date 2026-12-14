@@ -1561,8 +1561,8 @@
       }
 
       /* ── Settings → Security: devices (CABINET_DEVICE_SESSIONS_RFC §7.5, §7.6) ─── */
-      // One plain line per session (device_line.describe_session): the device, the app on it, how it signed in, how long
-      // ago it was active. The words come from this page's strings; the server's values only select among them (an
+      // One plain line per session (device_line.describe_session): the device, the app on it, and how long ago it
+      // was active (no sign-in method: it is noise). The words come from this page's strings; the server's values only select among them (an
       // unknown device or browser arrives as null), so no User-Agent text is ever drawn. The sid only wires "Log out".
       function renderDevices(devices) {
         const list = document.getElementById("devices-list");
@@ -1586,13 +1586,10 @@
           const current = d.is_current
             ? ` <span class="c-chip c-chip-ok">${escapeHtml(t("devices.current"))}</span>`
             : "";
-          const kind = d.auth_kind === "google" ? t("devices.kind_google")
-            : d.auth_kind === "passkey" ? t("devices.kind_passkey")
-            : d.auth_kind === "app_key" ? t("devices.kind_app_key") : "";
           return `<div class="c-mini">
             <div class="c-mini-main">
               <div class="c-mini-t">${escapeHtml(lineText(d))}${current}</div>
-              <div class="c-mini-s">${escapeHtml([kind, `${t("devices.last_used")}: ${ageText(d)}`].filter(Boolean).join(" · "))}</div>
+              <div class="c-mini-s">${escapeHtml(`${t("devices.last_used")}: ${ageText(d)}`)}</div>
             </div>
             <button type="button" class="c-lnk c-lnk-danger" data-sid="${escapeHtml(d.sid)}" data-current="${d.is_current ? "1" : ""}" onclick="logoutDevice(this.dataset.sid, !!this.dataset.current)">${escapeHtml(t("devices.logout"))}</button>
           </div>`;

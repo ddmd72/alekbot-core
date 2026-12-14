@@ -158,7 +158,7 @@ def create_device_auth_blueprint(verifier: CabinetSessionVerifier, device_sessio
     @auth_required
     async def list_devices():
         current = _current_sid()
-        sessions = await device_sessions.list_for_user(g.user_id)
+        sessions = await device_sessions.list_for_user(g.user_id, keep_sid=current)
         now = datetime.now(timezone.utc)
         return jsonify({"devices": [_row(s, current, now) for s in sessions]}), 200
 
