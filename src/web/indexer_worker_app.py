@@ -6,7 +6,7 @@ The indexer service (`indexer_main.py`) serves exactly two routes:
   `--ingress=internal` (RFC Δ21), and the route also checks the OIDC token in-app, stricter than the
   main service's `/worker`: the audience is pinned to this service's own URL (its only caller is
   Cloud Tasks, whose default audience is the target URL), and on Cloud Run a missing
-  accepted identity (`DRIVE_INVOKER_SA_EMAIL` / `SERVICE_ACCOUNT_EMAIL`) fails closed instead of opening the route. Only local dev (no `K_SERVICE`)
+  accepted identity (`DRIVE_INVOKER_SA_EMAIL`, plus the optional transition list) fails closed instead of opening the route. Only local dev (no `K_SERVICE`)
   bypasses. The verifier is injected (`worker_oidc_gate`), so routing is testable without a real
   Google token. Each delivery's Cloud Tasks headers are logged like main's (task name, retry and
   execution counts: `decisions/worker_task_dedup.md`).

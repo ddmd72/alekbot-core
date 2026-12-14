@@ -32,3 +32,7 @@ def test_indexer_mounts_the_drive_invoker_and_the_transition_list():
     for name in ("SERVICE_ACCOUNT_EMAIL", "DRIVE_INVOKER_SA_EMAIL", "OIDC_TRANSITION_SA_EMAILS"):
         assert secrets[name] == f"{name}:latest"
     assert "VOICE_RELAY_SA_EMAIL" not in secrets   # the indexer never admits the relay
+
+
+def test_indexer_no_longer_mounts_the_legacy_service_account_email():
+    assert "SERVICE_ACCOUNT_EMAIL" not in _secrets("alek-bot-indexer-dev")

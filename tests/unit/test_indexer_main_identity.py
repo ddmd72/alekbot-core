@@ -69,3 +69,20 @@ async def test_transition_list_widens_the_gate_only(env, monkeypatch):
     app = indexer_main.build_app()
     assert await _status(app, "legacy@example.invalid") == 400
     assert env["service_account_email"] == "drive@example.invalid"
+
+
+async def test_cloud_run_without_drive_invoker_refuses_to_start(env, monkeypatch):
+    monkeypatch.setenv("K_SERVICE", "alek-indexer")
+    with pytest.raises(RuntimeError, match="DRIVE_INVOKER_SA_EMAIL"):
+        indexer_main.build_app()
+    monkeypatch.setenv("DRIVE_INVOKER_SA_EMAIL", "  \n")
+    with pytest.raises(RuntimeError, match="DRIVE_INVOKER_SA_EMAIL"):
+        indexer_main.build_app()
+
+
+async def test_cloud_run_with_drive_invoker_sends_as_it(env, monkeypatch):
+    monkeypatch.setenv("K_SERVICE", "alek-indexer")
+    monkeypatch.setenv("DRIVE_INVOKER_SA_EMAIL", "drive@example.invalid")
+    monkeypatch.delenv("SERVICE_ACCOUNT_EMAIL")
+    indexer_main.build_app()
+    assert env["service_account_email"] == "drive@example.invalid"

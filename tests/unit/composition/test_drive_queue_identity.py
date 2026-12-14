@@ -33,3 +33,14 @@ def test_falls_back_to_service_account_email_when_unset(build):
     assert build(SERVICE_ACCOUNT_EMAIL="legacy@x").kwargs["service_account_email"] == "legacy@x"
     assert build(SERVICE_ACCOUNT_EMAIL="legacy@x", DRIVE_INVOKER_SA_EMAIL=None
                  ).kwargs["service_account_email"] == "legacy@x"
+
+
+def test_service_account_email_is_never_the_queue_identity(build):
+    assert build(SERVICE_ACCOUNT_EMAIL="legacy@x").kwargs["service_account_email"] is None
+
+
+def test_cloud_run_without_drive_invoker_refuses_the_build(build, monkeypatch):
+    monkeypatch.setenv("K_SERVICE", "alek-bot")
+    with pytest.raises(RuntimeError, match="DRIVE_INVOKER_SA_EMAIL"):
+        build(SERVICE_ACCOUNT_EMAIL="legacy@x")
+    assert build(DRIVE_INVOKER_SA_EMAIL="drive@x").kwargs["service_account_email"] == "drive@x"

@@ -54,18 +54,23 @@ def build_drive_mirror_repository(db_client: Any, env_config: EnvironmentConfig)
 
 
 def build_drive_task_queue(config: Mapping[str, Any], topology: DeployTopology) -> Optional[TaskQueue]:
-    """The drive queue, targeting the indexer service; None when `DRIVE_INDEXER_URL` is unset."""
+    """The drive queue, targeting the indexer service; None when `DRIVE_INDEXER_URL` is unset. Its OIDC identity is
+    `DRIVE_INVOKER_SA_EMAIL` only (no fallback); on Cloud Run (`K_SERVICE` set) a missing one refuses the build."""
     indexer_url = (os.getenv("DRIVE_INDEXER_URL") or "").strip().rstrip("/")
     project = config.get("GOOGLE_CLOUD_PROJECT")
     if not indexer_url or not project:
         logger.info("📬 Drive sync queue: disabled (DRIVE_INDEXER_URL or GOOGLE_CLOUD_PROJECT unset)")
         return None
+    invoker = (config.get("DRIVE_INVOKER_SA_EMAIL") or "").strip() or None
+    if invoker is None and os.getenv("K_SERVICE"):
+        logger.error("📬 Drive sync queue: DRIVE_INVOKER_SA_EMAIL is unset on Cloud Run; refusing to build the queue")
+        raise RuntimeError("DRIVE_INVOKER_SA_EMAIL is required on Cloud Run to enqueue drive tasks")
     queue = GcpTaskQueue(
         project_id=project,
         location=topology.region,
         queue_name=drive_queue_name(topology),
         service_url=indexer_url,
-        service_account_email=config.get("DRIVE_INVOKER_SA_EMAIL") or config.get("SERVICE_ACCOUNT_EMAIL"),
+        service_account_email=invoker,
     )
     logger.info(f"📬 Drive sync queue initialized: {drive_queue_name(topology)}")
     return queue

@@ -260,8 +260,9 @@ deploy):
   continuation. The values are in the `drive-queue` step.
 - **Target:** `/worker` of the indexer, `--ingress=internal` plus the in-app OIDC gate
   (`src/web/indexer_worker_app.py::indexer_audiences`: audience pinned to the service URL, bare or with `/worker`;
-  fails closed on Cloud Run with no accepted identity). The identity is `DRIVE_INVOKER_SA_EMAIL`, else
-  `SERVICE_ACCOUNT_EMAIL`, plus the optional list `OIDC_TRANSITION_SA_EMAILS`.
+  fails closed on Cloud Run with no accepted identity). The identity is `DRIVE_INVOKER_SA_EMAIL` only (no fallback; a
+  missing one refuses the start of the indexer and of the drive queue build on Cloud Run), plus the optional list
+  `OIDC_TRANSITION_SA_EMAILS`.
 - **IAM prerequisite:** the identity the build runs as needs `roles/cloudtasks.queueAdmin` on this queue (granted once
   by the owner), and the enqueuing runtime needs `actAs` on the task identity.
 - **Deadline:** every `drive_sync` enqueue passes `TICK_DEADLINE_S`; the tick starts no new work after
