@@ -84,10 +84,10 @@ person gets the usual new-sign-in notice.
    "Mac · Chrome", "iPhone · Lelik app"), how it signed in (Google, a passkey or the app key), when it was last
    active ("5 min ago", "yesterday") and a "This device" mark on the session the person is looking from. Nothing the
    browser sent is shown as text: the sign-in only picks words from a fixed list, and a device or app it cannot name
-   reads "Unknown device" or "Browser". The chat command `$devices` shows the same lines, most recently active
+   reads "Unknown device" or "Browser". The same lines can be asked for in chat, most recently active
    first, and says that a single session is ended in the Cabinet. In the Cabinet a person can sign one out, sign out
-   all others, or sign out all. Signing out everything is also one chat message away: the chat command that ends all sessions revokes every session, every passkey and any pending PIN
-   reset, and cuts the outside-assistant grants as well. A checklist of what else to do (remove the phone from the Apple
+   all others, or sign out all. Signing out everything is also one chat message away: the chat command that ends all sessions revokes every
+   session, every passkey and any pending PIN reset, and cuts the outside-assistant grants as well. A checklist of what else to do (remove the phone from the Apple
    or Google account, end the chat apps) is shown at the same place.
 9. A new Google sign-in sends a notice to the person's chat. A passkey sign-in does not, because enrolling the passkey
    was already announced and using it needs the enrolled device's biometrics.
