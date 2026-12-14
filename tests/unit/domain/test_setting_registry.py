@@ -5,9 +5,10 @@ import pytest
 
 from src.domain.config_resolution import BuiltInConfig
 from src.domain.setting_registry import (
-    AGENT_THINKING, COMPLEXITY_THINKING, MEMORY_AND_CONTEXT, REGISTRY, THINKING_EFFORTS, VOICE_AND_LIMITS, AppliesWhen,
-    Effect, Invalid, Level, MemberFormat, SettingKind, Storage, ValueKind, declaration,
+    AGENT_THINKING, COMPLEXITY_THINKING, INBOX_SETTINGS, MEMORY_AND_CONTEXT, REGISTRY, THINKING_EFFORTS, VOICE_AND_LIMITS,
+    AppliesWhen, Effect, Invalid, Level, MemberFormat, SettingKind, Storage, ValueKind, declaration,
 )
+from src.composition.owner_inbox_types import OWNER_INBOX_TYPES
 from src.domain.billing import BillingAccount
 from src.domain.settings import DEFAULT_FACT_REVIEW_INTERVAL_DAYS, ConsolidationSettings, SearchConfig
 from src.domain.user import UserBotConfig
@@ -36,7 +37,10 @@ class TestEveryDeclaration:
             # tiers, the agents that read thinking and pins); a member's built-in is unset only where "none chosen"
             # is the default (no thinking effort, no pin, Smart's provider per complexity)
             members = BUILT_IN.family(decl.key) if decl.key == "intent_access" else floor().family(decl.key)
-            assert members
+            # VOICE_NOTES_RFC §9.10: an inbox family's members are the registered item types; until the first type's
+            # slice adds its entry to OWNER_INBOX_TYPES the family has none. Once one is registered, every inbox family
+            # must carry it, as every other family must carry its members.
+            assert members or (decl in INBOX_SETTINGS and not OWNER_INBOX_TYPES)
             for value in members.values():
                 if value is None:
                     assert decl.key in UNSET_BY_DEFAULT
@@ -152,7 +156,13 @@ def test_the_other_kinds_carry_no_minimum_but_the_subject_confidence():
         ("agent_tiers", ValueKind.CHOICE, None), ("agent_providers", ValueKind.CHOICE, None),
         ("agent_thinking", ValueKind.CHOICE, None), ("model_overrides", ValueKind.CHOICE, None),
         ("complexity_tier", ValueKind.CHOICE, None), ("complexity_thinking", ValueKind.CHOICE, None),
-        ("complexity_provider", ValueKind.CHOICE, None)]
+        ("complexity_provider", ValueKind.CHOICE, None),
+        # the owner inbox group (VOICE_NOTES_RFC §9.10): its day counts and digest size are bounded from below, their
+        # maximums pinned by its own test below
+        ("inbox_schedule", ValueKind.CHOICE, None), ("inbox_run_times", ValueKind.TIME_LIST, None),
+        ("inbox_interval_days", ValueKind.INTEGER, 1), ("inbox_to_cabinet_days", ValueKind.INTEGER, 1),
+        ("inbox_expire_days", ValueKind.INTEGER, 7), ("inbox_quiet_hours", ValueKind.TIME_RANGE, None),
+        ("inbox_digest_max_items", ValueKind.INTEGER, 3)]
 
 
 def test_the_memory_built_ins_are_the_codes_constants():
@@ -336,7 +346,7 @@ def test_a_maximum_alone_bounds_a_number_from_above_only():
 # and the opt-in strict choices are declared here.
 from src.domain.setting_registry import (  # noqa: E402
     INBOX_DIGEST_MAX_ITEMS, INBOX_EXPIRE_DAYS, INBOX_GROUP, INBOX_INTERVAL_DAYS, INBOX_QUIET_HOURS, INBOX_RUN_TIMES,
-    INBOX_SCHEDULE, INBOX_SETTINGS, INBOX_TO_CABINET_DAYS, VOICE_PROVIDER,
+    INBOX_SCHEDULE, INBOX_TO_CABINET_DAYS, VOICE_PROVIDER,
 )
 
 _SYSTEM_AND_USER = {Level.SYSTEM, Level.USER}

@@ -623,6 +623,20 @@ class TestNotify:
         await agent._notify(_USER_ID, _USER_ID, "test message")
         notification_service.notify_raw.assert_called_once()
 
+    async def test_notify_raw_failure_is_logged_with_its_reason(self, monkeypatch):
+        import src.agents.notes_agent as notes_module
+
+        warnings: list = []
+        monkeypatch.setattr(notes_module.logger, "warning", lambda msg, *args, **kw: warnings.append(msg % args))
+        notification_service = MagicMock()
+        notification_service.notify_raw = AsyncMock(side_effect=RuntimeError("channel unavailable"))
+        agent, _ = _make_agent()
+        agent._notification_service = notification_service
+
+        assert await agent._notify(_USER_ID, _USER_ID, "test message") is None
+
+        assert warnings == ["\u26a0\ufe0f [NotesAgent] notify_raw failed: channel unavailable"]
+
 
 # =============================================================================
 # set / updated notices: the instruction the reminder runs, as reminder.txt
