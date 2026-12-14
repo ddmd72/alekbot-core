@@ -497,6 +497,7 @@ async def main():
                 from src.composition.public_rate_limit_setup import (
                     build_all_clients_route_limiter, build_public_route_limiter)
                 from src.web.public_rate_limit import install_public_rate_limit
+                from src.web.mcp_oauth_guard import guard_mcp_oauth
                 public_rate_limit = install_public_rate_limit(
                     main_app, build_public_route_limiter(), build_all_clients_route_limiter(),
                     on_cloud_run=bool(os.getenv("K_SERVICE")))
@@ -605,12 +606,12 @@ async def main():
                     hypercorn_config.errorlog = "-"
 
                     await serve(
-                        public_rate_limit.wrap_asgi(build_shared_asgi(
+                        public_rate_limit.wrap_asgi(guard_mcp_oauth(build_shared_asgi(
                             main_app,
                             facts_mcp=mcp_components.fastmcp if mcp_components is not None else None,
                             drive_mcp=drive_mcp,
                             tasks_mcp=tasks_mcp, inbox_mcp=inbox_mcp,
-                        )),
+                        ))),
                         hypercorn_config,
                     )
 
