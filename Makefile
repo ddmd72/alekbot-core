@@ -22,7 +22,11 @@ PROJECT_ID ?= $(GOOGLE_CLOUD_PROJECT)
 REGION ?= us-central1
 PYTHON ?= python3
 LOCK_PYTHON ?= python3.14
-LOCK_FLAGS = --generate-hashes --allow-unsafe --strip-extras --quiet
+# Dev lock for this machine: the Intel-Mac file on Darwin x86_64, the Linux (CI) file everywhere else
+DEV_LOCK = $(if $(filter Darwin x86_64,$(shell uname -sm)),requirements-dev-macos.txt,requirements-dev.txt)
+# uv targets: Linux locks match the images and CI (CPython 3.14, glibc >= 2.28; python:3.14-slim-trixie has 2.41)
+UV_LINUX = --python-platform x86_64-manylinux_2_28 --python-version 3.14 --generate-hashes --no-build --quiet
+UV_MACOS = --python-platform x86_64-apple-darwin --python-version 3.13 --generate-hashes --quiet
 
 # The single live Cloud Run service + its async research job + the voice relay
 # and the drive indexer (more Cloud Run services, same image, different
@@ -248,16 +252,21 @@ help: ## Show this help message
 install: ## Install dependencies
 	@echo "📦 Installing dependencies..."
 	$(PYTHON) -m pip install --upgrade pip
-	$(PYTHON) -m pip install -r requirements-dev.txt
+	$(PYTHON) -m pip install -r $(DEV_LOCK)
 
-lock: ## Regenerate the hash-pinned requirements*.txt from requirements*.in (pip-tools 7.5.3 on CPython 3.14 in a throwaway venv)
+lock: ## Regenerate the hash-pinned requirements*.txt from requirements*.in with the pinned uv (Linux locks + the Intel-Mac dev lock)
 	@echo "🔒 Locking requirements..."
 	@rm -rf .lock-venv && $(LOCK_PYTHON) -m venv .lock-venv
-	@.lock-venv/bin/pip install -q pip==26.1.1 pip-tools==7.5.3
-	.lock-venv/bin/python -m piptools compile $(LOCK_FLAGS) requirements.in -o requirements.txt
-	.lock-venv/bin/python -m piptools compile $(LOCK_FLAGS) requirements-dev.in -o requirements-dev.txt
-	.lock-venv/bin/python -m piptools compile $(LOCK_FLAGS) requirements-sandbox.in -o requirements-sandbox.txt
-	.lock-venv/bin/python -m piptools compile $(LOCK_FLAGS) requirements-sandbox-light.in -o requirements-sandbox-light.txt
+	@.lock-venv/bin/pip install -q --require-hashes -r requirements-lock-tool.txt
+	.lock-venv/bin/uv pip compile $(UV_LINUX) requirements.in -o requirements.txt
+	.lock-venv/bin/uv pip compile $(UV_LINUX) requirements-sandbox.in -o requirements-sandbox.txt
+	.lock-venv/bin/uv pip compile $(UV_LINUX) requirements-sandbox-light.in -o requirements-sandbox-light.txt
+	.lock-venv/bin/uv pip compile $(UV_LINUX) requirements-dev.in -o requirements-dev.txt
+	.lock-venv/bin/uv pip compile $(UV_MACOS) requirements-dev.in -o requirements-dev-macos.txt
+	@{ printf '%s\n' '# The local Intel-Mac lock (macOS x86_64, CPython 3.13); CI and the images use requirements-dev.txt.' \
+	  '# It may differ from that file only where a package has no wheel for this platform (onnxruntime stays older;' \
+	  '# cbor2 and cryptography have no macOS x86_64 wheel and build from source).' ; cat requirements-dev-macos.txt; } > .lock-macos.tmp \
+	  && mv .lock-macos.tmp requirements-dev-macos.txt
 	@rm -rf .lock-venv
 
 install-dev: install ## Install dependencies + test/lint tools
