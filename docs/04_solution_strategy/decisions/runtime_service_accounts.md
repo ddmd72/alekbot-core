@@ -23,6 +23,8 @@ to every enqueued task, and the GCS signBlob signer.
   `worker_oidc_and_docx_sandbox.md`), so any mix of old and new instances accepts every identity alive at that
   moment. New keys: `DRIVE_INVOKER_SA_EMAIL`, `VOICE_RELAY_SA_EMAIL` (required config, in `load_settings()`),
   `OIDC_TRANSITION_SA_EMAILS` (optional knob, `os.getenv`).
+  The drive queue and the indexer use `DRIVE_INVOKER_SA_EMAIL` only: the bridge that fell back to `SERVICE_ACCOUNT_EMAIL` is
+  removed, a missing value refuses the start on Cloud Run, and the indexer no longer mounts `SERVICE_ACCOUNT_EMAIL`.
 - **The GCS signer is the runtime's own identity** (`GcsMediaAdapter`): a locally-signing credential signs as
   before; otherwise IAM signBlob as the refreshed credential's `service_account_email`. The constructor email is
   an explicit override only; main no longer passes `SERVICE_ACCOUNT_EMAIL`. An unresolved signer

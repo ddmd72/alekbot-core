@@ -60,7 +60,7 @@ class TestDriveTaskQueue:
     def test_bound_to_drive_queue_and_indexer(self, monkeypatch, env_config, recording_queue):
         monkeypatch.setenv("DRIVE_INDEXER_URL", " https://indexer.example.invalid/ ")
         queue = setup.build_drive_task_queue(
-            {"GOOGLE_CLOUD_PROJECT": "p", "SERVICE_ACCOUNT_EMAIL": "sa@example.invalid"},
+            {"GOOGLE_CLOUD_PROJECT": "p", "DRIVE_INVOKER_SA_EMAIL": "sa@example.invalid"},
             build_deploy_topology({}, env_config))
         assert queue.kwargs == {"project_id": "p", "location": "us-central1", "queue_name": "drive-sync-dev",
                                 "service_url": "https://indexer.example.invalid",
