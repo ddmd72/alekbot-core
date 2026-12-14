@@ -33,6 +33,21 @@ def _section(payload: Mapping[str, Any], key: str) -> Mapping[str, Any]:
     return value if isinstance(value, dict) else {}
 
 
+def _ticked(payload: Mapping[str, Any]) -> Tuple[str, ...]:
+    """The values of every checkboxes element ticked on the message: `state.values[block][action].selected_options[*].value`
+    (Slack's `state` rides on every block_actions payload). Missing or malformed state is no ticked row."""
+    ticked: list = []
+    values = _section(payload, "state").get("values")
+    for block in values.values() if isinstance(values, dict) else ():
+        for element in block.values() if isinstance(block, dict) else ():
+            options = element.get("selected_options") if isinstance(element, dict) else None
+            for option in options if isinstance(options, list) else ():
+                value = option.get("value") if isinstance(option, dict) else None
+                if isinstance(value, str) and value:
+                    ticked.append(value)
+    return tuple(ticked)
+
+
 class SlackInteractivityRoute:
     """`handle(body, headers)` -> `(json body, status)`: 401 for an unsigned or badly signed request (nothing parsed), 400
     for a signed body that is not a form with a JSON `payload`, 503 when there is no queue, 500 when the queue refused the
@@ -101,7 +116,7 @@ class SlackInteractivityRoute:
                 choice = InteractiveChoice(
                     binding=binding, option_id=_text(action.get("action_id")), platform=PLATFORM,
                     platform_user_id=user_id, message_ref=MessageRef(PLATFORM, channel_id, message_id),
-                    at=self._moment(action_ts),
+                    at=self._moment(action_ts), selected=_ticked(payload),
                 )
             except ValidationError:
                 logger.warning("[SlackInteractivity] a press of our block without a user or an option; ignored")

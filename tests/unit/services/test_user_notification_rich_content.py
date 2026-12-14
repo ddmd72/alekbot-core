@@ -171,3 +171,110 @@ async def test_notify_without_a_storage_class_keeps_the_default_prefix_and_lifet
     access = tokens.verify(link.rsplit("/", 1)[-1])
     assert access.key.startswith("html/")
     assert access.gated is False and _lifetime(link) == DEFAULT_FILE_LINK_TTL
+
+
+# ---------------------------------------------------------------------------
+# post_rich_content / update_rich_content: the owner inbox digest's delivery and redraw
+# ---------------------------------------------------------------------------
+
+class _DigestChannel(FakeChannel):
+    """A channel that answers `send_rich_content` with a ref and keeps the edits, as Slack's does."""
+
+    def __init__(self, channel_id, ref):
+        super().__init__(channel_id, opens_dm=False)
+        self.ref = ref
+        self.edits = []
+
+    async def send_rich_content(self, content, thread_id=None):
+        self.rich.append(content)
+        return self.ref
+
+    async def update_rich_content(self, message_id, content):
+        self.edits.append((message_id, content))
+
+
+_DIGEST = RichContent(content_type="inbox_digest", data={}, fallback_text="digest")
+
+
+async def test_post_rich_content_returns_the_ref_through_the_platforms_rich_content_service():
+    from src.domain.messaging import MessageRef
+    ref = MessageRef("slack", "D77", "1700000000.000100")
+    svc, _, _ = _build(stored="U1")
+    channel = _DigestChannel("U1", ref)
+    svc._channel_factory.create.return_value = channel
+    assert await svc.post_rich_content("u1", _DIGEST) == ref
+    assert channel.rich == [_DIGEST]
+    svc._channel_factory.create.assert_called_once_with(platform="slack", channel_id="U1")
+
+
+async def test_post_rich_content_without_a_registered_service_posts_through_the_channel():
+    from src.domain.messaging import MessageRef
+    ref = MessageRef("slack", "D77", "1700000000.000100")
+    svc, _, _ = _build(with_service=False)
+    svc._channel_factory.create.return_value = _DigestChannel("U1", ref)
+    assert await svc.post_rich_content("u1", _DIGEST) == ref
+
+
+async def test_post_rich_content_is_none_for_an_inactive_user_and_posts_nothing():
+    from src.domain.messaging import MessageRef
+    svc, _, _ = _build()
+    channel = _DigestChannel("U1", MessageRef("slack", "D77", "1.1"))
+    svc._channel_factory.create.return_value = channel
+
+    class Inactive:
+        async def is_inactive(self, user_id):
+            return True
+
+    svc._inactive_users = Inactive()
+    assert await svc.post_rich_content("u1", _DIGEST) is None
+    assert channel.rich == []
+
+
+async def test_post_rich_content_is_none_and_logged_when_the_platform_refuses(caplog):
+    svc, _, _ = _build()
+
+    class Refusing(FakeChannel):
+        async def send_rich_content(self, content, thread_id=None):
+            raise RuntimeError("invalid_blocks")
+
+    svc._channel_factory.create.return_value = Refusing("U1")
+    with caplog.at_level(logging.ERROR):
+        assert await svc.post_rich_content("u1", _DIGEST) is None
+    assert any("RuntimeError" in r.getMessage() for r in caplog.records)
+
+
+async def test_update_rich_content_edits_the_message_on_its_own_channel():
+    from src.domain.messaging import MessageRef
+    ref = MessageRef("slack", "D77", "1700000000.000100")
+    svc, _, _ = _build()
+    channel = _DigestChannel("D77", ref)
+    svc._channel_factory.create.return_value = channel
+    assert await svc.update_rich_content(ref, _DIGEST) is True
+    assert channel.edits == [("1700000000.000100", _DIGEST)]
+    svc._channel_factory.create.assert_called_once_with(platform="slack", channel_id="D77")
+
+
+async def test_update_rich_content_is_false_when_the_platform_cannot_edit(caplog):
+    from src.domain.messaging import MessageRef
+    svc, _, _ = _build()
+    svc._channel_factory.create.return_value = FakeChannel("D77")     # no update_rich_content at all
+    with caplog.at_level(logging.ERROR):
+        assert await svc.update_rich_content(MessageRef("slack", "D77", "1.1"), _DIGEST) is False
+    assert caplog.records
+
+
+async def test_post_rich_content_is_none_and_logged_when_the_platform_has_no_channel(caplog):
+    svc, _, _ = _build()
+    svc._channel_factory.create.return_value = None                 # a platform with no channel adapter wired
+    with caplog.at_level(logging.ERROR):
+        assert await svc.post_rich_content("u1", _DIGEST) is None
+    assert any("RuntimeError" in r.getMessage() for r in caplog.records)
+
+
+async def test_update_rich_content_is_false_and_logged_when_the_platform_has_no_channel(caplog):
+    from src.domain.messaging import MessageRef
+    svc, _, _ = _build()
+    svc._channel_factory.create.return_value = None
+    with caplog.at_level(logging.ERROR):
+        assert await svc.update_rich_content(MessageRef("slack", "D77", "1.1"), _DIGEST) is False
+    assert any("RuntimeError" in r.getMessage() for r in caplog.records)

@@ -109,3 +109,23 @@ async def test_a_message_whose_fixed_part_leaves_no_room_for_the_quote_goes_with
     assert "«" not in text
     assert text.endswith("h" * 4090)
     assert "1 — yes" in text
+
+
+async def test_a_selection_is_numbered_rows_and_a_hint_that_names_the_all_word_posted_literally():
+    from src.domain.interactive_selection import InteractiveSelection, SelectionRow
+    channel = Channel()
+    factory = NotificationChannelFactory({"telegram": lambda cid: channel})
+    selection = InteractiveSelection(
+        prompt="What should I process now?",
+        rows=(SelectionRow(id="voice_note", label="Voice notes (3)"),
+              SelectionRow(id="memory_submission", label="*From* your assistants (1)")),
+        confirm_label="OK", binding=InteractiveBinding(kind="owner_inbox_pick", id="p1"),
+        reply_hint='Reply with numbers ("1 3") or "all".', all_word="all")
+
+    ref = await PlainTextInteractiveMessageAdapter(factory).post_selection("telegram", "555", selection)
+
+    assert ref == MessageRef("telegram", "555", "1")
+    assert channel.sent == ['What should I process now?\n\n1 — Voice notes (3)\n2 — *From* your assistants (1)\n\n'
+                            'Reply with numbers ("1 3") or "all".']
+    await PlainTextInteractiveMessageAdapter(factory).show_selection(ref, selection, "note", True)
+    assert len(channel.sent) == 1

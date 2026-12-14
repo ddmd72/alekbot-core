@@ -565,3 +565,63 @@ class TestFromSlackToTheQuestion:
         assert review.docs[fact]["state"] == "archived"
         assert review.interactive.shown[ref].chosen_option_id == "ended"
         assert touched == []
+
+
+# ------------------------------------------------------------------------------------------------ a picker's checkboxes
+
+PICK_BLOCK_ID = "owner_inbox_pick:p-1"
+
+
+def ticking(*values: str) -> Dict[str, Any]:
+    """Slack's `state` of a message with one checkboxes element: `state.values[block][action].selected_options`."""
+    return {"values": {"owner_inbox_rows": {"rows": {"type": "checkboxes", "selected_options": [
+        {"text": {"type": "plain_text", "text": v}, "value": v} for v in values]}}}}
+
+
+def ok_press(*values: str) -> Dict[str, Any]:
+    payload = press(state=ticking(*values))
+    payload["actions"] = [{"type": "button", "block_id": PICK_BLOCK_ID, "action_id": "ok", "value": "ok",
+                           "action_ts": ACTION_TS}]
+    return payload
+
+
+class TestPickerState:
+    async def test_an_ok_press_carries_the_rows_ticked_in_the_state(self):
+        world = World()
+
+        resp = await world.press(ok_press("voice_note", "memory_submission"))
+
+        assert resp.status_code == 200
+        [task] = world.tasks
+        choice = InteractiveChoice.from_payload(task)
+        assert choice.binding == InteractiveBinding(kind="owner_inbox_pick", id="p-1")
+        assert choice.option_id == "ok"
+        assert choice.selected == ("voice_note", "memory_submission")
+
+    async def test_an_ok_press_with_nothing_ticked_has_no_rows(self):
+        world = World()
+        await world.press(ok_press())
+        [task] = world.tasks
+        assert InteractiveChoice.from_payload(task).selected == ()
+
+    @pytest.mark.parametrize("state", [None, "x", [], {"values": "x"}, {"values": {"b": "x"}},
+                                       {"values": {"b": {"a": {"selected_options": "x"}}}},
+                                       {"values": {"b": {"a": {"selected_options": [{"value": 3}, "x", {}]}}}}])
+    async def test_a_missing_or_malformed_state_is_no_ticked_row(self, state):
+        world = World()
+        payload = ok_press("voice_note")
+        payload["state"] = state
+        await world.press(payload)
+        [task] = world.tasks
+        assert InteractiveChoice.from_payload(task).selected == ()
+
+    async def test_a_checkbox_toggle_is_answered_200_and_queues_nothing(self):
+        world = World()
+        toggle = press(state=ticking("voice_note"))
+        toggle["actions"] = [{"type": "checkboxes", "block_id": "owner_inbox_rows", "action_id": "rows",
+                              "selected_options": [{"value": "voice_note"}], "action_ts": ACTION_TS}]
+
+        resp = await world.press(toggle)
+
+        assert resp.status_code == 200 and await resp.get_json() == {"ok": True}
+        assert world.nothing_happened()

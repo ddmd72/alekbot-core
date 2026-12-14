@@ -2,6 +2,7 @@
 numbered text and the owner answers with a digit in a reply. Renders only; what a digit means is the caller's."""
 from ..domain.choice_outcome import ChoiceOutcome
 from ..domain.interactive_message import InteractiveMessage
+from ..domain.interactive_selection import InteractiveSelection
 from ..domain.messaging import MessageRef
 from ..ports.interactive_message_port import InteractiveMessagePort
 from ..ports.notification_channel_factory_port import NotificationChannelFactoryPort
@@ -53,4 +54,25 @@ class PlainTextInteractiveMessageAdapter(InteractiveMessagePort):
 
     async def show_choice(self, ref: MessageRef, outcome: ChoiceOutcome) -> None:
         """There are no controls to remove, so the message stays as it was posted."""
+        return None
+
+    async def post_selection(self, platform: str, channel_id: str, selection: InteractiveSelection) -> MessageRef:
+        """The prompt, the numbered rows (`1 — label`) and the hint that names the word picking every row, posted literally."""
+        channel = self._channels.create(platform, channel_id)
+        if channel is None:
+            logger.error(f"[PlainTextInteractive] no channel for platform={platform} channel={channel_id}")
+            raise RuntimeError(f"no channel for platform {platform}")
+        rows = "\n".join(f"{number} — {row.label}" for number, row in selection.numbered_rows())
+        parts = [selection.prompt.strip(), rows] + ([selection.reply_hint.strip()] if selection.reply_hint.strip() else [])
+        try:
+            return await channel.send_message_ref(_SEPARATOR.join(parts))
+        except Exception as exc:
+            logger.error(f"[PlainTextInteractive] selection post failed platform={platform} channel={channel_id} "
+                         f"binding={selection.binding.kind}:{selection.binding.id}: {type(exc).__name__}")
+            raise
+
+    async def show_selection(
+        self, ref: MessageRef, selection: InteractiveSelection, note: str, keep_controls: bool,
+    ) -> None:
+        """There are no controls to remove or restore: the message stays as it was posted."""
         return None

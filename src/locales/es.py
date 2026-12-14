@@ -130,6 +130,10 @@ Envía tú mismo un comando, como mensaje aparte que empiece por `$`: se ejecuta
 - Un proyecto necesita primero tu chat principal: envía allí `$primary` (tus mensajes directos conmigo, por ejemplo). Los recordatorios, las revisiones diarias y las alertas van allí, nunca a un canal de proyecto, que leen las personas que invitas.
 - Otras personas: todos en el canal leen lo que escribo allí. Quienes invites y puedan usarme también pueden escribir allí: guardo sus mensajes como contexto y solo te respondo a ti. Para detener a alguien, sácalo del canal.
 
+## Bandeja
+- `$inbox` — procesa ahora, en vez de a su hora programada, lo que llegó fuera de nuestro chat y espera tu decisión: notas de voz grabadas en la app de iPhone (no tu correo, ni los mensajes de voz que me envías en el chat). Respondo con los tipos que tienen algo pendiente, los eliges en ese mensaje (márcalos en Slack, o respóndele con sus números en Telegram) y envío un solo resumen donde decides cada elemento. Lo que tus asistentes envían a mi bandeja de memoria se sigue confirmando en el Cabinet.
+- `$inbox status` — cuántos elementos de cada tipo esperan y cuándo la bandeja se procesa sola la próxima vez.
+
 ## Ubicación
 - `$geo` — en Slack, en tus mensajes directos conmigo: un enlace de un solo uso (válido 10 minutos) que comparte dónde estás. `$geo PREGUNTA` hace la pregunta junto con el lugar. En Telegram, envía tu ubicación con el botón de adjuntos.
 
@@ -560,4 +564,43 @@ Envía tú mismo un comando, como mensaje aparte que empiece por `$`: se ejecuta
     UIMessage.FACTS_PIN_USAGE.value: "Envía `$pin cancel` para cancelar un restablecimiento pendiente del PIN de los hechos.",
     UIMessage.MEMORY_INBOX_CANDIDATES.value: 'Hay elementos nuevos de tus asistentes esperando tu revisión: {count}. Están en el Cabinet, en Memoria: nada llega a tu memoria si no lo confirmas.',
     UIMessage.MEMORY_INBOX_CANDIDATES_FROM.value: 'Hay elementos nuevos de *{source}* esperando tu revisión: {count}. Están en el Cabinet, en Memoria: nada llega a tu memoria si no lo confirmas.',
+    UIMessage.OWNER_INBOX_DIGEST_HEADER.value: "Tu bandeja: {count} por decidir",
+    UIMessage.OWNER_INBOX_REPLY_HINT.value: "Responde a este mensaje: números para aceptar (\"1 3\"), o \"{cabinet}\" y números para decidir más tarde en el Cabinet (\"{cabinet} 2\").",
+    UIMessage.OWNER_INBOX_CABINET_WORD.value: "cabinet",
+    UIMessage.OWNER_INBOX_ALL_WORD.value: "todo",
+    UIMessage.OWNER_INBOX_OPTION_ACCEPT.value: "Aceptar",
+    UIMessage.OWNER_INBOX_OPTION_DEFER.value: "Al Cabinet",
+    UIMessage.OWNER_INBOX_OPTION_RETRY.value: "Reintentar",
+    UIMessage.OWNER_INBOX_OUTCOME_ACCEPTED.value: "✓ Aceptado",
+    UIMessage.OWNER_INBOX_OUTCOME_DEFERRED.value: "En el Cabinet",
+    UIMessage.OWNER_INBOX_OUTCOME_DISCARDED.value: "Descartado",
+    UIMessage.OWNER_INBOX_OUTCOME_EXPIRED.value: "Caducado",
+    UIMessage.OWNER_INBOX_OUTCOME_REPLACED.value: "Sustituido por una propuesta más reciente",
+    UIMessage.OWNER_INBOX_OUTCOME_PROCESSING.value: "Procesando…",
+    UIMessage.OWNER_INBOX_OUTCOME_GONE.value: "Ya no está disponible",
+    UIMessage.OWNER_INBOX_FAILED_LINE.value: "no se pudo procesar",
+    UIMessage.OWNER_INBOX_SUMMARY_LINE.value: "{count} nuevo(s) — {type}: revísalos en el Cabinet {url}",
+    UIMessage.OWNER_INBOX_MORE_LINE.value: "y {count} más en el Cabinet: {url}",
+    UIMessage.OWNER_INBOX_TYPE_VOICE_NOTE.value: "Notas de voz",
+    UIMessage.OWNER_INBOX_TYPE_MEMORY_SUBMISSION.value: "De tus asistentes",
+    UIMessage.OWNER_INBOX_REPLY_APPLIED.value: "Hecho: {numbers}.",
+    UIMessage.OWNER_INBOX_REPLY_STALE.value: "Ya cambió, no se hizo nada con: {numbers}.",
+    UIMessage.OWNER_INBOX_REPLY_REFUSED.value: "No se pudo aplicar a: {numbers}.",
+    UIMessage.OWNER_INBOX_REPLY_CUT.value: "No aceptado: {numbers} se mostró recortado, y aceptar ejecuta todo el texto. Decide en el Cabinet (o responde \"{cabinet} {numbers}\").",
+    UIMessage.OWNER_INBOX_REPLY_FORM.value: "Entiendo números para aceptar (\"1 3\") o \"{cabinet}\" y números para decidir más tarde en el Cabinet (\"{cabinet} 2\"). No se decidió nada.",
+    UIMessage.OWNER_INBOX_PICKER_PROMPT.value: "¿Qué proceso ahora?",
+    UIMessage.OWNER_INBOX_PICKER_OK_LABEL.value: "OK",
+    UIMessage.OWNER_INBOX_PICKER_PLAIN_HINT.value: "Responde con números (\"1 3\") o \"{all}\".",
+    UIMessage.OWNER_INBOX_PICKER_NOTHING_WAITING.value: "No hay nada esperando en tu bandeja.",
+    UIMessage.OWNER_INBOX_PICKER_PROCESSING.value: "Procesando: {types}…",
+    UIMessage.OWNER_INBOX_PICKER_DONE.value: "Hecho, mira abajo.",
+    UIMessage.OWNER_INBOX_PICKER_NOTHING_NEW.value: "Nada nuevo.",
+    UIMessage.OWNER_INBOX_PICKER_PICK_ONE.value: "Elige al menos un tipo.",
+    UIMessage.OWNER_INBOX_PICKER_FORM.value: "Entiendo los números de los tipos (\"1 3\") o \"{all}\".",
+    UIMessage.OWNER_INBOX_STATUS_LINE.value: "{type}: {pending} en espera, {proposed} propuesto(s), {deferred} en el Cabinet, {failed} con error. Próxima ejecución: {next}.",
+    UIMessage.OWNER_INBOX_STATUS_NO_RUN.value: "sin ejecución programada",
+    UIMessage.OWNER_INBOX_STATUS_NONE.value: "No hay ningún tipo de bandeja configurado.",
+    UIMessage.OWNER_INBOX_USAGE.value: "`$inbox` — elegir qué procesar ahora. `$inbox status` — el recuento por tipo y la próxima ejecución programada.",
+    UIMessage.OWNER_INBOX_UNAVAILABLE.value: "La bandeja no está disponible ahora mismo.",
+    UIMessage.OWNER_INBOX_BOUND_CHANNEL.value: "La bandeja solo funciona en tu chat principal; este canal está vinculado a un agente o a un proyecto.",
 }

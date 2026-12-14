@@ -52,6 +52,7 @@ class ChatServices:
     project_folds: Optional[Any] = None   # the fold's trigger scheduler (`$new`, idle and ceiling after an owner turn)
     project_keepalive: Optional[Any] = None   # the prompt-cache keep-alive's first ping after an owner turn
     project_commands: Optional[Any] = None   # `$project` (PROJECT_CHANNELS_RFC §5.6); None without working files
+    owner_inbox: Optional[Any] = None   # `$inbox` and the replies to a digest (the owner inbox's chat service)
     project_drafts: Optional[Any] = None   # `$project save` of a project draft (project_owner_texts_by_draft.md)
     task_send_buttons: Optional[InteractiveMessagePort] = None   # the Slack Send button of a held task (Memory's)
     confirmations: Optional[Confirmations] = None   # the commands confirmed by code (Memory's, shared with their button)
@@ -87,5 +88,6 @@ def build_conversation_handler(chat: ChatServices, rich_content: RichContentServ
                                  guide_page_url=chat.guide_page_url, projects=chat.projects,
                                  project_folds=chat.project_folds, project_keepalive=chat.project_keepalive,
                                  project_commands=chat.project_commands,
-                                 project_drafts=chat.project_drafts, confirmations=chat.confirmations),
+                                 project_drafts=chat.project_drafts, owner_inbox=chat.owner_inbox,
+                                 confirmations=chat.confirmations),
     )

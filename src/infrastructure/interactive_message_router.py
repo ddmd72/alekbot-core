@@ -4,6 +4,7 @@ from typing import Mapping
 
 from ..domain.choice_outcome import ChoiceOutcome
 from ..domain.interactive_message import InteractiveMessage
+from ..domain.interactive_selection import InteractiveSelection
 from ..domain.messaging import MessageRef
 from ..ports.interactive_message_port import InteractiveMessagePort
 from ..utils.logger import logger
@@ -31,3 +32,11 @@ class InteractiveMessageRouter(InteractiveMessagePort):
 
     async def show_choice(self, ref: MessageRef, outcome: ChoiceOutcome) -> None:
         await self._for(ref.platform).show_choice(ref, outcome)
+
+    async def post_selection(self, platform: str, channel_id: str, selection: InteractiveSelection) -> MessageRef:
+        return await self._for(platform).post_selection(platform, channel_id, selection)
+
+    async def show_selection(
+        self, ref: MessageRef, selection: InteractiveSelection, note: str, keep_controls: bool,
+    ) -> None:
+        await self._for(ref.platform).show_selection(ref, selection, note, keep_controls)
