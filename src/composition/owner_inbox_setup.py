@@ -68,6 +68,7 @@ class OwnerInbox:
 def build_owner_inbox(db_client: Any, env_config: EnvironmentConfig, *, container: Any, ops: Operations,
                       owner_zones: OwnerTimezoneResolver, passkeys: Any = None, inactive: Any = None, media: Any = None,
                       transcriber: Any = None, users: Any = None, workspace_store: Any = None,
+                      workspace_service: Any = None,
                       key_version: Optional[str] = None, notifications: Optional[Any] = None,
                       cabinet_url: str = "") -> Optional[OwnerInbox]:
     """The inbox over the main Firestore client; None without a task queue. The voice note's dependencies (`passkeys`,
@@ -82,6 +83,7 @@ def build_owner_inbox(db_client: Any, env_config: EnvironmentConfig, *, containe
     opener = build_voice_note_opener(key_version)
     deps = InboxTypeDeps(db_client=db_client, env_config=env_config, opener=opener, media_storage=media,
                          transcriber=transcriber, workspace_store=workspace_store,
+                         workspace_service=workspace_service,
                          voice_languages=voice_languages_of(users))
     registered = {r.type_id: built for r in OWNER_INBOX_TYPES if (built := r.build(deps)) is not None}
     settings = container.config_service

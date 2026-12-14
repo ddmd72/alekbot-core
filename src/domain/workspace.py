@@ -143,6 +143,27 @@ def _fold_owned_note(path: str) -> Optional[str]:
     return None
 
 
+# The owner's voice notes, each kept word for word as the transcriber returned it (VOICE_NOTES_RFC §10.2). Only the
+# owner inbox's voice-note type writes here (a background write); a model command reads and copies, never changes.
+VOICE_NOTES_FOLDER = "references/voice-notes/"
+
+
+def is_code_owned_path(path: str) -> bool:
+    """True for a file under `VOICE_NOTES_FOLDER`: a model command never changes, moves or deletes it; a background
+    write (the voice-note type's) creates it, and a `copy` reads it as a source."""
+    return path.startswith(VOICE_NOTES_FOLDER) and len(path) > len(VOICE_NOTES_FOLDER)
+
+
+def _code_owned_note(path: str) -> Optional[str]:
+    """Why a model command may not change `path`, for the Tool note; None when it is not code-owned."""
+    if not is_code_owned_path(path):
+        return None
+    return (f"{path} is one of the owner's voice notes: what he dictated on his phone, kept word for word as the "
+            "transcriber returned it, so that whatever is done with a note, his own words stay as he said them. Only "
+            "the code that receives his notes writes this folder; nothing here is edited, moved or deleted. You can "
+            "read it with view or grep, and copy it to another path to work on the copy")
+
+
 FOREIGN_PROJECT = "foreign_project"     # the refusal reason of the project gate (`parse_workspace_path`)
 
 
@@ -198,8 +219,8 @@ def parse_workspace_path(raw: object, *, allow_folder: bool = False, writable: b
                          by_model: bool = False, by_owner: bool = False, room: Optional[str] = None,
                          projects: Optional[Container[str]] = None) -> str:
     """The path without its `workspace:` prefix (§6). With `writable` (a path a command or a background write
-    changes) an owner-only file is refused; with `writable` and `by_model` (a model command) a fold-owned file is
-    refused too. `by_owner` is the owner's save of a draft: it writes an owner-only file and nothing else.
+    changes) an owner-only file is refused; with `writable` and `by_model` (a model command) a fold-owned file and a
+    code-owned one (the voice notes) are refused too. `by_owner` is the owner's save of a draft: it writes an owner-only file and nothing else.
 
     The project gate (PROJECT_INBOX_RFC §4.2), applied when `projects` (the owner's project slugs, closed ones
     included) is given: a model command that changes a path under `projects/<x>/`, `<x>` one of `projects`, is refused
@@ -221,6 +242,9 @@ def parse_workspace_path(raw: object, *, allow_folder: bool = False, writable: b
         note = _fold_owned_note(path)
         if note is not None:
             raise WorkspaceRefused(note, reason="fold_owned")
+        note = _code_owned_note(path)
+        if note is not None:
+            raise WorkspaceRefused(note, reason="code_owned")
     if projects is not None and (by_model or not writable):
         folder = foreign_folder(path, room, writing=writable)
         if folder is not None and folder in projects:

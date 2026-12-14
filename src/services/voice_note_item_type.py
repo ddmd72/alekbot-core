@@ -2,8 +2,10 @@
 
 What it makes of an uploaded note, step by step. `prepare`: the sealed blob is fetched from the media bucket, opened
 (KMS, then AES-GCM per chunk), written as a temporary mono WAV at the note's own sample rate (its header's: 16 or 24
-kHz) and transcribed in the owner's voice languages; the file is removed whatever happens. An empty recording or a blank
-transcript ends the item `discarded` by the type's own decision. A note that cannot open, or a transient KMS or
+kHz) and transcribed in the owner's voice languages; the file is removed whatever happens. The transcript is then kept
+verbatim in the note's own workspace file (`keep_file`, `WorkspaceService.write_background`: created, never overwritten;
+a retried prepare finds its own file), under the code-owned `references/voice-notes/`. An empty recording or a blank
+transcript ends the item `discarded` by the type's own decision, with no file. A note that cannot open, or a transient KMS or
 transcriber error, RAISES: the inbox counts an attempt and ends the item `failed` after the limit, which the owner sees
 in the Cabinet; it is never turned into a silent discard. `process`: code only, no model: one `keep` proposal per item,
 its summary the start of the transcript. `render`: the note's local recording time, its length, a mark when it was cut
@@ -21,7 +23,7 @@ import os
 import tempfile
 import wave
 from datetime import datetime, timedelta, timezone
-from typing import Any, Awaitable, Callable, Dict, List, Mapping, Optional, Sequence, Union
+from typing import TYPE_CHECKING, Any, Awaitable, Callable, Dict, List, Mapping, Optional, Sequence, Union
 
 from ..domain.exceptions import WorkspaceConflict
 from ..domain.owner_inbox import InboxRunContext, OwnerInboxItem
@@ -30,13 +32,17 @@ from ..domain.owner_inbox_proposal import InboxDecision, InboxProposal, InboxSur
 from ..domain.voice_note import (VOICE_NOTE_KEEP_ACTION, VOICE_NOTE_POLICY, VOICE_NOTE_PROPOSAL_OPTIONS,
                                  VOICE_NOTE_TYPE_ID, voice_note_file_path)
 from ..domain.voice_note_envelope import CHANNELS, SAMPLE_BYTES
-from ..domain.workspace import WorkspaceWriteMeta, check_caps, check_file_size, check_replace_caps
+from ..domain.voice_note import VOICE_NOTE_ORIGIN, voice_note_file_text, voice_note_path
+from ..domain.workspace import BackgroundWrite, WorkspaceWriteMeta, check_caps, check_file_size, check_replace_caps
 from ..ports.audio_transcription_port import AudioTranscriptionPort
 from ..ports.media_storage_port import MediaStoragePort
 from ..ports.owner_inbox_item_type_port import InboxItemTypePort
 from ..ports.sealed_note_opener_port import SealedNoteOpenerPort
 from ..ports.workspace_store_port import WorkspaceStorePort
 from ..utils.logger import logger
+
+if TYPE_CHECKING:
+    from .workspace_service import WorkspaceService
 
 _SUMMARY_CHARS = 120
 _PUT_ATTEMPTS = 3
@@ -54,10 +60,15 @@ def _marker(item: OwnerInboxItem) -> str:
     return f"<!-- owner-inbox:{item.item_id} -->"
 
 
+def _local_of(payload: Mapping[str, Any]) -> datetime:
+    """The recording time on the phone's clock (naive): UTC plus the offset the phone sent."""
+    recorded = datetime.fromisoformat(str(payload["recorded_at"]))
+    shifted = recorded.astimezone(timezone.utc) + timedelta(minutes=int(payload.get("utc_offset_min", 0)))
+    return shifted.replace(tzinfo=None)
+
+
 def _local(item: OwnerInboxItem) -> datetime:
-    """The recording time on the phone's clock: UTC plus the offset the phone sent."""
-    recorded = datetime.fromisoformat(str(item.payload["recorded_at"]))
-    return recorded.astimezone(timezone.utc) + timedelta(minutes=int(item.payload.get("utc_offset_min", 0)))
+    return _local_of(item.payload)
 
 
 def _write_wav(path: str, pcm: bytes, sample_rate: int) -> None:
@@ -72,12 +83,13 @@ class VoiceNoteItemType(InboxItemTypePort):
     """The `voice_note` type, registered in composition by its `type_id`."""
 
     def __init__(self, *, opener: SealedNoteOpenerPort, media: MediaStoragePort, transcriber: AudioTranscriptionPort,
-                 workspace: WorkspaceStorePort, voice_languages: VoiceLanguages,
+                 workspace: WorkspaceStorePort, files: "WorkspaceService", voice_languages: VoiceLanguages,
                  clock: Callable[[], datetime] = _utcnow) -> None:
         self._opener = opener
         self._media = media
         self._transcriber = transcriber
         self._workspace = workspace
+        self._files = files
         self._languages = voice_languages
         self._clock = clock
 
@@ -97,19 +109,40 @@ class VoiceNoteItemType(InboxItemTypePort):
         if not opened.pcm:
             return self._discard(item)
         rate = opened.header.sample_rate
-        transcript = (await self._transcribe(item, opened.pcm, rate)).strip()
+        languages = await self._languages(item.user_id)
+        transcript = (await self._transcribe(opened.pcm, rate, languages)).strip()
         if not transcript:
             return self._discard(item)
         duration_s = round(len(opened.pcm) / (rate * CHANNELS * SAMPLE_BYTES), 1)
+        payload = {**item.payload, "transcript": transcript, "cut_short": opened.cut_short, "duration_s": duration_s}
+        payload["file_path"] = await self.keep_file(item.user_id, payload, languages)
         logger.info(f"[VoiceNote] id={item.item_id[:8]} prepared duration_s={duration_s} cut_short={opened.cut_short}")
-        return {**item.payload, "transcript": transcript, "cut_short": opened.cut_short, "duration_s": duration_s}
+        return payload
+
+    async def keep_file(self, user_id: str, payload: Mapping[str, Any], languages: Optional[Sequence[str]]) -> str:
+        """Write the note's verbatim file (RFC §10.2) and return its path: created, never overwritten. A retried prepare
+        finds its own file (same origin) and goes on; a path held by a file of another origin raises, so the attempt
+        counts and the note is never handed without its file. The cut-over script writes a phase-1 note's file with
+        this function too."""
+        local = _local_of(payload)
+        path = voice_note_path(local, str(payload["note_id"]))
+        text = voice_note_file_text(
+            recorded_local=local, utc_offset_min=int(payload.get("utc_offset_min", 0)),
+            duration_s=float(payload.get("duration_s") or 0), languages=languages,
+            cut_short=bool(payload.get("cut_short")), note_id=str(payload["note_id"]),
+            transcript=str(payload.get("transcript", "")))
+        outcome = await self._files.write_background(user_id, path, text, origin=VOICE_NOTE_ORIGIN)
+        if outcome is BackgroundWrite.TAKEN:
+            logger.error(f"❌ [VoiceNote] user={user_id[:8]} {path} holds a file of another origin; the note is not kept")
+            raise RuntimeError("the note's file path is taken")
+        logger.info(f"[VoiceNote] user={user_id[:8]} file {outcome.value}: {path}")
+        return path
 
     def _discard(self, item: OwnerInboxItem) -> InboxDecision:
         logger.info(f"[VoiceNote] id={item.item_id[:8]} nothing was said: discarded")
         return InboxDecision(option="discard", surface=InboxSurface.TYPE, at=self._clock(), reason=_EMPTY)
 
-    async def _transcribe(self, item: OwnerInboxItem, pcm: bytes, sample_rate: int) -> str:
-        languages = await self._languages(item.user_id)
+    async def _transcribe(self, pcm: bytes, sample_rate: int, languages: Optional[Sequence[str]]) -> str:
         fd, path = tempfile.mkstemp(suffix=".wav")
         os.close(fd)
         try:

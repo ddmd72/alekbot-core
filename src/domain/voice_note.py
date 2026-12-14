@@ -18,8 +18,8 @@ import base64
 import hashlib
 import uuid
 from dataclasses import dataclass
-from datetime import date, time, timedelta
-from typing import Any, Dict, Optional
+from datetime import date, datetime, time, timedelta
+from typing import Any, Dict, Optional, Sequence
 
 from pydantic import BaseModel, ConfigDict
 
@@ -27,11 +27,14 @@ from .owner_inbox_policy import (ChatDetail, InboxExecution, InboxInvariants, In
                                  InboxTypePolicy, OptionEffect)
 from .passkey_app_key import APP_KEY_TAG
 from .voice_note_envelope import CHANNELS, SAMPLE_BYTES, SAMPLE_RATES
+from .workspace import VOICE_NOTES_FOLDER
 
 VOICE_NOTE_TYPE_ID = "voice_note"
 NOTE_SUBMIT_PURPOSE = "note_submit"
 VOICE_NOTE_KEEP_ACTION = "keep"
 VOICE_NOTE_PROPOSAL_OPTIONS = ("accept", "defer")
+VOICE_NOTE_ORIGIN = "background:voice_note"     # the origin label of a note's file (`write_background`)
+_NOTE_LABEL_CHARS = 8
 
 MAX_NOTE_SECONDS = 300                      # the phone stops a recording at 5 minutes (RFC §5)
 _MAX_NOTE_PCM_BYTES = MAX_NOTE_SECONDS * max(SAMPLE_RATES) * CHANNELS * SAMPLE_BYTES     # 14,400,000 at 24 kHz
@@ -66,6 +69,7 @@ class VoiceNotePayload(BaseModel):
     transcript: Optional[str] = None
     cut_short: Optional[bool] = None
     duration_s: Optional[float] = None
+    file_path: Optional[str] = None     # the note's verbatim workspace file (RFC §10.2)
 
 
 def _b64url(raw: bytes) -> str:
@@ -85,6 +89,30 @@ def voice_note_file_path(recorded_local: date) -> str:
     """The workspace file a note recorded on this owner-local date is kept in: one per month. Under `references/` because
     every workspace path starts with one of its four folders."""
     return f"references/voice-notes/{recorded_local:%Y-%m}.md"
+
+
+def voice_note_path(recorded_local: datetime, note_id: str) -> str:
+    """The note's own verbatim file (RFC §10.2): `references/voice-notes/<YYYY-MM>/<YYYY-MM-DD>-<HHMM>-<id8>.md`, the
+    owner-local recording time and the first 8 characters of the note id: unique, sorted by time, within the workspace's
+    path rule (the note id is a lowercase UUID). Under the code-owned folder `workspace.VOICE_NOTES_FOLDER`."""
+    return (f"{VOICE_NOTES_FOLDER}{recorded_local:%Y-%m}/{recorded_local:%Y-%m-%d}-{recorded_local:%H%M}-"
+            f"{note_id[:_NOTE_LABEL_CHARS].lower()}.md")
+
+
+def voice_note_file_text(*, recorded_local: datetime, utc_offset_min: int, duration_s: float,
+                         languages: Optional[Sequence[str]], cut_short: bool, note_id: str, transcript: str) -> str:
+    """The note's file (RFC §10.2): a code-written head (the recording time on the phone's clock with its UTC offset,
+    the length, the transcription languages, "cut short" when so, the note id), a blank line, then the transcript
+    exactly as the transcriber returned it."""
+    sign = "+" if utc_offset_min >= 0 else "-"
+    hours, minutes = divmod(abs(utc_offset_min), 60)
+    head = [f"Recorded: {recorded_local:%Y-%m-%d %H:%M} (UTC{sign}{hours:02d}:{minutes:02d})",
+            f"Length: {duration_s} s",
+            f"Transcription languages: {', '.join(languages) if languages else 'detected'}"]
+    if cut_short:
+        head.append("Cut short: the recording ended before the owner finished")
+    head.append(f"Note id: {note_id}")
+    return "\n".join(head) + "\n\n" + transcript
 
 
 @dataclass(frozen=True)

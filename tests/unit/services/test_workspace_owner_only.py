@@ -4,7 +4,7 @@ import pytest
 
 from src.domain.exceptions import WorkspaceConflict, WorkspaceRefused
 from src.domain.project_archive import archive_paths
-from src.domain.workspace import WorkspaceCall, is_fold_owned_path, is_owner_only_path
+from src.domain.workspace import WorkspaceCall, is_code_owned_path, is_fold_owned_path, is_owner_only_path
 from src.services.workspace_service import WorkspaceService
 from tests.unit.services.workspace_fakes import InMemoryWorkspaceStore
 
@@ -260,3 +260,61 @@ def test_a_subprojects_state_file_and_the_closed_list_are_fold_owned_and_nothing
         "projects/oak-street/subprojects", "projects/oak-street/subprojects/S1.txt",
         "projects/oak-street/subprojects/deep/S1.md", "projects/oak-street/subprojects.md",
         "projects/oak-street/notes/S1.md", "subprojects/S1.md"))
+
+
+# --- the owner's voice notes are code-owned (VOICE_NOTES_RFC §10.2): a model command reads and copies them, never
+# changes, moves or deletes one; the voice-note type's background write creates them.
+
+NOTE = "references/voice-notes/2026-12/2026-12-14-0830-9f1c2a3b.md"
+MONTH = "references/voice-notes/2026-12.md"           # a phase-1 month file: under the same rule
+NOTE_TEXT = "Recorded: 2026-12-14 08:30 (UTC+00:00)\n\nCall dad, Peter Doe, on Sunday."
+
+
+def _notes_world():
+    svc, store = _world()
+    store.seed(USER, NOTE, NOTE_TEXT, origin="background:voice_note")
+    store.seed(USER, MONTH, "### 2026-12-01 09:00\n\nOrder the roofing felt.", origin="background:voice_note")
+    return svc, store
+
+
+@pytest.mark.parametrize("command,args", [
+    ("create", {"path": "references/voice-notes/2026-12/new.md", "content": "x"}),
+    ("str_replace", {"path": NOTE, "old_str": "Sunday", "new_str": "Monday"}),
+    ("insert", {"path": NOTE, "insert_line": 0, "text": "x"}),
+    ("delete", {"path": NOTE}),
+    ("delete", {"path": MONTH}),
+    ("rename", {"path": NOTE, "new_path": "scratch/note.md"}),
+    ("rename", {"path": OTHER, "new_path": "references/voice-notes/2026-12/other.md"}),
+    ("restore", {"path": NOTE, "generation": 1}),
+    ("copy", {"path": "references/voice-notes/2026-12/copy.md", "source": f"workspace:{NOTE}"}),
+])
+async def test_a_command_that_changes_a_voice_note_is_refused_with_a_tool_note(command, args):
+    svc, store = _notes_world()
+    result = await svc.run(_call(), command, args)
+    assert result.failed and result.text.startswith("Tool note: ") and "voice notes" in result.text
+    assert store.live_text(USER, NOTE) == NOTE_TEXT and len(store.versions_of(USER, NOTE)) == 1
+    assert len(store.versions_of(USER, MONTH)) == 1 and store.live_text(USER, OTHER) == "notes"
+    assert [p for (u, p) in store.objects if p.startswith("references/voice-notes/")] == [NOTE, MONTH]
+
+
+async def test_a_voice_note_can_be_viewed_searched_and_copied_out():
+    svc, store = _notes_world()
+    viewed = await svc.run(_call(), "view", {"path": NOTE})
+    assert not viewed.failed and "Call dad, Peter Doe, on Sunday." in viewed.text
+    found = await svc.run(_call(), "grep", {"pattern": "Peter Doe", "path": "references/voice-notes/"})
+    assert not found.failed and NOTE in found.text
+    copied = await svc.run(_call(), "copy", {"path": "scratch/call-dad.md", "source": f"workspace:{NOTE}"})
+    assert not copied.failed and store.live_text(USER, "scratch/call-dad.md") == NOTE_TEXT
+
+
+async def test_the_voice_note_types_background_write_creates_a_note_file():
+    svc, store = _world()
+    path = "references/voice-notes/2026-12/2026-12-14-0900-0a1b2c3d.md"
+    assert (await svc.write_background(USER, path, NOTE_TEXT, origin="background:voice_note")).value == "written"
+    assert store.live_text(USER, path) == NOTE_TEXT
+
+
+def test_only_files_under_the_voice_notes_folder_are_code_owned():
+    assert is_code_owned_path(NOTE) and is_code_owned_path(MONTH)
+    assert not any(is_code_owned_path(p) for p in (
+        "references/voice-notes/", "references/voice-notes.md", "references/notes/2026-12.md", "scratch/voice-notes/a.md"))

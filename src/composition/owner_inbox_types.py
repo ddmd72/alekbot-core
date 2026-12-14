@@ -9,7 +9,7 @@ or the reverse.
 `OWNER_INBOX_TYPES` holds one entry per type: the voice note.
 """
 from dataclasses import dataclass
-from typing import Any, Callable, Optional, Tuple
+from typing import TYPE_CHECKING, Any, Callable, Optional, Tuple
 
 from ..config.environment import EnvironmentConfig
 from ..domain.owner_inbox_policy import InboxTypePolicy
@@ -21,6 +21,9 @@ from ..ports.sealed_note_opener_port import SealedNoteOpenerPort
 from ..ports.workspace_store_port import WorkspaceStorePort
 from ..services.voice_note_item_type import VoiceLanguages
 from .voice_notes_setup import build_voice_note_type
+
+if TYPE_CHECKING:
+    from ..services.workspace_service import WorkspaceService
 
 
 @dataclass(frozen=True)
@@ -34,6 +37,7 @@ class InboxTypeDeps:
     media_storage: Optional[MediaStoragePort] = None
     transcriber: Optional[AudioTranscriptionPort] = None
     workspace_store: Optional[WorkspaceStorePort] = None
+    workspace_service: Optional["WorkspaceService"] = None
     voice_languages: Optional[VoiceLanguages] = None
 
 
@@ -50,7 +54,8 @@ def _build_voice_note(deps: InboxTypeDeps) -> Optional[InboxItemTypePort]:
     if deps.voice_languages is None:
         return None
     return build_voice_note_type(opener=deps.opener, media=deps.media_storage, transcriber=deps.transcriber,
-                                 workspace=deps.workspace_store, voice_languages=deps.voice_languages)
+                                 workspace=deps.workspace_store, files=deps.workspace_service,
+                                 voice_languages=deps.voice_languages)
 
 
 OWNER_INBOX_TYPES: Tuple[InboxTypeRegistration, ...] = (
