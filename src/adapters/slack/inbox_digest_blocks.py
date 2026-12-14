@@ -11,7 +11,7 @@ from typing import Any, Dict, List
 
 from ...domain.owner_inbox_digest import InboxDigest, item_binding
 from .binding_codec import encode
-from .interactive_message_adapter import ELLIPSIS, MAX_BUTTON_TEXT_CHARS, MAX_TEXT_CHARS
+from .block_limits import ELLIPSIS, MAX_BUTTON_TEXT_CHARS, MAX_TEXT_CHARS
 from .mrkdwn_text import escape_literal
 
 # The fallback text of the message (notifications, clients without blocks): what the plain-text layout fits to.

@@ -10,14 +10,10 @@ from ...domain.messaging import MessageRef
 from ...ports.interactive_message_port import InteractiveMessagePort
 from ...utils.logger import logger
 from .binding_codec import encode
+from .block_limits import ELLIPSIS, MAX_BUTTON_TEXT_CHARS, MAX_TEXT_CHARS
 from .mrkdwn_text import escaped_pieces
 
 PLATFORM = "slack"
-# Slack's limit for the text of a section block (and of the other text objects we use).
-MAX_TEXT_CHARS = 3000
-# Slack's limit for the text of a button; a domain option label is at most this long (pinned by a test).
-MAX_BUTTON_TEXT_CHARS = 75
-ELLIPSIS = "…"
 
 
 def _capped(pieces: List[str], limit: int = MAX_TEXT_CHARS) -> str:
