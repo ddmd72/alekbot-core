@@ -137,6 +137,54 @@ def test_a_copy_of_the_raw_view_or_of_a_raw_document_is_a_plain_snapshot_and_wri
     assert col.writes == [] and col.docs == {"u1": {"config": {"tier": "eco"}, "tags": ["a"]}}
 
 
+BEFORE = {"doc-a": {"rev": 1}, "doc-b": {"rev": 1}}
+AFTER = {"doc-a": {"rev": 2}, "doc-c": {"rev": 1}, "doc-d": {"rev": 1}}     # doc-a changed, doc-b deleted, two added
+LIVE_READS = {
+    "iter": lambda d: [k for k in d],
+    "read-inside-iteration": lambda d: [(k, d[k]["rev"]) for k in d],
+    "len": len,
+    "in": lambda d: ("doc-b" in d, "doc-c" in d),
+    "getitem": lambda d: d["doc-a"],
+    "get": lambda d: (d.get("doc-a"), d.get("doc-b"), d.get("doc-c")),
+    "keys": lambda d: set(d.keys()),
+    "values": lambda d: sorted(v["rev"] for v in d.values()),
+    "items": lambda d: sorted((k, v["rev"]) for k, v in d.items()),
+    "eq": lambda d: d == AFTER,
+    "ne": lambda d: d != AFTER,
+    "reflected-eq": lambda d: AFTER == d,
+    "repr": repr,
+    "dict()": lambda d: dict(d),
+    "unpack": lambda d: {**d},
+    "set": set,
+    "sorted": sorted,
+    "copy-method": lambda d: d.copy(),
+    "deepcopy": lambda d: __import__("copy").deepcopy(d),
+}
+
+
+@pytest.mark.parametrize("read", LIVE_READS.values(), ids=LIVE_READS.keys())
+def test_a_raw_view_kept_in_a_variable_reads_what_another_writer_stored_afterwards(read):
+    """The fake's `.docs` is its live dict, so a kit may keep the view and assert on it after the adapter wrote."""
+    assert read(dict(BEFORE)) != read(dict(AFTER))          # the read tells the two states apart
+    col = SyncCollection(BEFORE)
+    view = RawDocs(col)
+    col.docs.clear()
+    col.docs.update({k: dict(v) for k, v in AFTER.items()})     # another writer: the adapter, not the view
+    assert read(view) == read(dict(AFTER))
+
+
+def test_a_kept_raw_view_sees_its_collection_emptied_and_writes_through_on_the_current_documents():
+    col = SyncCollection(BEFORE)
+    view = RawDocs(col)
+    col.docs.clear()
+    assert view == {} and {} == view and not view and len(view) == 0
+    col.docs["doc-c"] = {"rev": 1}
+    del view["doc-c"]                                        # added by another writer after the view was taken
+    with pytest.raises(KeyError):
+        del view["doc-a"]                                    # deleted by another writer, as on the fake
+    assert col.docs == {} and col.writes == [("delete", "doc-c")]
+
+
 # --------------------------------------------------------------------------------------------------- the backend
 
 class Sync:
