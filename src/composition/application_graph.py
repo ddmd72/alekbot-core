@@ -45,6 +45,7 @@ from src.composition.identity_setup import Identity, build_device_auth, build_id
 from src.composition.integrations_setup import Integrations, build_integrations
 from src.composition.language_setup import Languages, build_languages
 from src.composition.memory_inbox_setup import MemoryInbox
+from src.composition.owner_inbox_setup import OwnerInbox, build_owner_inbox
 from src.composition.memory_search_setup import build_memory_search
 from src.composition.memory_setup import Memory, build_memory
 from src.composition.confirm_command_setup import build_command_confirmations
@@ -194,6 +195,7 @@ class ApplicationGraph:
     user_data_export: UserDataExportService  # the GDPR export behind GET /api/user/export (facts-PIN guarded)
     user_data_import: UserDataImportService  # the index restore behind POST /api/user/import (facts-PIN guarded)
     memory_inbox: Optional[MemoryInbox]      # the memory inbox (MCP_MEMORY_SUBMISSIONS_RFC); None without a task queue
+    owner_inbox: Optional[OwnerInbox]        # the owner inbox (VOICE_NOTES_RFC); None without a task queue
     language_service: LanguageResolver
     language_preferences: LanguagePreferenceService
     localization: _LocalizationService
@@ -281,6 +283,7 @@ def build_application_graph(config: dict, db_client: Any) -> ApplicationGraph:
                                         inactive_users=identity.inactive_users,
                                         project_target=ProjectSessionTarget(routing.channel_binding_adapter,
                                                                             projects.sessions, identity.user_repo))
+    owner_inbox = build_owner_inbox(db_client, env_config, container=container, ops=ops, owner_zones=identity.owner_zones)
     main_setting = main_setting_source(container.config_service, container.context_builder)
     draft_events = build_draft_events(ops.task_queue, languages.localization_port, projects)
     project_commands = build_project_commands(
@@ -329,7 +332,6 @@ def build_application_graph(config: dict, db_client: Any) -> ApplicationGraph:
                                   projects=projects, basis=project_basis, task_queue=ops.task_queue, alerts=ops.alert_sink)
     config_admin = build_config_admin(container=container, identity=identity, device_auth=device_auth, agents=agents.factory)
     drive_notes = command_drive_note_service(container.drive_note_service, container.drive_notes_enabled)
-    provider_catalogue = container.config_service.built_in.catalogue
     integrations = build_integrations(db_client, env_config, container=container, boot=boot, ops=ops,
                                       user_repo=identity.user_repo, notification_service=notifications.service,
                                       languages=languages, ensure_agents=agents.factory.ensure_agents_for_user)
@@ -356,7 +358,7 @@ def build_application_graph(config: dict, db_client: Any) -> ApplicationGraph:
         db_client, env_config, container=container, identity=identity, ops=ops, delivery=delivery,
         notifications=notifications, jobs=jobs, companions=companions, agents=agents, integrations=integrations,
         memory=memory, video_registry=video_registry, languages=languages, slack_adapter=slack_adapter,
-        external_tasks=external_tasks, project_fold=_project_fold_task(container, projects, agents),
+        external_tasks=external_tasks, owner_inbox=owner_inbox, project_fold=_project_fold_task(container, projects, agents),
         project_store=projects.store, registry_template=project_basis.registry_guard.catalogues,
         project_keepalive=build_project_keepalive(projects=projects, factory=agents.factory))
     telegram_adapter = _build_telegram(db_client, env_config, chat=chat, container=container, identity=identity,
@@ -382,8 +384,8 @@ def build_application_graph(config: dict, db_client: Any) -> ApplicationGraph:
         companion_extractor_runner=companions.extractor_runner, call_text_files=companions.call_text_files,
         tutor_calls=companions.tutor_calls, geo_marks=chat.geo_mark_service,
         external_tasks=external_tasks, user_data_export=user_data_export, user_data_import=user_data_import,
-        memory_inbox=memory.memory_inbox,
-        config_admin=config_admin, provider_catalogue=provider_catalogue,
+        memory_inbox=memory.memory_inbox, owner_inbox=owner_inbox,
+        config_admin=config_admin, provider_catalogue=container.config_service.built_in.catalogue,
         language_service=languages.resolver, language_preferences=agents.language_preferences,
         localization=languages.localization, cipher=boot.cipher, digest_key=boot.digest_key,
         agent_task_queue=ops.task_queue, billing_agent=billing_agent,
@@ -525,7 +527,8 @@ def _build_worker_handler(db_client: Any, env_config: EnvironmentConfig, *, cont
                           project_fold: Optional[ProjectFold] = None,
                           project_store: Optional[ProjectStorePort] = None,
                           registry_template: Optional[TemplateOf] = None,
-                          project_keepalive: Optional[ProjectKeepalive] = None) -> WorkerHandler:
+                          project_keepalive: Optional[ProjectKeepalive] = None,
+                          owner_inbox: Optional[OwnerInbox] = None) -> WorkerHandler:
     """`/worker`: Cloud Tasks is at-least-once, so claims keyed by task name stop a redelivered task from running twice
     (a claim whose attempt died is taken over by the retry; the 1 h TTL is garbage collection and the done-window, not
     the liveness rule). Built after the Slack adapter, whose queued-event entry it takes."""
@@ -575,7 +578,7 @@ def _build_worker_handler(db_client: Any, env_config: EnvironmentConfig, *, cont
             draft_event_marks=FirestoreDedupStore(
                 db_client=db_client, collection_name=env_config.worker_task_dedup_collection,
                 ttl_seconds=DRAFT_EVENT_MARK_TTL_S),
-            project_keepalive=project_keepalive),
+            project_keepalive=project_keepalive, owner_inbox=owner_inbox),
     )
 
 
