@@ -273,7 +273,7 @@ tests/unit/utils/test_telemetry_backend.py :: marker :: slow  # ci-slow: skipped
 tests/unit/web/call_page_harness.py :: skipif :: shutil.which('node') is None :: x1  # ci: node is on the ubuntu-latest runner image
 tests/unit/web/test_cabinet_admin_page.py :: skipif :: shutil.which('node') is None :: x53  # ci: node is on the ubuntu-latest runner image
 tests/unit/web/test_cabinet_connect_links.py :: skipif :: shutil.which('node') is None :: x3  # ci: node is on the ubuntu-latest runner image
-tests/unit/web/test_cabinet_device_lines.py :: skipif :: _NODE :: x1  # ci: node is on the ubuntu-latest runner image
+tests/unit/web/test_cabinet_device_lines.py :: skipif :: _NODE :: x3  # ci: node is on the ubuntu-latest runner image
 tests/unit/web/test_cabinet_devices_ui.py :: skipif :: _NODE :: x5  # ci: node is on the ubuntu-latest runner image
 tests/unit/web/test_cabinet_devices_ui.py :: skipif :: shutil.which('node') is None :: x1  # ci: node is on the ubuntu-latest runner image
 tests/unit/web/test_cabinet_dr_copy_in_primary_row.py :: skipif :: shutil.which('node') is None :: x4  # ci: node is on the ubuntu-latest runner image

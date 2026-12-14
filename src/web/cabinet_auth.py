@@ -14,9 +14,17 @@ Both cookies live until the session's absolute end. The JWT inside the access co
 that expired JWT (`presented_session`; the record, not the token, decides what the sid may still do). Both are
 `__Host-` cookies: Secure, HttpOnly, SameSite=Lax, Path=/, no Domain.
 
+The device cookie (`__Host-device`, same flags, `DEVICE_COOKIE_MAX_AGE`) names the browser, not a session: a random
+value set at the first web sign-in and reused by every later one (`device_cookie_value`), so a sign-in supersedes only
+the sessions of the same browser (`DeviceSession.device_key`, its digest; the value itself is never stored). It is
+read only at a sign-in and grants nothing.
+
 This module holds the identity, the verifier, the gate decorator, the cookie writers and the native token body on
 purpose: they are one contract, and splitting them would invite a second reader of the cookie.
 """
+import re
+import secrets
+from datetime import timedelta
 from dataclasses import dataclass
 from enum import Enum
 from functools import wraps
@@ -25,6 +33,7 @@ from typing import TYPE_CHECKING, Any, Dict, Optional, Tuple
 import jwt
 from quart import g, jsonify, request
 
+from ..domain.client_address import UNKNOWN_ADDRESS, client_address, joined_header
 from ..domain.device_session import DeviceSession
 from ..utils.logger import logger
 
@@ -35,6 +44,9 @@ if TYPE_CHECKING:
 ACCESS_COOKIE = "__Host-access"
 REFRESH_COOKIE = "__Host-refresh"
 _COOKIE_FLAGS: Dict[str, Any] = {"secure": True, "httponly": True, "samesite": "Lax", "path": "/"}
+DEVICE_COOKIE = "__Host-device"
+DEVICE_COOKIE_MAX_AGE = int(timedelta(days=400).total_seconds())   # the longest life a browser grants a cookie
+_DEVICE_COOKIE_VALUE = re.compile(r"[A-Za-z0-9_-]{32,64}")
 
 
 @dataclass(frozen=True)
@@ -157,6 +169,26 @@ def set_session_cookies(response: Any, session: DeviceSession, access_token: str
     response.set_cookie(ACCESS_COOKIE, access_token, max_age=max_age, **_COOKIE_FLAGS)
     if refresh_secret is not None:
         response.set_cookie(REFRESH_COOKIE, refresh_secret, max_age=max_age, **_COOKIE_FLAGS)
+
+
+def device_cookie_value(cookies: Any) -> str:
+    """The browser's device cookie when it carries a well-formed one, else a new random value (32 bytes, URL-safe)."""
+    present = cookies.get(DEVICE_COOKIE)
+    if isinstance(present, str) and _DEVICE_COOKIE_VALUE.fullmatch(present):
+        return present
+    return secrets.token_urlsafe(32)
+
+
+def set_device_cookie(response: Any, value: str) -> None:
+    """Write (or renew) the device cookie with `value`."""
+    response.set_cookie(DEVICE_COOKIE, value, max_age=DEVICE_COOKIE_MAX_AGE, **_COOKIE_FLAGS)
+
+
+def sign_in_address(headers: Any) -> Optional[str]:
+    """The address a sign-in's place is named from: the rightmost `X-Forwarded-For` entry (`client_address`, the one
+    Google's front end appended), None when there is no usable one. Passed to the sign-in only, never kept or logged."""
+    address = client_address(joined_header(headers.getlist("X-Forwarded-For")))
+    return None if address == UNKNOWN_ADDRESS else address
 
 
 def session_token_body(session: DeviceSession, access_token: str, refresh_secret: str) -> Dict[str, Any]:

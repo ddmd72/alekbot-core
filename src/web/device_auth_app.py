@@ -2,7 +2,10 @@
 
 Behind the Cabinet gate:
 - `GET  /api/user/devices` — the caller's live sessions: the plain line (device, client, browser, sign-in kind, how
-  long ago it was active), label, platform hint, created, last used and `is_current` (the session the request's own token names; a token without `sid` marks no row).
+  long ago it was active, the city and country it signed in from), label, platform hint, created, last used and `is_current` (the session the request's own token names; a token without `sid` marks no row).
+- `POST /api/user/devices/current/screen` — the page's screen metrics (`width`, `height`, `dpr`, `touch`), sent once per
+  session: the model hint of the caller's own session only, set once (`DeviceSessionService.annotate_screen`); JSON
+  only, a 1 KiB body cap; `{"hint": false}` when nothing was written.
 - `POST /api/user/devices/<sid>/logout` — one row's "Log out"; another user's sid is refused like an unknown one (404).
 - `POST /api/user/devices/logout-others` — every live session but the current one; refused (400) when the token names
   no session, since "the others" is then unknown.
@@ -54,13 +57,17 @@ from quart import Blueprint, g, jsonify, make_response, request
 from ..domain.device_label import describe_app_device, describe_device
 from ..domain.device_line import describe_session
 from ..domain.device_session import DeviceSession, SessionAuthKind, SessionClient, SessionRevokeReason
+from ..domain.device_session_policy import app_device_key_of, device_key_of
 from ..domain.exceptions import AccessDeniedError
 from ..domain.passkey import Passkey, PasskeyKind
 from ..domain.passkey_ceremony import PasskeyFreshRequired, PasskeyRejected
 from ..domain.safe_redirect import safe_return_path
 from ..services.device_session_service import DeviceSessionService
 from ..utils.logger import logger
-from .cabinet_auth import CabinetSessionVerifier, make_auth_required, session_token_body, set_session_cookies
+from .cabinet_auth import (
+    CabinetSessionVerifier, device_cookie_value, make_auth_required, session_token_body, set_device_cookie,
+    set_session_cookies, sign_in_address,
+)
 
 if TYPE_CHECKING:
     from ..services.authentication_service import AuthenticationService
@@ -75,22 +82,28 @@ APP_KEY_SIGN_IN_COOKIE = "__Host-app-key-sign-in"
 # The body of an anonymous route: a passkey assertion is about 1-2 KiB; the biggest legitimate body (the key register
 # body, ~7.2 KB) is another, signed-in route.
 ANONYMOUS_BODY_CAP_BYTES = 16 * 1024
+SCREEN_BODY_CAP_BYTES = 1024          # four numbers
 CAPTURE_KEY_REGISTER_COOKIE = "__Host-capture-key-register"
 _NONCE_FLAGS: Dict[str, Any] = {"secure": True, "httponly": True, "samesite": "Strict", "path": "/"}
 
 
 def _row(session: DeviceSession, current_sid: Optional[str], now: datetime) -> dict:
-    """One session of the list. The page draws only `device`, `client`, `browser`, `calls`, `age_unit`, `age_n` and
-    `is_current` (the plain line, `device_line.describe_session`) and uses `sid` to wire "Log out"; `label`, `auth_kind`
-    and the dates stay for other readers."""
+    """One session of the list (`device` is the screen's model hint when known). The page draws only `device`,
+    `client`, `browser`, `calls`, `city`, `country`, `created_at`, `age_unit`, `age_n` and `is_current` (the plain
+    line, `device_line.describe_session`) and uses `sid`
+    to wire "Log out"; `label`, `auth_kind` and the other dates stay for other readers. `city` and `country` are the
+    sign-in place's names (None when unknown); the address it was named from is not stored, so it is never in a row,
+    and neither is the device key."""
     line = describe_session(session, now)
     return {
-        "device": line.device,
+        "device": line.model_hint or line.device,
         "client": line.client.value,
         "browser": line.browser,
         "calls": line.calls,
         "age_unit": line.age_unit.value,
         "age_n": line.age_n,
+        "city": line.city,
+        "country": line.country,
         "sid": session.sid,
         "label": session.label,
         "platform_hint": session.platform_hint,
@@ -158,9 +171,28 @@ def create_device_auth_blueprint(verifier: CabinetSessionVerifier, device_sessio
     @auth_required
     async def list_devices():
         current = _current_sid()
-        sessions = await device_sessions.list_for_user(g.user_id, keep_sid=current)
+        sessions = await device_sessions.list_for_user(g.user_id)
         now = datetime.now(timezone.utc)
         return jsonify({"devices": [_row(s, current, now) for s in sessions]}), 200
+
+    @bp.route("/api/user/devices/current/screen", methods=["POST"])
+    @auth_required
+    async def annotate_screen():
+        """The page's screen metrics, once per session: a model hint for this session only (`screen_model`)."""
+        request.max_content_length = SCREEN_BODY_CAP_BYTES
+        raw = await request.get_data()      # read under the cap here: `get_json(silent=True)` would swallow a 413
+        if len(raw) > SCREEN_BODY_CAP_BYTES:
+            return jsonify({"error": "too_large"}), 413
+        current = _current_sid()
+        if current is None or not request.is_json:
+            return jsonify({"error": "Invalid request"}), 400
+        body = await request.get_json(silent=True)
+        if not isinstance(body, dict):
+            return jsonify({"error": "Invalid request"}), 400
+        written = await device_sessions.annotate_screen(
+            g.user_id, current, width=body.get("width"), height=body.get("height"), pixel_ratio=body.get("dpr"),
+            touch_points=body.get("touch"))
+        return jsonify({"hint": written}), 200
 
     @bp.route("/api/user/devices/<sid>/logout", methods=["POST"])
     @auth_required
@@ -311,6 +343,7 @@ def create_device_auth_blueprint(verifier: CabinetSessionVerifier, device_sessio
         if not nonce or not isinstance(credential, dict):
             return jsonify({"error": "No passkey ceremony to finish"}), 400
         next_url = safe_return_path(body.get("next"))
+        device_cookie = device_cookie_value(request.cookies)
         try:
             user_id = await passkeys.finish_sign_in(nonce, credential)
             user, account = await auth_service.resume_session(user_id)
@@ -322,10 +355,12 @@ def create_device_auth_blueprint(verifier: CabinetSessionVerifier, device_sessio
         else:
             label, platform_hint = describe_device(request.headers.get("User-Agent", ""), next_url)
             session, access_token, refresh_secret = await device_sessions.start(
-                user, account, label=label, platform_hint=platform_hint, auth_kind=SessionAuthKind.PASSKEY)
+                user, account, label=label, platform_hint=platform_hint, auth_kind=SessionAuthKind.PASSKEY,
+                address=sign_in_address(request.headers), device_key=device_key_of(device_cookie))
             logger.info(f"✅ Passkey sign-in success - user: {user.user_id}, sid: {session.sid[:8]}")
             response = await make_response(jsonify({"next": next_url}), 200)
             set_session_cookies(response, session, access_token, refresh_secret)
+            set_device_cookie(response, device_cookie)
         _spend(response, SIGN_IN_COOKIE)
         return response
 
@@ -461,8 +496,8 @@ def create_device_auth_blueprint(verifier: CabinetSessionVerifier, device_sessio
         if not nonce or credential is None:
             return jsonify({"error": "No app key ceremony to finish"}), 400
         try:
-            user_id = await passkeys.finish_sign_in(nonce, credential, kind=PasskeyKind.APP_KEY)
-            user, account = await auth_service.resume_session(user_id)
+            app_key = await passkeys.finish_sign_in_key(nonce, credential, kind=PasskeyKind.APP_KEY)
+            user, account = await auth_service.resume_session(app_key.user_id)
         except PasskeyRejected:
             response = await make_response(jsonify({"error": "passkey_refused"}), 401)
         except AccessDeniedError:
@@ -471,7 +506,8 @@ def create_device_auth_blueprint(verifier: CabinetSessionVerifier, device_sessio
             label, platform_hint = describe_app_device(request.headers.get("User-Agent", ""))
             session, access_token, refresh_secret = await device_sessions.start(
                 user, account, label=label, platform_hint=platform_hint, auth_kind=SessionAuthKind.APP_KEY,
-                client=SessionClient.APP)
+                client=SessionClient.APP, address=sign_in_address(request.headers),
+                device_key=app_device_key_of(app_key.install_id or app_key.cred_hash))
             logger.info(f"✅ App key sign-in success - user: {user.user_id[:8]}, sid: {session.sid[:8]}")
             response = await make_response(jsonify(session_token_body(session, access_token, refresh_secret)), 200)
             response.headers["Cache-Control"] = "no-store"

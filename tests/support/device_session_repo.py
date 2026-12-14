@@ -96,6 +96,15 @@ class FakeDeviceSessionRepository(DeviceSessionRepository):
             self.sessions[sid] = session.model_copy(update={"facts_unlocked_until": until})
             return True
 
+    async def set_model_hint(self, sid: str, user_id: str, hint: str, now: datetime) -> bool:
+        async with self._lock:
+            session = self.sessions.get(sid)
+            if (session is None or session.user_id != user_id or session.model_hint is not None
+                    or not DeviceSessionPolicy.is_live(session, now)):
+                return False
+            self.sessions[sid] = session.model_copy(update={"model_hint": hint})
+            return True
+
     async def add_passkey(self, passkey: Passkey) -> bool:
         async with self._lock:
             if passkey.cred_hash in self.passkeys:

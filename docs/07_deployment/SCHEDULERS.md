@@ -33,6 +33,7 @@ covers:
   scripts/infrastructure/cloudbuild_scheduler_jobs.sh
   scripts/infrastructure/setup-daily-email-review-scheduler.sh
   src/services/background_empty_answer_reporter.py
+  src/services/geo_database_refresh_task.py
 -->
 # Worker hub, Cloud Scheduler jobs and queues
 
@@ -104,6 +105,7 @@ All Scheduler jobs POST to the main service, with OIDC (`/health` keep-alive exc
 | `project_keepalive` | Cloud Task | `ProjectKeepaliveTask` | One read of a project's prompt cache that keeps it alive between owner turns (`decisions/project_cache_keepalive.md`); see § Tasks without a Scheduler job; 501 without a task queue |
 | `project_draft_event` | Cloud Task | `ProjectDraftEventTask` | The turn that follows the owner's save of a project draft: one Smart run in the proposal's place (see § Tasks without a Scheduler job); 501 without the project store or its marks |
 | `tutor_call_review` | Cloud Task | `TutorCallReviewTask` | The call review run of a tutor call the learner sent to its Learning project: one Smart run in the project's workroom over the kept call file (see § Tasks without a Scheduler job); 501 without the project store or the workspace |
+| `geoip_refresh` | Scheduler | `GeoDatabaseRefreshTask` | Weekly (Wednesday 04:43 UTC): downloads the GeoLite2 City database and overwrites the one stored copy (see § GeoIP Refresh); 501 without the MaxMind keys or the media bucket |
 | `billing_daily_summary` | Scheduler | `BillingDailySummaryTask` | Daily per-account usage report; 501 without the alert sink or account repo |
 | `deep_research_failed`, `geo_mark_turn` | Cloud Task | `DeepResearchFailedTask`, `GeoMarkTurnTask` | See below |
 | `external_task_timer` | Cloud Task | `ExternalTaskTimerTask` → `ExternalTaskService.on_timer` | Lease, deadline and hold timers of the external task queue; no Scheduler job; 501 without a task queue |
@@ -284,6 +286,19 @@ deploy):
 - **Deploy order:** the queue, the indexer and its IAM step come after the main service, so a failing drive step never
   blocks a fix of the bot. `make deploy` refuses an empty `INDEXER_URL_DEV` unless `DRIVE_FIRST_PASS=1`
   ([README.md](README.md) § Indexer URL).
+
+### GeoIP Refresh
+
+`GeoDatabaseRefreshTask` (job `alek-bot-dev-geoip-refresh`, `43 4 * * 3` UTC, attempt deadline 300 s, no retries)
+downloads the newest GeoLite2 City database from MaxMind (`src/adapters/maxmind/maxmind_download_client.py`, basic auth
+with the `MAXMIND_ACCOUNT_ID` and `MAXMIND_LICENSE_KEY` secrets, one of the account's 30 downloads a day), checks the
+member is a GeoLite2 City database, and overwrites the one object `geoip/GeoLite2-City.mmdb` in the media bucket. The
+sign-in place lookup (`src/adapters/maxmind/maxmind_geo_adapter.py`) reads that object at most once a day per instance.
+A failed download or upload answers 500 (`download_failed`, `store_failed`) and leaves the stored copy as it was; the
+next week tries again, or run the job by hand. Why weekly and why one object: MaxMind publishes the database twice a
+week and its licence asks for prompt updates and old copies destroyed within 30 days; the media bucket is unversioned,
+its 7-day soft delete keeps a replaced copy for 7 days, and its 30-day age rule deletes the object if refreshes stop
+(`decisions/signin_location_geolite.md`).
 
 ### Billing Daily Summary
 

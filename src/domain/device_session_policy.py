@@ -28,9 +28,9 @@ import hashlib
 import hmac
 from datetime import datetime, timedelta
 from enum import Enum
-from typing import AbstractSet, ClassVar, Optional
+from typing import AbstractSet, ClassVar, Iterable, Optional
 
-from .device_session import DeviceSession, SessionAuthKind, SessionClient
+from .device_session import DeviceSession, SessionAuthKind, SessionClient, SessionRevokeReason
 from .passkey import PasskeyKind
 
 
@@ -47,13 +47,67 @@ def refresh_secret_hash(secret: str) -> str:
     return hashlib.sha256(secret.encode("utf-8")).hexdigest()
 
 
+def device_key_of(cookie_value: str) -> str:
+    """The stored `device_key` of a browser's device cookie: SHA-256 hex of its text, prefixed so it never equals a key
+    of the other kind. The cookie is 32 random bytes in URL-safe text like the refresh secret, and of lower value (it
+    names a device and signs nothing in), so an unsalted hash is enough; the record never holds the cookie itself."""
+    return hashlib.sha256(f"device-cookie:{cookie_value}".encode("utf-8")).hexdigest()
+
+
+def app_device_key_of(app_identity: str) -> str:
+    """The stored `device_key` of an app-key sign-in: SHA-256 hex of the app install's id (the key's own id when the
+    key carries no install), prefixed apart from the browser's kind."""
+    return hashlib.sha256(f"app-install:{app_identity}".encode("utf-8")).hexdigest()
+
+
+# Why a session ended decides whether its device stays known to its user (the new-sign-in notice is sent only for a
+# device the user does not know, `vouches_for_device`). An end that says nothing about trust keeps the device known: the
+# owner's logout, a newer sign-in of the same device, no activity. An end that says the owner or the system no longer
+# trusts the session does not: a device-list removal, the kill switch (`$devices off`), a replayed refresh secret, the
+# account lock. So a device signed out out of distrust is announced again at its next sign-in, and so is every device
+# whose last session had already ended when the distrust came (`device_known_to_user`). Together the two sets are every
+# reason (a test holds them to the enum), so a new reason must be classified here.
+TRUSTED_END_REASONS: frozenset[SessionRevokeReason] = frozenset({
+    SessionRevokeReason.LOGOUT, SessionRevokeReason.SUPERSEDED, SessionRevokeReason.IDLE})
+DISTRUST_END_REASONS: frozenset[SessionRevokeReason] = frozenset({
+    SessionRevokeReason.DEVICE_LIST, SessionRevokeReason.KILL_SWITCH, SessionRevokeReason.REPLAY,
+    SessionRevokeReason.ACCOUNT_LOCK})
+
+
+def vouches_for_device(session: DeviceSession) -> bool:
+    """Whether `session` makes its `device_key` known to its user: it is not revoked, or it ended for a reason in
+    `TRUSTED_END_REASONS`. A revoked session with no recorded reason vouches for nothing."""
+    return session.revoked_at is None or session.revoke_reason in TRUSTED_END_REASONS
+
+
+def device_known_to_user(device_sessions: Iterable[DeviceSession], user_sessions: Iterable[DeviceSession]) -> bool:
+    """Whether a device is known to its user, so a new sign-in from it is not announced. `device_sessions` are the
+    user's earlier sessions with the device's `device_key`, `user_sessions` all the user's earlier sessions.
+
+    The device's latest session decides (each re-sign-in supersedes the one before, so an older superseded session says
+    nothing once a newer one was distrusted): it must vouch for the device (`vouches_for_device`). A live one does. An
+    ended one does only if it ended after the user's latest distrust (the latest `revoked_at` among the user's sessions
+    revoked for a reason in `DISTRUST_END_REASONS`): a device whose session had already ended when the owner removed a row
+    or ran the kill switch, such as one that signed itself out first, is announced again. No distrust ever: no cutoff."""
+    latest = max(device_sessions, key=lambda s: s.created_at, default=None)
+    if latest is None or not vouches_for_device(latest):
+        return False
+    if latest.revoked_at is None:
+        return True
+    cutoff = max((s.revoked_at for s in user_sessions
+                  if s.revoked_at is not None and s.revoke_reason in DISTRUST_END_REASONS), default=None)
+    return cutoff is None or latest.revoked_at > cutoff
+
+
 def _same(stored: Optional[str], presented: str) -> bool:
     return stored is not None and hmac.compare_digest(stored, presented)
 
 
 class DeviceSessionPolicy:
     ACCESS_TTL: ClassVar[timedelta] = timedelta(minutes=15)       # the access JWT, refreshed silently
-    IDLE_TTL: ClassVar[timedelta] = timedelta(days=14)            # no refresh for this long ends the session
+    # No refresh for this long ends the session (the list revokes it as `idle`): a browser that lost its cookie never
+    # uses its old session again, so without this end such sessions would sit in the devices list for a month.
+    IDLE_TTL: ClassVar[timedelta] = timedelta(days=14)
     ABSOLUTE_TTL: ClassVar[timedelta] = timedelta(days=30)        # the session ends whatever its activity
     ROTATION_GRACE: ClassVar[timedelta] = timedelta(seconds=60)   # two tabs refreshing at once
     GATE_CACHE_TTL: ClassVar[timedelta] = timedelta(seconds=30)   # the revocation latency bound of the gate
@@ -81,6 +135,11 @@ class DeviceSessionPolicy:
         return (session.revoked_at is None
                 and now < session.last_seen_at + cls.IDLE_TTL
                 and now < session.expires_at)
+
+    @classmethod
+    def idle_ended(cls, session: DeviceSession, now: datetime) -> bool:
+        """Not revoked, and at or past its idle end (`IDLE_TTL` after `last_seen_at`): the list revokes it as `idle`."""
+        return session.revoked_at is None and now >= session.last_seen_at + cls.IDLE_TTL
 
     @classmethod
     def passkey_fresh(cls, session: DeviceSession, now: datetime) -> bool:

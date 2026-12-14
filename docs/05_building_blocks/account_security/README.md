@@ -11,7 +11,13 @@ about:
   src/domain/device_session*.py
   src/domain/device_label.py
   src/domain/device_line.py
+  src/domain/screen_model.py
+  src/domain/sign_in_place.py
   src/handlers/device_list_text.py
+  src/ports/geo_locator_port.py
+  src/adapters/maxmind/
+  src/services/geo_database_refresh_task.py
+  src/composition/geoip_setup.py
   src/domain/native_handoff.py
   src/domain/passkey*.py
   src/domain/facts_pin*.py
@@ -58,11 +64,16 @@ the current visitor is really that person right now, and it can take that away a
    add a passkey so the next entry is quick.
 3. Before any person is read or created, the access list is checked. A person not on it gets a plain refusal and no
    session. A locked person gets the "locked" page and no session.
-4. A successful sign-in starts a device session, and it replaces the earlier sessions of the same device and app: when a
-   browser loses its cookie and the person signs in again, the old entry is ended at once, with no notice, so the list
-   shows one line per device. Duplicates left from before are ended the next time the list is read, keeping the most
-   recently active one. It is a server-side record, with a label such as "iPhone" or "Mac",
-   that can be revoked. The browser holds two cookies: a short-lived access token and a longer-lived renewal secret.
+4. A successful sign-in starts a device session. It is a server-side record, with a label such as "iPhone" or "Mac",
+   that can be revoked. The browser holds two cookies for it: a short-lived access token and a longer-lived renewal
+   secret. A third cookie names the browser itself: a random value set at the first sign-in in that browser, kept for
+   about 400 days and reused by every later sign-in there. A new sign-in ends the earlier sessions of the same browser
+   at once, with no notice, and nothing else: two Macs of the same model are two browsers with two cookies, so both
+   stay signed in. Only a digest of that cookie is stored. The iPhone app's install plays the same part for the app
+   once its key exists; the app's first sign-in, which has no key yet, ends nothing.
+   Each session also keeps the town and country the sign-in came from, worked out on our own server from a local copy
+   of a free city database (GeoLite, by MaxMind) and named in the person's language. The internet address it was worked
+   out from is not kept or logged, and a sign-in never waits on it or fails because of it.
 
 The iPhone call app signs in once with Google too. It opens a system browser sheet, the same whitelist and account
 lock apply there, and the sheet hands the app a one-time code that only the app's own secret can redeem within a
@@ -83,17 +94,29 @@ person gets the usual new-sign-in notice.
    the session record is still live. A revoked session is refused soon after, on every route.
 
 **When a phone is lost.**
-8. The Cabinet lists the live devices, one plain line each: the device and the app on it ("iPhone · Safari",
-   "Mac · Chrome", "iPhone · Lelik app"), when it was last
-   active ("5 min ago", "yesterday"; the way it signed in is not shown) and a "This device" mark on the session the person is looking from. Nothing the
-   browser sent is shown as text: the sign-in only picks words from a fixed list, and a device or app it cannot name
-   reads "Unknown device" or "Browser". The same lines can be asked for in chat, most recently active
-   first, and says that a single session is ended in the Cabinet. In the Cabinet a person can sign one out, sign out
+8. The Cabinet lists the live devices, two plain lines each. The first names the device and the app on it
+   ("iPhone · Safari", "Mac · Chrome", "iPhone · Lelik app"); where the screen's size matches an Apple model the device
+   is that model ("MacBook Pro 14″ · Chrome"), and a Mac of no listed size shows its screen size. The second tells two
+   devices of one model apart: where it signed in, the day it signed in and when it was last active ("Springfield,
+   Portugal · signed in Dec 3 · active 2 h ago"); a part that is not known is left out, and the way it signed in is not
+   shown. A "This device" mark sits on the session the person is looking from. Nothing the browser sent is shown as
+   text: the sign-in only picks words from a fixed list, the model only from a fixed table of screen sizes (the page
+   sends four numbers once, and the server keeps only the model it maps them to), and a device or app it cannot name
+   reads "Unknown device" or "Browser". The line under the list credits the city database, as its licence asks. The
+   same lines can be asked for in chat, most recently active first, and says that a single session is ended in the
+   Cabinet. A session nobody has used for 14 days counts as ended: the list ends it and leaves it out, and it cannot be
+   renewed. A browser that lost its cookie leaves such a session behind, and this is how it goes. In the Cabinet a person can sign one out, sign out
    all others, or sign out all. Signing out everything is also one chat message away: the chat command that ends all sessions revokes every
    session, every passkey and any pending PIN reset, and cuts the outside-assistant grants as well. A checklist of what else to do (remove the phone from the Apple
    or Google account, end the chat apps) is shown at the same place.
-9. A new Google sign-in sends a notice to the person's chat. A passkey sign-in does not, because enrolling the passkey
-   was already announced and using it needs the enrolled device's biometrics.
+9. A sign-in from a browser the person never signed in from before sends one notice to the person's chat. It names
+   the device and the place ("New sign-in: Mac · Chrome, Springfield, Portugal, just now") and points to the chat
+   command that signs out everywhere. This holds
+   whether the sign-in was Google or a passkey (a passkey can travel to a new device with the person's Apple or Google
+   account). A known browser, the replacement of its old session and a sign-in of the app with its key send nothing;
+   the app's first sign-in with Google is announced, as there is no install to recognise yet. Removing a row from the
+   devices list or signing out everywhere makes every browser whose session had already ended, or was ended by it,
+   count as new again, so each one's next sign-in is announced once more.
 10. Adding or removing a passkey, once the person has one, needs a recent proof on the current session, either a passkey
     assertion or a Google sign-in. Linking a new Slack, Telegram or phone identity needs the same recent proof, even for
     a person with no passkey, and also an unlocked facts area if a PIN exists. Each link sends a chat notice. Unlinking
@@ -162,6 +185,8 @@ person gets the usual new-sign-in notice.
   design and its threat model.
 - [Session lifetimes](../../04_solution_strategy/decisions/cabinet_device_session_lifetimes.md): why the lifetimes
   deliberately differ from the strict standards, and what makes up for it.
+- [Sign-in place from a local GeoLite database](../../04_solution_strategy/decisions/signin_location_geolite.md): why the
+  town and country are looked up on our own server, and how the database's licence duties are met.
 - [Whitelist gate on sign-in](../../04_solution_strategy/decisions/cabinet_oauth_whitelist_gate.md).
 - [Platform identity linking under a transaction](../../04_solution_strategy/decisions/link_platform_identity_transaction_toctou.md).
 - [Configuration override hierarchy](../../10_rfcs/CONFIG_OVERRIDE_HIERARCHY_RFC.md): the owner's unlock.
@@ -173,6 +198,9 @@ person gets the usual new-sign-in notice.
 - `src/web/cabinet_auth.py`: the one session reader and the route guard.
 - `src/web/device_auth_app.py`: passkey routes and the devices list.
 - `src/domain/device_line.py` and `src/handlers/device_list_text.py`: the plain line of a session, in the Cabinet and in `$devices`.
+- `src/domain/screen_model.py`: the table of Apple screen sizes behind the model shown on line 1.
+- `src/adapters/maxmind/maxmind_geo_adapter.py`: the sign-in place lookup; `src/services/geo_database_refresh_task.py`
+  its weekly database refresh.
 - `src/services/facts_pin_service.py` and `src/services/account_lock_service.py`: the PIN, the duress code and the lock.
 - `src/services/channel_link_service.py`: the fresh proof for linking a chat account.
 - `src/services/inactive_user_check.py`: the check each entry point uses.

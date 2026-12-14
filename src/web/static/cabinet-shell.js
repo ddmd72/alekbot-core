@@ -259,6 +259,7 @@
           const connectReturn = qs.get("connected") || qs.get("connect_error");
           navigate(sectionFor(qs, connectReturn ? await loadConnectors() : []));
           offerPasskey();
+          sendScreenHint();
           await resumePasskeyFlow(qs).catch(() => {});
         } catch {
           showToast(t("toast.login_first"), "error");

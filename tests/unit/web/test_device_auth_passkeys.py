@@ -252,7 +252,11 @@ class TestPasskeySignIn:
                 assert flag in headers[name]
         assert _deleted(resp, SIGN_IN_COOKIE)
         assert (await world.client.get("/auth/me")).status_code == 200
-        assert world.kit.notices.sent == []
+        # a browser the user never signed in from is announced, a passkey sign-in as much as a Google one (owner,
+        # 2026-12-14); the notice names no sign-in kind
+        [(notified, message, params)] = world.kit.notices.sent
+        assert (notified, message) == (user_id, UIMessage.DEVICE_SIGN_IN_NOTICE)
+        assert not {"platform_hint", "time", "auth_kind"} & set(params)
 
     async def test_the_options_cookie_is_short_lived_strict_and_the_options_ask_for_verification(self, world):
         resp = await world.post("/auth/passkey/options")

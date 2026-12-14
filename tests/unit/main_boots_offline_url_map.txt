@@ -122,6 +122,7 @@ POST /api/user/app-key/step-up/verify
 POST /api/user/capture-key/register/options
 POST /api/user/capture-key/register/verify
 POST /api/user/devices/<sid>/logout
+POST /api/user/devices/current/screen
 POST /api/user/devices/logout-all
 POST /api/user/devices/logout-others
 POST /api/user/export/encrypted

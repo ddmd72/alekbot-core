@@ -365,6 +365,21 @@ gcloud storage buckets update gs://<MEDIA_BUCKET> --lifecycle-file=lifecycle.jso
 ```
 A change of `TASK_MAX_AGE_S` changes the rule's `age` with it.
 
+**GeoLite2 City (the sign-in place, `decisions/signin_location_geolite.md`).** The main service mounts
+`MAXMIND_ACCOUNT_ID` and `MAXMIND_LICENSE_KEY` (a free MaxMind GeoLite account; the key never enters the repo) and keeps
+the database as one object, `geoip/GeoLite2-City.mmdb`, in `GCS_MEDIA_BUCKET`, read through the bucket access the
+runtime SA already has.
+1. Create both secrets (`printf '%s'`) and grant the main service's runtime SA `roles/secretmanager.secretAccessor` on
+   each **before the deploy that adds them to `--set-secrets`**, or that deploy fails.
+2. After the deploy, run the job once so the object exists: `gcloud scheduler jobs run alek-bot-dev-geoip-refresh
+   --location=us-central1 --project=<PROJECT_ID>`, then check `[GeoIP]` in the logs. Until the object exists every
+   sign-in simply has no place.
+3. The bucket's rules are what keep the licence's 30-day limit on old copies: it is unversioned, its soft delete keeps a
+   replaced generation 7 days, and its 30-day age rule deletes the object if the weekly refresh stops. Do not turn on
+   versioning or lengthen the soft delete past 30 days without a rule for `geoip/`.
+4. The database adds about 50 MB to an instance's memory (about 100 MB for the moment a daily reload holds the old and
+   the new copy), well inside the main service's 2 GiB.
+
 **Stored-secrets encryption (`docs/10_rfcs/SECRETS_AT_REST_RFC.md`).** The main service mounts two more secrets and refuses
 to start without either (locally too); the indexer mounts `KMS_CRYPTO_KEY` and refuses to start without it (it refreshes
 OneDrive tokens through the credential store, `decisions/credential_store_cutover.md`).

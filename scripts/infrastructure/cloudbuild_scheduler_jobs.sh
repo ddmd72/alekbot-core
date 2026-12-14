@@ -412,3 +412,34 @@ gcloud scheduler jobs describe alek-voice-relay-dev-keep-alive \
   --attempt-deadline=180s \
   --description="Keeps the voice relay warm via the main service /voice/relay-warmup (relay cold start outlasts the WebSocket handshake)" \
   --project=$PROJECT_ID
+
+# GeoLite2 City refresh (decisions/signin_location_geolite.md): once a week, Wednesday 04:43 UTC (after MaxMind's Tuesday
+# release; minute 43 is free), downloads the newest database and overwrites the one stored copy that names a sign-in's
+# city and country. 300s: one ~30 MB download, its extraction and a ~50 MB upload. No retry on purpose (no
+# --max-retry-attempts): MaxMind allows 30 downloads a day, and the next week's run catches up.
+gcloud scheduler jobs describe alek-bot-dev-geoip-refresh \
+  --location=us-central1 --project=$PROJECT_ID 2>/dev/null \
+&& gcloud scheduler jobs update http alek-bot-dev-geoip-refresh \
+  --schedule="43 4 * * 3" \
+  --time-zone="Etc/UTC" \
+  --uri="$SERVICE_URL/worker" \
+  --oidc-service-account-email="$SA" \
+  --oidc-token-audience="$SERVICE_URL/worker" \
+  --http-method=POST \
+  --message-body='{"task_type":"geoip_refresh"}' \
+  --update-headers="Content-Type=application/json" \
+  --location=us-central1 \
+  --attempt-deadline=300s \
+  --project=$PROJECT_ID \
+|| gcloud scheduler jobs create http alek-bot-dev-geoip-refresh \
+  --schedule="43 4 * * 3" \
+  --time-zone="Etc/UTC" \
+  --uri="$SERVICE_URL/worker" \
+  --oidc-service-account-email="$SA" \
+  --oidc-token-audience="$SERVICE_URL/worker" \
+  --http-method=POST \
+  --message-body='{"task_type":"geoip_refresh"}' \
+  --headers="Content-Type=application/json" \
+  --location=us-central1 \
+  --attempt-deadline=300s \
+  --project=$PROJECT_ID

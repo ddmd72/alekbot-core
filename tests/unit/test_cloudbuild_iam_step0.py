@@ -45,7 +45,7 @@ def test_every_oidc_job_pins_an_audience():
     assert script.count("--oidc-token-audience") >= 13 * 2
 
 
-def test_all_fifteen_jobs_are_build_managed():
+def test_all_sixteen_jobs_are_build_managed():
     names = set(re.findall(r"scheduler jobs (?:create|update) http (\S+)", _scheduler_script()))
     assert "alek-voice-relay-dev-keep-alive" in names and "alek-bot-dev-keep-alive" in names
     # S1b F1: the email indexing watchdog is build-managed too
@@ -64,7 +64,9 @@ def test_all_fifteen_jobs_are_build_managed():
     assert "alek-bot-dev-learning-clock" in names
     # VOICE_NOTES_RFC §9.5: the five-minute owner inbox tick (task owner_inbox_tick)
     assert "alek-bot-dev-owner-inbox-tick" in names
-    assert len(names) == 15
+    # decisions/signin_location_geolite.md: the weekly GeoLite2 City refresh (task geoip_refresh)
+    assert "alek-bot-dev-geoip-refresh" in names
+    assert len(names) == 16
 
 
 def test_renew_task_subscriptions_is_never_deleted():

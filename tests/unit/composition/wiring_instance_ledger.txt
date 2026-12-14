@@ -87,6 +87,9 @@ src.adapters.grok_adapter.GrokAdapter 1  # by-design single instance
 src.adapters.grok_image_adapter.GrokImageAdapter 1  # by-design single instance
 src.adapters.grok_video_adapter.GrokVideoAdapter 1  # by-design single instance
 src.adapters.in_memory_provider_resilience.InMemoryProviderResilience 1  # by-design single instance
+src.adapters.maxmind.maxmind_download_client.MaxMindDownloadClient 1  # by-design the one GeoLite2 download, built by geoip_setup.py build_geoip when both MaxMind keys are set and held by the geoip_refresh task (decisions/signin_location_geolite.md)
+src.adapters.maxmind.maxmind_geo_adapter.MaxMindGeoAdapter 1  # by-design the one sign-in place lookup with its one in-process reader, built by geoip_setup.py build_geoip and held by DeviceSessionService (identity_setup.py build_device_auth)
+src.adapters.maxmind.maxmind_geo_adapter._NoDatabase 1  # by-design the lookup's reader until its first load: MaxMindGeoAdapter starts with it, so every address is unknown until the stored database is read
 src.adapters.microsoft.graph_auth.MicrosoftGraphTokenProvider 2  # by-design one per Graph integration, To Do (todo_adapter.py:110) and OneDrive (onedrive_adapter.py:231), each with its own credentials record and token cache (graph_auth.py:46-47)
 src.adapters.microsoft.microsoft_oauth_provider.MicrosoftOAuthProvider 1  # by-design the Microsoft realm's one OAuth edge, held by the ConnectorRegistry (oauth_connect_setup.py build_oauth_edges, MULTI_DRIVE_RFC 5.1)
 src.adapters.microsoft.onedrive_adapter.OneDriveAdapter 1  # by-design single instance
@@ -208,6 +211,7 @@ src.services.facts_pin_service.FactsPinService 1  # by-design the one facts PIN 
 src.services.file_access_token_service.FileAccessTokenService 1  # by-design single instance
 src.services.file_conversion_service.FileConversionService 1  # by-design single instance
 src.services.file_link_service.FileLinkService 1  # by-design single instance
+src.services.geo_database_refresh_task.GeoDatabaseRefreshTask 1  # by-design the weekly geoip_refresh worker task, registered once by worker_setup.py build_worker_tasks over the media storage and the download
 src.services.geo_mark_service.GeoMarkService 1  # by-design the one geo mark flow, built by build_geo_mark_service (geo_mark_setup.py) and shared by both chat handlers through ChatServices
 src.services.geo_mark_turn_task.GeoMarkTurnTask 1  # by-design the one geo_mark_turn runner, built by build_worker_tasks (worker_setup.py) and held in WorkerHandler._tasks
 src.services.gmail_reconnect_flag.GmailReconnectFlag 1  # by-design the one Gmail reconnect flag, held by WorkerHandler (email indexing) and by the daily_email_review runner
