@@ -6,6 +6,7 @@ version's resource name is the `VOICE_NOTE_KMS_KEY_VERSION` setting (a Secret Ma
 there is no opener, no type and no intake, and the upload answers 501. `main.py` and the owner inbox setup call these, never
 the constructors (`test_main_construction_allowlist.py`).
 """
+import re
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from typing import TYPE_CHECKING, Any, Callable, Optional, Sequence
@@ -24,6 +25,15 @@ if TYPE_CHECKING:
     from ..services.inactive_user_check import InactiveUserCheck
     from ..services.owner_inbox_service import OwnerInboxService
     from ..services.passkey_service import PasskeyService
+
+
+_VERSION_NUMBER = re.compile(r"/cryptoKeyVersions/(\d+)$")
+
+
+def _key_version_number(name: Optional[str]) -> Optional[str]:
+    """The trailing number of a key version resource name, or None when there is none."""
+    match = _VERSION_NUMBER.search(name or "")
+    return match.group(1) if match else None
 
 
 @dataclass(frozen=True)
@@ -58,7 +68,7 @@ def build_voice_note_type(*, opener: Optional[SealedNoteOpenerPort], media: Opti
                              voice_languages=voice_languages)
 
 
-def build_voice_notes(*, opener: Optional[SealedNoteOpenerPort], media: Optional[MediaStoragePort],
+def build_voice_notes(*, key_version_name: Optional[str] = None, opener: Optional[SealedNoteOpenerPort], media: Optional[MediaStoragePort],
                       inbox: Optional["OwnerInboxService"], passkeys: Optional["PasskeyService"],
                       inactive: "InactiveUserCheck", db_client: Any, env_config: EnvironmentConfig,
                       clock: Optional[Callable[[], datetime]] = None) -> Optional[VoiceNotes]:
@@ -68,5 +78,6 @@ def build_voice_notes(*, opener: Optional[SealedNoteOpenerPort], media: Optional
         return None
     intake = VoiceNoteIntakeService(
         passkeys=passkeys, inactive=inactive, counter=FirestoreWindowCounter(db_client, env_config), media=media,
-        inbox=inbox, clock=clock or (lambda: datetime.now(timezone.utc)))
+        inbox=inbox, key_version=_key_version_number(key_version_name),
+        clock=clock or (lambda: datetime.now(timezone.utc)))
     return VoiceNotes(intake=intake, opener=opener)

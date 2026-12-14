@@ -126,7 +126,7 @@ class PasskeyService:
             _refuse(f"session {session.sid[:8]} is not a session of {user.user_id[:8]}")
         if not DeviceSessionPolicy.may_register(session, kind):
             _refuse(f"a {session.client.value} session cannot register a {kind.value} key")
-        await self._require_fresh(user.user_id, session)
+        await self._require_enrolment_proof(user.user_id, session, kind)
         live = [p.credential_id for p in await self._repo.list_passkeys(user.user_id)
                 if p.revoked_at is None and p.kind is PasskeyKind.WEBAUTHN]
         challenge, nonce = self._new_challenge(), self._new_nonce()
@@ -150,7 +150,7 @@ class PasskeyService:
             _refuse(f"registration challenge not begun by {user.user_id[:8]} in session {session.sid[:8]}")
         if kind in _APP_FORMAT_KINDS and not valid_install_id(install_id):
             _refuse(f"a {kind.value} needs a valid install id")
-        await self._require_fresh(user.user_id, session)
+        await self._require_enrolment_proof(user.user_id, session, kind)
         verified = await verifier.verify_registration(response, challenge=self._signed(record, kind))
         now = self._clock()
         passkey = Passkey(
@@ -165,7 +165,8 @@ class PasskeyService:
                     f"synced={passkey.backup_eligible}")
         if kind in _APP_FORMAT_KINDS:
             await self._revoke_older_keys(passkey, now)
-        await self._notify(passkey, UIMessage.PASSKEY_ADDED_NOTICE, now)
+        notice = UIMessage.CAPTURE_KEY_ADDED_NOTICE if kind is PasskeyKind.CAPTURE_KEY else UIMessage.PASSKEY_ADDED_NOTICE
+        await self._notify(passkey, notice, now)
         return passkey
 
     # ------------------------------------------------------------------ sign-in
@@ -242,17 +243,13 @@ class PasskeyService:
 
     # ------------------------------------------------------------------ the capture key's use
 
-    async def verify_note_submission(self, key_id: str, message: bytes, signature: str,
-                                     mldsa_signature: str) -> Passkey:
-        """The capture key a voice note upload was signed by, once both signatures verified over `message` (the bytes
-        `note_submit_message` builds), with its use recorded. `key_id`, `signature` and `mldsa_signature` are the
-        base64url texts of the upload's headers. `CaptureKeyUnknown`: no such key, or a key of another kind (an app key
-        never uploads); `CaptureKeyRevoked`: the key was revoked; `PasskeyRejected`: a signature that does not verify.
-        Reads the store, writes only the key's last use."""
+    async def find_capture_key(self, key_id: str) -> Passkey:
+        """The live capture key named by `key_id` (base64url), nothing verified: the cheap first half of an upload's
+        check, run before the body is read. `CaptureKeyUnknown`: malformed id, no such key, or a key of another kind;
+        `CaptureKeyRevoked`: the key was revoked."""
         verifier = self._verifier_for(PasskeyKind.CAPTURE_KEY)
-        response = {"key_id": key_id, "signature": signature, "mldsa_signature": mldsa_signature}
         try:
-            cred_hash = credential_hash(await verifier.credential_id_of(response))
+            cred_hash = credential_hash(await verifier.credential_id_of({"key_id": key_id}))
         except PasskeyRejected as exc:
             raise CaptureKeyUnknown("capture key id is malformed") from exc
         passkey = await self._repo.get_passkey(cred_hash)
@@ -262,6 +259,19 @@ class PasskeyService:
         if passkey.revoked_at is not None:
             logger.warning(f"⛔ Note upload refused: capture key {cred_hash[:8]} is revoked")
             raise CaptureKeyRevoked(f"capture key {cred_hash[:8]} is revoked")
+        return passkey
+
+    async def verify_note_submission(self, key_id: str, message: bytes, signature: str,
+                                     mldsa_signature: str) -> Passkey:
+        """The capture key a voice note upload was signed by, once both signatures verified over `message` (the bytes
+        `note_submit_message` builds), with its use recorded. `key_id`, `signature` and `mldsa_signature` are the
+        base64url texts of the upload's headers. `CaptureKeyUnknown`: no such key, or a key of another kind (an app key
+        never uploads); `CaptureKeyRevoked`: the key was revoked; `PasskeyRejected`: a signature that does not verify.
+        Reads the store, writes only the key's last use."""
+        verifier = self._verifier_for(PasskeyKind.CAPTURE_KEY)
+        response = {"key_id": key_id, "signature": signature, "mldsa_signature": mldsa_signature}
+        passkey = await self.find_capture_key(key_id)
+        cred_hash = passkey.cred_hash
         verified = await verifier.verify_authentication(
             response, challenge=message, public_key=passkey.public_key, sign_count=passkey.sign_count)
         if not await self._repo.touch_passkey(cred_hash, verified.sign_count, self._clock()):
@@ -299,6 +309,20 @@ class PasskeyService:
             return
         logger.warning(f"⛔ Passkey change refused: user={user_id[:8]} sid={session.sid[:8]} has no fresh proof")
         raise PasskeyFreshRequired(f"session {session.sid[:8]} has no fresh passkey assertion or Google sign-in")
+
+    async def _require_enrolment_proof(self, user_id: str, session: DeviceSession, kind: PasskeyKind) -> None:
+        """What adding a key of `kind` needs. A capture key needs a fresh app-key step-up on the caller's own session
+        (the Face ID of `DeviceSessionPolicy.passkey_fresh`, RFC §8.3), always: it outlives the session that made it, so
+        a briefly held app session must not be able to mint one. Every other kind keeps `_require_fresh`."""
+        if kind is not PasskeyKind.CAPTURE_KEY:
+            await self._require_fresh(user_id, session)
+            return
+        stored = await self._repo.get(session.sid)
+        if (stored is not None and stored.user_id == user_id and stored.revoked_at is None
+                and DeviceSessionPolicy.passkey_fresh(stored, self._clock())):
+            return
+        logger.warning(f"⛔ Capture key refused: user={user_id[:8]} sid={session.sid[:8]} has no fresh app-key step-up")
+        raise PasskeyFreshRequired(f"session {session.sid[:8]} has no fresh app-key step-up")
 
     def _verifier_for(self, kind: PasskeyKind) -> SignerVerifierPort:
         """The verifier of `kind`; an app key without its verifier is refused."""

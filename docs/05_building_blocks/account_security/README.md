@@ -115,7 +115,7 @@ person gets the usual new-sign-in notice.
     one step, one session or one kind of key never passes another.
 16. The app holds a second key pair of the same make, the capture key, for voice notes. It can do one thing: sign the
     upload of a recorded note. It cannot sign in, start a call or open the Cabinet, so a stolen session cannot upload
-    notes, and a stolen capture key cannot do anything else. It is registered from the app, listed in Settings as the
+    notes, and a stolen capture key cannot do anything else. It is registered from the app after a fresh Face ID, listed in Settings as the
     iPhone capture key, replaced by the same install's next one (never touching the app key), and ended by the chat
     command that ends all sessions.
 

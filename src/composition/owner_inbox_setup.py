@@ -56,7 +56,7 @@ def build_owner_inbox(db_client: Any, env_config: EnvironmentConfig, *, containe
     settings = container.config_service
     service = OwnerInboxService(store=store, types=types, task_queue=ops.task_queue, settings=settings,
                                 owner_zones=owner_zones)
-    voice_notes = build_voice_notes(opener=opener, media=media, inbox=service if VOICE_NOTE_TYPE_ID in types else None,
+    voice_notes = build_voice_notes(opener=opener, media=media, inbox=service if VOICE_NOTE_TYPE_ID in types else None, key_version_name=key_version,
                                     passkeys=passkeys, inactive=inactive, db_client=db_client, env_config=env_config)
     return OwnerInbox(service=service, store=store, types=types, settings=settings, owner_zones=owner_zones,
                       voice_notes=voice_notes)

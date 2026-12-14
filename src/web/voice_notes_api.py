@@ -111,6 +111,9 @@ def create_voice_notes_blueprint(*, intake: Optional[VoiceNoteIntakeService], op
         headers = _headers(key_id)
         if headers is None:
             return _error(400, "malformed")
+        refused = await intake.check_key(key_id)       # the key before the body: a stranger's bytes are never buffered
+        if refused is not None:
+            return _answer(refused)
         request.body_timeout = BODY_TIMEOUT_S
         body = await request.get_data()
         if len(body) != length:

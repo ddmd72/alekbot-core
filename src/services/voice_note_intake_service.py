@@ -16,7 +16,7 @@ characters and never a body.
 """
 import hashlib
 from datetime import datetime, timezone
-from typing import TYPE_CHECKING, Callable, Dict
+from typing import TYPE_CHECKING, Callable, Dict, Optional
 
 from ..domain.owner_inbox import ReceiveOutcome
 from ..domain.passkey_ceremony import CaptureKeyRevoked, CaptureKeyUnknown, PasskeyRejected
@@ -53,14 +53,26 @@ def blob_key(user_id: str, note_id: str, body_sha256_hex: str) -> str:
 class VoiceNoteIntakeService:
 
     def __init__(self, *, passkeys: "PasskeyService", inactive: "InactiveUserCheck", counter: WindowCounter,
-                 media: MediaStoragePort, inbox: "OwnerInboxService",
+                 media: MediaStoragePort, inbox: "OwnerInboxService", key_version: Optional[str] = None,
                  clock: Callable[[], datetime] = _utcnow) -> None:
         self._passkeys = passkeys
         self._inactive = inactive
         self._counter = counter
         self._media = media
         self._inbox = inbox
+        self._key_version = key_version      # the configured KMS key version's number; None: any version is stored
         self._clock = clock
+
+    async def check_key(self, key_id: str) -> Optional[NoteSubmitOutcome]:
+        """The refusal for an upload whose capture key is unknown, of another kind or revoked, or None: asked by the route
+        BEFORE the body is read, so a stranger's 12 MiB is never buffered (round-3 audit F3)."""
+        try:
+            await self._passkeys.find_capture_key(key_id)
+        except CaptureKeyUnknown:
+            return _error(401, "unknown_key")
+        except CaptureKeyRevoked:
+            return _error(401, "capture_key_revoked")
+        return None
 
     async def submit(self, headers: NoteSubmitHeaders, body: bytes) -> NoteSubmitOutcome:
         """Steps 5 to 12 of an upload whose length, headers and body the route accepted."""
@@ -95,6 +107,9 @@ class VoiceNoteIntakeService:
             return _error(400, "malformed")
         if header.note_id != headers.note_id:
             return _error(400, "malformed")
+        if self._key_version is not None and header.key_version != self._key_version:
+            logger.warning(f"⛔ [VoiceNote] key={label} note={str(headers.note_id)[:8]} sealed to a retired key version")
+            return _error(410, "key_retired")
         return await self._store(headers, key.user_id, key.account_id, header.key_version, header.recorded_at,
                                  header.utc_offset_min, digest.hex(), body)
 
