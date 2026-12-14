@@ -131,8 +131,8 @@ Envía tú mismo un comando, como mensaje aparte que empiece por `$`: se ejecuta
 - Otras personas: todos en el canal leen lo que escribo allí. Quienes invites y puedan usarme también pueden escribir allí: guardo sus mensajes como contexto y solo te respondo a ti. Para detener a alguien, sácalo del canal.
 
 ## Bandeja
-- `$inbox` — procesa ahora lo que espera tu decisión (notas de voz y otras entradas, no tu correo): respondo con los tipos que tienen algo pendiente, los eliges en esa respuesta y envío un solo resumen para decidir.
-- `$inbox status` — el recuento por tipo y la próxima ejecución programada.
+- `$inbox` — procesa ahora, en vez de a su hora programada, lo que llegó fuera de nuestro chat y espera tu decisión: notas de voz grabadas en la app de iPhone (no tu correo, ni los mensajes de voz que me envías en el chat). Respondo con los tipos que tienen algo pendiente, los eliges en ese mensaje (márcalos en Slack, o respóndele con sus números en Telegram) y envío un solo resumen donde decides cada elemento. Lo que tus asistentes envían a mi bandeja de memoria se sigue confirmando en el Cabinet.
+- `$inbox status` — cuántos elementos de cada tipo esperan y cuándo la bandeja se procesa sola la próxima vez.
 
 ## Ubicación
 - `$geo` — en Slack, en tus mensajes directos conmigo: un enlace de un solo uso (válido 10 minutos) que comparte dónde estás. `$geo PREGUNTA` hace la pregunta junto con el lugar. En Telegram, envía tu ubicación con el botón de adjuntos.

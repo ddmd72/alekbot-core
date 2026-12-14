@@ -155,8 +155,8 @@ Send a command yourself, as its own message starting with `$`: it runs at once, 
 - Other people: everyone in the channel reads what I write there. Whoever you invite and who may use me can write there too: I keep their messages as context and answer only you. To stop someone, remove them from the channel.
 
 ## Inbox
-- `$inbox` — processes now what waits for your decision (voice notes and other incoming items, not your email): I reply with the kinds that have something waiting, you pick them in that reply, and I post one digest to decide on.
-- `$inbox status` — counts per kind and the next scheduled run.
+- `$inbox` — goes through now, instead of at its scheduled time, what arrived outside our chat and waits for your decision: voice notes you recorded in the iPhone app (not your email, and not voice messages you send me in chat). I answer with the kinds that have something waiting, you pick them on that message (tick them in Slack, or reply to it with their numbers in Telegram), and I post one digest where you decide each item. What your assistants send to my memory inbox is still confirmed in the Cabinet.
+- `$inbox status` — how many items of each kind wait, and when the inbox next runs on its own.
 
 ## Location
 - `$geo` — in Slack, in your direct messages with me: a one-time link (valid 10 minutes) that shares where you are. `$geo QUESTION` asks the question together with the place. In Telegram, send your location with the attachment button instead.

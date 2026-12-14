@@ -131,8 +131,8 @@ Envoie toi-même une commande, comme message à part commençant par `$` : elle 
 - Les autres personnes : tout le monde dans le canal lit ce que j'y écris. Ceux que tu invites et qui peuvent m'utiliser peuvent aussi y écrire : je garde leurs messages comme contexte et ne réponds qu'à toi. Pour arrêter quelqu'un, retire-le du canal.
 
 ## Boîte
-- `$inbox` — traite maintenant ce qui attend votre décision (notes vocales et autres éléments entrants, pas vos e-mails) : je réponds avec les types qui ont quelque chose en attente, vous les choisissez dans cette réponse, puis j'envoie un seul récapitulatif à décider.
-- `$inbox status` — le décompte par type et le prochain passage planifié.
+- `$inbox` — traite maintenant, plutôt qu'à l'heure prévue, ce qui est arrivé hors de notre chat et attend votre décision : les notes vocales enregistrées dans l'app iPhone (ni vos e-mails, ni les messages vocaux envoyés dans le chat). Je réponds avec les types qui ont quelque chose en attente, vous les choisissez sur ce message (cochez-les dans Slack, ou répondez-y avec leurs numéros dans Telegram), puis j'envoie un seul récapitulatif où vous décidez chaque élément. Ce que vos assistants envoient à ma boîte mémoire se confirme toujours dans le Cabinet.
+- `$inbox status` — combien d'éléments de chaque type attendent, et quand la boîte se traite d'elle-même la prochaine fois.
 
 ## Position
 - `$geo` — dans Slack, dans tes messages privés avec moi : un lien à usage unique (valable 10 minutes) qui partage où tu es. `$geo QUESTION` pose la question avec le lieu. Dans Telegram, envoie plutôt ta position avec le bouton des pièces jointes.
