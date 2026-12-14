@@ -568,6 +568,10 @@ environment and run `python3 -m scripts.pii_gate.semantic_check --range origin/m
 a stronger-model review, not verdicts. The commit hooks (`.githooks/`, installed by `scripts/install-git-hooks.sh`) run
 the same gate locally.
 
+Every binary file a PR adds or modifies (an image, a PDF, a DOCX fixture) is one hard hit: the gate cannot read it, so
+the CI summary counts it and the local run names its path (`path hard binary-file`). Check the file by hand; the
+`pii-ok` label is then the explicit decision for that PR.
+
 A false positive is overridden with the PR label `pii-ok` (create it once). PRs from forks get no secrets and fail.
 
 ---
