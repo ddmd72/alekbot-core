@@ -22,6 +22,11 @@ PROJECT_ID ?= $(GOOGLE_CLOUD_PROJECT)
 REGION ?= us-central1
 PYTHON ?= python3
 
+# Prefix for a recipe that needs live secrets (API keys, KMS): the launcher fetches them from Secret Manager into the
+# process environment exactly as Cloud Run does (the --set-secrets lines of cloudbuild-dev.yaml). `.env` holds config only.
+# Never on unit, integration-offline or CI targets.
+WITH_SECRETS := $(PYTHON) scripts/with_secrets.py --
+
 # The single live Cloud Run service + its async research job + the voice relay
 # and the drive indexer (more Cloud Run services, same image, different
 # entrypoints — see cloudbuild-dev.yaml, relay_main.py and indexer_main.py).
@@ -418,9 +423,10 @@ ci: lint typecheck test-ci test-integration test-g2-offline ## PR job: lint + my
 # Backup of the local .env in Secret Manager (docs/07_deployment/README.md, "Backup of the local .env").
 ENV_BACKUP_SECRET = LOCAL_ENV_BACKUP
 
-env-backup: ## Back up .env to Secret Manager (secret LOCAL_ENV_BACKUP) when it differs from the latest version
+env-backup: ## Back up .env (config only) to Secret Manager (secret LOCAL_ENV_BACKUP) when it differs; refuses when a secret key sits in .env
 	@if [ ! -f .env ]; then echo "❌ env backup: no .env here"; exit 1; fi
 	@if [ -z "$(PROJECT_ID)" ]; then echo "❌ env backup: GOOGLE_CLOUD_PROJECT is empty in .env"; exit 1; fi
+	@$(PYTHON) scripts/with_secrets.py --check-env-file .env || { echo "❌ env backup refused: a secret is in .env (see above)"; exit 1; }
 	@gcloud secrets describe $(ENV_BACKUP_SECRET) --project=$(PROJECT_ID) >/dev/null 2>&1 \
 		|| gcloud secrets create $(ENV_BACKUP_SECRET) --project=$(PROJECT_ID) --replication-policy=automatic >/dev/null \
 		|| { echo "❌ env backup: cannot create secret $(ENV_BACKUP_SECRET)"; exit 1; }
@@ -711,11 +717,11 @@ fetch-logs-indexer: ## Fetch last K drive indexer logs to alek_debug_indexer.log
 
 check-models: ## Check available Gemini models
 	@echo "🔍 Checking available models..."
-	@$(PYTHON) scripts/validation/check_models.py
+	@$(WITH_SECRETS) $(PYTHON) scripts/validation/check_models.py
 
 check-pricing: ## Fetch live model prices (OpenRouter) and audit billing.py → scripts/memory/pricing_report.md
 	@echo "💰 Fetching live model prices and auditing billing.py..."
-	@$(PYTHON) scripts/validation/check_pricing.py
+	@$(WITH_SECRETS) $(PYTHON) scripts/validation/check_pricing.py
 	@echo "📄 Open: scripts/memory/pricing_report.md"
 
 contract-extract: ## Regenerate a provider's request contract subset (contracts/providers/<p>/openapi.yaml); never hand-edit it
@@ -724,27 +730,27 @@ contract-extract: ## Regenerate a provider's request contract subset (contracts/
 
 contract-record: ## Record real provider exchanges for the contract tests (PAID calls, capped by MAX_USD; DRY_RUN=1 prints the plan); never hand-edit a recording
 	@test -n "$(PROVIDER)" || (echo "usage: make contract-record PROVIDER=openai|anthropic [ONLY=<scenario>] [MAX_USD=1.0] [DRY_RUN=1] [ENV_FILE=<path>]" && exit 2)
-	@$(PYTHON) -m scripts.contracts.record --provider $(PROVIDER) $(if $(ONLY),--only $(ONLY)) $(if $(MAX_USD),--max-usd $(MAX_USD)) $(if $(DRY_RUN),--dry-run) $(if $(ENV_FILE),--env-file $(ENV_FILE))
+	@$(WITH_SECRETS) $(PYTHON) -m scripts.contracts.record --provider $(PROVIDER) $(if $(ONLY),--only $(ONLY)) $(if $(MAX_USD),--max-usd $(MAX_USD)) $(if $(DRY_RUN),--dry-run) $(if $(ENV_FILE),--env-file $(ENV_FILE))
 
 # E2E tests (real API flow)
 
 test-e2e-smart: ## E2E: Smart agent
-	@APP_ENV=development $(PYTHON) scripts/prompt/test_agent_e2e.py --agent-type smart
+	@APP_ENV=development $(WITH_SECRETS) $(PYTHON) scripts/prompt/test_agent_e2e.py --agent-type smart
 
 test-e2e-quick: ## E2E: Quick agent
-	@APP_ENV=development $(PYTHON) scripts/prompt/test_agent_e2e.py --agent-type quick
+	@APP_ENV=development $(WITH_SECRETS) $(PYTHON) scripts/prompt/test_agent_e2e.py --agent-type quick
 
 test-e2e-router: ## E2E: Router agent
-	@APP_ENV=development $(PYTHON) scripts/prompt/test_agent_e2e.py --agent-type router
+	@APP_ENV=development $(WITH_SECRETS) $(PYTHON) scripts/prompt/test_agent_e2e.py --agent-type router
 
 test-e2e-consolidation: ## E2E: Consolidation agent
-	@APP_ENV=development $(PYTHON) scripts/prompt/test_agent_e2e.py --agent-type consolidation
+	@APP_ENV=development $(WITH_SECRETS) $(PYTHON) scripts/prompt/test_agent_e2e.py --agent-type consolidation
 
 test-e2e-websearch: ## E2E: WebSearch agent
-	@APP_ENV=development $(PYTHON) scripts/prompt/test_agent_e2e.py --agent-type web_search
+	@APP_ENV=development $(WITH_SECRETS) $(PYTHON) scripts/prompt/test_agent_e2e.py --agent-type web_search
 
 test-e2e-all: ## E2E: All agents
-	@APP_ENV=development $(PYTHON) scripts/prompt/test_agent_e2e.py --agent-type all
+	@APP_ENV=development $(WITH_SECRETS) $(PYTHON) scripts/prompt/test_agent_e2e.py --agent-type all
 
 # ============================================================================
 # CLEANUP (DANGEROUS)
