@@ -6,6 +6,7 @@ covers:
   .env.example
   cloudbuild*.yaml
   requirements*.txt
+  requirements*.in
   scripts/infra/
   scripts/infrastructure/artifact_registry_retention.py
   scripts/infrastructure/check_env_drift.py
@@ -67,6 +68,14 @@ The shared image installs `requirements.txt` only: what the four entry points im
 in the sandbox images, `requirements-sandbox*.txt`). Tests, CI and local scripts install `requirements-dev.txt`.
 `tests/unit/test_main_image_requirements_closure.py` fails when code reachable from an entry point imports a distribution
 `requirements.txt` does not provide.
+
+**Dependencies are locked with hashes.** The `requirements*.txt` files are generated, exact and hash-pinned (pip-tools
+`pip-compile --generate-hashes`; every image build and CI install runs with pip's hash checking on); the hand-written
+source is `requirements*.in` (ranges, pins and the comments that say why). To add or move a dependency edit the `.in`
+and run `make lock`; `requirements-dev.txt` is compiled from `requirements-dev.in` (which includes `requirements.in`) on its own, so one
+install never mixes hashed and unhashed files; its own exact pins (pydantic, PyYAML, charset-normalizer, …) can differ
+from the main lock's transitive versions. Dependabot security updates edit the locked
+`.txt` files directly.
 
 **Step graph (`cloudbuild-dev.yaml`, ids and `waitFor`).** The main service deploys first (pull, build, push, deploy,
 public-invoker binding) and depends on nothing drive- or relay-related. Only after `main-public-iam` do the independent

@@ -21,6 +21,8 @@ endif
 PROJECT_ID ?= $(GOOGLE_CLOUD_PROJECT)
 REGION ?= us-central1
 PYTHON ?= python3
+LOCK_PYTHON ?= python3.14
+LOCK_FLAGS = --generate-hashes --allow-unsafe --strip-extras --quiet
 
 # The single live Cloud Run service + its async research job + the voice relay
 # and the drive indexer (more Cloud Run services, same image, different
@@ -145,7 +147,7 @@ K ?= 300
 # ============================================================================
 
 .PHONY: help
-.PHONY: install install-dev clean auth
+.PHONY: install install-dev lock clean auth
 .PHONY: test test-unit test-coverage test-integration test-cloud test-g2-offline lint format check
 .PHONY: deploy deploy-indexes env-backup env-restore
 .PHONY: start stop restart
@@ -247,6 +249,16 @@ install: ## Install dependencies
 	@echo "📦 Installing dependencies..."
 	$(PYTHON) -m pip install --upgrade pip
 	$(PYTHON) -m pip install -r requirements-dev.txt
+
+lock: ## Regenerate the hash-pinned requirements*.txt from requirements*.in (pip-tools 7.5.3 on CPython 3.14 in a throwaway venv)
+	@echo "🔒 Locking requirements..."
+	@rm -rf .lock-venv && $(LOCK_PYTHON) -m venv .lock-venv
+	@.lock-venv/bin/pip install -q pip==26.1.1 pip-tools==7.5.3
+	.lock-venv/bin/python -m piptools compile $(LOCK_FLAGS) requirements.in -o requirements.txt
+	.lock-venv/bin/python -m piptools compile $(LOCK_FLAGS) requirements-dev.in -o requirements-dev.txt
+	.lock-venv/bin/python -m piptools compile $(LOCK_FLAGS) requirements-sandbox.in -o requirements-sandbox.txt
+	.lock-venv/bin/python -m piptools compile $(LOCK_FLAGS) requirements-sandbox-light.in -o requirements-sandbox-light.txt
+	@rm -rf .lock-venv
 
 install-dev: install ## Install dependencies + test/lint tools
 	@echo "📦 Installing dev tools..."
