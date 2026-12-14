@@ -67,17 +67,21 @@ class Page:
         return [body for task_type, body in self.world.tasks.worker_tasks() if task_type == "owner_inbox_process"]
 
 
-async def test_the_list_has_the_open_and_the_decided_items_of_the_session_user_as_json():
+async def test_the_list_has_the_waiting_open_and_decided_items_of_the_session_user_as_json_but_no_discarded_one():
     page = Page()
     first = await page.proposed("n1")
     second = await page.proposed("n2", occurred=page.world.now - timedelta(minutes=1))
+    gone = await page.proposed("n3", occurred=page.world.now - timedelta(minutes=2))
     await page.proposed("c1", user=OTHER, account="acc-2")
-    await page.world.decisions.decide(second.item_id, 1, "discard", InboxSurface.CHAT, user_id=OWNER)
+    await page.world.decisions.decide(second.item_id, 1, "accept", InboxSurface.CHAT, user_id=OWNER)
+    await page.world.decisions.decide(gone.item_id, 1, "discard", InboxSurface.CHAT, user_id=OWNER)
 
     resp = await page.get()
     body = await resp.get_json()
 
-    assert resp.status_code == 200 and set(body) == {"open", "decided"}
+    assert resp.status_code == 200 and set(body) == {"waiting", "open", "decided"}
+    assert body["waiting"] == []
+    assert (await page.world.item("n3")).state is OwnerInboxState.DISCARDED
     [entry] = body["open"]
     assert entry == {
         "item_id": first.item_id, "type_id": "voice_note", "state": "proposed", "revision": 1,
@@ -86,7 +90,7 @@ async def test_the_list_has_the_open_and_the_decided_items_of_the_session_user_a
         "controls": ["accept", "discard"], "decision_option": None, "decision_surface": None, "failed_step": None}
     [decided] = body["decided"]
     assert (decided["item_id"], decided["state"], decided["controls"], decided["decision_option"],
-            decided["decision_surface"]) == (second.item_id, "discarded", [], "discard", "chat")
+            decided["decision_surface"]) == (second.item_id, "done", [], "accept", "chat")
     assert entry["received_at"].endswith("+00:00")
 
 

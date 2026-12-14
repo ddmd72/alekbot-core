@@ -72,7 +72,7 @@ async def test_an_item_of_an_unregistered_type_is_skipped():
     assert await cabinet.open_items(OWNER) == []
 
 
-async def test_the_decided_list_holds_done_discarded_expired_and_accepted_items_not_open_ones():
+async def test_the_decided_list_holds_done_expired_and_accepted_items_not_open_or_discarded_ones():
     world = ChatWorld()
     await world.pending("call dad", "late")
     await world.service.run(OWNER, [VOICE])
@@ -84,7 +84,7 @@ async def test_the_decided_list_holds_done_discarded_expired_and_accepted_items_
         await world.pending("call dad", source, occurred=world.now - timedelta(minutes=10 - n))
     await world.service.run(OWNER, [VOICE])
     ids = {s: (await world.item(s)) for s in ("done", "gone", "waits", "open")}
-    await world.decisions.decide(ids["done"].item_id, 1, "accept", InboxSurface.CHAT, user_id=OWNER)
+    await world.decisions.decide(ids["done"].item_id, 1, "accept", InboxSurface.CABINET, user_id=OWNER)
     await world.decisions.decide(ids["gone"].item_id, 1, "discard", InboxSurface.CABINET, user_id=OWNER)
 
     async def does_nothing(items, decision):
@@ -96,13 +96,13 @@ async def test_the_decided_list_holds_done_discarded_expired_and_accepted_items_
 
     decided = await cabinet.decided_items(OWNER)
 
-    assert {(e.item_id, e.state) for e in decided} == {
-        (late.item_id, "expired"), (ids["done"].item_id, "done"), (ids["gone"].item_id, "discarded"),
-        (ids["waits"].item_id, "accepted")}
+    assert sorted((e.item_id, e.state) for e in decided) == sorted([
+        (late.item_id, "expired"), (ids["done"].item_id, "done"), (ids["waits"].item_id, "accepted")])
+    assert (await world.item("gone")).state is OwnerInboxState.DISCARDED       # decided, stored, and listed nowhere
     assert all(e.controls == () for e in decided)
     by_id = {e.item_id: e for e in decided}
-    assert (by_id[ids["gone"].item_id].decision_option, by_id[ids["gone"].item_id].decision_surface) == (
-        "discard", "cabinet")
+    assert [(by_id[ids[s].item_id].decision_option, by_id[ids[s].item_id].decision_surface) for s in ("done", "waits")] == [
+        ("accept", "cabinet"), ("accept", "chat")]
     assert [e.item_id for e in await cabinet.open_items(OWNER)] == [ids["open"].item_id]
 
 
