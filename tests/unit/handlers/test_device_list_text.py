@@ -124,3 +124,73 @@ async def test_devices_off_still_signs_every_session_out():
 
     assert text.startswith("Signed out of 3 device(s).")
     assert [s for s in env.repo.sessions.values() if s.revoked_at is None] == []
+
+
+# ---------------------------------------------------------------- the two-line entry (CABINET_DEVICE_SESSIONS_RFC delta 2026-12-14)
+
+LIST_NOW = datetime(2026, 12, 14, 12, 0, tzinfo=timezone.utc)
+
+
+def _stored(sid, label="Mac — Chrome", *, city=None, country=None, hint=None, signed_in=datetime(2026, 12, 3, 8, 0,
+            tzinfo=timezone.utc), idle=timedelta(hours=2), client=SessionClient.WEB):
+    from src.domain.device_session import DeviceSession
+    return DeviceSession(sid=sid, user_id="user-alex", account_id="acct-alex", label=label, platform_hint="x",
+                         auth_kind=SessionAuthKind.GOOGLE, auth_at=signed_in, created_at=signed_in,
+                         last_seen_at=LIST_NOW - idle, expires_at=LIST_NOW + timedelta(days=20), refresh_hash="h",
+                         purge_after=LIST_NOW + timedelta(days=20), client=client, geo_city=city, geo_country=country,
+                         model_hint=hint)
+
+
+def _ui(language):
+    return lambda message, **fmt: LOCALES[language].UI_STRINGS[message.value].format(**fmt)
+
+
+@pytest.mark.parametrize("city, country, second", [
+    ("Springfield", "Portugal", "   Springfield, Portugal · signed in Dec 3 · active 2 h ago"),
+    (None, "Germany", "   Germany · signed in Dec 3 · active 2 h ago"),
+    (None, None, "   signed in Dec 3 · active 2 h ago"),
+    ("Springfield", None, "   signed in Dec 3 · active 2 h ago"),         # a city alone is never shown
+])
+def test_line_two_names_the_place_the_sign_in_day_and_the_activity_and_drops_what_is_unknown(city, country, second):
+    text = devices_list_text([_stored("s1", city=city, country=country)], LIST_NOW, _ui("en"))
+    assert text.split("\n")[1:3] == ["• Mac · Chrome", second]
+
+
+def test_line_one_names_the_model_hint_when_the_session_has_one():
+    text = devices_list_text([_stored("s1", hint="MacBook Pro 14″"), _stored("s2", hint="Mac · 1920×1080",
+                                                                              idle=timedelta(days=3))],
+                             LIST_NOW, _ui("en"))
+    assert text.split("\n")[1] == "• MacBook Pro 14″ · Chrome"
+    assert text.split("\n")[3] == "• Mac · 1920×1080 · Chrome"
+
+
+def test_a_stored_hint_the_table_could_not_have_written_is_not_shown():
+    text = devices_list_text([_stored("s1", hint="<b>Hacked</b>")], LIST_NOW, _ui("en"))
+    assert text.split("\n")[1] == "• Mac · Chrome" and "Hacked" not in text
+
+
+def test_two_macs_of_one_model_are_told_apart_by_line_two():
+    text = devices_list_text([_stored("s1", hint="MacBook Air 13″", city="Springfield", country="Portugal"),
+                              _stored("s2", hint="MacBook Air 13″", city="Porto", country="Portugal",
+                                      signed_in=datetime(2026, 11, 20, tzinfo=timezone.utc), idle=timedelta(days=2))],
+                             LIST_NOW, _ui("en"))
+    assert text.split("\n")[1:5] == ["• MacBook Air 13″ · Chrome",
+                                     "   Springfield, Portugal · signed in Dec 3 · active 2 h ago",
+                                     "• MacBook Air 13″ · Chrome",
+                                     "   Porto, Portugal · signed in Nov 20 · active 2 d ago"]
+
+
+@pytest.mark.parametrize("language, second", [
+    ("en", "   Springfield, Portugal · signed in Dec 3 · active 2 h ago"),
+    ("uk", "   Springfield, Portugal · вхід 3 груд. · активність 2 год тому"),
+    ("fr", "   Springfield, Portugal · connexion 3 déc. · actif il y a 2 h"),
+    ("es", "   Springfield, Portugal · acceso 3 dic · activo hace 2 h"),
+])
+def test_line_two_in_each_language(language, second):
+    text = devices_list_text([_stored("s1", city="Springfield", country="Portugal")], LIST_NOW, _ui(language))
+    assert text.split("\n")[2] == second and "{" not in text
+
+
+@pytest.mark.parametrize("language", ["en", "uk", "fr", "es"])
+def test_every_language_has_twelve_months(language):
+    assert len(LOCALES[language].UI_STRINGS[UIMessage.DEVICES_MONTHS.value].split()) == 12

@@ -472,3 +472,46 @@ class TestFactsPinRules:
         assert "facts_unlocked_until" not in db.collection(SESSIONS).docs["sid-1"]
         await repo.set_facts_unlock("sid-1", T0 + timedelta(minutes=15), T0)
         assert db.collection(SESSIONS).docs["sid-1"]["facts_unlocked_until"] == T0 + timedelta(minutes=15)
+
+
+# ---------------------------------------------------------------------------------------------- place, device, hint
+
+class TestDeviceIdentityFields:
+    """The sign-in place, the device key and the model hint (CABINET_DEVICE_SESSIONS_RFC delta 2026-12-14)."""
+
+    async def test_a_session_round_trips_its_place_device_key_and_model_hint(self, repo):
+        stored = session(geo_city="Springfield", geo_country="Portugal", device_key="digest-of-a-cookie",
+                         model_hint="MacBook Pro 14″")
+        assert await repo.create(stored) is True
+        assert await repo.get("sid-1") == stored
+
+    async def test_the_hint_is_written_once_on_a_live_session_of_its_user(self, repo):
+        await repo.create(session(user_id="user-1", account_id="acct-1"))
+        assert await repo.set_model_hint("sid-1", "user-1", "MacBook Air 13″", T0) is True
+        assert await repo.set_model_hint("sid-1", "user-1", "MacBook Pro 16″", T0) is False
+        assert (await repo.get("sid-1")).model_hint == "MacBook Air 13″"
+
+    async def test_another_users_unknown_or_revoked_session_gets_no_hint(self, repo):
+        await repo.create(session("sid-1", user_id="user-1", account_id="acct-1"))
+        await repo.create(session("sid-2", user_id="user-1", account_id="acct-1", revoked_at=T0, revoke_reason=LOGOUT))
+        assert await repo.set_model_hint("sid-1", "user-other", "iPhone 15 Pro", T0) is False
+        assert await repo.set_model_hint("sid-2", "user-1", "iPhone 15 Pro", T0) is False
+        assert await repo.set_model_hint("sid-none", "user-1", "iPhone 15 Pro", T0) is False
+        assert (await repo.get("sid-1")).model_hint is None and (await repo.get("sid-2")).model_hint is None
+        assert await repo.get("sid-none") is None
+
+    async def test_a_session_past_its_end_gets_no_hint(self, repo):
+        await repo.create(session(user_id="user-1", account_id="acct-1"))
+        assert await repo.set_model_hint("sid-1", "user-1", "iPhone 15 Pro", T0 + P.IDLE_TTL) is False
+
+    async def test_firestore_writes_the_optional_fields_only_once_set(self, kit_db):
+        repo, db = firestore_repo(kit_db)
+        await repo.create(session(user_id="user-1", account_id="acct-1"))
+        doc = db.collection(SESSIONS).docs["sid-1"]
+        assert not {"geo_city", "geo_country", "device_key", "model_hint"} & set(doc)
+        await repo.create(session("sid-2", user_id="user-1", account_id="acct-1", geo_country="Germany", device_key="digest-of-a-cookie"))
+        await repo.set_model_hint("sid-2", "user-1", "Mac · 1920×1080", T0)
+        doc = db.collection(SESSIONS).docs["sid-2"]
+        assert (doc["geo_country"], doc["device_key"], doc["model_hint"]) == ("Germany", "digest-of-a-cookie",
+                                                                               "Mac · 1920×1080")
+        assert "geo_city" not in doc
