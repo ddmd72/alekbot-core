@@ -459,7 +459,7 @@ gcloud firestore fields ttls update expires_at --collection-group=<collection-gr
   --enable-ttl --database=us-production --project=<PROJECT_ID>
 ```
 
-Ten collections expire on a different field, **`purge_after`**, which exists only in storage:
+Eleven collections expire on a different field, **`purge_after`**, which exists only in storage:
 
 | Collection group | What expires |
 |---|---|
@@ -473,6 +473,7 @@ Ten collections expire on a different field, **`purge_after`**, which exists onl
 | `<prefix>drive_links` | the drive connector's one-time download links (a day after issue; a link itself dies 5 minutes after issue, checked on read) |
 | `<prefix>external_tasks` | external task records (30 days after the task reaches a final state; a task still open has no `purge_after`) |
 | `<prefix>external_task_results` | the stored result text of a done external task (30 days after the task is done, the same instant as its task record) |
+| `<prefix>owner_inbox_deliveries` | owner inbox digest and picker showings (30 days after the item is final) |
 
 ```bash
 gcloud firestore fields ttls update purge_after --collection-group=<collection-group> \

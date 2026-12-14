@@ -68,6 +68,8 @@ BUILDERS: Dict[str, Tuple[str, Tuple[str, ...]]] = {
         _STORE + "firestore_memory_inbox_repository.FirestoreMemoryInboxRepository",)),
     "owner_inbox_store": ("tests/support/owner_inbox_store.py", (
         _STORE + "firestore_owner_inbox_repository.FirestoreOwnerInboxRepository",)),
+    "owner_inbox_delivery_store": ("tests/support/owner_inbox_delivery_store.py", (
+        _STORE + "firestore_owner_inbox_delivery_ledger.FirestoreInboxDeliveryLedger",)),
 }
 
 _A = "tests/unit/adapters/"
@@ -113,6 +115,9 @@ KITS: Dict[str, Tuple[str, ...]] = {
     _STORE + "firestore_memory_inbox_repository.FirestoreMemoryInboxRepository": (_A + "test_memory_inbox_store_kit.py",),
     # VOICE_NOTES_RFC §9: the owner inbox (items, id tombstones, schedule states)
     _STORE + "firestore_owner_inbox_repository.FirestoreOwnerInboxRepository": (_A + "test_owner_inbox_store_kit.py",),
+    # VOICE_NOTES_RFC §9.6: the owner inbox's delivery ledger (one record per posted digest or picker)
+    _STORE + "firestore_owner_inbox_delivery_ledger.FirestoreInboxDeliveryLedger": (
+        _A + "test_owner_inbox_delivery_ledger_kit.py",),
     _STORE + "firestore_notification_state_adapter.FirestoreNotificationStateAdapter": (
         _A + "test_notification_state_store_kit.py",),
     _STORE + "firestore_session_store.FirestoreSessionStore": (_A + "test_session_store_kit.py",),

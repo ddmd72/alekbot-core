@@ -1,6 +1,6 @@
 """The owner's pick on an interactive message, as a platform reports it."""
 from datetime import datetime
-from typing import Any, Dict, Final, Optional
+from typing import Any, Dict, Final, Optional, Tuple
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, model_validator
 
@@ -27,6 +27,8 @@ class InteractiveChoice(BaseModel):
     platform_user_id: str = Field(min_length=1)
     message_ref: MessageRef
     at: datetime
+    # The values of the checkboxes ticked on the message at the press (a picker's rows); () where it has none.
+    selected: Tuple[str, ...] = ()
 
     @model_validator(mode="after")
     def _ref_is_on_the_choices_platform(self) -> "InteractiveChoice":

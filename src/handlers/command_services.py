@@ -19,6 +19,7 @@ if TYPE_CHECKING:
     from ..services.facts_pin_service import FactsPinService
     from ..services.geo_mark_service import GeoMarkService
     from ..services.memory_fact_service import MemoryFactService
+    from ..services.owner_inbox_chat import OwnerInboxChat
     from ..services.project_command_service import ProjectCommandService
     from ..services.project_fold_scheduler import ProjectFoldScheduler
     from ..services.project_keepalive_scheduler import ProjectKeepaliveScheduler
@@ -52,4 +53,5 @@ class CommandServices:
     # The commands confirmed by code (`$memory save`, `$skill save`, `$drive-notes erase[-all]`) by family, the same
     # registry the confirm button's click handler answers from (decision confirm_command_button.md); None: the handler
     # builds them from the services above.
+    owner_inbox: Optional["OwnerInboxChat"] = None   # `$inbox`, `$inbox status` and the replies to a digest (VOICE_NOTES_RFC §9.6, §9.7)
     confirmations: Optional[Mapping["Family", "CommandConfirmationPort"]] = None

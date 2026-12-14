@@ -33,7 +33,7 @@ from typing import TYPE_CHECKING, Optional
 from ..ports.platform_media_port import PlatformMediaPort
 from ..ports.media_storage_port import MediaStoragePort
 from ..ports.html_renderer_port import HtmlRendererPort, HtmlRenderError
-from ..domain.messaging import MEDIA_CONTENT_TYPES as _MEDIA_CONTENT_TYPES, ResponseChannel, RichContent
+from ..domain.messaging import MEDIA_CONTENT_TYPES as _MEDIA_CONTENT_TYPES, MessageRef, ResponseChannel, RichContent
 from ..utils.logger import logger
 
 if TYPE_CHECKING:
@@ -102,7 +102,7 @@ class RichContentService:
         thread_id: Optional[str] = None,
         user_id: Optional[str] = None,
         storage_class: Optional[str] = None,
-    ) -> None:
+    ) -> Optional[MessageRef]:
         """
         Route one rich-content item to the right delivery path (chat turns and background notifications alike):
           - media types (file, widget, ...) → process() on the channel's id (convert + upload, or GCS URL)
@@ -111,10 +111,13 @@ class RichContentService:
         When process() returns a link (an html page → `/f/<token>`), it is sent as a plain message so
         Slack unfurls it as a preview. `user_id` is the owner the link is minted for; `storage_class` files the page
         under that class's key prefix.
+
+        Returns where the channel posted the item when its `send_rich_content` answered a `MessageRef` (an owner inbox
+        digest); None otherwise, and always for a media type.
         """
         if content.content_type not in _MEDIA_CONTENT_TYPES:
-            await response_channel.send_rich_content(content, thread_id=thread_id)
-            return
+            posted = await response_channel.send_rich_content(content, thread_id=thread_id)
+            return posted if isinstance(posted, MessageRef) else None
         channel_id = getattr(response_channel, "channel_id", None)
         if not channel_id:
             logger.warning(
@@ -123,10 +126,11 @@ class RichContentService:
                 content.content_type,
             )
             await response_channel.send_rich_content(content, thread_id=thread_id)
-            return
+            return None
         url = await self.process(content, channel_id, user_id, storage_class)
         if url:
             await response_channel.send_message(url, thread_id=thread_id)
+        return None
 
     # ------------------------------------------------------------------
     # Private handlers

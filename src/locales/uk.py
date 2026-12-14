@@ -159,6 +159,10 @@ UI_STRINGS: Dict[str, str] = {
 - Проєкту спершу потрібен твій основний чат: надішли там `$primary` (наприклад, у наших особистих повідомленнях). Нагадування, щоденні огляди та сповіщення йдуть туди, ніколи — в канал проєкту, який читають запрошені тобою люди.
 - Інші люди: усі в каналі читають те, що я там пишу. Ті, кого ти запросиш і хто може мною користуватися, теж можуть там писати: їхні повідомлення я тримаю як контекст, а відповідаю лише тобі. Щоб когось зупинити, прибери його з каналу.
 
+## Скринька
+- `$inbox` — розбирає зараз, а не в запланований час, те, що надійшло поза нашим чатом і чекає на твоє рішення: голосові нотатки, записані в застосунку на iPhone (не пошта і не голосові повідомлення в чаті). Я відповім видами, де щось чекає, ти обереш їх у тому повідомленні (познач у Slack або дай відповідь на нього номерами в Telegram), і я надішлю один дайджест, де ти вирішиш кожен пункт. Те, що твої асистенти надсилають у вхідні пам'яті, як і раніше підтверджується в Кабінеті.
+- `$inbox status` — скільки пунктів кожного виду чекає і коли вхідні наступного разу запустяться самі.
+
 ## Локація
 - `$geo` — у Slack, у особистих повідомленнях зі мною: одноразове посилання (діє 10 хвилин), що ділиться твоїм місцем. `$geo ПИТАННЯ` ставить питання разом із місцем. У Telegram натомість надішли геопозицію кнопкою вкладень.
 
@@ -588,4 +592,43 @@ UI_STRINGS: Dict[str, str] = {
     UIMessage.FACTS_PIN_USAGE.value: "Надішли `$pin cancel`, щоб скасувати запит на скидання PIN фактів.",
     UIMessage.MEMORY_INBOX_CANDIDATES.value: "Нові записи від твоїх асистентів чекають на перевірку: {count}. Вони в Кабінеті, у розділі «Пам'ять»: до пам'яті не потрапить нічого, що ти не підтвердиш.",
     UIMessage.MEMORY_INBOX_CANDIDATES_FROM.value: "Нові записи від *{source}* чекають на перевірку: {count}. Вони в Кабінеті, у розділі «Пам'ять»: до пам'яті не потрапить нічого, що ти не підтвердиш.",
+    UIMessage.OWNER_INBOX_DIGEST_HEADER.value: "Твоя скринька: рішень чекає {count}",
+    UIMessage.OWNER_INBOX_REPLY_HINT.value: "Відповідай на це повідомлення: номери — прийняти (\"1 3\"), або \"{cabinet}\" і номери — вирішити пізніше в Кабінеті (\"{cabinet} 2\").",
+    UIMessage.OWNER_INBOX_CABINET_WORD.value: "кабінет",
+    UIMessage.OWNER_INBOX_ALL_WORD.value: "усе",
+    UIMessage.OWNER_INBOX_OPTION_ACCEPT.value: "Прийняти",
+    UIMessage.OWNER_INBOX_OPTION_DEFER.value: "У Кабінет",
+    UIMessage.OWNER_INBOX_OPTION_RETRY.value: "Ще раз",
+    UIMessage.OWNER_INBOX_OUTCOME_ACCEPTED.value: "✓ Прийнято",
+    UIMessage.OWNER_INBOX_OUTCOME_DEFERRED.value: "У Кабінеті",
+    UIMessage.OWNER_INBOX_OUTCOME_DISCARDED.value: "Відхилено",
+    UIMessage.OWNER_INBOX_OUTCOME_EXPIRED.value: "Завершився термін",
+    UIMessage.OWNER_INBOX_OUTCOME_REPLACED.value: "Замінено новішою пропозицією",
+    UIMessage.OWNER_INBOX_OUTCOME_PROCESSING.value: "Обробляю…",
+    UIMessage.OWNER_INBOX_OUTCOME_GONE.value: "Більше недоступно",
+    UIMessage.OWNER_INBOX_FAILED_LINE.value: "не вдалося обробити",
+    UIMessage.OWNER_INBOX_SUMMARY_LINE.value: "{count} нових — {type}: переглянь у Кабінеті {url}",
+    UIMessage.OWNER_INBOX_MORE_LINE.value: "і ще {count} у Кабінеті: {url}",
+    UIMessage.OWNER_INBOX_TYPE_VOICE_NOTE.value: "Голосові нотатки",
+    UIMessage.OWNER_INBOX_TYPE_MEMORY_SUBMISSION.value: "Від твоїх асистентів",
+    UIMessage.OWNER_INBOX_REPLY_APPLIED.value: "Готово: {numbers}.",
+    UIMessage.OWNER_INBOX_REPLY_STALE.value: "Уже змінилося, нічого не зроблено для: {numbers}.",
+    UIMessage.OWNER_INBOX_REPLY_REFUSED.value: "Не вдалося застосувати до: {numbers}.",
+    UIMessage.OWNER_INBOX_REPLY_CUT.value: "Не прийнято: {numbers} показано скороченим, а прийняття виконує весь текст. Вирішуй у Кабінеті (або відповідай \"{cabinet} {numbers}\").",
+    UIMessage.OWNER_INBOX_REPLY_FORM.value: "Я розумію номери — прийняти (\"1 3\") або \"{cabinet}\" і номери — вирішити пізніше в Кабінеті (\"{cabinet} 2\"). Нічого не вирішено.",
+    UIMessage.OWNER_INBOX_PICKER_PROMPT.value: "Що обробити зараз?",
+    UIMessage.OWNER_INBOX_PICKER_OK_LABEL.value: "OK",
+    UIMessage.OWNER_INBOX_PICKER_PLAIN_HINT.value: "Відповідь — номери (\"1 3\") або \"{all}\".",
+    UIMessage.OWNER_INBOX_PICKER_NOTHING_WAITING.value: "У скриньці нічого не чекає.",
+    UIMessage.OWNER_INBOX_PICKER_PROCESSING.value: "Обробляю: {types}…",
+    UIMessage.OWNER_INBOX_PICKER_DONE.value: "Готово, дивись нижче.",
+    UIMessage.OWNER_INBOX_PICKER_NOTHING_NEW.value: "Нічого нового.",
+    UIMessage.OWNER_INBOX_PICKER_PICK_ONE.value: "Обери хоча б один вид.",
+    UIMessage.OWNER_INBOX_PICKER_FORM.value: "Я розумію номери видів (\"1 3\") або \"{all}\".",
+    UIMessage.OWNER_INBOX_STATUS_LINE.value: "{type}: чекає {pending}, запропоновано {proposed}, у Кабінеті {deferred}, з помилкою {failed}. Наступний запуск: {next}.",
+    UIMessage.OWNER_INBOX_STATUS_NO_RUN.value: "запуску за розкладом немає",
+    UIMessage.OWNER_INBOX_STATUS_NONE.value: "Жодного виду скриньки не налаштовано.",
+    UIMessage.OWNER_INBOX_USAGE.value: "`$inbox` — обрати, що обробити зараз. `$inbox status` — кількість за видами та наступний запуск за розкладом.",
+    UIMessage.OWNER_INBOX_UNAVAILABLE.value: "Скринька зараз недоступна.",
+    UIMessage.OWNER_INBOX_BOUND_CHANNEL.value: "Скринька працює лише в основному чаті; цей канал прив'язаний до агента або проєкту.",
 }

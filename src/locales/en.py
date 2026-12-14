@@ -154,6 +154,10 @@ Send a command yourself, as its own message starting with `$`: it runs at once, 
 - A project needs your main chat first: send `$primary` there (your direct messages with me, for example). Reminders, daily reviews and alerts go to it, never to a project channel, where the people you invite read.
 - Other people: everyone in the channel reads what I write there. Whoever you invite and who may use me can write there too: I keep their messages as context and answer only you. To stop someone, remove them from the channel.
 
+## Inbox
+- `$inbox` — goes through now, instead of at its scheduled time, what arrived outside our chat and waits for your decision: voice notes you recorded in the iPhone app (not your email, and not voice messages you send me in chat). I answer with the kinds that have something waiting, you pick them on that message (tick them in Slack, or reply to it with their numbers in Telegram), and I post one digest where you decide each item. What your assistants send to my memory inbox is still confirmed in the Cabinet.
+- `$inbox status` — how many items of each kind wait, and when the inbox next runs on its own.
+
 ## Location
 - `$geo` — in Slack, in your direct messages with me: a one-time link (valid 10 minutes) that shares where you are. `$geo QUESTION` asks the question together with the place. In Telegram, send your location with the attachment button instead.
 
@@ -582,4 +586,43 @@ Send a command yourself, as its own message starting with `$`: it runs at once, 
     UIMessage.FACTS_PIN_USAGE.value: "Send `$pin cancel` to cancel a pending facts PIN reset.",
     UIMessage.MEMORY_INBOX_CANDIDATES.value: 'New items from your assistants wait for your check: {count}. They are in the Cabinet, under Memory: nothing reaches your memory unless you confirm it.',
     UIMessage.MEMORY_INBOX_CANDIDATES_FROM.value: 'New items from *{source}* wait for your check: {count}. They are in the Cabinet, under Memory: nothing reaches your memory unless you confirm it.',
+    UIMessage.OWNER_INBOX_DIGEST_HEADER.value: "Your inbox: {count} to decide",
+    UIMessage.OWNER_INBOX_REPLY_HINT.value: "Reply to this message: numbers to accept (\"1 3\"), or \"{cabinet}\" and numbers to decide later in the Cabinet (\"{cabinet} 2\").",
+    UIMessage.OWNER_INBOX_CABINET_WORD.value: "cabinet",
+    UIMessage.OWNER_INBOX_ALL_WORD.value: "all",
+    UIMessage.OWNER_INBOX_OPTION_ACCEPT.value: "Accept",
+    UIMessage.OWNER_INBOX_OPTION_DEFER.value: "To Cabinet",
+    UIMessage.OWNER_INBOX_OPTION_RETRY.value: "Retry",
+    UIMessage.OWNER_INBOX_OUTCOME_ACCEPTED.value: "✓ Accepted",
+    UIMessage.OWNER_INBOX_OUTCOME_DEFERRED.value: "In the Cabinet",
+    UIMessage.OWNER_INBOX_OUTCOME_DISCARDED.value: "Discarded",
+    UIMessage.OWNER_INBOX_OUTCOME_EXPIRED.value: "Expired",
+    UIMessage.OWNER_INBOX_OUTCOME_REPLACED.value: "Replaced by a newer proposal",
+    UIMessage.OWNER_INBOX_OUTCOME_PROCESSING.value: "Processing…",
+    UIMessage.OWNER_INBOX_OUTCOME_GONE.value: "No longer available",
+    UIMessage.OWNER_INBOX_FAILED_LINE.value: "could not be processed",
+    UIMessage.OWNER_INBOX_SUMMARY_LINE.value: "{count} new — {type}: review in the Cabinet {url}",
+    UIMessage.OWNER_INBOX_MORE_LINE.value: "and {count} more in the Cabinet: {url}",
+    UIMessage.OWNER_INBOX_TYPE_VOICE_NOTE.value: "Voice notes",
+    UIMessage.OWNER_INBOX_TYPE_MEMORY_SUBMISSION.value: "From your assistants",
+    UIMessage.OWNER_INBOX_REPLY_APPLIED.value: "Done: {numbers}.",
+    UIMessage.OWNER_INBOX_REPLY_STALE.value: "Already changed, nothing done for: {numbers}.",
+    UIMessage.OWNER_INBOX_REPLY_REFUSED.value: "Could not apply to: {numbers}.",
+    UIMessage.OWNER_INBOX_REPLY_CUT.value: "Not accepted: {numbers} was shown cut short, and accepting runs the whole text. Decide it in the Cabinet (or reply \"{cabinet} {numbers}\").",
+    UIMessage.OWNER_INBOX_REPLY_FORM.value: "I take numbers to accept (\"1 3\") or \"{cabinet}\" and numbers to decide later in the Cabinet (\"{cabinet} 2\"). Nothing was decided.",
+    UIMessage.OWNER_INBOX_PICKER_PROMPT.value: "What should I process now?",
+    UIMessage.OWNER_INBOX_PICKER_OK_LABEL.value: "OK",
+    UIMessage.OWNER_INBOX_PICKER_PLAIN_HINT.value: "Reply with numbers (\"1 3\") or \"{all}\".",
+    UIMessage.OWNER_INBOX_PICKER_NOTHING_WAITING.value: "Nothing is waiting in your inbox.",
+    UIMessage.OWNER_INBOX_PICKER_PROCESSING.value: "Processing: {types}…",
+    UIMessage.OWNER_INBOX_PICKER_DONE.value: "Done, see below.",
+    UIMessage.OWNER_INBOX_PICKER_NOTHING_NEW.value: "Nothing new.",
+    UIMessage.OWNER_INBOX_PICKER_PICK_ONE.value: "Pick at least one kind.",
+    UIMessage.OWNER_INBOX_PICKER_FORM.value: "I take the numbers of the kinds (\"1 3\") or \"{all}\".",
+    UIMessage.OWNER_INBOX_STATUS_LINE.value: "{type}: {pending} waiting, {proposed} proposed, {deferred} in the Cabinet, {failed} failed. Next run: {next}.",
+    UIMessage.OWNER_INBOX_STATUS_NO_RUN.value: "no scheduled run",
+    UIMessage.OWNER_INBOX_STATUS_NONE.value: "No inbox kinds are set up.",
+    UIMessage.OWNER_INBOX_USAGE.value: "`$inbox` — pick what to process now. `$inbox status` — counts per kind and the next scheduled run.",
+    UIMessage.OWNER_INBOX_UNAVAILABLE.value: "The inbox is not available right now.",
+    UIMessage.OWNER_INBOX_BOUND_CHANNEL.value: "The inbox works only in your main chat; this channel is bound to an agent or a project.",
 }
