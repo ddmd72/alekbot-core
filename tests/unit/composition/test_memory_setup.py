@@ -15,10 +15,13 @@ from src.domain.fact_review_question import FACT_QUESTION_KIND
 from src.domain.settings import SearchConfig
 from src.infrastructure.agent_config import CONSOLIDATION
 from src.infrastructure.interactive_message_router import InteractiveMessageRouter
+from src.services.owner_timezone_resolver import OwnerTimezoneResolver
 from tests.support.firestore_eval import EvalDb
 
 COORDINATOR, FACTORY = object(), object()
-IDENTITY = SimpleNamespace(account_repo=object(), user_repo=object(), iam_service=object())
+_ACCOUNTS, _USERS = object(), object()
+IDENTITY = SimpleNamespace(account_repo=_ACCOUNTS, user_repo=_USERS, iam_service=object(),
+                           owner_zones=OwnerTimezoneResolver(account_repo=_ACCOUNTS, user_repo=_USERS))
 ROUTING = SimpleNamespace(consolidation_queue=object(), channel_binding_adapter=object())
 SEARCH = SimpleNamespace(person_cards=object(), place_atlas=object())
 _SLACK_APP, _CHANNELS = SimpleNamespace(client=object()), object()

@@ -1,5 +1,5 @@
 <!-- living-doc
-audited: 2026-12-07
+audited: 2026-12-14
 covers:
   src/handlers/worker_handler.py
   src/composition/worker_setup.py
@@ -21,6 +21,7 @@ covers:
   src/services/memory_inbox_sweep_task.py
   src/services/memory_inbox_triage_task.py
   src/services/memory_inbox_final_task.py
+  src/services/owner_inbox_worker_tasks.py
   src/domain/memory_inbox_task_keys.py
   src/services/project_fold_task.py
   src/services/project_fold_scheduler.py
@@ -96,6 +97,9 @@ All Scheduler jobs POST to the main service, with OIDC (`/health` keep-alive exc
 | `fact_review`, `interactive_choice` | Cloud Task | `WorkerHandler._handle_fact_review`, `_handle_interactive_choice` | See § Fact Lifecycle Sweep |
 | `memory_inbox_sweep` | Scheduler | `MemoryInboxSweepTask` | Daily 08:30 Europe/Madrid: expires unanswered inbox candidates, enqueues `memory_inbox_triage` per user with new submissions (interval in owner-local days) and the final backstop (`MCP_MEMORY_SUBMISSIONS_RFC.md` §10.1); 501 without the inbox |
 | `memory_inbox_triage`, `memory_inbox_final` | Cloud Task | `MemoryInboxTriageTask`, `MemoryInboxFinalTask` | Triage under the account's memory-write lease (busy: one deferral task per account and 120 s bucket); the final pass one hour after the last "True", `not_due` when a later confirmation moved it (RFC §10.2, §10.3); 501 without the inbox |
+| `owner_inbox_tick` | Scheduler | `OwnerInboxTickTask` → `OwnerInboxService.tick` | Every 5 minutes at `1-59/5`: re-enqueues stuck items, starts each due schedule's `owner_inbox_process` or `owner_inbox_execute`, moves items to the Cabinet, expires and purges; answers the report counts; 501 without a task queue (`VOICE_NOTES_RFC.md` §9.5) |
+| `owner_inbox_prepare` | Cloud Task | `OwnerInboxPrepareTask` | Payload `{user_id, item_id}`: one received item's prepare step; 200 `{"state"}` or `{"status": "no_item"}`, 400 without both keys; 501 without a task queue |
+| `owner_inbox_process`, `owner_inbox_execute` | Cloud Task | `OwnerInboxProcessTask`, `OwnerInboxExecuteTask` | Payload `{user_id, type_id, item_ids}`: one user's run of one type, or the execution of its accepted items; 200 with the run counts or `{"done"}`, 400 on a missing key or `item_ids` that is no list of strings; 501 without a task queue |
 | `project_fold` | Cloud Task | `ProjectFoldTask` | Folds a project's session into its files and cuts the session (`PROJECT_CHANNELS_RFC.md` §5.5); see § Tasks without a Scheduler job; 501 without a workspace |
 | `project_keepalive` | Cloud Task | `ProjectKeepaliveTask` | One read of a project's prompt cache that keeps it alive between owner turns (`decisions/project_cache_keepalive.md`); see § Tasks without a Scheduler job; 501 without a task queue |
 | `project_draft_event` | Cloud Task | `ProjectDraftEventTask` | The turn that follows the owner's save of a project draft: one Smart run in the proposal's place (see § Tasks without a Scheduler job); 501 without the project store or its marks |
@@ -127,6 +131,7 @@ A task type whose budget can exceed 10 minutes must pass `deadline_seconds` to `
 | `tutor_call_review` | `dispatch_deadline_s(EXTERNAL_TASK)`, the SLA kind its run takes (`tutor_call_review_task.CALL_REVIEW_KIND`), passed to `TutorCallService` in its `CallDelivery` by composition |
 | `project_fold` (every trigger) | `src/domain/project_fold_task_keys.py::FOLD_DEADLINE_S` (1800 s); one fold call is made only while its agent budget plus `DEADLINE_RESERVE_S` (120 s) is left |
 | `project_keepalive` | `src/domain/project_keepalive.py::KEEPALIVE_DEADLINE_S` (300 s): one prefill-only call, cut at 120 s (`PROJECT_KEEPALIVE.call_timeout_s`) |
+| `owner_inbox_prepare`, `owner_inbox_process`, `owner_inbox_execute` | `src/services/owner_inbox_service.py::TASK_DEADLINE_S` (1800 s, the Cloud Tasks maximum) |
 | `fact_review` (janitor enqueue, the review's own deferral) | `src/domain/fact_review_task_keys.py::REVIEW_DEADLINE_S`; the `next` send released by an answer sets none (it takes no lease and makes no model call); the review's own deferral is delayed by `LEASE_BUSY_RETRY_DELAY_S` |
 | `consolidation` deferral, `geo_mark_turn` | `src/services/consolidation_service.py::_DEFERRAL_DEADLINE_S`, `src/services/geo_mark_service.py::TURN_DEADLINE_S` |
 | anything else | what its enqueue method sets (`GcpTaskQueue`), else 600 s |
@@ -167,7 +172,8 @@ grant) skips the job update too.
 
 **Stagger.** Hourly fan-outs sit on distinct minutes so they do not collide with each other, `fire-due-reminders`
 (every 5 min) and the keep-alives (every 10 min); the drive fan-out runs at `3-59/10` so it fires inside each 10-minute
-`tick_key` bucket, not on its boundary. Pick a free minute when adding one.
+`tick_key` bucket, not on its boundary. The owner inbox tick runs every 5 minutes at `1-59/5` (minutes 1, 6, ..., 56),
+which collides with none of them. Pick a free minute when adding one.
 
 **Do not run `scripts/infrastructure/setup-daily-email-review-scheduler.sh`.** It deletes and recreates the
 daily-review job on a different minute and with a different audience (the bare service URL); the next deploy overwrites it

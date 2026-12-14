@@ -230,3 +230,58 @@ class TestEffectiveForSystemLevel:
 
 async def _boom_async(*_args, **_kwargs):
     raise ConnectionError("backend unavailable")
+
+
+# ============================================================================
+# resolve: the owner inbox's settings port (VOICE_NOTES_RFC §9.10)
+# ============================================================================
+class TestResolveInboxSettings:
+    """`resolve(user_id, type_id)` is the `InboxSettingsPort` the owner inbox reads: field by field, fresh every call."""
+
+    @staticmethod
+    def _stores() -> "_Stores":
+        from datetime import time
+        from src.domain.owner_inbox_policy import (
+            ChatDetail, InboxExecution, InboxInvariants, InboxOption, InboxSchedule, InboxSettings, InboxTypePolicy,
+            OptionEffect,
+        )
+        from src.domain.owner_inbox_settings import inbox_built_ins
+        policy = InboxTypePolicy(
+            settings=InboxSettings(schedule=InboxSchedule.DAILY, run_times=(time(8, 30),)),
+            invariants=InboxInvariants(chat_detail=ChatDetail.FULL, execution=InboxExecution.immediate(),
+                                       options=(InboxOption("accept", OptionEffect.ACCEPT),)))
+        stores = _Stores()
+        stores.service = ConfigurationService(
+            user_repo=stores.users, account_repo=stores.accounts,
+            built_in=BuiltInConfig(intent_access={}, **inbox_built_ins({"voice_note": policy})))
+        return stores
+
+    async def test_a_user_with_no_override_gets_the_types_built_in(self):
+        from datetime import time
+        stores = self._stores()
+        await stores.add_account()
+        await stores.add_user()
+
+        got = await stores.service.resolve("usr-1", "voice_note")
+
+        assert got.run_times == (time(8, 30),) and got.schedule.value == "daily"
+
+    async def test_the_user_is_read_fresh_on_every_call(self):
+        from datetime import time
+        stores = self._stores()
+        await stores.add_account()
+        await stores.add_user()
+        assert (await stores.service.resolve("usr-1", "voice_note")).run_times == (time(8, 30),)
+
+        await stores.users.create_user(UserProfile(user_id="usr-1", account_id="acc-1", config=UserBotConfig(
+            inbox_run_times={"voice_note": ["20:00"]})))
+
+        assert (await stores.service.resolve("usr-1", "voice_note")).run_times == (time(20, 0),)
+
+    async def test_a_type_nobody_registered_raises_a_lookup_error(self):
+        stores = self._stores()
+        await stores.add_account()
+        await stores.add_user()
+
+        with pytest.raises(LookupError):
+            await stores.service.resolve("usr-1", "no_such_type")
