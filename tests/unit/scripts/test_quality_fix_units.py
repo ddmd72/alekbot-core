@@ -114,7 +114,7 @@ def test_fix_record_facts_and_an_add_only_fix():
     rec = fix_record(u, [], [])
     assert rec == {
         "sha": u.sha, "date": "2026-01-20T12:00:00+00:00", "pr": 40, "title": "fix(queue): keep order",
-        "layers": ["entry", "src/services"], "src_lines_changed": 8,
+        "layers": ["entry", "src/services"], "defect_layer": "src/services", "src_lines_changed": 8,
         "tests_added": 3, "existing_test_files_modified": 1, "has_regression_test": True,
         "fixed_lines_age_days": {"min_age_days": None, "max_age_days": None, "blamed_lines": 0,
                                  "min_age_on_main_days": None, "max_age_on_main_days": None},
