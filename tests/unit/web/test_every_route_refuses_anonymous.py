@@ -113,6 +113,7 @@ def _cabinet(p: Probe):
         fact_review_store=w("fact_review_store"), fact_answer_service=w("fact_answer_service"),
         localization=w("localization"), connectors=ConnectorRegistry(),
         memory_inbox=w("memory_inbox"),   # memory inbox U5: main.py passes it (the three memory-inbox routes)
+        owner_inbox=w("owner_inbox"),     # owner inbox Cabinet tab: main.py passes it (the two /api/user/inbox routes)
         config_admin=w("config_admin"),   # owner administration area: main.py passes it (the /api/admin routes)
     ), {}
 

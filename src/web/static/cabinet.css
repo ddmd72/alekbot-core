@@ -127,13 +127,21 @@
         display: none !important;
       }
 
+      /* One PIN gate for the sections behind it (Memory, Inbox): the element follows the last section, and the active
+         section that is locked shows it and hides its own content but the header. */
       #facts-pin-gate {
         display: none;
+        max-width: var(--c-column);
+        margin-left: auto;
+        margin-right: auto;
       }
-      #section-memory.pin-locked #facts-pin-gate {
+      .section.active.pin-locked ~ #facts-pin-gate {
         display: block;
       }
       #section-memory.pin-locked > :not(.hero-header):not(#facts-pin-gate) {
+        display: none;
+      }
+      #section-inbox.pin-locked > :not(.hero-header) {
         display: none;
       }
 
@@ -344,7 +352,7 @@
         }
         .c-bar {
           display: grid;
-          grid-template-columns: repeat(5, minmax(0, 1fr));
+          grid-template-columns: repeat(6, minmax(0, 1fr));
           position: fixed;
           left: 0;
           right: 0;
@@ -1733,12 +1741,14 @@
          Every child of the section stays a direct child (the PIN gate's rule above hides them while it is locked),
          so the one 760 px column is set on each of them. The select with counts (`c-pick*`) is the brand sheet's
          component for a choice of more than four options. */
-      #section-memory > * {
+      #section-memory > *,
+      #section-inbox > * {
         max-width: var(--c-column);
         margin-left: auto;
         margin-right: auto;
       }
-      #section-memory > .c-mem-head {
+      #section-memory > .c-mem-head,
+      #section-inbox > .c-mem-head {
         text-align: left;
         margin-bottom: var(--c-s5);
       }
@@ -1862,6 +1872,50 @@
         font-size: 16px;
         line-height: 1.4;
         color: var(--c-text);
+      }
+
+      /* The Inbox tab (VOICE_NOTES_RFC §9.8): a type filter, the open items as cards, the decided ones as short rows */
+      .c-oi-filter {
+        margin-bottom: var(--c-s4);
+      }
+      .c-oi-item {
+        padding: 14px var(--c-s4);
+        display: flex;
+        flex-direction: column;
+        gap: var(--c-s2);
+      }
+      .c-oi-item + .c-oi-item {
+        border-top: 1px solid var(--c-sep);
+      }
+      .c-oi-meta {
+        font-size: 13px;
+        color: var(--c-text-3);
+      }
+      .c-oi-type {
+        font-weight: 600;
+        color: var(--c-text-2);
+      }
+      .c-oi-lines p,
+      .c-oi-lines blockquote {
+        margin: 0 0 var(--c-s1);
+        font-size: 15px;
+        line-height: 1.45;
+        overflow-wrap: anywhere;
+      }
+      .c-oi-lines blockquote {
+        padding-left: var(--c-s3);
+        border-left: 3px solid var(--c-fill);
+        font-size: 16px;
+        color: var(--c-text);
+      }
+      .c-oi-decided {
+        font-size: 14px;
+        display: flex;
+        flex-direction: column;
+        gap: 2px;
+      }
+      .c-oi-heading {
+        margin: var(--c-s5) 0 var(--c-s2);
       }
 
       /* Search: the field and a dark button */
