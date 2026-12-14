@@ -276,6 +276,14 @@ async def main():
                     ))
                     logger.info("✅ External task API blueprint registered at /external-tasks/v1")
 
+                # Voice notes (VOICE_NOTES_RFC): the sealed upload outside /api/, the key and the report under it. Always
+                # registered; without the KMS key version (voice_notes None) every route answers 501.
+                from src.web.voice_notes_api import create_voice_notes_blueprint
+                voice_notes = app.owner_inbox.voice_notes if app.owner_inbox else None
+                main_app.register_blueprint(create_voice_notes_blueprint(
+                    intake=voice_notes.intake if voice_notes else None, opener=voice_notes.opener if voice_notes else None,
+                    cabinet_sessions=cabinet_sessions, device_sessions=app.device_sessions))
+
                 # /voice/session-config, /voice/submit-transcript — main-service
                 # control-plane endpoints consumed by the relay's
                 # CallControlPlanePort (Task 6). OIDC-protected the same way

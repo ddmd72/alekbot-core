@@ -44,6 +44,14 @@ class PasskeyRejected(Exception):
     revoked passkey, or a counter that did not advance. The message is for the log, never for the browser."""
 
 
+class CaptureKeyUnknown(PasskeyRejected):
+    """A note upload named a key that is not a stored capture key (unknown id, or the id of another kind of key)."""
+
+
+class CaptureKeyRevoked(PasskeyRejected):
+    """A note upload was signed by a capture key that was revoked: the phone stops retrying and asks to register again."""
+
+
 class PasskeyFreshRequired(PasskeyRejected):
     """Changing the user's passkeys (adding or removing one) was refused because the user already has a live passkey
     and the session has no fresh assertion of one (§7.3). The caller answers `passkey_required` so the page runs the

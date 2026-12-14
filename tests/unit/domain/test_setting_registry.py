@@ -41,9 +41,12 @@ class TestEveryDeclaration:
             # slice adds its entry to OWNER_INBOX_TYPES the family has none. Once one is registered, every inbox family
             # must carry it, as every other family must carry its members.
             assert members or (decl in INBOX_SETTINGS and not OWNER_INBOX_TYPES)
-            for value in members.values():
+            for member, value in members.items():
                 if value is None:
-                    assert decl.key in UNSET_BY_DEFAULT
+                    # §9.10: a type has an interval built-in only when its built-in schedule is `interval` (memory 1,
+                    # voice none); any other unset inbox built-in, or an unset interval of an interval type, is a defect
+                    assert decl.key in UNSET_BY_DEFAULT or (
+                        decl.key == "inbox_interval_days" and floor().family("inbox_schedule")[member] != "interval")
                 else:
                     assert type(value) is decl.value_type
                     assert decl.allowed_values is None or value in decl.allowed_values

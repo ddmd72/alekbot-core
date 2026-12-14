@@ -417,3 +417,75 @@ async def test_an_oversized_app_key_verify_body_is_413_before_any_ceremony_is_re
     resp = await w.post("/auth/app-key/verify", {"credential": {"key_id": "x"}, "pad": "x" * padding})
     assert resp.status_code == 413 and (await resp.get_json()) == {"error": "too_large"}
     assert len(w.kit.repo.sessions) == 1
+
+
+# ---------------------------------------------------------------------------------------------- the capture key
+# (VOICE_NOTES_RFC §6.2): the same ceremony on its own routes and cookie, kept apart from the app key.
+
+async def _register_capture(w, device, headers, install_id=INSTALL, *, stepped_up=True):
+    if stepped_up:      # a capture key needs a fresh app-key step-up on the session (round-3 audit F5)
+        sid = next(s.sid for s in w.kit.repo.sessions.values() if s.client is SessionClient.APP)
+        assert await w.kit.repo.record_passkey_assertion(sid, w.user_id(), w.kit.clock())
+    options = await w.post("/api/user/capture-key/register/options", headers=headers)
+    assert options.status_code == 200
+    message = app_key_message(AppKeyPurpose.REGISTER, _raw((await options.get_json())["options"]), None)
+    return await w.post("/api/user/capture-key/register/verify",
+                        {"credential": device.register(message), "install_id": install_id}, headers=headers)
+
+
+async def test_the_app_registers_a_capture_key_beside_its_app_key(w):
+    _, headers = await w.app_session()
+    app_device, capture_device = AppKeyDevice(), AppKeyDevice()
+    assert (await w.register(app_device, headers)).status_code == 201
+
+    resp = await _register_capture(w, capture_device, headers)
+
+    body = await resp.get_json()
+    assert resp.status_code == 201 and _deleted(resp, "__Host-capture-key-register")
+    assert body["key_id"] == base64.urlsafe_b64encode(capture_device.key_id()).rstrip(b"=").decode()
+    assert body["passkey"]["kind"] == "capture_key"
+    assert sorted(p.kind.value for p in w.kit.repo.passkeys.values() if p.revoked_at is None) == [
+        "app_key", "capture_key"]
+
+
+async def test_a_capture_key_registration_without_an_install_id_is_refused(w):
+    _, headers = await w.app_session()
+    resp = await _register_capture(w, AppKeyDevice(), headers, install_id=None)
+    assert resp.status_code == 400 and await resp.get_json() == {"error": "passkey_refused"}
+    assert w.kit.repo.passkeys == {}
+
+
+async def test_a_web_session_on_a_capture_key_route_is_400_wrong_client(w):
+    await w.google_sign_in()
+    resp = await w.post("/api/user/capture-key/register/options")
+    assert resp.status_code == 400 and await resp.get_json() == {"error": "wrong_client"}
+    w.client.set_cookie("localhost", "__Host-capture-key-register", "nonce-x")
+    resp = await w.post("/api/user/capture-key/register/verify", {"credential": {"public_key": "x"},
+                                                                 "install_id": INSTALL})
+    assert resp.status_code == 400 and await resp.get_json() == {"error": "wrong_client"}
+    assert w.kit.repo.passkeys == {}
+
+
+async def test_a_capture_key_verify_without_a_ceremony_is_400(w):
+    _, headers = await w.app_session()
+    resp = await w.post("/api/user/capture-key/register/verify", {"credential": {"public_key": "x"}}, headers=headers)
+    assert resp.status_code == 400 and "capture key" in (await resp.get_json())["error"]
+
+
+async def test_a_ceremony_begun_for_the_app_key_cannot_finish_a_capture_key(w):
+    _, headers = await w.app_session()
+    options = await w.post("/api/user/app-key/register/options", headers=headers)
+    message = app_key_message(AppKeyPurpose.REGISTER, _raw((await options.get_json())["options"]), None)
+    nonce = w.jar["__Host-app-key-register"]
+    w.client.set_cookie("localhost", "__Host-capture-key-register", nonce)
+    resp = await w.post("/api/user/capture-key/register/verify",
+                        {"credential": AppKeyDevice().register(message), "install_id": INSTALL}, headers=headers)
+    assert resp.status_code == 400 and await resp.get_json() == {"error": "passkey_refused"}
+    assert w.kit.repo.passkeys == {}
+
+
+async def test_without_the_passkey_service_the_capture_key_routes_are_501():
+    world = World(passkeys_wired=False)
+    headers = (await world.kit.sign_in()).bearer
+    for path in ("/api/user/capture-key/register/options", "/api/user/capture-key/register/verify"):
+        assert (await world.post(path, {"credential": {"key_id": "x"}}, headers=headers)).status_code == 501, path
