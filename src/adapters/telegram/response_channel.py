@@ -8,6 +8,7 @@ import aiohttp
 from typing import Any, Dict, Optional, List
 from telegram import Bot, LinkPreviewOptions
 from ...domain.messaging import MessageRef, ResponseChannel, RichContent
+from ...domain.owner_inbox_digest import DIGEST_CONTENT_TYPE, InboxDigest
 from ...domain.ui_messages import StatusType, UIMessage
 from ...domain.language import LanguageCode
 from ...domain.link_previews import link_previews_allowed
@@ -527,8 +528,26 @@ class TelegramResponseChannel(ResponseChannel):
 
         For MVP: use fallback text only.
         TODO: Implement Inline Keyboards for tables.
+
+        An `inbox_digest` is posted as its plain-text layout, literally (no parse mode), and its `MessageRef` is returned;
+        `thread_id` is ignored for it (Telegram's is a forum topic, not a reply).
         """
+        if content.content_type == DIGEST_CONTENT_TYPE:
+            text = InboxDigest.from_data(content.data).plain_text(self.max_message_length)
+            return await self.send_message_ref(text)
         return await self.send_message(content.fallback_text, thread_id)
+
+    async def update_rich_content(self, message_id: str, content: RichContent) -> None:
+        """Redraw an `inbox_digest` message: its plain-text layout, literally (no parse mode). A failure is raised."""
+        if content.content_type != DIGEST_CONTENT_TYPE:
+            raise NotImplementedError(f"telegram cannot update a '{content.content_type}' message")
+        text = InboxDigest.from_data(content.data).plain_text(self.max_message_length)
+        try:
+            await self.bot.edit_message_text(chat_id=self.chat_id, message_id=int(message_id), text=text,
+                                             parse_mode=None)
+        except Exception as e:
+            logger.error(f"❌ [TelegramResponseChannel] Failed to update a digest: {type(e).__name__}")
+            raise
 
     def _get_status_phrases(self, status_type: StatusType) -> list:
         if self._localization:

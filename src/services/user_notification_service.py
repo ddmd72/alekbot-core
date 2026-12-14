@@ -31,7 +31,7 @@ from ..domain.exceptions import ChannelFileUploadTransient
 from ..domain.language import LanguageCode
 from ..domain.literal_notice import LiteralNotice
 from ..domain.llm import Message, MessagePart
-from ..domain.messaging import MEDIA_CONTENT_TYPES, RichContent, SmartResponse, session_id_for
+from ..domain.messaging import MEDIA_CONTENT_TYPES, MessageRef, RichContent, SmartResponse, session_id_for
 from ..domain.notification_kind import NotificationKind
 from ..domain.notify_result import NotifyResult
 from ..domain.turn_event import TURN_EVENT_KEY, TurnEvent
@@ -287,6 +287,42 @@ class UserNotificationService:
                 and str(getattr(response_channel, "channel_id", "")).startswith("U")):
             await response_channel.send_message("📎")
         await service.deliver(content, response_channel, user_id=user_id, storage_class=storage_class)
+
+    async def post_rich_content(self, user_id: str, content: RichContent) -> Optional[MessageRef]:
+        """Post one rich-content item (the owner inbox's digest) to the owner's notification channel: the primary rule of
+        `resolve_channel` (no override). Returns where it landed, as the platform's channel reports it; None when there is
+        no channel (an inactive user, a failed read: logged) or the post failed (logged ERROR with the error class only)."""
+        channel = await self.resolve_channel(user_id)
+        if channel is None:
+            logger.info(f"[Notification] No channel for {user_id[:8]}: the rich content was not posted")
+            return None
+        try:
+            response_channel = self._channel_factory.create(platform=channel.platform, channel_id=channel.channel_id)
+            if response_channel is None:
+                raise RuntimeError(f"no channel for platform {channel.platform}")
+            service = self._platform_rich_content.get(channel.platform)
+            if service is not None:
+                return await service.deliver(content, response_channel, user_id=user_id)
+            posted = await response_channel.send_rich_content(content)
+            return posted if isinstance(posted, MessageRef) else None
+        except Exception as exc:
+            logger.error(f"❌ [Notification] Rich content ({content.content_type}) not posted for {user_id[:8]}: "
+                         f"{type(exc).__name__}")
+            return None
+
+    async def update_rich_content(self, ref: MessageRef, content: RichContent) -> bool:
+        """Redraw the rich-content message at `ref` (it was posted by `post_rich_content`). True when the platform took
+        the update; False (logged ERROR, error class only) when it could not be made."""
+        try:
+            response_channel = self._channel_factory.create(platform=ref.platform, channel_id=ref.channel_id)
+            if response_channel is None:
+                raise RuntimeError(f"no channel for platform {ref.platform}")
+            await response_channel.update_rich_content(ref.message_id, content)
+            return True
+        except Exception as exc:
+            logger.error(f"❌ [Notification] Rich content ({content.content_type}) not updated on {ref.platform}: "
+                         f"{type(exc).__name__}")
+            return False
 
     async def save_channel(self, user_id: str, platform: str, channel_id: str) -> None:
         """

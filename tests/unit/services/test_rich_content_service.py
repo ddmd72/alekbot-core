@@ -419,3 +419,33 @@ class TestApplyInline:
         assert "bold" in texts
         assert "italic" in texts
         assert any("start" in t for t in texts)
+
+
+# ---------------------------------------------------------------------------
+# deliver returns where an owner inbox digest landed
+# ---------------------------------------------------------------------------
+
+class _PostingChannel:
+    """A channel whose `send_rich_content` answers as a digest-capable one does: the message's ref; or, for another
+    platform, whatever the platform returns (never read)."""
+
+    channel_id = "D001"
+
+    def __init__(self, answer):
+        self._answer = answer
+
+    async def send_rich_content(self, content, thread_id=None):
+        return self._answer
+
+
+async def test_deliver_returns_the_channels_message_ref():
+    from src.domain.messaging import MessageRef
+    svc, *_ = _make_service()
+    ref = MessageRef("slack", "D001", "1700000000.000100")
+    assert await svc.deliver(_rich("inbox_digest", {}), _PostingChannel(ref)) == ref
+
+
+async def test_deliver_returns_none_when_the_channel_answers_anything_else():
+    svc, *_ = _make_service()
+    assert await svc.deliver(_rich("table", {}), _PostingChannel({"ts": "1.1"})) is None
+    assert await svc.deliver(_rich("table", {}), _PostingChannel(None)) is None
