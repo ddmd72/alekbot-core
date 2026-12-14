@@ -49,9 +49,9 @@ is a different thing that shares a name; it is not affected. See the [voice comp
   message is outside content labelled with that member's name (the same wrapper a project channel uses for a member),
   a message of a bot that is not ours is outside content too, never a model turn, and our own bot's messages are the
   assistant's turns.
-- Only the person who bound the agent can unbind or change it (`$agent off`, `$agent <type>`); anyone else gets a short
+- Only the person who bound the agent can unbind or change it (turn it off, or bind another agent); anyone else gets a short
   refusal naming who can. A binding stored with no binder can be changed by the account's owner, and the next bind
-  records the binder. `$agent` and `$agent list` stay open to every member.
+  records the binder. Looking at the binding and listing the agents stay open to every member.
 - The binding is set by a command in chat. Any registered agent can be bound, but binding to one the owner has
   switched off is refused.
 - The [chat flow](../conversation_sessions/README.md) loads the binding for each incoming message and chooses one of
