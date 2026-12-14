@@ -539,6 +539,7 @@ class UIMessage(Enum):
     OWNER_INBOX_REPLY_APPLIED = "owner_inbox_reply_applied"
     OWNER_INBOX_REPLY_STALE = "owner_inbox_reply_stale"
     OWNER_INBOX_REPLY_REFUSED = "owner_inbox_reply_refused"
+    OWNER_INBOX_REPLY_CUT = "owner_inbox_reply_cut"
     OWNER_INBOX_REPLY_FORM = "owner_inbox_reply_form"
     OWNER_INBOX_PICKER_PROMPT = "owner_inbox_picker_prompt"
     OWNER_INBOX_PICKER_OK_LABEL = "owner_inbox_picker_ok_label"

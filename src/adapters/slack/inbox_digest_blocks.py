@@ -33,6 +33,7 @@ def _context(text: str, plain: bool = False) -> Dict[str, Any]:
 
 
 def digest_blocks(digest: InboxDigest) -> List[Dict[str, Any]]:
+    digest = digest.with_cut(digest.cut_numbers("slack"))       # an entry cut by a section keeps no accepting button
     blocks: List[Dict[str, Any]] = [_plain_section(digest.header)]
     for entry in digest.entries:
         blocks.append(_plain_section("\n".join([entry.heading(), *entry.lines])))
@@ -57,4 +58,5 @@ def digest_blocks(digest: InboxDigest) -> List[Dict[str, Any]]:
 
 
 def digest_fallback(digest: InboxDigest) -> str:
+    digest = digest.with_cut(digest.cut_numbers("slack"))
     return digest.plain_text(FALLBACK_CHARS)

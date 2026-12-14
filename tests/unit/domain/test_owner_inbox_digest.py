@@ -92,7 +92,7 @@ def test_to_data_from_data_round_trips_every_field():
     data = original.to_data()
     assert InboxDigest.from_data(data) == original
     assert InboxDigest.from_data(data).entries[1].outcome == "✓ Accepted"
-    assert data["entries"][0]["options"][1] == {"name": "defer", "label": "To Cabinet"}
+    assert data["entries"][0]["options"][1] == {"name": "defer", "label": "To Cabinet", "accepts": False}
 
 
 def test_plain_text_in_full_when_it_fits():
@@ -214,3 +214,38 @@ def test_a_discarded_item_is_offered_nothing():
                    OptionEffect.DISCARD, AT, timedelta(days=30)).item
     assert gone.state is OwnerInboxState.DISCARDED
     assert chat_options(gone, INVARIANTS) == ()
+
+
+def accepting_entry(number: int, lines) -> DigestEntry:
+    return DigestEntry(number=number, item_id=f"id{number}", revision=1, type_id="voice_note", type_name="Voice notes",
+                       time_label="08:30", lines=lines,
+                       options=(DigestOption(name="accept", label="Accept", accepts=True),
+                                DigestOption(name="defer", label="To Cabinet")))
+
+
+def test_a_telegram_cut_marks_only_the_entries_it_cut_and_they_keep_only_the_cabinet():
+    short, long = accepting_entry(1, ("call dad",)), accepting_entry(2, ("w" * 6000,))
+    shown = digest([short, long])
+    cut = shown.cut_numbers("telegram")
+    assert cut == {2}
+    marked = shown.with_cut(cut)
+    assert [o.name for o in marked.entries[0].options] == ["accept", "defer"]
+    assert marked.entries[1].cut and [o.name for o in marked.entries[1].options] == ["defer"]
+    assert "— To Cabinet" in marked.plain_text(4096) and marked.plain_text(4096).count("Accept") == 1
+
+
+def test_a_digest_that_fits_whole_marks_nothing_on_telegram():
+    assert digest([accepting_entry(1, ("call dad",))]).cut_numbers("telegram") == frozenset()
+
+
+def test_a_slack_section_over_its_limit_is_cut_and_other_platforms_cut_nothing():
+    shown = digest([accepting_entry(1, ("call dad",)), accepting_entry(2, ("w" * 3000,))])
+    assert shown.cut_numbers("slack") == {2}
+    assert shown.cut_numbers("web") == frozenset()
+
+
+def test_the_telegram_limit_is_the_channels_message_length():
+    from src.adapters.telegram.response_channel import TelegramResponseChannel
+    from src.domain.owner_inbox_digest import PLATFORM_TEXT_LIMITS
+    from unittest.mock import AsyncMock
+    assert PLATFORM_TEXT_LIMITS["telegram"] == TelegramResponseChannel(AsyncMock(), 1).max_message_length

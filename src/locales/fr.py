@@ -581,6 +581,7 @@ Envoie toi-même une commande, comme message à part commençant par `$` : elle 
     UIMessage.OWNER_INBOX_REPLY_APPLIED.value: "Fait : {numbers}.",
     UIMessage.OWNER_INBOX_REPLY_STALE.value: "Déjà modifié, rien fait pour : {numbers}.",
     UIMessage.OWNER_INBOX_REPLY_REFUSED.value: "Impossible d'appliquer à : {numbers}.",
+    UIMessage.OWNER_INBOX_REPLY_CUT.value: "Non accepté : {numbers} a été montré abrégé, et accepter exécute tout le texte. Décidez dans le Cabinet (ou répondez \"{cabinet} {numbers}\").",
     UIMessage.OWNER_INBOX_REPLY_FORM.value: "Je comprends des numéros pour accepter (\"1 3\") ou \"{cabinet}\" et des numéros pour décider plus tard dans le Cabinet (\"{cabinet} 2\"). Rien n'a été décidé.",
     UIMessage.OWNER_INBOX_PICKER_PROMPT.value: "Que dois-je traiter maintenant ?",
     UIMessage.OWNER_INBOX_PICKER_OK_LABEL.value: "OK",

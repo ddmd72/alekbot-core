@@ -53,3 +53,12 @@ async def test_only_a_digest_can_be_updated():
     channel, _ = _channel()
     with pytest.raises(NotImplementedError):
         await channel.update_rich_content("1", RichContent(content_type="table", data={}, fallback_text="x"))
+
+
+async def test_a_long_entry_cut_to_fit_offers_no_accept_while_a_short_one_keeps_it():
+    channel, bot = _channel()
+    await channel.send_rich_content(content(digest(count=2, entries=(entry(1), entry(2, lines=("z" * 9000,))))))
+    text = bot.send_message.await_args.kwargs["text"]
+    first, second = text.split("\n\n")[1:3]
+    assert "— Accept  To Cabinet" in first
+    assert "— To Cabinet" in second and "Accept" not in second

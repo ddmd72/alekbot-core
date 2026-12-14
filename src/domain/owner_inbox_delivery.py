@@ -35,6 +35,7 @@ class ShownEntry:
     revision: int
     type_id: str
     failed: bool = False
+    cut: bool = False       # shown with its lines cut: a number never accepts it
 
 
 @dataclass(frozen=True)
@@ -56,6 +57,7 @@ class InboxShowing(BaseModel):
     entries: Tuple[ShownEntry, ...] = ()
     summary_lines: Tuple[str, ...] = ()
     more_line: str = ""
+    header_count: int = 0       # what the digest's header counted when it was posted: entries, summary counts, the rest
     rows: Tuple[ShownRow, ...] = ()
     purge_after: Optional[datetime] = None
 

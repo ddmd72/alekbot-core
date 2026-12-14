@@ -581,6 +581,7 @@ Envía tú mismo un comando, como mensaje aparte que empiece por `$`: se ejecuta
     UIMessage.OWNER_INBOX_REPLY_APPLIED.value: "Hecho: {numbers}.",
     UIMessage.OWNER_INBOX_REPLY_STALE.value: "Ya cambió, no se hizo nada con: {numbers}.",
     UIMessage.OWNER_INBOX_REPLY_REFUSED.value: "No se pudo aplicar a: {numbers}.",
+    UIMessage.OWNER_INBOX_REPLY_CUT.value: "No aceptado: {numbers} se mostró recortado, y aceptar ejecuta todo el texto. Decide en el Cabinet (o responde \"{cabinet} {numbers}\").",
     UIMessage.OWNER_INBOX_REPLY_FORM.value: "Entiendo números para aceptar (\"1 3\") o \"{cabinet}\" y números para decidir más tarde en el Cabinet (\"{cabinet} 2\"). No se decidió nada.",
     UIMessage.OWNER_INBOX_PICKER_PROMPT.value: "¿Qué proceso ahora?",
     UIMessage.OWNER_INBOX_PICKER_OK_LABEL.value: "OK",

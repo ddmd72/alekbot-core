@@ -609,6 +609,7 @@ UI_STRINGS: Dict[str, str] = {
     UIMessage.OWNER_INBOX_REPLY_APPLIED.value: "Готово: {numbers}.",
     UIMessage.OWNER_INBOX_REPLY_STALE.value: "Уже змінилося, нічого не зроблено для: {numbers}.",
     UIMessage.OWNER_INBOX_REPLY_REFUSED.value: "Не вдалося застосувати до: {numbers}.",
+    UIMessage.OWNER_INBOX_REPLY_CUT.value: "Не прийнято: {numbers} показано скороченим, а прийняття виконує весь текст. Вирішуй у Кабінеті (або відповідай \"{cabinet} {numbers}\").",
     UIMessage.OWNER_INBOX_REPLY_FORM.value: "Я розумію номери — прийняти (\"1 3\") або \"{cabinet}\" і номери — вирішити пізніше в Кабінеті (\"{cabinet} 2\"). Нічого не вирішено.",
     UIMessage.OWNER_INBOX_PICKER_PROMPT.value: "Що обробити зараз?",
     UIMessage.OWNER_INBOX_PICKER_OK_LABEL.value: "OK",

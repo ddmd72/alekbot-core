@@ -57,5 +57,11 @@ def test_the_fallback_is_the_plain_text_layout_within_3000_characters():
     long = digest(count=1, entries=(entry(1, lines=("z" * 5000,)),))
     fallback = digest_fallback(long)
     assert len(fallback) <= 3000
-    assert fallback == long.plain_text(3000)
+    assert fallback == long.with_cut(long.cut_numbers("slack")).plain_text(3000)
     assert InboxDigest.from_data(long.to_data()) == long
+
+
+def test_an_entry_cut_by_a_section_offers_only_the_cabinet_button():
+    blocks = digest_blocks(digest(count=2, entries=(entry(1), entry(2, lines=("z" * 5000,)))))
+    actions = [b for b in blocks if b["type"] == "actions"]
+    assert [[e["action_id"] for e in b["elements"]] for b in actions] == [["accept", "defer"], ["defer"]]

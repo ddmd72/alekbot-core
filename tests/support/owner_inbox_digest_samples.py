@@ -9,7 +9,7 @@ def entry(number: int, lines=None, outcome: str = "", item_id: str = "", revisio
     return DigestEntry(
         number=number, item_id=item_id or f"item{number}", revision=revision, type_id="voice_note",
         type_name="Voice notes", time_label="08:30", lines=tuple(lines if lines is not None else (TRANSCRIPTS[(number - 1) % 3],)),
-        options=() if outcome else (DigestOption(name="accept", label="Accept"), DigestOption(name="defer", label="To Cabinet")),
+        options=() if outcome else (DigestOption(name="accept", label="Accept", accepts=True), DigestOption(name="defer", label="To Cabinet")),
         outcome=outcome)
 
 

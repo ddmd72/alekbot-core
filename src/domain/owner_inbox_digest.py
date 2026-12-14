@@ -15,7 +15,7 @@ retry on a failed item; discarding is a Cabinet action).
 """
 from dataclasses import dataclass
 from enum import Enum
-from typing import Any, Dict, List, Mapping, Optional, Sequence, Tuple
+from typing import AbstractSet, Any, Dict, FrozenSet, List, Mapping, Optional, Sequence, Tuple
 
 from pydantic import BaseModel, ConfigDict
 
@@ -30,11 +30,22 @@ OWNER_INBOX_KIND = "owner_inbox"
 OWNER_INBOX_PICK_KIND = "owner_inbox_pick"
 DIGEST_CONTENT_TYPE = "inbox_digest"
 ELLIPSIS = "…"
+# What a platform shows of a digest: Telegram's message length (the plain-text layout is fitted to it; pinned equal to the
+# channel's `max_message_length` by a test) and Slack's section text length (`MAX_TEXT_CHARS` of its adapter).
+PLATFORM_TEXT_LIMITS: Mapping[str, int] = {"telegram": 4096}
+SLACK_SECTION_CHARS = 3000
 
 # The type's name in the owner's UI language; an unlisted type shows its id.
 TYPE_NAMES: Mapping[str, UIMessage] = {
     "voice_note": UIMessage.OWNER_INBOX_TYPE_VOICE_NOTE,
     "memory_submission": UIMessage.OWNER_INBOX_TYPE_MEMORY_SUBMISSION,
+}
+
+# The label of each decision's button, by the option's effect (and the inbox's own `retry`): UI strings in the owner's language.
+OPTION_LABEL_MESSAGES: Mapping[str, UIMessage] = {
+    OptionEffect.ACCEPT.value: UIMessage.OWNER_INBOX_OPTION_ACCEPT,
+    OptionEffect.DEFER.value: UIMessage.OWNER_INBOX_OPTION_DEFER,
+    RETRY_OPTION: UIMessage.OWNER_INBOX_OPTION_RETRY,
 }
 
 
@@ -59,6 +70,17 @@ class OutcomeKind(str, Enum):
     REPLACED = "replaced"
     PROCESSING = "processing"
     GONE = "gone"
+
+
+OUTCOME_MESSAGES: Mapping[OutcomeKind, UIMessage] = {
+    OutcomeKind.ACCEPTED: UIMessage.OWNER_INBOX_OUTCOME_ACCEPTED,
+    OutcomeKind.DEFERRED: UIMessage.OWNER_INBOX_OUTCOME_DEFERRED,
+    OutcomeKind.DISCARDED: UIMessage.OWNER_INBOX_OUTCOME_DISCARDED,
+    OutcomeKind.EXPIRED: UIMessage.OWNER_INBOX_OUTCOME_EXPIRED,
+    OutcomeKind.REPLACED: UIMessage.OWNER_INBOX_OUTCOME_REPLACED,
+    OutcomeKind.PROCESSING: UIMessage.OWNER_INBOX_OUTCOME_PROCESSING,
+    OutcomeKind.GONE: UIMessage.OWNER_INBOX_OUTCOME_GONE,
+}   # what an entry shows once it was decided or replaced
 
 
 def entry_outcome(state: Optional[OwnerInboxState], item_revision: int, shown_revision: int) -> Optional[OutcomeKind]:
@@ -107,6 +129,7 @@ class DigestOption(BaseModel):
     model_config = ConfigDict(frozen=True)
     name: str
     label: str
+    accepts: bool = False       # the option accepts the item (executes its stored payload): never offered on a cut entry
 
 
 class DigestEntry(BaseModel):
@@ -121,9 +144,10 @@ class DigestEntry(BaseModel):
     lines: Tuple[str, ...] = ()
     options: Tuple[DigestOption, ...] = ()
     outcome: str = ""
+    cut: bool = False       # its render lines do not fit the platform in full: it offers no accepting option
 
     def heading(self) -> str:
-        return f"{self.number} · {self.type_name} · {self.time_label}"
+        return " · ".join(part for part in (str(self.number), self.type_name, self.time_label) if part)
 
 
 class InboxDigest(BaseModel):
@@ -146,17 +170,40 @@ class InboxDigest(BaseModel):
         `N · type · time`, its lines, then the outcome or `— ` and its option labels; the summary lines; the more line; the
         reply hint last. It fits `max_length` by cutting the entries' render lines to one common length (with an
         ellipsis, or dropping them); numbers, options, outcomes, summary, more and hint are never cut."""
-        text = self._layout(None)
-        if len(text) <= max_length:
-            return text
+        return self._layout(self._fit_cap(max_length))
+
+    def _fit_cap(self, max_length: int) -> Optional[int]:
+        """None when the layout fits `max_length` whole, else the largest common length of a render line that fits (0:
+        the lines are dropped)."""
+        if len(self._layout(None)) <= max_length:
+            return None
         low, high = 0, max((len(line) for entry in self.entries for line in entry.lines), default=0)
-        while low < high:           # the largest cap that fits: the layout only grows with the cap
+        while low < high:           # the layout only grows with the cap
             middle = (low + high + 1) // 2
             if len(self._layout(middle)) <= max_length:
                 low = middle
             else:
                 high = middle - 1
-        return self._layout(low)
+        return low
+
+    def cut_numbers(self, platform: str) -> FrozenSet[int]:
+        """The entries whose render lines `platform` shows cut or dropped: on Telegram those the plain-text layout cuts
+        to fit a message, on Slack those whose section text exceeds a section. An owner never accepts what he was not shown
+        in full (accepting executes the whole stored payload), so such an entry offers only the Cabinet (`with_cut`). Other
+        platforms: none."""
+        if platform == "telegram":
+            cap = self._fit_cap(PLATFORM_TEXT_LIMITS[platform])
+            return frozenset(e.number for e in self.entries if cap is not None and any(len(line) > cap for line in e.lines))
+        if platform == "slack":
+            return frozenset(e.number for e in self.entries
+                             if len("\n".join([e.heading(), *e.lines])) > SLACK_SECTION_CHARS)
+        return frozenset()
+
+    def with_cut(self, numbers: AbstractSet[int]) -> "InboxDigest":
+        """The digest with the entries `numbers` marked cut and stripped of their accepting options."""
+        entries = tuple(e.model_copy(update={"cut": True, "options": tuple(o for o in e.options if not o.accepts)})
+                        if e.number in numbers or e.cut else e for e in self.entries)
+        return self.model_copy(update={"entries": entries})
 
     def _layout(self, cap: Optional[int]) -> str:
         sections: List[str] = [self.header]

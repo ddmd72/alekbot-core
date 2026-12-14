@@ -533,15 +533,20 @@ class TelegramResponseChannel(ResponseChannel):
         `thread_id` is ignored for it (Telegram's is a forum topic, not a reply).
         """
         if content.content_type == DIGEST_CONTENT_TYPE:
-            text = InboxDigest.from_data(content.data).plain_text(self.max_message_length)
+            text = self._digest_text(content)
             return await self.send_message_ref(text)
         return await self.send_message(content.fallback_text, thread_id)
+
+    def _digest_text(self, content: RichContent) -> str:
+        digest = InboxDigest.from_data(content.data)
+        digest = digest.with_cut(digest.cut_numbers(self.platform))     # an entry shown cut offers no accepting option
+        return digest.plain_text(self.max_message_length)
 
     async def update_rich_content(self, message_id: str, content: RichContent) -> None:
         """Redraw an `inbox_digest` message: its plain-text layout, literally (no parse mode). A failure is raised."""
         if content.content_type != DIGEST_CONTENT_TYPE:
             raise NotImplementedError(f"telegram cannot update a '{content.content_type}' message")
-        text = InboxDigest.from_data(content.data).plain_text(self.max_message_length)
+        text = self._digest_text(content)
         try:
             await self.bot.edit_message_text(chat_id=self.chat_id, message_id=int(message_id), text=text,
                                              parse_mode=None)
