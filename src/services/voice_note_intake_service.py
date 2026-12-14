@@ -23,7 +23,7 @@ from ..domain.passkey_ceremony import CaptureKeyRevoked, CaptureKeyUnknown, Pass
 from ..domain.voice_note import (MAX_NOTE_AGE, MAX_NOTE_CLOCK_AHEAD, UPLOADS_PER_DAY, UPLOADS_PER_HOUR,
                                  VOICE_NOTE_TYPE_ID, NoteSubmitHeaders, NoteSubmitOutcome, VoiceNotePayload,
                                  note_submit_message)
-from ..domain.voice_note_envelope import EnvelopeError, parse_header
+from ..domain.voice_note_envelope import EnvelopeError, key_version_number, parse_header
 from ..ports.media_storage_port import MediaStoragePort
 from ..ports.window_counter import WindowCounter
 from ..utils.logger import logger
@@ -107,11 +107,20 @@ class VoiceNoteIntakeService:
             return _error(400, "malformed")
         if header.note_id != headers.note_id:
             return _error(400, "malformed")
-        if self._key_version is not None and header.key_version != self._key_version:
-            logger.warning(f"⛔ [VoiceNote] key={label} note={str(headers.note_id)[:8]} sealed to a retired key version")
+        if not self._version_is_served(header.key_version):
+            logger.warning(f"⛔ [VoiceNote] key={label} note={str(headers.note_id)[:8]} sealed to a key version "
+                           f"the server does not serve")
             return _error(410, "key_retired")
         return await self._store(headers, key.user_id, key.account_id, header.key_version, header.recorded_at,
                                  header.utc_offset_min, digest.hex(), body)
+
+    def _version_is_served(self, sealed_to: str) -> bool:
+        """The configured version or any earlier one (RFC §6.3 grace period); a newer or non-numeric one is not.
+        Retiring an old version is done in KMS: the opener then fails the item. No configured version: any is stored."""
+        if self._key_version is None:
+            return True
+        sealed, current = key_version_number(sealed_to), key_version_number(self._key_version)
+        return sealed is not None and current is not None and sealed <= current
 
     async def _rate_limited(self, cred_hash: str, now: datetime) -> int | None:
         """Seconds to wait when this key is over an hourly or a daily limit, else None."""
@@ -144,7 +153,7 @@ class VoiceNoteIntakeService:
         status = "accepted" if outcome is ReceiveOutcome.CREATED else "duplicate"
         logger.info(f"✅ [VoiceNote] note={note_id[:8]} {status} bytes={len(body)} queued={headers.queued_count} "
                     f"oldest_s={headers.oldest_queued_s}")
-        answer: Dict[str, object] = {"status": status, "note_id": note_id, "key_version": key_version}
+        answer: Dict[str, object] = {"status": status, "note_id": note_id, "key_version": self._key_version or key_version}
         return NoteSubmitOutcome(200, answer)
 
     async def _drop_orphan(self, key: str, note_id: str) -> None:

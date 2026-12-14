@@ -61,3 +61,17 @@ async def test_the_version_is_compared_as_the_exact_number(rig, sealed_to):
 async def test_a_note_sealed_to_the_configured_version_is_accepted(rig):
     with_version(rig, "1")
     assert (await rig.upload(seal(PCM, key_version="1"))).status == 200
+
+
+async def test_a_note_sealed_to_an_earlier_version_is_accepted_and_the_ack_names_the_current_one(rig):
+    with_version(rig, "2")
+    outcome = await rig.upload(seal(PCM, key_version="1"))
+    assert outcome.status == 200 and outcome.body["key_version"] == "2"
+    assert len(rig.blobs()) == 1 and len(rig.items()) == 1
+
+
+async def test_a_note_sealed_to_a_newer_version_is_410(rig):
+    with_version(rig, "2")
+    outcome = await rig.upload(seal(PCM, key_version="3"))
+    assert (outcome.status, outcome.body) == (410, {"error": "key_retired"})
+    assert rig.blobs() == [] and rig.items() == []

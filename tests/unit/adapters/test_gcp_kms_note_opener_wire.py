@@ -261,3 +261,17 @@ def test_a_whole_frame_after_the_flagged_chunk_raises():
     with pytest.raises(NoteOpenError) as err:
         decrypt_note(first + extra, FIXED_SECRET)
     assert err.value.code == "bad_field"
+
+
+async def test_an_earlier_version_note_is_opened_under_its_own_version_name(sdk):
+    current = KEY[:-1] + "2"
+    opened = await GcpKmsNoteOpener(current, client=sdk).open(seal(PCM[:100], key_version="1"))
+
+    assert opened.pcm == PCM[:100]
+    assert sdk.calls[0]["request"]["name"] == KEY
+
+
+async def test_a_note_sealed_to_a_newer_version_never_reaches_kms(sdk):
+    with pytest.raises(NoteOpenError) as err:
+        await GcpKmsNoteOpener(KEY, client=sdk).open(seal(PCM[:100], key_version="2"))
+    assert err.value.code == "unknown_key_version" and sdk.calls == []
