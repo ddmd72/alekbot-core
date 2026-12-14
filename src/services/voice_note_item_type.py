@@ -1,15 +1,16 @@
 """VoiceNoteItemType — the `voice_note` owner inbox type (docs/10_rfcs/VOICE_NOTES_RFC.md §10).
 
 What it makes of an uploaded note, step by step. `prepare`: the sealed blob is fetched from the media bucket, opened
-(KMS, then AES-GCM per chunk), written as a temporary 16 kHz mono WAV and transcribed in the owner's voice languages; the
-file is removed whatever happens. An empty recording or a blank transcript ends the item `discarded` by the type's own
-decision. A note that cannot open, or a transient KMS or transcriber error, RAISES: the inbox counts an attempt and ends
-the item `failed` after the limit, which the owner sees in the Cabinet; it is never turned into a silent discard.
-`process`: code only, no model: one `keep` proposal per item, its summary the start of the transcript. `render`: the
-note's local recording time, its length, a mark when it was cut short, then the transcript, literally. `execute` (`keep`):
-the transcript is appended to the month's workspace file, once per item (a marker line makes a redelivered execute a
-no-op) and under the file's generation, retried on a concurrent write; a file over the workspace's size caps raises and the
-item fails rather than rolling to a new file. `on_final`: the sealed blob is deleted.
+(KMS, then AES-GCM per chunk), written as a temporary mono WAV at the note's own sample rate (its header's: 16 or 24
+kHz) and transcribed in the owner's voice languages; the file is removed whatever happens. An empty recording or a blank
+transcript ends the item `discarded` by the type's own decision. A note that cannot open, or a transient KMS or
+transcriber error, RAISES: the inbox counts an attempt and ends the item `failed` after the limit, which the owner sees
+in the Cabinet; it is never turned into a silent discard. `process`: code only, no model: one `keep` proposal per item,
+its summary the start of the transcript. `render`: the note's local recording time, its length, a mark when it was cut
+short, then the transcript, literally. `execute` (`keep`): the transcript is appended to the month's workspace file,
+once per item (a marker line makes a redelivered execute a no-op) and under the file's generation, retried on a
+concurrent write; a file over the workspace's size caps raises and the item fails rather than rolling to a new file.
+`on_final`: the sealed blob is deleted.
 
 The transcript is the owner's own words; the bot writes it only after the owner accepted (`keep`), the third path the
 memory rules allow, and into a workspace file, never into memory directly. Render text is English until the digest
@@ -28,7 +29,7 @@ from ..domain.owner_inbox_policy import InboxTypePolicy
 from ..domain.owner_inbox_proposal import InboxDecision, InboxProposal, InboxSurface
 from ..domain.voice_note import (VOICE_NOTE_KEEP_ACTION, VOICE_NOTE_POLICY, VOICE_NOTE_PROPOSAL_OPTIONS,
                                  VOICE_NOTE_TYPE_ID, voice_note_file_path)
-from ..domain.voice_note_envelope import CHANNELS, SAMPLE_RATE
+from ..domain.voice_note_envelope import CHANNELS, SAMPLE_BYTES
 from ..domain.workspace import WorkspaceWriteMeta, check_caps, check_file_size, check_replace_caps
 from ..ports.audio_transcription_port import AudioTranscriptionPort
 from ..ports.media_storage_port import MediaStoragePort
@@ -39,7 +40,6 @@ from ..utils.logger import logger
 
 _SUMMARY_CHARS = 120
 _PUT_ATTEMPTS = 3
-_SAMPLE_BYTES = 2
 _ORIGIN = "background:voice_note"
 _EMPTY = "empty_transcript"
 
@@ -60,11 +60,11 @@ def _local(item: OwnerInboxItem) -> datetime:
     return recorded.astimezone(timezone.utc) + timedelta(minutes=int(item.payload.get("utc_offset_min", 0)))
 
 
-def _write_wav(path: str, pcm: bytes) -> None:
+def _write_wav(path: str, pcm: bytes, sample_rate: int) -> None:
     with wave.open(path, "wb") as out:
         out.setnchannels(CHANNELS)
-        out.setsampwidth(_SAMPLE_BYTES)
-        out.setframerate(SAMPLE_RATE)
+        out.setsampwidth(SAMPLE_BYTES)
+        out.setframerate(sample_rate)
         out.writeframes(pcm)
 
 
@@ -96,10 +96,11 @@ class VoiceNoteItemType(InboxItemTypePort):
         opened = await self._opener.open(blob)
         if not opened.pcm:
             return self._discard(item)
-        transcript = (await self._transcribe(item, opened.pcm)).strip()
+        rate = opened.header.sample_rate
+        transcript = (await self._transcribe(item, opened.pcm, rate)).strip()
         if not transcript:
             return self._discard(item)
-        duration_s = round(len(opened.pcm) / (SAMPLE_RATE * CHANNELS * _SAMPLE_BYTES), 1)
+        duration_s = round(len(opened.pcm) / (rate * CHANNELS * SAMPLE_BYTES), 1)
         logger.info(f"[VoiceNote] id={item.item_id[:8]} prepared duration_s={duration_s} cut_short={opened.cut_short}")
         return {**item.payload, "transcript": transcript, "cut_short": opened.cut_short, "duration_s": duration_s}
 
@@ -107,12 +108,12 @@ class VoiceNoteItemType(InboxItemTypePort):
         logger.info(f"[VoiceNote] id={item.item_id[:8]} nothing was said: discarded")
         return InboxDecision(option="discard", surface=InboxSurface.TYPE, at=self._clock(), reason=_EMPTY)
 
-    async def _transcribe(self, item: OwnerInboxItem, pcm: bytes) -> str:
+    async def _transcribe(self, item: OwnerInboxItem, pcm: bytes, sample_rate: int) -> str:
         languages = await self._languages(item.user_id)
         fd, path = tempfile.mkstemp(suffix=".wav")
         os.close(fd)
         try:
-            await asyncio.to_thread(_write_wav, path, pcm)
+            await asyncio.to_thread(_write_wav, path, pcm, sample_rate)
             return await self._transcriber.transcribe(path, "audio/wav", languages)
         finally:
             try:

@@ -6,12 +6,13 @@ import a crypto library, so this module holds only the bytes' arithmetic: parsin
 `note_key_info`), the AAD (`header_aad`), the per-chunk nonce (`chunk_nonce`) and the chunk framing (`iter_chunks`). The
 HKDF and AES-GCM calls themselves live in the KMS adapter.
 
-Layout (integers big-endian): magic `ALVN` (4), version (1), kem (1), note id (16 raw UUID bytes), key version (u8 length
-1..10, then ASCII digits), `enc` (u16 length, then bytes: 1120 for X-Wing, 384 for RSA-OAEP-3072), recorded-at in unix
-milliseconds (i64), the phone's UTC offset in minutes (i16, -840..840), codec (1 = PCM s16le), sample rate (u32, 16000),
-channels (u8, 1), nonce prefix (7). The AAD of every chunk is SHA-256 of the exact header bytes, so a changed header field
-makes every chunk fail authentication. Then chunks: u32 sealed length (16..65552), then ciphertext and tag. The nonce is the
-prefix, a u32 chunk counter from 0 and a flag byte (1 on the last chunk of a finished recording, else 0).
+Layout (integers big-endian): magic `ALVN` (4), version (1), kem (1), note id (16 raw UUID bytes), key version (u8
+length 1..10, then ASCII digits), `enc` (u16 length, then bytes: 1120 for X-Wing, 384 for RSA-OAEP-3072), recorded-at in
+unix milliseconds (i64), the phone's UTC offset in minutes (i16, -840..840), codec (1 = PCM s16le), sample rate (u32,
+16000 or 24000; every reader takes the note's own rate), channels (u8, 1), nonce prefix (7). The AAD of every chunk is
+SHA-256 of the exact header bytes, so a changed header field makes every chunk fail authentication. Then chunks: u32
+sealed length (16..65552), then ciphertext and tag. The nonce is the prefix, a u32 chunk counter from 0 and a flag byte
+(1 on the last chunk of a finished recording, else 0).
 
 A frame that runs past the end is a recording cut short in the middle of a write: `iter_chunks` ignores it.
 
@@ -33,8 +34,9 @@ from typing import Iterator, Optional, Tuple
 MAGIC = b"ALVN"
 VERSION = 1
 CODEC_PCM_S16LE = 1
-SAMPLE_RATE = 16000
+SAMPLE_RATES = frozenset({16000, 24000})    # 16 kHz: notes the first app build queued; 24 kHz: the transcriber's rate
 CHANNELS = 1
+SAMPLE_BYTES = 2                            # one s16le sample
 NONCE_PREFIX_BYTES = 7
 TAG_BYTES = 16
 MAX_CHUNK_PLAINTEXT = 65536
@@ -127,7 +129,7 @@ def parse_header(blob: bytes) -> Tuple[NoteHeader, int]:
     offset_min = r.unpack("h")
     codec, rate, channels = r.unpack("B"), r.unpack("I"), r.unpack("B")
     nonce_prefix = r.take(NONCE_PREFIX_BYTES)
-    if (abs(offset_min) > MAX_UTC_OFFSET_MIN or codec != CODEC_PCM_S16LE or rate != SAMPLE_RATE
+    if (abs(offset_min) > MAX_UTC_OFFSET_MIN or codec != CODEC_PCM_S16LE or rate not in SAMPLE_RATES
             or channels != CHANNELS):
         raise EnvelopeError("bad_field")
     try:
