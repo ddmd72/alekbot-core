@@ -167,7 +167,7 @@ globalThis.history = { state: null, replaceState: (state, title, url) => address
 globalThis.IntersectionObserver = class { observe() {} unobserve() {} };
 const LANG_DICT = { en: {} };
 let _driveStatusTimer = null, _driveStatusSnapshot = null;
-for (const name of ["loadHome", "relockFacts", "enterMemory", "loadDriveStatus", "loadReminders", "loadSettings",
+for (const name of ["loadHome", "relockFacts", "enterMemory", "enterInbox", "loadDriveStatus", "loadReminders", "loadSettings",
                     "loadFactsPinSettings", "loadPlatforms", "loadGmailStatus", "loadTasksStatus", "loadExternalWorkers",
                     "loadDevices", "loadPasskeys", "loadCodes"]) {
   globalThis[name] = () => calls.push(name);
@@ -268,3 +268,21 @@ def test_adding_a_passkey_refreshes_the_list_while_settings_is_open(active, relo
     out = subprocess.run(["node", "-e", script], capture_output=True, text=True, timeout=30)
     assert out.returncode == 0, out.stderr
     assert json.loads(out.stdout) == {"outcome": "added", "calls": ["loadPasskeys"] if reloaded else []}
+
+
+@_node
+@pytest.mark.parametrize(("start", "target", "relocked"), [
+    ("memory", "inbox", False), ("inbox", "memory", False),          # one unlock serves both gated sections
+    ("inbox", "drives", True), ("memory", "drives", True), ("inbox", "home", True),
+    ("home", "inbox", False), ("drives", "memory", False),
+])
+def test_moving_between_the_gated_sections_keeps_the_unlock_and_leaving_them_relocks(start, target, relocked):
+    out = _run(f"""navigate({json.dumps(start)}); calls.length = 0; navigate({json.dumps(target)});
+      process.stdout.write(JSON.stringify(calls));""")
+    assert ("relockFacts" in out) is relocked
+
+
+@_node
+def test_opening_the_inbox_enters_it_through_the_gate_and_loads_nothing_else():
+    out = _run("""navigate("inbox"); process.stdout.write(JSON.stringify({calls, address, active: _activeSection}));""")
+    assert out == {"calls": ["enterInbox"], "address": ["/cabinet?tab=inbox#top"], "active": "inbox"}

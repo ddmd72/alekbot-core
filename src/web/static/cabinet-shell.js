@@ -28,6 +28,7 @@
         "#home-guide-title":          "home.guide_title",
         "#home-guide-sub":            "home.guide_sub",
         "#home-tile-memory .c-tile-title":       "nav.memory",
+        "#home-tile-inbox .c-tile-title":        "nav.inbox",
         "#home-tile-drives .c-tile-title":       "nav.drives",
         "#home-tile-reminders .c-tile-title":    "nav.reminders",
         "#home-tile-settings .c-tile-title":     "nav.settings",
@@ -167,10 +168,8 @@
       function navigate(name) {
         name = resolveSection(name);
         // Memory and Inbox share one unlock: moving between them keeps it, leaving both relocks.
-        if (name !== "inbox") {
-          if (_activeSection === "memory" && name !== "memory") relockFacts();
-        }
-        if (_activeSection === "inbox" && name !== "inbox" && name !== "memory") relockFacts();
+        const GATED = ["memory", "inbox"];
+        if (GATED.includes(_activeSection) && !GATED.includes(name)) relockFacts();
         if (name !== "drives" && _driveStatusTimer) {
           clearTimeout(_driveStatusTimer);
           _driveStatusTimer = null;

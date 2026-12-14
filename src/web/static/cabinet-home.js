@@ -4,7 +4,7 @@
    and, only when the facts are open, the review queue, so Home never goes around the PIN. A failed read leaves a
    neutral line on that tile: no toast, no exception. */
 
-      const HOME_TILES = ["memory", "drives", "reminders", "settings"];
+      const HOME_TILES = ["memory", "inbox", "drives", "reminders", "settings"];
 
       function homeUnknown() {
         return { text: t("home.unknown"), warn: false };
@@ -17,6 +17,17 @@
         const n = questions ? questions.length : 0;
         if (n > 0) return { text: t(n === 1 ? "home.mem_q_one" : "home.mem_q_many").replace("{n}", String(n)), warn: true };
         return { text: t("home.mem_open"), warn: false };
+      }
+
+      // pin: GET /api/user/facts-pin or null; inbox: GET /api/user/inbox (behind the same PIN) or null when it was not read.
+      // The count is the open items only; the items themselves never reach Home.
+      function homeInboxStatus(pin, inbox) {
+        if (!pin) return homeUnknown();
+        if (pin.has_pin && !pin.unlocked) return { text: t("home.mem_closed"), warn: false };
+        if (!inbox || !Array.isArray(inbox.open)) return homeUnknown();
+        const n = inbox.open.length;
+        if (n === 0) return { text: t("home.inbox_none"), warn: false };
+        return { text: t(n === 1 ? "home.inbox_one" : "home.inbox_many").replace("{n}", String(n)), warn: true };
       }
 
       // The states are the drive card's: a row that needs a reconnect (its search is paused too) and an indexing
@@ -85,18 +96,27 @@
         }
       }
 
-      async function homeMemory() {
-        let pin = null;
+      // The PIN state, read once for the two tiles behind the PIN (Memory, Inbox); null when it could not be read.
+      async function homePin() {
         try {
           const r = await pinRequest("GET", "");
-          if (r.ok && r.data) pin = r.data;
+          if (r.ok && r.data) return r.data;
         } catch { /* neutral line */ }
+        return null;
+      }
+
+      async function homeMemory(pin) {
         let questions = null;
         if (pin && !(pin.has_pin && !pin.unlocked)) {
           const data = await homeJson("/api/user/facts/review-queue");
           questions = data && Array.isArray(data.questions) ? data.questions : null;
         }
         return homeMemoryStatus(pin, questions);
+      }
+
+      async function homeInbox(pin) {
+        const inbox = pin && !(pin.has_pin && !pin.unlocked) ? await homeJson("/api/user/inbox") : null;
+        return homeInboxStatus(pin, inbox);
       }
 
       async function homeDrives() {
@@ -124,7 +144,8 @@
       let _homeLoad = 0;
       async function loadHome() {
         const load = ++_homeLoad;
-        const reads = { memory: homeMemory, drives: homeDrives, reminders: homeReminders, settings: homeSettings };
+        const pin = homePin();   // one read of the PIN state for both tiles behind it
+        const reads = { memory: async () => homeMemory(await pin), inbox: async () => homeInbox(await pin), drives: homeDrives, reminders: homeReminders, settings: homeSettings };
         await Promise.all(HOME_TILES.map(async (name) => {
           let status;
           try {
