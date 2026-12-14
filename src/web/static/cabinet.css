@@ -1895,10 +1895,7 @@
         color: var(--c-text);
       }
 
-      /* The Inbox tab (VOICE_NOTES_RFC §9.8): a type filter, the open items as cards, the decided ones as short rows */
-      .c-oi-filter {
-        margin-bottom: var(--c-s4);
-      }
+      /* The Inbox tab (VOICE_NOTES_RFC §9.8): the voice notes as a plain list, one card per note */
       .c-oi-item {
         padding: 14px var(--c-s4);
         display: flex;
@@ -1929,14 +1926,8 @@
         font-size: 16px;
         color: var(--c-text);
       }
-      .c-oi-decided {
-        font-size: 14px;
-        display: flex;
-        flex-direction: column;
-        gap: 2px;
-      }
-      .c-oi-heading {
-        margin: var(--c-s5) 0 var(--c-s2);
+      .c-oi-process {
+        margin-bottom: var(--c-s3);
       }
 
       /* Search: the field and a dark button */
