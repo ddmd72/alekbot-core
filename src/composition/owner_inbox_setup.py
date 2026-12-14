@@ -73,7 +73,7 @@ def build_owner_inbox(db_client: Any, env_config: EnvironmentConfig, *, containe
                          transcriber=transcriber, workspace_service=workspace_service,
                          voice_languages=voice_languages_of(users), users=users,
                          notifications=notifications.service if notifications is not None else None,
-                         ensure_agents=ensure_agents, skills=skills)
+                         ensure_agents=ensure_agents, skills=skills, store=store)
     types: Mapping[str, InboxItemTypePort] = {
         r.type_id: built for r in OWNER_INBOX_TYPES if (built := r.build(deps)) is not None}
     settings = container.config_service

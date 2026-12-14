@@ -13,9 +13,7 @@ skill (§10.4), and an owner-present turn where the owner asks for the skill to 
 """
 
 from .skill import Skill
-
-# The skill's name, as VOICE_NOTES_RFC §10.2 and §10.5 give it; the wake-up header names it.
-VOICE_NOTE_SKILL_NAME = "voice-notes"
+from .voice_note import VOICE_NOTE_SKILL_NAME      # the one definition of the skill's name (§10.2, §10.5)
 
 VOICE_NOTE_SKILL_DESCRIPTION = (
     "Use when the owner's voice notes are waiting to be gone through, when the owner asks about voice notes or "

@@ -83,3 +83,9 @@ class OwnerInboxRepository(ABC):
         handed on, or none to hand) sets `last_run_at` = `now` and `failed_runs` = 0; not `ok` (the hand-over did not
         start) adds 1 to `failed_runs` and leaves `last_run_at`. A lock another run took after this one's ended is left
         alone."""
+
+    @abstractmethod
+    async def mark_skill_seeded(self, user_id: str, type_id: str, now: datetime, refusal: Optional[str] = None) -> bool:
+        """Set the pair's `skill_seeded_at` = `now` (and `skill_seed_refusal` = `refusal`) only while it is unset, in one
+        atomic step (True); when it is already set, or the schedule state does not exist, write nothing (False). The core
+        stores the marker and never interprets it (§10.2 step 3)."""
