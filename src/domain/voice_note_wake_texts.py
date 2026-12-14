@@ -50,5 +50,4 @@ def event_header(skill_present: bool) -> str:
         return (_WHAT_THE_NOTES_ARE
                 + f"Load the owner's {VOICE_NOTE_SKILL_NAME} skill with use_skill and go through the notes by it.")
     return (_WHAT_THE_NOTES_ARE
-            + f"The owner has no {VOICE_NOTE_SKILL_NAME} skill now: tell the owner the notes have arrived and ask how "
-            "they want them handled.")
+            + "Tell the owner the notes have arrived and ask how they want them handled.")
