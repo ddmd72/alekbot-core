@@ -12,6 +12,7 @@ covers:
   src/composition/memory_inbox_mcp_setup.py
   src/web/mcp_consent_app.py
   src/web/mcp_dispatcher.py
+  src/web/mcp_oauth_guard.py
   src/web/mcp_error_logger.py
   src/web/drive_link_app.py
   src/adapters/firestore_mcp_client_repository.py
@@ -141,7 +142,14 @@ tasks app, then wraps them and the Quart app in one plain ASGI callable (`src/we
 `build_mcp_parent_asgi`). `mcp_owner` decides by path: tasks paths first (`/tasks-mcp`, its protected-resource
 metadata), then inbox paths (`/memory-inbox-mcp`, its metadata), then drive paths (`/drive-mcp`, its protected-resource metadata), then the facts set (`/mcp`, `/authorize`, `/token`, `/register`, `/revoke`, the two `.well-known` families),
 everything else to Quart, including `/mcp/consent`, `/d/<id>` and `/auth/*`. The lifespan enters every built FastMCP
-session manager. `McpErrorLogger` wraps each app but acts only on `/mcp` and `/mcp/`: it logs why they answered 400 or above (401 excluded), without the `Authorization`
+session manager. `main.py` serves the dispatcher as `public_rate_limit.wrap_asgi(guard_mcp_oauth(dispatcher))`: the rate
+limit counts first, then `src/web/mcp_oauth_guard.py` answers the two malformed calls the SDK cannot: an OPTIONS without
+both preflight headers on `/register`, `/token` or `/revoke` gets `204` with `Allow` (the SDK's CORS layer answers only a
+real preflight, with `200`), and a `/register` body that is not a JSON object (the SDK parses it outside its `try`: an
+unhandled `500`) gets `400` `invalid_client_metadata`; the body is read up to the SDK's own cap (`413` over it) and
+replayed unchanged. Everything else, valid requests included, reaches the SDK as is: its router already answers `405`
+with `Allow` for an unserved method, and a malformed `/token`, `/revoke` or `/authorize` body is already a 4xx.
+`McpErrorLogger` wraps each app but acts only on `/mcp` and `/mcp/`: it logs why they answered 400 or above (401 excluded), without the `Authorization`
 header.
 
 The authorization-server endpoints sit at the server root and `issuer_url` is the root, because the SDK registers its
