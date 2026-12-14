@@ -536,7 +536,6 @@ async def main():
                             mcp_service=mcp_components.authorization_service,
                             cabinet_sessions=cabinet_sessions,
                             external_tasks=app.external_tasks,   # a task grant's worker picker
-                            notifications=app.notification_service,   # the approved-connector notice
                             facts_pin=app.facts_pin,   # an approval needs the facts PIN when the user set one
                         )
                         main_app.register_blueprint(mcp_consent_bp)
