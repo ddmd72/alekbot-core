@@ -96,7 +96,6 @@ class FactsPinService:
                                           self._digest(_DURESS_PURPOSE, user_id, duress), now,
                                           replace=False):
             return PinChange(PinChangeStatus.ALREADY_SET)
-        await self._notify(user_id, account_id, UIMessage.FACTS_PIN_SET_NOTICE, time=_notice_time(now))
         return PinChange(PinChangeStatus.DONE)
 
     async def change(self, user_id: str, account_id: str, current: str, pin: str, duress: str) -> PinChange:
@@ -122,7 +121,6 @@ class FactsPinService:
             return refused
         if not await self._repo.clear(user_id):
             return PinChange(PinChangeStatus.NO_PIN)
-        await self._notify(user_id, account_id, UIMessage.FACTS_PIN_REMOVED_NOTICE, time=_notice_time(self._clock()))
         return PinChange(PinChangeStatus.DONE)
 
     # ------------------------------------------------------------------ the session's unlock

@@ -17,13 +17,13 @@ Callers:
 import asyncio
 import uuid
 from datetime import datetime, timezone
-from typing import Any, Callable, Dict, Mapping, Optional, Protocol, Sequence, TYPE_CHECKING
+from typing import Any, Callable, Dict, List, Mapping, Optional, Protocol, Sequence, TYPE_CHECKING
 
 from ..domain.agent import AgentMessage, AgentIntent, AgentResponse, AgentStatus, DeliveryItem
 from ..domain.confirm_command import BUTTON_LABELS, CONFIRM_BUTTON_PLATFORMS, confirm_button_message, parse_command
 from ..domain.drive_note import DRIVE_NOTE_ERASE_DELIVERY
 from ..domain.drive_note_receipt import (
-    drive_note_call_event, drive_note_call_posted, drive_note_late_event, render_drive_note_erase, render_drive_note_receipt,
+    drive_note_call_event, drive_note_call_posted, drive_note_late_event, render_drive_note_erase,
 )
 from ..domain.external_task_receipt import SEND_BUTTON_PLATFORMS, send_button
 from ..domain.external_task_receipt import render as render_external_task_receipt
@@ -500,7 +500,7 @@ class UserNotificationService:
                     f"for {user_id[:8]}")
         return sent
 
-    async def notify_call_summary(
+    async def record_call_summary(
         self,
         user_id: str,
         account_id: str,
@@ -508,54 +508,43 @@ class UserNotificationService:
         call_event: str,
     ) -> None:
         """
-        Deliver an end-of-call note (voice companion / Lelik, RFC
-        docs/10_rfcs/VOICE_COMPANION_RFC.md §4.9) to the user's channel verbatim
-        AND persist it to session history as an unmistakable event pair:
-        `call_event` (the `[System: phone call with Lelik, …]` line) as the user
-        turn, the delivered note as the model turn. A bare "[System: phone call
-        ended]" followed by a third-person report read to Alek as a reply of his
-        own that he never gave.
+        Write an end-of-call note (voice companion / Lelik, RFC
+        docs/10_rfcs/VOICE_COMPANION_RFC.md §4.9) to session history as an
+        unmistakable event pair: `call_event` (the `[System: phone call with
+        Lelik, …]` line) as the user turn, the note as the model turn. A bare
+        "[System: phone call ended]" followed by a third-person report read to
+        Alek as a reply of his own that he never gave. The note is NOT posted to
+        the chat (decisions/chat_carries_conversation_only.md): the history is
+        what Alek and Lelik's next call read, and the memory inbox gets the note
+        from the call consumer apart from this write.
 
-        Always resolves to the primary/last-active channel - there is no
-        channel_id_override/session_id to thread through. Lelik has no
+        Always resolves to the primary/last-active channel's session - there is
+        no channel_id_override/session_id to thread through. Lelik has no
         companion memory store (RFC §4.9), so this history append is the only
         durable trace a call ever leaves.
         """
         note = f"{CALL_NOTE_PREFIX}{summary}"
+        if not self._session_store:
+            return
         channel_info = await self.resolve_channel(user_id, None, None)
         if not channel_info:
-            logger.info(f"[Notification] No channel stored for user {user_id[:8]}, skipping call summary delivery")
+            logger.info(f"[Notification] No channel stored for user {user_id[:8]}, skipping call summary history")
             return
-
-        response_channel = self._channel_factory.create(
-            platform=channel_info.platform,
-            channel_id=channel_info.channel_id,
-        )
-        if not response_channel:
-            logger.warning(
-                f"[Notification] Cannot create channel for call summary: platform={channel_info.platform}"
-            )
-            return
-
         try:
-            await response_channel.send_long_text(note)
-            logger.info(
-                f"📬 [Notification] Call summary delivered to {channel_info.platform} "
-                f"channel={channel_info.channel_id} user={user_id[:8]}"
+            session_id = session_id_for(user_id, channel_info.channel_id)
+            await self._session_store.append_messages_batch(
+                session_id=session_id,
+                owner_id=user_id,
+                messages=[
+                    Message(role="user", parts=[MessagePart(text=call_event)]),
+                    Message(role="model", parts=[MessagePart(text=note, full_text=note)]),
+                ],
             )
-            if self._session_store:
-                session_id = session_id_for(user_id, channel_info.channel_id)
-                await self._session_store.append_messages_batch(
-                    session_id=session_id,
-                    owner_id=user_id,
-                    messages=[
-                        Message(role="user", parts=[MessagePart(text=call_event)]),
-                        Message(role="model", parts=[MessagePart(text=note, full_text=note)]),
-                    ],
-                )
+            logger.info(f"[Notification] Call summary written to history of {channel_info.platform} "
+                        f"channel={channel_info.channel_id} user={user_id[:8]}")
         except Exception as exc:
             logger.error(
-                f"[Notification] Call summary delivery failed for {user_id[:8]} "
+                f"[Notification] Call summary history write failed for {user_id[:8]} "
                 f"(platform={channel_info.platform}): {exc}",
                 exc_info=True,
             )
@@ -563,32 +552,39 @@ class UserNotificationService:
     async def notify_drive_note_receipt(self, user_id: str, account_id: str, item: DeliveryItem, *,
                                         call: bool = True, channel_id_override: Optional[str] = None,
                                         platform_override: Optional[str] = None) -> None:
-        """Post a drive-note receipt or erase request that Alek produced during a call with Lelik (DRIVE_FILE_NOTES_RFC
-        §4.9, D18) to the owner's chat, rendered by the same renderer ConversationHandler uses, and append a history
-        pair — `[System: drive note saved during a call with Lelik: <path> ref=… v<n>]`, then a neutral
-        `[drive note receipt posted to the chat: <path> v<n>]` (never the note's words: the consolidator reads a model
-        turn's text and an erase cannot scrub history) — so "undo that" later in the chat resolves the ref. An erase request posts its line and then the command alone;
-        the command never enters history. Resolves the primary / last-active channel, like notify_call_summary.
-        `call=False` is a LATE receipt on a chat turn (the write landed after the answer, design Δ10): chat wording in
+        """Handle a drive-note item that Alek produced during a call with Lelik, or whose write landed late
+        (DRIVE_FILE_NOTES_RFC §4.9, D18). An erase REQUEST is posted to the owner's chat (its line, then the command
+        alone, on Slack with its confirm button): a call to action. A note receipt is NOT posted
+        (decisions/chat_carries_conversation_only.md); both append a history pair - `[System: drive note saved during
+        a call with Lelik: <path> ref=… v<n>]`, then a neutral line (never the note's words: the consolidator reads a
+        model turn's text and an erase cannot scrub history) - so "undo that" later in the chat resolves the ref. The
+        command never enters history. Resolves the primary / last-active channel, like record_call_summary.
+        `call=False` is a LATE write on a chat turn (the write landed after the answer, design Δ10): chat wording in
         the history pair, and the run's origin channel (`channel_id_override` / `platform_override`) when it has one.
-        The receipt and the erase request's line are sent literally (the note's words and a path are not the bot's);
-        the erase command alone is the bot's own text, sent as a message, on Slack with its confirm button
-        (`post_confirm_command_to`; the owner's Slack identity is read from his user record). Every failure is logged and swallowed: the note is stored whatever happens here."""
-        if self._localization is None:
-            logger.error(f"[Notification] No localization wired: drive note {item.type} not posted for {user_id[:8]}")
-            return
-        lang = await self._ui_language(user_id)
-        localization = self._localization
+        The erase line is sent literally (a path is not the bot's); the command alone is the bot's own text, sent as a
+        message, on Slack with its confirm button (`post_confirm_command_to`; the owner's Slack identity is read from
+        his user record). Every failure is logged and swallowed: the note is stored whatever happens here."""
+        erase = item.type == DRIVE_NOTE_ERASE_DELIVERY
+        posts: List[str] = []
+        strings = None
+        if erase:
+            if self._localization is None:
+                logger.error(f"[Notification] No localization wired: drive note {item.type} not posted for {user_id[:8]}")
+                return
+            lang = await self._ui_language(user_id)
+            localization = self._localization
 
-        def strings(message: UIMessage) -> str:
-            return localization.get_ui_string(lang, message)
+            def strings(message: UIMessage) -> str:
+                return localization.get_ui_string(lang, message)
 
-        try:
-            if item.type == DRIVE_NOTE_ERASE_DELIVERY:
+            try:
                 line, command = render_drive_note_erase(item.data, strings)
                 posts = [line, command]
-            else:
-                posts = [render_drive_note_receipt(item.data, strings)]
+            except Exception as exc:
+                logger.error(f"[Notification] drive note {item.type} could not be rendered for {user_id[:8]}: {exc}",
+                             exc_info=True)
+                return
+        try:
             kept = drive_note_call_posted(item.type, item.data)
         except Exception as exc:
             logger.error(f"[Notification] drive note {item.type} could not be rendered for {user_id[:8]}: {exc}",
@@ -596,25 +592,26 @@ class UserNotificationService:
             return
         channel_info = await self.resolve_channel(user_id, channel_id_override, platform_override)
         if not channel_info:
-            # RFC §4.9: the owner then never sees what was stored, so an operator must hear of it
-            logger.error(f"[Notification] No channel for {user_id[:8]}: drive note {item.type} not posted")
+            # RFC §4.9: an erase request then never reaches the owner, so an operator must hear of it
+            logger.error(f"[Notification] No channel for {user_id[:8]}: drive note {item.type} not handled")
             return
-        response_channel = self._channel_factory.create(platform=channel_info.platform,
-                                                        channel_id=channel_info.channel_id)
-        if not response_channel:
-            logger.warning(f"[Notification] Cannot create channel for a drive note: platform={channel_info.platform}")
-            return
-        try:
-            await response_channel.send_literal(posts[0])
-            if item.type == DRIVE_NOTE_ERASE_DELIVERY:
+        if erase:
+            response_channel = self._channel_factory.create(platform=channel_info.platform,
+                                                            channel_id=channel_info.channel_id)
+            if not response_channel:
+                logger.warning(f"[Notification] Cannot create channel for a drive note: "
+                               f"platform={channel_info.platform}")
+                return
+            try:
+                await response_channel.send_literal(posts[0])
                 await post_confirm_command_to(response_channel, posts[1], strings, self._task_send_buttons,
                                               await self._owner_platform_id(user_id, channel_info.platform))
-        except Exception as exc:
-            logger.error(f"[Notification] drive note {item.type} delivery failed for {user_id[:8]} "
-                         f"(platform={channel_info.platform}): {exc}", exc_info=True)
-            return
-        logger.info(f"📬 [Notification] drive note {item.type} delivered to {channel_info.platform} "
-                    f"channel={channel_info.channel_id} user={user_id[:8]}")
+            except Exception as exc:
+                logger.error(f"[Notification] drive note {item.type} delivery failed for {user_id[:8]} "
+                             f"(platform={channel_info.platform}): {exc}", exc_info=True)
+                return
+            logger.info(f"📬 [Notification] drive note {item.type} delivered to {channel_info.platform} "
+                        f"channel={channel_info.channel_id} user={user_id[:8]}")
         if not self._session_store:
             return
         try:
@@ -1036,9 +1033,8 @@ class UserNotificationService:
                                 channel_id_override: Optional[str] = None,
                                 platform_override: Optional[str] = None) -> bool:
         """The receipt of an external task that the create posts itself, the moment the task is stored
-        (EXTERNAL_TASK_CONFIRMATION_AND_ALERTS, decision record `external_task_voice_entry.md`), so the owner sees it
-        whatever the rest of the run does: a task a reminder's run queued gets the show-only notice (no command), a task
-        held at the owner's request in a voice call gets the notice and its command, with the «Send» button on Slack
+        (decision record `external_task_voice_entry.md`), so the owner sees it whatever the rest of the run does: a
+        task held at the owner's request in a voice call gets the notice and its command, with the «Send» button on Slack
         (`post_task_receipt_to`, the chat turn's own path). In the owner's UI language, to the run's channel (the
         overrides; else primary, then last active). Not written to history, like the chat turn's receipt. Returns
         whether the notice was posted; without localization, without a channel, or when the file fails, nothing is

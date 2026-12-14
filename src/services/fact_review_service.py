@@ -3,7 +3,7 @@
 `run(user_id, account_id, mode)` is the whole run: the owner check, then, for `daily`, the setup, the account's
 memory-write lease (the one `ConsolidationService` holds, so a review and a consolidation never write at once),
 housekeeping of questions whose send is over, the review pass, the send of the next question, the biographical cache,
-the digest, the counters and the state marks. `next` only sends the next question (no lease, no model).
+the counters and the state marks. No digest is posted to the chat (decisions/chat_carries_conversation_only.md). `next` only sends the next question (no lease, no model).
 
 The clock is read once per run; that `now` is every step's and every domain decision's. The one other read is the lease
 budget at routing time (as `ConsolidationService`): the agent's timeout is what is left of the lease then, so the
@@ -14,7 +14,7 @@ Built: steps 1-15 and the failure rule (T8a, T8b, T8c, T8d1, T8d2).
 """
 import uuid
 from dataclasses import dataclass, field
-from datetime import date, datetime, timezone
+from datetime import datetime, timezone
 from typing import TYPE_CHECKING, Any, Awaitable, Callable, Dict, List, Optional, Sequence, Tuple
 
 from ..domain.agent import AgentIntent, AgentMessage, AgentResponse, AgentStatus
@@ -28,7 +28,7 @@ from ..domain.fact_review_after_pass import after_pass
 from ..domain.fact_review_ask import AskRequest
 from ..domain.fact_review_answers import history_fallback
 from ..domain.fact_review_digest import (
-    DIGEST_LIMIT, digest_day, digest_facts, digest_histories, digest_invoices, digest_since, history_line, pass_set_aside,
+    pass_set_aside,
 )
 from ..domain.fact_review_frame import NOT_DELIVERED_REPLY, not_delivered_frame, question_text, review_frame
 from ..domain.fact_review_language import language_to_store
@@ -44,7 +44,6 @@ from ..domain.fact_review_rules import (
     asked_fact_unchanged,
     becomes_unanswered,
     channel_refusal,
-    digest_due,
     digest_question,
     digest_question_expired,
     due_timeouts,
@@ -425,7 +424,6 @@ class FactReviewService:
                     tally.add(await self._after_pass(user_id, account_id, batch, response, now, zone, writes))
             tally.add(await self._send_next(user_id, account_id, now, zone, writes))  # step 12
             await self._refresh_once(account_id, writes)  # step 13
-            await self._digest(user_id, account_id, now, zone)  # step 14
             if failed:
                 tally.count(CounterField.REVIEW_FAILED)
             await self._count(account_id, now, tally)  # step 15
@@ -747,87 +745,6 @@ class FactReviewService:
             logger.info(f"[FactReview] question {question.question_id} back at the queue's front: {why}")
         else:
             logger.warning(f"[FactReview] question {question.question_id} not requeued ({why}): it changed meanwhile")
-
-    # ------------------------------------------------------------------------------------------------ step 14: digest
-
-    async def _digest(self, user_id: str, account_id: str, now: datetime, zone: str) -> None:
-        """Step 14 (§3.11): the weekly digest when `digest_due`. The owner's local week is claimed first (one digest per
-        ISO week); then the facts closed since the last digest (`digest_since`, `DIGEST_LIMIT`) that the digest lists
-        (`digest_facts`), the facts written as history by a timeout since then and the open invoice questions are sent as
-        one message in the message language, `notify_raw`, which writes no history. Then
-        `last_digest_at = now` and `undigested_since` cleared. Nothing to list: the week is still claimed and the marks
-        still move, and no message is sent (the account is not asked again until something else is set aside).
-
-        Best effort, like the revive alert: it runs after the pass's own work, so an error is logged at ERROR and ends the
-        digest, never the run. A digest that was not delivered (no usable channel, or the post failed) or whose read
-        failed releases its claim and leaves the marks, so the next run tries again; one that was sent but could not be
-        marked keeps the claim, so the owner is not sent it twice."""
-        try:
-            state = await self._review_store.get_state(account_id)
-            if state is None or not digest_due(state, now):
-                return
-            day = digest_day(now, zone)
-            if not await self._review_store.claim_digest(user_id, day, now):
-                logger.info(f"[FactReview] the digest of account {short_account_id(account_id)} was already claimed this week")
-                return
-            try:
-                listed = await self._send_digest(user_id, account_id, state, now, zone)
-            except Exception:
-                await self._release_digest(user_id, day)
-                raise
-            if listed is None:
-                await self._release_digest(user_id, day)
-                logger.warning(f"[FactReview] the digest of account {short_account_id(account_id)} was not delivered; tried again next run")
-                return
-            if not await self._review_store.mark_digest(account_id, now):
-                logger.warning(f"[FactReview] account {short_account_id(account_id)} has no review state; digest not marked")
-            logger.info(f"📬 [FactReview] digest of account {short_account_id(account_id)}: {listed} entries")
-        except Exception as exc:
-            logger.error(
-                f"❌ [FactReview] the digest of account {short_account_id(account_id)} failed: {type(exc).__name__}: {exc}", exc_info=True,
-            )
-
-    async def _send_digest(
-        self, user_id: str, account_id: str, state: FactReviewState, now: datetime, zone: str,
-    ) -> Optional[int]:
-        """The digest's read and post: how many entries it listed (removed facts, histories written by silence and open
-        invoice questions; 0: nothing to list, nothing sent), or None when its message was not delivered."""
-        since = digest_since(state, now)
-        closed = await self._repo.get_recently_closed(account_id, since=since, limit=DIGEST_LIMIT)
-        listed = digest_facts(closed)
-        histories = digest_histories(await self._review_store.timeout_histories(account_id), since)
-        invoices = digest_invoices(await self._review_store.questions_for_account(account_id))
-        if not (listed or histories or invoices):
-            return 0
-        text = await self._texts.digest_for(
-            user_id, account_id, listed,
-            histories=[history_line(q, zone) for q in histories],
-            invoices=[q.quoted_text for q in invoices],
-            cabinet_url=self._cabinet_url,
-            people=await self._people_line(account_id),
-        )
-        if not await self._notifications.notify_raw(user_id, account_id, text, literal=True):
-            return None
-        return len(listed) + len(histories) + len(invoices)
-
-    async def _people_line(self, account_id: str) -> List[str]:
-        """The digest's people entries ("<name> — <facts>", most facts first): what the people cards group, so the owner
-        sees it (RFC §7, OD-5 a). Best effort: a read error is a WARNING and the digest goes without the line."""
-        if self._person_cards is None:
-            return []
-        try:
-            cards = await self._person_cards.list_cards(account_id)
-        except Exception as exc:
-            logger.warning(f"[FactReview] people cards of account {short_account_id(account_id)} not read: {type(exc).__name__}: {exc}")
-            return []
-        ordered = sorted(cards, key=lambda card: (-card.fact_count, card.display))
-        return [f"{card.display} — {card.fact_count}" for card in ordered]
-
-    async def _release_digest(self, user_id: str, day: date) -> None:
-        try:
-            await self._review_store.release_digest(user_id, day)
-        except Exception as exc:
-            logger.warning(f"[FactReview] the digest claim of user {user_id[:8]} not released: {type(exc).__name__}: {exc}")
 
     async def _note_set_aside(self, account_id: str, now: datetime) -> None:
         """A fact was archived or invalidated in this run: the next digest has something to tell (`undigested_since`, the

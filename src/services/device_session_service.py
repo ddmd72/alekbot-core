@@ -2,13 +2,8 @@
 
 A sign-in `start`s a session: a stored record (`DeviceSessionRepository`), an access JWT carrying its `sid`
 (`SessionService.create_device_access_token`, `DeviceSessionPolicy.ACCESS_TTL`), and a random refresh secret whose
-SHA-256 alone is stored. A sign-in from a device the user never signed in from tells the owner through
-`UserNotificationService.notify_ui_notice` (§7.5, amended 2026-12-14): its `device_key` is on none of the user's stored
-sessions, or the latest of them does not vouch for it: it vouches while live, or after a logout, supersede or idle end
-that came after the user's latest revoke out of distrust (`device_known_to_user`; any sign-in kind: a synced passkey can
-sign a new browser in), or it has no `device_key` and is a Google sign-in (the native exchange). A re-sign-in of a known browser or app install, and the supersede it causes,
-send nothing. The notice names the device from the fixed vocabulary and the sign-in place, never User-Agent text, and is
-sent literally and kept out of history (a UI notice, not a turn). A passkey or app-key
+SHA-256 alone is stored. A new sign-in posts nothing to the chat (§7.5, amended 2026-12-14:
+`decisions/chat_carries_conversation_only.md`); the Cabinet's device list is the record. A passkey or app-key
 sign-in also counts as the session's first assertion (`passkey_at`, read by a call start, §7.3). A session's `client`
 is the caller's: `app` for the native exchange and the app-key sign-in, `web` (the default) everywhere else. A `refresh` presents the secret: the repository decides and writes in one transaction
 (rotate, grace, replay → revoked, dead). The gate asks `is_live(sid)`, answered from a per-instance cache for at most
@@ -45,14 +40,13 @@ from typing import TYPE_CHECKING, Awaitable, Callable, Dict, List, Optional, Tup
 
 from ..domain.billing import BillingAccount
 from ..domain.device_session import DeviceSession, SessionAuthKind, SessionClient, SessionRevokeReason
-from ..domain.device_line import DeviceClient, describe_session
+from ..domain.device_line import describe_session
 from ..domain.device_session_policy import (
-    DeviceSessionPolicy, RefreshOutcome, device_known_to_user, refresh_secret_hash,
+    DeviceSessionPolicy, RefreshOutcome, refresh_secret_hash,
 )
 from ..domain.screen_model import screen_model_hint
 from ..domain.device_session_refresh import RefreshResult
-from ..domain.sign_in_place import FALLBACK_LANGUAGE, SignInPlace, place_text
-from ..domain.ui_messages import UIMessage
+from ..domain.sign_in_place import FALLBACK_LANGUAGE, SignInPlace
 from ..domain.user import UserProfile
 from ..ports.device_session_repository import DeviceSessionRepository
 from ..ports.geo_locator_port import GeoLocatorPort
@@ -60,7 +54,6 @@ from ..utils.logger import logger
 
 if TYPE_CHECKING:
     from .session_service import SessionService
-    from .user_notification_service import UserNotificationService
 
 
 # How long a sign-in waits for its place: the first lookup of an instance's day reads the database (~50 MB, same region)
@@ -81,36 +74,19 @@ def _new_secret() -> str:
 
 
 _MAC = "Mac"   # the device word of a Mac in the label vocabulary (`device_label`): only a Mac gets the W×H fallback
-_APP_WORD: Dict[DeviceClient, UIMessage] = {
-    DeviceClient.BROWSER: UIMessage.DEVICES_APP_BROWSER,
-    DeviceClient.HOME_SCREEN: UIMessage.DEVICES_APP_HOME_SCREEN,
-    DeviceClient.APP: UIMessage.DEVICES_APP_LELIK,
-}
-
-
-def _first_sign_in_of_device(new: DeviceSession, earlier: List[DeviceSession]) -> bool:
-    """Whether `new` is announced: its device is not known to the user (`device_known_to_user` over the user's earlier
-    sessions). An app-key sign-in never is: the key was registered from a session of that install, announced at its own
-    sign-in. A sign-in with no device identity (the native exchange) is announced when it is a Google one, as every
-    Google sign-in was before."""
-    if new.auth_kind is SessionAuthKind.APP_KEY:
-        return False
-    if new.device_key is None:
-        return new.auth_kind is SessionAuthKind.GOOGLE
-    others = [s for s in earlier if s.sid != new.sid]
-    return not device_known_to_user([s for s in others if s.device_key == new.device_key], others)
 
 
 class DeviceSessionService:
 
     def __init__(self, repo: DeviceSessionRepository, session_service: "SessionService",
-                 notifications: "UserNotificationService", *, clock: Callable[[], datetime] = _utcnow,
+                 notifications: Optional[object] = None, *, clock: Callable[[], datetime] = _utcnow,
                  new_sid: Callable[[], str] = _new_sid, new_secret: Callable[[], str] = _new_secret,
                  revoke_connector_grants: Optional[Callable[[str, datetime], Awaitable[int]]] = None,
                  geo: Optional[GeoLocatorPort] = None) -> None:
         """`revoke_connector_grants(user_id, now)` revokes every MCP refresh token of the user and returns how many;
         None: `revoke_all` revokes no connector grant (a service without the MCP server). `geo` names a sign-in's place;
-        None: no session gets one."""
+        None: no session gets one. `notifications` is unused (the new sign-in notice is gone) and kept so the
+        constructor's callers need not change."""
         self._repo = repo
         self._geo = geo
         self._revoke_connector_grants = revoke_connector_grants
@@ -135,7 +111,7 @@ class DeviceSessionService:
                     device_key: Optional[str] = None) -> Tuple[DeviceSession, str, str]:
         """Create the session of a new sign-in by `client` from `address` (the client's address, used only to name the
         sign-in's city and country, never kept) on the device `device_key` (a digest; None when the client presents no
-        device identity), retire that device's other live sessions, and announce it when it is a Google sign-in; a
+        device identity) and retire that device's other live sessions; a
         passkey or app-key sign-in starts proved (`passkey_at`). Returns the record, the access token and the refresh
         secret (the caller sets the cookies, or the native client gets them in the body; the secret is never stored)."""
         place = await self._sign_in_place(user, account, address)
@@ -157,8 +133,6 @@ class DeviceSessionService:
         await self._remember(session.sid, session, now, version)
         await self._supersede_older(session, earlier, now)
         access_token = self._sessions.create_device_access_token(user, account, session.sid, now)
-        if _first_sign_in_of_device(session, earlier):
-            await self._announce(session)
         return session, access_token, secret
 
     async def annotate_screen(self, user_id: str, sid: str, *, width: object, height: object, pixel_ratio: object,
@@ -342,37 +316,3 @@ class DeviceSessionService:
         except Exception as exc:
             logger.warning(f"Sign-in place not named: user={user.user_id[:8]}: {type(exc).__name__}")
             return None
-
-    async def _device_words(self, session: DeviceSession) -> str:
-        """Line 1 of the session in the user's UI language ("Mac · Chrome"), from the fixed vocabulary only."""
-        line = describe_session(session, session.created_at)
-
-        async def word(message: UIMessage, **fields: str) -> str:
-            """One vocabulary word in the user's language; empty when it cannot be had (the line drops it)."""
-            try:
-                text = await self._notifications.ui_text(session.user_id, message, **fields)
-            except Exception as exc:
-                logger.warning(f"Sign-in notice word not localized: {message.value}: {type(exc).__name__}")
-                return ""
-            return text if isinstance(text, str) else ""
-
-        device = line.device or await word(UIMessage.DEVICES_UNKNOWN)
-        app = line.browser or await word(_APP_WORD[line.client])
-        if line.calls:
-            app = await word(UIMessage.DEVICES_CALLS, app=app) or app
-        return " · ".join(part for part in (device, app) if part)
-
-    async def _announce(self, session: DeviceSession) -> None:
-        """The new sign-in notice; a failure is logged and never fails the sign-in."""
-        message = UIMessage.DEVICE_SIGN_IN_NOTICE
-        place = place_text(session.geo_city, session.geo_country)
-        try:
-            sent = await self._notifications.notify_ui_notice(
-                session.user_id, session.account_id, message,
-                device=await self._device_words(session), place=f", {place}" if place else "")
-        except Exception as exc:
-            logger.error(f"💥 New sign-in notice failed: user={session.user_id[:8]} sid={session.sid[:8]}: {exc}",
-                         exc_info=True)
-            return
-        if not sent:
-            logger.warning(f"New sign-in notice not delivered: user={session.user_id[:8]} sid={session.sid[:8]}")

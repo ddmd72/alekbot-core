@@ -67,7 +67,6 @@ class UIMessage(Enum):
     # External tasks (EXTERNAL_TASK_QUEUE_RFC §5.3): the literal receipt, `$task send` and its replies; the Slack Send
     # button on the command message, whose press gets the same replies.
     EXTERNAL_TASK_HELD = "external_task_held"
-    EXTERNAL_TASK_QUEUED_FROM_REMINDER = "external_task_queued_from_reminder"
     EXTERNAL_TASK_ID_LINE = "external_task_id_line"
     EXTERNAL_TASK_USAGE = "external_task_usage"
     EXTERNAL_TASK_SENT = "external_task_sent"
@@ -91,10 +90,7 @@ class UIMessage(Enum):
     LONG_TURN_FAILED = "long_turn_failed"
     LONG_TURN_CANCELLED = "long_turn_cancelled"
     LONG_TURN_LOST = "long_turn_lost"
-    # User drive receipts (USER_DRIVE_RFC §4.10) — destructive actions only.
-    DRIVE_DELETED_FILE = "drive_deleted_file"
-    DRIVE_DELETED_FOLDER = "drive_deleted_folder"
-    DRIVE_REPLACED = "drive_replaced"
+    # User drive notices (USER_DRIVE_RFC §4.10, §4.13) — a delete or replace that did not happen.
     DRIVE_DELETE_FAILED = "drive_delete_failed"
     DRIVE_REPLACE_FAILED = "drive_replace_failed"
     DRIVE_MIRROR_WRITE_REFUSED = "drive_mirror_write_refused"   # the Step 1 guard (USER_DRIVE_INDEXING_RFC §27.9.8)
@@ -177,23 +173,6 @@ class UIMessage(Enum):
     # searchability and undo lines, and the erase request and outcome. Rendered by `domain.drive_note_receipt` only;
     # placeholders `{path}`, `{version}`, `{doc_type}`, `{areas}`, `{versions}`, `{count}`, `{minutes}`, `{erased}`,
     # `{left}`. The note's own text is never a template: the renderer appends it byte for byte.
-    DRIVE_NOTE_SAVED = "drive_note_saved"
-    DRIVE_NOTE_UNCHANGED = "drive_note_unchanged"
-    DRIVE_NOTE_CLEARED = "drive_note_cleared"
-    DRIVE_NOTE_NOTHING_TO_CLEAR = "drive_note_nothing_to_clear"
-    DRIVE_NOTE_RESTORED = "drive_note_restored"
-    DRIVE_NOTE_REDONE = "drive_note_redone"
-    DRIVE_NOTE_RESTORED_EMPTY = "drive_note_restored_empty"
-    DRIVE_NOTE_UNDO_REPEATED = "drive_note_undo_repeated"
-    DRIVE_NOTE_TYPE = "drive_note_type"
-    DRIVE_NOTE_AREAS = "drive_note_areas"
-    DRIVE_NOTE_UNDO_HINT = "drive_note_undo_hint"
-    DRIVE_NOTE_STATUS_SOON = "drive_note_status_soon"
-    DRIVE_NOTE_STATUS_INDEXING_OFF = "drive_note_status_indexing_off"
-    DRIVE_NOTE_STATUS_NOT_INDEXED = "drive_note_status_not_indexed"
-    DRIVE_NOTE_STATUS_NO_CARD = "drive_note_status_no_card"
-    DRIVE_NOTE_STATUS_ARCHIVED = "drive_note_status_archived"
-    DRIVE_NOTE_STATUS_OTHER_DRIVE = "drive_note_status_other_drive"
     DRIVE_NOTE_ON_DRIVE = "drive_note_on_drive"
     DRIVE_NOTE_ERASE_REQUEST = "drive_note_erase_request"
     DRIVE_NOTE_ERASE_ALL_REQUEST = "drive_note_erase_all_request"
@@ -356,7 +335,6 @@ class UIMessage(Enum):
     PROJECT_MODULE_REMOVED = "project_module_removed"
     PROJECT_MODEL_SWITCHED = "project_model_switched"
     PROJECT_MODEL_SWITCHED_FRESH = "project_model_switched_fresh"
-    PROJECT_MODEL_FROM_NOW = "project_model_from_now"
     PROJECT_MODEL_NOT_SWITCHED = "project_model_not_switched"
     PROJECT_MODEL_SWITCHED_NOT_FRESH = "project_model_switched_not_fresh"
     PROJECT_RATIO_CLAUSE = "project_ratio_clause"
@@ -471,10 +449,6 @@ class UIMessage(Enum):
     GEO_PAGE_RETRY = "geo_page_retry"
     GEO_PAGE_GONE = "geo_page_gone"
     GEO_PAGE_NOT_SAVED = "geo_page_not_saved"
-    # A Cabinet sign-in from a device the user never signed in from (CABINET_DEVICE_SESSIONS_RFC §7.5, amended
-    # 2026-12-14): {device} is line 1 of the devices list in vocabulary words ("Mac · Chrome"), {place} is ", City,
-    # Country", ", Country" or empty.
-    DEVICE_SIGN_IN_NOTICE = "device_sign_in_notice"
     # `$devices` and `$devices off` (CABINET_DEVICE_SESSIONS_RFC §7.5, §7.6).
     DEVICES_UNAVAILABLE = "devices_unavailable"
     DEVICES_USAGE = "devices_usage"
@@ -502,22 +476,8 @@ class UIMessage(Enum):
     DEVICES_AGE_DAYS = "devices_age_days"
     DEVICES_OFF_DONE = "devices_off_done"
     DEVICES_CHECKLIST = "devices_checklist"
-    # A passkey added to or removed from the user's Cabinet sign-in (CABINET_DEVICE_SESSIONS_RFC §7.3, §7.5); {label} is
-    # untrusted text.
-    PASSKEY_ADDED_NOTICE = "passkey_added_notice"
-    CAPTURE_KEY_ADDED_NOTICE = "capture_key_added_notice"     # an iPhone capture key: it can only send voice notes
-    PASSKEY_REMOVED_NOTICE = "passkey_removed_notice"
-    # An MCP connector approved on the consent page (`mcp_consent_app.py`); {client} is the client's registered name,
-    # untrusted text.
-    MCP_CONNECTOR_APPROVED_NOTICE = "mcp_connector_approved_notice"
-    # A new chat account ({platform}: Telegram or Slack) or phone number linked in the Cabinet
-    # (`ChannelLinkService.announce`); the notice names no id.
-    CHAT_ACCOUNT_LINKED_NOTICE = "chat_account_linked_notice"
-    PHONE_NUMBER_LINKED_NOTICE = "phone_number_linked_notice"
-    # The facts PIN (CABINET_DEVICE_SESSIONS_RFC §7.7): set for the first time (with its duress code); removed; a reset
-    # asked for ({platform_hint} is untrusted text, {time} is when it takes effect) and applied.
-    FACTS_PIN_SET_NOTICE = "facts_pin_set_notice"
-    FACTS_PIN_REMOVED_NOTICE = "facts_pin_removed_notice"
+    # The facts PIN (CABINET_DEVICE_SESSIONS_RFC §7.7): a reset asked for ({platform_hint} is untrusted text, {time} is
+    # when it takes effect) and applied. Setting and removing the PIN post nothing.
     FACTS_PIN_RESET_REQUESTED_NOTICE = "facts_pin_reset_requested_notice"
     FACTS_PIN_RESET_DONE_NOTICE = "facts_pin_reset_done_notice"
     # The account lock (§7.8), posted to every stored channel: by the duress code, by five wrong PINs in a row, or by

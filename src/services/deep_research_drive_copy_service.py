@@ -60,8 +60,9 @@ class DeepResearchDriveCopyService:
         self._now = now
 
     async def copy_report(self, user_id: str, html: bytes, query: str) -> Optional[str]:
-        """Copy the report if the user opted in. Returns the localized line to post after the report's
-        link, or None (toggle off, consent unreadable, or the line itself could not be built)."""
+        """Copy the report if the user opted in. Returns the localized outcome line, or None (toggle off, consent
+        unreadable, or the line itself could not be built). The line is NOT posted to the chat
+        (decisions/chat_carries_conversation_only.md): the handler ignores it and the file on the drive is the record."""
         try:
             user = await self._users.get_user(user_id)
         except Exception:

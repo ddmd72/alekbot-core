@@ -46,11 +46,11 @@ from ..domain.history_context_block import history_context_block
 from ..domain.device_session import SessionRevokeReason
 from ..domain.facts_pin_chat import is_code_command, reply_for
 from ..domain.facts_pin_policy import PinSurface
-from ..domain.drive_note_receipt import render_drive_note_erase, render_drive_note_receipt
+from ..domain.drive_note_receipt import render_drive_note_erase
 from ..domain.external_task_receipt import EXTERNAL_TASK_RECEIPT_DELIVERY, send_refusal_reply
 from ..domain.project_draft import SaveRefusal
 from ..domain.project_draft_receipt import (
-    PROJECT_DRAFT_DELIVERY, refusal_answer, refusal_reply, render_model, saved_answer,
+    PROJECT_DRAFT_DELIVERY, refusal_answer, refusal_reply, saved_answer,
 )
 from ..domain.external_task_refusal import ExternalTaskRefused
 from ..domain.memory_fact import (
@@ -386,8 +386,10 @@ class ConversationHandler(ConversationHandlerPort):
             await self._deliver_skill_preview(item, response_channel, thread_id, owner_platform_id)
         elif item.type == MEMORY_PREVIEW_DELIVERY:
             await self._deliver_memory_preview(item, response_channel, thread_id, owner_platform_id)
-        elif item.type in (DRIVE_NOTE_RECEIPT_DELIVERY, DRIVE_NOTE_ERASE_DELIVERY):
-            await self._deliver_drive_note_receipt(item, response_channel, thread_id, owner_platform_id)
+        elif item.type == DRIVE_NOTE_ERASE_DELIVERY:
+            await self._deliver_drive_note_erase(item, response_channel, thread_id, owner_platform_id)
+        elif item.type == DRIVE_NOTE_RECEIPT_DELIVERY:
+            pass   # no receipt in the chat: the turn's answer says what was done (decisions/chat_carries_conversation_only.md)
         elif item.type == EXTERNAL_TASK_RECEIPT_DELIVERY:
             await self._deliver_external_task_receipt(item, response_channel, thread_id)
         elif item.type == PROJECT_DRAFT_DELIVERY:
@@ -511,31 +513,27 @@ class ConversationHandler(ConversationHandlerPort):
         except Exception as e:
             logger.error("⚠️ [ConversationHandler] memory_preview command send failed: %s", e, exc_info=True)
 
-    async def _deliver_drive_note_receipt(
+    async def _deliver_drive_note_erase(
         self,
         item: DeliveryItem,
         response_channel: ResponseChannel,
         thread_id: Optional[str],
         owner_platform_id: Optional[str] = None,
     ) -> None:
-        """Deliver a drive-note DeliveryItem (DRIVE_FILE_NOTES_RFC §4.6, §4.8) with the shared renderer the call path
-        uses too. A receipt is one message: the stored note verbatim. An erase request is its line, then the command
-        alone, on Slack with its confirm button (`post_confirm_command_to`) (the receipt and the line are text the bot
-        did not write: sent literally; the command is the bot's own); when the line fails the command is not sent (the
-        owner never confirms what he was not shown). A failed post is logged and never fails the turn: the note is
-        stored either way."""
+        """Deliver a drive-note erase request (DRIVE_FILE_NOTES_RFC §4.8) with the shared renderer the call path uses
+        too: its line, then the command alone, on Slack with its confirm button (`post_confirm_command_to`) (the line
+        is text the bot did not write: sent literally; the command is the bot's own); when the line fails the command
+        is not sent (the owner never confirms what he was not shown). A failed post is logged and never fails the
+        turn: the note is stored either way. A note receipt is not posted (the answer says what was done)."""
         language = getattr(response_channel, "language", None)
 
         def strings(message: UIMessage) -> str:
             return self._ui_string_for_language(language, message)
 
         try:
-            if item.type == DRIVE_NOTE_ERASE_DELIVERY:
-                line, command = render_drive_note_erase(item.data, strings)
-                await response_channel.send_literal(line, thread_id)
-                await self._post_confirm_command(response_channel, command, language, owner_platform_id, thread_id)
-            else:
-                await response_channel.send_literal(render_drive_note_receipt(item.data, strings), thread_id)
+            line, command = render_drive_note_erase(item.data, strings)
+            await response_channel.send_literal(line, thread_id)
+            await self._post_confirm_command(response_channel, command, language, owner_platform_id, thread_id)
         except Exception as e:
             logger.error("⚠️ [ConversationHandler] %s delivery failed: %s", item.type, e, exc_info=True)
 
@@ -1114,8 +1112,6 @@ class ConversationHandler(ConversationHandlerPort):
                         project_record = await self._project_record(mode)
                         agent_context[PROJECT_EXECUTION_KEY] = (
                             None if project_record is None else project_record.execution.model_dump(mode="json"))
-                        if project_record is not None and project_record.model_notice:
-                            await self._post_model_notice(context, project_record, response_channel)
                         if project_record is not None:
                             await self._hold_inbox(mode, agent_context)
                     except _ProjectRecordUnreadable:
@@ -1356,19 +1352,6 @@ class ConversationHandler(ConversationHandlerPort):
             logger.error("[ProjectTurn] project record not read for %s; the turn fails", mode.project_slug,
                          exc_info=True)
             raise _ProjectRecordUnreadable(mode.project_slug)
-
-    async def _post_model_notice(self, context: MessageContext, project: Project,
-                                 response_channel: ResponseChannel) -> None:
-        """The first owner turn after a model switch: one line in the project's channel naming the model this message
-        runs on, posted once (`claim_model_notice`). A failure is logged; the turn goes on."""
-        try:
-            if not await self._projects.claim_model_notice(project.user_id, project.slug):
-                return
-            line = self._ui_string(context, UIMessage.PROJECT_MODEL_FROM_NOW, model=render_model(project.execution))
-            await response_channel.send_literal(line, context.thread_id)
-            logger.info("[ProjectTurn] model notice posted for %s", project.slug)
-        except Exception:
-            logger.error("[ProjectTurn] model notice for %s not posted", project.slug, exc_info=True)
 
     async def _mark_project_owner_turn(self, mode: SessionMode) -> Optional[datetime]:
         """Record that an owner turn starts (the idle fold's activity mark); a failed mark is logged, the turn goes on."""

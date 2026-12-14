@@ -36,12 +36,8 @@ Context injection:
   - NotesAgent: sees full active_reminders block (text + instruction + due) loaded in _run()
   - Biographical facts included (include_biographical=True)
 
-Transparency: every mutation sends notify_raw() to the user's channel (override → primary → last active). In a project
-turn (the context's history id is a project session of this user, an owner turn or a background run into the workroom)
-the notice goes to the turn's origin channel, the project's workroom: every project message stays in the project's
-channel (PROJECT_CHANNELS_RFC §5.8). A create or update notice is a
-literal notice (domain/literal_notice.py): the instruction the reminder runs, byte for byte, as the file reminder.txt,
-then the name and the schedule line — shown only, nothing to confirm.
+Receipts: the agent posts nothing to the chat itself; its answer to the owner (the receipt lines below, read by the
+orchestrator) says what was done (decisions/chat_carries_conversation_only.md).
 """
 
 from __future__ import annotations
@@ -50,7 +46,7 @@ import asyncio
 import time
 from dataclasses import dataclass
 from datetime import datetime, timezone
-from typing import TYPE_CHECKING, Any, Dict, List, Optional, Tuple
+from typing import Any, Dict, List, Optional, Tuple
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from ..agents.base_agent import BaseAgent
@@ -59,7 +55,6 @@ from ..domain.agent_note import (
     ABOUT_PROJECT_FIELD, AgentNote, NoteCreate, NoteUpdate, about_project_flag, reminder_project_slug,
 )
 from ..domain.exceptions import WorkspaceRefused
-from ..domain.literal_notice import LiteralNotice, render_literal_notice
 from ..domain.local_time import wall_time_instant
 from ..domain.project import HISTORY_SESSION_ID_KEY
 from ..domain.retry_policy import NO_RETRY_POLICY
@@ -83,11 +78,7 @@ from ..ports.prompt_builder_port import PromptBuilderPort
 from ..ports.recurrence_port import RecurrencePort
 from ..utils.logger import logger
 
-if TYPE_CHECKING:
-    from ..services.user_notification_service import UserNotificationService
-
 _NOTES_SOFT_THRESHOLD = 20
-_REMINDER_FILENAME = "reminder.txt"   # the set / updated notice's file: the instruction the reminder runs
 
 # One schedule language for both tools. RRULE (RFC 5545) rather than a fixed
 # type+interval pair: "Tuesdays and Fridays", "08:00 and 20:00" and "last Sunday of
@@ -282,16 +273,6 @@ _BINDABLE = ("create_self_reminder", "update_self_reminder")
 _WRITE_TOOLS = (*_BINDABLE, "delete_self_reminder")   # every tool of _TOOL_DECLARATIONS: all are local
 
 
-def _origin_channel(context: Dict[str, Any]) -> Optional[Tuple[str, str]]:
-    """The turn's origin `(channel_id, platform)` from the context, None when either is missing. Read for a project
-    turn only (`_ProjectRun` drops it outside one): an owner turn carries its workroom from the conversation handler,
-    a background run into the workroom from the notification service, and delegation copies the context whole."""
-    channel_id, platform = context.get("origin_channel_id"), context.get("origin_platform")
-    if not channel_id or not platform:
-        return None
-    return str(channel_id), str(platform)
-
-
 class _BindGuard:
     """A local of one `_run`, never instance state: NotesAgent is a per-user singleton and two channels can run it
     at the same time (AGENT_WORKSPACE_RFC §8.3, B3). `refuse_batch`: the model's current batch holds several
@@ -367,15 +348,12 @@ class _Record:
 class _ProjectRun:
     """The project side of one `_run` (PROJECT_CHANNELS_RFC §5.8), a local like `_BindGuard`, never instance state.
     `create_slug`: the project every create of this request stores (the flag was true in a project turn of this user);
-    `turn_slug`: the project whose workroom this turn is in (None outside one); `channel`: in a project turn, the
-    turn's origin `(channel_id, platform)` (the workroom), where every notice of the run goes; `stored`: a create
-    stored the slug; `notes`: the code-written `Tool note:` lines the result to the orchestrator carries."""
+    `turn_slug`: the project whose workroom this turn is in (None outside one); `stored`: a create stored the
+    slug; `notes`: the code-written `Tool note:` lines the result to the orchestrator carries."""
 
-    def __init__(self, create_slug: Optional[str] = None, turn_slug: Optional[str] = None,
-                 channel: Optional[Tuple[str, str]] = None) -> None:
+    def __init__(self, create_slug: Optional[str] = None, turn_slug: Optional[str] = None) -> None:
         self.create_slug = create_slug
         self.turn_slug = turn_slug
-        self.channel = channel if turn_slug is not None else None
         self.stored = False
         self.notes: List[str] = []
 
@@ -426,7 +404,6 @@ class NotesAgent(BaseAgent):
         recurrence: RecurrencePort,
         prompt_builder: Optional[PromptBuilderPort] = None,
         user_timezone: str = "UTC",
-        notification_service: Optional["UserNotificationService"] = None,
         workspace_enabled: bool = False,
     ) -> None:
         super().__init__(config)
@@ -438,7 +415,6 @@ class NotesAgent(BaseAgent):
         self._prompt_builder = prompt_builder
         self._user_tz_name = user_timezone or "UTC"
         self._user_tz = _resolve_tz(user_timezone)
-        self._notification_service = notification_service
         # False when no workspace is configured: a workspace_file is then refused (AGENT_WORKSPACE_RFC §5.5).
         self._workspace_enabled = workspace_enabled
 
@@ -466,7 +442,6 @@ class NotesAgent(BaseAgent):
         project = _ProjectRun(
             create_slug=reminder_project_slug(message.payload.get(ABOUT_PROJECT_FIELD), history_id, user_id),
             turn_slug=reminder_project_slug(True, history_id, user_id),
-            channel=_origin_channel(message.context),
         )
         if project.create_slug is None and about_project_flag(message.payload.get(ABOUT_PROJECT_FIELD)):
             logger.info("[NotesAgent] about_this_project outside a project turn: ignored")
@@ -731,7 +706,7 @@ class NotesAgent(BaseAgent):
             + (self._fmt_project(note.project_slug) if project else "")
 
     def _changes(self, before: AgentNote, after: AgentNote) -> List[str]:
-        """What an update changed, old → new. The instruction is named, not quoted: the user's notice shows it."""
+        """What an update changed, old → new. The instruction is named, not quoted."""
         def rule(r: Optional[str]) -> str:
             return self._recurrence.describe(r) if r else "one-time"
 
@@ -823,14 +798,6 @@ class NotesAgent(BaseAgent):
                     f"There are now {active} active reminders; the soft cap is {_NOTES_SOFT_THRESHOLD}. Code reports "
                     "this count to the orchestrator. Delete no reminder this request did not name."
                 )
-            notice = render_literal_notice(
-                f"📌 Reminder set: \"{note.text}\"", note.instruction,
-                filename=_REMINDER_FILENAME, title=note.text or _REMINDER_FILENAME,
-                lines=[self._fmt_due(note.due) + self._fmt_recurrence(note.recurrence)
-                       + self._fmt_binding(binding, creating=True) + self._fmt_project(project.create_slug)],
-            )
-            await self._notify(user_id, account_id, notice.message, literal=True, attachment=notice,
-                               channel=project.channel)
             return result
 
         if name == "update_self_reminder":
@@ -883,15 +850,6 @@ class NotesAgent(BaseAgent):
                 workspace_file=binding.value if binding else None,
                 clear_workspace_file=bool(binding and binding.clear),
             ))
-            # The stored instruction after the update: what the reminder will run, changed in this call or not.
-            notice = render_literal_notice(
-                f"📝 Reminder updated: \"{note.text}\"", note.instruction,
-                filename=_REMINDER_FILENAME, title=note.text or _REMINDER_FILENAME,
-                lines=[self._fmt_due(note.due) + self._fmt_recurrence(note.recurrence)
-                       + self._fmt_binding(binding, creating=False)],
-            )
-            await self._notify(user_id, account_id, notice.message, literal=True, attachment=notice,
-                               channel=project.channel)
             entry.done("updated", note_id=note.note_id, note=note, before=before)
             return {"note_id": note.note_id, "status": "updated"}
 
@@ -907,7 +865,6 @@ class NotesAgent(BaseAgent):
             deleted = await self._notes.delete_note(note_id=note_id, user_id=user_id)
             if not deleted:
                 return {"error": f"Reminder {note_id!r} not found or does not belong to this user."}
-            await self._notify(user_id, account_id, f"🗑️ Reminder deleted: ID {note_id}", channel=project.channel)
             entry.done("deleted", note_id=note_id, before=before)
             return {"note_id": note_id, "status": "deleted"}
 
@@ -946,23 +903,8 @@ class NotesAgent(BaseAgent):
         return {"note_id": note_id, "status": "refused", "reason": reason}
 
     def _fmt_due(self, due: datetime) -> str:
-        """Format UTC datetime as user-local string for transparency notifications."""
+        """Format UTC datetime as a user-local string."""
         return due.astimezone(self._user_tz).strftime("%d %b %Y %H:%M %Z")
-
-    def _fmt_recurrence(self, rule: Optional[str]) -> str:
-        """User-facing schedule suffix — phrased, never the raw rule."""
-        return f" (repeats {self._recurrence.describe(rule)})" if rule else ""
-
-    @staticmethod
-    def _fmt_binding(binding: Optional[ReminderField], *, creating: bool) -> str:
-        """Receipt suffix (§8.3): ' · workspace file <path>'; on clear ' · workspace file removed'."""
-        if binding is None:
-            return ""
-        if binding.value:
-            return f" · workspace file {binding.value}"
-        if binding.clear and not creating:
-            return " · workspace file removed"
-        return ""
 
     @staticmethod
     def _fmt_project(slug: Optional[str]) -> str:
@@ -985,27 +927,3 @@ class NotesAgent(BaseAgent):
         except Exception as exc:
             logger.warning("⚠️ [NotesAgent] active reminders not counted after a create: %s", type(exc).__name__)
             return None
-
-    async def _notify(self, user_id: str, account_id: str, text: str, *, literal: bool = False,
-                      attachment: Optional[LiteralNotice] = None, channel: Optional[Tuple[str, str]] = None) -> None:
-        """Best-effort transparency notification — failure is logged and swallowed. `literal`: the text carries the
-        reminder's words, which the model wrote; the platform shows them and obeys nothing in them. The set / updated
-        notices are literal notices (`attachment`): the instruction the reminder runs, byte for byte, in
-        `reminder.txt`, then the name and the schedule line. `channel`: a project turn's workroom `(channel_id,
-        platform)`, passed as the override; outside a project turn none, and the service's own chain decides."""
-        if not self._notification_service:
-            return
-        try:
-            extra: Dict[str, Any] = {"literal": True} if literal else {}
-            if attachment is not None and attachment.text:   # no instruction: no file to show
-                extra["attachment"] = attachment
-            if channel is not None:
-                extra["channel_id_override"], extra["platform_override"] = channel
-            await self._notification_service.notify_raw(
-                user_id=user_id,
-                account_id=account_id,
-                text=text,
-                **extra,
-            )
-        except Exception as exc:
-            logger.warning("⚠️ [NotesAgent] notify_raw failed: %s", exc)

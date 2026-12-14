@@ -52,7 +52,7 @@ _NO_EXPIRY_KEY: Final[datetime] = datetime.max.replace(tzinfo=timezone.utc)
 _DAY = timedelta(days=1)
 
 # Why the janitor starts a review, in the order they are tried.
-ReviewReason = Literal["stale", "reply", "timeout", "pending", "digest", "queue"]
+ReviewReason = Literal["stale", "reply", "timeout", "pending", "queue"]
 QueueAlertAction = Literal["raise", "rearm"]
 # Why no question may go to the owner's chat (S4-D21).
 ChannelRefusal = Literal["no_primary_channel"]
@@ -432,7 +432,7 @@ def review_due(
 ) -> Optional[ReviewReason]:
     """Why the janitor should enqueue a review for the account now, or None. The first that holds:
     `stale` (stale facts after this run and the interval elapsed), `reply` (a recorded reply nobody read),
-    `timeout` (a question past its timeout), `pending` (a send that never finished, `stuck_pending`), `digest` (due),
+    `timeout` (a question past its timeout), `pending` (a send that never finished, `stuck_pending`),
     `queue` (a queued question that may go out: no question out since today, under the day's cap, no failed delivery
     today)."""
     if stale_after_run > 0 and interval_elapsed(state.last_review_at, now, tz, interval):
@@ -443,8 +443,6 @@ def review_due(
         return "timeout"
     if any(stuck_pending(q, state, now, tz) for q in questions):
         return "pending"
-    if digest_due(state, now):
-        return "digest"
     if any(q.status is QuestionStatus.QUEUED and q.in_chat for q in questions) and _queue_may_go(state, questions, now, tz):
         return "queue"
     return None

@@ -312,23 +312,17 @@ class AgentWorkerHandler:
     async def _copy_deep_research_report(self, html: bytes, context: Dict[str, Any]) -> None:
         """The opt-in drive copy of a delivered deep research report (decisions/deep_research_drive_copy.md).
 
-        Runs after the report's link reached the user; its one localized line follows that link. Best
-        effort: nothing here can fail the delivery."""
-        if self._deep_research_drive_copy is None or self._notification is None:
+        Runs after the report's link reached the user. The copy's localized line is NOT posted to the chat
+        (decisions/chat_carries_conversation_only.md): the file on the drive is the record. Best effort: nothing here
+        can fail the delivery."""
+        if self._deep_research_drive_copy is None:
             return
         user_id = context.get("user_id", "")
         try:
-            line = await asyncio.wait_for(
+            await asyncio.wait_for(
                 self._deep_research_drive_copy.copy_report(
                     user_id, html, str(context.get(DEEP_RESEARCH_REPORT_CONTEXT_KEY) or "")),
                 timeout=DEEP_RESEARCH_COPY_TIMEOUT_S)
-            if line:
-                await self._notification.notify_raw(
-                    user_id, context.get("account_id", ""), line,
-                    channel_id_override=context.get("origin_channel_id"),
-                    platform_override=context.get("origin_platform"),
-                    literal=True,  # the line carries the report's drive path, which holds the model's title
-                )
         except asyncio.TimeoutError:
             logger.warning("[AgentWorkerHandler] Deep research drive copy timed out after %ss for user=%s",
                            DEEP_RESEARCH_COPY_TIMEOUT_S, user_id[:8])

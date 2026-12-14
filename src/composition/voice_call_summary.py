@@ -5,19 +5,20 @@ companion call has ended (`src/web/voice_control_plane_app.py::submit_transcript
 
 A call leaves a trace only for what the caller brought into it: a fact about the caller's life, a decision
 or plan, or a request left open (decisions/lelik_call_summary_keep.md). Two gates keep a call that brought
-none of these out of chat and history:
+none of these out of the history and the memory inbox:
 
 - a call in which the caller said nothing never reaches the summarizer (no model call);
 - the summarizer answers keep=false for a call that holds nothing worth keeping, and then nothing is posted
   and no event/note pair is written.
 
-A kept note goes through `UserNotificationService.notify_call_summary` exactly as before. Its facts reach memory
-only through the owner's check: after the chat delivery the note, with where the owner called from when the relay
+A kept note is written to the session history by `UserNotificationService.record_call_summary` (the pair Alek and
+Lelik's next call read); it is not posted to the chat (decisions/chat_carries_conversation_only.md). Its facts reach
+memory only through the owner's check: after that write the note, with where the owner called from when the relay
 knew it (`call_place`), goes to the owner's memory inbox as one item from the system's call source
 (`LELIK_CALL_CLIENT`), an ordinary source with the rules of an outside assistant: triage makes candidates and the
 owner answers each one in the Cabinet. In the chat history the note stays a model message, from which the consolidator
 takes no facts (its echo rule); the retelling never sits in the owner's own text. A failed
-or refused submission is logged and never touches the chat delivery. The calls kept as files (interpreter, tutor) do
+or refused submission is logged and never touches the history write. The calls kept as files (interpreter, tutor) do
 not pass through here (`CallTextFileService`).
 """
 from typing import Any, Awaitable, Callable, Dict, List, Optional
@@ -47,7 +48,7 @@ def build_voice_summary_consumer(
 ) -> VoiceSummaryConsumer:
     """The consumer for `create_voice_control_plane_blueprint(summary_consumer=...)`. It raises what the
     summarizer raises: the control plane's `except` alerts on it. `memory_inbox` is None without a task queue (no
-    inbox); a kept note is then delivered to the chat and its facts are not offered."""
+    inbox); a kept note is then written to the history and its facts are not offered."""
 
     async def consume(*, call_id: str, user_id: str, account_id: str, transcript_text: str,
                       turns: List[Dict[str, Any]], call_place: Optional[str] = None) -> None:
@@ -77,7 +78,7 @@ def build_voice_summary_consumer(
             # Fall back to the default header and keep delivering.
             logger.warning(f"voice call {call}: failed to read call kind, defaulting to phone", exc_info=True)
             call_kind = "phone"
-        await notification_service.notify_call_summary(
+        await notification_service.record_call_summary(
             user_id, account_id, extraction["summary"],
             call_event=call_event_from_turns(turns, timezone, call_kind=call_kind),
         )
@@ -87,7 +88,7 @@ def build_voice_summary_consumer(
 
     async def _offer_to_inbox(call: str, user_id: str, account_id: str, draft: Callable[[], SubmissionDraft],
                               with_place: bool) -> None:
-        """After the chat delivery, so nothing here can touch it: every failure is logged and swallowed."""
+        """After the history write, so nothing here can touch it: every failure is logged and swallowed."""
         if memory_inbox is None:
             logger.info(f"voice call {call}: no memory inbox, the note's facts are not offered")
             return

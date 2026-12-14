@@ -634,8 +634,6 @@ class DriveOperations:
             mime = target.mime_type or (mimetypes.guess_type(target.name)[0] or "application/octet-stream")
             out = await self._svc().replace_with(resolved.handle, resolved.item_id, data, mime)
             item = self._shown(resolved.connection, out.item)
-            await self._receipt(context, user_id, UIMessage.DRIVE_REPLACED, path=item.path,
-                                before=format_size(out.before_size), after=format_size(out.item.size_bytes))
             tag = resolved.connection.ref_tag
             return _ok(DriveOp.REPLACE, f"Replaced {drive_label(item, tag)}.", [item], tag=tag)
         return await self._call(DriveOp.REPLACE, context, user_id, run, label=ref or "", ref=ref or "", wait_s=wait_s)
@@ -649,9 +647,7 @@ class DriveOperations:
             path = self._shown(target.connection, out.item).path
             if out.item.is_folder:
                 count = f"{out.file_count}+" if out.count_capped else str(out.file_count)
-                await self._receipt(context, user_id, UIMessage.DRIVE_DELETED_FOLDER, path=path, count=count)
                 return _ok(DriveOp.DELETE, f"Deleted folder {path} ({count} files).", [])
-            await self._receipt(context, user_id, UIMessage.DRIVE_DELETED_FILE, path=path)
             return _ok(DriveOp.DELETE, f"Deleted {path}.", [])
         return await self._call(DriveOp.DELETE, context, user_id, run, label=ref or "", ref=ref or "", wait_s=wait_s)
 
@@ -1280,8 +1276,9 @@ class DriveOperations:
         return _ok(op, _noticed(head + created, placed.notice), [item], tag=tag)
 
     async def _receipt(self, context: Mapping[str, Any], user_id: str, ui: UIMessage, **fmt: str) -> None:
-        """Deterministic chat receipt of a destructive action (§4.10). Best effort, logged on failure. The path is the
-        user's or the model's text, so the receipt is sent literally."""
+        """Deterministic chat notice that a delete or replace the owner ordered did NOT happen (§4.13; the success
+        receipts are gone, decisions/chat_carries_conversation_only.md). Best effort, logged on failure. The path is
+        the user's or the model's text, so the notice is sent literally."""
         if not (self._notification and self._localization):
             logger.warning("DriveOperations: drive receipt not wired (%s)", ui.value)
             return
