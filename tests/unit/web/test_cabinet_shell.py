@@ -1,6 +1,7 @@
-"""The Cabinet shell (CABINET_REDESIGN_RFC §4, §5.0, §8 step 1): the five-item menu, the addresses and their aliases,
-Home, and where the old sections' content now sits. The page is read as text through `cabinet_source()`; the
-navigation runs under node against a fake DOM, with the section loaders recorded instead of called."""
+"""The Cabinet shell (CABINET_REDESIGN_RFC §4, §5.0, §8 step 1; the Inbox tab, VOICE_NOTES_RFC §9.8): the six-item
+menu, the addresses and their aliases, Home, and where the old sections' content now sits. The page is read as text
+through `cabinet_source()`; the navigation runs under node against a fake DOM, with the section loaders recorded
+instead of called."""
 import json
 import re
 import shutil
@@ -13,7 +14,7 @@ from tests.unit.web.cabinet_source import STATIC, cabinet_source
 
 _HTML = cabinet_source()
 _SHELL_JS = (STATIC / "cabinet-shell.js").read_text(encoding="utf-8")
-MENU = ["home", "memory", "drives", "reminders", "settings"]
+MENU = ["home", "memory", "inbox", "drives", "reminders", "settings"]
 LANGS = ("en", "uk", "fr", "es")
 _node = pytest.mark.skipif(shutil.which("node") is None, reason="node not installed")
 
@@ -40,12 +41,12 @@ def _dict_values(key: str) -> list:
 
 # ---------------------------------------------------------------------------------------------------- the menu
 
-def test_the_header_and_the_phone_bar_hold_the_same_five_items_in_order():
+def test_the_header_and_the_phone_bar_hold_the_same_six_items_in_order():
     for nav in ("nav-desktop", "nav-phone"):
         items = _menu(nav)
         assert [section for _, section in items] == MENU, nav
         assert all(item_id == section for item_id, section in items), nav
-    assert re.search(r'const SECTIONS = \["home", "memory", "drives", "reminders", "settings"\];', _SHELL_JS)
+    assert re.search(r'const SECTIONS = \["home", "memory", "inbox", "drives", "reminders", "settings"\];', _SHELL_JS)
 
 
 def test_call_and_modes_leave_the_menu():
@@ -88,8 +89,9 @@ def test_new_markup_carries_no_inline_style():
 
 # ---------------------------------------------------------------------------------------------------- sections
 
-def test_the_page_has_the_five_sections_and_no_old_ones():
-    assert re.findall(r'<section id="section-(\w+)"', _HTML) == ["home", "memory", "drives", "settings", "reminders"]
+def test_the_page_has_the_six_sections_and_no_old_ones():
+    assert re.findall(r'<section id="section-(\w+)"', _HTML) == ["home", "memory", "inbox", "drives", "settings",
+                                                                    "reminders"]
     for old in ("integrations", "devices", "team"):
         assert f'id="section-{old}"' not in _HTML, old
 
