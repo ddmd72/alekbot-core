@@ -413,3 +413,45 @@ async def test_the_shared_asgi_app_gets_the_drive_app(_wiring_b_drive_builds):
 
     assert mcp_built[0] is not None
     assert kwargs["drive_mcp"] is mcp_built[0]
+
+
+# --- main() hands the companion call's summary consumer the graph's real objects (mutation survivors) ---
+
+@pytest.fixture
+async def _summary_consumer_build(monkeypatch, caplog) -> tuple:
+    import src.composition.voice_call_summary as voice_call_summary
+
+    builds: List[Dict[str, Any]] = []
+    real = voice_call_summary.build_voice_summary_consumer
+
+    def recording(**kwargs: Any) -> Any:
+        builds.append(kwargs)
+        return real(**kwargs)
+
+    monkeypatch.setattr(voice_call_summary, "build_voice_summary_consumer", recording)
+    booted: Captured = await _instrumented_boot(monkeypatch, caplog)
+    return booted, builds
+
+
+@pytest.mark.parametrize("kwarg, graph_attr", [
+    ("extractor", "companion_extractor_runner"),
+    ("user_repo", "user_repo"),
+    ("digest_key", "digest_key"),
+    ("notification_service", "notification_service"),
+])
+async def test_the_voice_summary_consumer_gets_that_graph_object(_summary_consumer_build, kwarg, graph_attr):
+    booted, builds = _summary_consumer_build
+    [kwargs] = builds
+    expected = getattr(booted.app, graph_attr)
+
+    assert expected is not None
+    assert kwargs[kwarg] is expected
+
+
+async def test_the_voice_summary_consumer_gets_the_one_voice_ticket_store(_summary_consumer_build):
+    booted, builds = _summary_consumer_build
+    [kwargs] = builds
+    [(_, _, store)] = booted.stores
+
+    assert store is not None
+    assert kwargs["ephemeral_store"] is store
