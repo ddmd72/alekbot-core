@@ -339,8 +339,7 @@ def build_application_graph(config: dict, db_client: Any) -> ApplicationGraph:
     memory = build_memory(db_client, env_config, container=container, coordinator=coordinator,
                           agent_factory=agents.factory, identity=identity, ops=ops, routing=routing,
                           memory_search=memory_search, notifications=notifications, languages=languages,
-                          cabinet_memory_url=boot.deploy_topology.cabinet_memory_url, external_tasks=external_tasks,
-                          owner_inbox_choices=owner_inbox.choices if owner_inbox is not None else (), confirmations=build_command_confirmations(container, drive_notes, notifications.project_target),
+                          cabinet_memory_url=boot.deploy_topology.cabinet_memory_url, external_tasks=external_tasks, owner_inbox_choices=owner_inbox.choices if owner_inbox is not None else (), confirmations=build_command_confirmations(container, drive_notes, notifications.project_target),
                           project_save_choice=(ProjectDraftSaveChoice(drafts.service, projects.store,
                                                                       languages.resolver, languages.localization_port)
                                                if drafts.service is not None else None))
@@ -355,8 +354,7 @@ def build_application_graph(config: dict, db_client: Any) -> ApplicationGraph:
                                        facts_pin=device_auth.facts_pin, drive_notes=drive_notes, external_tasks=external_tasks,
                                        projects=projects.sessions, project_folds=projects.fold_scheduler,
                                        project_keepalive=projects.keepalive_scheduler,
-                                       project_commands=project_commands, project_drafts=drafts.service,
-                                       owner_inbox=owner_inbox.chat if owner_inbox is not None else None)
+                                       project_commands=project_commands, project_drafts=drafts.service, owner_inbox=owner_inbox.chat if owner_inbox is not None else None)
     worker_handler = _build_worker_handler(
         db_client, env_config, container=container, identity=identity, ops=ops, delivery=delivery,
         notifications=notifications, jobs=jobs, companions=companions, agents=agents, integrations=integrations,
