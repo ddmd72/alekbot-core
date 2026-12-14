@@ -8,7 +8,7 @@ note is up to 12 MB and the service has 2 vCPUs.
 
 Every KMS request carries the CRC32C of its ciphertext and every answer's checksums are verified (Cloud KMS data-integrity
 guidelines); a mismatch is `NoteOpenUnavailable` (transient), never a degraded value. A key version a header names that is
-not this adapter's never reaches KMS. The key version's resource name is configuration, never a tracked value.
+newer than this adapter's (or not a number) never reaches KMS; an earlier one is opened under its own version name. The key version's resource name is configuration, never a tracked value.
 
 The client is created on first use, inside the running event loop (like `GcpKmsCipherAdapter`); the public key is fetched
 once and kept under an `asyncio.Lock`.
@@ -26,6 +26,7 @@ from google.api_core import exceptions as gax
 from google.cloud import kms
 
 from ..domain.voice_note_envelope import (EnvelopeError, NoteHeader, NoteKem, chunk_nonce, header_aad, iter_chunks,
+                                          key_version_number,
                                           note_key_info, note_key_salt, parse_header)
 from ..ports.sealed_note_opener_port import (NoteOpenError, NoteOpenUnavailable, OpenedNote, SealedNoteKey,
                                              SealedNoteOpenerPort)
@@ -129,14 +130,17 @@ class GcpKmsNoteOpener(SealedNoteOpenerPort):
             header, _ = parse_header(sealed)
         except EnvelopeError as exc:
             raise NoteOpenError(exc.code) from exc
-        if header.key_version != self._version:
+        sealed_to, current = key_version_number(header.key_version), key_version_number(self._version)
+        if sealed_to is None or current is None or sealed_to > current:
             raise NoteOpenError("unknown_key_version")
-        shared_secret = await self._shared_secret(header)
+        # An earlier version is opened under its own resource name (rotation grace period); a disabled one fails in KMS.
+        name = _VERSION_NAME.sub(f"/cryptoKeyVersions/{header.key_version}", self._name)
+        shared_secret = await self._shared_secret(header, name)
         return await asyncio.to_thread(decrypt_note, sealed, shared_secret)
 
-    async def _shared_secret(self, header: NoteHeader) -> bytes:
+    async def _shared_secret(self, header: NoteHeader, name: str) -> bytes:
         ciphertext_crc = _crc32c(header.enc)
-        request = {"name": self._name, "ciphertext": header.enc, "ciphertext_crc32c": ciphertext_crc}
+        request = {"name": name, "ciphertext": header.enc, "ciphertext_crc32c": ciphertext_crc}
         try:
             if header.kem is NoteKem.XWING:
                 response = await self._kms().decapsulate(request=request)

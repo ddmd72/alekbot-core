@@ -193,6 +193,12 @@ async def test_a_report_is_accepted_and_logged_as_one_line_without_the_note_id(r
     assert len(lines) == 1 and "events=2" in lines[0] and "9f1c2a3b" not in lines[0]
 
 
+async def test_an_event_tied_to_no_note_is_accepted(rig):
+    body = {"events": [event(note="", event="key_fetch")], "queued": 0, "quarantined": 0}
+    resp = await rig.client.post("/api/voice-notes/report", json=body, headers=await rig.app_headers())
+    assert resp.status_code == 200 and await resp.get_json() == {"accepted": 1}
+
+
 async def test_a_report_of_201_events_is_400(rig):
     body = {"events": [event()] * 201, "queued": 0, "quarantined": 0}
     resp = await rig.client.post("/api/voice-notes/report", json=body, headers=await rig.app_headers())
