@@ -79,7 +79,7 @@ The gate now accepts a **set** of identities, not one email: `verify_worker_oidc
 - main `/worker`: `SERVICE_ACCOUNT_EMAIL` plus the optional `OIDC_TRANSITION_SA_EMAILS` (read with `os.getenv`, an
   optional knob);
 - main `/voice/*`: the same plus `VOICE_RELAY_SA_EMAIL` (the relay's own runtime identity);
-- indexer `/worker`: `DRIVE_INVOKER_SA_EMAIL` (else `SERVICE_ACCOUNT_EMAIL`) plus the transition list, audience pin unchanged.
+- indexer `/worker`: `DRIVE_INVOKER_SA_EMAIL` only (the migration fallback to `SERVICE_ACCOUNT_EMAIL` is gone; a missing value refuses the start on Cloud Run) plus the transition list, audience pin unchanged.
 
 **Fail closed:** an empty set refuses every call when running on Cloud Run (`K_SERVICE` set), with one ERROR at
 startup; only local dev (no `K_SERVICE`) stays open for manual triggers. Before this change the main service opened

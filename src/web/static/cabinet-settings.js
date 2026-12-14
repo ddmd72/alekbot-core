@@ -1658,7 +1658,7 @@
           return `<div class="c-mini">
             <div class="c-mini-main">
               <div class="c-mini-t">${escapeHtml(p.label)}</div>
-              <div class="c-mini-s">${escapeHtml(p.kind === "app_key" ? t("passkeys.app_key") : p.platform_hint)}${synced}</div>
+              <div class="c-mini-s">${escapeHtml(p.kind === "app_key" ? t("passkeys.app_key") : p.kind === "capture_key" ? t("passkeys.capture_key") : p.platform_hint)}${synced}</div>
               <div class="c-mini-s">${escapeHtml(t("devices.created"))}: ${escapeHtml(when(p.created_at))} · ${used}</div>
             </div>
             <button type="button" class="c-lnk c-lnk-danger" data-id="${escapeHtml(p.id)}" onclick="removePasskey(this.dataset.id)">${escapeHtml(t("passkeys.remove"))}</button>

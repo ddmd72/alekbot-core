@@ -104,6 +104,7 @@ class FilePatch:
 class BlameLine:
     sha: str
     committer_time: int
+    path: str = ""  # the blamed file; set by read_blame (porcelain text alone does not name it for a -L range)
 
 
 @dataclass(frozen=True)
@@ -401,7 +402,7 @@ def read_blame(rev: str, path: str, hunks: Sequence[Hunk], cwd: str | None = Non
     ranges = [arg for h in hunks if h.count > 0 for arg in ("-L", f"{h.start},+{h.count}")]
     if not ranges:
         return []
-    return parse_blame(run_git(["blame", "--porcelain", *ranges, rev, "--", path], cwd))
+    return [replace(ln, path=path) for ln in parse_blame(run_git(["blame", "--porcelain", *ranges, rev, "--", path], cwd))]
 
 
 def read_first_parent_chain(ref: str, cwd: str | None = None) -> list[str]:
