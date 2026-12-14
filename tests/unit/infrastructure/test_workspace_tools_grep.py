@@ -1,7 +1,6 @@
 """The workspace tool's grep and tree surface: declaration text, read-only handling, requirement pin
 (AGENT_WORKSPACE_RFC §7.1–§7.2, §7.4)."""
 import json
-from pathlib import Path
 
 from src.domain.llm import ToolCall
 from src.domain.workspace import COMMANDS, MUTATING_COMMANDS, WorkspaceReferences
@@ -11,10 +10,11 @@ from src.infrastructure.workspace_tools import (
     make_workspace_handler,
 )
 from src.services.workspace_service import WorkspaceService
+from tests.unit.requirements_lock import ROOT, locked
 from tests.unit.services.workspace_fakes import InMemoryWorkspaceStore
 
 USER = "u1"
-_REQ = Path(__file__).resolve().parents[3] / "requirements.txt"
+_REQ = ROOT / "requirements.in"  # the declared range; requirements.txt is the lock `make lock` writes from it
 
 
 class TestDeclaration:
@@ -78,3 +78,6 @@ def test_re2_pin_is_present_and_not_loosened():
     lines = [line.split("#", 1)[0].strip() for line in _REQ.read_text().splitlines()]
     assert "google-re2>=1.1,<2" in lines
     assert "google-re2" not in lines
+    # The lock the image installs holds a version inside the declared range (>=1.1,<2).
+    major, minor = (int(part) for part in locked("requirements.txt")["google-re2"].split(".")[:2])
+    assert major == 1 and minor >= 1
