@@ -9,7 +9,7 @@ MCP dispatcher's paths (`/register`, `/authorize`, `/token`, `/revoke`), which n
 ## Decision
 
 Every route has one class (`src/web/public_rate_limit.py`): public (sign-in, session, client registration, OAuth token,
-capability link), signed webhook, authenticated, or static/health; `tests/unit/web/test_public_rate_limit.py` fails on a
+capability link, voice-note upload — its body is read before the capture key's signature is checked), signed webhook, authenticated, or static/health; `tests/unit/web/test_public_rate_limit.py` fails on a
 served route it does not classify. A `before_request` hook per Quart app, and an ASGI wrapper in front of the MCP
 dispatcher, take a token from the client's bucket of the route's public class (`src/domain/token_bucket.py`; limits with
 their reasons in `src/domain/public_route_limits.py`). Over the limit: `429`, `Retry-After`, a fixed body, one WARNING

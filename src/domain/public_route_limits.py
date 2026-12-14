@@ -30,6 +30,7 @@ class RouteClass(str, Enum):
     CLIENT_REGISTRATION = "client_registration"  # public: OAuth dynamic client registration (writes a client record)
     OAUTH_TOKEN = "oauth_token"                  # public: OAuth token exchange and revocation
     CAPABILITY_LINK = "capability_link"          # public: one-time and capability links (/f, /s, /d, /geo)
+    NOTE_UPLOAD = "note_upload"                  # public: voice-note upload, its signature checked after the body
     SIGNED_WEBHOOK = "signed_webhook"            # exempt: Slack, Telegram, Twilio, Microsoft callbacks
     AUTHENTICATED = "authenticated"              # exempt: OIDC, Cabinet session, bearer key or token checked first
     STATIC_HEALTH = "static_health"              # exempt: fixed pages, assets, metadata, health
@@ -48,6 +49,9 @@ OAUTH_TOKEN_RATE = BucketRate(burst=60, refill_per_s=1 / 2)
 # Chat platforms fetch previews and images of the links they show from shared addresses: 60 at once, then one a
 # second; the links carry 60+ bits of randomness, so this bounds a flood, not a feasible guess.
 CAPABILITY_LINK_RATE = BucketRate(burst=60, refill_per_s=1.0)
+# A phone sends its queued notes at once when it is back online, at most 30 an hour per capture key: the same 30 at once
+# and 30 an hour per address bound the bodies a stranger can make the server read before any key is checked.
+NOTE_UPLOAD_RATE = BucketRate(burst=30, refill_per_s=1 / 120)
 
 # Every client together, checked after the client's own bucket: a registration writes a client record that stays, and
 # one attacker can hold thousands of IPv6 /64 keys; 30 an hour per instance still covers every connector a household adds.
@@ -59,6 +63,7 @@ PUBLIC_LIMITS: Mapping[RouteClass, BucketRate] = {
     RouteClass.CLIENT_REGISTRATION: CLIENT_REGISTRATION_RATE,
     RouteClass.OAUTH_TOKEN: OAUTH_TOKEN_RATE,
     RouteClass.CAPABILITY_LINK: CAPABILITY_LINK_RATE,
+    RouteClass.NOTE_UPLOAD: NOTE_UPLOAD_RATE,
 }
 
 # Classes with an all-clients ceiling on top of the per-client bucket.

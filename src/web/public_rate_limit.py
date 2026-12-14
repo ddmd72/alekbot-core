@@ -55,6 +55,8 @@ ROUTE_CLASSES: Mapping[str, RouteClass] = {
     "/auth/logout": RouteClass.SESSION,
     # Capability and one-time links: the random part of the path is the only credential.
     **{rule: _LINK for rule in ("/f/<token>", "/f/<token>/raw", "/s/<code>", "/d/<link_id>", "/geo/<link_id>")},
+    # Voice-note upload: the capture key's signature covers the body, so the body is read before the key is proven.
+    "/voice-notes/v1/notes": RouteClass.NOTE_UPLOAD,
     # Provider callbacks, each verified by its signature or shared secret.
     **{rule: _HOOK for rule in (
         "/slack/events", "/slack/commands", "/slack/interactivity", "/telegram/webhook", "/voice/auth", "/voice/answer",
