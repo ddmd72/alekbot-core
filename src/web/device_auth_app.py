@@ -1,8 +1,8 @@
 """The Cabinet's devices list, its logouts and the passkey routes (CABINET_DEVICE_SESSIONS_RFC §7.3, §7.5, §7.6).
 
 Behind the Cabinet gate:
-- `GET  /api/user/devices` — the caller's live sessions: label, platform hint, sign-in kind, created, last used and
-  `is_current` (the session the request's own token names; a token without `sid` marks no row).
+- `GET  /api/user/devices` — the caller's live sessions: the plain line (device, client, browser, sign-in kind, how
+  long ago it was active), label, platform hint, created, last used and `is_current` (the session the request's own token names; a token without `sid` marks no row).
 - `POST /api/user/devices/<sid>/logout` — one row's "Log out"; another user's sid is refused like an unknown one (404).
 - `POST /api/user/devices/logout-others` — every live session but the current one; refused (400) when the token names
   no session, since "the others" is then unknown.
@@ -46,11 +46,13 @@ Without the passkey service every passkey route answers 501.
 `label` and `platform_hint` are User-Agent text: untrusted. They travel in JSON as data, and the page escapes them.
 """
 import base64
+from datetime import datetime, timezone
 from typing import TYPE_CHECKING, Any, Dict, Optional
 
 from quart import Blueprint, g, jsonify, make_response, request
 
 from ..domain.device_label import describe_app_device, describe_device
+from ..domain.device_line import describe_session
 from ..domain.device_session import DeviceSession, SessionAuthKind, SessionClient, SessionRevokeReason
 from ..domain.exceptions import AccessDeniedError
 from ..domain.passkey import Passkey, PasskeyKind
@@ -78,7 +80,17 @@ _NONCE_FLAGS: Dict[str, Any] = {"secure": True, "httponly": True, "samesite": "S
 
 
 def _row(session: DeviceSession, current_sid: Optional[str]) -> dict:
+    """One session of the list. The page draws only `device`, `client`, `browser`, `calls`, `auth_kind`, `age_unit`,
+    `age_n` and `is_current` (the plain line, `device_line.describe_session`) and uses `sid` to wire "Log out"; `label`
+    and the dates stay for other readers."""
+    line = describe_session(session, datetime.now(timezone.utc))
     return {
+        "device": line.device,
+        "client": line.client.value,
+        "browser": line.browser,
+        "calls": line.calls,
+        "age_unit": line.age_unit.value,
+        "age_n": line.age_n,
         "sid": session.sid,
         "label": session.label,
         "platform_hint": session.platform_hint,

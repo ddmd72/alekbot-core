@@ -10,6 +10,8 @@ about:
   src/services/session_service.py
   src/domain/device_session*.py
   src/domain/device_label.py
+  src/domain/device_line.py
+  src/handlers/device_list_text.py
   src/domain/native_handoff.py
   src/domain/passkey*.py
   src/domain/facts_pin*.py
@@ -78,8 +80,13 @@ person gets the usual new-sign-in notice.
    the session record is still live. A revoked session is refused soon after, on every route.
 
 **When a phone is lost.**
-8. The Cabinet lists the live devices. A person can sign one out, sign out all others, or sign out all. The same is one
-   chat message away: the chat command that ends all sessions revokes every session, every passkey and any pending PIN
+8. The Cabinet lists the live devices, one plain line each: the device and the app on it ("iPhone · Safari",
+   "Mac · Chrome", "iPhone · Lelik app"), how it signed in (Google, a passkey or the app key), when it was last
+   active ("5 min ago", "yesterday") and a "This device" mark on the session the person is looking from. Nothing the
+   browser sent is shown as text: the sign-in only picks words from a fixed list, and a device or app it cannot name
+   reads "Unknown device" or "Browser". The chat command `$devices` shows the same lines, most recently active
+   first, and says that a single session is ended in the Cabinet. In the Cabinet a person can sign one out, sign out
+   all others, or sign out all. Signing out everything is also one chat message away: the chat command that ends all sessions revokes every session, every passkey and any pending PIN
    reset, and cuts the outside-assistant grants as well. A checklist of what else to do (remove the phone from the Apple
    or Google account, end the chat apps) is shown at the same place.
 9. A new Google sign-in sends a notice to the person's chat. A passkey sign-in does not, because enrolling the passkey
@@ -162,6 +169,7 @@ person gets the usual new-sign-in notice.
 - `src/services/device_session_service.py`: starting, rotating and revoking a session.
 - `src/web/cabinet_auth.py`: the one session reader and the route guard.
 - `src/web/device_auth_app.py`: passkey routes and the devices list.
+- `src/domain/device_line.py` and `src/handlers/device_list_text.py`: the plain line of a session, in the Cabinet and in `$devices`.
 - `src/services/facts_pin_service.py` and `src/services/account_lock_service.py`: the PIN, the duress code and the lock.
 - `src/services/channel_link_service.py`: the fresh proof for linking a chat account.
 - `src/services/inactive_user_check.py`: the check each entry point uses.

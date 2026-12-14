@@ -348,7 +348,8 @@ _SECURITY = Feature(
     id="security",
     title="Security",
     what=(
-        "Devices lists where you are signed in to the Cabinet and signs out all other devices or all of them; Face ID "
+        "Devices lists where you are signed in to the Cabinet, one plain line each (device, app, how it signed in, "
+        "last active), and signs out all other devices or all of them; Face ID "
         "and passkeys adds a passkey that signs you in without Google and confirms a call to Lelik; If a phone is lost "
         "gives the steps to cut a lost phone off.",
     ),
