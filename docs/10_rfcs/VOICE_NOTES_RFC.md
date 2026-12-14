@@ -577,7 +577,16 @@ other field.
   `interval` needs `interval_days`) run in the domain policy after resolution and fall back to the built-in for the
   pair.
 - **Later editing** needs nothing new: the owner's administration area is generated from the registry, so the rows
-  appear there; the user's own Cabinet Settings gets an "Inbox" group for the USER level. **Gap:** the registry's
+  appear there. The user's own Cabinet Settings edits the USER level of the voice-note type in one row, Settings →
+  Voice → "Voice notes" (owner's design, 2026-12-14): one dropdown "Process my notes" (Every day, Every few days, Right
+  after I record, Only when I ask) and on screen only the chosen schedule's own fields (one to four times of day in
+  half-hour steps; N days from 2 to 30 at one time; the quiet hours; a line on `$inbox` and Process now). Every change
+  saves at once and states the whole of one schedule (`PUT /api/user/voice-notes/settings`,
+  `src/web/cabinet_voice_note_settings.py` over `InboxScheduleSettingsService` and `domain/inbox_schedule_edit.py`):
+  the chosen schedule's fields are written, the type's `run_times` and `interval_days` it does not use are removed at
+  USER (they inherit again), every value is checked by the registry's own declaration, and the quiet hours are only
+  ever set, never removed (inbox-wide). So no two stored settings of the type disagree. The row also names the newest
+  iPhone capture key (from the passkey list) with a link to Face ID and passkeys, where it is removed. **Gap:** the registry's
   `ValueKind` has no time-of-day, time list or time range (`setting_registry.py:81-89`); two value kinds
   (`TIME_LIST`, `TIME_RANGE`) and their Cabinet controls are added with this work.
 - **Migration:** `memory_inbox_triage_interval_days` (a USER-only personal key today, `src/domain/user.py:255`) becomes

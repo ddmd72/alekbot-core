@@ -9,8 +9,9 @@ as the memory inbox's do.
 
 The chat surface (VOICE_NOTES_RFC §9.6, §9.7) is built here too: the delivery ledger, the digest service (its `deliver_run`
 is the bundle's `deliver_run`, which the process runner awaits), the decisions seam every surface decides through, the
-`$inbox` / reply service, the two click handlers and the Cabinet tab's service. Every registered type is wrapped so its final hook also starts the
-purge clock of the digests that showed the item.
+`$inbox` / reply service, the two click handlers and the Cabinet tab's service. The voice-note type's schedule row of
+Cabinet Settings (`InboxScheduleSettingsService`) is built here too, over the users and the configuration service.
+Every registered type is wrapped so its final hook also starts the purge clock of the digests that showed the item.
 """
 from dataclasses import dataclass
 from typing import Any, Awaitable, Callable, Mapping, Optional, Tuple
@@ -24,6 +25,7 @@ from ..ports.owner_inbox_delivery_ledger import InboxDeliveryLedger
 from ..ports.owner_inbox_item_type_port import InboxItemTypePort
 from ..ports.owner_inbox_repository import OwnerInboxRepository
 from ..ports.owner_inbox_settings_port import InboxSettingsPort
+from ..services.inbox_schedule_settings_service import InboxScheduleSettingsService
 from ..services.owner_inbox_cabinet import OwnerInboxCabinet
 from ..services.owner_inbox_chat import OwnerInboxChat
 from ..services.owner_inbox_choice import OwnerInboxChoice
@@ -35,7 +37,7 @@ from ..services.owner_inbox_service import OwnerInboxService
 from ..services.owner_inbox_showing_purge import OwnerInboxShowingPurge
 from ..services.owner_timezone_resolver import OwnerTimezoneResolver
 from .operations_setup import Operations
-from ..domain.voice_note import VOICE_NOTE_TYPE_ID
+from ..domain.voice_note import VOICE_NOTE_POLICY, VOICE_NOTE_TYPE_ID
 from .owner_inbox_types import OWNER_INBOX_TYPES, InboxTypeDeps
 from .voice_notes_setup import VoiceNotes, build_voice_note_opener, build_voice_notes, voice_languages_of
 
@@ -59,6 +61,8 @@ class OwnerInbox:
     choices: Tuple[ChoiceHandlerPort, ...] = ()          # the click handlers: `owner_inbox` and `owner_inbox_pick`
     cabinet: Optional[OwnerInboxCabinet] = None          # the Cabinet Inbox tab's lists, decisions (through `decisions`), process now
     voice_notes: Optional[VoiceNotes] = None     # the voice notes upload and key routes; None without a KMS key version or a transcriber
+    # the "Voice notes" row of Cabinet Settings (the voice-note type's schedule at the user's level); None without `users`
+    voice_note_settings: Optional[InboxScheduleSettingsService] = None
 
 
 def build_owner_inbox(db_client: Any, env_config: EnvironmentConfig, *, container: Any, ops: Operations,
@@ -81,6 +85,8 @@ def build_owner_inbox(db_client: Any, env_config: EnvironmentConfig, *, containe
                          voice_languages=voice_languages_of(users))
     registered = {r.type_id: built for r in OWNER_INBOX_TYPES if (built := r.build(deps)) is not None}
     settings = container.config_service
+    voice_note_settings = None if users is None else InboxScheduleSettingsService(
+        users=users, configuration=settings, type_id=VOICE_NOTE_TYPE_ID, policy=VOICE_NOTE_POLICY)
     if notifications is None:
         types: Mapping[str, InboxItemTypePort] = registered
         service = OwnerInboxService(store=store, types=types, task_queue=ops.task_queue, settings=settings,
@@ -89,7 +95,7 @@ def build_owner_inbox(db_client: Any, env_config: EnvironmentConfig, *, containe
                                         key_version_name=key_version, passkeys=passkeys, inactive=inactive,
                                         db_client=db_client, env_config=env_config)
         return OwnerInbox(service=service, store=store, types=types, settings=settings, owner_zones=owner_zones,
-                          voice_notes=voice_notes)
+                          voice_notes=voice_notes, voice_note_settings=voice_note_settings)
     ledger = FirestoreInboxDeliveryLedger(db_client, env_config)
     purge = OwnerInboxShowingPurge(store, ledger)
     types = {type_id: PurgingInboxType(built, purge.item_final) for type_id, built in registered.items()}
@@ -106,4 +112,4 @@ def build_owner_inbox(db_client: Any, env_config: EnvironmentConfig, *, containe
     return OwnerInbox(service=service, store=store, types=types, settings=settings, owner_zones=owner_zones,
                       deliver_run=digests.deliver_run, ledger=ledger, digests=digests, decisions=decisions, chat=chat,
                       choices=choices, cabinet=OwnerInboxCabinet(store, types, decisions, service),
-                      voice_notes=voice_notes)
+                      voice_notes=voice_notes, voice_note_settings=voice_note_settings)
