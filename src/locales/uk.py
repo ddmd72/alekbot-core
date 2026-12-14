@@ -566,6 +566,7 @@ UI_STRINGS: Dict[str, str] = {
     UIMessage.DEVICES_OFF_DONE.value: "Вихід виконано на пристроях: {count}. Наступний вхід у Кабінет потребує нового входу через Google.",
     UIMessage.DEVICES_CHECKLIST.value: "Якщо загублено телефон:\n1. Надішли `$devices off` (виконано).\n2. Видали телефон з облікового запису Apple або Google.\n3. Заверш сесії телефона в Telegram і Slack у цих застосунках.",
     UIMessage.PASSKEY_ADDED_NOTICE.value: "Додано ключ доступу: {label}, {time}. Тепер ним можна увійти в Кабінет. Не ти? Надішли `$devices off`.",
+    UIMessage.CAPTURE_KEY_ADDED_NOTICE.value: "Додано ключ запису: {label}, {time}. Він лише надсилає голосові нотатки у твою скриньку; увійти ним не можна. Не ти? Надішли `$devices off`.",
     UIMessage.PASSKEY_REMOVED_NOTICE.value: "Ключ доступу видалено: {label}, {time}. Ним більше не можна увійти в Кабінет.",
     UIMessage.MCP_CONNECTOR_APPROVED_NOTICE.value: "Конектор схвалено: {client}, {time}. Тепер він має доступ до твого alekbot. Не ти? Надішли `$devices off`.",
     UIMessage.CHAT_ACCOUNT_LINKED_NOTICE.value: "Підключено новий акаунт {platform}, {time}. Тепер він може писати твоєму alekbot від твого імені. Не ти? Відключи його в Кабінеті (Налаштування → Підключення) і надішли `$devices off`.",

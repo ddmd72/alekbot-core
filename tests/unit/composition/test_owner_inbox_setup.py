@@ -17,6 +17,7 @@ from src.domain.owner_inbox_policy import (
     OptionEffect,
 )
 from src.domain.owner_inbox_proposal import InboxDecision, InboxProposal
+from src.domain.voice_note import VOICE_NOTE_TYPE_ID
 from src.ports.owner_inbox_item_type_port import InboxItemTypePort
 from tests.support.owner_inbox_store import owner_inbox_env, owner_inbox_store
 
@@ -75,12 +76,21 @@ def test_there_is_no_inbox_without_a_task_queue():
     assert inbox is None
 
 
-def test_with_no_registered_type_the_inbox_is_built_with_no_types_and_the_shared_parts():
+def test_the_voice_note_is_the_one_registered_type_and_without_its_dependencies_the_inbox_has_no_types_and_the_shared_parts():
     inbox, container, owner_zones = _build()
 
-    assert inbox is not None and OWNER_INBOX_TYPES == () and dict(inbox.types) == {}
+    assert [r.type_id for r in OWNER_INBOX_TYPES] == [VOICE_NOTE_TYPE_ID]
+    assert inbox is not None and dict(inbox.types) == {} and inbox.voice_notes is None
     assert inbox.settings is container.config_service and inbox.owner_zones is owner_zones
     assert inbox.deliver_run is None
+
+
+def test_with_no_registered_type_the_inbox_is_built_with_no_types(monkeypatch):
+    monkeypatch.setattr(owner_inbox_setup, "OWNER_INBOX_TYPES", ())
+
+    inbox, _, _ = _build()
+
+    assert inbox is not None and dict(inbox.types) == {}
 
 
 def test_a_registered_type_is_built_and_one_whose_dependencies_are_absent_is_left_out(monkeypatch):
@@ -103,7 +113,21 @@ def test_a_registrations_policy_built_ins_are_the_floors_members(monkeypatch):
     assert floor.family("inbox_expire_days") == {"bank_transaction": 60}
 
 
-def test_with_no_registered_type_the_floor_has_no_inbox_members():
+def test_the_floors_inbox_members_are_the_voice_notes_built_ins_of_the_rfc():
+    floor = build_built_in_config()
+
+    # VOICE_NOTES_RFC §9.10, §10.3: daily at 08:30, no interval (its schedule is not `interval`), 7 days to the
+    # Cabinet, 90 days to expiry
+    assert floor.family("inbox_schedule") == {VOICE_NOTE_TYPE_ID: "daily"}
+    assert floor.family("inbox_run_times") == {VOICE_NOTE_TYPE_ID: ["08:30"]}
+    assert floor.family("inbox_interval_days") == {VOICE_NOTE_TYPE_ID: None}
+    assert floor.family("inbox_to_cabinet_days") == {VOICE_NOTE_TYPE_ID: 7}
+    assert floor.family("inbox_expire_days") == {VOICE_NOTE_TYPE_ID: 90}
+
+
+def test_with_no_registered_type_the_floor_has_no_inbox_members(monkeypatch):
+    monkeypatch.setattr(built_in_config, "OWNER_INBOX_TYPES", ())
+
     floor = build_built_in_config()
 
     assert all(not floor.family(key) for key in (

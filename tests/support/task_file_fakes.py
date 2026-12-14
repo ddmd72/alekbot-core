@@ -48,6 +48,9 @@ class InMemoryMediaStorage(MediaStoragePort):
             raise ConnectionError("the bucket did not answer")
         return key in self.objects
 
+    async def delete(self, key: str) -> None:
+        self.objects.pop(key, None)
+
     async def generate_signed_url(self, key: str, ttl_seconds: int) -> str:
         if self.fail_sign:
             raise RuntimeError("signBlob refused")
