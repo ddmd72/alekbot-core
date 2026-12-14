@@ -22,12 +22,13 @@ Public interface:
     chunk_nonce(prefix, counter, last) -> bytes;  iter_chunks(blob, offset) -> Iterator[bytes]
 """
 import hashlib
+import re
 import struct
 import uuid
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 from enum import IntEnum
-from typing import Iterator, Tuple
+from typing import Iterator, Optional, Tuple
 
 MAGIC = b"ALVN"
 VERSION = 1
@@ -59,6 +60,14 @@ class EnvelopeError(ValueError):
     def __init__(self, code: str) -> None:
         super().__init__(code)
         self.code = code
+
+
+_KEY_VERSION_NUMBER = re.compile(r"^[1-9][0-9]{0,9}$")
+
+
+def key_version_number(version: str) -> Optional[int]:
+    """A KMS key version as the number it is, or None when it is not written as one (no sign, no leading zero)."""
+    return int(version) if _KEY_VERSION_NUMBER.match(version) else None
 
 
 @dataclass(frozen=True)

@@ -1,11 +1,13 @@
 """The intake's key rules (round-3 audit F3, F4): the capture key is looked up before anything else (the route asks
-`check_key` before it reads the body), and a note sealed to a key version other than the configured one is refused with
-410 `key_retired` before anything is stored (no KMS call; the version is compared as the number it is)."""
+`check_key` before it reads the body), and a note sealed to a key version newer than the configured one, or not written
+as a number, is refused with 410 `key_retired` before anything is stored (no KMS call; the version is compared as the
+number it is). The configured version and every earlier one are accepted (VOICE_NOTES_RFC §6.3 grace period: an old
+version is retired by disabling it in KMS, which fails processing, not intake); the ack names the current version."""
 import pytest
 
 from src.services.voice_note_intake_service import VoiceNoteIntakeService
 from tests.support.app_key_device import AppKeyDevice
-from tests.support.voice_note_sealer import seal
+from tests.support.voice_note_sealer import FIXED_NOTE_ID, seal
 from tests.unit.services.test_passkey_service_app_key import T0 as PASSKEY_T0, w as passkey_world  # noqa: F401
 from tests.unit.services.test_voice_note_intake_service import NOW, PCM, Rig, rig  # noqa: F401
 
@@ -45,11 +47,13 @@ def with_version(rig, version):
                                          clock=lambda: NOW)
 
 
-async def test_a_note_sealed_to_a_retired_version_is_410_and_nothing_is_stored(rig):
-    with_version(rig, "2")
-    outcome = await rig.upload(seal(PCM, key_version="1"))
-    assert (outcome.status, outcome.body) == (410, {"error": "key_retired"})
-    assert rig.blobs() == [] and rig.items() == []
+async def test_a_note_sealed_to_an_earlier_version_is_stored_under_its_own_version_and_acked_with_the_current_one(rig):
+    with_version(rig, "10")   # "9" < "10" as numbers but not as strings: the grace period compares numbers
+    outcome = await rig.upload(seal(PCM, key_version="9"))
+    assert (outcome.status, outcome.body) == (200, {"status": "accepted", "note_id": str(FIXED_NOTE_ID),
+                                                   "key_version": "10"})
+    [item] = rig.items()
+    assert len(rig.blobs()) == 1 and item["payload"]["key_version"] == "9"
 
 
 @pytest.mark.parametrize("sealed_to", ["3", "10", "01"])
@@ -61,3 +65,17 @@ async def test_the_version_is_compared_as_the_exact_number(rig, sealed_to):
 async def test_a_note_sealed_to_the_configured_version_is_accepted(rig):
     with_version(rig, "1")
     assert (await rig.upload(seal(PCM, key_version="1"))).status == 200
+
+
+async def test_a_note_sealed_to_an_earlier_version_is_accepted_and_the_ack_names_the_current_one(rig):
+    with_version(rig, "2")
+    outcome = await rig.upload(seal(PCM, key_version="1"))
+    assert outcome.status == 200 and outcome.body["key_version"] == "2"
+    assert len(rig.blobs()) == 1 and len(rig.items()) == 1
+
+
+async def test_a_note_sealed_to_a_newer_version_is_410(rig):
+    with_version(rig, "2")
+    outcome = await rig.upload(seal(PCM, key_version="3"))
+    assert (outcome.status, outcome.body) == (410, {"error": "key_retired"})
+    assert rig.blobs() == [] and rig.items() == []

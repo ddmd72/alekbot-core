@@ -16,7 +16,7 @@ REPORT_EVENT_NAMES = ("sealed", "attempt", "ack", "quarantine", "discard", "key_
 class ReportEvent(BaseModel):
     model_config = ConfigDict(extra="forbid", frozen=True)
     at: int = Field(ge=0)
-    note: str = Field(pattern=r"^[0-9a-f]{1,8}$")
+    note: str = Field(pattern=r"^([0-9a-f]{1,8})?$")   # "" for an event tied to no note (key fetch, discard)
     event: str = Field(pattern="^(" + "|".join(REPORT_EVENT_NAMES) + ")$")
     path: Optional[int] = Field(default=None, ge=1, le=5)
     status: Optional[int] = Field(default=None, ge=0, le=999)
