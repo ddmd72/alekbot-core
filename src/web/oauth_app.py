@@ -27,6 +27,7 @@ import secrets
 from typing import Dict, Optional, Tuple, TYPE_CHECKING
 from urllib.parse import urlencode
 from quart import Blueprint, request, jsonify, redirect, make_response, send_file
+from werkzeug.exceptions import RequestEntityTooLarge
 
 from ..services.authentication_service import AuthenticationService
 from ..services.device_session_service import DeviceSessionService
@@ -75,6 +76,7 @@ _ACCOUNT_LOCKED_PAGE = (
 
 # The native app's PKCE challenge, kept across the Google round trip like `oauth_state` (NATIVE_CALL_APP_RFC 5.2).
 NATIVE_COOKIE = "__Host-native-sign-in"
+NATIVE_EXCHANGE_BODY_CAP_BYTES = 16 * 1024   # `{code, verifier}` is a few hundred bytes; the route is anonymous
 
 # The app's callback reached in a plain browser (the app's sheet intercepts it otherwise): the code is burned, never shown.
 _NATIVE_DONE_PAGE = (
@@ -407,7 +409,16 @@ def create_oauth_blueprint(
         """
         if native_sign_in is None:
             return jsonify({"error": "Native sign-in not configured"}), 501
-        body = await request.get_json(silent=True)
+        request.max_content_length = NATIVE_EXCHANGE_BODY_CAP_BYTES
+        if (request.content_length or 0) > NATIVE_EXCHANGE_BODY_CAP_BYTES:
+            return jsonify({"error": "too_large"}), 413
+        try:
+            raw = await request.get_data()      # read under the cap here: `get_json(silent=True)` would swallow a 413
+            if len(raw) > NATIVE_EXCHANGE_BODY_CAP_BYTES:
+                return jsonify({"error": "too_large"}), 413
+            body = await request.get_json(silent=True)
+        except RequestEntityTooLarge:
+            return jsonify({"error": "too_large"}), 413
         code = body.get("code") if isinstance(body, dict) else None
         verifier = body.get("verifier") if isinstance(body, dict) else None
         grant = await native_sign_in.redeem(code, verifier) if isinstance(code, str) and isinstance(verifier, str) else None
