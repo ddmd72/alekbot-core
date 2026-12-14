@@ -79,13 +79,12 @@ async def test_list_shows_the_owners_live_sessions_only():
 
     [text] = await run(env, "devices")
 
-    google = ui(UIMessage.DEVICES_SIGN_IN_GOOGLE)
     assert text.split("\n") == [
         ui(UIMessage.DEVICES_LIST_HEADER, count=2),
-        ui(UIMessage.DEVICES_LIST_LINE, device="iPad", app=ui(UIMessage.DEVICES_APP_BROWSER), sign_in=google,
+        ui(UIMessage.DEVICES_LIST_LINE, device="iPad", app=ui(UIMessage.DEVICES_APP_BROWSER),
            active=ui(UIMessage.DEVICES_AGE_NOW)),
         ui(UIMessage.DEVICES_LIST_LINE, device="iPhone",
-           app=ui(UIMessage.DEVICES_CALLS, app=ui(UIMessage.DEVICES_APP_HOME_SCREEN)), sign_in=google,
+           app=ui(UIMessage.DEVICES_CALLS, app=ui(UIMessage.DEVICES_APP_HOME_SCREEN)),
            active=ui(UIMessage.DEVICES_AGE_YESTERDAY)),
         ui(UIMessage.DEVICES_LIST_FOOTER),
     ]
@@ -107,7 +106,7 @@ async def test_a_hostile_label_is_shown_as_one_plain_capped_line():
         assert not set("<>`") & set(session_line)
         assert "z" * 81 not in session_line
     assert lines[1] == ui(UIMessage.DEVICES_LIST_LINE, device=ui(UIMessage.DEVICES_UNKNOWN),
-                          app=ui(UIMessage.DEVICES_APP_BROWSER), sign_in=ui(UIMessage.DEVICES_SIGN_IN_GOOGLE),
+                          app=ui(UIMessage.DEVICES_APP_BROWSER),
                           active=ui(UIMessage.DEVICES_AGE_NOW))
     assert [part for part in ("@here", "evil", "bad.example", "zz") if part in text] == []   # no text of the label
 

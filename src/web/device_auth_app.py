@@ -80,8 +80,8 @@ _NONCE_FLAGS: Dict[str, Any] = {"secure": True, "httponly": True, "samesite": "S
 
 
 def _row(session: DeviceSession, current_sid: Optional[str], now: datetime) -> dict:
-    """One session of the list. The page draws only `device`, `client`, `browser`, `calls`, `auth_kind`, `age_unit`,
-    `age_n` and `is_current` (the plain line, `device_line.describe_session`) and uses `sid` to wire "Log out"; `label`
+    """One session of the list. The page draws only `device`, `client`, `browser`, `calls`, `age_unit`, `age_n` and
+    `is_current` (the plain line, `device_line.describe_session`) and uses `sid` to wire "Log out"; `label`, `auth_kind`
     and the dates stay for other readers."""
     line = describe_session(session, now)
     return {

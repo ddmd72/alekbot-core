@@ -12,7 +12,7 @@ from tests.unit.web.cabinet_source import cabinet_source
 
 _HTML = cabinet_source()
 _KEYS = ["devices.title", "devices.subtitle", "devices.current", "devices.created", "devices.last_used",
-         "devices.kind_google", "devices.logout", "devices.logout_others", "devices.logout_all", "devices.confirm_all",
+         "devices.logout", "devices.logout_others", "devices.logout_all", "devices.confirm_all",
          "devices.confirm_others", "devices.empty", "devices.failed", "devices.done", "devices.lost_title",
          "devices.lost_intro", "devices.lost_1", "devices.lost_2", "devices.lost_3"]
 
@@ -96,7 +96,7 @@ def test_a_hostile_label_and_hint_are_escaped_in_the_rendered_row():
 
 # ---------------------------------------------------------------- passkeys (CABINET_DEVICE_SESSIONS_RFC §7.3, §7.5)
 
-_PASSKEY_KEYS = ["devices.kind_passkey", "passkeys.title", "passkeys.subtitle", "passkeys.add", "passkeys.remove",
+_PASSKEY_KEYS = ["passkeys.title", "passkeys.subtitle", "passkeys.add", "passkeys.remove",
                  "passkeys.empty", "passkeys.synced", "passkeys.last_used", "passkeys.never_used", "passkeys.added",
                  "passkeys.exists", "passkeys.failed", "passkeys.confirm_remove", "passkeys.offer_text",
                  "passkeys.offer_add", "passkeys.offer_dismiss"]
@@ -208,7 +208,7 @@ def test_blocked_storage_shows_the_offer_and_never_breaks_the_page():
 
 # ---------------------------------------------------------------- the iPhone app key (NATIVE_CALL_APP_RFC §5.3)
 
-@pytest.mark.parametrize("key", ["passkeys.app_key", "devices.kind_app_key"])
+@pytest.mark.parametrize("key", ["passkeys.app_key"])
 def test_the_app_key_strings_are_in_all_four_languages(key):
     assert len(re.findall(r'"' + re.escape(key) + r'": "[^"]+"', _HTML)) == 4
 

@@ -481,16 +481,13 @@ class UIMessage(Enum):
     DEVICES_LIST_EMPTY = "devices_list_empty"
     DEVICES_LIST_LINE = "devices_list_line"
     DEVICES_LIST_FOOTER = "devices_list_footer"
-    # The words of a `$devices` line (`device_line.DeviceLine`): the device and app when unknown, the app kinds, how the
-    # session signed in, and how long ago it was active ({n} where a count is shown).
+    # The words of a `$devices` line (`device_line.DeviceLine`): the device and app when unknown, the app kinds, and how
+    # long ago it was active ({n} where a count is shown).
     DEVICES_UNKNOWN = "devices_unknown"
     DEVICES_APP_BROWSER = "devices_app_browser"
     DEVICES_APP_HOME_SCREEN = "devices_app_home_screen"
     DEVICES_APP_LELIK = "devices_app_lelik"
     DEVICES_CALLS = "devices_calls"
-    DEVICES_SIGN_IN_GOOGLE = "devices_sign_in_google"
-    DEVICES_SIGN_IN_PASSKEY = "devices_sign_in_passkey"
-    DEVICES_SIGN_IN_APP_KEY = "devices_sign_in_app_key"
     DEVICES_AGE_NOW = "devices_age_now"
     DEVICES_AGE_MINUTES = "devices_age_minutes"
     DEVICES_AGE_HOURS = "devices_age_hours"

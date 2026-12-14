@@ -1,6 +1,6 @@
-"""DeviceLine — what a person recognises about one signed-in Cabinet session: which device, which app on it, how it
-signed in, how long ago it was last active. Pure; both surfaces (the Cabinet's devices list and the chat's `$devices`)
-read it, and each puts its own language's words on it.
+"""DeviceLine — what a person recognises about one signed-in Cabinet session: which device, which app on it, how long
+ago it was last active (not how it signed in: that is noise on the line). Pure; both surfaces (the Cabinet's devices
+list and the chat's `$devices`) read it, and each puts its own language's words on it.
 
 The source is the session's stored `label` (`device_label`: a device word and a browser word chosen from a fixed
 vocabulary, never User-Agent text). Reading it back is table-driven: a part that is not in the vocabulary (a record
@@ -13,7 +13,7 @@ from enum import Enum
 from typing import Optional
 
 from .device_label import CALL_SUFFIX, HOME_SCREEN, KNOWN_BROWSERS, KNOWN_DEVICES, LELIK_APP, SEPARATOR
-from .device_session import DeviceSession, SessionAuthKind, SessionClient
+from .device_session import DeviceSession, SessionClient
 
 
 class DeviceClient(str, Enum):
@@ -40,7 +40,6 @@ class DeviceLine:
     client: DeviceClient
     browser: Optional[str]
     calls: bool
-    sign_in: SessionAuthKind
     age_unit: ActivityUnit
     age_n: int
 
@@ -76,4 +75,4 @@ def describe_session(session: DeviceSession, now: datetime) -> DeviceLine:
         client = DeviceClient.BROWSER
         browser = tail if tail in KNOWN_BROWSERS else None
     unit, n = activity_age(session.last_seen_at, now)
-    return DeviceLine(device, client, browser, calls, session.auth_kind, unit, n)
+    return DeviceLine(device, client, browser, calls, unit, n)
