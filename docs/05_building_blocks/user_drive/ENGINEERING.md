@@ -1162,9 +1162,10 @@ run, and refused if it changed since (`CHANGED_SINCE_READ`). Limits are `NOTE_WO
 `DriveOperations.keep_alive` and awaited under `asyncio.shield`, so a run cut mid-write records the call as still running and
 the write goes on; a late write posts its receipt late.
 
-**What the owner sees.** A **receipt** with the stored note word for word, sent literally (the words are the owner's, not the
-bot's). On a chat turn `ConversationHandler` posts it; on a call the Alek gateway posts it to the primary chat. History holds
-only `[Drive note: <path> ref=… v<n>]`, never the note's words.
+**What the owner sees.** No receipt is posted (`decisions/chat_carries_conversation_only.md`, 2026-12-14): the note is on the item's card in the
+Cabinet. The receipt is still recorded in history as the pair that lets "undo that" find the note's ref; History holds
+only `[Drive note: <path> ref=… v<n>]`, never the note's words. The erase request (a confirm command) is a call to action
+and is still posted, by `ConversationHandler` on a chat turn and by the Alek gateway to the primary chat on a call.
 
 **How search gets it** (the tick, §5). Three entry points merge the store into records: a record created in `_commit` looks
 up its note by binding; the notes step reads notes changed since its watermark; the round end archives notes whose file is
@@ -1519,7 +1520,7 @@ content: is this the answer, which version is current, document vs memory, and a
 short specialist note, then **every read block verbatim** in run order. The specialist's model sees search cards and listings
 in full but only a stand-in for an opened file, so nothing is retyped; images and PDFs reach Smart as a `file_data` list.
 `drive_context` refs are one flat list per commission (`src/domain/drive_history.py`); the next turns read them in full_text
-only (never the summary, never consolidation) as one line per file with its ref. Receipts of a delete or replace and the
+only (never the summary, never consolidation) as one line per file with its ref. A delete or replace posts no success receipt; the
 late-failure notices are sent literally (`DriveOperations._receipt`, `notify_raw(..., literal=True)`): the path is text the
 bot did not write, so it is never formatted, linked or read as a mention. A still-running move, copy, save or append gets no
 later message; a later change in the same commission is "not started: an earlier change in this request is still running".

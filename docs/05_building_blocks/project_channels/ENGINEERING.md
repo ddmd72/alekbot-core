@@ -197,11 +197,8 @@ as a dict); response metadata `tool_activity`, the last call's prompt size, `req
    `ConversationHandler._unreadable_project_notice` answers with the fixed localized `PROJECT_SETTINGS_UNREADABLE`
    notice, marked as a fallback answer, so the session keeps only the owner's message, unanswered. Smart, Quick and the fallback read
    `history_session_id or session_id` through `ProjectHistoryReader` (a `project:` id goes to the project session,
-   any other to the session store; an unreadable project session fails the turn). The first owner turn after a model
-   switch (§ 8: the record's `model_notice`, set by `set_execution(announce=True)`) posts one line into the channel
-   before the turn runs, `PROJECT_MODEL_FROM_NOW` with the model this message runs on (`_post_model_notice`, literal,
-   not into history); `claim_model_notice` clears the flag in a transaction so it is posted once; a failure is logged
-   and the turn goes on.
+   any other to the session store; an unreadable project session fails the turn). A model switch posts no line into the channel (`decisions/chat_carries_conversation_only.md`); the record's `model_notice` flag and
+   `claim_model_notice` are unused plumbing.
 4. Smart (see the Smart map, Flow 6) returns the answer, this turn's tool activity as text
    (`src/domain/project_tool_activity.py`), the prompt size of its last call, the request frame and the instant it
    stamped the live user message with (`USER_MESSAGE_AT_METADATA_KEY`), and, when one model served the whole run on an
@@ -708,8 +705,7 @@ follow-up to it: it opens with a short marker in the conversation's language (th
 repeat the receipt, and says what the change or the refusal means for the project's work; a refused save's header
 claims no approval. The run is not interactive, so no
 proposal tool is offered in it (the event approves nothing new); it has the write tools of a reminder run. A done model
-switch posts `PROJECT_MODEL_FROM_NOW` before the run (`claim_model_notice`), since the run is the first on the new
-model. Cost: one Smart turn per such press, at the project's tier (the first read on a switched model moves from the
+switch posts no line (`decisions/chat_carries_conversation_only.md`). Cost: one Smart turn per such press, at the project's tier (the first read on a switched model moves from the
 owner's next message to this turn).
 
 ### 8. The projects specialist (`manage_project`)

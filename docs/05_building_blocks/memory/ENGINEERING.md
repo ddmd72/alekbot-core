@@ -136,7 +136,7 @@ Decision records (`docs/04_solution_strategy/decisions/`): `fact_s1_defects.md`,
 | What happens to a plan whose date passed, a document or membership that ended, an invoice, a fine | §5.6, §2.7, §7 |
 | How a question reaches me, how I answer it (a digit, a button, words, the Cabinet), what happens if I do not | §5.6 |
 | Why no question arrived, or arrived twice, or its buttons did nothing | §5.6 (one question at a time, the send), §9.2b |
-| What the weekly digest says and when it is sent | §5.6 |
+| Why there is no weekly digest in chat any more | §5.6 |
 | What the Cabinet shows for stale, set-aside and waiting facts, and what it cannot do | §4.8, §5.6 |
 | What the memory-write lease is; why a consolidation task waited or ran twice a few minutes apart | §3 step 3, §6, §7 |
 | Why a batch has another size than the current window, or how a window change treats messages already in a batch | §3 steps 2–3 |
@@ -1066,7 +1066,7 @@ Code: `src/services/fact_lifecycle_sweep_service.py::FactLifecycleSweepService.s
    the run. It never archives, deletes or reads text, and takes no lease.
 7. *Review enqueue* (log-only mode too). `review_due` (`src/domain/fact_review_rules.py`) names the first reason that
    holds: `stale` (stale facts after this run and the interval elapsed), `reply` (a reply in words nobody has read),
-   `timeout` (a question past its timeout), `pending` (a send that never finished), `digest` (due), `queue` (a queued
+   `timeout` (a question past its timeout), `pending` (a send that never finished), `queue` (a queued
    question that may go out). Then one `fact_review` task `{user_id: the account's first owner, account_id, mode:
    "daily"}` is enqueued under a name made of the account and the owner's local date, and `enqueued_at` is set. The interval
    is `fact_review_interval_days`, resolved fresh for the account's owner (user → account → SYSTEM →
@@ -1184,9 +1184,9 @@ lease (the one consolidation holds, so the two never write at once; busy → the
    the ask is queued. Each routine invoice's history version gets a `paid` **digest question** (never sent in chat,
    answered in the Cabinet, closed `resolved_elsewhere` when its fact changes or after `DIGEST_QUESTION_DAYS`). A
    conflicting fact write leaves the fact stale and creates no question.
-9. *Send* the next question if one may go; *refresh* the baseline once if any fact was written; *digest* if due; add the
+9. *Send* the next question if one may go; *refresh* the baseline once if any fact was written; add the
    counters; post the revive alert (a fact revived `REVIVE_ALERT` times within `REVIVE_WINDOW`); mark the run. **A failed
-   review pass** still sends the next question and the digest; its earlier writes stand; the run answers 200 `failed`, with
+   review pass** still sends the next question; its earlier writes stand; the run answers 200 `failed`, with
    no Cloud Tasks retry, and the janitor enqueues again the next day.
 
 **Profile questions in the review** (fact profile RFC §4.7). A profile question (kind `place`, `person` or `date`) is
@@ -1302,16 +1302,12 @@ question's own timeout reason on the version its fact resolves to and closes it 
 answer's, the timeout's) names the exact document it decided on (`expected_id`): if the fact moved on meanwhile the write
 is refused, so an answer racing a timeout never overwrites the other's history.
 
-**The weekly digest** (`FactReviewService._digest`). When the review or an answer sets a fact aside (archive or invalidate),
-the state records `undigested_since`. At the end of a review run (after a failed pass too), if something is undigested and
-the last digest is at least `DIGEST_INTERVAL` old, the run claims the owner's ISO week and sends one message by
-`notify_raw`, as literal text (stored fact text is shown, never obeyed, and nothing is written to history): one line per
-fact as the owner is shown it with its state in words, and the footer "To bring one back, tell me in chat that it is still
-true." It lists only removals made by the review, a timeout or the owner (the last trail entry's actor), at most 50. Two
-more blocks appear only when they have lines, and a digest with only them is sent too: facts a silence wrote as history,
-and open invoice digest questions with the link to the Cabinet. The last line is the people-cards line (§3 step 9b). If
-there is nothing to list, no message is sent but the week is still claimed; a digest that could not be delivered releases
-its claim and tries again at the next run.
+**The weekly digest is no longer sent** (`decisions/chat_carries_conversation_only.md`, 2026-12-14). The chat carries conversation, results and calls to
+action only; a report of what the review set aside is none of them. What the digest listed stays where it lived: every
+fact's trail and state in the Cabinet's Memory page, and the open invoice digest questions in the Cabinet group. The
+run's step 14 and the `digest` reason of `review_due` are gone. The store's digest marks (`undigested_since`,
+`last_digest_at`, the claim and release methods) and the digest text are left in place as unused plumbing, to be
+removed in a later cleanup.
 
 **Retention.** `purge_after` is the close time (or the claim time of a digest) plus `QUESTION_RETENTION`, and a quote
 translation's write time plus its own retention (`src/domain/fact_review_quote_translation.py`); it exists only in storage. A Firestore TTL policy on it deletes them; without one they stay and the janitor's run-level 🚨 reports them. An

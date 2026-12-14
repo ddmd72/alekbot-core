@@ -124,14 +124,13 @@ included). `HELD_ENTRIES` (chat, voice) are the entries the service holds (decis
 |---|---|---|---|
 | Created as | `held`, hold timer only | as a chat create | `queued`, deadline timer, a wake-up when due |
 | Why | nothing leaves without the owner's confirmation, whatever the turn read | the same: the owner cannot read the task on the line | the owner approved the reminder when it was set |
-| Owner sees | the receipt file `task-<id>.txt`, a literal line (worker, title, id), then the command `$task send <code>` as its own message; on Slack that message carries a «Send» button | the same file, line, command and button | the same file and a literal line that the task was handed over from a reminder (`EXTERNAL_TASK_QUEUED_FROM_REMINDER`); no command, no button |
-| Posted by | `ConversationHandler` after the answer | the create itself, the moment the task is stored, to the task's origin (the owner's primary chat, which Lelik puts in the context): the voice answer path drops delivery items and the relay may stop waiting | the create itself, the moment the task is queued, to the run's channel, whatever the rest of the run does |
+| Owner sees | the receipt file `task-<id>.txt`, a literal line (worker, title, id), then the command `$task send <code>` as its own message; on Slack that message carries a «Send» button | the same file, line, command and button | nothing: a task queued inside a reminder run posts no receipt (`decisions/chat_carries_conversation_only.md`); no command, no button |
+| Posted by | `ConversationHandler` after the answer | the create itself, the moment the task is stored, to the task's origin (the owner's primary chat, which Lelik puts in the context): the voice answer path drops delivery items and the relay may stop waiting | nobody; the create returns only the tool note |
 | Model reads | a tool note with the task id and the hold; never the code | a tool note that the task waits for the owner's confirmation in the chat; never the code | a tool note that the task is queued |
 
 Every receipt is posted once and never written to history. One function posts the notice and the command with its
 button, falling back to the plain command (`post_task_receipt_to`, `src/services/user_notification_service.py`):
-`ConversationHandler` calls it with the turn's channel, `UserNotificationService.post_task_receipt` (the reminder and
-voice creates) with the resolved one. The notification service's button port is the one interactive-message router
+`ConversationHandler` calls it with the turn's channel, `UserNotificationService.post_task_receipt` (the voice create) with the resolved one. The notification service's button port is the one interactive-message router
 built with the notifications (`src/composition/notification_setup.py`), the same the click path answers.
 
 **The receipt** (`src/domain/external_task_receipt.py`) is a literal notice (`src/domain/literal_notice.py`): YAML front
@@ -202,7 +201,7 @@ system prompt ends, after the cache boundary, with a `queue_state` block of work
 enum is the labels), `list_external_tasks`, `get_external_task`, `cancel_external_task`, `list_external_workers`.
 Its answer is composed by code from a record of every tool call (each result verbatim, then the model's short note,
 then a line when the run was cut), so a run cut by its soft deadline, the turn cap or an exception after a chat create
-still posts the receipt (a reminder's or a voice create has posted its own already, shielded from a cut while it posts); it answers
+still posts the receipt (a voice create has posted its own already, shielded from a cut while it posts); it answers
 success whenever it got past the prompt build (no whole-run retry: it would create twice).
 
 **Worker MCP** `/tasks-mcp` (`src/composition/tasks_mcp_setup.py`; beside the facts and drive connectors:

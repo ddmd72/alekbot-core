@@ -289,6 +289,8 @@ background refreshes before the user taps Call. `/auth/me` adds `expires_at` so 
 
 ### 7.5 The devices list and the new-sign-in notice
 
+> **Amendment 2026-12-14 (owner):** the new-sign-in notice, and the passkey, connector, link and PIN notices, are no longer posted to the chat; the devices list below stays. See [decisions/chat_carries_conversation_only.md](../04_solution_strategy/decisions/chat_carries_conversation_only.md).
+
 **Cabinet → Devices** lists each session:
 - label, platform hint, sign-in kind, created, last used, and "this device";
 - "Log out" per row and "Log out all other devices";

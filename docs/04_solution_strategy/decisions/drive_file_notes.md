@@ -21,5 +21,8 @@ archive and erase of the notes RFC are unchanged.
   mode-flag shape a model must not hold, where an empty field can destroy.
 - *A silent delete when a change empties a note:* a tool doing more than its name says.
 
+**Amendment (2026-12-14):** the note's receipt is no longer posted to the chat (the erase request still is); the history pair
+and the Cabinet card remain. Record: [chat_carries_conversation_only.md](chat_carries_conversation_only.md).
+
 **Trigger to revisit:** the specialist loses the drive (a revert of `work_with_drive_files`), a second surface needs to
 write notes (the Cabinet, D19), or the logs show steered notes despite the owner-turn gate and the receipt.

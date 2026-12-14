@@ -265,6 +265,8 @@ Architecture rules this shape satisfies that a naive relay would break are enume
 
 ### 4.6 Caller identity: we place the call, always
 
+> **Amendment 2026-12-14 (owner):** the chat line "Calling you back now" is no longer posted; the spoken <Say> stays. See [decisions/chat_carries_conversation_only.md](../04_solution_strategy/decisions/chat_carries_conversation_only.md).
+
 **The requirement is a shape, not a mechanism.** Authentication is **one step, before the session
 opens**, returning `AuthDecision(user_id, account_id)` or a refusal. The relay never sees the phone
 number — it receives a resolved identity in the session config, and nothing below consults caller ID
@@ -632,6 +634,8 @@ prompt carries character through shared tokens rather than a long rulebook.
 
 ### 4.9 The call is ephemeral; one summary lands in a named session
 
+> **Amendment 2026-12-14 (owner):** the call note is no longer posted to the chat. It is still written to the session history (the history pair below), and the call event reads "The note below is the call's record; it was not posted to the user's chat." The memory-inbox path is unchanged. See [decisions/chat_carries_conversation_only.md](../04_solution_strategy/decisions/chat_carries_conversation_only.md).
+
 **No isolated companion memory for Lelik — unlike the tutor.** The tutor's policy is *isolated* (own
 `CompanionRecord` store, own extractor) so drills don't pollute Alek's biography. Lelik's value
 proposition is the opposite — the same being on the phone as in text — so his write policy is
@@ -680,7 +684,7 @@ The earlier framing — "not through `notify()`, which reformats" — was a fals
 without reformatting anything.
 
 **The note's shape.** The history gets a user turn `[System: phone call with Lelik, HH:MM–HH:MM
-(N min). The note below was posted to the user's chat.]` (user's timezone, window taken from the turn
+(N min). The note below was posted to the user's chat.]` (since 2026-12-14: "…it was not posted to the user's chat.") (user's timezone, window taken from the turn
 segments), and a model turn `📞 <note>`, which is exactly what was delivered. The first build wrote
 a bare `[System: phone call ended]` and a third-person report ("the caller asked…"). Alek read it as
 a reply of his own that he never gave. The note speaks with the shared character slots and the

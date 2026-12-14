@@ -431,8 +431,7 @@ nothing. Deleting the live job, then, in a later change, the two retired task ty
   profile with an account), 503 when the turn never started (no channel, the project not read: the mark is released and
   Cloud Tasks retries), else 200 `told`: once started, every outcome is final (an empty answer goes to the empty-answer
   report). The turn runs through `notify` (kind `EXTERNAL_TASK`, run origin `background:project_draft_event`, Smart) in
-  the proposal's place, or the project's workroom for an owner text; a done model switch first posts
-  `PROJECT_MODEL_FROM_NOW` there (`claim_model_notice`).
+  the proposal's place, or the project's workroom for an owner text; a done model switch posts no line (`decisions/chat_carries_conversation_only.md`).
 - **`project_fold`** is enqueued by `ProjectFoldScheduler` (`docs/10_rfcs/PROJECT_CHANNELS_RFC.md` §5.5, Triggers):
   after every stored owner turn of a project's workroom the `idle` fold, delayed by the turn's cache schedule
   (`src/domain/project_cache_schedule.py`, the rule the `project_keepalive` chain follows too: ten minutes before the

@@ -190,8 +190,7 @@ the same way, last: no task queue (no inbox), no prompt token store or a failed 
    posts the code to the Cabinet's own `POST /api/user/facts-pin/unlock` and reloads the page; the unlock opens Memory
    on that session for its usual 15 minutes. A POST approve while closed is 403 with no code; Deny and a user without
    a PIN are unchanged. On approve, `issue_auth_code_for_consent` stamps the Cabinet user and
-   account onto a new code, sends the owner a chat notice naming the client (`MCP_CONNECTOR_APPROVED_NOTICE` through
-   `notify_ui_notice`, sent literally; a failed notice is logged and never fails the approval), and redirects to the
+   account onto a new code, posts no chat notice (`decisions/chat_carries_conversation_only.md`), and redirects to the
    client with `code` and `state`; deny redirects with `error=access_denied`. A refused code is a 400 with a fixed
    text; the reason stays in the log. The user who is logged into the Cabinet at the moment of Approve is the identity the token
    carries.
