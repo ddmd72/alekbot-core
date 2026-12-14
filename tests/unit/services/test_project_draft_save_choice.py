@@ -88,3 +88,29 @@ async def test_an_unexpected_error_keeps_the_button_and_says_try_again(world):
     world.ws.read = broken_read
     outcome = await world.choice.handle(_choice(code), U, "a1")
     assert outcome.keep_options and outcome.note == en.UI_STRINGS["project_draft_unavailable"]
+
+
+def _choice_for(code: str, binding_id: str, clicker: str) -> InteractiveChoice:
+    choice = _choice(code)
+    return InteractiveChoice(
+        binding=InteractiveBinding(kind=PROJECT_DRAFT_SAVE_KIND, id=binding_id), option_id=code,
+        platform=choice.platform, platform_user_id=clicker, message_ref=choice.message_ref, at=choice.at)
+
+
+async def test_a_binding_carrying_the_owner_ignores_another_clicker_even_with_the_same_project(world):
+    code = await _draft(world)
+    assert await world.choice.handle(_choice_for(code, f"U0OWNER:{SLUG}", "U0OTHER"), U, "a1") is None
+    assert world.live(RULES) is None
+
+
+async def test_a_binding_carrying_the_owner_saves_for_the_owner_and_keeps_the_owner_in_the_message(world):
+    code = await _draft(world)
+    outcome = await world.choice.handle(_choice_for(code, f"U0OWNER:{SLUG}", "U0OWNER"), U, "a1")
+    assert world.live(RULES) == "Answer in short lines."
+    assert outcome.message.binding.id == f"U0OWNER:{SLUG}"
+
+
+async def test_a_binding_without_the_owner_falls_back_to_the_project_check(world):
+    code = await _draft(world)
+    outcome = await world.choice.handle(_choice_for(code, SLUG, "U0ANY"), U, "a1")
+    assert outcome is not None and world.live(RULES) == "Answer in short lines."

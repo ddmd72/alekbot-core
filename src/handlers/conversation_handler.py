@@ -391,7 +391,7 @@ class ConversationHandler(ConversationHandlerPort):
         elif item.type == EXTERNAL_TASK_RECEIPT_DELIVERY:
             await self._deliver_external_task_receipt(item, response_channel, thread_id)
         elif item.type == PROJECT_DRAFT_DELIVERY:
-            await self._deliver_project_draft(item, response_channel, thread_id)
+            await self._deliver_project_draft(item, response_channel, thread_id, owner_platform_id)
         else:
             logger.warning("⚠️ [ConversationHandler] Unknown DeliveryItem type: %s — skipping", item.type)
 
@@ -584,6 +584,7 @@ class ConversationHandler(ConversationHandlerPort):
         item: DeliveryItem,
         response_channel: ResponseChannel,
         thread_id: Optional[str],
+        owner_platform_id: Optional[str] = None,
     ) -> None:
         """Deliver a project draft (decision `project_owner_texts_by_draft.md`) through `post_project_draft_to`, the one
         implementation the fold's post shares: the literal notice of its kind (an owner text: the exact text as its
@@ -596,7 +597,8 @@ class ConversationHandler(ConversationHandlerPort):
             return self._ui_string_for_language(language, message)
 
         try:
-            await post_project_draft_to(response_channel, item.data, strings, self._task_send_buttons, thread_id)
+            await post_project_draft_to(response_channel, item.data, strings, self._task_send_buttons, thread_id,
+                                        owner_platform_id)
         except Exception as e:
             logger.error("⚠️ [ConversationHandler] %s delivery failed: %s", item.type, e, exc_info=True)
             try:

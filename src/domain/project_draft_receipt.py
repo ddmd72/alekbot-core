@@ -406,10 +406,30 @@ def draft_button_label(draft: Optional[ProjectDraft]) -> UIMessage:
                         isinstance(payload, BindPayload) and payload.reopens)
 
 
-def save_button_message(slug: str, code: str, label: str, fresh_label: Optional[str] = None) -> InteractiveMessage:
+_OWNER_SEPARATOR = ":"      # a slug never holds it; an owner's platform id is refused when it does
+
+
+def draft_binding_id(slug: str, owner: Optional[str] = None) -> str:
+    """The button binding's id: `<owner>:<slug>` when the asking owner's platform id is known, else the bare slug (a
+    button posted before the id was carried). Raises ValueError for an owner id that holds a colon or whitespace."""
+    if owner is None:
+        return slug
+    if not owner or _OWNER_SEPARATOR in owner or any(ch.isspace() for ch in owner):
+        raise ValueError("the owner's platform user id must be one word without a colon")
+    return f"{owner}{_OWNER_SEPARATOR}{slug}"
+
+
+def parse_draft_binding_id(value: str) -> Tuple[Optional[str], str]:
+    """The owner (None for a bare-slug binding) and the slug of a `draft_binding_id`."""
+    owner, separator, slug = (value or "").partition(_OWNER_SEPARATOR)
+    return (owner, slug) if separator and owner else (None, value)
+
+
+def save_button_message(slug: str, code: str, label: str, fresh_label: Optional[str] = None,
+                        owner: Optional[str] = None) -> InteractiveMessage:
     """The command message as an interactive message: the prompt is the command exactly as `render` returns it, the
     first option is the button (`label`) whose id is the code, a second one (`fresh_label`, when given) saves with the
-    option `fresh` (`option_id`), and the binding names the project. Raises ValueError for a slug or a code the
+    option `fresh` (`option_id`), and the binding names the project and, when `owner` is given, the asking owner's platform id. Raises ValueError for a slug or a code the
     mechanism cannot carry."""
     options = [InteractiveOption(id=code, label=label)]
     if fresh_label is not None:
@@ -417,7 +437,7 @@ def save_button_message(slug: str, code: str, label: str, fresh_label: Optional[
     return InteractiveMessage(
         prompt=f"`{SAVE_COMMAND} {code}`",
         options=tuple(options),
-        binding=InteractiveBinding(kind=PROJECT_DRAFT_SAVE_KIND, id=slug),
+        binding=InteractiveBinding(kind=PROJECT_DRAFT_SAVE_KIND, id=draft_binding_id(slug, owner)),
         min_options=1,
     )
 

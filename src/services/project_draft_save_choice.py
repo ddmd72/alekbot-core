@@ -6,7 +6,8 @@ press, `InteractiveChoiceService` resolves the clicker through IAM (an unknown o
 choice here with the resolved user. The binding's id is the project's slug, the option's id the draft's code, or the
 code and a save option for a second button (`project_draft_receipt.option_id`: a model switch that also starts fresh).
 
-1. Owner check: the clicker must have a project of that slug or the draft of that code (both read under the
+1. Owner check: when the binding carries the asking owner's platform id, another clicker is ignored silently; the
+   clicker must have a project of that slug or the draft of that code (both read under the
    clicker's own id: a proposed new project does not exist yet, so its draft is the proof); a member's press is None:
    nothing saved, nothing shown on the owner's message. Another user's code is never found.
 2. The save is `ProjectDraftService.save(user_id, code, option)`, the command's own call (an option only by button), and the outcome is the command's
@@ -28,6 +29,7 @@ from ..domain.project_draft_receipt import (
     PROJECT_DRAFT_SAVE_KIND,
     draft_button_label,
     fresh_offered,
+    parse_draft_binding_id,
     refusal_answer,
     refusal_reply,
     save_button_message,
@@ -59,7 +61,11 @@ class ProjectDraftSaveChoice(ChoiceHandlerPort):
         return PROJECT_DRAFT_SAVE_KIND
 
     async def handle(self, choice: InteractiveChoice, user_id: str, account_id: str) -> Optional[ChoiceOutcome]:
-        slug = choice.binding.id
+        owner, slug = parse_draft_binding_id(choice.binding.id)
+        if owner is not None and choice.platform_user_id != owner:
+            logger.info("[ProjectDraft] save button user=%s project=%s: not the asking owner's message; ignored",
+                        user_id[:8], slug)
+            return None
         code, option = split_option(choice.option_id)
         draft = await self._drafts.peek(user_id, code)
         if draft is None and await self._store.get_project(user_id, slug) is None:
@@ -75,7 +81,7 @@ class ProjectDraftSaveChoice(ChoiceHandlerPort):
             return strings(message).format(**fields)
 
         fresh = strings(UIMessage.PROJECT_SWITCH_FRESH_BUTTON) if fresh_offered(draft) else None
-        message = save_button_message(slug, code, strings(draft_button_label(draft)), fresh)
+        message = save_button_message(slug, code, strings(draft_button_label(draft)), fresh, owner)
         try:
             result = await self._drafts.save(user_id, code, option)
         except ProjectDraftRefused as e:
