@@ -3,8 +3,9 @@
 How to stand up Alek-Core locally and on GCP. Solo-developer setup; one live environment
 (the `development_`-prefixed collections in the `us-production` Firestore database).
 
-> **Secrets:** every credential lives in `.env` (gitignored) or `config/secrets/` (gitignored)
-> or GCP Secret Manager. Never commit real values. Start from [`.env.example`](.env.example).
+> **Secrets:** a credential lives only in GCP Secret Manager, never in `.env`: `make <target>` (or
+> `python scripts/with_secrets.py -- <command>`) injects them into the process like Cloud Run does. `.env` (gitignored)
+> holds config. Never commit real values. Start from [`.env.example`](.env.example).
 
 ---
 
@@ -48,11 +49,12 @@ in `.git/hooks/` too; to keep your own hooks path instead, call `.githooks/pre-c
 
 ## 3. Configure `.env`
 
-Copy [`.env.example`](.env.example) and fill it in. Minimum to boot locally:
+Copy [`.env.example`](.env.example) and fill in the config. Minimum to boot locally:
 
 - `GOOGLE_CLOUD_PROJECT`, `FIRESTORE_DATABASE=us-production` (leave `GOOGLE_APPLICATION_CREDENTIALS` unset, §1)
-- `GEMINI_API_KEY` (default provider; others optional)
-- One channel: `SLACK_BOT_TOKEN` + `SLACK_APP_TOKEN` (Socket Mode) **or** `TELEGRAM_BOT_TOKEN`
+- Secrets (`GEMINI_API_KEY`, `SLACK_BOT_TOKEN`, `TELEGRAM_BOT_TOKEN`, ...) are **not** set here: sign in with
+  `gcloud auth application-default login` and run through `python scripts/with_secrets.py -- <command>` (the `make`
+  targets that need them already do). The launcher fetches the secrets of `cloudbuild-dev.yaml`'s `--set-secrets` lines.
 
 The full annotated list (LLM providers, auth, Gmail/Tasks integrations, MCP, optional features)
 is in `.env.example`.

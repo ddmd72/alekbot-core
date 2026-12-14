@@ -76,6 +76,7 @@ make deploy            # build + deploy to Cloud Run (single live environment)
 make deploy-indexes    # deploy config/firestore.indexes.json
 make logs / logs-tail  # recent / live Cloud Run logs
 make fetch-logs [K=300] # last K entries to alek_debug.log (see Debugging)
+python scripts/with_secrets.py [--only K,..] -- <cmd>  # run <cmd> with the deployed Secret Manager secrets in its env (what Cloud Run injects); the mapping is cloudbuild `--set-secrets` plus the `LOCAL_SECRETS` names; the make targets that call live APIs use it; `.env` holds no secrets
 make check-pricing     # audit src/domain/billing.py against two price catalogs
 ```
 
