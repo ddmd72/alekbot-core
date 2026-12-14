@@ -11,8 +11,7 @@ from .clock_text import format_hhmm, parse_hhmm, parse_time_range
 from .config_resolution import EffectiveConfig
 from .owner_inbox_policy import DEFAULT_QUIET_HOURS, InboxSchedule, InboxSettings, InboxTypePolicy, QuietHours
 from .setting_registry import (
-    INBOX_DIGEST_MAX_ITEMS, INBOX_EXPIRE_DAYS, INBOX_INTERVAL_DAYS, INBOX_QUIET_HOURS, INBOX_RUN_TIMES,
-    INBOX_SCHEDULE, INBOX_TO_CABINET_DAYS, SettingRef,
+    INBOX_EXPIRE_DAYS, INBOX_INTERVAL_DAYS, INBOX_QUIET_HOURS, INBOX_RUN_TIMES, INBOX_SCHEDULE, SettingRef,
 )
 
 
@@ -22,7 +21,6 @@ def inbox_built_ins(policies: Mapping[str, InboxTypePolicy]) -> Dict[str, Dict[s
         INBOX_SCHEDULE.key: {t: p.settings.schedule.value for t, p in policies.items()},
         INBOX_RUN_TIMES.key: {t: [format_hhmm(at) for at in p.settings.run_times] for t, p in policies.items()},
         INBOX_INTERVAL_DAYS.key: {t: p.settings.interval_days for t, p in policies.items()},
-        INBOX_TO_CABINET_DAYS.key: {t: p.settings.to_cabinet_days for t, p in policies.items()},
         INBOX_EXPIRE_DAYS.key: {t: p.settings.expire_days for t, p in policies.items()},
     }
 
@@ -46,6 +44,5 @@ def inbox_settings_of(effective: EffectiveConfig, type_id: str) -> InboxSettings
     quiet = parse_time_range(scalar(INBOX_QUIET_HOURS))
     return InboxSettings(
         schedule=InboxSchedule(schedule.value), run_times=times, interval_days=member(INBOX_INTERVAL_DAYS),
-        to_cabinet_days=member(INBOX_TO_CABINET_DAYS), expire_days=member(INBOX_EXPIRE_DAYS),
-        quiet_hours=DEFAULT_QUIET_HOURS if quiet is None else QuietHours(*quiet),
-        digest_max_items=int(scalar(INBOX_DIGEST_MAX_ITEMS)))
+        expire_days=member(INBOX_EXPIRE_DAYS),
+        quiet_hours=DEFAULT_QUIET_HOURS if quiet is None else QuietHours(*quiet))

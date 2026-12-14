@@ -49,6 +49,11 @@ from src.domain.turn_event import TurnEvent
 from src.domain.tutor_call_review_texts import TUTOR_CALL_ORIGIN, alert_frame, event_header
 from src.domain.turn_identity import TURN_ID_CONTEXT_KEY
 from src.domain.user import PerformanceTier, UserBotConfig
+from src.domain.voice_note import voice_note_path
+from src.domain.voice_note_wake_texts import VOICE_NOTES_WAKE_ORIGIN
+from src.domain.voice_note_wake_texts import alert_frame as wake_alert_frame
+from src.domain.voice_note_wake_texts import event_header as wake_event_header
+from src.domain.voice_note_wake_texts import history_line as wake_history_line
 from src.infrastructure.notification_sla import NOTIFICATION_SLA
 from src.services.execute_reminder_task import REMINDER_FRAMING_SUFFIX
 from src.services.project_draft_event_task import DRAFT_EVENT_KIND
@@ -58,6 +63,7 @@ from src.services.project_session_service import ProjectSessionService
 from src.services.project_session_target import ProjectSessionTarget
 from src.services.tutor_call_review_task import CALL_REVIEW_KIND as TUTOR_CALL_KIND
 from src.services.user_notification_service import UserNotificationService
+from src.services.voice_note_wake import WAKE_KIND as VOICE_NOTES_WAKE_KIND
 from tests.support.denied_profile import coordinator_denying
 from tests.support.fact_review_world import FakeChannelBindings, FakeNotificationState
 from tests.support.firestore_eval import EvalDb
@@ -310,8 +316,9 @@ class _Bound:
 
 _ROOM = {"channel_id_override": ROOM, "platform_override": "slack"}
 # Each background run kind as its producer calls notify (execute_reminder_task, external_task_delivery_task,
-# project_draft_event_task, daily_email_review_task, learning_clock_service, tutor_call_review_task): the same keywords,
-# invented values.
+# project_draft_event_task, daily_email_review_task, learning_clock_service, tutor_call_review_task, voice_note_wake):
+# the same keywords, invented values. The daily review and the voice-notes wake-up name no channel in production (they
+# land in the primary); `_ROOM` stands for a primary that is the project's workroom.
 _NOTIFY: Dict[str, Dict[str, Any]] = {
     "project_reminder": dict(
         system_alert="The reminder «check the shed roof» is due now.", kind=NotificationKind.REMINDER,
@@ -339,4 +346,11 @@ _NOTIFY: Dict[str, Dict[str, Any]] = {
         suppress_transient_retry=True, origin_detail=TUTOR_CALL_ORIGIN, project_slug=SLUG,
         turn_event=TurnEvent(event_header(f"projects/{SLUG}/calls/call-2026-11-02-090000.md"),
                              ("# Lesson call", "", "> Hola", "", "¡Hola!"))),
+    "voice_notes_wake": dict(
+        system_alert=wake_alert_frame(1), kind=VOICE_NOTES_WAKE_KIND, suppress_transient_retry=True,
+        origin_detail=VOICE_NOTES_WAKE_ORIGIN, fire_key=f"{VOICE_NOTES_WAKE_ORIGIN}:n1",
+        framing_suffix="", system_alert_summary=wake_history_line(1), system_alert_history=wake_history_line(1),
+        turn_event=TurnEvent(wake_event_header(True),
+                             (voice_note_path(datetime(2026, 11, 2, 9, 0), "5f0c2a7e-note-one"),)),
+        **_ROOM),
 }

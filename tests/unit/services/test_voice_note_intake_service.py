@@ -25,7 +25,6 @@ from tests.support.voice_note_sealer import FIXED_NOTE_ID, seal as _seal
 from tests.unit.services.test_owner_inbox_service import Accounts, DAILY, ScriptedType, Settings, Users
 from tests.unit.services.test_passkey_service_app_key import T0 as PASSKEY_T0, World as PasskeyWorld, w as passkey_world  # noqa: F401
 from tests.unit.services.test_passkey_service_capture_key import register_capture
-from src.domain.owner_inbox_policy import InboxExecution
 
 NOW = datetime(2026, 12, 14, 10, 0, tzinfo=timezone.utc)
 T_SESSION = PASSKEY_T0
@@ -52,7 +51,7 @@ class Rig:
         self.queue, self.tasks = make_task_queue()
         self.media = InMemoryMediaStorage()
         self.locks = Locks()
-        types = {"voice_note": ScriptedType("voice_note", DAILY, InboxExecution.immediate())} if voice_registered else {}
+        types = {"voice_note": ScriptedType("voice_note", DAILY)} if voice_registered else {}
         self.inbox_service = OwnerInboxService(
             store=self.inbox.repo, types=types, task_queue=self.queue, settings=Settings(types),
             owner_zones=OwnerTimezoneResolver(Accounts(), Users()), clock=lambda: NOW)

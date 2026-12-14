@@ -164,12 +164,11 @@ def test_the_other_kinds_carry_no_minimum_but_the_subject_confidence():
         ("agent_thinking", ValueKind.CHOICE, None), ("model_overrides", ValueKind.CHOICE, None),
         ("complexity_tier", ValueKind.CHOICE, None), ("complexity_thinking", ValueKind.CHOICE, None),
         ("complexity_provider", ValueKind.CHOICE, None),
-        # the owner inbox group (VOICE_NOTES_RFC §9.10): its day counts and digest size are bounded from below, their
-        # maximums pinned by its own test below
+        # the owner inbox group (VOICE_NOTES_RFC §9.10): its day counts are bounded from below, their maximums pinned
+        # by its own test below
         ("inbox_schedule", ValueKind.CHOICE, None), ("inbox_run_times", ValueKind.TIME_LIST, None),
-        ("inbox_interval_days", ValueKind.INTEGER, 1), ("inbox_to_cabinet_days", ValueKind.INTEGER, 1),
-        ("inbox_expire_days", ValueKind.INTEGER, 7), ("inbox_quiet_hours", ValueKind.TIME_RANGE, None),
-        ("inbox_digest_max_items", ValueKind.INTEGER, 3)]
+        ("inbox_interval_days", ValueKind.INTEGER, 1),
+        ("inbox_expire_days", ValueKind.INTEGER, 7), ("inbox_quiet_hours", ValueKind.TIME_RANGE, None)]
 
 
 def test_the_memory_built_ins_are_the_codes_constants():
@@ -349,20 +348,21 @@ def test_a_maximum_alone_bounds_a_number_from_above_only():
 
 
 # ------------------------------------------------------------------------------------------------ the owner inbox
-# (VOICE_NOTES_RFC §9.10) five per-type families and two inbox-wide scalars, SYSTEM and USER only; the two time forms
+# (VOICE_NOTES_RFC §9.10) four per-type families and one inbox-wide scalar, SYSTEM and USER only; the two time forms
 # and the opt-in strict choices are declared here.
 from src.domain.setting_registry import (  # noqa: E402
-    INBOX_DIGEST_MAX_ITEMS, INBOX_EXPIRE_DAYS, INBOX_GROUP, INBOX_INTERVAL_DAYS, INBOX_QUIET_HOURS, INBOX_RUN_TIMES,
-    INBOX_SCHEDULE, INBOX_TO_CABINET_DAYS, VOICE_PROVIDER,
+    INBOX_EXPIRE_DAYS, INBOX_GROUP, INBOX_INTERVAL_DAYS, INBOX_QUIET_HOURS, INBOX_RUN_TIMES,
+    INBOX_SCHEDULE, VOICE_PROVIDER,
 )
 
 _SYSTEM_AND_USER = {Level.SYSTEM, Level.USER}
 
 
-def test_the_inbox_group_declares_its_seven_settings_at_system_and_user_in_the_level_maps():
+def test_the_inbox_group_declares_its_five_settings_at_system_and_user_in_the_level_maps():
+    # phase 2 removed inbox_to_cabinet_days and inbox_digest_max_items (no proposals, no digest, §9.10)
     assert [d.key for d in INBOX_SETTINGS] == [
-        "inbox_schedule", "inbox_run_times", "inbox_interval_days", "inbox_to_cabinet_days", "inbox_expire_days",
-        "inbox_quiet_hours", "inbox_digest_max_items"]
+        "inbox_schedule", "inbox_run_times", "inbox_interval_days", "inbox_expire_days", "inbox_quiet_hours"]
+    assert not {"inbox_to_cabinet_days", "inbox_digest_max_items"} & {d.key for d in REGISTRY}
     for decl in INBOX_SETTINGS:
         assert decl in REGISTRY and decl.group == INBOX_GROUP == "admin.group.inbox"
         assert set(decl.levels) == _SYSTEM_AND_USER
@@ -372,14 +372,13 @@ def test_the_inbox_group_declares_its_seven_settings_at_system_and_user_in_the_l
 
 
 def test_the_inbox_families_and_scalars_carry_their_kinds_forms_and_bounds():
-    families = [INBOX_SCHEDULE, INBOX_RUN_TIMES, INBOX_INTERVAL_DAYS, INBOX_TO_CABINET_DAYS, INBOX_EXPIRE_DAYS]
+    families = [INBOX_SCHEDULE, INBOX_RUN_TIMES, INBOX_INTERVAL_DAYS, INBOX_EXPIRE_DAYS]
     assert all(d.kind is SettingKind.FAMILY for d in families)
-    assert INBOX_QUIET_HOURS.kind is INBOX_DIGEST_MAX_ITEMS.kind is SettingKind.SCALAR
+    assert INBOX_QUIET_HOURS.kind is SettingKind.SCALAR
     assert INBOX_SCHEDULE.allowed_values == ("immediate", "daily", "interval", "on_demand") and INBOX_SCHEDULE.strict_choices
     assert INBOX_RUN_TIMES.value_kind is ValueKind.TIME_LIST and INBOX_QUIET_HOURS.value_kind is ValueKind.TIME_RANGE
-    assert [(d.minimum, d.maximum) for d in (INBOX_INTERVAL_DAYS, INBOX_TO_CABINET_DAYS, INBOX_EXPIRE_DAYS,
-                                              INBOX_DIGEST_MAX_ITEMS)] == [(1, 30), (1, 30), (7, 365), (3, 10)]
-    assert INBOX_QUIET_HOURS.built_in == "23:00-08:00" and INBOX_DIGEST_MAX_ITEMS.built_in == 10
+    assert [(d.minimum, d.maximum) for d in (INBOX_INTERVAL_DAYS, INBOX_EXPIRE_DAYS)] == [(1, 30), (7, 365)]
+    assert INBOX_QUIET_HOURS.built_in == "23:00-08:00"
 
 
 def test_a_declaration_without_a_form_reads_its_kind_from_its_value_type():
@@ -396,7 +395,6 @@ def test_a_declaration_without_a_form_reads_its_kind_from_its_value_type():
     (INBOX_SCHEDULE, "daily", True), (INBOX_SCHEDULE, "weekly", False), (INBOX_SCHEDULE, 3, False),
     (INBOX_EXPIRE_DAYS, 7, True), (INBOX_EXPIRE_DAYS, 6, False), (INBOX_EXPIRE_DAYS, 366, False),
     (INBOX_EXPIRE_DAYS, True, False),
-    (INBOX_DIGEST_MAX_ITEMS, 3, True), (INBOX_DIGEST_MAX_ITEMS, 11, False),
 ])
 def test_a_stored_inbox_value_outside_its_declaration_is_not_a_setting(decl, stored, honoured):
     assert decl.honours(stored) is honoured

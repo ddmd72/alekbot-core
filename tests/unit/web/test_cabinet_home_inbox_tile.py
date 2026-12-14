@@ -1,6 +1,8 @@
 """Home's Inbox tile (CABINET_REDESIGN_RFC §5.0): one tile per section, its status line closed with the PIN while the facts
-PIN is locked and otherwise the number of open items. The count is read only through the PIN-gated route, after the PIN
-state says it is open, so Home never goes around the PIN. Run under node against the real strings and `cabinet-home.js`."""
+PIN is locked and otherwise the number of notes still waiting: `new` (waiting for its run) or `failed` (waiting for Retry);
+a handed note is done (VOICE_NOTES_RFC §9.8, the `{"notes": [...]}` list). The count is read only through the PIN-gated
+route, after the PIN state says it is open, so Home never goes around the PIN. Run under node against the real strings
+and `cabinet-home.js`."""
 import json
 import re
 import shutil
@@ -53,16 +55,20 @@ def test_the_page_has_the_inbox_tile_between_memory_and_drives_with_a_status_lin
                      page, re.S)
 
 
+def _notes(*statuses):
+    return {"notes": [{"status": s} for s in statuses]}
+
+
 @_node
 @pytest.mark.parametrize(("pin", "inbox", "expected", "read"), [
-    ({"has_pin": True, "unlocked": False}, {"open": [{}]}, ["Closed with PIN", False], False),   # locked: no count, no read
-    ({"has_pin": True, "unlocked": True}, {"open": [{}, {}, {}]}, ["3 items waiting", True], True),
-    ({"has_pin": True, "unlocked": True}, {"open": [{}]}, ["1 item waiting", True], True),
-    ({"has_pin": False, "unlocked": False}, {"open": []}, ["Nothing waiting", False], True),
+    ({"has_pin": True, "unlocked": False}, _notes("new"), ["Closed with PIN", False], False),    # locked: no count, no read
+    ({"has_pin": True, "unlocked": True}, _notes("new", "handed", "failed", "new"), ["3 items waiting", True], True),
+    ({"has_pin": True, "unlocked": True}, _notes("handed", "failed"), ["1 item waiting", True], True),
+    ({"has_pin": False, "unlocked": False}, _notes("handed", "handed"), ["Nothing waiting", False], True),  # handed: done
     ({"has_pin": True, "unlocked": True}, None, ["Status unavailable", False], True),            # a failed read is neutral
-    (None, {"open": [{}]}, ["Status unavailable", False], False),
+    (None, _notes("new"), ["Status unavailable", False], False),
 ])
-def test_the_inbox_line_is_closed_while_locked_otherwise_the_open_count(pin, inbox, expected, read):
+def test_the_inbox_line_is_closed_while_locked_otherwise_the_waiting_count(pin, inbox, expected, read):
     out = _run(f"""pin = {json.dumps(pin)}; inbox = {json.dumps(inbox)}; await loadHome();
       process.stdout.write(JSON.stringify([[lineOf("home-status-inbox").textContent,
         lineOf("home-tile-inbox").classes.has("c-tile-warn")], urls.includes("/api/user/inbox")]));""")

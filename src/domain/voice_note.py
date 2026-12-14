@@ -1,13 +1,13 @@
 """The voice note owner-inbox type's vocabulary (docs/10_rfcs/VOICE_NOTES_RFC.md §8, §10): its id and policy, the
-payload an item carries, the message the phone signs to upload a note, and the workspace file a kept note lands in.
+payload an item carries, the message the phone signs to upload a note, and the workspace file a note is kept in.
 
 Waived on purpose (one concept, small pieces): the policy, the payload model and the two pure functions are the type's
 contract with the phone and the inbox and mean nothing apart.
 
-The policy. A note is processed once a day at 08:30 (a code-only proposal, nothing to batch), goes to the Cabinet after
-a week undecided and expires after 90 days. Its text may reach chat. Accepting executes at once (`keep`: append the
-transcript to the month's workspace file). The owner may also defer, and discard from the Cabinet only (the proposal a
-chat digest offers is `accept` and `defer`).
+The policy (§10.3). A note is handed to the bot once a day at 08:30, owner-local; a note that failed to prepare expires
+90 days after it failed. Its words are the owner's own, from his own device (`provenance: owner_device`), so the bot
+gets them as his notes, read from their verbatim files (§10.2, §10.4). `VOICE_NOTE_SKILL_NAME` is the name of the
+per-user skill the bot goes through the notes by (§10.5).
 
 The signed message. The upload is signed by the capture key like the app key signs a ceremony, but its message must carry
 the note id, a hash of the whole body and a time, which `app_key_message` (a fixed four-line shape) cannot. So the note
@@ -18,20 +18,21 @@ import base64
 import hashlib
 import uuid
 from dataclasses import dataclass
-from datetime import date, time, timedelta
-from typing import Any, Dict, Optional
+from datetime import datetime, time, timedelta
+from typing import Any, Dict, Optional, Sequence
 
 from pydantic import BaseModel, ConfigDict
 
-from .owner_inbox_policy import (ChatDetail, InboxExecution, InboxInvariants, InboxOption, InboxSchedule, InboxSettings,
-                                 InboxTypePolicy, OptionEffect)
+from .owner_inbox_policy import InboxInvariants, InboxSchedule, InboxSettings, InboxTypePolicy, Provenance
 from .passkey_app_key import APP_KEY_TAG
 from .voice_note_envelope import CHANNELS, SAMPLE_BYTES, SAMPLE_RATES
+from .workspace import VOICE_NOTES_FOLDER
 
 VOICE_NOTE_TYPE_ID = "voice_note"
 NOTE_SUBMIT_PURPOSE = "note_submit"
-VOICE_NOTE_KEEP_ACTION = "keep"
-VOICE_NOTE_PROPOSAL_OPTIONS = ("accept", "defer")
+VOICE_NOTE_SKILL_NAME = "voice-notes"      # the owner's own skill for going through his notes (§10.5)
+VOICE_NOTE_ORIGIN = "background:voice_note"     # the origin label of a note's file (`write_background`)
+_NOTE_LABEL_CHARS = 8
 
 MAX_NOTE_SECONDS = 300                      # the phone stops a recording at 5 minutes (RFC §5)
 _MAX_NOTE_PCM_BYTES = MAX_NOTE_SECONDS * max(SAMPLE_RATES) * CHANNELS * SAMPLE_BYTES     # 14,400,000 at 24 kHz
@@ -46,12 +47,8 @@ MAX_NOTE_AGE = timedelta(days=60)           # a note sealed longer ago is stale
 MAX_NOTE_CLOCK_AHEAD = timedelta(days=1)    # or sealed further ahead of the server's clock than this
 
 VOICE_NOTE_POLICY = InboxTypePolicy(
-    settings=InboxSettings(schedule=InboxSchedule.DAILY, run_times=(time(8, 30),), to_cabinet_days=7, expire_days=90),
-    invariants=InboxInvariants(
-        chat_detail=ChatDetail.FULL,
-        execution=InboxExecution.immediate(),
-        options=(InboxOption("accept", OptionEffect.ACCEPT), InboxOption("defer", OptionEffect.DEFER),
-                 InboxOption("discard", OptionEffect.DISCARD))))
+    settings=InboxSettings(schedule=InboxSchedule.DAILY, run_times=(time(8, 30),), expire_days=90),
+    invariants=InboxInvariants(provenance=Provenance.OWNER_DEVICE))
 
 
 class VoiceNotePayload(BaseModel):
@@ -66,6 +63,7 @@ class VoiceNotePayload(BaseModel):
     transcript: Optional[str] = None
     cut_short: Optional[bool] = None
     duration_s: Optional[float] = None
+    file_path: Optional[str] = None     # the note's verbatim workspace file (RFC §10.2)
 
 
 def _b64url(raw: bytes) -> str:
@@ -81,10 +79,28 @@ def note_submit_message(note_id: uuid.UUID, body_sha256: bytes, sealed_at: int) 
     return "\n".join([APP_KEY_TAG, NOTE_SUBMIT_PURPOSE, str(note_id), _b64url(body_sha256), str(sealed_at)]).encode("utf-8")
 
 
-def voice_note_file_path(recorded_local: date) -> str:
-    """The workspace file a note recorded on this owner-local date is kept in: one per month. Under `references/` because
-    every workspace path starts with one of its four folders."""
-    return f"references/voice-notes/{recorded_local:%Y-%m}.md"
+def voice_note_path(recorded_local: datetime, note_id: str) -> str:
+    """The note's own verbatim file (RFC §10.2): `references/voice-notes/<YYYY-MM>/<YYYY-MM-DD>-<HHMM>-<id8>.md`, the
+    owner-local recording time and the first 8 characters of the note id: unique, sorted by time, within the workspace's
+    path rule (the note id is a lowercase UUID). Under the code-owned folder `workspace.VOICE_NOTES_FOLDER`."""
+    return (f"{VOICE_NOTES_FOLDER}{recorded_local:%Y-%m}/{recorded_local:%Y-%m-%d}-{recorded_local:%H%M}-"
+            f"{note_id[:_NOTE_LABEL_CHARS].lower()}.md")
+
+
+def voice_note_file_text(*, recorded_local: datetime, utc_offset_min: int, duration_s: float,
+                         languages: Optional[Sequence[str]], cut_short: bool, note_id: str, transcript: str) -> str:
+    """The note's file (RFC §10.2): a code-written head (the recording time on the phone's clock with its UTC offset,
+    the length, the transcription languages, "cut short" when so, the note id), a blank line, then the transcript
+    exactly as the transcriber returned it."""
+    sign = "+" if utc_offset_min >= 0 else "-"
+    hours, minutes = divmod(abs(utc_offset_min), 60)
+    head = [f"Recorded: {recorded_local:%Y-%m-%d %H:%M} (UTC{sign}{hours:02d}:{minutes:02d})",
+            f"Length: {duration_s} s",
+            f"Transcription languages: {', '.join(languages) if languages else 'detected'}"]
+    if cut_short:
+        head.append("Cut short: the recording ended before the owner finished")
+    head.append(f"Note id: {note_id}")
+    return "\n".join(head) + "\n\n" + transcript
 
 
 @dataclass(frozen=True)

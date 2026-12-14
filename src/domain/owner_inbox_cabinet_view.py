@@ -1,100 +1,66 @@
-"""What the Cabinet's Inbox tab shows of an owner inbox item and the one rule for its controls (VOICE_NOTES_RFC §9.8).
+"""What the Cabinet's Inbox tab shows of the owner inbox (VOICE_NOTES_RFC §9.8): the list of notes with their status.
 
-Waived on purpose (one view concept, several small types): `CabinetInboxEntry` is one item as the tab reads it,
-`CabinetAnswerResult` / `CabinetAnswer` is what the tab's service answers to a decision, and `cabinet_controls` is the
-rule that says which controls an item carries. `CabinetWaitingGroup` / `CabinetWaitingItem` are one type's items that
-arrived and are not processed yet (`received`, `pending`), with the type's next scheduled run; `CabinetProcessResult` is
-what the tab's service answers to "process now".
+Waived on purpose (one view concept, several small types): `CabinetStatus` is a note's status as the tab names it and
+`status_of` the one rule that maps an item's state to it; `CabinetInboxEntry` is one item as the tab reads it;
+`CabinetProcessResult` is what the tab's service answers to "Process now".
 
-Phase 1 has no correction control: the tab offers the type's accepting options, Discard, and Retry on a failed item.
-`defer` is never offered here (a deferred item already waits in this tab; "to the Cabinet" is moot).
+Statuses (§9.8): **new** (`pending`: waiting for its run, with the type's next scheduled run, or none under a schedule on
+no clock), **processing** (`received`: being prepared), **handed** (`done`: handed to the bot, with when), **failed**
+(with the step and Retry). A discarded (empty) note and an expired one are listed nowhere.
 
 Public interface:
-    CabinetInboxEntry, CabinetAnswerResult, CabinetAnswer, cabinet_controls,
-    CabinetWaitingItem, CabinetWaitingGroup, CabinetProcessResult
+    CabinetStatus, status_of, CabinetInboxEntry, CabinetProcessResult
 """
 from dataclasses import dataclass
 from datetime import datetime
 from enum import Enum
-from typing import Optional, Tuple
+from typing import Mapping, Optional, Tuple
 
-from .owner_inbox import OwnerInboxItem, OwnerInboxState
-from .owner_inbox_policy import RETRY_OPTION, InboxInvariants, OptionEffect
+from .owner_inbox import OwnerInboxState
+
+
+class CabinetStatus(str, Enum):
+    NEW = "new"
+    PROCESSING = "processing"
+    HANDED = "handed"
+    FAILED = "failed"
+
+
+_STATUS: Mapping[OwnerInboxState, CabinetStatus] = {
+    OwnerInboxState.PENDING: CabinetStatus.NEW,
+    OwnerInboxState.RECEIVED: CabinetStatus.PROCESSING,
+    OwnerInboxState.DONE: CabinetStatus.HANDED,
+    OwnerInboxState.FAILED: CabinetStatus.FAILED,
+}
+LISTED_STATES = frozenset(_STATUS)
+
+
+def status_of(state: OwnerInboxState) -> Optional[CabinetStatus]:
+    """The tab's status of an item in `state`; None for an item the tab never lists (discarded, expired)."""
+    return _STATUS.get(state)
 
 
 @dataclass(frozen=True)
 class CabinetInboxEntry:
-    """One item as the tab shows it: `lines` are the type's own rendering (plain text), `controls` the option names the
-    owner may press, in order."""
+    """One item as the tab shows it. `lines` are the type's own rendering (plain text, shown literally: for a voice note
+    its local recording time, length, a cut-short mark, the transcript and its file). `status_at` is when the item
+    entered its status (handed: when it was handed). `schedule` is the type's effective schedule for this owner
+    (`daily`, `interval`, `immediate`, `on_demand`) and `next_run_at` its next scheduled run (None: on no clock, or not
+    computed yet); both are set for a new item only. `failed_step` names the step a failed item stopped at."""
     item_id: str
     type_id: str
-    state: str
-    revision: int
-    received_at: datetime
+    status: CabinetStatus
     occurred_at: datetime
-    state_at: datetime
+    received_at: datetime
+    status_at: datetime
     lines: Tuple[str, ...]
-    controls: Tuple[str, ...]
-    decision_option: Optional[str] = None
-    decision_surface: Optional[str] = None
+    schedule: Optional[str] = None
+    next_run_at: Optional[datetime] = None
     failed_step: Optional[str] = None
 
 
-class CabinetAnswerResult(str, Enum):
-    APPLIED = "applied"
-    STALE = "stale"
-    NOT_FOUND = "not_found"
-    OTHER_USER = "other_user"
-    INVALID = "invalid"
-
-
-@dataclass(frozen=True)
-class CabinetAnswer:
-    """The tab's answer to a decision: its result, the item's state after it when it applied, and a short reason for
-    INVALID (a log and body key, never text for the owner)."""
-    result: CabinetAnswerResult
-    state: Optional[str] = None
-    reason: str = ""
-
-
-@dataclass(frozen=True)
-class CabinetWaitingItem:
-    """One item that arrived and is not processed yet: no lines (a `received` item has no prepared text) and no
-    controls (nothing is proposed to decide)."""
-    item_id: str
-    state: str
-    received_at: datetime
-    occurred_at: datetime
-
-
-@dataclass(frozen=True)
-class CabinetWaitingGroup:
-    """One type's waiting items, newest received first. `next_run_at` is the type's next scheduled run for this owner,
-    the stored schedule state's `due_at` that `$inbox status` reads too; None when the type runs on no clock (`on_demand`,
-    `immediate`, or a schedule the tick has not computed yet)."""
-    type_id: str
-    next_run_at: Optional[datetime]
-    items: Tuple[CabinetWaitingItem, ...]
-
-
 class CabinetProcessResult(str, Enum):
-    STARTED = "started"             # the type's processing run is queued
-    NOTHING = "nothing"             # no item of the type is ready to process: nothing queued
+    STARTED = "started"             # the type's run is queued
+    NOTHING = "nothing"             # no item of the type is new: nothing queued
     UNKNOWN_TYPE = "unknown_type"   # not a registered type
     NOT_STARTED = "not_started"     # the run could not be queued (logged)
-
-
-def cabinet_controls(item: OwnerInboxItem, invariants: InboxInvariants) -> Tuple[str, ...]:
-    """The controls an item carries in the Cabinet.
-
-    Proposed or deferred: every option its proposal offers whose effect is not DEFER, in order, then the type's DISCARD
-    options not already listed. Failed: `retry`, then the DISCARD options. Any other state: none."""
-    discards = tuple(o.name for o in invariants.options if o.effect is OptionEffect.DISCARD)
-    if item.state in (OwnerInboxState.PROPOSED, OwnerInboxState.DEFERRED):
-        offered = item.proposal.options if item.proposal is not None else ()
-        listed = tuple(name for name in offered
-                       if (option := invariants.option(name)) is not None and option.effect is not OptionEffect.DEFER)
-        return listed + tuple(name for name in discards if name not in listed)
-    if item.state is OwnerInboxState.FAILED:
-        return (RETRY_OPTION,) + discards
-    return ()

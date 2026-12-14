@@ -100,9 +100,9 @@ def test_the_trigger_set_is_the_fourteen_scheduler_types_and_the_enqueue_only_on
         "interactive_choice", "geo_mark_turn", "external_task_timer", "external_task_deliver",
         "external_task_wake", "memory_inbox_triage", "memory_inbox_final", "project_fold",
         "project_draft_event", "project_keepalive", "tutor_call_review",
-        "owner_inbox_prepare", "owner_inbox_process", "owner_inbox_execute",
+        "owner_inbox_prepare", "owner_inbox_process",
     }
-    # VOICE_NOTES_RFC §9.5: the inbox's three Cloud Task steps are enqueued by its service alone (receive, the tick)
+    # VOICE_NOTES_RFC §9.5: the inbox's two Cloud Task steps are enqueued by its service alone (receive, the tick)
     assert {s.where.rsplit(":", 1)[0] for s in wt.enqueue_sites() if s.task_type.startswith("owner_inbox_")} == {
         "src/services/owner_inbox_service.py"}
     # PROJECT_CHANNELS_RFC §5.5: the fold is enqueued by its trigger scheduler alone (idle, ceiling, `$new`, unbind)

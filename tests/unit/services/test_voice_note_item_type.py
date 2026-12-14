@@ -8,13 +8,12 @@ from typing import List, Optional, Sequence
 
 import pytest
 
-from src.domain.exceptions import WorkspaceConflict, WorkspaceRefused
-from src.domain.owner_inbox import InboxRunContext, OwnerInboxItem, received_item
-from src.domain.owner_inbox_proposal import InboxDecision, InboxSurface
+from src.domain.owner_inbox import InboxRunContext, OwnerInboxItem, PrepareDiscard, received_item
 from src.domain.voice_note import VOICE_NOTE_POLICY
 from src.ports.audio_transcription_port import AudioTranscriptionPort
 from src.ports.sealed_note_opener_port import NoteOpenError
 from src.services.voice_note_item_type import VoiceNoteItemType
+from src.services.workspace_service import WorkspaceService
 from tests.support.task_file_fakes import InMemoryMediaStorage
 from tests.support.voice_note_sealer import FakeNoteOpener, seal
 from tests.unit.services.workspace_fakes import InMemoryWorkspaceStore
@@ -47,12 +46,25 @@ class Transcriber(AudioTranscriptionPort):
         raise AssertionError("the type bills nothing")
 
 
+class Wake:
+    """The wake-up as the type sees it: records the paths it was handed and answers `fire_key` (None: not started)."""
+
+    def __init__(self) -> None:
+        self.fire_key: Optional[str] = "voice_notes_wake:k1"
+        self.calls: List[tuple] = []
+
+    async def wake(self, user_id: str, paths: Sequence[str]) -> Optional[str]:
+        self.calls.append((user_id, list(paths)))
+        return self.fire_key
+
+
 class Rig:
     def __init__(self, text: str = CALL_DAD) -> None:
         self.opener = FakeNoteOpener()
         self.media = InMemoryMediaStorage()
         self.transcriber = Transcriber(text)
         self.workspace = InMemoryWorkspaceStore()
+        self.wake = Wake()
         self.asked: List[str] = []
 
         async def languages(user_id: str):
@@ -60,7 +72,8 @@ class Rig:
             return ["en", "pt"]
 
         self.type = VoiceNoteItemType(opener=self.opener, media=self.media, transcriber=self.transcriber,
-                                      workspace=self.workspace, voice_languages=languages, clock=lambda: NOW)
+                                      files=WorkspaceService(self.workspace), wake=self.wake,
+                                      voice_languages=languages)
 
     def item(self, source: str = "n1", *, transcript: Optional[str] = None, offset: int = 60,
              recorded: str = "2026-12-14T23:30:00+00:00", **extra) -> OwnerInboxItem:
@@ -127,19 +140,17 @@ async def test_the_temporary_wav_is_gone_when_the_transcriber_raises(rig):
 
 
 @pytest.mark.parametrize("text", ["", "   \n"])
-async def test_a_blank_transcript_is_a_discard_decision_by_the_type(text):
+async def test_a_blank_transcript_is_a_discard_by_the_type(text):
     rig = Rig(text)
     await rig.store_note()
-    decision = await rig.type.prepare(rig.item())
-    assert isinstance(decision, InboxDecision)
-    assert (decision.option, decision.surface, decision.reason, decision.at) == (
-        "discard", InboxSurface.TYPE, "empty_transcript", NOW)
+    discard = await rig.type.prepare(rig.item())
+    assert discard == PrepareDiscard(reason="empty_transcript")
 
 
 async def test_an_empty_recording_is_a_discard_and_is_never_transcribed(rig):
     await rig.store_note(b"")
-    decision = await rig.type.prepare(rig.item())
-    assert isinstance(decision, InboxDecision) and decision.reason == "empty_transcript"
+    discard = await rig.type.prepare(rig.item())
+    assert discard == PrepareDiscard(reason="empty_transcript")
     assert rig.transcriber.paths == []
 
 
@@ -155,20 +166,49 @@ async def test_a_missing_blob_raises(rig):
         await rig.type.prepare(rig.item())
 
 
+# ---------------------------------------------------------------------------------------------- the verbatim file (§10.2)
+
+NOTE_PATH = "references/voice-notes/2026-12/2026-12-15-0030-n1.md"     # 23:30 UTC + 60 min on the phone's clock
+
+
+async def test_prepare_keeps_the_transcript_verbatim_in_the_notes_own_file(rig):
+    await rig.store_note()
+
+    prepared = await rig.type.prepare(rig.item())
+
+    assert prepared["file_path"] == NOTE_PATH
+    assert rig.workspace.live_text("u1", NOTE_PATH) == (
+        "Recorded: 2026-12-15 00:30 (UTC+01:00)\nLength: 3.0 s\nTranscription languages: en, pt\nNote id: n1\n\n"
+        + CALL_DAD)
+    entry = rig.workspace.versions_of("u1", NOTE_PATH)[-1]
+    assert entry.origin == "background:voice_note"
+
+
+async def test_a_retried_prepare_finds_its_own_file_and_writes_nothing_new(rig):
+    await rig.store_note()
+    await rig.type.prepare(rig.item())
+
+    again = await rig.type.prepare(rig.item())
+
+    assert again["file_path"] == NOTE_PATH and len(rig.workspace.versions_of("u1", NOTE_PATH)) == 1
+
+
+async def test_a_note_path_held_by_another_writer_raises_and_is_left_alone(rig):
+    await rig.store_note()
+    rig.workspace.seed("u1", NOTE_PATH, "the owner's own text", origin="chat")
+
+    with pytest.raises(RuntimeError):
+        await rig.type.prepare(rig.item())
+    assert rig.workspace.live_text("u1", NOTE_PATH) == "the owner's own text"
+
+
+async def test_a_discarded_note_leaves_no_file(rig):
+    await rig.store_note(b"")
+    await rig.type.prepare(rig.item())
+    assert [p for (_, p) in rig.workspace.objects] == []
+
+
 # ---------------------------------------------------------------------------------------------- process, render
-
-async def test_process_makes_one_code_only_keep_proposal_per_item(rig):
-    long_text = "Buy roofing felt for the garden shed before the rain " * 5
-    items = [rig.item("n1", transcript=CALL_DAD), rig.item("n2", transcript=long_text)]
-
-    answers = await rig.type.process(items, InboxRunContext("u1", "a1", "Europe/Lisbon", NOW))
-
-    assert set(answers) == {i.item_id for i in items}
-    first, second = (answers[i.item_id] for i in items)
-    assert (first.action, first.action_line, first.options, first.summary) == (
-        "keep", "Keep in voice notes", ("accept", "defer"), CALL_DAD)
-    assert second.summary == long_text[:120] and len(second.summary) == 120
-
 
 async def test_render_shows_local_time_length_cut_mark_and_the_transcript(rig):
     item = rig.item(transcript=CALL_DAD, cut_short=True)
@@ -183,75 +223,6 @@ def test_the_type_declares_the_policy_and_id(rig):
     assert rig.type.type_id == "voice_note" and rig.type.policy is VOICE_NOTE_POLICY
 
 
-# ---------------------------------------------------------------------------------------------- execute
-
-KEEP = InboxDecision(option="accept", surface=InboxSurface.CABINET, at=NOW)
-FILE = "references/voice-notes/2026-12.md"
-
-
-async def test_keep_appends_the_transcript_to_the_months_file_and_returns_the_ref(rig):
-    item = rig.item(transcript=CALL_DAD)
-
-    refs = await rig.type.execute([item], KEEP)
-
-    assert refs == {item.item_id: "workspace:" + FILE}
-    text = rig.workspace.live_text("u1", FILE)
-    assert text == f"\n<!-- owner-inbox:{item.item_id} -->\n### 2026-12-15 00:30\n\n{CALL_DAD}\n"
-    assert rig.workspace.versions_of("u1", FILE)[-1].origin == "background:voice_note"
-
-
-async def test_the_month_is_the_phones_local_month(rig):
-    item = rig.item(transcript=CALL_DAD, recorded="2026-12-31T23:30:00+00:00")
-    refs = await rig.type.execute([item], KEEP)
-    assert refs[item.item_id] == "workspace:references/voice-notes/2027-01.md"
-
-
-async def test_a_second_execute_of_the_same_item_appends_nothing(rig):
-    item = rig.item(transcript=CALL_DAD)
-    await rig.type.execute([item], KEEP)
-    before = rig.workspace.live_text("u1", FILE)
-
-    refs = await rig.type.execute([item], KEEP)
-
-    assert rig.workspace.live_text("u1", FILE) == before and len(rig.workspace.versions_of("u1", FILE)) == 1
-    assert refs == {item.item_id: "workspace:" + FILE}
-
-
-async def test_two_notes_of_a_month_share_one_file_in_order(rig):
-    first, second = rig.item("n1", transcript=CALL_DAD), rig.item("n2", transcript="Buy roofing felt for the garden shed")
-    await rig.type.execute([first], KEEP)
-    await rig.type.execute([second], KEEP)
-    text = rig.workspace.live_text("u1", FILE)
-    assert text.index(CALL_DAD) < text.index("roofing felt") and text.count("owner-inbox:") == 2
-
-
-async def test_a_generation_conflict_is_re_read_and_retried(rig):
-    first, second = rig.item("n1", transcript=CALL_DAD), rig.item("n2", transcript="Buy roofing felt")
-    await rig.type.execute([first], KEEP)
-    rig.workspace.before_put.append(lambda: rig.workspace.seed("u1", FILE, rig.workspace.live_text("u1", FILE) + "\nedit\n"))
-
-    await rig.type.execute([second], KEEP)
-
-    text = rig.workspace.live_text("u1", FILE)
-    assert "\nedit\n" in text and "Buy roofing felt" in text and CALL_DAD in text
-
-
-async def test_three_conflicts_in_a_row_raise(rig):
-    item = rig.item(transcript=CALL_DAD)
-    rig.workspace.seed("u1", FILE, "x")
-    for _ in range(3):
-        rig.workspace.before_put.append(lambda: rig.workspace.seed("u1", FILE, rig.workspace.live_text("u1", FILE) + "y"))
-    with pytest.raises(WorkspaceConflict):
-        await rig.type.execute([item], KEEP)
-
-
-async def test_a_file_over_the_text_cap_raises_and_nothing_rolls_over(rig):
-    rig.workspace.seed("u1", FILE, "x" * (3 * 1024 * 1024))
-    with pytest.raises(WorkspaceRefused):
-        await rig.type.execute([rig.item(transcript=CALL_DAD)], KEEP)
-    assert [p for (_, p), _ in rig.workspace.objects.items()] == [FILE]
-
-
 # ---------------------------------------------------------------------------------------------- on_final
 
 async def test_on_final_deletes_the_sealed_blob_and_an_absent_blob_is_fine(rig):
@@ -259,3 +230,57 @@ async def test_on_final_deletes_the_sealed_blob_and_an_absent_blob_is_fine(rig):
     await rig.type.on_final(rig.item())
     assert rig.media.objects == {}
     await rig.type.on_final(rig.item())
+
+
+# ---------------------------------------------------------------------------------------------- hand (§10.4)
+
+def _with_file(rig: Rig, source: str, recorded: str) -> OwnerInboxItem:
+    item = rig.item(source, transcript=CALL_DAD, recorded=recorded)
+    return item.model_copy(update={"payload": {**item.payload, "file_path": f"references/voice-notes/{source}.md"}})
+
+
+async def test_hand_wakes_the_bot_once_with_the_paths_oldest_first_and_hands_every_note(rig):
+    later = _with_file(rig, "n2", "2026-12-14T18:00:00+00:00")
+    earlier = _with_file(rig, "n1", "2026-12-14T09:00:00+00:00")
+    earlier = earlier.model_copy(update={"occurred_at": NOW.replace(hour=9)})
+    later = later.model_copy(update={"occurred_at": NOW.replace(hour=18)})
+
+    outcome = await rig.type.hand([later, earlier], InboxRunContext("u1", "a1", "Europe/Lisbon", NOW))
+
+    assert rig.wake.calls == [("u1", ["references/voice-notes/n1.md", "references/voice-notes/n2.md"])]
+    assert outcome.started and outcome.refs == {earlier.item_id: "wake:voice_notes_wake:k1",
+                                                later.item_id: "wake:voice_notes_wake:k1"}
+
+
+async def test_a_wake_up_that_never_started_hands_nothing(rig):
+    rig.wake.fire_key = None
+
+    outcome = await rig.type.hand([_with_file(rig, "n1", "2026-12-14T09:00:00+00:00")],
+                                  InboxRunContext("u1", "a1", "Europe/Lisbon", NOW))
+
+    assert not outcome.started and outcome.refs == {}
+
+
+async def test_a_note_without_its_file_gets_it_before_the_wake_up(rig):
+    item = rig.item(transcript=CALL_DAD)                    # prepared in phase 1: no file_path
+
+    await rig.type.hand([item], InboxRunContext("u1", "a1", "Europe/Lisbon", NOW))
+
+    assert rig.wake.calls == [("u1", [NOTE_PATH])]
+    assert rig.workspace.live_text("u1", NOTE_PATH).endswith(CALL_DAD) and rig.asked == ["u1"]
+
+
+async def test_render_names_the_notes_file(rig):
+    item = rig.item(transcript=CALL_DAD, file_path=NOTE_PATH)
+    assert (await rig.type.render(item))[-1] == f"workspace:{NOTE_PATH}"
+
+
+@pytest.mark.parametrize("pcm, text", [(PCM, "  \n"), (b"", CALL_DAD)])
+async def test_a_blank_transcript_or_an_empty_recording_is_the_types_own_discard(pcm, text):
+    rig = Rig(text)
+    await rig.store_note(pcm)
+
+    answer = await rig.type.prepare(rig.item())
+
+    assert answer == PrepareDiscard(reason="empty_transcript")
+    assert [p for (_, p) in rig.workspace.objects] == []

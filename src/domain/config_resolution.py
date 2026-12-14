@@ -63,7 +63,6 @@ class BuiltInConfig:
     inbox_schedule: Mapping[str, str] = _no_members()           # the owner inbox's per-type built-ins (the registered
     inbox_run_times: Mapping[str, Any] = _no_members()          # types' policies, `owner_inbox_settings.inbox_built_ins`)
     inbox_interval_days: Mapping[str, Optional[int]] = _no_members()
-    inbox_to_cabinet_days: Mapping[str, int] = _no_members()
     inbox_expire_days: Mapping[str, int] = _no_members()
     catalogue: ProviderCatalogue = field(default_factory=ProviderCatalogue)
     code_pins: Mapping[str, CodePin] = field(default_factory=dict)
@@ -71,7 +70,7 @@ class BuiltInConfig:
     def __post_init__(self) -> None:
         for name in ("intent_access", "scalars", "agent_tiers", "agent_providers", "agent_thinking", "model_overrides",
                      "complexity_tier", "complexity_thinking", "complexity_provider", "inbox_schedule", "inbox_run_times",
-                     "inbox_interval_days", "inbox_to_cabinet_days", "inbox_expire_days", "code_pins"):
+                     "inbox_interval_days", "inbox_expire_days", "code_pins"):
             object.__setattr__(self, name, MappingProxyType(dict(getattr(self, name))))
 
     def family(self, key: str) -> Mapping[str, Any]:

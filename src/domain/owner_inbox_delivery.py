@@ -1,41 +1,29 @@
-"""The owner inbox's delivery ledger record (VOICE_NOTES_RFC §9.6, §14).
+"""The `$inbox` picker's names and its delivery ledger record (VOICE_NOTES_RFC §9.7, §14).
 
-One `InboxShowing` per POSTED MESSAGE: a digest (its numbered entries) or a picker (its numbered rows). It is what lets a
-reply to that message be matched to the items it showed (`by_message`) and every message that showed an item be redrawn
-after a decision (`showing_item`).
+One `InboxShowing` per posted picker: its numbered rows, one per item type. It is what lets a reply to that message
+(Telegram, where the picker is numbered rows) and a press of its OK (Slack) be matched to the types it showed. A
+showing's `purge_after` is `shown_at` + `PICKER_KEEP`: nothing else ends it.
 
-`purge_after` of a digest showing is None while any of its items is open; once every item of it is final (or gone) the
-redraw, or the item's final hook, sets it to the final time + `PURGE_AFTER_FINAL`. A picker's is `shown_at` +
-`PICKER_KEEP`: nothing else ends it.
+`OWNER_INBOX_PICK_KIND` is the picker's binding kind (`owner_inbox_pick:<showing id>`); `TYPE_NAMES` the types' names in
+the owner's UI language (an unlisted type shows its id).
 
-Waived on purpose (one concept): the record and its two entry kinds.
+Waived on purpose (one concept): the record, its row and the picker's names.
 """
 from dataclasses import dataclass
 from datetime import datetime, timedelta
-from enum import Enum
-from typing import Optional, Tuple
+from typing import Mapping, Tuple
 
 from pydantic import BaseModel, ConfigDict, Field
 
 from .messaging import MessageRef
+from .ui_messages import UIMessage
 
 PICKER_KEEP = timedelta(days=30)
+OWNER_INBOX_PICK_KIND = "owner_inbox_pick"
 
-
-class ShowingKind(str, Enum):
-    DIGEST = "digest"
-    PICKER = "picker"
-
-
-@dataclass(frozen=True)
-class ShownEntry:
-    """One numbered item of a digest as it was shown: `revision` is the proposal's (the one a press or a reply quotes)."""
-    number: int
-    item_id: str
-    revision: int
-    type_id: str
-    failed: bool = False
-    cut: bool = False       # shown with its lines cut: a number never accepts it
+TYPE_NAMES: Mapping[str, UIMessage] = {
+    "voice_note": UIMessage.OWNER_INBOX_TYPE_VOICE_NOTE,
+}
 
 
 @dataclass(frozen=True)
@@ -46,21 +34,13 @@ class ShownRow:
 
 
 class InboxShowing(BaseModel):
+    """A posted picker."""
     model_config = ConfigDict(frozen=True)
 
     showing_id: str = Field(min_length=1)
     user_id: str = Field(min_length=1)
     account_id: str = Field(min_length=1)
-    kind: ShowingKind
     ref: MessageRef
     shown_at: datetime
-    entries: Tuple[ShownEntry, ...] = ()
-    summary_lines: Tuple[str, ...] = ()
-    more_line: str = ""
-    header_count: int = 0       # what the digest's header counted when it was posted: entries, summary counts, the rest
     rows: Tuple[ShownRow, ...] = ()
-    purge_after: Optional[datetime] = None
-
-    @property
-    def item_ids(self) -> Tuple[str, ...]:
-        return tuple(entry.item_id for entry in self.entries)
+    purge_after: datetime

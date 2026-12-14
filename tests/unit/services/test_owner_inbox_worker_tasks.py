@@ -2,22 +2,22 @@
 the real owner inbox store on the evaluating fake, the real Cloud Tasks queue adapter over a recording client and a
 minimal scripted type. Assertions are on the answers and on what the store holds afterwards."""
 from datetime import datetime, timedelta, timezone
-from typing import Any, Dict, List, Mapping, Optional, Sequence, Union
+from typing import Any, List, Mapping, Optional, Sequence, Union
 
 import pytest
 
 from src.domain.billing import BillingAccount
-from src.domain.owner_inbox import STUCK_AFTER, InboxRunContext, OwnerInboxItem, OwnerInboxState, item_id_for
-from src.domain.owner_inbox_policy import (
-    ChatDetail, InboxExecution, InboxInvariants, InboxOption, InboxSchedule, InboxSettings, InboxTypePolicy,
-    OptionEffect,
+from src.domain.owner_inbox import (
+    STUCK_AFTER, HandOutcome, InboxRunContext, OwnerInboxItem, OwnerInboxState, PrepareDiscard, item_id_for,
 )
-from src.domain.owner_inbox_proposal import InboxDecision, InboxProposal, InboxSurface
+from src.domain.owner_inbox_policy import (
+    InboxInvariants, InboxSchedule, InboxSettings, InboxTypePolicy, Provenance,
+)
 from src.domain.user import UserBotConfig, UserProfile
 from src.ports.owner_inbox_item_type_port import InboxItemTypePort
 from src.services.owner_inbox_service import OwnerInboxService
 from src.services.owner_inbox_worker_tasks import (
-    OwnerInboxExecuteTask, OwnerInboxPrepareTask, OwnerInboxProcessTask, OwnerInboxTickTask,
+    OwnerInboxPrepareTask, OwnerInboxProcessTask, OwnerInboxTickTask,
 )
 from src.services.owner_timezone_resolver import OwnerTimezoneResolver
 from tests.support.owner_inbox_store import owner_inbox_store
@@ -40,14 +40,12 @@ class _Users:
 
 
 class _Type(InboxItemTypePort):
-    """A batched, on-demand type: an accepted item waits for the execute runner."""
+    """An on-demand type that hands every item on."""
 
     def __init__(self) -> None:
         self._policy = InboxTypePolicy(
             settings=InboxSettings(schedule=InboxSchedule.ON_DEMAND),
-            invariants=InboxInvariants(
-                chat_detail=ChatDetail.FULL, execution=InboxExecution.batched(timedelta(hours=1)),
-                options=(InboxOption("accept", OptionEffect.ACCEPT), InboxOption("defer", OptionEffect.DEFER))))
+            invariants=InboxInvariants(provenance=Provenance.OWNER_DEVICE))
 
     @property
     def type_id(self) -> str:
@@ -57,19 +55,14 @@ class _Type(InboxItemTypePort):
     def policy(self) -> InboxTypePolicy:
         return self._policy
 
-    async def prepare(self, item: OwnerInboxItem) -> Union[Mapping[str, Any], InboxDecision]:
+    async def prepare(self, item: OwnerInboxItem) -> Union[Mapping[str, Any], PrepareDiscard]:
         return {"text": "A card payment to a bakery"}
 
-    async def process(self, items: Sequence[OwnerInboxItem],
-                      context: InboxRunContext) -> Mapping[str, Union[InboxProposal, InboxDecision]]:
-        return {i.item_id: InboxProposal(summary="A payment", action="file", action_line="File it",
-                                         options=("accept", "defer")) for i in items}
+    async def hand(self, items: Sequence[OwnerInboxItem], context: InboxRunContext) -> HandOutcome:
+        return HandOutcome.handed({i.item_id: f"filed:{i.source_id}" for i in items})
 
     async def render(self, item: OwnerInboxItem) -> List[str]:
         return [str(item.payload.get("text", ""))]
-
-    async def execute(self, items: Sequence[OwnerInboxItem], decision: InboxDecision) -> Mapping[str, Optional[str]]:
-        return {i.item_id: f"filed:{i.source_id}" for i in items}
 
     async def on_final(self, item: OwnerInboxItem) -> None:
         return None
@@ -144,18 +137,18 @@ async def _pending(world: _World) -> str:
 async def test_process_runs_the_users_pending_items_and_answers_the_counts(world):
     item_id = await _pending(world)
 
-    answer = await OwnerInboxProcessTask(service=world.service)(
-        {"user_id": "u1", "type_id": TYPE, "item_ids": [item_id]}, {})
+    answer = await OwnerInboxProcessTask(service=world.service)({"user_id": "u1", "type_id": TYPE}, {})
 
-    assert answer == ({"proposed": 1, "decided": 0, "failed": 0, "locked": [], "errors": []}, 200)
-    assert (await world.stored(item_id)).state is OwnerInboxState.PROPOSED
+    assert answer == ({"handed": 1, "not_started": [], "locked": [], "errors": []}, 200)
+    assert (await world.stored(item_id)).state is OwnerInboxState.DONE
 
 
 async def test_process_of_a_type_nobody_registered_answers_200_with_it_in_errors(world):
+    # a phase-1 body still carries `item_ids`: it is read as before and the key is ignored
     answer = await OwnerInboxProcessTask(service=world.service)(
         {"user_id": "u1", "type_id": "no_such_type", "item_ids": []}, {})
 
-    assert answer == ({"proposed": 0, "decided": 0, "failed": 0, "locked": [], "errors": ["no_such_type"]}, 200)
+    assert answer == ({"handed": 0, "not_started": [], "locked": [], "errors": ["no_such_type"]}, 200)
 
 
 @pytest.mark.parametrize("payload", [
@@ -167,78 +160,12 @@ async def test_process_without_its_keys_answers_400(world, payload):
     assert answer == ({"error": "user_id and type_id are required"}, 400)
 
 
-@pytest.mark.parametrize("item_ids", [None, "i1", [1], ["i1", 2]])
-async def test_process_with_item_ids_that_are_no_list_of_strings_answers_400(world, item_ids):
-    payload = {"user_id": "u1", "type_id": TYPE, "item_ids": item_ids}
-
-    answer = await OwnerInboxProcessTask(service=world.service)(payload, {})
-
-    assert answer == ({"error": "item_ids must be a list of strings"}, 400)
-
-
-async def test_a_run_that_proposed_items_is_handed_to_deliver_run_and_an_empty_one_is_not(world):
-    async def deliver(result) -> None:
-        world.delivered.append(result)
-
-    task = OwnerInboxProcessTask(service=world.service, deliver_run=deliver)
-    await task({"user_id": "u1", "type_id": TYPE, "item_ids": []}, {})
-    assert world.delivered == []
-
-    item_id = await _pending(world)
-    await task({"user_id": "u1", "type_id": TYPE, "item_ids": [item_id]}, {})
-
-    [result] = world.delivered
-    assert [i.item_id for i in result.proposed] == [item_id]
-
-
-async def test_a_delivery_that_raises_is_logged_and_never_fails_the_task(world, caplog):
-    async def deliver(result) -> None:
-        raise RuntimeError("chat unavailable")
-
-    item_id = await _pending(world)
-
-    answer = await OwnerInboxProcessTask(service=world.service, deliver_run=deliver)(
-        {"user_id": "u1", "type_id": TYPE, "item_ids": [item_id]}, {})
-
-    assert answer[1] == 200 and answer[0]["proposed"] == 1
-    assert "delivery of the run failed: RuntimeError" in caplog.text
-
-
-# ------------------------------------------------------------------------------------------------ execute
-
-async def test_execute_files_the_accepted_items_and_answers_how_many_are_done(world):
-    item_id = await _pending(world)
-    await world.service.run("u1", [TYPE], [item_id])
-    await world.service.decide(item_id, 1, "accept", InboxSurface.CHAT, user_id="u1")
-    assert (await world.stored(item_id)).state is OwnerInboxState.ACCEPTED
-
-    answer = await OwnerInboxExecuteTask(service=world.service)({"user_id": "u1", "type_id": TYPE, "item_ids": [item_id]}, {})
-
-    assert answer == ({"done": 1}, 200)
-    assert (await world.stored(item_id)).state is OwnerInboxState.DONE
-
-
-async def test_execute_with_nothing_accepted_answers_done_zero(world):
-    answer = await OwnerInboxExecuteTask(service=world.service)({"user_id": "u1", "type_id": TYPE, "item_ids": []}, {})
-
-    assert answer == ({"done": 0}, 200)
-
-
-@pytest.mark.parametrize("payload, error", [
-    ({"type_id": TYPE, "item_ids": []}, "user_id and type_id are required"),
-    ({"user_id": "u1", "type_id": TYPE}, "item_ids must be a list of strings"),
-])
-async def test_execute_refuses_a_payload_without_its_keys(world, payload, error):
-    assert await OwnerInboxExecuteTask(service=world.service)(payload, {}) == ({"error": error}, 400)
-
-
 # ------------------------------------------------------------------------------------------------ tick
 
 async def test_tick_on_an_empty_inbox_answers_the_report_of_zeros(world):
     answer = await OwnerInboxTickTask(service=world.service, clock=lambda: NOW)({}, {})
 
-    assert answer == ({"runs": 0, "executions": 0, "to_cabinet": 0, "expired": 0, "requeued": 0, "purged": 0,
-                       "errors": 0}, 200)
+    assert answer == ({"runs": 0, "expired": 0, "requeued": 0, "purged": 0, "errors": 0}, 200)
 
 
 async def test_tick_re_enqueues_an_item_stuck_in_received_and_answers_it_as_requeued(world):

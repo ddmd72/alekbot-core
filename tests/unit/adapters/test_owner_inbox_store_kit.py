@@ -13,14 +13,11 @@ from src.domain.owner_inbox import (
     OwnerInboxItem,
     OwnerInboxState,
     ReceiveOutcome,
-    decided,
-    executed,
+    handed,
+    prepare_discarded,
     prepared,
-    proposed,
     received_item,
 )
-from src.domain.owner_inbox_policy import OptionEffect
-from src.domain.owner_inbox_proposal import InboxDecision, InboxProposal, InboxSurface
 from tests.support.owner_inbox_store import GROUPS, INDEXES_FILE, owner_inbox_store
 
 UTC = timezone.utc
@@ -52,18 +49,11 @@ async def moved(store, transition) -> OwnerInboxItem:
     return transition.item
 
 
-async def a_proposed(store, source: str = "n1", at: datetime = AT, type_id: str = VOICE) -> OwnerInboxItem:
-    one = item(source, at=at, type_id=type_id)
+async def a_done(store, source: str = "n1", at: datetime = AT) -> OwnerInboxItem:
+    one = item(source, at=at)
     await stored(store, one)
     pending = await moved(store, prepared(one, NOTE, at))
-    return await moved(store, proposed(pending, InboxProposal(action="keep", options=("accept", "defer")), at))
-
-
-async def a_done(store, source: str = "n1", at: datetime = AT) -> OwnerInboxItem:
-    one = await a_proposed(store, source, at)
-    accept = InboxDecision(option="accept", surface=InboxSurface.CHAT, at=at)
-    accepted = await moved(store, decided(one, accept, OptionEffect.ACCEPT, at, RETAIN))
-    return await moved(store, executed(accepted, "ref-1", at, RETAIN))
+    return await moved(store, handed(pending, "ref-1", at, RETAIN))
 
 
 # ------------------------------------------------------------------------------------------------ receipt
@@ -76,7 +66,8 @@ async def test_a_new_item_is_stored_received_with_its_instants_as_timestamps(sto
     doc = store.items[one.item_id]
     assert doc["state"] == "received" and doc["state_at"] == AT and doc["received_at"] == AT
     assert doc["occurred_at"] == AT - timedelta(minutes=5) and doc["purge_after"] is None
-    assert doc["payload"] == NOTE and doc["body_hash"] == "h1" and doc["revision"] == 0
+    assert doc["payload"] == NOTE and doc["body_hash"] == "h1"
+    assert not {"revision", "proposal", "proposed_at", "corrections", "decision"} & set(doc)    # phase 2: no proposals
     assert await store.repo.get(one.item_id) == one
 
 
@@ -141,42 +132,20 @@ async def test_apply_writes_while_the_state_and_revision_still_hold(store):
 
 
 async def test_apply_refuses_a_moved_state_and_a_gone_item(store):
-    one = await a_proposed(store)
-    defer = InboxDecision(option="defer", surface=InboxSurface.CHAT, at=AT)
-    accept = InboxDecision(option="accept", surface=InboxSurface.CABINET, at=AT)
-    accepting = decided(one, accept, OptionEffect.ACCEPT, AT, RETAIN)
-    await moved(store, decided(one, defer, OptionEffect.DEFER, AT, RETAIN))
+    one = item()
+    await stored(store, one)
+    discarding = prepare_discarded(one, AT, RETAIN)
+    await moved(store, prepared(one, NOTE, AT))
     before = dict(store.items[one.item_id])
 
-    assert await store.repo.apply(accepting) is False                   # computed from `proposed`, now `deferred`
+    assert await store.repo.apply(discarding) is False                  # computed from `received`, now `pending`
     assert dict(store.items[one.item_id]) == before
 
     gone = prepared(item("n7"), NOTE, AT)
     assert await store.repo.apply(gone) is False and gone.item_id not in store.items
 
 
-async def test_apply_refuses_a_transition_computed_at_another_revision(store):
-    one = await a_proposed(store)                                        # stored at revision 1
-    accepting = decided(one, InboxDecision(option="accept", surface=InboxSurface.CHAT, at=AT), OptionEffect.ACCEPT,
-                        AT, RETAIN)
-    at_revision_0 = type(accepting)(accepting.item_id, accepting.expect_state, 0, accepting.item)
-
-    assert await store.repo.apply(at_revision_0) is False
-    assert store.items[one.item_id]["state"] == "proposed"
-
-
 # ------------------------------------------------------------------------------------------------ the tick's queries
-
-async def test_proposed_before_lists_one_pairs_items_in_a_state_proposed_before_a_time(store):
-    early = await a_proposed(store, "n1", at=AT)
-    await a_proposed(store, "n2", at=AT + timedelta(days=2))
-    await a_proposed(store, "m1", at=AT, type_id=MEMORY)
-
-    found = await store.repo.proposed_before("u1", VOICE, OwnerInboxState.PROPOSED, AT + timedelta(days=1))
-
-    assert [i.item_id for i in found] == [early.item_id]
-    assert await store.repo.proposed_before("u1", VOICE, OwnerInboxState.DEFERRED, AT + timedelta(days=9)) == []
-
 
 async def test_in_state_before_lists_every_users_items_that_entered_a_state_before_a_time(store):
     stuck, fresh, other = item("n1"), item("n2", at=AT + timedelta(hours=1)), item("n3", user="u2")
@@ -185,7 +154,7 @@ async def test_in_state_before_lists_every_users_items_that_entered_a_state_befo
     found = await store.repo.in_state_before(OwnerInboxState.RECEIVED, AT + timedelta(minutes=30))
 
     assert {i.item_id for i in found} == {stuck.item_id, other.item_id}
-    assert await store.repo.in_state_before(OwnerInboxState.ACCEPTED, AT + timedelta(days=1)) == []
+    assert await store.repo.in_state_before(OwnerInboxState.PENDING, AT + timedelta(days=1)) == []
 
 
 # ------------------------------------------------------------------------------------------------ purge
@@ -218,10 +187,7 @@ async def test_purge_leaves_no_tombstone_past_id_keep_and_deletes_old_tombstones
     old = item("n6", at=AT)
     await stored(store, old)
     pending = await moved(store, prepared(old, NOTE, AT))
-    proposed_one = await moved(store, proposed(pending, InboxProposal(action="keep", options=("accept",)), AT))
-    accept = InboxDecision(option="accept", surface=InboxSurface.CHAT, at=AT + ID_KEEP)
-    accepted = await moved(store, decided(proposed_one, accept, OptionEffect.ACCEPT, AT + ID_KEEP, RETAIN))
-    await moved(store, executed(accepted, None, AT + ID_KEEP, RETAIN))
+    await moved(store, handed(pending, None, AT + ID_KEEP, RETAIN))
     assert await store.repo.purge(AT + ID_KEEP + RETAIN + timedelta(days=1)) == 1
     assert old.item_id not in store.tombstones and old.item_id not in store.items
 
@@ -271,14 +237,62 @@ async def test_finish_run_releases_only_its_own_lock_and_marks_a_good_run(store)
     assert good.run_id is None and good.last_run_at == AT + timedelta(minutes=5)
 
 
-async def test_the_execution_due_time_only_moves_later_and_clears_only_when_unchanged(store):
-    await store.repo.ensure_schedule("u1", "a1", MEMORY, AT)
-    later, earlier = AT + timedelta(hours=2), AT + timedelta(hours=1)
+# ------------------------------------------------------------------------------------------------ phase 2
 
-    await store.repo.set_execute_due("u1", MEMORY, later)
-    await store.repo.set_execute_due("u1", MEMORY, earlier)
-    assert (await store.repo.schedule("u1", MEMORY)).execute_due_at == later
+async def test_apply_refuses_a_transition_computed_from_an_older_entry_into_the_same_state(store):
+    one = item()
+    await stored(store, one)
+    pending = await moved(store, prepared(one, NOTE, AT))
+    stale = handed(pending, "ref-1", AT + timedelta(minutes=2), RETAIN)
+    back = pending.model_copy(update={"state_at": AT + timedelta(minutes=1)})     # left pending and came back
+    store.items[one.item_id] = {**store.items[one.item_id], "state_at": back.state_at}
 
-    assert await store.repo.clear_execute_due("u1", MEMORY, earlier) is False
-    assert await store.repo.clear_execute_due("u1", MEMORY, later) is True
-    assert (await store.repo.schedule("u1", MEMORY)).execute_due_at is None
+    assert await store.repo.apply(stale) is False
+    assert store.items[one.item_id]["state"] == "pending"
+
+
+async def test_finish_run_counts_the_runs_that_did_not_start_and_a_good_run_clears_the_count(store):
+    await store.repo.ensure_schedule("u1", "a1", VOICE, AT)
+    assert store.schedules[f"u1:{VOICE}"]["failed_runs"] == 0
+    for n, ok in enumerate((False, False, True)):
+        at = AT + timedelta(minutes=n)
+        assert await store.repo.take_run_lock("u1", VOICE, f"r{n}", at, at + timedelta(minutes=30))
+        await store.repo.finish_run("u1", VOICE, f"r{n}", at, ok=ok)
+        if n == 1:
+            assert (await store.repo.schedule("u1", VOICE)).failed_runs == 2
+    state = await store.repo.schedule("u1", VOICE)
+    assert (state.failed_runs, state.last_run_at) == (0, AT + timedelta(minutes=2))
+
+
+async def test_a_phase_one_item_reads_without_its_proposal_and_decision_fields(store):
+    done = await a_done(store)
+    store.items[done.item_id] = {**store.items[done.item_id], "revision": 1, "proposed_at": AT, "corrections": [],
+                                 "proposal": {"revision": 1, "action": "keep"},
+                                 "decision": {"option": "accept", "surface": "chat", "at": AT}}
+
+    assert await store.repo.get(done.item_id) == done
+    assert [i.item_id for i in await store.repo.list_items("u1", {OwnerInboxState.DONE})] == [done.item_id]
+
+
+async def test_a_phase_one_schedule_without_a_failed_count_reads_as_zero(store):
+    await store.repo.ensure_schedule("u1", "a1", VOICE, AT)
+    raw = {k: v for k, v in store.schedules[f"u1:{VOICE}"].items() if k != "failed_runs"}
+    store.schedules[f"u1:{VOICE}"] = raw
+
+    assert (await store.repo.schedule("u1", VOICE)).failed_runs == 0
+
+
+async def test_mark_skill_seeded_sets_the_marker_once_and_refuses_a_second_write(store):
+    await store.repo.ensure_schedule("u1", "a1", VOICE, AT)
+
+    assert await store.repo.mark_skill_seeded("u1", VOICE, AT, "SkillCapExceeded: cap") is True
+    assert await store.repo.mark_skill_seeded("u1", VOICE, AT + timedelta(hours=1)) is False
+
+    state = await store.repo.schedule("u1", VOICE)
+    assert state.skill_seeded_at == AT and state.skill_seed_refusal == "SkillCapExceeded: cap"
+    assert store.schedules[f"u1:{VOICE}"]["skill_seeded_at"] == AT
+
+
+async def test_mark_skill_seeded_without_a_schedule_state_writes_nothing(store):
+    assert await store.repo.mark_skill_seeded("u1", VOICE, AT) is False
+    assert store.schedules == {}

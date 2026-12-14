@@ -1,6 +1,6 @@
 """The owner inbox's chat surface wired for tests: the real `OwnerInboxService`, the real stores (the evaluating database),
-the real digest, decisions, chat and choice services, over a notifier that keeps what was posted and a picker poster that
-keeps the selections. Invented cast only: `usr-1` Alex (`acc-1`) is the owner, `usr-2` Clara (`acc-2`) another user."""
+the real chat and picker choice services, over a notifier that answers the UI strings and a picker poster that keeps the
+selections. Invented cast only: `usr-1` Alex (`acc-1`) is the owner, `usr-2` Clara (`acc-2`) another user."""
 from datetime import datetime, timedelta, timezone
 from typing import Any, Dict, List, Optional, Tuple
 
@@ -12,13 +12,8 @@ from src.domain.owner_inbox_policy import InboxSettings
 from src.domain.user import UserBotConfig, UserProfile
 from src.ports.interactive_message_port import InteractiveMessagePort
 from src.services.owner_inbox_chat import OwnerInboxChat
-from src.services.owner_inbox_choice import OwnerInboxChoice
-from src.services.owner_inbox_decisions import OwnerInboxDecisions
-from src.services.owner_inbox_digest_service import OwnerInboxDigestService
 from src.services.owner_inbox_pick_choice import OwnerInboxPickChoice
-from src.services.owner_inbox_purging_type import PurgingInboxType
 from src.services.owner_inbox_service import OwnerInboxService
-from src.services.owner_inbox_showing_purge import OwnerInboxShowingPurge
 from src.services.owner_timezone_resolver import OwnerTimezoneResolver
 from tests.support.owner_inbox_delivery_store import owner_inbox_delivery_store
 from tests.support.owner_inbox_notifier import FakeNotifier
@@ -90,19 +85,14 @@ class ChatWorld:
         self.poster = PickerPoster()
         zones = OwnerTimezoneResolver(Accounts(), Users())
         clock = lambda: self.now          # noqa: E731
-        purge = OwnerInboxShowingPurge(self.inbox.repo, self.ledger, clock)
         raw = {VOICE: self.voice, MEMORY: self.memory}
-        self.types = {k: PurgingInboxType(v, purge.item_final) for k, v in raw.items()}
+        self.types = dict(raw)
         self.settings = Settings(raw)
         self.service = OwnerInboxService(store=self.inbox.repo, types=self.types, task_queue=self.queue,
                                          settings=self.settings, owner_zones=zones, clock=clock)
-        self.digests = OwnerInboxDigestService(self.inbox.repo, self.types, self.ledger, self.settings, zones,
-                                               self.notifier, CABINET, purge, clock)
-        self.decisions = OwnerInboxDecisions(self.service, self.digests)
-        self.chat = OwnerInboxChat(self.service, self.inbox.repo, self.types, self.ledger, self.decisions,
-                                   self.digests, self.poster, zones, clock)
-        self.choice = OwnerInboxChoice(self.decisions)
-        self.pick_choice = OwnerInboxPickChoice(self.chat, self.ledger, self.digests)
+        self.chat = OwnerInboxChat(self.service, self.inbox.repo, self.types, self.ledger, self.notifier,
+                                   self.poster, zones, clock)
+        self.pick_choice = OwnerInboxPickChoice(self.chat, self.ledger)
 
     async def pending(self, text: str, source: str, type_id: str = VOICE, user: str = OWNER,
                       account: str = OWNER_ACCOUNT, occurred: Optional[datetime] = None) -> OwnerInboxItem:
@@ -119,15 +109,3 @@ class ChatWorld:
 
     async def run_once(self, user: str = OWNER, types: Tuple[str, ...] = (VOICE,)) -> Any:
         return await self.service.run(user, list(types))
-
-    async def digest_of_run(self, *sources: str, type_id: str = VOICE) -> Tuple[MessageRef, Any]:
-        """Receive and prepare each source, run the type, deliver: the ref of the posted digest and the run result."""
-        for n, source in enumerate(sources):
-            await self.pending(TRANSCRIPTS[n % 3], source, type_id, occurred=self.now - timedelta(minutes=10 - n))
-        result = await self.service.run(OWNER, [type_id])
-        assert await self.digests.deliver(result)
-        return self.notifier.refs[-1], result
-
-    def latest_text(self, ref: MessageRef) -> str:
-        from src.domain.owner_inbox_digest import InboxDigest
-        return InboxDigest.from_data(self.notifier.latest[ref].data).plain_text(100_000)

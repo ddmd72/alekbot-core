@@ -8,7 +8,7 @@ What a missing dependency means, per parameter of `build_worker_tasks`: `geo_mar
 queued `$geo` question (the Slack adapter's entry); None: the task answers 501. `external_tasks` None (no task queue):
 the three external task types answer 501; `workspace` None: a delivered result gets no workspace copy. `memory_inbox`
 None (no task queue) or `account_repo` None: the three memory inbox task types answer 501. `owner_inbox` None (no task
-queue): the four owner inbox task types answer 501. `project_fold` None (no workspace): the fold answers 501.
+queue): the three owner inbox task types answer 501. `project_fold` None (no workspace): the fold answers 501.
 `project_store` or `draft_event_marks` None: the turn after a project draft's save answers 501. `project_keepalive` None
 (no task queue): the cache ping answers 501. `project_store`, `workspace_store` or `registry_template` None: the
 learning clock answers 501, as the tutor call review does without either of the first two. `geoip_download` (the
@@ -50,8 +50,7 @@ from ..services.learning_clock_service import LearningClockService, TemplateOf a
 from ..services.project_draft_event_task import ProjectDraftEventTask
 from ..services.project_fold_task import FoldSideServices, ProjectFoldTask
 from ..services.project_keepalive_task import ProjectKeepaliveTask
-from ..services.owner_inbox_worker_tasks import (
-    OwnerInboxExecuteTask, OwnerInboxPrepareTask, OwnerInboxProcessTask, OwnerInboxTickTask)
+from ..services.owner_inbox_worker_tasks import OwnerInboxPrepareTask, OwnerInboxProcessTask, OwnerInboxTickTask
 from ..services.provider_registry import ProviderRegistry
 from ..services.start_daily_email_review_task import StartDailyEmailReviewTask
 from ..services.task_dispatch_service import TaskDispatchService
@@ -171,12 +170,10 @@ def build_worker_tasks(*, notes_port: Optional[AgentNotePort], user_repo: UserRe
         refusal = {"error": "owner inbox not configured"}
         tasks["owner_inbox_prepare"] = DisabledTask("owner_inbox_prepare: not configured", 501, refusal)
         tasks["owner_inbox_process"] = DisabledTask("owner_inbox_process: not configured", 501, refusal)
-        tasks["owner_inbox_execute"] = DisabledTask("owner_inbox_execute: not configured", 501, refusal)
         tasks["owner_inbox_tick"] = DisabledTask("owner_inbox_tick: not configured", 501, refusal)
     else:
         tasks["owner_inbox_prepare"] = OwnerInboxPrepareTask(service=owner_inbox.service)
-        tasks["owner_inbox_process"] = OwnerInboxProcessTask(service=owner_inbox.service, deliver_run=owner_inbox.deliver_run)
-        tasks["owner_inbox_execute"] = OwnerInboxExecuteTask(service=owner_inbox.service)
+        tasks["owner_inbox_process"] = OwnerInboxProcessTask(service=owner_inbox.service)
         tasks["owner_inbox_tick"] = OwnerInboxTickTask(service=owner_inbox.service)
     if project_fold is None:
         tasks["project_fold"] = DisabledTask(

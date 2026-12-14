@@ -91,13 +91,13 @@ and context limits, the models of every agent and of Smart by task complexity, v
 Prompts and system skills are outside this hierarchy and keep their own mechanisms.
 
 The inbox group holds how each kind of inbox item is handled: when it is processed, at which local times of day, how
-many days pass between runs, how long an undecided item waits before it moves to the Cabinet and how long a deferred one
-is kept, plus two settings of the whole inbox, the quiet hours and the size of one digest. These are set for the system
+many days pass between runs and how long a failed item waits before it expires, plus one setting of the whole inbox,
+the quiet hours. These are set for the system
 and for a person, never for an account, and one kind of item can differ from another. Two value kinds exist for them: a
 list of one to four local times of day, and one range of local times that may cross midnight. A value typed by hand that
-does not fit its kind is ignored and the next level applies. What can only be judged together, such as an expiry that
-must come after the move to the Cabinet, is checked after resolution, and a broken pair falls back to the built-in
-values of that kind of item. Which kinds exist, and so which rows appear, is decided by the code that registers them.
+does not fit its kind is ignored and the next level applies. What can only be judged together, such as a schedule that
+needs its interval, is checked after resolution, and a broken combination falls back to the built-in values of that kind
+of item. Which kinds exist, and so which rows appear, is decided by the code that registers them.
 
 A person sets their own level for voice notes in Cabinet Settings, under Voice: one choice of when notes are processed
 and only that choice's own fields. Each change states the whole choice, so the values of the choice left behind are

@@ -188,7 +188,7 @@ def _build_fact_review(*, container: Any, coordinator: AgentCoordinator, agent_f
     if answers is not None and confirmations is not None:   # the button form of `$memory save`, `$skill save`, …
         confirm = ConfirmCommandChoice(confirmations, languages.resolver, languages.localization_port)
         handlers[confirm.kind] = confirm
-    for inbox_handler in owner_inbox_choices:       # the owner inbox's digest buttons and its picker's OK (VOICE_NOTES_RFC §9.6, §9.7)
+    for inbox_handler in owner_inbox_choices:       # the owner inbox's picker OK (VOICE_NOTES_RFC §9.7)
         handlers[inbox_handler.kind] = inbox_handler
     choice = InteractiveChoiceService(
         iam=identity.iam_service,

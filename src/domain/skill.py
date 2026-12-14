@@ -6,6 +6,7 @@ import hashlib
 import json
 import re
 from dataclasses import dataclass, field
+from enum import Enum
 from typing import Any, Dict, Iterable, List, Mapping, Optional, Sequence, Tuple
 
 from pydantic import BaseModel, field_validator, model_validator
@@ -315,6 +316,23 @@ class DraftResult:
     skill: Skill
     model_files: List[Tuple[str, str]] = field(default_factory=list)
     summary: List[FileChangeLine] = field(default_factory=list)
+
+
+class SkillSeedOutcome(str, Enum):
+    """What `SkillService.seed` did with a default skill (VOICE_NOTES_RFC §10.2 step 3)."""
+
+    CREATED = "created"  # the user had no skill of that name; version 1 is stored
+    PRESENT = "present"  # the user already has a skill of that name; nothing written
+    REFUSED = "refused"  # the save was refused (cap, security check, reserved name); nothing written
+
+
+@dataclass(frozen=True)
+class SkillSeedResult:
+    """The result of one seed: its outcome, the stored version when created, the refusal's reason when refused."""
+
+    outcome: SkillSeedOutcome
+    version: Optional[int] = None
+    reason: Optional[str] = None
 
 
 def body_marker(name: str, version: int) -> str:

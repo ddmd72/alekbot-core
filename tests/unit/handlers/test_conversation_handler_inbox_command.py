@@ -4,7 +4,7 @@ digest is answered by code, the coordinator is never called and nothing is writt
 
 The real `OwnerInboxChat` over the real stores (`ChatWorld`); a channel that records what was posted."""
 from types import SimpleNamespace
-from typing import Any, List, Optional
+from typing import List, Optional
 from unittest.mock import AsyncMock, MagicMock
 
 from src.adapters.file_localization_adapter import FileLocalizationAdapter
@@ -109,7 +109,7 @@ async def test_inbox_status_answers_the_counts():
     await rig.world.pending("call dad", "n1")
     await rig.command("inbox status")
     [line] = rig.posted
-    assert line.startswith("Voice notes: 1 waiting, 0 proposed, 0 in the Cabinet, 0 failed. Next run:")
+    assert line.startswith("Voice notes: 1 new, 0 failed. Next run:")
 
 
 async def test_an_unknown_sub_word_answers_the_usage():
@@ -138,22 +138,29 @@ async def test_in_an_ordinary_channel_with_a_binding_service_the_picker_is_poste
     assert len(rig.world.poster.posted) == 1
 
 
-async def test_a_reply_to_a_digest_is_answered_by_code_and_never_reaches_the_model_or_a_session():
+async def test_a_reply_to_a_picker_is_answered_by_code_queues_the_run_and_never_reaches_the_model_or_a_session():
     rig = Rig()
-    ref, _ = await rig.world.digest_of_run("n1", "n2")
+    await rig.world.pending("call dad", "n1")
+    await rig.command("inbox")
+    ref = rig.world.poster.posted[0][0]
 
     await rig.reply("1", ref.message_id)
 
-    assert rig.posted == ["Done: 1."]
-    assert (await rig.world.item("n1")).state is OwnerInboxState.DONE
+    [answer] = rig.posted
+    assert answer == ui(UIMessage.OWNER_INBOX_PICKER_QUEUED).format(types=ui(UIMessage.OWNER_INBOX_TYPE_VOICE_NOTE))
+    assert [b["type_id"] for kind, b in rig.world.tasks.worker_tasks() if kind == "owner_inbox_process"] == ["voice_note"]
+    assert (await rig.world.item("n1")).state is OwnerInboxState.PENDING
     assert rig.model_calls == 0
     rig.sessions.append_messages_batch.assert_not_called()
     rig.channel.send_status_with_phrase.assert_not_called()
 
 
-async def test_a_reply_to_anything_else_goes_on_as_an_ordinary_turn():
+async def test_a_reply_to_a_message_that_is_no_picker_goes_on_as_an_ordinary_turn():
     rig = Rig()
-    await rig.world.digest_of_run("n1")
+    await rig.world.pending("call dad", "n1")
+    await rig.command("inbox")
+
     await rig.reply("thanks", "1699999999.000001")
-    assert rig.world.notifier.edits == []
-    assert rig.posted != ["Done: 1."]
+
+    assert rig.model_calls == 1
+    assert [kind for kind, _ in rig.world.tasks.worker_tasks() if kind == "owner_inbox_process"] == []

@@ -16,8 +16,8 @@ class OwnerInboxRepository(ABC):
     state per `(user, type)`.
 
     Every change of an item is a precondition write (`apply`): the store writes the transition's item only while the
-    stored item is still in the transition's `expect_state` at its `expect_revision`, in one atomic step, so two writers
-    racing on one item never overwrite each other. The run lock is taken the same way. Lists are oldest first by
+    stored item is still in the transition's `expect_state`, entered at its `expect_state_at`, in one atomic step, so two
+    writers racing on one item never overwrite each other. The run lock is taken the same way. Lists are oldest first by
     `received_at`. Backend errors propagate.
     """
 
@@ -39,19 +39,14 @@ class OwnerInboxRepository(ABC):
 
     @abstractmethod
     async def apply(self, transition: InboxTransition) -> bool:
-        """Write `transition.item` when the stored item is still `expect_state` at `expect_revision` (True); otherwise,
-        or when the item is gone, write nothing (False)."""
+        """Write `transition.item` when the stored item is still `expect_state` entered at `expect_state_at` (True);
+        otherwise, or when the item is gone, write nothing (False)."""
 
     # ------------------------------------------------------------------------------------------------ the tick's queries
 
     @abstractmethod
-    async def proposed_before(self, user_id: str, type_id: str, state: OwnerInboxState,
-                              before: datetime) -> List[OwnerInboxItem]:
-        """The user's items of `type_id` in `state` whose current proposal was stored at or before `before`."""
-
-    @abstractmethod
     async def in_state_before(self, state: OwnerInboxState, before: datetime) -> List[OwnerInboxItem]:
-        """Every user's items in `state` that entered it before `before` (items stuck in `received` or `accepted`)."""
+        """Every user's items in `state` that entered it before `before` (items stuck in `received`)."""
 
     @abstractmethod
     async def purge(self, now: datetime) -> int:
@@ -84,14 +79,13 @@ class OwnerInboxRepository(ABC):
 
     @abstractmethod
     async def finish_run(self, user_id: str, type_id: str, run_id: str, now: datetime, ok: bool) -> None:
-        """Release the lock when `run_id` still holds it; `ok`: `last_run_at` = `now`. A lock another run took after
-        this one's ended is left alone."""
+        """Release the lock when `run_id` still holds it, and record how the run ended: `ok` (its work is done: items
+        handed on, or none to hand) sets `last_run_at` = `now` and `failed_runs` = 0; not `ok` (the hand-over did not
+        start) adds 1 to `failed_runs` and leaves `last_run_at`. A lock another run took after this one's ended is left
+        alone."""
 
     @abstractmethod
-    async def set_execute_due(self, user_id: str, type_id: str, at: datetime) -> None:
-        """A batched type's accepted items run at `at`, or at the later time already stored (debounce after the last
-        acceptance)."""
-
-    @abstractmethod
-    async def clear_execute_due(self, user_id: str, type_id: str, expected: datetime) -> bool:
-        """Clear `execute_due_at` only while it is still `expected` (True); a later acceptance moved it (False)."""
+    async def mark_skill_seeded(self, user_id: str, type_id: str, now: datetime, refusal: Optional[str] = None) -> bool:
+        """Set the pair's `skill_seeded_at` = `now` (and `skill_seed_refusal` = `refusal`) only while it is unset, in one
+        atomic step (True); when it is already set, or the schedule state does not exist, write nothing (False). The core
+        stores the marker and never interprets it (§10.2 step 3)."""

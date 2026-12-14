@@ -843,14 +843,12 @@ def _inbox_world() -> World:
     """A world whose floor carries one inbox type (`bank_transaction`: daily at 08:30 and 20:00)."""
     from datetime import time
     from src.domain.owner_inbox_policy import (
-        ChatDetail, InboxExecution, InboxInvariants, InboxOption, InboxSchedule, InboxSettings, InboxTypePolicy,
-        OptionEffect,
+        InboxInvariants, InboxSchedule, InboxSettings, InboxTypePolicy, Provenance,
     )
     from src.domain.owner_inbox_settings import inbox_built_ins
     policy = InboxTypePolicy(
         settings=InboxSettings(schedule=InboxSchedule.DAILY, run_times=(time(8, 30), time(20, 0))),
-        invariants=InboxInvariants(chat_detail=ChatDetail.FULL, execution=InboxExecution.immediate(),
-                                   options=(InboxOption("accept", OptionEffect.ACCEPT),)))
+        invariants=InboxInvariants(provenance=Provenance.OWNER_DEVICE))
     world = World()
     world.configuration = ConfigurationService(
         user_repo=world.users, account_repo=world.accounts, system_store=world.system,

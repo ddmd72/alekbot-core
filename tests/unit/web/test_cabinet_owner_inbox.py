@@ -1,5 +1,5 @@
-"""The Cabinet's Inbox routes (VOICE_NOTES_RFC §9.8) over the real owner inbox service, stores, digest and decisions seam
-(`ChatWorld`). Callers come from the invented cast: usr-1 Alex (acc-1), usr-2 Clara (acc-2)."""
+"""The Cabinet's Inbox routes (VOICE_NOTES_RFC §9.8) over the real owner inbox service and stores (`ChatWorld`): the
+notes list, Process now and Retry. Callers come from the invented cast: usr-1 Alex (acc-1), usr-2 Clara (acc-2)."""
 from datetime import timedelta
 from typing import Any, Optional
 from unittest.mock import MagicMock
@@ -8,8 +8,7 @@ import pytest
 from quart import Quart
 
 from src.composition.connector_registry import ConnectorRegistry
-from src.domain.owner_inbox import MAX_ATTEMPTS, OwnerInboxState
-from src.domain.owner_inbox_proposal import InboxSurface
+from src.domain.owner_inbox import OwnerInboxState, item_id_for
 from src.services.owner_inbox_cabinet import OwnerInboxCabinet
 from src.web.user_cabinet_app import create_user_cabinet_blueprint
 from tests.support.cabinet_session_kit import cabinet_session_for
@@ -25,16 +24,10 @@ class LockedPin:
 
 
 class RaisingCabinet:
-    async def waiting_items(self, user_id: str):
+    async def notes(self, user_id: str):
         raise RuntimeError("store down with a secret detail")
 
-    async def open_items(self, user_id: str):
-        raise RuntimeError("store down with a secret detail")
-
-    async def decided_items(self, user_id: str):
-        raise RuntimeError("store down with a secret detail")
-
-    async def decide(self, *args: Any):
+    async def retry(self, *args: Any):
         raise RuntimeError("store down with a secret detail")
 
 
@@ -42,8 +35,8 @@ class Page:
     def __init__(self, user: str = OWNER, account: str = "acc-1", facts_pin: Any = None, configured: bool = True,
                  cabinet: Optional[Any] = None) -> None:
         self.world = ChatWorld()
-        service = cabinet or (OwnerInboxCabinet(self.world.inbox.repo, self.world.types, self.world.decisions,
-                                                 self.world.service)
+        service = cabinet or (OwnerInboxCabinet(self.world.inbox.repo, self.world.types, self.world.service,
+                                                 self.world.settings)
                               if configured else None)
         verifier, self.headers = cabinet_session_for(user, account)
         self.app = Quart("test_cabinet_owner_inbox")
@@ -52,7 +45,7 @@ class Page:
             embedding_service=MagicMock(), connectors=ConnectorRegistry(), facts_pin=facts_pin, owner_inbox=service))
         self.client = self.app.test_client()
 
-    async def proposed(self, source: str = "n1", **kwargs: Any):
+    async def handed(self, source: str = "n1", **kwargs: Any):
         await self.world.pending("call dad", source, **kwargs)
         await self.world.service.run(kwargs.get("user", OWNER), [VOICE])
         return await self.world.item(source, user=kwargs.get("user", OWNER))
@@ -60,8 +53,8 @@ class Page:
     async def get(self):
         return await self.client.get(LIST, headers=self.headers)
 
-    async def decide(self, item_id: str, body: Any):
-        return await self.client.post(f"{LIST}/{item_id}/decide", json=body, headers=self.headers)
+    async def retry(self, item_id: str):
+        return await self.client.post(f"{LIST}/{item_id}/retry", headers=self.headers)
 
     async def process(self, body: Any, headers: Any = None):
         return await self.client.post(PROCESS, json=body, headers=self.headers if headers is None else headers)
@@ -70,116 +63,51 @@ class Page:
         return [body for task_type, body in self.world.tasks.worker_tasks() if task_type == "owner_inbox_process"]
 
 
-async def test_the_list_has_the_waiting_open_and_decided_items_of_the_session_user_as_json_but_no_discarded_one():
+async def _discarding(item: Any):
+    from src.domain.owner_inbox import PrepareDiscard
+    return PrepareDiscard(reason="empty_transcript")
+
+
+async def test_the_list_has_the_new_and_handed_notes_of_the_session_user_as_json_but_no_discarded_one():
     page = Page()
-    first = await page.proposed("n1")
-    second = await page.proposed("n2", occurred=page.world.now - timedelta(minutes=1))
-    gone = await page.proposed("n3", occurred=page.world.now - timedelta(minutes=2))
-    await page.proposed("c1", user=OTHER, account="acc-2")
-    await page.world.decisions.decide(second.item_id, 1, "accept", InboxSurface.CHAT, user_id=OWNER)
-    await page.world.decisions.decide(gone.item_id, 1, "discard", InboxSurface.CHAT, user_id=OWNER)
+    handed = await page.handed("n2", occurred=page.world.now - timedelta(minutes=1))
+    await page.handed("c1", user=OTHER, account="acc-2")
+    new = await page.world.pending("call dad", "n1")
+    page.world.voice.prepare = _discarding                  # type: ignore[method-assign]
+    await page.world.service.receive(VOICE, OWNER, "acc-1", "n3", {"text": ""}, page.world.now - timedelta(minutes=2),
+                                     "h-n3")
+    gone = await page.world.service.prepare(item_id_for(OWNER, VOICE, "n3"))
 
     resp = await page.get()
     body = await resp.get_json()
 
-    assert resp.status_code == 200 and set(body) == {"waiting", "open", "decided"}
-    assert body["waiting"] == []
-    assert (await page.world.item("n3")).state is OwnerInboxState.DISCARDED
-    [entry] = body["open"]
+    assert resp.status_code == 200 and set(body) == {"notes"}
+    assert gone is not None and gone.state is OwnerInboxState.DISCARDED
+    assert [(n["item_id"], n["status"]) for n in body["notes"]] == [(handed.item_id, "handed"), (new.item_id, "new")]
+    entry = body["notes"][0]                                    # newest first by recording time: -1 min, then -5 min
     assert entry == {
-        "item_id": first.item_id, "type_id": "voice_note", "state": "proposed", "revision": 1,
-        "received_at": first.received_at.isoformat(), "occurred_at": first.occurred_at.isoformat(),
-        "state_at": first.state_at.isoformat(), "lines": ["call dad", "Keep this note (1)"],
-        "controls": ["accept", "discard"], "decision_option": None, "decision_surface": None, "failed_step": None}
-    [decided] = body["decided"]
-    assert (decided["item_id"], decided["state"], decided["controls"], decided["decision_option"],
-            decided["decision_surface"]) == (second.item_id, "done", [], "accept", "chat")
+        "item_id": handed.item_id, "type_id": "voice_note", "status": "handed",
+        "occurred_at": handed.occurred_at.isoformat(), "received_at": handed.received_at.isoformat(),
+        "status_at": handed.state_at.isoformat(), "lines": ["call dad"], "schedule": None, "next_run_at": None,
+        "failed_step": None}
     assert entry["received_at"].endswith("+00:00")
-
-
-async def test_accept_answers_applied_with_the_new_state_and_the_item_is_done():
-    page = Page()
-    item = await page.proposed()
-
-    resp = await page.decide(item.item_id, {"revision": item.revision, "option": "accept"})
-
-    assert resp.status_code == 200 and await resp.get_json() == {"status": "applied", "state": "done"}
-    assert (await page.world.item("n1")).state is OwnerInboxState.DONE
-
-
-async def test_retry_on_a_failed_item_is_a_decision_with_the_retry_option():
-    page = Page()
-    await page.world.pending("call dad", "n1")
-    page.world.voice.process_fails = True
-    for _ in range(MAX_ATTEMPTS):
-        await page.world.service.run(OWNER, [VOICE])
-    item = await page.world.item("n1")
-
-    resp = await page.decide(item.item_id, {"revision": item.revision, "option": "retry"})
-
-    assert resp.status_code == 200 and (await resp.get_json())["state"] == "pending"
-
-
-async def test_a_stale_revision_is_409():
-    page = Page()
-    item = await page.proposed()
-
-    resp = await page.decide(item.item_id, {"revision": 9, "option": "accept"})
-
-    assert resp.status_code == 409 and await resp.get_json() == {"error": "stale"}
-    assert (await page.world.item("n1")).state is OwnerInboxState.PROPOSED
-
-
-async def test_another_users_item_is_403_an_unknown_id_404():
-    page = Page()
-    clara = await page.proposed("c1", user=OTHER, account="acc-2")
-
-    other = await page.decide(clara.item_id, {"revision": 1, "option": "discard"})
-    unknown = await page.decide("i-unknown", {"revision": 1, "option": "discard"})
-
-    assert (other.status_code, await other.get_json()) == (403, {"error": "other_user"})
-    assert (unknown.status_code, await unknown.get_json()) == (404, {"error": "not_found"})
-    assert (await page.world.item("c1", user=OTHER)).state is OwnerInboxState.PROPOSED
-
-
-@pytest.mark.parametrize("option", ["defer", "edit", "approve"])
-async def test_an_option_the_item_does_not_carry_in_the_cabinet_is_400(option):
-    page = Page()
-    item = await page.proposed()
-
-    resp = await page.decide(item.item_id, {"revision": item.revision, "option": option})
-
-    assert resp.status_code == 400 and await resp.get_json() == {"error": "option"}
-
-
-@pytest.mark.parametrize("body", [[], "accept", None, {}, {"revision": 1}, {"option": "accept"},
-                                  {"revision": "1", "option": "accept"}, {"revision": True, "option": "accept"},
-                                  {"revision": 1, "option": ""}, {"revision": 1, "option": 3}])
-async def test_a_body_that_is_not_a_revision_and_an_option_is_400_body(body):
-    page = Page()
-    item = await page.proposed()
-
-    resp = await page.decide(item.item_id, body)
-
-    assert resp.status_code == 400 and await resp.get_json() == {"error": "body"}
-    assert (await page.world.item("n1")).state is OwnerInboxState.PROPOSED
 
 
 async def test_a_locked_facts_pin_refuses_both_routes():
     page = Page(facts_pin=LockedPin())
-    item = await page.proposed()
+    item_id = await _failed(page)
 
-    answers = [await page.get(), await page.decide(item.item_id, {"revision": 1, "option": "accept"})]
+    answers = [await page.get(), await page.retry(item_id)]
 
     assert [r.status_code for r in answers] == [403, 403]
     assert [(await r.get_json())["error"] for r in answers] == ["facts_locked", "facts_locked"]
-    assert (await page.world.item("n1")).state is OwnerInboxState.PROPOSED
+    assert (await page.world.item("n1")).state is OwnerInboxState.FAILED
 
 
 async def test_without_the_service_both_routes_answer_501():
     page = Page(configured=False)
 
-    answers = [await page.get(), await page.decide("i1", {"revision": 1, "option": "accept"})]
+    answers = [await page.get(), await page.retry("i1")]
 
     assert [r.status_code for r in answers] == [501, 501]
     assert await answers[0].get_json() == {"error": "Inbox not configured"}
@@ -188,7 +116,7 @@ async def test_without_the_service_both_routes_answer_501():
 async def test_a_failing_service_answers_a_fixed_500_without_its_detail():
     page = Page(cabinet=RaisingCabinet())
 
-    answers = [await page.get(), await page.decide("i1", {"revision": 1, "option": "accept"})]
+    answers = [await page.get(), await page.retry("i1")]
 
     assert [r.status_code for r in answers] == [500, 500]
     assert [await r.get_json() for r in answers] == [{"error": "Internal server error"}] * 2
@@ -201,29 +129,13 @@ class RaisingProcess:
         raise RuntimeError("queue down with a secret detail")
 
 
-async def test_the_list_has_the_items_not_processed_yet_by_type_with_the_next_run():
-    page = Page()
-    item = await page.world.pending("call dad", "n1")
-    due = page.world.now + timedelta(hours=24)
-    await page.world.inbox.repo.set_due(OWNER, VOICE, due)
-    await page.world.pending("call dad", "c1", user=OTHER, account="acc-2")
-
-    body = await (await page.get()).get_json()
-
-    assert body["waiting"] == [{
-        "type_id": "voice_note", "next_run_at": due.isoformat(),
-        "items": [{"item_id": item.item_id, "state": "pending", "received_at": item.received_at.isoformat(),
-                   "occurred_at": item.occurred_at.isoformat()}]}]
-    assert body["open"] == [] and body["decided"] == []
-
-
-async def test_a_type_with_no_scheduled_run_has_a_null_next_run():
+async def test_a_new_note_of_a_type_with_no_scheduled_run_has_a_null_next_run():
     page = Page()
     await page.world.pending("call dad", "n1")
 
-    [group] = (await (await page.get()).get_json())["waiting"]
+    [entry] = (await (await page.get()).get_json())["notes"]
 
-    assert group["next_run_at"] is None
+    assert (entry["status"], entry["schedule"], entry["next_run_at"]) == ("new", "daily", None)
 
 
 async def test_process_now_queues_exactly_one_run_of_the_type_for_the_session_user():
@@ -233,8 +145,7 @@ async def test_process_now_queues_exactly_one_run_of_the_type_for_the_session_us
     resp = await page.process({"type": "voice_note"})
 
     assert resp.status_code == 200 and await resp.get_json() == {"status": "started"}
-    assert page.process_tasks() == [{"task_type": "owner_inbox_process", "user_id": OWNER, "type_id": VOICE,
-                                     "item_ids": []}]
+    assert page.process_tasks() == [{"task_type": "owner_inbox_process", "user_id": OWNER, "type_id": VOICE}]
 
 
 async def test_process_now_with_nothing_waiting_is_a_no_op():
@@ -303,3 +214,95 @@ async def test_process_now_without_the_service_is_501_and_a_failing_one_a_fixed_
     assert (missing.status_code, await missing.get_json()) == (501, {"error": "Inbox not configured"})
     assert (failing.status_code, await failing.get_json()) == (500, {"error": "Internal server error"})
 
+
+
+# ------------------------------------------------------------------------------------------------ the notes list and Retry
+
+async def _failed(page: Page, source: str = "n1", user: str = OWNER) -> str:
+    from src.domain.owner_inbox import MAX_ATTEMPTS, InboxStep, attempt_failed, item_id_for
+    world = page.world
+    await world.service.receive(VOICE, user, f"acc-{user[-1]}", source, {"text": "call dad"},
+                                world.now - timedelta(minutes=3), f"h-{source}")
+    for _ in range(MAX_ATTEMPTS):
+        item = await world.item(source, user=user)
+        assert await world.inbox.repo.apply(attempt_failed(item, InboxStep.PREPARE, "prepare: RuntimeError", world.now))
+    return item_id_for(user, VOICE, source)
+
+
+async def retry(page: Page, item_id: str):
+    return await page.client.post(f"{LIST}/{item_id}/retry", headers=page.headers)
+
+
+async def test_the_list_is_the_session_users_notes_with_their_status_as_json():
+    page = Page()
+    new = await page.world.pending("call dad", "n1")
+    due = page.world.now + timedelta(hours=20)
+    await page.world.inbox.repo.set_due(OWNER, VOICE, due)
+    await page.world.pending("call dad", "c1", user=OTHER, account="acc-2")
+
+    resp = await page.get()
+
+    assert resp.status_code == 200
+    assert await resp.get_json() == {"notes": [{
+        "item_id": new.item_id, "type_id": "voice_note", "status": "new",
+        "occurred_at": new.occurred_at.isoformat(), "received_at": new.received_at.isoformat(),
+        "status_at": new.state_at.isoformat(), "lines": ["call dad"], "schedule": "daily",
+        "next_run_at": due.isoformat(), "failed_step": None}]}
+
+
+async def test_a_failed_note_is_listed_with_its_step_and_retry_puts_it_back():
+    page = Page()
+    item_id = await _failed(page)
+
+    [entry] = (await (await page.get()).get_json())["notes"]
+    resp = await retry(page, item_id)
+
+    assert (entry["status"], entry["failed_step"], entry["schedule"]) == ("failed", "prepare", None)
+    assert resp.status_code == 200 and await resp.get_json() == {"status": "retried"}
+    assert (await page.world.item("n1")).state is OwnerInboxState.RECEIVED
+
+
+async def test_retry_answers_409_for_a_note_that_did_not_fail_403_for_another_users_and_404_for_an_unknown_one():
+    page = Page()
+    pending = await page.world.pending("call dad", "n1")
+    claras = await _failed(page, "c1", user=OTHER)
+
+    answers = [await retry(page, pending.item_id), await retry(page, claras), await retry(page, "i-unknown")]
+
+    assert [(r.status_code, await r.get_json()) for r in answers] == [
+        (409, {"error": "stale"}), (403, {"error": "other_user"}), (404, {"error": "not_found"})]
+    assert (await page.world.item("c1", user=OTHER)).state is OwnerInboxState.FAILED
+
+
+async def test_retry_is_refused_without_a_session_behind_a_locked_pin_and_answers_501_and_500():
+    page = Page()
+    item_id = await _failed(page)
+    locked = Page(facts_pin=LockedPin())
+
+    class Raising:
+        async def retry(self, user_id, item_id):
+            raise RuntimeError("store down with a secret detail")
+
+    anonymous = await page.client.post(f"{LIST}/{item_id}/retry", headers={})
+    behind_pin = await retry(locked, item_id)
+    missing = await retry(Page(configured=False), item_id)
+    failing = await retry(Page(cabinet=Raising()), item_id)
+
+    assert anonymous.status_code == 401
+    assert (behind_pin.status_code, (await behind_pin.get_json())["error"]) == (403, "facts_locked")
+    assert (missing.status_code, await missing.get_json()) == (501, {"error": "Inbox not configured"})
+    assert (failing.status_code, await failing.get_json()) == (500, {"error": "Internal server error"})
+    assert (await page.world.item("n1")).state is OwnerInboxState.FAILED
+
+
+async def test_the_list_is_refused_behind_a_locked_pin_and_answers_501_and_a_fixed_500():
+    class Raising:
+        async def notes(self, user_id):
+            raise RuntimeError("store down with a secret detail")
+
+    answers = [await Page(facts_pin=LockedPin()).get(), await Page(configured=False).get(),
+               await Page(cabinet=Raising()).get()]
+
+    assert [(r.status_code, await r.get_json()) for r in answers][1:] == [
+        (501, {"error": "Inbox not configured"}), (500, {"error": "Internal server error"})]
+    assert (answers[0].status_code, (await answers[0].get_json())["error"]) == (403, "facts_locked")
