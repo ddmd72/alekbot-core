@@ -29,6 +29,7 @@ MCPClient._tool_declarations  # lazy filled by the first get_tool_declarations()
 FactProfilerRunner._agent  # lazy the internal profiler agent is built on the first profile() call, under the runner's lock (fact_profiler_runner.py:52,62-70, FACT_PROFILE_RFC 4.1)
 EmailCardRunner._agent  # lazy the card writer agent is built on the first write() call, under the runner's lock (email_card_runner.py:43,52-56)
 FactSearchService._places  # lazy the search's own reference to the place names is taken on the first search that names a place or carries the owner's home, from the one LazyAtlas that start() already loaded: no second read of the table (fact_search_service.py _names, fact_search_setup.py atlas.names)
+SlackChannelHistorySource._own_bot_id  # lazy our app's bot id, read by one auth_test call on the first bound-channel history message that carries a bot_id the configured bot user id does not match; a failed read is not cached (slack/channel_history.py:38,61-67)
 
 # ---- state a served request fills
 RouterAgent._cached_triage_prompt  # runtime built on the first triage (router_agent.py:217,430)
