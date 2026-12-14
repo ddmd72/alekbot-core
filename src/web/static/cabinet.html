@@ -583,6 +583,27 @@
                   <select id="interp-target" onchange="saveInterpreterLanguages()"></select>
                 </div>
               </div>
+              <!-- Voice notes (VOICE_NOTES_RFC §9.10): one choice and only its own fields; #notes-phone and #notes-fields are drawn by renderNotes() -->
+              <div class="c-item">
+                <button type="button" class="c-row" id="srow-notes" aria-expanded="false" aria-controls="srow-notes-body" onclick="toggleSettingsRow('notes')">
+                  <span class="c-row-title" id="settings-notes-title">Voice notes</span><span class="c-row-value" id="settings-notes-value"></span>
+                  <svg class="c-chev" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="9 6 15 12 9 18"/></svg>
+                </button>
+                <div class="c-row-body hidden" id="srow-notes-body">
+                  <p class="c-hint" id="settings-notes-desc">Notes you record on the iPhone come back in one message: what you said, and what Alek suggests doing with it.</p>
+                  <div class="c-mini hidden" id="notes-phone"></div>
+                  <div class="c-field">
+                    <label for="notes-how" id="settings-notes-how-label">Process my notes</label>
+                    <select id="notes-how" class="c-input" onchange="setNotesSchedule(this.value)">
+                      <option value="daily" id="notes-how-daily">Every day</option>
+                      <option value="interval" id="notes-how-interval">Every few days</option>
+                      <option value="immediate" id="notes-how-immediate">Right after I record</option>
+                      <option value="on_demand" id="notes-how-ondemand">Only when I ask</option>
+                    </select>
+                  </div>
+                  <div class="c-mini c-sub hidden" id="notes-fields"></div>
+                </div>
+              </div>
             </div>
 
             <h2 class="c-glabel" id="settings-more-label">More</h2>

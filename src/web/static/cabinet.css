@@ -1620,6 +1620,27 @@
       .c-sched .c-switch:not(:checked) ~ .c-sched-hour {
         display: none;
       }
+      /* A chosen option's own fields (Settings → Voice notes): an inset box under its dropdown, its lines stacked */
+      .c-mini.c-sub {
+        flex-direction: column;
+        align-items: stretch;
+      }
+      .c-sub .c-input-num {
+        width: 72px;
+        flex: none;
+      }
+      /* A removable line's remove button: an icon after its control */
+      .c-x {
+        font: inherit;
+        background: none;
+        border: 0;
+        padding: 6px;
+        min-height: 32px;
+        color: var(--c-text-3);
+        cursor: pointer;
+        display: inline-flex;
+        align-items: center;
+      }
 
       /* The PIN flow: one step at a time, a stepper header, the code fields, the message line */
       .c-flow {

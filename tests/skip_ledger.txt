@@ -301,6 +301,7 @@ tests/unit/web/test_cabinet_reminders.py :: skipif :: shutil.which('node') is No
 tests/unit/web/test_cabinet_settings.py :: skipif :: shutil.which('node') is None :: x26  # ci: node is on the ubuntu-latest runner image
 tests/unit/web/test_cabinet_shell.py :: skipif :: shutil.which('node') is None :: x7  # ci: node is on the ubuntu-latest runner image
 tests/unit/web/test_cabinet_user_export.py :: marker :: slow  # ci-slow: skipped unless RUN_SLOW_TESTS=1, which `make ci` sets
+tests/unit/web/test_cabinet_voice_notes_ui.py :: skipif :: shutil.which('node') is None :: x8  # ci: node is on the ubuntu-latest runner image
 tests/unit/web/test_cabinet_xss_sinks.py :: skipif :: shutil.which('node') is None :: x1  # ci: node is on the ubuntu-latest runner image
 tests/unit/web/test_cabinet_zip_reader.py :: skipif :: shutil.which('node') is None :: x20  # ci: node is on the ubuntu-latest runner image
 tests/unit/web/test_call_page_ask_lelik.py :: skipif :: shutil.which('node') is None :: x9  # ci: node is on the ubuntu-latest runner image
