@@ -33,6 +33,7 @@ def _doc(showing: InboxShowing) -> Dict[str, Any]:
         "shown_at": showing.shown_at, "item_ids": list(showing.item_ids),
         "entries": [asdict(entry) for entry in showing.entries],
         "summary_lines": list(showing.summary_lines), "more_line": showing.more_line,
+        "header_count": showing.header_count,
         "rows": [asdict(row) for row in showing.rows], "purge_after": showing.purge_after,
     }
 
@@ -43,6 +44,7 @@ def _showing(data: Dict[str, Any]) -> InboxShowing:
         ref=MessageRef(data["platform"], data["channel_id"], data["message_id"]), shown_at=data["shown_at"],
         entries=tuple(ShownEntry(**entry) for entry in data.get("entries", [])),
         summary_lines=tuple(data.get("summary_lines", [])), more_line=data.get("more_line", ""),
+        header_count=data.get("header_count", 0),
         rows=tuple(ShownRow(**row) for row in data.get("rows", [])), purge_after=data.get("purge_after"),
     )
 

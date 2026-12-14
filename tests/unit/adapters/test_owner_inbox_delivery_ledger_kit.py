@@ -86,3 +86,11 @@ async def test_the_raw_document_carries_the_lookup_fields(store):
     assert raw["item_ids"] == ["i1", "i2"]
     assert raw["purge_after"] == AT + timedelta(days=30)
     assert raw["kind"] == "digest"
+
+
+async def test_the_header_count_and_a_cut_entry_round_trip(store):
+    showing = digest().model_copy(update={"header_count": 7, "entries": (
+        ShownEntry(number=1, item_id="i1", revision=1, type_id="voice_note", cut=True),)})
+    await store.ledger.record(showing)
+    read = await store.ledger.get("s1")
+    assert read == showing and read.entries[0].cut and read.header_count == 7
