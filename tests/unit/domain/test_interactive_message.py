@@ -203,3 +203,12 @@ def test_a_choice_names_its_option_platform_and_clicker(field):
     fields[field] = ""
     with pytest.raises(ValidationError):
         InteractiveChoice(**fields)
+
+
+def test_the_ticked_rows_of_a_choice_round_trip_and_a_payload_without_them_gives_none():
+    choice = a_choice(selected=("voice_note", "memory_submission"))
+    wire = choice.to_payload()
+    assert wire["selected"] == ["voice_note", "memory_submission"]
+    assert InteractiveChoice.from_payload(wire) == choice
+    del wire["selected"]
+    assert InteractiveChoice.from_payload(wire).selected == ()

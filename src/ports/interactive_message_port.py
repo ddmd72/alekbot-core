@@ -3,6 +3,7 @@ from abc import ABC, abstractmethod
 
 from src.domain.choice_outcome import ChoiceOutcome
 from src.domain.interactive_message import InteractiveMessage
+from src.domain.interactive_selection import InteractiveSelection
 from src.domain.messaging import MessageRef
 
 
@@ -28,3 +29,21 @@ class InteractiveMessagePort(ABC):
         """Re-render the message at `ref` as `outcome` says. Without `outcome.keep_options` the message loses its controls;
         with it the note is shown and the options stay. Nothing to do on a platform that never had any controls. Raises
         when a platform that had controls could not update the message."""
+
+    async def post_selection(self, platform: str, channel_id: str, selection: InteractiveSelection) -> MessageRef:
+        """Post `selection` (a picker: rows to tick and confirm) in the channel, with checkboxes and a confirm button where
+        the platform has them, numbered rows with a reply hint where it has not. Returns where it landed. Raises when it was
+        not delivered.
+
+        Not abstract: only the owner inbox's `$inbox` posts a picker; an adapter that cannot refuses."""
+        raise NotImplementedError(f"{platform} cannot post a selection")
+
+    async def show_selection(
+        self, ref: MessageRef, selection: InteractiveSelection, note: str, keep_controls: bool,
+    ) -> None:
+        """Re-render the picker at `ref`: its prompt and `note`, without its controls, or with them again when
+        `keep_controls`. Nothing to do on a platform that never had controls. Raises when a platform that had controls
+        could not update the message.
+
+        Not abstract, as `post_selection`."""
+        raise NotImplementedError(f"{ref.platform} cannot show a selection")
