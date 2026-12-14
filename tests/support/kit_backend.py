@@ -14,7 +14,8 @@ A kit builds its store over `kit_db(indexes=..., groups=...)`, the factory this 
 touches is purged (recursively) before its first use and after the test, so each test starts empty; one runner at a time.
 
 Raw access stays the kit's: `db.collection(name).docs` is the stored documents as a dict. On the fake it is the fake's
-dict; here it is a fresh synchronous read of the collection (`RawDocs`): assigning, deleting or popping a document, and
+dict; here it is a synchronous view of the collection (`RawDocs`) that re-reads it on every read, so a view a test keeps
+sees later writes as the fake's dict does: assigning, deleting or popping a document, and
 setting, deleting or popping a top-level field of one (`RawDoc`), is written through to Firestore. A nested value is
 frozen (`FrozenDict`, `FrozenList`: equal to the plain value, a change raises `TypeError`), so a nested edit that would
 not reach Firestore fails instead of being lost. A copy of the view or of a document (`copy.copy`, `copy.deepcopy`)
@@ -170,12 +171,44 @@ class RawDoc(dict):
         return thaw(self)
 
 
+def _read_live(method: Callable[..., Any]) -> Callable[..., Any]:
+    """A `dict` read of `RawDocs` that first re-reads the collection."""
+    def read(self: "RawDocs", *args: Any) -> Any:
+        self._reload()
+        return method(self, *args)
+    return read
+
+
 class RawDocs(dict):
-    """The documents of one collection, read now (doc id -> `RawDoc`); assigning, deleting or popping one is written through."""
+    """The documents of one collection (doc id -> `RawDoc`), live like the fake's dict: every read re-reads the collection,
+    so a view a test keeps sees what the adapter wrote after it was taken; assigning, deleting or popping one is written
+    through. `__iter__` is overridden, so `dict(view)` and `{**view}` leave CPython's fast copy and go through `keys()`."""
 
     def __init__(self, col: Any) -> None:
-        super().__init__({snap.id: RawDoc(snap.reference, snap.to_dict()) for snap in col.stream()})
+        super().__init__()
         self._col = col
+        self._reload()
+
+    def _reload(self) -> None:
+        fresh = {snap.id: RawDoc(snap.reference, snap.to_dict()) for snap in self._col.stream()}
+        dict.clear(self)
+        dict.update(self, fresh)
+
+    __iter__ = _read_live(dict.__iter__)
+    __reversed__ = _read_live(dict.__reversed__)
+    __len__ = _read_live(dict.__len__)
+    __contains__ = _read_live(dict.__contains__)
+    __getitem__ = _read_live(dict.__getitem__)
+    __eq__ = _read_live(dict.__eq__)
+    __ne__ = _read_live(dict.__ne__)
+    __or__ = _read_live(dict.__or__)
+    __ror__ = _read_live(dict.__ror__)
+    __repr__ = _read_live(dict.__repr__)
+    get = _read_live(dict.get)
+    keys = _read_live(dict.keys)
+    values = _read_live(dict.values)
+    items = _read_live(dict.items)
+    copy = _read_live(dict.copy)
 
     def __setitem__(self, doc_id: str, data: Dict[str, Any]) -> None:
         ref = self._col.document(doc_id)
@@ -183,6 +216,7 @@ class RawDocs(dict):
         super().__setitem__(doc_id, RawDoc(ref, dict(data)))
 
     def __delitem__(self, doc_id: str) -> None:
+        self._reload()
         super().__delitem__(doc_id)
         self._col.document(doc_id).delete()
 
