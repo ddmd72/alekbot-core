@@ -73,7 +73,13 @@ def test_the_settings_card_has_set_change_remove_and_forgot():
 
 def test_the_memory_tab_enters_through_the_gate_and_leaving_relocks():
     assert 'if (name === "memory") enterMemory();' in _HTML
-    assert 'if (_activeSection === "memory" && name !== "memory") relockFacts();' in _HTML
+    # Memory and Inbox share one unlock (the owner inbox's own tab): leaving the pair for any other section relocks,
+    # moving inside it does not. navigate() relocks through this one rule only; the moves are run under node in
+    # test_cabinet_shell.py::test_moving_between_the_gated_sections_keeps_the_unlock_and_leaving_them_relocks.
+    navigate = _function("navigate")
+    assert 'const GATED = ["memory", "inbox"];' in navigate
+    assert "if (GATED.includes(_activeSection) && !GATED.includes(name)) relockFacts();" in navigate
+    assert navigate.count("relockFacts") == 1
     assert 'window.addEventListener("pagehide", relockFacts);' in _HTML
     assert "navigator.sendBeacon(`${API}/api/user/facts-pin/relock`" in _HTML
     assert "#section-memory.pin-locked > :not(.hero-header):not(#facts-pin-gate)" in _HTML
