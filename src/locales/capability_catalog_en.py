@@ -367,6 +367,26 @@ _TEAM = Feature(
     where=("Settings → More → Team",),
 )
 
+_VOICE_NOTES = Feature(
+    id="voice-notes",
+    title="Voice notes and the inbox",
+    what=(
+        "In the iPhone app you can record a voice note for me even on a locked phone, by asking Siri (\"Ask Alek to "
+        "write this down\") or from the app's control; it is encrypted on the phone and sent when there is a network, "
+        "so a note recorded offline waits in the app and goes out later.",
+        "I transcribe each note and put it in your inbox: the place where what arrived outside our chat waits for "
+        "your decision. A voice message you send me in chat is not a voice note and does not go there.",
+        "The inbox posts one digest in chat at its scheduled times, where you decide each item; `$inbox` brings it "
+        "now and `$inbox status` says what waits and when it next runs.",
+        "The Cabinet's Inbox tab lists the same items with the same decisions and what was decided in the last 30 "
+        "days; it is closed by the same PIN as Memory.",
+        "A kept voice note is saved as text in your workspace, one file per month, and does not become memory "
+        "facts by itself.",
+    ),
+    where=("Inbox",),
+    commands=("$inbox", "$inbox status"),
+)
+
 _CABINET = Feature(
     id="cabinet",
     title="The Cabinet and the guide",
@@ -398,6 +418,6 @@ CATALOG = CapabilityCatalog(
     features=(
         _MEMORY, _YOUR_DATA, _WEB, _MAIL, _CALCULATIONS, _IMAGES, _VIDEO, _DOCUMENTS, _TASKS, _REMINDERS, _CHAT_FILES,
         _DRIVE, _FILE_NOTES, _VOICE_MESSAGES, _CALLS, _GEO, _CHATS, _LANGUAGE, _SKILLS, _WORKING_FILES, _PROJECTS,
-        _WORKERS, _SECURITY, _TEAM, _CABINET,
+        _WORKERS, _SECURITY, _TEAM, _VOICE_NOTES, _CABINET,
     ),
 )
