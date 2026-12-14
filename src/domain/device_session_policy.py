@@ -30,7 +30,7 @@ from datetime import datetime, timedelta
 from enum import Enum
 from typing import AbstractSet, ClassVar, Optional
 
-from .device_session import DeviceSession, SessionAuthKind, SessionClient
+from .device_session import DeviceSession, SessionAuthKind, SessionClient, SessionRevokeReason
 from .passkey import PasskeyKind
 
 
@@ -58,6 +58,25 @@ def app_device_key_of(app_identity: str) -> str:
     """The stored `device_key` of an app-key sign-in: SHA-256 hex of the app install's id (the key's own id when the
     key carries no install), prefixed apart from the browser's kind."""
     return hashlib.sha256(f"app-install:{app_identity}".encode("utf-8")).hexdigest()
+
+
+# Why a session ended decides whether its device stays known to its user (the new-sign-in notice is sent only for a
+# device the user does not know, `vouches_for_device`). An end that says nothing about trust keeps the device known: the
+# owner's logout, a newer sign-in of the same device, no activity. An end that says the owner or the system no longer
+# trusts the session does not: a device-list removal, the kill switch (`$devices off`), a replayed refresh secret, the
+# account lock. So a device signed out out of distrust is announced again at its next sign-in. Together the two sets are
+# every reason (a test holds them to the enum), so a new reason must be classified here.
+TRUSTED_END_REASONS: frozenset[SessionRevokeReason] = frozenset({
+    SessionRevokeReason.LOGOUT, SessionRevokeReason.SUPERSEDED, SessionRevokeReason.IDLE})
+DISTRUST_END_REASONS: frozenset[SessionRevokeReason] = frozenset({
+    SessionRevokeReason.DEVICE_LIST, SessionRevokeReason.KILL_SWITCH, SessionRevokeReason.REPLAY,
+    SessionRevokeReason.ACCOUNT_LOCK})
+
+
+def vouches_for_device(session: DeviceSession) -> bool:
+    """Whether `session` makes its `device_key` known to its user: it is not revoked, or it ended for a reason in
+    `TRUSTED_END_REASONS`. A revoked session with no recorded reason vouches for nothing."""
+    return session.revoked_at is None or session.revoke_reason in TRUSTED_END_REASONS
 
 
 def _same(stored: Optional[str], presented: str) -> bool:

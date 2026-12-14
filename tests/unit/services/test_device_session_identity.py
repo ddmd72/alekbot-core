@@ -11,7 +11,9 @@ import pytest
 from src.adapters.file_localization_adapter import FileLocalizationAdapter
 from src.domain.billing import AccountTier, BillingAccount
 from src.domain.device_session import SessionAuthKind, SessionClient, SessionRevokeReason
-from src.domain.device_session_policy import DeviceSessionPolicy, RefreshOutcome, app_device_key_of, device_key_of
+from src.domain.device_session_policy import (
+    DISTRUST_END_REASONS, TRUSTED_END_REASONS, DeviceSessionPolicy, RefreshOutcome, app_device_key_of, device_key_of,
+)
 from src.domain.language import LanguageCode
 from src.domain.sign_in_place import SignInPlace
 from src.domain.ui_messages import UIMessage
@@ -318,6 +320,90 @@ class TestNewDeviceNotice:
         monkeypatch.setattr(w.repo, "list_for_user", refuse)
         session, _ = await w.sign_in(FIRST_MAC)
         assert session.sid in w.repo.sessions and len(w.notices.sent) == 2
+
+
+class TestADeviceEndedOutOfDistrustIsNoLongerKnown:
+    """A session ended out of distrust does not keep its device known, so that device's next sign-in is announced
+    again; an end that says nothing about trust (logout, supersede, idle) keeps it known."""
+
+    async def test_after_devices_off_the_same_browser_is_announced_again(self):
+        w = World()
+        await w.sign_in(FIRST_MAC)
+        await w.service.revoke_all("user-1", SessionRevokeReason.KILL_SWITCH)
+        await w.sign_in(FIRST_MAC)
+        assert len(w.notices.sent) == 2
+
+    async def test_after_a_devices_list_removal_the_same_browser_is_announced_again(self):
+        w = World()
+        first, _ = await w.sign_in(FIRST_MAC)
+        await w.service.revoke("user-1", first.sid, SessionRevokeReason.DEVICE_LIST)
+        await w.sign_in(FIRST_MAC)
+        assert len(w.notices.sent) == 2
+
+    async def test_after_a_logout_the_same_browser_is_not_announced(self):
+        w = World()
+        first, _ = await w.sign_in(FIRST_MAC)
+        await w.service.revoke("user-1", first.sid, SessionRevokeReason.LOGOUT)
+        await w.sign_in(FIRST_MAC)
+        assert len(w.notices.sent) == 1
+
+    async def test_after_a_supersede_the_same_browser_is_not_announced(self):
+        w = World()
+        first, _ = await w.sign_in(FIRST_MAC)
+        await w.sign_in(FIRST_MAC)                         # supersedes the first, silently
+        await w.sign_in(FIRST_MAC)                         # and supersedes the second
+        assert w.repo.sessions[first.sid].revoke_reason is SessionRevokeReason.SUPERSEDED
+        assert len(w.notices.sent) == 1
+
+    @pytest.mark.parametrize("distrust", ["list", "devices off"])
+    async def test_an_older_superseded_session_does_not_keep_a_distrusted_browser_known(self, distrust):
+        w = World()
+        await w.sign_in(FIRST_MAC)
+        w.now += timedelta(minutes=5)
+        second, _ = await w.sign_in(FIRST_MAC)             # the first is superseded, the second is the live row
+        if distrust == "list":
+            await w.service.revoke("user-1", second.sid, SessionRevokeReason.DEVICE_LIST)
+        else:
+            await w.service.revoke_all("user-1", SessionRevokeReason.KILL_SWITCH)
+        w.now += timedelta(minutes=5)
+        await w.sign_in(FIRST_MAC)
+        assert len(w.notices.sent) == 2
+
+    async def test_a_later_logout_makes_a_once_distrusted_browser_known_again(self):
+        w = World()
+        first, _ = await w.sign_in(FIRST_MAC)
+        await w.service.revoke("user-1", first.sid, SessionRevokeReason.DEVICE_LIST)
+        w.now += timedelta(minutes=5)
+        second, _ = await w.sign_in(FIRST_MAC)             # announced again
+        await w.service.revoke("user-1", second.sid, SessionRevokeReason.LOGOUT)
+        w.now += timedelta(minutes=5)
+        await w.sign_in(FIRST_MAC)
+        assert len(w.notices.sent) == 2
+
+    async def test_after_an_idle_end_the_same_browser_is_not_announced(self):
+        w = World()
+        first, _ = await w.sign_in(FIRST_MAC)
+        w.now += timedelta(days=15)
+        await w.service.list_for_user("user-1")          # the list ends it as idle
+        assert w.repo.sessions[first.sid].revoke_reason is SessionRevokeReason.IDLE
+        await w.sign_in(FIRST_MAC)
+        assert len(w.notices.sent) == 1
+
+    @pytest.mark.parametrize("reason, announced", [
+        (SessionRevokeReason.LOGOUT, False), (SessionRevokeReason.SUPERSEDED, False), (SessionRevokeReason.IDLE, False),
+        (SessionRevokeReason.DEVICE_LIST, True), (SessionRevokeReason.KILL_SWITCH, True),
+        (SessionRevokeReason.REPLAY, True), (SessionRevokeReason.ACCOUNT_LOCK, True),
+    ])
+    async def test_each_end_reason_decides_whether_the_device_stays_known(self, reason, announced):
+        w = World()
+        first, _ = await w.sign_in(FIRST_MAC)
+        await w.repo.revoke(first.sid, reason, w.now)
+        await w.sign_in(FIRST_MAC)
+        assert len(w.notices.sent) == (2 if announced else 1)
+
+    def test_every_end_reason_is_classified_once(self):
+        assert TRUSTED_END_REASONS | DISTRUST_END_REASONS == set(SessionRevokeReason)
+        assert not TRUSTED_END_REASONS & DISTRUST_END_REASONS
 
 
 class TestSignInPlace:

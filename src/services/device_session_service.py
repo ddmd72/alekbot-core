@@ -4,8 +4,9 @@ A sign-in `start`s a session: a stored record (`DeviceSessionRepository`), an ac
 (`SessionService.create_device_access_token`, `DeviceSessionPolicy.ACCESS_TTL`), and a random refresh secret whose
 SHA-256 alone is stored. A sign-in from a device the user never signed in from tells the owner through
 `UserNotificationService.notify_ui_notice` (§7.5, amended 2026-12-14): its `device_key` is on none of the user's stored
-sessions, live or revoked (any sign-in kind: a synced passkey can sign a new browser in), or it has no `device_key` and
-is a Google sign-in (the native exchange). A re-sign-in of a known browser or app install, and the supersede it causes,
+sessions, or the latest of them ended out of distrust (it vouches for the device only while live or after a logout,
+supersede or idle end: `vouches_for_device`) (any sign-in kind: a synced passkey can sign a new browser in), or it has
+no `device_key` and is a Google sign-in (the native exchange). A re-sign-in of a known browser or app install, and the supersede it causes,
 send nothing. The notice names the device from the fixed vocabulary and the sign-in place, never User-Agent text, and is
 sent literally and kept out of history (a UI notice, not a turn). A passkey or app-key
 sign-in also counts as the session's first assertion (`passkey_at`, read by a call start, §7.3). A session's `client`
@@ -45,7 +46,9 @@ from typing import TYPE_CHECKING, Awaitable, Callable, Dict, List, Optional, Tup
 from ..domain.billing import BillingAccount
 from ..domain.device_session import DeviceSession, SessionAuthKind, SessionClient, SessionRevokeReason
 from ..domain.device_line import DeviceClient, describe_session
-from ..domain.device_session_policy import DeviceSessionPolicy, RefreshOutcome, refresh_secret_hash
+from ..domain.device_session_policy import (
+    DeviceSessionPolicy, RefreshOutcome, refresh_secret_hash, vouches_for_device,
+)
 from ..domain.screen_model import screen_model_hint
 from ..domain.device_session_refresh import RefreshResult
 from ..domain.sign_in_place import FALLBACK_LANGUAGE, SignInPlace, place_text
@@ -86,14 +89,19 @@ _APP_WORD: Dict[DeviceClient, UIMessage] = {
 
 
 def _first_sign_in_of_device(new: DeviceSession, earlier: List[DeviceSession]) -> bool:
-    """Whether `new` is announced: its device never held a session of the user (live or revoked). An app-key sign-in
-    never is: the key was registered from a session of that install, announced at its own sign-in. A sign-in with no
-    device identity (the native exchange) is announced when it is a Google one, as every Google sign-in was before."""
+    """Whether `new` is announced: its device is not known to the user. The device's latest earlier session decides
+    (`vouches_for_device`: live, or ended by logout, supersede or idle); with none, or with one ended out of distrust,
+    the device is new. The latest one, not any: every re-sign-in supersedes the session before it, so an older
+    superseded session would otherwise keep a device known after the owner removed its live one. An app-key sign-in
+    never is announced: the key was registered from a session of that install, announced at its own sign-in. A sign-in
+    with no device identity (the native exchange) is announced when it is a Google one, as every Google sign-in was
+    before."""
     if new.auth_kind is SessionAuthKind.APP_KEY:
         return False
     if new.device_key is None:
         return new.auth_kind is SessionAuthKind.GOOGLE
-    return all(s.device_key != new.device_key for s in earlier if s.sid != new.sid)
+    same_device = [s for s in earlier if s.sid != new.sid and s.device_key == new.device_key]
+    return not same_device or not vouches_for_device(max(same_device, key=lambda s: s.created_at))
 
 
 class DeviceSessionService:
