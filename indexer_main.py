@@ -90,6 +90,7 @@ from src.composition.drive_note_setup import (
 )
 from src.composition.memory_telemetry_setup import build_memory_telemetry
 from src.composition.prompt_assembly_setup import build_prompt_assembly_service
+from src.composition.public_rate_limit_setup import build_public_route_limiter
 from src.composition.sandbox_media_setup import build_sandbox_media
 from src.composition.sandbox_parse_setup import build_sandbox_parser
 from src.config.environment import EnvironmentConfig
@@ -102,6 +103,7 @@ quiet_third_party_loggers()
 from src.web.worker_oidc_verifier import parse_sa_emails, transition_only_emails  # noqa: E402  # quiet_third_party_loggers() must run first
 from src.services.inactive_user_check import InactiveUserCheck  # noqa: E402  # quiet_third_party_loggers() must run first
 from src.web.indexer_worker_app import create_indexer_worker_blueprint, indexer_audiences, worker_oidc_gate  # noqa: E402  # quiet_third_party_loggers() must run first
+from src.web.public_rate_limit import install_public_rate_limit  # noqa: E402  # quiet_third_party_loggers() must run first
 
 # Cloud Run allows ~10 s between SIGTERM and SIGKILL (a revision rollout on every deploy).
 # `serve_until_shutdown` waits this long for an in-flight tick, then cancels it and waits for its
@@ -131,6 +133,9 @@ def build_app() -> Quart:
     db = firestore.AsyncClient(project=project, database=env_config.firestore_database_id)
 
     app = Quart(__name__)
+    # The per-client limit of pre-authentication routes (decisions/public_route_rate_limit.md): none here today, so a
+    # route added later is limited by its class the day it is served.
+    install_public_rate_limit(app, build_public_route_limiter(), on_cloud_run=bool(os.environ.get("K_SERVICE")))
     queue_config = {"GOOGLE_CLOUD_PROJECT": project, "SERVICE_ACCOUNT_EMAIL": sa_email, "DRIVE_INVOKER_SA_EMAIL": drive_invoker}
     queue = build_drive_task_queue(queue_config, build_deploy_topology(queue_config, env_config))
     if queue is None:
