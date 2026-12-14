@@ -56,6 +56,10 @@ RUN_KINDS: Dict[str, Row] = {
         "draft_event", "smart", True, "the owner's press is told to Smart in the project's place"),
     "src/services/daily_email_review_task.py::DailyEmailReviewTask.__call__::notify": Row(
         "daily_email_review", "smart", True, "runs on Smart in the primary, which may be a workroom"),
+    "src/services/voice_note_wake.py::VoiceNoteWake.wake::notify": Row(
+        "voice_notes_wake", "smart", True,
+        "the voice-notes wake-up runs on Smart in the primary (no override), which may be a workroom "
+        "(VOICE_NOTES_RFC §10.4)"),
     "src/services/learning_clock_service.py::LearningClockService._tick_project::notify": Row(
         "learning_clock", "smart", True,
         "the day's round and code signals run on Smart in the Learning project's workroom (`project_slug`)"),
@@ -194,6 +198,7 @@ def test_every_site_that_reaches_a_project_session_is_classified():
 def test_every_row_says_why_and_the_smart_kinds_are_the_ones_the_card_names():
     assert all(row.why.strip() and row.kind for row in RUN_KINDS.values())
     assert smart_run_kinds() == sorted(["owner_turn", "late_answer", "project_reminder", "external_task_delivery",
-                                        "draft_event", "daily_email_review", "learning_clock", "tutor_call"])
+                                        "draft_event", "daily_email_review", "learning_clock", "tutor_call",
+                                        "voice_notes_wake"])
     assert {row.kind for row in RUN_KINDS.values() if row.agent in ("project_fold", "project_keepalive")} == {
         "fold", "keep_alive"}
