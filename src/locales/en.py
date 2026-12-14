@@ -155,7 +155,7 @@ Send a command yourself, as its own message starting with `$`: it runs at once, 
 - Other people: everyone in the channel reads what I write there. Whoever you invite and who may use me can write there too: I keep their messages as context and answer only you. To stop someone, remove them from the channel.
 
 ## Inbox
-- `$inbox` — processes what waits in your inbox now: pick the kinds, I post one digest.
+- `$inbox` — processes now what waits for your decision (voice notes and other incoming items, not your email): I reply with the kinds that have something waiting, you pick them in that reply, and I post one digest to decide on.
 - `$inbox status` — counts per kind and the next scheduled run.
 
 ## Location

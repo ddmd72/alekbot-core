@@ -131,7 +131,7 @@ Envoie toi-même une commande, comme message à part commençant par `$` : elle 
 - Les autres personnes : tout le monde dans le canal lit ce que j'y écris. Ceux que tu invites et qui peuvent m'utiliser peuvent aussi y écrire : je garde leurs messages comme contexte et ne réponds qu'à toi. Pour arrêter quelqu'un, retire-le du canal.
 
 ## Boîte
-- `$inbox` — traite maintenant ce qui attend dans votre boîte : choisissez les types, j'envoie un seul récapitulatif.
+- `$inbox` — traite maintenant ce qui attend votre décision (notes vocales et autres éléments entrants, pas vos e-mails) : je réponds avec les types qui ont quelque chose en attente, vous les choisissez dans cette réponse, puis j'envoie un seul récapitulatif à décider.
 - `$inbox status` — le décompte par type et le prochain passage planifié.
 
 ## Position

@@ -131,7 +131,7 @@ Envía tú mismo un comando, como mensaje aparte que empiece por `$`: se ejecuta
 - Otras personas: todos en el canal leen lo que escribo allí. Quienes invites y puedan usarme también pueden escribir allí: guardo sus mensajes como contexto y solo te respondo a ti. Para detener a alguien, sácalo del canal.
 
 ## Bandeja
-- `$inbox` — procesa ahora lo que espera en tu bandeja: elige los tipos y envío un solo resumen.
+- `$inbox` — procesa ahora lo que espera tu decisión (notas de voz y otras entradas, no tu correo): respondo con los tipos que tienen algo pendiente, los eliges en esa respuesta y envío un solo resumen para decidir.
 - `$inbox status` — el recuento por tipo y la próxima ejecución programada.
 
 ## Ubicación
