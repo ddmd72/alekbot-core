@@ -94,6 +94,16 @@ async def test_a_body_over_12_mib_is_413_without_reading_it(rig):
     assert rig.intake.calls == []
 
 
+async def test_a_body_of_exactly_the_cap_is_read_and_reaches_the_service(rig):
+    body = bytes(MAX_UPLOAD_BYTES)
+
+    resp = await rig.client.post(UPLOAD, data=body, headers=good_headers(**{"Content-Length": str(len(body))}))
+
+    assert resp.status_code == 200
+    [(_, received)] = rig.intake.calls
+    assert len(received) == MAX_UPLOAD_BYTES
+
+
 async def test_a_request_without_content_length_is_411(rig):
     resp = await rig.client.post(UPLOAD, headers=good_headers(**{"Transfer-Encoding": "chunked", "Content-Length": None}))
     assert resp.status_code == 411 and await resp.get_json() == {"error": "length_required"}

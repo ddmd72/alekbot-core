@@ -3,10 +3,10 @@ and its delivery report.
 
 - `POST /voice-notes/v1/notes` — NOT under `/api/` (nothing under it needs the Cabinet cookie, and the upload has none): the
   capture key's signature is the credential (`VoiceNoteIntakeService`). The route does the HTTP of steps 1 to 4 in the
-  order of the contract: `Content-Length` (411 without, 413 over 12 MiB, before a byte of the body is read), the key id
-  header (401), the other headers (400), then the body, read with a longer body timeout than Quart's 60 s default, whose
-  length must equal the declared one (400). Everything after is the service's. Every answer is a JSON `{"error": code}` or
-  the accepted body; never a text.
+  order of the contract: `Content-Length` (411 without, 413 over `MAX_UPLOAD_BYTES`, before a byte of the body is read),
+  the key id header (401), the other headers (400), then the body, read with a longer body timeout than Quart's 60 s
+  default, whose length must equal the declared one (400). Everything after is the service's. Every answer is a JSON
+  `{"error": code}` or the accepted body; never a text.
 - `GET /api/voice-notes/key` — the public key a phone seals to (an app session; cacheable for a day).
 - `POST /api/voice-notes/report` — the phone's delivery diagnostics (an app session), logged as one line.
 
@@ -31,7 +31,7 @@ from ..services.voice_note_intake_service import VoiceNoteIntakeService
 from ..utils.logger import logger
 from .cabinet_auth import CabinetSessionVerifier, make_auth_required
 
-BODY_TIMEOUT_S = 300             # a 12 MiB note on a weak mobile link; Quart's default is 60 s
+BODY_TIMEOUT_S = 300             # a note at the upload cap on a weak mobile link; Quart's default is 60 s
 KEY_MAX_AGE_S = 86400
 _B64URL = re.compile(r"^[A-Za-z0-9_-]{1,64}$")
 _B64URL_SIGNATURE = re.compile(r"^[A-Za-z0-9_-]{1,8192}$")

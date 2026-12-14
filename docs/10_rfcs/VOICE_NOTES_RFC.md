@@ -151,9 +151,12 @@ constraints the spike proved.
   is closed and in the queue). A Live Activity shows the state for the whole recording.
 - **Speech detection:** level-based on the voice-processed input. The owner's first words fix a reference level; a
   frame counts as speech when it is within −15 dB of that reference. Timers are wall-clock.
-- **Audio:** the engine's PCM is resampled in memory to 16 kHz mono 16-bit and handed to the sealer in chunks; no
-  plaintext audio file is ever written (no `AVAudioFile`, no temp file). Codec choice beyond PCM is left to the
-  builder: PCM is 1.92 MB per minute, 9.6 MB at the 5-minute cap.
+- **Audio:** the engine's PCM is resampled in memory to 24 kHz mono 16-bit (`AVAudioConverter` at its highest quality)
+  and handed to the sealer in chunks; no plaintext audio file is ever written (no `AVAudioFile`, no temp file). 24 kHz
+  is the transcriber's own input rate (owner, 2026-12-14: "if the device gives the maximum and the speech-to-text
+  consumes it, give the maximum"), so the phone, not the server, converts from the microphone's 48 kHz, and the server
+  hands the audio on at the rate it came. Notes the first app build recorded at 16 kHz and still queued are accepted
+  as they are. PCM is 2.88 MB per minute at 24 kHz, 14.4 MB at the 5-minute cap (16 kHz: 1.92 MB, 9.6 MB).
 - **Headset:** when a Bluetooth HFP route exists the session prefers it (`.allowBluetoothHFP`), else the built-in mic.
 
 ## 6. Encryption design
@@ -185,20 +188,22 @@ The phone never needs to read a note back: it only records and sends. A public-k
   CryptoKit **(unverified: confirm the API in the spike)**; with HPKE only, the server runs the same HPKE key schedule
   over the decapsulated secret.
 - **File format** (`.vnote`): a header (magic, format version, `note_id` UUIDv4, `key_version` (the KMS key version
-  name's last segment), `kem` id, `enc`, `recorded_at` UTC, the owner-local offset, codec and sample rate), then
-  chunks. Each chunk is AES-256-GCM over about one second of PCM with nonce = 7-byte random prefix ‖ 4-byte counter ‖
-  1-byte last-chunk flag (the STREAM construction), AAD = SHA-256 of the header. Reordering, truncation and header
-  edits fail to decrypt; a file without a last-flagged chunk is a recording cut short (§7.6), decrypted up to its last
-  whole chunk.
+  name's last segment), `kem` id, `enc`, `recorded_at` UTC, the owner-local offset, codec and sample rate: 16000 or
+  24000, anything else refused, and every reader on the server takes the note's own rate, never a constant), then
+  chunks. Each chunk is AES-256-GCM over about one second of PCM (at most 65536 bytes of plaintext) with nonce = 7-byte
+  random prefix ‖ 4-byte counter ‖ 1-byte last-chunk flag (the STREAM construction), AAD = SHA-256 of the header.
+  Reordering, truncation and header edits fail to decrypt; a file without a last-flagged chunk is a recording cut short
+  (§7.6), decrypted up to its last whole chunk.
 - **Key material lifetime on the phone:** `ss` and `K` live in memory from the first chunk to the seal, then are zeroed.
   Nothing secret is ever written.
 - **Second layer:** queue files carry `NSFileProtectionCompleteUntilFirstUnlock` (the strongest class that still lets
   the sender read them while locked, which it must, §7.2) and are excluded from backup.
 - **Server:** the source adapter stores the ciphertext as received. The voice type's `prepare` calls KMS `Decapsulate`
-  once per note, derives `K`, decrypts chunks in memory, writes a WAV into the container's in-memory `/tmp` for the
-  transcription port (which takes a path, `src/ports/audio_transcription_port.py:54`) and removes it in a `finally`.
-  Only the main service's identity holds decapsulate permission on this key; the relay, sandbox, indexer and job do
-  not (same rule as `secrets_at_rest/README.md` "Only the main service and the drive indexer use the cipher").
+  once per note, derives `K`, decrypts chunks in memory, writes a WAV at the header's sample rate into the container's
+  in-memory `/tmp` for the transcription port (which takes a path, `src/ports/audio_transcription_port.py:54`) and
+  removes it in a `finally`. Only the main service's identity holds decapsulate permission on this key; the relay,
+  sandbox, indexer and job do not (same rule as `secrets_at_rest/README.md` "Only the main service and the drive indexer
+  use the cipher").
 
 ### 6.3 Keys, rotation, deletion
 
@@ -358,7 +363,9 @@ implementation, `NATIVE_CALL_APP_RFC.md` §5.3) and its signing-input function (
   absorbed by §7.3; a body cannot be altered.
 - **Checks, in order:** the key is live and of kind `CAPTURE_KEY`; both signatures verify; the stored user is active
   (read fresh; the new entry point joins `tests/unit/test_locked_user_entry_points.py`); the rate limits pass; the body
-  is at most `MAX_NOTE_BYTES` (12 MB, under Cloud Run's request limit); the sealed time is within `QUEUE_MAX_AGE`.
+  is at most `MAX_UPLOAD_BYTES` (`src/domain/voice_note.py`: a 5-minute note at 24 kHz, 14,400,000 bytes of PCM, plus 1
+  MiB for the envelope and a stop that overshoots: 15,448,576 bytes; under Quart's default `MAX_CONTENT_LENGTH` of 16
+  MiB and Cloud Run's request limit); the sealed time is within `QUEUE_MAX_AGE`.
 - **Rate limits** (`WindowCounter`, `src/ports/window_counter.py:19`): 30 notes per hour and 200 per day per key.
   Over the limit: 429 (transient on the phone; the hour passes).
 
@@ -605,7 +612,9 @@ and answers 200 (§7.3).
 
 ### 10.2 Prepare (immediate)
 
-Decapsulate and decrypt (§6.2); transcribe with `AudioTranscriptionPort.transcribe` and the user's `voice_languages`
+Decapsulate and decrypt (§6.2); write the PCM as a WAV at the note's own sample rate (16 or 24 kHz, from its header;
+the server never resamples: the phone already records at the transcriber's rate, §5) and transcribe it with
+`AudioTranscriptionPort.transcribe` and the user's `voice_languages`
 (`src/domain/user.py:310`), as a chat voice message is (`decisions/voice_message_transcription.md`; not billed,
 `transcription_cost_not_billed.md`). The transcript is stored in the item's payload. An empty transcript (only noise
 passed the level detector) ends the item `discarded` silently. Preparing at once, though processing waits, puts the

@@ -26,13 +26,20 @@ from pydantic import BaseModel, ConfigDict
 from .owner_inbox_policy import (ChatDetail, InboxExecution, InboxInvariants, InboxOption, InboxSchedule, InboxSettings,
                                  InboxTypePolicy, OptionEffect)
 from .passkey_app_key import APP_KEY_TAG
+from .voice_note_envelope import CHANNELS, SAMPLE_BYTES, SAMPLE_RATES
 
 VOICE_NOTE_TYPE_ID = "voice_note"
 NOTE_SUBMIT_PURPOSE = "note_submit"
 VOICE_NOTE_KEEP_ACTION = "keep"
 VOICE_NOTE_PROPOSAL_OPTIONS = ("accept", "defer")
 
-MAX_UPLOAD_BYTES = 12 * 1024 * 1024         # the body cap, checked on Content-Length before a byte is read (RFC §8.3)
+MAX_NOTE_SECONDS = 300                      # the phone stops a recording at 5 minutes (RFC §5)
+_MAX_NOTE_PCM_BYTES = MAX_NOTE_SECONDS * max(SAMPLE_RATES) * CHANNELS * SAMPLE_BYTES     # 14,400,000 at 24 kHz
+# The body cap, checked on Content-Length before a byte is read (RFC §8.3): the longest note at the highest rate, plus
+# 1 MiB for the envelope (a header of at most 1178 bytes, 20 bytes of framing per chunk) and a stop that overshoots the
+# 5 minutes: 15,448,576 bytes. It stays under Quart's default MAX_CONTENT_LENGTH (16 MiB), which the route does not
+# raise: a cap above it would be refused by Quart with its own 413 before the route reads the body.
+MAX_UPLOAD_BYTES = _MAX_NOTE_PCM_BYTES + 1024 * 1024
 UPLOADS_PER_HOUR = 30                       # per capture key
 UPLOADS_PER_DAY = 200
 MAX_NOTE_AGE = timedelta(days=60)           # a note sealed longer ago is stale

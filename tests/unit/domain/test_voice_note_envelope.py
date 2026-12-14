@@ -82,6 +82,19 @@ def test_a_defective_header_is_refused_with_its_code(blob, code):
     assert err.value.code == code
 
 
+@pytest.mark.parametrize("rate", [16000, 24000])
+def test_a_header_at_either_accepted_rate_parses_and_carries_its_rate(rate):
+    header, _ = parse_header(build_header(sample_rate=rate))
+    assert header.sample_rate == rate
+
+
+@pytest.mark.parametrize("rate", [8000, 22050, 32000, 48000])
+def test_a_header_at_any_other_rate_is_a_bad_field(rate):
+    with pytest.raises(EnvelopeError) as err:
+        parse_header(build_header(sample_rate=rate))
+    assert err.value.code == "bad_field"
+
+
 def test_an_unknown_kem_is_a_bad_field():
     raw = bytearray(build_header())
     raw[5] = 9

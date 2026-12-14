@@ -100,6 +100,18 @@ async def test_a_note_cut_short_is_transcribed_and_flagged(rig):
     assert prepared["cut_short"] is True and prepared["transcript"] == CALL_DAD
 
 
+@pytest.mark.parametrize("rate, finish", [(16000, True), (24000, True), (24000, False)])
+async def test_the_wav_and_the_length_follow_the_notes_own_rate(rig, rate, finish):
+    seconds = 2.5
+    pcm = bytes(int(rate * seconds) * 2)
+    await rig.store_note(pcm, sample_rate=rate, finish=finish, chunk_size=rate)   # half a second a chunk
+
+    prepared = await rig.type.prepare(rig.item())
+
+    assert rig.transcriber.wav == (rate, 1, 2, int(rate * seconds))
+    assert prepared["duration_s"] == seconds and prepared["cut_short"] is (not finish)
+
+
 async def test_the_temporary_wav_is_gone_after_prepare(rig):
     await rig.store_note()
     await rig.type.prepare(rig.item())
