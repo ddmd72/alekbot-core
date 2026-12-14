@@ -115,6 +115,20 @@ class TestVerifyNoteSubmission:
         with pytest.raises(CaptureKeyRevoked):
             await w.service.verify_note_submission(**upload(device))
 
+    async def test_a_key_revoked_between_the_lookup_and_the_use_record_is_refused(self, w):
+        device = AppKeyDevice()
+        stored = await register_capture(w, device)
+        touch = w.repo.touch_passkey
+
+        async def revoked_meanwhile(cred_hash, sign_count, now):
+            await w.repo.revoke_passkey(cred_hash, now)
+            return await touch(cred_hash, sign_count, now)
+
+        w.repo.touch_passkey = revoked_meanwhile
+        with pytest.raises(CaptureKeyRevoked):
+            await w.service.verify_note_submission(**upload(device))
+        assert w.repo.passkeys[stored.cred_hash].revoked_at is not None
+
     async def test_a_replaced_capture_key_is_revoked(self, w):
         old = AppKeyDevice()
         await register_capture(w, old)
