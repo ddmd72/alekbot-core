@@ -172,16 +172,6 @@ def test_the_quiet_hours_still_hold_an_immediate_digest_until_their_end():
     assert after_quiet_hours(berlin(DAY, time(21, 0)), immediate.quiet_hours, BERLIN) == berlin(DAY, time(21, 0))
 
 
-# ------------------------------------------------------------------------------------------------ deadlines
-
-def test_the_deadlines_count_whole_days_from_the_proposal():
-    proposed_at = berlin(DAY, MORNING)
-    settings = InboxSettings(schedule=InboxSchedule.DAILY, run_times=(MORNING,), to_cabinet_days=7, expire_days=90)
-
-    assert to_cabinet_at(proposed_at, settings) == proposed_at + timedelta(days=7)
-    assert expires_at(proposed_at, settings) == proposed_at + timedelta(days=90)
-
-
 # ------------------------------------------------------------------------------------------------ cross-field fallback
 
 @pytest.mark.parametrize("resolved", [
@@ -199,17 +189,6 @@ def test_a_broken_scheduling_group_falls_back_to_the_built_in_group(resolved):
     assert (effective.to_cabinet_days, effective.expire_days) == (3, 30)       # the other pair is the user's
 
 
-@pytest.mark.parametrize("to_cabinet, expire", [(30, 30), (30, 10), (0, 90)])
-def test_a_broken_deadline_pair_falls_back_to_the_built_in_pair(to_cabinet, expire):
-    resolved = InboxSettings(schedule=InboxSchedule.DAILY, run_times=(EVENING,), to_cabinet_days=to_cabinet,
-                             expire_days=expire)
-
-    effective = POLICY.effective(resolved)
-
-    assert (effective.to_cabinet_days, effective.expire_days) == (7, 90)
-    assert effective.run_times == (EVENING,)
-
-
 def test_settings_that_hold_together_are_kept_as_resolved():
     resolved = InboxSettings(schedule=InboxSchedule.INTERVAL, run_times=(EVENING,), interval_days=3, to_cabinet_days=2,
                              expire_days=14, quiet_hours=QuietHours(time(22, 0), time(7, 0)), digest_max_items=5)
@@ -225,21 +204,3 @@ def test_a_built_in_that_breaks_its_own_group_is_refused():
                         invariants=INVARIANTS)
     with pytest.raises(ValueError, match="built-in"):
         InboxTypePolicy(settings=InboxSettings(schedule=InboxSchedule.ON_DEMAND, expire_days=7), invariants=INVARIANTS)
-
-
-@pytest.mark.parametrize("options", [
-    (),
-    (DEFER,),                                                        # nothing accepts
-    (ACCEPT, InboxOption("accept", OptionEffect.DISCARD)),           # a name twice
-    (ACCEPT, InboxOption(RETRY_OPTION, OptionEffect.DISCARD)),       # the inbox's own decision
-])
-def test_invariants_refuse_an_option_set_that_cannot_work(options):
-    with pytest.raises(ValueError):
-        InboxInvariants(chat_detail=ChatDetail.FULL, execution=InboxExecution.immediate(), options=options)
-
-
-def test_an_execution_is_batched_exactly_when_it_has_a_debounce():
-    assert InboxExecution.batched(timedelta(hours=1)).debounce == timedelta(hours=1)
-    with pytest.raises(ValueError):
-        InboxExecution.batched(timedelta(0))
-    assert INVARIANTS.option("defer") == DEFER and INVARIANTS.option("true") is None

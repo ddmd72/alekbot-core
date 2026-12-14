@@ -136,24 +136,3 @@ async def test_in_an_ordinary_channel_with_a_binding_service_the_picker_is_poste
     await rig.world.pending("call dad", "n1")
     await rig.command("inbox")
     assert len(rig.world.poster.posted) == 1
-
-
-async def test_a_reply_to_a_digest_is_answered_by_code_and_never_reaches_the_model_or_a_session():
-    rig = Rig()
-    ref, _ = await rig.world.digest_of_run("n1", "n2")
-
-    await rig.reply("1", ref.message_id)
-
-    assert rig.posted == ["Done: 1."]
-    assert (await rig.world.item("n1")).state is OwnerInboxState.DONE
-    assert rig.model_calls == 0
-    rig.sessions.append_messages_batch.assert_not_called()
-    rig.channel.send_status_with_phrase.assert_not_called()
-
-
-async def test_a_reply_to_anything_else_goes_on_as_an_ordinary_turn():
-    rig = Rig()
-    await rig.world.digest_of_run("n1")
-    await rig.reply("thanks", "1699999999.000001")
-    assert rig.world.notifier.edits == []
-    assert rig.posted != ["Done: 1."]

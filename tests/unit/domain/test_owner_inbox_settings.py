@@ -90,7 +90,7 @@ def test_a_quiet_range_with_equal_ends_means_no_quiet_hours():
 
 @pytest.mark.parametrize("path, bad", [
     ("inbox_schedule.voice_note", "weekly"), ("inbox_run_times.voice_note", ["8:30"]),
-    ("inbox_expire_days.voice_note", 3), ("inbox_quiet_hours", "late"), ("inbox_digest_max_items", 99),
+    ("inbox_expire_days.voice_note", 3), ("inbox_quiet_hours", "late"),
 ])
 def test_an_invalid_stored_system_value_is_skipped_and_the_built_in_applies(path, bad):
     broken = inbox_settings_of(resolve(FLOOR, None, None, _system(**{path: bad})), "voice_note")

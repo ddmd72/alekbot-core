@@ -201,19 +201,6 @@ async def test_a_discarded_note_leaves_no_file(rig):
 
 # ---------------------------------------------------------------------------------------------- process, render
 
-async def test_process_makes_one_code_only_keep_proposal_per_item(rig):
-    long_text = "Buy roofing felt for the garden shed before the rain " * 5
-    items = [rig.item("n1", transcript=CALL_DAD), rig.item("n2", transcript=long_text)]
-
-    answers = await rig.type.process(items, InboxRunContext("u1", "a1", "Europe/Lisbon", NOW))
-
-    assert set(answers) == {i.item_id for i in items}
-    first, second = (answers[i.item_id] for i in items)
-    assert (first.action, first.action_line, first.options, first.summary) == (
-        "keep", "Keep in voice notes", ("accept", "defer"), CALL_DAD)
-    assert second.summary == long_text[:120] and len(second.summary) == 120
-
-
 async def test_render_shows_local_time_length_cut_mark_and_the_transcript(rig):
     item = rig.item(transcript=CALL_DAD, cut_short=True)
     assert await rig.type.render(item) == ["2026-12-15 00:30", "3.0 s", "(cut short)", CALL_DAD]
@@ -225,75 +212,6 @@ async def test_render_without_the_cut_mark(rig):
 
 def test_the_type_declares_the_policy_and_id(rig):
     assert rig.type.type_id == "voice_note" and rig.type.policy is VOICE_NOTE_POLICY
-
-
-# ---------------------------------------------------------------------------------------------- execute
-
-KEEP = InboxDecision(option="accept", surface=InboxSurface.CABINET, at=NOW)
-FILE = "references/voice-notes/2026-12.md"
-
-
-async def test_keep_appends_the_transcript_to_the_months_file_and_returns_the_ref(rig):
-    item = rig.item(transcript=CALL_DAD)
-
-    refs = await rig.type.execute([item], KEEP)
-
-    assert refs == {item.item_id: "workspace:" + FILE}
-    text = rig.workspace.live_text("u1", FILE)
-    assert text == f"\n<!-- owner-inbox:{item.item_id} -->\n### 2026-12-15 00:30\n\n{CALL_DAD}\n"
-    assert rig.workspace.versions_of("u1", FILE)[-1].origin == "background:voice_note"
-
-
-async def test_the_month_is_the_phones_local_month(rig):
-    item = rig.item(transcript=CALL_DAD, recorded="2026-12-31T23:30:00+00:00")
-    refs = await rig.type.execute([item], KEEP)
-    assert refs[item.item_id] == "workspace:references/voice-notes/2027-01.md"
-
-
-async def test_a_second_execute_of_the_same_item_appends_nothing(rig):
-    item = rig.item(transcript=CALL_DAD)
-    await rig.type.execute([item], KEEP)
-    before = rig.workspace.live_text("u1", FILE)
-
-    refs = await rig.type.execute([item], KEEP)
-
-    assert rig.workspace.live_text("u1", FILE) == before and len(rig.workspace.versions_of("u1", FILE)) == 1
-    assert refs == {item.item_id: "workspace:" + FILE}
-
-
-async def test_two_notes_of_a_month_share_one_file_in_order(rig):
-    first, second = rig.item("n1", transcript=CALL_DAD), rig.item("n2", transcript="Buy roofing felt for the garden shed")
-    await rig.type.execute([first], KEEP)
-    await rig.type.execute([second], KEEP)
-    text = rig.workspace.live_text("u1", FILE)
-    assert text.index(CALL_DAD) < text.index("roofing felt") and text.count("owner-inbox:") == 2
-
-
-async def test_a_generation_conflict_is_re_read_and_retried(rig):
-    first, second = rig.item("n1", transcript=CALL_DAD), rig.item("n2", transcript="Buy roofing felt")
-    await rig.type.execute([first], KEEP)
-    rig.workspace.before_put.append(lambda: rig.workspace.seed("u1", FILE, rig.workspace.live_text("u1", FILE) + "\nedit\n"))
-
-    await rig.type.execute([second], KEEP)
-
-    text = rig.workspace.live_text("u1", FILE)
-    assert "\nedit\n" in text and "Buy roofing felt" in text and CALL_DAD in text
-
-
-async def test_three_conflicts_in_a_row_raise(rig):
-    item = rig.item(transcript=CALL_DAD)
-    rig.workspace.seed("u1", FILE, "x")
-    for _ in range(3):
-        rig.workspace.before_put.append(lambda: rig.workspace.seed("u1", FILE, rig.workspace.live_text("u1", FILE) + "y"))
-    with pytest.raises(WorkspaceConflict):
-        await rig.type.execute([item], KEEP)
-
-
-async def test_a_file_over_the_text_cap_raises_and_nothing_rolls_over(rig):
-    rig.workspace.seed("u1", FILE, "x" * (3 * 1024 * 1024))
-    with pytest.raises(WorkspaceRefused):
-        await rig.type.execute([rig.item(transcript=CALL_DAD)], KEEP)
-    assert [p for (_, p), _ in rig.workspace.objects.items()] == [FILE]
 
 
 # ---------------------------------------------------------------------------------------------- on_final

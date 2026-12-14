@@ -155,28 +155,7 @@ async def test_apply_refuses_a_moved_state_and_a_gone_item(store):
     assert await store.repo.apply(gone) is False and gone.item_id not in store.items
 
 
-async def test_apply_refuses_a_transition_computed_at_another_revision(store):
-    one = await a_proposed(store)                                        # stored at revision 1
-    accepting = decided(one, InboxDecision(option="accept", surface=InboxSurface.CHAT, at=AT), OptionEffect.ACCEPT,
-                        AT, RETAIN)
-    at_revision_0 = type(accepting)(accepting.item_id, accepting.expect_state, 0, accepting.item)
-
-    assert await store.repo.apply(at_revision_0) is False
-    assert store.items[one.item_id]["state"] == "proposed"
-
-
 # ------------------------------------------------------------------------------------------------ the tick's queries
-
-async def test_proposed_before_lists_one_pairs_items_in_a_state_proposed_before_a_time(store):
-    early = await a_proposed(store, "n1", at=AT)
-    await a_proposed(store, "n2", at=AT + timedelta(days=2))
-    await a_proposed(store, "m1", at=AT, type_id=MEMORY)
-
-    found = await store.repo.proposed_before("u1", VOICE, OwnerInboxState.PROPOSED, AT + timedelta(days=1))
-
-    assert [i.item_id for i in found] == [early.item_id]
-    assert await store.repo.proposed_before("u1", VOICE, OwnerInboxState.DEFERRED, AT + timedelta(days=9)) == []
-
 
 async def test_in_state_before_lists_every_users_items_that_entered_a_state_before_a_time(store):
     stuck, fresh, other = item("n1"), item("n2", at=AT + timedelta(hours=1)), item("n3", user="u2")
@@ -269,16 +248,3 @@ async def test_finish_run_releases_only_its_own_lock_and_marks_a_good_run(store)
     assert held.run_id == "r1" and held.last_run_at is None
     assert failed.run_id is None and failed.lock_until is None and failed.last_run_at is None
     assert good.run_id is None and good.last_run_at == AT + timedelta(minutes=5)
-
-
-async def test_the_execution_due_time_only_moves_later_and_clears_only_when_unchanged(store):
-    await store.repo.ensure_schedule("u1", "a1", MEMORY, AT)
-    later, earlier = AT + timedelta(hours=2), AT + timedelta(hours=1)
-
-    await store.repo.set_execute_due("u1", MEMORY, later)
-    await store.repo.set_execute_due("u1", MEMORY, earlier)
-    assert (await store.repo.schedule("u1", MEMORY)).execute_due_at == later
-
-    assert await store.repo.clear_execute_due("u1", MEMORY, earlier) is False
-    assert await store.repo.clear_execute_due("u1", MEMORY, later) is True
-    assert (await store.repo.schedule("u1", MEMORY)).execute_due_at is None

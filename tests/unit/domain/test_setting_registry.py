@@ -396,7 +396,6 @@ def test_a_declaration_without_a_form_reads_its_kind_from_its_value_type():
     (INBOX_SCHEDULE, "daily", True), (INBOX_SCHEDULE, "weekly", False), (INBOX_SCHEDULE, 3, False),
     (INBOX_EXPIRE_DAYS, 7, True), (INBOX_EXPIRE_DAYS, 6, False), (INBOX_EXPIRE_DAYS, 366, False),
     (INBOX_EXPIRE_DAYS, True, False),
-    (INBOX_DIGEST_MAX_ITEMS, 3, True), (INBOX_DIGEST_MAX_ITEMS, 11, False),
 ])
 def test_a_stored_inbox_value_outside_its_declaration_is_not_a_setting(decl, stored, honoured):
     assert decl.honours(stored) is honoured

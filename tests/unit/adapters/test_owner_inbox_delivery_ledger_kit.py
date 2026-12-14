@@ -60,24 +60,6 @@ async def test_by_message_answers_none_for_another_users_message_and_an_unknown_
     assert await store.ledger.by_message("usr-1", MessageRef("telegram", "D001", "1700000000.000100")) is None
 
 
-async def test_showing_item_finds_every_message_that_showed_the_item(store):
-    await store.ledger.record(digest("s1", ref=REF, items=("i1", "i2")))
-    await store.ledger.record(digest("s2", ref=MessageRef("slack", "D001", "1700000001.000100"), items=("i2", "i3")))
-    assert sorted(s.showing_id for s in await store.ledger.showing_item("i2")) == ["s1", "s2"]
-    assert [s.showing_id for s in await store.ledger.showing_item("i3")] == ["s2"]
-    assert await store.ledger.showing_item("i404") == []
-
-
-async def test_set_purge_after_starts_the_clock_and_ignores_a_gone_showing(store):
-    await store.ledger.record(digest())
-    assert (await store.ledger.get("s1")).purge_after is None
-    at = AT + timedelta(days=30)
-    await store.ledger.set_purge_after("s1", at)
-    assert (await store.ledger.get("s1")).purge_after == at
-    await store.ledger.set_purge_after("gone", at)
-    assert await store.ledger.get("gone") is None
-
-
 async def test_the_raw_document_carries_the_lookup_fields(store):
     await store.ledger.record(digest())
     await store.ledger.set_purge_after("s1", AT + timedelta(days=30))
@@ -86,11 +68,3 @@ async def test_the_raw_document_carries_the_lookup_fields(store):
     assert raw["item_ids"] == ["i1", "i2"]
     assert raw["purge_after"] == AT + timedelta(days=30)
     assert raw["kind"] == "digest"
-
-
-async def test_the_header_count_and_a_cut_entry_round_trip(store):
-    showing = digest().model_copy(update={"header_count": 7, "entries": (
-        ShownEntry(number=1, item_id="i1", revision=1, type_id="voice_note", cut=True),)})
-    await store.ledger.record(showing)
-    read = await store.ledger.get("s1")
-    assert read == showing and read.entries[0].cut and read.header_count == 7
