@@ -78,9 +78,11 @@ def test_the_page_draws_three_plain_lines_with_this_device_and_no_ids_or_user_ag
     html = subprocess.run(["node", "-e", script], capture_output=True, text=True, timeout=30, check=True).stdout
 
     text = re.sub(r"<[^>]+>", "|", html)
-    assert "Mac · Chrome" in text and "Google · Last active: 3 d ago" in text
-    assert "iPhone · Lelik app" in text and "App key · Last active: 5 min ago" in text
-    assert "Windows · Browser" in text and "Passkey · Last active: yesterday" in text
+    assert "Mac · Chrome" in text and "iPhone · Lelik app" in text and "Windows · Browser" in text
+    # line 2 is the age only: the sign-in method (Google, app key, passkey) is not drawn even though `t` knows its words
+    assert re.findall(r'<div class="c-mini-s">(.*?)</div>', html) == [
+        "Last active: 3 d ago", "Last active: 5 min ago", "Last active: yesterday"]
+    assert "Google" not in html and "App key" not in html and "Passkey" not in html
     assert html.count("This device") == 1 and html.index("This device") < html.index("Windows")
     assert "script" not in html and "alert" not in html
     assert "secret-hash" not in html and "Mozilla" not in html

@@ -80,8 +80,8 @@ _NONCE_FLAGS: Dict[str, Any] = {"secure": True, "httponly": True, "samesite": "S
 
 
 def _row(session: DeviceSession, current_sid: Optional[str], now: datetime) -> dict:
-    """One session of the list. The page draws only `device`, `client`, `browser`, `calls`, `auth_kind`, `age_unit`,
-    `age_n` and `is_current` (the plain line, `device_line.describe_session`) and uses `sid` to wire "Log out"; `label`
+    """One session of the list. The page draws only `device`, `client`, `browser`, `calls`, `age_unit`, `age_n` and
+    `is_current` (the plain line, `device_line.describe_session`) and uses `sid` to wire "Log out"; `label`, `auth_kind`
     and the dates stay for other readers."""
     line = describe_session(session, now)
     return {
@@ -158,7 +158,7 @@ def create_device_auth_blueprint(verifier: CabinetSessionVerifier, device_sessio
     @auth_required
     async def list_devices():
         current = _current_sid()
-        sessions = await device_sessions.list_for_user(g.user_id)
+        sessions = await device_sessions.list_for_user(g.user_id, keep_sid=current)
         now = datetime.now(timezone.utc)
         return jsonify({"devices": [_row(s, current, now) for s in sessions]}), 200
 

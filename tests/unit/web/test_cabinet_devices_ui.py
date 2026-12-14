@@ -12,7 +12,7 @@ from tests.unit.web.cabinet_source import cabinet_source
 
 _HTML = cabinet_source()
 _KEYS = ["devices.title", "devices.subtitle", "devices.current", "devices.created", "devices.last_used",
-         "devices.kind_google", "devices.logout", "devices.logout_others", "devices.logout_all", "devices.confirm_all",
+         "devices.logout", "devices.logout_others", "devices.logout_all", "devices.confirm_all",
          "devices.confirm_others", "devices.empty", "devices.failed", "devices.done", "devices.lost_title",
          "devices.lost_intro", "devices.lost_1", "devices.lost_2", "devices.lost_3"]
 
@@ -87,14 +87,16 @@ def test_a_hostile_label_and_hint_are_escaped_in_the_rendered_row():
     assert "img" not in rows[0] and "alert" not in rows[0]      # the hostile label and hint reach the page in no form
     assert "devices.unknown · devices.app_browser" in rows[0] and "devices.current" in rows[0]
     assert 'data-sid="a&#34;b"' in rows[0]
-    assert "Mac · Chrome" in rows[1] and "devices.kind_passkey" in rows[1]
+    # line 2 is the age only: no sign-in method, neither as a looked-up word nor as the raw `auth_kind` value
+    assert "Mac · Chrome" in rows[1] and '<div class="c-mini-s">devices.last_used: devices.age_hours</div>' in rows[1]
+    assert "kind_" not in html and "passkey" not in html and "google" not in html
     assert "&#60;img" in rows[2]
     assert "devices.empty" in empty
 
 
 # ---------------------------------------------------------------- passkeys (CABINET_DEVICE_SESSIONS_RFC §7.3, §7.5)
 
-_PASSKEY_KEYS = ["devices.kind_passkey", "passkeys.title", "passkeys.subtitle", "passkeys.add", "passkeys.remove",
+_PASSKEY_KEYS = ["passkeys.title", "passkeys.subtitle", "passkeys.add", "passkeys.remove",
                  "passkeys.empty", "passkeys.synced", "passkeys.last_used", "passkeys.never_used", "passkeys.added",
                  "passkeys.exists", "passkeys.failed", "passkeys.confirm_remove", "passkeys.offer_text",
                  "passkeys.offer_add", "passkeys.offer_dismiss"]
@@ -206,7 +208,7 @@ def test_blocked_storage_shows_the_offer_and_never_breaks_the_page():
 
 # ---------------------------------------------------------------- the iPhone app key (NATIVE_CALL_APP_RFC §5.3)
 
-@pytest.mark.parametrize("key", ["passkeys.app_key", "devices.kind_app_key"])
+@pytest.mark.parametrize("key", ["passkeys.app_key"])
 def test_the_app_key_strings_are_in_all_four_languages(key):
     assert len(re.findall(r'"' + re.escape(key) + r'": "[^"]+"', _HTML)) == 4
 
@@ -227,21 +229,3 @@ def test_an_app_key_row_says_iphone_app_key_and_removes_its_own_key():
     html = subprocess.run(["node", "-e", script], capture_output=True, text=True, timeout=30, check=True).stdout
     assert "passkeys.app_key" in html and 'data-id="k1"' in html and "removePasskey(this.dataset.id)" in html
     assert 'c-mini-s">iPhone — Lelik app' not in html
-
-
-@pytest.mark.skipif(_NODE, reason="node not installed")
-def test_an_app_key_session_names_its_kind():
-    devices = [{"sid": "s1", "label": "iPhone — Lelik app", "platform_hint": "iPhone — Lelik app",
-                "auth_kind": "app_key", "is_current": False, "created_at": "2026-11-20T10:00:00+00:00",
-                "last_seen_at": "2026-11-21T10:00:00+00:00"}]
-    script = f"""
-      const els = {{"devices-list": {{innerHTML: ""}}}};
-      const document = {{getElementById: (id) => els[id]}};
-      const t = (k) => k;
-      {_function("escapeHtml")}
-      {_function("renderDevices")}
-      renderDevices({json.dumps(devices)});
-      process.stdout.write(els["devices-list"].innerHTML);
-    """
-    html = subprocess.run(["node", "-e", script], capture_output=True, text=True, timeout=30, check=True).stdout
-    assert "devices.kind_app_key" in html and "app_key" not in html.replace("devices.kind_app_key", "")

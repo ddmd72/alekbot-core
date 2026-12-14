@@ -58,7 +58,10 @@ the current visitor is really that person right now, and it can take that away a
    add a passkey so the next entry is quick.
 3. Before any person is read or created, the access list is checked. A person not on it gets a plain refusal and no
    session. A locked person gets the "locked" page and no session.
-4. A successful sign-in starts a device session. It is a server-side record, with a label such as "iPhone" or "Mac",
+4. A successful sign-in starts a device session, and it replaces the earlier sessions of the same device and app: when a
+   browser loses its cookie and the person signs in again, the old entry is ended at once, with no notice, so the list
+   shows one line per device. Duplicates left from before are ended the next time the list is read, keeping the most
+   recently active one. It is a server-side record, with a label such as "iPhone" or "Mac",
    that can be revoked. The browser holds two cookies: a short-lived access token and a longer-lived renewal secret.
 
 The iPhone call app signs in once with Google too. It opens a system browser sheet, the same whitelist and account
@@ -81,8 +84,8 @@ person gets the usual new-sign-in notice.
 
 **When a phone is lost.**
 8. The Cabinet lists the live devices, one plain line each: the device and the app on it ("iPhone · Safari",
-   "Mac · Chrome", "iPhone · Lelik app"), how it signed in (Google, a passkey or the app key), when it was last
-   active ("5 min ago", "yesterday") and a "This device" mark on the session the person is looking from. Nothing the
+   "Mac · Chrome", "iPhone · Lelik app"), when it was last
+   active ("5 min ago", "yesterday"; the way it signed in is not shown) and a "This device" mark on the session the person is looking from. Nothing the
    browser sent is shown as text: the sign-in only picks words from a fixed list, and a device or app it cannot name
    reads "Unknown device" or "Browser". The same lines can be asked for in chat, most recently active
    first, and says that a single session is ended in the Cabinet. In the Cabinet a person can sign one out, sign out
