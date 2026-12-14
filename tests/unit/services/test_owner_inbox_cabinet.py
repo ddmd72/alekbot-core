@@ -2,11 +2,13 @@
 and decisions seam (`ChatWorld`). Invented cast: `usr-1` Alex owns the inbox, `usr-2` Clara is another user."""
 from datetime import timedelta
 
-from src.domain.owner_inbox import MAX_ATTEMPTS, OwnerInboxState
-from src.domain.owner_inbox_cabinet_view import CabinetAnswerResult
+from src.domain.owner_inbox import MAX_ATTEMPTS, OwnerInboxState, item_id_for
+from src.domain.owner_inbox_cabinet_view import CabinetAnswerResult, CabinetProcessResult
+from src.domain.owner_inbox_policy import InboxSchedule, InboxSettings
 from src.domain.owner_inbox_proposal import InboxSurface
 from src.services.owner_inbox_cabinet import OwnerInboxCabinet
-from tests.support.owner_inbox_chat_world import MEMORY, OTHER, OWNER, VOICE, ChatWorld
+from src.services.owner_inbox_worker_tasks import OwnerInboxProcessTask
+from tests.support.owner_inbox_chat_world import MEMORY, OTHER, OWNER, OWNER_ACCOUNT, VOICE, ChatWorld
 
 
 def cabinet_of(world: ChatWorld) -> OwnerInboxCabinet:
@@ -195,3 +197,106 @@ async def test_defer_edit_and_a_made_up_option_are_invalid_and_change_nothing():
 
     assert [a.result for a in answers] == [CabinetAnswerResult.INVALID] * 4
     assert (await world.item("n1")).state is OwnerInboxState.PROPOSED
+
+
+
+# ------------------------------------------------------------------------------------------------ waiting to be processed
+
+async def received(world: ChatWorld, source: str, type_id: str = VOICE) -> str:
+    """An item that arrived and is not prepared yet (`received`)."""
+    await world.service.receive(type_id, OWNER, OWNER_ACCOUNT, source, {"text": "call dad"},
+                                world.now - timedelta(minutes=2), f"h-{source}")
+    return item_id_for(OWNER, type_id, source)
+
+
+def process_tasks(world: ChatWorld):
+    return [body for task_type, body in world.tasks.worker_tasks() if task_type == "owner_inbox_process"]
+
+
+async def test_items_not_processed_yet_are_grouped_by_type_with_the_next_run_and_processed_ones_are_not():
+    world = ChatWorld()
+    world.memory.settings = InboxSettings(schedule=InboxSchedule.ON_DEMAND)
+    await world.pending("call dad", "done")
+    await world.service.run(OWNER, [VOICE])                   # proposed: listed to decide, not as waiting
+    gone = await world.item("done")
+    await world.decisions.decide(gone.item_id, gone.revision, "accept", InboxSurface.CHAT, user_id=OWNER)
+    world.now += timedelta(minutes=1)
+    older = await world.pending("call dad", "n1")
+    world.now += timedelta(minutes=1)
+    newer = await received(world, "n2")
+    memory = await world.pending("Lukas Weber owns the Q3 budget", "m1", type_id=MEMORY)
+    await world.pending("call dad", "c1", user=OTHER, account="acc-2")
+    await world.service.tick(world.now)                       # the tick stores each pair's next run
+
+    groups = await cabinet_of(world).waiting_items(OWNER)
+
+    voice_due = (await world.inbox.repo.schedule(OWNER, VOICE)).due_at
+    assert voice_due is not None and voice_due > world.now
+    assert [(g.type_id, g.next_run_at) for g in groups] == [(VOICE, voice_due), (MEMORY, None)]
+    assert [(i.item_id, i.state) for i in groups[0].items] == [(newer, "received"), (older.item_id, "pending")]
+    assert [i.item_id for i in groups[1].items] == [memory.item_id]
+    assert groups[0].items[1].received_at == older.received_at
+    assert [e.item_id for e in await cabinet_of(world).open_items(OWNER)] == []      # done: decided, not open
+
+
+async def test_a_type_with_nothing_waiting_has_no_group():
+    world = ChatWorld()
+    await world.pending("call dad", "n1")
+    await world.service.run(OWNER, [VOICE])
+
+    assert await cabinet_of(world).waiting_items(OWNER) == []
+
+
+async def test_process_now_queues_one_run_whose_task_proposes_the_items_and_posts_one_digest():
+    world = ChatWorld()
+    await world.pending("call dad", "n1")
+    await world.pending("call dad", "n2")
+    cabinet = cabinet_of(world)
+
+    result = await cabinet.process_now(OWNER, VOICE)
+
+    assert result is CabinetProcessResult.STARTED
+    [body] = process_tasks(world)
+    assert body == {"task_type": "owner_inbox_process", "user_id": OWNER, "type_id": VOICE, "item_ids": []}
+    runner = OwnerInboxProcessTask(service=world.service, deliver_run=world.digests.deliver_run)
+    answer, status = await runner({k: v for k, v in body.items() if k != "task_type"}, {})
+    assert (status, answer["proposed"]) == (200, 2)
+    assert {(await world.item(s)).state for s in ("n1", "n2")} == {OwnerInboxState.PROPOSED}
+    assert len(world.notifier.posted) == 1
+    assert await cabinet.waiting_items(OWNER) == []
+
+
+async def test_two_presses_in_one_second_queue_one_run():
+    world = ChatWorld()
+    await world.pending("call dad", "n1")
+    cabinet = cabinet_of(world)
+
+    answers = [await cabinet.process_now(OWNER, VOICE), await cabinet.process_now(OWNER, VOICE)]
+
+    assert answers == [CabinetProcessResult.STARTED] * 2 and len(process_tasks(world)) == 1
+
+
+async def test_process_now_with_nothing_ready_or_an_unknown_type_queues_nothing():
+    world = ChatWorld()
+    await received(world, "n1")                               # still being prepared: nothing a run would take
+    await world.pending("call dad", "c1", user=OTHER, account="acc-2")
+    cabinet = cabinet_of(world)
+
+    answers = [await cabinet.process_now(OWNER, VOICE), await cabinet.process_now(OWNER, MEMORY),
+               await cabinet.process_now(OWNER, "bank_transaction")]
+
+    assert answers == [CabinetProcessResult.NOTHING, CabinetProcessResult.NOTHING, CabinetProcessResult.UNKNOWN_TYPE]
+    assert process_tasks(world) == []
+
+
+async def test_a_run_that_cannot_be_queued_is_not_started(monkeypatch):
+    world = ChatWorld()
+    await world.pending("call dad", "n1")
+
+    async def queue_down(*args, **kwargs):
+        raise RuntimeError("queue unavailable")
+
+    monkeypatch.setattr(world.queue, "enqueue_worker_task", queue_down)
+
+    assert await cabinet_of(world).process_now(OWNER, VOICE) is CabinetProcessResult.NOT_STARTED
+    assert (await world.item("n1")).state is OwnerInboxState.PENDING

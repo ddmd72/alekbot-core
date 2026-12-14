@@ -219,6 +219,84 @@ def test_a_failed_first_read_says_so(tmp_path):
     assert "Could not load the inbox." in out
 
 
+# ---------------------------------------------------------------------------------------------- waiting, process now
+
+WAITING = [
+    {"type_id": "voice_note", "next_run_at": "2026-12-11T13:30:00+00:00",
+     "items": [{"item_id": "i4", "state": "pending", "received_at": "2026-12-10T09:00:00+00:00",
+                "occurred_at": "2026-12-10T08:55:00+00:00"},
+               {"item_id": "i5", "state": "received", "received_at": "2026-12-10T08:40:00+00:00",
+                "occurred_at": "2026-12-10T08:40:00+00:00"}]},
+    {"type_id": "memory_submission", "next_run_at": None,
+     "items": [{"item_id": "i6", "state": "pending", "received_at": "2026-12-10T08:00:00+00:00",
+                "occurred_at": "2026-12-10T08:00:00+00:00"}]},
+]
+
+
+def _waiting(body: str) -> str:
+    """The owner's zone is New York: the browser shows 13:30 UTC as 08:30."""
+    return (f"process.env.TZ = 'America/New_York'; const WAITING = {json.dumps(WAITING)};\n"
+            "const withWaiting = (waiting = WAITING, open = OPEN) => ({ status: 200, body: { waiting, open, decided: [] } });\n"
+            + body)
+
+
+@_node
+def test_items_not_processed_yet_show_above_the_decisions_with_the_next_run_and_one_button_per_type(tmp_path):
+    out = _run(tmp_path, _waiting("""replies = [withWaiting()]; await loadOwnerInbox();
+      const html = els["owner-inbox-body"].innerHTML;
+      return { html, buttons: [...html.matchAll(/<button[^>]*data-type="(\\w+)"[^>]*>([^<]*)</g)].map((m) => m.slice(1)) };"""))
+    html = out["html"]
+    assert out["buttons"] == [["voice_note", "Process now"], ["memory_submission", "Process now"]]
+    assert html.index("Waiting to be processed") < html.index("<blockquote>call dad</blockquote>")
+    assert html.count("processed at 08:30") == 2                      # both voice notes; the on-demand type has no time
+    memory = html[html.index('data-type="memory_submission"'):]
+    assert "processed at" not in memory[:memory.index("<button")]
+    assert 'data-option=' not in html[:html.index("<blockquote>")]     # no decision buttons on a waiting row
+
+
+@_node
+def test_a_tab_with_only_waiting_items_says_nothing_waits_for_a_decision_and_filters_them_by_type(tmp_path):
+    out = _run(tmp_path, _waiting("""replies = [withWaiting(WAITING, [])]; await loadOwnerInbox();
+      const all = els["owner-inbox-body"].innerHTML;
+      ownerInboxFilter("memory_submission"); return [all, els["owner-inbox-body"].innerHTML];"""))
+    assert "Waiting to be processed" in out[0] and "Nothing is waiting for your decision." in out[0]
+    assert re.findall(r'<option value="([^"]+)"', out[0]) == ["all", "voice_note", "memory_submission"]
+    assert 'data-type="memory_submission"' in out[1] and 'data-type="voice_note"' not in out[1]
+
+
+@_node
+def test_process_now_posts_the_type_shows_processing_and_reads_the_list_again(tmp_path):
+    out = _run(tmp_path, _waiting("""replies = [withWaiting()]; await loadOwnerInbox(); ownerInboxReloadMs = 0;
+      replies = [{ status: 200, body: { status: "started" } }, withWaiting([WAITING[1]], OPEN)];
+      const pressing = ownerInboxProcess("voice_note");
+      const during = els["owner-inbox-body"].innerHTML;
+      await pressing;
+      return { during, after: els["owner-inbox-body"].innerHTML, requests: requests.slice(1), toasts };"""))
+    assert re.search(r'data-type="voice_note" disabled[^>]*>Processing…<', out["during"])
+    assert out["requests"] == [{"url": "/api/user/inbox/process", "method": "POST", "body": {"type": "voice_note"}},
+                               {"url": "/api/user/inbox", "method": "GET", "body": None}]
+    assert 'data-type="voice_note"' not in out["after"] and "Processing" not in out["after"] and out["toasts"] == []
+
+
+@_node
+def test_process_now_with_nothing_ready_or_a_failure_toasts_and_reloads(tmp_path):
+    out = _run(tmp_path, _waiting("""replies = [withWaiting()]; await loadOwnerInbox(); ownerInboxReloadMs = 0;
+      replies = [{ status: 200, body: { status: "nothing" } }, withWaiting()]; await ownerInboxProcess("voice_note");
+      replies = [{ status: 503, body: { error: "not_started" } }, withWaiting()]; await ownerInboxProcess("voice_note");
+      return [toasts, requests.slice(1).map((r) => r.url), els["owner-inbox-body"].innerHTML.includes("Processing")];"""))
+    assert out[0] == [["Nothing is ready to process yet.", "success"],
+                      ["Could not start processing. Try again.", "error"]]
+    assert out[1] == ["/api/user/inbox/process", "/api/user/inbox"] * 2 and out[2] is False
+
+
+@_node
+def test_a_locked_answer_to_process_now_relocks_the_tab_and_reads_nothing(tmp_path):
+    out = _run(tmp_path, _waiting("""factsPin = { has_pin: true, unlocked: true }; replies = [withWaiting()]; await loadOwnerInbox();
+      replies = [{ status: 403, body: { error: "facts_locked" } }]; await ownerInboxProcess("voice_note");
+      return [els["section-inbox"].has("pin-locked"), els["owner-inbox-body"].innerHTML, toasts, requests.length];"""))
+    assert out == [True, "", [], 2]
+
+
 # ---------------------------------------------------------------------------------------------- strings and wiring
 
 def _dicts():

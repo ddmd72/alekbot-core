@@ -16,6 +16,7 @@ from tests.support.cabinet_session_kit import cabinet_session_for
 from tests.support.owner_inbox_chat_world import OTHER, OWNER, VOICE, ChatWorld
 
 LIST = "/api/user/inbox"
+PROCESS = "/api/user/inbox/process"
 
 
 class LockedPin:
@@ -58,6 +59,12 @@ class Page:
 
     async def decide(self, item_id: str, body: Any):
         return await self.client.post(f"{LIST}/{item_id}/decide", json=body, headers=self.headers)
+
+    async def process(self, body: Any, headers: Any = None):
+        return await self.client.post(PROCESS, json=body, headers=self.headers if headers is None else headers)
+
+    def process_tasks(self):
+        return [body for task_type, body in self.world.tasks.worker_tasks() if task_type == "owner_inbox_process"]
 
 
 async def test_the_list_has_the_open_and_the_decided_items_of_the_session_user_as_json():
@@ -178,3 +185,114 @@ async def test_a_failing_service_answers_a_fixed_500_without_its_detail():
 
     assert [r.status_code for r in answers] == [500, 500]
     assert [await r.get_json() for r in answers] == [{"error": "Internal server error"}] * 2
+
+
+# ------------------------------------------------------------------------------------------------ waiting, process now
+
+class RaisingProcess:
+    async def process_now(self, user_id: str, type_id: str):
+        raise RuntimeError("queue down with a secret detail")
+
+
+async def test_the_list_has_the_items_not_processed_yet_by_type_with_the_next_run():
+    page = Page()
+    item = await page.world.pending("call dad", "n1")
+    due = page.world.now + timedelta(hours=24)
+    await page.world.inbox.repo.set_due(OWNER, VOICE, due)
+    await page.world.pending("call dad", "c1", user=OTHER, account="acc-2")
+
+    body = await (await page.get()).get_json()
+
+    assert body["waiting"] == [{
+        "type_id": "voice_note", "next_run_at": due.isoformat(),
+        "items": [{"item_id": item.item_id, "state": "pending", "received_at": item.received_at.isoformat(),
+                   "occurred_at": item.occurred_at.isoformat()}]}]
+    assert body["open"] == [] and body["decided"] == []
+
+
+async def test_a_type_with_no_scheduled_run_has_a_null_next_run():
+    page = Page()
+    await page.world.pending("call dad", "n1")
+
+    [group] = (await (await page.get()).get_json())["waiting"]
+
+    assert group["next_run_at"] is None
+
+
+async def test_process_now_queues_exactly_one_run_of_the_type_for_the_session_user():
+    page = Page()
+    await page.world.pending("call dad", "n1")
+
+    resp = await page.process({"type": "voice_note"})
+
+    assert resp.status_code == 200 and await resp.get_json() == {"status": "started"}
+    assert page.process_tasks() == [{"task_type": "owner_inbox_process", "user_id": OWNER, "type_id": VOICE,
+                                     "item_ids": []}]
+
+
+async def test_process_now_with_nothing_waiting_is_a_no_op():
+    page = Page()
+    await page.world.pending("call dad", "c1", user=OTHER, account="acc-2")
+
+    resp = await page.process({"type": "voice_note"})
+
+    assert resp.status_code == 200 and await resp.get_json() == {"status": "nothing"}
+    assert page.process_tasks() == []
+
+
+async def test_process_now_of_an_unknown_type_is_400():
+    page = Page()
+    await page.world.pending("call dad", "n1")
+
+    resp = await page.process({"type": "bank_transaction"})
+
+    assert resp.status_code == 400 and await resp.get_json() == {"error": "type"}
+    assert page.process_tasks() == []
+
+
+@pytest.mark.parametrize("body", [[], "voice_note", None, {}, {"type": ""}, {"type": 3}, {"types": ["voice_note"]}])
+async def test_a_process_body_without_a_type_is_400_body(body):
+    page = Page()
+    await page.world.pending("call dad", "n1")
+
+    resp = await page.process(body)
+
+    assert resp.status_code == 400 and await resp.get_json() == {"error": "body"}
+    assert page.process_tasks() == []
+
+
+async def test_process_now_is_refused_without_a_session_and_behind_a_locked_pin():
+    page = Page()
+    locked = Page(facts_pin=LockedPin())
+    for p in (page, locked):
+        await p.world.pending("call dad", "n1")
+
+    anonymous = await page.process({"type": "voice_note"}, headers={})
+    behind_pin = await locked.process({"type": "voice_note"})
+
+    assert anonymous.status_code == 401
+    assert (behind_pin.status_code, (await behind_pin.get_json())["error"]) == (403, "facts_locked")
+    assert page.process_tasks() == [] and locked.process_tasks() == []
+
+
+async def test_a_run_that_cannot_be_queued_answers_503(monkeypatch):
+    page = Page()
+    await page.world.pending("call dad", "n1")
+
+    async def queue_down(*args, **kwargs):
+        raise RuntimeError("queue unavailable")
+
+    monkeypatch.setattr(page.world.queue, "enqueue_worker_task", queue_down)
+
+    resp = await page.process({"type": "voice_note"})
+
+    assert resp.status_code == 503 and await resp.get_json() == {"error": "not_started"}
+
+
+async def test_process_now_without_the_service_is_501_and_a_failing_one_a_fixed_500():
+    missing = await Page(configured=False).process({"type": "voice_note"})
+    failing = await Page(cabinet=RaisingProcess()).process({"type": "voice_note"})
+
+    assert (missing.status_code, await missing.get_json()) == (501, {"error": "Inbox not configured"})
+    assert (failing.status_code, await failing.get_json()) == (500, {"error": "Internal server error"})
+
