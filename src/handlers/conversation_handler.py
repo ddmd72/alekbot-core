@@ -19,6 +19,7 @@ from typing import Callable, Coroutine, List, Optional, Any, TYPE_CHECKING
 
 from ..domain.messaging import MessageContext, ResponseChannel, SmartResponse, RichContent
 from ..domain.ui_messages import StatusType, UIMessage
+from .device_list_text import devices_list_text
 from ..domain.consolidation_run import ConsolidationRun
 from ..domain.language import LanguageCode
 from ..domain.agent import AgentErrorCode, AgentMessage, AgentIntent, AgentResponse, AgentStatus, DeliveryItem
@@ -132,10 +133,6 @@ def _plain_label(label: str) -> str:
     """A session label (the browser's User-Agent text, untrusted) for a chat line: one line, no markup characters, capped."""
     cleaned = re.sub(r"[\x00-\x1f\x7f`<>]+", " ", label).strip()
     return cleaned[:_LABEL_MAX]
-
-
-def _utc_minute(moment: datetime) -> str:
-    return moment.astimezone(timezone.utc).strftime("%Y-%m-%d %H:%M UTC")
 
 
 def _local_hhmm(epoch_s: float, tz_name: str) -> str:
@@ -2470,8 +2467,8 @@ class ConversationHandler(ConversationHandlerPort):
         self, command: str, context: MessageContext, response_channel: ResponseChannel,
     ) -> None:
         """`$devices` lists the Cabinet sessions of the owner; `$devices off` is the kill switch (`revoke_all`) and its
-        reply carries the count and the lost-phone checklist. Handled before any LLM call. The label is the browser's
-        User-Agent text: untrusted, shown literally after `_plain_label`."""
+        reply carries the count and the lost-phone checklist. Handled before any LLM call. The list is `devices_list_text`:
+        plain lines built from fixed vocabularies, never the stored label's text."""
         send = response_channel.send_message
         if self._device_sessions is None:
             await send(self._ui_string(context, UIMessage.DEVICES_UNAVAILABLE), thread_id=context.thread_id)
@@ -2480,15 +2477,8 @@ class ConversationHandler(ConversationHandlerPort):
         try:
             if sub == []:
                 sessions = await self._device_sessions.list_for_user(context.user_id)
-                if not sessions:
-                    text = self._ui_string(context, UIMessage.DEVICES_LIST_EMPTY)
-                else:
-                    lines = [self._ui_string(
-                        context, UIMessage.DEVICES_LIST_LINE, label=_plain_label(s.label),
-                        auth_kind=s.auth_kind.value, created=_utc_minute(s.created_at),
-                        last_used=_utc_minute(s.last_seen_at)) for s in sessions]
-                    header = self._ui_string(context, UIMessage.DEVICES_LIST_HEADER, count=len(sessions))
-                    text = "\n".join([header, *lines])
+                text = devices_list_text(sessions, datetime.now(timezone.utc),
+                                         lambda message, **fmt: self._ui_string(context, message, **fmt))
             elif sub == ["off"]:
                 count = await self._device_sessions.revoke_all(context.user_id, SessionRevokeReason.KILL_SWITCH)
                 logger.warning("⛔ [ConversationHandler] $devices off for user %s: %d session(s) revoked",

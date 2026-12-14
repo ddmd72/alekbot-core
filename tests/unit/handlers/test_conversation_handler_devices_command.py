@@ -5,6 +5,7 @@ and the lost-phone checklist, other users untouched), the empty list, usage, no 
 it in each of the four languages' strings."""
 from __future__ import annotations
 
+from datetime import timedelta
 from unittest.mock import AsyncMock, MagicMock
 
 import pytest
@@ -68,19 +69,29 @@ def ui(message, locale=uk, **fmt):
 
 async def test_list_shows_the_owners_live_sessions_only():
     env = Env()
-    await env.sign_in(PHONE)
+    phone = await env.sign_in(PHONE)
     mac = await env.sign_in(MAC)
     await env.sign_in("Their laptop", user=OTHER, account=OTHER_ACCOUNT)
     await env.service.revoke(ALEX.user_id, mac.sid, SessionRevokeReason.LOGOUT)
     await env.sign_in("iPad")
+    # the phone, signed in first, was last active over a day ago: the iPad's newer activity puts it first
+    env.repo.sessions[phone.sid] = phone.model_copy(update={"last_seen_at": phone.last_seen_at - timedelta(hours=26)})
 
     [text] = await run(env, "devices")
 
-    lines = text.split("\n")
-    assert lines[0] == ui(UIMessage.DEVICES_LIST_HEADER, count=2)
-    assert PHONE in lines[1] and "google" in lines[1] and "UTC" in lines[1]
-    assert "iPad" in lines[2]
-    assert MAC not in text and "Their laptop" not in text
+    google = ui(UIMessage.DEVICES_SIGN_IN_GOOGLE)
+    assert text.split("\n") == [
+        ui(UIMessage.DEVICES_LIST_HEADER, count=2),
+        ui(UIMessage.DEVICES_LIST_LINE, device="iPad", app=ui(UIMessage.DEVICES_APP_BROWSER), sign_in=google,
+           active=ui(UIMessage.DEVICES_AGE_NOW)),
+        ui(UIMessage.DEVICES_LIST_LINE, device="iPhone",
+           app=ui(UIMessage.DEVICES_CALLS, app=ui(UIMessage.DEVICES_APP_HOME_SCREEN)), sign_in=google,
+           active=ui(UIMessage.DEVICES_AGE_YESTERDAY)),
+        ui(UIMessage.DEVICES_LIST_FOOTER),
+    ]
+    # the revoked Mac and the other user's laptop (an unknown device) are absent; no raw label, provider or UTC time
+    assert "Mac" not in text and ui(UIMessage.DEVICES_UNKNOWN) not in text and "Their laptop" not in text
+    assert PHONE not in text and "google" not in text and "UTC" not in text
 
 
 async def test_a_hostile_label_is_shown_as_one_plain_capped_line():
@@ -89,10 +100,16 @@ async def test_a_hostile_label_is_shown_as_one_plain_capped_line():
 
     [text] = await run(env, "devices")
 
-    label_line = text.split("\n")[1]
-    assert len(text.split("\n")) == 2          # the newline of the label did not start a line
-    assert not set("<>`") & set(label_line)
-    assert "z" * 81 not in label_line
+    lines = text.split("\n")
+    assert len(lines) == 3                     # header, one session, footer: the newline of the label did not start a line
+    assert lines[-1] == ui(UIMessage.DEVICES_LIST_FOOTER)
+    for session_line in lines[1:-1]:
+        assert not set("<>`") & set(session_line)
+        assert "z" * 81 not in session_line
+    assert lines[1] == ui(UIMessage.DEVICES_LIST_LINE, device=ui(UIMessage.DEVICES_UNKNOWN),
+                          app=ui(UIMessage.DEVICES_APP_BROWSER), sign_in=ui(UIMessage.DEVICES_SIGN_IN_GOOGLE),
+                          active=ui(UIMessage.DEVICES_AGE_NOW))
+    assert [part for part in ("@here", "evil", "bad.example", "zz") if part in text] == []   # no text of the label
 
 
 async def test_an_empty_list_says_so():
