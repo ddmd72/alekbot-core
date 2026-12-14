@@ -20,12 +20,12 @@
       }
 
       // pin: GET /api/user/facts-pin or null; inbox: GET /api/user/inbox (behind the same PIN) or null when it was not read.
-      // The count is the open items only; the items themselves never reach Home.
+      // The count is the notes still to be handled (new or failed); the notes themselves never reach Home.
       function homeInboxStatus(pin, inbox) {
         if (!pin) return homeUnknown();
         if (pin.has_pin && !pin.unlocked) return { text: t("home.mem_closed"), warn: false };
-        if (!inbox || !Array.isArray(inbox.open)) return homeUnknown();
-        const n = inbox.open.length;
+        if (!inbox || !Array.isArray(inbox.notes)) return homeUnknown();
+        const n = inbox.notes.filter((e) => e.status === "new" || e.status === "failed").length;
         if (n === 0) return { text: t("home.inbox_none"), warn: false };
         return { text: t(n === 1 ? "home.inbox_one" : "home.inbox_many").replace("{n}", String(n)), warn: true };
       }

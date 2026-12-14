@@ -1895,10 +1895,7 @@
         color: var(--c-text);
       }
 
-      /* The Inbox tab (VOICE_NOTES_RFC §9.8): a type filter, the open items as cards, the decided ones as short rows */
-      .c-oi-filter {
-        margin-bottom: var(--c-s4);
-      }
+      /* The Inbox tab (VOICE_NOTES_RFC §9.8): the voice notes as a plain list, one card per note */
       .c-oi-item {
         padding: 14px var(--c-s4);
         display: flex;
@@ -1908,35 +1905,15 @@
       .c-oi-item + .c-oi-item {
         border-top: 1px solid var(--c-sep);
       }
-      .c-oi-meta {
-        font-size: 13px;
-        color: var(--c-text-3);
-      }
-      .c-oi-type {
-        font-weight: 600;
-        color: var(--c-text-2);
-      }
-      .c-oi-lines p,
-      .c-oi-lines blockquote {
+      .c-oi-lines p {
         margin: 0 0 var(--c-s1);
         font-size: 15px;
         line-height: 1.45;
         overflow-wrap: anywhere;
-      }
-      .c-oi-lines blockquote {
-        padding-left: var(--c-s3);
-        border-left: 3px solid var(--c-fill);
-        font-size: 16px;
         color: var(--c-text);
       }
-      .c-oi-decided {
-        font-size: 14px;
-        display: flex;
-        flex-direction: column;
-        gap: 2px;
-      }
-      .c-oi-heading {
-        margin: var(--c-s5) 0 var(--c-s2);
+      .c-oi-process {
+        margin-bottom: var(--c-s3);
       }
 
       /* Search: the field and a dark button */
