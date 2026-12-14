@@ -420,7 +420,7 @@
    "collection": "owner_inbox_deliveries",
    "field": "purge_after",
    "deleted_by": "ttl-policy",
-   "what_expires": "owner inbox digest and picker showings (30 days after the item is final)",
+   "what_expires": "owner inbox `$inbox` picker showings (30 days after they were shown)",
    "writers": [
     "src/domain/owner_inbox_delivery.py",
     "src/adapters/firestore_owner_inbox_delivery_ledger.py",

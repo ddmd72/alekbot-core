@@ -88,6 +88,8 @@ one of the system-wide principles applied to that block.
 - [Email](./email/README.md): the mailbox, with its index, cards, search and attachments. Engineering reference:
   [email](./email/ENGINEERING.md).
 - [Daily email review](./daily_email_review/README.md): the daily look at new mail.
+- [Owner inbox and voice notes](./owner_inbox/README.md): the mailbox for what reaches the owner outside the chat,
+  and how the bot goes through his recorded notes with him.
 - [Remote MCP server](./remote_mcp_server/README.md): letting outside assistants use the owner's memory, drives, inbox
   and task queue. Engineering reference: [remote MCP server](./remote_mcp_server/ENGINEERING.md).
 
