@@ -38,7 +38,8 @@ from ..domain.external_task import (
     RESULT_MAX_BYTES,
     SUBMITS_PER_WINDOW,
 )
-from ..domain.external_task_http import client_address, status_for
+from ..domain.client_address import client_address, joined_header
+from ..domain.external_task_http import status_for
 from ..domain.external_task_refusal import ExternalTaskRefused, TaskRefusal
 from ..domain.external_worker_key import has_key_shape
 from ..domain.external_worker_principal import WorkerPrincipal
@@ -99,7 +100,7 @@ def create_external_task_api_blueprint(external_tasks: ExternalTaskService, *, l
         return _code(401, TaskRefusal.KEY_INVALID.value)
 
     async def authenticate(scopes: Tuple[Tuple[str, int], ...]) -> WorkerPrincipal:
-        address = client_address(request.headers.get("X-Forwarded-For"))
+        address = client_address(joined_header(request.headers.getlist("X-Forwarded-For")))
         key = _bearer_key()
         if not has_key_shape(key):     # no read is possible: the shared global bucket is left alone
             wait = await limiter.unauthorized_retry_after(address, include_global=False)

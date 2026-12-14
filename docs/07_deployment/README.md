@@ -68,6 +68,12 @@ in the sandbox images, `requirements-sandbox*.txt`). Tests, CI and local scripts
 `tests/unit/test_main_image_requirements_closure.py` fails when code reachable from an entry point imports a distribution
 `requirements.txt` does not provide.
 
+The shared image runs every unit as a fixed unprivileged user (uid 10001, `USER` in `Dockerfile`): `/app`, site-packages
+and Playwright's Chromium (`PLAYWRIGHT_BROWSERS_PATH=/opt/ms-playwright`, outside `/root`) are root-owned and read-only to
+it, and every runtime write goes to the temp directory (`HOME` is `/tmp` too). A local `docker run` without `K_SERVICE`
+fails at startup: the local logger opens `alek_debug.log` in the unwritable working directory (run it with `--user 0`).
+The sandbox images keep a root server on purpose: it drops each engine child to its own uid.
+
 **Step graph (`cloudbuild-dev.yaml`, ids and `waitFor`).** The main service deploys first (pull, build, push, deploy,
 public-invoker binding) and depends on nothing drive- or relay-related. Only after `main-public-iam` do the independent
 branches run in parallel: the drive queue then the indexer and its binding, the research job, the relay and its binding,

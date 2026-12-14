@@ -229,7 +229,9 @@ number the task does not carry (or no number) is `no_such_file`, a copy no longe
 `link_unavailable` (asking again works). A refusal is an `isError` result; no task is a success.
 
 **Worker REST** `/external-tasks/v1/*` (`src/web/external_task_api.py`; routes in `docs/06_runtime/API_REFERENCE.md`).
-Not under `/api/`, not behind the Cabinet cookie; a worker key in `Authorization: Bearer` only. Per request: the key's
+Not under `/api/`, not behind the Cabinet cookie; a worker key in `Authorization: Bearer` only. The address is the
+rightmost `X-Forwarded-For` entry, every header line joined in order (`src/domain/client_address.py`, the same reading as
+the public-route limit). Per request: the key's
 shape (a credential with no key shape is `401`, or `429` while its address is over the limit, and counts under its
 address only, never in the global bucket, since it costs no read); the `401` limits (`429` + `Retry-After`, the key
 store not read): the address's, and the global one unless the key resolved in the last `RATE_WINDOW_S` (it is still
