@@ -413,3 +413,94 @@ async def test_the_shared_asgi_app_gets_the_drive_app(_wiring_b_drive_builds):
 
     assert mcp_built[0] is not None
     assert kwargs["drive_mcp"] is mcp_built[0]
+
+
+# --- main() hands the companion call's summary consumer the graph's real objects (mutation survivors) ---
+
+@pytest.fixture
+async def _summary_consumer_build(monkeypatch, caplog) -> tuple:
+    import src.composition.voice_call_summary as voice_call_summary
+
+    builds: List[Dict[str, Any]] = []
+    real = voice_call_summary.build_voice_summary_consumer
+
+    def recording(**kwargs: Any) -> Any:
+        builds.append(kwargs)
+        return real(**kwargs)
+
+    monkeypatch.setattr(voice_call_summary, "build_voice_summary_consumer", recording)
+    booted: Captured = await _instrumented_boot(monkeypatch, caplog)
+    return booted, builds
+
+
+@pytest.mark.parametrize("kwarg, graph_attr", [
+    ("extractor", "companion_extractor_runner"),
+    ("user_repo", "user_repo"),
+    ("digest_key", "digest_key"),
+    ("notification_service", "notification_service"),
+])
+async def test_the_voice_summary_consumer_gets_that_graph_object(_summary_consumer_build, kwarg, graph_attr):
+    booted, builds = _summary_consumer_build
+    [kwargs] = builds
+    expected = getattr(booted.app, graph_attr)
+
+    assert expected is not None
+    assert kwargs[kwarg] is expected
+
+
+async def test_the_voice_summary_consumer_gets_the_one_voice_ticket_store(_summary_consumer_build):
+    booted, builds = _summary_consumer_build
+    [kwargs] = builds
+    [(_, _, store)] = booted.stores
+
+    assert store is not None
+    assert kwargs["ephemeral_store"] is store
+
+# --- main() hands the voice summary consumer, the tutor handoff and the call setup the graph's objects (mutation survivors) ---
+
+@pytest.fixture
+async def _wiring_g2_voice_builds(monkeypatch, caplog) -> tuple:
+    summary_kwargs: List[Dict[str, Any]] = []
+    handoffs: List[tuple] = []
+    summary_real = __import__("src.composition.voice_call_summary", fromlist=["x"]).build_voice_summary_consumer
+    handoff_real = main.build_tutor_call_handoff
+
+    def summary(**kwargs: Any) -> Any:
+        summary_kwargs.append(kwargs)
+        return summary_real(**kwargs)
+
+    def handoff(**kwargs: Any) -> Any:
+        built = handoff_real(**kwargs)
+        handoffs.append((kwargs, built))
+        return built
+
+    monkeypatch.setattr("src.composition.voice_call_summary.build_voice_summary_consumer", summary)
+    monkeypatch.setattr(main, "build_tutor_call_handoff", handoff)
+    booted: Captured = await _instrumented_boot(monkeypatch, caplog)
+    return booted, summary_kwargs, handoffs
+
+
+async def test_the_voice_summary_consumer_gets_the_memory_inbox_service(_wiring_g2_voice_builds):
+    booted, summary_kwargs, _ = _wiring_g2_voice_builds
+    [kwargs] = summary_kwargs
+
+    assert booted.app.memory_inbox is not None
+    assert kwargs["memory_inbox"] is booted.app.memory_inbox.service
+
+
+async def test_the_tutor_handoff_gets_the_ticket_store_digest_key_and_call_text_files(_wiring_g2_voice_builds):
+    booted, _, handoffs = _wiring_g2_voice_builds
+    [(kwargs, built)] = handoffs
+
+    assert booted.app.digest_key and booted.app.call_text_files is not None
+    assert kwargs["store"] is not None
+    assert any(instance is built._store for _, _, instance in booted.stores)
+    assert built._digest_key is booted.app.digest_key
+    assert built._files is booted.app.call_text_files
+
+
+async def test_the_voice_call_setup_gets_the_tutor_call_service(booted):
+    [(_, kwargs, setup)] = booted.setups
+
+    assert booted.app.tutor_calls is not None
+    assert setup._tutor is booted.app.tutor_calls
