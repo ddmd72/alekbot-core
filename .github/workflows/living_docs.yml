@@ -24,4 +24,8 @@ jobs:
         env:
           PR_BODY: ${{ github.event.pull_request.body }}
           BASE_REF: ${{ github.base_ref }}
-        run: python -m scripts.ci.living_docs_pr_check --base "origin/$BASE_REF"
+        run: |
+          # The checker is the base commit's copy, never the PR's own edited one: overlay it (and the module
+          # it imports from src/) on the checked-out tree, which still supplies the PR's docs and diff.
+          git archive "origin/$BASE_REF" scripts/ci src/domain/user_guide.py | tar -x
+          python -m scripts.ci.living_docs_pr_check --base "origin/$BASE_REF"
