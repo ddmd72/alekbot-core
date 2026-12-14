@@ -96,10 +96,10 @@ async def test_the_wake_up_hands_the_paths_to_smart_and_history_keeps_only_the_c
         assert all(text not in p.text for p in message.context["current_message_parts"])
 
 
-async def test_without_the_skill_the_header_asks_the_bot_to_say_the_protocol_is_missing(monkeypatch):
+async def test_without_the_skill_the_header_names_no_skill_and_with_it_points_at_use_skill(monkeypatch):
     world = SeamWorld(monkeypatch)
     await world.set_primary(*PRIMARY)
-    smart = world.agent("smart_response_agent").play(says("Your protocol for voice notes is missing."))
+    smart = world.agent("smart_response_agent").play(says("A new voice note has arrived. How shall I handle it?"))
     rig = Rig(world, skill=False)
     earlier, _ = await _two_notes(rig)
 
@@ -108,7 +108,7 @@ async def test_without_the_skill_the_header_asks_the_bot_to_say_the_protocol_is_
     require(not world.unscripted(), "Smart was scripted for the one wake-up turn")
     event = TurnEvent.from_context(smart.received[0].context)
     assert event.header == event_header(False) and VOICE_NOTE_SKILL_NAME not in event.header
-    assert VOICE_NOTE_SKILL_NAME in event_header(True)
+    assert VOICE_NOTE_SKILL_NAME in event_header(True) and "use_skill" in event_header(True)
 
 
 async def test_a_turn_that_started_and_failed_still_hands_the_notes(monkeypatch):
