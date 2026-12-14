@@ -269,3 +269,22 @@ async def test_a_fragment_gets_noindex_first(fake, store):
 async def test_a_non_utf8_page_is_stored_with_noindex(fake, store):
     stored = await _stored_html(fake, store, b"<html><head></head><body>caf\xe9</body></html>")
     assert ROBOTS in stored and b"caf\xe9" in stored
+
+
+async def test_delete_removes_the_object(fake, store):
+    await store.store(b"x", KEY, "application/octet-stream")
+    await store.delete(KEY)
+    assert await store.exists(KEY) is False
+    assert fake.names(BUCKET) == []
+
+
+async def test_delete_of_an_absent_key_succeeds(store):
+    await store.delete("owner-inbox/u1/voice_note/never-stored")      # no error: cleanup is idempotent
+
+
+async def test_a_delete_outage_propagates(fake, store):
+    await store.store(b"x", KEY, "application/octet-stream")
+    fake.fail_next("delete", ServiceUnavailable("503"))
+    with pytest.raises(ServiceUnavailable):
+        await store.delete(KEY)
+    assert await store.exists(KEY) is True

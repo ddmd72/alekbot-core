@@ -396,3 +396,25 @@ async def test_without_a_call_start_place_the_last_shared_place_is_reported():
 async def test_no_place_is_reported_without_a_share_or_without_an_address():
     assert "call_place" not in await _report()
     assert "call_place" not in await _report(_geo_start(), geocoder=_Geocoder(address=None))
+
+
+class _Link:
+    def __init__(self) -> None:
+        self.sent: List[dict] = []
+
+    async def send(self, frame: dict) -> None:
+        self.sent.append(frame)
+
+
+@pytest.mark.asyncio
+async def test_an_automatic_fix_on_a_call_that_did_not_offer_it_is_refused_as_rate_and_notes_nothing():
+    from src.services.voice_session_service import _CallState
+    call = await _StartCall(_Geocoder(), flag=False).start()
+    state = _CallState(playback=PlaybackTracker(), ticket="t")
+    state.session = call.provider
+    state.session_open.set()
+    link = _Link()
+    await call.service._handle_geo(link, state, _geo_start(1))
+    assert link.sent == [{"type": "geo_state", "ok": False, "seq": 1, "reason": "rate"}]
+    assert call.start_notes() == [] and call.geo_notes() == []
+    await call.end()

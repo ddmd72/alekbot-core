@@ -131,8 +131,8 @@ Envía tú mismo un comando, como mensaje aparte que empiece por `$`: se ejecuta
 - Otras personas: todos en el canal leen lo que escribo allí. Quienes invites y puedan usarme también pueden escribir allí: guardo sus mensajes como contexto y solo te respondo a ti. Para detener a alguien, sácalo del canal.
 
 ## Bandeja
-- `$inbox` — procesa ahora lo que espera en tu bandeja: elige los tipos y envío un solo resumen.
-- `$inbox status` — el recuento por tipo y la próxima ejecución programada.
+- `$inbox` — procesa ahora, en vez de a su hora programada, lo que llegó fuera de nuestro chat y espera tu decisión: notas de voz grabadas en la app de iPhone (no tu correo, ni los mensajes de voz que me envías en el chat). Respondo con los tipos que tienen algo pendiente, los eliges en ese mensaje (márcalos en Slack, o respóndele con sus números en Telegram) y envío un solo resumen donde decides cada elemento. Lo que tus asistentes envían a mi bandeja de memoria se sigue confirmando en el Cabinet.
+- `$inbox status` — cuántos elementos de cada tipo esperan y cuándo la bandeja se procesa sola la próxima vez.
 
 ## Ubicación
 - `$geo` — en Slack, en tus mensajes directos conmigo: un enlace de un solo uso (válido 10 minutos) que comparte dónde estás. `$geo PREGUNTA` hace la pregunta junto con el lugar. En Telegram, envía tu ubicación con el botón de adjuntos.
@@ -542,6 +542,7 @@ Envía tú mismo un comando, como mensaje aparte que empiece por `$`: se ejecuta
     UIMessage.DEVICES_OFF_DONE.value: "Sesión cerrada en {count} dispositivo(s). El próximo acceso al Cabinet requiere un nuevo inicio de sesión con Google.",
     UIMessage.DEVICES_CHECKLIST.value: "Si se pierde un teléfono:\n1. Envía `$devices off` (hecho).\n2. Quita el teléfono de tu cuenta de Apple o Google.\n3. Cierra las sesiones de Telegram y Slack del teléfono en esas aplicaciones.",
     UIMessage.PASSKEY_ADDED_NOTICE.value: "Llave de acceso añadida: {label}, {time}. Ahora inicia sesión en tu Cabinet. ¿No fuiste tú? Envía `$devices off`.",
+    UIMessage.CAPTURE_KEY_ADDED_NOTICE.value: "Llave de captura añadida: {label}, {time}. Solo puede enviar notas de voz a tu bandeja; no inicia sesión. ¿No fuiste tú? Envía `$devices off`.",
     UIMessage.PASSKEY_REMOVED_NOTICE.value: "Llave de acceso eliminada: {label}, {time}. Ya no inicia sesión en tu Cabinet.",
     UIMessage.MCP_CONNECTOR_APPROVED_NOTICE.value: "Conector aprobado: {client}, {time}. Ahora tiene acceso a tu alekbot. ¿No fuiste tú? Envía `$devices off`.",
     UIMessage.CHAT_ACCOUNT_LINKED_NOTICE.value: "Nueva cuenta de {platform} vinculada, {time}. Ahora puede hablar con tu alekbot en tu nombre. ¿No fuiste tú? Desconéctala en el Cabinet (Ajustes → Conexiones) y envía `$devices off`.",

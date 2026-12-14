@@ -99,8 +99,8 @@ checked" (fail closed, no unchecked send); it ends when the light deploy finishe
 [decision](../04_solution_strategy/decisions/drive_indexer_lease_queue_service.md)). A `/worker` that serves `drive_sync`
 only, plus `/health`.
 - **Ingress is internal and the in-app OIDC check stays:** a request from outside Google's network gets 404 before the
-  app, and on Cloud Run the check fails closed when no accepted identity is configured (`DRIVE_INVOKER_SA_EMAIL`, else
-  `SERVICE_ACCOUNT_EMAIL`, plus the optional `OIDC_TRANSITION_SA_EMAILS`; `src/web/indexer_worker_app.py::worker_oidc_gate`).
+  app, and on Cloud Run the check fails closed when no accepted identity is configured (`DRIVE_INVOKER_SA_EMAIL` only, plus the
+  optional `OIDC_TRANSITION_SA_EMAILS`; the indexer refuses to start without it and does not mount `SERVICE_ACCOUNT_EMAIL`; `src/web/indexer_worker_app.py::worker_oidc_gate`).
 - **The token audience is pinned** to the indexer's own URL (`indexer_audiences`: `{url}` or `{url}/worker`): a manual task
   sent to another run.app URL form than the one in `INDEXER_URL_DEV` gets 401.
 - **Feed.** The scheduler job `alek-bot-dev-start-drive-sync` sends the main service `start_drive_sync`, which fans out one
@@ -330,6 +330,12 @@ OneDrive tokens through the credential store, `decisions/credential_store_cutove
    `KMS_CRYPTO_KEY` needs `secretmanager.secretAccessor` for both accounts, `SECRET_DIGEST_KEY` for the main service's.
 Keep the digest key's value out of tracked files and chat; it is not derivable from the KMS key.
 
+**Voice notes key version (`docs/10_rfcs/VOICE_NOTES_RFC.md` §6.3).** The main service (not the indexer, not the relay)
+mounts `VOICE_NOTE_KMS_KEY_VERSION`, the Cloud KMS key version resource name (`.../cryptoKeyVersions/<N>`) the iPhone seals
+voice notes to; it is read by `load_settings()`. Optional: absent, the three voice notes routes answer 501 and nothing
+else changes. The main service's account needs the decapsulate (or, for an RSA key, decrypt) permission and
+`cloudkms.cryptoKeyVersions.viewPublicKey` on that version; the secret needs `secretmanager.secretAccessor` for it.
+
 **Voice MCP token kind (`docs/10_rfcs/LELIK_VOICE_MCP_RFC.md` §5).** The main service mounts `VOICE_MCP_SIGNING_KEY`, the
 HS256 key of Lelik's per-call MCP tokens and nothing else. **Create it before the first deploy that mounts it** (the deploy
 fails otherwise): at least `SIGNING_KEY_MIN_CHARS` characters (`src/services/voice_mcp_token_service.py`; `openssl rand
@@ -422,7 +428,7 @@ Eleven collections expire on a different field, **`purge_after`**, which exists 
 | `<prefix>drive_links` | the drive connector's one-time download links (a day after issue; a link itself dies 5 minutes after issue, checked on read) |
 | `<prefix>external_tasks` | external task records (30 days after the task reaches a final state; a task still open has no `purge_after`) |
 | `<prefix>external_task_results` | the stored result text of a done external task (30 days after the task is done, the same instant as its task record) |
-| `<prefix>owner_inbox_deliveries` | owner inbox digest and picker showings |
+| `<prefix>owner_inbox_deliveries` | owner inbox digest and picker showings (30 days after the item is final) |
 
 ```bash
 gcloud firestore fields ttls update purge_after --collection-group=<collection-group> \

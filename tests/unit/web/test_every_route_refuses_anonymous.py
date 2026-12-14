@@ -42,6 +42,7 @@ from src.services.short_link_service import ShortLinkService
 from src.web import user_cabinet_app
 from src.web.device_auth_app import create_device_auth_blueprint
 from src.web.external_task_api import create_external_task_api_blueprint
+from src.web.voice_notes_api import create_voice_notes_blueprint
 from src.web.facts_pin_app import create_facts_pin_blueprint
 from src.web.drive_link_app import create_drive_link_blueprint
 from src.web.file_access_app import create_file_access_blueprint
@@ -264,6 +265,14 @@ def _external_task_api(p: Probe):
         p.wire("external_tasks"), limiter=limiter, user_repo=p.wire("users"), whitelist_repo=p.wire("whitelist")), {}
 
 
+# Voice notes (VOICE_NOTES_RFC §8): an upload with no capture key id is `401` before the intake is called (a wired intake
+# here, so the 501 of an unconfigured feature is not what refuses); the key and report routes sit behind the Cabinet gate.
+def _voice_notes(p: Probe):
+    return create_voice_notes_blueprint(
+        intake=p.wire("voice_note_intake"), opener=p.wire("voice_note_opener"), cabinet_sessions=cabinet_sessions(),
+        device_sessions=p.wire("device_sessions")), {}
+
+
 # The key is how main.py / indexer_main.py / sandbox_main.py name the factory (see the static check below).
 FACTORIES: Dict[str, Callable[[Probe], tuple]] = {
     "create_user_cabinet_blueprint": _cabinet,
@@ -276,6 +285,7 @@ FACTORIES: Dict[str, Callable[[Probe], tuple]] = {
     "create_drive_link_blueprint": _drive_link,     # reviewer edit, drive MCP slice 4
     "create_geo_mark_blueprint": _geo_mark,
     "create_external_task_api_blueprint": _external_task_api,
+    "create_voice_notes_blueprint": _voice_notes,
     "create_voice_control_plane_blueprint": _voice_control_plane,
     "create_voice_webhook_blueprint": _voice_webhook,
     "create_voice_web_call_blueprint": _voice_web_call,
@@ -423,6 +433,10 @@ REFUSAL: Dict[Tuple[str, str], Tuple[Callable, str]] = {
     ("GET", "/auth/callback"): (lambda r: r.status_code == 400, "no state cookie: the CSRF check answers 400"),
     # reviewer edit, geo marks v1
     ("POST", "/geo/<link_id>"): (lambda r: r.status_code == 410, "an unknown or used `$geo` link answers 410 (gone)"),
+    # reviewer edit, voice notes: Quart's test client sends no Content-Length (checked), so 411 is the first refusal
+    ("POST", "/voice-notes/v1/notes"): (
+        lambda r: r.status_code == 411, "the test client declares no Content-Length, which the upload refuses first "
+                                        "(411, before the key is read); `test_voice_notes_api.py` holds the 401 case"),
 }
 # A whole factory whose refusal is not 401/403/404/login.
 FACTORY_REFUSAL: Dict[str, Tuple[Callable, str]] = {

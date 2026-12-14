@@ -47,6 +47,7 @@ src.adapters.firestore_memory_fact_draft_repository.FirestoreMemoryFactDraftRepo
 src.adapters.firestore_memory_inbox_repository.FirestoreMemoryInboxRepository 1  # by-design the one memory inbox store, built by build_memory_inbox (memory_inbox_setup.py) and held by the MemoryInbox bundle and its MemoryInboxService (MCP_MEMORY_SUBMISSIONS_RFC 6)
 src.adapters.firestore_memory_write_lease.FirestoreMemoryWriteLease 1  # by-design single instance, built once as lease in memory_setup.py and held by the one ConsolidationService and the one FactReviewService, so a consolidation and a memory review of an account never write at once (Facts S2, S4 T10a, decisions/fact_versions_one_writer.md)
 src.adapters.firestore_notification_state_adapter.FirestoreNotificationStateAdapter 1  # by-design single instance
+src.adapters.firestore_owner_inbox_delivery_ledger.FirestoreInboxDeliveryLedger 1  # by-design the one owner inbox delivery ledger (one record per posted digest or picker), built once by build_owner_inbox (owner_inbox_setup.py) in build_application_graph and held by the OwnerInbox bundle as ledger, and by OwnerInboxShowingPurge, OwnerInboxDigestService, OwnerInboxChat and OwnerInboxPickChoice (VOICE_NOTES_RFC 9.6, 14)
 src.adapters.firestore_owner_inbox_repository.FirestoreOwnerInboxRepository 1  # by-design the one owner inbox store, built by build_owner_inbox (owner_inbox_setup.py) and held by the OwnerInbox bundle and its OwnerInboxService (VOICE_NOTES_RFC 7.3)
 src.adapters.firestore_person_card_repo.FirestorePersonCardRepository 1  # by-design the one people-card store, built once as person_cards in memory_search_setup.py and held by the one FactProfileService (which rebuilds the cards) the one FactReviewService (which lists them in the weekly digest) and the one FactSearchService (which reads them with each snapshot load for the people score) (memory_search_setup.py:23,28, memory_setup.py:67,178, FACT_PROFILE_RFC 5.2, 7)
 src.adapters.firestore_profile_answer_repo.FirestoreProfileAnswerRepository 1  # by-design the one profile answers store, built once on the ServiceContainer as profile_answers and held by the one FactProfileService (service_container.py, fact_profile_setup.py, FACT_PROFILE_RFC 4.7)
@@ -67,7 +68,9 @@ src.adapters.firestore_transcript_cache.FirestoreTranscriptCache 1  # by-design 
 src.adapters.firestore_user_data_export_source.FirestoreUserDataExportSource 1  # by-design the graph's one, built by build_user_data_export for the GDPR export
 src.adapters.firestore_user_repo.FirestoreUserRepository 1  # by-design the graph's user_repo; the drive search and note services no longer hold one: the drive switches live on the connection, read through DriveConnectionService (MULTI_DRIVE_RFC 3 Removed, 6)
 src.adapters.firestore_whitelist_repo.FirestoreWhitelistRepository 1  # by-design single instance
+src.adapters.firestore_window_counter.FirestoreWindowCounter 1  # by-design the voice note upload's rate counter, held by VoiceNoteIntakeService (voice_notes_setup.py, VOICE_NOTES_RFC 8.3)
 src.adapters.gcp_kms_cipher_adapter.GcpKmsCipherAdapter 1  # by-design single instance
+src.adapters.gcp_kms_note_opener_adapter.GcpKmsNoteOpener 1  # by-design the one opener of sealed voice notes, held by the voice note type and the key endpoint (voice_notes_setup.py, VOICE_NOTES_RFC 7)
 src.adapters.gcp_task_queue.GcpTaskQueue 3  # by-design agent-tasks queue (operations_setup.py), drive-sync queue (drive_indexing_setup.py:65), Slack intake queue (slack_adapter_factory.py:149)
 src.adapters.gcs_file_storage_adapter.GcsFileStorageAdapter 1  # by-design single instance
 src.adapters.gcs_media_adapter.GcsMediaAdapter 2  # by-design graph media_storage (file_delivery_setup.py:31, also the Slack RichContentService's storage_port, notification_setup.py:65) and the container's (service_container.py:437), stateless clients on one bucket
@@ -135,6 +138,7 @@ src.composition.project_setup.Projects 1  # by-design the one project channels b
 src.composition.service_container.ServiceContainer 1  # by-design one container owns every shared adapter; a second would be a second set of repositories
 src.composition.user_agent_factory.UserAgentFactory 1  # by-design one factory owns the per-user agent cache; a second would split it
 src.composition.user_agent_factory._UserContext 1  # by-design one per cached user; the test seeds one user
+src.composition.voice_notes_setup.VoiceNotes 1  # by-design the voice notes bundle (intake and opener) held by OwnerInbox (owner_inbox_setup.py, VOICE_NOTES_RFC 8)
 src.handlers.agent_worker_handler.AgentWorkerHandler 1  # by-design the only handler of agent_execution tasks, WorkerHandler holds it by identity
 src.handlers.conversation_handler.ConversationHandler 2  # by-design one per platform, Slack and Telegram
 src.handlers.worker_handler.WorkerHandler 1  # by-design the only /worker dispatcher
@@ -230,7 +234,14 @@ src.services.memory_restore_service.MemoryRestoreService 1  # by-design the grap
 src.services.oauth_connect_service.OAuthConnectService 1  # by-design the one connect flow behind the generic connect routes (integrations_setup.py, MULTI_DRIVE_RFC 5.2)
 src.services.overflow_routing_service.OverflowRoutingService 1  # by-design single instance
 src.services.native_sign_in_service.NativeSignInService 1  # by-design the one handoff service over the passkey challenge store (identity_setup.py, NATIVE_CALL_APP_RFC 5.2)
+src.services.owner_inbox_chat.OwnerInboxChat 1  # by-design the one $inbox / $inbox status / reply service, built once by build_owner_inbox (owner_inbox_setup.py) in build_application_graph and held by the OwnerInbox bundle as chat, by OwnerInboxPickChoice and by both platforms' ConversationHandler (VOICE_NOTES_RFC 9.7)
+src.services.owner_inbox_choice.OwnerInboxChoice 1  # by-design the one owner_inbox click handler (the digest buttons), built once by build_owner_inbox (owner_inbox_setup.py) in build_application_graph and held by the OwnerInbox bundle in choices and registered in the worker's InteractiveChoiceService (memory_setup.py, VOICE_NOTES_RFC 9.6)
+src.services.owner_inbox_decisions.OwnerInboxDecisions 1  # by-design the one decisions seam every surface decides through, built once by build_owner_inbox (owner_inbox_setup.py) in build_application_graph and held by the OwnerInbox bundle as decisions, by OwnerInboxChat and OwnerInboxChoice (VOICE_NOTES_RFC 9.6)
+src.services.owner_inbox_digest_service.OwnerInboxDigestService 1  # by-design the one digest service, built once by build_owner_inbox (owner_inbox_setup.py) in build_application_graph and held by the OwnerInbox bundle as digests (its deliver_run is the bundle's deliver_run and the owner_inbox_process runner's), by OwnerInboxDecisions, OwnerInboxChat and OwnerInboxPickChoice (VOICE_NOTES_RFC 9.6)
+src.services.owner_inbox_pick_choice.OwnerInboxPickChoice 1  # by-design the one owner_inbox_pick click handler (the picker's OK), built once by build_owner_inbox (owner_inbox_setup.py) in build_application_graph and held by the OwnerInbox bundle in choices and registered in the worker's InteractiveChoiceService (memory_setup.py, VOICE_NOTES_RFC 9.7)
+src.services.owner_inbox_purging_type.PurgingInboxType 1  # by-design one wrapper per registered owner inbox type (today only voice_note), built by build_owner_inbox (owner_inbox_setup.py) around each type so its on_final starts the purge clock of the digests that showed the item (VOICE_NOTES_RFC 9.6, 15)
 src.services.owner_inbox_service.OwnerInboxService 1  # by-design the one owner inbox service, built by build_owner_inbox and held by the OwnerInbox bundle and the four owner inbox runners (VOICE_NOTES_RFC 9.3)
+src.services.owner_inbox_showing_purge.OwnerInboxShowingPurge 1  # by-design the one purge clock of the digests that showed a final item, built once by build_owner_inbox (owner_inbox_setup.py) and held by OwnerInboxDigestService and every PurgingInboxType wrapper
 src.services.owner_inbox_worker_tasks.OwnerInboxExecuteTask 1  # by-design the one owner_inbox_execute runner, built by build_worker_tasks (worker_setup.py) and held in WorkerHandler._tasks
 src.services.owner_inbox_worker_tasks.OwnerInboxPrepareTask 1  # by-design the one owner_inbox_prepare runner, built by build_worker_tasks (worker_setup.py) and held in WorkerHandler._tasks
 src.services.owner_inbox_worker_tasks.OwnerInboxProcessTask 1  # by-design the one owner_inbox_process runner, built by build_worker_tasks (worker_setup.py) and held in WorkerHandler._tasks
@@ -287,4 +298,6 @@ src.services.user_data_import_service.UserDataImportService 1  # by-design the g
 src.services.user_drive_service.UserDriveService 1  # by-design single instance
 src.services.user_notification_service.UserNotificationService 1  # by-design single instance
 src.services.video_generation_polling_task.VideoGenerationPollingTask 1  # by-design the one video_generation_polling runner, built by build_worker_tasks (worker_setup.py) and held in WorkerHandler._tasks
+src.services.voice_note_intake_service.VoiceNoteIntakeService 1  # by-design the one upload intake behind POST /voice-notes/v1/notes (voice_notes_setup.py, VOICE_NOTES_RFC 8)
+src.services.voice_note_item_type.VoiceNoteItemType 1  # by-design the one voice_note owner inbox type (owner_inbox_types.py, VOICE_NOTES_RFC 10)
 src.services.workspace_service.WorkspaceService 1  # by-design single instance

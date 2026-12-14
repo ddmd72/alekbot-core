@@ -131,8 +131,8 @@ Envoie toi-même une commande, comme message à part commençant par `$` : elle 
 - Les autres personnes : tout le monde dans le canal lit ce que j'y écris. Ceux que tu invites et qui peuvent m'utiliser peuvent aussi y écrire : je garde leurs messages comme contexte et ne réponds qu'à toi. Pour arrêter quelqu'un, retire-le du canal.
 
 ## Boîte
-- `$inbox` — traite maintenant ce qui attend dans votre boîte : choisissez les types, j'envoie un seul récapitulatif.
-- `$inbox status` — le décompte par type et le prochain passage planifié.
+- `$inbox` — traite maintenant, plutôt qu'à l'heure prévue, ce qui est arrivé hors de notre chat et attend votre décision : les notes vocales enregistrées dans l'app iPhone (ni vos e-mails, ni les messages vocaux envoyés dans le chat). Je réponds avec les types qui ont quelque chose en attente, vous les choisissez sur ce message (cochez-les dans Slack, ou répondez-y avec leurs numéros dans Telegram), puis j'envoie un seul récapitulatif où vous décidez chaque élément. Ce que vos assistants envoient à ma boîte mémoire se confirme toujours dans le Cabinet.
+- `$inbox status` — combien d'éléments de chaque type attendent, et quand la boîte se traite d'elle-même la prochaine fois.
 
 ## Position
 - `$geo` — dans Slack, dans tes messages privés avec moi : un lien à usage unique (valable 10 minutes) qui partage où tu es. `$geo QUESTION` pose la question avec le lieu. Dans Telegram, envoie plutôt ta position avec le bouton des pièces jointes.
@@ -542,6 +542,7 @@ Envoie toi-même une commande, comme message à part commençant par `$` : elle 
     UIMessage.DEVICES_OFF_DONE.value: "Déconnexion de {count} appareil(s). Le prochain accès au Cabinet demandera une nouvelle connexion Google.",
     UIMessage.DEVICES_CHECKLIST.value: "Si un téléphone est perdu :\n1. Envoyez `$devices off` (fait).\n2. Retirez le téléphone de votre compte Apple ou Google.\n3. Terminez les sessions Telegram et Slack du téléphone dans ces applications.",
     UIMessage.PASSKEY_ADDED_NOTICE.value: "Clé d'accès ajoutée : {label}, {time}. Elle permet désormais de se connecter à votre Cabinet. Ce n'est pas vous ? Envoyez `$devices off`.",
+    UIMessage.CAPTURE_KEY_ADDED_NOTICE.value: "Clé de capture ajoutée : {label}, {time}. Elle ne peut qu'envoyer des notes vocales dans votre boîte ; elle ne permet pas de se connecter. Ce n'est pas vous ? Envoyez `$devices off`.",
     UIMessage.PASSKEY_REMOVED_NOTICE.value: "Clé d'accès supprimée : {label}, {time}. Elle ne permet plus de se connecter à votre Cabinet.",
     UIMessage.MCP_CONNECTOR_APPROVED_NOTICE.value: "Connecteur approuvé : {client}, {time}. Il a désormais accès à votre alekbot. Ce n'est pas vous ? Envoyez `$devices off`.",
     UIMessage.CHAT_ACCOUNT_LINKED_NOTICE.value: "Nouveau compte {platform} associé, {time}. Il peut désormais parler à votre alekbot en votre nom. Ce n'est pas vous ? Déconnectez-le dans le Cabinet (Paramètres → Connexions) et envoyez `$devices off`.",

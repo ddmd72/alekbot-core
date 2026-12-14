@@ -16,6 +16,7 @@ SHARED = (
     "_memory_facts", "_fact_answers", "_drive_notes", "_long_turns", "_doc_delivery_service",
     "_geo_marks", "_device_sessions", "_facts_pin", "_external_tasks", "_task_send_buttons", "_guide_page_base",
     "_projects", "_project_folds", "_project_keepalive", "_project_commands", "_project_drafts", "_confirmations",
+    "_owner_inbox",
 )
 
 
@@ -31,6 +32,8 @@ async def test_both_handlers_share_every_bundle_dependency(prod_graph: ProdGraph
     assert slack._notification_service is app.notification_service
     assert slack.agent_factory is app.agent_factory and slack.coordinator is app.coordinator
     assert app.external_tasks is not None and slack._external_tasks is app.external_tasks
+    # `$inbox` and the replies to a digest (VOICE_NOTES_RFC §9.6, §9.7): the owner inbox's one chat service, on both
+    assert app.owner_inbox is not None and slack._owner_inbox is app.owner_inbox.chat
     assert app.projects.sessions is not None and slack._projects is app.projects.sessions
     # the fold's trigger scheduler (PROJECT_CHANNELS_RFC §5.5): the one of the Projects bundle, over the graph's queue
     assert app.projects.fold_scheduler is not None and slack._project_folds is app.projects.fold_scheduler

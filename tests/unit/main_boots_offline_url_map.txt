@@ -56,6 +56,7 @@ GET /api/user/platforms
 GET /api/user/reminders
 GET /api/user/timezone
 GET /api/user/voice-languages
+GET /api/voice-notes/key
 GET /api/voice/ui-language
 GET /api/voice/web-call/<call_id>/status
 GET /auth/callback
@@ -118,6 +119,8 @@ POST /api/user/app-key/register/options
 POST /api/user/app-key/register/verify
 POST /api/user/app-key/step-up/options
 POST /api/user/app-key/step-up/verify
+POST /api/user/capture-key/register/options
+POST /api/user/capture-key/register/verify
 POST /api/user/devices/<sid>/logout
 POST /api/user/devices/logout-all
 POST /api/user/devices/logout-others
@@ -152,6 +155,7 @@ POST /api/user/passkeys/step-up/verify
 POST /api/user/reminders
 POST /api/user/request-phone-otp
 POST /api/user/verify-phone-otp
+POST /api/voice-notes/report
 POST /api/voice/call-text/file
 POST /api/voice/web-call
 POST /api/voice/web-call/<call_id>/client-report
@@ -177,6 +181,7 @@ POST /slack/commands
 POST /slack/events
 POST /slack/interactivity
 POST /telegram/webhook
+POST /voice-notes/v1/notes
 POST /voice/answer
 POST /voice/auth
 POST /voice/delegate

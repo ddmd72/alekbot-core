@@ -12,6 +12,7 @@ import pytest
 from src.domain.confirm_command import CONFIRM_COMMAND_KIND
 from src.domain.external_task_receipt import EXTERNAL_TASK_SEND_KIND
 from src.domain.fact_review_question import FACT_QUESTION_KIND
+from src.domain.owner_inbox_digest import OWNER_INBOX_KIND, OWNER_INBOX_PICK_KIND
 from src.domain.project_draft_receipt import PROJECT_DRAFT_SAVE_KIND
 from src.services.confirm_command_choice import ConfirmCommandChoice
 from src.services.fact_answer_service import FactAnswerService
@@ -28,8 +29,10 @@ async def test_the_worker_has_the_choice_service_with_the_graphs_identity_router
 
     assert isinstance(service, InteractiveChoiceService)
     assert service._iam is app.slack_adapter.iam_service
+    # the fifth and sixth kinds, the owner inbox's digest buttons and its picker's OK (VOICE_NOTES_RFC §9.6, §9.7), are
+    # pinned in test_the_worker_has_the_owner_inbox_handlers_over_the_graphs_one_decisions_seam below
     assert list(service._handlers) == [FACT_QUESTION_KIND, EXTERNAL_TASK_SEND_KIND, PROJECT_DRAFT_SAVE_KIND,
-                                       CONFIRM_COMMAND_KIND]
+                                       CONFIRM_COMMAND_KIND, OWNER_INBOX_KIND, OWNER_INBOX_PICK_KIND]
     assert isinstance(service._handlers[FACT_QUESTION_KIND], FactAnswerService)
     assert service._handlers[FACT_QUESTION_KIND] is review._answer_service
     assert service._interactive is review._interactive

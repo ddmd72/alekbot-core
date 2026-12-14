@@ -239,6 +239,19 @@ The version is fixed per content, and the replaced version's chunks are deleted 
 `project_awaiting_answers` and its meta collection are distinctive on purpose too: no TTL policy is set on either. `project_inbox` is the one exception, named apart from a bare `inbox` on purpose: its policy covers every collection of
 that name in the database.
 
+### 3.9 Owner inbox
+
+| Collection | Doc id | Model / code |
+| :--- | :--- | :--- |
+| `{p}owner_inbox` (one item waiting for the owner's decision, of any registered type: state, type-owned payload, current proposal, decision; a final item expires on `purge_after`, an open one never, no field named `expires_at`) | `item_id`, derived from user, type and source id | `OwnerInboxItem`, `src/domain/owner_inbox.py`; `src/adapters/firestore_owner_inbox_repository.py`; `../10_rfcs/VOICE_NOTES_RFC.md` §9 |
+| `{p}owner_inbox_tombstones` (the id, user, type, source id and body hash of a purged item, so a late duplicate never makes a second item) | `item_id` | same adapter; RFC §7.3 |
+| `{p}owner_inbox_schedules` (per user and type: next due run, last run, run lock, next batched execution) | user and type | `InboxScheduleState`, `src/domain/owner_inbox.py`; same adapter; RFC §9.5 |
+| `{p}owner_inbox_deliveries` (the delivery ledger: one record per posted digest or `$inbox` picker, with the items it showed, their numbers and revisions, and the message ref to redraw; expires on `purge_after`, 30 days after every item it showed is final, a picker's from the start) | `showing_id` | `src/domain/owner_inbox_delivery.py`; `src/adapters/firestore_owner_inbox_delivery_ledger.py`; RFC §9.6 |
+
+No TTL policy on the first three: a purge deletes an item and writes its tombstone in one step, so the inbox tick
+deletes in code (`config/ttl_registry.json` rows marked `janitor`). The delivery ledger expires by a TTL policy on
+`purge_after`.
+
 ## 4. Adding a collection
 
 1. Add a property to `EnvironmentConfig` returning `f"{self.firestore_collection_prefix}<name>"`, with a docstring

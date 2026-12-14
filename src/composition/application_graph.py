@@ -284,8 +284,6 @@ def build_application_graph(config: dict, db_client: Any) -> ApplicationGraph:
                                         inactive_users=identity.inactive_users,
                                         project_target=ProjectSessionTarget(routing.channel_binding_adapter,
                                                                             projects.sessions, identity.user_repo))
-    owner_inbox = build_owner_inbox(db_client, env_config, container=container, ops=ops, owner_zones=identity.owner_zones,
-                                    notifications=notifications, cabinet_url=boot.deploy_topology.cabinet_inbox_url)
     main_setting = main_setting_source(container.config_service, container.context_builder)
     draft_events = build_draft_events(ops.task_queue, languages.localization_port, projects)
     project_commands = build_project_commands(
@@ -312,7 +310,8 @@ def build_application_graph(config: dict, db_client: Any) -> ApplicationGraph:
                                     notification_service=notifications.service,
                                     oauth_redirect_uri=boot.auth_config.oauth_redirect_uri, cipher=boot.cipher,
                                     digest_key=boot.digest_key)
-    device_sessions = device_auth.sessions
+    owner_inbox = build_owner_inbox(db_client, env_config, container=container, ops=ops, owner_zones=identity.owner_zones, passkeys=device_auth.passkeys,
+                                    inactive=identity.inactive_users, media=delivery.media_storage, transcriber=documents.transcriber, users=identity.user_repo, workspace_store=container.workspace_store, key_version=config.get("VOICE_NOTE_KMS_KEY_VERSION"), notifications=notifications, cabinet_url=boot.deploy_topology.cabinet_inbox_url)
     jobs = build_background_jobs(container=container, coordinator=coordinator,
                                  notification_service=notifications.service, task_queue=ops.task_queue,
                                  delivery=delivery, user_repo=identity.user_repo, languages=languages)
@@ -340,8 +339,7 @@ def build_application_graph(config: dict, db_client: Any) -> ApplicationGraph:
     memory = build_memory(db_client, env_config, container=container, coordinator=coordinator,
                           agent_factory=agents.factory, identity=identity, ops=ops, routing=routing,
                           memory_search=memory_search, notifications=notifications, languages=languages,
-                          cabinet_memory_url=boot.deploy_topology.cabinet_memory_url, external_tasks=external_tasks,
-                          owner_inbox_choices=owner_inbox.choices if owner_inbox is not None else (), confirmations=build_command_confirmations(container, drive_notes, notifications.project_target),
+                          cabinet_memory_url=boot.deploy_topology.cabinet_memory_url, external_tasks=external_tasks, owner_inbox_choices=owner_inbox.choices if owner_inbox is not None else (), confirmations=build_command_confirmations(container, drive_notes, notifications.project_target),
                           project_save_choice=(ProjectDraftSaveChoice(drafts.service, projects.store,
                                                                       languages.resolver, languages.localization_port)
                                                if drafts.service is not None else None))
@@ -352,12 +350,11 @@ def build_application_graph(config: dict, db_client: Any) -> ApplicationGraph:
     chat, slack_adapter = _build_slack(config, db_client, container=container, coordinator=coordinator, boot=boot,
                                        identity=identity, ops=ops, routing=routing, documents=documents,
                                        delivery=delivery, languages=languages, notifications=notifications,
-                                       agents=agents, memory=memory, device_sessions=device_sessions,
+                                       agents=agents, memory=memory, device_sessions=device_auth.sessions,
                                        facts_pin=device_auth.facts_pin, drive_notes=drive_notes, external_tasks=external_tasks,
                                        projects=projects.sessions, project_folds=projects.fold_scheduler,
                                        project_keepalive=projects.keepalive_scheduler,
-                                       project_commands=project_commands, project_drafts=drafts.service,
-                                       owner_inbox=owner_inbox.chat if owner_inbox is not None else None)
+                                       project_commands=project_commands, project_drafts=drafts.service, owner_inbox=owner_inbox.chat if owner_inbox is not None else None)
     worker_handler = _build_worker_handler(
         db_client, env_config, container=container, identity=identity, ops=ops, delivery=delivery,
         notifications=notifications, jobs=jobs, companions=companions, agents=agents, integrations=integrations,
@@ -375,7 +372,7 @@ def build_application_graph(config: dict, db_client: Any) -> ApplicationGraph:
         user_repo=identity.user_repo, whitelist_repo=identity.whitelist_repo, account_repo=identity.account_repo,
         invite_service=identity.invite_service, cabinet_facts=memory.cabinet_facts, fact_answers=memory.fact_answers,
         quota_service=container.quota_service, alert_sink=ops.alert_sink, session_service=identity.session_service,
-        device_sessions=device_sessions, passkeys=device_auth.passkeys, facts_pin=device_auth.facts_pin,
+        device_sessions=device_auth.sessions, passkeys=device_auth.passkeys, facts_pin=device_auth.facts_pin,
         account_lock=device_auth.account_lock, channel_links=device_auth.channel_links, inactive_users=identity.inactive_users,
         auth_service=identity.auth_service, auth_registry=identity.auth_registry, auth_config=boot.auth_config,
         deploy_topology=boot.deploy_topology, native_sign_in=device_auth.native_sign_in,

@@ -155,8 +155,8 @@ Send a command yourself, as its own message starting with `$`: it runs at once, 
 - Other people: everyone in the channel reads what I write there. Whoever you invite and who may use me can write there too: I keep their messages as context and answer only you. To stop someone, remove them from the channel.
 
 ## Inbox
-- `$inbox` — processes what waits in your inbox now: pick the kinds, I post one digest.
-- `$inbox status` — counts per kind and the next scheduled run.
+- `$inbox` — goes through now, instead of at its scheduled time, what arrived outside our chat and waits for your decision: voice notes you recorded in the iPhone app (not your email, and not voice messages you send me in chat). I answer with the kinds that have something waiting, you pick them on that message (tick them in Slack, or reply to it with their numbers in Telegram), and I post one digest where you decide each item. What your assistants send to my memory inbox is still confirmed in the Cabinet.
+- `$inbox status` — how many items of each kind wait, and when the inbox next runs on its own.
 
 ## Location
 - `$geo` — in Slack, in your direct messages with me: a one-time link (valid 10 minutes) that shares where you are. `$geo QUESTION` asks the question together with the place. In Telegram, send your location with the attachment button instead.
@@ -564,6 +564,7 @@ Send a command yourself, as its own message starting with `$`: it runs at once, 
     UIMessage.DEVICES_OFF_DONE.value: "Signed out of {count} device(s). The next Cabinet access needs a new Google sign-in.",
     UIMessage.DEVICES_CHECKLIST.value: "If a phone is lost:\n1. Send `$devices off` (done).\n2. Remove the phone from your Apple or Google account.\n3. End the phone's Telegram and Slack sessions in those apps.",
     UIMessage.PASSKEY_ADDED_NOTICE.value: "Passkey added: {label}, {time}. It now signs in to your Cabinet. Not you? Send `$devices off`.",
+    UIMessage.CAPTURE_KEY_ADDED_NOTICE.value: "Capture key added: {label}, {time}. It can only send voice notes to your inbox; it does not sign in. Not you? Send `$devices off`.",
     UIMessage.PASSKEY_REMOVED_NOTICE.value: "Passkey removed: {label}, {time}. It no longer signs in to your Cabinet.",
     UIMessage.MCP_CONNECTOR_APPROVED_NOTICE.value: "Connector approved: {client}, {time}. It can now reach your alekbot. Not you? Send `$devices off`.",
     UIMessage.CHAT_ACCOUNT_LINKED_NOTICE.value: "New {platform} account linked, {time}. It can now talk to your alekbot as you. Not you? Disconnect it in the Cabinet (Settings → Connections) and send `$devices off`.",

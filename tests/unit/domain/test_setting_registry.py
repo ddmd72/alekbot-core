@@ -41,9 +41,12 @@ class TestEveryDeclaration:
             # slice adds its entry to OWNER_INBOX_TYPES the family has none. Once one is registered, every inbox family
             # must carry it, as every other family must carry its members.
             assert members or (decl in INBOX_SETTINGS and not OWNER_INBOX_TYPES)
-            for value in members.values():
+            for member, value in members.items():
                 if value is None:
-                    assert decl.key in UNSET_BY_DEFAULT
+                    # §9.10: a type has an interval built-in only when its built-in schedule is `interval` (memory 1,
+                    # voice none); any other unset inbox built-in, or an unset interval of an interval type, is a defect
+                    assert decl.key in UNSET_BY_DEFAULT or (
+                        decl.key == "inbox_interval_days" and floor().family("inbox_schedule")[member] != "interval")
                 else:
                     assert type(value) is decl.value_type
                     assert decl.allowed_values is None or value in decl.allowed_values
@@ -84,7 +87,11 @@ def test_keys_are_unique_and_found():
     ("external_tasks_enabled", True, False, False),
     ("whitelist_emails", None, True, True),        # an add
     ("whitelist_emails", True, None, False),       # a removal
-    ("intent_access", False, True, False),
+    ("intent_access", False, True, True),          # turning an intent on hands the model a specialist
+    ("intent_access", None, True, True),
+    ("intent_access", True, True, False),
+    ("intent_access", True, False, False),
+    ("intent_access", None, False, False),
 ])
 def test_only_a_change_that_widens_access_or_sends_data_out_needs_a_proof(key, old, new, required):
     assert declaration(key).proof.required(old, new) is required

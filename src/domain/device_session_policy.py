@@ -94,6 +94,14 @@ class DeviceSessionPolicy:
         return PasskeyKind.APP_KEY if client is SessionClient.APP else PasskeyKind.WEBAUTHN
 
     @classmethod
+    def may_register(cls, session: DeviceSession, kind: PasskeyKind) -> bool:
+        """Whether `session` may add a key of `kind`: a browser session a WebAuthn passkey; an app session its app key
+        and its capture key (VOICE_NOTES_RFC §6.2). A browser session registers neither of the app's keys."""
+        if session.client is SessionClient.APP:
+            return kind in (PasskeyKind.APP_KEY, PasskeyKind.CAPTURE_KEY)
+        return kind is PasskeyKind.WEBAUTHN
+
+    @classmethod
     def call_start_allowed(cls, session: Optional[DeviceSession], user_id: str, live_kinds: AbstractSet[PasskeyKind],
                            now: datetime) -> bool:
         """Whether `user_id` may start a voice call from `session` at `now`, given the kinds of the user's live keys.
