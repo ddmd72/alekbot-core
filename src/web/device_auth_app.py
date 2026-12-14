@@ -79,11 +79,11 @@ CAPTURE_KEY_REGISTER_COOKIE = "__Host-capture-key-register"
 _NONCE_FLAGS: Dict[str, Any] = {"secure": True, "httponly": True, "samesite": "Strict", "path": "/"}
 
 
-def _row(session: DeviceSession, current_sid: Optional[str]) -> dict:
+def _row(session: DeviceSession, current_sid: Optional[str], now: datetime) -> dict:
     """One session of the list. The page draws only `device`, `client`, `browser`, `calls`, `auth_kind`, `age_unit`,
     `age_n` and `is_current` (the plain line, `device_line.describe_session`) and uses `sid` to wire "Log out"; `label`
     and the dates stay for other readers."""
-    line = describe_session(session, datetime.now(timezone.utc))
+    line = describe_session(session, now)
     return {
         "device": line.device,
         "client": line.client.value,
@@ -159,7 +159,8 @@ def create_device_auth_blueprint(verifier: CabinetSessionVerifier, device_sessio
     async def list_devices():
         current = _current_sid()
         sessions = await device_sessions.list_for_user(g.user_id)
-        return jsonify({"devices": [_row(s, current) for s in sessions]}), 200
+        now = datetime.now(timezone.utc)
+        return jsonify({"devices": [_row(s, current, now) for s in sessions]}), 200
 
     @bp.route("/api/user/devices/<sid>/logout", methods=["POST"])
     @auth_required

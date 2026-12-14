@@ -14,7 +14,7 @@ from tests.unit.web.cabinet_source import cabinet_source
 
 _HTML = cabinet_source()
 _NODE = shutil.which("node") is None
-NOW = datetime.now(timezone.utc)
+NOW = datetime(2026, 12, 14, 12, 0, tzinfo=timezone.utc)    # pinned: the row takes `now` explicitly
 _KEYS = ["devices.unknown", "devices.app_browser", "devices.app_home_screen", "devices.app_lelik", "devices.calls",
          "devices.age_now", "devices.age_minutes", "devices.age_hours", "devices.age_yesterday", "devices.age_days"]
 
@@ -38,14 +38,14 @@ def test_the_new_words_are_in_all_four_languages(key):
 
 
 def test_the_row_carries_the_parts_of_the_line_and_only_vocabulary_words():
-    row = _row(_session("s1", "Mac — Chrome", idle=timedelta(minutes=7)), "s1")
+    row = _row(_session("s1", "Mac — Chrome", idle=timedelta(minutes=7)), "s1", NOW)
 
     assert (row["device"], row["client"], row["browser"], row["calls"]) == ("Mac", "browser", "Chrome", False)
     assert (row["age_unit"], row["age_n"], row["auth_kind"], row["is_current"]) == ("minutes", 7, "google", True)
 
 
 def test_a_hostile_label_gives_an_unknown_device_and_an_unknown_browser_in_the_row():
-    row = _row(_session("s1", "<img src=x onerror=alert(1)> — <b>x</b>", idle=timedelta(0)), None)
+    row = _row(_session("s1", "<img src=x onerror=alert(1)> — <b>x</b>", idle=timedelta(0)), None, NOW)
 
     assert (row["device"], row["browser"], row["client"]) == (None, None, "browser")
     assert "<" not in json.dumps({k: row[k] for k in ("device", "client", "browser", "age_unit")})
@@ -58,7 +58,7 @@ def test_the_page_draws_three_plain_lines_with_this_device_and_no_ids_or_user_ag
                          client=SessionClient.APP),
                 _session("s-win", "Windows — <script>alert(1)</script>", idle=timedelta(hours=26),
                          auth=SessionAuthKind.PASSKEY)]
-    rows = [_row(s, "s-phone") for s in sessions]
+    rows = [_row(s, "s-phone", NOW) for s in sessions]
     strings = {"devices.unknown": "Unknown device", "devices.app_browser": "Browser", "devices.app_lelik": "Lelik app",
                "devices.app_home_screen": "Home Screen app", "devices.calls": "{app} (calls)",
                "devices.current": "This device", "devices.last_used": "Last active", "devices.kind_google": "Google",
