@@ -57,11 +57,17 @@ def test_the_buttons_call_the_three_logouts():
 @pytest.mark.skipif(shutil.which("node") is None, reason="node not installed")
 def test_a_hostile_label_and_hint_are_escaped_in_the_rendered_row():
     hostile = '<img src=x onerror="alert(1)">'
+    row = {"client": "browser", "calls": False, "age_unit": "hours", "age_n": 2,
+           "created_at": "2026-11-20T10:00:00+00:00", "last_seen_at": "2026-11-21T10:00:00+00:00"}
     devices = [
-        {"sid": 'a"b', "label": hostile, "platform_hint": hostile, "auth_kind": "google", "is_current": True,
-         "created_at": "2026-11-20T10:00:00+00:00", "last_seen_at": "2026-11-21T10:00:00+00:00"},
-        {"sid": "s2", "label": "Mac — Chrome", "platform_hint": "macOS", "auth_kind": "passkey", "is_current": False,
-         "created_at": "2026-11-20T10:00:00+00:00", "last_seen_at": "2026-11-21T10:00:00+00:00"}]
+        # a stored label outside the vocabulary: the server sends no device and no browser word for it
+        {**row, "sid": 'a"b', "label": hostile, "platform_hint": hostile, "device": None, "browser": None,
+         "auth_kind": "google", "is_current": True},
+        {**row, "sid": "s2", "label": "Mac — Chrome", "platform_hint": "macOS", "device": "Mac", "browser": "Chrome",
+         "auth_kind": "passkey", "is_current": False},
+        # the two values the page draws, hostile: whatever the server sends there is escaped
+        {**row, "sid": "s3", "label": hostile, "platform_hint": hostile, "device": hostile, "browser": hostile,
+         "auth_kind": "google", "is_current": False}]
     script = f"""
       const els = {{"devices-list": {{innerHTML: ""}}}};
       const document = {{getElementById: (id) => els[id]}};
@@ -75,9 +81,14 @@ def test_a_hostile_label_and_hint_are_escaped_in_the_rendered_row():
     """
     out = subprocess.run(["node", "-e", script], capture_output=True, text=True, timeout=30, check=True).stdout
     html, empty = json.loads(out)
-    assert "<img" not in html and 'onerror="' not in html and "&#60;img" in html
-    assert 'data-sid="a&#34;b"' in html
-    assert "devices.current" in html and "Mac — Chrome" in html and "passkey" in html
+    assert "<img" not in html and 'onerror="' not in html
+    rows = html.split('<div class="c-mini">')[1:]
+    assert len(rows) == 3
+    assert "img" not in rows[0] and "alert" not in rows[0]      # the hostile label and hint reach the page in no form
+    assert "devices.unknown · devices.app_browser" in rows[0] and "devices.current" in rows[0]
+    assert 'data-sid="a&#34;b"' in rows[0]
+    assert "Mac · Chrome" in rows[1] and "devices.kind_passkey" in rows[1]
+    assert "&#60;img" in rows[2]
     assert "devices.empty" in empty
 
 

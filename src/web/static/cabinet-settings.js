@@ -1561,26 +1561,38 @@
       }
 
       /* ── Settings → Security: devices (CABINET_DEVICE_SESSIONS_RFC §7.5, §7.6) ─── */
-      // label and platform_hint are the browser's User-Agent text: untrusted, always escaped.
+      // One plain line per session (device_line.describe_session): the device, the app on it, how it signed in, how long
+      // ago it was active. The words come from this page's strings; the server's values only select among them (an
+      // unknown device or browser arrives as null), so no User-Agent text is ever drawn. The sid only wires "Log out".
       function renderDevices(devices) {
         const list = document.getElementById("devices-list");
         if (!devices.length) {
           list.innerHTML = `<p class="c-hint">${escapeHtml(t("devices.empty"))}</p>`;
           return;
         }
-        const when = (iso) => new Date(iso).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" });
+        const lineText = (d) => {
+          const device = d.device || t("devices.unknown");
+          let app = d.browser
+            || (d.client === "app" ? t("devices.app_lelik")
+              : d.client === "home_screen" ? t("devices.app_home_screen") : t("devices.app_browser"));
+          if (d.calls) app = t("devices.calls").replace("{app}", app);
+          return `${device} · ${app}`;
+        };
+        const ageText = (d) => {
+          const unit = ["now", "minutes", "hours", "yesterday", "days"].includes(d.age_unit) ? d.age_unit : "now";
+          return t(`devices.age_${unit}`).replace("{n}", String(d.age_n || 0));
+        };
         list.innerHTML = devices.map((d) => {
           const current = d.is_current
             ? ` <span class="c-chip c-chip-ok">${escapeHtml(t("devices.current"))}</span>`
             : "";
           const kind = d.auth_kind === "google" ? t("devices.kind_google")
             : d.auth_kind === "passkey" ? t("devices.kind_passkey")
-            : d.auth_kind === "app_key" ? t("devices.kind_app_key") : d.auth_kind;
+            : d.auth_kind === "app_key" ? t("devices.kind_app_key") : "";
           return `<div class="c-mini">
             <div class="c-mini-main">
-              <div class="c-mini-t">${escapeHtml(d.label)}${current}</div>
-              <div class="c-mini-s">${escapeHtml(d.platform_hint)} · ${escapeHtml(kind)}</div>
-              <div class="c-mini-s">${escapeHtml(t("devices.created"))}: ${escapeHtml(when(d.created_at))} · ${escapeHtml(t("devices.last_used"))}: ${escapeHtml(when(d.last_seen_at))}</div>
+              <div class="c-mini-t">${escapeHtml(lineText(d))}${current}</div>
+              <div class="c-mini-s">${escapeHtml([kind, `${t("devices.last_used")}: ${ageText(d)}`].filter(Boolean).join(" · "))}</div>
             </div>
             <button type="button" class="c-lnk c-lnk-danger" data-sid="${escapeHtml(d.sid)}" data-current="${d.is_current ? "1" : ""}" onclick="logoutDevice(this.dataset.sid, !!this.dataset.current)">${escapeHtml(t("devices.logout"))}</button>
           </div>`;

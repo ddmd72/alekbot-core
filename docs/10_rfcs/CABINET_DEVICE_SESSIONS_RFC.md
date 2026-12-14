@@ -171,7 +171,7 @@ Two consequences:
 | Field | Contents |
 |---|---|
 | `user_id`, `account_id` | The session's user and account |
-| `label`, `platform_hint` | e.g. "iPhone — Home Screen (call)". From the User-Agent: untrusted, shown literally |
+| `label`, `platform_hint` | e.g. "iPhone — Home Screen (call)". From the User-Agent: only words from a fixed vocabulary are stored; the lists show the plain line `device_line.describe_session` reads back from them, never the stored text |
 | `auth_kind`, `auth_at` | How and when the session was signed in (`google` or `passkey`) |
 | `created_at`, `last_seen_at`, `expires_at` | `expires_at` = `created_at` + 30 days |
 | `refresh_hash`, `prev_refresh_hash`, `rotated_at` | The rotating refresh secret |
