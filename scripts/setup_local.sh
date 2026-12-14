@@ -5,7 +5,7 @@
 #   bash scripts/setup_local.sh /path/to/old/alek-core
 #
 # What is copied:
-#   .env                        — secrets and settings
+#   .env                        — settings (secrets live only in Secret Manager: scripts/with_secrets.py)
 #   config/secrets/             — Firebase admin key
 #   scripts/memory/             — local PII data and scripts
 #   firestore_utils/downloads/  — local Firestore downloads

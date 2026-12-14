@@ -178,10 +178,35 @@ refuses).
 - A deploy with the switch `off` **freezes in-flight batches**: they stay at the provider with their reservations, and
   their cost is booked when transcription is switched back on.
 
+### Secrets for local runs
+
+**No secret is stored in the local `.env`.** A local process gets its secrets the way a Cloud Run service does: from
+Secret Manager, into its own environment, at start. The mapping has two sources: the `--set-secrets=ENV=SECRET:latest,...` lines of
+`cloudbuild-dev.yaml` (main service, indexer, research job, relay), and the names in the config key `LOCAL_SECRETS`
+in `.env` (comma list of names, never values: secrets only local tools need, such as routine or skill keys, that no
+service mounts; env name = secret name). A name in both must map to the same secret or the launcher fails; `scripts/with_secrets.py` reads those lines, fetches
+each secret's `latest` version with your Application Default Credentials (`gcloud auth application-default login`) from
+the project in `GOOGLE_CLOUD_PROJECT`, and `exec`s the command with the values added to its environment.
+
+- **Run:** `make <target>` (the targets that call live APIs already prefix the launcher: `test-e2e-*`, `contract-record`,
+  `check-pricing`, `check-models`) or `python scripts/with_secrets.py [--only K1,K2] [--strict] -- <command>`. `--only`
+  fetches just the named keys (faster); `--list` prints the ENV-to-secret mapping with each entry's source, `cloudbuild` or `local` (names only).
+- **Override:** a variable already set and non-empty in the environment is not overwritten, so `GEMINI_API_KEY=... make ...`
+  wins. An unreadable secret is reported by name and error class on stderr; the launch goes on without it and the app's
+  own required-config check decides (`--strict` stops instead). No value is ever printed.
+- **A new secret** = a Secret Manager secret + a `--set-secrets` entry in `cloudbuild-dev.yaml` (a service uses it) or its
+  name in `LOCAL_SECRETS` (only local tools use it), never a value in `.env`.
+- Not wrapped on purpose: unit, offline-integration and CI targets (`check`, `test-unit`, `ci*`, `test-affected`, `lint`,
+  `typecheck`) run with no secrets.
+- `src/config/settings.py` still fills an empty key from Secret Manager on its own; the launcher is the path for scripts
+  and for anything that reads `os.environ` directly.
+
 ### Backup of the local `.env`
 
-The whole local `.env` (every key, secrets included) is kept in Secret Manager as the secret `LOCAL_ENV_BACKUP` of the
-project in `GOOGLE_CLOUD_PROJECT`, so a dead machine loses nothing. `.env.example` is the map of what the file holds.
+The local `.env` (config only: secrets are not in it, see above) is kept in Secret Manager as the secret
+`LOCAL_ENV_BACKUP` of the project in `GOOGLE_CLOUD_PROJECT`, so a dead machine loses nothing. `.env.example` is the map
+of what the file holds. `make env-backup` **refuses** to upload while `.env` sets a key that `with_secrets.py --list`
+maps (`OAUTH_CONNECT_REDIRECT_URI`, a local localhost value, is the one exemption) and names the key: empty the line first.
 
 - **When:** `make env-backup` creates the secret if missing, compares the SHA-256 of `.env` with the latest version and adds
   a version only when they differ (one line: `env backup: unchanged` or `new version N`; the contents are never printed).
@@ -191,7 +216,7 @@ project in `GOOGLE_CLOUD_PROJECT`, so a dead machine loses nothing. `.env.exampl
   `.env` from the latest version and sets mode 600. It refuses when `.env` exists; `FORCE=1` overwrites it after copying
   the old file to `.env.bak`.
 - **Who can read it:** only project owners (the secret holds every other secret); grant no one else access to it.
-- A key added to `.env` reaches the backup at the next `make deploy` or `make env-backup`.
+- A config key added to `.env` reaches the backup at the next `make deploy` or `make env-backup`.
 
 ---
 
