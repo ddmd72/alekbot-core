@@ -29,6 +29,7 @@ from ..domain.voice_language_pair import LANGUAGE_NAMES
 from ..locales.user_guide import guide_for
 from ..services.config_admin_service import ConfigAdminService
 from ..services.memory_inbox_service import MemoryInboxService
+from ..services.owner_inbox_cabinet import OwnerInboxCabinet
 from ..services.mcp_authorization_service import MCPAuthorizationService
 from ..services.facts_pin_service import FactsPinService
 from ..services.channel_link_service import ChannelLinkService
@@ -85,6 +86,7 @@ from .cabinet_external_workers import register_external_worker_routes
 from .cabinet_admin import register_admin_routes
 from .cabinet_consents import register_consent_routes
 from .cabinet_memory_inbox import register_memory_inbox_routes
+from .cabinet_owner_inbox import register_owner_inbox_routes
 from .cabinet_owner import make_owner_only, owner_user_id
 from .facts_pin_app import make_facts_unlock_required
 
@@ -114,6 +116,7 @@ CABINET_ASSETS: Dict[str, str] = {
     "cabinet-settings.js": "application/javascript",
     "cabinet-home.js": "application/javascript",
     "cabinet-memory.js": "application/javascript",
+    "cabinet-inbox.js": "application/javascript",
     "cabinet-reminders.js": "application/javascript",
     "cabinet-consents.js": "application/javascript",
     "cabinet-zip.js": "application/javascript",
@@ -212,6 +215,7 @@ def create_user_cabinet_blueprint(
     external_tasks: Optional[ExternalTaskService] = None,
     mcp_authorization: Optional[MCPAuthorizationService] = None,
     memory_inbox: Optional[MemoryInboxService] = None,
+    owner_inbox: Optional[OwnerInboxCabinet] = None,
     config_admin: Optional[ConfigAdminService] = None,
     provider_catalogue: Optional[ProviderCatalogue] = None,
     channel_links: Optional[ChannelLinkService] = None,
@@ -231,6 +235,8 @@ def create_user_cabinet_blueprint(
     `external_tasks` serves the External workers routes (`cabinet_external_workers.py`); without it they answer as a user
     without the flag. `mcp_authorization` lists and revokes the workers' OAuth grants there; without it they have none.
     `memory_inbox` serves the memory-inbox routes (`cabinet_memory_inbox.py`, MCP_MEMORY_SUBMISSIONS_RFC §8.2).
+    `owner_inbox` serves the Inbox tab's routes (`cabinet_owner_inbox.py`, VOICE_NOTES_RFC §9.8), behind the facts PIN; 501
+    without it.
     `config_admin` serves the owner's administration area (`cabinet_admin.py`, owner gate `cabinet_owner.py`; 501
     without it); `provider_catalogue` is the read-only data its system view adds.
     `channel_links` guards the routes that link a new chat account or phone number (Slack, Telegram, the phone code
@@ -2677,6 +2683,7 @@ def create_user_cabinet_blueprint(
 
     register_external_worker_routes(bp, auth_required, external_tasks, mcp_authorization)
     register_memory_inbox_routes(bp, auth_required, facts_unlock_required, memory_inbox, user_repo, mcp_authorization)
+    register_owner_inbox_routes(bp, auth_required, facts_unlock_required, owner_inbox)
     register_consent_routes(bp, auth_required, user_repo,
                             lambda: connectors.specs().values() if connectors is not None else ())
     register_admin_routes(bp, owner_only, config_admin, provider_catalogue)

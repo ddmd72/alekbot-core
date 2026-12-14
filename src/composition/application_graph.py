@@ -285,7 +285,7 @@ def build_application_graph(config: dict, db_client: Any) -> ApplicationGraph:
                                         project_target=ProjectSessionTarget(routing.channel_binding_adapter,
                                                                             projects.sessions, identity.user_repo))
     owner_inbox = build_owner_inbox(db_client, env_config, container=container, ops=ops, owner_zones=identity.owner_zones,
-                                    notifications=notifications, cabinet_url=boot.deploy_topology.cabinet_memory_url)
+                                    notifications=notifications, cabinet_url=boot.deploy_topology.cabinet_inbox_url)
     main_setting = main_setting_source(container.config_service, container.context_builder)
     draft_events = build_draft_events(ops.task_queue, languages.localization_port, projects)
     project_commands = build_project_commands(
