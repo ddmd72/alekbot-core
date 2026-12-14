@@ -330,6 +330,12 @@ OneDrive tokens through the credential store, `decisions/credential_store_cutove
    `KMS_CRYPTO_KEY` needs `secretmanager.secretAccessor` for both accounts, `SECRET_DIGEST_KEY` for the main service's.
 Keep the digest key's value out of tracked files and chat; it is not derivable from the KMS key.
 
+**Voice notes key version (`docs/10_rfcs/VOICE_NOTES_RFC.md` §6.3).** The main service (not the indexer, not the relay)
+mounts `VOICE_NOTE_KMS_KEY_VERSION`, the Cloud KMS key version resource name (`.../cryptoKeyVersions/<N>`) the iPhone seals
+voice notes to; it is read by `load_settings()`. Optional: absent, the three voice notes routes answer 501 and nothing
+else changes. The main service's account needs the decapsulate (or, for an RSA key, decrypt) permission and
+`cloudkms.cryptoKeyVersions.viewPublicKey` on that version; the secret needs `secretmanager.secretAccessor` for it.
+
 **Voice MCP token kind (`docs/10_rfcs/LELIK_VOICE_MCP_RFC.md` §5).** The main service mounts `VOICE_MCP_SIGNING_KEY`, the
 HS256 key of Lelik's per-call MCP tokens and nothing else. **Create it before the first deploy that mounts it** (the deploy
 fails otherwise): at least `SIGNING_KEY_MIN_CHARS` characters (`src/services/voice_mcp_token_service.py`; `openssl rand

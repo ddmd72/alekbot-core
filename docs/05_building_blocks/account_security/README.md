@@ -113,6 +113,11 @@ person gets the usual new-sign-in notice.
     key from the same app install replaces that install's older ones, and nobody else's. The chat command that ends all
     sessions ends the app keys too. The app's session starts a call only after that Face ID, and a signature made for
     one step, one session or one kind of key never passes another.
+16. The app holds a second key pair of the same make, the capture key, for voice notes. It can do one thing: sign the
+    upload of a recorded note. It cannot sign in, start a call or open the Cabinet, so a stolen session cannot upload
+    notes, and a stolen capture key cannot do anything else. It is registered from the app, listed in Settings as the
+    iPhone capture key, replaced by the same install's next one (never touching the app key), and ended by the chat
+    command that ends all sessions.
 
 ## Principles and what must never break
 
