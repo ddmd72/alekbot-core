@@ -142,6 +142,20 @@ class TestDeviceIdentity:
         assert w.live() == {tablet.sid, new.sid}
         assert w.repo.sessions[old.sid].revoke_reason is SessionRevokeReason.SUPERSEDED
 
+    async def test_a_superseded_session_drops_out_of_the_gate_at_once(self):
+        w = World()
+        first, _ = await w.sign_in(FIRST_MAC)
+        assert await w.service.is_live(first.sid)                 # the gate's cache now holds it live
+        await w.sign_in(FIRST_MAC)
+        assert not await w.service.is_live(first.sid)
+
+    async def test_a_web_and_an_app_session_on_one_phone_are_both_kept(self):
+        w = World()
+        web, _ = await w.sign_in(device_key_of("cookie-of-the-iphone-browser-eeeeeeeeeeeee"), IPHONE)
+        app, _ = await w.sign_in(app_device_key_of("install-of-the-iphone"), "iPhone — Lelik app",
+                                 kind=SessionAuthKind.APP_KEY, client=SessionClient.APP)
+        assert w.live() == {web.sid, app.sid}
+
     def test_a_cookie_and_an_app_install_with_the_same_text_are_different_devices(self):
         assert device_key_of("same-text") != app_device_key_of("same-text")
 
@@ -179,17 +193,51 @@ class TestIdleEnd:
     def test_the_idle_end_is_fourteen_days(self):
         assert DeviceSessionPolicy.IDLE_TTL == timedelta(days=14)
 
-    async def test_a_failed_idle_revoke_is_logged_and_the_session_is_still_not_listed(self, monkeypatch):
+    async def test_a_failed_idle_revoke_is_logged_skips_only_that_session_and_none_is_listed(self, monkeypatch, caplog):
         w = World()
-        idle, _ = await w.sign_in(FIRST_MAC)
+        stuck, _ = await w.sign_in(FIRST_MAC)             # listed first (oldest): its failure comes before the other
+        other, _ = await w.sign_in(SECOND_MAC)
         w.now += timedelta(days=15)
+        revoke = w.repo.revoke
+
+        async def refuse_one(sid, reason, now):
+            if sid == stuck.sid:
+                raise RuntimeError("store down")
+            return await revoke(sid, reason, now)
+
+        monkeypatch.setattr(w.repo, "revoke", refuse_one)
+        assert await w.service.list_for_user("user-1") == []
+        assert w.repo.sessions[stuck.sid].revoked_at is None
+        assert w.repo.sessions[other.sid].revoke_reason is SessionRevokeReason.IDLE
+        assert "Device session not revoked as idle" in caplog.text
+
+
+class TestStoreFailuresNeverFailTheSignIn:
+
+    async def test_a_failed_supersede_revoke_leaves_the_old_session_live_and_the_sign_in_succeeds(self, monkeypatch,
+                                                                                                  caplog):
+        w = World()
+        first, _ = await w.sign_in(FIRST_MAC)
 
         async def refuse(*args, **kwargs):
             raise RuntimeError("store down")
 
         monkeypatch.setattr(w.repo, "revoke", refuse)
-        assert await w.service.list_for_user("user-1") == []
-        assert w.repo.sessions[idle.sid].revoked_at is None
+        second, _ = await w.sign_in(FIRST_MAC)
+        assert w.live() == {first.sid, second.sid}
+        assert "Device session not revoked as superseded" in caplog.text
+
+    async def test_a_failed_list_at_sign_in_still_starts_the_session_and_revokes_nothing(self, monkeypatch, caplog):
+        w = World()
+        first, _ = await w.sign_in(FIRST_MAC)
+
+        async def refuse(user_id):
+            raise RuntimeError("store down")
+
+        monkeypatch.setattr(w.repo, "list_for_user", refuse)
+        second, _ = await w.sign_in(FIRST_MAC)
+        assert w.live() == {first.sid, second.sid}
+        assert "Stored sessions not listed at sign-in" in caplog.text
 
 
 class TestNewDeviceNotice:

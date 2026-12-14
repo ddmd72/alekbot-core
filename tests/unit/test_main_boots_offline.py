@@ -160,6 +160,10 @@ MATRIX: Dict[str, Expect] = {
                                          "conflicts": 0, "no_decision": 0, "breaker_tripped": 0, "review_enqueued": 0,
                                          "purge_overdue": 0, "dry_run": False}),
     "fire_due_reminders": Expect(200, {"claim_lost": 0, "enqueued": 0, "skipped": 0}),
+    # The weekly GeoLite2 refresh (decisions/signin_location_geolite.md): the deploy's environment mounts the MaxMind
+    # secrets, so the download is wired and tried; offline the network guard refuses it (pinned below: every connection
+    # it tried was refused), nothing is stored, and the 500 is the failure the Scheduler job shows (it has no retries).
+    "geoip_refresh": Expect(500, {"status": "download_failed"}, log="[GeoIP] refresh: the download failed"),
     # The learning clock's hourly tick: u1 is seeded but holds no Learning project, so the pass counts nothing.
     "learning_clock": Expect(200, {"projects": 0, "raised": 0, "skipped": 0, "errors": 0}),
     # The memory inbox's daily tick (MCP_MEMORY_SUBMISSIONS_RFC §10.1) over an empty inbox: nothing to expire or enqueue.
@@ -662,6 +666,9 @@ def _check_matrix(boot: Boot) -> List[str]:
     video = boot.rows.get("video_generation_polling")
     if video is not None and any(error is None for _, error in video.connects):
         problems.append("the video poll made a real connection")
+    geoip = boot.rows.get("geoip_refresh")
+    if geoip is not None and (not geoip.connects or any(error is None for _, error in geoip.connects)):
+        problems.append(f"the GeoLite download was not tried, or connected: {geoip.connects}")
     if boot.unknown != (400, {"error": "unknown task_type"}):
         problems.append(f"an unknown task_type answered {boot.unknown}")
     if boot.anonymous != (401, {"error": "unauthorized"}):

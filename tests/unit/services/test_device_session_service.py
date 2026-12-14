@@ -14,7 +14,7 @@ import pytest
 from src.adapters.file_localization_adapter import FileLocalizationAdapter
 from src.domain.billing import AccountTier, BillingAccount
 from src.domain.device_session import DeviceSession, SessionAuthKind, SessionClient, SessionRevokeReason
-from src.domain.device_session_policy import DeviceSessionPolicy as P, RefreshOutcome, refresh_secret_hash
+from src.domain.device_session_policy import DeviceSessionPolicy as P, RefreshOutcome, device_key_of, refresh_secret_hash
 from src.domain.user import UserProfile
 from src.services.device_session_service import DeviceSessionService
 from src.services.localization_service import LocalizationService
@@ -125,12 +125,15 @@ class TestStart:
             "sid-1", "user-alex", "acct-alex", "owner", "family")
         assert claims["exp"] - claims["iat"] == 15 * 60
 
-    async def test_start_sends_the_new_sign_in_notice_with_the_hint_literally(self, world):
+    async def test_a_new_browser_gets_a_literal_notice_with_vocabulary_words_and_no_label_text(self, world):
+        # the hostile text is in both the label and the platform hint; the notice names the device from the vocabulary
         hostile = "Mac — Chrome <!channel> {time} *bold*"
-        await world.start(hint=hostile)
+        await world.service.start(ALEX, ALEX_ACCOUNT, label=hostile, platform_hint=hostile,
+                                  auth_kind=SessionAuthKind.GOOGLE, device_key=device_key_of("cookie-of-the-mac"))
         [(platform, channel, text)] = world.channels.sent_literal
         assert (platform, channel) == ("telegram", "chat-alex")
-        assert hostile in text and "09:00 UTC" in text and "$devices off" in text
+        assert text.startswith("New sign-in: Mac · ") and "$devices off" in text
+        assert [part for part in ("<!channel>", "{time}", "*bold*", "Chrome <", "UTC") if part in text] == []
         assert world.channels.sent == world.channels.sent_literal       # nothing went through the formatter
 
     async def test_an_undelivered_notice_never_fails_the_sign_in(self, world, caplog):
@@ -184,10 +187,12 @@ class TestPasskeyStart:
         assert (session.auth_kind, session.passkey_at) == (SessionAuthKind.PASSKEY, T0)
         assert world.sid_of(token) == "sid-1" and secret == "secret-1"
 
-    async def test_a_google_session_is_announced_as_google_and_starts_unproved(self, world):
-        session, _, _ = await world.start()
+    async def test_a_google_session_is_announced_without_naming_its_kind_and_starts_unproved(self, world):
+        session, _, _ = await world.service.start(ALEX, ALEX_ACCOUNT, label=PHONE, platform_hint=PHONE,
+                                                  auth_kind=SessionAuthKind.GOOGLE,
+                                                  device_key=device_key_of("cookie-of-the-phone"))
         [(_, _, text)] = world.channels.sent_literal
-        assert "Google" in text and "passkey" not in text
+        assert "Google" not in text and "google" not in text and "passkey" not in text.lower()
         assert session.passkey_at is None
 
     async def test_an_app_session_keeps_its_client_and_a_google_one_is_announced(self, world):

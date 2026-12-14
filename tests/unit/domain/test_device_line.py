@@ -57,7 +57,8 @@ def test_the_native_app_is_the_lelik_app_on_its_device():
 
     line = describe_session(session(label, client=SessionClient.APP, auth=SessionAuthKind.APP_KEY), NOW)
 
-    assert line == DeviceLine("iPhone", DeviceClient.APP, None, False, ActivityUnit.NOW, 0)
+    # no place and no model hint stored; the sign-in day is the session's start
+    assert line == DeviceLine("iPhone", DeviceClient.APP, None, False, ActivityUnit.NOW, 0, signed_in_at=NOW)
 
 
 def test_an_app_session_is_the_app_whatever_its_label_says():

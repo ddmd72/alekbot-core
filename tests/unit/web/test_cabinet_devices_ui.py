@@ -65,9 +65,9 @@ def test_a_hostile_label_and_hint_are_escaped_in_the_rendered_row():
          "auth_kind": "google", "is_current": True},
         {**row, "sid": "s2", "label": "Mac — Chrome", "platform_hint": "macOS", "device": "Mac", "browser": "Chrome",
          "auth_kind": "passkey", "is_current": False},
-        # the two values the page draws, hostile: whatever the server sends there is escaped
+        # the values the page draws, hostile: whatever the server sends there is escaped
         {**row, "sid": "s3", "label": hostile, "platform_hint": hostile, "device": hostile, "browser": hostile,
-         "auth_kind": "google", "is_current": False}]
+         "city": hostile, "country": hostile, "auth_kind": "google", "is_current": False}]
     script = f"""
       const els = {{"devices-list": {{innerHTML: ""}}}};
       const document = {{getElementById: (id) => els[id]}};
@@ -87,10 +87,12 @@ def test_a_hostile_label_and_hint_are_escaped_in_the_rendered_row():
     assert "img" not in rows[0] and "alert" not in rows[0]      # the hostile label and hint reach the page in no form
     assert "devices.unknown · devices.app_browser" in rows[0] and "devices.current" in rows[0]
     assert 'data-sid="a&#34;b"' in rows[0]
-    # line 2 is the age only: no sign-in method, neither as a looked-up word nor as the raw `auth_kind` value
-    assert "Mac · Chrome" in rows[1] and '<div class="c-mini-s">devices.last_used: devices.age_hours</div>' in rows[1]
+    # line 2 is the sign-in day and the age (no place in this row): no sign-in method, neither as a looked-up word nor
+    # as the raw `auth_kind` value
+    assert "Mac · Chrome" in rows[1] and '<div class="c-mini-s">devices.signed_in · devices.active</div>' in rows[1]
     assert "kind_" not in html and "passkey" not in html and "google" not in html
     assert "&#60;img" in rows[2]
+    assert '<div class="c-mini-s">&#60;img src=x onerror=&#34;alert(1)&#34;&#62;, &#60;img' in rows[2]   # the place too
     assert "devices.empty" in empty
 
 

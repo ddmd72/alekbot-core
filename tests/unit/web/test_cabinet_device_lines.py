@@ -52,7 +52,7 @@ def test_a_hostile_label_gives_an_unknown_device_and_an_unknown_browser_in_the_r
 
 
 @pytest.mark.skipif(_NODE, reason="node not installed")
-def test_the_page_draws_three_plain_lines_with_this_device_and_no_ids_or_user_agent():
+def test_the_page_draws_three_entries_with_this_device_and_no_ids_or_user_agent():
     sessions = [_session("s-mac", "Mac — Chrome", idle=timedelta(days=3)),
                 _session("s-phone", "iPhone — Lelik app", idle=timedelta(minutes=5), auth=SessionAuthKind.APP_KEY,
                          client=SessionClient.APP),
@@ -61,8 +61,9 @@ def test_the_page_draws_three_plain_lines_with_this_device_and_no_ids_or_user_ag
     rows = [_row(s, "s-phone", NOW) for s in sessions]
     strings = {"devices.unknown": "Unknown device", "devices.app_browser": "Browser", "devices.app_lelik": "Lelik app",
                "devices.app_home_screen": "Home Screen app", "devices.calls": "{app} (calls)",
-               "devices.current": "This device", "devices.last_used": "Last active", "devices.kind_google": "Google",
-               "devices.kind_passkey": "Passkey", "devices.kind_app_key": "App key", "devices.logout": "Log out",
+               "devices.current": "This device", "devices.signed_in": "signed in {date}", "devices.active": "active {age}",
+               "devices.kind_google": "Google", "devices.kind_passkey": "Passkey", "devices.kind_app_key": "App key",
+               "devices.logout": "Log out",
                "devices.age_now": "just now", "devices.age_minutes": "{n} min ago", "devices.age_hours": "{n} h ago",
                "devices.age_yesterday": "yesterday", "devices.age_days": "{n} d ago", "devices.empty": "None"}
     script = f"""
@@ -75,13 +76,15 @@ def test_the_page_draws_three_plain_lines_with_this_device_and_no_ids_or_user_ag
       renderDevices({json.dumps(rows)});
       process.stdout.write(els["devices-list"].innerHTML);
     """
-    html = subprocess.run(["node", "-e", script], capture_output=True, text=True, timeout=30, check=True).stdout
+    html = subprocess.run(["node", "-e", script], capture_output=True, text=True, timeout=30, check=True,
+                          env={"TZ": "UTC", "PATH": __import__("os").environ.get("PATH", "")}).stdout
 
     text = re.sub(r"<[^>]+>", "|", html)
     assert "Mac · Chrome" in text and "iPhone · Lelik app" in text and "Windows · Browser" in text
-    # line 2 is the age only: the sign-in method (Google, app key, passkey) is not drawn even though `t` knows its words
+    # line 2 is the sign-in day and the age (no place stored): the sign-in method (Google, app key, passkey) is not
+    # drawn even though `t` knows its words
     assert re.findall(r'<div class="c-mini-s">(.*?)</div>', html) == [
-        "Last active: 3 d ago", "Last active: 5 min ago", "Last active: yesterday"]
+        "signed in Dec 5 · active 3 d ago", "signed in Dec 5 · active 5 min ago", "signed in Dec 5 · active yesterday"]
     assert "Google" not in html and "App key" not in html and "Passkey" not in html
     assert html.count("This device") == 1 and html.index("This device") < html.index("Windows")
     assert "script" not in html and "alert" not in html

@@ -1,4 +1,4 @@
-"""`$devices` in chat: the owner Alex's three sessions as plain lines, newest activity first, in each language, with no
+"""`$devices` in chat: the user's three sessions as plain two-line entries, newest activity first, in each language, with no
 ids, hashes, raw User-Agent or label text, and the footer that says sessions are ended in the Cabinet. An inactive user
 never reaches this command: the chat gate refuses first (`tests/unit/test_locked_user_entry_points.py`, "chat")."""
 from __future__ import annotations
@@ -70,19 +70,29 @@ async def three_sessions() -> Env:
     return env
 
 
-async def test_three_sessions_are_three_plain_lines_newest_activity_first():
+def _signed_in_en(env: Env, label: str) -> str:
+    """"signed in <Mon> <day>" of the stored session with `label`, in the English words (UTC day)."""
+    [created] = [s.created_at for s in env.repo.sessions.values() if s.label == label]
+    day = created.astimezone(timezone.utc)
+    month = en.UI_STRINGS[UIMessage.DEVICES_MONTHS.value].split()[day.month - 1]
+    return f"signed in {month} {day.day}"
+
+
+async def test_three_sessions_are_three_two_line_entries_newest_activity_first():
     env = await three_sessions()
 
     [text] = await run_devices(env, "en")
 
     lines = text.split("\n")
     assert lines[0] == "Devices signed in to your Cabinet (3):"
-    assert lines[1] == "• iPhone · Lelik app — last active 5 min ago"
-    assert lines[2] == "• Windows · Edge — last active yesterday"
-    assert lines[3] == "• Mac · Chrome — last active 3 d ago"
-    assert lines[4] == en.UI_STRINGS[UIMessage.DEVICES_LIST_FOOTER.value]
-    assert "Settings → Security → Devices" in lines[4]
-    assert len(lines) == 5
+    assert lines[1:7] == [
+        "• iPhone · Lelik app", f"   {_signed_in_en(env, 'iPhone — Lelik app')} · active 5 min ago",
+        "• Windows · Edge", f"   {_signed_in_en(env, 'Windows — Edge')} · active yesterday",
+        "• Mac · Chrome", f"   {_signed_in_en(env, 'Mac — Chrome')} · active 3 d ago",
+    ]
+    assert lines[7] == en.UI_STRINGS[UIMessage.DEVICES_LIST_FOOTER.value]
+    assert "Settings → Security → Devices" in lines[7]
+    assert len(lines) == 8
 
 
 async def test_no_id_hash_or_label_text_is_shown():
@@ -98,13 +108,14 @@ async def test_no_id_hash_or_label_text_is_shown():
 
 
 @pytest.mark.parametrize("language", ["en", "uk", "fr", "es"])
-async def test_each_language_gives_a_line_per_session_without_a_missing_placeholder(language):
+async def test_each_language_gives_two_lines_per_session_without_a_missing_placeholder(language):
     env = await three_sessions()
 
     [text] = await run_devices(env, language)
 
     lines = text.split("\n")
-    assert len(lines) == 5
+    assert len(lines) == 8                         # the header, two lines for each of the three sessions, the footer
+    assert [line.startswith("•") for line in lines[1:7]] == [True, False] * 3
     assert "{" not in text and "}" not in text
     assert LOCALES[language].UI_STRINGS[UIMessage.DEVICES_LIST_FOOTER.value] == lines[-1]
 

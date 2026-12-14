@@ -1,11 +1,11 @@
 """ConversationHandler: `$devices` and `$devices off` (CABINET_DEVICE_SESSIONS_RFC §7.5, §7.6) end to end over the real
 `DeviceSessionService` on the in-memory repository: the list (only the owner's live sessions, a hostile label shown
-as one inert line), the kill switch (every session of the owner revoked as `kill_switch`, the reply carrying the count
+as one inert entry), the kill switch (every session of the owner revoked as `kill_switch`, the reply carrying the count
 and the lost-phone checklist, other users untouched), the empty list, usage, no service, a failing service, and all of
 it in each of the four languages' strings."""
 from __future__ import annotations
 
-from datetime import timedelta
+from datetime import timedelta, timezone
 from unittest.mock import AsyncMock, MagicMock
 
 import pytest
@@ -67,13 +67,21 @@ def ui(message, locale=uk, **fmt):
     return locale.UI_STRINGS[message.value].format(**fmt) if fmt else locale.UI_STRINGS[message.value]
 
 
+def details(env, sid, age, locale=uk):
+    """An entry's second line for a session with no stored place: the sign-in day (UTC) and the activity."""
+    day = env.repo.sessions[sid].created_at.astimezone(timezone.utc)
+    month = ui(UIMessage.DEVICES_MONTHS, locale).split()[day.month - 1]
+    signed_in = ui(UIMessage.DEVICES_SIGNED_IN, locale, date=ui(UIMessage.DEVICES_DATE, locale, month=month, day=day.day))
+    return "   " + signed_in + " · " + ui(UIMessage.DEVICES_ACTIVE, locale, age=age)
+
+
 async def test_list_shows_the_owners_live_sessions_only():
     env = Env()
     phone = await env.sign_in(PHONE)
     mac = await env.sign_in(MAC)
     await env.sign_in("Their laptop", user=OTHER, account=OTHER_ACCOUNT)
     await env.service.revoke(ALEX.user_id, mac.sid, SessionRevokeReason.LOGOUT)
-    await env.sign_in("iPad")
+    ipad = await env.sign_in("iPad")
     # the phone, signed in first, was last active over a day ago: the iPad's newer activity puts it first
     env.repo.sessions[phone.sid] = phone.model_copy(update={"last_seen_at": phone.last_seen_at - timedelta(hours=26)})
 
@@ -81,11 +89,11 @@ async def test_list_shows_the_owners_live_sessions_only():
 
     assert text.split("\n") == [
         ui(UIMessage.DEVICES_LIST_HEADER, count=2),
-        ui(UIMessage.DEVICES_LIST_LINE, device="iPad", app=ui(UIMessage.DEVICES_APP_BROWSER),
-           active=ui(UIMessage.DEVICES_AGE_NOW)),
+        ui(UIMessage.DEVICES_LIST_LINE, device="iPad", app=ui(UIMessage.DEVICES_APP_BROWSER)),
+        details(env, ipad.sid, ui(UIMessage.DEVICES_AGE_NOW)),
         ui(UIMessage.DEVICES_LIST_LINE, device="iPhone",
-           app=ui(UIMessage.DEVICES_CALLS, app=ui(UIMessage.DEVICES_APP_HOME_SCREEN)),
-           active=ui(UIMessage.DEVICES_AGE_YESTERDAY)),
+           app=ui(UIMessage.DEVICES_CALLS, app=ui(UIMessage.DEVICES_APP_HOME_SCREEN))),
+        details(env, phone.sid, ui(UIMessage.DEVICES_AGE_YESTERDAY)),
         ui(UIMessage.DEVICES_LIST_FOOTER),
     ]
     # the revoked Mac and the other user's laptop (an unknown device) are absent; no raw label, provider or UTC time
@@ -93,21 +101,21 @@ async def test_list_shows_the_owners_live_sessions_only():
     assert PHONE not in text and "google" not in text and "UTC" not in text
 
 
-async def test_a_hostile_label_is_shown_as_one_plain_capped_line():
+async def test_a_hostile_label_is_shown_as_one_plain_capped_entry():
     env = Env()
-    await env.sign_in("<@here> `evil`\n[x](http://bad.example)" + "z" * 200)
+    hostile = await env.sign_in("<@here> `evil`\n[x](http://bad.example)" + "z" * 200)
 
     [text] = await run(env, "devices")
 
     lines = text.split("\n")
-    assert len(lines) == 3                     # header, one session, footer: the newline of the label did not start a line
+    assert len(lines) == 4                     # header, one two-line entry, footer: the newline of the label did not start a line
     assert lines[-1] == ui(UIMessage.DEVICES_LIST_FOOTER)
     for session_line in lines[1:-1]:
         assert not set("<>`") & set(session_line)
         assert "z" * 81 not in session_line
     assert lines[1] == ui(UIMessage.DEVICES_LIST_LINE, device=ui(UIMessage.DEVICES_UNKNOWN),
-                          app=ui(UIMessage.DEVICES_APP_BROWSER),
-                          active=ui(UIMessage.DEVICES_AGE_NOW))
+                          app=ui(UIMessage.DEVICES_APP_BROWSER))
+    assert lines[2] == details(env, hostile.sid, ui(UIMessage.DEVICES_AGE_NOW))
     assert [part for part in ("@here", "evil", "bad.example", "zz") if part in text] == []   # no text of the label
 
 
