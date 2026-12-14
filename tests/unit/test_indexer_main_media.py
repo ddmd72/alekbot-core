@@ -48,6 +48,7 @@ def test_a_parser_user_that_does_not_exist_does_not_matter_on_cloud_run(wired, m
     """The in-process media child resolved DRIVE_PARSER_USER and refused a bad one on Cloud Run (G13); the indexer
     starts no media child any more, so the variable is not read for media."""
     monkeypatch.setenv("K_SERVICE", "alek-indexer-test")
+    monkeypatch.setenv("DRIVE_INVOKER_SA_EMAIL", "drive@example.invalid")
     monkeypatch.setenv("DRIVE_PARSER_USER", "no-such-parser-user-xyz")
     indexer_main.build_app()
     assert isinstance(wired["transcripts"]._media, SandboxMediaAdapter)

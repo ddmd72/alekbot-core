@@ -99,8 +99,8 @@ checked" (fail closed, no unchecked send); it ends when the light deploy finishe
 [decision](../04_solution_strategy/decisions/drive_indexer_lease_queue_service.md)). A `/worker` that serves `drive_sync`
 only, plus `/health`.
 - **Ingress is internal and the in-app OIDC check stays:** a request from outside Google's network gets 404 before the
-  app, and on Cloud Run the check fails closed when no accepted identity is configured (`DRIVE_INVOKER_SA_EMAIL`, else
-  `SERVICE_ACCOUNT_EMAIL`, plus the optional `OIDC_TRANSITION_SA_EMAILS`; `src/web/indexer_worker_app.py::worker_oidc_gate`).
+  app, and on Cloud Run the check fails closed when no accepted identity is configured (`DRIVE_INVOKER_SA_EMAIL` only, plus the
+  optional `OIDC_TRANSITION_SA_EMAILS`; the indexer refuses to start without it and does not mount `SERVICE_ACCOUNT_EMAIL`; `src/web/indexer_worker_app.py::worker_oidc_gate`).
 - **The token audience is pinned** to the indexer's own URL (`indexer_audiences`: `{url}` or `{url}/worker`): a manual task
   sent to another run.app URL form than the one in `INDEXER_URL_DEV` gets 401.
 - **Feed.** The scheduler job `alek-bot-dev-start-drive-sync` sends the main service `start_drive_sync`, which fans out one
