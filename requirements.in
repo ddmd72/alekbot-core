@@ -51,6 +51,10 @@ PyJWT>=2.8.0  # OAuth Multi-Tenant Session 4: JWT session management
 # Passkey ceremonies (CABINET_DEVICE_SESSIONS_RFC §7.3, F8): imported only by src/adapters/webauthn_signer_verifier.py.
 # Pinned: it is security code whose checks the adapter's wire tests pin; a bump re-runs them (3.0.1 = the latest 3.x).
 webauthn==3.0.1
+# The sign-in place of a device session (decisions/signin_location_geolite.md): reads the local GeoLite2 City database.
+# Imported only by src/adapters/maxmind_geo_adapter.py and src/adapters/maxmind_download_client.py. Pinned: a bump re-runs
+# their tests (the adapter opens the database in memory mode, MODE_FD).
+maxminddb==3.3.0
 hypercorn>=0.18,<0.19
 httpx==0.28.1  # sandbox client (HTTP/2); declared explicitly, not only as a transitive dependency of the LLM SDKs
 h2==4.4.1  # HTTP/2 for httpx; declared explicitly, not only as a transitive dependency of hypercorn

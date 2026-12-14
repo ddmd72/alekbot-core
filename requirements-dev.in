@@ -32,6 +32,9 @@ pytest-mock
 pytest-xdist==3.8.0
 # Provider request contracts (tests/contracts/openapi_contract.py, scripts/contracts/extract_subset.py): Draft 2020-12
 jsonschema==4.26.0
+# A tiny GeoLite2-shaped database written inside the GeoIP adapter tests (tests/support/geoip_test_db.py); no real
+# database file is ever in the repo (the GeoLite EULA)
+mmdb-writer==0.2.7
 # Network guard for the unit suite (tests/unit/conftest.py, tests/support/network_guard.py): connect() to non-loopback raises
 pytest-socket==0.8.1
 # Affected-tests selection (make test-affected); needs coverage<8; never combined with --cov

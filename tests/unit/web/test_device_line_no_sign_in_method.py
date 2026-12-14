@@ -1,5 +1,5 @@
 """Line 2 of a device is the last-active age only: neither the Cabinet page nor `$devices` names how the session signed
-in (Alex's iPhone with a passkey, Alex's Mac with Google, the Lelik app with the app key)."""
+in (an iPhone with a passkey, a Mac with Google, the Lelik app with the app key)."""
 import json
 import re
 import shutil
