@@ -1284,5 +1284,9 @@
   {"collectionGroup": "development_external_task_results", "fieldPath": "text", "indexes": []},
   {"collectionGroup": "development_memory_inbox", "queryScope": "COLLECTION", "fields": [{"fieldPath": "user_id", "order": "ASCENDING"}, {"fieldPath": "status", "order": "ASCENDING"}, {"fieldPath": "received_at", "order": "ASCENDING"}]},
   {"collectionGroup": "development_memory_inbox", "queryScope": "COLLECTION", "fields": [{"fieldPath": "user_id", "order": "ASCENDING"}, {"fieldPath": "status", "order": "ASCENDING"}, {"fieldPath": "created_at", "order": "DESCENDING"}]},
-  {"collectionGroup": "development_memory_inbox", "queryScope": "COLLECTION", "fields": [{"fieldPath": "status", "order": "ASCENDING"}, {"fieldPath": "answer_by", "order": "ASCENDING"}]}
+  {"collectionGroup": "development_memory_inbox", "queryScope": "COLLECTION", "fields": [{"fieldPath": "status", "order": "ASCENDING"}, {"fieldPath": "answer_by", "order": "ASCENDING"}]},
+  {"collectionGroup": "development_owner_inbox", "queryScope": "COLLECTION", "fields": [{"fieldPath": "user_id", "order": "ASCENDING"}, {"fieldPath": "state", "order": "ASCENDING"}, {"fieldPath": "received_at", "order": "ASCENDING"}]},
+  {"collectionGroup": "development_owner_inbox", "queryScope": "COLLECTION", "fields": [{"fieldPath": "user_id", "order": "ASCENDING"}, {"fieldPath": "type_id", "order": "ASCENDING"}, {"fieldPath": "state", "order": "ASCENDING"}, {"fieldPath": "received_at", "order": "ASCENDING"}]},
+  {"collectionGroup": "development_owner_inbox", "queryScope": "COLLECTION", "fields": [{"fieldPath": "user_id", "order": "ASCENDING"}, {"fieldPath": "type_id", "order": "ASCENDING"}, {"fieldPath": "state", "order": "ASCENDING"}, {"fieldPath": "proposed_at", "order": "ASCENDING"}]},
+  {"collectionGroup": "development_owner_inbox", "queryScope": "COLLECTION", "fields": [{"fieldPath": "state", "order": "ASCENDING"}, {"fieldPath": "state_at", "order": "ASCENDING"}]}
 ]

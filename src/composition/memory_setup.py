@@ -76,7 +76,7 @@ def build_memory(db_client: Any, env_config: EnvironmentConfig, *, container: An
     agents). `external_tasks` adds the Send button of a held external task to the one click path, `project_save_choice`
     the Save button of a project text draft, `confirmations` the confirm button of the commands confirmed by code. Two optional knobs are read here with os.getenv: FACT_PROFILER_MAX_PER_RUN (the profile step's cap) and
     FACT_LIFECYCLE_SWEEP_DRY_RUN (the janitor is log-only unless it is an explicit off value)."""
-    owner_zones = OwnerTimezoneResolver(account_repo=identity.account_repo, user_repo=identity.user_repo)
+    owner_zones = identity.owner_zones
     lease = FirestoreMemoryWriteLease(db_client, env_config)
     profile_step = build_fact_profile_service(
         container, max_per_run=profile_max_per_run(os.getenv("FACT_PROFILER_MAX_PER_RUN")),

@@ -3,6 +3,15 @@
 `build_application_graph` passes the returned registry to `WorkerHandler(tasks=...)`, which merges it over the tasks it
 still serves itself and refuses a key it already has. Each runner owns only its own dependencies; a feature whose
 dependency is absent gets a `DisabledTask` answering the refusal the task gave before it left the handler.
+
+What a missing dependency means, per parameter of `build_worker_tasks`: `geo_mark_turn` is the platform's runner of a
+queued `$geo` question (the Slack adapter's entry); None: the task answers 501. `external_tasks` None (no task queue):
+the three external task types answer 501; `workspace` None: a delivered result gets no workspace copy. `memory_inbox`
+None (no task queue) or `account_repo` None: the three memory inbox task types answer 501. `owner_inbox` None (no task
+queue): the four owner inbox task types answer 501. `project_fold` None (no workspace): the fold answers 501.
+`project_store` or `draft_event_marks` None: the turn after a project draft's save answers 501. `project_keepalive` None
+(no task queue): the cache ping answers 501. `project_store`, `workspace_store` or `registry_template` None: the
+learning clock answers 501, as the tutor call review does without either of the first two.
 """
 from typing import Any, Awaitable, Callable, Dict, Mapping, Optional, Tuple
 
@@ -39,6 +48,8 @@ from ..services.learning_clock_service import LearningClockService, TemplateOf a
 from ..services.project_draft_event_task import ProjectDraftEventTask
 from ..services.project_fold_task import FoldSideServices, ProjectFoldTask
 from ..services.project_keepalive_task import ProjectKeepaliveTask
+from ..services.owner_inbox_worker_tasks import (
+    OwnerInboxExecuteTask, OwnerInboxPrepareTask, OwnerInboxProcessTask, OwnerInboxTickTask)
 from ..services.provider_registry import ProviderRegistry
 from ..services.start_daily_email_review_task import StartDailyEmailReviewTask
 from ..services.task_dispatch_service import TaskDispatchService
@@ -49,6 +60,7 @@ from ..services.video_generation_polling_task import VideoGenerationPollingTask
 from ..services.workspace_service import WorkspaceService
 from ..domain.config_resolution import EffectiveFor
 from .memory_inbox_setup import MemoryInbox
+from .owner_inbox_setup import OwnerInbox
 from .project_fold_setup import ProjectFold
 from .project_keepalive_setup import ProjectKeepalive
 
@@ -64,25 +76,14 @@ def build_worker_tasks(*, notes_port: Optional[AgentNotePort], user_repo: UserRe
                        language_service: LanguageServicePort, system_default_language: LanguageCode,
                        account_repo: Optional[AccountRepository],
                        geo_mark_turn: Optional[Callable[[dict, dict], Awaitable[Tuple[dict, int]]]] = None,
-                       external_tasks: Optional[ExternalTaskService] = None,
-                       workspace: Optional[WorkspaceService] = None,
-                       memory_inbox: Optional[MemoryInbox] = None,
-                       effective_config: Optional[EffectiveFor] = None,
-                       project_fold: Optional[ProjectFold] = None,
-                       project_store: Optional[ProjectStorePort] = None,
+                       external_tasks: Optional[ExternalTaskService] = None, workspace: Optional[WorkspaceService] = None,
+                       memory_inbox: Optional[MemoryInbox] = None, effective_config: Optional[EffectiveFor] = None,
+                       project_fold: Optional[ProjectFold] = None, project_store: Optional[ProjectStorePort] = None,
                        draft_event_marks: Optional[DedupStore] = None,
-                       project_keepalive: Optional[ProjectKeepalive] = None,
-                       workspace_store: Optional[WorkspaceStorePort] = None,
-                       registry_template: Optional[RegistryTemplate] = None,
+                       project_keepalive: Optional[ProjectKeepalive] = None, workspace_store: Optional[WorkspaceStorePort] = None,
+                       registry_template: Optional[RegistryTemplate] = None, owner_inbox: Optional[OwnerInbox] = None,
                        ) -> Mapping[str, WorkerTask]:
-    """Task type -> runner for every task served outside `WorkerHandler`. `geo_mark_turn` is the platform's runner of
-    a queued `$geo` question (the Slack adapter's entry); None: the task answers 501. `external_tasks` None (no task
-    queue): the three external task types answer 501; `workspace` None: a delivered result gets no workspace copy.
-    `memory_inbox` None (no task queue) or `account_repo` None: the three memory inbox task types answer 501.
-    `project_fold` None (no workspace): the fold answers 501. `project_store` or `draft_event_marks` None: the turn
-    after a project draft's save answers 501. `project_keepalive` None (no task queue): the cache ping answers 501.
-    `project_store`, `workspace_store` or `registry_template` None: the learning clock answers 501, as the tutor call
-    review does without either of the first two."""
+    """Task type -> runner for every task served outside `WorkerHandler` (what a None dependency means: module docstring)."""
     tasks: Dict[str, WorkerTask] = {}
     empty_answer_reporter = BackgroundEmptyAnswerReporter(alert_sink=alert_sink)
     if notes_port is None:
@@ -165,6 +166,17 @@ def build_worker_tasks(*, notes_port: Optional[AgentNotePort], user_repo: UserRe
         tasks["memory_inbox_sweep"] = MemoryInboxSweepTask(
             store=memory_inbox.store, task_queue=memory_inbox.task_queue, user_repo=user_repo,
             owner_zones=memory_inbox.owner_zones)
+    if owner_inbox is None:
+        refusal = {"error": "owner inbox not configured"}
+        tasks["owner_inbox_prepare"] = DisabledTask("owner_inbox_prepare: not configured", 501, refusal)
+        tasks["owner_inbox_process"] = DisabledTask("owner_inbox_process: not configured", 501, refusal)
+        tasks["owner_inbox_execute"] = DisabledTask("owner_inbox_execute: not configured", 501, refusal)
+        tasks["owner_inbox_tick"] = DisabledTask("owner_inbox_tick: not configured", 501, refusal)
+    else:
+        tasks["owner_inbox_prepare"] = OwnerInboxPrepareTask(service=owner_inbox.service)
+        tasks["owner_inbox_process"] = OwnerInboxProcessTask(service=owner_inbox.service, deliver_run=owner_inbox.deliver_run)
+        tasks["owner_inbox_execute"] = OwnerInboxExecuteTask(service=owner_inbox.service)
+        tasks["owner_inbox_tick"] = OwnerInboxTickTask(service=owner_inbox.service)
     if project_fold is None:
         tasks["project_fold"] = DisabledTask(
             "project_fold: workspace not configured", 501, {"error": "workspace not configured"})

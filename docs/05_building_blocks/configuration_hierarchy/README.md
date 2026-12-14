@@ -87,8 +87,17 @@ The editing side is a part of the [Cabinet](../user_cabinet/README.md) that only
     override or take the new default.
 
 The area covers access (which specialists are available, whether outside workers may be used, the access list), memory
-and context limits, the models of every agent and of Smart by task complexity, and voice and limits. Prompts and system
-skills are outside this hierarchy and keep their own mechanisms.
+and context limits, the models of every agent and of Smart by task complexity, voice and limits, and the owner inbox.
+Prompts and system skills are outside this hierarchy and keep their own mechanisms.
+
+The inbox group holds how each kind of inbox item is handled: when it is processed, at which local times of day, how
+many days pass between runs, how long an undecided item waits before it moves to the Cabinet and how long a deferred one
+is kept, plus two settings of the whole inbox, the quiet hours and the size of one digest. These are set for the system
+and for a person, never for an account, and one kind of item can differ from another. Two value kinds exist for them: a
+list of one to four local times of day, and one range of local times that may cross midnight. A value typed by hand that
+does not fit its kind is ignored and the next level applies. What can only be judged together, such as an expiry that
+must come after the move to the Cabinet, is checked after resolution, and a broken pair falls back to the built-in
+values of that kind of item. Which kinds exist, and so which rows appear, is decided by the code that registers them.
 
 ## Principles and what must never break
 

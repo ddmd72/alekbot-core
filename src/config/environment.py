@@ -735,6 +735,33 @@ class EnvironmentConfig:
         return f"{self.firestore_collection_prefix}memory_inbox_state"
 
     @property
+    def owner_inbox_collection(self) -> str:
+        """
+        The owner inbox's items (VOICE_NOTES_RFC §9.2), doc id derived from (user, type, source id). A final item carries
+        `purge_after`; the inbox's tick deletes it in code (leaving a tombstone), so there is NO TTL policy here and no
+        field named `expires_at`. Dev: development_owner_inbox
+        """
+        return f"{self.firestore_collection_prefix}owner_inbox"
+
+    @property
+    def owner_inbox_tombstone_collection(self) -> str:
+        """
+        Ids of purged owner inbox items, kept with their body hash until 90 days after receipt so a late duplicate is
+        recognised (VOICE_NOTES_RFC §7.3, §15); same doc id as the item. Deleted by the tick past `purge_after`; no TTL
+        policy. Dev: development_owner_inbox_tombstones
+        """
+        return f"{self.firestore_collection_prefix}owner_inbox_tombstones"
+
+    @property
+    def owner_inbox_schedule_collection(self) -> str:
+        """
+        The owner inbox's schedule state, one per (user, type), doc id `<user_id>:<type_id>` (VOICE_NOTES_RFC §9.5):
+        `due_at`, the last run, the run lock, a batched type's execution due time. No TTL policy and no field named
+        `expires_at`. Dev: development_owner_inbox_schedules
+        """
+        return f"{self.firestore_collection_prefix}owner_inbox_schedules"
+
+    @property
     def long_turns_collection(self) -> str:
         """
         Long chat turns (LONG_RUNNING_TURNS_RFC §5.4). Dev: development_long_turns
