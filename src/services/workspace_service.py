@@ -25,6 +25,14 @@ a project's folder also removes every catalogue record whose ref is `workspace:<
 (`ProjectRegistryGuard.catalogues`); None, no record is written and none is dropped. A Learning project's
 `learner_record` goes the same way, its lines built by `learner_record_write`; its `due_today` reads the words file and
 answers with the round code computes now, writing nothing.
+
+The project gate (PROJECT_INBOX_RFC §4.2, the rule in `parse_workspace_path`; decision `project_workspace_gate.md`): a
+model command changes a project's folder `projects/<x>/` only in a run of that project (the execution's
+`run_project.current_run_project()`), and a run bound to a project reads no other project's folder (a listing or a
+search leaves those files out); a run of no project reads every folder. Whether `<x>`
+is a project is read from the owner's project list (`project_slugs`, given by composition) only for a command that
+touches such a folder, at most once per execution (`WorkspaceCall.project_slugs`); a failed read refuses the command.
+None: no folder is gated. Background writes and the owner's save are never gated. The refusal is a `Tool error:`.
 """
 
 import asyncio
@@ -32,11 +40,12 @@ import secrets
 import time
 from dataclasses import dataclass
 from datetime import date
-from typing import TYPE_CHECKING, Any, Awaitable, Callable, Dict, List, Mapping, Optional, Tuple
+from typing import TYPE_CHECKING, Any, Awaitable, Callable, Collection, Dict, FrozenSet, List, Mapping, Optional, Tuple
 
 from ..domain import drive_ref
 from ..domain.exceptions import EmailFileNotTransferable, WorkspaceConflict, WorkspaceFileTooLarge, WorkspaceRefused
 from ..domain.playbook import Playbook, PlaybookFile, is_playbook_path, playbook_path
+from ..domain.run_project import current_run_project
 from ..domain import project_catalogue_texts as record_texts
 from ..domain.learner_record_texts import LEARNER_RECORD_TOOL, OP_DUE_TODAY
 from ..domain.learner_record_write import due_today_result, learner_kind, write_learner_record
@@ -79,6 +88,7 @@ from ..domain.workspace import (
     check_replace_caps,
     check_file_size,
     find_references,
+    foreign_folder,
     BINARY_FOLDER,
     folder_of,
     is_binary_path,
@@ -95,6 +105,8 @@ from ..domain.workspace import (
     parse_insert_line,
     parse_workspace_path,
     prior_generation_before_fire,
+    projects_unread,
+    refusal_line,
     render_grep,
     render_history,
     render_listing,
@@ -126,6 +138,8 @@ RegistryLedger = Callable[[str, str], Awaitable[Optional[LedgerFile]]]
 RegistryTemplate = Callable[[str, str], Awaitable[Optional[ProjectTemplate]]]
 # A project's current mode, for the user (user_id, slug); None when it has none or there is no such project.
 ProjectMode = Callable[[str, str], Awaitable[Optional[str]]]
+# The user's project slugs, closed projects included (user_id): what the project gate checks a folder against.
+ProjectSlugs = Callable[[str], Awaitable[Collection[str]]]
 _INDEPENDENT_MODE = "learning-independent"   # the last stage of a Learning project; due_today is told whether the project is in it
 _PROJECTS = "projects"
 
@@ -187,6 +201,7 @@ class WorkspaceService:
         playbook: Optional[Playbook] = None,
         registry_template: Optional[RegistryTemplate] = None,
         project_mode: Optional[ProjectMode] = None,
+        project_slugs: Optional[ProjectSlugs] = None,
     ) -> None:
         self._store = store
         # The pilot's read-only `playbook/` root (module docstring). None → no playbook path is served.
@@ -200,13 +215,15 @@ class WorkspaceService:
         self._registry_template = registry_template
         # A project's current mode, read for a learning round's direction of asking. None → the default direction.
         self._project_mode = project_mode
+        # The owner's project slugs, for the project gate (module docstring). None → no folder is gated.
+        self._project_slugs = project_slugs
 
     def with_playbook(self, playbook: Playbook) -> "WorkspaceService":
         """The same service (store, copy sources, nonce, registry ledger) that also serves `playbook` (composition, when
         the project pilot is on)."""
         return WorkspaceService(self._store, self._file_conversion, self._nonce, self._registry_ledger,
                                 playbook=playbook, registry_template=self._registry_template,
-                                project_mode=self._project_mode)
+                                project_mode=self._project_mode, project_slugs=self._project_slugs)
 
     async def run(self, call: WorkspaceCall, command: str, args: Mapping[str, Any]) -> WorkspaceResult:
         started = time.monotonic()
@@ -215,7 +232,7 @@ class WorkspaceService:
             result = await self._dispatch(call, command, args, log)
         except WorkspaceRefused as e:
             log.result = f"refused:{e.reason}"
-            result = WorkspaceResult(text=f"Tool note: {e}.", failed=True)
+            result = WorkspaceResult(text=refusal_line(e), failed=True)
         except WorkspaceConflict:
             log.result = "conflict"
             result = WorkspaceResult(text=_CONFLICT.format(path=log.path), failed=True)
@@ -286,6 +303,44 @@ class WorkspaceService:
             return text
         return wrap_untrusted(text, nonce=self._nonce(), store="workspace", ref=f"{WORKSPACE_REF_PREFIX}{path}",
                               label=path)
+
+    # -- the project gate (PROJECT_INBOX_RFC §4.2) -----------------------------------------------------------------
+
+    async def _path(self, call: WorkspaceCall, raw: object, *, allow_folder: bool = False,
+                    writable: bool = False) -> str:
+        """A path a model command names (`writable`: one it changes), through `parse_workspace_path` with the
+        project gate: the owner's project list is read only when the path lies in a `projects/<x>/` subfolder the
+        gate would refuse were `<x>` a project, and at most once per execution."""
+        path = parse_workspace_path(raw, allow_folder=allow_folder, writable=writable, by_model=writable)
+        room = current_run_project()
+        if self._project_slugs is None or foreign_folder(path, room, writing=writable) is None:
+            return path
+        projects = await self._projects(call, path, writing=writable)
+        return parse_workspace_path(path, allow_folder=allow_folder, writable=writable, by_model=writable,
+                                    room=room, projects=projects)
+
+    async def _visible(self, call: WorkspaceCall, path: str, entries: List[WorkspaceEntry]) -> List[WorkspaceEntry]:
+        """A listing's or a search's entries as a run bound to a project may read them: the files of other projects'
+        folders are left out (the read rule); a run of no project sees them all."""
+        room = current_run_project()
+        if self._project_slugs is None or room is None:
+            return entries
+        if not any(foreign_folder(e.path, room, writing=False) for e in entries):
+            return entries
+        projects = await self._projects(call, path or '""', writing=False)
+        return [e for e in entries if foreign_folder(e.path, room, writing=False) not in projects]
+
+    async def _projects(self, call: WorkspaceCall, path: str, *, writing: bool) -> FrozenSet[str]:
+        """The owner's project slugs, read once per execution (`call.project_slugs`). A failed read refuses the
+        command: whether the path is another project's is then unknown (fail closed)."""
+        seen, read = call.project_slugs, self._project_slugs
+        if seen.slugs is None and read is not None:
+            try:
+                seen.slugs = frozenset(await read(call.user_id))
+            except Exception as e:
+                logger.error("❌ [Workspace] project list not read user=%s: %s", call.user_id[:8], e, exc_info=True)
+                raise projects_unread(path, writing=writing) from e
+        return seen.slugs or frozenset()
 
     # -- the read-only playbook root ---------------------------------------------------------------------------
 
@@ -369,10 +424,11 @@ class WorkspaceService:
     # -- view / history ----------------------------------------------------------------------------------------
 
     async def _view(self, call: WorkspaceCall, args: Mapping[str, Any], log: _LogFields) -> WorkspaceResult:
-        path = parse_workspace_path(args.get("path"), allow_folder=True)
+        path = await self._path(call, args.get("path"), allow_folder=True)
         log.path = path
         if path == "" or path.endswith("/"):
-            entries = await self._store.list(call.user_id, path, include_versions=True)
+            entries = await self._visible(
+                call, path, await self._store.list(call.user_id, path, include_versions=True))
             return WorkspaceResult(text=render_listing(path, entries, args.get("depth")))
         generation = parse_generation(args.get("generation"))
         if generation is not None:
@@ -444,9 +500,9 @@ class WorkspaceService:
         return WorkspaceResult(text=render_missing(path, versions))
 
     async def _history(self, call: WorkspaceCall, args: Mapping[str, Any], log: _LogFields) -> WorkspaceResult:
-        path = parse_workspace_path(args.get("path"), allow_folder=True)
+        path = await self._path(call, args.get("path"), allow_folder=True)
         log.path = path
-        entries = await self._store.list(call.user_id, path, include_versions=True)
+        entries = await self._visible(call, path, await self._store.list(call.user_id, path, include_versions=True))
         return WorkspaceResult(text=render_history(path, entries))
 
     # -- grep ----------------------------------------------------------------------------------------------------
@@ -460,7 +516,7 @@ class WorkspaceService:
                 f"pattern is {len(pattern)} characters; at most {GREP_MAX_PATTERN_CHARS}. Search for a shorter part of it",
                 reason="pattern",
             )
-        path = parse_workspace_path(args.get("path"), allow_folder=True)
+        path = await self._path(call, args.get("path"), allow_folder=True)
         log.path = path
         try:
             matcher = compile_line_matcher(
@@ -468,7 +524,8 @@ class WorkspaceService:
             )
         except InvalidPattern as e:
             raise WorkspaceRefused(str(e), reason="pattern") from e
-        entries = await self._store.list(call.user_id, path)   # one call: scope and sizes before any read
+        # One call: scope and sizes before any read; another project's files are out of a bound run's scope.
+        entries = await self._visible(call, path, await self._store.list(call.user_id, path))
         in_path = [e for e in entries if e.path == path or path == "" or path.endswith("/")]
         text_files = [e for e in in_path if e.live and workspace_kind(e.path) == "text"]
         scope = [e for e in text_files if e.size <= MAX_FILE_BYTES]
@@ -532,10 +589,9 @@ class WorkspaceService:
     def _meta(call: WorkspaceCall, restored_from: Optional[int] = None) -> WorkspaceWriteMeta:
         return WorkspaceWriteMeta(origin=call.origin, fire=call.fire_key, restored_from=restored_from)
 
-    @staticmethod
-    def _text_path(raw: object, command: str) -> str:
+    async def _text_path(self, call: WorkspaceCall, raw: object, command: str) -> str:
         """create / str_replace write text, and only under projects/, references/, scratch/ (§6)."""
-        path = parse_workspace_path(raw, writable=True, by_model=True)
+        path = await self._path(call, raw, writable=True)
         if is_binary_path(path) or folder_of(path) not in TEXT_FOLDERS:
             raise WorkspaceRefused(
                 f"invalid workspace path '{path}': {_binary_holder(path)} holds binary files only; use copy",
@@ -573,7 +629,7 @@ class WorkspaceService:
             )
 
     async def _create(self, call: WorkspaceCall, args: Mapping[str, Any], log: _LogFields) -> WorkspaceResult:
-        path = self._text_path(args.get("path"), "create")
+        path = await self._text_path(call, args.get("path"), "create")
         log.path = path
         content = args.get("content")
         text = "" if content is None else str(content)
@@ -612,7 +668,7 @@ class WorkspaceService:
         )
 
     async def _str_replace(self, call: WorkspaceCall, args: Mapping[str, Any], log: _LogFields) -> WorkspaceResult:
-        path = self._text_path(args.get("path"), "str_replace")
+        path = await self._text_path(call, args.get("path"), "str_replace")
         log.path = path
         old = str(args.get("old_str") or "")
         new_raw = args.get("new_str")
@@ -646,7 +702,7 @@ class WorkspaceService:
         raise WorkspaceConflict(path)  # unreachable: the second attempt returns or raises
 
     async def _insert(self, call: WorkspaceCall, args: Mapping[str, Any], log: _LogFields) -> WorkspaceResult:
-        path = self._text_path(args.get("path"), "insert")
+        path = await self._text_path(call, args.get("path"), "insert")
         log.path = path
         insert_line = parse_insert_line(args.get("insert_line"))
         raw_text = args.get("insert_text")
@@ -699,7 +755,7 @@ class WorkspaceService:
         return WorkspaceDeleteMeta(deleted_by=call.origin, deleted_fire=call.fire_key, renamed_to=renamed_to)
 
     async def _delete(self, call: WorkspaceCall, args: Mapping[str, Any], log: _LogFields) -> WorkspaceResult:
-        path = parse_workspace_path(args.get("path"), writable=True, by_model=True)
+        path = await self._path(call, args.get("path"), writable=True)
         log.path = path
         generation = call.known.get(path)
         if generation is None:
@@ -716,8 +772,8 @@ class WorkspaceService:
         return WorkspaceResult(text="\n".join(lines), generations={**updates, path: None})
 
     async def _rename(self, call: WorkspaceCall, args: Mapping[str, Any], log: _LogFields) -> WorkspaceResult:
-        src = parse_workspace_path(args.get("path"), writable=True, by_model=True)
-        dst = parse_workspace_path(args.get("new_path"), writable=True, by_model=True)
+        src = await self._path(call, args.get("path"), writable=True)
+        dst = await self._path(call, args.get("new_path"), writable=True)
         log.path = src
         if dst == src:
             raise WorkspaceRefused(f"new_path is the same as path ({src})", reason="path")
@@ -774,7 +830,7 @@ class WorkspaceService:
         return WorkspaceResult(text="\n".join(lines), generations={src: None, dst: created.generation})
 
     async def _restore(self, call: WorkspaceCall, args: Mapping[str, Any], log: _LogFields) -> WorkspaceResult:
-        path = parse_workspace_path(args.get("path"), writable=True, by_model=True)
+        path = await self._path(call, args.get("path"), writable=True)
         log.path = path
         generation = parse_generation(args.get("generation"))
         if generation is None:
@@ -809,7 +865,7 @@ class WorkspaceService:
         # A chat attachment's own name (`Shed Plan (1).pdf`) is normalised to the path rule instead of refused; the
         # result names the path actually written, and that path is what the session records.
         asked = str(args.get("path") or "").strip()
-        dst = parse_workspace_path(normalize_copy_name(asked), writable=True, by_model=True)
+        dst = await self._path(call, normalize_copy_name(asked), writable=True)
         adjusted = dst != asked.removeprefix(WORKSPACE_REF_PREFIX)
         log.path = dst
         source = str(args.get("source") or "").strip().strip('"')
@@ -865,7 +921,7 @@ class WorkspaceService:
 
     async def _read_source(self, call: WorkspaceCall, source: str) -> bytes:
         if source.startswith(WORKSPACE_REF_PREFIX) or source.startswith(FOLDERS):
-            src = parse_workspace_path(source)
+            src = await self._path(call, source)
             try:
                 return (await self._store.read(call.user_id, src)).data
             except FileNotFoundError:

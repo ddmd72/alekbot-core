@@ -32,6 +32,7 @@ from ..domain.exceptions import (
 )
 from ..domain.retry_policy import DEFAULT_RETRY_POLICY, NO_RETRY_POLICY, RetryPolicy
 from ..domain.project import HISTORY_SESSION_ID_KEY, PROJECT_RUN_SLUG_KEY, is_valid_slug, parse_project_session_id
+from ..domain.run_project import run_project_of, run_project_scope
 from ..domain.project_spend import (
     ProjectBillingTag, ProjectSpendKind, current_project_tag, project_billing_scope,
 )
@@ -533,7 +534,10 @@ class BaseAgent(ABC):
         # the context's account. Only the account: get_effective_account_id() would fall back to a user id.
         # The project tag is outermost, so the flush inside the retry loop records under it; an execution inside a
         # project's work (a delegated specialist) keeps the tag already current (domain.project_spend).
+        # The run's project is the workspace's project gate's binding for every read and write this execution makes,
+        # whichever reader makes it; an execution inside a bound run stays bound (domain.run_project).
         with project_billing_scope(self._project_billing_tag(message)), \
+                run_project_scope(run_project_of(message.context)), \
                 self._execution_billing_scope(message.context.get("account_id") or get_current_account_id()), \
                 request_user_scope(message.context.get("user_id")), \
                 memory_scope(SCOPE_AGENT_EXECUTION, self.config.agent_type):
