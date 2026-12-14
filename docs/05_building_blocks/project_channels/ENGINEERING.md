@@ -355,7 +355,9 @@ thinking-effort switch, and a token upload, a tool or intent switched, or a sche
 content, and never stores its own. A store error or a missing
 record sends the built frame and stores nothing (logged; the cost is the cache, never the turn). Smart's local
 tool handlers follow the prefix's declarations (`SmartResponseAgent._prefix_local_tools`). `PREFIX_VERSION` is
-raised with any change to how Smart builds the frame, so a deploy never reuses a prefix the old build made.
+raised with any change to how Smart builds the frame, so a deploy never reuses a prefix the old build made. A project
+frame always carries `EXTERNAL_REMINDER` as a second static block after the project block: members' turns arrive
+wrapped as outside content, and a turn-local block would break the stored prefix (version 2).
 Known limits: the keep-alive interval (`keepalive_s`) is the first writer's of the key; two processes whose caches
 disagree (a template cached before a token upload, an agent built before an intent was switched) replace each
 other's prefix until their caches refresh, which the main service's single instance limits to a deploy's overlap.

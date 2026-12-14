@@ -1,6 +1,8 @@
 <!-- human-doc
 about:
   src/domain/channel_binding.py
+  src/domain/bound_channel_history_turn.py
+  src/adapters/slack/channel_history.py
   src/domain/session_mode.py
   src/domain/companion_config.py
   src/domain/companion_extraction.py
@@ -42,7 +44,15 @@ is a different thing that shares a name; it is not affected. See the [voice comp
 
 ## How it fits
 
-- The binding is set by an owner command in chat. Any registered agent can be bound, but binding to one the owner has
+- Several whitelisted people may talk in a bound channel; each message is a turn under its sender's own identity. The
+  history the agent sees says who wrote each message: the sender's own messages are their turns, another member's
+  message is outside content labelled with that member's name (the same wrapper a project channel uses for a member),
+  a message of a bot that is not ours is outside content too, never a model turn, and our own bot's messages are the
+  assistant's turns.
+- Only the person who bound the agent can unbind or change it (turn it off, or bind another agent); anyone else gets a short
+  refusal naming who can. A binding stored with no binder can be changed by the account's owner, and the next bind
+  records the binder. Looking at the binding and listing the agents stay open to every member.
+- The binding is set by a command in chat. Any registered agent can be bound, but binding to one the owner has
   switched off is refused.
 - The [chat flow](../conversation_sessions/README.md) loads the binding for each incoming message and chooses one of
   two modes: the normal flow, or direct delegation without storing anything. (A project channel is a third mode,

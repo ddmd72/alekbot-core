@@ -82,6 +82,10 @@ texts that code itself adds to a turn, such as framing notes, live in code and d
    chat and on a call the board of his open projects (see [project channels](../project_channels/README.md)),
    relevant facts, and the turn's secret last. A project's request carries neither the reminders nor the relevant
    facts.
+   When the history sent with a request holds outside content in a wrapper (another member's message in a bound channel
+   or a project channel, a message of a bot that is not ours), the main prompt gets one short static block that explains
+   the wrapper, once, and none when the history is plain. A project's request carries it always, because its prompt is
+   stored per generation and cannot follow one turn's history.
 4. Context first, instructions last, for the agents that reason over the knowledge base: the model reads what it must
    obey most recently. Agents whose payload is the task place context after the instructions.
 5. Text that came from the user (biography, directives, query context, history) is checked by the pattern filter at

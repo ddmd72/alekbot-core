@@ -22,6 +22,7 @@ from ..agents.base_agent import BaseAgent
 from ..domain.agent import AgentConfig, AgentIntent, AgentMessage, AgentResponse
 from ..domain.llm import Message, MessagePart
 from ..domain.native_format import NATIVE_FORMATS_KEY, to_plain
+from ..domain.untrusted_text import external_reminder_block
 from ..infrastructure.agent_config import DOMAIN_RESEARCHER
 from ..infrastructure.agent_manifest import DOMAIN_RESEARCHER as DOMAIN_RESEARCHER_DESCRIPTOR
 from ..infrastructure.delegation_engine import DelegationEngine
@@ -77,24 +78,6 @@ class DomainResearcherAgent(BaseAgent):
     ) -> AgentResponse:
         self._on_agent_start(query)
 
-        # Build system prompt via PromptBuilder (mandatory, no fallback)
-        try:
-            system_prompt = await self.prompt_builder.build_for_agent(
-                agent_type="domain_researcher",
-                user_id=self.user_id,
-                account_id=message.context.get("account_id"),
-                routing_metadata=None,
-                include_biographical=False,
-                include_datetime=False,
-            )
-        except Exception as exc:
-            self._on_agent_error(exc, "prompt_builder")
-            return AgentResponse.failure(
-                task_id=message.task_id,
-                agent_id=self.agent_id,
-                error=f"PromptBuilder failed: {exc}",
-            )
-
         # Build conversation history from bound channel context
         history_data = message.context.get("history", [])
         messages = []
@@ -107,6 +90,30 @@ class DomainResearcherAgent(BaseAgent):
                 if "created_at" in entry:
                     kwargs["created_at"] = entry["created_at"]
                 messages.append(Message(role=role, parts=parts, **kwargs))
+
+        # A member's or an outside bot's message in the channel history arrives wrapped as outside content: the neutral
+        # tag's reminder explains it, once (`external_reminder_block`); nothing is passed for a plain history.
+        reminder = external_reminder_block(messages)
+        prompt_extra = {"extra_static_blocks": reminder} if reminder else {}
+
+        # Build system prompt via PromptBuilder (mandatory, no fallback)
+        try:
+            system_prompt = await self.prompt_builder.build_for_agent(
+                agent_type="domain_researcher",
+                user_id=self.user_id,
+                account_id=message.context.get("account_id"),
+                routing_metadata=None,
+                include_biographical=False,
+                include_datetime=False,
+                **prompt_extra,
+            )
+        except Exception as exc:
+            self._on_agent_error(exc, "prompt_builder")
+            return AgentResponse.failure(
+                task_id=message.task_id,
+                agent_id=self.agent_id,
+                error=f"PromptBuilder failed: {exc}",
+            )
 
         # Append current user message with attachments (file_data etc.)
         current_parts = message.context.get("current_message_parts", [])
