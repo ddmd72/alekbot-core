@@ -1,14 +1,17 @@
 """What the Cabinet's Inbox tab shows of an owner inbox item and the one rule for its controls (VOICE_NOTES_RFC §9.8).
 
-Waived on purpose (one view concept, three small types): `CabinetInboxEntry` is one item as the tab reads it,
+Waived on purpose (one view concept, several small types): `CabinetInboxEntry` is one item as the tab reads it,
 `CabinetAnswerResult` / `CabinetAnswer` is what the tab's service answers to a decision, and `cabinet_controls` is the
-rule that says which controls an item carries.
+rule that says which controls an item carries. `CabinetWaitingGroup` / `CabinetWaitingItem` are one type's items that
+arrived and are not processed yet (`received`, `pending`), with the type's next scheduled run; `CabinetProcessResult` is
+what the tab's service answers to "process now".
 
 Phase 1 has no correction control: the tab offers the type's accepting options, Discard, and Retry on a failed item.
 `defer` is never offered here (a deferred item already waits in this tab; "to the Cabinet" is moot).
 
 Public interface:
-    CabinetInboxEntry, CabinetAnswerResult, CabinetAnswer, cabinet_controls
+    CabinetInboxEntry, CabinetAnswerResult, CabinetAnswer, cabinet_controls,
+    CabinetWaitingItem, CabinetWaitingGroup, CabinetProcessResult
 """
 from dataclasses import dataclass
 from datetime import datetime
@@ -52,6 +55,33 @@ class CabinetAnswer:
     result: CabinetAnswerResult
     state: Optional[str] = None
     reason: str = ""
+
+
+@dataclass(frozen=True)
+class CabinetWaitingItem:
+    """One item that arrived and is not processed yet: no lines (a `received` item has no prepared text) and no
+    controls (nothing is proposed to decide)."""
+    item_id: str
+    state: str
+    received_at: datetime
+    occurred_at: datetime
+
+
+@dataclass(frozen=True)
+class CabinetWaitingGroup:
+    """One type's waiting items, newest received first. `next_run_at` is the type's next scheduled run for this owner,
+    the stored schedule state's `due_at` that `$inbox status` reads too; None when the type runs on no clock (`on_demand`,
+    `immediate`, or a schedule the tick has not computed yet)."""
+    type_id: str
+    next_run_at: Optional[datetime]
+    items: Tuple[CabinetWaitingItem, ...]
+
+
+class CabinetProcessResult(str, Enum):
+    STARTED = "started"             # the type's processing run is queued
+    NOTHING = "nothing"             # no item of the type is ready to process: nothing queued
+    UNKNOWN_TYPE = "unknown_type"   # not a registered type
+    NOT_STARTED = "not_started"     # the run could not be queued (logged)
 
 
 def cabinet_controls(item: OwnerInboxItem, invariants: InboxInvariants) -> Tuple[str, ...]:

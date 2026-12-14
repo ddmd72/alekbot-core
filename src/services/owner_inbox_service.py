@@ -9,6 +9,9 @@ Things that arrive from outside the chat and wait for the owner's decision live 
   enqueue raises, so the source answers an error and its sender retries (Cloud Run throttles CPU after the response).
 - `prepare(item_id)`: the `owner_inbox_prepare` task. The type's `prepare`, then `pending`; an `immediate` type gets its
   `owner_inbox_process` task at once, or at the end of the quiet hours.
+- `process_now(user_id, type_id)`: the Cabinet's "process now". Enqueues the type's `owner_inbox_process` task at once (the
+  task the tick enqueues on schedule; its runner calls `run` and delivers the digest, as `$inbox` does). The owner started
+  it, so the quiet hours do not apply; the request answers before the run, which may call a model over a batch.
 - `run(user_id, types, item_ids)`: the `owner_inbox_process` task and `$inbox`. Per type: takes the `(user, type)` run
   lock by a precondition write, hands the pending items to the type's `process`, stores each proposal (next revision) or
   the type's own decision. **Delivery seam:** the `InboxRunResult` it returns names the items proposed in this run; the
@@ -176,6 +179,17 @@ class OwnerInboxService:
         return pending
 
     # ------------------------------------------------------------------------------------------------ run
+
+    async def process_now(self, user_id: str, type_id: str) -> bool:
+        """Queue one run of the user's pending items of `type_id` now (the `owner_inbox_process` task). False when the
+        type is not registered or the task was not enqueued (logged). Two presses in one second are one task (its name);
+        a run already going holds the run lock, so a second one runs nothing."""
+        if type_id not in self._types:
+            logger.error(f"❌ [OwnerInbox] type={type_id} user={user_id[:8]} process now: the type is not registered")
+            return False
+        queued = await self._enqueue_process(user_id, type_id, [], key=f"now:{_stamp(self._clock())}")
+        logger.info(f"[OwnerInbox] type={type_id} user={user_id[:8]} process now: queued={queued}")
+        return queued
 
     async def run(self, user_id: str, types: Sequence[str], item_ids: Sequence[str] = ()) -> InboxRunResult:
         """Process the user's pending items of `types` (only `item_ids`, when given: a correction's or a retry's run).

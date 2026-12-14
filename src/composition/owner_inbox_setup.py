@@ -57,7 +57,7 @@ class OwnerInbox:
     decisions: Optional[OwnerInboxDecisions] = None      # the seam every surface (chat, Cabinet) decides through
     chat: Optional[OwnerInboxChat] = None
     choices: Tuple[ChoiceHandlerPort, ...] = ()          # the click handlers: `owner_inbox` and `owner_inbox_pick`
-    cabinet: Optional[OwnerInboxCabinet] = None          # the Cabinet Inbox tab's lists and decisions (through `decisions`)
+    cabinet: Optional[OwnerInboxCabinet] = None          # the Cabinet Inbox tab's lists, decisions (through `decisions`), process now
     voice_notes: Optional[VoiceNotes] = None     # the voice notes upload and key routes; None without a KMS key version or a transcriber
 
 
@@ -105,4 +105,5 @@ def build_owner_inbox(db_client: Any, env_config: EnvironmentConfig, *, containe
                                     db_client=db_client, env_config=env_config)
     return OwnerInbox(service=service, store=store, types=types, settings=settings, owner_zones=owner_zones,
                       deliver_run=digests.deliver_run, ledger=ledger, digests=digests, decisions=decisions, chat=chat,
-                      choices=choices, cabinet=OwnerInboxCabinet(store, types, decisions), voice_notes=voice_notes)
+                      choices=choices, cabinet=OwnerInboxCabinet(store, types, decisions, service),
+                      voice_notes=voice_notes)
