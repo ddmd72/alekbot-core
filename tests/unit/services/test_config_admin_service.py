@@ -835,3 +835,107 @@ class TestVoiceAndLimits:
         result = await world.apply(AdminTarget.system(), SettingChange(PROVIDER, "openai"))
         assert result.applied and world.agents.cached == set()
         assert (await world.configuration.effective_for(ALEX)).voice_provider == "openai"
+
+
+# ------------------------------------------------------------------------------------------------------ the owner inbox
+
+def _inbox_world() -> World:
+    """A world whose floor carries one inbox type (`bank_transaction`: daily at 08:30 and 20:00)."""
+    from datetime import time
+    from src.domain.owner_inbox_policy import (
+        ChatDetail, InboxExecution, InboxInvariants, InboxOption, InboxSchedule, InboxSettings, InboxTypePolicy,
+        OptionEffect,
+    )
+    from src.domain.owner_inbox_settings import inbox_built_ins
+    policy = InboxTypePolicy(
+        settings=InboxSettings(schedule=InboxSchedule.DAILY, run_times=(time(8, 30), time(20, 0))),
+        invariants=InboxInvariants(chat_detail=ChatDetail.FULL, execution=InboxExecution.immediate(),
+                                   options=(InboxOption("accept", OptionEffect.ACCEPT),)))
+    world = World()
+    world.configuration = ConfigurationService(
+        user_repo=world.users, account_repo=world.accounts, system_store=world.system,
+        built_in=BuiltInConfig(intent_access={}, **inbox_built_ins({"bank_transaction": policy})))
+    world.service = ConfigAdminService(
+        users=world.users, accounts=world.accounts, system_store=world.system, whitelist=world.whitelist,
+        facts_pins=world.pins, agents=world.agents, biography=world.biography, account_lock=world.locks.lock,
+        sessions=world.locks.devices, configuration=world.configuration, owner_user_id=OWNER, clock=world.clock)
+    return world
+
+
+RUN_TIMES = SettingRef("inbox_run_times", "bank_transaction")
+SCHEDULE = SettingRef("inbox_schedule", "bank_transaction")
+QUIET = SettingRef("inbox_quiet_hours")
+
+
+class TestOwnerInbox:
+
+    async def test_a_time_list_change_for_one_type_is_previewed_and_applied_sorted(self):
+        w = _inbox_world()
+        await w.seed()
+        target = AdminTarget.user(ALEX)
+
+        preview = await w.service.preview(target, [SettingChange(RUN_TIMES, ["21:15", "07:00"])])
+        result = await w.apply(target, SettingChange(RUN_TIMES, ["21:15", "07:00"]))
+
+        (line,) = preview.changes
+        assert line.invalid is None and line.stored_new == ["07:00", "21:15"] and line.old == ["08:30", "20:00"]
+        assert result.applied
+        assert w.user_doc(ALEX)["config"]["inbox_run_times"] == {"bank_transaction": ["07:00", "21:15"]}
+        assert (await w.configuration.resolve(ALEX, "bank_transaction")).run_times[0].hour == 7
+
+    async def test_a_list_equal_to_the_built_in_in_another_order_stores_the_same_list_as_the_built_in(self):
+        w = _inbox_world()
+        await w.seed()
+
+        (line,) = (await w.service.preview(AdminTarget.system(), [SettingChange(RUN_TIMES, ["20:00", "08:30"])])).changes
+
+        assert line.stored_new == line.old == ["08:30", "20:00"]
+
+    @pytest.mark.parametrize("value", [["25:00"], [], ["08:30", "08:30"], ["8:30"], "08:30"])
+    async def test_a_bad_time_list_is_refused_as_a_bad_value_and_nothing_is_written(self, value):
+        w = _inbox_world()
+        await w.seed()
+
+        result = await w.apply(AdminTarget.user(ALEX), SettingChange(RUN_TIMES, value))
+
+        assert not result.applied and result.refusal is AdminRefusal.INVALID
+        assert result.preview.changes[0].invalid is Invalid.BAD_VALUE
+        assert "inbox_run_times" not in w.user_doc(ALEX)["config"] or not w.user_doc(ALEX)["config"]["inbox_run_times"]
+
+    async def test_a_schedule_no_type_has_is_refused_and_the_account_level_is_not_offered(self):
+        w = _inbox_world()
+        await w.seed()
+
+        weekly = await w.service.preview(AdminTarget.user(ALEX), [SettingChange(SCHEDULE, "weekly")])
+        account = await w.service.preview(AdminTarget.account("acct-alex"), [SettingChange(SCHEDULE, "daily")])
+
+        assert weekly.changes[0].invalid is Invalid.BAD_VALUE
+        assert account.changes[0].invalid is Invalid.LEVEL_NOT_ACCEPTED
+
+    async def test_the_schedule_family_row_carries_its_four_options_and_the_other_families_none(self):
+        w = _inbox_world()
+        await w.seed()
+
+        view = await w.service.view(AdminTarget.user(ALEX))
+
+        assert view.options[SCHEDULE.token].allowed == ("immediate", "daily", "interval", "on_demand")
+        assert RUN_TIMES.token not in view.options
+        rows = {r.ref: r for r in view.rows}
+        assert (rows[RUN_TIMES].value_kind, rows[QUIET].value_kind) == (ValueKind.TIME_LIST, ValueKind.TIME_RANGE)
+        assert rows[QUIET].effective == "23:00-08:00" and rows[SCHEDULE].effective == "daily"
+
+    async def test_the_models_families_still_carry_no_options(self):
+        w = _models_world()
+        await w.seed()
+
+        view = await w.service.view(AdminTarget.user(ALEX))
+
+        assert not any(token.startswith(("agent_", "complexity_", "model_overrides")) for token in view.options)
+
+    async def test_the_account_card_does_not_list_the_inbox_rows(self):
+        w = _inbox_world()
+        await w.seed()
+
+        refs = {r.ref.key for r in (await w.service.view(AdminTarget.account("acct-alex"))).rows}
+
+        assert not {"inbox_schedule", "inbox_run_times", "inbox_quiet_hours"} & refs

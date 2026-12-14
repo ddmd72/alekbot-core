@@ -34,6 +34,7 @@ from ..domain.config_admin import (
     model_tables, preview_change, preview_set_change, row_options,
 )
 from ..domain.account_level import account_level
+from ..domain.clock_text import is_time_list
 from ..domain.config_resolution import (
     SystemEntry, SystemLevel, drift, level_value, resolve_one, with_level_value,
 )
@@ -42,7 +43,7 @@ from ..domain.device_session_policy import DeviceSessionPolicy
 from ..domain.field_update import UNSET
 from ..domain.setting_registry import (
     AGENT_PROVIDERS, MODEL_PINS, MODELS_GROUP, REGISTRY, Effect, Invalid, Level, SettingDeclaration, SettingKind,
-    SettingRef, Storage, declaration,
+    SettingRef, Storage, ValueKind, declaration,
 )
 from ..domain.billing import BillingAccount
 from ..domain.user import InactiveReason, UserBotConfig, UserProfile
@@ -315,8 +316,8 @@ class ConfigAdminService:
     @staticmethod
     def _normalize(change: SettingChange) -> SettingChange:
         """A change in its stored form: a SET member lowercased and stripped; an amount as a float (a JSON whole
-        number arrives as an int); a list of choices in the order of its allowed values (an invalid one is left for
-        the validation to refuse)."""
+        number arrives as an int); a list of choices in the order of its allowed values; a valid time list ascending
+        (so a stored list compares equal to an equal built-in). An invalid one is left for the validation to refuse."""
         decl = declaration(change.ref.key)
         if decl is None:
             return change
@@ -325,6 +326,8 @@ class ConfigAdminService:
             return SettingChange(SettingRef(change.ref.key, decl.normalize_member(change.ref.member)), value)
         if decl.value_type is float and type(value) is int:
             return SettingChange(change.ref, float(value))
+        if decl.form is ValueKind.TIME_LIST and is_time_list(value):
+            return SettingChange(change.ref, sorted(value))
         if decl.value_type is list and isinstance(value, list) and decl.allowed_values is not None \
                 and all(v in decl.allowed_values for v in value):
             order = {v: i for i, v in enumerate(decl.allowed_values)}

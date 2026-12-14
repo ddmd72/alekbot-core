@@ -33,6 +33,7 @@ from ..services.iam_service import IAMService
 from ..services.inactive_user_check import InactiveUserCheck
 from ..services.invite_code_service import InviteCodeService
 from ..services.native_sign_in_service import NativeSignInService
+from ..services.owner_timezone_resolver import OwnerTimezoneResolver
 from ..services.passkey_service import PasskeyService
 from ..services.session_service import SessionService
 from ..services.user_notification_service import UserNotificationService
@@ -56,6 +57,8 @@ class Identity:
     # The account-lock check of the entry points that do not read the user themselves (CABINET_DEVICE_SESSIONS_RFC
     # §7.8): channel resolution, both /worker routes, the voice control plane.
     inactive_users: InactiveUserCheck
+    # The one resolver of the account owner's zone (the memory services and the owner inbox take it from here).
+    owner_zones: OwnerTimezoneResolver
 
 
 def build_identity(config: dict, db_client: Any, env_config: EnvironmentConfig, *, auth_config: AuthConfig,
@@ -86,7 +89,8 @@ def build_identity(config: dict, db_client: Any, env_config: EnvironmentConfig, 
     return Identity(account_repo=account_repo, user_repo=user_repo, whitelist_repo=whitelist_repo,
                     iam_service=iam_service, invite_service=invite_service, auth_registry=auth_registry,
                     auth_service=auth_service, session_service=session_service,
-                    twilio_verify_client=_twilio_verify_client(config), inactive_users=InactiveUserCheck(user_repo))
+                    twilio_verify_client=_twilio_verify_client(config), inactive_users=InactiveUserCheck(user_repo),
+                    owner_zones=OwnerTimezoneResolver(account_repo=account_repo, user_repo=user_repo))
 
 
 # The relying party's name, shown by the browser's passkey sheet next to the account name.

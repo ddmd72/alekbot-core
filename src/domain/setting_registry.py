@@ -37,7 +37,9 @@ import math
 from typing import Any, Callable, FrozenSet, Iterable, List, Mapping, Optional, Tuple
 
 from .billing import DEFAULT_DAILY_COST_LIMIT
+from .clock_text import format_hhmm, is_time_list, parse_time_range
 from .fact_domains import FACT_DOMAINS, Domain
+from .owner_inbox_policy import DEFAULT_QUIET_HOURS, InboxSchedule
 from .user import DEFAULT_VOICE_FACT_DOMAINS, PerformanceTier, voice_domain_keys
 from .search_moment import DEFAULT_DEPTH, DEPTH_MAX, DEPTH_MIN
 from .settings import DEFAULT_FACT_REVIEW_INTERVAL_DAYS, ConsolidationSettings, SearchConfig
@@ -86,6 +88,8 @@ class ValueKind(str, Enum):
     CHOICE = "choice"                    # one of the allowed values (a tier, a provider, a model)
     CHOICES = "choices"                  # a list of allowed values, inherited as a whole (Lelik's fact domains)
     SET = "set"                          # members added and removed
+    TIME_LIST = "time_list"              # one to four owner-local `HH:MM` times (the inbox's run times)
+    TIME_RANGE = "time_range"            # one owner-local `HH:MM-HH:MM` range, may cross midnight (quiet hours)
 
 
 class SettingKind(str, Enum):
@@ -164,9 +168,14 @@ class SettingDeclaration:
     subfield: Optional[str] = None              # FAMILY only: the field of the member's stored object
     value_labels: Optional[Mapping[str, Mapping[str, str]]] = None   # value -> UI language -> label
     reads_as: Optional[Callable[[Any], Any]] = None    # a stored value as its consumer reads it (None: as stored)
+    form: Optional[ValueKind] = None            # TIME_LIST or TIME_RANGE only: the value's form, which `value_type` alone
+                                                # cannot tell (a list of times is no list of choices)
+    strict_choices: bool = False                # `honours` also refuses a stored value outside `allowed_values`
 
     @property
     def value_kind(self) -> ValueKind:
+        if self.form is not None:
+            return self.form
         if self.kind is SettingKind.SET:
             return ValueKind.SET
         if self.value_type is str:
@@ -181,7 +190,13 @@ class SettingDeclaration:
         """Whether a stored (not None) value is a setting the resolver takes. A list of choices must be a list of
         names; a number below the minimum or above the maximum, not an integer where one is declared, or not a finite
         number where an amount is, is invalid input: it is skipped and the key inherits (the strip tool removes it).
-        Without a minimum and a maximum every other stored value is taken."""
+        Without a minimum and a maximum every other stored value is taken. A time list or range must be of its form; a
+        declaration with `strict_choices` also refuses a value outside its allowed values (the others keep a stored name
+        no list has, e.g. a voice provider no profile knows)."""
+        if self.form is not None:
+            return self._form_ok(stored)
+        if self.strict_choices and self.allowed_values is not None and stored not in self.allowed_values:
+            return False
         if self.value_type is list:
             return isinstance(stored, list) and all(isinstance(value, str) for value in stored)
         if self.minimum is None and self.maximum is None:
@@ -192,6 +207,11 @@ class SettingDeclaration:
             number = type(stored) is int
         return (number and (self.minimum is None or stored >= self.minimum)
                 and (self.maximum is None or stored <= self.maximum))
+
+    def _form_ok(self, value: Any) -> bool:
+        if self.form is ValueKind.TIME_LIST:
+            return is_time_list(value)
+        return parse_time_range(value) is not None
 
     def read(self, stored: Any) -> Any:
         """A resolved value as its consumer reads it (`reads_as`), else as it is."""
@@ -238,6 +258,8 @@ class SettingDeclaration:
             return None if value is True or value is None else Invalid.BAD_VALUE
         if value is None:
             return None
+        if self.form is not None:
+            return None if self._form_ok(value) else Invalid.BAD_VALUE
         if self.value_type is list:
             return _choices_invalid(value, self.allowed_values)
         if type(value) is not self.value_type:
@@ -484,9 +506,45 @@ DAILY_COST_LIMIT = _voice_setting(
 VOICE_AND_LIMITS: Tuple[SettingDeclaration, ...] = (VOICE_PROVIDER, VOICE_FACT_DOMAINS, MAX_VIDEO_DURATION_S,
                                                      DAILY_COST_LIMIT)
 
+# ------------------------------------------------------------------------------------------------ the owner inbox
+# (VOICE_NOTES_RFC §9.10) Five per-type families keyed by the item type's id (the members and built-ins are the
+# registered types' policies, `owner_inbox_settings.inbox_built_ins`) and two inbox-wide scalars. SYSTEM and USER only.
+# The tick reads them fresh, so a change applies at the next tick. What only the combination can break (expire above
+# to_cabinet, interval needs interval_days) is checked after resolution by the core, not here; chat detail, the Cabinet
+# gate, execution, options and purge are the type's code, never settings.
+INBOX_GROUP = "admin.group.inbox"
+_SYSTEM_AND_USER = frozenset({Level.SYSTEM, Level.USER})
+
+
+def _inbox_setting(key: str, kind: SettingKind, *, value_type: type, **extra: Any) -> SettingDeclaration:
+    return SettingDeclaration(
+        key=key, kind=kind, field=key, value_type=value_type, group=INBOX_GROUP,
+        title_key=f"admin.{key}.title", hint_key=f"admin.{key}.hint", levels=_SYSTEM_AND_USER,
+        storage=MappingProxyType({level: Storage.LEVEL_MAP for level in _SYSTEM_AND_USER}), effects=(),
+        applies_when=AppliesWhen.NEXT_SCHEDULED_RUN, **extra)
+
+
+INBOX_SCHEDULE = _inbox_setting(
+    "inbox_schedule", SettingKind.FAMILY, value_type=str, allowed_values=tuple(s.value for s in InboxSchedule),
+    strict_choices=True)
+INBOX_RUN_TIMES = _inbox_setting("inbox_run_times", SettingKind.FAMILY, value_type=list, form=ValueKind.TIME_LIST)
+INBOX_INTERVAL_DAYS = _inbox_setting(
+    "inbox_interval_days", SettingKind.FAMILY, value_type=int, minimum=1, maximum=30)
+INBOX_TO_CABINET_DAYS = _inbox_setting(
+    "inbox_to_cabinet_days", SettingKind.FAMILY, value_type=int, minimum=1, maximum=30)
+INBOX_EXPIRE_DAYS = _inbox_setting("inbox_expire_days", SettingKind.FAMILY, value_type=int, minimum=7, maximum=365)
+INBOX_QUIET_HOURS = _inbox_setting(
+    "inbox_quiet_hours", SettingKind.SCALAR, value_type=str, form=ValueKind.TIME_RANGE,
+    built_in=f"{format_hhmm(DEFAULT_QUIET_HOURS.start)}-{format_hhmm(DEFAULT_QUIET_HOURS.end)}")
+INBOX_DIGEST_MAX_ITEMS = _inbox_setting(
+    "inbox_digest_max_items", SettingKind.SCALAR, value_type=int, minimum=3, maximum=10, built_in=10)
+INBOX_SETTINGS: Tuple[SettingDeclaration, ...] = (
+    INBOX_SCHEDULE, INBOX_RUN_TIMES, INBOX_INTERVAL_DAYS, INBOX_TO_CABINET_DAYS, INBOX_EXPIRE_DAYS, INBOX_QUIET_HOURS,
+    INBOX_DIGEST_MAX_ITEMS)
+
 REGISTRY: Tuple[SettingDeclaration, ...] = (
     INTENT_ACCESS, EXTERNAL_TASKS_ENABLED, WHITELIST_EMAILS, WHITELIST_DOMAINS, *MEMORY_AND_CONTEXT, MEMORY_SEARCH_SUBJECT_CONFIDENCE, FACT_LIFECYCLE_ENABLED, *MODEL_SETTINGS,
-    *VOICE_AND_LIMITS,
+    *VOICE_AND_LIMITS, *INBOX_SETTINGS,
 )
 
 _BY_KEY = {d.key: d for d in REGISTRY}
