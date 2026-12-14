@@ -350,6 +350,14 @@ def is_outside_written(path: str) -> bool:
     return path.startswith(INBOX_PREFIX) and len(path) > len(INBOX_PREFIX)
 
 
+def is_outside_content(path: str) -> bool:
+    """True when the file's text came from outside the bot and is shown to a model wrapped as outside content: what an
+    outside job wrote into the inbox folder, and the owner's voice-note transcripts (what a phone's microphone heard,
+    whoever spoke; VOICE_NOTES_RFC §10.2). Decided by the path alone. Narrower uses that mean the inbox folder only
+    (the playbook inputs) keep `is_outside_written`."""
+    return is_outside_written(path) or (path.startswith(VOICE_NOTES_FOLDER) and len(path) > len(VOICE_NOTES_FOLDER))
+
+
 def folder_of(path: str) -> str:
     return path.split("/", 1)[0] + "/"
 

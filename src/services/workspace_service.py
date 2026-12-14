@@ -95,7 +95,7 @@ from ..domain.workspace import (
     normalize_copy_name,
     format_size,
     is_long_text,
-    is_outside_written,
+    is_outside_content,
     is_text,
     is_whole_file_request,
     number_lines,
@@ -298,8 +298,8 @@ class WorkspaceService:
         )
 
     def _mark(self, path: str, text: str) -> str:
-        """The text of an outside-written file wrapped as outside content; any other path is returned as is."""
-        if not is_outside_written(path):
+        """The text of an outside-content file (`is_outside_content`) wrapped as such; any other path is returned as is."""
+        if not is_outside_content(path):
             return text
         return wrap_untrusted(text, nonce=self._nonce(), store="workspace", ref=f"{WORKSPACE_REF_PREFIX}{path}",
                               label=path)
@@ -458,7 +458,7 @@ class WorkspaceService:
     def _body(self, path: str, text: str, size: int, args: Mapping[str, Any]) -> List[str]:
         """The text window, or for a long file viewed without a range its outline (D18). For an outside-written
         file the shown file text is wrapped; the notes the code adds stay outside the wrapper."""
-        outside = is_outside_written(path)
+        outside = is_outside_content(path)
         lead = [EXTERNAL_REMINDER] if outside else []
         if is_long_text(text) and is_whole_file_request(args.get("offset"), args.get("limit")):
             return lead + [self._mark(path, render_outline(text, size))]
@@ -574,7 +574,7 @@ class WorkspaceService:
         if skipped:
             shown = ", ".join(skipped[:5]) + (f" and {len(skipped) - 5} more" if len(skipped) > 5 else "")
             text += f"\n(skipped, over the {format_size(MAX_FILE_BYTES)} file cap: {shown})"
-        if any(is_outside_written(p) for p, _ in files) and "\n" in text and f"<{EXTERNAL_TAG} " in text:
+        if any(is_outside_content(p) for p, _ in files) and "\n" in text and f"<{EXTERNAL_TAG} " in text:
             head, _, rest = text.partition("\n")
             text = f"{head}\n{EXTERNAL_REMINDER}\n{rest}"
         log.files = len(files)
