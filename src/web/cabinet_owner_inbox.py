@@ -4,8 +4,9 @@ facts PIN (`facts_unlock_required`), as every facts route.
 - `GET /api/user/inbox`: `{"waiting": [group...], "open": [entry...], "decided": [entry...]}`: the owner's items that
   arrived and are not processed yet, one group per type with the type's next scheduled run (`next_run_at`, null when the
   type runs on no clock); the open items of every registered type, newest first, each with its type's own lines and its
-  controls; and the items decided in the last 30 days with their outcome. A group is `CabinetWaitingGroup`, an entry
-  `CabinetInboxEntry`, as JSON, their times ISO 8601 UTC. Filtering by type is the page's.
+  controls; and the items decided in the last 30 days with their outcome (a discarded item is in no list). A group is
+  `CabinetWaitingGroup`, an entry `CabinetInboxEntry`, as JSON, their times ISO 8601 UTC. Filtering by type is the
+  page's.
 - `POST /api/user/inbox/process`, body `{"type": str}`: queue one processing run of the type's pending items, the run
   `$inbox` starts after the owner picks the type (`owner_inbox_process`; asynchronous, the page reads the list again
   a few seconds later). 200 `{"status": "started"}`, or `{"status": "nothing"}` when no item of the type is ready to process;

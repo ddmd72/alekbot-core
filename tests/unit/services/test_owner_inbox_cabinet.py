@@ -106,6 +106,26 @@ async def test_the_decided_list_holds_done_discarded_expired_and_accepted_items_
     assert [e.item_id for e in await cabinet.open_items(OWNER)] == [ids["open"].item_id]
 
 
+async def test_a_discarded_item_is_in_no_list_of_the_tab_and_stays_stored():
+    world = ChatWorld()
+    for source in ("n1", "n2", "kept"):
+        await world.pending("call dad", source)
+    await world.service.run(OWNER, [VOICE])
+    failed = await failed_item(world, "n3")
+    cabinet = cabinet_of(world)
+    first, second, kept = [await world.item(s) for s in ("n1", "n2", "kept")]
+    await cabinet.decide(OWNER, first.item_id, first.revision, "discard")
+    await world.decisions.decide(second.item_id, second.revision, "discard", InboxSurface.CHAT, user_id=OWNER)
+    await cabinet.decide(OWNER, failed.item_id, failed.revision, "discard")
+    await cabinet.decide(OWNER, kept.item_id, kept.revision, "accept")
+
+    listed = ([e.item_id for e in await cabinet.open_items(OWNER)], [e.item_id for e in await cabinet.decided_items(OWNER)],
+              await cabinet.waiting_items(OWNER))
+
+    assert listed == ([], [kept.item_id], [])
+    assert {(await world.item(s)).state for s in ("n1", "n2", "n3")} == {OwnerInboxState.DISCARDED}
+
+
 # ------------------------------------------------------------------------------------------------ decisions
 
 async def test_accept_from_the_cabinet_finishes_the_item_and_redraws_the_digest_that_showed_it():

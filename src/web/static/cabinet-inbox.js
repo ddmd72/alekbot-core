@@ -1,7 +1,8 @@
 /* The Cabinet's Inbox tab (VOICE_NOTES_RFC §9.8): every item waiting for the owner's decision, of every registered type,
    behind the facts PIN gate the Memory tab uses (one unlock serves both; the gate, `factsFetch`, `forgetFacts` are in
    cabinet-memory.js). One request (GET /api/user/inbox) gives the items not processed yet (one group per type, with the
-   type's next scheduled run), the open items and the items decided in the last 30 days; the type filter is the page's.
+   type's next scheduled run), the open items and the items decided in the last 30 days (never a discarded one: the
+   server leaves it out); the type filter is the page's.
    A waiting group has one "Process now" button: POST /api/user/inbox/process {type} queues the run `$inbox` starts, so the
    button shows "Processing…" and the list is read again `ownerInboxReloadMs` later (the run is asynchronous).
    Each open item shows its type's own lines (plain text, escaped) and its controls in the server's order (Accept, Discard, Retry on a failed item); a decision is POST /api/user/inbox/<id>/decide with the

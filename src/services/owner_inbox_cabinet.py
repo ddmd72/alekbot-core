@@ -6,7 +6,7 @@ which `$inbox status` reads too); `process_now` queues one processing run of a t
 `OwnerInboxService.process_now` (the `owner_inbox_process` task, whose runner runs and delivers as `$inbox` does).
 `open_items` are the user's proposed, deferred and failed items of every registered type, newest first, each rendered by
 its type; `decided_items` are the items decided in the last 30 days (the store holds a final item exactly that long, so
-listing the final states is the 30-day list) with their outcome.
+listing the final states is the 30-day list) with their outcome, except a discarded item, which the tab never shows.
 `decide` checks existence and ownership itself, maps only the kind of the outcome, and decides through
 `OwnerInboxDecisions` with the Cabinet surface, so every chat message that showed the item is redrawn. A bad item never
 fails the page: an unregistered type is skipped, a render that raises leaves the item with no lines. The log names ids and kinds, never an item's text.
@@ -34,8 +34,9 @@ if TYPE_CHECKING:
 
 _WAITING = frozenset({OwnerInboxState.RECEIVED, OwnerInboxState.PENDING})
 _OPEN = frozenset({OwnerInboxState.PROPOSED, OwnerInboxState.DEFERRED, OwnerInboxState.FAILED})
-_DECIDED = frozenset({OwnerInboxState.ACCEPTED, OwnerInboxState.DONE, OwnerInboxState.DISCARDED,
-                      OwnerInboxState.EXPIRED})
+# A discarded item is in neither list (owner, 2026-12-14: what he discarded is gone for him); it stays stored until its
+# purge, and only an admin restores one.
+_DECIDED = frozenset({OwnerInboxState.ACCEPTED, OwnerInboxState.DONE, OwnerInboxState.EXPIRED})
 
 
 class OwnerInboxCabinet:
@@ -83,7 +84,8 @@ class OwnerInboxCabinet:
         return [e for e in entries if e is not None]
 
     async def decided_items(self, user_id: str) -> List[CabinetInboxEntry]:
-        """The items decided in the last 30 days (an accepted one is waiting for its execution), newest decided first."""
+        """The items decided in the last 30 days but discarded ones (an accepted one is waiting for its execution), newest
+        decided first."""
         items = await self._store.list_items(user_id, _DECIDED)
         entries = [await self._entry(item, controls=False) for item in sorted(items, key=lambda i: i.state_at,
                                                                                reverse=True)]
