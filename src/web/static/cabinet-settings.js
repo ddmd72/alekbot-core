@@ -253,6 +253,13 @@
         "#settings-interp-desc": "settings.interp.desc",
         "#settings-interp-mine-label": "settings.interp.mine",
         "#settings-interp-target-label": "settings.interp.target",
+        "#settings-notes-title": "settings.notes.title",
+        "#settings-notes-desc": "settings.notes.desc",
+        "#settings-notes-how-label": "settings.notes.how",
+        "#notes-how-daily": "settings.notes.how_daily",
+        "#notes-how-interval": "settings.notes.how_interval",
+        "#notes-how-immediate": "settings.notes.how_immediate",
+        "#notes-how-ondemand": "settings.notes.how_on_demand",
         "#settings-dr-title": "settings.dr.title",
         "#settings-dr-desc": "settings.dr.desc",
         "#data-title": "consent.data_title",
@@ -272,7 +279,7 @@
         "#workers-label-input": "workers.label_placeholder", "#workers-description-input": "workers.description_placeholder" });
 
       // Every row that opens a body: the button is #srow-<id>, the body #srow-<id>-body.
-      const SETTINGS_ROWS = ["account", "tz", "city", "uilang", "reply", "voice", "interp", "platforms", "mail", "todo", "inbox", "workers",
+      const SETTINGS_ROWS = ["account", "tz", "city", "uilang", "reply", "voice", "interp", "notes", "platforms", "mail", "todo", "inbox", "workers",
         "pin", "devices", "passkeys", "lost", "data", "team"];
       let _openSettingsRow = "";
 
@@ -396,6 +403,7 @@
           }
         } catch { /* silent */ }
         loadInbox();   // its own read, in parallel with the rest: a failed one leaves the row's value blank
+        loadNotes();   // the same: the voice notes row reads its schedule and the capture key on its own
         await loadLanguage();
         await loadVoiceLanguages();
         await loadDeepResearch();
@@ -671,6 +679,197 @@
           showToast(t("settings.inbox_failed"), "error");
         }
         await loadInbox();
+      }
+
+      /* ── Voice notes (Voice row; VOICE_NOTES_RFC §9.5, §9.10) ── */
+      // One choice, "Process my notes", and on screen only the chosen schedule's own fields. Every change saves at once
+      // and a PUT states the whole of one schedule, so the server removes the values of the schedule left behind:
+      // switching hides and clears them, and no two stored settings disagree. The quiet hours are inbox-wide: shown, and
+      // sent, only with "Right after I record", the one schedule they hold. The phone line reads the passkey list (the
+      // source of Face ID and passkeys, where a capture key is removed). A failed read leaves its part blank.
+      const NOTES_HOW = ["daily", "interval", "immediate", "on_demand"];
+      const NOTES_MAX_TIMES = 4;
+      const NOTES_DAYS_MIN = 2;
+      const NOTES_DAYS_MAX = 30;
+      const NOTES_INTERVAL_DAYS = 3;   // what "Every few days" starts from when it is chosen
+      const NOTES_HALF_HOURS = Array.from({ length: 48 }, (_, i) => `${String(Math.floor(i / 2)).padStart(2, "0")}:${i % 2 ? "30" : "00"}`);
+      let _notes = null;           // {schedule, run_times, interval_days, quiet_hours} as the server answered; null: not read
+      let _notesKey = undefined;   // the newest capture key's created_at; null: none; undefined: not read
+
+      async function loadNotes() {
+        try {
+          const res = await authFetch(`${API}/api/user/voice-notes/settings`, { credentials: "include" });
+          _notes = res.ok ? await res.json() : null;
+        } catch {
+          _notes = null;
+        }
+        try {
+          const added = ((await fetchPasskeys()).passkeys || []).filter((p) => p.kind === "capture_key")
+            .map((p) => p.created_at).sort();
+          _notesKey = added.length ? added[added.length - 1] : null;
+        } catch {
+          _notesKey = undefined;
+        }
+        renderNotes();
+      }
+
+      // The closed row's value: the choice and, for a clock, its time.
+      function notesValue(s) {
+        if (!s) return "";
+        if (s.schedule === "daily") {
+          return `${t("settings.notes.how_daily")} · ${s.run_times.length === 1 ? s.run_times[0] : plural("settings.notes.times", s.run_times.length)}`;
+        }
+        if (s.schedule === "interval") {
+          return t("settings.notes.value_interval").replace("{n}", String(s.interval_days)).replace("{time}", s.run_times[0] || "");
+        }
+        if (s.schedule === "immediate") return t("settings.notes.how_immediate");
+        return t("settings.notes.value_on_demand");
+      }
+
+      function renderNotes() {
+        setSettingsValue("settings-notes-value", notesValue(_notes));
+        const phone = document.getElementById("notes-phone");
+        phone.classList.toggle("hidden", _notesKey === undefined);
+        if (_notesKey === undefined) phone.innerHTML = "";
+        else if (_notesKey === null) phone.innerHTML = `<div class="c-mini-main"><div class="c-mini-t">${escapeHtml(t("settings.notes.key_none"))}</div></div>`;
+        else {
+          const date = new Date(_notesKey).toLocaleDateString(_currentLang, { day: "numeric", month: "short", year: "numeric" });
+          phone.innerHTML = `<div class="c-mini-main"><div class="c-mini-t">${escapeHtml(t("settings.notes.key_added").replace("{date}", date))}</div></div>`
+            + `<button type="button" class="c-lnk" onclick="openNotesDevices()">${escapeHtml(t("settings.notes.devices"))}</button>`;
+        }
+        const how = document.getElementById("notes-how");
+        how.disabled = _notes === null;
+        if (_notes) how.value = _notes.schedule;
+        const fields = document.getElementById("notes-fields");
+        fields.classList.toggle("hidden", _notes === null);
+        fields.innerHTML = _notes ? notesFields(_notes) : "";
+      }
+
+      // A time of day in half-hour steps; a stored time off the steps is kept as one more option.
+      function notesTimeSelect(value, handler, label) {
+        const times = NOTES_HALF_HOURS.includes(value) ? NOTES_HALF_HOURS : [...NOTES_HALF_HOURS, value].sort();
+        const options = times.map((h) => `<option value="${escapeHtml(h)}"${h === value ? " selected" : ""}>${escapeHtml(h)}</option>`).join("");
+        return `<select class="c-input c-input-sm" aria-label="${escapeHtml(label)}" onchange="${handler}">${options}</select>`;
+      }
+
+      // The chosen schedule's own fields, and nothing of the others.
+      function notesFields(s) {
+        const hint = (key) => `<p class="c-hint">${escapeHtml(t(key))}</p>`;
+        const word = (key) => `<span>${escapeHtml(t(key))}</span>`;
+        if (s.schedule === "daily") {
+          const many = s.run_times.length > 1;
+          const lines = s.run_times.map((at, i) => `<div class="c-sched-hour">${word(i === 0 ? "settings.notes.at" : "settings.notes.and")}`
+            + notesTimeSelect(at, `setNotesTime(${i}, this.value)`, t("settings.notes.how_daily"))
+            + (many ? `<button type="button" class="c-x" aria-label="${escapeHtml(t("settings.notes.remove_time").replace("{time}", at))}" onclick="removeNotesTime(${i})"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button>` : "")
+            + `</div>`).join("");
+          const add = s.run_times.length < NOTES_MAX_TIMES
+            ? `<div><button type="button" class="c-lnk" onclick="addNotesTime()">${escapeHtml(t("settings.notes.add_time"))}</button></div>` : "";
+          return lines + add + hint("settings.notes.timezone");
+        }
+        if (s.schedule === "interval") {
+          return `<div class="c-sched-hour">${word("settings.notes.every")}`
+            + `<input type="number" class="c-input c-input-sm c-input-num" min="${NOTES_DAYS_MIN}" max="${NOTES_DAYS_MAX}" value="${escapeHtml(String(s.interval_days))}" aria-label="${escapeHtml(t("settings.notes.how_interval"))}" onchange="setNotesDays(this.value)">`
+            + word("settings.notes.days_at") + notesTimeSelect(s.run_times[0] || "", "setNotesTime(0, this.value)", t("settings.notes.how_interval"))
+            + `</div>` + hint("settings.notes.timezone");
+        }
+        if (s.schedule === "immediate") {
+          const [from, to] = String(s.quiet_hours).split("-");
+          return hint("settings.notes.own_message")
+            + `<div class="c-sched-hour">${word("settings.notes.not_between")}${notesTimeSelect(from, "setNotesQuiet(0, this.value)", t("settings.notes.not_between"))}`
+            + `${word("settings.notes.and")}${notesTimeSelect(to, "setNotesQuiet(1, this.value)", t("settings.notes.not_between"))}</div>`
+            + hint("settings.notes.night_waits");
+        }
+        const ask = escapeHtml(t("settings.notes.ask")).replace("{cmd}", '<span class="c-mono">$inbox</span>')
+          .replace("{button}", `<b>${escapeHtml(t("inbox.process_now"))}</b>`);
+        return `<p class="c-hint">${ask}</p>`;
+      }
+
+      // Saves one schedule's whole state: shown at once, the server's answer then shown as it is; a refusal puts the
+      // previous state back.
+      async function saveNotes(next) {
+        const before = _notes;
+        _notes = { ...before, ...next };
+        renderNotes();
+        try {
+          const res = await authFetch(`${API}/api/user/voice-notes/settings`, {
+            method: "PUT",
+            credentials: "include",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify(next),
+          });
+          if (!res.ok) throw new Error();
+          _notes = await res.json();
+          showToast(t("settings.notes.saved"), "success");
+        } catch {
+          _notes = before;
+          showToast(t("settings.notes.failed"), "error");
+        }
+        renderNotes();
+      }
+
+      // A new choice sends the schedule alone (its clock starts from the default; "Every few days" from 3 days), so
+      // every value of the choice left behind is removed.
+      async function setNotesSchedule(how) {
+        if (!_notes || !NOTES_HOW.includes(how) || how === _notes.schedule) return;
+        await saveNotes(how === "interval" ? { schedule: how, interval_days: NOTES_INTERVAL_DAYS } : { schedule: how });
+      }
+
+      // The clock of the chosen schedule: every time of "Every day", the one of "Every few days".
+      async function saveNotesClock(times, days) {
+        if (_notes.schedule !== "interval") await saveNotes({ schedule: "daily", run_times: times });
+        else if (times.length) await saveNotes({ schedule: "interval", interval_days: days, run_times: times.slice(0, 1) });
+        else await saveNotes({ schedule: "interval", interval_days: days });
+      }
+
+      async function setNotesTime(index, value) {
+        if (!_notes) return;
+        if (_notes.schedule === "daily" && _notes.run_times.some((at, i) => i !== index && at === value)) {
+          showToast(t("settings.notes.time_twice"), "error");
+          renderNotes();
+          return;
+        }
+        const times = _notes.run_times.slice();
+        times[index] = value;
+        await saveNotesClock(times, _notes.interval_days);
+      }
+
+      // The added time is an hour after the last one, or the next free half hour after that.
+      async function addNotesTime() {
+        if (!_notes || _notes.schedule !== "daily" || _notes.run_times.length >= NOTES_MAX_TIMES) return;
+        const last = NOTES_HALF_HOURS.indexOf(_notes.run_times[_notes.run_times.length - 1]);
+        let i = (last < 0 ? 0 : last + 2) % NOTES_HALF_HOURS.length;
+        while (_notes.run_times.includes(NOTES_HALF_HOURS[i])) i = (i + 1) % NOTES_HALF_HOURS.length;
+        await saveNotesClock([..._notes.run_times, NOTES_HALF_HOURS[i]]);
+      }
+
+      async function removeNotesTime(index) {
+        if (!_notes || _notes.schedule !== "daily" || _notes.run_times.length < 2) return;
+        await saveNotesClock(_notes.run_times.filter((_, i) => i !== index));
+      }
+
+      async function setNotesDays(value) {
+        if (!_notes || _notes.schedule !== "interval") return;
+        const days = Number(value);
+        if (!Number.isInteger(days) || days < NOTES_DAYS_MIN || days > NOTES_DAYS_MAX) {
+          showToast(t("settings.notes.days_range"), "error");
+          renderNotes();
+          return;
+        }
+        await saveNotesClock(_notes.run_times, days);
+      }
+
+      async function setNotesQuiet(index, value) {
+        if (!_notes || _notes.schedule !== "immediate") return;
+        const range = String(_notes.quiet_hours).split("-");
+        range[index] = value;
+        await saveNotes({ schedule: "immediate", quiet_hours: range.join("-") });
+      }
+
+      // The phone line's link: the row where a capture key is listed and removed.
+      function openNotesDevices() {
+        openSettingsRow("passkeys");
+        const row = document.getElementById("srow-passkeys");
+        if (row && row.scrollIntoView) row.scrollIntoView({ block: "start" });
       }
 
       /* ── Voice message languages ──────────────────────── */

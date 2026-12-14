@@ -112,6 +112,17 @@ _OPERATIONS = {
     "interp": [("markup", 'id="interp-mine" onchange="saveInterpreterLanguages()"'),
                ("markup", 'id="interp-target" onchange="saveInterpreterLanguages()"'),
                ("saveInterpreterLanguages", "authFetch(`${API}/api/user/interpreter-languages`")],
+    # Voice notes (VOICE_NOTES_RFC §9.10): the one choice in the markup, the chosen schedule's own fields drawn into
+    # #notes-fields, the phone line's link into #notes-phone, every change saved to the voice-notes settings route.
+    "notes": [("markup", 'id="notes-how" class="c-input" onchange="setNotesSchedule(this.value)"'),
+              ("renderNotes", "fields.innerHTML = _notes ? notesFields(_notes)"),
+              ("renderNotes", 'getElementById("notes-phone")'), ("renderNotes", 'onclick="openNotesDevices()"'),
+              ("notesFields", "`setNotesTime(${i}, this.value)`"), ("notesFields", 'onclick="removeNotesTime(${i})"'),
+              ("notesFields", 'onclick="addNotesTime()"'), ("notesFields", 'onchange="setNotesDays(this.value)"'),
+              ("notesFields", '"setNotesTime(0, this.value)"'), ("notesFields", '"setNotesQuiet(0, this.value)"'),
+              ("notesFields", '"setNotesQuiet(1, this.value)"'),
+              ("notesTimeSelect", 'onchange="${handler}"'),
+              ("saveNotes", "authFetch(`${API}/api/user/voice-notes/settings`")],
     "platforms": [("platformItem", "linkPlatform('${id}', '${label}')"), ("platformItem", "unlinkPlatform('${id}')"),
                   ("renderPlatforms", 'platformItem("telegram"'), ("renderPlatforms", 'platformItem("slack"'),
                   ("renderPlatforms", 'platformItem("phone"')],
@@ -176,7 +187,8 @@ _TARGETS = {"platformItem": None, "renderPlatforms": "platforms-container", "ren
             "loadCodes": "codes-list-container", "renderExternalWorkers": "workers-list",
             "renderDataPrivacy": "data-consents", "downloadMyData": "data-export-btn",
             "askExportPassphrase": None, "startEncryptedDownload": None, "downloadEncrypted": "data-export-btn",
-            "saveInterpreterLanguages": None}
+            "saveInterpreterLanguages": None, "renderNotes": "notes-fields", "notesFields": None,
+            "notesTimeSelect": None, "saveNotes": None}
 
 
 @pytest.mark.parametrize("row", sorted(_OPERATIONS))

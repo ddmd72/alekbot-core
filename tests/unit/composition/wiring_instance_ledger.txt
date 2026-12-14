@@ -218,6 +218,7 @@ src.services.gmail_reconnect_flag.GmailReconnectFlag 1  # by-design the one Gmai
 src.services.history_summary_service.HistorySummaryService 1  # by-design single instance
 src.services.iam_service.IAMService 1  # by-design single instance
 src.services.inactive_user_check.InactiveUserCheck 1  # by-design the one account-lock check of the graph, held by UserNotificationService and handed by main() to /worker and the voice routes (identity_setup.py, CABINET_DEVICE_SESSIONS_RFC 7.8)
+src.services.inbox_schedule_settings_service.InboxScheduleSettingsService 1  # by-design the one voice-note schedule row of Cabinet Settings, built once by build_owner_inbox (owner_inbox_setup.py) in build_application_graph and held by the OwnerInbox bundle as voice_note_settings (VOICE_NOTES_RFC 9.10)
 src.services.interactive_choice_service.InteractiveChoiceService 1  # by-design the one click path, held by WorkerHandler for the interactive_choice task over IAMService, the one InteractiveMessageRouter and FactAnswerService (memory_setup.py, Facts S4 T8g)
 src.services.integration_reconnect_service.IntegrationReconnectService 1  # by-design single instance
 src.services.invite_code_service.InviteCodeService 1  # by-design single instance

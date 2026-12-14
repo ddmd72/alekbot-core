@@ -93,6 +93,7 @@
           loadTasksStatus();
           loadExternalWorkers();
           renderInbox();   // from what it read: the language alone needs no new read
+          renderNotes();   // the same
           renderAdminLanguage();   // the administration view, from what it read
           renderDataPrivacy();
         }

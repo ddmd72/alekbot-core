@@ -99,6 +99,11 @@ does not fit its kind is ignored and the next level applies. What can only be ju
 must come after the move to the Cabinet, is checked after resolution, and a broken pair falls back to the built-in
 values of that kind of item. Which kinds exist, and so which rows appear, is decided by the code that registers them.
 
+A person sets their own level for voice notes in Cabinet Settings, under Voice: one choice of when notes are processed
+and only that choice's own fields. Each change states the whole choice, so the values of the choice left behind are
+removed and inherit again, and the same registry rules judge every value. The quiet hours stay one setting of the whole
+inbox; they hold only notes processed right after recording, never a time of day the person chose.
+
 ## Principles and what must never break
 
 - **One rule for everything.** A new setting never invents its own way of inheriting. Per-setting copies of the rule

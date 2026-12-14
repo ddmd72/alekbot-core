@@ -56,6 +56,7 @@ GET /api/user/platforms
 GET /api/user/reminders
 GET /api/user/timezone
 GET /api/user/voice-languages
+GET /api/user/voice-notes/settings
 GET /api/voice-notes/key
 GET /api/voice/ui-language
 GET /api/voice/web-call/<call_id>/status
@@ -214,3 +215,4 @@ PUT /api/user/memory-inbox/settings
 PUT /api/user/reminders/<note_id>
 PUT /api/user/timezone
 PUT /api/user/voice-languages
+PUT /api/user/voice-notes/settings
