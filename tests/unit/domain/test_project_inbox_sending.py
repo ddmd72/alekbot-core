@@ -145,3 +145,14 @@ def test_a_background_run_is_one_notify_started(context, expected):
 ])
 def test_a_handed_over_file_is_a_workspace_drive_or_chat_ref_on_one_line(ref, ok):
     assert (file_ref_problem(ref) is None) is ok
+
+
+@pytest.mark.parametrize("quote", [
+    "felt",                                    # one word sits in any message
+    "arrived today",                           # two words are still too few
+    "the roofing felt arrive",                 # not on a word boundary at its end
+    "oofing felt arrived today",               # nor at its start
+])
+def test_a_quote_too_short_or_off_word_boundaries_is_the_senders_judgement(quote):
+    marked = provenance(inbox_sender(ProjectPlaceKind.PRIMARY, _chat(), U, "f"), quote)
+    assert (marked.whose, marked.quote) == (InboxWhose.SENDER_JUDGEMENT, "")

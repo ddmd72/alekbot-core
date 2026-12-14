@@ -305,7 +305,9 @@ INTENT_ACCESS = SettingDeclaration(
     group="admin.group.access", title_key="admin.intent_access.title", hint_key="admin.intent_access.hint",
     levels=_ALL_LEVELS, storage=_IN_LEVEL_MAPS,
     # The gate asks a fresh effective_for on every delegation, and the declaration filter is built per turn.
-    effects=(), applies_when=AppliesWhen.NEXT_TURN)
+    effects=(), applies_when=AppliesWhen.NEXT_TURN,
+    # Turning an intent on hands the model a specialist (mail, drive, tasks) that was off for the user.
+    proof=ProofRule(turned_to=True))
 
 EXTERNAL_TASKS_ENABLED = SettingDeclaration(
     key="external_tasks_enabled", kind=SettingKind.SCALAR, field="external_tasks_enabled", value_type=bool,

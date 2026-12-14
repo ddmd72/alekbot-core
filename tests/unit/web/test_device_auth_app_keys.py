@@ -411,6 +411,14 @@ async def test_every_app_key_route_needs_both_signatures_of_the_hybrid_key(w, dr
     assert set(w.kit.repo.sessions) == before
 
 
+@pytest.mark.parametrize("padding", [20 * 1024, 200 * 1024])
+async def test_an_oversized_app_key_verify_body_is_413_before_any_ceremony_is_read(w, padding):
+    w.client.set_cookie("localhost", APP_KEY_SIGN_IN_COOKIE, "nonce-x")
+    resp = await w.post("/auth/app-key/verify", {"credential": {"key_id": "x"}, "pad": "x" * padding})
+    assert resp.status_code == 413 and (await resp.get_json()) == {"error": "too_large"}
+    assert len(w.kit.repo.sessions) == 1
+
+
 # ---------------------------------------------------------------------------------------------- the capture key
 # (VOICE_NOTES_RFC §6.2): the same ceremony on its own routes and cookie, kept apart from the app key.
 
