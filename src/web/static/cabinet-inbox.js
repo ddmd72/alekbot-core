@@ -1,16 +1,21 @@
 /* The Cabinet's Inbox tab (VOICE_NOTES_RFC §9.8): every item waiting for the owner's decision, of every registered type,
    behind the facts PIN gate the Memory tab uses (one unlock serves both; the gate, `factsFetch`, `forgetFacts` are in
-   cabinet-memory.js). One request (GET /api/user/inbox) gives the open items and the items decided in the last 30 days;
-   the type filter is the page's. Each open item shows its type's own lines (plain text, escaped) and its controls in the
-   server's order (Accept, Discard, Retry on a failed item); a decision is POST /api/user/inbox/<id>/decide with the
+   cabinet-memory.js). One request (GET /api/user/inbox) gives the items not processed yet (one group per type, with the
+   type's next scheduled run), the open items and the items decided in the last 30 days (never a discarded one: the
+   server leaves it out); the type filter is the page's.
+   A waiting group has one "Process now" button: POST /api/user/inbox/process {type} queues the run `$inbox` starts, so the
+   button shows "Processing…" and the list is read again `ownerInboxReloadMs` later (the run is asynchronous).
+   Each open item shows its type's own lines (plain text, escaped) and its controls in the server's order (Accept, Discard, Retry on a failed item); a decision is POST /api/user/inbox/<id>/decide with the
    revision the page showed, so a press on an item that moved meanwhile is answered 409 and the list is read again.
    Loaded after cabinet-memory.js; the plain scripts share one global scope.
    The indentation is the old inline script's, kept on purpose: the text tests find functions by it. */
-      let ownerInboxData = { open: [], decided: [] },
+      let ownerInboxData = { waiting: [], open: [], decided: [] },
         ownerInboxType = "all",
         ownerInboxLoaded = false,
         ownerInboxFailed = false,
-        ownerInboxBusy = false;
+        ownerInboxBusy = false,
+        ownerInboxProcessing = null,
+        ownerInboxReloadMs = 4000;
 
       // The tab opens through the same gate as Memory.
       async function enterInbox() {
@@ -31,7 +36,7 @@
           const res = await factsFetch(`${API}/api/user/inbox`, { credentials: "include" });
           if (res.ok) {
             const data = await res.json();
-            ownerInboxData = { open: data.open || [], decided: data.decided || [] };
+            ownerInboxData = { waiting: data.waiting || [], open: data.open || [], decided: data.decided || [] };
             ownerInboxLoaded = true;
           } else if (res.status !== 403) {
             ownerInboxFailed = true;
@@ -46,6 +51,11 @@
         return new Date(iso).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" });
       }
 
+      // A time of day in the browser's zone (the owner's local time), 24-hour.
+      function ownerInboxAt(iso) {
+        return new Date(iso).toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit", hourCycle: "h23" });
+      }
+
       // A label by key; a name the page has no word for (a type or an option added later) shows as it is.
       function ownerInboxWord(prefix, name) {
         const key = prefix + name;
@@ -53,7 +63,7 @@
       }
 
       function ownerInboxTypes() {
-        return [...new Set(ownerInboxData.open.concat(ownerInboxData.decided).map((e) => e.type_id))];
+        return [...new Set(ownerInboxData.waiting.concat(ownerInboxData.open, ownerInboxData.decided).map((e) => e.type_id))];
       }
 
       function ownerInboxFilterHtml() {
@@ -89,6 +99,21 @@
         </div>`;
       }
 
+      // One type's items not processed yet: a row per item (type, arrival, the type's next run) and one button for the type.
+      function ownerInboxWaitingHtml(g) {
+        const type = escapeHtml(ownerInboxWord("inbox.type.", g.type_id));
+        const when = g.next_run_at ? ` · ${escapeHtml(t("inbox.processed_at").replace("{time}", ownerInboxAt(g.next_run_at)))}` : "";
+        const rows = (g.items || [])
+          .map((i) => `<div class="c-oi-meta"><span class="c-oi-type">${type}</span> · ${escapeHtml(ownerInboxWhen(i.occurred_at))}${when}</div>`)
+          .join("");
+        const busy = ownerInboxProcessing === g.type_id;
+        const label = busy ? t("inbox.processing") : t("inbox.process_now");
+        return `<div class="c-oi-item c-oi-waiting" data-type="${escapeHtml(g.type_id)}">
+          ${rows}
+          <div class="c-btns"><button type="button" class="c-btn c-sec" data-type="${escapeHtml(g.type_id)}"${busy ? " disabled" : ""} onclick="ownerInboxProcess(this.dataset.type)">${escapeHtml(label)}</button></div>
+        </div>`;
+      }
+
       function ownerInboxDecidedHtml(e) {
         const by = e.decision_surface ? ` · ${escapeHtml(ownerInboxWord("inbox.by.", e.decision_surface))}` : "";
         return `<div class="c-oi-item c-oi-decided">
@@ -109,15 +134,19 @@
           return;
         }
         const shown = (e) => ownerInboxType === "all" || e.type_id === ownerInboxType;
+        const waiting = ownerInboxData.waiting.filter(shown);
         const open = ownerInboxData.open.filter(shown);
         const decided = ownerInboxData.decided.filter(shown);
         const openHtml = open.length
           ? `<div class="c-group">${open.map(ownerInboxOpenHtml).join("")}</div>`
           : `<p class="c-hint">${escapeHtml(t("inbox.empty"))}</p>`;
+        const waitingHtml = waiting.length
+          ? `<h2 class="c-step c-oi-heading">${escapeHtml(t("inbox.waiting"))}</h2><div class="c-group">${waiting.map(ownerInboxWaitingHtml).join("")}</div>`
+          : "";
         const decidedHtml = decided.length
           ? `<h2 class="c-step c-oi-heading">${escapeHtml(t("inbox.decided"))}</h2><div class="c-group">${decided.map(ownerInboxDecidedHtml).join("")}</div>`
           : "";
-        body.innerHTML = ownerInboxFilterHtml() + openHtml + decidedHtml;
+        body.innerHTML = ownerInboxFilterHtml() + waitingHtml + openHtml + decidedHtml;
       }
 
       function ownerInboxFilter(type) {
@@ -143,5 +172,34 @@
           showToast(t("inbox.error"), "error");
         }
         ownerInboxBusy = false;
+        if (!ownerInboxLocked()) await loadOwnerInbox();
+      }
+
+      // "Process now" on a type: the button says "Processing…" while the run is queued and until the list is read again.
+      async function ownerInboxProcess(typeId) {
+        if (ownerInboxBusy) return;
+        ownerInboxBusy = true;
+        ownerInboxProcessing = typeId;
+        renderOwnerInbox();
+        let started = false;
+        try {
+          const res = await factsFetch(`${API}/api/user/inbox/process`, {
+            method: "POST",
+            credentials: "include",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ type: typeId }),
+          });
+          if (res.ok) {
+            started = (await res.json()).status === "started";
+            if (!started) showToast(t("inbox.process_nothing"), "success");
+          } else if (res.status !== 403) {
+            showToast(t("inbox.process_failed"), "error");
+          }
+        } catch {
+          showToast(t("inbox.process_failed"), "error");
+        }
+        if (started) await new Promise((r) => setTimeout(r, ownerInboxReloadMs));
+        ownerInboxBusy = false;
+        ownerInboxProcessing = null;
         if (!ownerInboxLocked()) await loadOwnerInbox();
       }

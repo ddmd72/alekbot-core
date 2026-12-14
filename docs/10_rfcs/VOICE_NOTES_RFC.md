@@ -520,7 +520,15 @@ One section, "Inbox", behind the facts PIN (owner, 2026-12-14): every type's ope
 `failed`), filterable by type, newest first, each rendered by its type with the type's own controls: Accept, Edit
 (a text box whose text is a correction, as a chat reply is), Discard, Retry for voice notes; True / Not true with
 editable fields for memory candidates (§11). A decision here goes through the same service, so the chat digests are
-redrawn. Decided items are listed for 30 days with their outcome, then purged.
+redrawn. Decided items are listed for 30 days with their outcome, then purged; a **discarded item is listed nowhere**
+(owner, 2026-12-14: what he discarded is gone for him; it stays stored until its purge, and only an admin restores one).
+
+Above the items to decide, the tab lists the items that **arrived and are not processed yet** (`received`, `pending`),
+one group per type, each row with its arrival time and the type's next scheduled run (the stored `due_at` that
+`$inbox status` reads; no time for a type that runs on no clock, such as `on_demand`), and one **"Process now"** button
+per type (owner, 2026-12-14). The button queues the type's `owner_inbox_process` task for the owner, whose runner runs
+and delivers the digest as `$inbox` does after a pick; the request answers before the run (which may call a model over a
+batch), so the page reads the list again a few seconds later. A type with no `pending` item queues nothing.
 
 ### 9.9 Adding a type (the test of extensibility)
 
