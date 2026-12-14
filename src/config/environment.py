@@ -762,6 +762,16 @@ class EnvironmentConfig:
         return f"{self.firestore_collection_prefix}owner_inbox_schedules"
 
     @property
+    def owner_inbox_delivery_collection(self) -> str:
+        """
+        The owner inbox's delivery ledger, one record per posted digest or picker, doc id = `showing_id` (VOICE_NOTES_RFC
+        §9.6, §14). `purge_after` is set once every item of a digest is final (then + 30 days) and is the picker's from
+        the start; a TTL policy on `purge_after` deletes the record (created by the owner at deploy, see the TTL
+        registry). No field named `expires_at`. Dev: development_owner_inbox_deliveries
+        """
+        return f"{self.firestore_collection_prefix}owner_inbox_deliveries"
+
+    @property
     def long_turns_collection(self) -> str:
         """
         Long chat turns (LONG_RUNNING_TURNS_RFC §5.4). Dev: development_long_turns
