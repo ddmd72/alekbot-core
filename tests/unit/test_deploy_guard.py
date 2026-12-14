@@ -70,6 +70,13 @@ def test_the_override_passes_a_dirty_tree_with_a_warning(repo):
     assert "ALLOW_DIRTY_DEPLOY=1" in done.stdout and "not reviewed" in done.stdout
 
 
+def test_the_override_set_in_env_is_refused(repo):
+    (repo / ".env").write_text("ALLOW_DIRTY_DEPLOY=1\n")
+    done = _guard(repo)
+    assert done.returncode != 0
+    assert "set in a file" in done.stdout and "not reviewed" not in done.stdout
+
+
 def test_make_deploy_runs_the_guard_before_the_env_backup_and_the_submit():
     done = subprocess.run(["make", "-C", str(_MAKEFILE.parent), "-n", "SERVICE_URL_DEV=https://svc.invalid",
                            "INDEXER_URL_DEV=https://idx.invalid", "DRIVE_TRANSCRIBE_ENABLED_DEV=off", "deploy"],

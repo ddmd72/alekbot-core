@@ -470,16 +470,19 @@ env-restore: ## New machine: PROJECT=<gcp project id> writes .env from the lates
 # `gcloud builds submit .` ships the working tree, not git: refuse unless the tree is clean and HEAD is origin/main, so
 # only reviewed code reaches the live service. ALLOW_DIRTY_DEPLOY=1 overrides it, loudly (docs/07_deployment/README.md).
 deploy-guard: ## Refuse a deploy from a dirty tree or from a HEAD that is not origin/main (ALLOW_DIRTY_DEPLOY=1 overrides)
+	@if [ "$(origin ALLOW_DIRTY_DEPLOY)" = "file" ]; then \
+		echo "❌ deploy refused: ALLOW_DIRTY_DEPLOY is set in a file (.env); it is a one-off command-line override: make deploy ALLOW_DIRTY_DEPLOY=1"; \
+		exit 1; fi
 	@if [ "$(ALLOW_DIRTY_DEPLOY)" = "1" ]; then \
 		echo "⚠️  ALLOW_DIRTY_DEPLOY=1: deploying the working tree as it is, not reviewed code from origin/main"; \
 	else \
 		if [ -n "$$(git status --porcelain)" ]; then \
 			echo "❌ deploy refused: the working tree has uncommitted or untracked files (git status --porcelain); the build ships the tree, not git."; \
-			echo "   Commit and merge first, or ALLOW_DIRTY_DEPLOY=1 make deploy (docs/07_deployment/README.md)."; \
+			echo "   Commit and merge first, or make deploy ALLOW_DIRTY_DEPLOY=1 (docs/07_deployment/README.md)."; \
 			exit 1; fi; \
 		git fetch -q origin main || { echo "❌ deploy refused: cannot fetch origin/main to compare HEAD with it"; exit 1; }; \
 		if [ "$$(git rev-parse HEAD)" != "$$(git rev-parse origin/main)" ]; then \
-			echo "❌ deploy refused: HEAD is not origin/main. Check out the merged main, or ALLOW_DIRTY_DEPLOY=1 make deploy (docs/07_deployment/README.md)."; \
+			echo "❌ deploy refused: HEAD is not origin/main. Check out the merged main, or make deploy ALLOW_DIRTY_DEPLOY=1 (docs/07_deployment/README.md)."; \
 			exit 1; fi; fi
 
 deploy: ## Build + deploy to Cloud Run (the single live environment)
