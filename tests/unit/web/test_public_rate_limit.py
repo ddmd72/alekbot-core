@@ -14,10 +14,13 @@ from typing import List, Set, Tuple
 import pytest
 from quart import Quart
 
-from src.domain.public_route_limits import PUBLIC_LIMITS, SIGN_IN_RATE, RouteClass
+from werkzeug.datastructures import Headers
+
+from src.domain.public_route_limits import ALL_CLIENTS_LIMITS, PUBLIC_LIMITS, SIGN_IN_RATE, RouteClass
 from src.domain.token_bucket import TokenBucketLimiter
 from src.web.public_rate_limit import (
-    MCP_PATH_CLASSES, PREFIX_CLASSES, ROUTE_CLASSES, PublicRateLimit, mcp_path_class, route_class_of)
+    MCP_PATH_CLASSES, PREFIX_CLASSES, ROUTE_CLASSES, SANDBOX_ROUTE_CLASSES, PublicRateLimit, mcp_path_class,
+    route_class_of)
 
 ROOT = Path(__file__).resolve().parents[3]
 URL_MAP = ROOT / "tests/unit/main_boots_offline_url_map.txt"
@@ -79,12 +82,22 @@ def _mcp_paths() -> Set[str]:
 
 
 def test_every_route_of_every_app_is_classified():
-    served = _main_rules() | _indexer_rules() | _sandbox_rules()
-    unclassified = sorted(r for r in served if not _classified(r))
+    main_image = _main_rules() | _indexer_rules()
+    unclassified = sorted(r for r in main_image if not _classified(r))
+    unclassified += sorted(r for r in _sandbox_rules() if not _classified(r) and r not in SANDBOX_ROUTE_CLASSES)
     assert unclassified == [], (
-        f"classify each new route in ROUTE_CLASSES (src/web/public_rate_limit.py): {unclassified}")
-    stale = sorted(set(ROUTE_CLASSES) - served)
+        f"classify each new route in ROUTE_CLASSES or SANDBOX_ROUTE_CLASSES (src/web/public_rate_limit.py): "
+        f"{unclassified}")
+    stale = sorted(set(ROUTE_CLASSES) - main_image) + sorted(set(SANDBOX_ROUTE_CLASSES) - _sandbox_rules())
     assert stale == [], f"classified but served by no app: {stale}"
+
+
+def test_no_sandbox_rule_is_served_by_the_main_image():
+    """The hook never reads the sandbox's table: a main-image rule with the same text would pass as `SIGN_IN` (the
+    unclassified default) until classified in `ROUTE_CLASSES` on its own."""
+    shared = sorted(set(SANDBOX_ROUTE_CLASSES) & (_main_rules() | _indexer_rules()))
+    assert shared == [], f"classify these main-image rules in ROUTE_CLASSES and drop them from the sandbox's: {shared}"
+    assert all(route_class_of(rule) is RouteClass.SIGN_IN for rule in SANDBOX_ROUTE_CLASSES)
 
 
 def test_every_mcp_path_is_classified_and_the_metadata_is_static():
@@ -98,8 +111,10 @@ def test_every_mcp_path_is_classified_and_the_metadata_is_static():
 def test_the_indexer_and_the_sandbox_serve_no_public_route():
     """The sandbox image installs no hook (its code is an allowlist and every op passes the caller gate): a public
     route there would be unlimited, so none may exist."""
-    for rule in _indexer_rules() | _sandbox_rules():
+    for rule in _indexer_rules():
         assert route_class_of(rule) not in PUBLIC_LIMITS, rule
+    for rule in _sandbox_rules():
+        assert SANDBOX_ROUTE_CLASSES.get(rule, route_class_of(rule)) not in PUBLIC_LIMITS, rule
 
 
 def test_an_unclassified_rule_is_limited_never_exempt():
@@ -131,7 +146,8 @@ def _app(*, on_cloud_run: bool = True) -> Tuple[Quart, Clock]:
     for rule in ("/auth/passkey/options", "/slack/events", "/worker", "/api/user/facts", "/health",
                  "/a/route/nobody/classified"):
         app.add_url_rule(rule, rule, ok, methods=["GET", "POST"])
-    PublicRateLimit(TokenBucketLimiter(clock=clock, max_keys=100), on_cloud_run=on_cloud_run).install(app)
+    PublicRateLimit(TokenBucketLimiter(clock=clock, max_keys=100), TokenBucketLimiter(clock=clock, max_keys=5),
+                    on_cloud_run=on_cloud_run).install(app)
     return app, clock
 
 
@@ -198,22 +214,22 @@ async def test_one_log_line_per_refusal_streak_and_no_address_in_it(caplog):
 
 # ----------------------------------------------------------------------------------- the ASGI door
 
-def _scope(path: str, address: str = CLIENT) -> dict:
-    return {"type": "http", "method": "POST", "path": path, "client": ("10.0.0.1", 1234),
-            "headers": [(b"x-forwarded-for", address.encode())]}
+def _scope(path: str, address: str = CLIENT, method: str = "POST", extra: tuple = ()) -> dict:
+    return {"type": "http", "method": method, "path": path, "client": ("10.0.0.1", 1234),
+            "headers": [(b"x-forwarded-for", address.encode()), *extra]}
 
 
 async def _no_body():
     return {"type": "http.request", "body": b"", "more_body": False}
 
 
-async def _serve(asgi, path: str, address: str = CLIENT) -> int:
+async def _serve(asgi, path: str, address: str = CLIENT, method: str = "POST", extra: tuple = ()) -> int:
     sent: list = []
 
     async def send(message):
         sent.append(message)
 
-    await asgi(_scope(path, address), _no_body, send)
+    await asgi(_scope(path, address, method, extra), _no_body, send)
     starts = [m for m in sent if m["type"] == "http.response.start"]
     return starts[0]["status"] if starts else 200
 
@@ -224,7 +240,9 @@ def _wrapped():
     async def inner(scope, receive, send):
         served.append(scope.get("path", scope["type"]))
 
-    limit = PublicRateLimit(TokenBucketLimiter(clock=Clock(), max_keys=100), on_cloud_run=True)
+    clock = Clock()
+    limit = PublicRateLimit(TokenBucketLimiter(clock=clock, max_keys=100), TokenBucketLimiter(clock=clock, max_keys=5),
+                            on_cloud_run=True)
     return limit.wrap_asgi(inner), served
 
 
@@ -250,3 +268,84 @@ async def test_the_asgi_door_passes_lifespan():
     asgi, served = _wrapped()
     await asgi({"type": "lifespan"}, _no_body, _no_body)
     assert served == ["lifespan"]
+
+
+# ----------------------------------------------------------------------------------- preflights, ceilings, header lines
+
+_PREFLIGHT = ((b"origin", b"https://client.example"), (b"access-control-request-method", b"POST"))
+_REGISTRATION_BURST = PUBLIC_LIMITS[RouteClass.CLIENT_REGISTRATION].burst
+
+
+async def test_an_options_call_without_preflight_headers_is_limited_at_the_asgi_door():
+    """The SDK's CORS middleware answers only a real preflight; any other OPTIONS reaches the registration handler."""
+    asgi, served = _wrapped()
+    statuses = [await _serve(asgi, "/register", method="OPTIONS") for _ in range(_REGISTRATION_BURST + 1)]
+    assert statuses == [200] * _REGISTRATION_BURST + [429]
+    assert len(served) == _REGISTRATION_BURST
+
+
+@pytest.mark.parametrize("missing", [0, 1])
+async def test_an_options_call_with_one_preflight_header_is_still_counted(missing):
+    asgi, _ = _wrapped()
+    one = (_PREFLIGHT[1 - missing],)
+    statuses = [await _serve(asgi, "/register", method="OPTIONS", extra=one) for _ in range(_REGISTRATION_BURST + 1)]
+    assert statuses[-1] == 429
+
+
+async def test_a_real_preflight_passes_at_the_asgi_door():
+    asgi, served = _wrapped()
+    statuses = {await _serve(asgi, "/register", method="OPTIONS", extra=_PREFLIGHT)
+                for _ in range(_REGISTRATION_BURST * 3)}
+    assert statuses == {200}
+    assert len(served) == _REGISTRATION_BURST * 3
+
+
+async def test_the_quart_hook_counts_a_bare_options_and_passes_a_real_preflight():
+    app, _ = _app()
+    client = app.test_client()
+    preflight = {"Origin": "https://client.example", "Access-Control-Request-Method": "POST",
+                 "X-Forwarded-For": CLIENT}
+    for _ in range(SIGN_IN_RATE.burst + 1):
+        assert (await client.options("/auth/passkey/options", headers=preflight)).status_code != 429
+    bare = [(await client.options("/auth/passkey/options", headers={"X-Forwarded-For": CLIENT})).status_code
+            for _ in range(SIGN_IN_RATE.burst + 1)]
+    assert bare[-1] == 429 and 429 not in bare[:-1]
+
+
+async def test_registration_has_an_all_clients_ceiling_a_refused_client_does_not_drain():
+    asgi, _ = _wrapped()
+    ceiling = ALL_CLIENTS_LIMITS[RouteClass.CLIENT_REGISTRATION].burst
+    flood = [await _serve(asgi, "/register", CLIENT) for _ in range(_REGISTRATION_BURST * 5)]
+    assert flood.count(200) == _REGISTRATION_BURST          # the rest refused by the client's own bucket
+    others = [await _serve(asgi, "/register", f"2001:db8:{n:x}::1") for n in range(ceiling - _REGISTRATION_BURST + 1)]
+    assert others == [200] * (ceiling - _REGISTRATION_BURST) + [429]
+
+
+async def test_the_all_clients_ceiling_never_touches_another_class():
+    asgi, _ = _wrapped()
+    for n in range(ALL_CLIENTS_LIMITS[RouteClass.CLIENT_REGISTRATION].burst + 1):
+        await _serve(asgi, "/register", f"198.51.100.{n}")
+    assert await _serve(asgi, "/token", "198.51.100.250") == 200
+
+
+async def test_a_forged_extra_header_line_does_not_change_the_bucket():
+    """Every header line is read, joined in order; the bucket is the rightmost entry of the last line."""
+    app, _ = _app()
+    client = app.test_client()
+    for _ in range(SIGN_IN_RATE.burst):
+        await _post(client, "/auth/passkey/options")
+    forged = Headers([("X-Forwarded-For", "198.51.100.77"), ("X-Forwarded-For", f"198.51.100.250, {CLIENT}")])
+    assert (await client.post("/auth/passkey/options", headers=forged)).status_code == 429
+    asgi, _ = _wrapped()
+    for _ in range(_REGISTRATION_BURST):
+        await _serve(asgi, "/register")
+    two_lines = ((b"x-forwarded-for", b"198.51.100.77"),)
+    sent: list = []
+
+    async def send(message):
+        sent.append(message)
+
+    scope = _scope("/register")
+    scope["headers"] = [*two_lines, *scope["headers"]]
+    await asgi(scope, _no_body, send)
+    assert sent[0]["status"] == 429

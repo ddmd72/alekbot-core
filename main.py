@@ -485,10 +485,12 @@ async def main():
 
                 # The per-client limit of every pre-authentication route (decisions/public_route_rate_limit.md): the
                 # hook covers the Quart routes, `wrap_asgi` below the MCP dispatcher's paths (/register, /token, ...).
-                from src.composition.public_rate_limit_setup import build_public_route_limiter
+                from src.composition.public_rate_limit_setup import (
+                    build_all_clients_route_limiter, build_public_route_limiter)
                 from src.web.public_rate_limit import install_public_rate_limit
-                public_rate_limit = install_public_rate_limit(main_app, build_public_route_limiter(),
-                                                              on_cloud_run=bool(os.getenv("K_SERVICE")))
+                public_rate_limit = install_public_rate_limit(
+                    main_app, build_public_route_limiter(), build_all_clients_route_limiter(),
+                    on_cloud_run=bool(os.getenv("K_SERVICE")))
 
                 # Public landing at `/` (signed-in owner → /cabinet), /og.png, /robots.txt
                 from src.web.landing_app import create_landing_blueprint

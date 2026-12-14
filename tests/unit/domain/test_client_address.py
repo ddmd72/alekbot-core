@@ -2,7 +2,7 @@
 decisions/public_route_rate_limit.md). Moved with `client_address` from `test_external_task_http.py`."""
 import pytest
 
-from src.domain.client_address import UNKNOWN_ADDRESS, client_address
+from src.domain.client_address import UNKNOWN_ADDRESS, client_address, joined_header
 
 
 def test_the_address_is_the_rightmost_entry_the_front_end_appended():
@@ -22,3 +22,9 @@ def test_an_ipv6_address_is_kept_whole():
 @pytest.mark.parametrize("header", [None, "", " ", "203.0.113.9,", "a/b", "x" * 65, "ünï"])
 def test_a_missing_or_odd_entry_counts_under_one_shared_name(header):
     assert client_address(header) == UNKNOWN_ADDRESS
+
+
+def test_repeated_header_lines_are_one_list_in_order():
+    assert joined_header(["198.51.100.1", "10.0.0.1, 203.0.113.9"]) == "198.51.100.1,10.0.0.1, 203.0.113.9"
+    assert client_address(joined_header(["198.51.100.1", "203.0.113.9"])) == "203.0.113.9"
+    assert joined_header([]) is None

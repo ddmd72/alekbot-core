@@ -2,7 +2,7 @@
 import pytest
 
 from src.domain.client_address import UNKNOWN_ADDRESS
-from src.domain.public_route_limits import PUBLIC_LIMITS, RouteClass, client_key
+from src.domain.public_route_limits import ALL_CLIENTS_LIMITS, PUBLIC_LIMITS, RouteClass, client_key
 
 
 @pytest.mark.parametrize("forwarded,expected", [
@@ -29,3 +29,9 @@ def test_off_cloud_run_the_key_is_the_socket_peer_and_the_header_is_ignored(peer
 def test_only_the_public_classes_are_limited():
     exempt = {RouteClass.SIGNED_WEBHOOK, RouteClass.AUTHENTICATED, RouteClass.STATIC_HEALTH}
     assert set(PUBLIC_LIMITS) == set(RouteClass) - exempt
+
+
+def test_an_all_clients_ceiling_sits_only_on_a_public_class_and_above_its_client_burst():
+    assert set(ALL_CLIENTS_LIMITS) <= set(PUBLIC_LIMITS)
+    for route_class, ceiling in ALL_CLIENTS_LIMITS.items():
+        assert ceiling.burst > PUBLIC_LIMITS[route_class].burst

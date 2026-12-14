@@ -12,7 +12,9 @@ is slowed to a few calls a minute.
 
 `client_key` names the client: on Cloud Run the rightmost `X-Forwarded-For` entry, the one Google's front end appends
 (`client_address`; every entry to its left is client-supplied and never read), locally the socket peer. An IPv6 address
-counts as its /64: one subscriber holds a whole /64 and could otherwise rotate through it.
+counts as its /64: one subscriber holds a whole /64 and could otherwise rotate through it. Grouping wider (a /48) is not
+done: an attacker with many addresses gets many buckets; client registration, the one class whose call writes a lasting
+record, also has an all-clients ceiling (`ALL_CLIENTS_LIMITS`).
 """
 import ipaddress
 from enum import Enum
@@ -47,12 +49,21 @@ OAUTH_TOKEN_RATE = BucketRate(burst=60, refill_per_s=1 / 2)
 # second; the links carry 60+ bits of randomness, so this bounds a flood, not a feasible guess.
 CAPABILITY_LINK_RATE = BucketRate(burst=60, refill_per_s=1.0)
 
+# Every client together, checked after the client's own bucket: a registration writes a client record that stays, and
+# one attacker can hold thousands of IPv6 /64 keys; 30 an hour per instance still covers every connector a household adds.
+CLIENT_REGISTRATION_ALL_CLIENTS_RATE = BucketRate(burst=30, refill_per_s=1 / 120)
+
 PUBLIC_LIMITS: Mapping[RouteClass, BucketRate] = {
     RouteClass.SIGN_IN: SIGN_IN_RATE,
     RouteClass.SESSION: SESSION_RATE,
     RouteClass.CLIENT_REGISTRATION: CLIENT_REGISTRATION_RATE,
     RouteClass.OAUTH_TOKEN: OAUTH_TOKEN_RATE,
     RouteClass.CAPABILITY_LINK: CAPABILITY_LINK_RATE,
+}
+
+# Classes with an all-clients ceiling on top of the per-client bucket.
+ALL_CLIENTS_LIMITS: Mapping[RouteClass, BucketRate] = {
+    RouteClass.CLIENT_REGISTRATION: CLIENT_REGISTRATION_ALL_CLIENTS_RATE,
 }
 
 # Clients tracked at once per instance (a bucket is ~200 bytes: a few MB at most); the least recently used go first.
