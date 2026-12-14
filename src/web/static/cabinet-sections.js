@@ -1501,7 +1501,7 @@
       // The server decides; the page only asks. A code is typed into a field, sent once and cleared: it is never kept,
       // logged or put in a URL, and every text shown is set as text (never as markup). The Settings row that sets,
       // changes and removes the PIN is the first block of cabinet-settings.js, right after this one; the Memory section's
-      // gate (unlock, relock, the guarded facts fetch) is in cabinet-memory.js.
+      // gate (unlock, relock, the guarded facts fetch) is in cabinet-memory.js; it serves the Inbox tab too.
       const NO_PIN = { has_pin: false, unlocked: false, reset_due_at: null, can_request_reset: false };
       let factsPin = { ...NO_PIN };
       const PIN_FIELDS = ["pin-new", "pin-new2", "pin-duress", "pin-duress2", "pin-current-change", "pin-new-c",
@@ -1578,7 +1578,7 @@
         document.getElementById("facts-pin-error").textContent = t("pin.account_locked");
         document.getElementById("facts-pin-input").disabled = true;
         document.getElementById("facts-pin-unlock").disabled = true;
-        document.getElementById("section-memory").classList.add("pin-locked");
+        for (const name of ["memory", "inbox"]) document.getElementById(`section-${name}`).classList.add("pin-locked");
       }
 
       function pinFailed(r) {

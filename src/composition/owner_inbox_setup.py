@@ -9,7 +9,7 @@ as the memory inbox's do.
 
 The chat surface (VOICE_NOTES_RFC §9.6, §9.7) is built here too: the delivery ledger, the digest service (its `deliver_run`
 is the bundle's `deliver_run`, which the process runner awaits), the decisions seam every surface decides through, the
-`$inbox` / reply service and the two click handlers. Every registered type is wrapped so its final hook also starts the
+`$inbox` / reply service, the two click handlers and the Cabinet tab's service. Every registered type is wrapped so its final hook also starts the
 purge clock of the digests that showed the item.
 """
 from dataclasses import dataclass
@@ -24,6 +24,7 @@ from ..ports.owner_inbox_delivery_ledger import InboxDeliveryLedger
 from ..ports.owner_inbox_item_type_port import InboxItemTypePort
 from ..ports.owner_inbox_repository import OwnerInboxRepository
 from ..ports.owner_inbox_settings_port import InboxSettingsPort
+from ..services.owner_inbox_cabinet import OwnerInboxCabinet
 from ..services.owner_inbox_chat import OwnerInboxChat
 from ..services.owner_inbox_choice import OwnerInboxChoice
 from ..services.owner_inbox_decisions import OwnerInboxDecisions
@@ -56,6 +57,7 @@ class OwnerInbox:
     decisions: Optional[OwnerInboxDecisions] = None      # the seam every surface (chat, Cabinet) decides through
     chat: Optional[OwnerInboxChat] = None
     choices: Tuple[ChoiceHandlerPort, ...] = ()          # the click handlers: `owner_inbox` and `owner_inbox_pick`
+    cabinet: Optional[OwnerInboxCabinet] = None          # the Cabinet Inbox tab's lists and decisions (through `decisions`)
     voice_notes: Optional[VoiceNotes] = None     # the voice notes upload and key routes; None without a KMS key version or a transcriber
 
 
@@ -103,4 +105,4 @@ def build_owner_inbox(db_client: Any, env_config: EnvironmentConfig, *, containe
                                     db_client=db_client, env_config=env_config)
     return OwnerInbox(service=service, store=store, types=types, settings=settings, owner_zones=owner_zones,
                       deliver_run=digests.deliver_run, ledger=ledger, digests=digests, decisions=decisions, chat=chat,
-                      choices=choices, voice_notes=voice_notes)
+                      choices=choices, cabinet=OwnerInboxCabinet(store, types, decisions), voice_notes=voice_notes)

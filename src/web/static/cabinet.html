@@ -32,6 +32,7 @@
           <nav class="c-nav" id="nav-desktop">
             <button type="button" class="c-nav-item" id="nav-home" onclick="navigate('home')">Home</button>
             <button type="button" class="c-nav-item" id="nav-memory" onclick="navigate('memory')">Memory</button>
+            <button type="button" class="c-nav-item" id="nav-inbox" onclick="navigate('inbox')">Inbox</button>
             <button type="button" class="c-nav-item" id="nav-drives" onclick="navigate('drives')">Drives</button>
             <button type="button" class="c-nav-item" id="nav-reminders" onclick="navigate('reminders')">Reminders</button>
             <button type="button" class="c-nav-item" id="nav-settings" onclick="navigate('settings')">Settings</button>
@@ -39,7 +40,7 @@
         </div>
       </header>
 
-      <!-- Phone: the same five items in a bar at the bottom -->
+      <!-- Phone: the same six items in a bar at the bottom -->
       <nav class="c-bar" id="nav-phone">
         <button type="button" class="c-bar-item" id="nav-mobile-home" onclick="navigate('home')">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 11l9-8 9 8"/><path d="M5 10v10h14V10"/></svg>
@@ -48,6 +49,10 @@
         <button type="button" class="c-bar-item" id="nav-mobile-memory" onclick="navigate('memory')">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><ellipse cx="12" cy="5" rx="8" ry="3"/><path d="M4 5v14c0 1.66 3.58 3 8 3s8-1.34 8-3V5"/><path d="M4 12c0 1.66 3.58 3 8 3s8-1.34 8-3"/></svg>
           <span class="c-bar-label">Memory</span>
+        </button>
+        <button type="button" class="c-bar-item" id="nav-mobile-inbox" onclick="navigate('inbox')">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M22 12h-6l-2 3h-4l-2-3H2"/><path d="M5.45 5.11L2 12v6a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-6l-3.45-6.89A2 2 0 0 0 16.76 4H7.24a2 2 0 0 0-1.79 1.11z"/></svg>
+          <span class="c-bar-label">Inbox</span>
         </button>
         <button type="button" class="c-bar-item" id="nav-mobile-drives" onclick="navigate('drives')">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg>
@@ -87,6 +92,11 @@
                 <span class="c-tile-title">Memory</span>
                 <span class="c-tile-status" id="home-status-memory" aria-live="polite"></span>
               </button>
+              <button type="button" class="c-tile" id="home-tile-inbox" onclick="navigate('inbox')">
+                <span class="c-tile-icon"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M22 12h-6l-2 3h-4l-2-3H2"/><path d="M5.45 5.11L2 12v6a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-6l-3.45-6.89A2 2 0 0 0 16.76 4H7.24a2 2 0 0 0-1.79 1.11z"/></svg></span>
+                <span class="c-tile-title">Inbox</span>
+                <span class="c-tile-status" id="home-status-inbox" aria-live="polite"></span>
+              </button>
               <button type="button" class="c-tile" id="home-tile-drives" onclick="navigate('drives')">
                 <span class="c-tile-icon"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg></span>
                 <span class="c-tile-title">Drives</span>
@@ -113,31 +123,13 @@
         </section>
 
         <!-- Memory (CABINET_REDESIGN_RFC §5.2). Its children stay direct children of the section: while it is locked,
-             #section-memory.pin-locked in cabinet.css hides every one but the header (hero-header) and the PIN gate. -->
+             #section-memory.pin-locked in cabinet.css hides every one but the header (hero-header); the PIN gate is one element
+             after the last section, shown for whichever gated section is active and locked. -->
         <section id="section-memory" class="section">
           <header class="hero-header c-mem-head">
             <h1 class="c-title" id="memory-title">Your Memory</h1>
             <p class="c-lead" id="memory-subtitle">Search, manage, and refine the knowledge base Alek uses to assist you.</p>
           </header>
-
-          <!-- Facts PIN gate (CABINET_DEVICE_SESSIONS_RFC §7.7): shown instead of the section's content while it is locked -->
-          <div id="facts-pin-gate" class="c-group c-mem-gate">
-            <div class="c-row-body c-mem-gate-body">
-              <h2 class="c-step" id="facts-pin-title"></h2>
-              <p class="c-hint" id="facts-pin-desc"></p>
-              <div class="c-btns">
-                <input id="facts-pin-input" type="password" inputmode="numeric" pattern="[0-9]*" maxlength="4" autocomplete="off" class="c-input c-mem-pin"
-                  onkeydown="if (event.key === 'Enter') unlockFacts();" aria-labelledby="facts-pin-title">
-                <button type="button" id="facts-pin-unlock" class="c-btn c-pri" onclick="unlockFacts()"></button>
-              </div>
-              <p id="facts-pin-error" role="alert" class="c-mem-error"></p>
-              <div class="c-btns">
-                <button type="button" id="facts-pin-forgot" class="c-lnk" onclick="forgotPin()"></button>
-                <button type="button" id="facts-pin-reset-cancel" class="c-lnk hidden" onclick="cancelPinReset()"></button>
-              </div>
-              <p id="facts-pin-reset-note" class="c-hint hidden"></p>
-            </div>
-          </div>
 
           <!-- The memory inbox: what the user's outside assistants sent, one card at a time, collapsed into one row -->
           <div id="memory-inbox" class="c-group c-mem-q hidden">
@@ -196,6 +188,17 @@
             <span id="facts-count"></span>
             <span id="facts-pagination"></span>
           </div>
+        </section>
+
+        <!-- Inbox (VOICE_NOTES_RFC §9.8): what waits for the owner's decision, of every type, behind the same PIN gate as
+             Memory (#facts-pin-gate, after the last section). Its children stay direct children of the section: while it is
+             locked, #section-inbox.pin-locked in cabinet.css hides every one but the header. -->
+        <section id="section-inbox" class="section">
+          <header class="hero-header c-mem-head">
+            <h1 class="c-title" id="owner-inbox-title">Inbox</h1>
+            <p class="c-lead" id="owner-inbox-subtitle">What is waiting for your decision.</p>
+          </header>
+          <div id="owner-inbox-body"></div>
         </section>
 
         <!-- Drives (CABINET_REDESIGN_RFC §5.4): the drive card, as it was under Integrations -->
@@ -699,6 +702,25 @@
             <div class="c-group" id="reminders-list"><div class="c-rem-note">Loading...</div></div>
           </div>
         </section>
+
+        <!-- Facts PIN gate (CABINET_DEVICE_SESSIONS_RFC §7.7): one gate for every section behind the PIN (Memory, Inbox): shown after the active section while that section is locked -->
+        <div id="facts-pin-gate" class="c-group c-mem-gate">
+          <div class="c-row-body c-mem-gate-body">
+            <h2 class="c-step" id="facts-pin-title"></h2>
+            <p class="c-hint" id="facts-pin-desc"></p>
+            <div class="c-btns">
+              <input id="facts-pin-input" type="password" inputmode="numeric" pattern="[0-9]*" maxlength="4" autocomplete="off" class="c-input c-mem-pin"
+                onkeydown="if (event.key === 'Enter') unlockFacts();" aria-labelledby="facts-pin-title">
+              <button type="button" id="facts-pin-unlock" class="c-btn c-pri" onclick="unlockFacts()"></button>
+            </div>
+            <p id="facts-pin-error" role="alert" class="c-mem-error"></p>
+            <div class="c-btns">
+              <button type="button" id="facts-pin-forgot" class="c-lnk" onclick="forgotPin()"></button>
+              <button type="button" id="facts-pin-reset-cancel" class="c-lnk hidden" onclick="cancelPinReset()"></button>
+            </div>
+            <p id="facts-pin-reset-note" class="c-hint hidden"></p>
+          </div>
+        </div>
       </main>
     </div>
 
@@ -714,6 +736,7 @@
     <script src="/cabinet/assets/cabinet-admin.js"></script>
     <script src="/cabinet/assets/cabinet-home.js"></script>
     <script src="/cabinet/assets/cabinet-memory.js"></script>
+    <script src="/cabinet/assets/cabinet-inbox.js"></script>
     <script src="/cabinet/assets/cabinet-reminders.js"></script>
     <script src="/cabinet/assets/cabinet-zip.js"></script>
     <script src="/cabinet/assets/cabinet-age.js"></script>
