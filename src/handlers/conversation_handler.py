@@ -247,6 +247,7 @@ class ConversationHandler(ConversationHandlerPort):
         self._project_commands = commands.project_commands   # `$project` (§5.6)
         self._project_drafts = commands.project_drafts   # `$project save` (decision project_owner_texts_by_draft.md)
         self._memory_facts = commands.memory_facts
+        self._owner_inbox = commands.owner_inbox   # `$inbox` and the replies to a digest (VOICE_NOTES_RFC §9.6, §9.7)
         self._external_tasks = commands.external_tasks   # `$task send` (EXTERNAL_TASK_QUEUE_RFC §5.3)
         self._task_send_buttons = commands.task_send_buttons   # the Slack Send button on a held task's command message
         self._fact_answers = fact_answers
@@ -1554,16 +1555,30 @@ class ConversationHandler(ConversationHandlerPort):
         text-only message of an unbound channel is offered. The handler decides nothing about questions: None from the
         service leaves the message to the ordinary flow."""
         replied_to = context.metadata.get("reply_to_message_id")
-        if self._fact_answers is None or not replied_to or mode.is_bound or context.attachments or not context.text:
+        if ((self._fact_answers is None and self._owner_inbox is None) or not replied_to or mode.is_bound
+                or context.attachments or not context.text):
             return False
         channel_id = context.metadata.get("channel") or getattr(response_channel, "channel_id", None)
         platform = getattr(response_channel, "platform", None)
         if not channel_id or not platform:
             return False
-        answer = await self._fact_answers.answer_reply(
-            context.user_id, context.account_id, platform, str(channel_id), str(replied_to), context.text,
-            datetime.now(timezone.utc),
-        )
+        answer = None
+        if self._fact_answers is not None:
+            answer = await self._fact_answers.answer_reply(
+                context.user_id, context.account_id, platform, str(channel_id), str(replied_to), context.text,
+                datetime.now(timezone.utc),
+            )
+        if answer is None and self._owner_inbox is not None:
+            # A reply to an owner inbox digest or picker (VOICE_NOTES_RFC §10.6): taken here, before any agent turn, and
+            # nothing is appended to the session. An error is logged and the reply is answered with nothing, never
+            # passed to a model as an ordinary message.
+            try:
+                answer = await self._owner_inbox.answer_reply(
+                    context.user_id, context.account_id, platform, str(channel_id), str(replied_to), context.text)
+            except Exception as e:
+                logger.error("❌ [ConversationHandler] inbox reply failed for user %s: %s", context.user_id[:8],
+                             type(e).__name__, exc_info=True)
+                answer = self._ui_string(context, UIMessage.OWNER_INBOX_UNAVAILABLE)
         if answer is None:
             return False
         try:
@@ -2177,6 +2192,9 @@ class ConversationHandler(ConversationHandlerPort):
             elif command.split()[:1] == ["project"]:
                 await self._handle_project_command(command, context, response_channel)
 
+            elif command.split()[:1] == ["inbox"]:
+                await self._handle_inbox_command(command, context, response_channel)
+
             elif command in ("new", "reset") and await self._request_project_fold(context, response_channel):
                 pass    # the owner's project channel: the session is folded instead (PROJECT_CHANNELS_RFC §5.5)
 
@@ -2236,6 +2254,41 @@ class ConversationHandler(ConversationHandlerPort):
         if not self._guide_page_base:
             return None
         return f"{self._guide_page_base}?lang={context.language}"
+
+    async def _handle_inbox_command(self, command: str, context: MessageContext,
+                                    response_channel: ResponseChannel) -> None:
+        """`$inbox` (VOICE_NOTES_RFC §9.7): the picker of the kinds with pending items; `$inbox status`: counts and the next
+        run. Handled before any LLM call, and every line is written by code (it holds no outside text). Refused in a
+        channel bound to an agent or a project: the digest and the picker only ever appear in the main chat."""
+        send = response_channel.send_message
+        if self._owner_inbox is None:
+            await send(self._ui_string(context, UIMessage.OWNER_INBOX_UNAVAILABLE), thread_id=context.thread_id)
+            return
+        channel_id = context.metadata.get("channel") or getattr(response_channel, "channel_id", None)
+        if self._channel_binding and channel_id:
+            try:
+                bound = await self._binding_for_turn(channel_id) is not None
+            except Exception:
+                logger.error("❌ [ConversationHandler] channel binding lookup failed for $inbox; refused", exc_info=True)
+                bound = True
+            if bound:
+                await send(self._ui_string(context, UIMessage.OWNER_INBOX_BOUND_CHANNEL), thread_id=context.thread_id)
+                return
+        words = command.split()[1:]
+        try:
+            if not words:
+                line = await self._owner_inbox.picker(context.user_id, context.account_id,
+                                                      getattr(response_channel, "platform", ""), str(channel_id))
+            elif words == ["status"]:
+                line = await self._owner_inbox.status(context.user_id, context.account_id)
+            else:
+                line = self._ui_string(context, UIMessage.OWNER_INBOX_USAGE)
+        except Exception as e:
+            logger.error("❌ [ConversationHandler] $inbox failed for user %s: %s", context.user_id[:8],
+                         type(e).__name__, exc_info=True)
+            line = self._ui_string(context, UIMessage.OWNER_INBOX_UNAVAILABLE)
+        if line is not None:
+            await send(line, thread_id=context.thread_id)
 
     async def _handle_project_command(self, command: str, context: MessageContext,
                                       response_channel: ResponseChannel) -> None:

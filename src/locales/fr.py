@@ -130,6 +130,10 @@ Envoie toi-même une commande, comme message à part commençant par `$` : elle 
 - Un projet a d'abord besoin de ton chat principal : envoie-y `$primary` (tes messages directs avec moi, par exemple). Les rappels, les revues quotidiennes et les alertes y vont, jamais dans un canal de projet, que lisent les personnes que tu invites.
 - Les autres personnes : tout le monde dans le canal lit ce que j'y écris. Ceux que tu invites et qui peuvent m'utiliser peuvent aussi y écrire : je garde leurs messages comme contexte et ne réponds qu'à toi. Pour arrêter quelqu'un, retire-le du canal.
 
+## Boîte
+- `$inbox` — traite maintenant ce qui attend dans votre boîte : choisissez les types, j'envoie un seul récapitulatif.
+- `$inbox status` — le décompte par type et le prochain passage planifié.
+
 ## Position
 - `$geo` — dans Slack, dans tes messages privés avec moi : un lien à usage unique (valable 10 minutes) qui partage où tu es. `$geo QUESTION` pose la question avec le lieu. Dans Telegram, envoie plutôt ta position avec le bouton des pièces jointes.
 

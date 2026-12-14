@@ -130,6 +130,10 @@ Envía tú mismo un comando, como mensaje aparte que empiece por `$`: se ejecuta
 - Un proyecto necesita primero tu chat principal: envía allí `$primary` (tus mensajes directos conmigo, por ejemplo). Los recordatorios, las revisiones diarias y las alertas van allí, nunca a un canal de proyecto, que leen las personas que invitas.
 - Otras personas: todos en el canal leen lo que escribo allí. Quienes invites y puedan usarme también pueden escribir allí: guardo sus mensajes como contexto y solo te respondo a ti. Para detener a alguien, sácalo del canal.
 
+## Bandeja
+- `$inbox` — procesa ahora lo que espera en tu bandeja: elige los tipos y envío un solo resumen.
+- `$inbox status` — el recuento por tipo y la próxima ejecución programada.
+
 ## Ubicación
 - `$geo` — en Slack, en tus mensajes directos conmigo: un enlace de un solo uso (válido 10 minutos) que comparte dónde estás. `$geo PREGUNTA` hace la pregunta junto con el lugar. En Telegram, envía tu ubicación con el botón de adjuntos.
 

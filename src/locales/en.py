@@ -154,6 +154,10 @@ Send a command yourself, as its own message starting with `$`: it runs at once, 
 - A project needs your main chat first: send `$primary` there (your direct messages with me, for example). Reminders, daily reviews and alerts go to it, never to a project channel, where the people you invite read.
 - Other people: everyone in the channel reads what I write there. Whoever you invite and who may use me can write there too: I keep their messages as context and answer only you. To stop someone, remove them from the channel.
 
+## Inbox
+- `$inbox` — processes what waits in your inbox now: pick the kinds, I post one digest.
+- `$inbox status` — counts per kind and the next scheduled run.
+
 ## Location
 - `$geo` — in Slack, in your direct messages with me: a one-time link (valid 10 minutes) that shares where you are. `$geo QUESTION` asks the question together with the place. In Telegram, send your location with the attachment button instead.
 
