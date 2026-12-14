@@ -6,6 +6,7 @@ covers:
   .env.example
   cloudbuild*.yaml
   requirements*.txt
+  requirements*.in
   scripts/infra/
   scripts/infrastructure/artifact_registry_retention.py
   scripts/infrastructure/check_env_drift.py
@@ -67,6 +68,19 @@ The shared image installs `requirements.txt` only: what the four entry points im
 in the sandbox images, `requirements-sandbox*.txt`). Tests, CI and local scripts install `requirements-dev.txt`.
 `tests/unit/test_main_image_requirements_closure.py` fails when code reachable from an entry point imports a distribution
 `requirements.txt` does not provide.
+
+**Dependencies are locked with hashes.** The `requirements*.txt` files are generated, exact and hash-pinned (`uv pip
+compile --generate-hashes`, uv pinned in `requirements-lock-tool.txt`; pip turns hash checking on by itself when a file
+holds hashes, so every image build and CI install runs with it). The hand-written source is `requirements*.in` (ranges,
+pins and the comments that say why). To add or move a dependency edit the `.in` and run `make lock`. The Linux locks
+(`requirements.txt`, `requirements-sandbox*.txt`, `requirements-dev.txt`) target CPython 3.14 on `manylinux_2_28`
+(the images are glibc 2.41, so any wheel for 2.28 or older installs); `requirements-dev.txt` is compiled from
+`requirements-dev.in`, which includes `requirements.in`, on its own, so one install never mixes hashed and unhashed files,
+and its own pins (pydantic, PyYAML, charset-normalizer, ...) can differ from the main lock's transitive versions.
+`requirements-dev-macos.txt` is the owner's Intel-Mac lock (CPython 3.13, from the same `.in`); `make install` picks it on
+Darwin x86_64 and the Linux dev lock elsewhere. It differs from the Linux lock only where a package has no macOS x86_64
+wheel (onnxruntime is older; cbor2 and cryptography build from source there). Dependabot is configured for pip, but it is
+not documented to regenerate uv-compiled hashes; if a security PR cannot, run `make lock` by hand.
 
 The shared image runs every unit as a fixed unprivileged user (uid 10001, `USER` in `Dockerfile`): `/app`, site-packages
 and Playwright's Chromium (`PLAYWRIGHT_BROWSERS_PATH=/opt/ms-playwright`, outside `/root`) are root-owned and read-only to

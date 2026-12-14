@@ -31,14 +31,14 @@ jobs:
         if: env.OVERRIDE == 'true'
         run: echo "::notice title=Personal-data gate overridden::The pii-ok label is set on this PR; the check was skipped."
 
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         if: env.OVERRIDE != 'true'
         with:
           ref: ${{ github.event.pull_request.head.sha }}
           fetch-depth: 0          # the merge base with the PR's base must be reachable for BASE...HEAD
           persist-credentials: false
 
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5.6.0
         if: env.OVERRIDE != 'true'
         with:
           python-version: "3.14"  # stdlib only: nothing to install, so no pip cache
