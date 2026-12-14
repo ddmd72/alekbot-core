@@ -432,6 +432,7 @@ REFUSAL: Dict[Tuple[str, str], Tuple[Callable, str]] = {
     ("GET", "/auth/callback"): (lambda r: r.status_code == 400, "no state cookie: the CSRF check answers 400"),
     # reviewer edit, geo marks v1
     ("POST", "/geo/<link_id>"): (lambda r: r.status_code == 410, "an unknown or used `$geo` link answers 410 (gone)"),
+    # reviewer edit, voice notes: Quart's test client sends no Content-Length (checked), so 411 is the first refusal
     ("POST", "/voice-notes/v1/notes"): (
         lambda r: r.status_code == 411, "the test client declares no Content-Length, which the upload refuses first "
                                         "(411, before the key is read); `test_voice_notes_api.py` holds the 401 case"),
