@@ -157,6 +157,48 @@ async def test_a_missing_blob_raises(rig):
         await rig.type.prepare(rig.item())
 
 
+# ---------------------------------------------------------------------------------------------- the verbatim file (§10.2)
+
+NOTE_PATH = "references/voice-notes/2026-12/2026-12-15-0030-n1.md"     # 23:30 UTC + 60 min on the phone's clock
+
+
+async def test_prepare_keeps_the_transcript_verbatim_in_the_notes_own_file(rig):
+    await rig.store_note()
+
+    prepared = await rig.type.prepare(rig.item())
+
+    assert prepared["file_path"] == NOTE_PATH
+    assert rig.workspace.live_text("u1", NOTE_PATH) == (
+        "Recorded: 2026-12-15 00:30 (UTC+01:00)\nLength: 3.0 s\nTranscription languages: en, pt\nNote id: n1\n\n"
+        + CALL_DAD)
+    entry = rig.workspace.versions_of("u1", NOTE_PATH)[-1]
+    assert entry.origin == "background:voice_note"
+
+
+async def test_a_retried_prepare_finds_its_own_file_and_writes_nothing_new(rig):
+    await rig.store_note()
+    await rig.type.prepare(rig.item())
+
+    again = await rig.type.prepare(rig.item())
+
+    assert again["file_path"] == NOTE_PATH and len(rig.workspace.versions_of("u1", NOTE_PATH)) == 1
+
+
+async def test_a_note_path_held_by_another_writer_raises_and_is_left_alone(rig):
+    await rig.store_note()
+    rig.workspace.seed("u1", NOTE_PATH, "the owner's own text", origin="chat")
+
+    with pytest.raises(RuntimeError):
+        await rig.type.prepare(rig.item())
+    assert rig.workspace.live_text("u1", NOTE_PATH) == "the owner's own text"
+
+
+async def test_a_discarded_note_leaves_no_file(rig):
+    await rig.store_note(b"")
+    await rig.type.prepare(rig.item())
+    assert [p for (_, p) in rig.workspace.objects] == []
+
+
 # ---------------------------------------------------------------------------------------------- process, render
 
 async def test_process_makes_one_code_only_keep_proposal_per_item(rig):
