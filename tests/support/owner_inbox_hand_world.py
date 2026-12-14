@@ -3,7 +3,8 @@ real store (`owner_inbox_store`, the evaluating database) and the real Cloud Tas
 used task name (`make_task_queue`), with one scripted type, `HandType`, whose `hand` answers as the test sets it and keeps
 what it was handed. The service knows no type, so one scripted type stands for any.
 
-Invented cast only: `usr-1` Alex (`acc-1`, Europe/Berlin) owns the inbox, `usr-2` Clara (`acc-2`) is another user."""
+Invented cast only: `usr-1` Alex (`acc-1`) owns the inbox, `usr-2` Clara (`acc-2`) is another user. The schedule zone
+is a technical id (Europe/Berlin), not anyone's home."""
 import hashlib
 from datetime import datetime, time, timedelta, timezone
 from typing import Any, Dict, List, Mapping, Optional, Sequence, Union

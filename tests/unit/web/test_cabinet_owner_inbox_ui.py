@@ -108,7 +108,7 @@ def test_each_note_shows_its_lines_as_given_in_order_then_its_status(tmp_path):
         assert shown == [line for line in note["lines"]]               # every line, as given, in order, nothing dropped
     assert "workspace:inbox/voice/2026-12-10-0330.m4a" in n1          # the server's own text, not reshaped by the page
     assert "(cut short)" in n2 and "<blockquote" not in html and "File:" not in html
-    assert "New · processed at 08:30" in n1                          # 13:30 UTC in the owner's New York zone
+    assert "New · processed at 08:30" in n1                          # 13:30 UTC in the America/New_York zone the test sets
     assert "Being processed" in n2
     assert "Handed to the bot · " in n3 and "Dec 10, 2026" in n3
     assert "Could not be processed" in n4
