@@ -15,6 +15,7 @@ from src.domain.voice_note import VOICE_NOTE_POLICY
 from src.ports.audio_transcription_port import AudioTranscriptionPort
 from src.ports.sealed_note_opener_port import NoteOpenError
 from src.services.voice_note_item_type import VoiceNoteItemType
+from src.services.workspace_service import WorkspaceService
 from tests.support.task_file_fakes import InMemoryMediaStorage
 from tests.support.voice_note_sealer import FakeNoteOpener, seal
 from tests.unit.services.workspace_fakes import InMemoryWorkspaceStore
@@ -60,7 +61,8 @@ class Rig:
             return ["en", "pt"]
 
         self.type = VoiceNoteItemType(opener=self.opener, media=self.media, transcriber=self.transcriber,
-                                      workspace=self.workspace, voice_languages=languages, clock=lambda: NOW)
+                                      workspace=self.workspace, files=WorkspaceService(self.workspace),
+                                      voice_languages=languages, clock=lambda: NOW)
 
     def item(self, source: str = "n1", *, transcript: Optional[str] = None, offset: int = 60,
              recorded: str = "2026-12-14T23:30:00+00:00", **extra) -> OwnerInboxItem:
