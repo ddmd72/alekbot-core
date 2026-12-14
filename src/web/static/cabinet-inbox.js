@@ -1,9 +1,8 @@
 /* The Cabinet's Inbox tab (VOICE_NOTES_RFC §9.8): the owner's voice notes as one plain list, newest first, behind the
    facts PIN gate the Memory tab uses (one unlock serves both; the gate, `factsFetch`, `forgetFacts` are in
    cabinet-memory.js). One request (GET /api/user/inbox) gives `{notes: [...]}`; the server leaves out a discarded or
-   expired note, so the page filters nothing. A note shows its recording time, length, status (new, being processed,
-   handed to the bot, failed), the transcript and where its verbatim file lives; the type's own `lines` are plain text,
-   escaped. A failed note has one control, Retry (POST /api/user/inbox/<id>/retry; a 409 says the note moved, so the list
+   expired note, so the page filters nothing. A note shows the type's own `lines` as given, in order, as escaped text (the page never reads a field out of
+   them), then its status (new, being processed, handed to the bot, failed). A failed note has one control, Retry (POST /api/user/inbox/<id>/retry; a 409 says the note moved, so the list
    is read again). One "Process now" button shows while any note is new: POST /api/user/inbox/process {type} for each type
    with a new note queues the run `$inbox` starts, so the button shows "Processing…" and the list is read again
    `ownerInboxReloadMs` later (the run is asynchronous).
@@ -55,19 +54,6 @@
         return new Date(iso).toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit", hourCycle: "h23" });
       }
 
-      // The voice-note type's lines are: local time, "<n> s", "(cut short)", the transcript, "workspace:<path>"; the
-      // last four are each present or not, so they are told apart by their shape, never by position.
-      function ownerInboxParts(lines) {
-        const parts = { time: (lines || [])[0] || "", length: "", cut: false, file: "", text: [] };
-        (lines || []).slice(1).forEach((line) => {
-          if (/^\d+ s$/.test(line)) parts.length = line;
-          else if (line === "(cut short)") parts.cut = true;
-          else if (line.startsWith("workspace:")) parts.file = line.slice("workspace:".length);
-          else parts.text.push(line);
-        });
-        return parts;
-      }
-
       // The status line: its word, and when it matters (the next run, or when it was handed over).
       function ownerInboxStatusText(e) {
         const word = t("inbox.status." + e.status);
@@ -77,19 +63,15 @@
         return e.schedule === "on_demand" ? `${word} · ${t("inbox.on_demand")}` : word;
       }
 
+      // The inbox is a mailbox: each type renders its own `lines`, shown as given, in order, escaped; the page reads no field out of them.
       function ownerInboxNoteHtml(e) {
-        const p = ownerInboxParts(e.lines);
-        const meta = [p.time, p.length, p.cut ? t("inbox.cut_short") : ""].filter(Boolean).map(escapeHtml).join(" · ");
-        const text = p.text.length ? `<div class="c-oi-lines"><blockquote>${p.text.map(escapeHtml).join("<br>")}</blockquote></div>` : "";
-        const file = p.file ? `<p class="c-hint">${escapeHtml(t("inbox.file").replace("{path}", p.file))}</p>` : "";
+        const lines = (e.lines || []).map((line) => `<p>${escapeHtml(line)}</p>`).join("");
         const retry = e.status === "failed"
           ? `<div class="c-btns"><button type="button" class="c-btn c-sec" data-item="${escapeHtml(e.item_id)}" onclick="ownerInboxRetry(this.dataset.item)">${escapeHtml(t("inbox.retry"))}</button></div>`
           : "";
         return `<div class="c-oi-item c-oi-${escapeHtml(e.status)}" data-item="${escapeHtml(e.item_id)}">
-          <div class="c-oi-meta"><span class="c-oi-type">${meta}</span></div>
+          <div class="c-oi-lines">${lines}</div>
           <div class="c-hint c-oi-status">${escapeHtml(ownerInboxStatusText(e))}</div>
-          ${text}
-          ${file}
           ${retry}
         </div>`;
       }

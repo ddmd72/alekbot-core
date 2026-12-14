@@ -1,7 +1,7 @@
 """The Cabinet's Inbox tab (VOICE_NOTES_RFC §9.8), its page logic run under node: `cabinet-strings.js` + a DOM stand-in +
-`cabinet-memory.js` (the shared facts-PIN gate, `forgetFacts`, `factsFetch`) + `cabinet-inbox.js`. The tab is a plain list of
-voice notes: each with its recording time, length, status (new, being processed, handed to the bot, failed), transcript
-(as text, never markup) and file; Retry only on a failed note; one "Process now" while any note is new; nothing while
+`cabinet-memory.js` (the shared facts-PIN gate, `forgetFacts`, `factsFetch`) + `cabinet-inbox.js`. The tab is a plain,
+type-agnostic list: each note shows the type's `lines` as given, in order, as escaped text (the page reads no field out of
+them), then its status (new, being processed, handed to the bot, failed); Retry only on a failed note; one "Process now" while any note is new; nothing while
 locked or after `forgetFacts`; and every `inbox.*` key exists in the four languages. Notes are the invented universe's:
 "call dad" (a voice note), "Dry garden shed" (a project); ids `n1`.."""
 import json
@@ -97,20 +97,28 @@ def _card(html: str, item_id: str) -> str:
 
 
 @_node
-def test_each_note_shows_its_time_length_status_transcript_and_file(tmp_path):
+def test_each_note_shows_its_lines_as_given_in_order_then_its_status(tmp_path):
     out = _run(tmp_path, """replies = [listing()]; await loadOwnerInbox();
       return { html: els["owner-inbox-body"].innerHTML, requests };""")
     assert out["requests"] == [{"url": "/api/user/inbox", "method": "GET", "body": None}]
     html = out["html"]
     n1, n2, n3, n4 = (_card(html, i) for i in ("n1", "n2", "n3", "n4"))
-    assert "2026-12-10 03:30 · 12 s" in n1 and "<blockquote>call dad</blockquote>" in n1
-    assert "File: inbox/voice/2026-12-10-0330.m4a" in n1
+    for card, note in zip((n1, n2, n3, n4), NOTES):
+        shown = re.findall(r"<p>(.*?)</p>", card[:card.index('<div class="c-hint c-oi-status">')])
+        assert shown == [line for line in note["lines"]]               # every line, as given, in order, nothing dropped
+    assert "workspace:inbox/voice/2026-12-10-0330.m4a" in n1          # the server's own text, not reshaped by the page
+    assert "(cut short)" in n2 and "<blockquote" not in html and "File:" not in html
     assert "New · processed at 08:30" in n1                          # 13:30 UTC in the owner's New York zone
-    assert "2026-12-10 03:00 · 40 s · cut short" in n2 and "Dry garden shed: order the door" in n2
     assert "Being processed" in n2
     assert "Handed to the bot · " in n3 and "Dec 10, 2026" in n3
     assert "Could not be processed" in n4
-    assert "workspace:" not in html                                  # the prefix is the server's, the page shows the path
+
+
+@_node
+def test_the_page_reads_no_field_out_of_the_lines_whatever_the_type_wrote(tmp_path):
+    out = _run(tmp_path, """const odd = { ...NOTES[0], type_id: "bank_event", lines: ["12 s", "Payment of 40 EUR", "(cut short)", "workspace:x"] };
+      replies = [listing([odd])]; await loadOwnerInbox(); return els["owner-inbox-body"].innerHTML;""")
+    assert re.findall(r"<p>(.*?)</p>", out) == ["12 s", "Payment of 40 EUR", "(cut short)", "workspace:x"]
 
 
 @_node
@@ -278,7 +286,7 @@ def _dicts():
 def test_every_inbox_key_is_in_all_four_languages_and_translated():
     dicts = _dicts()
     keys = sorted(k for k in dicts["en"] if k.startswith("inbox.") or k == "nav.inbox")
-    assert len(keys) >= 18
+    assert len(keys) >= 16
     for lang in LANGS:
         assert [k for k in keys if not dicts[lang].get(k)] == [], lang
     same = [(lang, k) for lang in LANGS[1:] for k in keys if dicts[lang][k] == dicts["en"][k]]
