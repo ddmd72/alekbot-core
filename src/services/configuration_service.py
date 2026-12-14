@@ -7,6 +7,8 @@ from typing import Callable, Optional
 
 from ..domain.account_level import account_level
 from ..domain.config_resolution import BuiltInConfig, EffectiveConfig, SystemLevel, resolve
+from ..domain.owner_inbox_policy import InboxSettings
+from ..domain.owner_inbox_settings import inbox_settings_of
 from ..ports.account_repository import AccountRepository
 from ..ports.system_config_store import SystemConfigStore
 from ..ports.user_repository import UserRepository
@@ -82,6 +84,11 @@ class ConfigurationService:
                            f"the SYSTEM defaults apply")
             return resolve(self._built_in, None, None, system)
         return resolve(self._built_in, account_level(account), user.config if user else None, system)
+
+    async def resolve(self, user_id: str, type_id: str) -> InboxSettings:
+        """One owner inbox type's settings for the user, resolved field by field over the levels, read fresh on every
+        call (`InboxSettingsPort`: an edit applies at the next tick). An unregistered type raises `LookupError`."""
+        return inbox_settings_of(await self.effective_for(user_id), type_id)
 
     async def effective_for_system(self) -> EffectiveConfig:
         """The stored SYSTEM level over the built-in, with no account or user level: what a SYSTEM-only reader takes

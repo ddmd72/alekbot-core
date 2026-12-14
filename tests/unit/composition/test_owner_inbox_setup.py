@@ -1,0 +1,118 @@
+"""The owner inbox's composition (src/composition/owner_inbox_setup.py, owner_inbox_types.py): no inbox without a task
+queue, the types built from the declarative registry, and each registered type's built-in policy on the settings floor
+every process resolves over."""
+from datetime import time
+from types import SimpleNamespace
+from typing import Any, List, Mapping, Optional, Sequence, Union
+
+import pytest
+
+from src.composition import built_in_config, owner_inbox_setup
+from src.composition.built_in_config import build_built_in_config
+from src.composition.owner_inbox_setup import build_owner_inbox
+from src.composition.owner_inbox_types import OWNER_INBOX_TYPES, InboxTypeDeps, InboxTypeRegistration
+from src.domain.owner_inbox import InboxRunContext, OwnerInboxItem
+from src.domain.owner_inbox_policy import (
+    ChatDetail, InboxExecution, InboxInvariants, InboxOption, InboxSchedule, InboxSettings, InboxTypePolicy,
+    OptionEffect,
+)
+from src.domain.owner_inbox_proposal import InboxDecision, InboxProposal
+from src.ports.owner_inbox_item_type_port import InboxItemTypePort
+from tests.support.owner_inbox_store import owner_inbox_env, owner_inbox_store
+
+POLICY = InboxTypePolicy(
+    settings=InboxSettings(schedule=InboxSchedule.INTERVAL, run_times=(time(8, 30), time(20, 0)), interval_days=3,
+                           to_cabinet_days=5, expire_days=60),
+    invariants=InboxInvariants(chat_detail=ChatDetail.SUMMARY_ONLY, execution=InboxExecution.immediate(),
+                               options=(InboxOption("accept", OptionEffect.ACCEPT),)))
+
+
+class _Scripted(InboxItemTypePort):
+    def __init__(self, type_id: str) -> None:
+        self._type_id = type_id
+
+    @property
+    def type_id(self) -> str:
+        return self._type_id
+
+    @property
+    def policy(self) -> InboxTypePolicy:
+        return POLICY
+
+    async def prepare(self, item: OwnerInboxItem) -> Union[Mapping[str, Any], InboxDecision]:
+        return {}
+
+    async def process(self, items: Sequence[OwnerInboxItem],
+                      context: InboxRunContext) -> Mapping[str, Union[InboxProposal, InboxDecision]]:
+        return {}
+
+    async def render(self, item: OwnerInboxItem) -> List[str]:
+        return []
+
+    async def execute(self, items: Sequence[OwnerInboxItem], decision: InboxDecision) -> Mapping[str, Optional[str]]:
+        return {}
+
+    async def on_final(self, item: OwnerInboxItem) -> None:
+        return None
+
+
+BANK = InboxTypeRegistration("bank_transaction", POLICY, lambda deps: _Scripted("bank_transaction"))
+ABSENT = InboxTypeRegistration("memory_submission", POLICY, lambda deps: None)
+
+
+def _build(task_queue: Any = object()):
+    store = owner_inbox_store()
+    container = SimpleNamespace(config_service=object())
+    owner_zones = object()
+    inbox = build_owner_inbox(store.db, owner_inbox_env(), container=container, ops=SimpleNamespace(task_queue=task_queue),
+                              owner_zones=owner_zones)
+    return inbox, container, owner_zones
+
+
+def test_there_is_no_inbox_without_a_task_queue():
+    inbox, _, _ = _build(task_queue=None)
+
+    assert inbox is None
+
+
+def test_with_no_registered_type_the_inbox_is_built_with_no_types_and_the_shared_parts():
+    inbox, container, owner_zones = _build()
+
+    assert inbox is not None and OWNER_INBOX_TYPES == () and dict(inbox.types) == {}
+    assert inbox.settings is container.config_service and inbox.owner_zones is owner_zones
+    assert inbox.deliver_run is None
+
+
+def test_a_registered_type_is_built_and_one_whose_dependencies_are_absent_is_left_out(monkeypatch):
+    monkeypatch.setattr(owner_inbox_setup, "OWNER_INBOX_TYPES", (BANK, ABSENT))
+
+    inbox, _, _ = _build()
+
+    assert inbox is not None and list(inbox.types) == ["bank_transaction"]
+
+
+def test_a_registrations_policy_built_ins_are_the_floors_members(monkeypatch):
+    monkeypatch.setattr(built_in_config, "OWNER_INBOX_TYPES", (BANK,))
+
+    floor = build_built_in_config()
+
+    assert floor.family("inbox_schedule") == {"bank_transaction": "interval"}
+    assert floor.family("inbox_run_times") == {"bank_transaction": ["08:30", "20:00"]}
+    assert floor.family("inbox_interval_days") == {"bank_transaction": 3}
+    assert floor.family("inbox_to_cabinet_days") == {"bank_transaction": 5}
+    assert floor.family("inbox_expire_days") == {"bank_transaction": 60}
+
+
+def test_with_no_registered_type_the_floor_has_no_inbox_members():
+    floor = build_built_in_config()
+
+    assert all(not floor.family(key) for key in (
+        "inbox_schedule", "inbox_run_times", "inbox_interval_days", "inbox_to_cabinet_days", "inbox_expire_days"))
+
+
+@pytest.mark.parametrize("registration", OWNER_INBOX_TYPES + (BANK,), ids=lambda r: r.type_id)
+def test_every_registrations_type_id_is_its_built_instances_id(registration):
+    built = registration.build(InboxTypeDeps(db_client=object(), env_config=owner_inbox_env()))
+
+    assert built is None or built.type_id == registration.type_id
+    assert built is None or built.policy == registration.policy

@@ -5,9 +5,10 @@ import pytest
 
 from src.domain.config_resolution import BuiltInConfig
 from src.domain.setting_registry import (
-    AGENT_THINKING, COMPLEXITY_THINKING, MEMORY_AND_CONTEXT, REGISTRY, THINKING_EFFORTS, VOICE_AND_LIMITS, AppliesWhen,
-    Effect, Invalid, Level, MemberFormat, SettingKind, Storage, ValueKind, declaration,
+    AGENT_THINKING, COMPLEXITY_THINKING, INBOX_SETTINGS, MEMORY_AND_CONTEXT, REGISTRY, THINKING_EFFORTS, VOICE_AND_LIMITS,
+    AppliesWhen, Effect, Invalid, Level, MemberFormat, SettingKind, Storage, ValueKind, declaration,
 )
+from src.composition.owner_inbox_types import OWNER_INBOX_TYPES
 from src.domain.billing import BillingAccount
 from src.domain.settings import DEFAULT_FACT_REVIEW_INTERVAL_DAYS, ConsolidationSettings, SearchConfig
 from src.domain.user import UserBotConfig
@@ -36,7 +37,10 @@ class TestEveryDeclaration:
             # tiers, the agents that read thinking and pins); a member's built-in is unset only where "none chosen"
             # is the default (no thinking effort, no pin, Smart's provider per complexity)
             members = BUILT_IN.family(decl.key) if decl.key == "intent_access" else floor().family(decl.key)
-            assert members
+            # VOICE_NOTES_RFC §9.10: an inbox family's members are the registered item types; until the first type's
+            # slice adds its entry to OWNER_INBOX_TYPES the family has none. Once one is registered, every inbox family
+            # must carry it, as every other family must carry its members.
+            assert members or (decl in INBOX_SETTINGS and not OWNER_INBOX_TYPES)
             for value in members.values():
                 if value is None:
                     assert decl.key in UNSET_BY_DEFAULT
@@ -152,7 +156,13 @@ def test_the_other_kinds_carry_no_minimum_but_the_subject_confidence():
         ("agent_tiers", ValueKind.CHOICE, None), ("agent_providers", ValueKind.CHOICE, None),
         ("agent_thinking", ValueKind.CHOICE, None), ("model_overrides", ValueKind.CHOICE, None),
         ("complexity_tier", ValueKind.CHOICE, None), ("complexity_thinking", ValueKind.CHOICE, None),
-        ("complexity_provider", ValueKind.CHOICE, None)]
+        ("complexity_provider", ValueKind.CHOICE, None),
+        # the owner inbox group (VOICE_NOTES_RFC §9.10): its day counts and digest size are bounded from below, their
+        # maximums pinned by its own test below
+        ("inbox_schedule", ValueKind.CHOICE, None), ("inbox_run_times", ValueKind.TIME_LIST, None),
+        ("inbox_interval_days", ValueKind.INTEGER, 1), ("inbox_to_cabinet_days", ValueKind.INTEGER, 1),
+        ("inbox_expire_days", ValueKind.INTEGER, 7), ("inbox_quiet_hours", ValueKind.TIME_RANGE, None),
+        ("inbox_digest_max_items", ValueKind.INTEGER, 3)]
 
 
 def test_the_memory_built_ins_are_the_codes_constants():
@@ -329,3 +339,86 @@ def test_a_maximum_alone_bounds_a_number_from_above_only():
     assert [capped.honours(v) for v in (0, 40, 41)] == [True, True, False]
     assert capped.validate(Level.SYSTEM, None, 41) is Invalid.BAD_VALUE
     assert capped.validate(Level.SYSTEM, None, -5) is None
+
+
+# ------------------------------------------------------------------------------------------------ the owner inbox
+# (VOICE_NOTES_RFC §9.10) five per-type families and two inbox-wide scalars, SYSTEM and USER only; the two time forms
+# and the opt-in strict choices are declared here.
+from src.domain.setting_registry import (  # noqa: E402
+    INBOX_DIGEST_MAX_ITEMS, INBOX_EXPIRE_DAYS, INBOX_GROUP, INBOX_INTERVAL_DAYS, INBOX_QUIET_HOURS, INBOX_RUN_TIMES,
+    INBOX_SCHEDULE, INBOX_TO_CABINET_DAYS, VOICE_PROVIDER,
+)
+
+_SYSTEM_AND_USER = {Level.SYSTEM, Level.USER}
+
+
+def test_the_inbox_group_declares_its_seven_settings_at_system_and_user_in_the_level_maps():
+    assert [d.key for d in INBOX_SETTINGS] == [
+        "inbox_schedule", "inbox_run_times", "inbox_interval_days", "inbox_to_cabinet_days", "inbox_expire_days",
+        "inbox_quiet_hours", "inbox_digest_max_items"]
+    for decl in INBOX_SETTINGS:
+        assert decl in REGISTRY and decl.group == INBOX_GROUP == "admin.group.inbox"
+        assert set(decl.levels) == _SYSTEM_AND_USER
+        assert dict(decl.storage) == {Level.SYSTEM: Storage.LEVEL_MAP, Level.USER: Storage.LEVEL_MAP}
+        assert decl.effects == () and decl.applies_when is AppliesWhen.NEXT_SCHEDULED_RUN
+        assert decl.title_key == f"admin.{decl.key}.title" and decl.hint_key == f"admin.{decl.key}.hint"
+
+
+def test_the_inbox_families_and_scalars_carry_their_kinds_forms_and_bounds():
+    families = [INBOX_SCHEDULE, INBOX_RUN_TIMES, INBOX_INTERVAL_DAYS, INBOX_TO_CABINET_DAYS, INBOX_EXPIRE_DAYS]
+    assert all(d.kind is SettingKind.FAMILY for d in families)
+    assert INBOX_QUIET_HOURS.kind is INBOX_DIGEST_MAX_ITEMS.kind is SettingKind.SCALAR
+    assert INBOX_SCHEDULE.allowed_values == ("immediate", "daily", "interval", "on_demand") and INBOX_SCHEDULE.strict_choices
+    assert INBOX_RUN_TIMES.value_kind is ValueKind.TIME_LIST and INBOX_QUIET_HOURS.value_kind is ValueKind.TIME_RANGE
+    assert [(d.minimum, d.maximum) for d in (INBOX_INTERVAL_DAYS, INBOX_TO_CABINET_DAYS, INBOX_EXPIRE_DAYS,
+                                              INBOX_DIGEST_MAX_ITEMS)] == [(1, 30), (1, 30), (7, 365), (3, 10)]
+    assert INBOX_QUIET_HOURS.built_in == "23:00-08:00" and INBOX_DIGEST_MAX_ITEMS.built_in == 10
+
+
+def test_a_declaration_without_a_form_reads_its_kind_from_its_value_type():
+    # a list or a string without a form still reads as before: the form field is the only thing that changes the kind
+    assert VOICE_PROVIDER.value_kind is ValueKind.CHOICE and VOICE_PROVIDER.form is None
+
+
+@pytest.mark.parametrize("decl, stored, honoured", [
+    (INBOX_RUN_TIMES, ["08:30"], True), (INBOX_RUN_TIMES, ["08:30", "20:00"], True),
+    (INBOX_RUN_TIMES, [], False), (INBOX_RUN_TIMES, ["8:30"], False), (INBOX_RUN_TIMES, ["08:30", "08:30"], False),
+    (INBOX_RUN_TIMES, "08:30", False), (INBOX_RUN_TIMES, ["08:30", "09:00", "10:00", "11:00", "12:00"], False),
+    (INBOX_QUIET_HOURS, "23:00-08:00", True), (INBOX_QUIET_HOURS, "08:00-08:00", True),
+    (INBOX_QUIET_HOURS, "23:00", False), (INBOX_QUIET_HOURS, "23:00-24:00", False), (INBOX_QUIET_HOURS, 2300, False),
+    (INBOX_SCHEDULE, "daily", True), (INBOX_SCHEDULE, "weekly", False), (INBOX_SCHEDULE, 3, False),
+    (INBOX_EXPIRE_DAYS, 7, True), (INBOX_EXPIRE_DAYS, 6, False), (INBOX_EXPIRE_DAYS, 366, False),
+    (INBOX_EXPIRE_DAYS, True, False),
+    (INBOX_DIGEST_MAX_ITEMS, 3, True), (INBOX_DIGEST_MAX_ITEMS, 11, False),
+])
+def test_a_stored_inbox_value_outside_its_declaration_is_not_a_setting(decl, stored, honoured):
+    assert decl.honours(stored) is honoured
+
+
+def test_strict_choices_is_opt_in_so_a_voice_provider_no_profile_knows_is_still_honoured():
+    assert VOICE_PROVIDER.allowed_values and not VOICE_PROVIDER.strict_choices
+    assert VOICE_PROVIDER.honours("a-provider-no-profile-has") is True
+    assert INBOX_SCHEDULE.honours("a-schedule-no-type-has") is False
+
+
+@pytest.mark.parametrize("decl, member, value, invalid", [
+    (INBOX_RUN_TIMES, "voice_note", ["08:30", "20:00"], None),
+    (INBOX_RUN_TIMES, "voice_note", ["20:00", "08:30"], None),
+    (INBOX_RUN_TIMES, "voice_note", ["25:00"], Invalid.BAD_VALUE),
+    (INBOX_RUN_TIMES, "voice_note", [], Invalid.BAD_VALUE),
+    (INBOX_RUN_TIMES, "voice_note", "08:30", Invalid.BAD_VALUE),
+    (INBOX_RUN_TIMES, "voice_note", None, None),                    # None removes: inherit
+    (INBOX_QUIET_HOURS, None, "22:00-07:30", None),
+    (INBOX_QUIET_HOURS, None, "22:00", Invalid.BAD_VALUE),
+    (INBOX_QUIET_HOURS, None, ["22:00", "07:30"], Invalid.BAD_VALUE),
+    (INBOX_SCHEDULE, "voice_note", "weekly", Invalid.BAD_VALUE),
+    (INBOX_SCHEDULE, "voice_note", "on_demand", None),
+    (INBOX_EXPIRE_DAYS, "voice_note", 5, Invalid.BAD_VALUE),
+])
+def test_validate_checks_an_inbox_value_against_its_form(decl, member, value, invalid):
+    assert decl.validate(Level.USER, member, value, family_members=["voice_note"]) is invalid
+
+
+def test_the_account_level_is_not_declared_for_the_inbox():
+    assert INBOX_SCHEDULE.validate(Level.ACCOUNT, "voice_note", "daily", family_members=["voice_note"]) \
+        is Invalid.LEVEL_NOT_ACCEPTED

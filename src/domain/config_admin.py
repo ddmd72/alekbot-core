@@ -19,8 +19,8 @@ from .config_resolution import (
 )
 from .model_settings import CodePin, as_name, catalogue_models, effective_provider
 from .setting_registry import (
-    AGENT_PROVIDERS, AGENT_THINKING, AGENT_TIERS, COMPLEXITY_PROVIDER, COMPLEXITY_THINKING, COMPLEXITY_TIER, MODEL_PINS,
-    AppliesWhen, Effect, Invalid, Level, SettingDeclaration, SettingKind, SettingRef, Source, ValueKind,
+    AGENT_PROVIDERS, AGENT_THINKING, AGENT_TIERS, COMPLEXITY_PROVIDER, COMPLEXITY_THINKING, COMPLEXITY_TIER, INBOX_SETTINGS,
+    MODEL_PINS, AppliesWhen, Effect, Invalid, Level, SettingDeclaration, SettingKind, SettingRef, Source, ValueKind,
 )
 from .task_complexity import TaskComplexity
 from .user import PerformanceTier, UserBotConfig
@@ -362,9 +362,10 @@ def preview_change(decl: SettingDeclaration, change: SettingChange, target: Admi
 
 
 def row_options(decl: SettingDeclaration, row: SettingRow) -> Optional[RowOptions]:
-    """The options of a choice row of a scalar with closed allowed values; None for every other row."""
-    if decl.kind is not SettingKind.SCALAR or decl.value_kind not in (ValueKind.CHOICE, ValueKind.CHOICES) \
-            or decl.allowed_values is None:
+    """The options of a choice row with closed allowed values: a scalar's, or a member of an owner inbox family (the
+    models families render through their own tables and carry none); None for every other row."""
+    if (decl.kind is not SettingKind.SCALAR and decl not in INBOX_SETTINGS) \
+            or decl.value_kind not in (ValueKind.CHOICE, ValueKind.CHOICES) or decl.allowed_values is None:
         return None
     reads_as: Dict[str, Any] = {}
     if decl.reads_as is not None:
