@@ -1288,3 +1288,96 @@ def test_the_voice_and_limits_strings_exist_in_the_four_languages():
     for form in ("few", "many"):
         assert _DICTS["uk"].get(f"admin.choices.count_{form}")
     assert len({_DICTS[lang]["admin.daily_cost_limit.hint"] for lang in LANGS}) == len(LANGS)
+
+
+# ------------------------------------------------------------------------------------------------ the owner inbox rows
+
+def _inbox_row(ref, **fields):
+    return _row(ref, group="admin.group.inbox", applies_when="next_scheduled_run", **fields)
+
+
+_INBOX_VIEW = {"target": {"level": "user", "id": "u-two"}, "rows": [
+    _inbox_row("inbox_schedule:bank_transaction", value_kind="choice", built_in="daily", effective="daily"),
+    _inbox_row("inbox_run_times:bank_transaction", value_kind="time_list", built_in=["08:30", "20:00"],
+               effective=["08:30", "20:00"]),
+    _inbox_row("inbox_expire_days:bank_transaction", value_kind="integer", minimum=7, maximum=365, built_in=90,
+               effective=90),
+    _inbox_row("inbox_quiet_hours", value_kind="time_range", built_in="23:00-08:00", effective="23:00-08:00"),
+], "options": {"inbox_schedule:bank_transaction": {
+    "allowed": ["immediate", "daily", "interval", "on_demand"], "labels": {}, "reads_as": {}}},
+    "read_only": {"is_active": True, "inactive_reason": None, "account_id": "acc-1", "user_decided": {}}, "refusal": None}
+
+
+@_node
+def test_a_user_card_shows_an_inbox_family_as_per_type_rows_with_a_time_list_and_the_quiet_hours_range(tmp_path):
+    res = _run(tmp_path, """await loadAdminEntry(); await openAdmin("users", "user:u-two");
+      adminToggleFamily("inbox_run_times"); adminToggleValue("inbox_run_times:bank_transaction");
+      const list = view();
+      adminToggleValue("inbox_quiet_hours");
+      out({ list, range: view() });""",
+               routes={"GET /api/admin/user%3Au-two/view": {"status": 200, "data": _INBOX_VIEW}})
+    list_view, range_view = res["list"], res["range"]
+    assert "Inbox" in list_view and "1 types · 0 own" in list_view
+    assert '>bank_transaction<' in list_view and "08:30, 20:00" in list_view
+    assert list_view.count('type="time"') == 2 and 'value="08:30"' in list_view and 'value="20:00"' in list_view
+    assert 'onclick="adminTimeAdd(this.dataset.ref)"' in list_view and "Add a time" in list_view
+    assert "Quiet hours" in range_view and "23:00-08:00" in range_view
+    assert range_view.count('type="time"') == 2 and 'value="23:00"' in range_view and 'value="08:00"' in range_view
+
+
+@_node
+def test_a_family_row_of_a_choice_offers_its_four_schedules_by_name(tmp_path):
+    res = _run(tmp_path, """await loadAdminEntry(); await openAdmin("users", "user:u-two");
+      adminToggleFamily("inbox_schedule"); adminToggleValue("inbox_schedule:bank_transaction"); out(view());""",
+               routes={"GET /api/admin/user%3Au-two/view": {"status": 200, "data": _INBOX_VIEW}})
+    for name in ("At once", "Every day", "Every few days", "Only on request"):
+        assert name in res
+
+
+@_node
+def test_a_time_list_edit_enters_the_pending_set_sorted_in_its_stored_form_and_a_bad_time_never_does(tmp_path):
+    res = _run(tmp_path, """await loadAdminEntry(); await openAdmin("users", "user:u-two");
+      adminToggleFamily("inbox_run_times"); const ref = "inbox_run_times:bank_transaction"; adminToggleValue(ref);
+      adminTimeEdit({ dataset: { ref, index: "0" }, value: "21:15" });
+      adminTimeEdit({ dataset: { ref, index: "1" }, value: "07:00" });
+      adminTimeAdd(ref); adminTimeEdit({ dataset: { ref, index: "2" }, value: "07:00" });
+      adminTimeSet(ref);
+      const duplicate = { pending: JSON.parse(JSON.stringify(_adminPending)), error: nodes[`admin-time-${ref}-err`].textContent };
+      adminTimeRemove(ref, 2); adminTimeAdd(ref); adminTimeEdit({ dataset: { ref, index: "2" }, value: "" });
+      adminTimeSet(ref);
+      const blank = { pending: JSON.parse(JSON.stringify(_adminPending)), error: nodes[`admin-time-${ref}-err`].textContent };
+      adminTimeRemove(ref, 2); adminTimeSet(ref);
+      out({ duplicate, blank, pending: _adminPending, open: _adminOpenValue });""",
+               routes={"GET /api/admin/user%3Au-two/view": {"status": 200, "data": _INBOX_VIEW}})
+    assert res["duplicate"] == {"pending": {}, "error": "A time can be listed only once."}
+    assert res["blank"] == {"pending": {}, "error": "Fill in every time as hours and minutes."}
+    assert res["pending"] == {"inbox_run_times:bank_transaction": {"value": ["07:00", "21:15"], "keep": False}}
+    assert res["open"] == ""
+
+
+_OWN_QUIET_VIEW = {**_INBOX_VIEW, "rows": [
+    _inbox_row("inbox_quiet_hours", value_kind="time_range", built_in="23:00-08:00", user="22:30-08:00",
+               effective="22:30-08:00", source="user")]}
+
+
+@_node
+def test_a_quiet_hours_edit_enters_the_pending_set_as_one_range(tmp_path):
+    res = _run(tmp_path, """await loadAdminEntry(); await openAdmin("users", "user:u-two");
+      adminToggleValue("inbox_quiet_hours");
+      adminTimeEdit({ dataset: { ref: "inbox_quiet_hours", index: "0" }, value: "22:30" });
+      adminTimeSet("inbox_quiet_hours");
+      out({ staged: _adminPending, shown: view().includes("22:30-08:00") });""",
+               routes={"GET /api/admin/user%3Au-two/view": {"status": 200, "data": _INBOX_VIEW}})
+    assert res["staged"] == {"inbox_quiet_hours": {"value": "22:30-08:00", "keep": False}}
+    assert res["shown"] is True
+
+
+@_node
+def test_typing_the_range_already_stored_at_the_level_is_no_change(tmp_path):
+    res = _run(tmp_path, """await loadAdminEntry(); await openAdmin("users", "user:u-two");
+      adminToggleValue("inbox_quiet_hours");
+      adminTimeEdit({ dataset: { ref: "inbox_quiet_hours", index: "0" }, value: "22:30" });
+      adminTimeSet("inbox_quiet_hours");
+      out(_adminPending);""",
+               routes={"GET /api/admin/user%3Au-two/view": {"status": 200, "data": _OWN_QUIET_VIEW}})
+    assert res == {}

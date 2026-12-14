@@ -394,6 +394,26 @@
    "writers": [
     "src/adapters/firestore_external_task_store.py"
    ]
+  },
+  {
+   "id": "owner_inbox",
+   "collection": "owner_inbox",
+   "field": "purge_after",
+   "deleted_by": "janitor",
+   "note": "the owner inbox tick deletes a final item in code (30 days after it became final) and leaves its id tombstone in the same transaction (VOICE_NOTES_RFC §7.3, §15); a TTL policy would skip the tombstone, so no TTL policy",
+   "writers": [
+    "src/domain/owner_inbox.py"
+   ]
+  },
+  {
+   "id": "owner_inbox_tombstones",
+   "collection": "owner_inbox_tombstones",
+   "field": "purge_after",
+   "deleted_by": "janitor",
+   "note": "the id of a purged owner inbox item, kept until 90 days after receipt so a late duplicate upload is recognised; the owner inbox tick deletes it in code, no TTL policy",
+   "writers": [
+    "src/adapters/firestore_owner_inbox_repository.py"
+   ]
   }
  ]
 }
