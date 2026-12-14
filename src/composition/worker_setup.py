@@ -11,7 +11,8 @@ None (no task queue) or `account_repo` None: the three memory inbox task types a
 queue): the four owner inbox task types answer 501. `project_fold` None (no workspace): the fold answers 501.
 `project_store` or `draft_event_marks` None: the turn after a project draft's save answers 501. `project_keepalive` None
 (no task queue): the cache ping answers 501. `project_store`, `workspace_store` or `registry_template` None: the
-learning clock answers 501, as the tutor call review does without either of the first two.
+learning clock answers 501, as the tutor call review does without either of the first two. `geoip_download` (the
+MaxMind download, `geoip_setup`) or `media_storage` None: `geoip_refresh` answers 501.
 """
 from typing import Any, Awaitable, Callable, Dict, Mapping, Optional, Tuple
 
@@ -39,6 +40,7 @@ from ..services.external_task_delivery_task import ExternalTaskDeliveryTask
 from ..services.external_task_service import ExternalTaskService
 from ..services.external_task_timer_task import ExternalTaskTimerTask
 from ..services.external_task_wake_task import ExternalTaskWakeTask
+from ..services.geo_database_refresh_task import GeoDatabaseRefreshTask
 from ..services.geo_mark_turn_task import GeoMarkTurnTask
 from ..services.memory_inbox_final_task import MemoryInboxFinalTask
 from ..services.memory_inbox_sweep_task import MemoryInboxSweepTask
@@ -82,7 +84,7 @@ def build_worker_tasks(*, notes_port: Optional[AgentNotePort], user_repo: UserRe
                        draft_event_marks: Optional[DedupStore] = None,
                        project_keepalive: Optional[ProjectKeepalive] = None, workspace_store: Optional[WorkspaceStorePort] = None,
                        registry_template: Optional[RegistryTemplate] = None, owner_inbox: Optional[OwnerInbox] = None,
-                       ) -> Mapping[str, WorkerTask]:
+                       geoip_download: Optional[Callable[[], Awaitable[bytes]]] = None) -> Mapping[str, WorkerTask]:
     """Task type -> runner for every task served outside `WorkerHandler` (what a None dependency means: module docstring)."""
     tasks: Dict[str, WorkerTask] = {}
     empty_answer_reporter = BackgroundEmptyAnswerReporter(alert_sink=alert_sink)
@@ -131,16 +133,15 @@ def build_worker_tasks(*, notes_port: Optional[AgentNotePort], user_repo: UserRe
         tasks["billing_daily_summary"] = BillingDailySummaryTask(
             billing_webhook=alert_sink, account_repo=account_repo, user_repo=user_repo)
     tasks["geo_mark_turn"] = GeoMarkTurnTask(run_turn=geo_mark_turn)
+    if geoip_download is None or media_storage is None:
+        tasks["geoip_refresh"] = DisabledTask("geoip_refresh: MaxMind or the media bucket not configured", 501, {"error": "geoip refresh not configured"})
+    else:
+        tasks["geoip_refresh"] = GeoDatabaseRefreshTask(download=geoip_download, storage=media_storage)
     if external_tasks is None:
-        tasks["external_task_timer"] = DisabledTask(
-            "external_task_timer: external task queue not configured", 501,
-            {"error": "external tasks not configured"})
-        tasks["external_task_deliver"] = DisabledTask(
-            "external_task_deliver: external task queue not configured", 501,
-            {"error": "external tasks not configured"})
-        tasks["external_task_wake"] = DisabledTask(
-            "external_task_wake: external task queue not configured", 501,
-            {"error": "external tasks not configured"})
+        refusal = {"error": "external tasks not configured"}
+        tasks["external_task_timer"] = DisabledTask("external_task_timer: external task queue not configured", 501, refusal)
+        tasks["external_task_deliver"] = DisabledTask("external_task_deliver: external task queue not configured", 501, refusal)
+        tasks["external_task_wake"] = DisabledTask("external_task_wake: external task queue not configured", 501, refusal)
     else:
         tasks["external_task_timer"] = ExternalTaskTimerTask(external_tasks=external_tasks)
         tasks["external_task_deliver"] = ExternalTaskDeliveryTask(

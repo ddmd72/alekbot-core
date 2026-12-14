@@ -184,11 +184,17 @@ class PasskeyService:
                              kind: PasskeyKind = PasskeyKind.WEBAUTHN) -> str:
         """Verify the browser's assertion for the challenge `nonce` names and record the passkey's use. Returns the
         passkey's user_id; the caller still runs `resume_session` (active user, whitelist, account) before a session."""
+        return (await self.finish_sign_in_key(nonce, response, kind=kind)).user_id
+
+    async def finish_sign_in_key(self, nonce: str, response: Dict[str, Any], *,
+                                 kind: PasskeyKind = PasskeyKind.WEBAUTHN) -> Passkey:
+        """`finish_sign_in` returning the key that signed in (the app-key sign-in reads its install, the device the
+        session belongs to)."""
         record = await self._take(nonce, _SIGN_IN, kind)
         passkey, sign_count = await self._verified(record, response, kind)
         await self._touch(passkey, sign_count)
         logger.info(f"🔑 Passkey sign-in: user={passkey.user_id[:8]} key={passkey.cred_hash[:8]}")
-        return passkey.user_id
+        return passkey
 
     # ------------------------------------------------------------------ the call-start step-up
 

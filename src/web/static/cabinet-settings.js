@@ -231,6 +231,7 @@
         "#pin-logout-btn": "devices.logout_others",
         "#devices-title": "devices.title",
         "#devices-subtitle": "devices.subtitle",
+        "#devices-geo-attribution": "devices.geo_attribution",
         "#devices-logout-others": "devices.logout_others",
         "#devices-logout-all": "devices.logout_all",
         "#passkeys-title": "passkeys.title",
@@ -1564,6 +1565,8 @@
       // One plain line per session (device_line.describe_session): the device, the app on it, and how long ago it
       // was active (no sign-in method: it is noise). The words come from this page's strings; the server's values only select among them (an
       // unknown device or browser arrives as null), so no User-Agent text is ever drawn. The sid only wires "Log out".
+      // Line 2 tells two devices of one model apart: where it signed in ("City, Country" or "Country", stored at sign-in from the GeoLite database), the day it signed in
+      // and how long ago it was active; an unknown part is left out. Every value is escaped like the rest.
       function renderDevices(devices) {
         const list = document.getElementById("devices-list");
         if (!devices.length) {
@@ -1578,6 +1581,18 @@
           if (d.calls) app = t("devices.calls").replace("{app}", app);
           return `${device} · ${app}`;
         };
+        const placeText = (d) => (d.country ? (d.city ? `${d.city}, ${d.country}` : d.country) : "");
+        const signedInText = (d) => {
+          const when = d.created_at ? new Date(d.created_at) : null;
+          if (!when || isNaN(when.getTime())) return "";
+          const lang = typeof _currentLang === "string" ? _currentLang : "en";
+          let date;
+          try { date = when.toLocaleDateString(lang, { month: "short", day: "numeric" }); }
+          catch { date = when.toISOString().slice(0, 10); }
+          return t("devices.signed_in").replace("{date}", date);
+        };
+        const detailsText = (d) => [placeText(d), signedInText(d), t("devices.active").replace("{age}", ageText(d))]
+          .filter(Boolean).join(" · ");
         const ageText = (d) => {
           const unit = ["now", "minutes", "hours", "yesterday", "days"].includes(d.age_unit) ? d.age_unit : "now";
           return t(`devices.age_${unit}`).replace("{n}", String(d.age_n || 0));
@@ -1589,11 +1604,26 @@
           return `<div class="c-mini">
             <div class="c-mini-main">
               <div class="c-mini-t">${escapeHtml(lineText(d))}${current}</div>
-              <div class="c-mini-s">${escapeHtml(`${t("devices.last_used")}: ${ageText(d)}`)}</div>
+              <div class="c-mini-s">${escapeHtml(detailsText(d))}</div>
             </div>
             <button type="button" class="c-lnk c-lnk-danger" data-sid="${escapeHtml(d.sid)}" data-current="${d.is_current ? "1" : ""}" onclick="logoutDevice(this.dataset.sid, !!this.dataset.current)">${escapeHtml(t("devices.logout"))}</button>
           </div>`;
         }).join("");
+      }
+
+      // The screen's metrics, once per browser tab session: the server turns them into this session's model hint
+      // ("MacBook Pro 14″") or nothing, and writes it only once (CABINET_DEVICE_SESSIONS_RFC §7.5, amended
+      // 2026-12-14). Display only; a failure is ignored.
+      async function sendScreenHint() {
+        try {
+          if (sessionStorage.getItem("screen-hint-sent")) return;
+          sessionStorage.setItem("screen-hint-sent", "1");
+          await authFetch(`${API}/api/user/devices/current/screen`, {
+            method: "POST", credentials: "include", headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ width: screen.width, height: screen.height, dpr: window.devicePixelRatio,
+                                   touch: navigator.maxTouchPoints || 0 }),
+          });
+        } catch { /* display only */ }
       }
 
       async function loadDevices() {

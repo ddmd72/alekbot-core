@@ -47,13 +47,28 @@ def refresh_secret_hash(secret: str) -> str:
     return hashlib.sha256(secret.encode("utf-8")).hexdigest()
 
 
+def device_key_of(cookie_value: str) -> str:
+    """The stored `device_key` of a browser's device cookie: SHA-256 hex of its text, prefixed so it never equals a key
+    of the other kind. The cookie is 32 random bytes in URL-safe text like the refresh secret, and of lower value (it
+    names a device and signs nothing in), so an unsalted hash is enough; the record never holds the cookie itself."""
+    return hashlib.sha256(f"device-cookie:{cookie_value}".encode("utf-8")).hexdigest()
+
+
+def app_device_key_of(app_identity: str) -> str:
+    """The stored `device_key` of an app-key sign-in: SHA-256 hex of the app install's id (the key's own id when the
+    key carries no install), prefixed apart from the browser's kind."""
+    return hashlib.sha256(f"app-install:{app_identity}".encode("utf-8")).hexdigest()
+
+
 def _same(stored: Optional[str], presented: str) -> bool:
     return stored is not None and hmac.compare_digest(stored, presented)
 
 
 class DeviceSessionPolicy:
     ACCESS_TTL: ClassVar[timedelta] = timedelta(minutes=15)       # the access JWT, refreshed silently
-    IDLE_TTL: ClassVar[timedelta] = timedelta(days=14)            # no refresh for this long ends the session
+    # No refresh for this long ends the session (the list revokes it as `idle`): a browser that lost its cookie never
+    # uses its old session again, so without this end such sessions would sit in the devices list for a month.
+    IDLE_TTL: ClassVar[timedelta] = timedelta(days=14)
     ABSOLUTE_TTL: ClassVar[timedelta] = timedelta(days=30)        # the session ends whatever its activity
     ROTATION_GRACE: ClassVar[timedelta] = timedelta(seconds=60)   # two tabs refreshing at once
     GATE_CACHE_TTL: ClassVar[timedelta] = timedelta(seconds=30)   # the revocation latency bound of the gate
@@ -81,6 +96,11 @@ class DeviceSessionPolicy:
         return (session.revoked_at is None
                 and now < session.last_seen_at + cls.IDLE_TTL
                 and now < session.expires_at)
+
+    @classmethod
+    def idle_ended(cls, session: DeviceSession, now: datetime) -> bool:
+        """Not revoked, and at or past its idle end (`IDLE_TTL` after `last_seen_at`): the list revokes it as `idle`."""
+        return session.revoked_at is None and now >= session.last_seen_at + cls.IDLE_TTL
 
     @classmethod
     def passkey_fresh(cls, session: DeviceSession, now: datetime) -> bool:

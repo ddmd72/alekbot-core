@@ -4,8 +4,10 @@
 Collection `{prefix}auth_device_sessions_v1` (`EnvironmentConfig.device_sessions_collection`), doc id = the random
 `sid`. Stored fields: `sid, user_id, account_id, label, platform_hint, auth_kind, auth_at, created_at, last_seen_at,
 expires_at, refresh_hash, prev_refresh_hash, rotated_at, revoked_at, revoke_reason, purge_after, passkey_at`,
-`facts_unlocked_until` once a facts PIN unlock or relock wrote it (absent reads as None), and `client` only when not
-the default (an `app` session; absent reads as `web`) (enums as their values, timestamps tz-aware UTC). The refresh secret itself is never stored, only its SHA-256. `purge_after` is the
+`facts_unlocked_until` once a facts PIN unlock or relock wrote it (absent reads as None), `client` only when not
+the default (an `app` session; absent reads as `web`), `geo_city` / `geo_country` only when the sign-in place was
+known (absent reads as None; the address is never stored), and `device_key` (a digest, never the device cookie) and
+`model_hint` (a `screen_model` label) only when set (enums as their values, timestamps tz-aware UTC). The refresh secret itself is never stored, only its SHA-256. `purge_after` is the
 Firestore TTL field (a TTL policy on it is a rollout step, not code).
 
 Passkeys: collection `{prefix}auth_passkeys_v1` (`EnvironmentConfig.passkeys_collection`), doc id = `cred_hash` (the
@@ -21,7 +23,8 @@ only when not the default (an app key; absent reads as None) (the id and the key
 - `revoke_all` also cancels the user's pending facts PIN reset in the same transaction when the store was built with
   the facts PIN collection (`facts_pin_collection`; its document, id = user_id, is `FirestoreFactsPinRepository`'s): it
   clears `reset_requested_at` and `reset_due_at` and stamps `updated_at`, and touches nothing else there.
-- `set_facts_unlock` writes `facts_unlocked_until` in one transaction on a live session only.
+- `set_facts_unlock` writes `facts_unlocked_until` in one transaction on a live session only; `set_model_hint` writes
+  `model_hint` the same way, once, and only on a session of the user it names.
 - No composite index: `list_for_user`, `list_passkeys` and `revoke_all` filter on `user_id` alone; the order is applied
   in memory (a handful of records per user).
 """
@@ -58,11 +61,13 @@ def _encode(fields: Dict[str, Any]) -> Dict[str, Any]:
 
 
 def _to_doc(session: DeviceSession) -> Dict[str, Any]:
-    """Every field in declaration order; `facts_unlocked_until` only once set (a new session is never unlocked), and
-    `client` only when not `web` (so a web session's document keeps its pre-app shape)."""
+    """Every field in declaration order; `facts_unlocked_until` only once set (a new session is never unlocked),
+    `client` only when not `web` (so a web session's document keeps its pre-app shape), and the sign-in place and
+    device identity fields only when known."""
     fields = dict(session)
-    if fields["facts_unlocked_until"] is None:
-        del fields["facts_unlocked_until"]
+    for optional in ("facts_unlocked_until", "geo_city", "geo_country", "device_key", "model_hint"):
+        if fields[optional] is None:
+            del fields[optional]
     if fields["client"] is SessionClient.WEB:
         del fields["client"]
     return _encode(fields)
@@ -76,6 +81,8 @@ def _from_doc(data: Dict[str, Any]) -> DeviceSession:
         refresh_hash=data["refresh_hash"], prev_refresh_hash=data.get("prev_refresh_hash"),
         revoke_reason=SessionRevokeReason(reason) if reason is not None else None,
         client=SessionClient(data.get("client", "web")),
+        geo_city=data.get("geo_city"), geo_country=data.get("geo_country"), device_key=data.get("device_key"),
+        model_hint=data.get("model_hint"),
         **{name: _utc(data.get(name)) for name in _TIME_FIELDS},
     )
 
@@ -266,6 +273,21 @@ class FirestoreDeviceSessionRepository(DeviceSessionRepository):
         written: bool = await _set(self._db.transaction())
         if not written:
             logger.warning(f"⛔ Facts unlock not written, the session is absent or not live: sid={sid[:8]}")
+        return written
+
+    async def set_model_hint(self, sid: str, user_id: str, hint: str, now: datetime) -> bool:
+        ref = self._col.document(sid)
+
+        @firestore.async_transactional
+        async def _set(transaction: Any) -> bool:
+            data = self._owned(await ref.get(transaction=transaction))
+            if (data is None or data.get("user_id") != user_id or data.get("model_hint") is not None
+                    or not DeviceSessionPolicy.is_live(_from_doc(data), now)):
+                return False
+            transaction.update(ref, {"model_hint": hint})
+            return True
+
+        written: bool = await _set(self._db.transaction())
         return written
 
     # ------------------------------------------------------------------ passkeys

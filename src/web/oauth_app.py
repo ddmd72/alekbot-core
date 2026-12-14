@@ -36,13 +36,14 @@ from ..domain.consent import is_current
 from ..domain.device_label import describe_device
 from ..domain.device_label import describe_app_device
 from ..domain.device_session import SessionAuthKind, SessionClient, SessionRevokeReason
-from ..domain.device_session_policy import RefreshOutcome
+from ..domain.device_session_policy import RefreshOutcome, device_key_of
 from ..domain.exceptions import AccessDeniedError, AccountLockedError
 from ..domain.native_handoff import NATIVE_APP_CALLBACK_PATH, native_app_callback, valid_pkce_challenge
 from ..domain.safe_redirect import safe_return_path
 from ..utils.logger import logger
 from .cabinet_auth import (
-    REFRESH_COOKIE, CabinetSessionVerifier, Refusal, clear_session_cookies, session_token_body, set_session_cookies,
+    REFRESH_COOKIE, CabinetSessionVerifier, Refusal, clear_session_cookies, device_cookie_value, session_token_body,
+    set_device_cookie, set_session_cookies, sign_in_address,
 )
 
 if TYPE_CHECKING:
@@ -330,9 +331,11 @@ def create_oauth_blueprint(
             # A pending invite is never redeemed here: the signed-in user lands on the confirm page of `/join`,
             # whose button redeems it (`POST /api/user/join-team`).
             pending_code = request.cookies.get("invite_code")
+            device_cookie = device_cookie_value(request.cookies)
             target = _with_query(_JOIN, {"code": pending_code}) if pending_code else next_url
             session, access_token, refresh_secret = await device_sessions.start(
-                user, account, label=label, platform_hint=platform_hint, auth_kind=SessionAuthKind.GOOGLE)
+                user, account, label=label, platform_hint=platform_hint, auth_kind=SessionAuthKind.GOOGLE,
+                address=sign_in_address(request.headers), device_key=device_key_of(device_cookie))
 
             logger.info(
                 f"✅ OAuth callback success - user: {user.user_id}, "
@@ -341,6 +344,7 @@ def create_oauth_blueprint(
 
             response = await make_response(redirect(target))
             set_session_cookies(response, session, access_token, refresh_secret)
+            set_device_cookie(response, device_cookie)
 
             # Clear CSRF state cookie
             response.delete_cookie("oauth_state")
@@ -428,7 +432,7 @@ def create_oauth_blueprint(
         label, platform_hint = describe_app_device(request.headers.get("User-Agent", ""))
         session, access_token, refresh_secret = await device_sessions.start(
             user, account, label=label, platform_hint=platform_hint, auth_kind=SessionAuthKind.GOOGLE,
-            client=SessionClient.APP)
+            client=SessionClient.APP, address=sign_in_address(request.headers))
         logger.info(f"✅ Native sign-in exchanged - user: {user.user_id}, sid: {session.sid[:8]}")
         response = await make_response(jsonify(session_token_body(session, access_token, refresh_secret)))
         response.headers["Cache-Control"] = "no-store"

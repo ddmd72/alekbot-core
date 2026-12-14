@@ -147,6 +147,11 @@ def load_settings():
         # blueprint when either is missing, so the app boots exactly as before.
         "CLOUDFLARE_SFU_APP_ID": os.getenv("CLOUDFLARE_SFU_APP_ID", ""),
         "CLOUDFLARE_SFU_APP_SECRET": os.getenv("CLOUDFLARE_SFU_APP_SECRET", ""),
+        # MaxMind GeoLite2 City download credentials (decisions/signin_location_geolite.md): the weekly geoip_refresh task
+        # sends them as HTTP basic auth. Mounted on the main service by --set-secrets. Empty: geoip_refresh answers 501
+        # and sign-ins get the place from whatever database is already stored (none: no place).
+        "MAXMIND_ACCOUNT_ID": os.getenv("MAXMIND_ACCOUNT_ID", ""),
+        "MAXMIND_LICENSE_KEY": os.getenv("MAXMIND_LICENSE_KEY", ""),
     }
 
     if settings["GOOGLE_CLOUD_PROJECT"] and not env_config.use_emulator:

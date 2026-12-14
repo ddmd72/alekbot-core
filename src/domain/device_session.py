@@ -32,14 +32,16 @@ class SessionClient(str, Enum):
 
 class SessionRevokeReason(str, Enum):
     """Why a session was revoked: the owner's logout, a row of the devices list, the kill switch (`$devices off`), a
-    refresh secret presented after it had been rotated away (a replay), the account lock (§7.8), or a newer sign-in of
-    the same device and client taking its place (`superseded`)."""
+    refresh secret presented after it had been rotated away (a replay), the account lock (§7.8), a newer sign-in of
+    the same device taking its place (`superseded`: the same `device_key`), or no activity for
+    `DeviceSessionPolicy.IDLE_TTL` (`idle`: written when the list is read)."""
     LOGOUT = "logout"
     DEVICE_LIST = "device_list"
     KILL_SWITCH = "kill_switch"
     REPLAY = "replay"
     ACCOUNT_LOCK = "account_lock"
     SUPERSEDED = "superseded"
+    IDLE = "idle"
 
 
 class DeviceSession(BaseModel):
@@ -53,7 +55,16 @@ class DeviceSession(BaseModel):
     `facts_unlocked_until` is when the facts PIN's unlock of this session ends (§7.7); None while it was never unlocked
     or after a relock.
     `client` is set at start: `app` by the native exchange and the app-key sign-in, `web` everywhere else; a stored
-    record without it reads `web`."""
+    record without it reads `web`.
+    `geo_city` and `geo_country` are where the sign-in came from (`sign_in_place.SignInPlace`), named at start in the
+    user's UI language and never changed; None when the place is unknown or for a record from before it was stored.
+    The address they were looked up from is never part of the record.
+    `device_key` is which physical device signed in: the SHA-256 of the browser's long-lived device cookie, or of the
+    app install's id for an app-key sign-in (`device_session_policy.device_key_of`, `app_device_key_of`); None for a
+    sign-in that presents no device identity (the native exchange) and for older records. Sessions with one
+    `device_key` are one device: a new sign-in supersedes the others. The raw cookie value is never stored.
+    `model_hint` is the model the device's screen suggests (`screen_model`, a vocabulary label or "Mac · W×H"), set
+    once after sign-in by the Cabinet page; display only, never identity. None until then and for older records."""
 
     model_config = ConfigDict(frozen=True)
 
@@ -76,3 +87,7 @@ class DeviceSession(BaseModel):
     passkey_at: Optional[datetime] = None
     facts_unlocked_until: Optional[datetime] = None
     client: SessionClient = SessionClient.WEB
+    geo_city: Optional[str] = None
+    geo_country: Optional[str] = None
+    device_key: Optional[str] = None
+    model_hint: Optional[str] = None

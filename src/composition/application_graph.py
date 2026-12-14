@@ -7,7 +7,7 @@ import asyncio
 import os
 from functools import partial
 from dataclasses import dataclass, field
-from typing import Any, Awaitable, List, Optional, Tuple
+from typing import Any, Awaitable, Callable, List, Optional, Tuple
 
 from telegram import Bot
 
@@ -41,6 +41,7 @@ from src.composition.external_task_setup import build_external_task_service, bui
 from src.composition.companion_setup import Companions, build_companions
 from src.services.tutor_call_service import TutorCallService
 from src.composition.file_delivery_setup import FileDelivery, build_file_delivery
+from src.composition.geoip_setup import build_geoip
 from src.composition.identity_setup import Identity, build_device_auth, build_identity
 from src.composition.integrations_setup import Integrations, build_integrations
 from src.composition.language_setup import Languages, build_languages
@@ -273,10 +274,10 @@ def build_application_graph(config: dict, db_client: Any) -> ApplicationGraph:
         container.project_prompts = ProjectPromptService(projects.store, container.workspace_store,  # §5.3: keyed
             playbook_skill_source(pilot, projects.packages), nonce_key=boot.digest_key, prefixes=projects.prefixes, registries=project_registries_source(projects.packages))
     coordinator = _build_coordinator(container, ops, billing_agent)
-    job_registry, image_registry, video_registry = _build_generation_registries(
-        config, boot.deploy_topology, ops.task_queue)
+    job_registry, image_registry, video_registry = _build_generation_registries(config, boot.deploy_topology, ops.task_queue)
     delivery = build_file_delivery(config, db_client, env_config, token_secret=boot.auth_config.oauth_session_secret,
                                    service_url=boot.deploy_topology.service_url)
+    geoip = build_geoip(config, delivery.media_storage)   # the sign-in place (decisions/signin_location_geolite.md)
     languages = build_languages(config, user_repo=identity.user_repo, account_repo=identity.account_repo)
     notifications = build_notifications(config, db_client, env_config, coordinator=coordinator,
                                         session_store=container.session_store, media_storage=delivery.media_storage,
@@ -309,7 +310,7 @@ def build_application_graph(config: dict, db_client: Any) -> ApplicationGraph:
     device_auth = build_device_auth(db_client, env_config, session_service=identity.session_service,
                                     notification_service=notifications.service,
                                     oauth_redirect_uri=boot.auth_config.oauth_redirect_uri, cipher=boot.cipher,
-                                    digest_key=boot.digest_key)
+                                    digest_key=boot.digest_key, geo=geoip.locator)
     owner_inbox = build_owner_inbox(db_client, env_config, container=container, ops=ops, owner_zones=identity.owner_zones, passkeys=device_auth.passkeys,
                                     inactive=identity.inactive_users, media=delivery.media_storage, transcriber=documents.transcriber, users=identity.user_repo, workspace_store=container.workspace_store, key_version=config.get("VOICE_NOTE_KMS_KEY_VERSION"), notifications=notifications, cabinet_url=boot.deploy_topology.cabinet_inbox_url)
     jobs = build_background_jobs(container=container, coordinator=coordinator,
@@ -361,7 +362,7 @@ def build_application_graph(config: dict, db_client: Any) -> ApplicationGraph:
         memory=memory, video_registry=video_registry, languages=languages, slack_adapter=slack_adapter,
         external_tasks=external_tasks, owner_inbox=owner_inbox, project_fold=_project_fold_task(container, projects, agents),
         project_store=projects.store, registry_template=project_basis.registry_guard.catalogues,
-        project_keepalive=build_project_keepalive(projects=projects, factory=agents.factory))
+        project_keepalive=build_project_keepalive(projects=projects, factory=agents.factory), geoip_download=geoip.download)
     telegram_adapter = _build_telegram(db_client, env_config, chat=chat, container=container, identity=identity,
                                        ops=ops, languages=languages, notifications=notifications,
                                        worker_handler=worker_handler)
@@ -532,7 +533,8 @@ def _build_worker_handler(db_client: Any, env_config: EnvironmentConfig, *, cont
                           project_store: Optional[ProjectStorePort] = None,
                           registry_template: Optional[TemplateOf] = None,
                           project_keepalive: Optional[ProjectKeepalive] = None,
-                          owner_inbox: Optional[OwnerInbox] = None) -> WorkerHandler:
+                          owner_inbox: Optional[OwnerInbox] = None,
+                          geoip_download: Optional[Callable[[], Awaitable[bytes]]] = None) -> WorkerHandler:
     """`/worker`: Cloud Tasks is at-least-once, so claims keyed by task name stop a redelivered task from running twice
     (a claim whose attempt died is taken over by the retry; the 1 h TTL is garbage collection and the done-window, not
     the liveness rule). Built after the Slack adapter, whose queued-event entry it takes."""
@@ -582,7 +584,7 @@ def _build_worker_handler(db_client: Any, env_config: EnvironmentConfig, *, cont
             draft_event_marks=FirestoreDedupStore(
                 db_client=db_client, collection_name=env_config.worker_task_dedup_collection,
                 ttl_seconds=DRAFT_EVENT_MARK_TTL_S),
-            project_keepalive=project_keepalive, owner_inbox=owner_inbox),
+            project_keepalive=project_keepalive, owner_inbox=owner_inbox, geoip_download=geoip_download),
     )
 
 

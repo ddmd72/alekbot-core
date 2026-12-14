@@ -2,7 +2,7 @@
 sign-in (RFC docs/10_rfcs/USER_INVITE_DEEP_LINK_RFC.md), its device sessions, passkeys, facts PIN and account lock
 (CABINET_DEVICE_SESSIONS_RFC) and the phone-binding OTP client (VOICE_COMPANION_RFC §4.6)."""
 from dataclasses import dataclass
-from typing import Any, Tuple
+from typing import Any, Optional, Tuple
 from urllib.parse import urlparse
 
 from twilio.rest import Client as TwilioClient
@@ -23,6 +23,7 @@ from ..config.environment import EnvironmentConfig
 from ..ports.device_session_repository import DeviceSessionRepository
 from ..ports.facts_pin_repository import FactsPinRepository
 from ..ports.cipher_port import CipherPort
+from ..ports.geo_locator_port import GeoLocatorPort
 from ..services.account_lock_service import AccountLockService
 from ..services.auth_provider_registry import AuthProviderRegistry
 from ..services.authentication_service import AuthenticationService
@@ -125,7 +126,7 @@ def passkey_relying_party(oauth_redirect_uri: str) -> Tuple[str, str]:
 
 def build_device_auth(db_client: Any, env_config: EnvironmentConfig, *, session_service: SessionService,
                       notification_service: UserNotificationService, oauth_redirect_uri: str, cipher: CipherPort,
-                      digest_key: bytes) -> DeviceAuth:
+                      digest_key: bytes, geo: Optional[GeoLocatorPort] = None) -> DeviceAuth:
     """The Cabinet's revocable device sessions (CABINET_DEVICE_SESSIONS_RFC §7.1), passkeys (§7.3), facts PIN (§7.7) and
     account lock (§7.8), and the check a Cabinet link of a new chat account or phone number needs (over the device store
     and the PIN): one device store over `db_client`, whose `revoke_all` also cancels a pending reset in the PIN
@@ -134,13 +135,14 @@ def build_device_auth(db_client: Any, env_config: EnvironmentConfig, *, session_
     wiring builds its own); the passkey service verifies with the WebAuthn relying party of `oauth_redirect_uri` and,
     for the native call app's Face ID key (NATIVE_CALL_APP_RFC §5.3), with a second verifier, `AppKeySignerVerifier`;
     it keeps its challenges in their own ephemeral collection; the PIN digests codes under `digest_key`, and its store
-    writes the lock flag on the users collection; all announce through `notification_service`."""
+    writes the lock flag on the users collection; all announce through `notification_service`. `geo` names each
+    sign-in's city and country (`geoip_setup`); None: sessions carry no place."""
     repo = FirestoreDeviceSessionRepository(db_client, env_config.device_sessions_collection,
                                             env_config.passkeys_collection,
                                             facts_pin_collection=env_config.facts_pin_collection)
     mcp_grants = FirestoreMCPClientRepository(db_client, env_config, cipher=cipher, digest_key=digest_key)
     sessions = DeviceSessionService(repo, session_service, notification_service,
-                                    revoke_connector_grants=mcp_grants.revoke_user_refresh_tokens)
+                                    revoke_connector_grants=mcp_grants.revoke_user_refresh_tokens, geo=geo)
     rp_id, origin = passkey_relying_party(oauth_redirect_uri)
     verifier = WebAuthnSignerVerifier(rp_id=rp_id, rp_name=PASSKEY_RP_NAME, origin=origin)
     challenges = FirestoreEphemeralStore(db_client, env_config.passkey_challenges_collection)

@@ -471,8 +471,9 @@ class UIMessage(Enum):
     GEO_PAGE_RETRY = "geo_page_retry"
     GEO_PAGE_GONE = "geo_page_gone"
     GEO_PAGE_NOT_SAVED = "geo_page_not_saved"
-    # A new Cabinet device session started (CABINET_DEVICE_SESSIONS_RFC §7.5), signed in with Google or with a passkey;
-    # {platform_hint} is untrusted text.
+    # A Cabinet sign-in from a device the user never signed in from (CABINET_DEVICE_SESSIONS_RFC §7.5, amended
+    # 2026-12-14): {device} is line 1 of the devices list in vocabulary words ("Mac · Chrome"), {place} is ", City,
+    # Country", ", Country" or empty.
     DEVICE_SIGN_IN_NOTICE = "device_sign_in_notice"
     # `$devices` and `$devices off` (CABINET_DEVICE_SESSIONS_RFC §7.5, §7.6).
     DEVICES_UNAVAILABLE = "devices_unavailable"
@@ -480,6 +481,12 @@ class UIMessage(Enum):
     DEVICES_LIST_HEADER = "devices_list_header"
     DEVICES_LIST_EMPTY = "devices_list_empty"
     DEVICES_LIST_LINE = "devices_list_line"
+    # A `$devices` entry's second line (CABINET_DEVICE_SESSIONS_RFC §7.5, amended 2026-12-14): "signed in {date}"
+    # ({date} is DEVICES_DATE with a month of DEVICES_MONTHS, twelve words split on spaces) and "active {age}".
+    DEVICES_SIGNED_IN = "devices_signed_in"
+    DEVICES_ACTIVE = "devices_active"
+    DEVICES_DATE = "devices_date"
+    DEVICES_MONTHS = "devices_months"
     DEVICES_LIST_FOOTER = "devices_list_footer"
     # The words of a `$devices` line (`device_line.DeviceLine`): the device and app when unknown, the app kinds, and how
     # long ago it was active ({n} where a count is shown).
