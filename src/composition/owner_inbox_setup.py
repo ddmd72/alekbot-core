@@ -39,17 +39,18 @@ class OwnerInbox:
 
 
 def build_owner_inbox(db_client: Any, env_config: EnvironmentConfig, *, container: Any, ops: Operations,
-                      owner_zones: OwnerTimezoneResolver, passkeys: Any, inactive: Any, media: Any, transcriber: Any,
-                      users: Any, key_version: Optional[str]) -> Optional[OwnerInbox]:
+                      owner_zones: OwnerTimezoneResolver, passkeys: Any = None, inactive: Any = None, media: Any = None,
+                      transcriber: Any = None, users: Any = None, workspace_store: Any = None,
+                      key_version: Optional[str] = None) -> Optional[OwnerInbox]:
     """The inbox over the main Firestore client; None without a task queue. The voice note's dependencies (`passkeys`,
-    `inactive`, `media`, `transcriber`, `users`, the KMS `key_version`) are built here with the types: its opener must exist
+    `inactive`, `media`, `transcriber`, `users`, `workspace_store`, the KMS `key_version`) are built here with the types: its opener must exist
     before the type, and its upload intake after the service."""
     if ops.task_queue is None:
         return None
     store = FirestoreOwnerInboxRepository(db_client, env_config)
     opener = build_voice_note_opener(key_version)
     deps = InboxTypeDeps(db_client=db_client, env_config=env_config, opener=opener, media_storage=media,
-                         transcriber=transcriber, workspace_store=container.workspace_store,
+                         transcriber=transcriber, workspace_store=workspace_store,
                          voice_languages=voice_languages_of(users))
     types = {r.type_id: built for r in OWNER_INBOX_TYPES if (built := r.build(deps)) is not None}
     settings = container.config_service

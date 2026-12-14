@@ -310,7 +310,7 @@ def build_application_graph(config: dict, db_client: Any) -> ApplicationGraph:
                                     oauth_redirect_uri=boot.auth_config.oauth_redirect_uri, cipher=boot.cipher,
                                     digest_key=boot.digest_key)
     owner_inbox = build_owner_inbox(db_client, env_config, container=container, ops=ops, owner_zones=identity.owner_zones, passkeys=device_auth.passkeys,
-                                    inactive=identity.inactive_users, media=delivery.media_storage, transcriber=documents.transcriber, users=identity.user_repo, key_version=config.get("VOICE_NOTE_KMS_KEY_VERSION"))
+                                    inactive=identity.inactive_users, media=delivery.media_storage, transcriber=documents.transcriber, users=identity.user_repo, workspace_store=container.workspace_store, key_version=config.get("VOICE_NOTE_KMS_KEY_VERSION"))
     jobs = build_background_jobs(container=container, coordinator=coordinator,
                                  notification_service=notifications.service, task_queue=ops.task_queue,
                                  delivery=delivery, user_repo=identity.user_repo, languages=languages)
