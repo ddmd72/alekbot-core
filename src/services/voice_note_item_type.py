@@ -15,6 +15,12 @@ The turn started: every note is handed, its reference the wake-up's fire key; it
 transcript never enters a chat message (§10.6): the bot reads it from the file. `render`: the Cabinet's lines, the
 note's local recording time, its length, a mark when it was cut short, the transcript and its file, literally.
 `on_final`: the sealed blob is deleted (a handed note's server audio goes at the hand-over, §6.3).
+
+The skill seed (§10.2 step 3): after the note's file is kept, a user whose schedule state has no `skill_seeded_at` gets
+the default `voice-notes` skill (`SkillService.seed`: only when he has none of that name), and the marker is set by a
+precondition write, so a skill the owner later deleted is not restored and concurrent first prepares write it once. A
+refusal (cap, security check) is marked with its reason and never blocks the note; a backend failure is logged, leaves
+the marker unset and the note prepared: the next note retries.
 """
 import asyncio
 import os
@@ -28,14 +34,18 @@ from ..domain.owner_inbox_policy import InboxTypePolicy
 from ..domain.voice_note import (VOICE_NOTE_ORIGIN, VOICE_NOTE_POLICY, VOICE_NOTE_TYPE_ID, voice_note_file_text,
                                  voice_note_path)
 from ..domain.voice_note_envelope import CHANNELS, SAMPLE_BYTES
+from ..domain.skill import SkillSeedOutcome
+from ..domain.voice_note_skill_texts import default_voice_note_skill
 from ..domain.workspace import BackgroundWrite
 from ..ports.audio_transcription_port import AudioTranscriptionPort
 from ..ports.media_storage_port import MediaStoragePort
+from ..ports.owner_inbox_repository import OwnerInboxRepository
 from ..ports.owner_inbox_item_type_port import InboxItemTypePort
 from ..ports.sealed_note_opener_port import SealedNoteOpenerPort
 from ..utils.logger import logger
 
 if TYPE_CHECKING:
+    from .skill_service import SkillService
     from .voice_note_wake import VoiceNoteWake
     from .workspace_service import WorkspaceService
 
@@ -67,13 +77,18 @@ class VoiceNoteItemType(InboxItemTypePort):
     """The `voice_note` type, registered in composition by its `type_id`."""
 
     def __init__(self, *, opener: SealedNoteOpenerPort, media: MediaStoragePort, transcriber: AudioTranscriptionPort,
-                 files: "WorkspaceService", wake: "VoiceNoteWake", voice_languages: VoiceLanguages) -> None:
+                 files: "WorkspaceService", wake: "VoiceNoteWake", voice_languages: VoiceLanguages,
+                 skills: Optional["SkillService"] = None, schedules: Optional[OwnerInboxRepository] = None,
+                 clock: Callable[[], datetime] = lambda: datetime.now(timezone.utc)) -> None:
         self._opener = opener
         self._media = media
         self._transcriber = transcriber
         self._files = files
         self._wake = wake
         self._languages = voice_languages
+        self._skills = skills            # both None: no seed (the type then runs without the default skill)
+        self._schedules = schedules
+        self._clock = clock
 
     @property
     def type_id(self) -> str:
@@ -98,6 +113,7 @@ class VoiceNoteItemType(InboxItemTypePort):
         duration_s = round(len(opened.pcm) / (rate * CHANNELS * SAMPLE_BYTES), 1)
         payload = {**item.payload, "transcript": transcript, "cut_short": opened.cut_short, "duration_s": duration_s}
         payload["file_path"] = await self.keep_file(item.user_id, payload, languages)
+        await self._seed_skill_once(item)
         logger.info(f"[VoiceNote] id={item.item_id[:8]} prepared duration_s={duration_s} cut_short={opened.cut_short}")
         return payload
 
@@ -119,6 +135,24 @@ class VoiceNoteItemType(InboxItemTypePort):
             raise RuntimeError("the note's file path is taken")
         logger.info(f"[VoiceNote] user={user_id[:8]} file {outcome.value}: {path}")
         return path
+
+    async def _seed_skill_once(self, item: OwnerInboxItem) -> None:
+        """Give the user the default skill at his first prepared note (§10.2 step 3); never raises."""
+        if self._skills is None or self._schedules is None:
+            return
+        user = item.user_id
+        try:
+            state = await self._schedules.schedule(user, VOICE_NOTE_TYPE_ID)
+            if state is not None and state.skill_seeded_at is not None:
+                return
+            result = await self._skills.seed(user, item.account_id, default_voice_note_skill())
+            refusal = result.reason if result.outcome is SkillSeedOutcome.REFUSED else None
+            marked = await self._schedules.mark_skill_seeded(user, VOICE_NOTE_TYPE_ID, self._clock(), refusal)
+            logger.info(f"[VoiceNote] user={user[:8]} skill seed {result.outcome.value}, marker "
+                        f"{'set' if marked else 'already set or no schedule'}")
+        except Exception as exc:     # a backend failure must not fail the note: the marker stays unset, the next note retries
+            logger.error(f"❌ [VoiceNote] user={user[:8]} skill seed failed and is retried at the next note: "
+                         f"{type(exc).__name__}: {exc}")
 
     @staticmethod
     def _discard(item: OwnerInboxItem) -> PrepareDiscard:

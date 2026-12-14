@@ -280,3 +280,19 @@ async def test_a_phase_one_schedule_without_a_failed_count_reads_as_zero(store):
     store.schedules[f"u1:{VOICE}"] = raw
 
     assert (await store.repo.schedule("u1", VOICE)).failed_runs == 0
+
+
+async def test_mark_skill_seeded_sets_the_marker_once_and_refuses_a_second_write(store):
+    await store.repo.ensure_schedule("u1", "a1", VOICE, AT)
+
+    assert await store.repo.mark_skill_seeded("u1", VOICE, AT, "SkillCapExceeded: cap") is True
+    assert await store.repo.mark_skill_seeded("u1", VOICE, AT + timedelta(hours=1)) is False
+
+    state = await store.repo.schedule("u1", VOICE)
+    assert state.skill_seeded_at == AT and state.skill_seed_refusal == "SkillCapExceeded: cap"
+    assert store.schedules[f"u1:{VOICE}"]["skill_seeded_at"] == AT
+
+
+async def test_mark_skill_seeded_without_a_schedule_state_writes_nothing(store):
+    assert await store.repo.mark_skill_seeded("u1", VOICE, AT) is False
+    assert store.schedules == {}

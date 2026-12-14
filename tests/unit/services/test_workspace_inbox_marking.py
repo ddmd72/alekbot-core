@@ -86,3 +86,24 @@ async def test_grep_without_inbox_files_is_unchanged():
     store.seed(USER, P, "needle in projects")
     r = await svc.run(_call(), "grep", {"pattern": "needle", "path": ""})
     assert "external_content" not in r.text and "needle in projects" in r.text
+
+
+VOICE_NOTE = "references/voice-notes/2026-12/2026-12-14-1005-n1.md"
+
+
+async def test_view_of_a_voice_note_file_wraps_its_text_as_outside_content():
+    # A transcript is what a phone's microphone heard, whoever spoke (VOICE_NOTES_RFC §10.2): read as outside content.
+    svc, store = _svc()
+    store.seed(USER, VOICE_NOTE, "call dad on Sunday")
+    r = await svc.run(_call(), "view", {"path": VOICE_NOTE})
+    opening = f'<external_content nonce="{NONCE}" ref="workspace:{VOICE_NOTE}" name="{VOICE_NOTE}">'
+    assert r.text.count(opening) == 1 and r.text.count(CLOSE) == 1
+    assert "call dad on Sunday" in r.text.split(opening, 1)[1].split(CLOSE, 1)[0]
+    assert "outside content" in r.text.split(opening, 1)[0]
+
+
+async def test_the_voice_notes_folder_itself_and_its_neighbours_are_not_outside_content():
+    from src.domain.workspace import is_outside_content
+    assert is_outside_content(VOICE_NOTE) and is_outside_content(INBOX)
+    assert not is_outside_content("references/voice-notes/") and not is_outside_content("references/other.md")
+    assert not is_outside_content(P)

@@ -65,6 +65,7 @@ def _schedule(data: Dict[str, Any]) -> InboxScheduleState:
     return InboxScheduleState(
         user_id=data["user_id"], account_id=data["account_id"], type_id=data["type_id"],
         created_at=data["created_at"], failed_runs=int(data.get("failed_runs") or 0),
+        skill_seeded_at=data.get("skill_seeded_at"), skill_seed_refusal=data.get("skill_seed_refusal"),
         **{name: data.get(name) for name in _SCHEDULE_FIELDS},
     )
 
@@ -228,6 +229,18 @@ class FirestoreOwnerInboxRepository(OwnerInboxRepository):
             transaction.update(ref, write)
 
         await self._in_transaction(body, f"run end of user {user_id[:8]} type {type_id}")
+
+    async def mark_skill_seeded(self, user_id: str, type_id: str, now: datetime, refusal: Optional[str] = None) -> bool:
+        ref = self._schedules.document(_schedule_id(user_id, type_id))
+
+        async def body(transaction: Any) -> bool:
+            snap = await ref.get(transaction=transaction)
+            if not snap.exists or (snap.to_dict() or {}).get("skill_seeded_at") is not None:
+                return False
+            transaction.update(ref, {"skill_seeded_at": now, "skill_seed_refusal": refusal})
+            return True
+
+        return await self._in_transaction(body, f"skill seed marker of user {user_id[:8]} type {type_id}")
 
     # ------------------------------------------------------------------------------------------------ plumbing
 

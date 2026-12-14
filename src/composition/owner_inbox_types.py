@@ -15,6 +15,7 @@ from typing import TYPE_CHECKING, Any, Awaitable, Callable, Optional, Tuple
 from ..config.environment import EnvironmentConfig
 from ..domain.owner_inbox_policy import InboxTypePolicy
 from ..domain.voice_note import VOICE_NOTE_POLICY, VOICE_NOTE_SKILL_NAME, VOICE_NOTE_TYPE_ID
+from ..ports.owner_inbox_repository import OwnerInboxRepository
 from ..ports.audio_transcription_port import AudioTranscriptionPort
 from ..ports.media_storage_port import MediaStoragePort
 from ..ports.owner_inbox_item_type_port import InboxItemTypePort
@@ -46,6 +47,7 @@ class InboxTypeDeps:
     notifications: Optional["UserNotificationService"] = None
     ensure_agents: Optional[Callable[[str], Awaitable[Any]]] = None
     skills: Optional["SkillService"] = None
+    store: Optional[OwnerInboxRepository] = None     # the inbox store: the voice type keeps its skill-seed marker there
 
 
 @dataclass(frozen=True)
@@ -74,7 +76,8 @@ def _build_voice_note(deps: InboxTypeDeps) -> Optional[InboxItemTypePort]:
     wake = VoiceNoteWake(policy=VOICE_NOTE_POLICY, users=deps.users, notifications=deps.notifications,
                          ensure_agents=deps.ensure_agents, skill_present=voice_notes_skill_present(deps.skills))
     return build_voice_note_type(opener=deps.opener, media=deps.media_storage, transcriber=deps.transcriber,
-                                 files=deps.workspace_service, wake=wake, voice_languages=deps.voice_languages)
+                                 files=deps.workspace_service, wake=wake, voice_languages=deps.voice_languages,
+                                 skills=deps.skills, schedules=deps.store)
 
 
 OWNER_INBOX_TYPES: Tuple[InboxTypeRegistration, ...] = (

@@ -16,6 +16,7 @@ from ..adapters.gcp_kms_note_opener_adapter import GcpKmsNoteOpener
 from ..config.environment import EnvironmentConfig
 from ..ports.audio_transcription_port import AudioTranscriptionPort
 from ..ports.media_storage_port import MediaStoragePort
+from ..ports.owner_inbox_repository import OwnerInboxRepository
 from ..ports.sealed_note_opener_port import SealedNoteOpenerPort
 from ..services.voice_note_intake_service import VoiceNoteIntakeService
 from ..services.voice_note_item_type import VoiceLanguages, VoiceNoteItemType
@@ -24,6 +25,7 @@ if TYPE_CHECKING:
     from ..services.inactive_user_check import InactiveUserCheck
     from ..services.owner_inbox_service import OwnerInboxService
     from ..services.passkey_service import PasskeyService
+    from ..services.skill_service import SkillService
     from ..services.voice_note_wake import VoiceNoteWake
     from ..services.workspace_service import WorkspaceService
 
@@ -60,13 +62,16 @@ def voice_languages_of(users: Any) -> VoiceLanguages:
 
 def build_voice_note_type(*, opener: Optional[SealedNoteOpenerPort], media: Optional[MediaStoragePort],
                           transcriber: Optional[AudioTranscriptionPort], files: Optional["WorkspaceService"],
-                          wake: "VoiceNoteWake", voice_languages: VoiceLanguages) -> Optional[VoiceNoteItemType]:
+                          wake: "VoiceNoteWake", voice_languages: VoiceLanguages,
+                          skills: Optional["SkillService"] = None,
+                          schedules: Optional[OwnerInboxRepository] = None) -> Optional[VoiceNoteItemType]:
     """The `voice_note` type; None when the opener, the media store, the transcriber (no OpenAI key) or the workspace
-    service (it writes a note's verbatim file) is absent: the type is then not registered and the upload answers 501."""
+    service (it writes a note's verbatim file) is absent: the type is then not registered and the upload answers 501.
+    `skills` and the inbox store (`schedules`, holding the seed marker) let its prepare seed the default skill (§10.2)."""
     if opener is None or media is None or transcriber is None or files is None:
         return None
     return VoiceNoteItemType(opener=opener, media=media, transcriber=transcriber, files=files, wake=wake,
-                             voice_languages=voice_languages)
+                             voice_languages=voice_languages, skills=skills, schedules=schedules)
 
 
 def build_voice_notes(*, key_version_name: Optional[str] = None, opener: Optional[SealedNoteOpenerPort], media: Optional[MediaStoragePort],

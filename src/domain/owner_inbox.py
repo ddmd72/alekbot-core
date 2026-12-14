@@ -145,7 +145,9 @@ class InboxScheduleState:
     run (None: the type runs on no clock), `last_run_at` the last run that finished its work, the run lock is held by
     `run_id` until `lock_until`, and `failed_runs` counts the runs in a row whose hand-over did not start (reset by a run
     that finished its work): the tick retries while it is above 0 and names the retry by it, because a task name dedupes
-    for about an hour (repo trap)."""
+    for about an hour (repo trap). `skill_seeded_at` is the instant a type's default skill was seeded for the user (§10.2
+    step 3), `skill_seed_refusal` the reason when the seed was refused: the core stores both and never interprets them;
+    only the voice-note type reads and writes them, so an owner-deleted skill is not seeded again."""
     user_id: str
     account_id: str
     type_id: str
@@ -155,6 +157,8 @@ class InboxScheduleState:
     run_id: Optional[str] = None
     lock_until: Optional[datetime] = None
     failed_runs: int = 0
+    skill_seeded_at: Optional[datetime] = None
+    skill_seed_refusal: Optional[str] = None
 
     @property
     def anchor(self) -> datetime:
