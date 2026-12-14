@@ -77,9 +77,9 @@ async def test_three_sessions_are_three_plain_lines_newest_activity_first():
 
     lines = text.split("\n")
     assert lines[0] == "Devices signed in to your Cabinet (3):"
-    assert lines[1] == "• iPhone · Lelik app — signed in with the app key, last active 5 min ago"
-    assert lines[2] == "• Windows · Edge — signed in with a passkey, last active yesterday"
-    assert lines[3] == "• Mac · Chrome — signed in with Google, last active 3 d ago"
+    assert lines[1] == "• iPhone · Lelik app — last active 5 min ago"
+    assert lines[2] == "• Windows · Edge — last active yesterday"
+    assert lines[3] == "• Mac · Chrome — last active 3 d ago"
     assert lines[4] == en.UI_STRINGS[UIMessage.DEVICES_LIST_FOOTER.value]
     assert "Settings → Security → Devices" in lines[4]
     assert len(lines) == 5

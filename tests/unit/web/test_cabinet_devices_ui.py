@@ -87,7 +87,9 @@ def test_a_hostile_label_and_hint_are_escaped_in_the_rendered_row():
     assert "img" not in rows[0] and "alert" not in rows[0]      # the hostile label and hint reach the page in no form
     assert "devices.unknown · devices.app_browser" in rows[0] and "devices.current" in rows[0]
     assert 'data-sid="a&#34;b"' in rows[0]
-    assert "Mac · Chrome" in rows[1] and "devices.kind_passkey" in rows[1]
+    # line 2 is the age only: no sign-in method, neither as a looked-up word nor as the raw `auth_kind` value
+    assert "Mac · Chrome" in rows[1] and '<div class="c-mini-s">devices.last_used: devices.age_hours</div>' in rows[1]
+    assert "kind_" not in html and "passkey" not in html and "google" not in html
     assert "&#60;img" in rows[2]
     assert "devices.empty" in empty
 
@@ -227,21 +229,3 @@ def test_an_app_key_row_says_iphone_app_key_and_removes_its_own_key():
     html = subprocess.run(["node", "-e", script], capture_output=True, text=True, timeout=30, check=True).stdout
     assert "passkeys.app_key" in html and 'data-id="k1"' in html and "removePasskey(this.dataset.id)" in html
     assert 'c-mini-s">iPhone — Lelik app' not in html
-
-
-@pytest.mark.skipif(_NODE, reason="node not installed")
-def test_an_app_key_session_names_its_kind():
-    devices = [{"sid": "s1", "label": "iPhone — Lelik app", "platform_hint": "iPhone — Lelik app",
-                "auth_kind": "app_key", "is_current": False, "created_at": "2026-11-20T10:00:00+00:00",
-                "last_seen_at": "2026-11-21T10:00:00+00:00"}]
-    script = f"""
-      const els = {{"devices-list": {{innerHTML: ""}}}};
-      const document = {{getElementById: (id) => els[id]}};
-      const t = (k) => k;
-      {_function("escapeHtml")}
-      {_function("renderDevices")}
-      renderDevices({json.dumps(devices)});
-      process.stdout.write(els["devices-list"].innerHTML);
-    """
-    html = subprocess.run(["node", "-e", script], capture_output=True, text=True, timeout=30, check=True).stdout
-    assert "devices.kind_app_key" in html and "app_key" not in html.replace("devices.kind_app_key", "")
