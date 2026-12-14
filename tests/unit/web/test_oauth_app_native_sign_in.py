@@ -362,3 +362,11 @@ async def test_without_a_valid_app_id_the_association_file_is_404(w, monkeypatch
         monkeypatch.setenv("NATIVE_APP_APPLE_ID", value)
     resp = await w.client.get("/.well-known/apple-app-site-association")
     assert resp.status_code == 404
+
+
+@pytest.mark.parametrize("padding", [20 * 1024, 200 * 1024])
+async def test_an_oversized_exchange_body_is_413_and_makes_no_session(w, padding):
+    before = set(w.kit.repo.sessions)
+    resp = await w.client.post("/auth/native/exchange", json={"code": "c", "verifier": VERIFIER, "pad": "x" * padding})
+    assert resp.status_code == 413 and (await resp.get_json()) == {"error": "too_large"}
+    assert set(w.kit.repo.sessions) == before

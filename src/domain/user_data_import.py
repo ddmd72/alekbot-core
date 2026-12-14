@@ -99,6 +99,7 @@ class ImportRefusal(str, Enum):
     WRONG_ACCOUNT = "wrong_account"    # the archive is of another account of this user
     TOO_LARGE = "too_large"            # a batch over IMPORT_BATCH_CAP_BYTES, IMPORT_BATCH_MAX_LINES or, for facts,
                                        # IMPORT_FACTS_BATCH_LINES (the two documents: IMPORT_DOCUMENT_BATCH_LINES)
+    OWNER_ONLY = "owner_only"          # a memory part from a caller who is not the account's owner
     INACTIVE = "inactive"              # the user is locked (CABINET_DEVICE_SESSIONS_RFC §7.8)
     EMBEDDING_UNAVAILABLE = "embedding_unavailable"   # facts: nothing of the batch was written; send it again
 
