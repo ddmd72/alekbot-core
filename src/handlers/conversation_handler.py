@@ -11,6 +11,7 @@ import json
 import asyncio
 import time
 import uuid
+import secrets
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
@@ -108,6 +109,7 @@ from ..domain.project import (
     RequestFrame, message_instant, owner_words, project_session_id,
 )
 from ..domain.project_fold_task_keys import FoldTrigger
+from ..domain.project_member_turn import cap_member_text, member_prompt_text
 from ..domain.project_inbox import OWNER_TEXT_KEY, PROJECT_INBOX_KEY, InboxShown, items_to_context, shown_from_metadata
 from ..domain.project_turn_keys import (
     FALLBACK_ANSWER_METADATA_KEY, HISTORY_MARK_METADATA_KEY, LAST_PROMPT_TOKENS_METADATA_KEY, NATIVE_ITEMS_METADATA_KEY,
@@ -1384,7 +1386,7 @@ class ConversationHandler(ConversationHandlerPort):
         labelled with the author's display name, never answered (no Router, no Smart). Dropped when the project's
         owner is inactive or gone: the stored owner is read fresh, never the agent factory's cached profile."""
         owner_id, slug = mode.project_owner_id, mode.project_slug
-        text = (context.text or "").strip()
+        text = cap_member_text((context.text or "").strip())
         if self._projects is None or owner_id is None or slug is None or not text:
             return
         try:
@@ -1399,7 +1401,7 @@ class ConversationHandler(ConversationHandlerPort):
                        or f"member:{uuid.uuid4().hex}")
             await self._projects.append_member_turn(
                 owner_id, slug, turn_id=str(turn_id), author_user_id=context.user_id, author_display_name=name,
-                text=text, prompt_text=f"{name}: {text}")
+                text=text, prompt_text=member_prompt_text(name, text, secrets.token_hex(8)))
             self._log_project_turn("member", slug)
         except Exception:
             logger.error("[ProjectTurn] member turn not stored for %s", slug, exc_info=True)
