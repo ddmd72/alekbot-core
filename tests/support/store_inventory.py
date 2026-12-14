@@ -66,6 +66,8 @@ BUILDERS: Dict[str, Tuple[str, Tuple[str, ...]]] = {
         _STORE + "firestore_drive_index_repo.FirestoreDriveIndexRepository",)),
     "inbox_store": ("tests/support/memory_inbox_store.py", (
         _STORE + "firestore_memory_inbox_repository.FirestoreMemoryInboxRepository",)),
+    "owner_inbox_store": ("tests/support/owner_inbox_store.py", (
+        _STORE + "firestore_owner_inbox_repository.FirestoreOwnerInboxRepository",)),
 }
 
 _A = "tests/unit/adapters/"
@@ -109,6 +111,8 @@ KITS: Dict[str, Tuple[str, ...]] = {
         _A + "test_project_draft_store_kit.py",),
     # MCP memory submissions RFC §6: the memory inbox
     _STORE + "firestore_memory_inbox_repository.FirestoreMemoryInboxRepository": (_A + "test_memory_inbox_store_kit.py",),
+    # VOICE_NOTES_RFC §9: the owner inbox (items, id tombstones, schedule states)
+    _STORE + "firestore_owner_inbox_repository.FirestoreOwnerInboxRepository": (_A + "test_owner_inbox_store_kit.py",),
     _STORE + "firestore_notification_state_adapter.FirestoreNotificationStateAdapter": (
         _A + "test_notification_state_store_kit.py",),
     _STORE + "firestore_session_store.FirestoreSessionStore": (_A + "test_session_store_kit.py",),
