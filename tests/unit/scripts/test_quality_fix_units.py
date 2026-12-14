@@ -14,7 +14,7 @@ import pytest
 
 from scripts.quality import fix_units, friction
 from scripts.quality.fix_units import (
-    blame_ages, default_window, fix_record, introduced_by, is_fix_title, is_fix_unit, layer_of, on_main_ages,
+    blame_ages, default_window, defect_layer, fix_record, introduced_by, is_fix_title, is_fix_unit, layer_of, on_main_ages,
     select_fixes,
 )
 from scripts.quality.git_units import BlameLine, FileChange, GitParseError, Unit, read_units
@@ -86,6 +86,24 @@ def test_introduced_by_ranks_units_by_blamed_lines_then_age():
     assert [d["title"] for d in out] == ["feat(drive): add another field", "feat(queue): add the queue",
                                          "feat(drive): add a field"]
     assert out[0] == {"sha": oldest.sha, "date": oldest.date.isoformat(), "title": oldest.title}
+
+
+def _blamed(*paths: str) -> list[BlameLine]:
+    return [BlameLine("a" * 40, 0, path) for path in paths]
+
+
+@pytest.mark.parametrize("src,blamed,expected", [
+    # the wrong lines decide, not the layers the fix also touched to carry its change
+    ([FileChange("src/domain/a.py", "M", 40, 0), FileChange("src/services/b.py", "M", 3, 3)],
+     _blamed("src/services/b.py", "src/services/b.py", "src/domain/a.py"), "src/services"),
+    # equal counts: the alphabetically first layer
+    ([], _blamed("src/services/b.py", "src/adapters/c.py"), "src/adapters"),
+    # an add-only fix: the layer with most src lines changed
+    ([FileChange("src/domain/a.py", "M", 2, 0), FileChange("src/agents/b.py", "M", 9, 0)], [], "src/agents"),
+    ([], [], ""),
+])
+def test_defect_layer_is_where_the_fixed_lines_lived(src, blamed, expected):
+    assert defect_layer(src, blamed) == expected
 
 
 def test_fix_record_facts_and_an_add_only_fix():
@@ -226,6 +244,15 @@ def test_fix_units_end_to_end(repo, monkeypatch, capsys):
 
     code, out, _ = _run(fix_units.main, ["--since", "2026-01-21", "--until", "2026-01-26"], capsys)
     assert code == 0 and json.loads(out)["fix_units"] == []
+
+
+@pytest.mark.slow
+def test_fix_units_names_the_layer_its_blamed_lines_came_from(repo, monkeypatch, capsys):
+    monkeypatch.chdir(repo["repo"].root)
+    code, out, _ = _run(fix_units.main, ["--since", "2026-01-05", "--until", "2026-01-26"], capsys)
+    assert code == 0
+    (rec,) = json.loads(out)["fix_units"]
+    assert rec["defect_layer"] == "src/services"     # read_blame carries each line's file into the layer
 
 
 @pytest.mark.slow
