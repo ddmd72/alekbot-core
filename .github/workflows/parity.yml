@@ -7,6 +7,18 @@ on:
   schedule:
     - cron: '0 3 * * 0'
   workflow_dispatch:
+    # Inputs exist for an A/B of the run's speed on the same runner (a slowdown between two weekly runs: which change
+    # caused it). The scheduled run takes the defaults.
+    inputs:
+      python:
+        description: Python version
+        default: "3.14"
+      pins:
+        description: extra pip pins installed after the requirements (e.g. grpcio==X grpcio-status==X)
+        default: ""
+      select:
+        description: pytest -k expression (empty = the whole gate)
+        default: ""
 
 permissions:
   contents: read
@@ -22,17 +34,24 @@ jobs:
       contents: read
       id-token: write  # Workload Identity token for google-github-actions/auth
     runs-on: ubuntu-latest
-    timeout-minutes: 40
+    # About 2 000 serial tests against the real database; the run grows with every store kit. A run that nears this
+    # ceiling is a regression to find (the per-phase durations in parity.log), not a reason to raise it again.
+    timeout-minutes: 120
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
 
       - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5.6.0
         with:
-          python-version: "3.14"
+          python-version: ${{ inputs.python || '3.14' }}
           cache: pip
 
       - name: Install dependencies
-        run: pip install -r requirements-dev.txt
+        env:
+          PINS: ${{ inputs.pins }}
+        run: |
+          pip install -r requirements-dev.txt
+          if [ -n "$PINS" ]; then pip install $PINS; fi
+          pip list 2>/dev/null | grep -iE '^(grpcio|google-cloud-firestore|google-api-core|google-auth|protobuf) '
 
       - uses: google-github-actions/auth@c200f3691d83b41bf9bbd8638997a462592937ed # v2.1.13
         with:
@@ -71,9 +90,11 @@ jobs:
           GOOGLE_CLOUD_PROJECT: ${{ secrets.GOOGLE_CLOUD_PROJECT }}
           TEST_GCS_BUCKET: ${{ secrets.TEST_GCS_BUCKET }}
           TEST_TASKS_QUEUE: ${{ secrets.TEST_TASKS_QUEUE }}
-          PYTEST_ADDOPTS: --junitxml=parity.xml -rfEs
+          PYTEST_ADDOPTS: --junitxml=parity.xml -rfEs --durations=40
+          SELECT: ${{ inputs.select }}
         run: |
           set -o pipefail
+          if [ -n "$SELECT" ]; then export PYTEST_ADDOPTS="$PYTEST_ADDOPTS -k \"$SELECT\""; fi
           make test-cloud 2>&1 | tee parity.log
 
       - name: Redact infrastructure ids

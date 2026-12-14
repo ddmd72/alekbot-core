@@ -449,6 +449,12 @@ class OwnerInboxService:
                 if await self._apply(transition, "expired"):
                     counts["expired"] += 1
                     await self._on_final(item_type, transition.item)
+        for item in await self._store.list_items(user_id, {OwnerInboxState.FAILED}, type_id):
+            if item.state_at + timedelta(days=settings.expire_days) <= now:       # counted from when it failed
+                transition = expired(item, now, retain)
+                if await self._apply(transition, "expired (failed)"):
+                    counts["expired"] += 1
+                    await self._on_final(item_type, transition.item)
         due_execution = schedule.execute_due_at
         if due_execution is not None and due_execution <= now and await self._enqueue_execute(
                 user_id, type_id, [], key=str(_stamp(due_execution))):

@@ -288,9 +288,10 @@ def moved_to_cabinet(item: OwnerInboxItem, now: datetime) -> InboxTransition:
 
 
 def expired(item: OwnerInboxItem, now: datetime, retain: timedelta) -> InboxTransition:
-    """`deferred` -> `expired` after `expire_days`."""
-    _require(item, frozenset({OwnerInboxState.DEFERRED}), "expiry")
-    return _move(item, **_final(OwnerInboxState.EXPIRED, now, retain))
+    """`deferred` -> `expired` after `expire_days`; a `failed` item too, counted from when it failed (a note nobody
+    retried does not keep its blob and transcript forever, VOICE_NOTES_RFC §6.3)."""
+    _require(item, frozenset({OwnerInboxState.DEFERRED, OwnerInboxState.FAILED}), "expiry")
+    return _move(item, failed_step=None, **_final(OwnerInboxState.EXPIRED, now, retain))
 
 
 def executed(item: OwnerInboxItem, effect_ref: Optional[str], now: datetime, retain: timedelta) -> InboxTransition:

@@ -122,3 +122,15 @@ def test_an_unknown_or_foreign_session_is_allowed_only_without_a_webauthn_key(se
 def test_each_client_is_proved_by_its_own_kind():
     assert P.proof_kind(SessionClient.WEB) is PasskeyKind.WEBAUTHN
     assert P.proof_kind(SessionClient.APP) is PasskeyKind.APP_KEY
+
+
+@pytest.mark.parametrize("client, kind, allowed", [
+    (SessionClient.APP, PasskeyKind.APP_KEY, True),
+    (SessionClient.APP, PasskeyKind.CAPTURE_KEY, True),
+    (SessionClient.APP, PasskeyKind.WEBAUTHN, False),
+    (SessionClient.WEB, PasskeyKind.WEBAUTHN, True),
+    (SessionClient.WEB, PasskeyKind.APP_KEY, False),
+    (SessionClient.WEB, PasskeyKind.CAPTURE_KEY, False),
+])
+def test_an_app_session_may_register_the_app_and_capture_keys_and_a_cabinet_session_neither(client, kind, allowed):
+    assert P.may_register(session(client=client), kind) is allowed
