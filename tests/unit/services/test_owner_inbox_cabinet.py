@@ -10,7 +10,7 @@ from tests.support.owner_inbox_chat_world import MEMORY, OTHER, OWNER, VOICE, Ch
 
 
 def cabinet_of(world: ChatWorld) -> OwnerInboxCabinet:
-    return OwnerInboxCabinet(world.inbox.repo, world.types, world.decisions)
+    return OwnerInboxCabinet(world.inbox.repo, world.types, world.decisions, world.service)
 
 
 async def failed_item(world: ChatWorld, source: str = "n1"):
@@ -65,7 +65,7 @@ async def test_an_item_of_an_unregistered_type_is_skipped():
     world = ChatWorld()
     await world.pending("call dad", "n1")
     await world.service.run(OWNER, [VOICE])
-    cabinet = OwnerInboxCabinet(world.inbox.repo, {MEMORY: world.types[MEMORY]}, world.decisions)
+    cabinet = OwnerInboxCabinet(world.inbox.repo, {MEMORY: world.types[MEMORY]}, world.decisions, world.service)
 
     assert await cabinet.open_items(OWNER) == []
 

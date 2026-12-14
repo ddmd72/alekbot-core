@@ -38,7 +38,8 @@ class Page:
     def __init__(self, user: str = OWNER, account: str = "acc-1", facts_pin: Any = None, configured: bool = True,
                  cabinet: Optional[Any] = None) -> None:
         self.world = ChatWorld()
-        service = cabinet or (OwnerInboxCabinet(self.world.inbox.repo, self.world.types, self.world.decisions)
+        service = cabinet or (OwnerInboxCabinet(self.world.inbox.repo, self.world.types, self.world.decisions,
+                                                 self.world.service)
                               if configured else None)
         verifier, self.headers = cabinet_session_for(user, account)
         self.app = Quart("test_cabinet_owner_inbox")
