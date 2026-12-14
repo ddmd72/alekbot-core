@@ -345,10 +345,11 @@ apart, so a sign-in on one ended the other. The rule is now:
 - **The lines.** Line 1 is `<model hint or device> · <app>`; line 2 is `<city>, <country> · signed in <day> · active
   <age>`, each unknown part left out, in the Cabinet and in `$devices`. The GeoLite attribution sits under the Cabinet
   list.
-- **The notice.** It is sent when the device is not known to this user: no earlier session has the new session's
-  `device_key`, or the latest one that has it ended out of distrust (`device_list`, `kill_switch`, `replay`,
-  `account_lock`); a live one, or one ended by `logout`, `superseded` or `idle`, keeps the device known
-  (`device_session_policy.vouches_for_device`). Whatever the sign-in kind: "New sign-in: {device}{place}, just now. Not you? `$devices off` signs out
+- **The notice.** It is sent when the device is not known to this user (`device_session_policy.device_known_to_user`):
+  the latest earlier session with the new session's `device_key` decides; it keeps the device known while live, or
+  when it ended by `logout`, `superseded` or `idle` after the user's latest revoke out of distrust (`device_list`,
+  `kill_switch`, `replay`, `account_lock`); no such session, one ended out of distrust, or one ended before that
+  latest distrust revoke means the device is announced. Whatever the sign-in kind: "New sign-in: {device}{place}, just now. Not you? `$devices off` signs out
   everywhere." (four locales; `{device}` is line 1 in vocabulary words, `{place}` the stored city and country). A known
   browser, the supersede and an app-key sign-in (its key was registered from a session of that install, already
   announced) send none. A sign-in without a `device_key` (the native exchange) is announced when it is a Google one, as

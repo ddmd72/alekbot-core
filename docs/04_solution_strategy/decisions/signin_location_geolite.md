@@ -23,8 +23,8 @@ a local copy of MaxMind's free GeoLite2 City database:
 - The weekly `geoip_refresh` worker task downloads the newest database with the account's licence key and overwrites
   that one object.
 - The new-sign-in notice goes to a device the user does not know: the device's latest earlier session decides, and it
-  keeps the device known while live or after a logout, supersede or idle end, never after an end out of distrust (a
-  devices-list removal, the kill switch, a replay, the account lock; `vouches_for_device`).
+  keeps the device known while live, or after a logout, supersede or idle end that came after the user's latest revoke
+  out of distrust (a devices-list removal, the kill switch, a replay, the account lock; `device_known_to_user`).
 
 ## Alternatives rejected
 
