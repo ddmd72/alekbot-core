@@ -131,7 +131,7 @@ async def test_it_visits_every_account_the_review_has_to_do_with_and_no_other():
 
 async def test_the_result_carries_the_two_new_figures_and_the_snapshot_only_the_first():
     world = ReviewWorld()
-    await world.seed_state(account_id=ACC, undigested_since=world.now - timedelta(days=1))
+    await seed_queue_reason(world)
 
     result = await run(world)
 
@@ -337,7 +337,9 @@ async def seed_pending_reason(world: ReviewWorld) -> None:
     await ask(world, "q1", fact, QuestionStatus.PENDING)
 
 
-async def seed_digest_reason(world: ReviewWorld) -> None:
+async def seed_undigested_state_only(world: ReviewWorld) -> None:
+    """What once made a weekly digest due; the digest is gone (decisions/chat_carries_conversation_only.md), so it is
+    no reason."""
     await reviewed_recently(world, undigested_since=world.now - timedelta(days=2))     # no fact, no question: a state only
 
 
@@ -347,7 +349,7 @@ async def seed_queue_reason(world: ReviewWorld) -> None:
     await ask(world, "q1", fact, QuestionStatus.QUEUED)
 
 
-REASONS = [seed_stale_reason, seed_reply_reason, seed_timeout_reason, seed_pending_reason, seed_digest_reason,
+REASONS = [seed_stale_reason, seed_reply_reason, seed_timeout_reason, seed_pending_reason,
            seed_queue_reason]
 
 
@@ -369,14 +371,15 @@ async def test_each_reason_enqueues_one_daily_review_for_the_owner_in_both_modes
     assert state["enqueued_at"] == NOW and state["unsuccessful_since"] == NOW
 
 
-async def test_a_digest_only_account_with_no_fact_is_visited_and_enqueued():
+async def test_an_account_with_only_an_undigested_mark_is_visited_and_no_review_is_enqueued():
     world = ReviewWorld()
-    await seed_digest_reason(world)
+    await seed_undigested_state_only(world)
     assert world.docs == {}
 
     result = await run(world)
 
-    assert (result["accounts"], result["review_enqueued"]) == (1, 1)
+    assert (result["accounts"], result["review_enqueued"]) == (1, 0)
+    assert review_tasks(world) == []
 
 
 async def test_nothing_to_do_enqueues_nothing_and_writes_no_mark():
@@ -427,7 +430,7 @@ async def test_a_queued_question_waits_while_the_current_one_was_sent_today():
 
 async def test_two_runs_on_one_local_day_make_one_task_and_both_report_the_review_requested():
     world = ReviewWorld()
-    await seed_digest_reason(world)
+    await seed_queue_reason(world)
     janitor = make(world)
 
     first = await janitor.sweep()
@@ -442,7 +445,7 @@ async def test_two_runs_on_one_local_day_make_one_task_and_both_report_the_revie
 async def test_a_run_at_23_58_and_one_at_00_03_local_enqueue_twice():
     world = ReviewWorld()
     world.now = datetime(2026, 10, 23, 22, 58, tzinfo=timezone.utc)        # 23:58 on the 23rd in Lisbon
-    await seed_digest_reason(world)
+    await seed_queue_reason(world)
     janitor = make(world)
 
     await janitor.sweep()
@@ -461,7 +464,7 @@ async def test_a_run_at_23_58_and_one_at_00_03_local_enqueue_twice():
 async def test_an_account_with_no_owner_is_warned_about_and_nothing_is_enqueued(caplog):
     caplog.set_level(logging.WARNING)
     world = ReviewWorld()
-    await seed_digest_reason(world)
+    await seed_queue_reason(world)
 
     result = await run(world, owned=False)
 
@@ -473,7 +476,7 @@ async def test_an_account_with_no_owner_is_warned_about_and_nothing_is_enqueued(
 async def test_a_missing_task_queue_is_warned_about_and_the_run_goes_on(caplog):
     caplog.set_level(logging.WARNING)
     world = ReviewWorld()
-    await seed_digest_reason(world)
+    await seed_queue_reason(world)
     fact = await due(world, "Alex has a dentist appointment")
 
     result = await run(world, queue=False)
@@ -487,7 +490,7 @@ async def test_a_missing_task_queue_is_warned_about_and_the_run_goes_on(caplog):
 async def test_the_per_account_line_names_whether_a_review_was_enqueued(caplog):
     caplog.set_level(logging.INFO)
     world = ReviewWorld()
-    await seed_digest_reason(world)
+    await seed_queue_reason(world)
 
     await run(world)
 

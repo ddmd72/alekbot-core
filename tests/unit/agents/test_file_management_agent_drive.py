@@ -14,7 +14,6 @@ from src.domain.document_limits import MAX_DRIVE_VISION_IMAGE_BYTES, MAX_DRIVE_V
 from src.domain.drive_outcome_class import OutcomeClass
 from src.domain.language import LanguageCode
 from src.domain.native_format import NATIVE_FORMATS_KEY, NativeFormat, from_plain, to_plain
-from src.domain.ui_messages import UIMessage
 from src.domain.user_drive import (
     DeleteOutcome,
     DriveItem,
@@ -89,9 +88,6 @@ def notifier():
 def localization():
     loc = MagicMock()
     loc.get_ui_string.side_effect = lambda lang, m: {
-        UIMessage.DRIVE_DELETED_FILE: "DEL {path}",
-        UIMessage.DRIVE_DELETED_FOLDER: "DELDIR {path} {count}",
-        UIMessage.DRIVE_REPLACED: "REP {path} {before} {after}",
     }[m]
     return loc
 
@@ -263,27 +259,19 @@ class TestSaveAndList:
 
 
 class TestReceipts:
-    async def test_delete_folder_receipt_with_count(self, ops, drive, notifier):
+    async def test_a_successful_delete_or_replace_posts_no_receipt(self, ops, conversion, drive, notifier):
+        """Decisions/chat_carries_conversation_only.md: the answer says what was done; the chat gets no receipt."""
         drive.delete.return_value = DeleteOutcome(item=FOLDER, file_count=14)
-        out = await ops.delete(CTX, "u1", "drive:a1:d1", wait_s=WAIT)
-        assert out.success
-        notifier.notify_raw.assert_awaited_once_with(
-            "u1", "a1", "DELDIR Drive/Meetings/2025 14", channel_id_override="C1", platform_override="slack", literal=True)
-
-    async def test_delete_file_receipt(self, ops, drive, notifier):
+        assert (await ops.delete(CTX, "u1", "drive:a1:d1", wait_s=WAIT)).success
         drive.delete.return_value = DeleteOutcome(item=FILE, file_count=1)
-        await ops.delete(CTX, "u1", "drive:a1:f1", wait_s=WAIT)
-        assert notifier.notify_raw.call_args.args[2] == "DEL Drive/Inbox/lease.pdf"
-
-    async def test_replace_receipt_with_sizes(self, ops, conversion, drive, notifier):
+        assert (await ops.delete(CTX, "u1", "drive:a1:f1", wait_s=WAIT)).success
         conversion.resolve_bytes.return_value = b"x" * 3000
         after = DriveItem(item_id="f1", name="lease.pdf", path="Inbox/lease.pdf", is_folder=False,
                           size_bytes=3000, mime_type="application/pdf")
         drive.get_item.return_value = FILE
         drive.replace_with.return_value = UpdateOutcome(item=after, before_size=2048, mode="replace")
-        out = await ops.replace(CTX, "u1", "drive:a1:f1", "new.pdf", wait_s=WAIT)
-        assert out.success
-        assert notifier.notify_raw.call_args.args[2] == "REP Drive/Inbox/lease.pdf 2KB 3KB"
+        assert (await ops.replace(CTX, "u1", "drive:a1:f1", "new.pdf", wait_s=WAIT)).success
+        notifier.notify_raw.assert_not_called()
 
     async def test_append_has_no_receipt(self, ops, drive, notifier):
         drive.append_text.return_value = UpdateOutcome(item=NOTE, before_size=10, mode="append")
@@ -313,20 +301,9 @@ class TestReceipts:
         assert out.success
         notifier.notify_raw.assert_not_called()
 
-    async def test_receipt_failure_does_not_fail_the_delete(self, ops, drive, notifier):
-        drive.delete.return_value = DeleteOutcome(item=FILE, file_count=1)
-        notifier.notify_raw.side_effect = RuntimeError("slack down")
-        out = await ops.delete(CTX, "u1", "drive:a1:f1", wait_s=WAIT)
-        assert out.success
-
-    async def test_receipt_text_uses_the_users_language(self, ops, drive, localization):
-        drive.delete.return_value = DeleteOutcome(item=FILE, file_count=1)
-        await ops.delete(CTX, "u1", "drive:a1:f1", wait_s=WAIT)
-        assert localization.get_ui_string.call_args.args[0] == LanguageCode.UK
-
 
 class TestShield:
-    async def test_cancelled_delete_still_completes_with_receipt(self, ops, drive, notifier):
+    async def test_cancelled_delete_still_completes_and_posts_no_receipt(self, ops, drive, notifier):
         gate = asyncio.Event()
 
         async def slow_delete(handle, item_id):
@@ -343,7 +320,8 @@ class TestShield:
         gate.set()
         for _ in range(5):
             await asyncio.sleep(0)
-        notifier.notify_raw.assert_awaited_once()
+        drive.delete.assert_awaited_once()
+        notifier.notify_raw.assert_not_called()
 
 
 class TestMutationBudget:
@@ -361,7 +339,7 @@ class TestMutationBudget:
         gate.set()
         for _ in range(5):
             await asyncio.sleep(0)
-        notifier.notify_raw.assert_awaited_once()  # the receipt still arrives
+        notifier.notify_raw.assert_not_called()  # no receipt, the delete went through silently
 
     async def test_provider_timeout_inside_a_mutation_is_a_failure(self, ops, drive, notifier):
         """A TimeoutError raised BY the mutation (aiohttp's socket timeouts subclass it) is not
@@ -475,7 +453,7 @@ class TestNoProviderName:
         from src.locales import en, es, fr, uk
         banned = re.compile(r"onedrive|microsoft|google", re.I)
         for loc in (en, uk, fr, es):
-            for key in ("drive_deleted_file", "drive_deleted_folder", "drive_replaced"):
+            for key in ("drive_delete_failed", "drive_replace_failed"):
                 assert not banned.search(loc.UI_STRINGS[key])
         assert not banned.search(STILL_RUNNING) and not banned.search(NOT_CONNECTED)
         from src.domain import drive_tool_texts as tool_texts   # the specialist's tool texts (§8.1)

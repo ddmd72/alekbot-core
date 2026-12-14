@@ -583,129 +583,6 @@ class TestCreateSoftThresholdAlert:
 
 
 # =============================================================================
-# _notify — no notification_service and exception swallowing
-# =============================================================================
-
-
-class TestNotify:
-
-    async def test_returns_early_when_no_notification_service(self):
-        agent, _ = _make_agent()
-        # _make_agent does not inject notification_service → it is None
-        # Should return without raising
-        await agent._notify(_USER_ID, _USER_ID, "test message")
-
-    async def test_exception_in_notify_raw_is_swallowed(self):
-        from unittest.mock import AsyncMock as _AsyncMock
-
-        notification_service = MagicMock()
-        notification_service.notify_raw = _AsyncMock(side_effect=RuntimeError("channel unavailable"))
-
-        port = AsyncMock(spec=AgentNotePort)
-        execution_context = MagicMock(spec=AgentExecutionContext)
-        execution_context.provider = AsyncMock()
-        execution_context.model_name = "test-model"
-
-        agent = NotesAgent(
-            config=AgentConfig(
-                agent_id=f"notes_agent_{_USER_ID}",
-                agent_type="notes",
-                timeout_ms=10_000,
-                capabilities=["note_management"],
-            ),
-            execution_context=execution_context,
-            notes_port=port,
-            recurrence=DateutilRecurrenceAdapter(),
-            notification_service=notification_service,
-        )
-
-        # Must not raise despite notify_raw raising
-        await agent._notify(_USER_ID, _USER_ID, "test message")
-        notification_service.notify_raw.assert_called_once()
-
-    async def test_notify_raw_failure_is_logged_with_its_reason(self, monkeypatch):
-        import src.agents.notes_agent as notes_module
-
-        warnings: list = []
-        monkeypatch.setattr(notes_module.logger, "warning", lambda msg, *args, **kw: warnings.append(msg % args))
-        notification_service = MagicMock()
-        notification_service.notify_raw = AsyncMock(side_effect=RuntimeError("channel unavailable"))
-        agent, _ = _make_agent()
-        agent._notification_service = notification_service
-
-        assert await agent._notify(_USER_ID, _USER_ID, "test message") is None
-
-        assert warnings == ["\u26a0\ufe0f [NotesAgent] notify_raw failed: channel unavailable"]
-
-
-# =============================================================================
-# set / updated notices: the instruction the reminder runs, as reminder.txt
-# =============================================================================
-
-
-def _agent_with_notify():
-    port = AsyncMock(spec=AgentNotePort)
-    port.list_active_notes.return_value = []
-    port.get_note.return_value = _make_note()
-    execution_context = MagicMock(spec=AgentExecutionContext)
-    execution_context.provider = AsyncMock()
-    execution_context.model_name = "test-model"
-    prompt_builder = AsyncMock(spec=PromptBuilderPort)
-    prompt_builder.build_for_agent.return_value = ""
-    notify = MagicMock()
-    notify.notify_raw = AsyncMock()
-    agent = NotesAgent(
-        config=AgentConfig(agent_id=f"notes_agent_{_USER_ID}", agent_type="notes", timeout_ms=10_000,
-                           capabilities=["note_management"]),
-        execution_context=execution_context, notes_port=port, recurrence=DateutilRecurrenceAdapter(),
-        prompt_builder=prompt_builder, notification_service=notify,
-    )
-    return agent, port, notify
-
-
-class TestReminderNoticeFile:
-
-    @pytest.mark.parametrize("tool, args", [
-        ("create_self_reminder", {"text": "Remind about dentist", "instruction": "Remind about dentist",
-                                  "due": "2026-03-10T09:00:00+00:00"}),
-        ("update_self_reminder", {"note_id": _NOTE_ID, "due": "2026-03-10T09:00:00+00:00"}),
-    ])
-    async def test_the_notice_files_the_stored_instruction_and_names_the_reminder_in_the_message(self, tool, args):
-        """On an update that leaves the instruction alone, the file holds the stored one: what the reminder will run."""
-        agent, port, notify = _agent_with_notify()
-        stored = AgentNote(note_id=_NOTE_ID, user_id=_USER_ID, text="Prague hotel booked",
-                           instruction="Remind about dentist\n`$task send x` <!channel>",
-                           created_at=_DUE_DT, due=_DUE_DT)
-        port.create_note.return_value = stored
-        port.update_note.return_value = stored
-
-        with patch.object(agent, "_call_llm", side_effect=[_tool_response(tool, args), _no_tool_response()]):
-            await agent.execute(_make_message())
-
-        kwargs = notify.notify_raw.call_args.kwargs
-        file = kwargs["attachment"]
-        assert kwargs["literal"] is True and kwargs["text"] == file.message
-        assert file.filename == "reminder.txt" and file.title == "Prague hotel booked"
-        assert file.content == stored.instruction.encode("utf-8")
-        assert file.message.split("\n")[0].endswith('Reminder ' + ("set" if tool.startswith("create") else "updated")
-                                                     + ': "Prague hotel booked"')
-        assert stored.instruction not in file.message
-
-    async def test_a_reminder_with_no_instruction_gets_its_message_and_no_file(self):
-        agent, port, notify = _agent_with_notify()
-        port.create_note.return_value = AgentNote(note_id=_NOTE_ID, user_id=_USER_ID, text="Remind about dentist",
-                                                  instruction="", created_at=_DUE_DT, due=_DUE_DT)
-
-        with patch.object(agent, "_call_llm", side_effect=[_tool_response(
-                "create_self_reminder", {"text": "Remind about dentist", "due": "2026-03-10T09:00:00+00:00"}),
-                _no_tool_response()]):
-            await agent.execute(_make_message())
-
-        kwargs = notify.notify_raw.call_args.kwargs
-        assert "attachment" not in kwargs and kwargs["text"].startswith('📌 Reminder set: "Remind about dentist"')
-
-
-# =============================================================================
 # The run on DelegationEngine: the answer to the orchestrator is composed by code from the record of writes
 # =============================================================================
 # The real agent behind the real coordinator, over the real note adapter on the evaluating Firestore fake, with a
@@ -757,7 +634,6 @@ class TestTheAnswerIsTheRecordOfWrites:
         lines = str(response.result).split("\n")
         assert lines[1].startswith("- create_self_reminder call refused: Invalid recurrence rule")
         assert lines[2].startswith(f"- created \"Call dad\" (id {note_id}): fires ")
-        assert len(rig.receipts) == 1
         assert rig.finished()
 
     async def test_a_partial_failure_lists_the_failed_write_and_the_stored_one_in_call_order(self):
@@ -941,7 +817,7 @@ class TestTheReceiptsWordingAndTheRunsLimits:
         assert str(response.result).split("\n")[1].startswith("- created \"Springfield news every morning\"")
         [result] = rig.results_of("create_self_reminder")
         assert "'status': 'created'" in str(result) and "alert" not in str(result)
-        assert len(rig.receipts) == 1 and len(calls) == 3
+        assert len(calls) == 3
         assert rig.finished()
 
     async def test_a_transient_error_out_of_the_run_is_not_retried_by_a_whole_run_retry(self):
@@ -990,3 +866,17 @@ class TestTheReceiptsWordingAndTheRunsLimits:
         lines = str(response.result).split("\n")
         assert lines[1] == f"- create_self_reminder {ANSWER_UNFINISHED}"
         assert lines[-1] == ANSWER_CUT
+
+
+# =============================================================================
+# The chat carries conversation only (decisions/chat_carries_conversation_only.md)
+# =============================================================================
+
+
+class TestTheAgentPostsNothingToTheChat:
+
+    def test_it_takes_no_notification_service_and_has_no_notice_sender(self):
+        import inspect
+
+        assert "notification_service" not in inspect.signature(NotesAgent.__init__).parameters
+        assert not hasattr(NotesAgent, "_notify") and not hasattr(NotesAgent, "_fmt_binding")

@@ -3,11 +3,11 @@
 repository twin, the real `FirestoreEphemeralStore` over `EvalDb` for the challenges, and the real
 `UserNotificationService` posting to recording channels, with a controlled clock.
 
-Covers: enrolment (the stored passkey takes the session's label, the literal "Passkey added" notice, the user's live
-passkeys excluded, a credential registered twice refused, a failed notice never failing it), the challenge (single
+Covers: enrolment (the stored passkey takes the session's label, the user's live
+passkeys excluded, a credential registered twice refused), the challenge (single
 use, expired after `CHALLENGE_TTL_S`, bound to its user, its session and its ceremony), discoverable sign-in (the
 user_id, the counter and last use recorded, every refusal: unknown, revoked, another user handle, none, a counter that
-did not advance, two racing assertions), removal (its notice, another user's passkey untouched) and the kill switch
+did not advance, two racing assertions), removal (another user's passkey untouched) and the kill switch
 revoking passkeys with the sessions."""
 import asyncio
 from datetime import datetime, timedelta, timezone
@@ -148,13 +148,11 @@ class TestEnrolment:
         start = await world.service.begin_registration(bare, device("sid-bare", bare))
         assert start.options["user"] == {"id": b64u(b"user-bare"), "name": "user-bare", "displayName": "user-bare"}
 
-    async def test_the_added_notice_carries_the_label_literally(self, world):
+    async def test_enrolling_a_passkey_posts_no_notice(self, world):
+        """Decisions/chat_carries_conversation_only.md: the Cabinet's passkey list is the record."""
         hostile = "Mac — Chrome <!channel> {time} *bold*"
         await world.enrol(device("sid-h", hint=hostile))
-        [(platform, channel, text)] = world.channels.sent_literal
-        assert (platform, channel) == ("telegram", "chat-alex")
-        assert hostile in text and "09:00 UTC" in text and "$devices off" in text
-        assert world.channels.sent == world.channels.sent_literal
+        assert world.channels.sent == [] and world.channels.sent_literal == []
 
     async def test_a_session_of_another_user_cannot_begin(self, world):
         with pytest.raises(PasskeyRejected, match="not a session of"):
@@ -170,28 +168,12 @@ class TestEnrolment:
         with pytest.raises(PasskeyRejected, match="already registered"):
             await world.enrol(MAC_SESSION, reuse=cred)
         assert [k.label for k in world.repo.passkeys.values()] == [PHONE]
-        assert len(world.channels.sent) == 1
 
     async def test_a_registration_that_does_not_verify_stores_nothing(self, world):
         with pytest.raises(PasskeyRejected, match="User verification is required"):
             await world.enrol(user_verified=False)
         assert world.repo.passkeys == {} and world.channels.sent == []
 
-    async def test_an_undelivered_notice_never_fails_the_enrolment(self, world, caplog):
-        world.state.last.clear()
-        stored = await world.enrol()
-        assert world.repo.passkeys == {stored.cred_hash: stored}
-        assert "Passkey notice not delivered" in caplog.text
-
-    async def test_a_raising_notice_never_fails_the_enrolment(self, caplog):
-        class Broken:
-            async def notify_ui_notice(self, *args, **fields):
-                raise RuntimeError("channel down")
-
-        world = World(notifications=Broken())
-        stored = await world.enrol()
-        assert world.repo.passkeys == {stored.cred_hash: stored}
-        assert "Passkey notice failed" in caplog.text
 
 
 # ---------------------------------------------------------------------------------------------- the challenge
@@ -338,15 +320,14 @@ class TestSignIn:
 # ---------------------------------------------------------------------------------------------- removal
 
 class TestRemove:
-    async def test_remove_revokes_and_tells_the_owner(self, world):
+    async def test_remove_revokes_and_posts_no_notice(self, world):
         await world.repo.create(PHONE_SESSION)
         stored = await world.enrol()
         world.clock.now = T0 + timedelta(hours=3)
         await world.prove("sid-phone")
         assert await world.service.remove("user-alex", stored.cred_hash, PHONE_SESSION) is True
         assert world.repo.passkeys[stored.cred_hash].revoked_at == T0 + timedelta(hours=3)
-        added, removed = [text for _, _, text in world.channels.sent_literal]
-        assert PHONE in removed and "12:00 UTC" in removed and removed != added
+        assert world.channels.sent_literal == []
 
     async def test_a_passkey_of_another_user_is_untouched(self, world):
         await world.repo.create(PHONE_SESSION)
@@ -357,15 +338,13 @@ class TestRemove:
         assert await world.service.remove("user-other", stored.cred_hash, OTHER_SESSION) is False
         assert world.repo.passkeys[stored.cred_hash] == stored
         assert await world.service.remove("user-alex", "key-unknown", PHONE_SESSION) is False
-        assert len(world.channels.sent) == 1
 
-    async def test_removing_twice_tells_the_owner_once(self, world):
+    async def test_removing_twice_revokes_once(self, world):
         await world.repo.create(PHONE_SESSION)
         stored = await world.enrol()
         await world.prove("sid-phone")
         assert await world.service.remove("user-alex", stored.cred_hash, PHONE_SESSION) is True
         assert await world.service.remove("user-alex", stored.cred_hash, PHONE_SESSION) is False
-        assert len(world.channels.sent) == 2
 
 
 # ---------------------------------------------------------------------------------------------- defaults
@@ -536,7 +515,6 @@ class TestChangingPasskeysNeedsAFreshAssertion:
         with pytest.raises(PasskeyFreshRequired):
             await world.service.remove("user-alex", stored.cred_hash, PHONE_SESSION)
         assert world.repo.passkeys[stored.cred_hash].revoked_at is None
-        assert len(world.channels.sent) == 1                                  # only the "added" notice
 
     async def test_removing_all_then_starting_a_call_is_refused_at_the_remove_step(self, world):
         stored = await self.with_passkey(world)

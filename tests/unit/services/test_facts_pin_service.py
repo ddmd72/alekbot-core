@@ -18,8 +18,6 @@ from tests.support.pin_lock_world import DURESS, KEY, MAC, PIN, T0, WRONG, PinLo
 
 CHAT, CABINET = PinSurface.CHAT, PinSurface.CABINET
 DONE = PinChange(PinChangeStatus.DONE)
-# The notice `world.set_pin()` sends (at T0): every test that sets a first PIN sees it first in `world.sent`.
-SET_NOTICE = ("slack", "C-alex", en(UIMessage.FACTS_PIN_SET_NOTICE, time="2026-11-01 09:00 UTC"))
 
 
 @pytest.fixture
@@ -68,11 +66,11 @@ class TestSet:
                                                                               problem=problem)
         assert world.pins.records == {}
 
-    async def test_the_first_pin_sends_one_notice_naming_the_pin_only(self, world):
+    async def test_the_first_pin_sends_no_notice(self, world):
+        """Decisions/chat_carries_conversation_only.md: the Cabinet's PIN page is the record of a set PIN."""
         world.clock.advance(hours=2)
         assert await world.service.set("user-alex", "acct-alex", PIN, DURESS) == DONE
-        assert world.sent == [("slack", "C-alex", en(UIMessage.FACTS_PIN_SET_NOTICE, time="2026-11-01 11:00 UTC"))]
-        assert "duress" not in world.sent[0][2].lower()
+        assert world.sent == []
 
     async def test_a_refused_set_sends_no_notice(self, world):
         await world.set_pin()
@@ -81,12 +79,6 @@ class TestSet:
             PinChangeStatus.CODES_REFUSED, problem=CodeProblem.TRIVIAL)
         assert await world.service.set("user-alex", "acct-alex", "0002", "0001") == PinChange(PinChangeStatus.ALREADY_SET)
         assert world.sent == sent
-
-    async def test_an_undelivered_set_notice_never_fails_the_set(self, caplog):
-        world = PinLockWorld()                              # no channel stored
-        assert await world.service.set("user-alex", "acct-alex", PIN, DURESS) == DONE
-        assert "user-alex" in world.pins.records
-        assert "Facts PIN notice facts_pin_set_notice not delivered" in caplog.text
 
     async def test_a_second_set_is_refused_and_keeps_the_first(self, world):
         await world.set_pin()
@@ -147,7 +139,7 @@ class TestCheck:
         await check(world, DURESS)
         for code in (PIN, DURESS, WRONG):
             assert await check(world, code) == PinOutcome(PinVerdict.LOCKED)
-        assert world.sent[0] == SET_NOTICE and len(world.sent) == 3
+        assert len(world.sent) == 2
         assert world.flag() == (False, "duress")
 
     async def test_a_code_is_never_logged(self, world, caplog):
@@ -194,14 +186,13 @@ class TestChangeAndRemove:
         assert result == PinChange(PinChangeStatus.NOT_VERIFIED, attempt=PinOutcome(PinVerdict.DURESS, locked_now=True))
         assert world.flag() == (False, "duress") and "user-alex" in world.pins.records
 
-    async def test_removal_with_the_current_pin_opens_the_facts_and_tells_the_owner(self, world):
+    async def test_removal_with_the_current_pin_opens_the_facts_and_posts_no_notice(self, world):
         await world.set_pin()
         world.clock.advance(hours=2)
         assert await world.service.remove("user-alex", "acct-alex", PIN) == DONE
         assert world.pins.records == {}
         assert await world.service.facts_open("user-alex", "acct-alex", "sid-alex") is True
-        assert world.sent == [SET_NOTICE,
-                              ("slack", "C-alex", en(UIMessage.FACTS_PIN_REMOVED_NOTICE, time="2026-11-01 11:00 UTC"))]
+        assert world.sent == []                              # removing the PIN posts nothing either
 
     @pytest.mark.parametrize("operation", ["change", "remove"])
     async def test_a_record_gone_between_the_check_and_the_write_is_no_pin(self, world, operation):
@@ -219,7 +210,7 @@ class TestChangeAndRemove:
             result = await world.service.change("user-alex", "acct-alex", PIN, "0002", "0001")
         else:
             result = await world.service.remove("user-alex", "acct-alex", PIN)
-        assert result == PinChange(PinChangeStatus.NO_PIN) and pins.records == {} and world.sent == [SET_NOTICE]
+        assert result == PinChange(PinChangeStatus.NO_PIN) and pins.records == {} and world.sent == []
 
 
 # ---------------------------------------------------------------------------------------------- the session's unlock
@@ -279,17 +270,16 @@ class TestReset:
         assert due == T0 + timedelta(minutes=2, hours=24)
         record = world.pins.records["user-alex"]
         assert (record.reset_requested_at, record.reset_due_at) == (T0 + timedelta(minutes=2), due)
-        assert world.sent == [SET_NOTICE,
-                              ("slack", "C-alex", en(UIMessage.FACTS_PIN_RESET_REQUESTED_NOTICE, platform_hint=hostile,
+        assert world.sent == [("slack", "C-alex", en(UIMessage.FACTS_PIN_RESET_REQUESTED_NOTICE, platform_hint=hostile,
                                                      time="2026-11-02 09:02 UTC"))]
-        assert hostile in world.sent[1][2]
+        assert hostile in world.sent[0][2]
 
     async def test_asking_again_keeps_the_first_due_time_and_sends_nothing_new(self, world):
         await world.set_pin()
         first = await world.service.request_reset(await world.add_session("sid-fresh"))
         world.clock.advance(minutes=1)
         assert await world.service.request_reset(await world.add_session("sid-again")) == first
-        assert world.sent[0] == SET_NOTICE and len(world.sent) == 2
+        assert len(world.sent) == 1
 
     @pytest.mark.parametrize("kind, age", [(SessionAuthKind.PASSKEY, timedelta(0)),
                                            (SessionAuthKind.GOOGLE, P.RESET_SIGN_IN_MAX_AGE)])
@@ -298,7 +288,7 @@ class TestReset:
         session = await world.add_session("sid-x", auth_kind=kind, auth_at=T0)
         world.clock.advance(seconds=age.total_seconds())
         assert await world.service.request_reset(session) is None
-        assert world.pins.records["user-alex"].reset_requested_at is None and world.sent == [SET_NOTICE]
+        assert world.pins.records["user-alex"].reset_requested_at is None and world.sent == []
         assert "Facts PIN reset refused" in caplog.text
 
     async def test_without_a_pin_there_is_nothing_to_reset(self, world):
@@ -330,28 +320,28 @@ class TestReset:
         await world.service.request_reset(await world.add_session("sid-fresh"))
         world.clock.advance(days=1)
         assert await world.service.facts_open("user-alex", "acct-alex", "sid-alex") is True
-        assert world.pins.records == {} and world.sent[0] == SET_NOTICE and len(world.sent) == 3
+        assert world.pins.records == {} and len(world.sent) == 2
 
 
 # ---------------------------------------------------------------------------------------------- notices
 
 class TestNotices:
-    async def test_a_raising_notice_never_fails_the_removal(self, caplog):
+    async def test_a_raising_notice_never_fails_the_reset_request(self, caplog):
         class Broken:
             async def notify_ui_notice(self, *args, **fields):
                 raise RuntimeError("channel down")
 
         world = PinLockWorld(notifications=Broken())
+        await world.seed()
         await world.set_pin()
-        assert await world.service.remove("user-alex", "acct-alex", PIN) == DONE
-        assert world.pins.records == {}
-        assert "Facts PIN notice facts_pin_removed_notice failed" in caplog.text
+        assert await world.service.request_reset(await world.add_session("sid-fresh")) is not None
+        assert "Facts PIN notice facts_pin_reset_requested_notice failed" in caplog.text
 
-    async def test_an_undelivered_notice_never_fails_the_removal(self, caplog):
+    async def test_an_undelivered_notice_never_fails_the_reset_request(self, caplog):
         world = PinLockWorld()                              # no channel stored
         await world.set_pin()
-        assert await world.service.remove("user-alex", "acct-alex", PIN) == DONE
-        assert "Facts PIN notice facts_pin_removed_notice not delivered" in caplog.text
+        assert await world.service.request_reset(await world.add_session("sid-fresh")) is not None
+        assert "Facts PIN notice facts_pin_reset_requested_notice not delivered" in caplog.text
 
     async def test_by_default_the_clock_is_now(self, world):
         service = FactsPinService(world.pins, world.devices, world.lock, world.notifier, KEY)

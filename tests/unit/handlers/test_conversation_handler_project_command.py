@@ -304,7 +304,7 @@ PROJECT_CHANGE_KEY_NAMES = {
     "PROJECT_ATTACH_DRAFT", "PROJECT_DETACH_DRAFT", "PROJECT_MODEL_DRAFT", "PROJECT_MODEL_FRESH_LINE",
     "PROJECT_UNBIND_DRAFT", "PROJECT_ATTACH_BUTTON", "PROJECT_DETACH_BUTTON", "PROJECT_SWITCH_BUTTON",
     "PROJECT_SWITCH_FRESH_BUTTON", "PROJECT_UNBIND_BUTTON", "PROJECT_MODULE_REMOVED", "PROJECT_MODEL_SWITCHED",
-    "PROJECT_MODEL_SWITCHED_FRESH", "PROJECT_MODEL_FROM_NOW", "PROJECT_PROPOSAL_MODULES_CHANGED",
+    "PROJECT_MODEL_SWITCHED_FRESH", "PROJECT_PROPOSAL_MODULES_CHANGED",
     "PROJECT_PROPOSAL_MODEL_CHANGED", "PROJECT_PROPOSAL_NOT_HERE", "PROJECT_CHANGE_FOLD_PENDING",
     "PROJECT_ADD_FILE_UNREADABLE",
     # The fresh-start fix (a0b170d70) and the text review (1bba71518): a fresh switch whose fold failed, a fresh
@@ -382,13 +382,14 @@ def test_the_new_keys_are_the_documented_ones():
     # fold: decisions/project_prefix_frozen_per_generation.md, owner rule 2026-12-04); 138 = those 128 plus the 10 keys
     # of a project's mode (RFC D19), pinned by name; 164 = those 138 plus the 13 keys of a change of subprojects and the
     # 13 of a subproject's own changes and listings, each pinned by name; 167 = those 164 plus the 3 keys of what waits
-    # for the next fold (the press writes the record only, delta 2026-12-07), pinned by name.
-    assert len(NEW_KEYS) == 167
+    # for the next fold (the press writes the record only, delta 2026-12-07), pinned by name; 166 = those 167 less
+    # PROJECT_MODEL_FROM_NOW (the model line is no longer posted: decisions/chat_carries_conversation_only.md).
+    assert len(NEW_KEYS) == 166
     assert "PROJECT_NOT_AVAILABLE_YET" not in UIMessage.__members__
     assert "PROJECT_TEXT_SAVED_NEXT_FOLD" not in UIMessage.__members__
     new_names = {m.name for m in NEW_KEYS}
     assert len(PROJECT_PROPOSAL_KEY_NAMES) == 21 and PROJECT_PROPOSAL_KEY_NAMES <= new_names
-    assert len(PROJECT_CHANGE_KEY_NAMES) == 22 and PROJECT_CHANGE_KEY_NAMES <= new_names
+    assert len(PROJECT_CHANGE_KEY_NAMES) == 21 and PROJECT_CHANGE_KEY_NAMES <= new_names
     assert len(PROJECT_CLOSE_KEY_NAMES) == 14 and PROJECT_CLOSE_KEY_NAMES <= new_names
     assert len(PROJECT_NAME_KEY_NAMES) == 5 and PROJECT_NAME_KEY_NAMES <= new_names
     assert len(PROJECT_HELP_KEY_NAMES) == 2 and PROJECT_HELP_KEY_NAMES <= new_names

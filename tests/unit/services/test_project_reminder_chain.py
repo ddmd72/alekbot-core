@@ -22,7 +22,7 @@ from src.services.execute_reminder_task import ExecuteReminderTask
 from src.services.project_session_service import ProjectSessionService
 from src.services.project_session_target import ProjectSessionTarget
 from src.services.user_notification_service import UserNotificationService
-from tests.support.fact_review_world import FakeChannelBindings, FakeNotificationState, RecordingChannelFactory
+from tests.support.fact_review_world import FakeChannelBindings, FakeNotificationState
 from tests.support.firestore_eval import EvalDb
 from tests.support.redelivery_world import ACCOUNT, USER, UserDirectory
 from tests.support.scripted_llm import ScriptedLLM, execution_context, text, tools
@@ -58,9 +58,7 @@ async def test_a_project_reminder_fires_in_its_workroom_then_in_the_primary_once
         config=AgentConfig(agent_id=f"notes_agent_{USER}", agent_type="notes", timeout_ms=60_000,
                            capabilities=["note_management"]),
         execution_context=execution_context(llm, "notes"), notes_port=notes, recurrence=DateutilRecurrenceAdapter(),
-        prompt_builder=StubPromptBuilder(), user_timezone="Europe/Berlin",
-        notification_service=UserNotificationService(state, RecordingChannelFactory(), coordinator=None,
-                                                     notification_sla={})))
+        prompt_builder=StubPromptBuilder(), user_timezone="Europe/Berlin"))
     created = await coordinator.handle_delegation(
         intent=Intent.MANAGE_SELF_REMINDERS, query="remind me in the workroom",
         context={"user_id": USER, "account_id": ACCOUNT, "params": {"about_this_project": True},

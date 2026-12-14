@@ -3,7 +3,7 @@ verifiers, the real WebAuthn one answered by `SoftAuthenticator` and the real `A
 `AppKeyDevice` (a P-256 key made at test time), the repository twin, the real challenge store and the real notification
 service, with a controlled clock.
 
-Covers: registering an app key from an app session (its install id, the one notice), a new key revoking only its own
+Covers: registering an app key from an app session (its install id, no notice), a new key revoking only its own
 install's older app keys, the client-to-kind rule (each session proves with its own kind), the step-up and sign-in
 ceremonies, a signature never crossing a ceremony, a session or a key kind, and the kill switch ending app keys."""
 import base64
@@ -139,7 +139,7 @@ class TestAppKeyRegistration:
             account_id="acct-alex", kind=PasskeyKind.APP_KEY, public_key=device.public_key(), algorithm=-65537,
             sign_count=0, label=APP_LABEL, platform_hint=APP_LABEL, backup_eligible=False, created_at=T0,
             install_id=INSTALL_A)
-        assert len(w.channels.sent) == 1                                      # the "Passkey added" notice
+        assert w.channels.sent == []                                          # no notice
 
     async def test_a_new_key_revokes_only_its_installs_older_app_keys(self, w):          # Review Focus 4
         older, other_install, hanna = AppKeyDevice(), AppKeyDevice(), AppKeyDevice()

@@ -22,9 +22,8 @@ from src.agents.lelik_agent import LelikAgent
 from src.composition.user_agent_factory import UserAgentFactory, _UserContext
 from src.domain import drive_note_tool_texts as nt
 from src.domain import drive_tool_texts as tt
-from src.domain.agent import AgentConfig, AgentIntent, AgentMessage, AgentResponse, DeliveryItem
+from src.domain.agent import AgentConfig, AgentIntent, AgentMessage, AgentResponse
 from src.domain.drive_note import DRIVE_NOTE_RECEIPT_DELIVERY
-from src.domain.drive_note_receipt import render_drive_note_receipt
 from src.domain.language import LanguageCode
 from src.domain.llm import PROMPT_CACHE_BOUNDARY, LLMRequest, LLMResponse, Message, MessagePart, ToolCall
 from src.domain.messaging import MessageContext, SmartResponse
@@ -136,13 +135,11 @@ async def test_a_chat_turn_writes_the_note_and_the_receipt_is_posted_literally_w
     # the receipt rides the answer
     receipts = [i for i in result.delivery_items if i.type == DRIVE_NOTE_RECEIPT_DELIVERY]
     assert len(receipts) == 1 and receipts[0].data["text"] == REPAIR
-    # it is posted literally by ConversationHandler, in the shared renderer's text
+    # ConversationHandler posts no receipt to the chat (decisions/chat_carries_conversation_only.md)
     channel = _channel()
-    await _handler()._deliver_drive_note_receipt(receipts[0], channel, None)
+    await _handler()._deliver_item(receipts[0], channel, None, "u")
     channel.send_message.assert_not_awaited()
-    (posted,) = [c.args[0] for c in channel.send_literal.await_args_list]
-    assert posted.startswith("📝") and REPAIR in posted
-    assert posted == render_drive_note_receipt(receipts[0].data, lambda m: _en(m))
+    channel.send_literal.assert_not_awaited()
     # the history: one drive_note_context entry per write, the line only; no note words anywhere
     entries = result.history_contexts["drive_note_context"]
     assert len(entries) == 1
@@ -160,7 +157,7 @@ def _en(message):
     return en.UI_STRINGS[message.value]
 
 
-async def test_a_send_to_chat_call_posts_the_receipt_through_the_gateway_literally_with_call_wording():
+async def test_a_send_to_chat_call_posts_no_receipt_through_the_gateway_and_records_the_history_pair_with_call_wording():
     world = NoteWorld()
     response = await world.run(specialist([(nt.CREATE_NOTE, {"item_ref": "drive:a1:a", "text": REPAIR})]),
                                run_origin="voice:send_to_chat")
@@ -194,8 +191,7 @@ async def test_a_send_to_chat_call_posts_the_receipt_through_the_gateway_literal
 
     await gateway.execute(message)
 
-    (posted,) = [c.args[0] for c in channel.send_literal.await_args_list]
-    assert REPAIR in posted
+    channel.send_literal.assert_not_awaited()                   # no receipt in the chat
     user_turn = store.append_messages_batch.await_args.kwargs["messages"][0].parts[0].text
     assert "during a call with Lelik" in user_turn and REPAIR not in user_turn
 

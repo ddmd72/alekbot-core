@@ -165,4 +165,4 @@ def test_a_channel_link_reads_the_device_store_and_asks_the_pin_service(env):
                              oauth_redirect_uri="https://cabinet.example.com/auth/callback", cipher=object(),  # type: ignore[arg-type]
                              digest_key=b"digest-1")
     links = auth.channel_links
-    assert (links._sessions, links._facts_pin, links._notifications) == (auth.sessions._repo, auth.facts_pin, "notices")
+    assert (links._sessions, links._facts_pin) == (auth.sessions._repo, auth.facts_pin)

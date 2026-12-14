@@ -1,8 +1,7 @@
 """The companion call's end-of-call consumer (`build_voice_summary_consumer`): a call leaves a trace only for what the
 caller brought into it (decisions/lelik_call_summary_keep.md). A call in which the caller said nothing never reaches
-the summarizer; keep=false posts nothing and writes no history pair; keep=true posts the note and writes the pair as
-before; a kept note, with the call's place, then goes to the owner's memory inbox as one item from the system's call source,
-and nothing the inbox does can touch the chat delivery. The real UserNotificationService delivers and the real
+the summarizer; keep=false posts nothing and writes no history pair; keep=true writes the pair to the history and posts nothing to the chat; a kept note, with the call's place, then goes to the owner's memory inbox as one item from the system's call source,
+and nothing the inbox does can touch the history write. The real UserNotificationService delivers and the real
 MemoryInboxService stores over the real inbox store on the evaluating fake; the channel, the session store and the stores
 behind the notifications only record."""
 import logging
@@ -165,12 +164,12 @@ async def test_keep_false_never_logs_the_summary_text(caplog):
     assert not any("A text the model wrote anyway." in r.getMessage() for r in caplog.records)
 
 
-async def test_keep_true_posts_the_note_and_writes_the_event_and_note_pair():
+async def test_keep_true_writes_the_event_and_note_pair_and_posts_nothing_to_the_chat():
     world = _world({"records": [], "keep": True, "title": "Friday reminder", "summary": _NOTE})
     await _end(world)
     assert world.extractor.calls == [("voice", _ACCOUNT, _USER, _TURNS)]
     note = f"{CALL_NOTE_PREFIX}{_NOTE}"
-    assert world.channel.sent == [note]
+    assert world.channel.sent == []                       # decisions/chat_carries_conversation_only.md
     [batch] = world.sessions.batches
     assert batch["session_id"] == f"{_USER}:{_CHANNEL}" and batch["owner_id"] == _USER
     event, kept = batch["messages"]
@@ -200,10 +199,10 @@ async def test_a_summarizer_failure_propagates_to_the_control_plane_and_posts_no
 
 
 
-async def test_a_kept_note_goes_to_the_memory_inbox_with_the_place_after_the_chat_delivery():
+async def test_a_kept_note_goes_to_the_memory_inbox_with_the_place_after_the_history_write():
     world = _world({"records": [], "keep": True, "title": "Friday reminder", "summary": _NOTE})
     await _end(world, call_place=_PLACE)
-    assert world.channel.sent == [f"{CALL_NOTE_PREFIX}{_NOTE}"] and len(world.sessions.batches) == 1
+    assert world.channel.sent == [] and len(world.sessions.batches) == 1
     [item] = await _submitted(world)
     assert (item.client_id, item.client_name) == (LELIK_CALL_CLIENT.client_id, LELIK_CALL_CLIENT.client_name)
     assert item.information == f"{CALL_NOTE_SUBMISSION_HEAD}\n\n{_NOTE}\n\nWhere you called from: {_PLACE}"
@@ -240,19 +239,19 @@ async def test_a_note_not_kept_and_a_silent_call_send_nothing_to_the_inbox():
 
 
 @pytest.mark.parametrize("inbox", [_FailingInbox(), None])
-async def test_a_failed_or_absent_inbox_never_touches_the_chat_delivery(inbox, caplog):
+async def test_a_failed_or_absent_inbox_never_touches_the_history_write(inbox, caplog):
     world = _world({"records": [], "keep": True, "title": "Friday reminder", "summary": _NOTE}, inbox=inbox)
     with caplog.at_level(logging.INFO):
         await _end(world, call_place=_PLACE)   # must not raise
-    assert world.channel.sent == [f"{CALL_NOTE_PREFIX}{_NOTE}"] and len(world.sessions.batches) == 1
+    assert world.channel.sent == [] and len(world.sessions.batches) == 1
     lines = [r.getMessage() for r in caplog.records if fingerprint(_CALL) in r.getMessage()]
     assert any("submit failed: RuntimeError" in line or "no memory inbox" in line for line in lines)
     assert not any(_NOTE in r.getMessage() or "Oak Street" in r.getMessage() for r in caplog.records)
 
 
 async def test_the_call_source_counts_against_the_inbox_caps_and_a_refusal_is_reported(caplog):
-    """The call source has no exemption: past the day's per-source cap nothing more is stored, the chat is still
-    delivered, and the refusal is a WARNING, never silent."""
+    """The call source has no exemption: past the day's per-source cap nothing more is stored, the history is still
+    written, and the refusal is a WARNING, never silent."""
     from src.domain.memory_inbox import RECEIVED_PER_CLIENT_PER_DAY, SubmissionDraft
     world = _world({"records": [], "keep": True, "title": "Friday reminder", "summary": _NOTE})
     filler = [SubmissionDraft(f"call {n}", Basis.SAID, "", "") for n in range(RECEIVED_PER_CLIENT_PER_DAY)]
@@ -260,5 +259,5 @@ async def test_the_call_source_counts_against_the_inbox_caps_and_a_refusal_is_re
     with caplog.at_level(logging.INFO):
         await _end(world, call_place=_PLACE)
     assert len(await world.inbox.repo.received(_USER, 100)) == RECEIVED_PER_CLIENT_PER_DAY
-    assert world.channel.sent == [f"{CALL_NOTE_PREFIX}{_NOTE}"]
+    assert world.channel.sent == [] and len(world.sessions.batches) == 1
     assert any(r.levelno == logging.WARNING and "cap is reached" in r.getMessage() for r in caplog.records)

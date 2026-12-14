@@ -70,12 +70,6 @@ class TestFailuresAreLogged:
         assert "Failed to save primary" in caplog.text
         assert "boom-primary" in caplog.text
 
-    async def test_call_summary_delivery_failure_is_logged(self, service, caplog):
-        with caplog.at_level("ERROR"):
-            await service.notify_call_summary(_USER_ID, _ACCOUNT_ID, "summary-mutA", "[System: call]")
-        assert "Call summary delivery failed" in caplog.text
-        assert "boom-send" in caplog.text
-
     async def test_answer_copy_failure_is_logged(self, service, caplog):
         with caplog.at_level("ERROR"):
             await service.notify_answer_copy(_USER_ID, _ACCOUNT_ID, SmartResponse(text="answer-mutA"))

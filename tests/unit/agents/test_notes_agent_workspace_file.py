@@ -52,7 +52,7 @@ def _agent(*, workspace_enabled=True, active=()):
         config=AgentConfig(agent_id=f"notes_agent_{USER}", agent_type="notes", timeout_ms=10_000,
                            capabilities=["note_management"]),
         execution_context=execution_context, notes_port=port, recurrence=DateutilRecurrenceAdapter(),
-        prompt_builder=prompt_builder, notification_service=notify, workspace_enabled=workspace_enabled,
+        prompt_builder=prompt_builder, workspace_enabled=workspace_enabled,
     )
     return agent, port, notify
 
@@ -193,28 +193,13 @@ class TestValidation:
 
 
 class TestClearAndRender:
-    async def test_remove_clears_and_the_receipt_says_so(self):
-        agent, port, notify = _agent()
+    async def test_remove_clears_the_workspace_file(self):
+        agent, port, _ = _agent()
         agent._call_llm = AsyncMock(side_effect=[_tools(UPDATE), _text()])
         await agent.execute(_message(workspace_file="REMOVE"))
         update = port.update_note.call_args[0][0]
         assert update.clear_workspace_file and update.workspace_file is None
         assert "Tool note: the workspace file will be removed by code" in _user_text(agent)
-        assert notify.notify_raw.call_args.kwargs["text"].endswith(" · workspace file removed")
-
-    async def test_the_update_receipt_names_the_file(self):
-        agent, port, notify = _agent()
-        port.update_note.return_value = _note(workspace_file=FILE)
-        agent._call_llm = AsyncMock(side_effect=[_tools(UPDATE), _text()])
-        await agent.execute(_message(workspace_file=FILE))
-        assert notify.notify_raw.call_args.kwargs["text"].endswith(f" · workspace file {FILE}")
-
-    async def test_the_create_receipt(self):
-        agent, _, notify = _agent()
-        agent._call_llm = AsyncMock(side_effect=[_tools(CREATE), _text()])
-        await agent.execute(_message(workspace_file=FILE))
-        receipt = notify.notify_raw.call_args.kwargs["text"]
-        assert receipt.startswith("📌 Reminder set:") and receipt.endswith(f" · workspace file {FILE}")
 
     async def test_the_listing_shows_the_file(self):
         agent, _, _ = _agent(active=[_note(workspace_file=FILE)])

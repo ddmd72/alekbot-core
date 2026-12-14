@@ -125,7 +125,7 @@ async def test_a_failed_language_lookup_still_posts_the_receipt_in_english_and_l
     raw = _Raw()
     ops, loc = _receipt_ops(raw, _Language(fail=True))
     with caplog.at_level(logging.WARNING):
-        await ops._receipt(CTX, "user-12345678", UIMessage.DRIVE_DELETED_FILE, path="Inbox/a.txt")
+        await ops._receipt(CTX, "user-12345678", UIMessage.DRIVE_DELETE_FAILED, path="Inbox/a.txt")
     assert loc.langs == [LanguageCode.EN]
     assert raw.sent == [("user-12345678", "a1", "Deleted: Inbox/a.txt",
                          {"channel_id_override": "C1", "platform_override": "slack", "literal": True})]
@@ -137,7 +137,7 @@ async def test_a_failed_delivery_is_logged_and_never_raised(caplog, fail_languag
     raw = _Raw(fail=True)
     ops, _ = _receipt_ops(raw, _Language(fail=fail_language))
     with caplog.at_level(logging.WARNING):
-        await ops._receipt(CTX, "user-1", UIMessage.DRIVE_DELETED_FILE, path="Inbox/a.txt")
+        await ops._receipt(CTX, "user-1", UIMessage.DRIVE_DELETE_FAILED, path="Inbox/a.txt")
     assert raw.sent == []
     failures = [r for r in caplog.records if "drive receipt failed (" in r.getMessage()]
     assert len(failures) == 1 and failures[0].exc_info is not None

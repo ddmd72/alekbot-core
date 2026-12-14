@@ -151,10 +151,7 @@ class TestInvoices:
         assert q.status is QuestionStatus.QUEUED and not q.in_chat
         state = await world.review_store.get_state(ACC)
         assert state.current_question_id is None and state.sent == 0              # no question went out
-        assert [text for _, _, text in world.channels.sent] == [                   # only the digest, which lists it
-            "Invoices with no payment confirmation:\n• «The phone bill of October arrived, payment not confirmed»\n"
-            "Mark the paid ones in the Cabinet:\nhttps://cabinet.example/cabinet?tab=memory"]
-        assert state.last_digest_at == NOW
+        assert [text for _, _, text in world.channels.sent] == []                  # no digest lists it in the chat
 
     async def test_creating_an_invoice_question_marks_the_account_undigested(self):
         world = ReviewWorld()

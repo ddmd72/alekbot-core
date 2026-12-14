@@ -3,8 +3,7 @@
 The real stack end to end: `ExecuteReminderTask` over the real note adapter, the real `UserNotificationService`, the real
 coordinator and registry, a real Smart and the lazily built `ExternalTaskAgent` over the real `ExternalTaskService`
 (the chain of `test_external_task_specialist_chain.py`); Smart and the specialist are scripted models. The task is queued
-at once, with no confirmation and no command; its show-only receipt is posted by the create through the same
-`UserNotificationService` as in production, and its origin is the channel the reminder spoke in. Alex Doe is `usr-1`.
+at once, with no confirmation and no command; the chat gets no notice of it (decisions/chat_carries_conversation_only.md), and its origin is the channel the reminder spoke in. Alex Doe is `usr-1`.
 """
 from datetime import datetime, timezone
 from types import SimpleNamespace
@@ -38,7 +37,7 @@ S = ExternalTaskStatus
 
 
 class Channel:
-    """The run's channel: the answer's text in `posts`, the create's receipt (file, literal) in `receipt`."""
+    """The run's channel: the answer's text in `posts`; a file or literal message goes to `receipt` (it stays empty)."""
 
     def __init__(self) -> None:
         self.posts = []
@@ -71,7 +70,7 @@ async def test_the_run_origin_constant_is_the_one_the_reminder_runner_stamps(mon
     assert REMINDER_RUN_ORIGIN == f"background:{call['origin_detail']}"      # notify stamps `background:<origin_detail>`
 
 
-async def test_a_reminder_fire_hands_a_task_to_the_queue_with_no_confirmation_and_a_show_only_receipt(monkeypatch):
+async def test_a_reminder_fire_hands_a_task_to_the_queue_with_no_confirmation_and_no_receipt(monkeypatch):
     world = await ExternalTaskWorld().seed()
     notes = FirestoreAgentNoteAdapter(EvalDb(), EnvironmentConfig())
     pin_datetime(monkeypatch, firestore_agent_note_adapter, T0)
@@ -110,7 +109,5 @@ async def test_a_reminder_fire_hands_a_task_to_the_queue_with_no_confirmation_an
     [(_, created)] = tool_results(specialist_llm)
     assert created == NOTE_QUEUED.format(task_id=task.task_id, worker="research", title=TITLE)
     assert channel.posts == ["The irrigation comparison went to research."]                            # text only
-    [(filed, filename), (lit, message)] = channel.receipt                       # the create's show-only receipt
-    assert (filed, filename, lit) == ("file", f"task-{task.task_id}.txt", "literal")
-    assert task.task_id in message and "$task send" not in message
+    assert channel.receipt == []                                  # no receipt in the chat for a reminder's task
     assert [j["kind"] for j in world.jobs("external_task_timer")] == ["deadline"]

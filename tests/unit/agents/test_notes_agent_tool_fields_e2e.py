@@ -18,7 +18,6 @@ Two bad-value cases are pinned as plain tests, each beside a passing control (bo
 from datetime import datetime, timezone
 from typing import Any, Dict, List, Optional, Tuple
 
-import pytest
 
 from src.adapters.dateutil_recurrence_adapter import DateutilRecurrenceAdapter
 from src.adapters.firestore_agent_note_adapter import FirestoreAgentNoteAdapter
@@ -26,7 +25,6 @@ from src.agents.notes_agent import NotesAgent
 from src.config.environment import EnvironmentConfig
 from src.domain.agent import AgentConfig, AgentResponse, AgentStatus
 from src.domain.agent_note import NoteCreate
-from src.domain.literal_notice import render_literal_notice
 from src.domain.task_complexity import TaskComplexity
 from src.infrastructure.agent_coordinator import AgentCoordinator
 from src.infrastructure.agent_manifest import NOTES, Intent
@@ -95,7 +93,7 @@ class Rig:
             execution_context=execution_context(self.llm, "notes"),
             notes_port=self.notes, recurrence=DateutilRecurrenceAdapter(),
             prompt_builder=StubPromptBuilder(), user_timezone="Europe/Berlin",
-            notification_service=self.notifier, workspace_enabled=True,
+            workspace_enabled=True,
         )
         self.coordinator.register_agent(self.agent)
         self.docs: Dict[str, Dict[str, Any]] = self.db.collection(env.orchestrator_notes_collection).docs
@@ -166,14 +164,6 @@ async def test_create_with_every_field_and_a_workspace_file_is_stored():
     assert doc["recurrence"] == "FREQ=DAILY;BYHOUR=8;BYMINUTE=0"
     assert doc["complexity"] == "deep_reasoning"
     assert doc["workspace_file"] == FILE
-    assert len(rig.receipts) == 1
-    assert rig.posts == [("file", "reminder.txt"), ("literal", rig.receipts[0])]
-    assert rig.files == [("reminder.txt", "Springfield news every morning",
-                          b"Look up the news in Springfield and send a short digest.")]
-    lines = rig.receipts[0].split("\n")
-    assert lines[0] == '📌 Reminder set: "Springfield news every morning"'
-    assert len(lines) == 2 and lines[-1].startswith("13 Mar 2030 08:00 CET")
-    assert rig.receipts[0].endswith(" · workspace file projects/morning-briefing.md")
     assert rig.finished()
 
 
@@ -200,7 +190,6 @@ async def test_update_with_every_field_and_workspace_file_remove():
     assert doc["recurrence"] == "FREQ=WEEKLY;BYDAY=FR"
     assert doc["complexity"] == "simple_analytics"
     assert doc["workspace_file"] is None
-    assert rig.receipts[-1].endswith(" · workspace file removed")
 
     second = await rig.delegate()
 
@@ -221,7 +210,6 @@ async def test_delete_removes_the_note():
 
     assert response.status == AgentStatus.SUCCESS
     assert rig.docs == {}
-    assert [t for _, _, t in rig.channels.sent] == [f"🗑️ Reminder deleted: ID {note_id}"]   # not literal: no reminder words in it
     assert rig.finished()
 
 
@@ -308,7 +296,6 @@ async def test_create_about_this_project_in_a_project_turn_stores_the_slug():
     assert response.status == AgentStatus.SUCCESS
     [doc] = rig.docs.values()
     assert doc["project_slug"] == "demo-project"
-    assert rig.receipts[0].endswith(" · fires in project demo-project")
     assert "Tool note: every reminder created here belongs to project demo-project and fires in its workroom." in str(
         response.result)
     assert rig.finished()
@@ -319,33 +306,3 @@ def test_the_scripted_calls_use_every_declared_field():
     assert unused("notes", "update_self_reminder", [UPDATE_ALL, UPDATE_CLEAR]) == []
     assert unused("notes", "delete_self_reminder", [DELETE]) == []
     assert unused("delegate", Intent.MANAGE_SELF_REMINDERS, [PARAMS_BIND, PARAMS_REMOVE, PARAMS_PROJECT]) == []
-
-
-async def test_the_set_and_updated_notices_show_the_stored_instruction_word_for_word():
-    """Each notice shows the instruction the reminder will run: on create the one given, on an update that changes it the
-    new one, on an update that leaves it alone the stored one."""
-    rig = await Rig([
-        tools(("create_self_reminder", CREATE_ALL)), text("Reminder set."),
-        tools(("update_self_reminder", UPDATE_ALL)), text("Updated."),
-        tools(("update_self_reminder", UPDATE_CLEAR)), text("Now one-time."),
-    ]).start()
-    await rig.delegate(PARAMS_BIND)
-    note_id = next(iter(rig.docs))
-    rig.llm.script[0] = tools(("update_self_reminder", _call(UPDATE_ALL, note_id)))   # the create's two are used
-    rig.llm.script[2] = tools(("update_self_reminder", _call(UPDATE_CLEAR, note_id)))
-
-    await rig.delegate()
-    await rig.delegate()
-
-    stored = rig.docs[note_id]["instruction"]
-    assert stored == UPDATE_ALL["instruction"]
-    assert [content for _, _, content in rig.files] == [
-        CREATE_ALL["instruction"].encode("utf-8"), stored.encode("utf-8"), stored.encode("utf-8")]
-    assert [kind for kind, _ in rig.posts] == ["file", "literal"] * 3
-    notice = render_literal_notice(
-        f"📌 Reminder set: \"{CREATE_ALL['text']}\"", CREATE_ALL["instruction"],
-        filename="reminder.txt", title=CREATE_ALL["text"],
-        lines=["13 Mar 2030 08:00 CET (repeats every day at 08:00) · workspace file projects/morning-briefing.md"])
-    assert rig.receipts[0] == notice.message
-    assert rig.files[0] == (notice.filename, notice.title, notice.content)
-    assert rig.finished()

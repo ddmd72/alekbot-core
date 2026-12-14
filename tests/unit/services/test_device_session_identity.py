@@ -1,5 +1,5 @@
 """A device is its device cookie (or its app key), never its label: a new sign-in retires only the sessions of the same
-`device_key`, a session left unused for `IDLE_TTL` ends, only a device the user never had before is announced, the
+`device_key`, a session left unused for `IDLE_TTL` ends, a new sign-in posts no notice, the
 sign-in's city and country are named in the user's language without the address being kept, and the screen gives the
 session a model hint once (CABINET_DEVICE_SESSIONS_RFC, delta 2026-12-14). The user's Macs are the cast."""
 import asyncio
@@ -12,7 +12,7 @@ from src.adapters.file_localization_adapter import FileLocalizationAdapter
 from src.domain.billing import AccountTier, BillingAccount
 from src.domain.device_session import SessionAuthKind, SessionClient, SessionRevokeReason
 from src.domain.device_session_policy import (
-    DISTRUST_END_REASONS, TRUSTED_END_REASONS, DeviceSessionPolicy, RefreshOutcome, app_device_key_of, device_key_of,
+    DeviceSessionPolicy, RefreshOutcome, app_device_key_of, device_key_of,
 )
 from src.domain.language import LanguageCode
 from src.domain.sign_in_place import SignInPlace
@@ -242,217 +242,18 @@ class TestStoreFailuresNeverFailTheSignIn:
         assert "Stored sessions not listed at sign-in" in caplog.text
 
 
-class TestNewDeviceNotice:
+class TestNoSignInNotice:
+    """A new sign-in posts nothing to the chat (decisions/chat_carries_conversation_only.md): the Cabinet's device list
+    is the record."""
 
-    async def test_a_new_cookie_is_announced_once_with_its_line_and_place(self):
+    @pytest.mark.parametrize("kind", [SessionAuthKind.PASSKEY, SessionAuthKind.GOOGLE, SessionAuthKind.APP_KEY])
+    async def test_a_new_device_a_known_device_and_the_native_exchange_all_post_nothing(self, kind):
         w = World(RecordingLocator())
-        await w.sign_in(FIRST_MAC, address=ADDRESS)
-        assert w.notices.sent == [("user-1", "New sign-in: Mac · Chrome, Springfield, Portugal, just now. "
-                                                "Not you? `$devices off` signs out everywhere.")]
-
-    async def test_a_notice_without_a_place_names_the_device_only(self):
-        w = World()
-        await w.sign_in(FIRST_MAC)
-        assert w.notices.sent == [("user-1", "New sign-in: Mac · Chrome, just now. "
-                                                "Not you? `$devices off` signs out everywhere.")]
-
-    async def test_the_notice_carries_the_model_hint_once_the_session_has_one(self):
-        w = World()
-        first, _ = await w.sign_in(FIRST_MAC)
-        await w.service.annotate_screen("user-1", first.sid, width=1512, height=982, pixel_ratio=2, touch_points=0)
-        await w.sign_in(SECOND_MAC)          # a new session has no hint yet: the notice names the label's words
-        assert "Mac · Chrome" in w.notices.sent[1][1]
-
-    async def test_a_known_cookie_is_not_announced_live_or_revoked(self):
-        w = World()
-        first, _ = await w.sign_in(FIRST_MAC)
-        await w.service.revoke("user-1", first.sid, SessionRevokeReason.LOGOUT)
-        await w.sign_in(FIRST_MAC)        # the cookie's earlier session is revoked: still a known device
-        await w.sign_in(FIRST_MAC)        # and this one supersedes a live session
-        assert len(w.notices.sent) == 1
-
-    async def test_a_supersede_sends_no_notice(self):
-        w = World()
-        await w.sign_in(FIRST_MAC)
-        w.notices.sent.clear()
-        await w.sign_in(FIRST_MAC)
-        assert w.notices.sent == []
-
-    async def test_the_native_exchange_is_announced_and_the_app_key_sign_ins_of_that_install_are_not(self):
-        w = World()
-        await w.sign_in(None, IPHONE, kind=SessionAuthKind.GOOGLE, client=SessionClient.APP)
-        phone = app_device_key_of("install-of-the-iphone")
-        await w.sign_in(phone, IPHONE, kind=SessionAuthKind.APP_KEY, client=SessionClient.APP)
-        await w.sign_in(phone, IPHONE, kind=SessionAuthKind.APP_KEY, client=SessionClient.APP)
-        assert len(w.notices.sent) == 1 and w.notices.sent[0][1].startswith("New sign-in: iPhone · Lelik")
-
-    @pytest.mark.parametrize("kind", [SessionAuthKind.GOOGLE, SessionAuthKind.PASSKEY])
-    async def test_a_known_browser_is_not_announced_whichever_way_it_signs_in(self, kind):
-        w = World()
-        await w.sign_in(FIRST_MAC, kind=SessionAuthKind.PASSKEY)
+        await w.sign_in(FIRST_MAC, address=ADDRESS, kind=kind)
+        await w.sign_in(SECOND_MAC, address=ADDRESS, kind=kind)
         await w.sign_in(FIRST_MAC, kind=kind)
-        assert len(w.notices.sent) == 1
-
-    async def test_a_google_sign_in_of_a_new_browser_sends_exactly_one_notice(self):
-        w = World()
-        await w.sign_in(FIRST_MAC, kind=SessionAuthKind.GOOGLE)
-        assert len(w.notices.sent) == 1
-
-    async def test_a_native_exchange_without_an_app_key_is_announced_as_a_google_sign_in(self):
-        w = World()
-        await w.sign_in(None, IPHONE, kind=SessionAuthKind.GOOGLE, client=SessionClient.APP)
-        await w.sign_in(None, IPHONE, kind=SessionAuthKind.GOOGLE, client=SessionClient.APP)
-        assert len(w.notices.sent) == 2
-
-    async def test_another_users_cookie_history_does_not_make_mine_known(self):
-        w = World()
-        await w.sign_in(FIRST_MAC, user=OTHER)
-        await w.sign_in(FIRST_MAC)
-        assert [user for user, _ in w.notices.sent] == ["user-kim", "user-1"]
-
-    async def test_a_failed_read_of_earlier_sessions_still_signs_in_and_announces(self, monkeypatch):
-        w = World()
-        await w.sign_in(FIRST_MAC)
-
-        async def refuse(user_id):
-            raise RuntimeError("store down")
-
-        monkeypatch.setattr(w.repo, "list_for_user", refuse)
-        session, _ = await w.sign_in(FIRST_MAC)
-        assert session.sid in w.repo.sessions and len(w.notices.sent) == 2
-
-
-class TestADeviceEndedOutOfDistrustIsNoLongerKnown:
-    """A session ended out of distrust does not keep its device known, so that device's next sign-in is announced
-    again; an end that says nothing about trust (logout, supersede, idle) keeps it known."""
-
-    async def test_after_devices_off_the_same_browser_is_announced_again(self):
-        w = World()
-        await w.sign_in(FIRST_MAC)
-        await w.service.revoke_all("user-1", SessionRevokeReason.KILL_SWITCH)
-        await w.sign_in(FIRST_MAC)
-        assert len(w.notices.sent) == 2
-
-    async def test_after_a_devices_list_removal_the_same_browser_is_announced_again(self):
-        w = World()
-        first, _ = await w.sign_in(FIRST_MAC)
-        await w.service.revoke("user-1", first.sid, SessionRevokeReason.DEVICE_LIST)
-        await w.sign_in(FIRST_MAC)
-        assert len(w.notices.sent) == 2
-
-    async def test_after_a_logout_the_same_browser_is_not_announced(self):
-        w = World()
-        first, _ = await w.sign_in(FIRST_MAC)
-        await w.service.revoke("user-1", first.sid, SessionRevokeReason.LOGOUT)
-        await w.sign_in(FIRST_MAC)
-        assert len(w.notices.sent) == 1
-
-    async def test_after_a_supersede_the_same_browser_is_not_announced(self):
-        w = World()
-        first, _ = await w.sign_in(FIRST_MAC)
-        await w.sign_in(FIRST_MAC)                         # supersedes the first, silently
-        await w.sign_in(FIRST_MAC)                         # and supersedes the second
-        assert w.repo.sessions[first.sid].revoke_reason is SessionRevokeReason.SUPERSEDED
-        assert len(w.notices.sent) == 1
-
-    @pytest.mark.parametrize("distrust", ["list", "devices off"])
-    async def test_an_older_superseded_session_does_not_keep_a_distrusted_browser_known(self, distrust):
-        w = World()
-        await w.sign_in(FIRST_MAC)
-        w.now += timedelta(minutes=5)
-        second, _ = await w.sign_in(FIRST_MAC)             # the first is superseded, the second is the live row
-        if distrust == "list":
-            await w.service.revoke("user-1", second.sid, SessionRevokeReason.DEVICE_LIST)
-        else:
-            await w.service.revoke_all("user-1", SessionRevokeReason.KILL_SWITCH)
-        w.now += timedelta(minutes=5)
-        await w.sign_in(FIRST_MAC)
-        assert len(w.notices.sent) == 2
-
-    async def test_a_later_logout_makes_a_once_distrusted_browser_known_again(self):
-        w = World()
-        first, _ = await w.sign_in(FIRST_MAC)
-        await w.service.revoke("user-1", first.sid, SessionRevokeReason.DEVICE_LIST)
-        w.now += timedelta(minutes=5)
-        second, _ = await w.sign_in(FIRST_MAC)             # announced again
-        await w.service.revoke("user-1", second.sid, SessionRevokeReason.LOGOUT)
-        w.now += timedelta(minutes=5)
-        await w.sign_in(FIRST_MAC)
-        assert len(w.notices.sent) == 2
-
-    async def test_after_an_idle_end_the_same_browser_is_not_announced(self):
-        w = World()
-        first, _ = await w.sign_in(FIRST_MAC)
-        w.now += timedelta(days=15)
-        await w.service.list_for_user("user-1")          # the list ends it as idle
-        assert w.repo.sessions[first.sid].revoke_reason is SessionRevokeReason.IDLE
-        await w.sign_in(FIRST_MAC)
-        assert len(w.notices.sent) == 1
-
-    @pytest.mark.parametrize("reason, announced", [
-        (SessionRevokeReason.LOGOUT, False), (SessionRevokeReason.SUPERSEDED, False), (SessionRevokeReason.IDLE, False),
-        (SessionRevokeReason.DEVICE_LIST, True), (SessionRevokeReason.KILL_SWITCH, True),
-        (SessionRevokeReason.REPLAY, True), (SessionRevokeReason.ACCOUNT_LOCK, True),
-    ])
-    async def test_each_end_reason_decides_whether_the_device_stays_known(self, reason, announced):
-        w = World()
-        first, _ = await w.sign_in(FIRST_MAC)
-        await w.repo.revoke(first.sid, reason, w.now)
-        await w.sign_in(FIRST_MAC)
-        assert len(w.notices.sent) == (2 if announced else 1)
-
-    async def test_a_browser_that_signed_itself_out_before_devices_off_is_announced_again(self):
-        w = World()
-        stranger, _ = await w.sign_in(SECOND_MAC)
-        await w.sign_in(FIRST_MAC)
-        w.now += timedelta(minutes=5)
-        await w.service.revoke("user-1", stranger.sid, SessionRevokeReason.LOGOUT)    # it signs itself out first
-        w.now += timedelta(minutes=5)
-        await w.service.revoke_all("user-1", SessionRevokeReason.KILL_SWITCH)          # the user runs $devices off
-        w.now += timedelta(minutes=5)
-        await w.sign_in(SECOND_MAC)
-        assert len(w.notices.sent) == 3 and w.notices.sent[2][0] == "user-1"
-
-    async def test_a_browser_that_signed_itself_out_before_another_row_was_removed_is_announced_again(self):
-        w = World()
-        stranger, _ = await w.sign_in(SECOND_MAC)
-        office, _ = await w.sign_in(FIRST_MAC)
-        w.now += timedelta(minutes=5)
-        await w.service.revoke("user-1", stranger.sid, SessionRevokeReason.LOGOUT)
-        w.now += timedelta(minutes=5)
-        await w.service.revoke("user-1", office.sid, SessionRevokeReason.DEVICE_LIST)  # another row removed
-        w.now += timedelta(minutes=5)
-        await w.sign_in(SECOND_MAC)
-        assert len(w.notices.sent) == 3
-
-    async def test_a_browser_that_signed_out_after_devices_off_stays_known(self):
-        w = World()
-        await w.sign_in(SECOND_MAC)
-        w.now += timedelta(minutes=5)
-        await w.service.revoke_all("user-1", SessionRevokeReason.KILL_SWITCH)
-        w.now += timedelta(minutes=5)
-        again, _ = await w.sign_in(SECOND_MAC)                                             # announced: distrusted
-        w.now += timedelta(minutes=5)
-        await w.service.revoke("user-1", again.sid, SessionRevokeReason.LOGOUT)
-        w.now += timedelta(minutes=5)
-        await w.sign_in(SECOND_MAC)
-        assert len(w.notices.sent) == 2
-
-    async def test_without_any_distrust_an_ended_browser_stays_known(self):
-        w = World()
-        home, _ = await w.sign_in(SECOND_MAC)
-        office, _ = await w.sign_in(FIRST_MAC)
-        w.now += timedelta(minutes=5)
-        await w.service.revoke("user-1", home.sid, SessionRevokeReason.LOGOUT)
-        await w.service.revoke("user-1", office.sid, SessionRevokeReason.LOGOUT)
-        w.now += timedelta(days=20)
-        await w.sign_in(SECOND_MAC)
-        await w.sign_in(FIRST_MAC)
-        assert len(w.notices.sent) == 2
-
-    def test_every_end_reason_is_classified_once(self):
-        assert TRUSTED_END_REASONS | DISTRUST_END_REASONS == set(SessionRevokeReason)
-        assert not TRUSTED_END_REASONS & DISTRUST_END_REASONS
+        await w.sign_in(None, kind=SessionAuthKind.GOOGLE, client=SessionClient.APP)
+        assert w.notices.sent == []
 
 
 class TestSignInPlace:

@@ -38,7 +38,7 @@ def _agent():
         config=AgentConfig(agent_id=f"notes_agent_{USER}", agent_type="notes", timeout_ms=10_000,
                            capabilities=["note_management"]),
         execution_context=ctx, notes_port=port, recurrence=DateutilRecurrenceAdapter(),
-        prompt_builder=pb, notification_service=notify,
+        prompt_builder=pb,
     )
     return agent, port, pb
 

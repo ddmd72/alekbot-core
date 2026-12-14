@@ -63,21 +63,16 @@ def _success(items) -> AgentResponse:
 
 
 class TestDeliveryCopies:
-    async def test_link_first_then_the_copy_line(self):
+    async def test_the_copy_is_made_and_no_line_is_posted(self):
         handler, coordinator, notification, copy = _handler()
         coordinator.route_message.return_value = _success([_html_item()])
-        order = []
-        notification.notify_document_link.side_effect = lambda **kw: order.append("link")
-        notification.notify_raw.side_effect = lambda *a, **kw: order.append("line")
 
         result = await handler.handle_task(_html_payload(**{DEEP_RESEARCH_REPORT_CONTEXT_KEY: "heat pumps?"}))
 
         assert result["status"] == "success"
         copy.copy_report.assert_awaited_once_with(USER, HTML, "heat pumps?")
-        assert order == ["link", "line"]
-        args, kwargs = notification.notify_raw.call_args
-        assert LINE in args or kwargs.get("text") == LINE
-        assert kwargs.get("channel_id_override") == "C1"
+        notification.notify_document_link.assert_awaited_once()
+        notification.notify_raw.assert_not_called()
 
     async def test_an_ordinary_html_page_is_not_copied(self):
         handler, coordinator, notification, copy = _handler()

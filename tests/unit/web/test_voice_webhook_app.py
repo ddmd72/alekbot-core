@@ -164,8 +164,7 @@ async def test_inbound_completed_originates_the_parked_callback(deps):
     assert await ticket_of(_CIPHER, callback_ref) == ticket
     assert lelik_agent.execute.await_args.kwargs["answer_url"] == "https://main.example.com/voice/answer"
     assert lelik_agent.execute.await_args.kwargs["to_number"] == "+15550101"
-    notification_service.notify_raw.assert_awaited_once()
-    assert notification_service.notify_raw.await_args.kwargs["user_id"] == "u1"
+    notification_service.notify_raw.assert_not_awaited()      # no "calling you back" line in the chat
     alert_sink.post.assert_not_called()
 
 

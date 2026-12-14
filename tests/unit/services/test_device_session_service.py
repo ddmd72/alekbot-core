@@ -125,33 +125,14 @@ class TestStart:
             "sid-1", "user-alex", "acct-alex", "owner", "family")
         assert claims["exp"] - claims["iat"] == 15 * 60
 
-    async def test_a_new_browser_gets_a_literal_notice_with_vocabulary_words_and_no_label_text(self, world):
-        # the hostile text is in both the label and the platform hint; the notice names the device from the vocabulary
+    async def test_a_new_browser_posts_no_notice_to_the_chat(self, world):
+        """Decisions/chat_carries_conversation_only.md: the Cabinet's device list is the record of a new sign-in."""
         hostile = "Mac — Chrome <!channel> {time} *bold*"
-        await world.service.start(ALEX, ALEX_ACCOUNT, label=hostile, platform_hint=hostile,
-                                  auth_kind=SessionAuthKind.GOOGLE, device_key=device_key_of("cookie-of-the-mac"))
-        [(platform, channel, text)] = world.channels.sent_literal
-        assert (platform, channel) == ("telegram", "chat-alex")
-        assert text.startswith("New sign-in: Mac · ") and "$devices off" in text
-        assert [part for part in ("<!channel>", "{time}", "*bold*", "Chrome <", "UTC") if part in text] == []
-        assert world.channels.sent == world.channels.sent_literal       # nothing went through the formatter
-
-    async def test_an_undelivered_notice_never_fails_the_sign_in(self, world, caplog):
-        world.state.last.clear()                                            # no channel to post to
-        session, _, _ = await world.start()
+        session, _, _ = await world.service.start(ALEX, ALEX_ACCOUNT, label=hostile, platform_hint=hostile,
+                                                  auth_kind=SessionAuthKind.GOOGLE,
+                                                  device_key=device_key_of("cookie-of-the-mac"))
         assert world.repo.sessions == {"sid-1": session}
-        assert world.channels.sent == []
-        assert "New sign-in notice not delivered" in caplog.text
-
-    async def test_a_raising_notice_never_fails_the_sign_in(self, caplog):
-        class Broken:
-            async def notify_ui_notice(self, *args, **fields):
-                raise RuntimeError("channel down")
-
-        world = World(notifications=Broken())
-        session, _, _ = await world.start()
-        assert world.repo.sessions == {"sid-1": session}
-        assert "New sign-in notice failed" in caplog.text
+        assert world.channels.sent == [] and world.channels.sent_literal == []
 
     async def test_by_default_the_sid_and_secret_are_random_and_the_clock_is_now(self, world):
         service = DeviceSessionService(world.repo, world.tokens, world.notifier)
@@ -170,14 +151,13 @@ class TestStart:
         with pytest.raises(RuntimeError, match="taken"):
             await world.start(hint=MAC)
         assert world.repo.sessions["sid-1"].label == PHONE
-        assert len(world.channels.sent) == 1
 
 
 # ---------------------------------------------------------------------------------------------- refresh
 
 class TestPasskeyStart:
-    """A passkey sign-in (CABINET_DEVICE_SESSIONS_RFC §7.3, §7.5): it sends no new-sign-in notice, and the session
-    starts proved by a passkey for a call start; a Google one is announced and does not."""
+    """A passkey sign-in (CABINET_DEVICE_SESSIONS_RFC §7.3, §7.5): no sign-in posts a notice, and the session
+    starts proved by a passkey for a call start; a Google one does not."""
 
     async def test_a_passkey_start_sends_no_notice_and_still_creates_the_session(self, world):
         session, token, secret = await world.service.start(
@@ -187,19 +167,18 @@ class TestPasskeyStart:
         assert (session.auth_kind, session.passkey_at) == (SessionAuthKind.PASSKEY, T0)
         assert world.sid_of(token) == "sid-1" and secret == "secret-1"
 
-    async def test_a_google_session_is_announced_without_naming_its_kind_and_starts_unproved(self, world):
+    async def test_a_google_session_posts_no_notice_and_starts_unproved(self, world):
         session, _, _ = await world.service.start(ALEX, ALEX_ACCOUNT, label=PHONE, platform_hint=PHONE,
                                                   auth_kind=SessionAuthKind.GOOGLE,
                                                   device_key=device_key_of("cookie-of-the-phone"))
-        [(_, _, text)] = world.channels.sent_literal
-        assert "Google" not in text and "google" not in text and "passkey" not in text.lower()
+        assert world.channels.sent_literal == []
         assert session.passkey_at is None
 
-    async def test_an_app_session_keeps_its_client_and_a_google_one_is_announced(self, world):
+    async def test_an_app_session_keeps_its_client_and_a_google_one_posts_nothing(self, world):
         session, _, _ = await world.service.start(ALEX, ALEX_ACCOUNT, label=APP, platform_hint=APP,
                                                   auth_kind=SessionAuthKind.GOOGLE, client=SessionClient.APP)
         assert world.repo.sessions[session.sid].client is SessionClient.APP
-        assert session.passkey_at is None and len(world.channels.sent) == 1     # the NATIVE_CALL_APP_RFC §5.2 notice
+        assert session.passkey_at is None and world.channels.sent == []
 
     async def test_an_app_key_sign_in_proves_the_session_and_is_not_announced(self, world):
         session, _, _ = await world.service.start(ALEX, ALEX_ACCOUNT, label=APP, platform_hint=APP,

@@ -4,7 +4,7 @@ Unit tests for UserNotificationService.notify().
 Focus: verifying that SmartResponse fields (link_list, structured_data) are
 correctly delivered — regression for the bug where only .text was sent.
 """
-from unittest.mock import AsyncMock, MagicMock, patch
+from unittest.mock import AsyncMock, MagicMock
 
 import pytest
 
@@ -871,25 +871,26 @@ class TestNotifySuppressTransientRetry:
 _CALL_EVENT = "[System: phone call with Lelik, 22:07–22:09 (2 min). The note below was posted to the user's chat.]"
 
 
-class TestNotifyCallSummary:
-    """notify_call_summary() — Task 15: end-of-call summary delivery for the voice
-    companion (Lelik). Verbatim text delivery + history
-    append, same shape, different call-site (RFC §4.9 has no CompanionRecord
-    store for Lelik, so this is the only durable trace of a call)."""
+class TestRecordCallSummary:
+    """record_call_summary() — end-of-call note for the voice companion (Lelik): written to session history only,
+    never posted to the chat (decisions/chat_carries_conversation_only.md). RFC §4.9 has no CompanionRecord store for
+    Lelik, so this is the only durable trace of a call."""
 
-    async def test_sends_summary_verbatim(self, state_repo, channel_factory, response_channel):
+    async def test_posts_nothing_to_the_chat(self, state_repo, channel_factory, response_channel):
+        session_store = MagicMock()
+        session_store.append_messages_batch = AsyncMock()
         svc = UserNotificationService(
-            state_repo=state_repo,
-            channel_factory=channel_factory,
-            coordinator=MagicMock(),
-            notification_sla={},
+            state_repo=state_repo, channel_factory=channel_factory, coordinator=MagicMock(), notification_sla={},
+            session_store=session_store,
         )
 
-        await svc.notify_call_summary(
+        await svc.record_call_summary(
             user_id=_USER_ID, account_id=_ACCOUNT_ID, summary="Talked about Q3 budget.", call_event=_CALL_EVENT,
         )
 
-        response_channel.send_long_text.assert_awaited_once_with("📞 Talked about Q3 budget.")
+        response_channel.send_long_text.assert_not_awaited()
+        channel_factory.create.assert_not_called()
+        session_store.append_messages_batch.assert_awaited_once()
 
     async def test_persists_to_session_history(self, state_repo, channel_factory, response_channel):
         session_store = MagicMock()
@@ -902,7 +903,7 @@ class TestNotifyCallSummary:
             session_store=session_store,
         )
 
-        await svc.notify_call_summary(
+        await svc.record_call_summary(
             user_id=_USER_ID, account_id=_ACCOUNT_ID, summary="Talked about Q3 budget.", call_event=_CALL_EVENT,
         )
 
@@ -929,20 +930,19 @@ class TestNotifyCallSummary:
             notification_sla={},
         )
 
-        await svc.notify_call_summary(user_id=_USER_ID, account_id=_ACCOUNT_ID, summary="hi", call_event=_CALL_EVENT)
+        await svc.record_call_summary(user_id=_USER_ID, account_id=_ACCOUNT_ID, summary="hi", call_event=_CALL_EVENT)
 
         channel_factory.create.assert_not_called()
 
-    async def test_send_long_text_exception_swallowed(self, state_repo, channel_factory, response_channel):
-        response_channel.send_long_text = AsyncMock(side_effect=RuntimeError("slack down"))
+    async def test_a_history_write_failure_is_swallowed(self, state_repo, channel_factory):
+        session_store = MagicMock()
+        session_store.append_messages_batch = AsyncMock(side_effect=RuntimeError("firestore down"))
         svc = UserNotificationService(
-            state_repo=state_repo,
-            channel_factory=channel_factory,
-            coordinator=MagicMock(),
-            notification_sla={},
+            state_repo=state_repo, channel_factory=channel_factory, coordinator=MagicMock(), notification_sla={},
+            session_store=session_store,
         )
 
-        await svc.notify_call_summary(user_id=_USER_ID, account_id=_ACCOUNT_ID, summary="hi", call_event=_CALL_EVENT)  # must not raise
+        await svc.record_call_summary(user_id=_USER_ID, account_id=_ACCOUNT_ID, summary="hi", call_event=_CALL_EVENT)  # must not raise
 
     async def test_absent_by_default(self, service, coordinator, response_channel):
         coordinator.route_message.return_value = _make_success_response(SmartResponse(text="ok"))

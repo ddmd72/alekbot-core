@@ -362,8 +362,8 @@ def test_a_question_past_its_timeout_is_due():
                st=state(current_question_id="q1", last_review_at=NOW - 2 * DAY)) is None
 
 
-def test_a_digest_that_is_due_is_a_reason():
-    assert due(st=state(undigested_since=NOW - DAY, last_review_at=NOW - DAY)) == "digest"
+def test_a_digest_that_would_be_due_is_no_reason_any_more():
+    assert due(st=state(undigested_since=NOW - DAY, last_review_at=NOW - DAY)) is None
 
 
 def test_a_queued_question_with_nothing_out_is_due():
@@ -448,7 +448,7 @@ def test_the_reasons_are_tried_in_order():
     assert due(stale=0, st=st, questions=[replied, queued]) == "reply"
     timed_out = question(Q.ASKED, question_id="t", fact_id="f1", asked_at=NOW - timedelta(days=15))
     assert due(stale=0, st=st, questions=[timed_out, queued]) == "timeout"
-    assert due(stale=0, st=st, questions=[queued]) == "digest"
+    assert due(stale=0, st=st, questions=[queued]) == "queue"
     assert due(stale=0, st=state(last_review_at=NOW - 2 * DAY), questions=[queued]) == "queue"
 
 

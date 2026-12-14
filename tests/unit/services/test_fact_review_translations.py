@@ -8,15 +8,13 @@ from typing import Dict
 import pytest
 
 from src.domain.agent import AgentResponse
-from src.domain.entities import FactState
-from src.domain.fact_review_quote_translation import QuoteTranslation, quote_digest, report_translations
+from src.domain.fact_review_quote_translation import report_translations
 from src.domain.fact_review_result import decode_review_result, encode_review_result
 from src.domain.language import LanguageCode
 from tests.support.fact_kit import ACC
 from tests.support.fact_lifecycle_world import NOW
 from tests.support.fact_review_world import FakeLanguageService, ReviewWorld
 from tests.unit.services import test_fact_review_selection as selection
-from tests.unit.services.test_fact_review_digest import closed, due_world
 from tests.unit.services.test_fact_review_selection import SESSION, USER, Rig, ask_all, asked, current, stale
 
 WEIGHT = "Alex keeps a weight log"
@@ -169,18 +167,3 @@ async def test_a_failed_translation_write_leaves_the_run_completed(uk_rig, monke
     warned = " ".join(r.getMessage() for r in caplog.records if "not stored" in r.getMessage())
     assert "1 quote translations" in warned and "RuntimeError" in warned and WEIGHT_UK not in warned
     assert posted_quotes(world) == [WEIGHT]
-
-
-async def test_the_digest_quotes_each_fact_in_its_translation_and_the_rest_as_stored():
-    world = await due_world()
-    world.language.preferences[USER] = (LanguageCode.UK, False)
-    await closed(world, WEIGHT, "review", 1)
-    await closed(world, "Alex orders a cookbook", "owner", 2, FactState.INVALIDATED)
-    await world.review_store.set_quote_translations(
-        ACC, [QuoteTranslation("uk", quote_digest(WEIGHT), WEIGHT_UK)], NOW,
-    )
-
-    await Rig(world).run()
-
-    [text] = [t for _, _, t in world.channels.sent]
-    assert f"«{WEIGHT_UK}»" in text and "«Alex orders a cookbook»" in text and WEIGHT not in text

@@ -17,9 +17,6 @@ FILE = DriveItem(item_id="f1", name="lease.pdf", path="Inbox/lease.pdf", is_fold
                  size_bytes=2048, mime_type="application/pdf")
 
 TEXTS = {
-    UIMessage.DRIVE_DELETED_FILE: "DEL {path}",
-    UIMessage.DRIVE_DELETED_FOLDER: "DELDIR {path} {count}",
-    UIMessage.DRIVE_REPLACED: "REP {path} {before} {after}",
     UIMessage.DRIVE_DELETE_FAILED: "DELFAIL {path}",
     UIMessage.DRIVE_REPLACE_FAILED: "REPFAIL {path}",
 }
@@ -110,12 +107,11 @@ async def test_late_failing_replace_posts_notice(agent, drive, notifier):
     assert notifier.notify_raw.await_args.args[2] == "REPFAIL Drive/Inbox/lease.pdf"
 
 
-async def test_late_success_posts_receipt_only(agent, drive, notifier):
+async def test_late_success_posts_nothing(agent, drive, notifier):
     drive.delete.side_effect = _late()
     await _delete(agent)
     await _settle(agent)
-    notifier.notify_raw.assert_awaited_once()
-    assert notifier.notify_raw.await_args.args[2] == "DEL Drive/Inbox/lease.pdf"
+    notifier.notify_raw.assert_not_called()                  # no delete receipt (decisions/chat_carries_conversation_only.md)
 
 
 async def test_failure_while_still_waited_posts_no_notice(agent, drive, notifier):
@@ -211,10 +207,10 @@ async def test_queued_replace_with_a_missing_source_posts_a_notice(agent, drive,
     gate.set()
     await _settle(agent)
     texts = [c.args[2] for c in notifier.notify_raw.await_args_list]
-    assert texts == ["DEL Drive/Inbox/lease.pdf", "REPFAIL Drive/Inbox/lease.pdf"]
+    assert texts == ["REPFAIL Drive/Inbox/lease.pdf"]
 
 
-async def test_queued_delete_that_succeeds_posts_receipts_only(agent, drive, notifier):
+async def test_queued_delete_that_succeeds_posts_nothing(agent, drive, notifier):
     gate = asyncio.Event()
     await _queued_behind(agent, drive, gate)
     resp = await _delete(agent)
@@ -222,7 +218,7 @@ async def test_queued_delete_that_succeeds_posts_receipts_only(agent, drive, not
     gate.set()
     await _settle(agent)
     texts = [c.args[2] for c in notifier.notify_raw.await_args_list]
-    assert texts == ["DEL Drive/Inbox/lease.pdf", "DEL Drive/Inbox/lease.pdf"]
+    assert texts == []
     assert not agent._armed
 
 
@@ -241,8 +237,7 @@ async def test_mutation_done_at_the_timeout_answers_its_own_success(agent, drive
         resp = await _delete(agent)
     assert resp.success and resp.text == "Deleted Drive/Inbox/lease.pdf."
     await _settle(agent)
-    notifier.notify_raw.assert_awaited_once()
-    assert notifier.notify_raw.await_args.args[2] == "DEL Drive/Inbox/lease.pdf"
+    notifier.notify_raw.assert_not_called()
 
 
 async def test_mutation_done_at_the_timeout_reports_its_own_exception(agent, drive, notifier):

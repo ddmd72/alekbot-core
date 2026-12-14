@@ -12,7 +12,7 @@ from src.ports.person_card_repository import PersonCardRepository
 from src.services.fact_review_service import FactReviewService
 from tests.support.fact_kit import ACC
 from tests.support.fact_review_world import ReviewWorld
-from tests.unit.services.test_fact_review_digest import closed, digests, due_world
+from tests.unit.services.test_fact_review_digest import digests
 from tests.unit.services.test_fact_review_selection import USER, Rig
 from tests.unit.services.test_fact_review_service_run import _kwargs_of
 
@@ -70,44 +70,3 @@ def test_people_alone_never_make_a_digest():
 
 # ------------------------------------------------------------------------------------------------ the service
 
-async def test_a_sent_digest_ends_with_the_people_line_most_facts_first_then_by_name():
-    world = await due_world()
-    await closed(world, "Alex keeps a weight log")
-    cards = Cards(card("Hanna Doe", 10), card("Maria Doe", 12), card("Clara Moreira", 10))
-
-    [text] = await send(world, cards)
-
-    assert text.split("\n\n")[-1] == "👥 Maria Doe — 12; Clara Moreira — 10; Hanna Doe — 10"
-    assert "weight log" in text
-
-
-async def test_cards_alone_send_nothing_and_are_not_read():
-    world = await due_world()        # due, but nothing was closed since the last digest
-    cards = Cards(card("Maria Doe", 12))
-    assert await send(world, cards) == []
-    assert cards.listed == 0
-
-
-async def test_the_digest_goes_without_the_line_when_the_cards_cannot_be_read():
-    world = await due_world()
-    await closed(world, "Alex keeps a weight log")
-
-    [text] = await send(world, Cards(card("Maria Doe", 12), fail=True))
-
-    assert "👥" not in text and "weight log" in text
-
-
-async def test_the_digest_goes_without_the_line_when_no_repository_is_wired():
-    world = await due_world()
-    await closed(world, "Alex keeps a weight log")
-
-    [text] = await send(world, None)
-
-    assert "👥" not in text and "weight log" in text
-
-
-async def test_no_cards_means_no_line():
-    world = await due_world()
-    await closed(world, "Alex keeps a weight log")
-    [text] = await send(world, Cards())
-    assert "👥" not in text

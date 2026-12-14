@@ -1,6 +1,6 @@
 """UserNotificationService: a stored channel the factory cannot build is a quiet skip, never a send or a history write.
 
-`notify_call_summary` and `notify_answer_copy` resolve the channel first; when `ChannelFactory.create` returns None
+`notify_answer_copy` resolves the channel first; when `ChannelFactory.create` returns None
 (a platform with no adapter wired) they log a warning and return. Nothing may be delivered, nothing appended to
 session history, and the caller must not see an exception (both are fire-and-forget background deliveries)."""
 import logging
@@ -53,24 +53,6 @@ def service(state_repo, channel_factory, session_store) -> UserNotificationServi
         notification_sla={},
         session_store=session_store,
     )
-
-
-class TestCallSummaryWithoutAChannel:
-    async def test_nothing_is_appended_to_history_and_the_platform_is_named_in_a_warning(
-        self, service, channel_factory, session_store, caplog,
-    ):
-        with caplog.at_level(logging.WARNING):
-            result = await service.notify_call_summary(
-                user_id=_USER_ID, account_id=_ACCOUNT_ID, summary="Talked about Q3.", call_event=_CALL_EVENT,
-            )
-
-        assert result is None
-        channel_factory.create.assert_called_once_with(platform="telegram", channel_id="C0123456")
-        session_store.append_messages_batch.assert_not_awaited()
-        warnings = [r.getMessage() for r in caplog.records if r.levelno == logging.WARNING]
-        assert any("Cannot create channel for call summary" in w and "telegram" in w for w in warnings)
-        # a skip, not a delivery attempt that blew up on the missing channel and was swallowed
-        assert not [r for r in caplog.records if r.levelno >= logging.ERROR]
 
 
 class TestAnswerCopyWithoutAChannel:
