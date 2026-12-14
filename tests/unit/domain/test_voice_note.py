@@ -6,8 +6,9 @@ from datetime import date
 import pytest
 
 from src.domain.owner_inbox_policy import InboxInvariants, OptionEffect, InboxSchedule
-from src.domain.voice_note import VOICE_NOTE_POLICY, note_submit_message, voice_note_file_path
+from src.domain.voice_note import MAX_UPLOAD_BYTES, VOICE_NOTE_POLICY, note_submit_message, voice_note_file_path
 from src.domain.workspace import parse_workspace_path
+from tests.support.voice_note_sealer import seal
 
 NOTE_ID = uuid.UUID("9f1c2a3b-7d4e-4f5a-8b6c-1d2e3f4a5b6c")
 
@@ -38,3 +39,12 @@ def test_the_policy_holds_its_invariants_and_offers_discard_to_the_cabinet():
     assert VOICE_NOTE_POLICY.settings.schedule is InboxSchedule.DAILY
     assert {o.name: o.effect for o in invariants.options} == {
         "accept": OptionEffect.ACCEPT, "defer": OptionEffect.DEFER, "discard": OptionEffect.DISCARD}
+
+
+def test_the_upload_cap_admits_a_five_minute_24_khz_note_with_the_largest_header():
+    pcm = bytes(300 * 24000 * 2)        # the phone's 5-minute stop, mono s16le
+
+    sealed = seal(pcm, sample_rate=24000, key_version="1234567890", chunk_size=24000)    # half a second a chunk
+
+    assert len(sealed) <= MAX_UPLOAD_BYTES < 16 * 1024 * 1024     # and under Quart's default MAX_CONTENT_LENGTH
+    assert MAX_UPLOAD_BYTES == 15_448_576
