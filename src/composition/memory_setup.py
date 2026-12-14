@@ -7,7 +7,7 @@ memory-write lease (a consolidation batch and a review of the same account never
 """
 import os
 from dataclasses import dataclass
-from typing import Any, Dict, Optional, Tuple
+from typing import Any, Dict, Optional, Sequence, Tuple
 
 from ..adapters.firestore_memory_write_lease import FirestoreMemoryWriteLease
 from ..config.environment import EnvironmentConfig
@@ -71,7 +71,8 @@ def build_memory(db_client: Any, env_config: EnvironmentConfig, *, container: An
                  memory_search: MemorySearch, notifications: Notifications, languages: Languages,
                  cabinet_memory_url: str, external_tasks: Optional[ExternalTaskService] = None,
                  project_save_choice: Optional[ChoiceHandlerPort] = None,
-                 confirmations: Optional[Confirmations] = None) -> Memory:
+                 confirmations: Optional[Confirmations] = None,
+                 owner_inbox_choices: Sequence[ChoiceHandlerPort] = ()) -> Memory:
     """The services over the container's fact store, built after the agent factory (consolidation and the review run
     agents). `external_tasks` adds the Send button of a held external task to the one click path, `project_save_choice`
     the Save button of a project text draft, `confirmations` the confirm button of the commands confirmed by code. Two optional knobs are read here with os.getenv: FACT_PROFILER_MAX_PER_RUN (the profile step's cap) and
@@ -116,7 +117,8 @@ def build_memory(db_client: Any, env_config: EnvironmentConfig, *, container: An
         container=container, coordinator=coordinator, agent_factory=agent_factory, identity=identity, ops=ops,
         routing=routing, memory_search=memory_search, notifications=notifications, languages=languages,
         owner_zones=owner_zones, lease=lease, profile_step=profile_step, cabinet_memory_url=cabinet_memory_url,
-        external_tasks=external_tasks, project_save_choice=project_save_choice, confirmations=confirmations)
+        external_tasks=external_tasks, project_save_choice=project_save_choice, confirmations=confirmations,
+        owner_inbox_choices=owner_inbox_choices)
     return Memory(consolidation_service=consolidation, fact_lifecycle_sweep=sweep, fact_answers=answers,
                   interactive_choice=choice, fact_review=review, task_send_buttons=buttons, memory_inbox=memory_inbox,
                   confirmations=confirmations,
@@ -130,7 +132,8 @@ def _build_fact_review(*, container: Any, coordinator: AgentCoordinator, agent_f
                        lease: FirestoreMemoryWriteLease, profile_step: Any, cabinet_memory_url: str,
                        external_tasks: Optional[ExternalTaskService],
                        project_save_choice: Optional[ChoiceHandlerPort] = None,
-                       confirmations: Optional[Confirmations] = None) -> Tuple[
+                       confirmations: Optional[Confirmations] = None,
+                       owner_inbox_choices: Sequence[ChoiceHandlerPort] = ()) -> Tuple[
                            Optional[FactAnswerService], Optional[InteractiveChoiceService], Optional[FactReviewService],
                            Optional[InteractiveMessagePort]]:
     """The memory review, the owner's answers and the click handler, and the router for the Send button when the click
@@ -185,6 +188,8 @@ def _build_fact_review(*, container: Any, coordinator: AgentCoordinator, agent_f
     if answers is not None and confirmations is not None:   # the button form of `$memory save`, `$skill save`, …
         confirm = ConfirmCommandChoice(confirmations, languages.resolver, languages.localization_port)
         handlers[confirm.kind] = confirm
+    for inbox_handler in owner_inbox_choices:       # the owner inbox's digest buttons and its picker's OK (VOICE_NOTES_RFC §9.6, §9.7)
+        handlers[inbox_handler.kind] = inbox_handler
     choice = InteractiveChoiceService(
         iam=identity.iam_service,
         handlers=handlers,

@@ -58,3 +58,23 @@ async def test_the_slack_route_queues_on_the_main_task_queue_and_checks_the_apps
     assert route._queue is app.agent_task_queue and route._queue is not None
     assert route._secret == prod_graph.offline.env["SLACK_SIGNING_SECRET"] != ""
     assert route._secret == app.slack_adapter.slack_signing_secret
+
+
+@pytest.mark.slow
+async def test_the_worker_has_the_owner_inbox_handlers_over_the_graphs_one_decisions_seam(prod_graph: ProdGraph):
+    from src.domain.owner_inbox_digest import OWNER_INBOX_KIND, OWNER_INBOX_PICK_KIND
+    from src.services.owner_inbox_choice import OwnerInboxChoice
+    from src.services.owner_inbox_pick_choice import OwnerInboxPickChoice
+    app = prod_graph.app
+    inbox = app.owner_inbox
+    handlers = app.worker_handler._interactive_choice._handlers
+
+    assert inbox is not None and inbox.decisions is not None and inbox.chat is not None
+    press, pick = handlers[OWNER_INBOX_KIND], handlers[OWNER_INBOX_PICK_KIND]
+    assert isinstance(press, OwnerInboxChoice) and isinstance(pick, OwnerInboxPickChoice)
+    assert press._decisions is inbox.decisions and inbox.chat._decisions is inbox.decisions
+    assert pick._chat is inbox.chat and tuple(inbox.choices) == (press, pick)
+    # the chat turn of both platforms gets the same chat service, and the process runner the digest's delivery
+    assert app.slack_adapter.conversation_handler._owner_inbox is inbox.chat
+    assert app.telegram_adapter.conversation_handler._owner_inbox is inbox.chat
+    assert inbox.deliver_run == inbox.digests.deliver_run
