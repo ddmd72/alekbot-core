@@ -17,8 +17,9 @@ has its own message, with the same tag line and the purpose `note_submit`, which
 import base64
 import hashlib
 import uuid
-from datetime import date, time
-from typing import Optional
+from dataclasses import dataclass
+from datetime import date, time, timedelta
+from typing import Any, Dict, Optional
 
 from pydantic import BaseModel, ConfigDict
 
@@ -30,6 +31,12 @@ VOICE_NOTE_TYPE_ID = "voice_note"
 NOTE_SUBMIT_PURPOSE = "note_submit"
 VOICE_NOTE_KEEP_ACTION = "keep"
 VOICE_NOTE_PROPOSAL_OPTIONS = ("accept", "defer")
+
+MAX_UPLOAD_BYTES = 12 * 1024 * 1024         # the body cap, checked on Content-Length before a byte is read (RFC §8.3)
+UPLOADS_PER_HOUR = 30                       # per capture key
+UPLOADS_PER_DAY = 200
+MAX_NOTE_AGE = timedelta(days=60)           # a note sealed longer ago is stale
+MAX_NOTE_CLOCK_AHEAD = timedelta(days=1)    # or sealed further ahead of the server's clock than this
 
 VOICE_NOTE_POLICY = InboxTypePolicy(
     settings=InboxSettings(schedule=InboxSchedule.DAILY, run_times=(time(8, 30),), to_cabinet_days=7, expire_days=90),
@@ -71,3 +78,24 @@ def voice_note_file_path(recorded_local: date) -> str:
     """The workspace file a note recorded on this owner-local date is kept in: one per month. Under `references/` because
     every workspace path starts with one of its four folders."""
     return f"references/voice-notes/{recorded_local:%Y-%m}.md"
+
+
+@dataclass(frozen=True)
+class NoteSubmitHeaders:
+    """The parsed headers of an upload (the route has checked their shape): the capture key id and both signatures as
+    the base64url text the phone sent, the note id, the sealing time, and the two optional diagnostics."""
+    key_id: str
+    note_id: uuid.UUID
+    sealed_at: int
+    signature: str
+    mldsa_signature: str
+    queued_count: Optional[int] = None
+    oldest_queued_s: Optional[int] = None
+
+
+@dataclass(frozen=True)
+class NoteSubmitOutcome:
+    """What an upload answers: the HTTP status, the JSON body and, for a 429, the seconds to wait."""
+    status: int
+    body: Dict[str, Any]
+    retry_after: Optional[int] = None
