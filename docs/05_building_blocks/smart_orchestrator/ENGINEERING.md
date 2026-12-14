@@ -236,7 +236,8 @@ either history key is set.
    channels ENGINEERING § 2): Smart returns the session's next seq as the history mark
    (`HISTORY_MARK_METADATA_KEY`), which the stored owner turn keeps.
 3. **Static prompt.** `ProjectPromptService.load` gives the project block, appended as one `extra_static_blocks` entry
-   (the procedure, the owner's `rules.md`, the generation's `state.md` snapshot), and the generation's provenance key,
+   (the procedure, the owner's `rules.md`, the generation's `state.md` snapshot) followed by `EXTERNAL_REMINDER` (on an
+   ordinary turn the reminder is added only when the history holds wrapped content), and the generation's provenance key,
    used as the turn key instead of `draw_turn_key`, so the end of the system prompt is stable for the generation
    (`decisions/project_provenance_key_per_generation.md`). The prompt is built from the profile `smart_project`, not
    `smart`: the same slots without `PROTOCOL_VOICE_PARTNER` and `PROTOCOL_MEMORY_REVIEW_MARKERS` (Lelik's commissions

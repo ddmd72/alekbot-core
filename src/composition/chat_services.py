@@ -55,6 +55,7 @@ class ChatServices:
     owner_inbox: Optional[Any] = None   # `$inbox` and the replies to a digest (the owner inbox's chat service)
     project_drafts: Optional[Any] = None   # `$project save` of a project draft (project_owner_texts_by_draft.md)
     task_send_buttons: Optional[InteractiveMessagePort] = None   # the Slack Send button of a held task (Memory's)
+    accounts: Optional[Any] = None   # the account repository: the owner check of `$agent` on a binding with no binder
     confirmations: Optional[Confirmations] = None   # the commands confirmed by code (Memory's, shared with their button)
 
 
@@ -89,5 +90,5 @@ def build_conversation_handler(chat: ChatServices, rich_content: RichContentServ
                                  project_folds=chat.project_folds, project_keepalive=chat.project_keepalive,
                                  project_commands=chat.project_commands,
                                  project_drafts=chat.project_drafts, owner_inbox=chat.owner_inbox,
-                                 confirmations=chat.confirmations),
+                                 confirmations=chat.confirmations, accounts=chat.accounts),
     )

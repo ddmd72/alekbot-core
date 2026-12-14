@@ -3,6 +3,7 @@ covers:
   Makefile
   Dockerfile*
   .dockerignore
+  .gcloudignore
   .env.example
   cloudbuild*.yaml
   requirements*.txt
@@ -33,7 +34,10 @@ How to deploy Alek-Core the standard way from a fresh checkout, and keep deployi
 - One-off rollout steps of a single feature (migration orders, rollbacks of a release, first-run checks) are not kept
   here; they live in the rollout notes (ops).
 
-`.dockerignore` keeps `.env` and key files out of the image; `.env.example` lists the keys a checkout needs;
+`.dockerignore` keeps `.env`, `.env.*`, key files, logs, `.claude/`, `.codegraph/`, `backups/` and `debug_prompts/` out of the
+image, and `.gcloudignore` does the same for the source upload (it also includes `.gitignore`: with no `.gcloudignore`
+gcloud would fall back to `.gitignore` silently, so the upload no longer depends on that fallback). The sandbox image
+copies an explicit allowlist and ignores both files. `.env.example` lists the keys a checkout needs (no build step reads it);
 `src/composition/deploy_topology.py::DeployTopology` is the one place that derives the service URL, queue suffix and regions; links handed to users (the Cabinet, its
 memory tab, the user guide page) are built on that URL, so `CLOUD_RUN_SERVICE_URL` must be the public host.
 
@@ -568,6 +572,10 @@ environment and run `python3 -m scripts.pii_gate.semantic_check --range origin/m
 a stronger-model review, not verdicts. The commit hooks (`.githooks/`, installed by `scripts/install-git-hooks.sh`) run
 the same gate locally.
 
+Every binary file a PR adds or modifies (an image, a PDF, a DOCX fixture) is one hard hit: the gate cannot read it, so
+the CI summary counts it and the local run names its path (`path hard binary-file`). Check the file by hand; the
+`pii-ok` label is then the explicit decision for that PR.
+
 A false positive is overridden with the PR label `pii-ok` (create it once). PRs from forks get no secrets and fail.
 
 ---
@@ -778,7 +786,9 @@ picks a write folder in the Cabinet.
 
 - **`make deploy`** builds and deploys every unit. Deploy is manual by choice
   ([decision](../04_solution_strategy/decisions/ci_present_cd_deliberately_absent.md)). It reads the **working tree, not
-  git**: uncommitted changes ship.
+  git**: uncommitted changes ship, so `make deploy` first runs `make deploy-guard` and refuses when `git status
+  --porcelain` is not empty or when HEAD is not `origin/main` after a fetch. `make deploy ALLOW_DIRTY_DEPLOY=1` (on the command line; a value in `.env` is refused) overrides
+  the refusal and prints a warning: use it only for a deliberate hotfix from a branch.
 - **Indexes before code.** A new composite in `config/firestore.indexes.json` must be `READY` before the code that queries
   it is deployed: a missing or building index fails the query with `FailedPrecondition` (on the indexer, a store outage
   that ends the tick). Issue it with `make deploy-indexes`, wait, run the smoke check, then deploy.

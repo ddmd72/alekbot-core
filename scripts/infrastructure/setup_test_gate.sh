@@ -12,6 +12,9 @@
 #   TEST_GCS_BUCKET (globally unique, must end in -test), TEST_TASKS_QUEUE (must end in -test).
 # Optional: TEST_REGION (default us-central1), TEST_FIRESTORE_LOCATION (default nam5).
 # For --with-ci: GITHUB_REPO (owner/name), TEST_WIF_POOL (pool id), TEST_WIF_PROVIDER_ID (provider id).
+#   The provider trusts the numeric repository id, which survives a rename or transfer of the repository (a name can be
+#   claimed again by someone else). It is read at run time with `gh api repos/<GITHUB_REPO> --jq .id`; GITHUB_REPO_ID in
+#   .env skips that call. An existing provider is updated to the id condition, so re-running converges.
 set -euo pipefail
 
 APPLY=0; WITH_CI=0
@@ -114,18 +117,22 @@ if [ "$WITH_CI" = 1 ]; then
     run gcloud iam workload-identity-pools create "$POOL" --location=global --display-name="alekbot test gate CI" \
         --project="$P"
   fi
+  REPO_ID="${GITHUB_REPO_ID:-$(gh api "repos/${GITHUB_REPO}" --jq .id </dev/null)}"
+  case "$REPO_ID" in ''|*[!0-9]*) echo "cannot read the numeric repository id of ${GITHUB_REPO} (gh api, or GITHUB_REPO_ID in $ENV_FILE)" >&2; exit 2 ;; esac
+  WIF_MAPPING="google.subject=assertion.sub,attribute.repository_id=assertion.repository_id,attribute.ref=assertion.ref"
+  WIF_CONDITION="assertion.repository_id=='${REPO_ID}' && assertion.ref=='refs/heads/main'"
   if exists gcloud iam workload-identity-pools providers describe "$PROVIDER" --workload-identity-pool="$POOL" \
       --location=global --project="$P"; then
-    echo "  exists: provider $PROVIDER"
+    echo "  exists: provider $PROVIDER (updating its mapping and condition to the repository id)"
+    run gcloud iam workload-identity-pools providers update-oidc "$PROVIDER" --workload-identity-pool="$POOL" \
+        --location=global --attribute-mapping="$WIF_MAPPING" --attribute-condition="$WIF_CONDITION" --project="$P"
   else
     run gcloud iam workload-identity-pools providers create-oidc "$PROVIDER" --workload-identity-pool="$POOL" \
         --location=global --issuer-uri="https://token.actions.githubusercontent.com" \
-        --attribute-mapping="google.subject=assertion.sub,attribute.repository=assertion.repository,attribute.ref=assertion.ref" \
-        --attribute-condition="assertion.repository=='${GITHUB_REPO}' && assertion.ref=='refs/heads/main'" \
-        --project="$P"
+        --attribute-mapping="$WIF_MAPPING" --attribute-condition="$WIF_CONDITION" --project="$P"
   fi
   run gcloud iam service-accounts add-iam-policy-binding "$SA" --role=roles/iam.workloadIdentityUser \
-      --member="principalSet://iam.googleapis.com/projects/${PNUM}/locations/global/workloadIdentityPools/${POOL}/attribute.repository/${GITHUB_REPO}" \
+      --member="principalSet://iam.googleapis.com/projects/${PNUM}/locations/global/workloadIdentityPools/${POOL}/attribute.repository_id/${REPO_ID}" \
       --project="$P" --quiet
   echo "  GitHub repository secrets (masked in public logs): TEST_WIF_PROVIDER, TEST_SA_EMAIL"
   run gh secret set TEST_WIF_PROVIDER --repo "$GITHUB_REPO" \

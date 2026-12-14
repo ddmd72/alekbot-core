@@ -166,6 +166,7 @@ def test_settings_line_by_connection_states(gmail, tasks, expected):
 _CALM = {
     "/api/user/facts-pin": {"has_pin": False, "unlocked": False},
     "/api/user/facts/review-queue": {"questions": []},
+    "/api/user/inbox": {"open": []},          # the Inbox tile's count: read only with the PIN open (test_cabinet_home_inbox_tile.py)
     "/api/drive/connections": {"connections": [{"mount_name": "Work"}]},
     "/api/user/reminders": {"reminders": []},
     "/api/user/timezone": {"timezone": "UTC"},

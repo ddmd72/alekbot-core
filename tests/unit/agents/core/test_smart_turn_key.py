@@ -27,6 +27,7 @@ from src.domain.long_turn import LongTurnRecord
 from src.domain.system_fingerprint import render_session_key, wrap_system
 from src.domain.turn_clock import RUNNING_JOBS_HEADER
 from src.domain.turn_event import TURN_EVENT_KEY, TurnEvent
+from src.domain.untrusted_text import EXTERNAL_REMINDER
 from src.infrastructure.turn_fingerprint import keyed_header
 from src.agents.core.smart_response_agent import SmartResponseAgent
 from src.infrastructure.task_execution_resolver import ExecutionOverride
@@ -191,11 +192,12 @@ async def test_a_project_turn_uses_the_projects_key_and_never_draws_one(project)
     assert system_text(request).endswith(render_session_key(KEY))
 
 
-async def test_the_project_block_is_one_extra_static_block_and_the_per_turn_parts_ride_the_last_user_message(project):
+async def test_the_project_block_and_the_outside_content_reminder_are_the_extra_static_blocks_and_the_per_turn_parts_ride_the_last_user_message(project):
     parts = ["active_reminders { r }", "query_specific_context: '''the venue changed'''"]
     _, request, builder, _ = await project.turn(parts)
     blocks = builder.calls[0]["extra_static_blocks"]
-    assert len(blocks) == 1 and blocks[0].startswith("project {") and "Topic alpha: open" in blocks[0]
+    assert len(blocks) == 2 and blocks[0].startswith("project {") and "Topic alpha: open" in blocks[0]
+    assert blocks[1] == EXTERNAL_REMINDER   # always in a project's stored prefix (PREFIX_VERSION 2)
     assert all(p not in system_text(request) for p in parts)
     note = last_user_parts(request)[-1]
     header = wrap_system(project_turn_note_header(PROJECT_SLUG, has_skill=False), KEY)

@@ -40,6 +40,7 @@ HELD_AS = {
     "project_drafts": "_project_drafts",   # `$project save` (decision project_owner_texts_by_draft.md)
     "confirmations": "_confirmations",   # the commands confirmed by code (decision confirm_command_button.md)
     "owner_inbox": "_owner_inbox",   # `$inbox` and the replies to a digest (VOICE_NOTES_RFC §9.6, §9.7)
+    "accounts": "_accounts",   # the account repository: who may change an agent binding with no binder recorded
 }
 
 

@@ -11,6 +11,7 @@ from typing import TYPE_CHECKING, Mapping, Optional
 
 if TYPE_CHECKING:
     from ..domain.confirm_command import Family
+    from ..ports.account_repository import AccountRepository
     from ..ports.command_confirmation_port import CommandConfirmationPort
     from ..ports.interactive_message_port import InteractiveMessagePort
     from ..services.device_session_service import DeviceSessionService
@@ -55,3 +56,4 @@ class CommandServices:
     # builds them from the services above.
     owner_inbox: Optional["OwnerInboxChat"] = None   # `$inbox`, `$inbox status` and the replies to a digest (VOICE_NOTES_RFC §9.6, §9.7)
     confirmations: Optional[Mapping["Family", "CommandConfirmationPort"]] = None
+    accounts: Optional["AccountRepository"] = None   # `$agent off` / rebind of a binding with no binder: the owner check

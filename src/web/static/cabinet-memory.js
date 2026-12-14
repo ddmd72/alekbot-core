@@ -39,15 +39,17 @@
         return f.primary_domain ? domainLabel(f.primary_domain) : "";
       }
 
-      /* The Memory tab's gate: locked while a PIN is set and this session is not unlocked. */
+      /* The gate of the sections behind the facts PIN (Memory and Inbox share it and its unlock): locked while a PIN is
+         set and this session is not unlocked. It is one element (#facts-pin-gate), shown by the active section's
+         `pin-locked` class (cabinet.css); the section it locks is the active one. */
       function showFactsGate() {
         document.getElementById("facts-pin-error").textContent = "";
-        document.getElementById("section-memory").classList.add("pin-locked");
+        document.getElementById(`section-${_activeSection}`).classList.add("pin-locked");
         renderPinReset();
       }
 
       function hideFactsGate() {
-        document.getElementById("section-memory").classList.remove("pin-locked");
+        document.getElementById(`section-${_activeSection}`).classList.remove("pin-locked");
       }
 
       async function enterMemory() {
@@ -68,7 +70,8 @@
         }
         factsPin.unlocked = true;
         hideFactsGate();
-        if (factsMode === "idle") browseInit();
+        if (_activeSection === "inbox") loadOwnerInbox();
+        else if (factsMode === "idle") browseInit();
       }
 
       // A facts call that answers 403 facts_locked (the unlock ended, or another tab relocked): back to the gate.
@@ -80,7 +83,7 @@
           if (data && data.error === "facts_locked") {
             factsPin = { ...factsPin, has_pin: true, unlocked: false };
             forgetFacts();
-            if (_activeSection === "memory") showFactsGate();
+            if (_activeSection === "memory" || _activeSection === "inbox") showFactsGate();
           }
         }
         return res;
@@ -92,6 +95,7 @@
         document.getElementById("facts-container").innerHTML = "";
         document.getElementById("memory-inbox-body").innerHTML = "";
         document.getElementById("memory-inbox").classList.add("hidden");
+        document.getElementById("owner-inbox-body").innerHTML = "";
       }
 
       // Leaving the tab or closing the page relocks the session (best effort: the 15-minute end is the guarantee).

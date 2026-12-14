@@ -104,8 +104,9 @@ MODEL = _model()
 
 def test_the_model_of_the_cabinet_is_read_from_the_markup():
     tabs, groups, rows = MODEL["tabs"], MODEL["groups"], MODEL["rows"]
-    assert set(tabs) == {"home", "memory", "drives", "reminders", "settings"}
+    assert set(tabs) == {"home", "memory", "inbox", "drives", "reminders", "settings"}
     assert tabs["settings"]["en"] == "Settings" and tabs["settings"]["uk"] == "Налаштування"
+    assert tabs["inbox"]["en"] == "Inbox" and tabs["inbox"]["uk"] == "Вхідні"
     assert {g for g in groups} >= {"account", "profile", "connections", "security", "voice", "more"}
     assert groups["connections"]["en"] == "Connections" and groups["connections"]["uk"] == "Підключення"
     assert rows["srow-mail"]["labels"]["en"] == "Gmail" and rows["srow-mail"]["group"] == "connections"

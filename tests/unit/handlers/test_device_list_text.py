@@ -1,0 +1,126 @@
+"""`$devices` in chat: the owner Alex's three sessions as plain lines, newest activity first, in each language, with no
+ids, hashes, raw User-Agent or label text, and the footer that says sessions are ended in the Cabinet. An inactive user
+never reaches this command: the chat gate refuses first (`tests/unit/test_locked_user_entry_points.py`, "chat")."""
+from __future__ import annotations
+
+from datetime import datetime, timedelta, timezone
+from unittest.mock import AsyncMock, MagicMock
+
+import pytest
+
+from src.domain.billing import AccountTier, BillingAccount
+from src.domain.device_session import SessionAuthKind, SessionClient
+from src.domain.messaging import MessageContext
+from src.domain.settings import ConsolidationSettings
+from src.domain.ui_messages import UIMessage
+from src.domain.user import UserProfile
+from src.handlers.command_services import CommandServices
+from src.handlers.conversation_handler import ConversationHandler
+from src.adapters.file_localization_adapter import FileLocalizationAdapter
+from src.handlers.device_list_text import devices_list_text
+from src.locales import en, es, fr, uk
+from src.services.device_session_service import DeviceSessionService
+from src.services.localization_service import LocalizationService
+from src.services.session_service import SessionService
+from tests.support.device_session_repo import FakeDeviceSessionRepository
+
+ALEX = UserProfile(user_id="user-alex", external_user_id="firebase|alex", email="alex@example.com",
+                   display_name="Alex Doe", account_id="acct-alex")
+ACCOUNT = BillingAccount(account_id="acct-alex", tier=AccountTier.FAMILY, iam_policy={"user-alex": "owner"})
+LOCALES = {"en": en, "uk": uk, "fr": fr, "es": es}
+
+
+class Env:
+    def __init__(self) -> None:
+        self.repo = FakeDeviceSessionRepository()
+        notifications = AsyncMock()
+        notifications.notify_ui_notice.return_value = True
+        self.service = DeviceSessionService(
+            self.repo, SessionService(secret_key="test-secret-key-must-be-32-characters-minimum"), notifications)
+        self.handler = ConversationHandler(
+            coordinator=MagicMock(), agent_factory=MagicMock(),
+            global_config=ConsolidationSettings(threshold=50, batch_size=30),
+            commands=CommandServices(device_sessions=self.service),
+            localization=LocalizationService(FileLocalizationAdapter()))
+
+    async def sign_in(self, label, *, idle: timedelta, auth=SessionAuthKind.GOOGLE, client=SessionClient.WEB):
+        session, _, _ = await self.service.start(ALEX, ACCOUNT, label=label, platform_hint="x", auth_kind=auth,
+                                                 client=client)
+        stored = session.model_copy(update={"last_seen_at": datetime.now(timezone.utc) - idle})
+        self.repo.sessions[session.sid] = stored
+        return stored
+
+
+async def run_devices(env, language=None, command="devices"):
+    channel = MagicMock()
+    channel.send_message = AsyncMock()
+    channel.language = language
+    context = MessageContext(text=f"${command}", session_id="user-alex:C1", user_id=ALEX.user_id,
+                             account_id=ALEX.account_id, attachments=[], metadata={}, language=language)
+    await env.handler.handle_command(command, context, channel)
+    return [c.args[0] for c in channel.send_message.await_args_list]
+
+
+async def three_sessions() -> Env:
+    env = Env()
+    await env.sign_in("Mac — Chrome", idle=timedelta(days=3))
+    await env.sign_in("iPhone — Lelik app", idle=timedelta(minutes=5), auth=SessionAuthKind.APP_KEY,
+                      client=SessionClient.APP)
+    await env.sign_in("Windows — Edge", idle=timedelta(hours=26), auth=SessionAuthKind.PASSKEY)
+    return env
+
+
+async def test_three_sessions_are_three_plain_lines_newest_activity_first():
+    env = await three_sessions()
+
+    [text] = await run_devices(env, "en")
+
+    lines = text.split("\n")
+    assert lines[0] == "Devices signed in to your Cabinet (3):"
+    assert lines[1] == "• iPhone · Lelik app — signed in with the app key, last active 5 min ago"
+    assert lines[2] == "• Windows · Edge — signed in with a passkey, last active yesterday"
+    assert lines[3] == "• Mac · Chrome — signed in with Google, last active 3 d ago"
+    assert lines[4] == en.UI_STRINGS[UIMessage.DEVICES_LIST_FOOTER.value]
+    assert "Settings → Security → Devices" in lines[4]
+    assert len(lines) == 5
+
+
+async def test_no_id_hash_or_label_text_is_shown():
+    env = await three_sessions()
+    await env.sign_in("<@here> `evil` — <script>", idle=timedelta(minutes=1))
+
+    [text] = await run_devices(env, "en")
+
+    for stored in env.repo.sessions.values():
+        assert stored.sid not in text and stored.refresh_hash not in text
+    assert "evil" not in text and "<" not in text and "`evil`" not in text
+    assert "Unknown device · browser" in text
+
+
+@pytest.mark.parametrize("language", ["en", "uk", "fr", "es"])
+async def test_each_language_gives_a_line_per_session_without_a_missing_placeholder(language):
+    env = await three_sessions()
+
+    [text] = await run_devices(env, language)
+
+    lines = text.split("\n")
+    assert len(lines) == 5
+    assert "{" not in text and "}" not in text
+    assert LOCALES[language].UI_STRINGS[UIMessage.DEVICES_LIST_FOOTER.value] == lines[-1]
+
+
+async def test_the_pure_text_of_an_empty_list_is_the_empty_line():
+    now = datetime.now(timezone.utc)
+
+    text = devices_list_text([], now, lambda message, **fmt: en.UI_STRINGS[message.value].format(**fmt))
+
+    assert text == en.UI_STRINGS[UIMessage.DEVICES_LIST_EMPTY.value]
+
+
+async def test_devices_off_still_signs_every_session_out():
+    env = await three_sessions()
+
+    [text] = await run_devices(env, "en", command="devices off")
+
+    assert text.startswith("Signed out of 3 device(s).")
+    assert [s for s in env.repo.sessions.values() if s.revoked_at is None] == []

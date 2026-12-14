@@ -49,7 +49,7 @@ from ..utils.logger import logger
 
 # Raised with every change to what Smart assembles for a project request (the tools, their declarations, a system
 # block): a stored prefix of another version is rebuilt once.
-PREFIX_VERSION = 1
+PREFIX_VERSION = 2
 
 
 @dataclass(frozen=True)

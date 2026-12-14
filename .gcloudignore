@@ -1,0 +1,23 @@
+# What `gcloud builds submit .` uploads to the source bucket. Having this file switches off gcloud's implicit fallback
+# to .gitignore, so both are named here: the first block mirrors .dockerignore (gitignore syntax, so `*.log` matches in
+# every directory), the include line then keeps every git-ignored file out as well.
+.git
+.env
+.env.*
+service-account*.json
+*-admin-key.json
+scripts/email/credentials.json
+memory/
+scripts/memory/
+__pycache__
+*.pyc
+.DS_Store
+venv/
+node_modules/
+*.log
+alek_debug*.log
+.claude/
+.codegraph/
+backups/
+debug_prompts/
+#!include:.gitignore
