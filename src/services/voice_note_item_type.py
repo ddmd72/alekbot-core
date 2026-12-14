@@ -118,7 +118,7 @@ class VoiceNoteItemType(InboxItemTypePort):
             try:
                 os.remove(path)
             except FileNotFoundError:
-                pass
+                logger.debug("[VoiceNote] temp WAV already removed")
 
     # ------------------------------------------------------------------ process, render
 
