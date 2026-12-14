@@ -17,7 +17,6 @@ from ..config.environment import EnvironmentConfig
 from ..ports.audio_transcription_port import AudioTranscriptionPort
 from ..ports.media_storage_port import MediaStoragePort
 from ..ports.sealed_note_opener_port import SealedNoteOpenerPort
-from ..ports.workspace_store_port import WorkspaceStorePort
 from ..services.voice_note_intake_service import VoiceNoteIntakeService
 from ..services.voice_note_item_type import VoiceLanguages, VoiceNoteItemType
 
@@ -25,6 +24,7 @@ if TYPE_CHECKING:
     from ..services.inactive_user_check import InactiveUserCheck
     from ..services.owner_inbox_service import OwnerInboxService
     from ..services.passkey_service import PasskeyService
+    from ..services.voice_note_wake import VoiceNoteWake
     from ..services.workspace_service import WorkspaceService
 
 
@@ -59,15 +59,13 @@ def voice_languages_of(users: Any) -> VoiceLanguages:
 
 
 def build_voice_note_type(*, opener: Optional[SealedNoteOpenerPort], media: Optional[MediaStoragePort],
-                          transcriber: Optional[AudioTranscriptionPort], workspace: Optional[WorkspaceStorePort],
-                          files: Optional["WorkspaceService"],
-                          voice_languages: VoiceLanguages) -> Optional[VoiceNoteItemType]:
+                          transcriber: Optional[AudioTranscriptionPort], files: Optional["WorkspaceService"],
+                          wake: "VoiceNoteWake", voice_languages: VoiceLanguages) -> Optional[VoiceNoteItemType]:
     """The `voice_note` type; None when the opener, the media store, the transcriber (no OpenAI key) or the workspace
-    (its store, and the service that writes a note's verbatim file) is absent: the type is then not registered and the
-    upload answers 501."""
-    if opener is None or media is None or transcriber is None or workspace is None or files is None:
+    service (it writes a note's verbatim file) is absent: the type is then not registered and the upload answers 501."""
+    if opener is None or media is None or transcriber is None or files is None:
         return None
-    return VoiceNoteItemType(opener=opener, media=media, transcriber=transcriber, workspace=workspace, files=files,
+    return VoiceNoteItemType(opener=opener, media=media, transcriber=transcriber, files=files, wake=wake,
                              voice_languages=voice_languages)
 
 

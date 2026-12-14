@@ -2,23 +2,24 @@
 
 Waived on purpose (one concept, several small types): `OwnerInboxItem` is one stored item with its state
 (`OwnerInboxState`) and the step that failed it (`InboxStep`); `InboxTransition` is one precondition write; the pure
-transition functions below build them; `InboxScheduleState` is the stored `(user, type)` schedule state; `ReceiveOutcome`,
-`InboxRunContext`, `InboxRunResult` and `InboxTickReport` are what a receipt, a processing run and a tick answer.
+transition functions below build them; `InboxScheduleState` is the stored `(user, type)` schedule state; `PrepareDiscard`
+and `HandOutcome` are what a type's `prepare` and `hand` answer; `ReceiveOutcome`, `RetryOutcome`, `InboxRunContext`,
+`InboxRunResult` and `InboxTickReport` are what a receipt, a retry, a run and a tick answer.
 
 Named the owner inbox to keep it apart from the project inbox (`project_inbox.py`), a project's queue of things to read.
 
-Life (§9.3): `received` -> (`prepare`, at once) -> `pending` -> (`process`, on the type's schedule) -> `proposed` -> the
-owner decides: `accepted` -> (`execute`) -> `done`; or `deferred` (the Cabinet, still decidable); or `discarded`. An
-undecided proposal becomes `deferred` by itself after `to_cabinet_days`; a deferred one `expired` after `expire_days`.
-A correction moves `proposed` or `deferred` back to `pending` with the owner's words appended. A type may decide an item
-itself where its rules allow (an empty transcript at prepare, a triage discard at process): the item ends `discarded`
-with the type's option and reason. A failed step leaves the state and counts an attempt; at `MAX_ATTEMPTS` the item is
-`failed` with the step's name, and the `retry` decision puts it back where that step starts. `done`, `discarded` and
-`expired` are final: a final item carries `purge_after` (then + the type's `purge_after_final`), an open item never does.
+Life (§9.3): `received` -> (`prepare`, at once) -> `pending` (new, waiting for its run) -> (`hand`, on the owner's
+schedule, or at once on `$inbox` / the Cabinet's Process now) -> `done` (handed). What "hand on" means is the type's
+own policy (`InboxItemTypePort.hand`, §9.4); the core knows no type. `prepare` may end an item `discarded` by the type's own rule
+(an empty recording). A failed step leaves the state and counts an attempt; at `MAX_ATTEMPTS` the item is `failed` with
+the step's name, and a retry puts it back where that step starts. A hand-over that did not start is not the items'
+failure: they stay `pending`, no attempt is counted, and the schedule's run is retried (`InboxScheduleState.failed_runs`).
+A `failed` item expires after the type's `expire_days`, counted from its failure. `done`, `discarded` and `expired` are
+final: a final item carries `purge_after` (then + the type's `purge_after_final`), an open item never does.
 
-Every transition is a precondition write on `(state, revision)` (`InboxTransition`): the store writes the new item only
-while the stored one is still in the state and at the revision the transition was computed from, so a press, a reply,
-a sweep and the Cabinet never overwrite each other. `revision` is the number of proposals the item has had.
+Every transition is a precondition write on `(state, state_at)` (`InboxTransition`): the store writes the new item only
+while the stored one is still in the state it entered at the instant the transition was computed from, so a run, a
+retry and the tick never overwrite each other.
 
 Ids: the item's id is derived from `(user, type, source id)` (`item_id_for`), so a second upload of one source id finds
 the first item, and after the item is purged its tombstone, which keeps the id and the body hash until `ID_KEEP` after
@@ -26,60 +27,50 @@ receipt (§7.3, §15). Logs use `label`, the id's first 8 characters, never a pa
 
 Public interface:
     MAX_ATTEMPTS, ID_KEEP, STUCK_AFTER, RUN_LOCK_FOR, RUN_MAX_ITEMS
-    OwnerInboxState, FINAL_STATES, DECIDABLE_STATES, InboxStep, STEP_STATE, ReceiveOutcome
-    OwnerInboxItem, InboxTransition, IllegalTransition, InboxScheduleState, InboxRunContext, InboxRunResult,
-    InboxTickReport
+    OwnerInboxState, FINAL_STATES, InboxStep, STEP_STATE, ReceiveOutcome, RetryOutcome
+    OwnerInboxItem, InboxTransition, IllegalTransition, InboxScheduleState, PrepareDiscard, HandOutcome,
+    InboxRunContext, InboxRunResult, InboxTickReport
     item_id_for(user_id, type_id, source_id) -> str
     received_item(...) -> OwnerInboxItem
-    prepared / proposed / type_decided / decided / corrected / moved_to_cabinet / expired / executed /
-    attempt_failed / retried -> InboxTransition
+    prepared / prepare_discarded / handed / expired / attempt_failed / retried -> InboxTransition
 """
 import hashlib
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 from enum import Enum
 from typing import Any, Dict, FrozenSet, Mapping, Optional, Tuple
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
-from .owner_inbox_policy import OptionEffect
-from .owner_inbox_proposal import InboxDecision, InboxProposal
-
 MAX_ATTEMPTS = 3                        # a step that fails this many times sets `failed` (§10.7)
 ID_KEEP = timedelta(days=90)            # an item's id (the item, or its tombstone) is kept this long after receipt (§7.3)
-STUCK_AFTER = timedelta(minutes=15)     # three ticks: a `received` or `accepted` item older is re-enqueued (§9.5)
-RUN_LOCK_FOR = timedelta(minutes=30)    # a run lock expires after the Cloud Tasks dispatch deadline (a dead run frees it)
-RUN_MAX_ITEMS = 50                      # pending items one run hands to `process`; the rest wait for the next run
+STUCK_AFTER = timedelta(minutes=15)     # three ticks: a `received` item older is re-enqueued (§9.5)
+# A run lock expires after the Cloud Tasks dispatch deadline (a dead run frees it): a run holds its type's hand-over,
+# which may be a whole background turn, inside the run task's 30-minute deadline.
+RUN_LOCK_FOR = timedelta(minutes=30)
+RUN_MAX_ITEMS = 50                      # pending items one run hands on; the rest wait for the next run
 _LABEL_LENGTH = 8
 
 
 class OwnerInboxState(str, Enum):
-    RECEIVED = "received"
-    PENDING = "pending"
-    PROPOSED = "proposed"
-    ACCEPTED = "accepted"
-    DONE = "done"
-    DEFERRED = "deferred"
-    DISCARDED = "discarded"
-    EXPIRED = "expired"
+    RECEIVED = "received"       # stored; being prepared
+    PENDING = "pending"         # prepared: new, waiting for its run
+    DONE = "done"               # handed on by the type's `hand`
+    DISCARDED = "discarded"     # ended by the type's own rule at prepare (an empty recording)
+    EXPIRED = "expired"         # a failed item nobody retried
     FAILED = "failed"
 
 
 FINAL_STATES: FrozenSet[OwnerInboxState] = frozenset(
     {OwnerInboxState.DONE, OwnerInboxState.DISCARDED, OwnerInboxState.EXPIRED})
-DECIDABLE_STATES: FrozenSet[OwnerInboxState] = frozenset({OwnerInboxState.PROPOSED, OwnerInboxState.DEFERRED})
 
 
 class InboxStep(str, Enum):
-    PREPARE = "prepare"
-    PROCESS = "process"
-    EXECUTE = "execute"
+    PREPARE = "prepare"         # the only step that fails an item: a hand-over that did not start fails no item (§9.3)
 
 
 STEP_STATE: Mapping[InboxStep, OwnerInboxState] = {
     InboxStep.PREPARE: OwnerInboxState.RECEIVED,
-    InboxStep.PROCESS: OwnerInboxState.PENDING,
-    InboxStep.EXECUTE: OwnerInboxState.ACCEPTED,
 }
 
 
@@ -87,6 +78,14 @@ class ReceiveOutcome(str, Enum):
     CREATED = "created"         # a new item, `received`
     DUPLICATE = "duplicate"     # the source id is known with the same body hash: nothing written
     CONFLICT = "conflict"       # the source id is known with another body hash: nothing written (a sender bug)
+
+
+class RetryOutcome(str, Enum):
+    """The answer to the owner's retry of an item (the Cabinet's Retry)."""
+    RETRIED = "retried"         # back where its failed step starts; that step is enqueued
+    STALE = "stale"             # not failed (any more): nothing done
+    NOT_FOUND = "not_found"
+    OTHER_USER = "other_user"
 
 
 class OwnerInboxItem(BaseModel):
@@ -101,14 +100,9 @@ class OwnerInboxItem(BaseModel):
     received_at: datetime
     occurred_at: datetime
     state: OwnerInboxState
-    state_at: datetime                          # when the item entered its state
-    revision: int = Field(default=0, ge=0)
+    state_at: datetime                          # when the item entered its state (the precondition's second half)
     payload: Dict[str, Any] = Field(default_factory=dict)
-    proposal: Optional[InboxProposal] = None
-    proposed_at: Optional[datetime] = None      # when the current proposal was stored
-    corrections: Tuple[str, ...] = ()
-    decision: Optional[InboxDecision] = None
-    effect_ref: Optional[str] = None
+    effect_ref: Optional[str] = None            # what the type's hand-over made (its own reference)
     attempts: int = Field(default=0, ge=0)
     error: Optional[str] = None
     failed_step: Optional[InboxStep] = None
@@ -120,12 +114,6 @@ class OwnerInboxItem(BaseModel):
             raise ValueError("purge_after is set exactly when the item is final")
         if (self.state is OwnerInboxState.FAILED) != (self.failed_step is not None):
             raise ValueError("failed_step is set exactly when the item is failed")
-        if self.proposal is not None and (self.proposal.revision != self.revision or self.proposed_at is None):
-            raise ValueError("the stored proposal carries the item's revision and its time")
-        if self.state in DECIDABLE_STATES and self.proposal is None:
-            raise ValueError("a decidable item carries its proposal")
-        if self.state in (OwnerInboxState.ACCEPTED, OwnerInboxState.DONE) and self.decision is None:
-            raise ValueError("an accepted item carries its decision")
         return self
 
     @property
@@ -143,18 +131,21 @@ class IllegalTransition(ValueError):
 
 @dataclass(frozen=True)
 class InboxTransition:
-    """One precondition write: store `item` only while the stored item is still `expect_state` at `expect_revision`."""
+    """One precondition write: store `item` only while the stored item is still `expect_state`, entered at
+    `expect_state_at`."""
     item_id: str
     expect_state: OwnerInboxState
-    expect_revision: int
+    expect_state_at: datetime
     item: OwnerInboxItem
 
 
 @dataclass(frozen=True)
 class InboxScheduleState:
     """The `(user, type)` schedule state (§9.5): created with the first item of the pair. `due_at` is the next scheduled
-    run (None: the type runs on no clock), `last_run_at` the last run that finished, the run lock is held by `run_id`
-    until `lock_until`, and `execute_due_at` is when a batched type's accepted items run."""
+    run (None: the type runs on no clock), `last_run_at` the last run that finished its work, the run lock is held by
+    `run_id` until `lock_until`, and `failed_runs` counts the runs in a row whose hand-over did not start (reset by a run
+    that finished its work): the tick retries while it is above 0 and names the retry by it, because a task name dedupes
+    for about an hour (repo trap)."""
     user_id: str
     account_id: str
     type_id: str
@@ -163,7 +154,7 @@ class InboxScheduleState:
     last_run_at: Optional[datetime] = None
     run_id: Optional[str] = None
     lock_until: Optional[datetime] = None
-    execute_due_at: Optional[datetime] = None
+    failed_runs: int = 0
 
     @property
     def anchor(self) -> datetime:
@@ -172,8 +163,34 @@ class InboxScheduleState:
 
 
 @dataclass(frozen=True)
+class PrepareDiscard:
+    """A type's `prepare` ending the item `discarded` by its own rule (an empty recording); `reason` is logged."""
+    reason: str
+
+
+@dataclass(frozen=True)
+class HandOutcome:
+    """What a type's `hand` answers. Started: `refs` maps each item handed on to a reference to what was made; those items become `done`, an item left out stays `pending` for the next run. Not started
+    (`started` False, `refs` empty): nothing changes and the schedule's run is retried (§9.5)."""
+    started: bool
+    refs: Mapping[str, Optional[str]] = field(default_factory=dict)
+
+    def __post_init__(self) -> None:
+        if not self.started and self.refs:
+            raise ValueError("a hand-over that did not start hands no item")
+
+    @classmethod
+    def handed(cls, refs: Mapping[str, Optional[str]]) -> "HandOutcome":
+        return cls(True, dict(refs))
+
+    @classmethod
+    def not_started(cls) -> "HandOutcome":
+        return cls(False)
+
+
+@dataclass(frozen=True)
 class InboxRunContext:
-    """What a type's `process` gets besides the items: whose run, the owner's zone, the run's clock."""
+    """What a type's `hand` gets besides the items: whose run, the owner's zone, the run's clock."""
     user_id: str
     account_id: str
     zone: str
@@ -182,24 +199,21 @@ class InboxRunContext:
 
 @dataclass(frozen=True)
 class InboxRunResult:
-    """One run over one user's types. `proposed`: items that got a new proposal in this run (what the digest shows);
-    `decided`: items the type decided itself; `failed`: items that reached `failed` in this run; `locked`: types whose
-    run lock another run held (nothing processed); `errors`: types whose `process` raised (attempts counted)."""
+    """One run over one user's types. `handed`: items handed on in this run (now `done`); `not_started`: types whose
+    hand-over did not start or raised (their items stay `pending`, the run is retried); `locked`: types whose run lock
+    another run held (nothing run); `errors`: types not registered."""
     user_id: str
-    proposed: Tuple[OwnerInboxItem, ...] = ()
-    decided: Tuple[OwnerInboxItem, ...] = ()
-    failed: Tuple[OwnerInboxItem, ...] = ()
+    handed: Tuple[OwnerInboxItem, ...] = ()
+    not_started: Tuple[str, ...] = ()
     locked: Tuple[str, ...] = ()
     errors: Tuple[str, ...] = ()
 
 
 @dataclass(frozen=True)
 class InboxTickReport:
-    """What one tick did: process and execute tasks enqueued, items moved to the Cabinet, expired, re-enqueued
-    (stuck), items purged, and the pairs or items whose handling raised (logged)."""
+    """What one tick did: run tasks enqueued (scheduled or retried), failed items expired, items re-enqueued (stuck),
+    items purged, and the pairs whose handling raised (logged)."""
     runs: int = 0
-    executions: int = 0
-    to_cabinet: int = 0
     expired: int = 0
     requeued: int = 0
     purged: int = 0
@@ -230,7 +244,7 @@ def _require(item: OwnerInboxItem, allowed: FrozenSet[OwnerInboxState], what: st
 def _move(item: OwnerInboxItem, **changes: Any) -> InboxTransition:
     # Validated again (`model_copy` would skip the validator): a transition never builds an inconsistent item.
     moved = OwnerInboxItem.model_validate({**item.model_dump(), **changes})
-    return InboxTransition(item.item_id, item.state, item.revision, moved)
+    return InboxTransition(item.item_id, item.state, item.state_at, moved)
 
 
 def _final(state: OwnerInboxState, now: datetime, retain: timedelta) -> Dict[str, Any]:
@@ -243,61 +257,23 @@ def prepared(item: OwnerInboxItem, payload: Mapping[str, Any], now: datetime) ->
     return _move(item, state=OwnerInboxState.PENDING, state_at=now, payload=dict(payload), attempts=0, error=None)
 
 
-def proposed(item: OwnerInboxItem, proposal: InboxProposal, now: datetime) -> InboxTransition:
-    """`pending` -> `proposed`: the next revision's proposal."""
-    _require(item, frozenset({OwnerInboxState.PENDING}), "proposed")
-    revision = item.revision + 1
-    return _move(item, state=OwnerInboxState.PROPOSED, state_at=now, revision=revision,
-                 proposal=proposal.model_copy(update={"revision": revision}), proposed_at=now, attempts=0,
-                 error=None)
+def prepare_discarded(item: OwnerInboxItem, now: datetime, retain: timedelta) -> InboxTransition:
+    """`received` -> `discarded` by the type's own rule at prepare."""
+    _require(item, frozenset({OwnerInboxState.RECEIVED}), "a discard at prepare")
+    return _move(item, attempts=0, error=None, **_final(OwnerInboxState.DISCARDED, now, retain))
 
 
-def type_decided(item: OwnerInboxItem, decision: InboxDecision, now: datetime, retain: timedelta) -> InboxTransition:
-    """`received` (at prepare) or `pending` (at process) -> `discarded` by the type's own decision."""
-    _require(item, frozenset({OwnerInboxState.RECEIVED, OwnerInboxState.PENDING}), "a type's decision")
-    return _move(item, decision=decision, **_final(OwnerInboxState.DISCARDED, now, retain))
-
-
-def decided(item: OwnerInboxItem, decision: InboxDecision, effect: OptionEffect, now: datetime,
-            retain: timedelta) -> InboxTransition:
-    """The owner's decision: `proposed` or `deferred` -> `accepted` / `discarded`; `proposed` -> `deferred`; `failed` ->
-    `discarded`."""
-    if effect is OptionEffect.DEFER:
-        _require(item, frozenset({OwnerInboxState.PROPOSED}), "defer")
-        return _move(item, state=OwnerInboxState.DEFERRED, state_at=now, decision=decision)
-    if effect is OptionEffect.ACCEPT:
-        _require(item, DECIDABLE_STATES, "accept")
-        return _move(item, state=OwnerInboxState.ACCEPTED, state_at=now, decision=decision, attempts=0, error=None)
-    _require(item, DECIDABLE_STATES | {OwnerInboxState.FAILED}, "discard")
-    return _move(item, decision=decision, failed_step=None, **_final(OwnerInboxState.DISCARDED, now, retain))
-
-
-def corrected(item: OwnerInboxItem, text: str, now: datetime) -> InboxTransition:
-    """`proposed` or `deferred` -> `pending` with the owner's words appended (the next run proposes again)."""
-    _require(item, DECIDABLE_STATES, "a correction")
-    if not text.strip():
-        raise IllegalTransition("a correction carries the owner's words")
-    return _move(item, state=OwnerInboxState.PENDING, state_at=now, corrections=item.corrections + (text.strip(),),
-                 decision=None, attempts=0, error=None)
-
-
-def moved_to_cabinet(item: OwnerInboxItem, now: datetime) -> InboxTransition:
-    """`proposed` -> `deferred` by itself, after `to_cabinet_days` with no decision."""
-    _require(item, frozenset({OwnerInboxState.PROPOSED}), "the move to the Cabinet")
-    return _move(item, state=OwnerInboxState.DEFERRED, state_at=now)
+def handed(item: OwnerInboxItem, effect_ref: Optional[str], now: datetime, retain: timedelta) -> InboxTransition:
+    """`pending` -> `done`: the item was handed on; `effect_ref` names what the hand-over made."""
+    _require(item, frozenset({OwnerInboxState.PENDING}), "a hand-over")
+    return _move(item, effect_ref=effect_ref, attempts=0, error=None, **_final(OwnerInboxState.DONE, now, retain))
 
 
 def expired(item: OwnerInboxItem, now: datetime, retain: timedelta) -> InboxTransition:
-    """`deferred` -> `expired` after `expire_days`; a `failed` item too, counted from when it failed (a note nobody
-    retried does not keep its blob and transcript forever, VOICE_NOTES_RFC §6.3)."""
-    _require(item, frozenset({OwnerInboxState.DEFERRED, OwnerInboxState.FAILED}), "expiry")
+    """`failed` -> `expired` after the type's `expire_days`, counted from when it failed (a note nobody retried does not
+    keep its blob and transcript forever, VOICE_NOTES_RFC §6.3)."""
+    _require(item, frozenset({OwnerInboxState.FAILED}), "expiry")
     return _move(item, failed_step=None, **_final(OwnerInboxState.EXPIRED, now, retain))
-
-
-def executed(item: OwnerInboxItem, effect_ref: Optional[str], now: datetime, retain: timedelta) -> InboxTransition:
-    """`accepted` -> `done` with what the execution made."""
-    _require(item, frozenset({OwnerInboxState.ACCEPTED}), "execution")
-    return _move(item, effect_ref=effect_ref, attempts=0, error=None, **_final(OwnerInboxState.DONE, now, retain))
 
 
 def attempt_failed(item: OwnerInboxItem, step: InboxStep, error: str, now: datetime) -> InboxTransition:
@@ -312,7 +288,7 @@ def attempt_failed(item: OwnerInboxItem, step: InboxStep, error: str, now: datet
 
 
 def retried(item: OwnerInboxItem, now: datetime) -> InboxTransition:
-    """`failed` -> the state its failed step starts from, attempts cleared (the `retry` decision)."""
+    """`failed` -> the state its failed step starts from, attempts cleared (the owner's retry)."""
     _require(item, frozenset({OwnerInboxState.FAILED}), "retry")
     step = item.failed_step
     if step is None:                        # unreachable: the model's validator makes a failed item name its step

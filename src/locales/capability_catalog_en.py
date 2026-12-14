@@ -376,18 +376,18 @@ _VOICE_NOTES = Feature(
         "it was switched on), by asking Siri (\"Ask Alek to write this down\") or from the app's control; it is "
         "encrypted on the phone and sent when there is a network, so a note recorded offline waits in the app and "
         "goes out later.",
-        "I transcribe each note and put it in your inbox, where it waits for your decision; today the inbox holds "
-        "only voice notes from the iPhone app. It is not my memory inbox, whose items from other assistants you "
-        "confirm in the Cabinet's Memory tab, and not the drive's Inbox folder. A voice message you send me in chat "
-        "is not a voice note and does not go there.",
-        "The inbox posts one digest in chat at its scheduled times; `$inbox` brings it now and `$inbox status` says "
-        "what waits and when it next runs.",
-        "In the digest you keep a note or send it to the Cabinet's Inbox tab; a note you leave undecided moves there "
-        "by itself after a week. The tab lists everything still waiting, where a note can also be discarded (only "
-        "there), and what was decided in the last 30 days; when Memory is closed behind its PIN, the same PIN closes "
-        "this tab.",
-        "A kept voice note is saved as text in your workspace, one file per month, and does not become memory "
-        "facts by itself.",
+        "I transcribe each note and keep it word for word in your workspace, one file per note under "
+        "references/voice-notes/, which I read and copy but never change; then it waits in your inbox for its run. "
+        "Today the inbox holds only voice notes from the iPhone app. It is not my memory inbox, whose items from "
+        "other assistants you confirm in the Cabinet's Memory tab, and not the drive's Inbox folder. A voice message "
+        "you send me in chat is not a voice note and does not go there.",
+        "At the time you chose in Settings (once a day by default) I go through your new notes in our main chat by "
+        "your own protocol for them, a skill you can change by telling me how to do it next time, and propose what "
+        "each should become: a reminder, a project item, a fact to remember, or nothing. I do nothing before you "
+        "answer. `$inbox` hands me the new notes now and `$inbox status` says what waits and when it next runs.",
+        "The Cabinet's Inbox tab lists your notes with their status (new, handed to me, or could not be processed, "
+        "with Retry) and a Process now button; when Memory is closed behind its PIN, the same PIN closes this tab. A "
+        "note becomes a memory fact only when you confirm the fact I propose.",
     ),
     where=("Inbox",),
     commands=("$inbox", "$inbox status"),

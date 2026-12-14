@@ -52,7 +52,7 @@ class ChatServices:
     project_folds: Optional[Any] = None   # the fold's trigger scheduler (`$new`, idle and ceiling after an owner turn)
     project_keepalive: Optional[Any] = None   # the prompt-cache keep-alive's first ping after an owner turn
     project_commands: Optional[Any] = None   # `$project` (PROJECT_CHANNELS_RFC §5.6); None without working files
-    owner_inbox: Optional[Any] = None   # `$inbox` and the replies to a digest (the owner inbox's chat service)
+    owner_inbox: Optional[Any] = None   # `$inbox` and the replies to its picker (the owner inbox's chat service)
     project_drafts: Optional[Any] = None   # `$project save` of a project draft (project_owner_texts_by_draft.md)
     task_send_buttons: Optional[InteractiveMessagePort] = None   # the Slack Send button of a held task (Memory's)
     accounts: Optional[Any] = None   # the account repository: the owner check of `$agent` on a binding with no binder

@@ -10,15 +10,13 @@ import aiohttp
 from typing import Any, Callable, Optional, Dict, List, Tuple
 from slack_sdk.errors import SlackApiError, SlackRequestError
 from ...domain.exceptions import ChannelFileUploadTransient
-from ...domain.messaging import MessageRef, ResponseChannel, RichContent
-from ...domain.owner_inbox_digest import DIGEST_CONTENT_TYPE, InboxDigest
+from ...domain.messaging import ResponseChannel, RichContent
 from ...domain.ui_messages import StatusType, UIMessage
 from ...domain.language import LanguageCode
 from ...domain.link_previews import link_previews_allowed
 from ...ports.localization_port import LocalizationPort
 from ...utils.file_conversion import safe_temp_suffix
 from ...utils.logger import logger
-from .inbox_digest_blocks import digest_blocks, digest_fallback
 from .mrkdwn_text import escape_literal
 
 
@@ -385,24 +383,9 @@ class SlackResponseChannel(ResponseChannel):
                     self._render_table_as_text(content.data), thread_id=thread_id
                 )
 
-        if content.content_type == DIGEST_CONTENT_TYPE:
-            digest = InboxDigest.from_data(content.data)
-            # The DM trap: a stored channel may be a user id (U...), the answer names the DM (D...); the ref is the answer's.
-            response = await self.client.chat_postMessage(
-                channel=self.channel_id, blocks=digest_blocks(digest), text=digest_fallback(digest), thread_ts=thread_id)
-            return MessageRef(self.platform, response["channel"], response["ts"])
-
         if not content.fallback_text:
             return None
         return await self.send_message(content.fallback_text, thread_id)
-
-    async def update_rich_content(self, message_id: str, content: RichContent) -> None:
-        """Redraw an `inbox_digest` message (`chat.update`: its blocks and its fallback text). Errors are raised."""
-        if content.content_type != DIGEST_CONTENT_TYPE:
-            raise NotImplementedError(f"slack cannot update a '{content.content_type}' message")
-        digest = InboxDigest.from_data(content.data)
-        await self.client.chat_update(
-            channel=self.channel_id, ts=message_id, blocks=digest_blocks(digest), text=digest_fallback(digest))
 
     def _split_into_chunks(self, text: str, max_length: int) -> List[str]:
         """Split text into chunks with basic paragraph-aware logic."""

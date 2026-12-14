@@ -311,8 +311,6 @@ def build_application_graph(config: dict, db_client: Any) -> ApplicationGraph:
                                     notification_service=notifications.service,
                                     oauth_redirect_uri=boot.auth_config.oauth_redirect_uri, cipher=boot.cipher,
                                     digest_key=boot.digest_key, geo=geoip.locator)
-    owner_inbox = build_owner_inbox(db_client, env_config, container=container, ops=ops, owner_zones=identity.owner_zones, passkeys=device_auth.passkeys,
-                                    inactive=identity.inactive_users, media=delivery.media_storage, transcriber=documents.transcriber, users=identity.user_repo, workspace_store=container.workspace_store, workspace_service=container.workspace_service, key_version=config.get("VOICE_NOTE_KMS_KEY_VERSION"), notifications=notifications, cabinet_url=boot.deploy_topology.cabinet_inbox_url)
     jobs = build_background_jobs(container=container, coordinator=coordinator,
                                  notification_service=notifications.service, task_queue=ops.task_queue,
                                  delivery=delivery, user_repo=identity.user_repo, languages=languages)
@@ -329,6 +327,8 @@ def build_application_graph(config: dict, db_client: Any) -> ApplicationGraph:
                           notification_service=notifications.service, languages=languages, memory_search=memory_search,
                           external_tasks=external_tasks, projects=projects.sessions)
     coordinator.set_agent_factory(agents.factory)  # Enable lazy agent instantiation
+    owner_inbox = build_owner_inbox(db_client, env_config, container=container, ops=ops, owner_zones=identity.owner_zones, passkeys=device_auth.passkeys, inactive=identity.inactive_users, media=delivery.media_storage, transcriber=documents.transcriber, users=identity.user_repo,
+                                    workspace_service=container.workspace_service, key_version=config.get("VOICE_NOTE_KMS_KEY_VERSION"), notifications=notifications, ensure_agents=agents.factory.ensure_agents_for_user, skills=container.skill_service)
     companions = build_companions(db_client, env_config, container=container, user_repo=identity.user_repo,
                                   quota_service=container.quota_service, notification_service=notifications.service, languages=languages,
                                   projects=projects, basis=project_basis, task_queue=ops.task_queue, alerts=ops.alert_sink)

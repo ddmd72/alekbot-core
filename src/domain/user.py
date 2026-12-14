@@ -239,18 +239,16 @@ class UserBotConfig(BaseModel):
     # inherits (domain/config_resolution.py).
     intent_access: Dict[str, bool] = Field(default_factory=dict)
 
-    # The owner inbox's settings (VOICE_NOTES_RFC §9.10; `setting_registry.INBOX_SETTINGS`): five per-type families
-    # keyed by the item type's id, and two inbox-wide scalars. Plain `Any`, never typed: the owner edits these by hand
+    # The owner inbox's settings (VOICE_NOTES_RFC §9.10; `setting_registry.INBOX_SETTINGS`): four per-type families
+    # keyed by the item type's id, and one inbox-wide scalar. Plain `Any`, never typed: the owner edits these by hand
     # in Firestore, and a typed value would make pydantic refuse the whole profile on one typo and stop every feature of
     # that user (the reason `voice_fact_domains` stays plain). The registry's `honours` is the validator: a stored value
     # outside its declaration is skipped and the key inherits.
     inbox_schedule: Dict[str, Any] = Field(default_factory=dict)
     inbox_run_times: Dict[str, Any] = Field(default_factory=dict)
     inbox_interval_days: Dict[str, Any] = Field(default_factory=dict)
-    inbox_to_cabinet_days: Dict[str, Any] = Field(default_factory=dict)
     inbox_expire_days: Dict[str, Any] = Field(default_factory=dict)
     inbox_quiet_hours: Optional[Any] = None
-    inbox_digest_max_items: Optional[Any] = None
 
     # Consolidation Overrides
     consolidation_threshold: Optional[int] = None

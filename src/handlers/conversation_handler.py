@@ -248,7 +248,7 @@ class ConversationHandler(ConversationHandlerPort):
         self._project_commands = commands.project_commands   # `$project` (§5.6)
         self._project_drafts = commands.project_drafts   # `$project save` (decision project_owner_texts_by_draft.md)
         self._memory_facts = commands.memory_facts
-        self._owner_inbox = commands.owner_inbox   # `$inbox` and the replies to a digest (VOICE_NOTES_RFC §9.6, §9.7)
+        self._owner_inbox = commands.owner_inbox   # `$inbox` and the replies to its picker (VOICE_NOTES_RFC §9.7)
         self._external_tasks = commands.external_tasks   # `$task send` (EXTERNAL_TASK_QUEUE_RFC §5.3)
         self._task_send_buttons = commands.task_send_buttons   # the Slack Send button on a held task's command message
         self._fact_answers = fact_answers
@@ -1573,7 +1573,7 @@ class ConversationHandler(ConversationHandlerPort):
                 datetime.now(timezone.utc),
             )
         if answer is None and self._owner_inbox is not None:
-            # A reply to an owner inbox digest or picker (VOICE_NOTES_RFC §10.6): taken here, before any agent turn, and
+            # A reply to an owner inbox picker (VOICE_NOTES_RFC §9.7): taken here, before any agent turn, and
             # nothing is appended to the session. An error is logged and the reply is answered with nothing, never
             # passed to a model as an ordinary message.
             try:
@@ -2263,7 +2263,7 @@ class ConversationHandler(ConversationHandlerPort):
                                     response_channel: ResponseChannel) -> None:
         """`$inbox` (VOICE_NOTES_RFC §9.7): the picker of the kinds with pending items; `$inbox status`: counts and the next
         run. Handled before any LLM call, and every line is written by code (it holds no outside text). Refused in a
-        channel bound to an agent or a project: the digest and the picker only ever appear in the main chat."""
+        channel bound to an agent or a project: the picker only ever appears in the main chat, where the wake-up turn runs."""
         send = response_channel.send_message
         if self._owner_inbox is None:
             await send(self._ui_string(context, UIMessage.OWNER_INBOX_UNAVAILABLE), thread_id=context.thread_id)

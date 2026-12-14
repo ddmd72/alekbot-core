@@ -229,19 +229,9 @@ class ResponseChannel(Protocol):
             thread_id: Optional thread/conversation identifier
 
         Returns:
-            Platform-specific message object; for an `inbox_digest` the posted message's `MessageRef` (no other
-            caller reads the value)
+            Platform-specific message object (no caller reads the value)
         """
         ...
-
-    async def update_rich_content(self, message_id: str, content: RichContent) -> None:
-        """
-        Replace the message `message_id` of this channel, posted by `send_rich_content`, with `content` (the owner inbox's
-        digest after a decision). A failure is raised: the caller decides what it means.
-
-        Not abstract: only a channel that returns a `MessageRef` for rich content implements it.
-        """
-        raise NotImplementedError(f"{self.platform} cannot update a rich-content message")
 
     @abstractmethod
     async def send_status(self, status_type: StatusType, thread_id: Optional[str] = None) -> str:

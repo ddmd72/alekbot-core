@@ -54,6 +54,6 @@ class CommandServices:
     # The commands confirmed by code (`$memory save`, `$skill save`, `$drive-notes erase[-all]`) by family, the same
     # registry the confirm button's click handler answers from (decision confirm_command_button.md); None: the handler
     # builds them from the services above.
-    owner_inbox: Optional["OwnerInboxChat"] = None   # `$inbox`, `$inbox status` and the replies to a digest (VOICE_NOTES_RFC §9.6, §9.7)
+    owner_inbox: Optional["OwnerInboxChat"] = None   # `$inbox`, `$inbox status` and the replies to a picker (VOICE_NOTES_RFC §9.7)
     confirmations: Optional[Mapping["Family", "CommandConfirmationPort"]] = None
     accounts: Optional["AccountRepository"] = None   # `$agent off` / rebind of a binding with no binder: the owner check

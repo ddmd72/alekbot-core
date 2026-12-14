@@ -5,59 +5,43 @@ What it makes of an uploaded note, step by step. `prepare`: the sealed blob is f
 kHz) and transcribed in the owner's voice languages; the file is removed whatever happens. The transcript is then kept
 verbatim in the note's own workspace file (`keep_file`, `WorkspaceService.write_background`: created, never overwritten;
 a retried prepare finds its own file), under the code-owned `references/voice-notes/`. An empty recording or a blank
-transcript ends the item `discarded` by the type's own decision, with no file. A note that cannot open, or a transient KMS or
-transcriber error, RAISES: the inbox counts an attempt and ends the item `failed` after the limit, which the owner sees
-in the Cabinet; it is never turned into a silent discard. `process`: code only, no model: one `keep` proposal per item,
-its summary the start of the transcript. `render`: the note's local recording time, its length, a mark when it was cut
-short, then the transcript, literally. `execute` (`keep`): the transcript is appended to the month's workspace file,
-once per item (a marker line makes a redelivered execute a no-op) and under the file's generation, retried on a
-concurrent write; a file over the workspace's size caps raises and the item fails rather than rolling to a new file.
-`on_final`: the sealed blob is deleted.
+transcript ends the item `discarded` by the type's own rule, with no file. A note that cannot open, or a transient KMS
+or transcriber error, RAISES: the inbox counts an attempt and ends the item `failed` after the limit, which the owner
+sees in the Cabinet; it is never turned into a silent discard.
 
-The transcript is the owner's own words; the bot writes it only after the owner accepted (`keep`), the third path the
-memory rules allow, and into a workspace file, never into memory directly. Render text is English until the digest
-unit localizes it.
+`hand`: the run's new notes, oldest first by recording time, go to the bot as their file paths in ONE wake-up turn of
+the owner's main chat (`VoiceNoteWake`, §10.4); a note prepared before its file existed (phase 1) gets its file first.
+The turn started: every note is handed, its reference the wake-up's fire key; it never started: nothing is handed. The
+transcript never enters a chat message (§10.6): the bot reads it from the file. `render`: the Cabinet's lines, the
+note's local recording time, its length, a mark when it was cut short, the transcript and its file, literally.
+`on_final`: the sealed blob is deleted (a handed note's server audio goes at the hand-over, §6.3).
 """
 import asyncio
 import os
 import tempfile
 import wave
 from datetime import datetime, timedelta, timezone
-from typing import TYPE_CHECKING, Any, Awaitable, Callable, Dict, List, Mapping, Optional, Sequence, Union
+from typing import TYPE_CHECKING, Any, Awaitable, Callable, List, Mapping, Optional, Sequence, Union
 
-from ..domain.exceptions import WorkspaceConflict
-from ..domain.owner_inbox import InboxRunContext, OwnerInboxItem
+from ..domain.owner_inbox import HandOutcome, InboxRunContext, OwnerInboxItem, PrepareDiscard
 from ..domain.owner_inbox_policy import InboxTypePolicy
-from ..domain.owner_inbox_proposal import InboxDecision, InboxProposal, InboxSurface
-from ..domain.voice_note import (VOICE_NOTE_KEEP_ACTION, VOICE_NOTE_POLICY, VOICE_NOTE_PROPOSAL_OPTIONS,
-                                 VOICE_NOTE_TYPE_ID, voice_note_file_path)
+from ..domain.voice_note import (VOICE_NOTE_ORIGIN, VOICE_NOTE_POLICY, VOICE_NOTE_TYPE_ID, voice_note_file_text,
+                                 voice_note_path)
 from ..domain.voice_note_envelope import CHANNELS, SAMPLE_BYTES
-from ..domain.voice_note import VOICE_NOTE_ORIGIN, voice_note_file_text, voice_note_path
-from ..domain.workspace import BackgroundWrite, WorkspaceWriteMeta, check_caps, check_file_size, check_replace_caps
+from ..domain.workspace import BackgroundWrite
 from ..ports.audio_transcription_port import AudioTranscriptionPort
 from ..ports.media_storage_port import MediaStoragePort
 from ..ports.owner_inbox_item_type_port import InboxItemTypePort
 from ..ports.sealed_note_opener_port import SealedNoteOpenerPort
-from ..ports.workspace_store_port import WorkspaceStorePort
 from ..utils.logger import logger
 
 if TYPE_CHECKING:
+    from .voice_note_wake import VoiceNoteWake
     from .workspace_service import WorkspaceService
 
-_SUMMARY_CHARS = 120
-_PUT_ATTEMPTS = 3
-_ORIGIN = "background:voice_note"
 _EMPTY = "empty_transcript"
 
 VoiceLanguages = Callable[[str], Awaitable[Optional[Sequence[str]]]]
-
-
-def _utcnow() -> datetime:
-    return datetime.now(timezone.utc)
-
-
-def _marker(item: OwnerInboxItem) -> str:
-    return f"<!-- owner-inbox:{item.item_id} -->"
 
 
 def _local_of(payload: Mapping[str, Any]) -> datetime:
@@ -83,15 +67,13 @@ class VoiceNoteItemType(InboxItemTypePort):
     """The `voice_note` type, registered in composition by its `type_id`."""
 
     def __init__(self, *, opener: SealedNoteOpenerPort, media: MediaStoragePort, transcriber: AudioTranscriptionPort,
-                 workspace: WorkspaceStorePort, files: "WorkspaceService", voice_languages: VoiceLanguages,
-                 clock: Callable[[], datetime] = _utcnow) -> None:
+                 files: "WorkspaceService", wake: "VoiceNoteWake", voice_languages: VoiceLanguages) -> None:
         self._opener = opener
         self._media = media
         self._transcriber = transcriber
-        self._workspace = workspace
         self._files = files
+        self._wake = wake
         self._languages = voice_languages
-        self._clock = clock
 
     @property
     def type_id(self) -> str:
@@ -103,7 +85,7 @@ class VoiceNoteItemType(InboxItemTypePort):
 
     # ------------------------------------------------------------------ prepare
 
-    async def prepare(self, item: OwnerInboxItem) -> Union[Mapping[str, Any], InboxDecision]:
+    async def prepare(self, item: OwnerInboxItem) -> Union[Mapping[str, Any], PrepareDiscard]:
         blob = await self._media.fetch(str(item.payload["blob_key"]))
         opened = await self._opener.open(blob)
         if not opened.pcm:
@@ -138,9 +120,10 @@ class VoiceNoteItemType(InboxItemTypePort):
         logger.info(f"[VoiceNote] user={user_id[:8]} file {outcome.value}: {path}")
         return path
 
-    def _discard(self, item: OwnerInboxItem) -> InboxDecision:
+    @staticmethod
+    def _discard(item: OwnerInboxItem) -> PrepareDiscard:
         logger.info(f"[VoiceNote] id={item.item_id[:8]} nothing was said: discarded")
-        return InboxDecision(option="discard", surface=InboxSurface.TYPE, at=self._clock(), reason=_EMPTY)
+        return PrepareDiscard(reason=_EMPTY)
 
     async def _transcribe(self, pcm: bytes, sample_rate: int, languages: Optional[Sequence[str]]) -> str:
         fd, path = tempfile.mkstemp(suffix=".wav")
@@ -154,13 +137,20 @@ class VoiceNoteItemType(InboxItemTypePort):
             except FileNotFoundError:
                 logger.debug("[VoiceNote] temp WAV already removed")
 
-    # ------------------------------------------------------------------ process, render
+    # ------------------------------------------------------------------ hand, render, on_final
 
-    async def process(self, items: Sequence[OwnerInboxItem],
-                      context: InboxRunContext) -> Mapping[str, Union[InboxProposal, InboxDecision]]:
-        return {item.item_id: InboxProposal(
-            summary=str(item.payload.get("transcript", ""))[:_SUMMARY_CHARS], action=VOICE_NOTE_KEEP_ACTION,
-            action_fields={}, action_line="Keep in voice notes", options=VOICE_NOTE_PROPOSAL_OPTIONS) for item in items}
+    async def hand(self, items: Sequence[OwnerInboxItem], context: InboxRunContext) -> HandOutcome:
+        notes = sorted(items, key=lambda item: (item.occurred_at, item.item_id))
+        paths: List[str] = []
+        for item in notes:
+            path = item.payload.get("file_path")
+            if not path:            # prepared before the verbatim file existed (phase 1): kept now, the same way
+                path = await self.keep_file(item.user_id, item.payload, await self._languages(item.user_id))
+            paths.append(str(path))
+        fire_key = await self._wake.wake(context.user_id, paths)
+        if fire_key is None:
+            return HandOutcome.not_started()
+        return HandOutcome.handed({item.item_id: f"wake:{fire_key}" for item in notes})
 
     async def render(self, item: OwnerInboxItem) -> List[str]:
         lines = [_local(item).strftime("%Y-%m-%d %H:%M")]
@@ -169,43 +159,12 @@ class VoiceNoteItemType(InboxItemTypePort):
             lines.append(f"{duration} s")
         if item.payload.get("cut_short"):
             lines.append("(cut short)")
-        lines.append(str(item.payload.get("transcript", "")))
+        transcript = item.payload.get("transcript")
+        if transcript:
+            lines.append(str(transcript))
+        if item.payload.get("file_path"):
+            lines.append(f"workspace:{item.payload['file_path']}")
         return lines
-
-    # ------------------------------------------------------------------ execute, on_final
-
-    async def execute(self, items: Sequence[OwnerInboxItem], decision: InboxDecision) -> Mapping[str, Optional[str]]:
-        refs: Dict[str, Optional[str]] = {}
-        for item in items:
-            refs[item.item_id] = "workspace:" + await self._keep(item)
-        return refs
-
-    async def _keep(self, item: OwnerInboxItem) -> str:
-        local = _local(item)
-        path = voice_note_file_path(local.date())
-        entry_text = f"\n{_marker(item)}\n### {local:%Y-%m-%d %H:%M}\n\n{item.payload.get('transcript', '')}\n"
-        for _ in range(_PUT_ATTEMPTS):
-            try:
-                blob = await self._workspace.read(item.user_id, path)
-                old, generation = blob.data, blob.entry.generation
-            except FileNotFoundError:
-                old, generation = b"", 0
-            if _marker(item).encode("utf-8") in old:
-                return path
-            data = old + entry_text.encode("utf-8")
-            check_file_size(path, data)
-            live = await self._workspace.list(item.user_id, "")
-            if generation == 0:
-                check_caps(live, len(data))
-            else:
-                check_replace_caps(live, len(old), len(data))
-            try:
-                await self._workspace.put(item.user_id, path, data, WorkspaceWriteMeta(origin=_ORIGIN), generation)
-            except WorkspaceConflict:
-                continue
-            logger.info(f"[VoiceNote] id={item.item_id[:8]} kept in {path}")
-            return path
-        raise WorkspaceConflict(path)
 
     async def on_final(self, item: OwnerInboxItem) -> None:
         await self._media.delete(str(item.payload["blob_key"]))

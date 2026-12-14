@@ -507,11 +507,11 @@ VOICE_AND_LIMITS: Tuple[SettingDeclaration, ...] = (VOICE_PROVIDER, VOICE_FACT_D
                                                      DAILY_COST_LIMIT)
 
 # ------------------------------------------------------------------------------------------------ the owner inbox
-# (VOICE_NOTES_RFC §9.10) Five per-type families keyed by the item type's id (the members and built-ins are the
-# registered types' policies, `owner_inbox_settings.inbox_built_ins`) and two inbox-wide scalars. SYSTEM and USER only.
-# The tick reads them fresh, so a change applies at the next tick. What only the combination can break (expire above
-# to_cabinet, interval needs interval_days) is checked after resolution by the core, not here; chat detail, the Cabinet
-# gate, execution, options and purge are the type's code, never settings.
+# (VOICE_NOTES_RFC §9.10) Four per-type families keyed by the item type's id (the members and built-ins are the
+# registered types' policies, `owner_inbox_settings.inbox_built_ins`) and one inbox-wide scalar. SYSTEM and USER only.
+# The tick reads them fresh, so a change applies at the next tick. What only the combination can break (interval needs
+# interval_days) is checked after resolution by the core, not here; provenance, the Cabinet gate and purge are the
+# type's code, never settings.
 INBOX_GROUP = "admin.group.inbox"
 _SYSTEM_AND_USER = frozenset({Level.SYSTEM, Level.USER})
 
@@ -530,17 +530,12 @@ INBOX_SCHEDULE = _inbox_setting(
 INBOX_RUN_TIMES = _inbox_setting("inbox_run_times", SettingKind.FAMILY, value_type=list, form=ValueKind.TIME_LIST)
 INBOX_INTERVAL_DAYS = _inbox_setting(
     "inbox_interval_days", SettingKind.FAMILY, value_type=int, minimum=1, maximum=30)
-INBOX_TO_CABINET_DAYS = _inbox_setting(
-    "inbox_to_cabinet_days", SettingKind.FAMILY, value_type=int, minimum=1, maximum=30)
 INBOX_EXPIRE_DAYS = _inbox_setting("inbox_expire_days", SettingKind.FAMILY, value_type=int, minimum=7, maximum=365)
 INBOX_QUIET_HOURS = _inbox_setting(
     "inbox_quiet_hours", SettingKind.SCALAR, value_type=str, form=ValueKind.TIME_RANGE,
     built_in=f"{format_hhmm(DEFAULT_QUIET_HOURS.start)}-{format_hhmm(DEFAULT_QUIET_HOURS.end)}")
-INBOX_DIGEST_MAX_ITEMS = _inbox_setting(
-    "inbox_digest_max_items", SettingKind.SCALAR, value_type=int, minimum=3, maximum=10, built_in=10)
 INBOX_SETTINGS: Tuple[SettingDeclaration, ...] = (
-    INBOX_SCHEDULE, INBOX_RUN_TIMES, INBOX_INTERVAL_DAYS, INBOX_TO_CABINET_DAYS, INBOX_EXPIRE_DAYS, INBOX_QUIET_HOURS,
-    INBOX_DIGEST_MAX_ITEMS)
+    INBOX_SCHEDULE, INBOX_RUN_TIMES, INBOX_INTERVAL_DAYS, INBOX_EXPIRE_DAYS, INBOX_QUIET_HOURS)
 
 REGISTRY: Tuple[SettingDeclaration, ...] = (
     INTENT_ACCESS, EXTERNAL_TASKS_ENABLED, WHITELIST_EMAILS, WHITELIST_DOMAINS, *MEMORY_AND_CONTEXT, MEMORY_SEARCH_SUBJECT_CONFIDENCE, FACT_LIFECYCLE_ENABLED, *MODEL_SETTINGS,

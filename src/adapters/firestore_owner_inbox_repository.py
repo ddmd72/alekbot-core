@@ -9,15 +9,21 @@ item with its user, type, source id and body hash, until `received_at` + ID_KEEP
 No TTL policy on any of the three: a purge must leave the tombstone in the same step, so the tick deletes in code
 (`purge`), and nothing is named `expires_at`.
 
-Every item change is a transaction that reads the item and writes it only while it is still in the state and at the
-revision the change was computed from; an aborted commit re-runs the body on what the retry reads (the client's
-retries), so of two writers racing on one item the second sees the first's result. The run lock, the execution due time
-and the schedule's creation are transactions on the schedule document. A document that no longer reads as an item is
-skipped (logged) by a list and left alone by a write. Logs carry ids and counts, never a payload.
+Every item change is a transaction that reads the item and writes it only while it is still in the state it entered at
+the instant the change was computed from (`state`, `state_at`); an aborted commit re-runs the body on what the retry
+reads (the client's retries), so of two writers racing on one item the second sees the first's result. The run lock, the
+run's end (`last_run_at`, `failed_runs`) and the schedule's creation are transactions on the schedule document. A
+document that no longer reads as an item is skipped (logged) by a list and left alone by a write. Logs carry ids and
+counts, never a payload.
 
-Queries: the lists `(user_id, state in, received_at)` and `(user_id, type_id, state in, received_at)`, the sweeps
-`(user_id, type_id, state, proposed_at)` and the backstop `(state, state_at)` use the composites of
-`config/firestore.indexes.json`; the purges (one range on `purge_after`) use single-field indexes.
+Phase-1 documents (VOICE_NOTES_RFC §16) may still carry the proposal layer's fields (`revision`, `proposal`,
+`proposed_at`, `corrections`, `decision`): they are dropped on read (`_LEGACY_FIELDS`), so a phase-1 item that is
+`done` or `discarded` still lists until it is purged. An item in a state phase 2 removed (`proposed`, `accepted`,
+`deferred`) does not read: the cut-over script moves those to `pending`.
+
+Queries: the lists `(user_id, state in, received_at)` and `(user_id, type_id, state in, received_at)` and the backstop
+`(state, state_at)` use the composites of `config/firestore.indexes.json`; the purges (one range on `purge_after`) use
+single-field indexes.
 """
 from datetime import datetime
 from typing import AbstractSet, Any, Awaitable, Callable, Dict, List, Optional, TypeVar
@@ -38,8 +44,9 @@ from ..ports.owner_inbox_repository import OwnerInboxRepository
 from ..utils.logger import logger
 
 T = TypeVar("T")
-_INSTANTS = ("received_at", "occurred_at", "state_at", "proposed_at", "purge_after")
-_SCHEDULE_FIELDS = ("due_at", "last_run_at", "run_id", "lock_until", "execute_due_at")
+_INSTANTS = ("received_at", "occurred_at", "state_at", "purge_after")
+_SCHEDULE_FIELDS = ("due_at", "last_run_at", "run_id", "lock_until")
+_LEGACY_FIELDS = ("revision", "proposal", "proposed_at", "corrections", "decision")    # phase 1's, dropped on read
 
 
 def _doc(item: OwnerInboxItem) -> Dict[str, Any]:
@@ -57,7 +64,8 @@ def _schedule_id(user_id: str, type_id: str) -> str:
 def _schedule(data: Dict[str, Any]) -> InboxScheduleState:
     return InboxScheduleState(
         user_id=data["user_id"], account_id=data["account_id"], type_id=data["type_id"],
-        created_at=data["created_at"], **{name: data.get(name) for name in _SCHEDULE_FIELDS},
+        created_at=data["created_at"], failed_runs=int(data.get("failed_runs") or 0),
+        **{name: data.get(name) for name in _SCHEDULE_FIELDS},
     )
 
 
@@ -111,7 +119,7 @@ class FirestoreOwnerInboxRepository(OwnerInboxRepository):
             snap = await ref.get(transaction=transaction)
             stored = self._item(snap) if snap.exists else None
             if (stored is None or stored.state is not transition.expect_state
-                    or stored.revision != transition.expect_revision):
+                    or stored.state_at != transition.expect_state_at):
                 return False
             transaction.set(ref, _doc(transition.item))
             return True
@@ -119,14 +127,6 @@ class FirestoreOwnerInboxRepository(OwnerInboxRepository):
         return await self._in_transaction(body, f"item {transition.item_id[:8]}")
 
     # ------------------------------------------------------------------------------------------------ the tick's queries
-
-    async def proposed_before(self, user_id: str, type_id: str, state: OwnerInboxState,
-                              before: datetime) -> List[OwnerInboxItem]:
-        query = (self._items.where(filter=FieldFilter("user_id", "==", user_id))
-                 .where(filter=FieldFilter("type_id", "==", type_id))
-                 .where(filter=FieldFilter("state", "==", state.value))
-                 .where(filter=FieldFilter("proposed_at", "<=", before)))
-        return self._items_of(await query.get())
 
     async def in_state_before(self, state: OwnerInboxState, before: datetime) -> List[OwnerInboxItem]:
         query = (self._items.where(filter=FieldFilter("state", "==", state.value))
@@ -174,7 +174,7 @@ class FirestoreOwnerInboxRepository(OwnerInboxRepository):
             if (await ref.get(transaction=transaction)).exists:
                 return
             transaction.create(ref, {"user_id": user_id, "account_id": account_id, "type_id": type_id,
-                                     "created_at": now, **{name: None for name in _SCHEDULE_FIELDS}})
+                                     "created_at": now, "failed_runs": 0, **{name: None for name in _SCHEDULE_FIELDS}})
 
         await self._in_transaction(body, f"schedule of user {user_id[:8]} type {type_id}")
 
@@ -217,42 +217,17 @@ class FirestoreOwnerInboxRepository(OwnerInboxRepository):
             snap = await ref.get(transaction=transaction)
             if not snap.exists:
                 return
+            data = snap.to_dict() or {}
             write: Dict[str, Any] = {}
-            if (snap.to_dict() or {}).get("run_id") == run_id:
+            if data.get("run_id") == run_id:
                 write.update({"run_id": None, "lock_until": None})
             if ok:
-                write["last_run_at"] = now
-            if write:
-                transaction.update(ref, write)
+                write.update({"last_run_at": now, "failed_runs": 0})
+            else:
+                write["failed_runs"] = int(data.get("failed_runs") or 0) + 1
+            transaction.update(ref, write)
 
         await self._in_transaction(body, f"run end of user {user_id[:8]} type {type_id}")
-
-    async def set_execute_due(self, user_id: str, type_id: str, at: datetime) -> None:
-        ref = self._schedules.document(_schedule_id(user_id, type_id))
-
-        async def body(transaction: Any) -> None:
-            snap = await ref.get(transaction=transaction)
-            if not snap.exists:
-                logger.error(f"❌ [OwnerInboxStore] no schedule of user {user_id[:8]} type {type_id}: "
-                             f"the execution time is not stored")
-                return
-            stored = (snap.to_dict() or {}).get("execute_due_at")
-            if stored is None or stored < at:
-                transaction.update(ref, {"execute_due_at": at})
-
-        await self._in_transaction(body, f"execution due of user {user_id[:8]} type {type_id}")
-
-    async def clear_execute_due(self, user_id: str, type_id: str, expected: datetime) -> bool:
-        ref = self._schedules.document(_schedule_id(user_id, type_id))
-
-        async def body(transaction: Any) -> bool:
-            snap = await ref.get(transaction=transaction)
-            if not snap.exists or (snap.to_dict() or {}).get("execute_due_at") != expected:
-                return False
-            transaction.update(ref, {"execute_due_at": None})
-            return True
-
-        return await self._in_transaction(body, f"execution due of user {user_id[:8]} type {type_id}")
 
     # ------------------------------------------------------------------------------------------------ plumbing
 
@@ -261,8 +236,9 @@ class FirestoreOwnerInboxRepository(OwnerInboxRepository):
 
     @staticmethod
     def _item(snap: Any, quiet: bool = True) -> Optional[OwnerInboxItem]:
+        data = {name: value for name, value in (snap.to_dict() or {}).items() if name not in _LEGACY_FIELDS}
         try:
-            return OwnerInboxItem.model_validate(snap.to_dict() or {})
+            return OwnerInboxItem.model_validate(data)
         except ValueError as exc:
             if not quiet:
                 logger.error(f"❌ [OwnerInboxStore] item {snap.id[:8]} does not read and is skipped: "
