@@ -109,6 +109,7 @@ from ..domain.project import (
     RequestFrame, message_instant, owner_words, project_session_id,
 )
 from ..domain.project_fold_task_keys import FoldTrigger
+from ..domain.bound_channel_history_turn import plain_label
 from ..domain.project_member_turn import cap_member_text, member_prompt_text
 from ..domain.project_inbox import OWNER_TEXT_KEY, PROJECT_INBOX_KEY, InboxShown, items_to_context, shown_from_metadata
 from ..domain.project_turn_keys import (
@@ -240,6 +241,7 @@ class ConversationHandler(ConversationHandlerPort):
         self._fallback_service = fallback_service
         self._channel_binding = channel_binding_service
         self._channel_history = channel_history_source
+        self._accounts = commands.accounts   # the account's owners: the one who may change a binding with no binder
         self._short_link_service = short_link_service
         self._skill_service = commands.skills
         self._long_turns = long_turn_service
@@ -871,6 +873,7 @@ class ConversationHandler(ConversationHandlerPort):
             if fetch_channel:
                 history_messages = await self._channel_history.fetch(
                     channel_id=fetch_channel, limit=30,
+                    sender_slack_id=context.metadata.get("slack_user_id"),
                 )
 
         stop_event = asyncio.Event()
@@ -2624,6 +2627,9 @@ class ConversationHandler(ConversationHandlerPort):
                 )
             return
 
+        if arg and arg != "list" and not await self._may_change_binding(channel_id, context, response_channel):
+            return
+
         if arg == "off":
             if not await self._channel_binding.unbind_if(channel_id, kind=BINDING_KIND_AGENT):
                 now = await self._channel_binding.get_fresh(channel_id)
@@ -2694,6 +2700,40 @@ class ConversationHandler(ConversationHandlerPort):
             f"Use `$agent off` to unbind.",
             thread_id=context.thread_id,
         )
+
+    async def _may_change_binding(
+        self, channel_id: str, context: MessageContext, response_channel: ResponseChannel,
+    ) -> bool:
+        """Whether this sender may unbind or rebind the channel's agent; a refusal is sent here. Only the user who
+        bound it may (`created_by`); a binding with no binder recorded may be changed by the account's owner. A free
+        channel, or a project binding (refused by its own rule), passes. A failed read refuses: nothing changes."""
+        try:
+            binding = await self._binding_for_turn(channel_id)
+            if binding is None or binding.is_project or (binding.created_by and binding.created_by == context.user_id):
+                return True
+            if binding.created_by:
+                binder = await self.agent_factory.user_repo.get_user(binding.created_by)
+                name = plain_label(getattr(binder, "display_name", "") or "", "")
+                message = (UIMessage.AGENT_BINDING_BINDER_ONLY, {"name": name}) if name else (
+                    UIMessage.AGENT_BINDING_BINDER_ONLY_UNNAMED, {})
+            elif await self._is_account_owner(context):
+                return True
+            else:
+                message = (UIMessage.AGENT_BINDING_OWNER_ONLY, {})
+        except Exception:
+            logger.error("Channel binding permission check failed; the binding is left as it is", exc_info=True)
+            message = (UIMessage.AGENT_BINDING_BINDER_ONLY_UNNAMED, {})
+        await response_channel.send_message(
+            self._ui_string(context, message[0], **message[1]), thread_id=context.thread_id)
+        return False
+
+    async def _is_account_owner(self, context: MessageContext) -> bool:
+        """True when the sender holds the owner role in the account's IAM policy; no account service, or no account,
+        is False."""
+        if self._accounts is None:
+            return False
+        account = await self._accounts.get_account(context.account_id)
+        return account is not None and context.user_id in account.owner_user_ids()
 
     # ------------------------------------------------------------------
     # Skill commands
