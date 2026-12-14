@@ -114,7 +114,9 @@ person gets the usual new-sign-in notice.
    command that signs out everywhere. This holds
    whether the sign-in was Google or a passkey (a passkey can travel to a new device with the person's Apple or Google
    account). A known browser, the replacement of its old session and a sign-in of the app with its key send nothing;
-   the app's first sign-in with Google is announced, as there is no install to recognise yet.
+   the app's first sign-in with Google is announced, as there is no install to recognise yet. A browser the person
+   signed out from the devices list or with the sign-out-everywhere command is no longer counted as known, so its next
+   sign-in is announced again.
 10. Adding or removing a passkey, once the person has one, needs a recent proof on the current session, either a passkey
     assertion or a Google sign-in. Linking a new Slack, Telegram or phone identity needs the same recent proof, even for
     a person with no passkey, and also an unlocked facts area if a PIN exists. Each link sends a chat notice. Unlinking

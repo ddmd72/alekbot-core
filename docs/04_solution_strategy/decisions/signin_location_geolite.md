@@ -15,11 +15,16 @@ a local copy of MaxMind's free GeoLite2 City database:
 - `MaxMindGeoAdapter` (`src/adapters/maxmind/`, `GeoLocatorPort`) reads the one stored object
   `geoip/GeoLite2-City.mmdb` from the media bucket into one in-process `maxminddb` reader, lazily, and reloads it at most
   once a day. It looks up the rightmost `X-Forwarded-For` entry (the address Google's front end appended), refuses any
-  non-public address, and returns names in the user's UI language (English when the database has none).
+  non-public address, and returns names in the user's UI language (English when the database has none). Should a
+  load balancer or proxy ever sit in front of the service, that entry would be the proxy's address and the place the
+  proxy's location: wrong, but still not forgeable by the client.
 - `DeviceSessionService.start` waits for it at most 5 s; an unknown address, a missing database or any error leaves the
   place unknown and never fails a sign-in.
 - The weekly `geoip_refresh` worker task downloads the newest database with the account's licence key and overwrites
   that one object.
+- The new-sign-in notice goes to a device the user does not know: the device's latest earlier session decides, and it
+  keeps the device known while live or after a logout, supersede or idle end, never after an end out of distrust (a
+  devices-list removal, the kill switch, a replay, the account lock; `vouches_for_device`).
 
 ## Alternatives rejected
 
