@@ -1,10 +1,12 @@
 .git
 .env
+.env.*
 service-account*.json
 *-admin-key.json
 scripts/email/credentials.json
 memory/
 scripts/memory/
+alek_debug*.log
 __pycache__
 *.pyc
 .DS_Store
@@ -13,3 +15,10 @@ venv/
 node_modules/
 docx_generator/node_modules/
 pdf_generator/node_modules/
+# Local-only material: explicit here so the build context never depends on .gitignore filtering.
+# (Docker matches `*.log` at the root only, hence the `**/` form.)
+**/*.log
+.claude/
+.codegraph/
+backups/
+debug_prompts/

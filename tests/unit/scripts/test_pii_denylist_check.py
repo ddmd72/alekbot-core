@@ -255,3 +255,60 @@ class TestSummaryOnly:
         assert "commit" not in out.lower()
         assert "quuxville" not in (out + err).lower()
         assert len(out.splitlines()) == 1
+
+
+class TestBinaryFiles:
+    """A binary file has no lines to read: each one the change adds or modifies is a hard hit that names its path."""
+
+    @staticmethod
+    def _blob(repo, name="fixture.bin", payload=b"\x00\x01\x02tiny"):
+        (repo / name).write_bytes(payload)
+
+    def test_a_staged_binary_file_is_a_hard_hit_naming_its_path(self, repo, denylist, capsys):
+        self._blob(repo)
+        git(repo, "add", "fixture.bin")
+        code, out, err = run(capsys, "--staged", "--denylist", denylist)
+        assert code == 1
+        assert "fixture.bin hard binary-file" in out
+        assert "BLOCKED" in err
+
+    def test_a_modified_binary_file_is_a_hit_too(self, repo, denylist, capsys):
+        self._blob(repo)
+        git(repo, "add", "fixture.bin")
+        git(repo, "commit", "-qm", "add blob")
+        base = git(repo, "rev-parse", "HEAD").strip()
+        self._blob(repo, payload=b"\x00\x09other")
+        git(repo, "commit", "-qam", "change blob")
+        code, out, _ = run(capsys, "--range", f"{base}...HEAD", "--denylist", denylist)
+        assert code == 1 and "fixture.bin hard binary-file" in out
+
+    def test_a_deleted_binary_file_is_not_a_hit(self, repo, denylist, capsys):
+        self._blob(repo)
+        git(repo, "add", "fixture.bin")
+        git(repo, "commit", "-qm", "add blob")
+        git(repo, "rm", "-q", "fixture.bin")
+        code, out, _ = run(capsys, "--staged", "--denylist", denylist)
+        assert code == 0 and "binary-file" not in out
+
+    def test_a_text_only_change_has_no_binary_hit(self, repo, denylist, capsys):
+        (repo / "notes.md").write_text("first line\nsecond line\nnothing private\n")
+        git(repo, "add", "notes.md")
+        code, out, _ = run(capsys, "--staged", "--denylist", denylist)
+        assert code == 0 and "binary-file" not in out
+
+    def test_summary_only_counts_it_and_withholds_the_path(self, repo, denylist, capsys):
+        self._blob(repo)
+        git(repo, "add", "fixture.bin")
+        code, out, err = run(capsys, "--staged", "--denylist", denylist, "--summary-only")
+        assert code == 1
+        assert out.splitlines() == [
+            "PII denylist: 1 hard, 0 soft over 0 lines "
+            "(details withheld; run the check locally without --summary-only)."]
+        assert "fixture.bin" not in out + err
+
+    def test_parse_lists_the_binary_path_and_skips_a_lockfile(self):
+        text = ("diff --git a/a b/a\nindex 1..2 100644\nBinary files a/pics/one.png and b/pics/one.png differ\n"
+                "diff --git a/uv.lock b/uv.lock\nBinary files a/uv.lock and b/uv.lock differ\n"
+                "diff --git a/gone.png b/gone.png\nBinary files a/gone.png and /dev/null differ\n")
+        change = added_lines.parse_unified_diff(text)
+        assert change.binaries == ["pics/one.png"] and change.lines == []
