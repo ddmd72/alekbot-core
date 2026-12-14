@@ -14,6 +14,8 @@
         "#nav-mobile-home .c-bar-label":         "nav.home",
         "#nav-memory":                "nav.memory",
         "#nav-mobile-memory .c-bar-label":       "nav.memory",
+        "#nav-inbox":                 "nav.inbox",
+        "#nav-mobile-inbox .c-bar-label":        "nav.inbox",
         "#nav-drives":                "nav.drives",
         "#nav-mobile-drives .c-bar-label":       "nav.drives",
         "#nav-reminders":             "nav.reminders",
@@ -39,6 +41,8 @@
         "#facts-pin-unlock": "pin.unlock",
         "#facts-pin-forgot": "pin.forgot",
         "#facts-pin-reset-cancel": "pin.reset_cancel",
+        "#owner-inbox-title":         "inbox.title",
+        "#owner-inbox-subtitle":      "inbox.subtitle",
         "#memory-title":              "memory.title",
         "#memory-subtitle":           "memory.subtitle",
         "#memory-search-btn":         "memory.search_btn",
@@ -79,6 +83,7 @@
         // Re-render dynamic sections that are currently visible
         const active = document.querySelector(".section.active");
         if (active && active.id === "section-settings") renderPinSettings();
+        if (active && active.id === "section-inbox") renderOwnerInbox();   // its words, from what it read
         // The connection cards and the drive card render their text from t(): redraw them only when the language
         // changed (loadSettings applies the stored language on every visit; that must not read them all again).
         if (changed && active && active.id === "section-settings") {
@@ -120,8 +125,8 @@
       }
 
       /* ── Navigation and addresses (CABINET_REDESIGN_RFC §4) ─────────────────── */
-      // The menu's five sections, in its order (header and phone bar alike).
-      const SECTIONS = ["home", "memory", "drives", "reminders", "settings"];
+      // The menu's six sections, in its order (header and phone bar alike).
+      const SECTIONS = ["home", "memory", "inbox", "drives", "reminders", "settings"];
       // Old ?tab= values keep working: the call pages' "← Cabinet" link is ?tab=integrations, and bookmarks hold the
       // rest. Their content now sits in these sections. The administration view is a view of Settings with its own
       // address (?tab=admin, drawn by cabinet-admin.js; CONFIG_OVERRIDE_HIERARCHY_RFC §4.9).
@@ -161,7 +166,11 @@
 
       function navigate(name) {
         name = resolveSection(name);
-        if (_activeSection === "memory" && name !== "memory") relockFacts();
+        // Memory and Inbox share one unlock: moving between them keeps it, leaving both relocks.
+        if (name !== "inbox") {
+          if (_activeSection === "memory" && name !== "memory") relockFacts();
+        }
+        if (_activeSection === "inbox" && name !== "inbox" && name !== "memory") relockFacts();
         if (name !== "drives" && _driveStatusTimer) {
           clearTimeout(_driveStatusTimer);
           _driveStatusTimer = null;
@@ -202,6 +211,7 @@
 
         if (name === "home") loadHome();
         if (name === "memory") enterMemory();
+        if (name === "inbox") enterInbox();
         if (name === "drives") loadDriveStatus();
         if (name === "reminders") loadReminders();
         if (name === "settings") { loadSettings(); loadFactsPinSettings(); }
