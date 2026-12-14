@@ -211,7 +211,9 @@ not.
 - **The service returns raw text; the presenter marks it.** Text from a file reaches a model only through
   `present_text` (or `DriveOperations`' own wrapper for the drive), under a per-call nonce; look-alike wrapper and
   system tags in the text are neutralised (`src/domain/untrusted_text.py::wrap_untrusted`). A new opener that skips the
-  presenter hands the model unmarked file text.
+  presenter hands the model unmarked file text. The rule that explains the wrapper, `EXTERNAL_REMINDER`, rides once
+  per request as a static system block whenever wrapped content is in the messages (`external_reminder_block`, same
+  module; `docs/05_building_blocks/prompts/README.md`).
 - **Every failure is a note, never an exception, and never in the system's voice.** Notes read `[Tool note: ...]` and tell
   the model what to say; technical detail stays in logs. The rejected alternatives were an empty response, a bot-level
   error message and silent data loss (root `CLAUDE.md`, "Code-written text never claims the system's
