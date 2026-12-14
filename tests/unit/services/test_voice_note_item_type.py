@@ -57,7 +57,7 @@ class Rig:
 
         async def languages(user_id: str):
             self.asked.append(user_id)
-            return ["en", "uk"]
+            return ["en", "pt"]
 
         self.type = VoiceNoteItemType(opener=self.opener, media=self.media, transcriber=self.transcriber,
                                       workspace=self.workspace, voice_languages=languages, clock=lambda: NOW)
@@ -90,7 +90,7 @@ async def test_prepare_opens_transcribes_in_the_owners_languages_and_adds_the_te
 
     assert prepared["transcript"] == CALL_DAD and prepared["cut_short"] is False and prepared["duration_s"] == 3.0
     assert prepared["blob_key"] == BLOB_KEY and prepared["note_id"] == "n1"          # the payload is kept
-    assert rig.transcriber.languages == [["en", "uk"]] and rig.asked == ["u1"]
+    assert rig.transcriber.languages == [["en", "pt"]] and rig.asked == ["u1"]
     assert rig.transcriber.wav == (16000, 1, 2, 48000)
 
 
