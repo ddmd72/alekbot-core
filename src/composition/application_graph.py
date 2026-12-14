@@ -496,6 +496,7 @@ def _build_slack(config: dict, db_client: Any, *, container: ServiceContainer, c
         external_tasks=external_tasks,
         task_send_buttons=memory.task_send_buttons,
         confirmations=memory.confirmations,   # the commands confirmed by code, shared with the confirm button
+        accounts=identity.account_repo,
         guide_page_url=boot.deploy_topology.cabinet_guide_url,
         projects=projects,
         project_folds=project_folds,

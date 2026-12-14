@@ -219,6 +219,11 @@ class UIMessage(Enum):
     # and the notice for a bound channel's turn refused for the same reason.
     AGENT_BIND_REFUSED = "agent_bind_refused"
     PROJECT_CHANNEL_BINDING_LOCKED = "project_channel_binding_locked"
+    # `$agent off` / `$agent <type>` in a channel bound by someone else: only the one who bound it may ({name} when it
+    # is known); a binding with no binder recorded may be changed only by the account's owner.
+    AGENT_BINDING_BINDER_ONLY = "agent_binding_binder_only"
+    AGENT_BINDING_BINDER_ONLY_UNNAMED = "agent_binding_binder_only_unnamed"
+    AGENT_BINDING_OWNER_ONLY = "agent_binding_owner_only"
     # The project fold (PROJECT_CHANNELS_RFC §5.5). `$new` in the owner's project channel: the fold is queued ({slug}).
     # After a fold that repaired defects or kept an outside edit: {slug}, {count} and up to 20 `- <line>` {lines},
     # each one of the PROJECT_FOLD_WARN_* strings below. A fold that cannot run: no registry baseline, state and registries past

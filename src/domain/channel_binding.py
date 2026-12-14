@@ -20,7 +20,7 @@ class ChannelBinding:
     channel_id: str         # Slack channel_id or Telegram chat_id
     agent_type: str         # maps to AgentDescriptor.agent_type
     intent: str             # primary intent for handle_delegation()
-    created_by: str         # user_id who activated the binding
+    created_by: str         # user_id who activated the binding; "" when none was stored
     # `kind` "project": the channel is a project's workroom; `project_slug` names the project and `created_by` is its
     # owner (the project session is keyed on it, never on a message's sender). `agent_type` and `intent` carry no
     # routing meaning then: a project turn goes the default way (Router, Smart).

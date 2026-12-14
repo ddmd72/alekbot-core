@@ -35,7 +35,7 @@ from ...domain.exceptions import TranscriptLockedError
 from ...domain.llm import USER_TURN_SYSTEM_ANCHOR, CacheLifetime, NativeItems
 from ...domain.turn_clock import CURRENT_TURN_CLOCK, RUNNING_JOBS_HEADER
 from ...domain.turn_event import TurnEvent
-from ...domain.untrusted_text import EXTERNAL_REMINDER, wrap_untrusted
+from ...domain.untrusted_text import EXTERNAL_REMINDER, external_reminder_block, wrap_untrusted
 from ...domain.native_format import NATIVE_FORMATS_KEY, to_plain
 from ...domain.memory_fact import PROPOSE_MEMORY_FACTS_TOOL
 from ...domain.workspace import WORKSPACE_TOOL, WorkspaceCall, WorkspaceReferences
@@ -742,6 +742,25 @@ class SmartResponseAgent(BaseAgent):
                 template_parts: List[str] = []    # the tokens' text the prompt was built from (the prefix key)
                 prompt_extra["template_out"] = template_parts
 
+            current_message_parts = message.context.get("current_message_parts", [])
+            history_marks: Dict[str, int] = {}
+            conversation_history = await self._load_conversation_context(
+                session_store=self.session_store,
+                session_id=history_session_id or session_id,
+                current_message_parts=current_message_parts,
+                context_window=self.chat_history_window,
+                history_window=history_window,
+                marks_out=history_marks if project_mode else None,
+            )
+            # The one rule that explains a wrapped block to the model (a member's message in the history, an outside
+            # bot's): the neutral tag's reminder as a static block, once, unless the email block carries it already.
+            # A project's request sends its stored prefix whole (§5.3), which cannot follow one turn's history: its
+            # prefix always carries the reminder (`PREFIX_VERSION`), a member's message may arrive at any turn.
+            reminder = ([EXTERNAL_REMINDER] if project_mode
+                        else external_reminder_block(conversation_history, carried=email_block is not None))
+            if reminder:
+                extra_static_blocks = [*(extra_static_blocks or []), *reminder]   # the one insertion
+
             system_prompt = await self.prompt_builder.build_for_agent(
                 agent_type=((_PROJECT_PILOT_PROMPT_PROFILE if pilot_trace is not None else _PROJECT_PROMPT_PROFILE)
                             if project else _PROMPT_PROFILE),
@@ -762,16 +781,6 @@ class SmartResponseAgent(BaseAgent):
             if clock is not None:
                 clock.snapshot_at = time.time()
 
-            current_message_parts = message.context.get("current_message_parts", [])
-            history_marks: Dict[str, int] = {}
-            conversation_history = await self._load_conversation_context(
-                session_store=self.session_store,
-                session_id=history_session_id or session_id,
-                current_message_parts=current_message_parts,
-                context_window=self.chat_history_window,
-                history_window=history_window,
-                marks_out=history_marks if project_mode else None,
-            )
             # The instant the live user message is stamped with: a project turn stores it, so the next turn's history
             # renders the same stamp and re-sends this message's bytes (PROJECT_CHANNELS_RFC §5.3).
             live_message_at = conversation_history[-1].created_at if conversation_history else None

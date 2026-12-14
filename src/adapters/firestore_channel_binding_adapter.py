@@ -42,7 +42,7 @@ class FirestoreChannelBindingAdapter(ChannelBindingPort):
             channel_id=data["channel_id"],
             agent_type=data["agent_type"],
             intent=data["intent"],
-            created_by=data["created_by"],
+            created_by=data.get("created_by") or "",   # a document with no binder reads as ""
             kind=data.get("kind", BINDING_KIND_AGENT),
             project_slug=data.get("project_slug"),
         )
