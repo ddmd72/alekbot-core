@@ -43,6 +43,7 @@ GET /api/user/facts/browse
 GET /api/user/facts/domain-counts
 GET /api/user/facts/recently-closed
 GET /api/user/facts/review-queue
+GET /api/user/inbox
 GET /api/user/interpreter-languages
 GET /api/user/invite-codes
 GET /api/user/language
@@ -134,6 +135,7 @@ POST /api/user/facts/search
 POST /api/user/import/batch
 POST /api/user/import/decrypt/chunks
 POST /api/user/import/decrypt/open
+POST /api/user/inbox/<item_id>/decide
 POST /api/user/invite-codes
 POST /api/user/invite-codes/<invite_id>/regenerate
 POST /api/user/join-team
