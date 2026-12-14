@@ -20,6 +20,7 @@ _MAKE_NOT_ENV = {
     "DRIVE_FIRST_PASS", "DRY_RUN", "EXECUTION", "MAX_USD", "ONLY", "PROVIDER", "REF", "SHARD", "SHARDS",
     "DURATIONS", "SKIP_REPORT_PATH", "ENV_FILE",
     "PROJECT", "FORCE",  # `make env-restore PROJECT=<id> FORCE=1`
+    "ALLOW_DIRTY_DEPLOY",  # `make deploy ALLOW_DIRTY_DEPLOY=1`, one-off; in `.env` it would disable the guard for every deploy
 }
 
 
