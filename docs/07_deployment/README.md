@@ -786,7 +786,9 @@ picks a write folder in the Cabinet.
 
 - **`make deploy`** builds and deploys every unit. Deploy is manual by choice
   ([decision](../04_solution_strategy/decisions/ci_present_cd_deliberately_absent.md)). It reads the **working tree, not
-  git**: uncommitted changes ship.
+  git**: uncommitted changes ship, so `make deploy` first runs `make deploy-guard` and refuses when `git status
+  --porcelain` is not empty or when HEAD is not `origin/main` after a fetch. `ALLOW_DIRTY_DEPLOY=1 make deploy` overrides
+  the refusal and prints a warning: use it only for a deliberate hotfix from a branch.
 - **Indexes before code.** A new composite in `config/firestore.indexes.json` must be `READY` before the code that queries
   it is deployed: a missing or building index fails the query with `FailedPrecondition` (on the indexer, a store outage
   that ends the tick). Issue it with `make deploy-indexes`, wait, run the smoke check, then deploy.

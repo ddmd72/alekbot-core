@@ -158,7 +158,7 @@ K ?= 300
 .PHONY: help
 .PHONY: install install-dev lock clean auth
 .PHONY: test test-unit test-coverage test-integration test-cloud test-g2-offline lint format check
-.PHONY: deploy deploy-indexes env-backup env-restore
+.PHONY: deploy deploy-guard deploy-indexes env-backup env-restore
 .PHONY: start stop restart
 .PHONY: logs logs-tail logs-tail-clean logs-tail-full logs-perf fetch-logs
 .PHONY: logs-mode-clean logs-mode-full
@@ -467,6 +467,21 @@ env-restore: ## New machine: PROJECT=<gcp project id> writes .env from the lates
 		|| { rm -f .env.restore.tmp; echo "❌ env restore: cannot read $(ENV_BACKUP_SECRET) (only project owners can)"; exit 1; }
 	@mv .env.restore.tmp .env && chmod 600 .env && echo "env restore: .env written"
 
+# `gcloud builds submit .` ships the working tree, not git: refuse unless the tree is clean and HEAD is origin/main, so
+# only reviewed code reaches the live service. ALLOW_DIRTY_DEPLOY=1 overrides it, loudly (docs/07_deployment/README.md).
+deploy-guard: ## Refuse a deploy from a dirty tree or from a HEAD that is not origin/main (ALLOW_DIRTY_DEPLOY=1 overrides)
+	@if [ "$(ALLOW_DIRTY_DEPLOY)" = "1" ]; then \
+		echo "⚠️  ALLOW_DIRTY_DEPLOY=1: deploying the working tree as it is, not reviewed code from origin/main"; \
+	else \
+		if [ -n "$$(git status --porcelain)" ]; then \
+			echo "❌ deploy refused: the working tree has uncommitted or untracked files (git status --porcelain); the build ships the tree, not git."; \
+			echo "   Commit and merge first, or ALLOW_DIRTY_DEPLOY=1 make deploy (docs/07_deployment/README.md)."; \
+			exit 1; fi; \
+		git fetch -q origin main || { echo "❌ deploy refused: cannot fetch origin/main to compare HEAD with it"; exit 1; }; \
+		if [ "$$(git rev-parse HEAD)" != "$$(git rev-parse origin/main)" ]; then \
+			echo "❌ deploy refused: HEAD is not origin/main. Check out the merged main, or ALLOW_DIRTY_DEPLOY=1 make deploy (docs/07_deployment/README.md)."; \
+			exit 1; fi; fi
+
 deploy: ## Build + deploy to Cloud Run (the single live environment)
 	@if [ -z "$(SERVICE_URL_DEV)" ]; then \
 		echo "❌ SERVICE_URL_DEV is empty: deploy from a checkout with the real .env (docs/07_deployment/README.md)"; \
@@ -493,6 +508,7 @@ deploy: ## Build + deploy to Cloud Run (the single live environment)
 	@echo "✉️  Email card online step: _EMAIL_CARD_ONLINE=$(_EMAIL_CARD_ONLINE)"
 	@echo "📋 Project playbook pilot: _PROJECT_PLAYBOOK_PILOT=$(_PROJECT_PLAYBOOK_PILOT)"
 	@echo "📋 Project playbook ranking: _PROJECT_PLAYBOOK_RANKING=$(_PROJECT_PLAYBOOK_RANKING)"
+	@$(MAKE) --no-print-directory deploy-guard
 	@$(MAKE) --no-print-directory env-backup
 	@echo "🚀 Build + deploy to Cloud Run ($(SERVICE_NAME))..."
 	gcloud builds submit --config=cloudbuild-dev.yaml \
