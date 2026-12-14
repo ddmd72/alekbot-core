@@ -24,6 +24,7 @@ from typing import Any, Awaitable, Callable, Dict, Mapping, Optional, Tuple
 
 from quart import Response, request
 
+from ..domain.client_address import joined_header
 from ..domain.public_route_limits import PUBLIC_LIMITS, RouteClass, client_key
 from ..domain.secret_digest import keyed_digest
 from ..domain.token_bucket import TokenBucketLimiter
@@ -133,7 +134,7 @@ class PublicRateLimit:
         async def public_rate_limit() -> Optional[Response]:
             if request.url_rule is None or request.method == "OPTIONS":
                 return None
-            forwarded = ",".join(request.headers.getlist("X-Forwarded-For")) or None
+            forwarded = joined_header(request.headers.getlist("X-Forwarded-For"))
             wait = await self.retry_after(route_class_of(request.url_rule.rule), forwarded, request.remote_addr)
             if wait is None:
                 return None
@@ -150,8 +151,8 @@ class PublicRateLimit:
             if scope.get("type") != "http" or scope.get("method") == "OPTIONS" or mcp_owner(path) is None:
                 await inner(scope, receive, send)
                 return
-            forwarded = ",".join(v.decode("latin-1") for k, v in scope.get("headers", [])
-                                 if k.lower() == b"x-forwarded-for") or None
+            forwarded = joined_header(v.decode("latin-1") for k, v in scope.get("headers", [])
+                                      if k.lower() == b"x-forwarded-for")
             client = scope.get("client")
             wait = await self.retry_after(mcp_path_class(path), forwarded, str(client[0]) if client else None)
             if wait is None:

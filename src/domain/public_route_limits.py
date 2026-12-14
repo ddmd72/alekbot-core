@@ -18,7 +18,7 @@ import ipaddress
 from enum import Enum
 from typing import Mapping, Optional
 
-from .external_task_http import UNKNOWN_ADDRESS, client_address
+from .client_address import UNKNOWN_ADDRESS, client_address
 from .token_bucket import BucketRate
 
 
