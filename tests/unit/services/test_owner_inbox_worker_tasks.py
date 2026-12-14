@@ -2,7 +2,7 @@
 the real owner inbox store on the evaluating fake, the real Cloud Tasks queue adapter over a recording client and a
 minimal scripted type. Assertions are on the answers and on what the store holds afterwards."""
 from datetime import datetime, timedelta, timezone
-from typing import Any, Dict, List, Mapping, Optional, Sequence, Union
+from typing import Any, List, Mapping, Optional, Sequence, Union
 
 import pytest
 
@@ -137,18 +137,18 @@ async def _pending(world: _World) -> str:
 async def test_process_runs_the_users_pending_items_and_answers_the_counts(world):
     item_id = await _pending(world)
 
-    answer = await OwnerInboxProcessTask(service=world.service)(
-        {"user_id": "u1", "type_id": TYPE, "item_ids": [item_id]}, {})
+    answer = await OwnerInboxProcessTask(service=world.service)({"user_id": "u1", "type_id": TYPE}, {})
 
-    assert answer == ({"proposed": 1, "decided": 0, "failed": 0, "locked": [], "errors": []}, 200)
-    assert (await world.stored(item_id)).state is OwnerInboxState.PROPOSED
+    assert answer == ({"handed": 1, "not_started": [], "locked": [], "errors": []}, 200)
+    assert (await world.stored(item_id)).state is OwnerInboxState.DONE
 
 
 async def test_process_of_a_type_nobody_registered_answers_200_with_it_in_errors(world):
+    # a phase-1 body still carries `item_ids`: it is read as before and the key is ignored
     answer = await OwnerInboxProcessTask(service=world.service)(
         {"user_id": "u1", "type_id": "no_such_type", "item_ids": []}, {})
 
-    assert answer == ({"proposed": 0, "decided": 0, "failed": 0, "locked": [], "errors": ["no_such_type"]}, 200)
+    assert answer == ({"handed": 0, "not_started": [], "locked": [], "errors": ["no_such_type"]}, 200)
 
 
 @pytest.mark.parametrize("payload", [
@@ -165,8 +165,7 @@ async def test_process_without_its_keys_answers_400(world, payload):
 async def test_tick_on_an_empty_inbox_answers_the_report_of_zeros(world):
     answer = await OwnerInboxTickTask(service=world.service, clock=lambda: NOW)({}, {})
 
-    assert answer == ({"runs": 0, "executions": 0, "to_cabinet": 0, "expired": 0, "requeued": 0, "purged": 0,
-                       "errors": 0}, 200)
+    assert answer == ({"runs": 0, "expired": 0, "requeued": 0, "purged": 0, "errors": 0}, 200)
 
 
 async def test_tick_re_enqueues_an_item_stuck_in_received_and_answers_it_as_requeued(world):

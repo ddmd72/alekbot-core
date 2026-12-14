@@ -20,6 +20,7 @@ from src.domain.owner_inbox import (
     OwnerInboxState,
     PrepareDiscard,
     ReceiveOutcome,
+    RetryOutcome,
     item_id_for,
 )
 from src.domain.owner_inbox_policy import (
@@ -160,13 +161,6 @@ class World:
         assert after is not None and after.state is OwnerInboxState.PENDING
         return after
 
-    async def proposed(self, source: str = "n1", type_id: str = VOICE) -> OwnerInboxItem:
-        await self.pending(source, type_id)
-        await self.svc.run("u1", [type_id], [item_id_for("u1", type_id, source)])
-        found = await self.item(source, type_id)
-        assert found.state is OwnerInboxState.PROPOSED
-        return found
-
 
 def scheduled_in(world: World, task_type: str) -> List[float]:
     """The delay of each created task of `task_type` against the adapter's wall clock at creation (seconds)."""
@@ -239,7 +233,7 @@ async def test_an_immediate_type_is_processed_at_once_by_day_and_after_the_quiet
     await night.pending("s1", MEMORY)
 
     assert day.worker_tasks("owner_inbox_process") == [
-        {"task_type": "owner_inbox_process", "user_id": "u1", "type_id": MEMORY, "item_ids": []}]
+        {"task_type": "owner_inbox_process", "user_id": "u1", "type_id": MEMORY}]
     assert scheduled_in(day, "owner_inbox_process") == []                # no delay
     [at] = scheduled_in(night, "owner_inbox_process")
     wait = timedelta(hours=8, minutes=30).total_seconds()                # 23:30 -> 08:00 Berlin
@@ -260,14 +254,14 @@ async def test_failed_prepares_count_attempts_and_the_cap_sets_failed():
     assert item.attempts == MAX_ATTEMPTS and item.error == "prepare: RuntimeError"
 
 
-async def test_a_type_that_decides_at_prepare_ends_the_item_discarded_and_final():
+async def test_a_type_that_discards_at_prepare_ends_the_item_discarded_and_final():
     world = World()
     world.voice.prepare_empty = True
     await world.received()
 
     after = await world.svc.prepare(item_id_for("u1", VOICE, "n1"))
 
-    assert after.state is OwnerInboxState.DISCARDED and after.decision.surface is InboxSurface.TYPE
+    assert after.state is OwnerInboxState.DISCARDED and world.voice.processed == []
     assert after.purge_after == NOON + timedelta(days=30) and world.voice.finals == ["n1"]
 
 
@@ -280,10 +274,10 @@ async def test_a_run_under_a_held_lock_processes_nothing_and_a_dead_runs_lock_is
 
     held = await world.svc.run("u1", [VOICE])
 
-    assert held.locked == (VOICE,) and held.proposed == () and world.voice.processed == []
+    assert held.locked == (VOICE,) and held.handed == () and world.voice.processed == []
     assert (await world.item()).state is OwnerInboxState.PENDING
     world.now = NOON + RUN_LOCK_FOR + timedelta(seconds=1)
-    assert [i.source_id for i in (await world.svc.run("u1", [VOICE])).proposed] == ["n1"]
+    assert [i.source_id for i in (await world.svc.run("u1", [VOICE])).handed] == ["n1"]
 
 
 async def test_retry_of_a_failed_prepare_enqueues_the_prepare_again():
@@ -295,9 +289,9 @@ async def test_retry_of_a_failed_prepare_enqueues_the_prepare_again():
         await world.svc.prepare(item_id)
     world.now = NOON + timedelta(minutes=10)
 
-    outcome = await world.svc.decide(item_id, 0, "retry", InboxSurface.CABINET, user_id="u1")
+    outcome = await world.svc.retry(item_id, user_id="u1")
 
-    assert outcome.state is OwnerInboxState.RECEIVED
+    assert outcome is RetryOutcome.RETRIED and (await world.item()).state is OwnerInboxState.RECEIVED
     assert len(world.worker_tasks("owner_inbox_prepare")) == 2
     assert (await world.svc.prepare(item_id)).state is OwnerInboxState.PENDING
 
@@ -317,7 +311,7 @@ async def test_the_tick_stores_the_next_due_and_enqueues_a_due_run_once():
 
     assert due.runs == 1 and again.runs == 1                                # asked twice, one task (named by due_at)
     assert world.worker_tasks("owner_inbox_process") == [
-        {"task_type": "owner_inbox_process", "user_id": "u1", "type_id": VOICE, "item_ids": []}]
+        {"task_type": "owner_inbox_process", "user_id": "u1", "type_id": VOICE}]
     world.now = next_morning + timedelta(minutes=5)
     await world.svc.run("u1", [VOICE])
     await world.svc.tick(world.now)
@@ -351,24 +345,20 @@ async def test_the_tick_keeps_a_daily_time_the_owner_chose_inside_the_quiet_hour
 
     assert stored == late
     assert due.runs == 1 and world.worker_tasks("owner_inbox_process") == [
-        {"task_type": "owner_inbox_process", "user_id": "u1", "type_id": VOICE, "item_ids": []}]
+        {"task_type": "owner_inbox_process", "user_id": "u1", "type_id": VOICE}]
 
 
-async def test_the_tick_reenqueues_stuck_received_and_accepted_items():
+async def test_the_tick_reenqueues_stuck_received_items_and_leaves_a_daily_types_pending_one_to_its_run():
     world = World()
     await world.received("n1")
-    proposed_item = await world.proposed("n2")
-    world.voice.execute_fails = 1
-    await world.svc.decide(proposed_item.item_id, 1, "accept", InboxSurface.CHAT, user_id="u1")
+    await world.pending("n2")
     tasks_before = len(world.worker_tasks())
 
     report = await world.svc.tick(NOON + STUCK_AFTER + timedelta(seconds=1))
 
-    assert report.requeued == 2
-    new = world.worker_tasks()[tasks_before:]
-    assert {t["task_type"] for t in new} == {"owner_inbox_execute"}       # the prepare of n1 is still queued (one name)
-    assert new == [{"task_type": "owner_inbox_execute", "user_id": "u1", "type_id": VOICE,
-                    "item_ids": [proposed_item.item_id]}]
+    assert report.requeued == 1 and report.runs == 0
+    assert world.worker_tasks()[tasks_before:] == []                     # the prepare of n1 is still queued (one name)
+    assert (await world.item("n2")).state is OwnerInboxState.PENDING
 
 
 async def test_the_tick_reenqueues_a_stuck_pending_item_of_an_immediate_type_outside_the_quiet_hours():

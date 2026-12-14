@@ -3,7 +3,7 @@ queue, the types built from the declarative registry, and each registered type's
 every process resolves over."""
 from datetime import time
 from types import SimpleNamespace
-from typing import Any, List, Mapping, Optional, Sequence, Union
+from typing import Any, List, Mapping, Sequence, Union
 
 import pytest
 
@@ -75,7 +75,7 @@ def test_the_voice_note_is_the_one_registered_type_and_without_its_dependencies_
     assert [r.type_id for r in OWNER_INBOX_TYPES] == [VOICE_NOTE_TYPE_ID]
     assert inbox is not None and dict(inbox.types) == {} and inbox.voice_notes is None
     assert inbox.settings is container.config_service and inbox.owner_zones is owner_zones
-    assert inbox.deliver_run is None
+    assert inbox.chat is None and inbox.choices == () and inbox.ledger is None        # no notifications, no chat surface
 
 
 def test_with_no_registered_type_the_inbox_is_built_with_no_types(monkeypatch):
@@ -102,20 +102,19 @@ def test_a_registrations_policy_built_ins_are_the_floors_members(monkeypatch):
     assert floor.family("inbox_schedule") == {"bank_transaction": "interval"}
     assert floor.family("inbox_run_times") == {"bank_transaction": ["08:30", "20:00"]}
     assert floor.family("inbox_interval_days") == {"bank_transaction": 3}
-    assert floor.family("inbox_to_cabinet_days") == {"bank_transaction": 5}
     assert floor.family("inbox_expire_days") == {"bank_transaction": 60}
 
 
 def test_the_floors_inbox_members_are_the_voice_notes_built_ins_of_the_rfc():
     floor = build_built_in_config()
 
-    # VOICE_NOTES_RFC §9.10, §10.3: daily at 08:30, no interval (its schedule is not `interval`), 7 days to the
-    # Cabinet, 90 days to expiry
+    # VOICE_NOTES_RFC §9.10, §10.3: daily at 08:30, no interval (its schedule is not `interval`), 90 days to the
+    # expiry of a failed item
     assert floor.family("inbox_schedule") == {VOICE_NOTE_TYPE_ID: "daily"}
     assert floor.family("inbox_run_times") == {VOICE_NOTE_TYPE_ID: ["08:30"]}
     assert floor.family("inbox_interval_days") == {VOICE_NOTE_TYPE_ID: None}
-    assert floor.family("inbox_to_cabinet_days") == {VOICE_NOTE_TYPE_ID: 7}
     assert floor.family("inbox_expire_days") == {VOICE_NOTE_TYPE_ID: 90}
+    assert not hasattr(floor, "inbox_to_cabinet_days") and not hasattr(floor, "inbox_digest_max_items")    # §9.10
 
 
 def test_with_no_registered_type_the_floor_has_no_inbox_members(monkeypatch):
@@ -124,7 +123,7 @@ def test_with_no_registered_type_the_floor_has_no_inbox_members(monkeypatch):
     floor = build_built_in_config()
 
     assert all(not floor.family(key) for key in (
-        "inbox_schedule", "inbox_run_times", "inbox_interval_days", "inbox_to_cabinet_days", "inbox_expire_days"))
+        "inbox_schedule", "inbox_run_times", "inbox_interval_days", "inbox_expire_days"))
 
 
 @pytest.mark.parametrize("registration", OWNER_INBOX_TYPES + (BANK,), ids=lambda r: r.type_id)

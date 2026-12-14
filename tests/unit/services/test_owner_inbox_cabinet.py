@@ -1,5 +1,5 @@
-"""OwnerInboxCabinet (VOICE_NOTES_RFC §9.8): the Inbox tab's lists and decisions over the real service, stores, digest
-and decisions seam (`ChatWorld`). Invented cast: `usr-1` Alex owns the inbox, `usr-2` Clara is another user."""
+"""OwnerInboxCabinet (VOICE_NOTES_RFC §9.8): the Inbox tab's notes list, Process now and Retry over the real service
+and stores (`ChatWorld`). Invented cast: `usr-1` Alex owns the inbox, `usr-2` Clara is another user."""
 from datetime import timedelta
 
 from src.domain.owner_inbox import OwnerInboxState, item_id_for
@@ -26,23 +26,23 @@ def process_tasks(world: ChatWorld):
     return [body for task_type, body in world.tasks.worker_tasks() if task_type == "owner_inbox_process"]
 
 
-async def test_process_now_queues_one_run_whose_task_proposes_the_items_and_posts_one_digest():
+async def test_process_now_queues_one_run_whose_task_hands_every_new_note_on():
     world = ChatWorld()
-    await world.pending("call dad", "n1")
-    await world.pending("call dad", "n2")
+    first = await world.pending("call dad", "n1")
+    second = await world.pending("call dad", "n2")
     cabinet = cabinet_of(world)
 
     result = await cabinet.process_now(OWNER, VOICE)
 
     assert result is CabinetProcessResult.STARTED
     [body] = process_tasks(world)
-    assert body == {"task_type": "owner_inbox_process", "user_id": OWNER, "type_id": VOICE, "item_ids": []}
-    runner = OwnerInboxProcessTask(service=world.service, deliver_run=world.digests.deliver_run)
+    assert body == {"task_type": "owner_inbox_process", "user_id": OWNER, "type_id": VOICE}
+    runner = OwnerInboxProcessTask(service=world.service)
     answer, status = await runner({k: v for k, v in body.items() if k != "task_type"}, {})
-    assert (status, answer["proposed"]) == (200, 2)
-    assert {(await world.item(s)).state for s in ("n1", "n2")} == {OwnerInboxState.PROPOSED}
-    assert len(world.notifier.posted) == 1
-    assert await cabinet.waiting_items(OWNER) == []
+    assert (status, answer["handed"]) == (200, 2)
+    assert {(await world.item(s)).state for s in ("n1", "n2")} == {OwnerInboxState.DONE}
+    assert sorted(world.voice.executed) == sorted([first.item_id, second.item_id])
+    assert {n.status.value for n in await cabinet.notes(OWNER)} == {"handed"}
 
 
 async def test_two_presses_in_one_second_queue_one_run():

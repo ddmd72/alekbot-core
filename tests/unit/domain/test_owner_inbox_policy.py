@@ -1,5 +1,5 @@
 """The owner inbox policy (VOICE_NOTES_RFC §9.2, §9.5, §9.10): schedule arithmetic in the owner's zone, the quiet hours,
-the deadlines, the cross-field fallback to the built-in group, and the refusals of an inconsistent built-in or
+the cross-field fallback to the built-in group, and the refusals of an inconsistent built-in or
 invariant."""
 from datetime import date, datetime, time, timedelta
 from zoneinfo import ZoneInfo
@@ -172,18 +172,19 @@ def test_the_quiet_hours_still_hold_an_immediate_digest_until_their_end():
     InboxSettings(schedule=InboxSchedule.DAILY, run_times=()),
 ])
 def test_a_broken_scheduling_group_falls_back_to_the_built_in_group(resolved):
+    quiet = QuietHours(time(22, 0), time(7, 0))
     resolved = InboxSettings(schedule=resolved.schedule, run_times=resolved.run_times,
-                             interval_days=resolved.interval_days, to_cabinet_days=3, expire_days=30)
+                             interval_days=resolved.interval_days, expire_days=30, quiet_hours=quiet)
 
     effective = POLICY.effective(resolved)
 
     assert (effective.schedule, effective.run_times, effective.interval_days) == (InboxSchedule.DAILY, (MORNING,), None)
-    assert (effective.to_cabinet_days, effective.expire_days) == (3, 30)       # the other pair is the user's
+    assert (effective.expire_days, effective.quiet_hours) == (30, quiet)       # the fields outside the group are the user's
 
 
 def test_settings_that_hold_together_are_kept_as_resolved():
-    resolved = InboxSettings(schedule=InboxSchedule.INTERVAL, run_times=(EVENING,), interval_days=3, to_cabinet_days=2,
-                             expire_days=14, quiet_hours=QuietHours(time(22, 0), time(7, 0)), digest_max_items=5)
+    resolved = InboxSettings(schedule=InboxSchedule.INTERVAL, run_times=(EVENING,), interval_days=3,
+                             expire_days=14, quiet_hours=QuietHours(time(22, 0), time(7, 0)))
 
     assert POLICY.effective(resolved) == resolved
 
@@ -194,5 +195,3 @@ def test_a_built_in_that_breaks_its_own_group_is_refused():
     with pytest.raises(ValueError, match="built-in"):
         InboxTypePolicy(settings=InboxSettings(schedule=InboxSchedule.INTERVAL, run_times=(MORNING,)),
                         invariants=INVARIANTS)
-    with pytest.raises(ValueError, match="built-in"):
-        InboxTypePolicy(settings=InboxSettings(schedule=InboxSchedule.ON_DEMAND, expire_days=7), invariants=INVARIANTS)

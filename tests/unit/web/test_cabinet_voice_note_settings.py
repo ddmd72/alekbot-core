@@ -164,7 +164,7 @@ async def test_a_refused_edit_answers_400_and_writes_nothing(world, body, error)
 async def test_only_the_voice_note_values_of_the_signed_in_user_are_touched(world):
     other_type = {"inbox_run_times": {"memory_submission": ["20:00"]}, "inbox_schedule": {"memory_submission": "interval"},
                   "inbox_interval_days": {"memory_submission": 2}, "inbox_expire_days": {"voice_note": 30}}
-    await world.seed(CLARA, UserBotConfig(**other_type, inbox_digest_max_items=5))
+    await world.seed(CLARA, UserBotConfig(**other_type, inbox_quiet_hours="22:00-07:00"))
     world.db.collection(USERS).docs["usr-1"] = {**world.db.collection(USERS).docs["usr-1"],
                                                 "config": {**world.config(), **other_type}}
 
@@ -177,7 +177,7 @@ async def test_only_the_voice_note_values_of_the_signed_in_user_are_touched(worl
     assert stored["inbox_interval_days"] == {"memory_submission": 2}
     assert stored["inbox_expire_days"] == {"voice_note": 30}
     clara = world.inbox("usr-2")
-    assert clara["inbox_schedule"] == {"memory_submission": "interval"} and clara["inbox_digest_max_items"] == 5
+    assert clara["inbox_schedule"] == {"memory_submission": "interval"} and clara["inbox_quiet_hours"] == "22:00-07:00"
 
 
 async def test_a_change_made_meanwhile_answers_409_and_is_kept(world):

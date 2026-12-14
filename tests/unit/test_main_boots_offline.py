@@ -133,11 +133,10 @@ ENQUEUE_PAYLOADS: Dict[str, dict] = {
     # A tutor call sent to its project, as `TutorCallService` enqueues it; the account comes from the user's profile.
     "tutor_call_review": {"user_id": "u1", "slug": "demo-project",
                           "path": "projects/demo-project/calls/call-2026-11-02-0900-0a1b2c3d.md"},
-    # The owner inbox's three steps as `OwnerInboxService` enqueues them (VOICE_NOTES_RFC §9.5). The run and the
-    # execution name a type id no slice registers, so a type's registration does not move these rows.
+    # The owner inbox's two steps as `OwnerInboxService` enqueues them (VOICE_NOTES_RFC §9.5). The run names a type id
+    # no slice registers, so a type's registration does not move these rows.
     "owner_inbox_prepare": {"user_id": "u1", "item_id": "i1"},
-    "owner_inbox_process": {"user_id": "u1", "type_id": "no_such_type", "item_ids": []},
-    "owner_inbox_execute": {"user_id": "u1", "type_id": "no_such_type", "item_ids": []},
+    "owner_inbox_process": {"user_id": "u1", "type_id": "no_such_type"},
 }
 
 # A retired type's body that a live scheduler job still posts though the script no longer names the job (it would bring
@@ -169,10 +168,8 @@ MATRIX: Dict[str, Expect] = {
     # The memory inbox's daily tick (MCP_MEMORY_SUBMISSIONS_RFC §10.1) over an empty inbox: nothing to expire or enqueue.
     "memory_inbox_sweep": Expect(200, {"expired": 0, "triage_enqueued": 0, "final_backstop": 0}),
     # The owner inbox's five-minute tick (VOICE_NOTES_RFC §9.5) over an empty inbox: no item to move, no schedule due.
-    "owner_inbox_tick": Expect(200, {"runs": 0, "executions": 0, "to_cabinet": 0, "expired": 0, "requeued": 0,
-                                     "purged": 0, "errors": 0},
-                               log="[OwnerInbox] tick runs=0 executions=0 to_cabinet=0 expired=0 requeued=0 purged=0 "
-                                   "errors=0"),
+    "owner_inbox_tick": Expect(200, {"runs": 0, "expired": 0, "requeued": 0, "purged": 0, "errors": 0},
+                               log="[OwnerInbox] tick runs=0 expired=0 requeued=0 purged=0 errors=0"),
     "renew_all_task_subscriptions": Expect(200, {"enqueued": 1, "status": "ok"}),
     # R1 (SECRETS_AT_REST_RFC §6.2, plan D-P4): the sweep lists users from the feature stores, and when it runs (sorted
     # order) no Gmail indexing state or To Do config is stored, so it has no candidate and sends nothing.
@@ -244,14 +241,11 @@ MATRIX: Dict[str, Expect] = {
     # The call review passes the user check (u1 is active with an account) and finds no stored project: nothing runs.
     "tutor_call_review": Expect(200, {"status": "skipped"},
                                 log="[TutorCallReview] u1/demo-project: the project is gone or closed; nothing run"),
-    # The owner inbox's steps on an empty inbox (VOICE_NOTES_RFC §9.5): no item to prepare; a run and an execution of a
-    # type that is not registered are refused by the service (the run names the type in its errors), never a 501.
+    # The owner inbox's steps on an empty inbox (VOICE_NOTES_RFC §9.5): no item to prepare; a run of a type that is not
+    # registered is refused by the service (the run names the type in its errors), never a 501.
     "owner_inbox_prepare": Expect(200, {"status": "no_item"}, log="[OwnerInbox] id=i1 prepare: no such item"),
-    "owner_inbox_process": Expect(200, {"proposed": 0, "decided": 0, "failed": 0, "locked": [],
-                                        "errors": ["no_such_type"]},
+    "owner_inbox_process": Expect(200, {"handed": 0, "not_started": [], "locked": [], "errors": ["no_such_type"]},
                                   log="[OwnerInbox] type=no_such_type user=u1 run: the type is not registered"),
-    "owner_inbox_execute": Expect(200, {"done": 0},
-                                  log="[OwnerInbox] type=no_such_type user=u1 execute: the type is not registered"),
 }
 
 

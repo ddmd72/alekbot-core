@@ -1,4 +1,4 @@
-"""OwnerInboxChat (VOICE_NOTES_RFC §9.6, §9.7, §10.6): the reply intake, `$inbox`, `$inbox status`. Over the real service and
+"""OwnerInboxChat (VOICE_NOTES_RFC §9.7): the picker reply intake, `$inbox`, `$inbox status`. Over the real service and
 stores (`ChatWorld`); nothing is written to any session."""
 from datetime import datetime, timedelta, timezone
 
@@ -25,10 +25,11 @@ async def test_the_picker_lists_only_kinds_with_pending_items_in_registration_or
     assert await world.chat.picker(OWNER, OWNER_ACCOUNT, "slack", "D001") is None
 
     [(ref, selection)] = world.poster.posted
-    assert [(r.id, r.label) for r in selection.rows] == [(VOICE, "Voice notes (2)"), (MEMORY, "From your assistants (1)")]
+    # the voice note's localized name; a type with no name of its own (the test's memory type) shows its id (§9.7)
+    assert [(r.id, r.label) for r in selection.rows] == [(VOICE, "Voice notes (2)"), (MEMORY, "memory_submission (1)")]
     assert selection.binding.kind == "owner_inbox_pick"
     showing = await world.ledger.get(selection.binding.id)
-    assert showing.kind is ShowingKind.PICKER and showing.ref == ref
+    assert showing.ref == ref and [(r.number, r.type_id) for r in showing.rows] == [(1, VOICE), (2, MEMORY)]
     assert showing.purge_after == world.now + timedelta(days=30)
 
 
@@ -39,20 +40,23 @@ async def test_one_pending_kind_still_shows_a_picker():
     assert [r.id for r in world.poster.posted[0][1].rows] == [VOICE]
 
 
-async def test_a_picker_reply_with_a_number_or_the_all_word_runs_the_picked_kinds_and_posts_one_digest():
+async def test_a_picker_reply_with_a_number_or_the_all_word_queues_the_picked_kinds():
     world = ChatWorld()
     await world.pending("call dad", "n1")
     await world.pending("from an assistant", "m1", MEMORY)
     await world.chat.picker(OWNER, OWNER_ACCOUNT, "telegram", "1001")
     ref = world.poster.posted[0][0]
 
-    assert await reply(world, ref, "1") == "Done, see below."
-    assert len(world.notifier.posted) == 1 and await state_of(world, "n1") is OwnerInboxState.PROPOSED
-    assert (await world.item("m1", MEMORY)).state is OwnerInboxState.PENDING
+    one = await reply(world, ref, "1")
+    assert one == "Handing Voice notes to me now: I will go through them in this chat in a moment."
+    assert [b["type_id"] for b in _process_tasks(world)] == [VOICE]
 
-    assert await reply(world, ref, "ALL") == "Done, see below."
-    assert len(world.notifier.posted) == 2 and (await world.item("m1", MEMORY)).state is OwnerInboxState.PROPOSED
-    assert [note for _, note, _ in world.poster.shown][:2] == ["Processing: Voice notes…", "Done, see below."]
+    every = await reply(world, ref, "ALL")
+    assert every == ("Handing Voice notes, memory_submission to me now: I will go through them in this chat in a "
+                     "moment.")
+    assert sorted(b["type_id"] for b in _process_tasks(world)) == [MEMORY, VOICE]     # one run per kind (task names)
+    assert {await state_of(world, "n1"), (await world.item("m1", MEMORY)).state} == {OwnerInboxState.PENDING}
+    assert [note for _, note, _ in world.poster.shown][:2] == [one, every]
 
 
 async def test_a_picker_reply_that_names_no_kind_gets_the_picker_form_line():
@@ -77,15 +81,14 @@ async def test_status_counts_per_kind_and_state_and_the_next_run_in_the_owners_z
     world = ChatWorld(voice=CodeType(VOICE), memory=CodeType(MEMORY))
     await world.pending("call dad", "n1")
     await world.pending("a note", "n2")
-    await world.run_once()
+    await world.run_once()                                  # n1 and n2 handed: no longer counted
     await world.pending("third", "n3")
-    await world.service.decide((await world.item("n1")).item_id, 1, "defer", InboxSurface.CABINET, user_id=OWNER)
     await world.inbox.repo.set_due(OWNER, VOICE, datetime(2026, 12, 11, 8, 30, tzinfo=timezone.utc))
 
     lines = (await world.chat.status(OWNER, OWNER_ACCOUNT)).split("\n")
 
-    assert lines[0] == "Voice notes: 1 waiting, 1 proposed, 1 in the Cabinet, 0 failed. Next run: 2026-12-11 08:30."
-    assert lines[1] == "From your assistants: 0 waiting, 0 proposed, 0 in the Cabinet, 0 failed. Next run: no scheduled run."
+    assert lines[0] == "Voice notes: 1 new, 0 failed. Next run: 2026-12-11 08:30."
+    assert lines[1] == "memory_submission: 0 new, 0 failed. Next run: no scheduled run."
 
 
 async def test_other_users_items_are_not_counted_or_picked():

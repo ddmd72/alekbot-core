@@ -4,7 +4,7 @@ digest is answered by code, the coordinator is never called and nothing is writt
 
 The real `OwnerInboxChat` over the real stores (`ChatWorld`); a channel that records what was posted."""
 from types import SimpleNamespace
-from typing import Any, List, Optional
+from typing import List, Optional
 from unittest.mock import AsyncMock, MagicMock
 
 from src.adapters.file_localization_adapter import FileLocalizationAdapter
@@ -109,7 +109,7 @@ async def test_inbox_status_answers_the_counts():
     await rig.world.pending("call dad", "n1")
     await rig.command("inbox status")
     [line] = rig.posted
-    assert line.startswith("Voice notes: 1 waiting, 0 proposed, 0 in the Cabinet, 0 failed. Next run:")
+    assert line.startswith("Voice notes: 1 new, 0 failed. Next run:")
 
 
 async def test_an_unknown_sub_word_answers_the_usage():

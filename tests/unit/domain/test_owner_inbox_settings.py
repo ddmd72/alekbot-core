@@ -34,7 +34,6 @@ def test_the_built_ins_are_the_policies_values_in_their_stored_form():
         "inbox_schedule": {"voice_note": "daily", "bank_transaction": "interval"},
         "inbox_run_times": {"voice_note": ["08:30", "20:00"], "bank_transaction": ["09:00"]},
         "inbox_interval_days": {"voice_note": None, "bank_transaction": 3},
-        "inbox_to_cabinet_days": {"voice_note": 7, "bank_transaction": 5},
         "inbox_expire_days": {"voice_note": 90, "bank_transaction": 60},
     }
 
@@ -47,8 +46,8 @@ def test_with_nothing_stored_a_type_resolves_to_its_own_built_ins_and_the_inbox_
     got = inbox_settings_of(resolve(FLOOR, None, None), "bank_transaction")
 
     assert got == InboxSettings(
-        schedule=InboxSchedule.INTERVAL, run_times=(time(9, 0),), interval_days=3, to_cabinet_days=5, expire_days=60,
-        quiet_hours=QuietHours(time(23, 0), time(8, 0)), digest_max_items=10)
+        schedule=InboxSchedule.INTERVAL, run_times=(time(9, 0),), interval_days=3, expire_days=60,
+        quiet_hours=QuietHours(time(23, 0), time(8, 0)))
 
 
 def test_a_user_override_of_one_field_of_one_type_changes_only_that_field_of_that_type():
@@ -64,20 +63,22 @@ def test_a_user_override_of_one_field_of_one_type_changes_only_that_field_of_tha
 
 
 def test_the_user_level_beats_the_system_level_which_beats_the_built_in_per_field():
-    system = _system(**{"inbox_to_cabinet_days.voice_note": 10, "inbox_expire_days.voice_note": 120})
-    user = UserBotConfig(inbox_to_cabinet_days={"voice_note": 4})
+    system = _system(**{"inbox_interval_days.voice_note": 10, "inbox_expire_days.voice_note": 120})
+    user = UserBotConfig(inbox_interval_days={"voice_note": 4})
 
     got = inbox_settings_of(resolve(FLOOR, None, user, system), "voice_note")
 
-    assert (got.to_cabinet_days, got.expire_days) == (4, 120)
+    assert (got.interval_days, got.expire_days) == (4, 120)
 
 
 def test_the_inbox_wide_scalars_resolve_over_the_levels():
-    user = UserBotConfig(inbox_quiet_hours="22:30-07:00", inbox_digest_max_items=4)
+    user = UserBotConfig(inbox_quiet_hours="22:30-07:00")
+    system = _system(inbox_quiet_hours="21:00-06:00")
 
-    got = inbox_settings_of(resolve(FLOOR, None, user), "voice_note")
-
-    assert got.quiet_hours == QuietHours(time(22, 30), time(7, 0)) and got.digest_max_items == 4
+    assert inbox_settings_of(resolve(FLOOR, None, user, system), "voice_note").quiet_hours == \
+        QuietHours(time(22, 30), time(7, 0))
+    assert inbox_settings_of(resolve(FLOOR, None, None, system), "voice_note").quiet_hours == \
+        QuietHours(time(21, 0), time(6, 0))
 
 
 def test_a_quiet_range_with_equal_ends_means_no_quiet_hours():

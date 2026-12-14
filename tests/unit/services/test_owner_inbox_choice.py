@@ -1,5 +1,5 @@
-"""The two choice handlers of the owner inbox (VOICE_NOTES_RFC §9.6, §9.7): a digest button press and the picker's OK.
-Over the real service and stores (`ChatWorld`); the click handler decides for the resolved clicker."""
+"""The owner inbox's choice handler (VOICE_NOTES_RFC §9.7): the picker's OK. Over the real service and stores
+(`ChatWorld`); the click handler acts for the resolved clicker."""
 from datetime import timezone, datetime
 
 from src.domain.interactive_binding import InteractiveBinding
@@ -24,16 +24,16 @@ async def _picker(world: ChatWorld):
     return world.poster.posted[0]
 
 
-async def test_picker_ok_runs_only_the_ticked_kinds():
+async def test_picker_ok_queues_only_the_ticked_kinds_and_says_so_on_the_picker():
     world = ChatWorld()
     ref, selection = await _picker(world)
 
     assert await world.pick_choice.handle(press(selection.binding, "ok", ref, [MEMORY]), OWNER, OWNER_ACCOUNT) is None
 
-    assert (await world.item("m1", MEMORY)).state is OwnerInboxState.PROPOSED
+    assert [b["type_id"] for kind, b in world.tasks.worker_tasks() if kind == "owner_inbox_process"] == [MEMORY]
     assert (await world.item("n1")).state is OwnerInboxState.PENDING
-    assert len(world.notifier.posted) == 1
-    assert [note for _, note, _ in world.poster.shown] == ["Processing: From your assistants…", "Done, see below."]
+    assert [note for _, note, _ in world.poster.shown] == [
+        "Handing memory_submission to me now: I will go through them in this chat in a moment."]
 
 
 async def test_picker_ok_with_nothing_ticked_keeps_the_controls_with_the_note():

@@ -140,19 +140,17 @@ async def test_the_temporary_wav_is_gone_when_the_transcriber_raises(rig):
 
 
 @pytest.mark.parametrize("text", ["", "   \n"])
-async def test_a_blank_transcript_is_a_discard_decision_by_the_type(text):
+async def test_a_blank_transcript_is_a_discard_by_the_type(text):
     rig = Rig(text)
     await rig.store_note()
-    decision = await rig.type.prepare(rig.item())
-    assert isinstance(decision, InboxDecision)
-    assert (decision.option, decision.surface, decision.reason, decision.at) == (
-        "discard", InboxSurface.TYPE, "empty_transcript", NOW)
+    discard = await rig.type.prepare(rig.item())
+    assert discard == PrepareDiscard(reason="empty_transcript")
 
 
 async def test_an_empty_recording_is_a_discard_and_is_never_transcribed(rig):
     await rig.store_note(b"")
-    decision = await rig.type.prepare(rig.item())
-    assert isinstance(decision, InboxDecision) and decision.reason == "empty_transcript"
+    discard = await rig.type.prepare(rig.item())
+    assert discard == PrepareDiscard(reason="empty_transcript")
     assert rig.transcriber.paths == []
 
 
