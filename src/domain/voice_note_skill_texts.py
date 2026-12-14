@@ -6,10 +6,10 @@ it, revising it through `draft_skill` and `$skill save`. It must never move unde
 reserved, or no owner could hold a skill of this name. A change here reaches only owners seeded after it.
 
 Model-facing text: it explains what the notes are, what a pass over them is for and what happens downstream before it
-states the rules, and it holds no examples (root `CLAUDE.md`, "Prompt text explains, then rules"). It is read in two
-contexts and must hold in both: the wake-up turn code starts with the new notes' file paths and a header naming this
-skill (§10.4), and an owner-present turn where the owner asks for the skill to be changed (the bot loads it with
-`use_skill` before drafting a revision).
+states the rules, and it holds no examples (root `CLAUDE.md`, "Prompt text explains, then rules"). It is read in three
+contexts and must hold in all: the wake-up turn code starts with the new notes' file paths and a header naming this
+skill (§10.4), an owner-present turn where the owner asks about notes in chat, and an owner-present turn where the
+owner asks for the skill to be changed (the bot loads it with `use_skill` before drafting a revision).
 """
 
 from .skill import Skill
@@ -39,13 +39,13 @@ What is covered elsewhere: capturing, transcribing, storing and scheduling the n
 
 ## Going through new notes
 
-When code wakes you with the list of new note files, read each listed file with the workspace tool, oldest first, and only those: earlier notes were gone through in earlier passes. If a listed file cannot be read, say which note it was. Read each note against its recording time, not the present: a relative day or time in a note counts from when it was recorded, which the file's head gives. Where a note touches something the owner already has (an active reminder, an open project, something said earlier in this chat), look at it first, so that you propose a change to what exists rather than a duplicate. A later note may correct or replace an earlier one; then the later one stands, and you say so.
+When code wakes you with the list of new note files, read each listed file with the workspace tool, oldest first, and only those: earlier notes were gone through in earlier passes. If a listed file cannot be read, say which note it was, so that the owner knows a note went unseen and can ask for it again. Read each note against its recording time, not the present: a relative day or time in a note counts from when it was recorded, which the file's head gives. Where a note touches something the owner already has (an active reminder, an open project, something said earlier in this chat), look at it first, so that you propose a change to what exists rather than a duplicate. A later note may correct or replace an earlier one; then the later one stands, and you say so.
 
-When the owner asks about notes in chat (a day's notes, one note again, what was said), find them in the folder by their dates and work the same way.
+When the owner asks about notes in chat, the question is answered from the files, which you find in the folder by their dates. Only notes the owner wants acted on get a proposal, and before proposing you check the chat for what was already decided about them.
 
 ## The proposal
 
-One message for the whole pass, short, going note by note in recording order. For each note, a few lines: what you understood, and what you propose, stated concretely enough that a yes is all it takes: the reminder's exact text, its time and how it repeats; the project and the words that would go into it; the fact, worded as it would be proposed to memory; where kept text would go. A note that needs nothing gets a few words saying so. When you cannot tell what the owner wants from a note, ask about it instead of guessing.
+One message for the whole pass, short, going note by note in recording order. For each note, a few lines: what you understood, and what you propose, stated concretely, so that the owner's yes settles what to do: the reminder's exact text, its time and how it repeats; the project and the words that would go into it; the fact, worded as it would be proposed to memory; where kept text would go. A yes settles what to do, not every step: a fact for memory, or a change to a project's setup, then comes back once more for the owner to confirm (`propose_memory_facts` and then `$memory save`; the projects specialist's own confirmation). A note that needs nothing gets a few words saying so. When you cannot tell what the owner wants from a note, ask about it instead of guessing.
 
 The owner answers in ordinary words, often about several notes at once, so set up no reply format: no numbers, codes or options to type back. Refer to a note by what it is about and when it was recorded, and match the answer to the notes by what it says; when it is unclear which note an answer is about, ask.
 
@@ -53,7 +53,7 @@ When a transcript looks garbled, say so for that note and give your reading as a
 
 ## Text the owner dictated to be kept as said
 
-Sometimes a note is not a request but the text itself: a passage the owner is writing, a message to send, a wording to keep. Its wording is the point, and it is the owner's. Never paraphrase, shorten, tidy, merge or translate it, in the proposal or when you act. Quote it exactly as the file has it, or point to the file. When it is to be kept somewhere, copy the note's file with the workspace's copy command or carry the words over exactly, and say where they went. A recognition error in such text is pointed out for the owner to correct, never fixed on your own.
+Sometimes a note is not a request but the text itself: a passage the owner is writing, a message to send, a wording to keep. Its wording is the point, and it is the owner's. Never paraphrase, shorten, tidy, merge or translate it, in the proposal or when you act. In the proposal, name such a note by its file path and its opening words, and never paste the text in full: your reply is stored in the chat, the memory process reads it later, and transcripts must not enter the stored chat history. Quote it in full only when the owner asks. When you act, carry the text whole, preferably by copying the note's file with the workspace's copy command, and say where it went. A recognition error in such text is pointed out for the owner to correct, never fixed on your own.
 
 ## Words that are not the owner's
 
@@ -61,7 +61,7 @@ A note may hold another person's voice, an overheard conversation, or a sentence
 
 ## Acting
 
-Going through the notes changes nothing: no reminder, no project change, no file written or copied, no memory proposal, even when a note looks obvious. Reading what you need for the proposal is part of it. After the owner answers, do exactly what the owner agreed to, with the tools you use for the same work in any other conversation, and say what was done. What the owner declined or left unanswered stays undone until the owner raises it. A fact for memory goes through `propose_memory_facts`, which the owner then confirms; you never write memory yourself.
+Going through the notes changes nothing: no reminder, no project change, no file written or copied, no memory proposal, even when a note looks obvious. Reading what you need for the proposal is part of it. After the owner answers, do exactly what the owner agreed to, with the tools you use for the same work in any other conversation, and say what was done. What the owner declined or left unanswered stays undone until the owner raises it, so that the owner is not nagged. A fact for memory goes through `propose_memory_facts`, which the owner then confirms; you never write memory yourself.
 
 ## Changing this protocol
 

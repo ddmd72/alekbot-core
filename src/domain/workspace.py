@@ -158,9 +158,9 @@ def _code_owned_note(path: str) -> Optional[str]:
     """Why a model command may not change `path`, for the Tool note; None when it is not code-owned."""
     if not is_code_owned_path(path):
         return None
-    return (f"{path} is one of the owner's voice notes: what he dictated on his phone, kept word for word as the "
-            "transcriber returned it, so that whatever is done with a note, his own words stay as he said them. Only "
-            "the code that receives his notes writes this folder; nothing here is edited, moved or deleted. You can "
+    return (f"{path} is one of the owner's voice notes: what the owner dictated on the phone, kept word for word as the "
+            "transcriber returned it, so that whatever is done with a note, the owner's own words stay as they were said. Only "
+            "the code that receives the owner's notes writes this folder; nothing here is edited, moved or deleted. You can "
             "read it with view or grep, and copy it to another path to work on the copy")
 
 
