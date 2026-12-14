@@ -111,3 +111,68 @@ async def test_the_list_never_retires_the_callers_own_session():
     listed = await w.service.list_for_user("user-alex", keep_sid=a.sid)
 
     assert [s.sid for s in listed] == [a.sid]
+
+
+class FlakyRepo(FakeDeviceSessionRepository):
+    """The twin, which raises on demand: `fail_revoke` (sids whose revoke raises) and `fail_list`."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.fail_revoke: set = set()
+        self.fail_list = False
+
+    async def revoke(self, sid, reason, now):
+        if sid in self.fail_revoke:
+            raise RuntimeError("revoke unavailable")
+        return await super().revoke(sid, reason, now)
+
+    async def list_for_user(self, user_id):
+        if self.fail_list:
+            raise RuntimeError("list unavailable")
+        return await super().list_for_user(user_id)
+
+
+def _flaky_world() -> World:
+    w = World()
+    w.repo = FlakyRepo()
+    w.service._repo = w.repo
+    return w
+
+
+async def test_a_failed_revoke_at_sign_in_leaves_the_duplicate_live_and_the_sign_in_succeeds(caplog):
+    w = _flaky_world()
+    first, _ = await w.sign_in()
+    w.repo.fail_revoke.add(first.sid)
+
+    second, _ = await w.sign_in()
+
+    assert w.live() == {first.sid, second.sid}
+    assert "Superseded device session not revoked" in caplog.text
+
+
+async def test_a_failed_list_at_sign_in_still_starts_the_session_and_revokes_nothing(caplog):
+    w = _flaky_world()
+    first, _ = await w.sign_in()
+    w.repo.fail_list = True
+
+    second, _ = await w.sign_in()
+
+    assert w.live() == {first.sid, second.sid}
+    assert "Superseded sessions not listed" in caplog.text
+
+
+async def test_a_failed_revoke_in_the_list_cleanup_keeps_that_session_and_cleans_the_rest():
+    w = _flaky_world()
+    sessions = [(await w.sign_in(IPHONE))[0] for _ in range(3)]
+    for s in sessions:
+        w.repo.sessions[s.sid] = w.repo.sessions[s.sid].model_copy(update={"revoked_at": None, "revoke_reason": None})
+    a, b, c = (s.sid for s in sessions)
+    w.seen(a, timedelta(days=1))                     # the keeper
+    w.seen(b, timedelta(days=5))
+    w.seen(c, timedelta(days=7))
+    w.repo.fail_revoke.add(b)
+
+    listed = await w.service.list_for_user("user-alex")
+
+    assert {s.sid for s in listed} == {a, b}
+    assert w.live() == {a, b}
