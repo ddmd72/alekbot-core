@@ -1,5 +1,6 @@
 """Dockerfile.sandbox target `light` (plan P1): its COPY allowlist is the closure of the service plus the drive child's
-and the parse child entry's, it reaches no agent, service or cloud client, its pins equal requirements.txt, and it holds
+and the parse child entry's, it reaches no agent, service or cloud client, its pins equal main's (the declared ones in
+requirements.in, the locked ones in requirements.txt), and it holds
 no node tool and no system package but ffmpeg (S5, the media.* ops)."""
 import os
 import re
@@ -12,6 +13,7 @@ import pytest
 
 from src.adapters.sandbox_engine import child_launcher
 from tests.unit import sandbox_closure
+from tests.unit.requirements_lock import canonical, locked
 from tests.unit.sandbox_closure import ROOT, _imported_names, _module_file
 
 _DOCKERFILE = ROOT / "Dockerfile.sandbox"
@@ -117,14 +119,29 @@ def test_light_pins_equal_requirements_txt():
                 out[name.strip().lower()] = line
         return out
 
-    main, light = parse("requirements.txt"), parse("requirements-sandbox-light.txt")
+    # The declared pins live in the .in sources; the .txt files are the locks `make lock` writes from them.
+    main, light, server = parse("requirements.in"), parse("requirements-sandbox-light.in"), parse("requirements-sandbox.in")
     drift = {n: (line, main[n]) for n, line in light.items() if n in main and line != main[n]}
     assert not drift, drift
     for library in ("pypdf", "pdfminer.six", "markitdown[all]", "openpyxl", "xlrd", "olefile", "beautifulsoup4",
                     "defusedxml", "charset-normalizer", "markdownify", "striprtf"):
         assert library in light and "==" in light[library], library
-    for server_line in parse("requirements-sandbox.txt").values():
+    for server_line in server.values():
         assert server_line in light.values(), server_line
+    # The locks the images install: each exact pin is what the light lock holds, a package the main source declares
+    # too is locked at main's version, and the server libraries are locked as in the render image.
+    main_lock, light_lock, server_lock = (locked("requirements.txt"), locked("requirements-sandbox-light.txt"),
+                                          locked("requirements-sandbox.txt"))
+    unlocked = {n: line for n, line in light.items()
+                if light_lock.get(canonical(n)) is None
+                or ("==" in line and light_lock[canonical(n)] != line.split("==", 1)[1].strip())}
+    assert not unlocked, (unlocked, {canonical(n): light_lock.get(canonical(n)) for n in unlocked})
+    lock_drift = {n: (light_lock[canonical(n)], main_lock[canonical(n)]) for n in light
+                  if n in main and light_lock[canonical(n)] != main_lock[canonical(n)]}
+    assert not lock_drift, lock_drift
+    server_drift = {n: (light_lock[canonical(n)], server_lock[canonical(n)]) for n in server
+                    if light_lock[canonical(n)] != server_lock[canonical(n)]}
+    assert not server_drift, server_drift
 
 
 def test_light_stage_has_no_node_npm_or_browser_installs_only_ffmpeg_and_sets_its_family():

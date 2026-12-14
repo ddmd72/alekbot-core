@@ -1,0 +1,110 @@
+slack_bolt
+google-cloud-firestore
+google-cloud-storage==3.9.0  # pinned: the workspace adapter relies on if_generation_match / versions= / generation= (AGENT_WORKSPACE_RFC §13)
+google-cloud-logging
+google-cloud-bigquery>=3.0.0  # queryable LLM prompt/response content store (TTL'd table)
+google-re2>=1.1,<2  # RE2 for the workspace `grep` regex mode: linear time, so a model-supplied pattern cannot stall the service (AGENT_WORKSPACE_RFC §7.4)
+# 3.3.0 = the first release that maps the Developer API's usageMetadata onto EmbedContentResponse.usage_metadata (embedding
+# spend is billed from it, decisions/billing_embeddings.md); 2.x drops the field. 3.x defaults the API to v1 and its HTTP client is
+# httpx2, so every genai.Client pins api_version="v1beta" (utils/genai_sdk_compat.py) and transport errors are caught from
+# both httpx and httpx2. Only the Models API is used (generate_content / embed_content / files / batches).
+google-genai>=3.3.0,<4.0.0
+# Floor was 0.97.0 (first release with output_config.effort + the model capabilities API); pinned
+# 2026-08-11 because `>=` let local sit on that floor while every image build pulled the newest —
+# prod was 24 minors ahead on 0.121.0, so the suite gated one SDK and prod answered on another.
+# Matters here more than elsewhere: ClaudeAdapter is the most version-gated adapter we have
+# (output_config.format, _THINKING_MODELS, _NO_SAMPLING_MODELS, _ADAPTIVE_DEFAULT_ON_MODELS,
+# _MODEL_FALLBACK) and its wire tests mock at the SDK boundary, so drift is invisible to `make check`.
+# Audited 0.97.0 → 0.121.0 before pinning: Usage keeps cache_{creation,read}_input_tokens and the
+# same required fields (only adds optional output_tokens_details); Timeout, AsyncAnthropic,
+# types.Message, messages.stream, the four APIError classes and output_config/thinking/tools all
+# unchanged. Bumps are deliberate — re-run the adapter wire + contract suites.
+anthropic==0.121.0
+# Serves more than Grok: OpenAIAdapter (Responses API), OpenAITranscriptionAdapter and GrokAdapter
+# (xAI's OpenAI-compatible endpoint). Pinned so CI matches local
+# and prod — it was `>=1.0.0`, so every image build silently adopted the newest release. That is how
+# 2.45.0 reached prod unreviewed: it made `cache_write_tokens` REQUIRED in Responses
+# `InputTokensDetails` (breaking, never reverted — openai/openai-python#3480). Harmless here (we only
+# read that model, and Grok's Chat Completions details stayed optional), but bumps must be deliberate.
+openai==2.53.0
+python-dotenv
+# Pinned: it was unpinned, so CI and every image build took the newest release while local runs sat on an older one
+# (3.14 vs 3.13). 3.14.5 = what CI and the image already install. Bumps are deliberate: the Google, Microsoft, Slack, Telegram
+# and MCP adapters speak HTTP through it (tests/support/http_boundary_fake.py fakes its surface).
+aiohttp==3.14.5
+beautifulsoup4==4.15.0  # HTML → plain text for Gmail email bodies
+aiofiles  # Async file I/O for Claude vision support
+openpyxl==3.1.5  # CSV → xlsx conversion in RichContentService
+python-docx>=1.1.0  # Markdown → docx conversion in RichContentService
+# HTML → PNG rendering for widget rich content (ENABLE_HTML_RENDERER). Pinned: it was `>=1.40.0`, so every image build took
+# the newest release and its Chromium (the Dockerfile installs the browser of whatever this resolves; 1.65 already needed a
+# new system library there). 1.65.2 = the newest release when pinned, the one the next build would have taken. Bumps are deliberate: the PR runs
+# .github/workflows/widget_renderer.yml (the renderer against real Chromium).
+playwright==1.65.2
+google-cloud-secret-manager
+google-cloud-kms==3.18.0  # stored secrets encrypted by Cloud KMS (SECRETS_AT_REST_RFC §2.2)
+google-crc32c==1.8.0  # the KMS CRC32C integrity fields, sent and checked both ways
+cryptography==50.0.0  # AES-GCM test cipher (tests/support/aes_gcm_cipher.py) and the app-key verifier (src/adapters/app_key_signer_verifier.py); already a transitive dependency
+google-auth>=2.0.0  # in-app Google OIDC verification on the /worker endpoint
+firebase-admin>=6.0.0  # OAuth Multi-Tenant Session 3: Firebase Auth adapter
+PyJWT>=2.8.0  # OAuth Multi-Tenant Session 4: JWT session management
+# Passkey ceremonies (CABINET_DEVICE_SESSIONS_RFC §7.3, F8): imported only by src/adapters/webauthn_signer_verifier.py.
+# Pinned: it is security code whose checks the adapter's wire tests pin; a bump re-runs them (3.0.1 = the latest 3.x).
+webauthn==3.0.1
+hypercorn>=0.18,<0.19
+httpx==0.28.1  # sandbox client (HTTP/2); declared explicitly, not only as a transitive dependency of the LLM SDKs
+h2==4.4.1  # HTTP/2 for httpx; declared explicitly, not only as a transitive dependency of hypercorn
+quart>=0.22.0,<0.23
+mcp==1.30.*  # MCP Python SDK for remote MCP server exposed to claude.ai Custom Connectors
+google-cloud-tasks>=2.13.0
+numpy>=1.24.0
+PyYAML>=6.0  # firestore snapshot serializer (firestore_utils) + migration/export scripts
+
+# Observability
+# Pinned as a set: logfire hard-pins opentelemetry-*, so leaving
+# opentelemetry-exporter-gcp-trace unpinned makes pip backtrack through dozens of
+# versions in a clean build (30+ min hang). These exact versions are verified
+# co-installable and the GCP Cloud Trace exporter imports fine on sdk 1.45.2.
+# api and sdk release in lockstep (sdk pins api==, semantic-conventions== and the
+# instrumentation package pins the same semantic-conventions), so the set only ever
+# moves together — .github/dependabot.yml groups it into one PR for that reason.
+#
+# Moved 1.41.1 → 1.43.0 on 2026-08-15 to instrument Gemini. logfire 4.34 pinned
+# opentelemetry-sdk<1.42 while the Gemini instrumentation needs api~=1.43, so the two
+# could not co-install; logfire 4.40 widened to <1.45 and unblocked it. This matters
+# more since the router moved to Gemini — that is one untraced LLM call per user
+# message. See decisions/gemini_logfire_instrumentation.md.
+#
+# Moved 1.43.0 → 1.45.1 on 2026-10-23 for the opentelemetry-api security fix
+# (unbounded tracestate parsing, fixed in 1.45.1). Every logfire up to 5.1.1 pins
+# opentelemetry-sdk<1.45; 5.2.0 is the first that admits 1.45, so logfire moves too.
+#
+# Moved 1.45.1 → 1.45.2 (instrumentation 0.66b1 → 0.66b2) for the next opentelemetry-api
+# security fix (quadratic-time traceparent parsing). logfire 5.2.0 admits it unchanged.
+opentelemetry-api==1.45.2
+opentelemetry-sdk==1.45.2
+opentelemetry-exporter-gcp-trace==1.14.0
+opentelemetry-instrumentation==0.66b2
+# Beta by upstream's own versioning, and driven through the VENDOR instrumentor rather
+# than logfire.instrument_google_genai() — logfire 4.40's shim still expected the old
+# per-message event shape and asserted on the consolidated one this emits.
+opentelemetry-instrumentation-google-genai==1.0b1
+logfire==5.2.0  # OTel-native tracing backend; selected via TRACING_BACKEND (logfire|both)
+structlog
+
+# Use the OS trust store (macOS keychain / Linux ca-certificates) instead of the
+# bundled certifi roots — via truststore.inject_into_ssl(). Lets locally-installed
+# CAs (e.g. a Charles/Proxyman TLS-interception root) be trusted with no cert juggling.
+truststore==0.10.4
+
+# Telegram SDK
+python-telegram-bot==21.0
+
+# Realtime API WebSocket client — used by scripts/voice/test_late_function_call_output_poc.py
+# (Voice Companion RFC Phase 0 spike); not yet a runtime dependency of src/.
+websockets==15.0.1
+
+# Twilio SDK — used by scripts/voice/test_callback_roundtrip_poc.py (Voice Companion RFC Phase 0.6
+# spike: callback identity round trip + answering-machine detection), and now a runtime dependency
+# of src/adapters/twilio_telephony_adapter.py (Slice 1 Task 4: outbound origination with AMD).
+twilio==9.11.1

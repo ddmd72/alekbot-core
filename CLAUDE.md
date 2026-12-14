@@ -60,6 +60,7 @@ What each command does:
 make lint              # ruff check on src/ and the root entry points (pyflakes + pycodestyle errors; config ruff.toml)
 make typecheck         # mypy --strict on src/domain + src/ports (mypy.ini)
 make check-types       # mypy (lenient) on src/adapters — informational, prints an error count, never fails
+make lock              # regenerate the hash-pinned requirements*.txt (Linux locks + requirements-dev-macos.txt for the Intel Mac) from requirements*.in with the pinned uv (edit the .in, never the .txt)
 make format            # ruff format — a convenience, not enforced; the codebase is not mass-reformatted
 make test-affected     # pytest --testmon: the unit tests testmon selects by executed Python lines
 make test-unit         # the whole unit/architecture suite, xdist, without `slow` and `timing` tests
@@ -76,6 +77,7 @@ make deploy            # build + deploy to Cloud Run (single live environment)
 make deploy-indexes    # deploy config/firestore.indexes.json
 make logs / logs-tail  # recent / live Cloud Run logs
 make fetch-logs [K=300] # last K entries to alek_debug.log (see Debugging)
+python scripts/with_secrets.py [--only K,..] -- <cmd>  # run <cmd> with the deployed Secret Manager secrets in its env (what Cloud Run injects); the mapping is cloudbuild `--set-secrets` plus the `LOCAL_SECRETS` names; the make targets that call live APIs use it; `.env` holds no secrets
 make check-pricing     # audit src/domain/billing.py against two price catalogs
 ```
 

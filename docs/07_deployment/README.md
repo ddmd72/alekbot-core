@@ -6,6 +6,7 @@ covers:
   .env.example
   cloudbuild*.yaml
   requirements*.txt
+  requirements*.in
   scripts/infra/
   scripts/infrastructure/artifact_registry_retention.py
   scripts/infrastructure/check_env_drift.py
@@ -67,6 +68,25 @@ The shared image installs `requirements.txt` only: what the four entry points im
 in the sandbox images, `requirements-sandbox*.txt`). Tests, CI and local scripts install `requirements-dev.txt`.
 `tests/unit/test_main_image_requirements_closure.py` fails when code reachable from an entry point imports a distribution
 `requirements.txt` does not provide.
+
+**Dependencies are locked with hashes.** The `requirements*.txt` files are generated, exact and hash-pinned (`uv pip
+compile --generate-hashes`, uv pinned in `requirements-lock-tool.txt`; pip turns hash checking on by itself when a file
+holds hashes, so every image build and CI install runs with it). The hand-written source is `requirements*.in` (ranges,
+pins and the comments that say why). To add or move a dependency edit the `.in` and run `make lock`. The Linux locks
+(`requirements.txt`, `requirements-sandbox*.txt`, `requirements-dev.txt`) target CPython 3.14 on `manylinux_2_28`
+(the images are glibc 2.41, so any wheel for 2.28 or older installs); `requirements-dev.txt` is compiled from
+`requirements-dev.in`, which includes `requirements.in`, on its own, so one install never mixes hashed and unhashed files,
+and its own pins (pydantic, PyYAML, charset-normalizer, ...) can differ from the main lock's transitive versions.
+`requirements-dev-macos.txt` is the owner's Intel-Mac lock (CPython 3.13, from the same `.in`); `make install` picks it on
+Darwin x86_64 and the Linux dev lock elsewhere. It differs from the Linux lock only where a package has no macOS x86_64
+wheel (onnxruntime is older; cbor2 and cryptography build from source there). Dependabot is configured for pip, but it is
+not documented to regenerate uv-compiled hashes; if a security PR cannot, run `make lock` by hand.
+
+The shared image runs every unit as a fixed unprivileged user (uid 10001, `USER` in `Dockerfile`): `/app`, site-packages
+and Playwright's Chromium (`PLAYWRIGHT_BROWSERS_PATH=/opt/ms-playwright`, outside `/root`) are root-owned and read-only to
+it, and every runtime write goes to the temp directory (`HOME` is `/tmp` too). A local `docker run` without `K_SERVICE`
+fails at startup: the local logger opens `alek_debug.log` in the unwritable working directory (run it with `--user 0`).
+The sandbox images keep a root server on purpose: it drops each engine child to its own uid.
 
 **Step graph (`cloudbuild-dev.yaml`, ids and `waitFor`).** The main service deploys first (pull, build, push, deploy,
 public-invoker binding) and depends on nothing drive- or relay-related. Only after `main-public-iam` do the independent
@@ -172,10 +192,35 @@ refuses).
 - A deploy with the switch `off` **freezes in-flight batches**: they stay at the provider with their reservations, and
   their cost is booked when transcription is switched back on.
 
+### Secrets for local runs
+
+**No secret is stored in the local `.env`.** A local process gets its secrets the way a Cloud Run service does: from
+Secret Manager, into its own environment, at start. The mapping has two sources: the `--set-secrets=ENV=SECRET:latest,...` lines of
+`cloudbuild-dev.yaml` (main service, indexer, research job, relay), and the names in the config key `LOCAL_SECRETS`
+in `.env` (comma list of names, never values: secrets only local tools need, such as routine or skill keys, that no
+service mounts; env name = secret name). A name in both must map to the same secret or the launcher fails; `scripts/with_secrets.py` reads those lines, fetches
+each secret's `latest` version with your Application Default Credentials (`gcloud auth application-default login`) from
+the project in `GOOGLE_CLOUD_PROJECT`, and `exec`s the command with the values added to its environment.
+
+- **Run:** `make <target>` (the targets that call live APIs already prefix the launcher: `test-e2e-*`, `contract-record`,
+  `check-pricing`, `check-models`) or `python scripts/with_secrets.py [--only K1,K2] [--strict] -- <command>`. `--only`
+  fetches just the named keys (faster); `--list` prints the ENV-to-secret mapping with each entry's source, `cloudbuild` or `local` (names only).
+- **Override:** a variable already set and non-empty in the environment is not overwritten, so `GEMINI_API_KEY=... make ...`
+  wins. An unreadable secret is reported by name and error class on stderr; the launch goes on without it and the app's
+  own required-config check decides (`--strict` stops instead). No value is ever printed.
+- **A new secret** = a Secret Manager secret + a `--set-secrets` entry in `cloudbuild-dev.yaml` (a service uses it) or its
+  name in `LOCAL_SECRETS` (only local tools use it), never a value in `.env`.
+- Not wrapped on purpose: unit, offline-integration and CI targets (`check`, `test-unit`, `ci*`, `test-affected`, `lint`,
+  `typecheck`) run with no secrets.
+- `src/config/settings.py` still fills an empty key from Secret Manager on its own; the launcher is the path for scripts
+  and for anything that reads `os.environ` directly.
+
 ### Backup of the local `.env`
 
-The whole local `.env` (every key, secrets included) is kept in Secret Manager as the secret `LOCAL_ENV_BACKUP` of the
-project in `GOOGLE_CLOUD_PROJECT`, so a dead machine loses nothing. `.env.example` is the map of what the file holds.
+The local `.env` (config only: secrets are not in it, see above) is kept in Secret Manager as the secret
+`LOCAL_ENV_BACKUP` of the project in `GOOGLE_CLOUD_PROJECT`, so a dead machine loses nothing. `.env.example` is the map
+of what the file holds. `make env-backup` **refuses** to upload while `.env` sets a key that `with_secrets.py --list`
+maps (`OAUTH_CONNECT_REDIRECT_URI`, a local localhost value, is the one exemption) and names the key: empty the line first.
 
 - **When:** `make env-backup` creates the secret if missing, compares the SHA-256 of `.env` with the latest version and adds
   a version only when they differ (one line: `env backup: unchanged` or `new version N`; the contents are never printed).
@@ -185,7 +230,7 @@ project in `GOOGLE_CLOUD_PROJECT`, so a dead machine loses nothing. `.env.exampl
   `.env` from the latest version and sets mode 600. It refuses when `.env` exists; `FORCE=1` overwrites it after copying
   the old file to `.env.bak`.
 - **Who can read it:** only project owners (the secret holds every other secret); grant no one else access to it.
-- A key added to `.env` reaches the backup at the next `make deploy` or `make env-backup`.
+- A config key added to `.env` reaches the backup at the next `make deploy` or `make env-backup`.
 
 ---
 

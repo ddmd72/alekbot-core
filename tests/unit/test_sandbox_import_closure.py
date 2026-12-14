@@ -3,6 +3,7 @@ stack, no credential-holding cloud client and no model SDK. Runs in CI without d
 import sys
 from pathlib import Path
 
+from tests.unit.requirements_lock import canonical, locked
 from tests.unit.sandbox_closure import ROOT, closure
 
 _FORBIDDEN_SRC_PREFIXES = ("src/agents/", "src/handlers/", "src/services/", "src/infrastructure/")
@@ -68,13 +69,24 @@ def test_requirements_sandbox_pins_match_requirements_txt():
                 out[name.strip().lower()] = line
         return out
 
-    main, sandbox = parse("requirements.txt"), parse("requirements-sandbox.txt")
-    assert sandbox, "requirements-sandbox.txt is empty"
+    # The declared pins live in the .in sources; the .txt files are the locks `make lock` writes from them.
+    main, sandbox = parse("requirements.in"), parse("requirements-sandbox.in")
+    assert sandbox, "requirements-sandbox.in is empty"
     drift = {n: (line, main[n]) for n, line in sandbox.items() if n in main and line != main[n]}
     assert not drift, drift
     # Packages the main file only gets transitively: the sandbox pins them exactly (no range, no drift via a resolver).
     transitive = {n: line for n, line in sandbox.items() if n not in main}
     assert all("==" in line for line in transitive.values()), transitive
+    # The locks the images install: each exact pin is what the sandbox lock holds, and a package both sources declare
+    # is locked at one version in both images (a range declared alike must not resolve apart).
+    main_lock, sandbox_lock = locked("requirements.txt"), locked("requirements-sandbox.txt")
+    unlocked = {n: line for n, line in sandbox.items()
+                if sandbox_lock.get(canonical(n)) is None
+                or ("==" in line and sandbox_lock[canonical(n)] != line.split("==", 1)[1].strip())}
+    assert not unlocked, (unlocked, {canonical(n): sandbox_lock.get(canonical(n)) for n in unlocked})
+    lock_drift = {n: (sandbox_lock[canonical(n)], main_lock[canonical(n)]) for n in sandbox
+                  if n in main and sandbox_lock[canonical(n)] != main_lock[canonical(n)]}
+    assert not lock_drift, lock_drift
 
 
 def test_requirements_sandbox_excludes_what_the_image_must_not_hold():

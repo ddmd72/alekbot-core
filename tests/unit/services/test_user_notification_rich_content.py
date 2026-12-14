@@ -261,3 +261,20 @@ async def test_update_rich_content_is_false_when_the_platform_cannot_edit(caplog
     with caplog.at_level(logging.ERROR):
         assert await svc.update_rich_content(MessageRef("slack", "D77", "1.1"), _DIGEST) is False
     assert caplog.records
+
+
+async def test_post_rich_content_is_none_and_logged_when_the_platform_has_no_channel(caplog):
+    svc, _, _ = _build()
+    svc._channel_factory.create.return_value = None                 # a platform with no channel adapter wired
+    with caplog.at_level(logging.ERROR):
+        assert await svc.post_rich_content("u1", _DIGEST) is None
+    assert any("RuntimeError" in r.getMessage() for r in caplog.records)
+
+
+async def test_update_rich_content_is_false_and_logged_when_the_platform_has_no_channel(caplog):
+    from src.domain.messaging import MessageRef
+    svc, _, _ = _build()
+    svc._channel_factory.create.return_value = None
+    with caplog.at_level(logging.ERROR):
+        assert await svc.update_rich_content(MessageRef("slack", "D77", "1.1"), _DIGEST) is False
+    assert any("RuntimeError" in r.getMessage() for r in caplog.records)

@@ -21,6 +21,17 @@ endif
 PROJECT_ID ?= $(GOOGLE_CLOUD_PROJECT)
 REGION ?= us-central1
 PYTHON ?= python3
+LOCK_PYTHON ?= python3.14
+# Dev lock for this machine: the Intel-Mac file on Darwin x86_64, the Linux (CI) file everywhere else
+DEV_LOCK = $(if $(filter Darwin x86_64,$(shell uname -sm)),requirements-dev-macos.txt,requirements-dev.txt)
+# uv targets: Linux locks match the images and CI (CPython 3.14, glibc >= 2.28; python:3.14-slim-trixie has 2.41)
+UV_LINUX = --python-platform x86_64-manylinux_2_28 --python-version 3.14 --generate-hashes --no-build --quiet
+UV_MACOS = --python-platform x86_64-apple-darwin --python-version 3.13 --generate-hashes --quiet
+
+# Prefix for a recipe that needs live secrets (API keys, KMS): the launcher fetches them from Secret Manager into the
+# process environment exactly as Cloud Run does (the --set-secrets lines of cloudbuild-dev.yaml). `.env` holds config only.
+# Never on unit, integration-offline or CI targets.
+WITH_SECRETS := $(PYTHON) scripts/with_secrets.py --
 
 # The single live Cloud Run service + its async research job + the voice relay
 # and the drive indexer (more Cloud Run services, same image, different
@@ -145,7 +156,7 @@ K ?= 300
 # ============================================================================
 
 .PHONY: help
-.PHONY: install install-dev clean auth
+.PHONY: install install-dev lock clean auth
 .PHONY: test test-unit test-coverage test-integration test-cloud test-g2-offline lint format check
 .PHONY: deploy deploy-indexes env-backup env-restore
 .PHONY: start stop restart
@@ -246,7 +257,22 @@ help: ## Show this help message
 install: ## Install dependencies
 	@echo "📦 Installing dependencies..."
 	$(PYTHON) -m pip install --upgrade pip
-	$(PYTHON) -m pip install -r requirements-dev.txt
+	$(PYTHON) -m pip install -r $(DEV_LOCK)
+
+lock: ## Regenerate the hash-pinned requirements*.txt from requirements*.in with the pinned uv (Linux locks + the Intel-Mac dev lock)
+	@echo "🔒 Locking requirements..."
+	@rm -rf .lock-venv && $(LOCK_PYTHON) -m venv .lock-venv
+	@.lock-venv/bin/pip install -q --require-hashes -r requirements-lock-tool.txt
+	.lock-venv/bin/uv pip compile $(UV_LINUX) requirements.in -o requirements.txt
+	.lock-venv/bin/uv pip compile $(UV_LINUX) requirements-sandbox.in -o requirements-sandbox.txt
+	.lock-venv/bin/uv pip compile $(UV_LINUX) requirements-sandbox-light.in -o requirements-sandbox-light.txt
+	.lock-venv/bin/uv pip compile $(UV_LINUX) requirements-dev.in -o requirements-dev.txt
+	.lock-venv/bin/uv pip compile $(UV_MACOS) requirements-dev.in -o requirements-dev-macos.txt
+	@{ printf '%s\n' '# The local Intel-Mac lock (macOS x86_64, CPython 3.13); CI and the images use requirements-dev.txt.' \
+	  '# It may differ from that file only where a package has no wheel for this platform (onnxruntime stays older;' \
+	  '# cbor2 and cryptography have no macOS x86_64 wheel and build from source).' ; cat requirements-dev-macos.txt; } > .lock-macos.tmp \
+	  && mv .lock-macos.tmp requirements-dev-macos.txt
+	@rm -rf .lock-venv
 
 install-dev: install ## Install dependencies + test/lint tools
 	@echo "📦 Installing dev tools..."
@@ -418,9 +444,10 @@ ci: lint typecheck test-ci test-integration test-g2-offline ## PR job: lint + my
 # Backup of the local .env in Secret Manager (docs/07_deployment/README.md, "Backup of the local .env").
 ENV_BACKUP_SECRET = LOCAL_ENV_BACKUP
 
-env-backup: ## Back up .env to Secret Manager (secret LOCAL_ENV_BACKUP) when it differs from the latest version
+env-backup: ## Back up .env (config only) to Secret Manager (secret LOCAL_ENV_BACKUP) when it differs; refuses when a secret key sits in .env
 	@if [ ! -f .env ]; then echo "❌ env backup: no .env here"; exit 1; fi
 	@if [ -z "$(PROJECT_ID)" ]; then echo "❌ env backup: GOOGLE_CLOUD_PROJECT is empty in .env"; exit 1; fi
+	@$(PYTHON) scripts/with_secrets.py --check-env-file .env || { echo "❌ env backup refused: a secret is in .env (see above)"; exit 1; }
 	@gcloud secrets describe $(ENV_BACKUP_SECRET) --project=$(PROJECT_ID) >/dev/null 2>&1 \
 		|| gcloud secrets create $(ENV_BACKUP_SECRET) --project=$(PROJECT_ID) --replication-policy=automatic >/dev/null \
 		|| { echo "❌ env backup: cannot create secret $(ENV_BACKUP_SECRET)"; exit 1; }
@@ -711,11 +738,11 @@ fetch-logs-indexer: ## Fetch last K drive indexer logs to alek_debug_indexer.log
 
 check-models: ## Check available Gemini models
 	@echo "🔍 Checking available models..."
-	@$(PYTHON) scripts/validation/check_models.py
+	@$(WITH_SECRETS) $(PYTHON) scripts/validation/check_models.py
 
 check-pricing: ## Fetch live model prices (OpenRouter) and audit billing.py → scripts/memory/pricing_report.md
 	@echo "💰 Fetching live model prices and auditing billing.py..."
-	@$(PYTHON) scripts/validation/check_pricing.py
+	@$(WITH_SECRETS) $(PYTHON) scripts/validation/check_pricing.py
 	@echo "📄 Open: scripts/memory/pricing_report.md"
 
 contract-extract: ## Regenerate a provider's request contract subset (contracts/providers/<p>/openapi.yaml); never hand-edit it
@@ -724,27 +751,27 @@ contract-extract: ## Regenerate a provider's request contract subset (contracts/
 
 contract-record: ## Record real provider exchanges for the contract tests (PAID calls, capped by MAX_USD; DRY_RUN=1 prints the plan); never hand-edit a recording
 	@test -n "$(PROVIDER)" || (echo "usage: make contract-record PROVIDER=openai|anthropic [ONLY=<scenario>] [MAX_USD=1.0] [DRY_RUN=1] [ENV_FILE=<path>]" && exit 2)
-	@$(PYTHON) -m scripts.contracts.record --provider $(PROVIDER) $(if $(ONLY),--only $(ONLY)) $(if $(MAX_USD),--max-usd $(MAX_USD)) $(if $(DRY_RUN),--dry-run) $(if $(ENV_FILE),--env-file $(ENV_FILE))
+	@$(WITH_SECRETS) $(PYTHON) -m scripts.contracts.record --provider $(PROVIDER) $(if $(ONLY),--only $(ONLY)) $(if $(MAX_USD),--max-usd $(MAX_USD)) $(if $(DRY_RUN),--dry-run) $(if $(ENV_FILE),--env-file $(ENV_FILE))
 
 # E2E tests (real API flow)
 
 test-e2e-smart: ## E2E: Smart agent
-	@APP_ENV=development $(PYTHON) scripts/prompt/test_agent_e2e.py --agent-type smart
+	@APP_ENV=development $(WITH_SECRETS) $(PYTHON) scripts/prompt/test_agent_e2e.py --agent-type smart
 
 test-e2e-quick: ## E2E: Quick agent
-	@APP_ENV=development $(PYTHON) scripts/prompt/test_agent_e2e.py --agent-type quick
+	@APP_ENV=development $(WITH_SECRETS) $(PYTHON) scripts/prompt/test_agent_e2e.py --agent-type quick
 
 test-e2e-router: ## E2E: Router agent
-	@APP_ENV=development $(PYTHON) scripts/prompt/test_agent_e2e.py --agent-type router
+	@APP_ENV=development $(WITH_SECRETS) $(PYTHON) scripts/prompt/test_agent_e2e.py --agent-type router
 
 test-e2e-consolidation: ## E2E: Consolidation agent
-	@APP_ENV=development $(PYTHON) scripts/prompt/test_agent_e2e.py --agent-type consolidation
+	@APP_ENV=development $(WITH_SECRETS) $(PYTHON) scripts/prompt/test_agent_e2e.py --agent-type consolidation
 
 test-e2e-websearch: ## E2E: WebSearch agent
-	@APP_ENV=development $(PYTHON) scripts/prompt/test_agent_e2e.py --agent-type web_search
+	@APP_ENV=development $(WITH_SECRETS) $(PYTHON) scripts/prompt/test_agent_e2e.py --agent-type web_search
 
 test-e2e-all: ## E2E: All agents
-	@APP_ENV=development $(PYTHON) scripts/prompt/test_agent_e2e.py --agent-type all
+	@APP_ENV=development $(WITH_SECRETS) $(PYTHON) scripts/prompt/test_agent_e2e.py --agent-type all
 
 # ============================================================================
 # CLEANUP (DANGEROUS)

@@ -15,8 +15,11 @@ item is fixed, delete it; a new item takes the next free id.
 
 ## Open risks
 
-### SEC-1: No rate limiting on the Cabinet and web APIs [P1]
+### SEC-1: No per-user rate limit on the Cabinet APIs [P1]
 
+- Addressed for the routes a stranger reaches before authenticating (sign-in, OAuth client registration and token,
+  capability links): a per-client limit on every one of them (`decisions/public_route_rate_limit.md`). Open: the
+  authenticated part below.
 - No per-user limit on `/api/user/*` and the other Cabinet routes (`src/web/user_cabinet_app.py`). Harmless for one
   user; enumeration and spam become possible once the whitelist admits others.
 - Fix: a token bucket per `user_id` on those routes. `src/utils/rate_limiter.py::RateLimiter` is a token bucket, but no

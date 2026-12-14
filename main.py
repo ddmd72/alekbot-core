@@ -492,6 +492,15 @@ async def main():
                 from src.web.cors import install_cors_headers
                 install_cors_headers(main_app)
 
+                # The per-client limit of every pre-authentication route (decisions/public_route_rate_limit.md): the
+                # hook covers the Quart routes, `wrap_asgi` below the MCP dispatcher's paths (/register, /token, ...).
+                from src.composition.public_rate_limit_setup import (
+                    build_all_clients_route_limiter, build_public_route_limiter)
+                from src.web.public_rate_limit import install_public_rate_limit
+                public_rate_limit = install_public_rate_limit(
+                    main_app, build_public_route_limiter(), build_all_clients_route_limiter(),
+                    on_cloud_run=bool(os.getenv("K_SERVICE")))
+
                 # Public landing at `/` (signed-in owner → /cabinet), /og.png, /robots.txt
                 from src.web.landing_app import create_landing_blueprint
                 main_app.register_blueprint(create_landing_blueprint(cabinet_sessions))
@@ -596,12 +605,12 @@ async def main():
                     hypercorn_config.errorlog = "-"
 
                     await serve(
-                        build_shared_asgi(
+                        public_rate_limit.wrap_asgi(build_shared_asgi(
                             main_app,
                             facts_mcp=mcp_components.fastmcp if mcp_components is not None else None,
                             drive_mcp=drive_mcp,
                             tasks_mcp=tasks_mcp, inbox_mcp=inbox_mcp,
-                        ),
+                        )),
                         hypercorn_config,
                     )
 
