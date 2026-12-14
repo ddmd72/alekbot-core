@@ -326,6 +326,34 @@ gcloud scheduler jobs describe alek-bot-dev-learning-clock \
   --attempt-deadline=180s \
   --project=$PROJECT_ID
 
+# Owner inbox tick (docs/07_deployment/SCHEDULERS.md, VOICE_NOTES_RFC §9.5): every 5 minutes, on minutes 1, 6, ..., 56, which
+# collide with no other job. Rhythm is stored state (schedules, deadlines), so a tick with nothing due does nothing.
+# 180s: one request walks every schedule, expires and purges.
+gcloud scheduler jobs describe alek-bot-dev-owner-inbox-tick \
+  --location=us-central1 --project=$PROJECT_ID 2>/dev/null \
+&& gcloud scheduler jobs update http alek-bot-dev-owner-inbox-tick \
+  --schedule="1-59/5 * * * *" \
+  --uri="$SERVICE_URL/worker" \
+  --oidc-service-account-email="$SA" \
+  --oidc-token-audience="$SERVICE_URL/worker" \
+  --http-method=POST \
+  --message-body='{"task_type":"owner_inbox_tick"}' \
+  --update-headers="Content-Type=application/json" \
+  --location=us-central1 \
+  --attempt-deadline=180s \
+  --project=$PROJECT_ID \
+|| gcloud scheduler jobs create http alek-bot-dev-owner-inbox-tick \
+  --schedule="1-59/5 * * * *" \
+  --uri="$SERVICE_URL/worker" \
+  --oidc-service-account-email="$SA" \
+  --oidc-token-audience="$SERVICE_URL/worker" \
+  --http-method=POST \
+  --message-body='{"task_type":"owner_inbox_tick"}' \
+  --headers="Content-Type=application/json" \
+  --location=us-central1 \
+  --attempt-deadline=180s \
+  --project=$PROJECT_ID
+
 # Drive index fan-out (USER_DRIVE_INDEXING_RFC §7.1, §12.1): every TICK_INTERVAL the MAIN
 # service enqueues one drive_sync per user on drive-sync-dev (run by alek-bot-indexer-dev),
 # then checks staleness and the reconnect notice. 3-59/10 (:03, :13, ...) collides with no

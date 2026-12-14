@@ -67,6 +67,7 @@
       let _adminList = {};                // access list token -> true (add) | null (remove); the system's own set
       let _adminOpenFamily = "";
       let _adminOpenValue = "";            // the numeric row whose field is open (one at a time)
+      let _adminTimeDraft = {};            // ref -> the times (a list) or the range ([start, end]) being typed in the open row
       let _adminOpenAgent = "";            // the agent (or "cx:<complexity>") whose fields are open
       let _adminModelsAll = false;         // the user card: every agent, not only those with own values
       let _adminModelIndex = {};           // ref -> SettingRow of the two models tables
@@ -778,6 +779,7 @@
         if (key === "agent_tiers" || key === "complexity_tier") return String(value).toUpperCase();
         if (key === "agent_providers" || key === "complexity_provider" || key === "voice_provider") return adminProviderName(value);
         if (key === ADMIN_AMOUNT_KEY) return adminMoney(value);
+        if (key === "inbox_schedule") return adminChoiceLabel(key, value);
         if (Array.isArray(value) && adminOptionsOf(key)) {
           return value.length ? value.map((v) => adminChoiceLabel(key, v)).join(", ") : t("admin.none");
         }
@@ -1063,7 +1065,10 @@
           const html = keys.map((key) => {
             const members = inGroup.filter((row) => adminSplit(row.ref).key === key);
             if (members[0]._pointerOnly) return "";
-            if (adminSplit(members[0].ref).member !== null) return adminFamilyHtml(key, members, level);
+            if (adminSplit(members[0].ref).member !== null) {
+              return adminIsTypedFamily(members) ? adminTypedFamilyHtml(key, members, level) : adminFamilyHtml(key, members, level);
+            }
+            if (members[0].value_kind === "time_range") return adminTimeRangeHtml(members[0], level);
             if (adminIsNumber(members[0])) return adminNumberHtml(members[0], level);
             if (members[0].value_kind === "choice") return adminChoiceRowHtml(members[0], level);
             if (members[0].value_kind === "choices") return adminChoicesRowHtml(members[0], level);
@@ -1103,12 +1108,12 @@
       // applies without an own one; it opens to a field whose "Set" enters the pending set. A value that is not a whole
       // number (an amount: not a sum with at most two decimals) or is under the minimum is said under the field and
       // never enters the set.
-      function adminNumberHtml(row, level) {
+      function adminNumberHtml(row, level, typeLabel) {
         const shown = adminShown(row, level);
         const inherited = adminInherited(row, level);
         const own = shown.source === level;
         const open = _adminOpenValue === row.ref;
-        const title = t(row.title_key);
+        const title = typeLabel || t(row.title_key);
         const changed = shown.pending ? `<span class="c-src c-src-changed">${escapeHtml(t("admin.changed"))}</span>` : "";
         const links = [];
         if (shown.pending) links.push(`<button type="button" class="c-lnk" data-ref="${escapeHtml(row.ref)}" onclick="adminUndo(this.dataset.ref)">${escapeHtml(t("admin.undo"))}</button>`);
@@ -1147,6 +1152,7 @@
       }
 
       function adminToggleValue(ref) {
+        _adminTimeDraft = {};
         _adminOpenValue = _adminOpenValue === ref ? "" : ref;
         renderAdmin();
       }
@@ -1208,13 +1214,15 @@
 
       function adminChoiceLabel(key, value) {
         if (key === "voice_provider") return adminProviderName(value);
+        if (key === "inbox_schedule") return t(`admin.inbox_schedule.${value}`);
         const labels = ((adminOptionsOf(key) || {}).labels || {})[value] || {};
         return labels[_currentLang] || labels.en || String(value);
       }
 
       // One of a few choices: the row (title, what applies, source, value) opens to a segmented control with "inherit".
-      function adminChoiceRowHtml(row, level) {
+      function adminChoiceRowHtml(row, level, label) {
         const key = adminSplit(row.ref).key;
+        const title = label || t(row.title_key);
         const shown = adminShown(row, level);
         const own = shown.source === level;
         const open = _adminOpenValue === row.ref;
@@ -1225,14 +1233,14 @@
           { ...inherited, value: adminModelText(key, inherited.value) }, level, true);
         return `<div class="c-item${shown.pending ? " c-set-pending" : ""}">
           <button type="button" class="c-row c-set${open ? " open" : ""}" aria-expanded="${open ? "true" : "false"}" data-ref="${escapeHtml(row.ref)}" onclick="adminToggleValue(this.dataset.ref)">
-            <span class="c-row-head"><span class="c-set-title">${escapeHtml(t(row.title_key))}</span>
+            <span class="c-row-head"><span class="c-set-title">${escapeHtml(title)}</span>
             <span class="c-row-sub">${escapeHtml(hint)}</span></span>
             <span class="c-set-side">${changed}${adminChip(shown.source, level)}<span class="c-set-value${own ? "" : " c-inh"}">${escapeHtml(adminModelText(key, shown.value))}</span></span>
             ${ADMIN_CHEV}
           </button>
           <div class="c-row-body${open ? "" : " hidden"}">
             <p class="c-hint">${escapeHtml(t(row.hint_key))}</p>
-            ${adminChoiceField(row, level, t(row.title_key), options, adminInheritLabel(row, level, key))}
+            ${adminChoiceField(row, level, title, options, adminInheritLabel(row, level, key))}
           </div>
         </div>`;
       }
@@ -1376,6 +1384,159 @@
           : `<p class="c-hint">${escapeHtml(t("admin.list_no_match"))}</p>`;
       }
 
+      // A family whose rows are not switches (the owner inbox: one value per item type) is one row, "n types · k own",
+      // that opens a row per type with the control of the value's kind.
+      function adminIsTypedFamily(members) {
+        return !!members[0].value_kind && members[0].value_kind !== "boolean";
+      }
+
+      function adminTypedFamilyHtml(key, members, level) {
+        const open = _adminOpenFamily === key;
+        const shown = members.map((row) => adminShown(row, level));
+        const own = shown.filter((s) => s.source === level).length;
+        const changed = shown.filter((s) => s.pending).length;
+        const chip = changed ? `<span class="c-src c-src-changed">${escapeHtml(plural("admin.changed_n", changed))}</span>` : "";
+        return `<div class="c-item">
+          <button type="button" class="c-row${open ? " open" : ""}" aria-expanded="${open ? "true" : "false"}" data-key="${escapeHtml(key)}" onclick="adminToggleFamily(this.dataset.key)">
+            <span class="c-row-head"><span class="c-set-title">${escapeHtml(t(members[0].title_key))}</span>
+            <span class="c-row-sub">${escapeHtml(adminFill("admin.typed_family_summary", { total: members.length, own }))}</span></span>
+            ${chip}${ADMIN_CHEV}
+          </button>
+          <div class="c-row-body${open ? "" : " hidden"}">
+            <p class="c-hint">${escapeHtml(t(members[0].hint_key))}</p>
+            <div class="c-set-list">${open ? members.map((row) => adminTypeRowHtml(row, level)).join("") : ""}</div>
+          </div>
+        </div>`;
+      }
+
+      // One item type's row of a typed family, labelled by the type, with the control of its value's kind.
+      function adminTypeRowHtml(row, level) {
+        const type = adminSplit(row.ref).member;
+        if (row.value_kind === "time_list") return adminTimeHtml(row, level, type);
+        if (row.value_kind === "choice") return adminChoiceRowHtml(row, level, type);
+        return adminNumberHtml(row, level, type);
+      }
+
+      /* ── Owner-local times: a list of up to four, or one range (the owner inbox) ── */
+      const ADMIN_MAX_TIMES = 4;
+
+      function adminTimeOk(text) {
+        return /^([01][0-9]|2[0-3]):[0-5][0-9]$/.test(String(text));
+      }
+
+      // The times shown in an open row: what is being typed, else what applies (a range as [start, end]).
+      function adminTimeParts(row, level) {
+        const draft = _adminTimeDraft[row.ref];
+        if (Array.isArray(draft)) return draft;
+        const value = adminShown(row, level).value;
+        if (row.value_kind === "time_range") {
+          const m = /^([0-9:]{5})-([0-9:]{5})$/.exec(String(value || ""));
+          return m ? [m[1], m[2]] : ["", ""];
+        }
+        return Array.isArray(value) ? value.slice() : [];
+      }
+
+      function adminTimeField(row, label, value, index) {
+        const id = `admin-time-${row.ref}-${index}`;
+        return `<label for="${escapeHtml(id)}">${escapeHtml(label)}</label>
+          <input id="${escapeHtml(id)}" class="c-input" type="time" value="${escapeHtml(value)}" data-ref="${escapeHtml(row.ref)}" data-index="${index}" oninput="adminTimeEdit(this)">`;
+      }
+
+      // A time list or a range: the row shows the value, its source and what applies without an own one; it opens to its
+      // time fields, and "Set" enters the pending set (a list sorted ascending). Nothing invalid ever enters the set.
+      function adminTimeHtml(row, level, label) {
+        const shown = adminShown(row, level);
+        const inherited = adminInherited(row, level);
+        const own = shown.source === level;
+        const open = _adminOpenValue === row.ref;
+        const range = row.value_kind === "time_range";
+        const parts = adminTimeParts(row, level);
+        const changed = shown.pending ? `<span class="c-src c-src-changed">${escapeHtml(t("admin.changed"))}</span>` : "";
+        const links = [];
+        if (shown.pending) links.push(`<button type="button" class="c-lnk" data-ref="${escapeHtml(row.ref)}" onclick="adminUndo(this.dataset.ref)">${escapeHtml(t("admin.undo"))}</button>`);
+        else if (own) links.push(`<button type="button" class="c-lnk" data-ref="${escapeHtml(row.ref)}" onclick="adminReset(this.dataset.ref)">↺ ${escapeHtml(t("admin.reset"))}</button>`);
+        const fields = range
+          ? `<div class="c-field">${adminTimeField(row, t("admin.time.start"), parts[0] || "", 0)}</div>
+             <div class="c-field">${adminTimeField(row, t("admin.time.end"), parts[1] || "", 1)}</div>`
+          : parts.map((value, i) => `<div class="c-field"><div class="c-inline">${adminTimeField(row, t("admin.time.at"), value, i)}
+              <button type="button" class="c-lnk" data-ref="${escapeHtml(row.ref)}" data-index="${i}" onclick="adminTimeRemove(this.dataset.ref, this.dataset.index)">${escapeHtml(t("admin.time.remove"))}</button></div></div>`).join("");
+        const add = range || parts.length >= ADMIN_MAX_TIMES ? ""
+          : `<button type="button" class="c-btn c-sec" data-ref="${escapeHtml(row.ref)}" onclick="adminTimeAdd(this.dataset.ref)">${escapeHtml(t("admin.time.add"))}</button>`;
+        const err = `admin-time-${row.ref}-err`;
+        return `<div class="c-item${shown.pending ? " c-set-pending" : ""}">
+          <button type="button" class="c-row c-set${open ? " open" : ""}" aria-expanded="${open ? "true" : "false"}" data-ref="${escapeHtml(row.ref)}" onclick="adminToggleValue(this.dataset.ref)">
+            <span class="c-row-head"><span class="c-set-title${label ? " c-mono" : ""}">${escapeHtml(label || t(row.title_key))}</span>
+            <span class="c-row-sub">${escapeHtml(adminInheritHint(shown, inherited, level, true))}</span></span>
+            <span class="c-set-side">${changed}${adminChip(shown.source, level)}<span class="c-set-value${own ? "" : " c-inh"}">${escapeHtml(adminValueText(shown.value))}</span></span>
+            ${ADMIN_CHEV}
+          </button>
+          <div class="c-row-body${open ? "" : " hidden"}">
+            ${label ? "" : `<p class="c-hint">${escapeHtml(t(row.hint_key))}</p>`}
+            ${open ? fields : ""}
+            <div class="c-inline">${open ? add : ""}
+              <button type="button" class="c-btn c-sec" data-ref="${escapeHtml(row.ref)}" onclick="adminTimeSet(this.dataset.ref)">${escapeHtml(t("admin.time.set"))}</button></div>
+            <p class="c-msg c-msg-err hidden" id="${escapeHtml(err)}" role="alert"></p>
+            ${links.length ? `<span class="c-set-links">${links.join("")}</span>` : ""}
+          </div>
+        </div>`;
+      }
+
+      function adminTimeRangeHtml(row, level) {
+        return adminTimeHtml(row, level, "");
+      }
+
+      function adminTimeEdit(input) {
+        const row = adminRow(input.dataset.ref);
+        if (!row) return;
+        const parts = adminTimeParts(row, adminLevel(_adminTarget)).slice();
+        parts[Number(input.dataset.index)] = input.value;
+        _adminTimeDraft[row.ref] = parts;
+      }
+
+      function adminTimeAdd(ref) {
+        const row = adminRow(ref);
+        if (!row) return;
+        const parts = adminTimeParts(row, adminLevel(_adminTarget)).slice();
+        if (parts.length < ADMIN_MAX_TIMES) parts.push("");
+        _adminTimeDraft[ref] = parts;
+        renderAdmin();
+      }
+
+      function adminTimeRemove(ref, index) {
+        const row = adminRow(ref);
+        if (!row) return;
+        const parts = adminTimeParts(row, adminLevel(_adminTarget)).slice();
+        parts.splice(Number(index), 1);
+        _adminTimeDraft[ref] = parts;
+        renderAdmin();
+      }
+
+      // The typed times as the stored value: a list sorted ascending, or "HH:MM-HH:MM"; the value already stored here
+      // is no change.
+      function adminTimeSet(ref) {
+        const row = adminRow(ref);
+        if (!row) return;
+        const level = adminLevel(_adminTarget);
+        const parts = adminTimeParts(row, level);
+        const range = row.value_kind === "time_range";
+        const error = document.getElementById(`admin-time-${ref}-err`);
+        const refuse = (key) => {
+          if (error) { error.textContent = t(key); error.classList.remove("hidden"); }
+        };
+        if (!range && !parts.length) return refuse("admin.time.none");
+        if (!parts.every(adminTimeOk) || (range && parts.length !== 2)) return refuse("admin.time.invalid");
+        if (new Set(parts).size !== parts.length && !range) return refuse("admin.time.duplicate");
+        const next = range ? parts.join("-") : parts.slice().sort();
+        const stored = row[level];
+        const same = range ? stored === next : Array.isArray(stored) && stored.join(",") === next.join(",");
+        if (adminSet(stored) && same) delete _adminPending[ref];
+        else _adminPending[ref] = { value: next, keep: false };
+        _adminPendingTarget = _adminTarget;
+        _adminTimeDraft = {};
+        _adminOpenValue = "";
+        renderAdmin();
+      }
+
       function adminToggleFamily(key) {
         _adminOpenFamily = _adminOpenFamily === key ? "" : key;
         _adminFamilyFilter = "";
@@ -1408,6 +1569,7 @@
       function adminReset(ref) {
         const row = adminRow(ref);
         if (!row) return;
+        delete _adminTimeDraft[ref];
         _adminPending[ref] = { value: null, keep: false };
         _adminPendingTarget = _adminTarget;
         renderAdmin();
@@ -1415,6 +1577,7 @@
 
       function adminUndo(ref) {
         delete _adminPending[ref];
+        delete _adminTimeDraft[ref];
         renderAdmin();
       }
 

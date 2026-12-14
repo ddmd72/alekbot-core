@@ -14,7 +14,9 @@ the strip tool), so all resolve over the same floor:
   that ECO when no level sets the tier), the agents
   whose wiring reads a thinking effort or applies a model pin (below), the catalogue of the registered adapters' tier
   models (`build_provider_catalogue`; without a registry only the allowed providers, no models), and consolidation's
-  code pin on Claude.
+  code pin on Claude;
+- the owner inbox: each registered type's built-in policy (`OWNER_INBOX_TYPES`, `inbox_built_ins`), so every process sees
+  the same inbox members.
 
 The member lists name what the wiring reads, so a member nobody reads is no setting: a new reader of `agent_thinking`
 adds its agent type to `THINKING_AGENTS`; an agent type whose context is not built from a user's settings goes in
@@ -26,6 +28,7 @@ from ..domain.config_resolution import BuiltInConfig
 from ..domain.setting_registry import CONSOLIDATION_BATCH_SIZE, CONSOLIDATION_THRESHOLD
 from ..domain.settings import ConsolidationSettings
 from ..domain.model_settings import model_built_ins
+from ..domain.owner_inbox_settings import inbox_built_ins
 from ..domain.provider_catalogue import ProviderCatalogue
 from ..domain.user import _DEFAULT_AGENT_TIERS, PerformanceTier
 from ..infrastructure.agent_manifest import ALL_DESCRIPTORS, DRIVE_SPECIALIST, EXTERNAL_TASKS, PROJECTS
@@ -34,6 +37,7 @@ from ..services.agent_context_builder import AgentProviderStrategy
 from ..services.provider_registry import ProviderRegistry
 from ..utils.logger import logger
 from .consolidation_model_setup import AGENT_TYPE as CONSOLIDATION, CONSOLIDATION_CODE_PIN
+from .owner_inbox_types import OWNER_INBOX_TYPES
 
 # Built once per account with no user's settings: the card writer and the fact profiler (their models are pinned by a
 # knob); a level never reaches them.
@@ -96,4 +100,5 @@ def build_built_in_config(consolidation: Optional[ConsolidationSettings] = None,
             thinking_agents=THINKING_AGENTS & agents,
             pinned_agents=agents - NOT_PINNABLE,
             catalogue=catalogue,
-            code_pins={CONSOLIDATION: CONSOLIDATION_CODE_PIN}))
+            code_pins={CONSOLIDATION: CONSOLIDATION_CODE_PIN}),
+        **inbox_built_ins({r.type_id: r.policy for r in OWNER_INBOX_TYPES}))
