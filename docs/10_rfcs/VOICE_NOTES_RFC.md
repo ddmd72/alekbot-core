@@ -35,13 +35,13 @@ The receiving side is the **owner inbox** (§9): a small core (receive, prepare,
 registering an item type. Voice notes are its only type today.
 
 Designed here: capture on the iPhone app (§5), encryption (§6), the offline queue (§7), the upload credential (§8), the
-owner inbox (§9), the voice-note type with its wake-up and skill (§10), and what is left of the memory inbox's and push's
-plans (§11, §12).
+owner inbox (§9), the voice-note type with its wake-up and skill (§10), the memory inbox's later move into the inbox
+(§11) and what is left of push's plans (§12).
 
 Non-goals: push notifications and the in-app inbox themselves (later, §12; APNs is not set up); a voice "stop" command;
 an outbox screen in the app; Android; a server-side voiceprint (future, §16 phase 5); a dedicated voice-note agent,
 structured proposals, per-action executors or a reply grammar (owner, 2026-12-14: "if it doesn't work, then we start
-adding technical means"); moving the memory inbox (§11).
+adding technical means"); moving the memory inbox in this phase (a later unit of its own, §11).
 
 ## 2. Owner decisions (binding)
 
@@ -92,7 +92,8 @@ The blocks are in the order they were decided; a later block wins where two disa
 - **A chat command processes everything pending now,** regardless of schedules (owner's phrase:
   "clear the inbox"; §9.7).
 - **The memory inbox becomes one item type;** its attestation, batch final pass and PIN-gated editing become that
-  type's processor and policy (§11). **(superseded: deferred; §11 says what is left of it)**
+  type's processor and policy (§11). **(still the design; not built in phase 2: the memory inbox becomes a type later,
+  as its own unit, and its `hand` runs its existing confirmation algorithm, §11)**
 - **Phase 1 still ships capture → transcript quickly, on the universal inbox from day one** (§16).
 
 **2026-12-14, answers to the second draft's questions:**
@@ -102,8 +103,8 @@ The blocks are in the order they were decided; a later block wins where two disa
   intent.
 - **Chat-born confirmations** (`$memory save`, `$task send`, `$skill save`, `$drive-notes erase`) **become item types**
   in the push phase (§12). **(superseded: deferred with §12)**
-- **Lelik call notes stay** a source of the memory-submission type for now (§11). **(superseded: they stay in the
-  memory inbox, which does not move, §11)**
+- **Lelik call notes stay** a source of the memory-submission type for now (§11). **(until that type is built they stay
+  a source of the memory inbox as it runs today, §11)**
 - **No "accept all"** (dangerous): every decision is per item. **(superseded: no decisions in the inbox; the owner
   answers the bot's proposal in words)**
 - **Quiet hours:** the owner is never woken at night; a digest (since phase 2: a wake-up) due in quiet hours waits
@@ -439,10 +440,12 @@ is the bot's work in chat, with the owner present (§10.4–§10.6).
 Named the **owner inbox** in code (`owner_inbox`) to keep it apart from the project inbox (`src/domain/project_inbox.py`),
 which is a project's queue of items to read.
 
-Voice notes are the only registered type (`OWNER_INBOX_TYPES`, `src/composition/owner_inbox_types.py:56`). Phase 1 built
-the core with a proposal and decision layer for the types the earlier design planned (§11); with no type left that uses
-it, phase 2 deletes that layer rather than keeping dead paths (§14). A later type that needs the owner's decision in the
-inbox itself designs it then.
+Voice notes are the only registered type (`OWNER_INBOX_TYPES`, `src/composition/owner_inbox_types.py`). **The core is
+universal and knows no type** (owner, 2026-12-14): it receives, prepares, schedules and runs, and what "hand on" means
+is each type's own handling policy behind `hand` (§9.4). Voice notes hand by waking the bot with his skill (§10.4); the
+memory inbox, when it becomes a type, hands by running its existing confirmation algorithm (§11). Phase 1 had put a
+proposal and decision layer into the core itself; phase 2 deletes it (§14), because a decision flow belongs to the type
+that needs it, behind its `hand`, not to the core.
 
 ### 9.2 The pieces (domain)
 
@@ -507,10 +510,13 @@ Unchanged from phase 1 except what a run does:
   (`RUN_LOCK_FOR` 30 minutes), lists the `pending` items (at most `RUN_MAX_ITEMS`, 50) and calls the type's `hand` with
   them. **No pending item, no `hand` call: no wake-up.** Several `immediate` notes recorded close together coalesce:
   the first run takes every note pending by then, the later runs find none.
-- **A run whose hand-over did not start** (`not_started`) finishes without moving the schedule's anchor, so `due_at`
-  stays in the past and the next tick enqueues the run again. A task name dedupes for about an hour (repo trap), so the
-  run task's name carries the schedule's count of failed runs (a new field of the schedule state, reset by a run that
-  handed); the retry comes at the next tick, not an hour later.
+- **A run whose hand-over did not start** (`not_started`, or a `hand` that raised) finishes without moving the
+  schedule's anchor and adds one to the schedule's `failed_runs` (a new field of the schedule state, 0 at creation and
+  when absent, reset by a run that finished its work); no item counts an attempt. The next tick enqueues the run again:
+  a due run is named `<due time>:<failed_runs>`, a retry on no clock `retry:<failed_runs>`, so each failed run gets a
+  new task name (a name dedupes for about an hour, repo trap) and the retry comes at the next tick, not an hour later.
+  An `immediate` type's retry waits for the end of the quiet hours; the tick's backstop for its stuck `pending` items
+  stays quiet on a tick that already queued a run.
 - The tick keeps its other duties: re-enqueue items stuck in `received`, expire `failed` items, purge final items.
   Phase 2 removes the move to the Cabinet, the expiry of deferred items and the batched executions.
 
@@ -551,8 +557,13 @@ time:
 - handed notes are listed until their item is purged (30 days); a discarded (empty) note is listed nowhere; the files
   stay in the workspace after the item is purged.
 
-`GET /api/user/inbox` (`:51`) answers that one list; `POST /api/user/inbox/<id>/decide` (`:90`) becomes
-`POST /api/user/inbox/<id>/retry` (the only control left). `src/web/static/cabinet-inbox.js` is rewritten to the list.
+`GET /api/user/inbox` answers that one list, `{"notes": [...]}`; each entry carries `item_id`, `type_id`, `status`
+(`new`, `processing`, `handed`, `failed`), `occurred_at`, `received_at`, `status_at`, `lines` (the type's rendering:
+local time, length, `(cut short)`, the transcript, `workspace:<path>`), and on a `new` entry its `schedule` and
+`next_run_at` (null on no clock), on a `failed` one its `failed_step`. `POST /api/user/inbox/<id>/decide` becomes
+`POST /api/user/inbox/<id>/retry` (no body; 200 `retried`, 409 `stale`, 403 `other_user`, 404 `not_found`), the only
+control left. The full contract is the route module's docstring (`src/web/cabinet_owner_inbox.py`).
+`src/web/static/cabinet-inbox.js` is rewritten to the list.
 
 ### 9.9 Adding a type (the test of extensibility)
 
@@ -560,8 +571,9 @@ A new source registers a type in `OWNER_INBOX_TYPES`: its source adapter (an aut
 `prepare`, its `hand`, its built-in settings and its `provenance`. A type whose items are not the owner's words
 (`outside`, such as a bank webhook) never hands them to the bot as his words: its files go under the workspace's
 `scratch/inbox/`, which the workspace tool already reads wrapped as outside content (`is_outside_written`,
-`src/domain/workspace.py:324`; `src/services/workspace_service.py:300-305`). A type that needs a decision inside the inbox
-brings its own design (§11).
+`src/domain/workspace.py:324`; `src/services/workspace_service.py:300-305`). A type's own handling, a decision flow
+included, lives behind its `hand`: adding it changes no line of the core, its tick or its run lock (the memory inbox,
+§11).
 
 ### 9.10 Settings: system default per type, per-user override
 
@@ -617,8 +629,8 @@ and answers 200 (§7.3). Unchanged.
      (`parse_workspace_path` with `writable` and `by_model`, `src/domain/workspace.py:197`, beside the fold-owned files,
      `:116`): the bot reads (`view`, `grep`) and copies (`copy` writes only its target), never edits, moves or deletes a
      note's file. This is the one code rule that makes "the verbatim files stay" hold; the refusal's Tool note explains
-     why. Phase 1's month files (`references/voice-notes/<YYYY-MM>.md`, `voice_note_file_path`,
-     `src/domain/voice_note.py:84`) stay where they are, under the same rule.
+     why. Phase 1's month files (`references/voice-notes/<YYYY-MM>.md`) stay where they are, under the same rule;
+     the function that named them is deleted with the month-file keep.
    - The payload gains `file_path`; the transcript stays in the payload for the Cabinet until the item is purged.
 3. **Seed the skill, once per user** (§10.5): when the `(user, voice_note)` schedule state has no `skill_seeded_at`,
    the type creates the user's `voice-notes` skill **only if the user has no skill of that name**
@@ -649,9 +661,16 @@ repo rule), `ensure_agents(user_id)`, then:
 ```
 notify(user_id, account_id, system_alert=<frame>, kind=NotificationKind.DAILY_DIGEST,
        agent_id_override=f"smart_response_agent_{user_id}", suppress_transient_retry=True,
-       origin_detail="voice_notes_wake", system_alert_summary=<frame>,
+       origin_detail="voice_notes_wake", fire_key=<voice_notes_wake:…>, framing_suffix="",
+       system_alert_summary=<stored frame>, system_alert_history=<stored frame>,
        turn_event=TurnEvent(header=<wake-up header>, lines=<the new notes' file paths>))
 ```
+
+Built as `VoiceNoteWake` (`src/services/voice_note_wake.py`), which the voice type's `hand` calls; its texts are
+`src/domain/voice_note_wake_texts.py`. An absent or inactive profile (or one without an account) starts nothing: the
+hand-over did not start and is retried at the next tick, as a missing channel is. No framing suffix: the header says what
+the turn is for and that the owner reads the answer in his main chat. The constructor refuses a policy whose
+`provenance` is not `owner_device` (F6).
 
 - **Channel:** the owner's main chat. `notify` without `project_slug` or a channel override resolves the primary channel,
   else the last active channel that is not a project workroom (`resolve_channel`, `:349`); the session is that chat's
@@ -660,9 +679,11 @@ notify(user_id, account_id, system_alert=<frame>, kind=NotificationKind.DAILY_DI
   `src/infrastructure/notification_sla.py:97`): going through several notes may read projects and reminders. No new
   kind; logs tell the wake-up apart by `origin_detail`. Not `REMINDER`: a reminder may end silent, a wake-up must answer.
 - **The frame** (stored): a short code-written `[System: …]` line saying the voice notes recorded since the last run are
-  waiting, with their count — no transcript, no path, no instruction. It is what history keeps as the user part
-  (`system_alert_summary`, stored at `:984-998`). Bare, never keyed (the notify-frame rule, `src/services/CLAUDE.md`,
-  `SYSTEM_TURN_FINGERPRINT_RFC.md` rev-2).
+  waiting, with their count — no transcript, no path, no instruction. It is what history keeps as the user part: the
+  bracketed `[System: …]` form passed as `system_alert_summary` and `system_alert_history` (`notify` stores the first as
+  the part's text and the second as its full text; the live turn reads the same line), so the stored line carries the
+  `[System:` prefix the fact review and the consolidator know. Never keyed (the notify-frame rule,
+  `src/services/CLAUDE.md`, `SYSTEM_TURN_FINGERPRINT_RFC.md` rev-2).
 - **The header** (turn-local, keyed with the turn's key by the orchestrator, never stored; `TurnEvent`,
   `src/domain/turn_event.py:24`, appended in `_with_turn_event`, `src/agents/core/smart_response_agent.py:1290-1309`):
   model-facing text, authored and reviewed in the build like a prompt token (explain, then rules; no examples). It must
@@ -749,14 +770,18 @@ Each step is retried by the task queue up to 3 attempts; then the item is `faile
 Cabinet with "Retry". The ciphertext stays until the item is final, so a failed note can always be retried until it
 expires (90 days after it failed). A failed wake-up is not a note's failure (§9.3, §9.5).
 
-## 11. The memory inbox **(deferred)**
+## 11. The memory inbox **(a later unit)**
 
-The earlier design moved the memory inbox (outside assistants' submissions, Lelik call notes) into the owner inbox as a
-`memory_submission` type whose triage became the type's proposals and whose final pass its batched executor. Phase 2
-deletes the proposal and executor layer that move needed, and nothing else in the owner's design calls for the move. The
-memory inbox stays as it is (`docs/05_building_blocks/memory/ENGINEERING.md` §5.7: its own triage, Cabinet page, final
-pass and day caps). If it ever joins, it joins as a type with `provenance: outside` and brings its own decision surface;
-that is decided then.
+The memory inbox (outside assistants' submissions, Lelik call notes) still becomes an item type of the owner inbox, as
+the owner decided (§2). It is not built in phase 2: it moves later, as its own unit of work. Nothing it needs is lost
+with what phase 2 deletes: the deleted proposal and executor layer sat in the core, and the owner's rule (2026-12-14) is
+that the core stays universal while each type carries its own handling policy behind `hand` (§9.1, §9.4). So the
+memory-submission type is the existing machinery behind the port: its `prepare` takes a submission as the memory inbox
+takes it today, and its `hand` runs the memory inbox's existing confirmation algorithm — its triage, the Cabinet page on
+which the owner confirms each candidate behind the facts PIN, the final pass and its day caps
+(`docs/05_building_blocks/memory/ENGINEERING.md` §5.7). Its `provenance` is `outside`: its text is never handed to the
+bot as the owner's words (§9.2, F6). That unit designs the details (the move of the stored candidates, the Cabinet page's
+place, the Lelik call notes as a source). Until then the memory inbox runs as it is.
 
 ## 12. Push and in-app inbox (later phase)
 
@@ -788,10 +813,10 @@ Phase 1 as built, and what phase 2 changes.
 
 | Layer | Phase 2: new or changed | Deleted in phase 2 | Kept as built |
 |---|---|---|---|
-| `domain/` | `owner_inbox.py`: the states `proposed`, `accepted`, `deferred` and their transitions out; `handed`; precondition on `(state, state_at)`. `owner_inbox_policy.py`: `provenance`; no `chat_detail`, `execution`, options. `owner_inbox_cabinet_view.py`: the note list. `voice_note.py`: `voice_note_path` (the per-note file, beside phase 1's month path), the file's head. `voice_note_skill_texts.py` (new): the default skill. `workspace.py`: `references/voice-notes/` code-owned for model commands. `setting_registry.py`: two inbox settings removed | `owner_inbox_proposal.py` (`InboxProposal`, `InboxDecision`, `DecisionOutcome`; a type's discard becomes a plain prepare outcome), `owner_inbox_digest.py` except the picker's names (`OWNER_INBOX_PICK_KIND`, `TYPE_NAMES` move to the picker's module), the digest showings of `owner_inbox_delivery.py` | `voice_note_envelope.py`, `voice_note_report.py`, `inbox_schedule_edit.py`, `interactive_selection.py`, `owner_inbox_settings.py` |
+| `domain/` | `owner_inbox.py`: the states `proposed`, `accepted`, `deferred` and their transitions out; `handed`, `prepare_discarded`, `HandOutcome`, `PrepareDiscard`, `RetryOutcome`; precondition on `(state, state_at)`; the schedule state's `failed_runs`. `owner_inbox_policy.py`: `provenance`; no `chat_detail`, `execution`, options. `owner_inbox_cabinet_view.py`: the note list with its status rule. `owner_inbox_delivery.py`: the picker's record and names only (`OWNER_INBOX_PICK_KIND`, `TYPE_NAMES`). `voice_note.py`: `voice_note_path` (the per-note file; phase 1's month path function deleted), the file's head, `VOICE_NOTE_SKILL_NAME`. `voice_note_wake_texts.py` (new): the frame and the header's two variants. `voice_note_skill_texts.py` (new): the default skill. `workspace.py`: `references/voice-notes/` code-owned for model commands. `setting_registry.py`: two inbox settings removed | `owner_inbox_proposal.py` (`InboxProposal`, `InboxDecision`, `DecisionOutcome`; a type's discard becomes a plain prepare outcome), `owner_inbox_digest.py` except the picker's names (`OWNER_INBOX_PICK_KIND`, `TYPE_NAMES` move to the picker's module), the digest showings of `owner_inbox_delivery.py` | `voice_note_envelope.py`, `voice_note_report.py`, `inbox_schedule_edit.py`, `interactive_selection.py`, `owner_inbox_settings.py` |
 | `ports/` | `owner_inbox_item_type_port.py`: `hand` replaces `process`, no `execute`; `owner_inbox_repository.py`: `skill_seeded_at`, the failed-run count, no proposal queries | — | `owner_inbox_delivery_ledger.py` (pickers only), `sealed_note_opener_port.py`, `owner_inbox_settings_port.py` |
 | `adapters/` | `firestore_owner_inbox_repository.py` (fields above), `firestore_owner_inbox_delivery_ledger.py` (pickers only) | `slack/inbox_digest_blocks.py`, the digest branch of the Slack and Telegram `send_rich_content` | the KMS opener, the picker's Slack and plain-text adapters |
-| `services/` | `voice_note_item_type.py` (`prepare` + file + seed; `hand`); `voice_note_wake.py` (new: the wake-up, §10.4); `owner_inbox_service.py` (`run` calls `hand`; no decide/correct/execute; retry by state); `owner_inbox_chat.py` (picker queues `process_now`; no digest reply); `owner_inbox_cabinet.py` (the note list, retry); `skill_service.py` (`seed`: create only if absent) | `owner_inbox_digest_service.py`, `owner_inbox_decisions.py`, `owner_inbox_choice.py`, `owner_inbox_purging_type.py`, `owner_inbox_showing_purge.py` (the ledger's pickers purge by their own `purge_after`) | `voice_note_intake_service.py`, `owner_inbox_pick_choice.py`, `owner_inbox_worker_tasks.py` (minus `OwnerInboxExecuteTask`), `inbox_schedule_settings_service.py` |
+| `services/` | `voice_note_item_type.py` (`prepare` + file + seed; `hand`); `voice_note_wake.py` (new: the wake-up, §10.4); `owner_inbox_service.py` (`run` calls `hand`; no decide/correct/execute; retry by state); `owner_inbox_chat.py` (picker queues `process_now`; no digest reply); `owner_inbox_cabinet.py` (the note list, retry); `skill_service.py` (`seed`: create only if absent); `rich_content_service.py` (`deliver` returns nothing) | `owner_inbox_digest_service.py`, `owner_inbox_decisions.py`, `owner_inbox_choice.py`, `owner_inbox_purging_type.py`, `owner_inbox_showing_purge.py` (the ledger's pickers purge by their own `purge_after`); `UserNotificationService.post_rich_content` / `update_rich_content` and `ResponseChannel.update_rich_content` (the digest's post and redraw) | `voice_note_intake_service.py`, `owner_inbox_pick_choice.py`, `owner_inbox_worker_tasks.py` (minus `OwnerInboxExecuteTask`), `inbox_schedule_settings_service.py` |
 | `handlers/` | — | `/worker` type `owner_inbox_execute` | `owner_inbox_prepare`, `owner_inbox_process`, `owner_inbox_tick`; `$inbox` in `ConversationHandler`; the reply check (pickers only) |
 | `web/` | `cabinet_owner_inbox.py` (list, process, retry), `static/cabinet-inbox.js` (the list) | the decide route | `voice_notes_api.py`, `cabinet_voice_note_settings.py` |
 | `composition/` | `owner_inbox_setup.py` (no digest, decisions, choice; the wake-up's `notify` and `ensure_agents` and the skill service injected into the type), `owner_inbox_types.py` (`InboxTypeDeps` gains them) | — | `voice_notes_setup.py` |
@@ -876,7 +901,13 @@ Phase 1 as built, and what phase 2 changes.
 
 None open: the phase-2 design is the owner's (§2). Build-time checks, each marked where it is stated: the iOS 26
 locked-device intent property (§5), raw X-Wing encapsulation in CryptoKit (§6.2), a non-biometric Secure Enclave key
-signing while locked (§8.1), badge permission (§7.8), the background-time figure (§7.2); and for phase 2: that the
-`owner_inbox_process` task's dispatch deadline and Cloud Run's request timeout cover a 25-minute `DAILY_DIGEST` turn
-inside the run (else the run hands the notes to a separate wake-up task under the same `turn_started` rule), and that
-the workspace `copy` command reads a code-owned source without refusing it.
+signing while locked (§8.1), badge permission (§7.8), the background-time figure (§7.2).
+
+Phase 2's two checks, answered in the build:
+- **The wake-up runs inside the run.** The `owner_inbox_process` task's dispatch deadline (`TASK_DEADLINE_S`, 1800 s, the
+  Cloud Tasks maximum) and the main service's Cloud Run request timeout (`--timeout=1800`) hold the `DAILY_DIGEST`
+  budget (1500 s) with its 120 s dispatch overhead (`dispatch_deadline_s`), and the run lock (30 minutes) outlives the
+  task, so no second run can hand the same notes meanwhile. No separate wake-up task is built; a test pins both
+  inequalities (`tests/unit/services/test_voice_note_wake.py`).
+- **`copy` reads a code-owned source:** the source path is parsed as not writable, so the code-owned refusal (which
+  applies to a writable path a model names) never touches it; tested in `tests/unit/services/test_workspace_owner_only.py`.
