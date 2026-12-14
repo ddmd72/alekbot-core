@@ -213,3 +213,16 @@ async def test_when_the_failure_notice_fails_too_nothing_is_raised_and_nothing_w
         localization=LocalizationService(FileLocalizationAdapter()))
     await handler._deliver_item(DeliveryItem(PROJECT_DRAFT_DELIVERY, DATA), chat, None, "usr-1")
     assert chat.posts == [] and "failure notice also failed" in caplog.text
+
+
+async def test_a_chat_draft_button_names_the_asking_owner():
+    client = _client()
+    handler = ConversationHandler(
+        coordinator=MagicMock(), agent_factory=MagicMock(),
+        global_config=ConsolidationSettings(threshold=50, batch_size=30),
+        localization=LocalizationService(FileLocalizationAdapter()),
+        commands=CommandServices(task_send_buttons=InteractiveMessageRouter(
+            {"slack": SlackInteractiveMessageAdapter(client)})))
+    await handler._deliver_item(DeliveryItem(PROJECT_DRAFT_DELIVERY, DATA), Channel(), None, "usr-1",
+                                owner_platform_id="U0OWNER")
+    assert "U0OWNER:" in repr(client.chat_postMessage.call_args.kwargs)

@@ -25,8 +25,8 @@ class Pin:
         return self.open_
 
 
-async def client_for(service: Any, facts_pin: Optional[Any] = None):
-    verifier, headers = cabinet_session_for(ALEX, ALEX_ACC)
+async def client_for(service: Any, facts_pin: Optional[Any] = None, role: str = "owner"):
+    verifier, headers = cabinet_session_for(ALEX, ALEX_ACC, role=role)
     app = Quart("test_cabinet_user_import")
     app.register_blueprint(create_user_cabinet_blueprint(
         invite_service=MagicMock(), cabinet_sessions=verifier, user_repo=MagicMock(), fact_repo=MagicMock(),
@@ -144,3 +144,20 @@ async def test_a_batch_the_embedding_service_could_not_take_is_503_embedding_una
     response = await client.post(PATH, headers=headers, json=bodies["mail"])
 
     assert response.status_code == 503 and (await response.get_json()) == {"error": "embedding_unavailable"}
+
+
+@pytest.mark.parametrize("part", ["facts", "confirmed_people", "profile_answers"])
+async def test_a_memory_part_from_a_member_is_403_owner_only_and_nothing_is_written(part):
+    world, bodies = await reconnected_world()
+    client, headers = await client_for(world.service, Pin(True), role="member")
+    body = {"manifest": bodies["mail"]["manifest"], "part": part, "lines": []}
+
+    response = await client.post(PATH, headers=headers, json=body)
+
+    assert response.status_code == 403 and (await response.get_json()) == {"error": "owner_only"}
+
+
+async def test_a_mail_part_from_a_member_is_still_imported():
+    world, bodies = await reconnected_world()
+    client, headers = await client_for(world.service, Pin(True), role="member")
+    assert (await client.post(PATH, headers=headers, json=bodies["mail"])).status_code == 200

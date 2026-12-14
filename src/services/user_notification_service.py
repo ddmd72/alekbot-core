@@ -173,7 +173,8 @@ async def post_confirm_command_to(channel: Any, command_text: str, strings: Call
 
 
 async def post_project_draft_to(channel: Any, data: Mapping[str, Any], strings: Callable[[UIMessage], str],
-                                buttons: Optional[InteractiveMessagePort], thread_id: Optional[str] = None) -> None:
+                                buttons: Optional[InteractiveMessagePort], thread_id: Optional[str] = None,
+                                owner_platform_id: Optional[str] = None) -> None:
     """Post a project draft to `channel` (a `ResponseChannel`), the one implementation the chat turn
     (`ConversationHandler`) and the fold's post (`post_project_draft`) share (decision
     `project_owner_texts_by_draft.md`): the literal notice of its kind (for an owner text: the exact new text as its
@@ -205,7 +206,7 @@ async def post_project_draft_to(channel: Any, data: Mapping[str, Any], strings: 
                                          bool(data.get("reopens", False)))
             fresh = strings(UIMessage.PROJECT_SWITCH_FRESH_BUTTON) if data.get("fresh") else None
             message = project_save_button(str(data.get("slug") or ""), str(data.get("code") or ""), strings(label),
-                                          fresh)
+                                          fresh, owner_platform_id)
             if thread_id:
                 await buttons.post_reply(platform, channel.channel_id, message, thread_id)
             else:
@@ -1084,7 +1085,8 @@ class UserNotificationService:
             logger.warning(f"[Notification] Cannot create channel for a project draft: platform={channel_info.platform}")
             return False
         try:
-            await post_project_draft_to(response_channel, data, strings, self._task_send_buttons)
+            await post_project_draft_to(response_channel, data, strings, self._task_send_buttons,
+                                        owner_platform_id=await self._owner_platform_id(user_id, channel_info.platform))
         except Exception as exc:
             logger.error(f"[Notification] Project draft not posted for {user_id[:8]} "
                          f"(platform={channel_info.platform} channel={channel_info.channel_id}): {type(exc).__name__}")

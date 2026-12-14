@@ -35,7 +35,7 @@ from ..services.channel_link_service import ChannelLinkService
 from ..services.user_data_export_service import UserDataExportService
 from ..services.user_data_import_service import UserDataImportService
 from ..domain.user_data_export import PASSPHRASE_MIN_LENGTH
-from ..domain.user_data_import import IMPORT_BATCH_CAP_BYTES, ImportRefusal, ImportRefused, parse_batch
+from ..domain.user_data_import import IMPORT_BATCH_CAP_BYTES, MEMORY_PARTS, ImportRefusal, ImportRefused, parse_batch
 from ..utils.age_stream import CHUNK_SIZE, SEALED_CHUNK_SIZE, AgeDecryptError, age_decrypt_chunks, age_encrypt, age_open
 from ..utils.zip_stream import zip_stream
 from ..services.localization_service import LocalizationService
@@ -1235,8 +1235,9 @@ def create_user_cabinet_blueprint(
     async def import_user_data_batch():
         """One batch of the index restore (docs: user_cabinet "Data export", "Import"): the browser reads the export
         ZIP and sends JSON `{manifest, part, lines, state?, mapping?}`, at most IMPORT_BATCH_CAP_BYTES (413 over it).
-        Each batch is checked on its own (no server state); only mail documents, the mail cursors and drive
-        transcripts are written, never over what the live index holds. The answer is the batch's counts."""
+        Each batch is checked on its own (no server state); mail documents, the mail cursors and drive
+        transcripts are written, never over what the live index holds; the memory parts (facts, confirmed people,
+        profile answers) only for the account's owner (403 owner_only). The answer is the batch's counts."""
         if user_data_import is None:
             return jsonify({"error": "Import not configured"}), 501
         too_large = jsonify({"error": ImportRefusal.TOO_LARGE.value, "limit_bytes": IMPORT_BATCH_CAP_BYTES}), 413
@@ -1254,9 +1255,12 @@ def create_user_cabinet_blueprint(
                 body = json.loads(raw)
             except ValueError as exc:     # JSONDecodeError and UnicodeDecodeError are ValueErrors
                 raise ImportRefused(ImportRefusal.BAD_FORMAT, "not JSON") from exc
-            report = await user_data_import.import_batch(g.user_id, g.account_id, parse_batch(body))
+            batch = parse_batch(body)
+            if batch.part in MEMORY_PARTS and g.role != "owner":
+                raise ImportRefused(ImportRefusal.OWNER_ONLY, "memory is restored by the account owner")
+            report = await user_data_import.import_batch(g.user_id, g.account_id, batch)
         except ImportRefused as exc:
-            status = {ImportRefusal.TOO_LARGE: 413, ImportRefusal.INACTIVE: 403,
+            status = {ImportRefusal.TOO_LARGE: 413, ImportRefusal.INACTIVE: 403, ImportRefusal.OWNER_ONLY: 403,
                                                          ImportRefusal.EMBEDDING_UNAVAILABLE: 503}.get(exc.reason, 400)
             logger.warning(f"📥 Data import batch refused: user={g.user_id[:8]} reason={exc.reason.value}")
             return jsonify({"error": exc.reason.value}), status

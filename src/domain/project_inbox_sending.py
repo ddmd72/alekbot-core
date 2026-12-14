@@ -29,6 +29,7 @@ Public interface:
 
 Waived on purpose (one concept): `InboxSender` and `InboxProvenance` are the two small values of one send.
 """
+import re
 from dataclasses import dataclass
 from typing import Any, Mapping, Optional
 
@@ -39,6 +40,9 @@ from .project_inbox import OWNER_TEXT_KEY, InboxSourceKind, InboxWhose
 from .project_proposal import ProjectPlaceKind
 from .turn_identity import TURN_ID_CONTEXT_KEY
 from .voice_errand import CALL_OWNER_WORDS_KEY
+
+# A quote of fewer words (a lone "yes", "the") sits in nearly any message and proves no request.
+QUOTE_MIN_WORDS = 3
 
 # The `manage_project` context field Smart quotes the owner's words in; read by code from the delegation payload.
 QUOTED_OWNER_WORDS_FIELD = "quoted_owner_words"
@@ -116,6 +120,14 @@ def inbox_sender(place_kind: ProjectPlaceKind, context: Mapping[str, Any], user_
     raise ValueError(f"nothing is sent to a project's inbox from a place of kind {place_kind.value}")
 
 
+def _quote_carries_request(quote: str, owner_text: str) -> bool:
+    """The quote has at least `QUOTE_MIN_WORDS` words and sits in the owner's text on word boundaries."""
+    plain = plain_quote(quote)
+    if len(plain.split()) < QUOTE_MIN_WORDS:
+        return False
+    return re.search(rf"(?<!\w){re.escape(plain)}(?!\w)", plain_quote(owner_text)) is not None
+
+
 def provenance(sender: InboxSender, quoted: str) -> InboxProvenance:
     """Whose words an item from `sender` rests on, given the quote Smart passed (module docstring)."""
     if sender.judgement_only:
@@ -132,7 +144,7 @@ def provenance(sender: InboxSender, quoted: str) -> InboxProvenance:
     words = quoted.strip()
     if not words:
         return InboxProvenance(InboxWhose.SENDER_JUDGEMENT, "", "no words of the owner were quoted")
-    if plain_quote(words) and plain_quote(words) in plain_quote(sender.owner_text):
+    if _quote_carries_request(words, sender.owner_text):
         return InboxProvenance(InboxWhose.OWNER_WORDS, words, "the quoted words were found in his message")
     return InboxProvenance(InboxWhose.SENDER_JUDGEMENT, "",
                            "the quoted words are not in his message as he wrote them")
