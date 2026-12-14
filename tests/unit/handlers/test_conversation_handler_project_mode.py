@@ -4,6 +4,7 @@ stored and not answered, and the writers that append to "the current conversatio
 
 The real `ChannelBindingService` over an in-memory port, the real `ProjectSessionService` over the real
 `FirestoreProjectStore` on the evaluating Firestore fake; the coordinator and the response channel are the boundary."""
+import re
 from datetime import datetime, timedelta, timezone
 from types import SimpleNamespace
 from typing import Any, Dict, List, Optional
@@ -446,7 +447,13 @@ class TestMemberTurn:
         await world.handler.handle_message(turn_context("the venue changed", MEMBER, turn_id="ev-9"), channel)
         [turn] = await world.turns()
         assert (turn.kind, turn.author_user_id, turn.author_display_name) == (TurnKind.MEMBER, MEMBER, "Member")
-        assert turn.text == "the venue changed" and turn.prompt_text == "Member: the venue changed"
+        assert turn.text == "the venue changed"
+        # The label stays outside the wrapper, the member's raw text sits alone inside it (an outside party's words).
+        nonce = re.search(r'nonce="([A-Za-z0-9]{8,64})"', turn.prompt_text).group(1)
+        assert turn.prompt_text == (
+            f'Member: <external_content nonce="{nonce}" ref="project:member" name="Member">\n'
+            f'the venue changed\n'
+            f'</external_content nonce="{nonce}">')
         world.coordinator.route_message.assert_not_awaited()
         assert channel.sent == [] and channel.statuses == 0
         project = await world.projects.get_project(OWNER, SLUG)

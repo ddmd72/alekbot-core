@@ -80,7 +80,11 @@ def test_keys_are_unique_and_found():
     ("external_tasks_enabled", True, False, False),
     ("whitelist_emails", None, True, True),        # an add
     ("whitelist_emails", True, None, False),       # a removal
-    ("intent_access", False, True, False),
+    ("intent_access", False, True, True),          # turning an intent on hands the model a specialist
+    ("intent_access", None, True, True),
+    ("intent_access", True, True, False),
+    ("intent_access", True, False, False),
+    ("intent_access", None, False, False),
 ])
 def test_only_a_change_that_widens_access_or_sends_data_out_needs_a_proof(key, old, new, required):
     assert declaration(key).proof.required(old, new) is required
@@ -329,9 +333,3 @@ def test_a_maximum_alone_bounds_a_number_from_above_only():
     assert [capped.honours(v) for v in (0, 40, 41)] == [True, True, False]
     assert capped.validate(Level.SYSTEM, None, 41) is Invalid.BAD_VALUE
     assert capped.validate(Level.SYSTEM, None, -5) is None
-
-
-@pytest.mark.parametrize("old, new, required", [(False, True, True), (None, True, True), (True, True, False),
-                                                (True, False, False), (None, False, False)])
-def test_turning_an_intent_on_needs_a_proof_and_turning_it_off_does_not(old, new, required):
-    assert declaration("intent_access").proof.required(old, new) is required
