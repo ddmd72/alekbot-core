@@ -19,7 +19,9 @@ from ..ports.owner_inbox_settings_port import InboxSettingsPort
 from ..services.owner_inbox_service import OwnerInboxService
 from ..services.owner_timezone_resolver import OwnerTimezoneResolver
 from .operations_setup import Operations
+from ..domain.voice_note import VOICE_NOTE_TYPE_ID
 from .owner_inbox_types import OWNER_INBOX_TYPES, InboxTypeDeps
+from .voice_notes_setup import VoiceNotes, build_voice_note_opener, build_voice_notes, voice_languages_of
 
 
 @dataclass(frozen=True)
@@ -33,17 +35,27 @@ class OwnerInbox:
     settings: InboxSettingsPort
     owner_zones: OwnerTimezoneResolver
     deliver_run: Optional[Callable[[InboxRunResult], Awaitable[None]]] = None
+    voice_notes: Optional[VoiceNotes] = None     # the voice notes upload and key routes; None without a KMS key version or a transcriber
 
 
 def build_owner_inbox(db_client: Any, env_config: EnvironmentConfig, *, container: Any, ops: Operations,
-                      owner_zones: OwnerTimezoneResolver) -> Optional[OwnerInbox]:
-    """The inbox over the main Firestore client; None without a task queue."""
+                      owner_zones: OwnerTimezoneResolver, passkeys: Any, inactive: Any, media: Any, transcriber: Any,
+                      users: Any, key_version: Optional[str]) -> Optional[OwnerInbox]:
+    """The inbox over the main Firestore client; None without a task queue. The voice note's dependencies (`passkeys`,
+    `inactive`, `media`, `transcriber`, `users`, the KMS `key_version`) are built here with the types: its opener must exist
+    before the type, and its upload intake after the service."""
     if ops.task_queue is None:
         return None
     store = FirestoreOwnerInboxRepository(db_client, env_config)
-    deps = InboxTypeDeps(db_client=db_client, env_config=env_config)
+    opener = build_voice_note_opener(key_version)
+    deps = InboxTypeDeps(db_client=db_client, env_config=env_config, opener=opener, media_storage=media,
+                         transcriber=transcriber, workspace_store=container.workspace_store,
+                         voice_languages=voice_languages_of(users))
     types = {r.type_id: built for r in OWNER_INBOX_TYPES if (built := r.build(deps)) is not None}
     settings = container.config_service
     service = OwnerInboxService(store=store, types=types, task_queue=ops.task_queue, settings=settings,
                                 owner_zones=owner_zones)
-    return OwnerInbox(service=service, store=store, types=types, settings=settings, owner_zones=owner_zones)
+    voice_notes = build_voice_notes(opener=opener, media=media, inbox=service if VOICE_NOTE_TYPE_ID in types else None,
+                                    passkeys=passkeys, inactive=inactive, db_client=db_client, env_config=env_config)
+    return OwnerInbox(service=service, store=store, types=types, settings=settings, owner_zones=owner_zones,
+                      voice_notes=voice_notes)

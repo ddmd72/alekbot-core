@@ -8,7 +8,7 @@ the constructors (`test_main_construction_allowlist.py`).
 """
 from dataclasses import dataclass
 from datetime import datetime, timezone
-from typing import TYPE_CHECKING, Any, Callable, Optional
+from typing import TYPE_CHECKING, Any, Callable, Optional, Sequence
 
 from ..adapters.firestore_window_counter import FirestoreWindowCounter
 from ..adapters.gcp_kms_note_opener_adapter import GcpKmsNoteOpener
@@ -36,6 +36,15 @@ class VoiceNotes:
 def build_voice_note_opener(key_version_name: Optional[str]) -> Optional[SealedNoteOpenerPort]:
     """The KMS opener over the configured key version; None without one. Calls no KMS API."""
     return GcpKmsNoteOpener(key_version_name) if key_version_name else None
+
+
+def voice_languages_of(users: Any) -> VoiceLanguages:
+    """The reader of an owner's spoken languages (`UserBotConfig.voice_languages`); None: let the provider detect."""
+    async def read(user_id: str) -> Optional[Sequence[str]]:
+        user = await users.get_user(user_id)
+        return user.config.voice_languages if user is not None else None
+
+    return read
 
 
 def build_voice_note_type(*, opener: Optional[SealedNoteOpenerPort], media: Optional[MediaStoragePort],

@@ -19,6 +19,7 @@ the entry modules, outside the graph, is pinned by `test_the_entry_modules_hand_
 import ast
 import json
 import os
+import uuid
 from datetime import datetime, timezone
 from pathlib import Path
 from types import SimpleNamespace
@@ -55,6 +56,8 @@ ENTRY_POINTS: Dict[str, str] = {
     "mcp_drive_tools": "build_drive_mcp_or_none (inactive_users): every drive tool call",
     "external_task_api": "create_external_task_api_blueprint (resolve_key, over the service's account-lock check): "
                          "every worker call of /external-tasks/v1",
+    "voice_note_upload": "VoiceNoteIntakeService.submit (inactive_users, read fresh after the capture key's signature): "
+                        "POST /voice-notes/v1/notes answers 403 account_locked and stores nothing",
     "mcp_task_tools": "build_tasks_mcp_or_none: TasksTokenVerifier (resolve_key and ExternalWorkerUserGate, each "
                       "with its account-lock check) refuses the key at the door (401); _TaskCaller.run "
                       "(inactive_users) refuses a key verified before the lock",
@@ -122,6 +125,9 @@ ROUTE_ROWS: Dict[Tuple[str, str], str] = {
     ("POST", "/worker"): "worker",
     ("POST", "/voice/session-config"): "voice_session_config",
     ("POST", "/voice/delegate"): "voice_delegate",
+    ("POST", "/voice-notes/v1/notes"): "voice_note_upload",
+    ("GET", "/api/voice-notes/key"): "cabinet_sessions",
+    ("POST", "/api/voice-notes/report"): "cabinet_sessions",
     **{(m, f"/external-tasks/v1{rule}"): "external_task_api" for m, rule in (
         ("GET", "/tasks"), ("POST", "/claim"), ("POST", "/tasks/<task_id>/renew"),
         ("POST", "/tasks/<task_id>/result"), ("POST", "/tasks/<task_id>/release"),
@@ -530,6 +536,41 @@ async def _external_task_api(w: World) -> None:
         whitelist_repo=w.app.whitelist_repo))
     response = await app.test_client().post("/external-tasks/v1/claim", headers={"Authorization": f"Bearer {raw}"})
     assert (response.status_code, await response.get_json()) == (403, {"code": "account_locked"})
+
+
+@probe("voice_note_upload")
+async def _voice_note_upload(w: World) -> None:
+    """A capture key of the locked user (stored directly: the signature is real, the ceremony is not what is probed) signs
+    an upload; the blueprint main.py builds over the graph's intake answers 403 and stores nothing."""
+    import hashlib
+
+    from src.domain.owner_inbox import item_id_for
+    from src.domain.passkey import Passkey, PasskeyKind, credential_hash
+    from src.domain.passkey_app_key import APP_KEY_ALGORITHM
+    from src.domain.voice_note import note_submit_message
+    from src.web.cabinet_auth import CabinetSessionVerifier
+    from src.web.voice_notes_api import create_voice_notes_blueprint
+    from tests.support.app_key_device import AppKeyDevice
+    voice = w.app.owner_inbox.voice_notes
+    assert voice is not None
+    device, now, body = AppKeyDevice(), datetime.now(timezone.utc), b"sealed"
+    key = Passkey(cred_hash=credential_hash(device.key_id()), credential_id=device.key_id(), user_id=USER,
+                  account_id=ACCOUNT, kind=PasskeyKind.CAPTURE_KEY, public_key=device.public_key(),
+                  algorithm=APP_KEY_ALGORITHM, sign_count=0, label="iPhone", platform_hint="iPhone",
+                  backup_eligible=False, created_at=now, install_id="install-0001-invented")
+    assert await w.app.passkeys._repo.add_passkey(key)
+    note_id, sealed_at = "9f1c2a3b-7d4e-4f5a-8b6c-1d2e3f4a5b6c", int(now.timestamp())
+    signed = device.sign(note_submit_message(uuid.UUID(note_id), hashlib.sha256(body).digest(), sealed_at))
+    app = Quart("voice_notes")
+    app.register_blueprint(create_voice_notes_blueprint(
+        intake=voice.intake, opener=voice.opener, cabinet_sessions=CabinetSessionVerifier(
+            w.app.session_service, w.app.device_sessions), device_sessions=w.app.device_sessions))
+    response = await app.test_client().post("/voice-notes/v1/notes", data=body, headers={
+        "Content-Length": str(len(body)), "X-Alek-Key-Id": signed["key_id"], "X-Alek-Note-Id": note_id,
+        "X-Alek-Sealed-At": str(sealed_at), "X-Alek-Signature": signed["signature"],
+        "X-Alek-Mldsa-Signature": signed["mldsa_signature"]})
+    assert (response.status_code, await response.get_json()) == (403, {"error": "account_locked"})
+    assert await w.app.owner_inbox.store.get(item_id_for(USER, "voice_note", note_id)) is None
 
 
 @probe("mcp_task_tools")
