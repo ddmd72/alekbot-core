@@ -25,6 +25,9 @@ class LockedPin:
 
 
 class RaisingCabinet:
+    async def waiting_items(self, user_id: str):
+        raise RuntimeError("store down with a secret detail")
+
     async def open_items(self, user_id: str):
         raise RuntimeError("store down with a secret detail")
 
