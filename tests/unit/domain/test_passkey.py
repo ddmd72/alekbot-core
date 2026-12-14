@@ -19,5 +19,6 @@ def test_the_counter_rule(stored, presented, advances):
     assert sign_count_advances(stored, presented) is advances
 
 
-def test_the_kinds_are_webauthn_and_app_key():
-    assert [k.value for k in PasskeyKind] == ["webauthn", "app_key"]
+def test_the_kinds_are_webauthn_app_key_and_capture_key():
+    # VOICE_NOTES_RFC §6.2: the capture key is a third kind, kept apart from the app key so it can only sign note uploads
+    assert [k.value for k in PasskeyKind] == ["webauthn", "app_key", "capture_key"]

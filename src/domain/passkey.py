@@ -19,9 +19,11 @@ from pydantic import BaseModel, ConfigDict
 
 class PasskeyKind(str, Enum):
     """Which verifier the key belongs to: a WebAuthn passkey, or the native call app's Secure Enclave key (the second
-    kind §12 names; NATIVE_CALL_APP_RFC §5.3)."""
+    kind §12 names; NATIVE_CALL_APP_RFC §5.3), or the app's capture key: the same key format as the app key, kept
+    apart so that it can only sign voice note uploads and a stolen session cannot use it (VOICE_NOTES_RFC §6.2)."""
     WEBAUTHN = "webauthn"
     APP_KEY = "app_key"
+    CAPTURE_KEY = "capture_key"
 
 
 def credential_hash(credential_id: bytes) -> str:

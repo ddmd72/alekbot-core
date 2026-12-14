@@ -67,7 +67,9 @@ src.adapters.firestore_transcript_cache.FirestoreTranscriptCache 1  # by-design 
 src.adapters.firestore_user_data_export_source.FirestoreUserDataExportSource 1  # by-design the graph's one, built by build_user_data_export for the GDPR export
 src.adapters.firestore_user_repo.FirestoreUserRepository 1  # by-design the graph's user_repo; the drive search and note services no longer hold one: the drive switches live on the connection, read through DriveConnectionService (MULTI_DRIVE_RFC 3 Removed, 6)
 src.adapters.firestore_whitelist_repo.FirestoreWhitelistRepository 1  # by-design single instance
+src.adapters.firestore_window_counter.FirestoreWindowCounter 1  # by-design the voice note upload's rate counter, held by VoiceNoteIntakeService (voice_notes_setup.py, VOICE_NOTES_RFC 8.3)
 src.adapters.gcp_kms_cipher_adapter.GcpKmsCipherAdapter 1  # by-design single instance
+src.adapters.gcp_kms_note_opener_adapter.GcpKmsNoteOpener 1  # by-design the one opener of sealed voice notes, held by the voice note type and the key endpoint (voice_notes_setup.py, VOICE_NOTES_RFC 7)
 src.adapters.gcp_task_queue.GcpTaskQueue 3  # by-design agent-tasks queue (operations_setup.py), drive-sync queue (drive_indexing_setup.py:65), Slack intake queue (slack_adapter_factory.py:149)
 src.adapters.gcs_file_storage_adapter.GcsFileStorageAdapter 1  # by-design single instance
 src.adapters.gcs_media_adapter.GcsMediaAdapter 2  # by-design graph media_storage (file_delivery_setup.py:31, also the Slack RichContentService's storage_port, notification_setup.py:65) and the container's (service_container.py:437), stateless clients on one bucket
@@ -135,6 +137,7 @@ src.composition.project_setup.Projects 1  # by-design the one project channels b
 src.composition.service_container.ServiceContainer 1  # by-design one container owns every shared adapter; a second would be a second set of repositories
 src.composition.user_agent_factory.UserAgentFactory 1  # by-design one factory owns the per-user agent cache; a second would split it
 src.composition.user_agent_factory._UserContext 1  # by-design one per cached user; the test seeds one user
+src.composition.voice_notes_setup.VoiceNotes 1  # by-design the voice notes bundle (intake and opener) held by OwnerInbox (owner_inbox_setup.py, VOICE_NOTES_RFC 8)
 src.handlers.agent_worker_handler.AgentWorkerHandler 1  # by-design the only handler of agent_execution tasks, WorkerHandler holds it by identity
 src.handlers.conversation_handler.ConversationHandler 2  # by-design one per platform, Slack and Telegram
 src.handlers.worker_handler.WorkerHandler 1  # by-design the only /worker dispatcher
@@ -287,4 +290,6 @@ src.services.user_data_import_service.UserDataImportService 1  # by-design the g
 src.services.user_drive_service.UserDriveService 1  # by-design single instance
 src.services.user_notification_service.UserNotificationService 1  # by-design single instance
 src.services.video_generation_polling_task.VideoGenerationPollingTask 1  # by-design the one video_generation_polling runner, built by build_worker_tasks (worker_setup.py) and held in WorkerHandler._tasks
+src.services.voice_note_intake_service.VoiceNoteIntakeService 1  # by-design the one upload intake behind POST /voice-notes/v1/notes (voice_notes_setup.py, VOICE_NOTES_RFC 8)
+src.services.voice_note_item_type.VoiceNoteItemType 1  # by-design the one voice_note owner inbox type (owner_inbox_types.py, VOICE_NOTES_RFC 10)
 src.services.workspace_service.WorkspaceService 1  # by-design single instance
