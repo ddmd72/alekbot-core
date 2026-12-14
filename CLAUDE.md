@@ -60,6 +60,7 @@ What each command does:
 make lint              # ruff check on src/ and the root entry points (pyflakes + pycodestyle errors; config ruff.toml)
 make typecheck         # mypy --strict on src/domain + src/ports (mypy.ini)
 make check-types       # mypy (lenient) on src/adapters — informational, prints an error count, never fails
+make lock              # regenerate the hash-pinned requirements*.txt (Linux locks + requirements-dev-macos.txt for the Intel Mac) from requirements*.in with the pinned uv (edit the .in, never the .txt)
 make format            # ruff format — a convenience, not enforced; the codebase is not mass-reformatted
 make test-affected     # pytest --testmon: the unit tests testmon selects by executed Python lines
 make test-unit         # the whole unit/architecture suite, xdist, without `slow` and `timing` tests
