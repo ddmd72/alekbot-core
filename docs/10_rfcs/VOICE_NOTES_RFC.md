@@ -85,7 +85,8 @@ inbox's triage and final pass (kept as they are, moved behind the type interface
 - **Lelik call notes stay** a source of the memory-submission type for now (§11).
 - **No "accept all"** (dangerous): every decision is per item.
 - **Quiet hours:** the owner is never woken at night; a digest due in quiet hours waits until they end. Default
-  23:00–08:00 in his timezone, a setting (§9.5).
+  23:00–08:00 in his timezone, a setting (§9.5). Narrowed on 2026-12-14 (the Settings design): they hold only what runs
+  on no clock (`immediate`); a daily or interval run at a time the owner chose runs at that time.
 - **Settings:** each type's settings are explicit, readable and editable later by the user or a system admin; a system
   default per type plus an optional per-user override, resolved field by field, stored as data, validated in code
   (§9.10). For now the owner edits the system level directly in the database.
@@ -437,10 +438,12 @@ today `MemoryInboxService.submit`) and, later, a bank webhook route are four ada
 - Every other schedule writes the `(user, type)` **schedule state** (`due_at`, last run, run lock): `daily` sets the
   next of `run_times` in the owner's timezone; `interval` the first of `run_times` after `interval_days` owner-local
   days; `on_demand` never sets one (only `$inbox` runs it).
-- **Quiet hours** (owner, 2026-12-14): a `due_at` that falls inside `quiet_hours` (default 23:00–08:00, the owner's
-  timezone from his profile) moves to the end of the quiet hours; an `immediate` item that becomes pending at night
-  waits the same way. Nothing the system starts posts at night; what the owner starts (`$inbox`, a correction, a
-  press) answers at once, since he is awake.
+- **Quiet hours** (owner, 2026-12-14; narrowed the same day with the Settings design, §9.10): they hold only a digest
+  on no clock the owner chose. An `immediate` item that becomes pending inside `quiet_hours` (default 23:00–08:00, the
+  owner's timezone from his profile) waits until they end. A `daily` or `interval` run is at a time the owner chose (or
+  kept) in Settings, so its `due_at` is never moved: a 23:30 run time posts at 23:30 (`scheduled_due` is `next_run`,
+  `src/domain/owner_inbox_policy.py`). What the owner starts (`$inbox`, a correction, a press) answers at once, since he
+  is awake. Quiet hours stay one inbox-wide setting; Settings shows them only with "Right after I record".
 - **One runner:** a Cloud Scheduler job `owner_inbox_tick` every 5 minutes enqueues one `owner_inbox_process` task per
   `(user, type)` whose `due_at` has passed (named by `due_at`). The rhythm lives in stored state, never in task names
   (repo trap: Cloud Tasks names dedupe for about an hour only). The same tick moves `proposed` items to `deferred`

@@ -564,6 +564,21 @@ async def test_the_tick_reads_settings_fresh_and_a_broken_group_falls_back_to_th
     assert fallback == datetime(2026, 12, 2, 7, 30, tzinfo=UTC)              # the built-in daily 08:30
 
 
+async def test_the_tick_keeps_a_daily_time_the_owner_chose_inside_the_quiet_hours_and_runs_it_then():
+    world = World()
+    await world.pending()
+    world.settings.overrides[VOICE] = replace(DAILY, run_times=(time(23, 30),))       # inside the default 23:00-08:00
+    late = datetime(2026, 12, 1, 22, 30, tzinfo=UTC)                                    # 23:30 Berlin
+
+    await world.svc.tick(NOON)
+    stored = (await world.inbox.repo.schedule("u1", VOICE)).due_at
+    due = await world.svc.tick(late)
+
+    assert stored == late
+    assert due.runs == 1 and world.worker_tasks("owner_inbox_process") == [
+        {"task_type": "owner_inbox_process", "user_id": "u1", "type_id": VOICE, "item_ids": []}]
+
+
 async def test_the_tick_moves_undecided_proposals_to_the_cabinet_and_expires_deferred_ones():
     world = World()
     item = await world.proposed()

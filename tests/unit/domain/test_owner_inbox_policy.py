@@ -147,6 +147,30 @@ def test_scheduled_due_moves_a_run_time_inside_the_quiet_hours_to_their_end():
     assert scheduled_due(InboxSettings(schedule=InboxSchedule.ON_DEMAND), BERLIN, berlin(DAY, MORNING)) is None
 
 
+@pytest.mark.parametrize("settings, anchor, expected", [
+    # a daily time the owner chose inside the quiet hours runs at it (owner, 2026-12-14: §9.5)
+    (InboxSettings(schedule=InboxSchedule.DAILY, run_times=(time(23, 30),)), berlin(DAY, time(12, 0)),
+     berlin(DAY, time(23, 30))),
+    (InboxSettings(schedule=InboxSchedule.DAILY, run_times=(time(7, 0), MORNING)), berlin(DAY, time(6, 0)),
+     berlin(DAY, time(7, 0))),
+    # an interval run at 06:00 three days on is not moved to 08:00 either
+    (InboxSettings(schedule=InboxSchedule.INTERVAL, run_times=(time(6, 0),), interval_days=3), berlin(DAY, MORNING),
+     berlin(DAY + timedelta(days=3), time(6, 0))),
+])
+def test_the_quiet_hours_never_move_a_run_time_the_owner_chose(settings, anchor, expected):
+    assert settings.quiet_hours == DEFAULT_QUIET_HOURS
+    assert scheduled_due(settings, BERLIN, anchor) == expected
+
+
+def test_the_quiet_hours_still_hold_an_immediate_digest_until_their_end():
+    immediate = InboxSettings(schedule=InboxSchedule.IMMEDIATE, quiet_hours=QuietHours(time(22, 0), time(7, 30)))
+
+    assert scheduled_due(immediate, BERLIN, berlin(DAY, time(23, 0))) is None          # no clock: nothing scheduled
+    assert after_quiet_hours(berlin(DAY, time(23, 0)), immediate.quiet_hours, BERLIN) == \
+        berlin(DAY + timedelta(days=1), time(7, 30))
+    assert after_quiet_hours(berlin(DAY, time(21, 0)), immediate.quiet_hours, BERLIN) == berlin(DAY, time(21, 0))
+
+
 # ------------------------------------------------------------------------------------------------ deadlines
 
 def test_the_deadlines_count_whole_days_from_the_proposal():

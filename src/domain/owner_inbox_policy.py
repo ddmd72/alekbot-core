@@ -18,7 +18,9 @@ built-in that breaks its own group is a code defect and is refused when the poli
 
 Schedule arithmetic (§9.5): `next_run` is the next processing time of a `daily` or `interval` type in the owner's zone
 from an anchor (the last run, or the schedule's creation); `after_quiet_hours` moves an instant inside the quiet hours to
-their end; `scheduled_due` is both. Local wall times go through `zoneinfo` with fold 0: a time in the spring-forward gap
+their end; `scheduled_due` is the stored `due_at`, the next run as it is. The quiet hours hold only what runs on no
+clock the owner chose: an `immediate` item that becomes pending at night. A `daily` or `interval` run is at a time the
+owner chose (or kept) in Settings, so the quiet hours never move it (owner, 2026-12-14). Local wall times go through `zoneinfo` with fold 0: a time in the spring-forward gap
 lands that many minutes later, a time in the repeated autumn hour on its first pass. Deadlines (`to_cabinet_at`,
 `expires_at`) are whole days of elapsed time counted from the item's current proposal.
 
@@ -71,8 +73,8 @@ class OptionEffect(str, Enum):
 
 @dataclass(frozen=True)
 class QuietHours:
-    """An owner-local time range nothing the system starts posts in. `start` > `end` crosses midnight; `start` == `end`
-    is no quiet hours at all."""
+    """An owner-local time range an `immediate` item is not processed in (it waits for the end); a run time the owner
+    chose is never moved by it. `start` > `end` crosses midnight; `start` == `end` is no quiet hours at all."""
     start: time
     end: time
 
@@ -228,9 +230,9 @@ def after_quiet_hours(at: datetime, quiet: QuietHours, zone: str) -> datetime:
 
 
 def scheduled_due(settings: InboxSettings, zone: str, anchor: datetime) -> Optional[datetime]:
-    """The schedule state's `due_at`: the next run after `anchor`, moved out of the quiet hours."""
-    run = next_run(settings, zone, anchor)
-    return None if run is None else after_quiet_hours(run, settings.quiet_hours, zone)
+    """The schedule state's `due_at`: the next run after `anchor`, at the time the owner chose. The quiet hours do not
+    move it (§9.5): they hold only an `immediate` item, which has no clock (`after_quiet_hours`)."""
+    return next_run(settings, zone, anchor)
 
 
 def to_cabinet_at(proposed_at: datetime, settings: InboxSettings) -> datetime:
