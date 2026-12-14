@@ -7,17 +7,17 @@ from typing import Any, Dict, List, Mapping, Optional, Sequence, Union
 import pytest
 
 from src.domain.billing import BillingAccount
-from src.domain.owner_inbox import STUCK_AFTER, InboxRunContext, OwnerInboxItem, OwnerInboxState, item_id_for
-from src.domain.owner_inbox_policy import (
-    ChatDetail, InboxExecution, InboxInvariants, InboxOption, InboxSchedule, InboxSettings, InboxTypePolicy,
-    OptionEffect,
+from src.domain.owner_inbox import (
+    STUCK_AFTER, HandOutcome, InboxRunContext, OwnerInboxItem, OwnerInboxState, PrepareDiscard, item_id_for,
 )
-from src.domain.owner_inbox_proposal import InboxDecision, InboxProposal, InboxSurface
+from src.domain.owner_inbox_policy import (
+    InboxInvariants, InboxSchedule, InboxSettings, InboxTypePolicy, Provenance,
+)
 from src.domain.user import UserBotConfig, UserProfile
 from src.ports.owner_inbox_item_type_port import InboxItemTypePort
 from src.services.owner_inbox_service import OwnerInboxService
 from src.services.owner_inbox_worker_tasks import (
-    OwnerInboxExecuteTask, OwnerInboxPrepareTask, OwnerInboxProcessTask, OwnerInboxTickTask,
+    OwnerInboxPrepareTask, OwnerInboxProcessTask, OwnerInboxTickTask,
 )
 from src.services.owner_timezone_resolver import OwnerTimezoneResolver
 from tests.support.owner_inbox_store import owner_inbox_store
@@ -40,14 +40,12 @@ class _Users:
 
 
 class _Type(InboxItemTypePort):
-    """A batched, on-demand type: an accepted item waits for the execute runner."""
+    """An on-demand type that hands every item on."""
 
     def __init__(self) -> None:
         self._policy = InboxTypePolicy(
             settings=InboxSettings(schedule=InboxSchedule.ON_DEMAND),
-            invariants=InboxInvariants(
-                chat_detail=ChatDetail.FULL, execution=InboxExecution.batched(timedelta(hours=1)),
-                options=(InboxOption("accept", OptionEffect.ACCEPT), InboxOption("defer", OptionEffect.DEFER))))
+            invariants=InboxInvariants(provenance=Provenance.OWNER_DEVICE))
 
     @property
     def type_id(self) -> str:
@@ -57,19 +55,14 @@ class _Type(InboxItemTypePort):
     def policy(self) -> InboxTypePolicy:
         return self._policy
 
-    async def prepare(self, item: OwnerInboxItem) -> Union[Mapping[str, Any], InboxDecision]:
+    async def prepare(self, item: OwnerInboxItem) -> Union[Mapping[str, Any], PrepareDiscard]:
         return {"text": "A card payment to a bakery"}
 
-    async def process(self, items: Sequence[OwnerInboxItem],
-                      context: InboxRunContext) -> Mapping[str, Union[InboxProposal, InboxDecision]]:
-        return {i.item_id: InboxProposal(summary="A payment", action="file", action_line="File it",
-                                         options=("accept", "defer")) for i in items}
+    async def hand(self, items: Sequence[OwnerInboxItem], context: InboxRunContext) -> HandOutcome:
+        return HandOutcome.handed({i.item_id: f"filed:{i.source_id}" for i in items})
 
     async def render(self, item: OwnerInboxItem) -> List[str]:
         return [str(item.payload.get("text", ""))]
-
-    async def execute(self, items: Sequence[OwnerInboxItem], decision: InboxDecision) -> Mapping[str, Optional[str]]:
-        return {i.item_id: f"filed:{i.source_id}" for i in items}
 
     async def on_final(self, item: OwnerInboxItem) -> None:
         return None

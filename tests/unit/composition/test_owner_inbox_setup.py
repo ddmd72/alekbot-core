@@ -11,21 +11,18 @@ from src.composition import built_in_config, owner_inbox_setup
 from src.composition.built_in_config import build_built_in_config
 from src.composition.owner_inbox_setup import build_owner_inbox
 from src.composition.owner_inbox_types import OWNER_INBOX_TYPES, InboxTypeDeps, InboxTypeRegistration
-from src.domain.owner_inbox import InboxRunContext, OwnerInboxItem
+from src.domain.owner_inbox import HandOutcome, InboxRunContext, OwnerInboxItem, PrepareDiscard
 from src.domain.owner_inbox_policy import (
-    ChatDetail, InboxExecution, InboxInvariants, InboxOption, InboxSchedule, InboxSettings, InboxTypePolicy,
-    OptionEffect,
+    InboxInvariants, InboxSchedule, InboxSettings, InboxTypePolicy, Provenance,
 )
-from src.domain.owner_inbox_proposal import InboxDecision, InboxProposal
 from src.domain.voice_note import VOICE_NOTE_TYPE_ID
 from src.ports.owner_inbox_item_type_port import InboxItemTypePort
 from tests.support.owner_inbox_store import owner_inbox_env, owner_inbox_store
 
 POLICY = InboxTypePolicy(
     settings=InboxSettings(schedule=InboxSchedule.INTERVAL, run_times=(time(8, 30), time(20, 0)), interval_days=3,
-                           to_cabinet_days=5, expire_days=60),
-    invariants=InboxInvariants(chat_detail=ChatDetail.SUMMARY_ONLY, execution=InboxExecution.immediate(),
-                               options=(InboxOption("accept", OptionEffect.ACCEPT),)))
+                           expire_days=60),
+    invariants=InboxInvariants(provenance=Provenance.OUTSIDE))
 
 
 class _Scripted(InboxItemTypePort):
@@ -40,18 +37,14 @@ class _Scripted(InboxItemTypePort):
     def policy(self) -> InboxTypePolicy:
         return POLICY
 
-    async def prepare(self, item: OwnerInboxItem) -> Union[Mapping[str, Any], InboxDecision]:
+    async def prepare(self, item: OwnerInboxItem) -> Union[Mapping[str, Any], PrepareDiscard]:
         return {}
 
-    async def process(self, items: Sequence[OwnerInboxItem],
-                      context: InboxRunContext) -> Mapping[str, Union[InboxProposal, InboxDecision]]:
-        return {}
+    async def hand(self, items: Sequence[OwnerInboxItem], context: InboxRunContext) -> HandOutcome:
+        return HandOutcome.not_started()
 
     async def render(self, item: OwnerInboxItem) -> List[str]:
         return []
-
-    async def execute(self, items: Sequence[OwnerInboxItem], decision: InboxDecision) -> Mapping[str, Optional[str]]:
-        return {}
 
     async def on_final(self, item: OwnerInboxItem) -> None:
         return None

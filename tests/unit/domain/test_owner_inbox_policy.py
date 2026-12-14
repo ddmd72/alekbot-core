@@ -8,21 +8,15 @@ import pytest
 
 from src.domain.owner_inbox_policy import (
     DEFAULT_QUIET_HOURS,
-    RETRY_OPTION,
-    ChatDetail,
-    InboxExecution,
     InboxInvariants,
-    InboxOption,
     InboxSchedule,
     InboxSettings,
     InboxTypePolicy,
-    OptionEffect,
+    Provenance,
     QuietHours,
     after_quiet_hours,
-    expires_at,
     next_run,
     scheduled_due,
-    to_cabinet_at,
 )
 from tests.support.clock_instants import BERLIN, HELSINKI, REPEATED_HOUR, SKIPPED_HOUR, UTC, transition
 
@@ -31,9 +25,7 @@ DAY = date(2026, 12, 1)                     # winter: Berlin is UTC+1
 MORNING = time(8, 30)
 EVENING = time(20, 0)
 DAILY = InboxSettings(schedule=InboxSchedule.DAILY, run_times=(MORNING,))
-ACCEPT = InboxOption("accept", OptionEffect.ACCEPT)
-DEFER = InboxOption("defer", OptionEffect.DEFER)
-INVARIANTS = InboxInvariants(chat_detail=ChatDetail.FULL, execution=InboxExecution.immediate(), options=(ACCEPT, DEFER))
+INVARIANTS = InboxInvariants(provenance=Provenance.OWNER_DEVICE)
 POLICY = InboxTypePolicy(settings=DAILY, invariants=INVARIANTS)
 
 

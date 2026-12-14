@@ -8,9 +8,7 @@ from typing import List, Optional, Sequence
 
 import pytest
 
-from src.domain.exceptions import WorkspaceConflict, WorkspaceRefused
-from src.domain.owner_inbox import InboxRunContext, OwnerInboxItem, received_item
-from src.domain.owner_inbox_proposal import InboxDecision, InboxSurface
+from src.domain.owner_inbox import OwnerInboxItem, received_item
 from src.domain.voice_note import VOICE_NOTE_POLICY
 from src.ports.audio_transcription_port import AudioTranscriptionPort
 from src.ports.sealed_note_opener_port import NoteOpenError
@@ -48,12 +46,25 @@ class Transcriber(AudioTranscriptionPort):
         raise AssertionError("the type bills nothing")
 
 
+class Wake:
+    """The wake-up as the type sees it: records the paths it was handed and answers `fire_key` (None: not started)."""
+
+    def __init__(self) -> None:
+        self.fire_key: Optional[str] = "voice_notes_wake:k1"
+        self.calls: List[tuple] = []
+
+    async def wake(self, user_id: str, paths: Sequence[str]) -> Optional[str]:
+        self.calls.append((user_id, list(paths)))
+        return self.fire_key
+
+
 class Rig:
     def __init__(self, text: str = CALL_DAD) -> None:
         self.opener = FakeNoteOpener()
         self.media = InMemoryMediaStorage()
         self.transcriber = Transcriber(text)
         self.workspace = InMemoryWorkspaceStore()
+        self.wake = Wake()
         self.asked: List[str] = []
 
         async def languages(user_id: str):
@@ -61,8 +72,8 @@ class Rig:
             return ["en", "pt"]
 
         self.type = VoiceNoteItemType(opener=self.opener, media=self.media, transcriber=self.transcriber,
-                                      workspace=self.workspace, files=WorkspaceService(self.workspace),
-                                      voice_languages=languages, clock=lambda: NOW)
+                                      files=WorkspaceService(self.workspace), wake=self.wake,
+                                      voice_languages=languages)
 
     def item(self, source: str = "n1", *, transcript: Optional[str] = None, offset: int = 60,
              recorded: str = "2026-12-14T23:30:00+00:00", **extra) -> OwnerInboxItem:

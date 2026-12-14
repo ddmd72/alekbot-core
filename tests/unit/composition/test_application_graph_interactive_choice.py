@@ -12,7 +12,7 @@ import pytest
 from src.domain.confirm_command import CONFIRM_COMMAND_KIND
 from src.domain.external_task_receipt import EXTERNAL_TASK_SEND_KIND
 from src.domain.fact_review_question import FACT_QUESTION_KIND
-from src.domain.owner_inbox_digest import OWNER_INBOX_KIND, OWNER_INBOX_PICK_KIND
+from src.domain.owner_inbox_delivery import OWNER_INBOX_PICK_KIND
 from src.domain.project_draft_receipt import PROJECT_DRAFT_SAVE_KIND
 from src.services.confirm_command_choice import ConfirmCommandChoice
 from src.services.fact_answer_service import FactAnswerService

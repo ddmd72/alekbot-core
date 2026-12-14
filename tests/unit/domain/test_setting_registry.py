@@ -352,8 +352,8 @@ def test_a_maximum_alone_bounds_a_number_from_above_only():
 # (VOICE_NOTES_RFC §9.10) five per-type families and two inbox-wide scalars, SYSTEM and USER only; the two time forms
 # and the opt-in strict choices are declared here.
 from src.domain.setting_registry import (  # noqa: E402
-    INBOX_DIGEST_MAX_ITEMS, INBOX_EXPIRE_DAYS, INBOX_GROUP, INBOX_INTERVAL_DAYS, INBOX_QUIET_HOURS, INBOX_RUN_TIMES,
-    INBOX_SCHEDULE, INBOX_TO_CABINET_DAYS, VOICE_PROVIDER,
+    INBOX_EXPIRE_DAYS, INBOX_GROUP, INBOX_INTERVAL_DAYS, INBOX_QUIET_HOURS, INBOX_RUN_TIMES,
+    INBOX_SCHEDULE, VOICE_PROVIDER,
 )
 
 _SYSTEM_AND_USER = {Level.SYSTEM, Level.USER}

@@ -7,21 +7,19 @@ import pytest
 
 from src.domain.config_resolution import BuiltInConfig, SystemEntry, SystemLevel, resolve
 from src.domain.owner_inbox_policy import (
-    ChatDetail, InboxExecution, InboxInvariants, InboxOption, InboxSchedule, InboxSettings, InboxTypePolicy, OptionEffect,
-    QuietHours,
+    InboxInvariants, InboxSchedule, InboxSettings, InboxTypePolicy, Provenance, QuietHours,
 )
 from src.domain.owner_inbox_settings import inbox_built_ins, inbox_settings_of
 from src.domain.user import UserBotConfig
 
-_INVARIANTS = InboxInvariants(chat_detail=ChatDetail.FULL, execution=InboxExecution.immediate(),
-                              options=(InboxOption("accept", OptionEffect.ACCEPT),))
+_INVARIANTS = InboxInvariants(provenance=Provenance.OWNER_DEVICE)
 VOICE = InboxTypePolicy(
-    settings=InboxSettings(schedule=InboxSchedule.DAILY, run_times=(time(8, 30), time(20, 0)), to_cabinet_days=7,
+    settings=InboxSettings(schedule=InboxSchedule.DAILY, run_times=(time(8, 30), time(20, 0)),
                            expire_days=90),
     invariants=_INVARIANTS)
 BANK = InboxTypePolicy(
     settings=InboxSettings(schedule=InboxSchedule.INTERVAL, run_times=(time(9, 0),), interval_days=3,
-                           to_cabinet_days=5, expire_days=60),
+                           expire_days=60),
     invariants=_INVARIANTS)
 POLICIES = {"voice_note": VOICE, "bank_transaction": BANK}
 FLOOR = BuiltInConfig(intent_access={}, **inbox_built_ins(POLICIES))

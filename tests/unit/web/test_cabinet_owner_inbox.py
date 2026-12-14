@@ -8,8 +8,7 @@ import pytest
 from quart import Quart
 
 from src.composition.connector_registry import ConnectorRegistry
-from src.domain.owner_inbox import MAX_ATTEMPTS, OwnerInboxState
-from src.domain.owner_inbox_proposal import InboxSurface
+from src.domain.owner_inbox import OwnerInboxState
 from src.services.owner_inbox_cabinet import OwnerInboxCabinet
 from src.web.user_cabinet_app import create_user_cabinet_blueprint
 from tests.support.cabinet_session_kit import cabinet_session_for
@@ -42,8 +41,8 @@ class Page:
     def __init__(self, user: str = OWNER, account: str = "acc-1", facts_pin: Any = None, configured: bool = True,
                  cabinet: Optional[Any] = None) -> None:
         self.world = ChatWorld()
-        service = cabinet or (OwnerInboxCabinet(self.world.inbox.repo, self.world.types, self.world.decisions,
-                                                 self.world.service)
+        service = cabinet or (OwnerInboxCabinet(self.world.inbox.repo, self.world.types, self.world.service,
+                                                 self.world.settings)
                               if configured else None)
         verifier, self.headers = cabinet_session_for(user, account)
         self.app = Quart("test_cabinet_owner_inbox")
@@ -234,4 +233,3 @@ async def test_process_now_without_the_service_is_501_and_a_failing_one_a_fixed_
 
     assert (missing.status_code, await missing.get_json()) == (501, {"error": "Inbox not configured"})
     assert (failing.status_code, await failing.get_json()) == (500, {"error": "Internal server error"})
-

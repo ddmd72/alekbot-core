@@ -5,7 +5,7 @@ from datetime import datetime, timedelta, timezone
 import pytest
 
 from src.domain.messaging import MessageRef
-from src.domain.owner_inbox_delivery import InboxShowing, ShowingKind, ShownEntry, ShownRow
+from src.domain.owner_inbox_delivery import InboxShowing, ShownRow
 from tests.support.owner_inbox_delivery_store import GROUPS, INDEXES_FILE, owner_inbox_delivery_store
 
 UTC = timezone.utc
@@ -19,10 +19,9 @@ def store(kit_db):
 
 
 def digest(showing_id: str = "s1", user: str = "usr-1", ref: MessageRef = REF, items=("i1", "i2")) -> InboxShowing:
-    entries = tuple(ShownEntry(number=n, item_id=item, revision=1, type_id="voice_note", failed=n == 2)
-                    for n, item in enumerate(items, start=1))
-    return InboxShowing(showing_id=showing_id, user_id=user, account_id="acc-1", kind=ShowingKind.DIGEST, ref=ref,
-                        shown_at=AT, entries=entries, summary_lines=("1 new — Other",), more_line="and 2 more")
+    rows = tuple(ShownRow(number=n, type_id=item) for n, item in enumerate(items, start=1))
+    return InboxShowing(showing_id=showing_id, user_id=user, account_id="acc-1", ref=ref,
+                        shown_at=AT, rows=rows, purge_after=AT + timedelta(days=30))
 
 
 async def test_record_then_get_returns_what_was_recorded(store):
@@ -40,7 +39,7 @@ async def test_record_replaces_the_showing_with_the_same_id(store):
 
 
 async def test_a_picker_showing_round_trips_its_rows(store):
-    picker = InboxShowing(showing_id="p1", user_id="usr-1", account_id="acc-1", kind=ShowingKind.PICKER, ref=REF,
+    picker = InboxShowing(showing_id="p1", user_id="usr-1", account_id="acc-1", ref=REF,
                           shown_at=AT, rows=(ShownRow(1, "voice_note"), ShownRow(2, "memory_submission")),
                           purge_after=AT + timedelta(days=30))
     await store.ledger.record(picker)

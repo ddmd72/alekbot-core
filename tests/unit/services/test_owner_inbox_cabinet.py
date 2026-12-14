@@ -2,17 +2,15 @@
 and decisions seam (`ChatWorld`). Invented cast: `usr-1` Alex owns the inbox, `usr-2` Clara is another user."""
 from datetime import timedelta
 
-from src.domain.owner_inbox import MAX_ATTEMPTS, OwnerInboxState, item_id_for
-from src.domain.owner_inbox_cabinet_view import CabinetAnswerResult, CabinetProcessResult
-from src.domain.owner_inbox_policy import InboxSchedule, InboxSettings
-from src.domain.owner_inbox_proposal import InboxSurface
+from src.domain.owner_inbox import OwnerInboxState, item_id_for
+from src.domain.owner_inbox_cabinet_view import CabinetProcessResult
 from src.services.owner_inbox_cabinet import OwnerInboxCabinet
 from src.services.owner_inbox_worker_tasks import OwnerInboxProcessTask
 from tests.support.owner_inbox_chat_world import MEMORY, OTHER, OWNER, OWNER_ACCOUNT, VOICE, ChatWorld
 
 
 def cabinet_of(world: ChatWorld) -> OwnerInboxCabinet:
-    return OwnerInboxCabinet(world.inbox.repo, world.types, world.decisions, world.service)
+    return OwnerInboxCabinet(world.inbox.repo, world.types, world.service, world.settings)
 
 
 # ------------------------------------------------------------------------------------------------ waiting to be processed

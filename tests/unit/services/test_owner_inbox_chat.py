@@ -3,8 +3,6 @@ stores (`ChatWorld`); nothing is written to any session."""
 from datetime import datetime, timedelta, timezone
 
 from src.domain.owner_inbox import OwnerInboxState
-from src.domain.owner_inbox_delivery import ShowingKind
-from src.domain.owner_inbox_proposal import InboxSurface
 from tests.support.owner_inbox_chat_world import MEMORY, OTHER, OTHER_ACCOUNT, OWNER, OWNER_ACCOUNT, VOICE, ChatWorld
 from tests.support.owner_inbox_test_type import CodeType
 

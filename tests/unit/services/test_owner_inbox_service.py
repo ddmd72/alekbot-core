@@ -13,24 +13,22 @@ from src.domain.owner_inbox import (
     MAX_ATTEMPTS,
     RUN_LOCK_FOR,
     STUCK_AFTER,
+    HandOutcome,
     InboxRunContext,
     InboxStep,
     OwnerInboxItem,
     OwnerInboxState,
+    PrepareDiscard,
     ReceiveOutcome,
     item_id_for,
 )
 from src.domain.owner_inbox_policy import (
-    ChatDetail,
-    InboxExecution,
     InboxInvariants,
-    InboxOption,
     InboxSchedule,
     InboxSettings,
     InboxTypePolicy,
-    OptionEffect,
+    Provenance,
 )
-from src.domain.owner_inbox_proposal import DecisionKind, InboxDecision, InboxProposal, InboxSurface
 from src.domain.user import UserBotConfig, UserProfile
 from src.ports.owner_inbox_item_type_port import InboxItemTypePort
 from src.services.owner_inbox_service import OwnerInboxService
@@ -62,22 +60,14 @@ class Users:
 class ScriptedType(InboxItemTypePort):
     """A type whose steps answer as scripted, and which records what it was handed and what it made."""
 
-    def __init__(self, type_id: str, settings: InboxSettings, execution: InboxExecution,
-                 options=(InboxOption("accept", OptionEffect.ACCEPT), InboxOption("defer", OptionEffect.DEFER),
-                          InboxOption("discard", OptionEffect.DISCARD))) -> None:
+    def __init__(self, type_id: str, settings: InboxSettings) -> None:
         self._type_id = type_id
-        self._policy = InboxTypePolicy(settings=settings, invariants=InboxInvariants(
-            chat_detail=ChatDetail.FULL, execution=execution, options=tuple(options)))
-        self.offered = tuple(o.name for o in options[:2])
+        self._policy = InboxTypePolicy(settings=settings, invariants=InboxInvariants(provenance=Provenance.OWNER_DEVICE))
         self.prepare_fails = 0
         self.prepare_empty = False
         self.process_fails = 0
-        self.skip: set = set()
-        self.decide_itself: set = set()
-        self.execute_fails = 0
         self.processed: List[List[OwnerInboxItem]] = []
         self.contexts: List[InboxRunContext] = []
-        self.executed: List[List[str]] = []
         self.finals: List[str] = []
 
     @property
@@ -88,43 +78,24 @@ class ScriptedType(InboxItemTypePort):
     def policy(self) -> InboxTypePolicy:
         return self._policy
 
-    async def prepare(self, item: OwnerInboxItem) -> Union[Mapping[str, Any], InboxDecision]:
+    async def prepare(self, item: OwnerInboxItem) -> Union[Mapping[str, Any], PrepareDiscard]:
         if self.prepare_fails:
             self.prepare_fails -= 1
             raise RuntimeError("transcription unavailable")
         if self.prepare_empty:
-            return InboxDecision(option="discard", surface=InboxSurface.TYPE, at=item.received_at, reason="empty")
+            return PrepareDiscard(reason="empty")
         return {"text": NOTE_TEXT}
 
-    async def process(self, items: Sequence[OwnerInboxItem],
-                      context: InboxRunContext) -> Mapping[str, Union[InboxProposal, InboxDecision]]:
+    async def hand(self, items: Sequence[OwnerInboxItem], context: InboxRunContext) -> HandOutcome:
         self.processed.append(list(items))
         self.contexts.append(context)
         if self.process_fails:
             self.process_fails -= 1
             raise RuntimeError("model unavailable")
-        answers: Dict[str, Union[InboxProposal, InboxDecision]] = {}
-        for item in items:
-            if item.source_id in self.skip:
-                continue
-            if item.source_id in self.decide_itself:
-                answers[item.item_id] = InboxDecision(option="merged", surface=InboxSurface.TYPE, at=context.now,
-                                                      reason="merged into another")
-            else:
-                answers[item.item_id] = InboxProposal(summary="A note to keep", action="keep",
-                                                      action_line=f"Keep: {len(item.corrections)} corrections",
-                                                      options=self.offered)
-        return answers
+        return HandOutcome.handed({item.item_id: f"keep:{item.source_id}" for item in items})
 
     async def render(self, item: OwnerInboxItem) -> List[str]:
         return [str(item.payload.get("text", ""))]
-
-    async def execute(self, items: Sequence[OwnerInboxItem], decision: InboxDecision) -> Mapping[str, Optional[str]]:
-        if self.execute_fails:
-            self.execute_fails -= 1
-            raise RuntimeError("workspace unavailable")
-        self.executed.append([i.source_id for i in items])
-        return {i.item_id: f"keep:{i.source_id}" for i in items}
 
     async def on_final(self, item: OwnerInboxItem) -> None:
         self.finals.append(item.source_id)
@@ -162,10 +133,8 @@ class World:
     def __init__(self, now: datetime = NOON, queue_fails: int = 0) -> None:
         self.inbox = owner_inbox_store()
         self.queue, self.tasks = make_task_queue()
-        self.voice = ScriptedType(VOICE, DAILY, InboxExecution.immediate())
-        self.memory = ScriptedType(MEMORY, IMMEDIATE, InboxExecution.batched(timedelta(hours=1)),
-                                   options=(InboxOption("true", OptionEffect.ACCEPT),
-                                            InboxOption("not_true", OptionEffect.DISCARD)))
+        self.voice = ScriptedType(VOICE, DAILY)
+        self.memory = ScriptedType(MEMORY, IMMEDIATE)
         types: Dict[str, InboxItemTypePort] = {VOICE: self.voice, MEMORY: self.memory}
         self.settings = Settings(types)
         self.now = now

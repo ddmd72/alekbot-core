@@ -13,14 +13,10 @@ from src.domain.owner_inbox import (
     OwnerInboxItem,
     OwnerInboxState,
     ReceiveOutcome,
-    decided,
-    executed,
+    handed,
     prepared,
-    proposed,
     received_item,
 )
-from src.domain.owner_inbox_policy import OptionEffect
-from src.domain.owner_inbox_proposal import InboxDecision, InboxProposal, InboxSurface
 from tests.support.owner_inbox_store import GROUPS, INDEXES_FILE, owner_inbox_store
 
 UTC = timezone.utc
@@ -60,10 +56,10 @@ async def a_proposed(store, source: str = "n1", at: datetime = AT, type_id: str 
 
 
 async def a_done(store, source: str = "n1", at: datetime = AT) -> OwnerInboxItem:
-    one = await a_proposed(store, source, at)
-    accept = InboxDecision(option="accept", surface=InboxSurface.CHAT, at=at)
-    accepted = await moved(store, decided(one, accept, OptionEffect.ACCEPT, at, RETAIN))
-    return await moved(store, executed(accepted, "ref-1", at, RETAIN))
+    one = item(source, at=at)
+    await stored(store, one)
+    pending = await moved(store, prepared(one, NOTE, at))
+    return await moved(store, handed(pending, "ref-1", at, RETAIN))
 
 
 # ------------------------------------------------------------------------------------------------ receipt
