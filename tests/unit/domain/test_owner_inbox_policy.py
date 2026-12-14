@@ -139,10 +139,11 @@ def test_a_night_across_the_autumn_change_ends_at_the_local_end_an_hour_later():
     assert end - evening == timedelta(hours=9, minutes=30)       # 8 h 30 min of wall time plus the repeated hour
 
 
-def test_scheduled_due_moves_a_run_time_inside_the_quiet_hours_to_their_end():
+def test_scheduled_due_is_the_next_run_at_the_time_the_owner_chose():
+    # §9.5: a run time inside the default quiet hours (23:00-08:00) is not moved to their end
     early = InboxSettings(schedule=InboxSchedule.DAILY, run_times=(time(7, 0),))
 
-    assert scheduled_due(early, BERLIN, berlin(DAY, time(6, 0))) == berlin(DAY, time(8, 0))
+    assert scheduled_due(early, BERLIN, berlin(DAY, time(6, 0))) == berlin(DAY, time(7, 0))
     assert scheduled_due(DAILY, BERLIN, berlin(DAY, time(6, 0))) == berlin(DAY, MORNING)
     assert scheduled_due(InboxSettings(schedule=InboxSchedule.ON_DEMAND), BERLIN, berlin(DAY, MORNING)) is None
 
