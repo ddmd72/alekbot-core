@@ -6,7 +6,8 @@
 # opentelemetry-semantic-conventions== its paired beta, which opentelemetry-instrumentation
 # pins too, and logfire bounds the whole set. A PR that bumps one of them alone can never
 # install, so a security alert on any of them opens a single PR for the set.
-# Context: requirements.txt § Observability, decisions/gemini_logfire_instrumentation.md.
+# The Python entries are hash-locked files compiled by pip-compile from requirements*.in (`make lock`); Dependabot
+# updates the locked .txt files. Context: requirements.in § Observability, decisions/gemini_logfire_instrumentation.md.
 version: 2
 updates:
   - package-ecosystem: "pip"
@@ -20,3 +21,10 @@ updates:
         patterns:
           - "opentelemetry-*"
           - "logfire"
+  # GitHub Actions are pinned by commit SHA (`uses: owner/repo@<sha> # vX.Y.Z`); a security advisory on one opens a PR
+  # that moves the SHA and the version comment together. Version updates stay off, as for pip.
+  - package-ecosystem: "github-actions"
+    directory: "/"
+    schedule:
+      interval: "weekly"
+    open-pull-requests-limit: 0
