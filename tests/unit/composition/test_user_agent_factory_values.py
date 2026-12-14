@@ -146,3 +146,27 @@ async def test_the_consolidation_agent_runs_the_pinned_claude_model(user_graph):
 
     assert cached["consolidation_agent"].model_name == CONSOLIDATION.claude_model
     assert cached["consolidation_agent"].execution_context.tier is PerformanceTier.PERFORMANCE
+
+
+async def test_the_project_fold_agent_holds_the_fold_tasks_answer_check(user_graph):
+    """The fold task's `apply_fold` checks gate the model's answer; a dropped `check` accepts any parseable fold."""
+    app = user_graph.app
+
+    def check(fold):
+        return []
+
+    agent = await app.agent_factory.build_project_fold_agent(USER_ID, app.projects.sessions, check=check)
+
+    assert agent._check is check
+
+
+async def test_the_project_keepalive_agent_is_bound_to_the_factorys_content_store_and_spend_record(user_graph):
+    """A keep-alive ping is recorded and billed to the project only through the runtime the factory binds."""
+    app = user_graph.app
+    factory = app.agent_factory
+    assert factory.prompt_content_store is not None and factory.project_spend is not None
+
+    agent = await factory.build_project_keepalive_agent(USER_ID, app.projects.sessions)
+
+    assert agent._prompt_content_store is factory.prompt_content_store
+    assert agent._project_spend is factory.project_spend
