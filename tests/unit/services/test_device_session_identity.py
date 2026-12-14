@@ -401,6 +401,55 @@ class TestADeviceEndedOutOfDistrustIsNoLongerKnown:
         await w.sign_in(FIRST_MAC)
         assert len(w.notices.sent) == (2 if announced else 1)
 
+    async def test_a_browser_that_signed_itself_out_before_devices_off_is_announced_again(self):
+        w = World()
+        stranger, _ = await w.sign_in(SECOND_MAC)
+        await w.sign_in(FIRST_MAC)
+        w.now += timedelta(minutes=5)
+        await w.service.revoke("user-1", stranger.sid, SessionRevokeReason.LOGOUT)    # it signs itself out first
+        w.now += timedelta(minutes=5)
+        await w.service.revoke_all("user-1", SessionRevokeReason.KILL_SWITCH)          # the user runs $devices off
+        w.now += timedelta(minutes=5)
+        await w.sign_in(SECOND_MAC)
+        assert len(w.notices.sent) == 3 and w.notices.sent[2][0] == "user-1"
+
+    async def test_a_browser_that_signed_itself_out_before_another_row_was_removed_is_announced_again(self):
+        w = World()
+        stranger, _ = await w.sign_in(SECOND_MAC)
+        office, _ = await w.sign_in(FIRST_MAC)
+        w.now += timedelta(minutes=5)
+        await w.service.revoke("user-1", stranger.sid, SessionRevokeReason.LOGOUT)
+        w.now += timedelta(minutes=5)
+        await w.service.revoke("user-1", office.sid, SessionRevokeReason.DEVICE_LIST)  # another row removed
+        w.now += timedelta(minutes=5)
+        await w.sign_in(SECOND_MAC)
+        assert len(w.notices.sent) == 3
+
+    async def test_a_browser_that_signed_out_after_devices_off_stays_known(self):
+        w = World()
+        await w.sign_in(SECOND_MAC)
+        w.now += timedelta(minutes=5)
+        await w.service.revoke_all("user-1", SessionRevokeReason.KILL_SWITCH)
+        w.now += timedelta(minutes=5)
+        again, _ = await w.sign_in(SECOND_MAC)                                             # announced: distrusted
+        w.now += timedelta(minutes=5)
+        await w.service.revoke("user-1", again.sid, SessionRevokeReason.LOGOUT)
+        w.now += timedelta(minutes=5)
+        await w.sign_in(SECOND_MAC)
+        assert len(w.notices.sent) == 2
+
+    async def test_without_any_distrust_an_ended_browser_stays_known(self):
+        w = World()
+        home, _ = await w.sign_in(SECOND_MAC)
+        office, _ = await w.sign_in(FIRST_MAC)
+        w.now += timedelta(minutes=5)
+        await w.service.revoke("user-1", home.sid, SessionRevokeReason.LOGOUT)
+        await w.service.revoke("user-1", office.sid, SessionRevokeReason.LOGOUT)
+        w.now += timedelta(days=20)
+        await w.sign_in(SECOND_MAC)
+        await w.sign_in(FIRST_MAC)
+        assert len(w.notices.sent) == 2
+
     def test_every_end_reason_is_classified_once(self):
         assert TRUSTED_END_REASONS | DISTRUST_END_REASONS == set(SessionRevokeReason)
         assert not TRUSTED_END_REASONS & DISTRUST_END_REASONS
