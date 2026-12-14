@@ -447,7 +447,9 @@ _PROJECTS_STORAGE = GuideSubsection(id="storage", title="Where things are kept a
     ),
     Paragraph(
         "All of this lies in the bot's working files, in the folder `projects/NAME/`. The bot can open these files "
-        "from any other chat too, if you ask: “open the garden-shed project, what about the next step?”."),
+        "from the main chat too, if you ask: “open the garden-shed project, what about the next step?”. Not from "
+        "another project's channel: a project's channel works only with its own files and with what belongs to no "
+        "project."),
 ), more=(
     Paragraph(
         "To add something to a project from another chat, hand it over instead: the project takes it up in its own "

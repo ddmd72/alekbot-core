@@ -157,6 +157,13 @@ or PDF natively only when the consumer declared it: the message context carries 
 `max_bytes` and, for a PDF of known page count, `max_pages`. Any other file takes the converter and arrives as text.
 No declaration is text, never native.
 
+**A `workspace:` ref is read as the run's project may read it.** Every read of a stored ref (`open`, a video resend's
+`resolve_bytes`, a copy or replace source in `_source_bytes`, `FileManagementAgent._send`'s `resolve_file`) passes the
+conversion service, which applies the workspace's project gate for the execution's project (`src/domain/run_project.py`;
+nothing is passed). Its refusal
+(another project's folder, in a run bound to a project) is answered as a `Tool error:` result (`fetch_stored`: success,
+class `refused`), never a failure (`decisions/project_workspace_gate.md`).
+
 ### 1.1 Deep research copies and call text files
 
 A Cabinet switch (`UserBotConfig.drive_copy_deep_research`, off by default; `GET/PUT /api/drive/deep-research-copy`) is

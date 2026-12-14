@@ -11,7 +11,9 @@ import re
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from enum import Enum
-from typing import TYPE_CHECKING, Any, Callable, Dict, FrozenSet, List, Mapping, Optional, Sequence, Tuple
+from typing import (
+    TYPE_CHECKING, Any, Callable, Container, Dict, FrozenSet, List, Mapping, Optional, Sequence, Tuple,
+)
 
 from pydantic import BaseModel
 
@@ -141,12 +143,72 @@ def _fold_owned_note(path: str) -> Optional[str]:
     return None
 
 
+FOREIGN_PROJECT = "foreign_project"     # the refusal reason of the project gate (`parse_workspace_path`)
+
+
+def path_project(path: str) -> Optional[str]:
+    """The `<x>` of a path inside the subfolder `projects/<x>/` (a file under it, or the folder itself); None for any
+    other path, a top-level `projects/<name>.md` and `projects/` included. Whether `<x>` is a project is the owner's
+    project list's to say."""
+    segments = path.split("/")
+    if len(segments) < 3 or segments[0] != _PROJECTS_FOLDER or not segments[1]:
+        return None
+    return segments[1]
+
+
+def foreign_folder(path: str, room: Optional[str], *, writing: bool) -> Optional[str]:
+    """The `projects/<x>/` subfolder `path` is in when the project gate would refuse it should `<x>` be a project
+    (PROJECT_INBOX_RFC §4.2): a model command changing a subfolder other than its run's project (`room`, None when the
+    run belongs to no project), or a run bound to a project reading another subfolder (the read rule, owner decision
+    2026-12-14). None when nothing need be checked: a caller reads the owner's project list only then."""
+    folder = path_project(path)
+    if folder is None or folder == room:
+        return None
+    return folder if writing or room is not None else None
+
+
+PROJECTS_UNREAD = "projects_unread"     # the owner's project list could not be read, so the gate could not decide
+
+
+def projects_unread(path: str, *, writing: bool) -> WorkspaceRefused:
+    """The refusal when the owner's project list could not be read for the project gate (fail closed)."""
+    return WorkspaceRefused(
+        f"the owner's projects could not be read, so whether {path} belongs to another project is not known; "
+        f"nothing was {'changed' if writing else 'read'}. Try again", reason=PROJECTS_UNREAD)
+
+
+def refusal_line(refused: WorkspaceRefused) -> str:
+    """The line a model reads for a workspace refusal: the project gate's is a `Tool error:` (final for this run, no
+    fix to try), every other a `Tool note:` naming the fix."""
+    lead = "Tool error" if refused.reason == FOREIGN_PROJECT else "Tool note"
+    return f"{lead}: {refused}."
+
+
+def _foreign_project_note(path: str, project: str, room: Optional[str], *, writing: bool) -> str:
+    """The refusal the model reads (after `Tool error: `): whose the path is and why this run may not touch it."""
+    done = "changed" if writing else "read"
+    if room is not None:
+        return (f"{path} belongs to another project ({project}), and this run works only on its own project "
+                f"({room}): it reads and changes no other project's files. Nothing was {done}")
+    return (f"{path} belongs to the project {project}, whose files are changed only by that project's own runs, and "
+            f"this run belongs to no project. Nothing was {done}")
+
+
 def parse_workspace_path(raw: object, *, allow_folder: bool = False, writable: bool = False,
-                         by_model: bool = False, by_owner: bool = False) -> str:
+                         by_model: bool = False, by_owner: bool = False, room: Optional[str] = None,
+                         projects: Optional[Container[str]] = None) -> str:
     """The path without its `workspace:` prefix (§6). With `writable` (a path a command or a background write
     changes) an owner-only file is refused; with `writable` and `by_model` (a model command) a fold-owned file is
-    refused too. `by_owner` is the owner's save of a draft: it writes an owner-only file and nothing else. This is the
-    one place those rules live."""
+    refused too. `by_owner` is the owner's save of a draft: it writes an owner-only file and nothing else.
+
+    The project gate (PROJECT_INBOX_RFC §4.2), applied when `projects` (the owner's project slugs, closed ones
+    included) is given: a model command that changes a path under `projects/<x>/`, `<x>` one of `projects`, is refused
+    unless `<x>` is `room`, the project whose run this is (code-set, never a model's word; None for a run of no
+    project). Its read twin: a read (not `writable`) by a run bound to a project is refused under another project's
+    folder; a run of no project reads every folder. Background writes (`writable` without `by_model`) and the owner's
+    save are never gated; top-level `projects/<name>.md` files and subfolders that name no project pass.
+
+    This is the one place those rules live."""
     path = _parse_workspace_path(raw, allow_folder=allow_folder)
     if by_owner:
         if not is_owner_only_path(path):
@@ -159,6 +221,11 @@ def parse_workspace_path(raw: object, *, allow_folder: bool = False, writable: b
         note = _fold_owned_note(path)
         if note is not None:
             raise WorkspaceRefused(note, reason="fold_owned")
+    if projects is not None and (by_model or not writable):
+        folder = foreign_folder(path, room, writing=writable)
+        if folder is not None and folder in projects:
+            raise WorkspaceRefused(_foreign_project_note(path, folder, room, writing=writable),
+                                   reason=FOREIGN_PROJECT)
     return path
 
 
@@ -1069,6 +1136,15 @@ def find_references(path: str, refs: WorkspaceReferences, new_path: Optional[str
     return warnings
 
 
+@dataclass
+class ProjectSlugsSeen:
+    """The owner's project slugs as one execution read them (`slugs`, None until read): the project gate reads them at
+    most once per execution, and only for a command that touches another project's folder (PROJECT_INBOX_RFC §4.2).
+    Held by the execution's session and shared by every `WorkspaceCall` it builds."""
+
+    slugs: Optional[FrozenSet[str]] = None
+
+
 @dataclass(frozen=True)
 class WorkspaceCall:
     """One command's context, built by the per-execution handler: who runs it, which fire, and the generations this
@@ -1091,6 +1167,8 @@ class WorkspaceCall:
     # writes is refused to create, str_replace and insert, which point to the tool. Empty: every registry write is
     # checked line by line as before (the main chat, a generation whose prefix predates the tools).
     record_tools: FrozenSet[str] = frozenset()
+    # The owner's project slugs this execution has read for the project gate (`ProjectSlugsSeen`).
+    project_slugs: ProjectSlugsSeen = field(default_factory=ProjectSlugsSeen)
 
 
 @dataclass(frozen=True)

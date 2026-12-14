@@ -197,6 +197,14 @@ can be taken back while it still waits. A project without a channel keeps its it
 project takes nothing, and closing a project clears what was waiting. So that the assistant in the main chat and on a
 call knows which project the owner means, it sees the list of his open projects with their one-sentence descriptions.
 
+The inbox is the only way in: a project's files are changed only by the project's own work, its conversation, its
+fold and its own reminders. The assistant in the main chat, on a call, in another project's channel or in an ordinary
+background run is refused when it tries to change them. Reading has a matching rule. Work bound to a project reads that
+project's files and everything that belongs to no project, never another project's files, however it asks for them:
+with the workspace tool, by opening a file, by handing a file to a specialist or by attaching it to other work. A project channel may have members,
+so one project's work never shows another project's material there. The main chat and a call belong to no project and
+read every project's files.
+
 ## Types and modules
 
 What a project needs from its files follows from the shape of the work, not from its subject, so a project is created
@@ -365,8 +373,8 @@ Such messages are kept only while the project's owner is active and allowed in.
 - Slack only; a project channel is bound by a command in a channel that is not the owner's main chat.
 - No life facts are learned in a project channel, and the assistant does not offer to save memories there.
 - A sharing of the owner's position is refused in a project channel, as in any bound channel.
-- The assistant in any other channel can read a project's files when asked, and the archive too; nothing is pushed
-  from one channel into another.
+- The assistant in the main chat or on a call can read a project's files when asked, and the archive too; another
+  project's work cannot, and nothing is pushed from one channel into another.
 - Not built yet: the owner typing the rules or the brief directly (they change only by
   saving a draft), the Work and Case types, a mechanical cut if folds keep failing, removing a project's
   data on account deletion.
@@ -380,7 +388,7 @@ Such messages are kept only while the project's owner is active and allowed in.
 - Types and modules: `src/skills/projects/`, `src/domain/project_composition.py`.
 - Decisions: `docs/04_solution_strategy/decisions/project_provenance_key_per_generation.md`,
   `prompt_cache_lifetime_class.md`, `project_fold_data_safety.md`, `project_owner_only_files.md`,
-  `project_binding_safety.md`, `project_owner_texts_by_draft.md`.
+  `project_binding_safety.md`, `project_owner_texts_by_draft.md`, `project_workspace_gate.md`.
 - The awaiting-answers list: `src/domain/project_awaiting_answers.py`, `src/services/project_awaiting_answers_service.py`,
   `docs/04_solution_strategy/decisions/awaiting_answers_list.md`.
 - The owner's texts: `src/services/project_text_service.py`, `src/infrastructure/project_text_tools.py`.

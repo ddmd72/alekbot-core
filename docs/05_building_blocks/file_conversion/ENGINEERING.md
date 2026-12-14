@@ -77,8 +77,13 @@ index does not come through `open`: it builds its own `ReadRequest` with `CALLER
    carry `drive:` in a name.
 2. The ref is resolved in its store. Delivered keys carry an ownership check (the second path segment must be the
    requesting user; `_download_by_ref`). A drive ref goes through `DriveConnectionService` and the access policy's READ
-   check before any download or any text that prints its path (`_drive_item`). Store errors propagate; the callers map
-   them.
+   check before any download or any text that prints its path (`_drive_item`). A workspace ref is read only through
+   `_read_workspace`, which applies the workspace's project gate for the execution's project
+   (`run_project.current_run_project()`, set once per execution; None reads every folder; no caller passes it):
+   another project's folder raises `WorkspaceRefused`
+   (`FOREIGN_PROJECT`) before any read, the owner's project list read only then (`project_slugs`, fail closed;
+   `decisions/project_workspace_gate.md`). Store errors propagate; the callers map them (`prefetch` turns the gate's
+   refusal into its `Tool error:` note, the file specialist into a result).
 3. Size: a drive file, an email part and a workspace file are checked on metadata before download (a workspace text
    file against `OPEN_FILE_MAX_TEXT_BYTES`, a workspace binary file against the document service's `MAX_FILE_BYTES`);
    chat and delivered bytes are downloaded first and capped by the document service. A workspace text file is

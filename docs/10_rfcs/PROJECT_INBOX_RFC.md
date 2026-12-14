@@ -1,6 +1,6 @@
 # RFC: Project inbox — handing information to a project without writing its files
 
-**Status:** Accepted (2026-12-04). S1–S4 of §5 are built on `main`: the store and delivery (S1, S2; PR #659), sending through the projects specialist (S3; PR #662) and the board in the main chat's prompt (S4; PR #664). S5, the write gate of §4.2, is not built: a model command outside a project's channel can still write its files.
+**Status:** Accepted (2026-12-04). All of §5 is built: the store and delivery (S1, S2; PR #659), sending through the projects specialist (S3; PR #662), the board in the main chat's prompt (S4; PR #664) and the write gate of §4.2 with its read twin (S5; "Delta as built, S5" at the end of §5).
 **Related:** `PROJECT_CHANNELS_RFC.md` (sessions, generations, the fold, the cache layout),
 `docs/05_building_blocks/project_channels/ENGINEERING.md` (the map, cited below as ENG §n),
 `MCP_MEMORY_SUBMISSIONS_RFC.md` and `decisions/memory_inbox_external_submissions.md` (outside items, one owner check
@@ -474,6 +474,30 @@ the room passes; a `projects/` subfolder that is no project and a top-level `pro
 `write_background`, `replace_background`, `append_background` and `replace_owner_file` are never gated; the resolver is
 not called for a turn that touches no foreign project folder and once at most otherwise; a resolver error refuses the
 command; a project reminder fired in the main chat writes its own project's files.
+
+**Delta as built, S5 (2026-12-14).** The gate is as §4.2 says, with these differences:
+- **The read twin** (owner decision 2026-12-14, PROJECT_CHANNELS_RFC §5.9): a run bound to a project (`room` set) is
+  refused a read (`view`, `history`, `grep`, a `copy` source) under another project's folder, and a listing or a search
+  over `""` or `projects/` leaves those files out; a run of no project reads as before. Same rule, same place, same
+  lazy list. §4.2's "reads pass" holds for runs of no project only.
+- **The refusal is a `Tool error:`** that says the path belongs to another project and that this run works only on its
+  own project (in a run of no project: that a project's files are changed only by its own runs). It does not say the
+  file can be read here (not true for a bound run) and points to no other route: the board block (§4.9) already says
+  how to hand a project something. A failed read of the project list is a `Tool note:` asking to try again.
+- **Where the slugs come from:** `WorkspaceService(project_slugs=...)`, wired as `ProjectRegistryGuard.slugs` (one
+  `list_projects`), memoised per execution in `WorkspaceSession.project_slugs` and handed to every `WorkspaceCall`
+  beside the command; the handler builds no resolver of its own.
+- **The room is the execution's, not the handler's:** `project_inbox_sending.project_room` of the run's context (shared
+  with the sending path), held for the execution in `src/domain/run_project.py` (set by `BaseAgent.process` and by
+  `AgentWorkerHandler` around a queued task) and read where the rule applies, so no caller passes it.
+- **Reads outside the workspace tool** apply the same rule: every `workspace:` ref read passes
+  `FileConversionService._read_workspace` (the coordinator's `file_ref` prefetch, `open_file`, `send_file_to_user`, a
+  drive copy's source, the generators' reference images, `draft_skill`'s `from_file`, an external task's files).
+  `decisions/project_workspace_gate.md`.
+
+Tests: `tests/unit/services/test_workspace_project_gate.py` (the domain table, the service, the per-execution read of
+the list, the binding from the run's context, every reader above, and that a finished bound run leaves no project
+behind), and the production wiring in `tests/unit/composition/test_workspace_wiring.py`.
 
 ## 6. Rejected alternatives
 
