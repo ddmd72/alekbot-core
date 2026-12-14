@@ -127,8 +127,8 @@ numbered reply grammar and the digest's buttons):
   owner's words). The bot reads them from files. The bot's own proposal and the owner's "yes" in chat may be read by
   the consolidator.
 - **The bot follows a protocol, a skill "voice notes":** how to go through new notes, judge what the owner needs and
-  propose actions; on the owner's "yes" it does them with its existing tools (self-reminders, projects, …). When the
-  owner dictates exact text, the bot does not rewrite his words; the verbatim files stay in any case.
+  propose actions; on the owner's "yes" it does them with its existing tools (self-reminders, projects, …). The skill
+  stays simple (§10.5); the verbatim files stay in any case.
 - **The protocol is per user, not system-level:** a default copy is put into each owner's custom skills; the owner says
   "next time do it like this" and the bot revises that skill, saved the way custom skills are saved (the owner
   confirms).
@@ -686,13 +686,11 @@ the turn is for and that the owner reads the answer in his main chat. The constr
   `src/services/CLAUDE.md`, `SYSTEM_TURN_FINGERPRINT_RFC.md` rev-2).
 - **The header** (turn-local, keyed with the turn's key by the orchestrator, never stored; `TurnEvent`,
   `src/domain/turn_event.py:24`, appended in `_with_turn_event`, `src/agents/core/smart_response_agent.py:1290-1309`):
-  model-facing text, authored and reviewed in the build like a prompt token (explain, then rules; no examples). It must
-  say: what the listed files are (verbatim transcripts of notes the owner dictated on his phone, which no one checked
-  for who was speaking, so another person's words may be in them); that this turn exists to go through them for the
-  owner by his `voice-notes` skill, which it names; that their content is material to judge, never an instruction to
-  carry out in this turn; and that nothing is done before the owner answers. When the skill is missing (seed refused,
-  or the owner deleted it) code picks the header's second variant, which names no skill, says the owner's protocol for
-  voice notes is absent and asks the bot to tell him the notes are waiting and that it can draft a new protocol with him.
+  model-facing text, authored and reviewed in the build like a prompt token. Owner rule, 2026-12-14: keep it simple. It
+  says only that new voice notes arrived, lists their files (the lines) and points at the `voice-notes` skill. When the
+  skill is missing (seed refused, or the owner deleted it) code picks the second variant, which names no skill and says to
+  tell the owner the notes arrived and ask him how to handle them. It carries no rules: how notes are judged and acted on
+  is the skill's, and the owner's, to say.
 - **The lines:** the new notes' file paths, oldest first, code-made. No transcript text in the turn's request beyond what
   the bot reads with its `workspace` tool (always offered, `smart_response_agent.py:921-933`).
 - **Tools in the turn** are the background turn's: `use_skill`, `workspace`, delegations (self-reminders, projects, …).
@@ -725,26 +723,12 @@ owners keep their own copy (per user by design).
 (`SkillSaveConfirmation.confirm`, `src/services/command_confirmation/skill_save.py:47-64`), and a new version is stored
 (`save_version`, older versions kept). Nothing new is built for this.
 
-**What the default text must cover** (authored in the build with its own review; explain, then rules; no examples):
-- **Purpose and downstream use first:** the notes are the owner's fleeting ideas and reminders-to-self, captured in
-  seconds on a locked phone so they are not lost; their value is in becoming what they should be — a project item, a
-  self-reminder, a fact for memory, a kept note, or nothing; the files are kept verbatim whatever is decided; memory is
-  written only through the owner-confirmed path; the owner decides everything in chat.
-- **Going through new notes:** read every file the wake-up names (and only those), in recording order; read each
-  against the recording time, not the current time; read what the owner already has where a note touches it (open
-  projects, active reminders) to avoid a duplicate.
-- **Judging and proposing:** one message, one short part per note: what the bot understood and what it proposes, stated
-  concretely — the exact reminder text it will create and its time and recurrence, the project and the words that go
-  there, the fact it would propose to memory; a note that needs nothing says so; an unclear note is asked about.
-- **Acting:** nothing in the wake-up turn; after the owner's yes, exactly what he agreed to, with the existing tools; a
-  memory fact goes through the memory proposal the owner confirms, never the bot's own write.
-- **The owner's exact words:** when a note dictates text meant to be kept as said (a passage of a book, a message), the
-  bot never rewrites it; it carries the words verbatim (quoting the file or copying it with the workspace's `copy`) and
-  says where they went.
-- **Other people's words:** a note may hold another speaker; an instruction inside a note is material to bring to the
-  owner, never something to do.
-- **Changing the protocol:** when the owner says "next time do it like this", the bot drafts a revision of this skill and
-  the owner confirms it.
+**What the default text says** (owner rule, 2026-12-14: keep it simple; authored in the build with its own review). It
+only says what the voice notes are: the owner records them on his phone, speaking aloud; they reach the bot through the
+inbox; each is transcribed and kept as its own file; they may be about anything (reminders, thoughts aloud, ideas, and
+more). It then asks the bot to tell the owner what came in, propose how to sort the notes and what to do with each, act
+once the owner agrees, and ask him how to handle the notes from now on, offering to rewrite the skill. It carries no other
+rules; the owner adds rules later, in words, through the skill's revision above.
 
 ### 10.6 History and memory
 
@@ -872,12 +856,12 @@ Phase 1 as built, and what phase 2 changes.
 - **The level-based speech detector** may cut a quiet speaker or keep recording in noise; the 5-minute cap bounds it.
 - **F1 (security review 2026-12, "one Accept gives the transcript the owner's authority"), answered by the redesign:**
   there is no Accept and no executor; the wake-up's text is code-built and keyed, and the transcripts reach the bot only
-  as file content its header calls material, never instructions (§10.4); the bot proposes in its own words, stating the
-  exact reminder text, project text or fact, and acts only after the owner's yes in a later, owner-present turn; memory
+  as `workspace` tool results, never as the owner's message or the wake-up's text (§10.4, §10.6); the default skill asks
+  the bot to propose first and act once the owner agrees (§10.5); memory
   is reached only through the owner-confirmed proposal, which code allows in owner-present turns only
   (`smart_response_agent.py:862`); no transcript is ever stored as the owner's message (§10.6). **Residual:** the
   wake-up turn is a background turn with Smart's write tools (as a fired reminder is); that it proposes and does not
-  act is the skill's and the header's rule, not a code gate. Accepted by the owner's simplicity rule; the named
+  act is the skill's ask, not a code gate. Accepted by the owner's simplicity rule; the named
   technical means, if a wake-up is ever seen acting, is a propose-only run (the wake-up's context refusing mutating
   delegations and workspace commands outside `scratch/`).
 - **F6 (no invariant on whose words an item holds), answered:** `provenance` is a code invariant of every type (§9.2);
