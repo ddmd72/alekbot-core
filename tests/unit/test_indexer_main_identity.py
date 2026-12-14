@@ -1,5 +1,7 @@
-"""IAM least-privilege Step 0 (C1 + C3): the indexer's accepted /worker identities and the drive queue's
-sending identity, from env. With only SERVICE_ACCOUNT_EMAIL set (today) nothing changes."""
+"""IAM least-privilege C1 + C3 (Step 8): the indexer's accepted /worker identities and the drive queue's sending
+identity come from DRIVE_INVOKER_SA_EMAIL only (plus the optional transition list for the gate). SERVICE_ACCOUNT_EMAIL
+plays no role: locally without the invoker the gate is open and the queue has no identity; on Cloud Run the start is
+refused."""
 from unittest.mock import MagicMock, patch
 
 import pytest
@@ -48,11 +50,10 @@ async def _status(app, email):
     return resp.status_code
 
 
-async def test_today_config_legacy_identity_accepted_and_sent(env):
+async def test_legacy_identity_alone_is_ignored_locally(env):
     app = indexer_main.build_app()
-    assert await _status(app, "legacy@example.invalid") == 400  # past the gate (unknown task_type)
-    assert await _status(app, "other@example.invalid") == 401
-    assert env["service_account_email"] == "legacy@example.invalid"
+    assert await _status(app, "other@example.invalid") == 400  # gate open locally (unknown task_type)
+    assert env["service_account_email"] is None                # never sends as SERVICE_ACCOUNT_EMAIL
 
 
 async def test_drive_invoker_replaces_legacy_for_gate_and_queue(env, monkeypatch):
