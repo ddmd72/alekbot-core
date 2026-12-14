@@ -8,6 +8,10 @@ Output is `file:line tier rule`, where rule is the rule's line number in the den
 printed (CI logs are public); a file whose path itself matches is shown as `(file path #N in the change)`.
 With `--summary-only` (CI) the per-hit lines are not printed at all: one line gives the counts, no file, line or rule.
 
+Every binary file the change adds or modifies is one hard hit (rule `binary-file`, shown as `path hard binary-file`):
+the gate cannot read it, so keeping it is an explicit per-file decision (the `pii-ok` label, once the file is checked by
+hand).
+
 Exit: 0 clean or soft hits only, 1 a hard hit, 2 a configuration or git error. With no denylist configured it prints
 one notice and exits 0, unless `--require` is given (CI), which makes that exit 2.
 
@@ -78,12 +82,17 @@ def denylist_text(explicit: str | None) -> str | None:
 class Hit:
     where: str
     tier: str
-    rule: int
+    rule: int | str
 
 
-def scan(lines: list[AddedLine], paths: list[str], rules: list[Rule]) -> list[Hit]:
+BINARY_RULE = "binary-file"
+
+
+def scan(lines: list[AddedLine], paths: list[str], rules: list[Rule], binaries: list[str] | None = None) -> list[Hit]:
+    """Hits of the rules over paths and lines, plus one hard hit per binary file (no line exists to read)."""
     withheld: dict[str, str] = {}
     hits: list[Hit] = []
+    hits.extend(Hit(path, "hard", BINARY_RULE) for path in binaries or [])
     for index, path in enumerate(paths, 1):
         for rule in rules:
             if rule.regex.search(path):
@@ -130,23 +139,23 @@ def main(argv: list[str] | None = None) -> int:
     try:
         if args.staged:
             change = staged()
-            lines, paths = change.lines, change.paths
+            lines, paths, binaries = change.lines, change.paths, change.binaries
         elif args.range:
             change = in_range(args.range)
-            lines, paths = change.lines + commit_messages(args.range), change.paths
+            lines, paths, binaries = change.lines + commit_messages(args.range), change.paths, change.binaries
         elif args.files:
             change = files(args.files)
-            lines, paths = change.lines, change.paths
+            lines, paths, binaries = change.lines, change.paths, change.binaries
         else:
             body = Path(args.message).read_text(encoding="utf-8", errors="replace")
             lines = [AddedLine("commit message", no, t) for no, t in enumerate(body.splitlines(), 1)
                      if not t.startswith("#")]
-            paths = []
+            paths, binaries = [], []
     except (RuntimeError, OSError) as exc:
         print(f"PII denylist: cannot read the change: {exc}", file=sys.stderr)
         return 2
 
-    hits = scan(lines, paths, rules)
+    hits = scan(lines, paths, rules, binaries)
     hard = [h for h in hits if h.tier == "hard"]
     soft = [h for h in hits if h.tier == "soft"]
     if args.summary_only:
@@ -158,7 +167,7 @@ def main(argv: list[str] | None = None) -> int:
             print(f"{hit.where} {hit.tier} {hit.rule}")
         if hits:
             print(f"PII denylist: {len(hard)} hard, {len(soft)} soft over {len(lines)} lines "
-                  "(rule = line number in the denylist; the matched text is not shown).")
+                  f"(rule = line number in the denylist, or `{BINARY_RULE}`; the matched text is not shown).")
     if hard:
         print("PII denylist: BLOCKED. Replace the private detail with one from the invented cast "
               "(tests/CLAUDE.md), or rewrite it.", file=sys.stderr)

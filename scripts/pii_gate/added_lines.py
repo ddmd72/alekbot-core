@@ -18,6 +18,7 @@ LOCKFILES = frozenset({
     "uv.lock", "Cargo.lock", "composer.lock", "Gemfile.lock", "go.sum",
 })
 
+_BINARY = re.compile(r"^Binary files (.+) and (.+) differ$")
 _HUNK = re.compile(r"^@@ -\d+(?:,(\d+))? \+(\d+)(?:,(\d+))? @@")
 _GIT_DIFF = ("-c", "core.quotePath=false", "diff", "--unified=0", "--no-color", "--no-ext-diff", "--no-textconv",
              "--find-renames")
@@ -36,6 +37,8 @@ class Change:
 
     lines: list[AddedLine] = field(default_factory=list)
     paths: list[str] = field(default_factory=list)
+    # Binary files the change adds or modifies: no line to read, so the gate reports each path itself.
+    binaries: list[str] = field(default_factory=list)
 
 
 def is_skipped(path: str) -> bool:
@@ -56,7 +59,7 @@ def _strip_prefix(path: str) -> str | None:
 
 
 def parse_unified_diff(text: str) -> Change:
-    """Added lines of a `git diff --unified=0` text. Binary files and skipped paths yield no lines."""
+    """Added lines of a `git diff --unified=0` text. Binary files yield no lines but are listed in `binaries`."""
     change = Change()
     path: str | None = None
     old_left = new_left = 0
@@ -77,6 +80,10 @@ def parse_unified_diff(text: str) -> Change:
             old_left = new_left = 0
         if raw.startswith("\\"):
             continue
+        binary = _BINARY.match(raw)
+        if binary:
+            _add_binary(change, _strip_prefix(_unquote(binary.group(2))))
+            continue
         hunk = _HUNK.match(raw)
         if hunk:
             old_left = int(hunk.group(1)) if hunk.group(1) is not None else 1
@@ -96,6 +103,11 @@ def parse_unified_diff(text: str) -> Change:
 def _add_path(change: Change, path: str | None) -> None:
     if path is not None and not is_skipped(path) and path not in change.paths:
         change.paths.append(path)
+
+
+def _add_binary(change: Change, path: str | None) -> None:
+    if path is not None and not is_skipped(path) and path not in change.binaries:
+        change.binaries.append(path)
 
 
 def _git(args: list[str]) -> str:
@@ -130,7 +142,10 @@ def commit_messages(spec: str) -> list[AddedLine]:
 
 
 def files(paths: list[str]) -> Change:
-    """Every line of the given files; binary files (a NUL in the first 8 KiB) and skipped paths are left out."""
+    """Every line of the given files; binary files (a NUL in the first 8 KiB) and skipped paths are left out.
+
+    Only a diff reports binary files (`Change.binaries`); this path is for explicit files.
+    """
     change = Change()
     for name in paths:
         if is_skipped(name):
