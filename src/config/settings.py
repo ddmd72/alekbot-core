@@ -91,6 +91,9 @@ def load_settings():
         # too (local dev uses the real key, §2.7).
         "KMS_CRYPTO_KEY": os.getenv("KMS_CRYPTO_KEY"),
         "SECRET_DIGEST_KEY": os.getenv("SECRET_DIGEST_KEY"),
+        # The Cloud KMS key VERSION resource name voice notes are sealed to (VOICE_NOTES_RFC §6.3), a Secret Manager secret
+        # of the main service. Absent: no voice note feature (the upload answers 501), nothing else changes.
+        "VOICE_NOTE_KMS_KEY_VERSION": os.getenv("VOICE_NOTE_KMS_KEY_VERSION"),
         # The voice MCP token kind's own HS256 key (LELIK_VOICE_MCP_RFC §5.2, O8), used for nothing else. Absent: no
         # voice token verifies and none is minted; with the VOICE_MCP_TOOLS knob on, the composition root refuses to
         # start without it. Never replaced by OAUTH_SESSION_SECRET.

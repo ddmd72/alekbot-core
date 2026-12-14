@@ -48,6 +48,7 @@ def test_no_url_refuses_the_start_before_any_client(wired, monkeypatch, caplog, 
         monkeypatch.setenv("SANDBOX_PARSE_URL", value)
     if cloud_run:
         monkeypatch.setenv("K_SERVICE", "alek-bot-indexer-dev")
+        monkeypatch.setenv("DRIVE_INVOKER_SA_EMAIL", "drive@example.invalid")
 
     with pytest.raises(ValueError, match="light service URL"):
         indexer_main.build_app()

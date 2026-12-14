@@ -23,6 +23,8 @@ GcsFileStorageAdapter._client  # lazy storage client (gcs_file_storage_adapter.p
 GcsWorkspaceAdapter._client  # lazy storage client built on first use (gcs_workspace_adapter.py:58-64)
 BigQueryPromptContentAdapter._client  # lazy BigQuery client (bigquery_prompt_content_adapter.py:75)
 GcpKmsCipherAdapter._client  # lazy KMS async client built on the first encrypt or decrypt, inside the running event loop, plan D-P6 (gcp_kms_cipher_adapter.py:35-38)
+GcpKmsNoteOpener._client  # lazy KMS async client built on the first public_key() or open(), inside the running event loop, as the cipher adapter's (gcp_kms_note_opener_adapter.py _kms)
+GcpKmsNoteOpener._key  # lazy the KMS public key is fetched on the first public_key() call and cached under the opener's lock (gcp_kms_note_opener_adapter.py public_key, VOICE_NOTES_RFC 6.3)
 MCPClient._tool_declarations  # lazy filled by the first get_tool_declarations() (adapters/mcp/mcp_client.py:48-57)
 FactProfilerRunner._agent  # lazy the internal profiler agent is built on the first profile() call, under the runner's lock (fact_profiler_runner.py:52,62-70, FACT_PROFILE_RFC 4.1)
 EmailCardRunner._agent  # lazy the card writer agent is built on the first write() call, under the runner's lock (email_card_runner.py:43,52-56)

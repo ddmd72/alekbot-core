@@ -43,12 +43,10 @@ Environment variables (set at deploy time in cloudbuild-dev.yaml):
                                 media tunnel, the recordings' decoding. Required: empty refuses the start, locally too.
   MICROSOFT_TODO_CLIENT_ID      Secret: the drive app registration (token refresh).
   MICROSOFT_TODO_CLIENT_SECRET  Secret: same.
-  SERVICE_ACCOUNT_EMAIL         Secret: the /worker OIDC gate and the OIDC identity of the tasks this
-                                service enqueues. Unset locally (gate open); unset on Cloud Run
-                                (K_SERVICE set) the gate fails closed (RFC Δ21).
-  DRIVE_INVOKER_SA_EMAIL        Secret, optional: the dedicated OIDC identity of the drive queue. When set it is the
-                                accepted /worker identity and the identity of the tasks this service enqueues;
-                                unset, SERVICE_ACCOUNT_EMAIL plays both roles (today's behaviour).
+  DRIVE_INVOKER_SA_EMAIL        Secret: the dedicated OIDC identity of the drive queue, the accepted /worker identity
+                                and the identity of the tasks this service enqueues (no fallback to another identity).
+                                Unset locally (gate open); unset or blank on Cloud Run (K_SERVICE set) the start is
+                                refused (RFC Δ21), and the gate would fail closed anyway.
   OIDC_TRANSITION_SA_EMAILS     Optional comma list of extra accepted /worker identities (migration window).
   K_SERVICE                     Injected by Cloud Run; tells Cloud Run from local dev.
   PORT                          Injected by Cloud Run; 8080 locally.
@@ -111,14 +109,16 @@ _GRACEFUL_TIMEOUT_S = 8
 
 def build_app() -> Quart:
     project = os.environ["GOOGLE_CLOUD_PROJECT"]
-    sa_email = (os.environ.get("SERVICE_ACCOUNT_EMAIL") or "").strip() or None
     drive_invoker = (os.environ.get("DRIVE_INVOKER_SA_EMAIL") or "").strip() or None
-    # Accepted: the drive invoker (falls back to the single legacy identity) plus the optional transition list.
-    accepted = parse_sa_emails(drive_invoker or sa_email, os.environ.get("OIDC_TRANSITION_SA_EMAILS"))
+    if drive_invoker is None and os.environ.get("K_SERVICE"):
+        logger.error("[Indexer] DRIVE_INVOKER_SA_EMAIL is unset: the drive queue identity is required on Cloud Run, refusing to start")
+        raise RuntimeError("DRIVE_INVOKER_SA_EMAIL is required on Cloud Run")
+    # Accepted: the drive invoker (the only queue identity) plus the optional transition list.
+    accepted = parse_sa_emails(drive_invoker, os.environ.get("OIDC_TRANSITION_SA_EMAILS"))
     gate = worker_oidc_gate(accepted, indexer_audiences(os.environ.get("DRIVE_INDEXER_URL")),
                             on_cloud_run=bool(os.environ.get("K_SERVICE")),
                             transition_emails=transition_only_emails(
-                                os.environ.get("OIDC_TRANSITION_SA_EMAILS"), drive_invoker or sa_email))
+                                os.environ.get("OIDC_TRANSITION_SA_EMAILS"), drive_invoker))
     # The credential store's cipher (SECRETS_AT_REST_RFC §2.6, I6): the indexer has no load_settings(), so the key
     # name comes from its environment; an empty one refuses the start, before any client is built.
     cipher = build_cipher(os.environ.get("KMS_CRYPTO_KEY"))
@@ -131,7 +131,7 @@ def build_app() -> Quart:
     db = firestore.AsyncClient(project=project, database=env_config.firestore_database_id)
 
     app = Quart(__name__)
-    queue_config = {"GOOGLE_CLOUD_PROJECT": project, "SERVICE_ACCOUNT_EMAIL": sa_email, "DRIVE_INVOKER_SA_EMAIL": drive_invoker}
+    queue_config = {"GOOGLE_CLOUD_PROJECT": project, "DRIVE_INVOKER_SA_EMAIL": drive_invoker}
     queue = build_drive_task_queue(queue_config, build_deploy_topology(queue_config, env_config))
     if queue is None:
         # First pass of the two-pass first deploy (Makefile, _INDEXER_URL): start anyway so the deploy
@@ -240,7 +240,7 @@ def build_app() -> Quart:
 
     # The account lock (CABINET_DEVICE_SESSIONS_RFC §7.8): a tick for a locked user is skipped, the user read fresh.
     app.register_blueprint(create_indexer_worker_blueprint(indexing, gate, inactive_users=InactiveUserCheck(users)))
-    logger.info(f"[Indexer] ready (OIDC gate {'on' if sa_email else 'off'})")
+    logger.info(f"[Indexer] ready (OIDC gate {'on' if drive_invoker else 'off'})")
     return app
 
 

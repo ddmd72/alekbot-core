@@ -23,6 +23,9 @@ on the routes of its client's kind (`wrong_client`, 400, otherwise):
   hybrid pair, `passkey_app_key.py`), the body of `verify` carrying `{"credential": {"public_key", "mldsa_public_key",
   "signature", "mldsa_signature"}, "install_id"}` (about 7.2 KB); 201 `{"passkey", "key_id"}`. An assertion (step-up,
   sign-in) carries `{"credential": {"key_id", "signature", "mldsa_signature"}}`.
+- `POST /api/user/capture-key/register/options` and `/register/verify` — the same ceremony for the capture key
+  (VOICE_NOTES_RFC §6.2), a second key pair of the app that only signs voice note uploads; its own cookie, the same body
+  and answer (`install_id` included).
 - `POST /api/user/app-key/step-up/options` and `/step-up/verify` — the app key a call start of an `app` session needs;
   the options also name the session, so the app never persists it.
 
@@ -67,6 +70,7 @@ STEP_UP_COOKIE = "__Host-passkey-step-up"
 APP_KEY_REGISTER_COOKIE = "__Host-app-key-register"
 APP_KEY_STEP_UP_COOKIE = "__Host-app-key-step-up"
 APP_KEY_SIGN_IN_COOKIE = "__Host-app-key-sign-in"
+CAPTURE_KEY_REGISTER_COOKIE = "__Host-capture-key-register"
 _NONCE_FLAGS: Dict[str, Any] = {"secure": True, "httponly": True, "samesite": "Strict", "path": "/"}
 
 
@@ -316,9 +320,7 @@ def create_device_auth_blueprint(verifier: CabinetSessionVerifier, device_sessio
         session = await device_sessions.current(g.user_id, g.session_id)
         return session if session is not None and session.client is SessionClient.APP else None
 
-    @bp.route("/api/user/app-key/register/options", methods=["POST"])
-    @auth_required
-    async def app_key_register_options():
+    async def _register_options(kind: PasskeyKind, cookie: str):
         if passkeys is None or auth_service is None:
             return _unconfigured()
         session = await _app_session()
@@ -329,22 +331,19 @@ def create_device_auth_blueprint(verifier: CabinetSessionVerifier, device_sessio
         except AccessDeniedError:
             return jsonify({"error": "Access not authorized"}), 403
         try:
-            start = await passkeys.begin_registration(user, session, kind=PasskeyKind.APP_KEY)
+            start = await passkeys.begin_registration(user, session, kind=kind)
         except PasskeyFreshRequired:
             return _passkey_required()
         except PasskeyRejected:
             return jsonify({"error": "passkey_refused"}), 400
-        return await _with_nonce({"options": start.options}, APP_KEY_REGISTER_COOKIE, start.nonce,
-                                 passkeys.CHALLENGE_TTL_S)
+        return await _with_nonce({"options": start.options}, cookie, start.nonce, passkeys.CHALLENGE_TTL_S)
 
-    @bp.route("/api/user/app-key/register/verify", methods=["POST"])
-    @auth_required
-    async def app_key_register_verify():
+    async def _register_verify(kind: PasskeyKind, cookie: str, label: str):
         if passkeys is None or auth_service is None:
             return _unconfigured()
-        nonce, credential = request.cookies.get(APP_KEY_REGISTER_COOKIE), await _credential()
+        nonce, credential = request.cookies.get(cookie), await _credential()
         if not nonce or credential is None:
-            return jsonify({"error": "No app key ceremony to finish"}), 400
+            return jsonify({"error": f"No {label} ceremony to finish"}), 400
         session = await _app_session()
         if session is None:
             return _wrong_client()
@@ -355,7 +354,7 @@ def create_device_auth_blueprint(verifier: CabinetSessionVerifier, device_sessio
         body = await request.get_json(silent=True)
         try:
             passkey = await passkeys.finish_registration(
-                nonce, credential, user, session, kind=PasskeyKind.APP_KEY, install_id=body.get("install_id"))
+                nonce, credential, user, session, kind=kind, install_id=body.get("install_id"))
         except PasskeyFreshRequired:
             response = await make_response(jsonify({"error": "passkey_required"}), 400)
         except PasskeyRejected:
@@ -363,8 +362,29 @@ def create_device_auth_blueprint(verifier: CabinetSessionVerifier, device_sessio
         else:
             key_id = base64.urlsafe_b64encode(passkey.credential_id).rstrip(b"=").decode("ascii")
             response = await make_response(jsonify({"passkey": _passkey_row(passkey), "key_id": key_id}), 201)
-        _spend(response, APP_KEY_REGISTER_COOKIE)
+        _spend(response, cookie)
         return response
+
+    @bp.route("/api/user/app-key/register/options", methods=["POST"])
+    @auth_required
+    async def app_key_register_options():
+        return await _register_options(PasskeyKind.APP_KEY, APP_KEY_REGISTER_COOKIE)
+
+    @bp.route("/api/user/app-key/register/verify", methods=["POST"])
+    @auth_required
+    async def app_key_register_verify():
+        return await _register_verify(PasskeyKind.APP_KEY, APP_KEY_REGISTER_COOKIE, "app key")
+
+    # The capture key (VOICE_NOTES_RFC §6.2): a second key pair of the app, same ceremony, kept apart from the app key.
+    @bp.route("/api/user/capture-key/register/options", methods=["POST"])
+    @auth_required
+    async def capture_key_register_options():
+        return await _register_options(PasskeyKind.CAPTURE_KEY, CAPTURE_KEY_REGISTER_COOKIE)
+
+    @bp.route("/api/user/capture-key/register/verify", methods=["POST"])
+    @auth_required
+    async def capture_key_register_verify():
+        return await _register_verify(PasskeyKind.CAPTURE_KEY, CAPTURE_KEY_REGISTER_COOKIE, "capture key")
 
     @bp.route("/api/user/app-key/step-up/options", methods=["POST"])
     @auth_required

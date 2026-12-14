@@ -68,6 +68,15 @@ class MediaStoragePort(ABC):
         """
 
     @abstractmethod
+    async def delete(self, key: str) -> None:
+        """
+        Remove the object stored under `key`. An absent key is success (a retry, or the bucket's lifecycle got there
+        first): callers delete as cleanup and must be idempotent.
+
+        Errors: storage errors other than not-found propagate.
+        """
+
+    @abstractmethod
     async def generate_signed_url(self, key: str, ttl_seconds: int) -> str:
         """
         Mint a short-lived GCS V4 signed URL for direct browser download.

@@ -73,6 +73,11 @@ class GcsMediaAdapter(MediaStoragePort):
         loop = asyncio.get_event_loop()
         return await loop.run_in_executor(None, partial(self._exists_sync, key))
 
+    async def delete(self, key: str) -> None:
+        """Delete the object; a key that is not stored is success (the SDK's NotFound is swallowed)."""
+        loop = asyncio.get_event_loop()
+        await loop.run_in_executor(None, partial(self._delete_sync, key))
+
     async def generate_signed_url(self, key: str, ttl_seconds: int) -> str:
         """Mint a short-lived V4 signed URL (IAM signBlob on Cloud Run)."""
         loop = asyncio.get_event_loop()
@@ -102,6 +107,17 @@ class GcsMediaAdapter(MediaStoragePort):
         bucket = client.bucket(self._bucket_name)
         blob = bucket.blob(key)
         return blob.download_as_bytes()
+
+    def _delete_sync(self, key: str) -> None:
+        from google.api_core.exceptions import NotFound
+        from google.cloud import storage  # type: ignore[attr-defined]  # lazy import — optional at startup; mypy resolves google.cloud to a stub namespace without it
+
+        try:
+            storage.Client().bucket(self._bucket_name).blob(key).delete()
+        except NotFound:
+            logger.info("GcsMediaAdapter: '%s' was already gone", key)
+            return
+        logger.info("GcsMediaAdapter: deleted '%s'", key)
 
     def _exists_sync(self, key: str) -> bool:
         from google.cloud import storage  # type: ignore[attr-defined]  # lazy import — optional at startup; mypy resolves google.cloud to a stub namespace without it

@@ -480,6 +480,7 @@ class UIMessage(Enum):
     # A passkey added to or removed from the user's Cabinet sign-in (CABINET_DEVICE_SESSIONS_RFC §7.3, §7.5); {label} is
     # untrusted text.
     PASSKEY_ADDED_NOTICE = "passkey_added_notice"
+    CAPTURE_KEY_ADDED_NOTICE = "capture_key_added_notice"     # an iPhone capture key: it can only send voice notes
     PASSKEY_REMOVED_NOTICE = "passkey_removed_notice"
     # An MCP connector approved on the consent page (`mcp_consent_app.py`); {client} is the client's registered name,
     # untrusted text.

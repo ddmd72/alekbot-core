@@ -542,6 +542,7 @@ Envía tú mismo un comando, como mensaje aparte que empiece por `$`: se ejecuta
     UIMessage.DEVICES_OFF_DONE.value: "Sesión cerrada en {count} dispositivo(s). El próximo acceso al Cabinet requiere un nuevo inicio de sesión con Google.",
     UIMessage.DEVICES_CHECKLIST.value: "Si se pierde un teléfono:\n1. Envía `$devices off` (hecho).\n2. Quita el teléfono de tu cuenta de Apple o Google.\n3. Cierra las sesiones de Telegram y Slack del teléfono en esas aplicaciones.",
     UIMessage.PASSKEY_ADDED_NOTICE.value: "Llave de acceso añadida: {label}, {time}. Ahora inicia sesión en tu Cabinet. ¿No fuiste tú? Envía `$devices off`.",
+    UIMessage.CAPTURE_KEY_ADDED_NOTICE.value: "Llave de captura añadida: {label}, {time}. Solo puede enviar notas de voz a tu bandeja; no inicia sesión. ¿No fuiste tú? Envía `$devices off`.",
     UIMessage.PASSKEY_REMOVED_NOTICE.value: "Llave de acceso eliminada: {label}, {time}. Ya no inicia sesión en tu Cabinet.",
     UIMessage.MCP_CONNECTOR_APPROVED_NOTICE.value: "Conector aprobado: {client}, {time}. Ahora tiene acceso a tu alekbot. ¿No fuiste tú? Envía `$devices off`.",
     UIMessage.CHAT_ACCOUNT_LINKED_NOTICE.value: "Nueva cuenta de {platform} vinculada, {time}. Ahora puede hablar con tu alekbot en tu nombre. ¿No fuiste tú? Desconéctala en el Cabinet (Ajustes → Conexiones) y envía `$devices off`.",
