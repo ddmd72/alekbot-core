@@ -543,6 +543,7 @@ Envoie toi-même une commande, comme message à part commençant par `$` : elle 
     UIMessage.MEMORY_INBOX_CANDIDATES_FROM.value: "De nouveaux éléments venant de *{source}* attendent votre vérification : {count}. Ils sont dans le Cabinet, rubrique Mémoire : rien n'entre dans votre mémoire sans votre confirmation.",
     UIMessage.OWNER_INBOX_ALL_WORD.value: "tout",
     UIMessage.OWNER_INBOX_TYPE_VOICE_NOTE.value: "Notes vocales",
+    UIMessage.OWNER_INBOX_TYPE_MONEY_TRANSACTION.value: "Transactions financières",
     UIMessage.OWNER_INBOX_PICKER_PROMPT.value: "Que dois-je parcourir maintenant ?",
     UIMessage.OWNER_INBOX_PICKER_OK_LABEL.value: "OK",
     UIMessage.OWNER_INBOX_PICKER_PLAIN_HINT.value: "Répondez avec des numéros (\"1 3\") ou \"{all}\".",

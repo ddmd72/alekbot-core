@@ -543,6 +543,7 @@ Envía tú mismo un comando, como mensaje aparte que empiece por `$`: se ejecuta
     UIMessage.MEMORY_INBOX_CANDIDATES_FROM.value: 'Hay elementos nuevos de *{source}* esperando tu revisión: {count}. Están en el Cabinet, en Memoria: nada llega a tu memoria si no lo confirmas.',
     UIMessage.OWNER_INBOX_ALL_WORD.value: "todo",
     UIMessage.OWNER_INBOX_TYPE_VOICE_NOTE.value: "Notas de voz",
+    UIMessage.OWNER_INBOX_TYPE_MONEY_TRANSACTION.value: "Transacciones de dinero",
     UIMessage.OWNER_INBOX_PICKER_PROMPT.value: "¿Qué reviso ahora?",
     UIMessage.OWNER_INBOX_PICKER_OK_LABEL.value: "OK",
     UIMessage.OWNER_INBOX_PICKER_PLAIN_HINT.value: "Responde con números (\"1 3\") o \"{all}\".",
