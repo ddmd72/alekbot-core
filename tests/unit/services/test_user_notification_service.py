@@ -892,6 +892,19 @@ class TestRecordCallSummary:
         channel_factory.create.assert_not_called()
         session_store.append_messages_batch.assert_awaited_once()
 
+    async def test_without_a_session_store_nothing_is_written_and_nothing_posted(
+            self, state_repo, channel_factory, response_channel):
+        svc = UserNotificationService(
+            state_repo=state_repo, channel_factory=channel_factory, coordinator=MagicMock(), notification_sla={},
+        )
+
+        await svc.record_call_summary(
+            user_id=_USER_ID, account_id=_ACCOUNT_ID, summary="Talked about Q3 budget.", call_event=_CALL_EVENT,
+        )
+
+        response_channel.send_long_text.assert_not_awaited()
+        channel_factory.create.assert_not_called()
+
     async def test_persists_to_session_history(self, state_repo, channel_factory, response_channel):
         session_store = MagicMock()
         session_store.append_messages_batch = AsyncMock()

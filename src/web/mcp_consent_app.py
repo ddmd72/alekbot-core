@@ -39,7 +39,6 @@ records the owner checks one by one in the Cabinet, and reads nothing); no worke
 
 import base64
 import hashlib
-from datetime import datetime, timezone
 from html import escape
 from typing import TYPE_CHECKING, List, Optional, Tuple
 from urllib.parse import quote, urlencode
@@ -129,10 +128,6 @@ _TASKS_NO_WORKERS = (
     "You have no workers yet. Add one in the Cabinet (Settings \u2192 Connections \u2192 External workers), "
     "then connect again."
 )
-
-
-def _utcnow() -> datetime:
-    return datetime.now(timezone.utc)
 
 
 def build_mcp_consent_blueprint(
