@@ -152,3 +152,14 @@ async def test_the_wake_up_asks_whether_the_owner_has_his_own_voice_notes_skill(
             return ([SimpleNamespace(name=n) for n in custom], [SimpleNamespace(name=n) for n in system])
 
     assert await voice_notes_skill_present(Skills())("usr-1") is present         # type: ignore[arg-type]
+
+
+def test_the_money_box_is_built_only_with_the_media_store_and_the_bundle_carries_it():
+    from tests.support.task_file_fakes import InMemoryMediaStorage
+    media = InMemoryMediaStorage()
+    store = owner_inbox_store()
+    inbox = build_owner_inbox(store.db, owner_inbox_env(), container=SimpleNamespace(config_service=object()),
+                              ops=SimpleNamespace(task_queue=object()), owner_zones=object(), media=media)
+    assert inbox is not None and list(inbox.types) == [MONEY_TRANSACTION_TYPE_ID] and inbox.media is media
+    without, _, _ = _build()
+    assert without is not None and MONEY_TRANSACTION_TYPE_ID not in without.types and without.media is None

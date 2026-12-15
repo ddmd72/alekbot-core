@@ -4,7 +4,16 @@ import json
 
 import pytest
 
-from src.domain.owner_inbox_intake import IntakeCaps, envelopes_sent
+from src.domain.attachment_kind import AttachmentKind
+from src.domain.money_transaction import MONEY_TRANSACTION_INTAKE
+from src.domain.owner_inbox_intake import (
+    InboxIntakeSpec,
+    IntakeAnswer,
+    IntakeCaps,
+    RefusalReason,
+    Verdict,
+    envelopes_sent,
+)
 
 INVOICE = {"source_id": "FA-0137", "occurred_at": "2026-09-15", "text": "FA-0137 249,00 EUR"}
 
@@ -28,3 +37,18 @@ def test_every_cap_is_positive_and_the_box_cap_exceeds_the_connection_cap(caps):
     with pytest.raises(ValueError):
         IntakeCaps(*caps)
 
+
+
+def test_a_refusal_carries_a_reason_and_nothing_else_does():
+    assert Verdict.refused(RefusalReason.EMPTY).reason is RefusalReason.EMPTY
+    with pytest.raises(ValueError):
+        Verdict(IntakeAnswer.REFUSED)
+    with pytest.raises(ValueError):
+        Verdict(IntakeAnswer.ACCEPTED, RefusalReason.EMPTY)
+
+
+@pytest.mark.parametrize("accepted", [(), (AttachmentKind.PDF, AttachmentKind.PDF)])
+def test_a_box_accepts_at_least_one_kind_each_once(accepted):
+    with pytest.raises(ValueError):
+        InboxIntakeSpec(box=MONEY_TRANSACTION_INTAKE.box, caps=MONEY_TRANSACTION_INTAKE.caps, about="",
+                        accepted=accepted, recommended=())

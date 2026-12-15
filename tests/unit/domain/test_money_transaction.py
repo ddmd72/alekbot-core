@@ -1,4 +1,5 @@
-"""The `money_transaction` box's declaration: that the box is outside data that is stored only."""
+"""The `money_transaction` box's declaration: the box is outside data that is stored only, accepts the seven kinds and
+recommends text first and a PDF or an image last."""
 import pytest
 
 from src.composition.owner_inbox_types import OWNER_INBOX_TYPES, intake_specs
@@ -7,6 +8,7 @@ from src.domain.money_transaction import (
     MONEY_TRANSACTION_POLICY,
     MONEY_TRANSACTION_TYPE_ID,
 )
+from src.domain.attachment_kind import AttachmentKind
 from src.domain.owner_inbox_policy import InboxSchedule, Provenance
 
 
@@ -22,3 +24,10 @@ def test_a_box_whose_type_holds_the_owners_words_is_refused():
     [voice] = [r for r in OWNER_INBOX_TYPES if r.type_id == "voice_note"]
     with pytest.raises(ValueError):
         MONEY_TRANSACTION_INTAKE.check_policy(voice.policy)
+
+
+def test_the_box_accepts_the_seven_kinds_and_recommends_text_before_a_pdf_or_an_image():
+    assert set(MONEY_TRANSACTION_INTAKE.accepted) == set(AttachmentKind)
+    first, statement, last = MONEY_TRANSACTION_INTAKE.recommended
+    assert "envelope's text" in first.what and "Markdown" in statement.what and "CSV" in statement.what
+    assert "PDF" in last.what and "recognition" in last.why

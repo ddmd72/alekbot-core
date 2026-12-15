@@ -100,3 +100,35 @@ async def test_a_run_never_calls_a_store_only_types_hand_over():
     result = await world.run_once(types=(MEMORY,))
     assert store_only.executed == [] and result.handed == () and result.not_started == ()
     assert (await world.item("m1", MEMORY)).state is OwnerInboxState.PENDING
+
+
+async def test_on_final_deletes_every_attachment_of_the_item_and_raises_the_first_failure_after_the_rest():
+    from src.domain.owner_inbox import received_item
+    media = InMemoryMediaStorage()
+    keys = [f"owner-inbox/u1/{MONEY}/item-1/{n}-0123456789abcdef.pdf" for n in (1, 2, 3)]
+    for key in keys:
+        await media.store(b"%PDF-1.7", key, "application/pdf")
+    await media.store(b"%PDF-1.7", "owner-inbox/u1/money_transaction/item-2/1-fedcba9876543210.pdf", "application/pdf")
+    payload = dict(RECORD.payload, attachments=[{"path": key, "kind": "pdf"} for key in keys])
+    item = received_item(user_id="u1", account_id="a1", type_id=MONEY, source_id="s1", body_hash="h", payload=payload,
+                         occurred_at=RECORD.occurred_at, now=RECORD.occurred_at)
+    money = MoneyTransactionItemType(media)
+    await money.on_final(item)
+    assert list(media.objects) == ["owner-inbox/u1/money_transaction/item-2/1-fedcba9876543210.pdf"]   # others' kept
+
+    for key in keys:
+        await media.store(b"%PDF-1.7", key, "application/pdf")
+    delete = media.delete
+
+    async def first_fails(key: str) -> None:
+        if key == keys[0]:
+            raise ConnectionError("bucket down")
+        await delete(key)
+
+    media.delete = first_fails          # type: ignore[method-assign]
+    try:
+        await money.on_final(item)
+        raise AssertionError("on_final swallowed the failure")
+    except ConnectionError:
+        pass
+    assert keys[0] in media.objects and keys[1] not in media.objects and keys[2] not in media.objects

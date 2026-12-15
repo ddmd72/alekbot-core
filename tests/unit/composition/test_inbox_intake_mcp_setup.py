@@ -434,3 +434,84 @@ async def test_the_build_serves_the_built_boxes_or_nothing(world):
     assert iis.build_inbox_intake_mcp_or_none(owner_inbox=None, **kwargs) is None
     assert iis.build_inbox_intake_mcp_or_none(owner_inbox=SimpleNamespace(service=world.inbox, types={}),
                                               **kwargs) is None
+
+
+# -------------------------------------------------------------------------------------------------- the mailbox
+
+
+async def test_the_description_explains_the_mailbox_first_then_each_box_its_kinds_and_formats_then_the_rules(world):
+    from src.domain.attachment_kind import KIND_NAMES
+    [tool] = await world.app().list_tools()
+    text = tool.description
+    money = MONEY_TRANSACTION_INTAKE
+    assert text.index("The inbox is a mailbox") < text.index(money.about) < text.index("Never send a full card number")
+    assert text.index("Never send a full card number") < text.index("An envelope is an object") \
+        < text.index("one line per envelope")
+    for kind in money.accepted:
+        assert KIND_NAMES[kind] in text
+    for recommended in money.recommended:
+        assert recommended.what in text and recommended.why in text
+    assert "Why:" in text and "last four digits" in text          # the prohibited contents: the reason, then the rule
+
+
+async def test_an_envelope_with_files_lands_with_its_refs_and_its_files_in_the_bucket(world):
+    import base64
+    pdf, csv = b"%PDF-1.7\n%\xe2\xe3\xcf\xd3\n", b"date;amount\n2026-09-15;249,00\n"
+    envelope = {"text": INVOICE["text"], "attachments": [
+        {"name": "FA-0137.pdf", "data": base64.b64encode(pdf).decode()},
+        {"name": "FA-0137.csv", "data": base64.b64encode(csv).decode()}]}
+    money = await world.grant(box=MONEY)
+    result = await world.put(money, envelope)
+    assert result["isError"] is False and answered(result) == records(IntakeAnswer.ACCEPTED)
+    [item] = world.items()
+    refs = item["payload"]["attachments"]
+    assert item["payload"]["text"] == INVOICE["text"] and item["payload"]["client_name"] == "Bank feed"
+    assert [(r["name"], r["kind"]) for r in refs] == [("FA-0137.pdf", "pdf"), ("FA-0137.csv", "text")]
+    assert {key: blob[0] for key, blob in world.media.objects.items()} == {refs[0]["path"]: pdf, refs[1]["path"]: csv}
+
+
+async def test_each_refused_envelope_names_its_reason_and_echoes_nothing(world):
+    import base64
+    from src.domain.owner_inbox_intake import RefusalReason
+    from tests.unit.domain.test_prohibited_content import VISA
+    gif = base64.b64encode(b"GIF89a\x01\x00\x01\x00\x00").decode()
+    money = await world.grant(box=MONEY)
+    result = await world.put(money, {"text": f"{SHOP} card {VISA}"},
+                             {"attachments": [{"name": f"{SHOP}.pdf", "data": gif}]}, INVOICE)     # CAPS.per_call: 3
+    assert result["isError"] is False
+    assert answered(result) == texts.envelope_answers([
+        Verdict.refused(RefusalReason.FULL_NUMBER), Verdict.refused(RefusalReason.KIND_NOT_ACCEPTED),
+        Verdict(IntakeAnswer.ACCEPTED)])
+    assert VISA not in json.dumps(result) and SHOP not in json.dumps(result)
+    assert len(world.items()) == 1 and world.media.objects == {}
+
+
+@pytest.mark.parametrize("arguments", [{}, {"records": [INVOICE]}, {"envelopes": []}, {"envelopes": None}])
+async def test_a_call_without_envelopes_is_refused_as_a_whole_for_that_reason(world, arguments):
+    from src.domain.owner_inbox_intake import RefusalReason
+    money = await world.grant(box=MONEY)
+    body = {"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": {"name": texts.TOOL, "arguments": arguments}}
+    resp = await world.post(body, money)
+    data = next(line[len("data: "):] for line in resp.text.splitlines() if line.startswith("data: "))
+    result = json.loads(data)["result"]
+    assert result["isError"] is True
+    assert answered(result) == texts.call_answer(Verdict.refused(RefusalReason.NO_ENVELOPE))
+    assert world.items() == []
+
+
+async def test_a_locked_account_or_a_revoked_grant_is_refused_as_a_whole_as_the_connection(world):
+    from src.domain.owner_inbox_intake import RefusalReason
+    connection = texts.call_answer(Verdict.refused(RefusalReason.CONNECTION))
+    revoked, locked = await world.grant(box=MONEY), await world.grant(box=MONEY)
+    await world.mcp.revoke_grant("u1", world.mcp.verify_access_token(revoked, resource=INBOX).grant_id)
+    assert answered(await world.put(revoked, INVOICE)) == connection
+    world.users.profiles["u1"].is_active = False
+    assert answered(await world.put(locked, INVOICE)) == connection
+    assert world.items() == []
+
+
+async def test_without_a_media_store_the_door_is_not_served(world):
+    owner_inbox = SimpleNamespace(service=world.inbox, types={MONEY: MoneyTransactionItemType(world.media)}, media=None)
+    assert iis.build_inbox_intake_mcp_or_none(
+        owner_inbox=owner_inbox, db_client=EvalDb(), env_config=SimpleNamespace(worker_task_dedup_collection="r"),
+        inactive_users=world.inactive, auth_config=AUTH, authorization_service=world.mcp) is None
