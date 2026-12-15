@@ -184,7 +184,7 @@ async def main():
             drive_connections=app.container.drive_connection_service,
             drive_notes=app.container.drive_note_service,
             drive_disconnect=app.drive_disconnect_service,
-            facts_pin=app.facts_pin,
+            facts_pin=app.facts_pin, inbox_keys=app.owner_inbox.keys if app.owner_inbox is not None else None,
             external_tasks=app.external_tasks,
             mcp_authorization=mcp_components.authorization_service if mcp_components is not None else None,
             memory_inbox=app.memory_inbox.service if app.memory_inbox is not None else None,

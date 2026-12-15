@@ -116,7 +116,8 @@ code folder that holds that code.
   [risk and technical-debt register](./12_risks/IMPLEMENTATION_ROADMAP.md).
 - [Glossary](./13_glossary/README.md): the system's own words.
 - How-to (engineering): [adapter wire testing](./how_to/ADAPTER_WIRE_TESTING.md),
-  [new agent playbook](./how_to/NEW_AGENT_PLAYBOOK.md), [writing prompt tokens](./how_to/WRITING_PROMPT_TOKENS.md).
+  [new agent playbook](./how_to/NEW_AGENT_PLAYBOOK.md), [writing prompt tokens](./how_to/WRITING_PROMPT_TOKENS.md),
+  [sending into the owner inbox with an inbox key](./how_to/INBOX_KEY_SENDER.md).
 
 ## Where to start reading
 

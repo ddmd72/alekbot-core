@@ -158,6 +158,8 @@ KITS: Dict[str, Tuple[str, ...]] = {
     # External task queue RFC §5.1
     _STORE + "firestore_external_task_store.FirestoreExternalTaskStore": (_A + "test_external_task_store_kit.py",),
     _STORE + "firestore_external_worker_store.FirestoreExternalWorkerStore": (_A + "test_external_worker_store_kit.py",),
+    # The owner inbox intake's keys (`domain/inbox_key.py`)
+    _STORE + "firestore_inbox_key_store.FirestoreInboxKeyStore": (_A + "test_inbox_key_store_kit.py",),
     _STORE + "firestore_window_counter.FirestoreWindowCounter": (_A + "test_firestore_window_counter.py",),
     # Cabinet device sessions RFC §7.1
     _STORE + "firestore_device_session_repo.FirestoreDeviceSessionRepository": (_A + "test_device_session_store_kit.py",),

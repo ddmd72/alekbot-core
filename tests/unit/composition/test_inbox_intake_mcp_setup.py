@@ -516,6 +516,229 @@ async def test_without_a_media_store_the_door_is_not_served(world):
         inactive_users=world.inactive, auth_config=AUTH, authorization_service=world.mcp) is None
 
 
+# -------------------------------------------------------------------------------------------------- inbox keys
+#
+# The second credential kind: a program's inbox key (`domain/inbox_key.py`), minted by the real `InboxKeyService` over
+# the real `FirestoreInboxKeyStore` on `EvalDb`. The money box admits keys here (`bearer_keys`), the parcel box does not.
+# Labels are neutral technical words.
+
+from dataclasses import replace as _replace  # noqa: E402
+
+from src.adapters.firestore_inbox_key_store import FirestoreInboxKeyStore  # noqa: E402
+from src.domain.inbox_key import INBOX_KEY_CLIENT_ID, InboxKey, InboxKeyRefusal, InboxKeyRefused  # noqa: E402
+from src.domain.voice_mcp_token import McpTokenKind  # noqa: E402
+from src.services.inbox_key_service import InboxKeyService  # noqa: E402
+
+KEY_SPECS = {MONEY: _replace(SPECS[MONEY], bearer_keys=True), PARCEL: SPECS[PARCEL]}
+LABEL = "bank-sync"
+
+
+class KeyWorld(World):
+    """`World` whose app serves keys for the money box."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.key_db = EvalDb()
+        self.keys = InboxKeyService(FirestoreInboxKeyStore(self.key_db, SimpleNamespace(inbox_keys_collection="k")),
+                                    bytes(range(32, 64)), [MONEY], clock=lambda: NOW)
+
+    def app(self):
+        return iis.build_inbox_intake_mcp_app(intake=self.intake, specs=KEY_SPECS, inactive_users=self.inactive,
+                                              auth_config=AUTH, authorization_service=self.mcp,  # type: ignore[arg-type]
+                                              inbox_keys=self.keys)
+
+    def verifier(self) -> "iis.InboxIntakeTokenVerifier":
+        return iis.InboxIntakeTokenVerifier(self.mcp, INBOX, frozenset(KEY_SPECS), keys=self.keys,
+                                            key_boxes=frozenset({MONEY}))
+
+    async def mint(self, label: str = LABEL, box: str = MONEY) -> Any:
+        return await self.keys.mint("u1", "a1", box, label)
+
+    def stored_keys(self) -> Dict[str, dict]:
+        return dict(self.key_db.collection("k").docs)
+
+    async def call(self, token: str, *envelopes: Any) -> httpx.Response:
+        return await self.post({"jsonrpc": "2.0", "id": 1, "method": "tools/call",
+                                "params": {"name": texts.TOOL, "arguments": {"envelopes": list(envelopes)}}}, token)
+
+
+@pytest.fixture
+async def keyed() -> KeyWorld:
+    return KeyWorld()
+
+
+async def test_a_key_sends_into_its_box_with_one_plain_post_without_initialize(keyed, caplog):
+    # the Cloud Run sender's path: one POST of `tools/call` with the bearer, JSON and the two Accept types, no session
+    minted = await keyed.mint()
+    caplog.set_level(logging.INFO)
+    result = await keyed.put(minted.key, INVOICE)
+    assert result["isError"] is False and answered(result) == records(IntakeAnswer.ACCEPTED)
+    [item] = keyed.items()
+    assert (item["user_id"], item["account_id"], item["type_id"]) == ("u1", "a1", MONEY)
+    cid = minted.record.connection_id
+    assert item["payload"]["client_id"] == INBOX_KEY_CLIENT_ID
+    assert item["payload"]["client_name"] == f"inbox key {cid}"
+    assert LABEL not in json.dumps(item, default=str)                      # the owner's label is never the source
+    [stored] = keyed.stored_keys().values()
+    assert stored["last_used_at"] == NOW and stored["label"] == LABEL
+    lines = [r.getMessage() for r in caplog.records if "[InboxIntake]" in r.getMessage()]
+    assert any(f"client=key:{cid[:8]}" in line and "status=answered" in line for line in lines)
+    digest = keyed.keys.digest(minted.key)
+    assert minted.key not in caplog.text and digest not in caplog.text and LABEL not in caplog.text
+
+
+async def test_the_verified_token_carries_the_digest_never_the_key(keyed):
+    minted = await keyed.mint()
+    token = await keyed.verifier().verify_token(minted.key)
+    assert token is not None and token.kind is McpTokenKind.INBOX_KEY
+    assert token.token == keyed.keys.digest(minted.key) and minted.key not in token.model_dump_json()
+    assert (token.user_id, token.account_id, token.box, token.grant_id) == ("u1", "a1", MONEY,
+                                                                            minted.record.connection_id)
+    assert token.scopes == ["inbox_put"] and token.expires_at is None
+
+
+async def test_a_deleted_key_is_refused_at_the_door(keyed):
+    minted = await keyed.mint()
+    assert answered(await keyed.put(minted.key, INVOICE)) == records(IntakeAnswer.ACCEPTED)
+    assert await keyed.keys.delete("u1", "a1", minted.record.connection_id) is True
+    assert (await keyed.call(minted.key, KINDLE)).status_code == 401
+    assert len(keyed.items()) == 1
+
+
+async def test_a_key_deleted_after_the_door_sends_nothing(keyed, monkeypatch):
+    # the per-call re-check: the key verified at the door is read again by its digest before anything is stored
+    minted = await keyed.mint()
+
+    async def gone(key_digest: str) -> Optional[InboxKey]:
+        return None
+
+    monkeypatch.setattr(keyed.keys, "current", gone)
+    result = await keyed.put(minted.key, INVOICE)
+    assert result["isError"] is True
+    assert answered(result) == texts.call_answer(Verdict.refused(RefusalReason.CONNECTION))
+    assert keyed.items() == []
+
+
+async def test_a_key_is_minted_only_for_a_box_that_admits_keys_and_a_forged_one_is_refused(keyed):
+    with pytest.raises(InboxKeyRefused) as refused:
+        await keyed.mint(box=PARCEL)
+    assert refused.value.reason is InboxKeyRefusal.BOX_NOT_ALLOWED and keyed.stored_keys() == {}
+    # a record for the parcel box written past the service (as if a box lost `bearer_keys`): the door refuses it
+    raw = "alekik_" + "P" * 43
+    await FirestoreInboxKeyStore(keyed.key_db, SimpleNamespace(inbox_keys_collection="k")).create(InboxKey(
+        key_digest=keyed.keys.digest(raw), connection_id="c-parcel", user_id="u1", account_id="a1", box=PARCEL,
+        label=LABEL, created_at=NOW))
+    assert await keyed.verifier().verify_token(raw) is None
+    assert (await keyed.call(raw, KINDLE)).status_code == 401
+    assert keyed.items() == []
+
+
+async def test_a_locked_account_and_a_user_off_the_whitelist_are_refused(keyed):
+    minted = await keyed.mint()
+    keyed.users.profiles["u1"].is_active = False
+    assert (await keyed.call(minted.key, INVOICE)).status_code == 401
+    keyed.users.profiles["u1"].is_active = True
+    keyed.whitelist.entry.allowed_emails.clear()
+    assert (await keyed.call(minted.key, INVOICE)).status_code == 401
+    assert keyed.items() == []
+    keyed.whitelist.entry.allowed_emails.add(ALLOWED_EMAIL)
+    assert answered(await keyed.put(minted.key, INVOICE)) == records(IntakeAnswer.ACCEPTED)
+
+
+async def test_a_lock_or_the_whitelist_after_the_door_refuses_the_call(keyed, monkeypatch):
+    # the verifier passed; the call reads the lock and the user gate again
+    minted = await keyed.mint()
+    verify = keyed.verifier().verify_token
+    token = await verify(minted.key)
+    assert token is not None
+    connection = texts.call_answer(Verdict.refused(RefusalReason.CONNECTION))
+    calls = {"n": 0}
+    real_allowed = keyed.mcp.user_allowed
+
+    async def off_after_the_door(user_id: str) -> bool:
+        calls["n"] += 1
+        return calls["n"] == 1 and await real_allowed(user_id)       # the door's check passes, the call's does not
+
+    monkeypatch.setattr(keyed.mcp, "user_allowed", off_after_the_door)
+    assert answered(await keyed.put(minted.key, INVOICE)) == connection
+    assert keyed.items() == []
+
+
+async def test_malformed_and_unknown_keys_and_a_failing_lookup_are_401_without_detail(keyed, monkeypatch, caplog):
+    minted = await keyed.mint()
+    for raw in ("alekik_", "alekik_" + "x" * 42, minted.key[:-1] + "+", "alekik_" + "Q" * 43):
+        assert await keyed.verifier().verify_token(raw) is None
+        assert (await keyed.call(raw, INVOICE)).status_code == 401
+
+    async def boom(key_digest: str) -> None:
+        raise RuntimeError(f"store down while reading {LABEL}")
+
+    monkeypatch.setattr(keyed.keys._store, "get", boom)
+    caplog.set_level(logging.INFO)
+    assert await keyed.verifier().verify_token(minted.key) is None
+    assert "key check failed: RuntimeError" in caplog.text and "store down" not in caplog.text
+    assert keyed.items() == []
+
+
+async def test_a_key_counts_under_its_own_connection_and_shares_the_box_cap(keyed):
+    one, two = await keyed.mint(), await keyed.mint(label="sms-forward")
+    grant = await keyed.grant(box=MONEY)
+    assert answered(await keyed.put(one.key, *_invoices("a", 3))) == records(*[IntakeAnswer.ACCEPTED] * 3)
+    assert answered(await keyed.put(one.key, *_invoices("b", 2))) == records(IntakeAnswer.ACCEPTED, IntakeAnswer.LIMIT)
+    # the first key's own cap (4) is spent; the second key and the grant still have room until the box cap (6)
+    assert answered(await keyed.put(two.key, KINDLE)) == records(IntakeAnswer.ACCEPTED)
+    assert answered(await keyed.put(grant, INVOICE)) == records(IntakeAnswer.ACCEPTED)
+    assert answered(await keyed.put(two.key, KINDLE)) == records(IntakeAnswer.LIMIT)
+    assert len(keyed.items()) == CAPS.per_box_per_day
+
+
+async def test_the_last_use_is_written_at_most_once_a_day(keyed, monkeypatch):
+    minted = await keyed.mint()
+    touches: List[str] = []
+    store = keyed.keys._store
+    real_touch = store.touch
+
+    async def counting(key_digest, now):
+        touches.append(key_digest)
+        await real_touch(key_digest, now)
+
+    monkeypatch.setattr(store, "touch", counting)
+    for _ in range(3):
+        assert answered(await keyed.put(minted.key, INVOICE)) == records(IntakeAnswer.ACCEPTED)
+    assert touches == [keyed.keys.digest(minted.key)]
+
+
+async def test_a_failed_stamp_does_not_fail_the_send(keyed, monkeypatch, caplog):
+    minted = await keyed.mint()
+
+    async def boom(key_digest, now):
+        raise RuntimeError("stamp store down")
+
+    monkeypatch.setattr(keyed.keys._store, "touch", boom)
+    caplog.set_level(logging.INFO)
+    assert answered(await keyed.put(minted.key, INVOICE)) == records(IntakeAnswer.ACCEPTED)
+    assert "last use not stamped" in caplog.text and "stamp store down" not in caplog.text
+
+
+async def test_without_the_key_service_no_key_verifies(world):
+    verifier = iis.InboxIntakeTokenVerifier(world.mcp, INBOX, frozenset(KEY_SPECS))
+    assert await verifier.verify_token("alekik_" + "A" * 43) is None
+    keyed = KeyWorld()
+    minted = await keyed.mint()
+    assert await iis.InboxIntakeTokenVerifier(keyed.mcp, INBOX, frozenset(KEY_SPECS)).verify_token(minted.key) is None
+
+
+async def test_the_build_hands_the_keys_to_the_door(keyed):
+    owner_inbox = SimpleNamespace(service=keyed.inbox, types={MONEY: MoneyTransactionItemType(keyed.media)},
+                                  media=keyed.media)
+    built = iis.build_inbox_intake_mcp_or_none(
+        owner_inbox=owner_inbox, db_client=EvalDb(), env_config=SimpleNamespace(worker_task_dedup_collection="r"),
+        inactive_users=keyed.inactive, auth_config=AUTH, authorization_service=keyed.mcp, inbox_keys=keyed.keys)
+    minted = await keyed.mint()
+    token = await built._token_verifier.verify_token(minted.key)   # the real money box admits keys
+    assert token is not None and token.kind is McpTokenKind.INBOX_KEY
+
+
 # -------------------------------------------------------------------------------------------------- masking (2026-12-15)
 
 

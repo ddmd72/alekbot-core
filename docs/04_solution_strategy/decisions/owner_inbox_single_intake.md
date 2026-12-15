@@ -3,8 +3,8 @@
 Human docs: docs/05_building_blocks/owner_inbox/README.md
 User guide: none — a connector for outside apps; the guide describes what the owner does in chat, and the Cabinet block is self-explanatory
 
-**Date:** 2026-12-14; the mailbox model 2026-12-15. **Status:** Built (`feat/inbox-intake`; the mailbox model on
-`feat/inbox-envelope`). Map: `docs/05_building_blocks/owner_inbox/README.md`; the
+**Date:** 2026-12-14; the mailbox model and inbox keys 2026-12-15. **Status:** Built (`feat/inbox-intake`; the mailbox
+model on `feat/inbox-envelope`; inbox keys on `feat/inbox-keys`). Map: `docs/05_building_blocks/owner_inbox/README.md`; the
 resource: `docs/05_building_blocks/remote_mcp_server/ENGINEERING.md`. Builds on `docs/10_rfcs/VOICE_NOTES_RFC.md` §9.4, §9.9.
 
 ## Problem
@@ -23,9 +23,11 @@ instruction", not a new entry.
   its caps, the attachment kinds it accepts, the formats it recommends, one consent line). The owner picks the box on the consent page; it is bound to the grant (the code, the
   refresh token, the access-token claim `box`), the way the tasks resource binds its worker. A refresh can never change
   or drop it; a grant whose box is no longer served is refused at exchange and at refresh.
-- **A connection is one client, one box, write only.** Two boxes are two connections. The Cabinet lists them and revokes
-  them one by one (`GET /api/user/inbox/connections`, `DELETE /api/user/inbox/connections/<grant_id>`); the next call of
-  a revoked grant is refused.
+- **Exactly two credential kinds: an OAuth grant and an inbox key** (below, "Inbox keys"). The door routes on the key's
+  prefix; anything else is read as an OAuth access token of this resource.
+- **A connection is one client (or one key), one box, write only.** Two boxes are two connections. The Cabinet lists
+  grants and keys side by side and revokes them one by one (`GET /api/user/inbox/connections`,
+  `DELETE /api/user/inbox/connections/<id>`); the next call of a revoked grant or a deleted key is refused.
 - **The binding invariant (owner, 2026-12-14):** a write credential gives only write into its own box — nothing else; it
   reads nothing, cannot name another box, learns nothing about stored records.
   - The answer to each envelope is one of a closed set (`accepted`, `accepted_masked`, `limit`, `refused` with one
@@ -98,6 +100,31 @@ on duplicates: "we do not need a tracking number … a duplicate is decided by t
   deletes nothing, because it can raise after the item was stored (its prepare step not enqueued), and an item must
   never lose its files. The money type's `on_final` deletes its files, as the voice type deletes its sealed blob.
 
+## Inbox keys (owner, 2026-12-15)
+
+A program cannot do browser consent: a script on Cloud Run or another server that forwards a bank feed, an iPhone
+Shortcut that forwards a card notice. For them the door takes a second credential kind, an **inbox key**.
+
+- **The key.** `alekik_` and 256 random bits (URL-safe base64, 43 characters), the worker key's shape; the shape is
+  checked before any read. It is stored nowhere: the record's id is its keyed digest under `SECRET_DIGEST_KEY`
+  (purpose `inbox_key`), in `<prefix>owner_inbox_keys`, with the user, account, box, a random `connection_id`, the
+  owner's `label`, `created_at` and `last_used_at` (written at most once a day, never per call). Neither the key nor its
+  digest is ever logged; a log names the key `key:<connection id, 8>`.
+- **Minted, listed and revoked in the Cabinet** (the Inbox tab's Connections block, behind the facts PIN): the owner
+  picks a box and a name, the key is shown once. **Revoking deletes the record**: there is no revocation flag and no
+  hint field.
+- **Same door, same rules.** The key path: shape, lookup by digest, the user gate (stored, active, whitelisted: the
+  check the OAuth refresh runs), the box served AND admitting keys. Every call re-reads the key (deleted: refused) and
+  the user gate, as a grant is re-checked. A key is a connection: its daily cap counts under its connection id, the box
+  cap stays shared. Refusals are the closed `401` and answers of the OAuth path.
+- **Which boxes admit keys: `bearer_keys` on the box's intake spec, off by default.** The owner's rule: a box that admits
+  keys must be `store_only`, because whatever later sorts a key-fed box must run without outward tools, and until such
+  a sorter exists the box only stores; the spec refuses the combination when it is registered. The money box admits
+  keys. The memory inbox never admits them: it is not an intake box at all, and nothing makes it one here.
+- **The label is never shown to the bot.** An item sent with a key records the fixed source `inbox key <connection id>`,
+  never the owner's label: a label such as a bank's name would lend a planted item the look of a real source. The
+  Cabinet shows the label.
+
 ## Alternatives rejected
 
 - **One entry per source.** The attack surface and the rules grow with every source, and each limit is re-implemented.
@@ -114,14 +141,21 @@ on duplicates: "we do not need a tracking number … a duplicate is decided by t
   kinds of number that can be recognised.
 - **Refusing an envelope with a full number** (the first build). A sender that fires and forgets never reads the
   answer, so the envelope was lost without anyone knowing; masking keeps it and still keeps the number out.
-- **A static bearer key per source.** Rejected for clients that can do browser consent; kept in mind for those that
-  cannot (below).
+- **A static bearer key for clients that can do browser consent.** OAuth stays their path; a key is for a program.
+- **Google OIDC tokens for programs** (a Cloud Run service account's identity token). The worst case is the same as a
+  key's (whoever holds the credential sends into the box), it serves one platform only, and it is a second verification
+  path to keep.
+- **Signed requests** (a client key that signs each request). The sender still holds a secret, so the worst case does
+  not shrink, and an iPhone Shortcut cannot sign.
+- **Key expiry.** It breaks fire-and-forget senders, which fail silently on the day the key lapses, and lowers no worst
+  case: a stolen key is used at once. Revocation in the Cabinet is the control.
 
 ## Later, not built
 
-A second door for clients that cannot do browser consent (server jobs, the locked phone with large files): requests
-signed by a client key, with the same rules behind it. The voice-note upload then moves onto it, and the memory inbox
-becomes a box.
+The voice-note upload keeps its own signed route, and the memory inbox stays a resource of its own; moving either onto
+this door is a decision of its own.
+Proposed, not built: an inbox key unused for a number of days stops working (idle expiry, the owner's wish; not a
+fixed term, which breaks fire-and-forget senders). Today keys never expire.
 
 ## Known gaps
 
@@ -139,4 +173,6 @@ becomes a box.
 - A sender needs to send a PDF or an image that must be checked for full numbers: the door would then need a parser or
   recognition, which it does not run.
 - The consent picker lists enough boxes that a connection per box is a burden for the owner.
-- The second door is built: the credential matrix must grow with it before it ships.
+- A third credential kind is proposed: the credential matrix must grow with it before it ships (inbox keys have their
+  own walk in `tests/unit/test_inbox_credential_matrix.py`).
+- A box that admits keys needs a sorter with outward tools: the store-only rule must be revisited first.

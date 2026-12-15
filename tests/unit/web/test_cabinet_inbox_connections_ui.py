@@ -104,3 +104,91 @@ def test_the_page_loads_the_script_and_holds_the_block_inside_the_inbox_section(
     page = cabinet_source()
     assert page.index('id="section-inbox"') < page.index('id="owner-inbox-connections"') < page.index('id="section-drives"')
     assert "function enterInboxConnections" in page
+
+
+# ------------------------------------------------------------------------------------------------ inbox keys
+
+KEY_ROW = {"kind": "key", "grant_id": "c1", "label": "bank-sync", "box": "money_transaction",
+           "box_name": "Money transactions", "granted_at": "2026-12-01T10:00:00+00:00", "last_active": None}
+KEY_BOXES = [{"box": "money_transaction", "box_name": "Money transactions"}]
+
+
+def _keyed(body: str) -> str:
+    return (f"const KEY_ROW = {json.dumps(KEY_ROW)}; const KEY_BOXES = {json.dumps(KEY_BOXES)};\n"
+            "const keyed = (connections = [ROW, KEY_ROW]) => ({ status: 200, body: { connections, key_boxes: KEY_BOXES } });\n"
+            + body)
+
+
+@_node
+def test_a_key_row_shows_its_label_the_inbox_and_its_dates_beside_the_apps(tmp_path):
+    html = _run(tmp_path, _keyed("""replies = [keyed()]; await loadInboxConnections();
+      return els["owner-inbox-connections"].innerHTML;"""))
+    assert "Claude" in html and "bank-sync" in html
+    assert "key · puts money transactions · created" in html and "not used yet" in html
+    assert 'data-grant="c1" data-kind="key"' in html and 'data-grant="g1" data-kind="oauth"' in html
+
+
+@_node
+def test_the_new_key_form_shows_only_with_key_boxes(tmp_path):
+    out = _run(tmp_path, _keyed("""replies = [keyed()]; await loadInboxConnections();
+      const withBoxes = els["owner-inbox-connections"].innerHTML;
+      replies = [listing()]; await loadInboxConnections();
+      return [withBoxes, els["owner-inbox-connections"].innerHTML];"""))
+    assert "New key" in out[0] and '<option value="money_transaction">Money transactions</option>' in out[0]
+    assert "New key" not in out[1]
+
+
+@_node
+def test_a_mint_posts_the_inbox_and_name_shows_the_key_once_then_done_clears_it(tmp_path):
+    out = _run(tmp_path, _keyed("""replies = [keyed([ROW])]; await loadInboxConnections();
+      els["inbox-key-box"].value = "money_transaction"; els["inbox-key-label"].value = "  bank-sync ";
+      const copied = [];
+      Object.defineProperty(globalThis, "navigator", { configurable: true,
+        value: { clipboard: { writeText: async (v) => { copied.push(v); } } } });
+      replies = [{ status: 201, body: { key: "alekik_SECRETVALUE", grant_id: "c1", label: "bank-sync",
+                                        box: "money_transaction", box_name: "Money transactions" } }, keyed()];
+      await mintInboxKey();
+      const shown = els["owner-inbox-connections"].innerHTML;
+      copyInboxKey(); await settle();
+      clearMintedInboxKey();
+      return [requests.slice(1).map((r) => [r.method, r.url, r.body]), shown, copied, toasts,
+              els["owner-inbox-connections"].innerHTML];"""))
+    assert out[0] == [["POST", "/api/user/inbox/connections", {"box": "money_transaction", "label": "bank-sync"}],
+                      ["GET", "/api/user/inbox/connections", None]]
+    assert "alekik_SECRETVALUE" in out[1] and "shown once" in out[1] and "Copy" in out[1] and "bank-sync" in out[1]
+    assert out[2] == ["alekik_SECRETVALUE"] and out[3] == [["Copied", "success"]]
+    assert "alekik_SECRETVALUE" not in out[4]
+
+
+@_node
+def test_a_mint_without_a_name_sends_nothing_and_a_refusal_toasts(tmp_path):
+    out = _run(tmp_path, _keyed("""replies = [keyed()]; await loadInboxConnections();
+      els["inbox-key-box"].value = "money_transaction"; els["inbox-key-label"].value = "   ";
+      await mintInboxKey(); const sent = requests.length;
+      els["inbox-key-label"].value = "bank-sync";
+      replies = [{ status: 400, body: { error: "box_not_allowed" } }, keyed()]; await mintInboxKey();
+      replies = [{ status: 500, body: {} }, keyed()]; await mintInboxKey();
+      return [sent, toasts];"""))
+    assert out[0] == 1
+    assert out[1] == [["Give the key a name, up to 60 characters.", "error"],
+                      ["Could not create the key. Try again.", "error"],
+                      ["Could not create the key. Try again.", "error"]]
+
+
+@_node
+def test_revoking_a_key_asks_with_the_key_text_and_deletes_it(tmp_path):
+    out = _run(tmp_path, _keyed("""replies = [keyed()]; await loadInboxConnections();
+      replies = [{ status: 200, body: { revoked: true } }, keyed([ROW])];
+      await revokeInboxConnection("c1", "key");
+      return [confirms, requests.slice(1).map((r) => [r.method, r.url])];"""))
+    assert out[0] == ["Delete this key? The program that holds it is refused at once."]
+    assert out[1] == [["DELETE", "/api/user/inbox/connections/c1"], ["GET", "/api/user/inbox/connections"]]
+
+
+def test_every_key_string_is_in_all_four_languages_and_translated():
+    dicts = _dicts()
+    asked = sorted(set(re.findall(r't\("(inbox\.key\.[\w.]+)"\)', _JS)))
+    assert len(asked) >= 15
+    for lang in LANGS:
+        assert [k for k in asked if not dicts[lang].get(k)] == [], lang
+    assert [(lang, k) for lang in LANGS[1:] for k in asked if dicts[lang][k] == dicts["en"][k]] == []

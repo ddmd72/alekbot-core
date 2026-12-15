@@ -10,7 +10,8 @@ types answer as unavailable, as the memory inbox's do.
 The chat surface (VOICE_NOTES_RFC §9.7) is built here too: the delivery ledger of the `$inbox` pickers, the `$inbox` /
 reply service and the picker's click handler; and the Cabinet tab's service (§9.8: the note list, Process now, Retry).
 The voice-note type's schedule row of Cabinet Settings (`InboxScheduleSettingsService`) is built here too, over the users
-and the configuration service.
+and the configuration service; so are the intake's keys (`InboxKeyService`, the Cabinet mints them and `/inbox-mcp`
+resolves them), over the verify-only `digest_key`, for the built boxes whose intake spec admits keys.
 """
 from dataclasses import dataclass
 from typing import Any, Awaitable, Callable, Mapping, Optional, Tuple
@@ -18,12 +19,14 @@ from typing import Any, Awaitable, Callable, Mapping, Optional, Tuple
 from ..config.environment import EnvironmentConfig
 from ..adapters.firestore_owner_inbox_repository import FirestoreOwnerInboxRepository
 from ..adapters.firestore_owner_inbox_delivery_ledger import FirestoreInboxDeliveryLedger
+from ..adapters.firestore_inbox_key_store import FirestoreInboxKeyStore
 from ..ports.choice_handler_port import ChoiceHandlerPort
 from ..ports.media_storage_port import MediaStoragePort
 from ..ports.owner_inbox_delivery_ledger import InboxDeliveryLedger
 from ..ports.owner_inbox_item_type_port import InboxItemTypePort
 from ..ports.owner_inbox_repository import OwnerInboxRepository
 from ..ports.owner_inbox_settings_port import InboxSettingsPort
+from ..services.inbox_key_service import InboxKeyService
 from ..services.inbox_schedule_settings_service import InboxScheduleSettingsService
 from ..services.owner_inbox_cabinet import OwnerInboxCabinet
 from ..services.owner_inbox_chat import OwnerInboxChat
@@ -32,7 +35,7 @@ from ..services.owner_inbox_service import OwnerInboxService
 from ..services.owner_timezone_resolver import OwnerTimezoneResolver
 from .operations_setup import Operations
 from ..domain.voice_note import VOICE_NOTE_POLICY, VOICE_NOTE_TYPE_ID
-from .owner_inbox_types import OWNER_INBOX_TYPES, InboxTypeDeps
+from .owner_inbox_types import OWNER_INBOX_TYPES, InboxTypeDeps, intake_specs
 from .voice_notes_setup import VoiceNotes, build_voice_note_opener, build_voice_notes, voice_languages_of
 
 
@@ -54,6 +57,8 @@ class OwnerInbox:
     voice_note_settings: Optional[InboxScheduleSettingsService] = None
     # where the types keep their files (the voice notes' sealed blobs, the intake's attachments); None without a bucket
     media: Optional[MediaStoragePort] = None
+    # the intake's keys (minted in the Cabinet, resolved by `/inbox-mcp`); None without a digest key
+    keys: Optional[InboxKeyService] = None
 
 
 def build_owner_inbox(db_client: Any, env_config: EnvironmentConfig, *, container: Any, ops: Operations,
@@ -61,13 +66,14 @@ def build_owner_inbox(db_client: Any, env_config: EnvironmentConfig, *, containe
                       transcriber: Any = None, users: Any = None, workspace_service: Any = None,
                       key_version: Optional[str] = None, notifications: Optional[Any] = None,
                       ensure_agents: Optional[Callable[[str], Awaitable[Any]]] = None,
-                      skills: Any = None) -> Optional[OwnerInbox]:
+                      skills: Any = None, digest_key: Optional[bytes] = None) -> Optional[OwnerInbox]:
     """The inbox over the main Firestore client; None without a task queue. The voice note's dependencies (`passkeys`,
     `inactive`, `media`, `transcriber`, `users`, `workspace_service`, the KMS `key_version`, and for its wake-up
     `notifications`, `ensure_agents` and `skills`) are built here with the types: its opener must exist before the type,
     and its upload intake after the service. `notifications` is the built notifications (its `service` starts the
     wake-up turn and reads the owner's UI strings, its `interactive` posts the picker). Without `notifications` there is
-    no chat surface: the bundle has no chat or click handler (and the voice note has no wake-up, so no type)."""
+    no chat surface: the bundle has no chat or click handler (and the voice note has no wake-up, so no type). Without
+    `digest_key` there are no inbox keys."""
     if ops.task_queue is None:
         return None
     store = FirestoreOwnerInboxRepository(db_client, env_config)
@@ -88,12 +94,16 @@ def build_owner_inbox(db_client: Any, env_config: EnvironmentConfig, *, containe
     voice_notes = build_voice_notes(opener=opener, media=media, inbox=service if VOICE_NOTE_TYPE_ID in types else None,
                                     key_version_name=key_version, passkeys=passkeys, inactive=inactive,
                                     db_client=db_client, env_config=env_config)
+    keys = None if digest_key is None else InboxKeyService(
+        FirestoreInboxKeyStore(db_client, env_config), digest_key,
+        [box for box, spec in intake_specs().items() if box in types and spec.bearer_keys])
     if notifications is None:
         return OwnerInbox(service=service, store=store, types=types, settings=settings, owner_zones=owner_zones,
-                          cabinet=cabinet, voice_notes=voice_notes, voice_note_settings=voice_note_settings, media=media)
+                          cabinet=cabinet, voice_notes=voice_notes, voice_note_settings=voice_note_settings, media=media,
+                          keys=keys)
     ledger = FirestoreInboxDeliveryLedger(db_client, env_config)
     chat = OwnerInboxChat(service, store, types, ledger, notifications.service, notifications.interactive, owner_zones)
     choices: Tuple[ChoiceHandlerPort, ...] = (OwnerInboxPickChoice(chat, ledger),)
     return OwnerInbox(service=service, store=store, types=types, settings=settings, owner_zones=owner_zones,
                       cabinet=cabinet, ledger=ledger, chat=chat, choices=choices, voice_notes=voice_notes,
-                      voice_note_settings=voice_note_settings, media=media)
+                      voice_note_settings=voice_note_settings, media=media, keys=keys)

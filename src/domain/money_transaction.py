@@ -7,7 +7,8 @@ own, and the assistant sorts them later with the owner, duplicates included. It 
 HEIC, plain text (CSV and Markdown included), XLSX and XLS; it RECOMMENDS text, because the assistant reads text
 directly and exactly, while a PDF or an image needs recognition (`MONEY_TRANSACTION_INTAKE.recommended`).
 
-The box stores only: the skill that sorts these items with the owner comes later, so its schedule is `on_demand` and it
+Programs send into it with an inbox key as well as through an OAuth grant (`bearer_keys`), which the owner allows
+only for a box that stores only. The box stores only: the skill that sorts these items with the owner comes later, so its schedule is `on_demand` and it
 is `store_only` (never offered in `$inbox`, never handed on by a run); its items are listed in the Cabinet's inbox and
 expire after 30 days, no later than the media bucket deletes their files. They
 are outside data (`Provenance.OUTSIDE`): a source's text is never the owner's words. Pure: no I/O.
@@ -41,6 +42,7 @@ MONEY_TRANSACTION_INTAKE = InboxIntakeSpec(
     box=MONEY_TRANSACTION_BOX, caps=MONEY_TRANSACTION_CAPS, about=_ABOUT,
     accepted=(AttachmentKind.TEXT, AttachmentKind.PDF, AttachmentKind.JPEG, AttachmentKind.PNG, AttachmentKind.HEIC,
               AttachmentKind.XLSX, AttachmentKind.XLS),
+    bearer_keys=True,      # a bank feed or a forwarding Shortcut sends with an inbox key; the box is store_only
     recommended=(
         RecommendedFormat("the envelope's text, for a single operation",
                           "the assistant reads it directly, exactly as your source wrote it"),
