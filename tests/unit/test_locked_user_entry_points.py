@@ -63,6 +63,8 @@ ENTRY_POINTS: Dict[str, str] = {
                       "(inactive_users) refuses a key verified before the lock",
     "mcp_inbox_tool": "build_memory_inbox_mcp_or_none (inactive_users): _InboxCaller.run refuses every "
                       "submit_user_information call of a locked account before anything is stored",
+    "mcp_inbox_intake": "build_inbox_intake_mcp_or_none (inactive_users): _IntakeCaller.run refuses every put_record "
+                        "call of a locked account before anything is stored",
     "cabinet_sessions": "AccountLockService.lock step 2: every device session revoked (the gate then answers 401)",
 }
 
@@ -143,7 +145,7 @@ CABINET_GATE_PREFIX = "/api/"    # every /api/ route sits behind the Cabinet gat
 INDEXER_ROUTES = {("POST", "/worker"): "drive_indexer", ("GET", "/health"): None}
 MCP_PATHS = {"/mcp": "mcp_facts_tool", "/token": "mcp_grants", "/authorize": "cabinet_sessions",
              "/register": None, "/revoke": None, "/drive-mcp": "mcp_drive_tools", "/tasks-mcp": "mcp_task_tools",
-             "/memory-inbox-mcp": "mcp_inbox_tool"}
+             "/memory-inbox-mcp": "mcp_inbox_tool", "/inbox-mcp": "mcp_inbox_intake"}
 
 
 # ---------------------------------------------------------------------------------------------- static checks
@@ -209,6 +211,8 @@ def _calls(path: str, name: str) -> List[ast.Call]:
     ("main.py", "build_tasks_mcp_or_none", "mcp_components.inactive_users"),
     # main.py's one call `build_memory_inbox_mcp_for(app, mcp_components)` hands the facts app's check on here
     ("src/composition/memory_inbox_mcp_setup.py", "build_memory_inbox_mcp_or_none", "mcp.inactive_users"),
+    # main.py's one call `build_inbox_intake_mcp_for(app, mcp_components, ...)` hands the facts app's check on here
+    ("src/composition/inbox_intake_mcp_setup.py", "build_inbox_intake_mcp_or_none", "mcp.inactive_users"),
     ("indexer_main.py", "create_indexer_worker_blueprint", "InactiveUserCheck(users)"),
 ])
 def test_the_entry_modules_hand_every_holder_its_check(path, factory, expected):
@@ -659,6 +663,38 @@ async def _mcp_inbox(w: World) -> None:
                                                                    context=ctx)
     assert (result.isError, [c.text for c in result.content]) == (True, [ACCOUNT_LOCKED_TOOL_ERROR])
     assert await w.app.memory_inbox.store.received(USER, 40) == []
+
+
+@probe("mcp_inbox_intake")
+async def _mcp_inbox_intake(w: World) -> None:
+    """The intake app built as main.py builds it over the graph's owner inbox, and a put_record call on an access token
+    of the inbox resource (bound to the money box) issued before the lock: it answers the closed `refused` line and
+    stores nothing."""
+    from src.composition.inbox_intake_mcp_setup import build_inbox_intake_mcp_or_none
+    from src.composition.mcp_sdk_oauth_provider import AlekAccessToken
+    from src.composition.mcp_setup import INBOX_SCOPE
+    from src.config.environment import EnvironmentConfig
+    from src.domain import inbox_intake_texts as texts
+    from src.domain.mcp_resource import inbox_resource_uri
+    from src.domain.money_transaction import MONEY_TRANSACTION_TYPE_ID
+    from src.domain.owner_inbox import OwnerInboxState
+    from src.domain.owner_inbox_intake import IntakeAnswer
+    assert w.app.owner_inbox is not None
+    intake = build_inbox_intake_mcp_or_none(
+        owner_inbox=w.app.owner_inbox, db_client=w.db, env_config=EnvironmentConfig(),
+        inactive_users=w.mcp.inactive_users, auth_config=w.app.auth_config,
+        authorization_service=w.mcp.authorization_service)
+    assert intake is not None
+    token = AlekAccessToken(token="jwt", client_id="mcp-claude", scopes=[INBOX_SCOPE], expires_at=4102444800,
+                            resource=inbox_resource_uri(w.app.auth_config.mcp_resource_uri), user_id=USER,
+                            account_id=ACCOUNT, grant_id=w.grant_id, box=MONEY_TRANSACTION_TYPE_ID)
+    ctx = SimpleNamespace(request_context=SimpleNamespace(request=SimpleNamespace(
+        user=SimpleNamespace(access_token=token))))
+    record = {"source_id": "FA-0137", "occurred_at": "2026-09-15", "text": "FA-0137 249,00 EUR"}
+    result = await intake._tool_manager.get_tool(texts.TOOL).run({"records": [record]}, context=ctx)
+    assert (result.isError, [c.text for c in result.content]) == (True, [texts.call_answer(IntakeAnswer.REFUSED)])
+    assert await w.app.owner_inbox.store.list_items(
+        USER, {OwnerInboxState.RECEIVED, OwnerInboxState.PENDING}, MONEY_TRANSACTION_TYPE_ID) == []
 
 
 @probe("cabinet_sessions")
