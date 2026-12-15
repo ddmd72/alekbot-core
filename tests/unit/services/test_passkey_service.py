@@ -84,7 +84,7 @@ class World:
             self.state, self.channels, coordinator=None, notification_sla={},
             localization=LocalizationService(FileLocalizationAdapter()))
         self.verifier = WebAuthnSignerVerifier(rp_id=RP, rp_name="Alek", origin=ORIGIN)
-        self.service = PasskeyService(self.repo, self.verifier, self.challenges, self.notifier, clock=self.clock,
+        self.service = PasskeyService(self.repo, self.verifier, self.challenges, clock=self.clock,
                                       new_nonce=counter("nonce"), new_challenge=challenges())
         self.authenticator = authenticator or SoftAuthenticator(RP, ORIGIN)
 
@@ -96,7 +96,7 @@ class World:
     async def prove(self, sid: str, user_id: str = "user-alex") -> None:
         """A fresh passkey assertion on stored session `sid` (§7.3), made by a second service over the same stores so
         the main service's nonce and challenge counters stay as the test reads them."""
-        aside = PasskeyService(self.repo, self.verifier, self.challenges, self.notifier, clock=self.clock,
+        aside = PasskeyService(self.repo, self.verifier, self.challenges, clock=self.clock,
                                new_nonce=counter("aside"), new_challenge=challenges())
         start = await aside.begin_step_up(user_id, sid)
         await aside.finish_step_up(start.nonce, self.authenticator.sign_in(start.options), user_id, sid)
@@ -269,8 +269,7 @@ class TestSignIn:
 
     async def test_the_kill_switch_revokes_the_passkeys_with_the_sessions(self, world):
         stored = await world.enrol()
-        sessions = DeviceSessionService(world.repo, SessionService(secret_key="k" * 40), world.notifier,
-                                        clock=world.clock)
+        sessions = DeviceSessionService(world.repo, SessionService(secret_key="k" * 40), clock=world.clock)
         await world.repo.create(PHONE_SESSION)
         assert await sessions.revoke_all("user-alex", SessionRevokeReason.KILL_SWITCH) == 1
         assert world.repo.passkeys[stored.cred_hash].revoked_at == T0
@@ -464,8 +463,7 @@ class TestCallStartStepUp:
         assert world.repo.sessions["sid-phone"].passkey_at is None
 
     async def test_a_passkey_sign_in_session_starts_proved(self, world):
-        sessions = DeviceSessionService(world.repo, SessionService(secret_key="k" * 40), world.notifier,
-                                        clock=world.clock, new_sid=lambda: "sid-new")
+        sessions = DeviceSessionService(world.repo, SessionService(secret_key="k" * 40), clock=world.clock, new_sid=lambda: "sid-new")
         await world.enrol()
         account = BillingAccount(account_id="acct-alex", tier=AccountTier.FAMILY, iam_policy={"user-alex": "owner"})
         await sessions.start(ALEX, account, label=PHONE, platform_hint=PHONE, auth_kind=SessionAuthKind.PASSKEY)
@@ -474,7 +472,7 @@ class TestCallStartStepUp:
 
 
 async def test_by_default_the_nonce_and_challenge_are_random_and_the_clock_is_now(world):
-    service = PasskeyService(world.repo, world.verifier, world.challenges, world.notifier)
+    service = PasskeyService(world.repo, world.verifier, world.challenges, )
     first, second = await service.begin_registration(ALEX, PHONE_SESSION), await service.begin_sign_in()
     assert len(first.nonce) == 43 and first.nonce != second.nonce                 # 32 random bytes, URL-safe
     assert len(first.options["challenge"]) == 43 and first.options["challenge"] != second.options["challenge"]

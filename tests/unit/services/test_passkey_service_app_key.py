@@ -88,8 +88,7 @@ class World:
             localization=LocalizationService(FileLocalizationAdapter()))
         self.service = PasskeyService(
             self.repo, WebAuthnSignerVerifier(rp_id=RP, rp_name="Alek", origin=ORIGIN),
-            FirestoreEphemeralStore(EvalDb(), "t_auth_passkey_challenges"), self.notifier,
-            app_key_verifier=AppKeySignerVerifier() if with_app_verifier else None, clock=self.clock,
+            FirestoreEphemeralStore(EvalDb(), "t_auth_passkey_challenges"), app_key_verifier=AppKeySignerVerifier() if with_app_verifier else None, clock=self.clock,
             new_nonce=counter("nonce"), new_challenge=challenges())
         self.authenticator = SoftAuthenticator(RP, ORIGIN)
 
@@ -311,7 +310,7 @@ class TestAppKeySignIn:
     async def test_the_kill_switch_ends_the_app_key_too(self, w):                           # RFC §6
         device = AppKeyDevice()
         await w.register(device)
-        await DeviceSessionService(w.repo, None, w.notifier, clock=w.clock).revoke_all(  # type: ignore[arg-type]
+        await DeviceSessionService(w.repo, None, clock=w.clock).revoke_all(  # type: ignore[arg-type]
             "user-alex", SessionRevokeReason.KILL_SWITCH)
         with pytest.raises(PasskeyRejected, match="not a live passkey"):
             await w.sign_in(device)

@@ -162,7 +162,7 @@ class Rig:
             session_store=world.session_store,
             task_queue=world.queue, answer_service=answers, alert_sink=world.sink,
             run_timeout_s=600, clock=clock or world.clock,
-            fact_updates=self.fact_updates, cabinet_url="https://cabinet.example/cabinet?tab=memory",
+            fact_updates=self.fact_updates,
             owner_channel=FactReviewOwnerChannel(
                 notification_state=world.notification_state, channel_bindings=world.channel_bindings,
                 notifications=world.notifier, interactive=world.interactive,
@@ -600,5 +600,5 @@ def _kwargs_of(r: Rig) -> Dict[str, Any]:
             notifications=s._notifications, interactive=s._interactive,
         ), session_store=s._session_store, task_queue=s._task_queue,
         answer_service=s._answer_service, alert_sink=s._alert_sink,
-        fact_updates=s._fact_updates, bio_cache=s._bio_cache, cabinet_url=s._cabinet_url,
+        fact_updates=s._fact_updates, bio_cache=s._bio_cache,
     )

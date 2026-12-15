@@ -19,7 +19,6 @@ def _app(*, verifier=None, public_base_url="", alert_sink=None, ephemeral_store=
         user_repository=user_repository or AsyncMock(),
         ephemeral_store=ephemeral_store or AsyncMock(),
         alert_sink=alert_sink or AsyncMock(),
-        notification_service=AsyncMock(),
         lelik_agent_provider=AsyncMock(),
         answer_url="https://main.example.com/voice/answer",
         signature_verifier=verifier or AsyncMock(return_value=True),

@@ -6,5 +6,5 @@ src/handlers/conversation_handler.py::ConversationHandler  # 18  # composition-r
 src/handlers/worker_handler.py::WorkerHandler  # 18  # composition-root refactor (assessment D1)
 src/services/drive_indexing_service.py::DriveIndexingService  # 25  # composition-root refactor (assessment D1)
 src/services/drive_note_service.py::DriveNoteService  # 14  # composition-root refactor (assessment D1)
-src/services/fact_review_service.py::FactReviewService  # 22  # composition-root refactor (assessment D1)
+src/services/fact_review_service.py::FactReviewService  # 20  # composition-root refactor (assessment D1)
 src/services/voice_session_service.py::VoiceSessionService  # 20  # composition-root refactor (assessment D1)

@@ -85,7 +85,7 @@ class CabinetSessionKit:
         self.repo = FakeDeviceSessionRepository()
         self.tokens = SessionService(secret_key=KIT_SECRET)
         self.notices = RecordingNotices()
-        self.device_sessions = DeviceSessionService(self.repo, self.tokens, self.notices, clock=self.clock)
+        self.device_sessions = DeviceSessionService(self.repo, self.tokens, clock=self.clock)
         self.verifier = CabinetSessionVerifier(self.tokens, self.device_sessions)
 
     async def sign_in(self, user_id: str = ALEX_ID, account_id: str = ALEX_ACCOUNT, *, role: str = "owner",

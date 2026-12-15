@@ -178,7 +178,7 @@ def _voice_webhook(p: Probe):
     w = p.wire
     return create_voice_webhook_blueprint(
         user_repository=w("user_repository"), ephemeral_store=w("ephemeral_store"), alert_sink=w("alert_sink"),
-        notification_service=w("notification_service"), lelik_agent_provider=w("agent_factory").get_lelik,
+        lelik_agent_provider=w("agent_factory").get_lelik,
         answer_url="https://app.example/voice/answer", signature_verifier=twilio,
         relay_stream_url="wss://relay.example/stream", cipher=AesGcmTestCipher(), digest_key=b"k" * 32
     ), {}

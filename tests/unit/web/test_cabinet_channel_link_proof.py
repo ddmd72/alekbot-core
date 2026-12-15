@@ -65,7 +65,7 @@ class Site:
         self.users = FirestoreUserRepository(self.db, env, self.accounts)
         self.verify = RecordingVerify()
         verifier = CabinetSessionVerifier(SessionService(secret_key=SECRET), self.world.device_sessions)
-        links = ChannelLinkService(self.world.devices, self.world.service, self.world.notifier, clock=self.world.clock)
+        links = ChannelLinkService(self.world.devices, self.world.service, clock=self.world.clock)
         app = Quart("cabinet_channel_link")
         app.register_blueprint(create_facts_pin_blueprint(verifier, self.world.service, self.world.device_sessions))
         app.register_blueprint(create_user_cabinet_blueprint(
@@ -265,7 +265,7 @@ class _RaisingFactsPin:
 async def test_a_failed_pin_read_counts_as_closed():
     world = PinLockWorld()
     await world.add_session("sid-1")
-    links = ChannelLinkService(world.devices, _RaisingFactsPin(), world.notifier, clock=world.clock)
+    links = ChannelLinkService(world.devices, _RaisingFactsPin(), clock=world.clock)
     refusal = await links.refusal("user-alex", "acct-alex", "sid-1")
     assert refusal is not None and refusal.value == "facts_locked"
 
@@ -274,7 +274,7 @@ async def test_an_unknown_or_foreign_or_revoked_session_has_no_proof():
     world = PinLockWorld()
     await world.add_session("sid-1")
     await world.add_session("sid-other", user_id="user-other")
-    links = ChannelLinkService(world.devices, world.service, world.notifier, clock=world.clock)
+    links = ChannelLinkService(world.devices, world.service, clock=world.clock)
     assert (await links.refusal("user-alex", "acct-alex", "sid-1")) is None                # the positive control
     assert (await links.refusal("user-alex", "acct-alex", "sid-none")).value == "passkey_required"
     assert (await links.refusal("user-alex", "acct-alex", "sid-other")).value == "passkey_required"

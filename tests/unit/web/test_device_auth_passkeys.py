@@ -96,8 +96,7 @@ class World:
                                           whitelist_repo=FirestoreWhitelistRepository(self.db, env))
         self.kit = CabinetSessionKit()
         self.passkeys = PasskeyService(self.kit.repo, WebAuthnSignerVerifier(rp_id=RP, rp_name="Alek", origin=ORIGIN),
-                                       FirestoreEphemeralStore(self.db, CHALLENGES), self.kit.notices,
-                                       clock=self.kit.clock)
+                                       FirestoreEphemeralStore(self.db, CHALLENGES), clock=self.kit.clock)
         self.authenticator = SoftAuthenticator(RP, ORIGIN)
         self.calls = MemoryStore()
         app = Quart("device_auth_passkeys")

@@ -906,7 +906,7 @@ class TestNoModelNotice:
     async def test_the_first_owner_turn_after_a_switch_posts_no_model_line(self, world):
         await world.bind()
         eco = ProjectExecutionSetting(provider="openai", tier=PerformanceTier.ECO, thinking_effort="low")
-        await world.store.set_execution(OWNER, SLUG, eco, announce=True)
+        await world.store.set_execution(OWNER, SLUG, eco)
         channel = _LiteralChannel()
         await world.handler.handle_message(turn_context("plan the week"), channel)
         assert not any(line.startswith("From this message") for line in channel.sent)

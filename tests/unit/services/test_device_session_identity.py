@@ -83,8 +83,7 @@ class World:
         self.notices = RenderedNotices()
         counter = iter(range(1, 1000))
         self.service = DeviceSessionService(
-            self.repo, SessionService(secret_key="test-secret-key-must-be-32-characters-minimum"), self.notices,
-            clock=lambda: self.now, new_sid=lambda: f"sid-{next(counter)}", new_secret=lambda: f"secret-{next(counter)}",
+            self.repo, SessionService(secret_key="test-secret-key-must-be-32-characters-minimum"), clock=lambda: self.now, new_sid=lambda: f"sid-{next(counter)}", new_secret=lambda: f"secret-{next(counter)}",
             geo=geo)
 
     async def sign_in(self, device_key: Optional[str], label: str = MAC, *, kind=SessionAuthKind.PASSKEY,

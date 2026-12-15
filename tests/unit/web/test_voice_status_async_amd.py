@@ -20,7 +20,6 @@ def _app(ephemeral_store):
         user_repository=AsyncMock(),
         ephemeral_store=ephemeral_store,
         alert_sink=AsyncMock(),
-        notification_service=AsyncMock(),
         lelik_agent_provider=AsyncMock(),
         answer_url="https://main.example.com/voice/answer",
         signature_verifier=AsyncMock(return_value=True), cipher=_CIPHER, digest_key=b"k" * 32
@@ -54,7 +53,7 @@ async def test_amd_verdict_is_rejected_when_unsigned():
     app = Quart(__name__)
     app.register_blueprint(create_voice_webhook_blueprint(
         user_repository=AsyncMock(), ephemeral_store=ephemeral_store, alert_sink=AsyncMock(),
-        notification_service=AsyncMock(), lelik_agent_provider=AsyncMock(),
+        lelik_agent_provider=AsyncMock(),
         answer_url="https://main.example.com/voice/answer",
         signature_verifier=AsyncMock(return_value=False), cipher=AesGcmTestCipher(), digest_key=b"k" * 32
     ))

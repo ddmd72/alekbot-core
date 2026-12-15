@@ -90,7 +90,7 @@ class World:
         self.notifier = notifications or UserNotificationService(
             self.state, self.channels, coordinator=None, notification_sla={},
             localization=LocalizationService(FileLocalizationAdapter()))
-        self.service = DeviceSessionService(self.repo, self.tokens, self.notifier, clock=self.clock,
+        self.service = DeviceSessionService(self.repo, self.tokens, clock=self.clock,
                                             new_sid=counter("sid"), new_secret=counter("secret"))
 
     async def start(self, hint: str = PHONE, user: UserProfile = ALEX):
@@ -135,7 +135,7 @@ class TestStart:
         assert world.channels.sent == [] and world.channels.sent_literal == []
 
     async def test_by_default_the_sid_and_secret_are_random_and_the_clock_is_now(self, world):
-        service = DeviceSessionService(world.repo, world.tokens, world.notifier)
+        service = DeviceSessionService(world.repo, world.tokens, )
         before = datetime.now(timezone.utc)
         first, _, first_secret = await service.start(ALEX, ALEX_ACCOUNT, label=MAC, platform_hint=MAC,
                                                      auth_kind=SessionAuthKind.GOOGLE)
@@ -368,7 +368,7 @@ class Grants:
 class TestConnectorGrants:
     async def test_the_kill_switch_also_ends_every_connector_grant_of_the_user(self, world):
         grants = Grants()
-        service = DeviceSessionService(world.repo, world.tokens, world.notifier, clock=world.clock,
+        service = DeviceSessionService(world.repo, world.tokens, clock=world.clock,
                                        new_sid=counter("sid"), new_secret=counter("secret"),
                                        revoke_connector_grants=grants.revoke)
         await service.start(ALEX, ALEX_ACCOUNT, label=PHONE, platform_hint=PHONE, auth_kind=SessionAuthKind.GOOGLE)
@@ -384,7 +384,7 @@ class TestConnectorGrants:
                 raise RuntimeError("store down")
 
         grants = Grants()
-        service = DeviceSessionService(Down(), world.tokens, world.notifier, clock=world.clock,
+        service = DeviceSessionService(Down(), world.tokens, clock=world.clock,
                                        revoke_connector_grants=grants.revoke)
         with pytest.raises(RuntimeError, match="store down"):
             await service.revoke_all("user-alex", KILL)

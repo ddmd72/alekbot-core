@@ -64,7 +64,6 @@ async def test_the_kit_store_lists_quote_translation_documents():
     record = QuoteTranslation("uk", quote_digest("Alex keeps a log"), "Алекс веде журнал")
 
     await store.set_quote_translations("acc", [record], NOW)
-    await store.claim_digest("u1", NOW.date(), NOW)
 
     [doc] = store.quote_translation_docs()
     assert (doc["language"], doc["source_digest"], doc["text"]) == ("uk", record.source_digest, record.text)

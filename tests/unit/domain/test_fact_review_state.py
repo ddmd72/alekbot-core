@@ -97,8 +97,8 @@ def test_labels_are_kept_under_a_language_code(language):
 
 
 @pytest.mark.parametrize("field", [
-    "enqueued_at", "started_at", "last_review_at", "last_failed_at", "unsuccessful_since", "last_digest_at",
-    "undigested_since", "oldest_alert_at", "queue_alert_at",
+    "enqueued_at", "started_at", "last_review_at", "last_failed_at", "unsuccessful_since",
+    "oldest_alert_at", "queue_alert_at",
 ])
 def test_a_naive_time_is_refused(field):
     with pytest.raises(ValidationError, match="timezone"):

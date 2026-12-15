@@ -50,10 +50,6 @@ RU_LABELS = {
     "memory_already_answered": "Уже отвечено, спасибо.",
     "memory_fact_changed": "Этот факт тем временем изменился, поэтому я не применил ответ; я к нему ещё вернусь.",
     "memory_question_closed": "Этот вопрос закрыт.",
-    "memory_digest_header": "Факты, которые я отложил на этой неделе:",
-    "memory_digest_footer": "Чтобы вернуть один, скажите в чате, что это всё ещё так.",
-    "memory_digest_archived": "это уже не так",
-    "memory_digest_invalidated": "этого никогда не было",
     **RU_P2_LABELS,  # P2 revised (C11): the set is the 28 label keys
     **RU_PROFILE_LABELS,  # fact profile §4.7: the 8 profile keys (5d + the date reply hint), 36 in all
 }
