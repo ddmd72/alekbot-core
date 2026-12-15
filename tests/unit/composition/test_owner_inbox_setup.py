@@ -15,6 +15,7 @@ from src.domain.owner_inbox import HandOutcome, InboxRunContext, OwnerInboxItem,
 from src.domain.owner_inbox_policy import (
     InboxInvariants, InboxSchedule, InboxSettings, InboxTypePolicy, Provenance,
 )
+from src.domain.money_transaction import MONEY_TRANSACTION_TYPE_ID
 from src.domain.voice_note import VOICE_NOTE_TYPE_ID
 from src.ports.owner_inbox_item_type_port import InboxItemTypePort
 from tests.support.owner_inbox_store import owner_inbox_env, owner_inbox_store
@@ -69,11 +70,13 @@ def test_there_is_no_inbox_without_a_task_queue():
     assert inbox is None
 
 
-def test_the_voice_note_is_the_one_registered_type_and_without_its_dependencies_the_inbox_has_no_types_and_the_shared_parts():
+def test_the_registered_types_are_the_voice_note_and_the_money_transaction_and_without_the_voice_notes_dependencies_the_inbox_has_only_the_money_type_and_the_shared_parts():
+    # reviewer edit, owner inbox intake: money_transaction is a second registered type that needs no dependency, so it
+    # is always built; the voice note, whose dependencies are absent here, is still left out
     inbox, container, owner_zones = _build()
 
-    assert [r.type_id for r in OWNER_INBOX_TYPES] == [VOICE_NOTE_TYPE_ID]
-    assert inbox is not None and dict(inbox.types) == {} and inbox.voice_notes is None
+    assert [r.type_id for r in OWNER_INBOX_TYPES] == [VOICE_NOTE_TYPE_ID, MONEY_TRANSACTION_TYPE_ID]
+    assert inbox is not None and list(inbox.types) == [MONEY_TRANSACTION_TYPE_ID] and inbox.voice_notes is None
     assert inbox.settings is container.config_service and inbox.owner_zones is owner_zones
     assert inbox.chat is None and inbox.choices == () and inbox.ledger is None        # no notifications, no chat surface
 
@@ -105,15 +108,17 @@ def test_a_registrations_policy_built_ins_are_the_floors_members(monkeypatch):
     assert floor.family("inbox_expire_days") == {"bank_transaction": 60}
 
 
-def test_the_floors_inbox_members_are_the_voice_notes_built_ins_of_the_rfc():
+def test_the_floors_inbox_members_are_the_voice_notes_built_ins_of_the_rfc_and_the_money_transactions():
     floor = build_built_in_config()
 
     # VOICE_NOTES_RFC §9.10, §10.3: daily at 08:30, no interval (its schedule is not `interval`), 90 days to the
     # expiry of a failed item
-    assert floor.family("inbox_schedule") == {VOICE_NOTE_TYPE_ID: "daily"}
-    assert floor.family("inbox_run_times") == {VOICE_NOTE_TYPE_ID: ["08:30"]}
-    assert floor.family("inbox_interval_days") == {VOICE_NOTE_TYPE_ID: None}
-    assert floor.family("inbox_expire_days") == {VOICE_NOTE_TYPE_ID: 90}
+    # reviewer edit, owner inbox intake: the money transaction box is store-only, `on_demand` (no run times, no
+    # interval), 90 days to expiry (domain/money_transaction.py)
+    assert floor.family("inbox_schedule") == {VOICE_NOTE_TYPE_ID: "daily", MONEY_TRANSACTION_TYPE_ID: "on_demand"}
+    assert floor.family("inbox_run_times") == {VOICE_NOTE_TYPE_ID: ["08:30"], MONEY_TRANSACTION_TYPE_ID: []}
+    assert floor.family("inbox_interval_days") == {VOICE_NOTE_TYPE_ID: None, MONEY_TRANSACTION_TYPE_ID: None}
+    assert floor.family("inbox_expire_days") == {VOICE_NOTE_TYPE_ID: 90, MONEY_TRANSACTION_TYPE_ID: 90}
     assert not hasattr(floor, "inbox_to_cabinet_days") and not hasattr(floor, "inbox_digest_max_items")    # §9.10
 
 
