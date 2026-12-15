@@ -493,6 +493,11 @@ Phase 2 replaces `process` (proposals) with `hand` and deletes `execute`. **Sour
 the type that authenticate their caller and call `OwnerInboxService.receive` (`src/services/owner_inbox_service.py:134`);
 the voice upload route (§8) is the only one.
 
+> **Update 2026-12-14.** A second family of source adapters now goes through one standard intake, `/inbox-mcp`: a type opts
+> in as a box, a connection is bound to one box at consent, and the intake service holds every limit
+> (`decisions/owner_inbox_single_intake.md`). The voice upload route is unchanged and is meant to move onto the intake's
+> second door later.
+
 ### 9.5 Schedules and the runner
 
 Unchanged from phase 1 except what a run does:
@@ -574,6 +579,10 @@ A new source registers a type in `OWNER_INBOX_TYPES`: its source adapter (an aut
 `src/domain/workspace.py:324`; `src/services/workspace_service.py:300-305`). A type's own handling, a decision flow
 included, lives behind its `hand`: adding it changes no line of the core, its tick or its run lock (the memory inbox,
 §11).
+
+> **Update 2026-12-14.** A type that takes records from outside now needs no source adapter of its own: it declares an
+> intake spec (record format, caps, one consent line) next to its policy and is served through `/inbox-mcp`
+> (`decisions/owner_inbox_single_intake.md`); the first such type is `money_transaction`, store-only.
 
 ### 9.10 Settings: system default per type, per-user override
 
