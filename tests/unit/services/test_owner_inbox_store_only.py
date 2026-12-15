@@ -56,7 +56,8 @@ async def test_a_money_record_is_prepared_to_pending_and_listed_as_new_with_its_
     assert (entry.type_id, entry.status, entry.schedule, entry.next_run_at) == (
         MONEY, CabinetStatus.NEW, InboxSchedule.ON_DEMAND.value, None)
     assert entry.lines == tuple(envelope_lines(RECORD.payload))
-    assert entry.lines[:2] == ("2026-09-15T00:00:00+00:00", "249.00 EUR") and SHOP in entry.lines
+    # reviewer edit, mailbox: no date or amount is parsed any more; the lines are the envelope's text and its sender
+    assert entry.lines == (RECORD.payload["text"], "from: Bank feed") and SHOP in entry.lines[0]
 
 
 async def test_process_now_and_a_forced_run_hand_nothing_on_and_leave_no_retry():

@@ -668,8 +668,8 @@ async def _mcp_inbox(w: World) -> None:
 @probe("mcp_inbox_intake")
 async def _mcp_inbox_intake(w: World) -> None:
     """The intake app built as main.py builds it over the graph's owner inbox, and a send call on an access token
-    of the inbox resource (bound to the money box) issued before the lock: it answers the closed `refused` line and
-    stores nothing."""
+    of the inbox resource (bound to the money box) issued before the lock: it answers the closed `refused` line of the
+    connection and stores nothing."""
     from src.composition.inbox_intake_mcp_setup import build_inbox_intake_mcp_or_none
     from src.composition.mcp_sdk_oauth_provider import AlekAccessToken
     from src.composition.mcp_setup import INBOX_SCOPE
@@ -678,7 +678,7 @@ async def _mcp_inbox_intake(w: World) -> None:
     from src.domain.mcp_resource import inbox_resource_uri
     from src.domain.money_transaction import MONEY_TRANSACTION_TYPE_ID
     from src.domain.owner_inbox import OwnerInboxState
-    from src.domain.owner_inbox_intake import IntakeAnswer
+    from src.domain.owner_inbox_intake import RefusalReason, Verdict
     assert w.app.owner_inbox is not None
     intake = build_inbox_intake_mcp_or_none(
         owner_inbox=w.app.owner_inbox, db_client=w.db, env_config=EnvironmentConfig(),
@@ -692,7 +692,9 @@ async def _mcp_inbox_intake(w: World) -> None:
         user=SimpleNamespace(access_token=token))))
     record = {"source_id": "FA-0137", "occurred_at": "2026-09-15", "text": "FA-0137 249,00 EUR"}
     result = await intake._tool_manager.get_tool(texts.TOOL).run({"envelopes": [record]}, context=ctx)
-    assert (result.isError, [c.text for c in result.content]) == (True, [texts.call_answer(IntakeAnswer.REFUSED)])
+    # reviewer edit, mailbox: the whole-call refusal names its reason, the connection
+    assert (result.isError, [c.text for c in result.content]) == (
+        True, [texts.call_answer(Verdict.refused(RefusalReason.CONNECTION))])
     assert await w.app.owner_inbox.store.list_items(
         USER, {OwnerInboxState.RECEIVED, OwnerInboxState.PENDING}, MONEY_TRANSACTION_TYPE_ID) == []
 

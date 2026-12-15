@@ -4,10 +4,10 @@ The world: the real `MCPAuthorizationService` over `FirestoreMCPClientRepository
 consent and code exchange (each grant bound to one box); the real `InboxIntakeService` over the real `OwnerInboxService`
 and owner inbox store (`owner_inbox_store`, evaluating) and the real `FirestoreWindowCounter` on `EvalDb`; the real
 `InactiveUserCheck`. Two boxes are served: the real `money_transaction` (its caps lowered here so they can be reached)
-and a second box, `parcel_notice`, with the same record format, so "lands in its own box only" has another box to miss.
+and a second box, `parcel_notice`, accepting the same kinds, so "lands in its own box only" has another box to miss.
 Results are read from `tools/call` over HTTP; assertions are on the stored items and on the closed answer texts.
 
-Alex Doe is `u1` (account `a1`); the records are the hardware shop's invoice `FA-0137` (Ferretería El Tornillo Feliz,
+Alex Doe is `u1` (account `a1`); the envelopes carry the hardware shop's invoice `FA-0137` (Ferretería El Tornillo Feliz,
 249,00 EUR, 15/09/2026) and a Kindle (89 EUR), card `**** 0000`.
 """
 import json
@@ -32,7 +32,10 @@ from src.domain import inbox_intake_texts as texts
 from src.domain.billing import BillingAccount
 from src.domain.mcp import MCPClient
 from src.domain.money_transaction import MONEY_TRANSACTION_INTAKE, MONEY_TRANSACTION_TYPE_ID
-from src.domain.owner_inbox_intake import IntakeAnswer, IntakeBox, IntakeCaps, InboxIntakeSpec, Verdict
+from src.domain.inbox_envelope import TEXT_MAX_CHARS
+from src.domain.owner_inbox_intake import (
+    IntakeAnswer, IntakeBox, IntakeCaps, InboxIntakeSpec, RefusalReason, Verdict,
+)
 from src.domain.user import UserBotConfig, UserProfile
 from src.services.inactive_user_check import InactiveUserCheck
 from src.services.inbox_intake_service import InboxIntakeService
@@ -47,6 +50,7 @@ from tests.support.mcp_gate_fakes import ALLOWED_EMAIL, FakeWhitelistRepo
 from tests.support.owner_inbox_store import owner_inbox_store
 from tests.support.recording_task_queue import make_task_queue
 from tests.support.task_file_fakes import InMemoryMediaStorage
+from tests.unit.domain.test_prohibited_content import VISA
 
 UTC = timezone.utc
 NOW = datetime(2026, 12, 15, 10, 0, tzinfo=UTC)
@@ -74,7 +78,7 @@ PARCEL_BOX = IntakeBox(box=PARCEL, title="Parcel notices", consent_line="Notices
 
 
 class ParcelType(MoneyTransactionItemType):
-    """A second box with the money record's format, so a put has another box to land in by mistake."""
+    """A second box accepting the money box's kinds, so a send has another box to land in by mistake."""
 
     @property
     def type_id(self) -> str:
@@ -189,7 +193,8 @@ async def world() -> World:
 # -------------------------------------------------------------------------------------------------- the listing
 
 
-async def test_the_one_tool_takes_records_only_and_no_box(world):
+async def test_the_one_tool_takes_envelopes_only_and_no_box(world):
+    # reviewer edit, mailbox: the box's `format_text` is gone; its `about` is what the description carries
     [tool] = await world.app().list_tools()
     schema = tool.inputSchema
     dumped = json.dumps(schema)
@@ -210,29 +215,29 @@ async def test_the_one_tool_takes_records_only_and_no_box(world):
     assert "box" not in keys and not {"anyOf", "maxItems", "maxLength", "minLength", "pattern"} & keys
     assert '"null"' not in dumped
     assert tool.annotations is None                                   # it writes: no read-only hint
-    assert MONEY_TRANSACTION_INTAKE.format_text in tool.description
+    assert MONEY_TRANSACTION_INTAKE.about in tool.description
 
 
 # -------------------------------------------------------------------------------------------------- the box
 
 
-async def test_a_put_lands_in_the_bound_box_only_with_the_record_and_its_connection(world):
+async def test_a_send_lands_in_the_bound_box_only_with_the_envelope_and_its_connection(world):
+    # reviewer edit, mailbox: the record schema and the per-connection source id are gone (no sender id, no dedup):
+    # the payload is the envelope's text, its (no) attachments and the connection's client; the item's id is ours, its
+    # time the receipt time, and the record keys sent beside the text are not stored
     money = await world.grant(box=MONEY)
     result = await world.put(money, INVOICE)
     assert result["isError"] is False and answered(result) == records(IntakeAnswer.ACCEPTED)
     [item] = world.items()
-    grant_id = world.mcp.verify_access_token(money, resource=INBOX).grant_id
     assert (item["user_id"], item["account_id"], item["type_id"], item["state"]) == ("u1", "a1", MONEY, "received")
-    assert item["source_id"] == f"{grant_id}:FA-0137"
-    assert item["payload"] == {
-        "source_id": "FA-0137", "occurred_at": "2026-09-15T00:00:00+00:00", "text": INVOICE["text"],
-        "amount": "249.00", "currency": "EUR", "account": "**** 0000", "counterparty": SHOP,
-        "description": "lock cylinder and two key copies", "client_id": "cli-inbox_put", "client_name": "Bank feed"}
+    assert "FA-0137" not in item["source_id"] and item["occurred_at"] == NOW
+    assert item["payload"] == {"text": INVOICE["text"], "attachments": [], "client_id": "cli-inbox_put",
+                               "client_name": "Bank feed"}
 
     parcel = await world.grant(box=PARCEL)
     assert answered(await world.put(parcel, KINDLE)) == records(IntakeAnswer.ACCEPTED)
-    assert sorted((d["type_id"], d["payload"]["source_id"]) for d in world.items()) == [
-        (MONEY, "FA-0137"), (PARCEL, "card-kindle")]
+    assert sorted((d["type_id"], d["payload"]["text"]) for d in world.items()) == [
+        (MONEY, INVOICE["text"]), (PARCEL, KINDLE["text"])]
 
 
 async def test_a_token_whose_box_is_not_served_is_refused_at_the_door(world):
@@ -285,46 +290,28 @@ async def test_the_box_cap_is_per_box(world):
 # -------------------------------------------------------------------------------------------------- refusals
 
 
-@pytest.mark.parametrize("record", [
-    {k: v for k, v in INVOICE.items() if k != "text"},
-    {k: v for k, v in INVOICE.items() if k != "source_id"},
-    dict(INVOICE, occurred_at="15/09/2026"),
-    dict(INVOICE, amount="249,00"),
-    dict(INVOICE, currency="euro"),
-    dict(INVOICE, account="ZZ07 0000 1111 2222"),
-    dict(INVOICE, text="x" * 4001),
-    "FA-0137 249,00 EUR",
+@pytest.mark.parametrize("envelope, reason", [
+    ({k: v for k, v in INVOICE.items() if k != "text"}, RefusalReason.EMPTY),
+    (dict(INVOICE, text="x" * (TEXT_MAX_CHARS + 1)), RefusalReason.TEXT_TOO_LONG),
+    ("FA-0137 249,00 EUR", RefusalReason.NOT_AN_ENVELOPE),
 ])
-async def test_a_record_outside_the_format_is_refused_with_the_fixed_text_and_nothing_stored(world, record):
+async def test_an_envelope_outside_the_form_is_refused_with_the_fixed_text_and_nothing_stored(world, envelope, reason):
+    # reviewer edit, mailbox: a refusal names its reason; the record-field cases (source_id, occurred_at, amount,
+    # currency, account) are retired with the record schema (other keys are ignored: test_inbox_envelope.py)
     money = await world.grant(box=MONEY)
-    result = await world.put(money, record)
-    assert result["isError"] is True and answered(result) == records(IntakeAnswer.REFUSED)
+    result = await world.put(money, envelope)
+    assert result["isError"] is True and answered(result) == texts.envelope_answers([Verdict.refused(reason)])
     assert world.items() == []
 
 
-async def test_a_call_with_no_record_is_refused_as_a_whole(world):
+async def test_a_mixed_call_answers_each_envelope_in_order(world):
+    # reviewer edit, mailbox: an amount is no longer read, so the middle envelope is refused by its form (no text, no
+    # attachment) and its line names the reason
     money = await world.grant(box=MONEY)
-    result = await world.put(money)
-    assert result["isError"] is True and answered(result) == texts.call_answer(IntakeAnswer.REFUSED)
-
-
-@pytest.mark.parametrize("arguments", [{}, {"record": [INVOICE]}, {"FA-0137": "Ferreteria"}])
-async def test_a_call_without_records_reaches_the_tool_and_is_refused_as_a_whole(world, arguments):
-    # without the default the SDK's own validation answered, echoing the caller's input (`input_value=...`)
-    money = await world.grant(box=MONEY)
-    body = {"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": {"name": texts.TOOL, "arguments": arguments}}
-    resp = await world.post(body, money)
-    data = next(line[len("data: "):] for line in resp.text.splitlines() if line.startswith("data: "))
-    result = json.loads(data)["result"]
-    assert result["isError"] is True and answered(result) == texts.call_answer(IntakeAnswer.REFUSED)
-    assert world.items() == []
-
-
-async def test_a_mixed_call_answers_each_record_in_order(world):
-    money = await world.grant(box=MONEY)
-    result = await world.put(money, INVOICE, dict(KINDLE, amount="eighty-nine"), KINDLE)
+    result = await world.put(money, INVOICE, {k: v for k, v in KINDLE.items() if k != "text"}, KINDLE)
     assert result["isError"] is False
-    assert answered(result) == records(IntakeAnswer.ACCEPTED, IntakeAnswer.REFUSED, IntakeAnswer.ACCEPTED)
+    assert answered(result) == texts.envelope_answers([
+        Verdict(IntakeAnswer.ACCEPTED), Verdict.refused(RefusalReason.EMPTY), Verdict(IntakeAnswer.ACCEPTED)])
 
 
 async def test_an_unexpected_store_failure_answers_only_the_fixed_error_text(world, monkeypatch, caplog):
@@ -358,7 +345,9 @@ async def test_a_revoked_grant_puts_nothing_and_the_other_connection_lives(world
     await world.mcp.revoke_grant("u1", world.mcp.verify_access_token(money, resource=INBOX).grant_id)
     assert world.mcp.verify_access_token(money, resource=INBOX) is not None      # the access token still verifies
     result = await world.put(money, INVOICE)
-    assert result["isError"] is True and answered(result) == texts.call_answer(IntakeAnswer.REFUSED)
+    # reviewer edit, mailbox: the whole-call refusal names its reason, the connection
+    assert result["isError"] is True
+    assert answered(result) == texts.call_answer(Verdict.refused(RefusalReason.CONNECTION))
     assert world.items() == []
     assert answered(await world.put(other, INVOICE)) == records(IntakeAnswer.ACCEPTED)
 
@@ -367,17 +356,22 @@ async def test_a_locked_account_puts_nothing(world):
     money = await world.grant(box=MONEY)
     world.users.profiles["u1"].is_active = False
     result = await world.put(money, INVOICE)
-    assert result["isError"] is True and answered(result) == texts.call_answer(IntakeAnswer.REFUSED)
+    # reviewer edit, mailbox: the whole-call refusal names its reason, the connection
+    assert result["isError"] is True
+    assert answered(result) == texts.call_answer(Verdict.refused(RefusalReason.CONNECTION))
     assert world.items() == []
 
 
-async def test_the_log_carries_counts_and_ids_never_the_record(world, caplog):
+async def test_the_log_carries_counts_and_ids_never_the_envelope(world, caplog):
+    # reviewer edit, mailbox: an amount is no longer read, so the refused envelope carries a full card number beside
+    # the invoice text; the log counts it by its reason code and quotes neither the text nor the number
     money = await world.grant(box=MONEY)
     caplog.set_level(logging.INFO)
-    await world.put(money, INVOICE, dict(INVOICE, amount="x"))
+    await world.put(money, INVOICE, dict(INVOICE, text=f"{INVOICE['text']} card {VISA}"))
     lines = [r.getMessage() for r in caplog.records if "[InboxIntake]" in r.getMessage()]
-    assert any("accepted=1 refused=1" in line for line in lines)
-    assert all(SHOP not in line and "FA-0137" not in line and "249" not in line for line in lines)
+    assert any("accepted=1 full_number=1" in line for line in lines)
+    assert all(SHOP not in line and "FA-0137" not in line and "249" not in line and VISA not in line
+               for line in lines)
 
 
 # -------------------------------------------------------------------------------------------------- the door
@@ -430,7 +424,7 @@ async def test_the_build_serves_the_built_boxes_or_nothing(world):
     built = iis.build_inbox_intake_mcp_or_none(owner_inbox=owner_inbox, **kwargs)
     assert built is not None
     [tool] = await built.list_tools()
-    assert MONEY_TRANSACTION_INTAKE.format_text in tool.description
+    assert MONEY_TRANSACTION_INTAKE.about in tool.description         # reviewer edit, mailbox: `about`
     assert iis.build_inbox_intake_mcp_or_none(owner_inbox=None, **kwargs) is None
     assert iis.build_inbox_intake_mcp_or_none(owner_inbox=SimpleNamespace(service=world.inbox, types={}),
                                               **kwargs) is None
@@ -486,9 +480,11 @@ async def test_each_refused_envelope_names_its_reason_and_echoes_nothing(world):
     assert len(world.items()) == 1 and world.media.objects == {}
 
 
-@pytest.mark.parametrize("arguments", [{}, {"records": [INVOICE]}, {"envelopes": []}, {"envelopes": None}])
+@pytest.mark.parametrize("arguments", [{}, {"records": [INVOICE]}, {"envelopes": []}, {"envelopes": None},
+                                       {"record": [INVOICE]}, {"FA-0137": "Ferreteria"}])
 async def test_a_call_without_envelopes_is_refused_as_a_whole_for_that_reason(world, arguments):
-    from src.domain.owner_inbox_intake import RefusalReason
+    # the call reaches the tool: without the default the SDK's own validation answered, echoing the caller's input
+    # (`input_value=...`); the last two rows came from the retired test_a_call_without_records_reaches_the_tool_...
     money = await world.grant(box=MONEY)
     body = {"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": {"name": texts.TOOL, "arguments": arguments}}
     resp = await world.post(body, money)

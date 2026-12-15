@@ -368,9 +368,11 @@ async def check_send(s: Surface, r: Report) -> None:
     status, answer = await put({"envelopes": [INVOICE]})
     r.expect(status == 200 and answer == texts.envelope_answers([Verdict(IntakeAnswer.ACCEPTED)]),
              f"send: {status} {answer}")
-    # The record lands in the grant's box, and in no other collection of the deployment.
+    # The envelope lands in the grant's box, and in no other collection of the deployment. Reviewer edit, mailbox: the
+    # item's id is no longer the grant's plus the sent source id (no sender id), so it is found by its stored text.
     stored = [d for name, col in s.boot.db.cols.items() for d in col.docs.values()
-              if isinstance(d, dict) and d.get("source_id", "").endswith(":FA-0137")]
+              if isinstance(d, dict) and isinstance(d.get("payload"), dict)
+              and d["payload"].get("text") == INVOICE["text"]]
     r.expect(len(stored) == 1 and stored[0].get("type_id") == BOX and stored[0].get("user_id") == "u1",
              f"the put landed as {[(d.get('type_id'), d.get('user_id')) for d in stored]}")
     # Whatever is sent, the answer is a closed text: the arguments' values never come back.

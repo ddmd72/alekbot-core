@@ -28,9 +28,11 @@ def _connection(box: str = MONEY) -> IntakeConnection:
                             box=box)
 
 
-async def test_a_box_without_a_spec_refuses_every_record_and_stores_nothing():
+async def test_a_box_without_a_spec_refuses_every_envelope_and_stores_nothing():
+    # reviewer edit, mailbox: every refusal carries its reason; a box that takes no intake is the connection's
     world = World()
-    assert await world.intake.send(_connection("voice_note"), [INVOICE, INVOICE]) == [IntakeAnswer.REFUSED] * 2
+    assert await world.intake.send(_connection("voice_note"), [INVOICE, INVOICE]) == [
+        Verdict.refused(RefusalReason.CONNECTION)] * 2
     assert world.items() == []
 
 

@@ -12,7 +12,7 @@ from src.composition.connector_registry import ConnectorRegistry
 from src.domain import inbox_intake_texts as texts
 from src.domain.mcp import MCPClient
 from src.domain.mcp_resource import MCPResource
-from src.domain.owner_inbox_intake import IntakeAnswer, Verdict
+from src.domain.owner_inbox_intake import IntakeAnswer, RefusalReason, Verdict
 from src.domain.ui_messages import UIMessage
 from src.domain.user import UserBotConfig, UserProfile
 from src.adapters.file_localization_adapter import FileLocalizationAdapter
@@ -125,7 +125,9 @@ async def test_a_revoke_ends_one_connection_and_leaves_the_others():
     rows = (await (await page.list()).get_json())["connections"]
     assert [r["grant_id"] for r in rows] == [page.grant_id(two)]
     refused = await page.world.put(one, INVOICE)
-    assert refused["isError"] is True and answered(refused) == texts.call_answer(IntakeAnswer.REFUSED)
+    # reviewer edit, mailbox: the whole-call refusal names its reason, the connection
+    assert refused["isError"] is True
+    assert answered(refused) == texts.call_answer(Verdict.refused(RefusalReason.CONNECTION))
     assert page.world.items() == []
     assert answered(await page.world.put(two, INVOICE)) == texts.envelope_answers([Verdict(IntakeAnswer.ACCEPTED)])
     assert len(page.world.items()) == 1
