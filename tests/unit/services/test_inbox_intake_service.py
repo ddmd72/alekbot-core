@@ -125,8 +125,11 @@ async def test_an_item_id_already_taken_is_an_error_that_deletes_nothing():
 
 @pytest.mark.parametrize("envelope,reason", [
     ({}, RefusalReason.EMPTY),
-    ({"text": f"card {VISA}"}, RefusalReason.FULL_NUMBER),
-    ({"attachments": [{"name": "FA-0137.pdf", "data": base64.b64encode(b"GIF89a\x01\x00\x01\x00\x00").decode()}]},
+    # reviewer edit, masking (owner 2026-12-15): a full number is masked, never refused (covered by
+    # test_a_full_number_is_masked_stored_and_answered_as_masked_and_the_log_names_only_the_code); the refused
+    # envelope below carries one, so its log line is still shown to quote no number
+    ({"text": f"card {VISA}",
+      "attachments": [{"name": "FA-0137.pdf", "data": base64.b64encode(b"GIF89a\x01\x00\x01\x00\x00").decode()}]},
      RefusalReason.KIND_NOT_ACCEPTED),
 ])
 async def test_a_refusal_names_its_reason_and_writes_nothing(envelope, reason, caplog):

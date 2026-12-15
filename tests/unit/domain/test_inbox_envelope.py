@@ -86,9 +86,6 @@ def test_a_name_is_for_display_only_and_sanitized():
     ({"attachments": [{"name": "FA-0137.pdf"}]}, RefusalReason.NOT_DECODABLE),
     ({"attachments": [{"name": "FA-0137.gif", "data": b64(GIF)}]}, RefusalReason.KIND_NOT_ACCEPTED),
     ({"attachments": [{"name": "FA-0137.pdf", "data": b64(b"PK\x03\x04 a zip")}]}, RefusalReason.KIND_NOT_ACCEPTED),
-    ({"text": f"card {VISA}"}, RefusalReason.FULL_NUMBER),
-    ({"text": TEXT, "attachments": [{"name": "statement.csv", "data": b64(f"2026-09-15;{IBAN};249,00".encode())}]},
-     RefusalReason.FULL_NUMBER),
 ])
 def test_an_envelope_outside_its_form_or_limits_is_refused_whole_with_its_reason(raw, reason):
     with pytest.raises(EnvelopeRefused) as refused:
