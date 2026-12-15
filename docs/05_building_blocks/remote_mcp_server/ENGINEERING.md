@@ -381,7 +381,7 @@ Lelik has no path to the tool (a voice token never verifies on this resource), a
 
 ### Owner inbox intake tool call
 
-`src/composition/inbox_intake_mcp_setup.py` builds a fifth `TokenTextFastMCP`, a resource server only, with one tool
+`src/composition/inbox_intake_mcp_setup.py` builds a fifth MCP app (a plain `FastMCP`), a resource server only, with one tool
 (`put_record`, not read-only). Its texts are code constants (`src/domain/inbox_intake_texts.py`, not tokens); the tool
 description is the fixed text plus each served box's record format. `records` is advertised as one liberal parameter
 (`records_sent`: a list, a JSON string of a list or object, or one object is accepted; nothing raises). One call:
