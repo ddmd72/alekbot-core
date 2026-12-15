@@ -48,10 +48,6 @@ class InboxIntakeService:
         self._counter = counter
         self._clock = clock
 
-    @property
-    def boxes(self) -> Sequence[str]:
-        return tuple(self._specs)
-
     async def put(self, connection: IntakeConnection, records: Sequence[Any]) -> List[IntakeAnswer]:
         """One answer per record, in order. Never raises."""
         spec = self._specs.get(connection.box)
