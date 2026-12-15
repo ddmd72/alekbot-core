@@ -397,10 +397,10 @@ tool and gets the closed "refused: no envelope" answer). An envelope (`src/domai
 4. the registered client's name, then `InboxIntakeService.send(connection, envelopes)`, which holds every limit
    (envelopes per call; per envelope the text's length, the number and decoded size of the attachments, base64, each
    attachment's kind by content against the box's accepted kinds, a full card number or IBAN in the text or a text
-   attachment; per connection and per box per user per day through the shared window counter) and answers each
-   envelope. There is no deduplication: every envelope accepted is an item of its own under a fresh id, its
-   attachments written to the media bucket first (`owner-inbox/<user>/<type>/<item_id>/<n>-<sha16>.<ext>`) and named in
-   the payload by ref.
+   attachment, masked to its last four and never refused; per connection and per box per user per day through the shared
+   window counter) and answers each envelope. There is no deduplication: every envelope accepted is an item of its own
+   under a fresh id, its attachments written to the media bucket first
+   (`owner-inbox/<user>/<type>/<item_id>/<n>-<sha16>.<ext>`) and named in the payload by ref.
 
 A call refused or failed as a whole (no envelope, a locked account, a refused grant, an unexpected exception) answers
 one fixed line of the same closed set (a refusal with its reason: `no_envelope` or `connection`); an exception is

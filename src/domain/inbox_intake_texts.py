@@ -103,9 +103,6 @@ ANSWER_TEXTS: Mapping[Verdict, str] = {
                                            "stored.",
     _REFUSED(RefusalReason.KIND_NOT_ACCEPTED): "refused: an attachment is of a kind this inbox does not accept; "
                                                "nothing was stored.",
-    # never given now (masked instead): kept with its member until the old refusal's tests are retired
-    _REFUSED(RefusalReason.FULL_NUMBER): "refused: it contains a full card or account number; mask it to the last 4 "
-                                         "digits; nothing was stored.",
 }
 
 

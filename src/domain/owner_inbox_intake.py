@@ -58,9 +58,6 @@ class RefusalReason(str, Enum):
     ATTACHMENTS_TOO_LARGE = "attachments_too_large"
     NOT_DECODABLE = "not_decodable"                 # an attachment's data is not base64, or decodes to nothing
     KIND_NOT_ACCEPTED = "kind_not_accepted"         # an attachment's content is no kind this box accepts
-    # No longer given: a full number is masked (`IntakeAnswer.ACCEPTED_MASKED`, owner 2026-12-15). Kept only until the
-    # reviewer retires the tests of the old refusal, which name it in their parameter tables.
-    FULL_NUMBER = "full_number"
 
 
 @dataclass(frozen=True)
