@@ -18,7 +18,7 @@ from src.domain.money_transaction import (
 from src.domain.owner_inbox_intake import RecordRefused, record_body_hash
 from src.domain.owner_inbox_policy import InboxSchedule, Provenance
 
-KINDLE = {"source_id": 137, "occurred_at": "2026-11-02T18:40:00+01:00", "amount": -89, "currency": " eur ",
+KINDLE = {"source_id": 137, "occurred_at": "2026-10-27T01:00:00+01:00", "amount": -89, "currency": " eur ",
           "account": "**** 0000", "text": "  Kindle, 89 EUR, card **** 0000  ", "counterparty": "",
           "category": "books"}
 
@@ -26,8 +26,8 @@ KINDLE = {"source_id": 137, "occurred_at": "2026-11-02T18:40:00+01:00", "amount"
 def test_a_record_is_normalised_and_unknown_or_empty_fields_are_dropped():
     record = parse_money_record(KINDLE)
     assert record.source_id == "137"
-    assert record.occurred_at.isoformat() == "2026-11-02T17:40:00+00:00"
-    assert dict(record.payload) == {"source_id": "137", "occurred_at": "2026-11-02T17:40:00+00:00",
+    assert record.occurred_at.isoformat() == "2026-10-27T00:00:00+00:00"
+    assert dict(record.payload) == {"source_id": "137", "occurred_at": "2026-10-27T00:00:00+00:00",
                                     "text": "Kindle, 89 EUR, card **** 0000", "amount": "-89", "currency": "EUR",
                                     "account": "**** 0000"}
     assert record.body_hash == record_body_hash(record.payload)
@@ -49,7 +49,7 @@ def test_a_date_without_a_zone_is_read_as_utc_and_the_same_record_hashes_the_sam
     ({"amount": "89,00"}, "amount_format"),
     ({"amount": "NaN"}, "amount_format"),
     ({"currency": "EU"}, "currency_format"),
-    ({"account": "card 1234 5678"}, "account_not_masked"),
+    ({"account": "ZZ07 0000 1111 2222"}, "account_not_masked"),
     ({"source_id": "x" * 201}, "source_id_too_long"),
     ({"description": "x" * (RECORD_MAX_CHARS + 1)}, "too_large"),
 ])

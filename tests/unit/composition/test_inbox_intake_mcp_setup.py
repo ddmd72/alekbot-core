@@ -66,7 +66,7 @@ SHOP = "Ferretería El Tornillo Feliz"
 INVOICE = {"source_id": "FA-0137", "occurred_at": "2026-09-15", "amount": "249.00", "currency": "EUR",
            "counterparty": SHOP, "description": "lock cylinder and two key copies", "account": "**** 0000",
            "text": f"{SHOP}, invoice FA-0137 of 15/09/2026: lock cylinder and two key copies, 249,00 EUR IVA incluido"}
-KINDLE = {"source_id": "card-kindle", "occurred_at": "2026-11-02T18:40:00+01:00", "amount": "-89", "currency": "eur",
+KINDLE = {"source_id": "card-kindle", "occurred_at": "2026-10-27T01:00:00+01:00", "amount": "-89", "currency": "eur",
           "account": "**** 0000", "text": "Kindle, 89 EUR, card **** 0000"}
 CAPS = IntakeCaps(per_call=3, per_connection_per_day=4, per_box_per_day=6)
 PARCEL_BOX = IntakeBox(box=PARCEL, title="Parcel notices", consent_line="Notices about parcels on their way.")
