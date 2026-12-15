@@ -771,6 +771,14 @@ class EnvironmentConfig:
         return f"{self.firestore_collection_prefix}owner_inbox_deliveries"
 
     @property
+    def inbox_keys_collection(self) -> str:
+        """
+        The owner inbox intake's keys (`domain/inbox_key.py`), doc id = the key's keyed digest. A revoked key is deleted;
+        no TTL policy and no field named `expires_at`. Dev: development_owner_inbox_keys
+        """
+        return f"{self.firestore_collection_prefix}owner_inbox_keys"
+
+    @property
     def long_turns_collection(self) -> str:
         """
         Long chat turns (LONG_RUNNING_TURNS_RFC §5.4). Dev: development_long_turns

@@ -488,3 +488,110 @@ async def test_a_call_without_records_answers_a_closed_text(arguments):
     body = {"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": {"name": texts.TOOL, "arguments": arguments}}
     text = _sse_json(await world.post(body, token))["result"]["content"][0]["text"]
     assert closed_answer(text) and MARKER not in text, text
+
+
+# ------------------------------------------------------------------------------------------------ inbox keys
+
+
+async def _key_surface_report(monkeypatch, caplog) -> Report:
+    """The same boot with a program's inbox key (minted through the booted key service, the one the Cabinet holds) in
+    place of the OAuth token: every route and every other MCP resource refuses it, `/inbox-mcp` takes it for `send`
+    only, and a worker key is refused on `/inbox-mcp`."""
+    from src.domain.voice_mcp_token import McpTokenKind
+    report = Report()
+    mcp_apps: Dict[str, Any] = {}
+
+    def record(name: str, path: str) -> None:
+        original = getattr(main, name)
+
+        def keep(result: Any) -> Any:
+            if result is not None:
+                mcp_apps[path] = result
+            return result
+
+        if inspect.iscoroutinefunction(original):
+            async def wrapper(*a: Any, **k: Any) -> Any:
+                return keep(await original(*a, **k))
+        else:
+            def wrapper(*a: Any, **k: Any) -> Any:  # type: ignore[misc]
+                return keep(original(*a, **k))
+        monkeypatch.setattr(main, name, wrapper)
+
+    record("build_drive_mcp_or_none", "/drive-mcp")
+    record("build_tasks_mcp_or_none", "/tasks-mcp")
+    record("build_memory_inbox_mcp_for", "/memory-inbox-mcp")
+    record("build_inbox_intake_mcp_for", INBOX_PATH)
+    original_components = main.build_mcp_components
+
+    def components(*a: Any, **k: Any) -> Any:
+        built = original_components(*a, **k)
+        mcp_apps[FACTS_PATH] = built.fastmcp
+        return built
+    monkeypatch.setattr(main, "build_mcp_components", components)
+
+    async def probe(app, served, boot, caplog_):
+        s = Surface(served, app, boot, mcp_apps)
+        await s.seed_owner()
+        oauth = next(kw for name, _, _, kw in boot.calls if name == "create_oauth_blueprint")
+        owner = await oauth["user_repo"].get_user("u1")
+        owner.config.external_tasks_enabled = True        # the queue's flag, for the worker key below
+        await oauth["user_repo"].update_user_fields(owner, ["config.external_tasks_enabled"])
+        cabinet = next(kw for name, _, _, kw in boot.calls if name == "create_user_cabinet_blueprint")
+        keys = cabinet["inbox_keys"]
+        report.expect(keys is not None and BOX in keys.key_boxes, "the booted key service offers no key for the box")
+        async with contextlib.AsyncExitStack() as stack:
+            for mcp in mcp_apps.values():
+                await stack.enter_async_context(mcp.session_manager.run())
+            minted = await keys.mint("u1", "a1", BOX, "bank-sync")
+            s.access = minted.key
+            token = await mcp_apps[INBOX_PATH]._token_verifier.verify_token(minted.key)
+            report.expect(token is not None and token.kind is McpTokenKind.INBOX_KEY
+                          and token.token == keys.digest(minted.key) and minted.key not in token.model_dump_json(),
+                          f"the verified key token carries the raw key or the wrong kind: {token}")
+            for check in (check_every_route, check_mcp_apps):
+                await check(s, report)
+            # the one use, with the key: lands in its box; every answer is a closed text
+            resp = await s.rpc(INBOX_PATH, "tools/call", {"name": texts.TOOL, "arguments": {"envelopes": [INVOICE]}},
+                               s.access)
+            text = _sse_json(resp)["result"]["content"][0]["text"] if resp.status_code == 200 else resp.text
+            report.expect(text == texts.envelope_answers([Verdict(IntakeAnswer.ACCEPTED)]), f"key send: {text}")
+            for arguments in ({"envelopes": [MARKER]}, {MARKER: MARKER}, {"envelopes": [INVOICE], "box": "voice_note"}):
+                resp = await s.rpc(INBOX_PATH, "tools/call", {"name": texts.TOOL, "arguments": arguments}, s.access)
+                text = _sse_json(resp)["result"]["content"][0]["text"] if resp.status_code == 200 else resp.text
+                report.expect(closed_answer(text) and MARKER not in text, f"key send answered {text[:200]}")
+            # a worker key (a real one, minted for a worker of the same user) never opens the inbox door
+            tasks = cabinet["external_tasks"]
+            worker = await tasks.create_worker("u1", "research")
+            worker_key = (await tasks.mint_key("u1", worker.worker_id)).key
+            report.expect(worker_key.startswith("alekwk_"), "the worker key has another shape")
+            for method, params in (("tools/list", {}), ("tools/call", {"name": texts.TOOL,
+                                                                        "arguments": {"envelopes": [INVOICE]}})):
+                resp = await s.rpc(INBOX_PATH, method, params, worker_key)
+                report.expect(resp.status_code == 401, f"a worker key on /inbox-mcp {method}: {resp.status_code}")
+            # a deleted key is refused at once
+            await keys.delete("u1", "a1", minted.record.connection_id)
+            resp = await s.rpc(INBOX_PATH, "tools/call", {"name": texts.TOOL, "arguments": {"envelopes": [INVOICE]}},
+                               s.access)
+            report.expect(resp.status_code == 401, f"a deleted key answered {resp.status_code}")
+        stored = [d for col in s.boot.db.cols.values() for d in col.docs.values()
+                  if isinstance(d, dict) and isinstance(d.get("payload"), dict)]
+        # two sends store: the plain one and the one whose `box` argument is ignored (the key's box holds)
+        report.expect([(d.get("type_id"), d["payload"].get("client_name")) for d in stored]
+                      == [(BOX, f"inbox key {minted.record.connection_id}")] * 2,
+                      f"the key's sends landed as {[(d.get('type_id'), d['payload']) for d in stored]}")
+        report.expect(not any(isinstance(v, str) and minted.key in v for col in s.boot.db.cols.values()
+                              for doc in col.docs.values() if isinstance(doc, dict) for v in doc.values()),
+                      "the raw key is stored somewhere")
+
+    monkeypatch.setattr(boot_test, "_probe", probe)
+    boot = await boot_test._boot(monkeypatch, caplog)
+    if boot.probe_error is not None:
+        raise boot.probe_error
+    return report
+
+
+@pytest.mark.slow
+async def test_an_inbox_key_writes_its_box_and_nothing_else(monkeypatch, caplog):
+    report = await _key_surface_report(monkeypatch, caplog)
+    assert report.counts.get("routes", 0) >= 100 and report.counts.get("mcp_tools", 0) >= 5, report.counts
+    assert not report.problems, f"{report.counts}\n" + "\n".join(report.problems)

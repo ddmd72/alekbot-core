@@ -2,6 +2,7 @@
 evaluating Firestore, with grants minted through consent and code exchange (the intake test's world), and the real
 `/inbox-mcp` app for the token check. Callers come from the invented cast: Alex (`u1`, account `a1`) and Clara (`u2`);
 the connection is the client "Claude", bound to the `money_transaction` box."""
+import json
 from typing import Any
 
 import pytest
@@ -177,3 +178,138 @@ async def test_the_chat_picker_and_status_name_the_money_box_too():
         return adapter.get_ui_string("en", message)
 
     assert OwnerInboxChat._type_name(MONEY, strings) == "Money transactions"
+
+
+# ------------------------------------------------------------------------------------------------ inbox keys
+#
+# The Connections block's keys over the intake test's `KeyWorld` (the real `InboxKeyService` over the real store on the
+# evaluating Firestore, the real `/inbox-mcp` app). Labels are neutral technical words.
+
+from tests.unit.composition.test_inbox_intake_mcp_setup import KeyWorld  # noqa: E402
+
+
+class LockedPin:
+    async def facts_open(self, user_id: str, account_id: str, session_id: str) -> bool:
+        return False
+
+
+class KeyPage:
+    def __init__(self, user: str = "u1", account: str = "a1", facts_pin: Any = None, keys: bool = True) -> None:
+        self.world = KeyWorld()
+        verifier, self.headers = cabinet_session_for(user, account)
+        self.app = Quart("test_cabinet_inbox_keys")
+        self.app.register_blueprint(create_user_cabinet_blueprint(
+            invite_service=MagicMock(), cabinet_sessions=verifier, user_repo=MagicMock(), fact_repo=MagicMock(),
+            embedding_service=MagicMock(), connectors=ConnectorRegistry(), mcp_authorization=self.world.mcp,
+            language_service=Language("en"), localization=LocalizationService(FileLocalizationAdapter()),
+            facts_pin=facts_pin, inbox_keys=self.world.keys if keys else None))
+        self.client = self.app.test_client()
+
+    async def mint(self, body: Any) -> Any:
+        return await self.client.post(BASE, json=body, headers=self.headers)
+
+    async def list(self) -> Any:
+        return await self.client.get(BASE, headers=self.headers)
+
+    async def revoke(self, grant_id: str) -> Any:
+        return await self.client.delete(f"{BASE}/{grant_id}", headers=self.headers)
+
+
+async def test_a_key_is_minted_once_listed_beside_the_grants_and_sends():
+    page = KeyPage()
+    grant = await page.world.grant(box=MONEY)
+    resp = await page.mint({"box": MONEY, "label": "  bank-sync "})
+    minted = await resp.get_json()
+    assert resp.status_code == 201
+    assert (minted["label"], minted["box"], minted["box_name"]) == ("bank-sync", MONEY, "Money transactions")
+    assert minted["key"].startswith("alekik_") and len(minted["key"]) == 50
+    assert minted["key"] not in str(page.world.stored_keys())          # stored as its digest only
+
+    body = await (await page.list()).get_json()
+    assert body["key_boxes"] == [{"box": MONEY, "box_name": "Money transactions"}]
+    oauth, key = body["connections"]
+    assert oauth["kind"] == "oauth" and oauth["client_name"] == "Bank feed"
+    assert key == {"kind": "key", "grant_id": minted["grant_id"], "label": "bank-sync", "box": MONEY,
+                   "box_name": "Money transactions", "granted_at": NOW.isoformat(), "last_active": None}
+    assert minted["key"] not in json.dumps(body)                      # the list never shows a key again
+
+    assert answered(await page.world.put(minted["key"], INVOICE)) == texts.envelope_answers(
+        [Verdict(IntakeAnswer.ACCEPTED)])
+    [_, used] = (await (await page.list()).get_json())["connections"]
+    assert used["last_active"] == NOW.isoformat()
+    assert answered(await page.world.put(grant, INVOICE)) == texts.envelope_answers([Verdict(IntakeAnswer.ACCEPTED)])
+
+
+@pytest.mark.parametrize("body, error", [
+    ({"box": PARCEL, "label": "sms-forward"}, "box_not_allowed"),       # the parcel box admits no key
+    ({"box": "voice_note", "label": "sms-forward"}, "box_not_allowed"),
+    ({"label": "sms-forward"}, "box_not_allowed"),
+    ({"box": MONEY, "label": "   "}, "label_invalid"),
+    ({"box": MONEY, "label": "x" * 61}, "label_invalid"),
+    ({"box": MONEY}, "label_invalid"),
+    (["bank-sync"], "invalid_body"),
+])
+async def test_a_refused_mint_answers_400_with_its_code_and_stores_nothing(body, error):
+    page = KeyPage()
+    resp = await page.mint(body)
+    assert resp.status_code == 400 and await resp.get_json() == {"error": error}
+    assert page.world.stored_keys() == {}
+
+
+async def test_a_deleted_key_is_gone_from_the_list_and_refused_at_the_door():
+    page = KeyPage()
+    one = await (await page.mint({"box": MONEY, "label": "bank-sync"})).get_json()
+    two = await (await page.mint({"box": MONEY, "label": "sms-forward"})).get_json()
+    resp = await page.revoke(one["grant_id"])
+    assert resp.status_code == 200 and await resp.get_json() == {"revoked": True}
+    assert [c["label"] for c in (await (await page.list()).get_json())["connections"]] == ["sms-forward"]
+    assert (await page.world.call(one["key"], INVOICE)).status_code == 401
+    assert answered(await page.world.put(two["key"], INVOICE)) == texts.envelope_answers(
+        [Verdict(IntakeAnswer.ACCEPTED)])
+
+
+async def test_another_users_key_cannot_be_deleted_or_seen():
+    alex = KeyPage()
+    theirs = await alex.world.keys.mint("u2", "a2", MONEY, "sms-forward")
+    resp = await alex.revoke(theirs.record.connection_id)
+    assert resp.status_code == 404 and await resp.get_json() == {"error": "not_found"}
+    assert len(alex.world.stored_keys()) == 1
+    assert (await (await alex.list()).get_json())["connections"] == []
+    # the same user under another account is a foreign key too
+    other_account = await alex.world.keys.mint("u1", "a9", MONEY, "bank-sync")
+    assert (await alex.revoke(other_account.record.connection_id)).status_code == 404
+    assert len(alex.world.stored_keys()) == 2
+
+
+async def test_a_locked_facts_pin_answers_facts_locked_on_mint_list_and_delete():
+    page = KeyPage(facts_pin=LockedPin())
+    minted = await page.world.mint()
+    answers = [await page.mint({"box": MONEY, "label": "sms-forward"}), await page.list(),
+               await page.revoke(minted.record.connection_id)]
+    assert [r.status_code for r in answers] == [403, 403, 403]
+    assert [await r.get_json() for r in answers] == [{"error": "facts_locked"}] * 3
+    assert len(page.world.stored_keys()) == 1
+
+
+async def test_without_the_key_service_a_mint_answers_501_and_no_key_boxes_are_offered():
+    page = KeyPage(keys=False)
+    resp = await page.mint({"box": MONEY, "label": "bank-sync"})
+    assert resp.status_code == 501 and await resp.get_json() == {"error": "not_available"}
+    assert set(await (await page.list()).get_json()) == {"connections"}
+
+
+async def test_a_failing_key_store_answers_the_fixed_500(monkeypatch):
+    page = KeyPage()
+
+    async def boom(*args: Any, **kwargs: Any) -> None:
+        raise RuntimeError("store down")
+
+    monkeypatch.setattr(page.world.keys, "mint", boom)
+    resp = await page.mint({"box": MONEY, "label": "bank-sync"})
+    assert resp.status_code == 500 and "store down" not in (await resp.get_data(as_text=True))
+
+
+async def test_the_mint_route_refuses_an_anonymous_caller():
+    page = KeyPage()
+    assert (await page.client.post(BASE, json={"box": MONEY, "label": "bank-sync"})).status_code == 401
+    assert page.world.stored_keys() == {}

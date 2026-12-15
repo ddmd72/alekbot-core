@@ -10,7 +10,8 @@ its registration, `composition/owner_inbox_types.py`): its name and consent line
 read by the model that sends), its caps (`IntakeCaps`), the attachment kinds it ACCEPTS (checked by content,
 `attachment_kind.kind_of`) and the formats it RECOMMENDS, each with the reason a sender should prefer it. The type
 itself (its policy, its prepare and its later skill) is the box's instruction; the spec only describes the door. A
-connection is one OAuth grant bound to one box: it can only send into that box and reads nothing. What arrives this way
+connection is one OAuth grant or one inbox key (`inbox_key.py`, only into a box whose spec sets `bearer_keys`, which must
+be `store_only`) bound to one box: it can only send into that box and reads nothing. What arrives this way
 is data from outside, never the owner's own words, so a box's type declares `Provenance.OUTSIDE` (`check_policy`).
 
 The answer to each envelope is one of a closed set (`IntakeAnswer`; a full number is masked, not refused:
@@ -110,27 +111,34 @@ class RecommendedFormat:
 @dataclass(frozen=True)
 class InboxIntakeSpec:
     """A box's intake: its box, its caps, `about` (what the box takes and what becomes of it, for the sending model),
-    the attachment kinds it accepts (by content) and the formats it recommends."""
+    the attachment kinds it accepts (by content), the formats it recommends, and whether a program may send into it
+    with an inbox key (`bearer_keys`, `domain/inbox_key.py`) beside an OAuth grant."""
     box: IntakeBox
     caps: IntakeCaps
     about: str
     accepted: Tuple[AttachmentKind, ...]
     recommended: Tuple[RecommendedFormat, ...]
+    bearer_keys: bool = False
 
     def __post_init__(self) -> None:
         if not self.accepted or len(set(self.accepted)) != len(self.accepted):
             raise ValueError(f"the intake box {self.box.box!r} must accept at least one kind, each once")
 
     def check_policy(self, policy: InboxTypePolicy) -> None:
-        """A box holds data from outside: its type must declare `Provenance.OUTSIDE`."""
+        """A box holds data from outside: its type must declare `Provenance.OUTSIDE`. A box that admits inbox keys must
+        also be `store_only` (owner rule): whatever later sorts a key-fed box must run without outward tools, and until
+        such a sorter exists the box only stores."""
         if policy.invariants.provenance is not Provenance.OUTSIDE:
             raise ValueError(f"the intake box {self.box.box!r} must hold outside data (Provenance.OUTSIDE)")
+        if self.bearer_keys and not policy.invariants.store_only:
+            raise ValueError(f"the intake box {self.box.box!r} admits inbox keys, so it must be store_only")
 
 
 @dataclass(frozen=True)
 class IntakeConnection:
     """Who sends: the verified token's user and account, its grant (the connection), its client and the box it is bound
-    to. Never taken from a tool argument."""
+    to. Never taken from a tool argument. For an inbox key, `grant_id` is the key's connection id, `client_id`
+    `INBOX_KEY_CLIENT_ID` and `client_name` `key_source_name(connection_id)` (`inbox_key.py`), never the owner's label."""
     user_id: str
     account_id: str
     grant_id: str

@@ -16,7 +16,12 @@ about:
   src/domain/attachment_kind.py
   src/domain/prohibited_content.py
   src/domain/money_transaction.py
+  src/domain/inbox_key.py
+  src/ports/inbox_key_store.py
+  src/adapters/firestore_inbox_key_store.py
+  src/services/inbox_key_service.py
   src/web/cabinet_inbox_connections.py
+  src/web/static/cabinet-inbox-connections.js
   src/web/cabinet_owner_inbox.py
   src/web/cabinet_voice_note_settings.py
   src/web/voice_notes_api.py
@@ -89,7 +94,7 @@ envelopes, sometimes parcels, and it has a limit. So only the form of what is se
   it may do; it is then a *box*. An app is connected the way a chat assistant is connected to a tool: the owner approves
   it on a consent page and picks the one box it may send into. That choice stays with the connection for life. Two
   boxes mean two connections, each listed in the Cabinet and revoked on its own; a revoked app is refused at its next
-  call.
+  call. A program that cannot open a consent page gets an inbox key instead (see "Connecting a program" below).
 - **An envelope.** Some text, any files, or both. Nothing in it is a field to fill: no date, amount or id. The item's
   time is when it arrived. The inbox does not look for duplicates: every envelope is an item of its own, and the bot
   that sorts the box later recognises what came twice.
@@ -124,9 +129,30 @@ envelopes, sometimes parcels, and it has a limit. So only the form of what is se
   owner sees them in the Cabinet's inbox list: the first lines of the text and the names of the files. An item is kept
   30 days: a box that keeps files never outlives the file storage's own 30-day rule, or its items would name files that
   are gone.
-- **Not built yet.** A second door for apps that cannot do browser consent, such as server jobs or a locked phone
-  sending large files: requests signed by a key of the app, with the same rules behind it. The voice-note upload and
-  the memory inbox are meant to move onto the intake later.
+- **Not built yet.** The voice-note upload keeps its own route, and the memory inbox stays separate; moving either onto
+  this door is a decision of its own.
+
+### Connecting a program
+
+A script that runs on a server, or a shortcut on the phone that forwards a card notice, cannot open a consent page.
+Such a program gets an **inbox key**: a long secret it sends with every call, through the same door, under the same
+rules and limits as a connected app.
+
+1. In the Cabinet, on the Inbox tab, the Connections block has a "New key" form. The owner picks the box and gives the
+   key a name he will recognise later.
+2. The key is shown once, with a Copy button. It is stored nowhere: the bot keeps only a fingerprint it can check a key
+   against, so a lost key cannot be shown again; the owner makes a new one.
+3. The owner puts the key into the program. How a program sends, with placeholders only, is in the
+   [sender how-to](../../how_to/INBOX_KEY_SENDER.md).
+4. The key is listed beside the connected apps, with its box, when it was made and the day it was last used. Revoke
+   deletes it, and the program's next call is refused at once. A key does not expire by itself: a program that sends now
+   and then would otherwise fail on the day it lapsed, and nobody would notice.
+
+Only a box that stores and does nothing else takes keys: whatever later sorts what a program sent must run without
+tools that reach outside. Today that is the money box. The memory inbox never takes keys.
+
+The name the owner gives a key stays in the Cabinet. What arrives is marked as sent with an inbox key and that key's
+number, never with the name: a name such as a bank's would make a planted envelope look like it came from the bank.
 
 ## Principles and what must never break
 
@@ -134,6 +160,7 @@ envelopes, sometimes parcels, and it has a limit. So only the form of what is se
   test pins it over every route and tool.
 - **No full card or account number is stored from the intake's text or text files.** The masking is code, not a
   request.
+- **An inbox key is shown once and stored nowhere,** and the name the owner gives it never reaches the bot.
 
 - **Notes are kept as spoken.** Code writes each note's file; the bot may read, copy and quote it, but a model command
   cannot edit, move or delete it.
@@ -167,4 +194,5 @@ envelopes, sometimes parcels, and it has a limit. So only the form of what is se
 - `src/services/inbox_intake_service.py`: every limit, the files before the item, and the answer to each envelope.
 - `src/composition/inbox_intake_mcp_setup.py`: the door and its one tool.
 - `src/domain/money_transaction.py` and `src/services/money_transaction_item_type.py`: the money box.
-- `src/web/cabinet_inbox_connections.py`: the owner's list of connections in the Cabinet.
+- `src/web/cabinet_inbox_connections.py`: the owner's list of connections and keys in the Cabinet.
+- `src/domain/inbox_key.py` and `src/services/inbox_key_service.py`: an inbox key, its shape, mint, lookup and delete.

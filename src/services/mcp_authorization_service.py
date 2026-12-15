@@ -598,6 +598,16 @@ class MCPAuthorizationService:
             return False
         return True
 
+    async def user_allowed(self, user_id: str) -> bool:
+        """True when the user exists, is active and is whitelisted: the user gate of a credential that is no grant (an
+        inbox key, checked at the door and on every call). A repository error propagates; the caller fails closed. The
+        refusal log carries the reason, never the email."""
+        reason = await self._allow_reason(user_id)
+        if reason is not None:
+            logger.warning(f"MCP key user refused: user={user_id[:8]} reason={reason}")
+            return False
+        return True
+
     # -----------------------------------------------------------------
     # The task queue's grants, per worker (the Cabinet, EXTERNAL_TASK_QUEUE_RFC §5.6)
     # -----------------------------------------------------------------

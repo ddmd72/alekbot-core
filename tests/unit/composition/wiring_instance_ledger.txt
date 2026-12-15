@@ -37,6 +37,7 @@ src.adapters.firestore_external_worker_store.FirestoreExternalWorkerStore 1  # b
 src.adapters.firestore_fact_lifecycle_counters.FirestoreFactLifecycleCounters 1  # by-design single instance, held by the ServiceContainer (Facts S3, FACT_LIFECYCLE_RFC D10); the consolidator adds to it, the janitor shares it (memory_setup.py FactLifecycleSweepService)
 src.adapters.firestore_fact_review_store.FirestoreFactReviewStore 1  # by-design single instance, held by the ServiceContainer as fact_review_store and shared by FactReviewService, FactAnswerService and FactQuestionTexts (Facts S4 T10a)
 src.adapters.firestore_facts_pin_repo.FirestoreFactsPinRepository 1  # by-design the one facts PIN store, held by FactsPinService; its check writes the account lock flag (identity_setup.py, CABINET_DEVICE_SESSIONS_RFC 7.7)
+src.adapters.firestore_inbox_key_store.FirestoreInboxKeyStore 1  # by-design the one owner inbox key store, built by build_owner_inbox (owner_inbox_setup.py) and held by the one InboxKeyService
 src.adapters.firestore_indexed_email_repo.FirestoreIndexedEmailRepository 1  # by-design single instance
 src.adapters.firestore_invite_code_repo.FirestoreInviteCodeRepository 1  # by-design single instance
 src.adapters.firestore_long_turn_registry.FirestoreLongTurnRegistry 1  # by-design single instance
@@ -218,6 +219,7 @@ src.services.gmail_reconnect_flag.GmailReconnectFlag 1  # by-design the one Gmai
 src.services.history_summary_service.HistorySummaryService 1  # by-design single instance
 src.services.iam_service.IAMService 1  # by-design single instance
 src.services.inactive_user_check.InactiveUserCheck 1  # by-design the one account-lock check of the graph, held by UserNotificationService and handed by main() to /worker and the voice routes (identity_setup.py, CABINET_DEVICE_SESSIONS_RFC 7.8)
+src.services.inbox_key_service.InboxKeyService 1  # by-design the one owner inbox key service, built by build_owner_inbox (owner_inbox_setup.py) and held by the OwnerInbox bundle as keys; main() hands it to the Cabinet blueprint and to /inbox-mcp
 src.services.inbox_schedule_settings_service.InboxScheduleSettingsService 1  # by-design the one voice-note schedule row of Cabinet Settings, built once by build_owner_inbox (owner_inbox_setup.py) in build_application_graph and held by the OwnerInbox bundle as voice_note_settings (VOICE_NOTES_RFC 9.10)
 src.services.interactive_choice_service.InteractiveChoiceService 1  # by-design the one click path, held by WorkerHandler for the interactive_choice task over IAMService, the one InteractiveMessageRouter and FactAnswerService (memory_setup.py, Facts S4 T8g)
 src.services.integration_reconnect_service.IntegrationReconnectService 1  # by-design single instance

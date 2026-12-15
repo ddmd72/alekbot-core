@@ -11,6 +11,7 @@ covers:
   src/composition/tasks_mcp_setup.py
   src/composition/memory_inbox_mcp_setup.py
   src/composition/inbox_intake_mcp_setup.py
+  src/services/inbox_key_service.py
   src/web/mcp_consent_app.py
   src/web/mcp_dispatcher.py
   src/web/mcp_oauth_guard.py
@@ -69,8 +70,10 @@ One authorization server fronts five protected resources, each its own FastMCP a
 - **owner inbox intake**, `/inbox-mcp`, scope `inbox_put`: one write-only tool, `send(envelopes)`, with no inbox
   parameter. The box a connection sends into (an owner-inbox type that opted in with an intake spec) is picked at
   consent and bound to the grant; an envelope is text and/or attachments; the tool reads nothing back and answers each
-  envelope with one fixed line of a closed set (`accepted`, `limit`, `refused` with its reason, `error`). The decision
-  and the invariant:
+  envelope with one fixed line of a closed set (`accepted`, `limit`, `refused` with its reason, `error`). It takes
+  exactly two credential kinds: an OAuth access token of its audience, and an **inbox key** (`alekik_…`, a program's
+  credential minted in the Cabinet, bound to one box whose intake spec sets `bearer_keys`). The decision and the
+  invariant:
   [`owner_inbox_single_intake.md`](../../04_solution_strategy/decisions/owner_inbox_single_intake.md); the box side is
   [`owner_inbox`](../owner_inbox/README.md).
 
@@ -225,7 +228,17 @@ the owner inbox's registered boxes: no owner inbox, no intake-enabled type or a 
    the inbox URI, and copies `gid`; a token of another resource and a voice token never verify there. The intake verifier
 (`InboxIntakeTokenVerifier`) is the same shape, `aud` = the intake URI, and also requires the token's `box` claim to be
 one of the boxes the app serves; it copies `gid` and `box`. Neither verifies on the other's resource (the audiences
-differ).
+differ). The intake verifier also routes a credential with the prefix `alekik_` (`INBOX_KEY_PREFIX`,
+`src/domain/inbox_key.py`) to its key path, never to `verify_access_token`: the shape check before any read, the record
+by its keyed digest (`InboxKeyService.resolve`, purpose `inbox_key`), the user gate
+(`MCPAuthorizationService.user_allowed`: stored, active, whitelisted, the `_allow_reason` the refresh runs), and the box
+served AND admitting keys (`InboxIntakeSpec.bearer_keys`). It mints an `AlekAccessToken` of kind `INBOX_KEY` with `box`,
+`grant_id` = the key's connection id and `token` = the digest, never the raw key; a lookup that raises refuses (401,
+the exception's type logged). Each call then re-reads the key by that digest (deleted: the `refused` line) and the user
+gate, as a grant's call asks `grant_allowed`; the item's source is `inbox key <connection id>`, never the owner's
+label, and the daily cap counts under the connection id. No other verifier knows the prefix: an inbox key on `/mcp`,
+`/drive-mcp`, `/tasks-mcp` or `/memory-inbox-mcp` fails their OAuth check (401), and a worker key on `/inbox-mcp` fails
+the OAuth check here.
 
 **Resource and scope binding.** `bind_resource` is applied at authorize and again at refresh. With `resource` given it
 must canonicalise to a served resource's URI, every requested scope must be that resource's own, and no scope means the
@@ -279,8 +292,12 @@ re-checks `grant_allowed` on every call, so the app's next submission is refused
 `MCPAuthorizationService.resource_grants(user_id, MCPResource.INBOX)`, one entry per `grant_id` with the client's name
 and the grant's box. `GET /api/user/inbox/connections` lists, `DELETE /api/user/inbox/connections/<grant_id>` (resolved
 among the caller's own live intake grants; `404` otherwise, nothing written) calls `revoke_grant`; the tool re-checks
-`grant_allowed` on every call, so the app's next call is refused at once. Both routes sit behind the Cabinet gate and the
-facts PIN.
+`grant_allowed` on every call, so the app's next call is refused at once. The same block lists, mints
+(`POST /api/user/inbox/connections`, body `{box, label}`, the raw key in the answer only) and deletes the inbox keys
+through `InboxKeyService` (built by `build_owner_inbox` over `FirestoreInboxKeyStore` and the verify-only digest key,
+held by the `OwnerInbox` bundle as `keys`; main() hands it to the Cabinet blueprint and to `/inbox-mcp`); a `DELETE`
+whose id is no live grant of the caller deletes the caller's key with that connection id, scoped to the user and the
+account. All three routes sit behind the Cabinet gate and the facts PIN.
 
 ### Facts tool call
 

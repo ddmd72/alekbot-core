@@ -52,3 +52,28 @@ def test_a_box_accepts_at_least_one_kind_each_once(accepted):
     with pytest.raises(ValueError):
         InboxIntakeSpec(box=MONEY_TRANSACTION_INTAKE.box, caps=MONEY_TRANSACTION_INTAKE.caps, about="",
                         accepted=accepted, recommended=())
+
+
+def test_a_box_that_admits_inbox_keys_must_be_store_only():
+    from dataclasses import replace
+
+    from src.domain.owner_inbox_policy import InboxInvariants, InboxTypePolicy, Provenance
+    from src.domain.money_transaction import MONEY_TRANSACTION_POLICY
+    keyed = replace(MONEY_TRANSACTION_INTAKE, bearer_keys=True)
+    sorted_outward = InboxTypePolicy(settings=MONEY_TRANSACTION_POLICY.settings,
+                                     invariants=InboxInvariants(provenance=Provenance.OUTSIDE, store_only=False))
+    with pytest.raises(ValueError, match="store_only"):
+        keyed.check_policy(sorted_outward)
+    keyed.check_policy(MONEY_TRANSACTION_POLICY)                              # store-only: admitted
+    replace(keyed, bearer_keys=False).check_policy(sorted_outward)            # no keys: no store-only rule
+    assert InboxIntakeSpec(box=MONEY_TRANSACTION_INTAKE.box, caps=MONEY_TRANSACTION_INTAKE.caps, about="a",
+                           accepted=(AttachmentKind.TEXT,), recommended=()).bearer_keys is False   # off by default
+
+
+def test_every_registered_box_that_admits_keys_is_store_only():
+    from src.composition.owner_inbox_types import OWNER_INBOX_TYPES, intake_specs
+    keyed = {box for box, spec in intake_specs().items() if spec.bearer_keys}
+    assert keyed                                                              # the walk is not vacuous
+    policies = {r.type_id: r.policy for r in OWNER_INBOX_TYPES}
+    assert [box for box in keyed if not policies[box].invariants.store_only] == []
+    assert "memory_inbox" not in keyed and "voice_note" not in keyed

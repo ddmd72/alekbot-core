@@ -29,6 +29,7 @@ from ..domain.voice_language_pair import LANGUAGE_NAMES
 from ..locales.user_guide import guide_for
 from ..services.config_admin_service import ConfigAdminService
 from ..services.memory_inbox_service import MemoryInboxService
+from ..services.inbox_key_service import InboxKeyService
 from ..services.owner_inbox_cabinet import OwnerInboxCabinet
 from ..services.inbox_schedule_settings_service import InboxScheduleSettingsService
 from ..services.mcp_authorization_service import MCPAuthorizationService
@@ -220,6 +221,7 @@ def create_user_cabinet_blueprint(
     mcp_authorization: Optional[MCPAuthorizationService] = None,
     memory_inbox: Optional[MemoryInboxService] = None,
     owner_inbox: Optional[OwnerInboxCabinet] = None,
+    inbox_keys: Optional[InboxKeyService] = None,
     voice_note_settings: Optional[InboxScheduleSettingsService] = None,
     config_admin: Optional[ConfigAdminService] = None,
     provider_catalogue: Optional[ProviderCatalogue] = None,
@@ -241,7 +243,8 @@ def create_user_cabinet_blueprint(
     without the flag. `mcp_authorization` lists and revokes the workers' OAuth grants there; without it they have none.
     `memory_inbox` serves the memory-inbox routes (`cabinet_memory_inbox.py`, MCP_MEMORY_SUBMISSIONS_RFC §8.2).
     `owner_inbox` serves the Inbox tab's routes (`cabinet_owner_inbox.py`, VOICE_NOTES_RFC §9.8), behind the facts PIN; 501
-    without it.
+    without it. `inbox_keys` serves the inbox keys of the Connections block (`cabinet_inbox_connections.py`: mint, list,
+    revoke); without it there are none and a mint answers 501.
     `voice_note_settings` serves the "Voice notes" row of Settings → Voice (`cabinet_voice_note_settings.py`, the voice-note
     type's schedule at the user's own level, VOICE_NOTES_RFC §9.10); 501 without it.
     `config_admin` serves the owner's administration area (`cabinet_admin.py`, owner gate `cabinet_owner.py`; 501
@@ -2690,7 +2693,7 @@ def create_user_cabinet_blueprint(
     register_memory_inbox_routes(bp, auth_required, facts_unlock_required, memory_inbox, user_repo, mcp_authorization)
     register_owner_inbox_routes(bp, auth_required, facts_unlock_required, owner_inbox)
     register_inbox_connections_routes(bp, auth_required, facts_unlock_required, mcp_authorization, language_service,
-                                      localization)
+                                      localization, inbox_keys)
     register_voice_note_settings_routes(bp, auth_required, voice_note_settings)
     register_consent_routes(bp, auth_required, user_repo,
                             lambda: connectors.specs().values() if connectors is not None else ())

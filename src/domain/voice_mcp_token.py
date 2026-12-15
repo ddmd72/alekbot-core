@@ -36,12 +36,14 @@ _CID_PURPOSE = "voice_mcp"
 
 
 class McpTokenKind(str, Enum):
-    """Which verifier accepted an MCP bearer token. OAUTH is the default: anything not a verified voice token or a
-    worker key (the external task queue's `/tasks-mcp`, EXTERNAL_TASK_QUEUE_RFC §5.4)."""
+    """Which verifier accepted an MCP bearer token. OAUTH is the default: anything not a verified voice token, a
+    worker key (the external task queue's `/tasks-mcp`, EXTERNAL_TASK_QUEUE_RFC §5.4) or an inbox key (the owner inbox
+    intake's `/inbox-mcp`, `inbox_key.py`)."""
 
     OAUTH = "oauth"
     VOICE = "voice"
     WORKER_KEY = "worker_key"
+    INBOX_KEY = "inbox_key"
 
 
 def voice_audience(resource_uri: str) -> str:
