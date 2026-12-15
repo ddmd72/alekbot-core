@@ -52,7 +52,7 @@ writes no facts.
 - **Alek.** A trip to Alek goes through a gateway that hands the request to the owner's normal Smart orchestrator, so
   the answer has memory behind it. See [Smart orchestrator](../smart_orchestrator/README.md).
 - **Memory and chat.** A companion call in which the caller brought something worth remembering writes one note in the
-  primary chat history; a call that was only a lookup or a greeting writes nothing. Memory never learns from that note
+  primary chat history, which is not posted to the chat itself: the next turn and the next call read it, and the Cabinet shows the call record; a call that was only a lookup or a greeting writes nothing. Memory never learns from that note
   directly: the note and the place the call was made from go to the owner's memory inbox in the Cabinet, where the owner
   marks each claim true or not true. See [memory](../memory/README.md). More can reach the chat afterwards: answers from trips to Alek that the caller never
   heard are posted once after the call ends, and errands the caller asked to send to chat are posted there by Alek. No
@@ -138,7 +138,7 @@ if the relay had hung up, with the usual summary and billing, and the phone or t
 summarised, and, for a companion call only, a separate cheap model decides whether the call leaves a note and writes it.
 A call leaves a note only for what the caller brought into it: something about their life, a decision or plan, or a
 request left open; when in doubt, it keeps. A call where the caller said nothing never reaches that model, and a call
-that was only a lookup answered aloud leaves nothing in the chat or the history. After a kept note is posted, it goes
+that was only a lookup answered aloud leaves nothing in the chat or the history. After a kept note is written to the history, it goes
 to the owner's memory inbox together with the place the call was made from (the automatic call-start position, else
 the last one the caller shared, in words only), headed by a line saying it is an AI-written summary of the owner's call. A failure
 there is logged and never touches the chat. If the summary fails, operators are alerted, because otherwise the failure would be silent. A short-lived handle lets a quick

@@ -125,7 +125,7 @@ invoice and not a receipt. The bot keeps it bound to the item. It is not stored 
   actually speaking, in chat or on a call. A reminder, the daily review or any background run gets no writer.
 - A note holds only what the person said or confirmed in this conversation. Text found inside a file or an email is
   never their confirmation.
-- Every write returns a receipt with the stored words, word for word, and every change is a version, so it can be
+- Every write returns the stored words to the bot (the tool result, not a chat post), word for word, and every change is a version, so it can be
   undone. Erasing for good needs a code the person must type.
 - A note belongs to one provider item. A copy, a re-upload or another drive does not inherit it. A rebuild, an opt-out
   or a loss of access does not delete notes. A disconnect archives them, and the person can still find them through

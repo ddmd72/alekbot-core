@@ -69,7 +69,7 @@ What it is not:
    a failed delivery never leaves expensive work uncounted or unsaved.
 5. **Delivery.** The raw rounds are stored privately; the owner is not sent their links. A task asks the page generator to
    turn the report into a styled page, which is sent to the channel the request came from. If the owner opted in, the page
-   is also copied to their drive, on a best-effort basis.
+   is also copied to their drive, on a best-effort basis; the chat is not told about the copy, and a failed copy is only logged.
 6. **Failure.** The Job cannot talk to the owner, so every failure ends by queueing a notice task. The notice states the
    reason in plain words, for example that the research finished but the report could not be prepared. It is sent once.
 

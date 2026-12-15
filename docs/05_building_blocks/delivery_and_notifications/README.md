@@ -30,8 +30,20 @@ The system has to put things in front of the owner in two situations that look d
 In the first, the owner has just written to the bot and an answer comes back. The answer is more than text: it may
 carry a file, an image, a rendered widget, a link to a page the model wrote, or a list of numbered links. In the
 second, nobody has written anything. A reminder fires, the morning email review is ready, a document finished in the
-background, a research result arrived, a phone call ended and wants a chat copy. The system itself starts a turn and
+background, a research result arrived, a phone call ended with answers the caller never heard. The system itself starts a turn and
 must find the owner, wherever they are, and say something.
+
+What the chat carries. Only three things: the conversation, results the owner asked for (a document, a report, a
+research answer, a reminder's firing) and calls to action (a question waiting for the owner, a command to confirm, a
+problem the owner must fix). The bot does not post reports of what it just did, receipts, or "was this you?" notices.
+So nothing is posted when a reminder is set, changed or deleted, a task is queued inside a reminder run, a call ends
+and its note is written, a drive note or file is written, replaced or deleted, a deep-research report is copied to the
+drive, a project's model is set, someone signs in, a passkey, connector, chat account or phone number is added, a
+facts PIN is set or removed, or on a weekly schedule for the fact review. The same information lives elsewhere: in the
+answer to the owner's own request, in the Cabinet's pages (reminders, tasks, devices, passkeys, connectors, links,
+Memory, the call record, the item's card), in the session history where the next turn reads it, and in the log. If
+the owner misses one message, that single notice is restored at its source; there is no quiet switch and no
+per-notice setting.
 
 This block is that single delivery routine. Agents describe what they want to hand over in a platform-neutral way.
 The block turns that description into a Slack upload, a Telegram photo, a private link, or plain words. Agents and the

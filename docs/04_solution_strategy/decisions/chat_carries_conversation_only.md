@@ -2,6 +2,8 @@
 
 **Date:** 2026-12-14
 **Status:** Accepted (owner); implemented on `feat/quiet-chat`.
+Human docs: docs/05_building_blocks/delivery_and_notifications/README.md, docs/05_building_blocks/drive_search/README.md, docs/05_building_blocks/account_security/README.md, docs/05_building_blocks/remote_mcp_server/README.md, docs/05_building_blocks/user_drive/README.md, docs/05_building_blocks/voice_companion/README.md, docs/05_building_blocks/self_reminders/README.md, docs/05_building_blocks/fact_lifecycle/README.md, docs/05_building_blocks/memory_search/README.md, docs/05_building_blocks/deep_research/README.md
+User guide: none — the guide and the capability catalog never say that any removed notice is sent
 **Context:** over time the bot had grown a
 layer of service messages in the owner's chat: receipts for what the system had just done, weekly reports, and notices
 asking "was this you?" after a sign-in. None of them answers anything the owner said.

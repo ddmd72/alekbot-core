@@ -92,7 +92,7 @@ It has two brakes, because hiding too much at once would blank the bot's memory:
 
 It posts at most one line a day to the operations channel with what it did, only when there is something to report.
 It enqueues the review when something needs one. A hidden fact, a reply the review has not read, a question past its
-timeout, an unfinished send, a due digest and a queued question each qualify. A run in log-only mode shows what it
+timeout, an unfinished send and a queued question each qualify. A run in log-only mode shows what it
 would do and writes nothing.
 
 ### The review
@@ -173,7 +173,7 @@ remember applies the question's fallback.
 Every question carries its fallback, decided when it was written. A question about whether something is still true
 revives the fact, with a longer expectation each time silence repeats. A question that is only noise archives it. A
 question about a plan, a renewal or a payment writes the "unknown" version as history, so the fact is never asked about
-again and shows up in the weekly digest. A profile question has no fallback: silence changes nothing.
+again and stays visible in the Cabinet's Memory page. A profile question has no fallback: silence changes nothing.
 
 ### History, not archive
 
@@ -181,13 +181,11 @@ A fact whose date has passed becomes history, a new version at the lowest priori
 by every search. The text is in English, past tense, short, with the date at the precision of the original. Archive is
 kept for noise, for an end the owner states, and for the Cabinet.
 
-### The weekly digest
+### No weekly digest
 
-When the review or an answer sets a fact aside, it is remembered. The next time the digest is due, the owner gets one
-message that lists them, with the state of each in words, followed by facts that silence wrote as history and open
-invoices with a link to the Cabinet. It ends with a line of the people cards and a reminder that to bring a fact back
-the owner only has to say in chat that it is still true. A fact set aside by the review can be brought back only by
-chat. The Cabinet cannot do it.
+The chat carries no periodic report of what the review set aside. Each fact's trail and state are in the Cabinet's
+Memory page, and the open invoice questions are in the Cabinet group. A fact set aside by the review can be brought
+back only by saying in chat that it is still true. The Cabinet cannot do it.
 
 ### Profile questions
 

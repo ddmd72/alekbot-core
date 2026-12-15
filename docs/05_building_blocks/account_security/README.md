@@ -80,7 +80,7 @@ lock apply there, and the sheet hands the app a one-time code that only the app'
 minute. The code travels to an address on the service's own site that the phone gives only to the real app, never to
 another app pretending to be it; if that address is opened in an ordinary browser, the code is destroyed and the page
 says to open the app. The app then becomes one more device session, with the label "iPhone — Lelik app", and the
-person gets the usual new-sign-in notice.
+person's Cabinet lists the new device like any other session.
 
 **Staying signed in.**
 5. A page renews its access quietly before login is ever shown. The renewal secret rotates on each use. If an older
@@ -109,17 +109,13 @@ person gets the usual new-sign-in notice.
    all others, or sign out all. Signing out everything is also one chat message away: the chat command that ends all sessions revokes every
    session, every passkey and any pending PIN reset, and cuts the outside-assistant grants as well. A checklist of what else to do (remove the phone from the Apple
    or Google account, end the chat apps) is shown at the same place.
-9. A sign-in from a browser the person never signed in from before sends one notice to the person's chat. It names
-   the device and the place ("New sign-in: Mac · Chrome, Springfield, Portugal, just now") and points to the chat
-   command that signs out everywhere. This holds
-   whether the sign-in was Google or a passkey (a passkey can travel to a new device with the person's Apple or Google
-   account). A known browser, the replacement of its old session and a sign-in of the app with its key send nothing;
-   the app's first sign-in with Google is announced, as there is no install to recognise yet. Removing a row from the
-   devices list or signing out everywhere makes every browser whose session had already ended, or was ended by it,
-   count as new again, so each one's next sign-in is announced once more.
+9. A sign-in sends nothing to the person's chat: the chat carries conversation only (see
+   [delivery and notifications](../delivery_and_notifications/README.md)). A new device shows up as a row in the
+   Cabinet's devices list, with its device, place and time, and the log records the sign-in. The person finds an
+   unrecognised sign-in by looking at that list, and removes it there or signs out everywhere with the chat command.
 10. Adding or removing a passkey, once the person has one, needs a recent proof on the current session, either a passkey
     assertion or a Google sign-in. Linking a new Slack, Telegram or phone identity needs the same recent proof, even for
-    a person with no passkey, and also an unlocked facts area if a PIN exists. Each link sends a chat notice. Unlinking
+    a person with no passkey, and also an unlocked facts area if a PIN exists. Nothing is posted to the chat about a link, a passkey or a PIN change; the Cabinet pages show them. Unlinking
     needs none of this, since it only narrows reach.
 
 **The facts PIN and the account lock.**
