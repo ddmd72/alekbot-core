@@ -30,8 +30,8 @@ failed read counts as closed). While closed the page offers the PIN entry instea
 PIN to the Cabinet's own unlock route (`POST /api/user/facts-pin/unlock`, the one PIN check) and reloads the page, and
 the POST refuses an approval (403, no code). A user without a PIN, and Deny, are unchanged.
 
-An approval sends the owner a chat notice naming the client (`MCP_CONNECTOR_APPROVED_NOTICE`, through
-`UserNotificationService.notify_ui_notice`, as a new passkey does); a failed notice is logged and never fails the approval.
+An approval posts nothing to the owner's chat (decisions/chat_carries_conversation_only.md): the Cabinet's connector
+list and the log keep the record.
 
 The memory inbox (MCP_MEMORY_SUBMISSIONS_RFC §5.1): its grant gets its own heading and intro (the connector only sends
 records the owner checks one by one in the Cabinet, and reads nothing); no worker picker, no closing block.

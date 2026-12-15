@@ -129,7 +129,7 @@ class FactAnswerService(ChoiceHandlerPort):
         before the fact is read. Only an applied answer closes
         the question (`close_question`, the owner's close), under a per-question lock that re-reads the question first, so
         two deliveries of one click write one answer (the second is `not_open`); refreshes the biographical cache once, right after the write
-        and before the close (so it is refreshed even when a later step raises), and is counted by its source; an answer that sets the fact aside (`answer_closes_fact`) also marks the account undigested. Raises
+        and before the close (so it is refreshed even when a later step raises), and is counted by its source. Raises
         ValueError for a source that is not the owner's; store errors raise."""
         counter = ANSWER_COUNTERS.get(source)
         if counter is None:
