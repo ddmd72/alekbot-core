@@ -1305,9 +1305,9 @@ is refused, so an answer racing a timeout never overwrites the other's history.
 **The weekly digest is no longer sent** (`decisions/chat_carries_conversation_only.md`, 2026-12-14). The chat carries conversation, results and calls to
 action only; a report of what the review set aside is none of them. What the digest listed stays where it lived: every
 fact's trail and state in the Cabinet's Memory page, and the open invoice digest questions in the Cabinet group. The
-run's step 14 and the `digest` reason of `review_due` are gone. The store's digest marks (`undigested_since`,
-`last_digest_at`, the claim and release methods) and the digest text are left in place as unused plumbing, to be
-removed in a later cleanup.
+run's step 14 and the `digest` reason of `review_due` are gone, with the store's digest marks (`undigested_since`,
+`last_digest_at`, the claim and release methods, `timeout_histories`), the digest text and its `MEMORY_DIGEST_*` keys; a
+state document stored with the two retired fields still loads (the model ignores them).
 
 **Retention.** `purge_after` is the close time (or the claim time of a digest) plus `QUESTION_RETENTION`, and a quote
 translation's write time plus its own retention (`src/domain/fact_review_quote_translation.py`); it exists only in storage. A Firestore TTL policy on it deletes them; without one they stay and the janitor's run-level 🚨 reports them. An

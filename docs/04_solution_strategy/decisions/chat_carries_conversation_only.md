@@ -84,12 +84,16 @@ planted reminder is now found by looking, not by being told.
 
 ## Consequences
 
-- Constructor parameters that carried the notification service stay in `DeviceSessionService`, `PasskeyService`,
-  `ChannelLinkService`, `create_voice_webhook_blueprint` and `FactReviewService` (`cabinet_url`, `person_cards`),
-  unused, to avoid a wide positional ripple. They go in a later cleanup.
-- Unused plumbing left behind: the fact-review digest marks and texts (`claim_digest`, `mark_digest`, `release_digest`,
-  `undigested_since`, `last_digest_at`, `fact_review_digest.py`, `MEMORY_DIGEST_*`), the project `model_notice` flag and
-  `claim_model_notice`, and the deep-research copy outcome strings.
+- The plumbing that served only the removed notices is deleted with them, not kept as dead code: the fact-review digest
+  (`claim_digest`, `mark_digest`, `release_digest`, `mark_undigested`, `timeout_histories`, the `undigested_since` and
+  `last_digest_at` state fields, `fact_review_digest.py`, the `MEMORY_DIGEST_*` keys, `digest_due`, `iso_week_of`), the
+  project `model_notice` flag with `claim_model_notice` and the `announce` argument of `set_execution`, and the
+  deep-research copy outcome strings (the copy service now returns nothing).
+- The notification service is no longer injected into `DeviceSessionService`, `PasskeyService`, `ChannelLinkService`
+  or `create_voice_webhook_blueprint`; `FactReviewService` lost `cabinet_url` and `person_cards`, and
+  `ProjectDraftEventTask` its store.
+- Stored documents stay readable: a review state with the retired digest fields loads (the model ignores extra fields),
+  and a project record with `model_notice` loads (a `before` validator drops it).
 - The Lelik call event in history now says the note "was not posted to the user's chat".
 - Tests of a removed notice are deleted; a test that asserts a notice is not posted stands in its place, one per area.
 

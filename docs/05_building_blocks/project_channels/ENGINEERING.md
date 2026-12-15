@@ -197,8 +197,8 @@ as a dict); response metadata `tool_activity`, the last call's prompt size, `req
    `ConversationHandler._unreadable_project_notice` answers with the fixed localized `PROJECT_SETTINGS_UNREADABLE`
    notice, marked as a fallback answer, so the session keeps only the owner's message, unanswered. Smart, Quick and the fallback read
    `history_session_id or session_id` through `ProjectHistoryReader` (a `project:` id goes to the project session,
-   any other to the session store; an unreadable project session fails the turn). A model switch posts no line into the channel (`decisions/chat_carries_conversation_only.md`); the record's `model_notice` flag and
-   `claim_model_notice` are unused plumbing.
+   any other to the session store; an unreadable project session fails the turn). A model switch posts no line into the channel (`decisions/chat_carries_conversation_only.md`); the record has no `model_notice`
+   flag any more (a record stored with it still loads).
 4. Smart (see the Smart map, Flow 6) returns the answer, this turn's tool activity as text
    (`src/domain/project_tool_activity.py`), the prompt size of its last call, the request frame and the instant it
    stamped the live user message with (`USER_MESSAGE_AT_METADATA_KEY`), and, when one model served the whole run on an
