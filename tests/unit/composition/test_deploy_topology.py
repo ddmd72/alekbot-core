@@ -17,7 +17,6 @@ def test_local_settings_fall_back_to_localhost_and_the_dev_suffix():
 
     assert topology == DeployTopology(service_url="http://localhost:8080", queue_suffix="dev",
                                       region="us-central1", slack_intake_region="europe-west1")
-    assert topology.cabinet_memory_url == "http://localhost:8080/cabinet?tab=memory"
 
 
 def test_deployed_settings_use_their_url_and_the_prod_suffix():
@@ -25,7 +24,6 @@ def test_deployed_settings_use_their_url_and_the_prod_suffix():
 
     assert topology == DeployTopology(service_url="https://main.example.test", queue_suffix="prod",
                                       region="us-central1", slack_intake_region="europe-west1")
-    assert topology.cabinet_memory_url == "https://main.example.test/cabinet?tab=memory"
 
 
 def test_the_cabinet_link_is_on_the_services_own_host():

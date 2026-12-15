@@ -12,7 +12,6 @@ import pytest
 
 from src.adapters.file_localization_adapter import FileLocalizationAdapter
 from src.domain.language import LanguageCode
-from src.domain.ui_messages import UIMessage
 from src.domain.drive_ref_refusal import stale_ref_line
 from src.domain.user import UserBotConfig, UserProfile
 from src.domain.user_drive import DriveRefRefused
@@ -91,14 +90,11 @@ def _copy_service(world) -> DeepResearchDriveCopyService:
 
 class TestDeepResearchCopyGoesToThePrimary:
     async def test_the_copy_lands_on_the_primary_only(self, world):
-        line = await _copy_service(world).copy_report("usr-1", b"<html><title>Plan</title></html>", "plan")
-        assert line is not None and "2026-10-14" in line
+        assert await _copy_service(world).copy_report("usr-1", b"<html><title>Plan</title></html>", "plan") is None
         assert any(name.endswith(".html") for name in _names(world, world.one))
         assert not any(name.endswith(".html") for name in _names(world, world.two))
 
-    async def test_no_primary_is_not_connected_and_writes_nothing(self, world):
-        line = await _copy_service(world).copy_report("usr-2", b"<html><title>Plan</title></html>", "plan")
-        assert line == LocalizationService(FileLocalizationAdapter()).get_ui_string(
-            LanguageCode.EN, UIMessage.DEEP_RESEARCH_DRIVE_NOT_CONNECTED)
+    async def test_no_primary_writes_nothing(self, world):
+        assert await _copy_service(world).copy_report("usr-2", b"<html><title>Plan</title></html>", "plan") is None
         assert not any(node.name.endswith(".html")                     # on any connection's tree the fake holds
                        for tree in world.drive._trees.values() for node in tree.nodes.values())

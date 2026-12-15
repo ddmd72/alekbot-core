@@ -30,35 +30,6 @@ async def _closed(world, question_id, closed_by, fallback, account="acc"):
     return await world.put_question(asked.closed(closed_by, NOW + timedelta(hours=1)))
 
 
-async def test_timeout_histories_returns_only_this_accounts_timeout_history_questions(world):
-    await _closed(world, "hit", ClosedBy.TIMEOUT, "history")
-    await _closed(world, "by-elsewhere", ClosedBy.RESOLVED_ELSEWHERE, "history")
-    await _closed(world, "revive", ClosedBy.TIMEOUT, "revive")
-    await _closed(world, "other-account", ClosedBy.TIMEOUT, "history", account="acc2")
-    await world.seed_question(QuestionStatus.ASKED, question_id="open", **_shape("history"))
-
-    found = await world.review_store.timeout_histories("acc")
-
-    assert [q.question_id for q in found] == ["hit"]
-
-
-async def test_timeout_histories_refuses_an_empty_account(world):
-    with pytest.raises(ValueError):
-        await world.review_store.timeout_histories("")
-
-
-async def test_timeout_histories_skips_an_unreadable_document(world):
-    await _closed(world, "good", ClosedBy.TIMEOUT, "history")
-    doc = dict(world.question_docs["good"])
-    doc["question_id"] = "bad"
-    doc["status"] = "no-such-status"
-    world.question_docs["bad"] = doc
-
-    found = await world.review_store.timeout_histories("acc")
-
-    assert [q.question_id for q in found] == ["good"]
-
-
 async def test_mark_fallback_failed_counts_one_attempt_and_leaves_the_question_open(world):
     await world.seed_question(QuestionStatus.ASKED, question_id="q", **_shape("history"))
 

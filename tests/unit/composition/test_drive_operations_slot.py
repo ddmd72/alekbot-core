@@ -11,6 +11,7 @@ from src.domain.document_presentation import present_text
 from src.domain.document_read import ReadOutcome, ReadStatus
 from src.domain.drive_search_line import SearchLine
 from src.domain.language import LanguageCode
+from src.domain.ui_messages import UIMessage
 from src.domain.user_drive import DeleteOutcome, DriveItem
 from src.infrastructure.drive_operations import DriveOperations
 from tests.support.drive_service_spec_mock import spec_drive_service
@@ -64,9 +65,9 @@ async def test_every_shared_service_reaches_the_instance(monkeypatch):
     assert opened.text == present_text("chat file text", store="chat", ref="notes.txt", label="notes.txt",
                                        nonce="0123456789abcdef", outcome=ReadOutcome(status=ReadStatus.TEXT))
     assert fake.file_conversion_service.open.await_args.args == ("notes.txt", "user-1", "")
-    await ops.delete({"account_id": "acc"}, "user-1", "drive:a1:item-1", wait_s=5)   # notification, localization, language
+    await ops._receipt({"account_id": "acc"}, "user-1", UIMessage.DRIVE_DELETE_FAILED, path="Inbox/a.txt")   # notification, localization, language
     fake.language_service.resolve_ui_language.assert_awaited_once_with("user-1")
-    assert fake.notification_service.notify_raw.await_args.args[:3] == ("user-1", "acc", "Deleted Drive/Inbox/a.txt")
+    assert fake.notification_service.notify_raw.await_args.args[:3] == ("user-1", "acc", "Deleted Inbox/a.txt")
 
 
 def test_another_user_context_gets_its_own_instance():

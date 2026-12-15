@@ -1,9 +1,8 @@
 """DeepResearchDriveCopyService — the opt-in copy of a deep research HTML report to the user's drive
 (decisions/deep_research_drive_copy.md).
 
-Contract: toggle off (or unreadable) → nothing, no line. Toggle on → one save into the per-language folder
-under `YYYY-MM-DD <title>.html`, and one short localized line for the chat: copied (with the path), not
-connected, or failed. Never raises.
+Contract: toggle off (or unreadable) → nothing. Toggle on → one save into the per-language folder
+under `YYYY-MM-DD <title>.html`, and nothing said to the chat (decisions/chat_carries_conversation_only.md). Never raises.
 """
 from datetime import datetime, timezone
 from unittest.mock import AsyncMock, MagicMock
@@ -89,7 +88,7 @@ class TestCopy:
         line = await _service(drive=drive).copy_report(USER, HTML, "heat pumps?")
         drive.save_to_primary.assert_awaited_once_with(
             USER, HTML, "2026-10-14 Heat pumps in Springfield.html", "text/html; charset=utf-8", "Deep research")
-        assert line == "📁 Copied to your drive: Drive/Deep research/2026-10-14 Heat pumps in Springfield.html"
+        assert line is None
 
     async def test_no_title_names_the_file_after_the_question(self):
         drive = _drive()
@@ -145,31 +144,21 @@ class TestNotCopied:
     async def test_not_connected(self, exc):
         drive = _drive()
         drive.save_to_primary.side_effect = exc
-        line = await _service(drive=drive).copy_report(USER, HTML, "q")
-        assert line == "Not copied to your drive: the drive is not connected."
+        assert await _service(drive=drive).copy_report(USER, HTML, "q") is None
 
-    async def test_no_drive_on_this_deployment_reads_as_not_connected(self):
-        line = await _service(no_drive=True).copy_report(USER, HTML, "q")
-        assert line == L10N.get_ui_string(LanguageCode.EN, UIMessage.DEEP_RESEARCH_DRIVE_NOT_CONNECTED)
+    async def test_no_drive_on_this_deployment_copies_nothing(self):
+        assert await _service(no_drive=True).copy_report(USER, HTML, "q") is None
 
     async def test_any_other_failure(self):
         drive = _drive()
         drive.save_to_primary.side_effect = RuntimeError("graph 500")
-        line = await _service(drive=drive).copy_report(USER, HTML, "q")
-        assert line == "Not copied to your drive: saving failed."
+        assert await _service(drive=drive).copy_report(USER, HTML, "q") is None
 
     async def test_no_retry(self):
         drive = _drive()
         drive.save_to_primary.side_effect = RuntimeError("graph 500")
         await _service(drive=drive).copy_report(USER, HTML, "q")
         assert drive.save_to_primary.await_count == 1
-
-    async def test_lines_are_localized(self):
-        drive = _drive()
-        drive.save_to_primary.side_effect = DriveNotConnectedError("x")
-        line = await _service(drive=drive, language=_language(LanguageCode.UK)).copy_report(USER, HTML, "q")
-        assert line == L10N.get_ui_string(LanguageCode.UK, UIMessage.DEEP_RESEARCH_DRIVE_NOT_CONNECTED)
-        assert line != L10N.get_ui_string(LanguageCode.EN, UIMessage.DEEP_RESEARCH_DRIVE_NOT_CONNECTED)
 
     async def test_never_raises_even_when_localization_breaks(self):
         broken = MagicMock(spec=LocalizationService)

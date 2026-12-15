@@ -339,7 +339,7 @@ def test_with_a_project_store_and_marks_the_draft_event_runner_holds_exactly_the
     runner = build_worker_tasks(**deps)["project_draft_event"]
 
     assert type(runner) is ProjectDraftEventTask
-    assert runner._store is deps["project_store"] and runner._marks is deps["draft_event_marks"]
+    assert runner._marks is deps["draft_event_marks"]
     assert runner._users is deps["user_repo"] and runner._notification is deps["notification_service"]
     assert runner._ensure_agents == deps["ensure_agents"]
     assert type(runner._empty_answer_reporter) is BackgroundEmptyAnswerReporter

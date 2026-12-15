@@ -116,7 +116,7 @@ async def test_it_visits_every_account_the_review_has_to_do_with_and_no_other():
     world = ReviewWorld()
     yesterday = world.now.date() - timedelta(days=1)
     await due(world, "Alex has a dentist appointment")                                        # ACC: a due fact
-    await world.seed_state(account_id="acc-3", undigested_since=world.now - timedelta(days=1))    # a state, nothing else
+    await world.seed_state(account_id="acc-3")    # a state, nothing else
     other_fact = await world.seed("Clara waters the plants", account=OTHER, expires_at=PAST + timedelta(days=60))
     await world.seed_question(QuestionStatus.QUEUED, question_id="qo", account_id=OTHER, user_id="usr-2", fact_id=other_fact,
                               quoted_text="Clara waters the plants")                           # OTHER: an open question only
@@ -337,10 +337,10 @@ async def seed_pending_reason(world: ReviewWorld) -> None:
     await ask(world, "q1", fact, QuestionStatus.PENDING)
 
 
-async def seed_undigested_state_only(world: ReviewWorld) -> None:
-    """What once made a weekly digest due; the digest is gone (decisions/chat_carries_conversation_only.md), so it is
-    no reason."""
-    await reviewed_recently(world, undigested_since=world.now - timedelta(days=2))     # no fact, no question: a state only
+async def seed_state_only(world: ReviewWorld) -> None:
+    """A review state and nothing else: no fact, no question. (A set-aside mark once made a weekly digest due; the digest
+    is gone, decisions/chat_carries_conversation_only.md.)"""
+    await reviewed_recently(world)
 
 
 async def seed_queue_reason(world: ReviewWorld) -> None:
@@ -371,9 +371,9 @@ async def test_each_reason_enqueues_one_daily_review_for_the_owner_in_both_modes
     assert state["enqueued_at"] == NOW and state["unsuccessful_since"] == NOW
 
 
-async def test_an_account_with_only_an_undigested_mark_is_visited_and_no_review_is_enqueued():
+async def test_an_account_with_only_a_state_is_visited_and_no_review_is_enqueued():
     world = ReviewWorld()
-    await seed_undigested_state_only(world)
+    await seed_state_only(world)
     assert world.docs == {}
 
     result = await run(world)

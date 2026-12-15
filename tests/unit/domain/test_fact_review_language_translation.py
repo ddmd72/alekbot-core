@@ -55,4 +55,4 @@ def test_the_question_message_shows_a_matching_translation_and_otherwise_the_sto
 def test_check_labels_is_unchanged_by_the_moved_constants():
     assert check_labels(dict(CANONICAL_LABELS)) is None
     for bad in ("see www.example.org", "see https://example.org", "[x", "a‮b"):
-        assert check_labels({**CANONICAL_LABELS, "memory_digest_footer": bad}) is not None
+        assert check_labels({**CANONICAL_LABELS, "memory_question_closed": bad}) is not None

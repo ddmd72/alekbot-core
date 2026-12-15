@@ -153,19 +153,6 @@ class TestInvoices:
         assert state.current_question_id is None and state.sent == 0              # no question went out
         assert [text for _, _, text in world.channels.sent] == []                  # no digest lists it in the chat
 
-    async def test_creating_an_invoice_question_marks_the_account_undigested(self):
-        world = ReviewWorld()
-        bill = await stale(world, "The phone bill of October arrived", NOW - timedelta(days=9))
-        written = await written_invoice(world)
-        await world.seed_state(account_id=ACC, last_digest_at=NOW - timedelta(days=2))    # the digest is not due yet
-        r = rig_with(world, lambda batch: FactReviewResult(
-            invoices=(InvoiceRequest(bill, written, "paid", "not paid"),)))
-
-        await r.run()
-
-        assert (await world.review_store.get_state(ACC)).undigested_since == NOW
-        assert world.channels.sent == []
-
     async def test_a_request_for_a_fact_outside_the_batch_is_ignored(self):
         world = ReviewWorld()
         await stale(world, "The phone bill of October arrived", NOW - timedelta(days=9))
@@ -177,7 +164,6 @@ class TestInvoices:
         await r.run()
 
         assert await open_questions(world) == []
-        assert (await world.review_store.get_state(ACC)).undigested_since is None
 
     async def test_a_written_version_that_is_gone_or_not_current_is_skipped_with_a_warning(self, caplog):
         world = ReviewWorld()

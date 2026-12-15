@@ -120,7 +120,7 @@ async def test_the_review_scope_names_the_document_it_expects_and_a_moved_fact_i
 
 
 class TestASilenceWhoseCloseWasLost:
-    async def test_the_question_closes_as_a_timeout_and_the_account_is_marked_undigested(self):
+    async def test_the_question_closes_as_a_timeout(self):
         world = ReviewWorld()
         fact = await dated_fact(world)
         question = await silent(world, "q1", fact)
@@ -137,7 +137,6 @@ class TestASilenceWhoseCloseWasLost:
 
         closed = await stored_question(world, "q1")
         assert closed.closed_by is ClosedBy.TIMEOUT
-        assert (await world.review_store.get_state(ACC)).undigested_since == NOW
 
     async def test_a_fact_rewritten_by_someone_else_is_still_resolved_elsewhere(self):
         world = ReviewWorld()

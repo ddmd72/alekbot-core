@@ -52,7 +52,6 @@ def _app(deps):
         user_repository=user_repository,
         ephemeral_store=ephemeral_store,
         alert_sink=alert_sink,
-        notification_service=notification_service,
         lelik_agent_provider=lelik_agent_factory,
         answer_url="https://main.example.com/voice/answer",
         # FIX I3 (final whole-branch review): the Twilio-facing routes now verify
@@ -79,7 +78,6 @@ async def test_unbound_number_rejected_and_alerted_before_any_callback(deps):
     alert_sink.post.assert_awaited_once()
     ephemeral_store.set.assert_not_called()
     lelik_agent.execute.assert_not_called()
-    notification_service.notify_raw.assert_not_called()
 
 
 @pytest.mark.asyncio
@@ -118,7 +116,6 @@ async def test_bound_number_mints_ticket_and_parks_callback_without_originating(
 
     lelik_agent_factory.assert_not_called()
     lelik_agent.execute.assert_not_called()
-    notification_service.notify_raw.assert_not_called()
     alert_sink.post.assert_not_called()
 
 
@@ -164,7 +161,6 @@ async def test_inbound_completed_originates_the_parked_callback(deps):
     assert await ticket_of(_CIPHER, callback_ref) == ticket
     assert lelik_agent.execute.await_args.kwargs["answer_url"] == "https://main.example.com/voice/answer"
     assert lelik_agent.execute.await_args.kwargs["to_number"] == "+15550101"
-    notification_service.notify_raw.assert_not_awaited()      # no "calling you back" line in the chat
     alert_sink.post.assert_not_called()
 
 
@@ -179,7 +175,6 @@ async def test_duplicate_inbound_status_places_no_second_call(deps):
 
     assert response.status_code == 200
     lelik_agent.execute.assert_not_called()
-    notification_service.notify_raw.assert_not_called()
 
 
 @pytest.mark.asyncio
@@ -229,7 +224,6 @@ async def test_origination_failure_releases_ticket_and_marker_and_alerts(deps):
     deleted = {c.args[0] for c in ephemeral_store.delete.await_args_list}
     assert deleted == {ticket_key_of("t1"), "voice_one_call:u1"}
     alert_sink.post.assert_awaited_once()
-    notification_service.notify_raw.assert_not_called()
 
 
 @pytest.mark.asyncio
@@ -245,7 +239,6 @@ async def test_second_call_refused_while_one_already_in_flight(deps):
     body = (await response.get_data()).decode()
     assert "<Reject" in body
     lelik_agent.execute.assert_not_called()
-    notification_service.notify_raw.assert_not_called()
 
 
 @pytest.mark.asyncio
@@ -260,7 +253,6 @@ async def test_answer_webhook_hangs_up_on_machine_without_opening_session():
         user_repository=user_repository,
         ephemeral_store=ephemeral_store,
         alert_sink=AsyncMock(),
-        notification_service=AsyncMock(),
         lelik_agent_provider=persona_factory,
         answer_url="https://main.example.com/voice/answer",
         signature_verifier=AsyncMock(return_value=True),
@@ -288,7 +280,6 @@ async def test_answer_webhook_assembles_persona_and_streams_on_human_pickup():
         user_repository=user_repository,
         ephemeral_store=ephemeral_store,
         alert_sink=AsyncMock(),
-        notification_service=AsyncMock(),
         lelik_agent_provider=persona_factory,
         answer_url="https://main.example.com/voice/answer",
         signature_verifier=AsyncMock(return_value=True),
@@ -322,7 +313,6 @@ async def test_answer_webhook_rejects_when_ticket_not_found():
         user_repository=AsyncMock(),
         ephemeral_store=ephemeral_store,
         alert_sink=AsyncMock(),
-        notification_service=AsyncMock(),
         lelik_agent_provider=persona_factory,
         answer_url="https://main.example.com/voice/answer",
         signature_verifier=AsyncMock(return_value=True),
@@ -351,7 +341,6 @@ def _signed_app(*, ephemeral_store, signature_verifier=None, public_base_url="")
         user_repository=AsyncMock(),
         ephemeral_store=ephemeral_store,
         alert_sink=AsyncMock(),
-        notification_service=AsyncMock(),
         lelik_agent_provider=_persona_factory()[0],
         answer_url="https://main.example.com/voice/answer",
         signature_verifier=signature_verifier or AsyncMock(return_value=True),
@@ -552,3 +541,9 @@ async def test_signature_verifier_receives_the_full_external_url_including_query
     assert url == f"https://main.example.com/voice/answer?ref={ref}"
     assert form_params == {"CallSid": "CA1", "AnsweredBy": "human"}
     assert signature == "sig-abc"
+
+
+def test_the_blueprint_takes_no_notification_service():
+    """The callback posts no "calling you back" line to the chat (decisions/chat_carries_conversation_only.md)."""
+    import inspect
+    assert "notification_service" not in inspect.signature(create_voice_webhook_blueprint).parameters

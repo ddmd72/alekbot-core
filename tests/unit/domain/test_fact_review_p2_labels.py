@@ -30,18 +30,6 @@ TABLE = {
     "memory_review_question_paid": ("Was this paid?", "Це оплачено?", "Est-ce payé ?", "¿Está pagado?"),
     "memory_option_paid": ("Paid", "Оплачено", "Payé", "Pagado"),
     "memory_option_not_paid": ("Not paid", "Не оплачено", "Pas payé", "No pagado"),
-    "memory_digest_history_header": (
-        "Recorded as history without your answer:", "Записано як історію без твоєї відповіді:",
-        "Enregistré comme historique sans ta réponse :", "Registrado como historia sin tu respuesta:",
-    ),
-    "memory_digest_invoices_header": (
-        "Invoices with no payment confirmation:", "Рахунки без підтвердження оплати:",
-        "Factures sans confirmation de paiement :", "Facturas sin confirmación de pago:",
-    ),
-    "memory_digest_invoices_cabinet": (
-        "Mark the paid ones in the Cabinet:", "Познач оплачені в кабінеті:",
-        "Coche celles qui sont payées dans le Cabinet :", "Marca las pagadas en el Cabinet:",
-    ),
 }
 LOCALES = {"en": en, "uk": uk, "fr": fr, "es": es}
 
@@ -58,12 +46,11 @@ def asked(kind):
 
 def test_the_thirteen_ui_messages_follow_the_s4_ones_and_are_named_by_their_value():
     members = list(UIMessage)
-    tail = members[members.index(UIMessage.MEMORY_DIGEST_INVALIDATED) + 1:][:13]
+    tail = members[members.index(UIMessage.MEMORY_QUESTION_CLOSED) + 1:][:10]
     assert [m.value for m in tail] == [
         "memory_review_question_happened", "memory_review_question_renewed", "memory_review_question_paid",
         "memory_option_happened", "memory_option_not_happened", "memory_option_renewed", "memory_option_not_renewed",
-        "memory_option_not_needed", "memory_option_paid", "memory_option_not_paid", "memory_digest_history_header",
-        "memory_digest_invoices_header", "memory_digest_invoices_cabinet",
+        "memory_option_not_needed", "memory_option_paid", "memory_option_not_paid",
     ]
     assert all(m.name.lower() == m.value for m in tail)
 
@@ -75,7 +62,7 @@ def test_the_label_set_is_thirty_six_keys():
         "memory_option_keep_as_written", "memory_option_not_listed", "memory_profile_not_read",
         "memory_profile_date_not_read", "memory_profile_date_reply_hint",
     }
-    assert len(LABEL_KEYS) == 36 and profile <= LABEL_KEYS
+    assert len(LABEL_KEYS) == 29 and profile <= LABEL_KEYS
     assert set(TABLE) <= LABEL_KEYS
     assert set(CANONICAL_LABELS) == LABEL_KEYS
     assert all(is_review_text(UIMessage(key)) for key in LABEL_KEYS)

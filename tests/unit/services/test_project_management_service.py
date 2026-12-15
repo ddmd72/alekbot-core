@@ -688,8 +688,7 @@ async def test_saving_a_model_switches_it_now_and_announces_it_and_the_fresh_opt
     saved = await room.saves.save(U, stored.code)
     assert saved.reply.messages() == (M.PROJECT_MODEL_SWITCHED,)
     project = await room.store.get_project(U, SLUG)
-    assert (project.execution.provider, project.execution.tier, project.model_notice) == ("openai",
-                                                                                          PerformanceTier.ECO, True)
+    assert (project.execution.provider, project.execution.tier) == ("openai", PerformanceTier.ECO)
     assert project.pending_execution is None
     assert [b for t, b in tasks.worker_tasks() if t == "project_fold"] == []
     fresh = await room.service.propose_model(U, here(), **model_args(
@@ -799,7 +798,7 @@ async def test_a_fresh_switch_waits_for_its_fold_and_a_second_click_on_the_draft
     assert saved.reply.messages() == (M.PROJECT_MODEL_SWITCHED_FRESH,)
     waiting = ProjectExecutionSetting(provider="openai", tier=PerformanceTier.ECO)
     project = await room.store.get_project(U, SLUG)
-    assert (project.execution.provider, project.pending_execution, project.model_notice) == ("claude", waiting, False)
+    assert (project.execution.provider, project.pending_execution) == ("claude", waiting)
     for option in (FRESH_START, None):
         with pytest.raises(ProjectDraftRefused) as refused:
             await room.saves.save(U, stored.code, option)
@@ -818,8 +817,8 @@ async def test_a_plain_switch_while_a_fresh_one_waits_replaces_it(room):
     saved = await room.saves.save(U, plain.code)
     assert saved.reply.messages() == (M.PROJECT_MODEL_SWITCHED,)
     project = await room.store.get_project(U, SLUG)
-    assert (project.execution, project.pending_execution, project.model_notice) == (
-        ProjectExecutionSetting(provider="openai", tier=PerformanceTier.PERFORMANCE), None, True)
+    assert (project.execution, project.pending_execution) == (
+        ProjectExecutionSetting(provider="openai", tier=PerformanceTier.PERFORMANCE), None)
 
 
 # ------------------------------------------------------------------------------------------------ the owner's close

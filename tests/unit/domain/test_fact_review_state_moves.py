@@ -66,12 +66,6 @@ def test_a_success_clears_the_alert_clock():
     assert _state(unsuccessful_since=EARLIER).succeeded(NOW) == {"last_review_at": NOW, "unsuccessful_since": None}
 
 
-def test_the_first_undigested_instant_is_kept_and_a_digest_clears_it():
-    assert _state().undigested(NOW) == {"undigested_since": NOW}
-    assert _state(undigested_since=EARLIER).undigested(NOW) == {"undigested_since": EARLIER}
-    assert _state(undigested_since=EARLIER).digested(NOW) == {"last_digest_at": NOW, "undigested_since": None}
-
-
 def test_removing_offers_drops_only_the_named_facts():
     state = _state(offers={"f1": 1, "f2": 2, "f3": 1})
     assert state.without_offers(["f2", "gone"]) == {"offers": {"f1": 1, "f3": 1}}

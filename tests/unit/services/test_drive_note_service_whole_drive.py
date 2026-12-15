@@ -13,7 +13,7 @@ from src.domain.drive_note import (
     NOTES_PER_USER_MAX, DriveNoteRefused, NoteRefusal, connection_binding_key, drive_note_connection_id, is_drive_note,
     item_binding_key,
 )
-from src.domain.drive_note_receipt import render_drive_note_erase, render_drive_note_receipt
+from src.domain.drive_note_receipt import render_drive_note_erase
 from src.domain.drive_note_tool_texts import ONE_TARGET, erase_request_line, note_receipt_line
 from src.domain.user_drive import DriveAccessRefused
 from src.locales import en
@@ -60,8 +60,6 @@ class TestWrittenByDriveName:
     async def test_the_receipt_names_the_drive_in_chat_and_in_the_tool_result(self, acme):
         receipt = await acme.service.set(U, ACC, "", ACME_TEXT, provenance=CHAT, whole_drive_name="Acme")
 
-        shown = render_drive_note_receipt(receipt.delivery_data(), strings)
-        assert shown.split("\n")[0] == "📝 Note saved on drive Acme (version 1):"
         assert note_receipt_line(receipt).startswith("Note saved on drive Acme (version 1).")
         assert receipt.delivery_data()["drive"] is True
 
@@ -117,8 +115,6 @@ class TestRenamedDrive:
         receipt = await acme.service.set(U, ACC, "", ACME_TEXT + " (Hamburg)", provenance=NEXT_TURN,
                                          whole_drive_name="Acme Hamburg")
         assert receipt.path == "Acme Hamburg"
-        assert render_drive_note_receipt(receipt.delivery_data(), strings).startswith(
-            "📝 Note saved on drive Acme Hamburg (version 2):")
 
     async def test_the_former_name_still_resolves_and_the_notice_is_available(self, acme):
         await acme.service.set(U, ACC, "", ACME_TEXT, provenance=CHAT, whole_drive_name="Acme")
@@ -151,14 +147,11 @@ class TestUndoClearErase:
 
         note = await _drive_note(acme)
         assert (note.state, note.text) == ("cleared", "") and receipt.drive
-        assert render_drive_note_receipt(receipt.delivery_data(), strings).startswith("🗑️ Note removed from drive Acme.")
 
     async def test_clear_with_no_note_is_a_noop_that_still_names_the_drive(self, acme):
         receipt = await acme.service.clear(U, ACC, "", CHAT, whole_drive_name="Acme")
 
         assert receipt.noop and receipt.drive and receipt.path == "Acme"
-        assert render_drive_note_receipt(receipt.delivery_data(), strings) == (
-            "There was no note on drive Acme; nothing changed.")
 
     async def test_an_erase_request_names_the_drive_and_redeeming_it_deletes_the_note_at_once(self, acme):
         await acme.service.set(U, ACC, "", ACME_TEXT, provenance=CHAT, whole_drive_name="Acme")

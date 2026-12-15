@@ -75,7 +75,7 @@ def test_the_repositories_are_shared_and_the_sign_in_runs_over_the_auth_config(e
                                                    oauth_redirect_uri="https://cabinet.example.com/auth/callback",
                                                        cipher=None, digest_key=b"digest-1")  # type: ignore[arg-type]
     device_sessions = device_auth.sessions
-    assert device_sessions._sessions is session and device_sessions._notifications is notices
+    assert device_sessions._sessions is session
 
 
 def test_with_all_three_twilio_settings_the_verify_service_is_built(env):
@@ -113,8 +113,7 @@ def test_the_device_sessions_and_passkeys_share_one_store_and_the_rp_is_the_call
     assert passkeys._repo is sessions._repo
     assert (sessions._repo._col.name, sessions._repo._passkeys.name) == (env.device_sessions_collection,
                                                                        env.passkeys_collection)
-    assert (sessions._sessions, sessions._notifications, passkeys._notifications) == (
-        identity.session_service, "notices", "notices")
+    assert sessions._sessions is identity.session_service
     assert (passkeys._verifier._rp_id, passkeys._verifier._origin, passkeys._verifier._rp_name) == (
         "cabinet.example.com", "https://cabinet.example.com", "Alek")
     assert (passkeys._challenges._db, passkeys._challenges._collection) == (db, env.passkey_challenges_collection)

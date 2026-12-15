@@ -67,7 +67,6 @@ class TestSilenceWritesHistory:
         assert call.context.actor is PassActor.TIMEOUT and call.update.as_history is True
         row = await day_row(world)
         assert (row.timed_out, row.to_history) == (1, 1)
-        assert (await world.review_store.get_state(ACC)).undigested_since == NOW
 
     async def test_a_kept_twice_date_question_writes_the_code_built_text_dated_in_the_runs_month(self):
         world = ReviewWorld()
@@ -171,7 +170,6 @@ class TestAFailingHistoryWrite:
         question = await stored_question(world, "q1")
         assert question.is_open and question.fallback_attempts == 0
         assert await day_row(world) is None or (await day_row(world)).fallbacks_not_applied == 0
-        assert (await world.review_store.get_state(ACC)).undigested_since is None
 
     async def test_an_attempt_the_store_cannot_count_is_a_warning_and_the_run_goes_on(self, caplog, monkeypatch):
         world = ReviewWorld()

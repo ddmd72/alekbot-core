@@ -280,7 +280,7 @@ async def test_append_the_commissions_item_by_file_ref_and_by_the_items_target()
     assert consumed(smart, drive)
 
 
-async def test_replace_with_a_chat_file_posts_a_literal_receipt():
+async def test_replace_with_a_chat_file_posts_no_receipt():
     world = await World().start()
     lease = world.seed("Contracts/lisbon-lease.txt", b"Old lease text.\n")
     smart = ScriptedLLM([tools(delegate()), text("Replaced.")])
@@ -289,9 +289,7 @@ async def test_replace_with_a_chat_file_posts_a_literal_receipt():
     await world.run(smart, drive)
 
     assert world.content("Contracts/lisbon-lease.txt") == LEASE_TEXT
-    (receipt,) = world.literal_receipts()
-    assert receipt.startswith("✏️ Replaced: Drive/Contracts/lisbon-lease.txt")
-    assert world.receipts() == [receipt]
+    assert world.literal_receipts() == [] and world.receipts() == []
     assert consumed(smart, drive)
 
 
@@ -309,7 +307,7 @@ async def test_replace_with_another_drive_file():
     assert consumed(smart, drive)
 
 
-async def test_delete_from_drive_posts_a_literal_receipt():
+async def test_delete_from_drive_posts_no_receipt():
     world = await World().start()
     ref = world.seed("Home/Warranties/boiler-warranty.md", b"Boiler warranty WB-55-1093.\n")
     smart = ScriptedLLM([tools(delegate()), text("Deleted.")])
@@ -318,8 +316,7 @@ async def test_delete_from_drive_posts_a_literal_receipt():
     await world.run(smart, drive)
 
     assert world.drive.files() == []
-    assert world.literal_receipts() == ["🗑️ Deleted from the drive: Drive/Home/Warranties/boiler-warranty.md"]
-    assert world.receipts() == world.literal_receipts()
+    assert world.literal_receipts() == [] and world.receipts() == []
     assert "1. done: Deleted Drive/Home/Warranties/boiler-warranty.md." in smart_was_told(smart)
     assert consumed(smart, drive)
 

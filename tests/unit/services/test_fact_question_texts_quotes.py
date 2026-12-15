@@ -4,13 +4,11 @@ import logging
 
 import pytest
 
-from src.domain.entities import FactState
 from src.domain.fact_review_quote_translation import QuoteTranslation, quote_digest
 from src.domain.fact_review_question import QuestionStatus
 from src.domain.language import LanguageCode
 from src.domain.ui_messages import UIMessage
 from src.services.fact_question_texts import FactQuestionTexts
-from tests.support.fact_kit import make_fact
 from tests.support.fact_review_world import ReviewWorld
 from tests.support.review_rule_builders import question as build_question
 
@@ -131,17 +129,6 @@ async def test_question_and_labels_reads_once(world):
 
     assert store.states == 1 and store.translation_reads == 1
     assert message.quote == QUOTED_UK and message.prompt == labels["memory_review_question"]
-
-
-async def test_digest_for_shows_each_fact_translated_or_stored(world):
-    fixed(world, LanguageCode.UK)
-    await store_uk(world)
-    translated = make_fact(QUOTED, state=FactState.ARCHIVED)
-    plain = make_fact("Keeps a weight log", state=FactState.INVALIDATED)
-
-    text = await texts(world).digest_for(USER, ACC, [translated, plain])
-
-    assert f"«{QUOTED_UK}»" in text and "«Keeps a weight log»" in text and QUOTED not in text
 
 
 async def test_pass_language_is_the_fixed_language_or_none_and_a_failed_read_is_none(world, caplog):

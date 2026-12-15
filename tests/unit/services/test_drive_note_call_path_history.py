@@ -9,9 +9,9 @@ from unittest.mock import patch
 from src.domain.agent import DeliveryItem
 from src.domain.companion_config import CompanionTextMode
 from src.domain.consolidation_serialization import serialize_messages_for_consolidation
-from src.domain.drive_note import DRIVE_NOTE_RECEIPT_DELIVERY
+from src.domain.drive_note import DRIVE_NOTE_ERASE_DELIVERY, DRIVE_NOTE_RECEIPT_DELIVERY
 
-from .test_notification_drive_note_receipt import RECEIPT, _service
+from .test_notification_drive_note_receipt import ERASE, RECEIPT, _service
 
 NOTE_WORDS = "Рахунок від підрядника"
 
@@ -20,7 +20,7 @@ async def test_the_history_pair_serialised_for_consolidation_holds_no_note_text(
     service, channel, store, _ = _service()
     await service.notify_drive_note_receipt("u1", "a1", DeliveryItem(type=DRIVE_NOTE_RECEIPT_DELIVERY,
                                                                      data=RECEIPT.delivery_data()))
-    assert any(method == "literal" and NOTE_WORDS in text for method, text in channel.posted)   # the owner sees it
+    assert channel.posted == []                                    # the receipt is not posted (the chat carries no receipts)
     messages = store.append_messages_batch.await_args.kwargs["messages"]
     for mode in (CompanionTextMode.SUMMARY, CompanionTextMode.FULL):
         serialized = repr(serialize_messages_for_consolidation(messages, mode))
@@ -32,9 +32,9 @@ async def test_the_history_pair_serialised_for_consolidation_holds_no_note_text(
 async def test_no_channel_is_an_error():
     service, channel, _, _ = _service(channel=False)
     with patch("src.services.user_notification_service.logger") as log:
-        await service.notify_drive_note_receipt("u1", "a1", DeliveryItem(type=DRIVE_NOTE_RECEIPT_DELIVERY,
-                                                                         data=RECEIPT.delivery_data()))
-    assert any("not posted" in c.args[0] for c in log.error.call_args_list)
+        await service.notify_drive_note_receipt("u1", "a1", DeliveryItem(type=DRIVE_NOTE_ERASE_DELIVERY,
+                                                                         data=ERASE.delivery_data()))
+    assert any("not handled" in c.args[0] for c in log.error.call_args_list)
     assert channel.posted == []
 
 

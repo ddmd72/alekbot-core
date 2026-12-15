@@ -30,7 +30,7 @@ UK, EN, FR, ES = LanguageCode.UK, LanguageCode.EN, LanguageCode.FR, LanguageCode
 ALL_OPTION_KEYS = frozenset((*OPTION_KEYS.values(), *PROFILE_OPTION_KEYS.values()))
 OPTION = UIMessage.MEMORY_OPTION_ENDED.value
 QUESTION_LINE = UIMessage.MEMORY_REVIEW_QUESTION.value
-FOOTER = UIMessage.MEMORY_DIGEST_FOOTER.value
+CLOSED = UIMessage.MEMORY_QUESTION_CLOSED.value
 
 
 # ------------------------------------------------------------------------------------------------ message_language
@@ -59,19 +59,18 @@ def test_mirror_with_no_reported_language_yet_is_the_ui_language(current):
 def test_the_label_set_is_the_fifteen_ui_strings_of_the_plan():
     names = [
         "REVIEW_QUESTION", "OPTION_STILL_TRUE", "OPTION_ENDED", "OPTION_NEVER", "OPTION_DONT_KNOW", "REPLY_HINT",
-        "ANSWER_NOTED", "REPLY_NOTED", "ALREADY_ANSWERED", "FACT_CHANGED", "QUESTION_CLOSED", "DIGEST_HEADER",
-        "DIGEST_FOOTER", "DIGEST_ARCHIVED", "DIGEST_INVALIDATED",
+        "ANSWER_NOTED", "REPLY_NOTED", "ALREADY_ANSWERED", "FACT_CHANGED", "QUESTION_CLOSED",
         # P2 revised (C11): the 13 new strings, 28 in all
         "REVIEW_QUESTION_HAPPENED", "REVIEW_QUESTION_RENEWED", "REVIEW_QUESTION_PAID", "OPTION_HAPPENED",
         "OPTION_NOT_HAPPENED", "OPTION_RENEWED", "OPTION_NOT_RENEWED", "OPTION_NOT_NEEDED", "OPTION_PAID",
-        "OPTION_NOT_PAID", "DIGEST_HISTORY_HEADER", "DIGEST_INVOICES_HEADER", "DIGEST_INVOICES_CABINET",
+        "OPTION_NOT_PAID",
         # fact profile §4.7 (5d): the 7 profile strings, 35 in all
         "PROFILE_PLACE_QUESTION", "PROFILE_PERSON_QUESTION", "PROFILE_DATE_QUESTION", "OPTION_KEEP_AS_WRITTEN",
         "OPTION_NOT_LISTED", "PROFILE_NOT_READ", "PROFILE_DATE_NOT_READ",
         # fact profile §4.7 amended (OD-13 (c)): the date question's reply hint, 36 in all
         "PROFILE_DATE_REPLY_HINT",
     ]
-    assert len(names) == len(LABEL_KEYS) == 36
+    assert len(names) == len(LABEL_KEYS) == 29
     assert LABEL_KEYS == {UIMessage[f"MEMORY_{name}"].value for name in names}
     assert set(CANONICAL_LABELS) == LABEL_KEYS
     assert list(OPTION_KEYS) == list(AnswerKind)
@@ -84,10 +83,6 @@ def test_the_canonical_labels_are_the_english_ui_strings():
 @pytest.mark.parametrize("mod", [uk, en, fr, es], ids=["uk", "en", "fr", "es"])
 def test_every_locales_strings_pass_the_checks_a_model_written_set_must_pass(mod):
     assert check_labels({key: mod.UI_STRINGS[key] for key in LABEL_KEYS}) is None
-
-
-def test_the_english_digest_footer_is_the_plans_sentence():
-    assert CANONICAL_LABELS[FOOTER] == "To bring one back, tell me in chat that it is still true."
 
 
 def test_the_four_english_options_read_as_the_plans_line():
@@ -120,7 +115,7 @@ def test_a_good_set_passes_and_a_translation_passes():
 
 def test_the_keys_must_be_exactly_the_label_keys():
     missing = dict(CANONICAL_LABELS)
-    del missing[FOOTER]
+    del missing[CLOSED]
     assert check_labels(missing) is not None
     assert check_labels({**CANONICAL_LABELS, "extra": "text"}) is not None
     assert check_labels({}) is not None
@@ -289,6 +284,6 @@ def test_label_source_is_the_model_set_only_while_it_passes_the_check_now():
     assert label_source("ru", {}) == "fallback"
     assert label_source("ru", good(**{OPTION: "has 1 digit"})) == "fallback"
     older = dict(CANONICAL_LABELS)
-    del older[FOOTER]  # a set written before a key was added
+    del older[CLOSED]  # a set written before a key was added
     assert label_source("ru", older) == "fallback"
     assert label_source("ru-RU", good()) == "fallback"

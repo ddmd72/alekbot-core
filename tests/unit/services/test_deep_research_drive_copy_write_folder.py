@@ -6,7 +6,6 @@ from datetime import datetime, timezone
 from unittest.mock import AsyncMock
 
 from src.adapters.file_localization_adapter import FileLocalizationAdapter
-from src.domain.deep_research_drive_copy import report_title_from_html
 from src.domain.drive_connection import DriveConnection
 from src.domain.language import LanguageCode
 from src.domain.ui_messages import UIMessage
@@ -56,34 +55,29 @@ class World:
         return {tree.path(n) for n in tree.nodes.values()}
 
 
-def line(message, **fmt):
-    return L10N.get_ui_string(LanguageCode.EN, message).format(**fmt)
-
-
 async def test_the_report_folder_is_created_inside_the_write_folder():
     w = World()
     w.settings(write_folder_id=w.rd)
     out = await w.service.copy_report("usr-1", HTML, "q")
-    title = report_title_from_html(HTML.decode())
-    assert out == line(UIMessage.DEEP_RESEARCH_DRIVE_COPIED, path=f"Acme/R&D/{FOLDER}/2026-11-02 {title}.html")
+    assert out is None
     assert f"R&D/{FOLDER}" in w.paths()
 
 
 async def test_the_root_write_folder_keeps_the_report_folder_at_the_top():
     w = World()
     out = await w.service.copy_report("usr-1", HTML, "q")
-    assert out is not None and "R&D" not in out
-    assert FOLDER in w.paths()
+    assert out is None
+    assert FOLDER in w.paths() and f"R&D/{FOLDER}" not in w.paths()
 
 
-async def test_a_primary_without_a_write_folder_reports_failed_and_creates_nothing():
+async def test_a_primary_without_a_write_folder_copies_nothing_and_creates_nothing():
     w = World()
     w.settings(write_folder_id=None)
     before = w.paths()
-    assert await w.service.copy_report("usr-1", HTML, "q") == line(UIMessage.DEEP_RESEARCH_DRIVE_COPY_FAILED)
+    assert await w.service.copy_report("usr-1", HTML, "q") is None
     assert w.paths() == before
 
 
-async def test_no_primary_is_not_connected():
+async def test_no_primary_copies_nothing():
     w = World(primary=False)
-    assert await w.service.copy_report("usr-1", HTML, "q") == line(UIMessage.DEEP_RESEARCH_DRIVE_NOT_CONNECTED)
+    assert await w.service.copy_report("usr-1", HTML, "q") is None

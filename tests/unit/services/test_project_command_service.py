@@ -1137,7 +1137,7 @@ async def test_switch_model_sets_the_execution_now_with_the_notice_and_a_fresh_s
     applied = await world.service.switch_model("u1", P1, SLUG, eco, SETTING, fresh=False)
     assert applied.done and fields(applied.reply, M.PROJECT_MODEL_SWITCHED) == {"slug": SLUG, "model": "openai · eco"}
     project = await world.store.get_project("u1", SLUG)
-    assert (project.execution, project.model_notice) == (eco, True)
+    assert project.execution == eco
     assert [t for t, _ in world.tasks.worker_tasks() if t == "project_fold"] == []
     fresh = await world.service.switch_model("u1", P1, SLUG, SETTING, eco, fresh=True)
     assert fresh.reply.messages() == (M.PROJECT_MODEL_SWITCHED_FRESH,)
@@ -1174,7 +1174,7 @@ async def test_switch_model_without_a_fold_scheduler_switches_without_folding(ki
     assert applied.done and applied.reply == ProjectReply.of(M.PROJECT_MODEL_SWITCHED_NOT_FRESH, slug=SLUG,
                                                             model="openai · eco")
     project = await world.store.get_project("u1", SLUG)
-    assert (project.execution, project.pending_execution, project.model_notice) == (eco, None, True)
+    assert (project.execution, project.pending_execution) == (eco, None)
 
 
 async def test_unbind_here_folds_then_unbinds_and_keeps_the_project(world):
@@ -1216,7 +1216,7 @@ async def test_a_fresh_switch_whose_fold_cannot_be_queued_switches_now_and_says_
     applied = await world.service.switch_model("u1", P1, SLUG, eco, SETTING, fresh=True)
     assert applied.done and applied.reply.messages() == (UIMessage.PROJECT_MODEL_SWITCHED_NOT_FRESH,)
     project = await world.store.get_project("u1", SLUG)
-    assert (project.execution, project.pending_execution, project.model_notice) == (eco, None, True)
+    assert (project.execution, project.pending_execution) == (eco, None)
 
 
 MATERIALS = AttachedModule(name="catalogue", params={"kind": "materials", "fields": ["ref", "use"]})
