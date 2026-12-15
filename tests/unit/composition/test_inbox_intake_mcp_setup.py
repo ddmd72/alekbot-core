@@ -363,15 +363,16 @@ async def test_a_locked_account_puts_nothing(world):
 
 
 async def test_the_log_carries_counts_and_ids_never_the_envelope(world, caplog):
-    # reviewer edit, mailbox: an amount is no longer read, so the refused envelope carries a full card number beside
-    # the invoice text; the log counts it by its reason code and quotes neither the text nor the number
+    # reviewer edit, mailbox: an amount is no longer read, so the second envelope carries a full card number beside
+    # the invoice text; reviewer edit, masking (owner 2026-12-15): that envelope is now masked and kept, so the log
+    # counts it by its answer code and quotes neither the text, nor the number, nor the last four it keeps
     money = await world.grant(box=MONEY)
     caplog.set_level(logging.INFO)
     await world.put(money, INVOICE, dict(INVOICE, text=f"{INVOICE['text']} card {VISA}"))
     lines = [r.getMessage() for r in caplog.records if "[InboxIntake]" in r.getMessage()]
-    assert any("accepted=1 full_number=1" in line for line in lines)
+    assert any("accepted=1 accepted_masked=1" in line for line in lines)
     assert all(SHOP not in line and "FA-0137" not in line and "249" not in line and VISA not in line
-               for line in lines)
+               and VISA[-4:] not in line for line in lines)
 
 
 # -------------------------------------------------------------------------------------------------- the door
@@ -464,7 +465,9 @@ async def test_an_envelope_with_files_lands_with_its_refs_and_its_files_in_the_b
     assert {key: blob[0] for key, blob in world.media.objects.items()} == {refs[0]["path"]: pdf, refs[1]["path"]: csv}
 
 
-async def test_each_refused_envelope_names_its_reason_and_echoes_nothing(world):
+async def test_each_envelope_answer_names_its_outcome_and_echoes_nothing(world):
+    # reviewer edit, masking (owner 2026-12-15): the envelope with a full number is masked and kept, no longer refused;
+    # its answer, like the refusal's, echoes neither the text nor the number nor the last four kept
     import base64
     from src.domain.owner_inbox_intake import RefusalReason
     from tests.unit.domain.test_prohibited_content import VISA
@@ -474,10 +477,10 @@ async def test_each_refused_envelope_names_its_reason_and_echoes_nothing(world):
                              {"attachments": [{"name": f"{SHOP}.pdf", "data": gif}]}, INVOICE)     # CAPS.per_call: 3
     assert result["isError"] is False
     assert answered(result) == texts.envelope_answers([
-        Verdict.refused(RefusalReason.FULL_NUMBER), Verdict.refused(RefusalReason.KIND_NOT_ACCEPTED),
+        Verdict(IntakeAnswer.ACCEPTED_MASKED), Verdict.refused(RefusalReason.KIND_NOT_ACCEPTED),
         Verdict(IntakeAnswer.ACCEPTED)])
-    assert VISA not in json.dumps(result) and SHOP not in json.dumps(result)
-    assert len(world.items()) == 1 and world.media.objects == {}
+    assert VISA not in json.dumps(result) and VISA[-4:] not in json.dumps(result) and SHOP not in json.dumps(result)
+    assert len(world.items()) == 2 and world.media.objects == {}
 
 
 @pytest.mark.parametrize("arguments", [{}, {"records": [INVOICE]}, {"envelopes": []}, {"envelopes": None},
@@ -511,3 +514,21 @@ async def test_without_a_media_store_the_door_is_not_served(world):
     assert iis.build_inbox_intake_mcp_or_none(
         owner_inbox=owner_inbox, db_client=EvalDb(), env_config=SimpleNamespace(worker_task_dedup_collection="r"),
         inactive_users=world.inactive, auth_config=AUTH, authorization_service=world.mcp) is None
+
+
+# -------------------------------------------------------------------------------------------------- masking (2026-12-15)
+
+
+async def test_a_full_number_is_masked_and_the_answer_says_so_and_the_description_tells_the_sender(world):
+    # fire-and-forget senders never read the answer: a full number is masked and the envelope kept, never refused
+    from tests.unit.domain.test_prohibited_content import _masked_like
+    money = await world.grant(box=MONEY)
+    result = await world.put(money, {"text": f"{INVOICE['text']} card {VISA}"})
+    assert result["isError"] is False
+    assert answered(result) == texts.envelope_answers([Verdict(IntakeAnswer.ACCEPTED_MASKED)])
+    assert VISA not in json.dumps(result)
+    [item] = world.items()
+    assert item["payload"]["text"] == f"{INVOICE['text']} card {_masked_like(VISA)}"
+    [tool] = await world.app().list_tools()
+    rule = tool.description[tool.description.index("Never send a full card number"):]
+    assert "last four digits" in rule and "masked to its last four characters" in rule

@@ -4,7 +4,8 @@ intake, `domain/owner_inbox_intake.py`; the envelope's form, `domain/inbox_envel
 A source door (today the MCP tool `send`, `composition/inbox_intake_mcp_setup.py`) authenticates its caller and hands
 over an `IntakeConnection` (user, account, grant, client, box: all from the verified credential) and the envelopes as
 sent. Every limit lives here, never in a source: envelopes per call, each envelope's form, size and attachment kinds
-(`read_envelope` with the box's accepted kinds), a full card number or IBAN in its text, envelopes per connection per day
+(`read_envelope` with the box's accepted kinds; a full card number or IBAN in its text or a text file is masked, and the
+envelope answered `accepted_masked`), envelopes per connection per day
 and envelopes per box per user per day (a shared `WindowCounter`, UTC day). The connection's cap is counted before the
 box's, so one source's flood exhausts its own cap and the box cap only, and other connections keep their room while the
 box cap holds.
@@ -18,9 +19,9 @@ tick retries), and an item must never lose its files; an orphan left by a `recei
 as the media bucket's age rule. An outcome other than `created` (a fresh id already taken, which `uuid4` makes
 impossible) is an `error` that deletes nothing either: the names could then be the other item's own files.
 
-Each envelope is answered with one `Verdict`: `accepted`, `limit`, `refused` with its reason, or `error` (anything
-unexpected: logged by exception type only, never its message, which can quote the envelope). Logs carry ids by 8
-characters, counts and reason codes, never a text, a file name or a match.
+Each envelope is answered with one `Verdict`: `accepted` (or `accepted_masked`), `limit`, `refused` with its reason, or
+`error` (anything unexpected: logged by exception type only, never its message, which can quote the envelope). Logs
+carry ids by 8 characters, counts and answer or reason codes, never a text, a file name or a match.
 """
 import uuid
 from datetime import datetime, timezone
@@ -149,7 +150,7 @@ class InboxIntakeService:
         if written:
             logger.info(f"[InboxIntake] send {who} id={item_id[:8]} attachments={len(written)} "
                         f"bytes={sum(len(a.data) for a in envelope.attachments)}")
-        return Verdict(IntakeAnswer.ACCEPTED)
+        return Verdict(IntakeAnswer.ACCEPTED_MASKED if envelope.masked else IntakeAnswer.ACCEPTED)
 
     async def _drop(self, keys: Sequence[str], who: str) -> None:
         """Delete what one envelope wrote: its keys are under its own fresh item id, so no other item's file is

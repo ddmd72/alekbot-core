@@ -13,7 +13,8 @@ itself (its policy, its prepare and its later skill) is the box's instruction; t
 connection is one OAuth grant bound to one box: it can only send into that box and reads nothing. What arrives this way
 is data from outside, never the owner's own words, so a box's type declares `Provenance.OUTSIDE` (`check_policy`).
 
-The answer to each envelope is one of a closed set (`IntakeAnswer`), a refusal with one reason of a closed set
+The answer to each envelope is one of a closed set (`IntakeAnswer`; a full number is masked, not refused:
+`ACCEPTED_MASKED`), a refusal with one reason of a closed set
 (`RefusalReason`), each a fixed text (`inbox_intake_texts.py`): about that envelope only, never about stored items, no
 echo of what was sent, no exception text.
 
@@ -39,6 +40,8 @@ DAY_S = 86400       # the window of both daily caps: a UTC day, aligned to the e
 class IntakeAnswer(str, Enum):
     """What happened to one envelope; the only answers the door gives."""
     ACCEPTED = "accepted"       # stored in the box as an item of its own
+    # stored, with a full card number or IBAN in its text or a text file masked to the last four (`prohibited_content`)
+    ACCEPTED_MASKED = "accepted_masked"
     LIMIT = "limit"             # a cap (per call, per connection per day, per box per day) is reached: nothing stored
     REFUSED = "refused"         # the envelope (or the call) is refused for a `RefusalReason`: nothing stored
     ERROR = "error"             # it could not be stored now: nothing is known to be stored
@@ -55,7 +58,6 @@ class RefusalReason(str, Enum):
     ATTACHMENTS_TOO_LARGE = "attachments_too_large"
     NOT_DECODABLE = "not_decodable"                 # an attachment's data is not base64, or decodes to nothing
     KIND_NOT_ACCEPTED = "kind_not_accepted"         # an attachment's content is no kind this box accepts
-    FULL_NUMBER = "full_number"                     # a full card number or IBAN in a text (`prohibited_content.py`)
 
 
 @dataclass(frozen=True)

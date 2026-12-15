@@ -10,9 +10,10 @@ and the item's time is our receipt time.
 `RefusalReason`) when its form is wrong or a limit is passed: text over `TEXT_MAX_CHARS` characters, over
 `ATTACHMENTS_MAX` attachments, decoded attachments over `ATTACHMENT_BYTES_MAX` bytes together (the MCP SDK takes a
 request body of at most 4 MiB, and base64 adds a third), an attachment that is not base64 or decodes to nothing, an
-attachment whose CONTENT is no kind in `accepted` (`attachment_kind.kind_of`; its name never decides), and a full card
-number or IBAN in the text or in a TEXT attachment (`prohibited_content.py`). The size is checked from the base64
-length before anything is decoded.
+attachment whose CONTENT is no kind in `accepted` (`attachment_kind.kind_of`; its name never decides). The size is
+checked from the base64 length before anything is decoded. A full card number or IBAN in the text or in a TEXT
+attachment is masked to its last four characters (`prohibited_content.py`), never refused: the envelope as read is the
+masked one (`masked` says so), and a masked attachment's bytes, size and SHA-256 are the masked file's.
 
 What is stored: each attachment at `attachment_key` in the media bucket, and an item whose payload holds the text and a
 list of attachment refs (`attachment_ref`: path, kind, size, name, sha256), never the bytes (Firestore's 1 MiB document
@@ -39,7 +40,7 @@ from typing import Any, Collection, Dict, List, Mapping, Sequence, Tuple
 
 from .attachment_kind import KIND_EXTENSIONS, AttachmentKind, kind_of
 from .owner_inbox_intake import RefusalReason
-from .prohibited_content import find_full_number, text_of
+from .prohibited_content import mask_full_numbers, mask_text_file
 
 TEXT_MAX_CHARS = 20_000
 ATTACHMENTS_MAX = 5
@@ -61,9 +62,11 @@ class Attachment:
 
 @dataclass(frozen=True)
 class Envelope:
-    """One envelope as read: the text ("" when none) and the attachments in the order sent."""
+    """One envelope as read: the text ("" when none) and the attachments in the order sent, each with its full numbers
+    masked; `masked` when one was."""
     text: str
     attachments: Tuple[Attachment, ...]
+    masked: bool = False
 
     @property
     def body_hash(self) -> str:
@@ -94,10 +97,22 @@ def read_envelope(raw: Any, accepted: Collection[AttachmentKind]) -> Envelope:
     attachments = _attachments(raw.get("attachments"), accepted)
     if not text.strip() and not attachments:
         raise EnvelopeRefused(RefusalReason.EMPTY)
-    texts = [text] + [text_of(a.data) for a in attachments if a.kind is AttachmentKind.TEXT]
-    if any(find_full_number(part) for part in texts):
-        raise EnvelopeRefused(RefusalReason.FULL_NUMBER)
-    return Envelope(text=text, attachments=attachments)
+    text, in_text = mask_full_numbers(text)
+    masked = [_masked(a) for a in attachments]
+    return Envelope(text=text, attachments=tuple(a for a, _ in masked),
+                    masked=bool(in_text or any(count for _, count in masked)))
+
+
+def _masked(attachment: Attachment) -> Tuple[Attachment, int]:
+    """A TEXT attachment with its full numbers masked (its hash the masked bytes'), and how many were; any other kind
+    as it is (not read: no parser runs at the door)."""
+    if attachment.kind is not AttachmentKind.TEXT:
+        return attachment, 0
+    data, count = mask_text_file(attachment.data)
+    if not count:
+        return attachment, 0
+    return Attachment(name=attachment.name, kind=attachment.kind, data=data,
+                      sha256=hashlib.sha256(data).hexdigest()), count
 
 
 def _attachments(raw: Any, accepted: Collection[AttachmentKind]) -> Tuple[Attachment, ...]:

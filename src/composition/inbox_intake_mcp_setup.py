@@ -174,7 +174,7 @@ class _IntakeCaller:
             # the type only: an exception's message can carry an envelope's words
             logger.error(f"❌ [InboxIntake] send {who} failed: {type(exc).__name__}")
             return "failed", _call(Verdict(IntakeAnswer.ERROR))
-        stored = any(v.answer is IntakeAnswer.ACCEPTED for v in verdicts)
+        stored = any(v.answer in (IntakeAnswer.ACCEPTED, IntakeAnswer.ACCEPTED_MASKED) for v in verdicts)
         return "answered", CallToolResult(content=[TextContent(type="text", text=texts.envelope_answers(verdicts))],
                                           isError=not stored)
 

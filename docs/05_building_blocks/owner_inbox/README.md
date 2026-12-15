@@ -101,13 +101,15 @@ envelopes, sometimes parcels, and it has a limit. So only the form of what is se
 - **What must never be sent.** Full card numbers, full account numbers or IBANs, card security codes, PINs, passwords
   and one-time codes. What the inbox holds may be shown back to the owner in a chat, and a full number there is an
   accidental leak; the last four digits are enough to recognise a card or an account. The door's description says so
-  first, and the door checks the text and the text files itself: an envelope with a full card number or a valid IBAN is
-  refused. PDFs, pictures and spreadsheets are not read for this; codes, PINs and passwords cannot be told from other
+  first, and the door checks the text and the text files itself: a full card number or a valid IBAN found there is
+  masked to its last four characters before the envelope is stored, and the answer says so. It is masked rather than
+  refused because many senders send and never read the answer, so a refusal would lose the envelope without anyone
+  knowing. PDFs, pictures and spreadsheets are not read for this; codes, PINs and passwords cannot be told from other
   text, so for them the description is the only guard.
 - **Write only.** The app has one action: send envelopes. It reads nothing, cannot name another box and learns nothing
-  about what is stored. Each envelope gets one fixed answer: accepted, limit, refused with its reason, or error. A
-  reason is about that envelope only (empty, text too long, too many files, files too large, a file that cannot be
-  decoded, a kind the box does not accept, a full number). An answer never carries what was sent, an id or an error
+  about what is stored. Each envelope gets one fixed answer: accepted (saying so when a full number was masked), limit,
+  refused with its reason, or error. A reason is about that envelope only (empty, text too long, too many files, files
+  too large, a file that cannot be decoded, a kind the box does not accept). An answer never carries what was sent, an id or an error
   text.
 - **Limits in one place.** Envelopes per call, the size of the text and of the files, envelopes per connection a day
   and per box a day are decided by one service, not by each source.
@@ -130,7 +132,8 @@ envelopes, sometimes parcels, and it has a limit. So only the form of what is se
 
 - **A write credential gives only write into its own box,** and nothing else. This is the invariant of the intake; one
   test pins it over every route and tool.
-- **No full card or account number is stored from the intake's text.** The check is code, not a request.
+- **No full card or account number is stored from the intake's text or text files.** The masking is code, not a
+  request.
 
 - **Notes are kept as spoken.** Code writes each note's file; the bot may read, copy and quote it, but a model command
   cannot edit, move or delete it.
@@ -160,7 +163,7 @@ envelopes, sometimes parcels, and it has a limit. So only the form of what is se
 - `src/domain/owner_inbox_intake.py`: the box, its caps, the closed set of answers and refusal reasons.
 - `src/domain/inbox_envelope.py`: the envelope's form and limits, where its files go and what the item keeps.
 - `src/domain/attachment_kind.py`: a file's kind from its bytes. `src/domain/prohibited_content.py`: the full-number
-  check.
+  masking.
 - `src/services/inbox_intake_service.py`: every limit, the files before the item, and the answer to each envelope.
 - `src/composition/inbox_intake_mcp_setup.py`: the door and its one tool.
 - `src/domain/money_transaction.py` and `src/services/money_transaction_item_type.py`: the money box.
