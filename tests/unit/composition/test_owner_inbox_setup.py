@@ -19,6 +19,7 @@ from src.domain.money_transaction import MONEY_TRANSACTION_TYPE_ID
 from src.domain.voice_note import VOICE_NOTE_TYPE_ID
 from src.ports.owner_inbox_item_type_port import InboxItemTypePort
 from tests.support.owner_inbox_store import owner_inbox_env, owner_inbox_store
+from tests.support.task_file_fakes import InMemoryMediaStorage
 
 POLICY = InboxTypePolicy(
     settings=InboxSettings(schedule=InboxSchedule.INTERVAL, run_times=(time(8, 30), time(20, 0)), interval_days=3,
@@ -55,12 +56,12 @@ BANK = InboxTypeRegistration("bank_transaction", POLICY, lambda deps: _Scripted(
 ABSENT = InboxTypeRegistration("memory_submission", POLICY, lambda deps: None)
 
 
-def _build(task_queue: Any = object()):
+def _build(task_queue: Any = object(), media: Any = None):
     store = owner_inbox_store()
     container = SimpleNamespace(config_service=object())
     owner_zones = object()
     inbox = build_owner_inbox(store.db, owner_inbox_env(), container=container, ops=SimpleNamespace(task_queue=task_queue),
-                              owner_zones=owner_zones)
+                              owner_zones=owner_zones, media=media)
     return inbox, container, owner_zones
 
 
@@ -71,9 +72,10 @@ def test_there_is_no_inbox_without_a_task_queue():
 
 
 def test_the_registered_types_are_the_voice_note_and_the_money_transaction_and_without_the_voice_notes_dependencies_the_inbox_has_only_the_money_type_and_the_shared_parts():
-    # reviewer edit, owner inbox intake: money_transaction is a second registered type that needs no dependency, so it
-    # is always built; the voice note, whose dependencies are absent here, is still left out
-    inbox, container, owner_zones = _build()
+    # reviewer edit, owner inbox intake: money_transaction is a second registered type; since the mailbox it needs the
+    # media store (its envelopes' files live there), which is given here; the voice note, whose other dependencies are
+    # absent, is still left out
+    inbox, container, owner_zones = _build(media=InMemoryMediaStorage())
 
     assert [r.type_id for r in OWNER_INBOX_TYPES] == [VOICE_NOTE_TYPE_ID, MONEY_TRANSACTION_TYPE_ID]
     assert inbox is not None and list(inbox.types) == [MONEY_TRANSACTION_TYPE_ID] and inbox.voice_notes is None
@@ -114,11 +116,11 @@ def test_the_floors_inbox_members_are_the_voice_notes_built_ins_of_the_rfc_and_t
     # VOICE_NOTES_RFC §9.10, §10.3: daily at 08:30, no interval (its schedule is not `interval`), 90 days to the
     # expiry of a failed item
     # reviewer edit, owner inbox intake: the money transaction box is store-only, `on_demand` (no run times, no
-    # interval), 90 days to expiry (domain/money_transaction.py)
+    # interval), 30 days to expiry since the mailbox: never past the media bucket's age rule (money_transaction.py)
     assert floor.family("inbox_schedule") == {VOICE_NOTE_TYPE_ID: "daily", MONEY_TRANSACTION_TYPE_ID: "on_demand"}
     assert floor.family("inbox_run_times") == {VOICE_NOTE_TYPE_ID: ["08:30"], MONEY_TRANSACTION_TYPE_ID: []}
     assert floor.family("inbox_interval_days") == {VOICE_NOTE_TYPE_ID: None, MONEY_TRANSACTION_TYPE_ID: None}
-    assert floor.family("inbox_expire_days") == {VOICE_NOTE_TYPE_ID: 90, MONEY_TRANSACTION_TYPE_ID: 90}
+    assert floor.family("inbox_expire_days") == {VOICE_NOTE_TYPE_ID: 90, MONEY_TRANSACTION_TYPE_ID: 30}
     assert not hasattr(floor, "inbox_to_cabinet_days") and not hasattr(floor, "inbox_digest_max_items")    # §9.10
 
 
@@ -152,3 +154,14 @@ async def test_the_wake_up_asks_whether_the_owner_has_his_own_voice_notes_skill(
             return ([SimpleNamespace(name=n) for n in custom], [SimpleNamespace(name=n) for n in system])
 
     assert await voice_notes_skill_present(Skills())("usr-1") is present         # type: ignore[arg-type]
+
+
+def test_the_money_box_is_built_only_with_the_media_store_and_the_bundle_carries_it():
+    from tests.support.task_file_fakes import InMemoryMediaStorage
+    media = InMemoryMediaStorage()
+    store = owner_inbox_store()
+    inbox = build_owner_inbox(store.db, owner_inbox_env(), container=SimpleNamespace(config_service=object()),
+                              ops=SimpleNamespace(task_queue=object()), owner_zones=object(), media=media)
+    assert inbox is not None and list(inbox.types) == [MONEY_TRANSACTION_TYPE_ID] and inbox.media is media
+    without, _, _ = _build()
+    assert without is not None and MONEY_TRANSACTION_TYPE_ID not in without.types and without.media is None

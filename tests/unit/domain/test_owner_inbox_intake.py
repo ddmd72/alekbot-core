@@ -1,10 +1,19 @@
 """The owner inbox intake's shared pieces (`domain/owner_inbox_intake.py`): the liberal reading of the records a call
-sent, the caps' own rule and the per-connection source id."""
+sent and the caps' own rule."""
 import json
 
 import pytest
 
-from src.domain.owner_inbox_intake import IntakeCaps, connection_source_id, records_sent
+from src.domain.attachment_kind import AttachmentKind
+from src.domain.money_transaction import MONEY_TRANSACTION_INTAKE
+from src.domain.owner_inbox_intake import (
+    InboxIntakeSpec,
+    IntakeAnswer,
+    IntakeCaps,
+    RefusalReason,
+    Verdict,
+    envelopes_sent,
+)
 
 INVOICE = {"source_id": "FA-0137", "occurred_at": "2026-09-15", "text": "FA-0137 249,00 EUR"}
 
@@ -20,7 +29,7 @@ INVOICE = {"source_id": "FA-0137", "occurred_at": "2026-09-15", "text": "FA-0137
     ([], ()),
 ])
 def test_whatever_was_sent_is_read_as_records(raw, expected):
-    assert records_sent(raw).records == expected
+    assert envelopes_sent(raw).envelopes == expected
 
 
 @pytest.mark.parametrize("caps", [(0, 10, 20), (5, 10, 10), (5, 10, 9)])
@@ -29,5 +38,17 @@ def test_every_cap_is_positive_and_the_box_cap_exceeds_the_connection_cap(caps):
         IntakeCaps(*caps)
 
 
-def test_a_source_id_is_namespaced_by_its_connection():
-    assert connection_source_id("g1", "FA-0137") != connection_source_id("g2", "FA-0137")
+
+def test_a_refusal_carries_a_reason_and_nothing_else_does():
+    assert Verdict.refused(RefusalReason.EMPTY).reason is RefusalReason.EMPTY
+    with pytest.raises(ValueError):
+        Verdict(IntakeAnswer.REFUSED)
+    with pytest.raises(ValueError):
+        Verdict(IntakeAnswer.ACCEPTED, RefusalReason.EMPTY)
+
+
+@pytest.mark.parametrize("accepted", [(), (AttachmentKind.PDF, AttachmentKind.PDF)])
+def test_a_box_accepts_at_least_one_kind_each_once(accepted):
+    with pytest.raises(ValueError):
+        InboxIntakeSpec(box=MONEY_TRANSACTION_INTAKE.box, caps=MONEY_TRANSACTION_INTAKE.caps, about="",
+                        accepted=accepted, recommended=())

@@ -7,7 +7,7 @@
   name in the owner's UI language (the type id itself when it has no name); the times are ISO 8601 or null.
 - `DELETE /api/user/inbox/connections/<grant_id>`: revoke one. 200 `{"revoked": true}`; 404 `{"error": "not_found"}`
   unless the grant is one of the caller's own live inbox grants (nothing is written then); the connection's next
-  `put_record` is refused at once.
+  `send` is refused at once.
 
 Without the authorization service the list is empty and a revoke answers 404. An error is logged and answers a fixed body.
 """

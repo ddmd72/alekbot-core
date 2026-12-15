@@ -5,9 +5,11 @@ Process now queues nothing, and a run (forced or ticked) hands nothing on and le
 Over the real `OwnerInboxService`, `OwnerInboxCabinet`, `OwnerInboxChat` and stores (evaluating), with the real
 `MoneyTransactionItemType`. Alex Doe is `u1` / `usr-1`; the record is the hardware shop's invoice `FA-0137`.
 """
-from datetime import time, timedelta
+from datetime import datetime, time, timedelta, timezone
+from types import SimpleNamespace
 
-from src.domain.money_transaction import MONEY_TRANSACTION_TYPE_ID, money_record_lines, parse_money_record
+from src.domain.inbox_envelope import envelope_lines, envelope_payload, read_envelope
+from src.domain.money_transaction import MONEY_TRANSACTION_INTAKE, MONEY_TRANSACTION_TYPE_ID
 from src.domain.owner_inbox import OwnerInboxState, item_id_for
 from src.domain.owner_inbox_cabinet_view import CabinetProcessResult, CabinetStatus
 from src.domain.owner_inbox_policy import InboxInvariants, InboxSchedule, InboxSettings, InboxTypePolicy, Provenance
@@ -17,14 +19,16 @@ from src.services.owner_inbox_service import OwnerInboxService
 from src.services.owner_timezone_resolver import OwnerTimezoneResolver
 from tests.support.owner_inbox_chat_world import MEMORY, OWNER, OWNER_ACCOUNT, VOICE, ChatWorld
 from tests.support.owner_inbox_test_type import CodeType
+from tests.support.task_file_fakes import InMemoryMediaStorage
 from tests.unit.services.test_owner_inbox_service import (
     DAILY, NOON, VOICE as VOICE_TYPE, Accounts, ScriptedType, Settings, Users, World)
 
 MONEY = MONEY_TRANSACTION_TYPE_ID
 SHOP = "Ferretería El Tornillo Feliz"
-RECORD = parse_money_record({"source_id": "FA-0137", "occurred_at": "2026-09-15", "amount": "249.00",
-                             "currency": "EUR", "counterparty": SHOP, "account": "**** 0000",
-                             "text": f"{SHOP}, invoice FA-0137: lock cylinder and two key copies, 249,00 EUR"})
+_ENVELOPE = read_envelope({"text": f"{SHOP}, invoice FA-0137: lock cylinder and two key copies, 249,00 EUR, "
+                                     "card **** 0000"}, MONEY_TRANSACTION_INTAKE.accepted)
+RECORD = SimpleNamespace(payload=envelope_payload(_ENVELOPE, [], "cli-1", "Bank feed"),
+                         occurred_at=datetime(2026, 9, 15, tzinfo=timezone.utc), body_hash=_ENVELOPE.body_hash)
 
 
 class MoneyWorld(World):
@@ -32,7 +36,7 @@ class MoneyWorld(World):
 
     def __init__(self) -> None:
         super().__init__()
-        types = {VOICE_TYPE: ScriptedType(VOICE_TYPE, DAILY), MONEY: MoneyTransactionItemType()}
+        types = {VOICE_TYPE: ScriptedType(VOICE_TYPE, DAILY), MONEY: MoneyTransactionItemType(InMemoryMediaStorage())}
         self.settings = Settings(types)
         self.svc = OwnerInboxService(store=self.inbox.repo, types=types, task_queue=self.queue,
                                      settings=self.settings, owner_zones=OwnerTimezoneResolver(Accounts(), Users()),
@@ -51,8 +55,9 @@ async def test_a_money_record_is_prepared_to_pending_and_listed_as_new_with_its_
     [entry] = await world.cabinet.notes("u1")
     assert (entry.type_id, entry.status, entry.schedule, entry.next_run_at) == (
         MONEY, CabinetStatus.NEW, InboxSchedule.ON_DEMAND.value, None)
-    assert entry.lines == tuple(money_record_lines(RECORD.payload))
-    assert entry.lines[:2] == ("2026-09-15T00:00:00+00:00", "249.00 EUR") and SHOP in entry.lines
+    assert entry.lines == tuple(envelope_lines(RECORD.payload))
+    # reviewer edit, mailbox: no date or amount is parsed any more; the lines are the envelope's text and its sender
+    assert entry.lines == (RECORD.payload["text"], "from: Bank feed") and SHOP in entry.lines[0]
 
 
 async def test_process_now_and_a_forced_run_hand_nothing_on_and_leave_no_retry():
@@ -96,3 +101,35 @@ async def test_a_run_never_calls_a_store_only_types_hand_over():
     result = await world.run_once(types=(MEMORY,))
     assert store_only.executed == [] and result.handed == () and result.not_started == ()
     assert (await world.item("m1", MEMORY)).state is OwnerInboxState.PENDING
+
+
+async def test_on_final_deletes_every_attachment_of_the_item_and_raises_the_first_failure_after_the_rest():
+    from src.domain.owner_inbox import received_item
+    media = InMemoryMediaStorage()
+    keys = [f"owner-inbox/u1/{MONEY}/item-1/{n}-0123456789abcdef.pdf" for n in (1, 2, 3)]
+    for key in keys:
+        await media.store(b"%PDF-1.7", key, "application/pdf")
+    await media.store(b"%PDF-1.7", "owner-inbox/u1/money_transaction/item-2/1-fedcba9876543210.pdf", "application/pdf")
+    payload = dict(RECORD.payload, attachments=[{"path": key, "kind": "pdf"} for key in keys])
+    item = received_item(user_id="u1", account_id="a1", type_id=MONEY, source_id="s1", body_hash="h", payload=payload,
+                         occurred_at=RECORD.occurred_at, now=RECORD.occurred_at)
+    money = MoneyTransactionItemType(media)
+    await money.on_final(item)
+    assert list(media.objects) == ["owner-inbox/u1/money_transaction/item-2/1-fedcba9876543210.pdf"]   # others' kept
+
+    for key in keys:
+        await media.store(b"%PDF-1.7", key, "application/pdf")
+    delete = media.delete
+
+    async def first_fails(key: str) -> None:
+        if key == keys[0]:
+            raise ConnectionError("bucket down")
+        await delete(key)
+
+    media.delete = first_fails          # type: ignore[method-assign]
+    try:
+        await money.on_final(item)
+        raise AssertionError("on_final swallowed the failure")
+    except ConnectionError:
+        pass
+    assert keys[0] in media.objects and keys[1] not in media.objects and keys[2] not in media.objects

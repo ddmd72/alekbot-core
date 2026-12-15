@@ -3,7 +3,8 @@
 Human docs: docs/05_building_blocks/owner_inbox/README.md
 User guide: none — a connector for outside apps; the guide describes what the owner does in chat, and the Cabinet block is self-explanatory
 
-**Date:** 2026-12-14. **Status:** Built (branch `feat/inbox-intake`). Map: `docs/05_building_blocks/owner_inbox/README.md`; the
+**Date:** 2026-12-14; the mailbox model 2026-12-15. **Status:** Built (`feat/inbox-intake`; the mailbox model on
+`feat/inbox-envelope`). Map: `docs/05_building_blocks/owner_inbox/README.md`; the
 resource: `docs/05_building_blocks/remote_mcp_server/ENGINEERING.md`. Builds on `docs/10_rfcs/VOICE_NOTES_RFC.md` §9.4, §9.9.
 
 ## Problem
@@ -15,10 +16,11 @@ instruction", not a new entry.
 
 ## Decision
 
-- **One MCP resource, `/inbox-mcp`, scope `inbox_put`, one tool, `put_record`, with no inbox parameter.** It is the fifth
-  resource of the one authorization server.
-- **The box is the grant's.** A box is an owner-inbox type that opts in by declaring an intake spec (the record format,
-  its caps, one consent line). The owner picks the box on the consent page; it is bound to the grant (the code, the
+- **One MCP resource, `/inbox-mcp`, scope `inbox_put`, one tool, `send`, with no inbox parameter.** It is the fifth
+  resource of the one authorization server. (The tool was `put_record` until 2026-12-15: an MCP call is an HTTP POST
+  anyway, and "put" suggested a record format the inbox no longer has.)
+- **The box is the grant's.** A box is an owner-inbox type that opts in by declaring an intake spec (what it is for,
+  its caps, the attachment kinds it accepts, the formats it recommends, one consent line). The owner picks the box on the consent page; it is bound to the grant (the code, the
   refresh token, the access-token claim `box`), the way the tasks resource binds its worker. A refresh can never change
   or drop it; a grant whose box is no longer served is refused at exchange and at refresh.
 - **A connection is one client, one box, write only.** Two boxes are two connections. The Cabinet lists them and revokes
@@ -26,22 +28,66 @@ instruction", not a new entry.
   a revoked grant is refused.
 - **The binding invariant (owner, 2026-12-14):** a write credential gives only write into its own box — nothing else; it
   reads nothing, cannot name another box, learns nothing about stored records.
-  - The answer to each record is one of a closed set (`accepted`, `duplicate`, `limit`, `refused`, `error`), each a
-    fixed text: no record content, no id, no exception text. Any unexpected exception gives the fixed `error` text and
-    is logged by exception type only.
-  - Duplicates are counted per connection: the source's record id is namespaced by the grant before the inbox derives
-    its item id, so `duplicate` never reveals another connection's record.
-  - Every limit lives in one intake service, never in a source: records per call, per-type record validation (format
-    and sizes), per connection per day, per box per user per day. The connection cap is counted first and the box cap
-    must exceed it, so one flooding connection cannot use up the room of the others.
-  - Records are outside data, never the owner's words: a box's type must declare provenance `OUTSIDE`, which the spec
-    checks when it is registered.
+  - The answer to each envelope is one of a closed set (`accepted`, `limit`, `refused` with one reason of a closed
+    list, `error`), each a fixed text: nothing that was sent, nothing about stored items, no exception text. Any
+    unexpected exception gives the fixed `error` text and is logged by exception type only.
+  - Every limit lives in one intake service, never in a source: envelopes per call, the envelope's form and size, the
+    attachment kinds of the box, the prohibited contents, per connection per day, per box per user per day. The
+    connection cap is counted first and the box cap must exceed it, so one flooding connection cannot use up the room
+    of the others.
+  - What arrives is outside data, never the owner's words: a box's type must declare provenance `OUTSIDE`, which the
+    spec checks when it is registered.
   - The invariant is pinned over every route and tool by one credential-matrix test,
     `tests/unit/test_inbox_credential_matrix.py`.
-- **First box: `money_transaction`.** Any record of a movement of money, from any source: the source's own description
-  whole, and a few optional structured fields (amount, currency, a masked account, counterparty, description). It is
-  store-only (`store_only`: no run, not offered in the `$inbox` picker; the records are listed in the Cabinet) until the
-  skill that sorts them with the owner exists.
+- **First box: `money_transaction`.** Anything a source knows about a movement of money, in the source's own shape.
+  It is store-only (`store_only`: no run, not offered in the `$inbox` picker; the items are listed in the Cabinet) until
+  the skill that sorts them with the owner exists; its items expire after 30 days (see Known gaps).
+
+## The mailbox model (owner, 2026-12-15)
+
+The owner's words: "The inbox is a MAILBOX. It cannot have requirements for how envelopes are marked. It knows how to
+receive envelopes (sometimes parcels and small packets). That is, only the form of the item sent. It has a limit." And
+on duplicates: "we do not need a tracking number … a duplicate is decided by the sorter later."
+
+- **An envelope has form only.** `text` (optional, any content) and `attachments` (optional, each `{name, data}`:
+  `name` is for display only, sanitized, at most 200 characters; `data` is base64), at least one of the two; unknown
+  keys are ignored. The record schema (source id, date, amount, currency, account, counterparty, description) and its
+  validation are gone. The item's time is the receipt time.
+- **No deduplication.** Every envelope accepted is an item of its own under a fresh id; the bot that sorts the box
+  later recognises what came twice. The answer `duplicate` and the per-connection source-id namespacing are gone.
+- **Limits** (`src/domain/inbox_envelope.py`): text at most 20,000 characters, at most 5 attachments, at most 2.5 MiB of
+  decoded attachments per envelope (the MCP SDK takes a request body of at most 4 MiB and base64 adds a third), at most
+  25 envelopes per call for the money box; the daily caps as before.
+- **Accepted and recommended.** A box ACCEPTS attachment kinds: anything else refuses the envelope (`kind_not_accepted`).
+  It RECOMMENDS formats, each with the reason, in the tool description, so an assistant sending into it prepares the
+  right one. The money box accepts PDF, JPEG, PNG, HEIC, plain text (CSV and Markdown included), XLSX and XLS, and
+  recommends the envelope's text for one operation, a Markdown or CSV attachment for several or a statement (the
+  assistant reads text directly and the structure survives), and a PDF or an image only when the source has nothing
+  else (they need recognition, slower and less exact).
+- **Kinds are told by content** (`src/domain/attachment_kind.py`): by signature, never by the name or a declared type.
+  A name and a type are the sender's words and cost nothing to fake; a check by name would let a binary file named
+  `.csv` into a box that reads text, and refuse a real statement whose name has no extension. The workbooks are told by
+  the entry names their container stores in the clear (an XLSX's `[Content_Types].xml` and `xl/workbook.xml`, found by
+  a byte search, since a ZIP keeps every entry's name uncompressed; an XLS's OLE2 directory entry `Workbook` or `Book`),
+  so a Word document in the same container is not a workbook. No archive is opened or parsed at the door: parsing
+  belongs to the sandbox (`src/services/CLAUDE.md`).
+- **Prohibited contents** (owner, 2026-12-15, like the post's list of items that must not be sent): no full card
+  number, no full account number or IBAN, no CVV or CVC, no PIN, no password or one-time code; card and account numbers
+  are masked to the last four digits. Why: what the inbox holds may be shown back to the owner in a chat, and a full
+  number there is an accidental leak. The tool description gives the reason, then the rule. The intake checks in code,
+  as the personal-data gate checks a push (`src/domain/prohibited_content.py`): the envelope's text and every TEXT
+  attachment are scanned for a full card number (13 to 19 digits, single spaces or dashes allowed, a card network's
+  prefix AND the Luhn check: the prefix cuts the false positives, since about one random digit run in ten passes Luhn)
+  and for a valid IBAN (ISO 13616, mod 97); a hit refuses the envelope (`full_number`), nothing stored, and the log
+  names only the reason. PDFs, images and workbooks are not scanned (no parser or recognition runs at the door), and
+  codes, PINs and passwords cannot be told from other text: for those the description is the only guard.
+- **Storage.** Attachments go to the media bucket through the same port the voice notes use, at
+  `owner-inbox/<user>/<type>/<item_id>/<n>-<sha16>.<ext>`, BEFORE the item is received, so an item never names a
+  missing file. The item's payload holds `text` and the attachments' refs (`path`, `kind`, `size`, `name`, `sha256`),
+  never the bytes (a Firestore document is capped at 1 MiB). Each item's files sit under its own fresh id, so no two
+  envelopes ever share an object: a failed file write deletes everything that envelope wrote; a `receive` that raises
+  deletes nothing, because it can raise after the item was stored (its prepare step not enqueued), and an item must
+  never lose its files. The money type's `on_final` deletes its files, as the voice type deletes its sealed blob.
 
 ## Alternatives rejected
 
@@ -49,6 +95,14 @@ instruction", not a new entry.
 - **An inbox argument on the tool.** A credential could then name another box; the binding would depend on a check in
   every handler instead of on the absence of the parameter.
 - **Duplicates per box.** The answer would tell one connection that another already sent a record with that id.
+- **A record schema per box** (the first build: required source id and date, optional amount, currency, masked account,
+  counterparty, description). Every source describes money differently; the schema made each sender translate, refused
+  whole what did not fit, and duplicated the sorting the assistant does anyway.
+- **Deduplication at the door by a sender's id.** It needs every source to have a stable id, and it cannot see the
+  same operation sent by two sources; the sorter sees both.
+- **Kinds by file name or declared MIME type.** Free to fake, and wrong for real files without an extension.
+- **Prohibited contents by description alone.** A request a sender may ignore; the code check is cheap for the two
+  kinds of number that can be recognised.
 - **A static bearer key per source.** Rejected for clients that can do browser consent; kept in mind for those that
   cannot (below).
 
@@ -58,9 +112,20 @@ A second door for clients that cannot do browser consent (server jobs, the locke
 signed by a client key, with the same rules behind it. The voice-note upload then moves onto it, and the memory inbox
 becomes a box.
 
+## Known gaps
+
+- **A box that keeps files never outlives the bucket's age rule.** The media bucket deletes every object after 30
+  days (`src/adapters/gcs_media_adapter.py`; the rule is applied by hand, `docs/07_deployment/README.md`), so the money
+  box's items expire after 30 days (`expire_days`), never later than their files go. Keeping items longer needs a
+  lifecycle rule for `owner-inbox/` first, then the box's `expire_days`.
+
+- **The user data export does not cover the owner inbox** (neither the items nor their files).
+
 ## Revise when
 
-- A second box needs a record bigger than the call bound allows, or a read (the invariant, not the limit, would then
-  need a decision).
+- A second box needs an envelope bigger than the call bound allows, or a read (the invariant, not the limit, would
+  then need a decision).
+- A sender needs to send a PDF or an image that must be checked for full numbers: the door would then need a parser or
+  recognition, which it does not run.
 - The consent picker lists enough boxes that a connection per box is a burden for the owner.
 - The second door is built: the credential matrix must grow with it before it ships.

@@ -583,6 +583,9 @@ included, lives behind its `hand`: adding it changes no line of the core, its ti
 > **Update 2026-12-14.** A type that takes records from outside now needs no source adapter of its own: it declares an
 > intake spec (record format, caps, one consent line) next to its policy and is served through `/inbox-mcp`
 > (`decisions/owner_inbox_single_intake.md`); the first such type is `money_transaction`, store-only.
+> **Update 2026-12-15.** The intake is a mailbox: a box sets no record format; it declares what it is for, the
+> attachment kinds it accepts and the formats it recommends, and receives envelopes (text and/or attachments, the files
+> in the media bucket under the item) through the one tool `send`, with no deduplication at the door.
 
 ### 9.10 Settings: system default per type, per-user override
 

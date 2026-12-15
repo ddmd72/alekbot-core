@@ -1,0 +1,194 @@
+"""The envelope: the one form of what a source sends into a box of the owner inbox (`owner_inbox_intake.py`).
+
+An envelope has form only, no content fields: `text` (optional, any content) and `attachments` (optional, a list of
+`{name, data}`: `name` is for display only and is sanitized, `data` is the file in base64). At least one of the two.
+Any other key is ignored, so an envelope written for an earlier form (with a `source_id`, an amount, a date) is read for
+its text and attachments only. There is no id: the intake does not deduplicate (the assistant sorts duplicates later),
+and the item's time is our receipt time.
+
+`read_envelope(raw, accepted)` reads one envelope as sent and refuses it whole (`EnvelopeRefused`, one
+`RefusalReason`) when its form is wrong or a limit is passed: text over `TEXT_MAX_CHARS` characters, over
+`ATTACHMENTS_MAX` attachments, decoded attachments over `ATTACHMENT_BYTES_MAX` bytes together (the MCP SDK takes a
+request body of at most 4 MiB, and base64 adds a third), an attachment that is not base64 or decodes to nothing, an
+attachment whose CONTENT is no kind in `accepted` (`attachment_kind.kind_of`; its name never decides), and a full card
+number or IBAN in the text or in a TEXT attachment (`prohibited_content.py`). The size is checked from the base64
+length before anything is decoded.
+
+What is stored: each attachment at `attachment_key` in the media bucket, and an item whose payload holds the text and a
+list of attachment refs (`attachment_ref`: path, kind, size, name, sha256), never the bytes (Firestore's 1 MiB document
+cap). `envelope_lines` is how the Cabinet shows an item: the text's first lines and each attachment's name and kind.
+
+Waived on purpose (one concept): the attachment, the envelope and the refusal. Pure, stdlib only.
+
+Public interface:
+    TEXT_MAX_CHARS, ATTACHMENTS_MAX, ATTACHMENT_BYTES_MAX, NAME_MAX
+    Attachment, Envelope, EnvelopeRefused
+    read_envelope(raw, accepted) -> Envelope
+    attachment_key(user_id, type_id, item_id, number, attachment) -> str
+    attachment_ref(key, attachment) -> dict
+    envelope_payload(envelope, refs, client_id, client_name) -> dict
+    envelope_lines(payload) -> list of str
+"""
+import base64
+import binascii
+import hashlib
+import json
+import unicodedata
+from dataclasses import dataclass
+from typing import Any, Collection, Dict, List, Mapping, Sequence, Tuple
+
+from .attachment_kind import KIND_EXTENSIONS, AttachmentKind, kind_of
+from .owner_inbox_intake import RefusalReason
+from .prohibited_content import find_full_number, text_of
+
+TEXT_MAX_CHARS = 20_000
+ATTACHMENTS_MAX = 5
+ATTACHMENT_BYTES_MAX = 2_621_440        # 2.5 MiB decoded, all attachments of one envelope together
+NAME_MAX = 200
+_LINES_SHOWN = 3
+_LINE_MAX = 200
+_URLSAFE = str.maketrans("-_", "+/")
+
+
+@dataclass(frozen=True)
+class Attachment:
+    """One attachment as read: its display name (sanitized), its kind by content, its bytes and their SHA-256."""
+    name: str
+    kind: AttachmentKind
+    data: bytes
+    sha256: str
+
+
+@dataclass(frozen=True)
+class Envelope:
+    """One envelope as read: the text ("" when none) and the attachments in the order sent."""
+    text: str
+    attachments: Tuple[Attachment, ...]
+
+    @property
+    def body_hash(self) -> str:
+        """The hash of the text and of each attachment's bytes, in order (names left out)."""
+        body = {"text": self.text, "attachments": [a.sha256 for a in self.attachments]}
+        return hashlib.sha256(json.dumps(body, ensure_ascii=False).encode("utf-8")).hexdigest()
+
+
+class EnvelopeRefused(ValueError):
+    """The envelope is refused whole for `reason`, a fixed code: never anything that was sent."""
+
+    def __init__(self, reason: RefusalReason) -> None:
+        super().__init__(reason.value)
+        self.reason = reason
+
+
+def read_envelope(raw: Any, accepted: Collection[AttachmentKind]) -> Envelope:
+    """One envelope as sent into an `Envelope`; `EnvelopeRefused` when it is not one or passes a limit."""
+    if not isinstance(raw, Mapping):
+        raise EnvelopeRefused(RefusalReason.NOT_AN_ENVELOPE)
+    text = raw.get("text")
+    if text is None:
+        text = ""
+    if not isinstance(text, str):
+        raise EnvelopeRefused(RefusalReason.NOT_AN_ENVELOPE)
+    if len(text) > TEXT_MAX_CHARS:
+        raise EnvelopeRefused(RefusalReason.TEXT_TOO_LONG)
+    attachments = _attachments(raw.get("attachments"), accepted)
+    if not text.strip() and not attachments:
+        raise EnvelopeRefused(RefusalReason.EMPTY)
+    texts = [text] + [text_of(a.data) for a in attachments if a.kind is AttachmentKind.TEXT]
+    if any(find_full_number(part) for part in texts):
+        raise EnvelopeRefused(RefusalReason.FULL_NUMBER)
+    return Envelope(text=text, attachments=attachments)
+
+
+def _attachments(raw: Any, accepted: Collection[AttachmentKind]) -> Tuple[Attachment, ...]:
+    if raw is None:
+        return ()
+    if isinstance(raw, Mapping):
+        raw = [raw]
+    if not isinstance(raw, (list, tuple)):
+        raise EnvelopeRefused(RefusalReason.NOT_AN_ENVELOPE)
+    if len(raw) > ATTACHMENTS_MAX:
+        raise EnvelopeRefused(RefusalReason.TOO_MANY_ATTACHMENTS)
+    if not all(isinstance(item, Mapping) for item in raw):
+        raise EnvelopeRefused(RefusalReason.NOT_AN_ENVELOPE)
+    encoded = [_base64_text(item.get("data")) for item in raw]
+    # bounded before anything is decoded: every 4 base64 characters hold 3 bytes
+    if sum(len(e) // 4 * 3 for e in encoded) > ATTACHMENT_BYTES_MAX + 2 * len(encoded):
+        raise EnvelopeRefused(RefusalReason.ATTACHMENTS_TOO_LARGE)
+    decoded = [_decode(e) for e in encoded]
+    if sum(len(d) for d in decoded) > ATTACHMENT_BYTES_MAX:
+        raise EnvelopeRefused(RefusalReason.ATTACHMENTS_TOO_LARGE)
+    read: List[Attachment] = []
+    for item, data in zip(raw, decoded):
+        kind = kind_of(data)
+        if kind is None or kind not in accepted:
+            raise EnvelopeRefused(RefusalReason.KIND_NOT_ACCEPTED)
+        read.append(Attachment(name=_display_name(item.get("name")), kind=kind, data=data,
+                               sha256=hashlib.sha256(data).hexdigest()))
+    return tuple(read)
+
+
+def _base64_text(value: Any) -> str:
+    """The base64 characters of an attachment's data, liberally: a `data:` URL's payload, whitespace (MIME line
+    breaks) removed, the URL-safe alphabet read as the standard one, missing padding added."""
+    if not isinstance(value, str):
+        raise EnvelopeRefused(RefusalReason.NOT_DECODABLE)
+    text = value.strip()
+    if text.startswith("data:") and "," in text:
+        text = text.split(",", 1)[1]
+    text = "".join(text.split()).translate(_URLSAFE)
+    return text + "=" * (-len(text) % 4)
+
+
+def _decode(text: str) -> bytes:
+    try:
+        data = base64.b64decode(text, validate=True)
+    except (binascii.Error, ValueError):
+        raise EnvelopeRefused(RefusalReason.NOT_DECODABLE) from None
+    if not data:
+        raise EnvelopeRefused(RefusalReason.NOT_DECODABLE)
+    return data
+
+
+def _display_name(value: Any) -> str:
+    """A name for display only: control and format characters dropped, path separators made `_`, at most `NAME_MAX`
+    characters; "" when none was sent."""
+    if not isinstance(value, str):
+        return ""
+    kept = "".join(ch for ch in value if unicodedata.category(ch) not in ("Cc", "Cf"))
+    return kept.replace("/", "_").replace("\\", "_").strip()[:NAME_MAX]
+
+
+def attachment_key(user_id: str, type_id: str, item_id: str, number: int, attachment: Attachment) -> str:
+    """Where an attachment's bytes live: under its item, numbered from 1 in the order sent, its hash in the name (16
+    hex characters), the extension of its kind."""
+    return (f"owner-inbox/{user_id}/{type_id}/{item_id}/{number}-{attachment.sha256[:16]}"
+            f".{KIND_EXTENSIONS[attachment.kind]}")
+
+
+def attachment_ref(key: str, attachment: Attachment) -> Dict[str, Any]:
+    """What the item keeps of an attachment: where it is and what it is, never its bytes."""
+    return {"path": key, "kind": attachment.kind.value, "size": len(attachment.data), "name": attachment.name,
+            "sha256": attachment.sha256}
+
+
+def envelope_payload(envelope: Envelope, refs: Sequence[Mapping[str, Any]], client_id: str,
+                     client_name: str) -> Dict[str, Any]:
+    """The item's payload: the text, the attachment refs and the client that sent it."""
+    return {"text": envelope.text, "attachments": [dict(ref) for ref in refs], "client_id": client_id,
+            "client_name": client_name}
+
+
+def envelope_lines(payload: Mapping[str, Any]) -> List[str]:
+    """A stored envelope as the Cabinet shows it, plain text lines shown literally: the text's first non-empty lines
+    (each cut to a length), each attachment's name and kind, and the client it came from."""
+    text_lines = [line.strip() for line in str(payload.get("text") or "").splitlines() if line.strip()]
+    lines = [line if len(line) <= _LINE_MAX else line[:_LINE_MAX] + "…" for line in text_lines[:_LINES_SHOWN]]
+    if len(text_lines) > _LINES_SHOWN:
+        lines.append("…")
+    for ref in payload.get("attachments") or []:
+        if isinstance(ref, Mapping):
+            lines.append(f"{ref.get('name') or 'attachment'} ({ref.get('kind', '')})")
+    if payload.get("client_name"):
+        lines.append(f"from: {payload['client_name']}")
+    return lines

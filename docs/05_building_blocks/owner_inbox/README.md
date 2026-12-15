@@ -12,6 +12,9 @@ about:
   src/services/inbox_intake_service.py
   src/services/money_transaction_item_type.py
   src/domain/inbox_intake_texts.py
+  src/domain/inbox_envelope.py
+  src/domain/attachment_kind.py
+  src/domain/prohibited_content.py
   src/domain/money_transaction.py
   src/web/cabinet_inbox_connections.py
   src/web/cabinet_owner_inbox.py
@@ -27,8 +30,8 @@ with the phone locked and in a pocket. The owner inbox is the mailbox where such
 voice notes are the first kind it holds. The point is that nothing the owner said into the phone is lost, and that going
 through the notes is a conversation with the bot in his usual chat, not a form to fill in.
 
-Outside apps can also put records into it, through one standard door (see "The intake" below); the first such box
-keeps records of money movements.
+Outside apps can also send envelopes into it, through one standard door (see "The intake" below); the first such box
+takes anything about money movements.
 
 What it is not: it is not the memory inbox, which takes in what outside assistants have learned about him, and it is not
 a place where the bot decides things alone.
@@ -78,24 +81,47 @@ For a voice note the steps are these.
 Every outside source used to need its own entry, its own way to prove who it is and its own limits. Now there is one
 door, and a new kind of inbox is a kind of item plus an instruction, not a new entry.
 
-- **A box and a connection.** A kind of item that wants outside records declares what a record looks like, how many it
-  takes and one line saying what a connection to it may do; it is then a *box*. An app is connected the way a chat
-  assistant is connected to a tool: the owner approves it on a consent page and picks the one box it may put into. That
-  choice stays with the connection for life. Two boxes mean two connections, each listed in the Cabinet and revoked on
-  its own; a revoked app is refused at its next call.
-- **Write only.** The app has one action: put records. It reads nothing, cannot name another box and learns nothing
-  about what is stored. Each record gets one of five fixed answers: accepted, duplicate, limit, refused, error. An
-  answer never carries record content, an id or an error text. A duplicate means this connection already sent that
-  record; it never reveals another connection's.
-- **Limits in one place.** How many records per call, what each record may contain, how many per connection a day and
-  per box a day are decided by one service, not by each source.
+The owner's model: the inbox is a mailbox. A mailbox sets no rules for how an envelope is labelled; it receives
+envelopes, sometimes parcels, and it has a limit. So only the form of what is sent is fixed, never what it says.
+
+- **A box and a connection.** A kind of item that takes outside envelopes declares what it is for, which kinds of file
+  it accepts, which formats it recommends and why, how many envelopes it takes, and one line saying what a connection to
+  it may do; it is then a *box*. An app is connected the way a chat assistant is connected to a tool: the owner approves
+  it on a consent page and picks the one box it may send into. That choice stays with the connection for life. Two
+  boxes mean two connections, each listed in the Cabinet and revoked on its own; a revoked app is refused at its next
+  call.
+- **An envelope.** Some text, any files, or both. Nothing in it is a field to fill: no date, amount or id. The item's
+  time is when it arrived. The inbox does not look for duplicates: every envelope is an item of its own, and the bot
+  that sorts the box later recognises what came twice.
+- **Files are told by what they are, not by their names.** A file's kind is read from its bytes, so a picture named as
+  a text file is a picture. Each box accepts some kinds; anything else is refused. A box also recommends formats, with
+  the reason, so that an assistant sending into it prepares the right one: for money, the envelope's text for one
+  operation, a Markdown or CSV file for several, and a PDF or a picture only when there is nothing else, because those
+  need recognition first.
+- **What must never be sent.** Full card numbers, full account numbers or IBANs, card security codes, PINs, passwords
+  and one-time codes. What the inbox holds may be shown back to the owner in a chat, and a full number there is an
+  accidental leak; the last four digits are enough to recognise a card or an account. The door's description says so
+  first, and the door checks the text and the text files itself: an envelope with a full card number or a valid IBAN is
+  refused. PDFs, pictures and spreadsheets are not read for this; codes, PINs and passwords cannot be told from other
+  text, so for them the description is the only guard.
+- **Write only.** The app has one action: send envelopes. It reads nothing, cannot name another box and learns nothing
+  about what is stored. Each envelope gets one fixed answer: accepted, limit, refused with its reason, or error. A
+  reason is about that envelope only (empty, text too long, too many files, files too large, a file that cannot be
+  decoded, a kind the box does not accept, a full number). An answer never carries what was sent, an id or an error
+  text.
+- **Limits in one place.** Envelopes per call, the size of the text and of the files, envelopes per connection a day
+  and per box a day are decided by one service, not by each source.
+- **Files stay out of the item.** Each file is kept in the bot's private file storage before the item is created, under
+  that item, and the item holds only where it is and what it is. When the item is removed, its files are removed with
+  it.
 - **Outside data.** What arrives this way is never the owner's words. The box's kind must say so, and the memory never
   reads it as something the owner said.
-- **The money box.** Records of money movements from any source: a bank, a card notice, an invoice. A record keeps the
-  source's own description whole and, when the source has them, an amount, a currency, a masked account label (never a
-  full number), a counterparty and a short description. For now the box only stores: nothing is handed on to the chat
-  and the records are not offered in the inbox command, until the skill that sorts them with the owner exists. The
-  owner sees them in the Cabinet's inbox list.
+- **The money box.** Anything a source knows about a movement of money, in the source's own shape: a bank or card
+  notice, a statement, an invoice, a receipt, a screenshot. For now the box only stores: nothing is handed on to the
+  chat and the items are not offered in the inbox command, until the skill that sorts them with the owner exists. The
+  owner sees them in the Cabinet's inbox list: the first lines of the text and the names of the files. An item is kept
+  30 days: a box that keeps files never outlives the file storage's own 30-day rule, or its items would name files that
+  are gone.
 - **Not built yet.** A second door for apps that cannot do browser consent, such as server jobs or a locked phone
   sending large files: requests signed by a key of the app, with the same rules behind it. The voice-note upload and
   the memory inbox are meant to move onto the intake later.
@@ -104,6 +130,7 @@ door, and a new kind of inbox is a kind of item plus an instruction, not a new e
 
 - **A write credential gives only write into its own box,** and nothing else. This is the invariant of the intake; one
   test pins it over every route and tool.
+- **No full card or account number is stored from the intake's text.** The check is code, not a request.
 
 - **Notes are kept as spoken.** Code writes each note's file; the bot may read, copy and quote it, but a model command
   cannot edit, move or delete it.
@@ -120,7 +147,7 @@ door, and a new kind of inbox is a kind of item plus an instruction, not a new e
 ## Decisions behind it
 
 - [owner_inbox_single_intake](../../04_solution_strategy/decisions/owner_inbox_single_intake.md): the one door, the
-  binding of a connection to one box and why.
+  binding of a connection to one box, the mailbox model and why.
 - [VOICE_NOTES_RFC](../../10_rfcs/VOICE_NOTES_RFC.md): the whole design, the owner's decisions and the phases.
 
 ## Where to start reading
@@ -130,8 +157,11 @@ door, and a new kind of inbox is a kind of item plus an instruction, not a new e
 - `src/services/voice_note_item_type.py` and `src/services/voice_note_wake.py`: the voice kind and its wake-up.
 - `src/web/cabinet_owner_inbox.py`: the owner's list in the Cabinet.
 - `src/composition/owner_inbox_types.py`: which kinds are registered, and which of them are boxes.
-- `src/domain/owner_inbox_intake.py`: the box, its caps, the closed set of answers, the duplicate rule.
-- `src/services/inbox_intake_service.py`: every limit and the answer to each record.
+- `src/domain/owner_inbox_intake.py`: the box, its caps, the closed set of answers and refusal reasons.
+- `src/domain/inbox_envelope.py`: the envelope's form and limits, where its files go and what the item keeps.
+- `src/domain/attachment_kind.py`: a file's kind from its bytes. `src/domain/prohibited_content.py`: the full-number
+  check.
+- `src/services/inbox_intake_service.py`: every limit, the files before the item, and the answer to each envelope.
 - `src/composition/inbox_intake_mcp_setup.py`: the door and its one tool.
 - `src/domain/money_transaction.py` and `src/services/money_transaction_item_type.py`: the money box.
 - `src/web/cabinet_inbox_connections.py`: the owner's list of connections in the Cabinet.

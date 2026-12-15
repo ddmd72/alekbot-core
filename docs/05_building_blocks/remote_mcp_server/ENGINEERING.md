@@ -66,10 +66,11 @@ One authorization server fronts five protected resources, each its own FastMCP a
   which an outside assistant sends what it learned about the owner. It reads nothing back and writes nothing a model reads
   as the owner's words: items wait as `received` submissions the owner checks one by one in the Cabinet before any can become
   a fact (`MCP_MEMORY_SUBMISSIONS_RFC.md`; the store, triage and final pass are in [`memory`](../memory/README.md) §5.7).
-- **owner inbox intake**, `/inbox-mcp`, scope `inbox_put`: one write-only tool, `put_record(records)`, with no inbox
-  parameter. The box a connection puts into (an owner-inbox type that opted in with an intake spec) is picked at consent
-  and bound to the grant; the tool reads nothing back and answers each record with one fixed line of a closed set
-  (`accepted`, `duplicate`, `limit`, `refused`, `error`). The decision and the invariant:
+- **owner inbox intake**, `/inbox-mcp`, scope `inbox_put`: one write-only tool, `send(envelopes)`, with no inbox
+  parameter. The box a connection sends into (an owner-inbox type that opted in with an intake spec) is picked at
+  consent and bound to the grant; an envelope is text and/or attachments; the tool reads nothing back and answers each
+  envelope with one fixed line of a closed set (`accepted`, `limit`, `refused` with its reason, `error`). The decision
+  and the invariant:
   [`owner_inbox_single_intake.md`](../../04_solution_strategy/decisions/owner_inbox_single_intake.md); the box side is
   [`owner_inbox`](../owner_inbox/README.md).
 
@@ -245,7 +246,7 @@ exchange and at the refresh (`invalid_grant`).
 
 **The consent page's box picker** (`src/web/mcp_consent_app.py`). For an intake consent the page lists `inbox_boxes` as
 radio buttons (each box's name and its one consent line, none picked in advance) and says the app can only put records
-into the box picked and cannot read anything; Approve needs one picked. The POST refuses (400, no code) a `box` that is
+(the page's wording; the tool sends envelopes) into the box picked and cannot read anything; Approve needs one picked. The POST refuses (400, no code) a `box` that is
 not served; with no box served the page offers Deny only. Names and lines are escaped like every value on the page.
 
 **A grant of the tasks resource** (`EXTERNAL_TASK_QUEUE_RFC.md` §5.4 "OAuth") is bound to one worker:
@@ -382,23 +383,30 @@ Lelik has no path to the tool (a voice token never verifies on this resource), a
 ### Owner inbox intake tool call
 
 `src/composition/inbox_intake_mcp_setup.py` builds a fifth MCP app (a plain `FastMCP`), a resource server only, with one tool
-(`put_record`, not read-only). Its texts are code constants (`src/domain/inbox_intake_texts.py`, not tokens); the tool
-description is the fixed text plus each served box's record format. `records` is advertised as one liberal parameter
-(`records_sent`: a list, a JSON string of a list or object, or one object is accepted; nothing raises; a call without
-`records`, or with other keys only, reaches the tool and gets the closed "refused" answer). One call:
+(`send`, not read-only). Its texts are code constants (`src/domain/inbox_intake_texts.py`, not tokens); the tool
+description explains the mailbox first, then each served box's purpose, accepted attachment kinds and recommended
+formats with their reasons, then the prohibited contents (why, then the rule), then the envelope's form, its limits and
+the answers. `envelopes` is advertised as one liberal parameter (`envelopes_sent`: a list, a JSON string of a list or
+object, or one object is accepted; nothing raises; a call without `envelopes`, or with other keys only, reaches the
+tool and gets the closed "refused: no envelope" answer). An envelope (`src/domain/inbox_envelope.py`) is `text` and/or
+`attachments` (`{name, data}`, base64); other keys are ignored. One call:
 
 1. user, account, grant and box from the verified token, never from an argument;
 2. the account lock, read fresh;
 3. the grant, **re-checked on every call** (`grant_allowed`; a token without `gid` is refused);
-4. the registered client's name, then `InboxIntakeService.put(connection, records)`, which holds every limit (records
-   per call, the box's per-record validation, per connection and per box per user per day through the shared window
-   counter) and answers each record. A duplicate is decided per connection: the item's source id is the grant id
-   plus the source's own id.
+4. the registered client's name, then `InboxIntakeService.send(connection, envelopes)`, which holds every limit
+   (envelopes per call; per envelope the text's length, the number and decoded size of the attachments, base64, each
+   attachment's kind by content against the box's accepted kinds, a full card number or IBAN in the text or a text
+   attachment; per connection and per box per user per day through the shared window counter) and answers each
+   envelope. There is no deduplication: every envelope accepted is an item of its own under a fresh id, its
+   attachments written to the media bucket first (`owner-inbox/<user>/<type>/<item_id>/<n>-<sha16>.<ext>`) and named in
+   the payload by ref.
 
-A call refused or failed as a whole (a locked account, a refused grant, an unexpected exception) answers one fixed line
-of the same closed set; an exception is logged by type only. One span `mcp.inbox.put` and one
-`[InboxIntake] put user=<8> client=<8> box=… records=… status=… ms=…` line: counts and ids, never record content. A voice
-token never verifies here.
+A call refused or failed as a whole (no envelope, a locked account, a refused grant, an unexpected exception) answers
+one fixed line of the same closed set (a refusal with its reason: `no_envelope` or `connection`); an exception is
+logged by type only. One span `mcp.inbox.send` and one
+`[InboxIntake] send user=<8> client=<8> box=… envelopes=… status=… ms=…` line: counts and ids, never what was sent. A
+voice token never verifies here. Without the owner inbox's media store the app is not built.
 
 ### One-time download link
 
@@ -455,7 +463,7 @@ A second access-token kind for Lelik's own calls (`LELIK_VOICE_MCP_RFC` §5), fo
   task connector keeps calling with the cached schema until it is removed and added again (a new grant, a new worker
   pick).
 - **The intake's invariant: a write credential gives only write into its own box.** No tool parameter names a box, the
-  box comes from the token, nothing is read back, answers are the closed set, and a duplicate is per connection. One
+  box comes from the token, nothing is read back, answers are the closed set and speak of the envelope sent only. One
   test pins it over every route and tool: the credential-matrix test (`tests/unit/test_inbox_credential_matrix.py`). A new tool or route on this
   resource must be added to that matrix.
 - **No `Mount`.** Starlette's `Mount("/mcp")` does not match an exact `POST /mcp` and strips the prefix, which breaks
