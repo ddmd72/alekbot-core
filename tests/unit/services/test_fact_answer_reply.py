@@ -540,7 +540,6 @@ def review_service(world: ReviewWorld, answers: FactAnswerService) -> FactReview
         session_store=world.session_store, task_queue=world.queue,
         answer_service=answers, alert_sink=world.sink, run_timeout_s=600,
         clock=world.clock, fact_updates=RecordingFactUpdates(world.store.adapter),
-       
         owner_channel=FactReviewOwnerChannel(
             notification_state=world.notification_state, channel_bindings=world.channel_bindings,
             notifications=world.notifier, interactive=world.interactive,

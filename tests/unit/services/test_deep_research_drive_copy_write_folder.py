@@ -1,11 +1,12 @@
 """The deep-research copy under the primary's write folder (MULTI_DRIVE_RFC §11.5, D7; slice 2b P-B): the report folder is
-created inside the write folder, a primary with no write folder reports the failed line (logged), no primary the
-not-connected line. Real `UserDriveService` over `FakeDriveAdapter`."""
+created inside the write folder, a primary with no write folder is refused (logged), no primary is not connected (logged);
+nothing is said to the chat (decisions/chat_carries_conversation_only.md). Real `UserDriveService` over `FakeDriveAdapter`."""
 from dataclasses import replace
 from datetime import datetime, timezone
 from unittest.mock import AsyncMock
 
 from src.adapters.file_localization_adapter import FileLocalizationAdapter
+from src.domain.deep_research_drive_copy import report_title_from_html
 from src.domain.drive_connection import DriveConnection
 from src.domain.language import LanguageCode
 from src.domain.ui_messages import UIMessage
@@ -60,7 +61,8 @@ async def test_the_report_folder_is_created_inside_the_write_folder():
     w.settings(write_folder_id=w.rd)
     out = await w.service.copy_report("usr-1", HTML, "q")
     assert out is None
-    assert f"R&D/{FOLDER}" in w.paths()
+    title = report_title_from_html(HTML.decode())
+    assert f"R&D/{FOLDER}/2026-11-02 {title}.html" in w.paths()
 
 
 async def test_the_root_write_folder_keeps_the_report_folder_at_the_top():
@@ -70,14 +72,18 @@ async def test_the_root_write_folder_keeps_the_report_folder_at_the_top():
     assert FOLDER in w.paths() and f"R&D/{FOLDER}" not in w.paths()
 
 
-async def test_a_primary_without_a_write_folder_copies_nothing_and_creates_nothing():
+async def test_a_primary_without_a_write_folder_copies_nothing_and_creates_nothing(caplog):
     w = World()
     w.settings(write_folder_id=None)
     before = w.paths()
-    assert await w.service.copy_report("usr-1", HTML, "q") is None
+    with caplog.at_level("WARNING"):
+        assert await w.service.copy_report("usr-1", HTML, "q") is None
     assert w.paths() == before
+    assert "refused by the access policy" in caplog.text                 # the failed outcome, logged
 
 
-async def test_no_primary_copies_nothing():
+async def test_no_primary_copies_nothing(caplog):
     w = World(primary=False)
-    assert await w.service.copy_report("usr-1", HTML, "q") is None
+    with caplog.at_level("INFO"):
+        assert await w.service.copy_report("usr-1", HTML, "q") is None
+    assert "drive not connected" in caplog.text                          # the not-connected outcome, logged

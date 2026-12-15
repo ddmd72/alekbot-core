@@ -141,18 +141,25 @@ class TestFolderPerLanguage:
 
 class TestNotCopied:
     @pytest.mark.parametrize("exc", [DriveNotConnectedError("no creds"), DriveReauthRequired("expired")])
-    async def test_not_connected(self, exc):
+    async def test_not_connected(self, exc, caplog):
         drive = _drive()
         drive.save_to_primary.side_effect = exc
-        assert await _service(drive=drive).copy_report(USER, HTML, "q") is None
+        with caplog.at_level("INFO"):
+            assert await _service(drive=drive).copy_report(USER, HTML, "q") is None
+        assert "drive not connected" in caplog.text                       # the outcome is the log line now
+        assert not [r for r in caplog.records if r.levelname == "ERROR"]
 
-    async def test_no_drive_on_this_deployment_copies_nothing(self):
-        assert await _service(no_drive=True).copy_report(USER, HTML, "q") is None
+    async def test_no_drive_on_this_deployment_copies_nothing(self, caplog):
+        with caplog.at_level("WARNING"):
+            assert await _service(no_drive=True).copy_report(USER, HTML, "q") is None
+        assert "no drive on this deployment" in caplog.text
 
-    async def test_any_other_failure(self):
+    async def test_any_other_failure(self, caplog):
         drive = _drive()
         drive.save_to_primary.side_effect = RuntimeError("graph 500")
-        assert await _service(drive=drive).copy_report(USER, HTML, "q") is None
+        with caplog.at_level("ERROR"):
+            assert await _service(drive=drive).copy_report(USER, HTML, "q") is None
+        assert any(r.levelname == "ERROR" and "save failed" in r.getMessage() for r in caplog.records)
 
     async def test_no_retry(self):
         drive = _drive()

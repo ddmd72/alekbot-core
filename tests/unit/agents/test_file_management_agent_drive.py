@@ -305,9 +305,11 @@ class TestReceipts:
 class TestShield:
     async def test_cancelled_delete_still_completes_and_posts_no_receipt(self, ops, drive, notifier):
         gate = asyncio.Event()
+        completed = []
 
         async def slow_delete(handle, item_id):
             await gate.wait()
+            completed.append(item_id)                     # reached only if the shield kept the delete alive
             return DeleteOutcome(item=FILE, file_count=1)
 
         drive.delete.side_effect = slow_delete
@@ -320,16 +322,18 @@ class TestShield:
         gate.set()
         for _ in range(5):
             await asyncio.sleep(0)
-        drive.delete.assert_awaited_once()
+        assert completed == ["f1"]
         notifier.notify_raw.assert_not_called()
 
 
 class TestMutationBudget:
     async def test_slow_mutation_answers_still_running(self, ops, drive, notifier):
         gate = asyncio.Event()
+        completed = []
 
         async def slow_delete(handle, item_id):
             await gate.wait()
+            completed.append(item_id)
             return DeleteOutcome(item=FILE, file_count=1)
 
         drive.delete.side_effect = slow_delete
@@ -339,6 +343,7 @@ class TestMutationBudget:
         gate.set()
         for _ in range(5):
             await asyncio.sleep(0)
+        assert completed == ["f1"]                    # the delete still went through
         notifier.notify_raw.assert_not_called()  # no receipt, the delete went through silently
 
     async def test_provider_timeout_inside_a_mutation_is_a_failure(self, ops, drive, notifier):

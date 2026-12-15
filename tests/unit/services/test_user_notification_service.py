@@ -923,18 +923,22 @@ class TestRecordCallSummary:
         state_repo = MagicMock()
         state_repo.get_primary = AsyncMock(return_value=None)
         state_repo.get = AsyncMock(return_value=None)
+        session_store = MagicMock()
+        session_store.append_messages_batch = AsyncMock()
         svc = UserNotificationService(
             state_repo=state_repo,
             channel_factory=channel_factory,
             coordinator=MagicMock(),
             notification_sla={},
+            session_store=session_store,       # wired, so the skip is the missing channel's, not the missing store's
         )
 
         await svc.record_call_summary(user_id=_USER_ID, account_id=_ACCOUNT_ID, summary="hi", call_event=_CALL_EVENT)
 
         channel_factory.create.assert_not_called()
+        session_store.append_messages_batch.assert_not_awaited()
 
-    async def test_a_history_write_failure_is_swallowed(self, state_repo, channel_factory):
+    async def test_a_history_write_failure_is_swallowed(self, state_repo, channel_factory, caplog):
         session_store = MagicMock()
         session_store.append_messages_batch = AsyncMock(side_effect=RuntimeError("firestore down"))
         svc = UserNotificationService(
@@ -942,7 +946,10 @@ class TestRecordCallSummary:
             session_store=session_store,
         )
 
-        await svc.record_call_summary(user_id=_USER_ID, account_id=_ACCOUNT_ID, summary="hi", call_event=_CALL_EVENT)  # must not raise
+        with caplog.at_level("ERROR"):
+            await svc.record_call_summary(user_id=_USER_ID, account_id=_ACCOUNT_ID, summary="hi", call_event=_CALL_EVENT)  # must not raise
+
+        assert "Call summary history write failed" in caplog.text and "firestore down" in caplog.text
 
     async def test_absent_by_default(self, service, coordinator, response_channel):
         coordinator.route_message.return_value = _make_success_response(SmartResponse(text="ok"))
