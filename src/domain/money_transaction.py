@@ -8,7 +8,8 @@ HEIC, plain text (CSV and Markdown included), XLSX and XLS; it RECOMMENDS text, 
 directly and exactly, while a PDF or an image needs recognition (`MONEY_TRANSACTION_INTAKE.recommended`).
 
 The box stores only: the skill that sorts these items with the owner comes later, so its schedule is `on_demand` and it
-is `store_only` (never offered in `$inbox`, never handed on by a run); its items are listed in the Cabinet's inbox. They
+is `store_only` (never offered in `$inbox`, never handed on by a run); its items are listed in the Cabinet's inbox and
+expire after 30 days, no later than the media bucket deletes their files. They
 are outside data (`Provenance.OUTSIDE`): a source's text is never the owner's words. Pure: no I/O.
 """
 from .attachment_kind import AttachmentKind
@@ -19,8 +20,10 @@ MONEY_TRANSACTION_TYPE_ID = "money_transaction"
 
 MONEY_TRANSACTION_CAPS = IntakeCaps(per_call=25, per_connection_per_day=500, per_box_per_day=2000)
 
+# A box that keeps files never outlives the media bucket's age rule (every object deleted after 30 days,
+# `adapters/gcs_media_adapter.py`): an item kept longer would name files that are gone.
 MONEY_TRANSACTION_POLICY = InboxTypePolicy(
-    settings=InboxSettings(schedule=InboxSchedule.ON_DEMAND, expire_days=90),
+    settings=InboxSettings(schedule=InboxSchedule.ON_DEMAND, expire_days=30),
     invariants=InboxInvariants(provenance=Provenance.OUTSIDE, store_only=True))
 
 MONEY_TRANSACTION_BOX = IntakeBox(

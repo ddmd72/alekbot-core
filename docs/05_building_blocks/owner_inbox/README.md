@@ -119,7 +119,9 @@ envelopes, sometimes parcels, and it has a limit. So only the form of what is se
 - **The money box.** Anything a source knows about a movement of money, in the source's own shape: a bank or card
   notice, a statement, an invoice, a receipt, a screenshot. For now the box only stores: nothing is handed on to the
   chat and the items are not offered in the inbox command, until the skill that sorts them with the owner exists. The
-  owner sees them in the Cabinet's inbox list: the first lines of the text and the names of the files.
+  owner sees them in the Cabinet's inbox list: the first lines of the text and the names of the files. An item is kept
+  30 days: a box that keeps files never outlives the file storage's own 30-day rule, or its items would name files that
+  are gone.
 - **Not built yet.** A second door for apps that cannot do browser consent, such as server jobs or a locked phone
   sending large files: requests signed by a key of the app, with the same rules behind it. The voice-note upload and
   the memory inbox are meant to move onto the intake later.

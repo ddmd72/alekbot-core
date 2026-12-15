@@ -8,9 +8,10 @@ refuses. Each kind is recognised by its signature:
 - PDF: `%PDF-` at the start. PNG: the 8-byte PNG signature. JPEG: `FF D8 FF`.
 - HEIC: an ISO-BMFF `ftyp` box at offset 4 whose major brand is a HEIF image brand (`heic`, `heix`, `hevc`, `heim`,
   `heis`, `mif1`, `msf1`).
-- XLSX: a ZIP (`PK\\x03\\x04`) whose entries include `[Content_Types].xml` and `xl/workbook.xml`. Only the central
-  directory is read (`zipfile` over the bytes in memory, nothing decompressed), and only up to `ZIP_MAX_BYTES`; any other
-  ZIP (a Word document, an archive) is None.
+- XLSX: a ZIP (`PK\\x03\\x04`) whose raw bytes hold both entry names `[Content_Types].xml` and `xl/workbook.xml`.
+  A ZIP stores every entry's name uncompressed, in its local header and in the central directory, so the names are
+  found by a byte search: no archive is opened or parsed in process (the services' rule: parsing belongs to the
+  sandbox). Any other ZIP (a Word document, an archive) is None.
 - XLS: an OLE2 compound file (`D0 CF 11 E0 A1 B1 1A E1`) with a directory entry named `Workbook` (BIFF8) or `Book`
   (BIFF5). Directory entries sit on 128-byte boundaries, each with its UTF-16LE name and the name's length in bytes at
   offset 64, so a name is matched there and nowhere else (a Word document whose text says "Book" stays None).
@@ -21,12 +22,10 @@ refuses. Each kind is recognised by its signature:
 Pure, stdlib only.
 
 Public interface:
-    AttachmentKind, KIND_EXTENSIONS, KIND_MIME_TYPES, KIND_NAMES, ZIP_MAX_BYTES
+    AttachmentKind, KIND_EXTENSIONS, KIND_MIME_TYPES, KIND_NAMES
     kind_of(data) -> Optional[AttachmentKind]
 """
-import io
 import struct
-import zipfile
 from enum import Enum
 from typing import Mapping, Optional
 
@@ -59,15 +58,13 @@ KIND_NAMES: Mapping[AttachmentKind, str] = {
     AttachmentKind.TEXT: "plain text (any text file: Markdown and CSV included)",
 }
 
-ZIP_MAX_BYTES = 16 * 1024 * 1024    # a bigger ZIP is not listed: no workbook the intake takes is that large
-
 _PDF = b"%PDF-"
 _PNG = b"\x89PNG\r\n\x1a\n"
 _JPEG = b"\xff\xd8\xff"
 _ZIP = b"PK\x03\x04"
 _OLE = b"\xd0\xcf\x11\xe0\xa1\xb1\x1a\xe1"
 _HEIF_BRANDS = frozenset({b"heic", b"heix", b"hevc", b"heim", b"heis", b"mif1", b"msf1"})
-_XLSX_ENTRIES = frozenset({"[Content_Types].xml", "xl/workbook.xml"})
+_XLSX_ENTRIES = (b"[Content_Types].xml", b"xl/workbook.xml")
 _WORKBOOK_STREAMS = ("Workbook", "Book")
 _OLE_ENTRY = 128                    # one directory entry; its name's byte length is the u16 at offset 64
 # C0 controls a text file may hold: tab, LF, FF, CR
@@ -94,14 +91,7 @@ def kind_of(data: bytes) -> Optional[AttachmentKind]:
 
 
 def _is_workbook_zip(data: bytes) -> bool:
-    if len(data) > ZIP_MAX_BYTES:
-        return False
-    try:
-        with zipfile.ZipFile(io.BytesIO(data)) as archive:
-            names = set(archive.namelist())
-    except (zipfile.BadZipFile, zipfile.LargeZipFile, ValueError, OSError, EOFError, struct.error, KeyError):
-        return False
-    return _XLSX_ENTRIES <= names
+    return all(name in data for name in _XLSX_ENTRIES)
 
 
 def _is_workbook_ole(data: bytes) -> bool:

@@ -10,7 +10,7 @@ import zipfile
 
 import pytest
 
-from src.domain.attachment_kind import ZIP_MAX_BYTES, AttachmentKind, kind_of
+from src.domain.attachment_kind import AttachmentKind, kind_of
 
 INVOICE_TEXT = "Ferretería El Tornillo Feliz, factura FA-0137, 15/09/2026, 249,00 EUR"
 
@@ -80,7 +80,11 @@ def test_the_name_never_decides_a_png_sent_as_text_is_a_png():
     assert kind_of(PNG) is AttachmentKind.PNG
 
 
-def test_a_zip_over_the_size_guard_is_not_listed(monkeypatch):
-    monkeypatch.setattr("src.domain.attachment_kind.ZIP_MAX_BYTES", len(XLSX) - 1)
-    assert kind_of(XLSX) is None
-    assert ZIP_MAX_BYTES >= 3 * 1024 * 1024       # never below what one envelope may carry
+
+def test_a_workbook_is_told_by_the_entry_names_a_zip_stores_uncompressed_even_when_its_content_is_compressed():
+    buffer = io.BytesIO()
+    with zipfile.ZipFile(buffer, "w", compression=zipfile.ZIP_DEFLATED) as archive:
+        archive.writestr("[Content_Types].xml", "<Types/>" * 50)
+        archive.writestr("xl/workbook.xml", "<workbook/>" * 50)
+    assert kind_of(buffer.getvalue()) is AttachmentKind.XLSX
+    assert kind_of(b"PK\x03\x04" + b"[Content_Types].xml" + bytes(8)) is None       # one name is not enough

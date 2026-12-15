@@ -41,7 +41,7 @@ instruction", not a new entry.
     `tests/unit/test_inbox_credential_matrix.py`.
 - **First box: `money_transaction`.** Anything a source knows about a movement of money, in the source's own shape.
   It is store-only (`store_only`: no run, not offered in the `$inbox` picker; the items are listed in the Cabinet) until
-  the skill that sorts them with the owner exists.
+  the skill that sorts them with the owner exists; its items expire after 30 days (see Known gaps).
 
 ## The mailbox model (owner, 2026-12-15)
 
@@ -67,8 +67,10 @@ on duplicates: "we do not need a tracking number … a duplicate is decided by t
 - **Kinds are told by content** (`src/domain/attachment_kind.py`): by signature, never by the name or a declared type.
   A name and a type are the sender's words and cost nothing to fake; a check by name would let a binary file named
   `.csv` into a box that reads text, and refuse a real statement whose name has no extension. The workbooks are told by
-  their container's directory (the ZIP's entry names, read without decompressing; the OLE2 directory entries), so a
-  Word document in the same container is not a workbook.
+  the entry names their container stores in the clear (an XLSX's `[Content_Types].xml` and `xl/workbook.xml`, found by
+  a byte search, since a ZIP keeps every entry's name uncompressed; an XLS's OLE2 directory entry `Workbook` or `Book`),
+  so a Word document in the same container is not a workbook. No archive is opened or parsed at the door: parsing
+  belongs to the sandbox (`src/services/CLAUDE.md`).
 - **Prohibited contents** (owner, 2026-12-15, like the post's list of items that must not be sent): no full card
   number, no full account number or IBAN, no CVV or CVC, no PIN, no password or one-time code; card and account numbers
   are masked to the last four digits. Why: what the inbox holds may be shown back to the owner in a chat, and a full
@@ -112,9 +114,11 @@ becomes a box.
 
 ## Known gaps
 
-- **The media bucket's age rule deletes every object after 30 days** (`src/adapters/gcs_media_adapter.py`), while a
-  money item is kept 90 days: until a lifecycle rule exempts or extends `owner-inbox/`, an item older than 30 days
-  names files that are gone. The rule is applied by hand (`docs/07_deployment/README.md` § media bucket).
+- **A box that keeps files never outlives the bucket's age rule.** The media bucket deletes every object after 30
+  days (`src/adapters/gcs_media_adapter.py`; the rule is applied by hand, `docs/07_deployment/README.md`), so the money
+  box's items expire after 30 days (`expire_days`), never later than their files go. Keeping items longer needs a
+  lifecycle rule for `owner-inbox/` first, then the box's `expire_days`.
+
 - **The user data export does not cover the owner inbox** (neither the items nor their files).
 
 ## Revise when
