@@ -477,9 +477,6 @@ async def test_an_exception_message_never_reaches_a_put_record_answer(monkeypatc
     assert world.items() == [] and MARKER not in caplog.text
 
 
-@pytest.mark.xfail(strict=True, reason="HOLE: a call without `records` is refused by FastMCP's argument validation before "
-                   "the tool runs: the answer is pydantic's text, which echoes the caller's arguments (input_value=...), "
-                   "not one of ANSWER_TEXTS")
 @pytest.mark.parametrize("arguments", [{}, {"record": [INVOICE]}, {MARKER: MARKER}])
 async def test_a_call_without_records_answers_a_closed_text(arguments):
     world = intake_world.World()

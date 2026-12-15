@@ -384,7 +384,8 @@ Lelik has no path to the tool (a voice token never verifies on this resource), a
 `src/composition/inbox_intake_mcp_setup.py` builds a fifth MCP app (a plain `FastMCP`), a resource server only, with one tool
 (`put_record`, not read-only). Its texts are code constants (`src/domain/inbox_intake_texts.py`, not tokens); the tool
 description is the fixed text plus each served box's record format. `records` is advertised as one liberal parameter
-(`records_sent`: a list, a JSON string of a list or object, or one object is accepted; nothing raises). One call:
+(`records_sent`: a list, a JSON string of a list or object, or one object is accepted; nothing raises; a call without
+`records`, or with other keys only, reaches the tool and gets the closed "refused" answer). One call:
 
 1. user, account, grant and box from the verified token, never from an argument;
 2. the account lock, read fresh;
@@ -455,7 +456,7 @@ A second access-token kind for Lelik's own calls (`LELIK_VOICE_MCP_RFC` §5), fo
   pick).
 - **The intake's invariant: a write credential gives only write into its own box.** No tool parameter names a box, the
   box comes from the token, nothing is read back, answers are the closed set, and a duplicate is per connection. One
-  test pins it over every route and tool: the credential-matrix test (test_inbox_credential_matrix in tests/unit, written alongside this branch). A new tool or route on this
+  test pins it over every route and tool: the credential-matrix test (`tests/unit/test_inbox_credential_matrix.py`). A new tool or route on this
   resource must be added to that matrix.
 - **No `Mount`.** Starlette's `Mount("/mcp")` does not match an exact `POST /mcp` and strips the prefix, which breaks
   the SDK's absolute routes; that is why the dispatcher is plain ASGI. `/mcp/consent` reaches Quart only because the
