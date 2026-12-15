@@ -19,6 +19,7 @@ from ..config.environment import EnvironmentConfig
 from ..adapters.firestore_owner_inbox_repository import FirestoreOwnerInboxRepository
 from ..adapters.firestore_owner_inbox_delivery_ledger import FirestoreInboxDeliveryLedger
 from ..ports.choice_handler_port import ChoiceHandlerPort
+from ..ports.media_storage_port import MediaStoragePort
 from ..ports.owner_inbox_delivery_ledger import InboxDeliveryLedger
 from ..ports.owner_inbox_item_type_port import InboxItemTypePort
 from ..ports.owner_inbox_repository import OwnerInboxRepository
@@ -51,6 +52,8 @@ class OwnerInbox:
     voice_notes: Optional[VoiceNotes] = None     # the voice notes upload and key routes; None without a KMS key version or a transcriber
     # the "Voice notes" row of Cabinet Settings (the voice-note type's schedule at the user's level); None without `users`
     voice_note_settings: Optional[InboxScheduleSettingsService] = None
+    # where the types keep their files (the voice notes' sealed blobs, the intake's attachments); None without a bucket
+    media: Optional[MediaStoragePort] = None
 
 
 def build_owner_inbox(db_client: Any, env_config: EnvironmentConfig, *, container: Any, ops: Operations,
@@ -87,10 +90,10 @@ def build_owner_inbox(db_client: Any, env_config: EnvironmentConfig, *, containe
                                     db_client=db_client, env_config=env_config)
     if notifications is None:
         return OwnerInbox(service=service, store=store, types=types, settings=settings, owner_zones=owner_zones,
-                          cabinet=cabinet, voice_notes=voice_notes, voice_note_settings=voice_note_settings)
+                          cabinet=cabinet, voice_notes=voice_notes, voice_note_settings=voice_note_settings, media=media)
     ledger = FirestoreInboxDeliveryLedger(db_client, env_config)
     chat = OwnerInboxChat(service, store, types, ledger, notifications.service, notifications.interactive, owner_zones)
     choices: Tuple[ChoiceHandlerPort, ...] = (OwnerInboxPickChoice(chat, ledger),)
     return OwnerInbox(service=service, store=store, types=types, settings=settings, owner_zones=owner_zones,
                       cabinet=cabinet, ledger=ledger, chat=chat, choices=choices, voice_notes=voice_notes,
-                      voice_note_settings=voice_note_settings)
+                      voice_note_settings=voice_note_settings, media=media)

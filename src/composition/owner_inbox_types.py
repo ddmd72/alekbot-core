@@ -7,10 +7,11 @@ moment; the instance is built later, from `build`. Second, the late-wiring ratch
 `set_*` calls in composition. One place holds both halves, so a type cannot have settings without an instance definition
 or the reverse.
 
-`OWNER_INBOX_TYPES` holds one entry per type: the voice note and the money transaction. A type that takes records
-through the owner inbox's intake door (`/inbox-mcp`) declares its `intake` spec in its entry, next to its policy: it is
-then a box a connection can be bound to (`intake_specs`, `intake_boxes`). A box holds outside data: its policy must
-declare `Provenance.OUTSIDE` (checked here, when the registry is read).
+`OWNER_INBOX_TYPES` holds one entry per type: the voice note and the money transaction (built only with the media store,
+where its envelopes' attachments live). A type that takes envelopes through the owner inbox's intake door
+(`/inbox-mcp`) declares its `intake` spec in its entry, next to its policy: it is then a box a connection can be bound
+to (`intake_specs`, `intake_boxes`). A box holds outside data: its policy must declare `Provenance.OUTSIDE` (checked
+here, when the registry is read).
 """
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, Awaitable, Callable, Dict, Optional, Tuple
@@ -41,7 +42,7 @@ class InboxTypeDeps:
     """What a type's `build` may take; a later slice adds the fields its type needs. The voice note type's: the sealed
     note opener, the media store, the transcriber, the workspace service (the verbatim files), the reader of an owner's
     voice languages, and for its wake-up the users, the notification service, the agents' builder and the skill service
-    (each None when absent in this process, which leaves the type out)."""
+    (each None when absent in this process, which leaves the type out). The money transaction's: the media store."""
     db_client: Any
     env_config: EnvironmentConfig
     opener: Optional[SealedNoteOpenerPort] = None
@@ -89,7 +90,10 @@ def _build_voice_note(deps: InboxTypeDeps) -> Optional[InboxItemTypePort]:
 
 
 def _build_money_transaction(deps: InboxTypeDeps) -> Optional[InboxItemTypePort]:
-    return MoneyTransactionItemType()
+    """The box keeps its envelopes' attachments in the media bucket: no media store, no box."""
+    if deps.media_storage is None:
+        return None
+    return MoneyTransactionItemType(deps.media_storage)
 
 
 OWNER_INBOX_TYPES: Tuple[InboxTypeRegistration, ...] = (
