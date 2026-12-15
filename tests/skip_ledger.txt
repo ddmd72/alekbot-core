@@ -240,6 +240,7 @@ tests/unit/test_dockerfile_sandbox.py :: skipif :: not _IMAGE or shutil.which('d
 tests/unit/test_dockerfile_sandbox_render_browser.py :: marker :: docker  # render-job: the marker of tests that need the built sandbox image (SANDBOX_TEST_IMAGE, SANDBOX_TEST_LIGHT_IMAGE); built by the post-merge workflow render.yml (job `sandbox-image`), which runs the `docker` tests against it and fails when one skips
 tests/unit/test_dockerfile_sandbox_render_browser.py :: skipif :: not _IMAGE or shutil.which('docker') is None :: x1  # render-job: needs the built sandbox image (SANDBOX_TEST_IMAGE); built by the post-merge workflow render.yml (job `sandbox-image`), which runs the `docker` tests against it and fails when one skips
 tests/unit/test_firestore_database_explicit.py :: marker :: slow  # ci-slow: skipped unless RUN_SLOW_TESTS=1, which `make ci` sets
+tests/unit/test_inbox_credential_matrix.py :: marker :: slow  # ci-slow: skipped unless RUN_SLOW_TESTS=1, which `make ci` sets
 tests/unit/test_locked_user_entry_points.py :: marker :: slow  # ci-slow: skipped unless RUN_SLOW_TESTS=1, which `make ci` sets
 tests/unit/test_main_boots_offline.py :: marker :: slow  # ci-slow: skipped unless RUN_SLOW_TESTS=1, which `make ci` sets
 tests/unit/test_main_doc_delivery_wiring.py :: marker :: slow  # ci-slow: skipped unless RUN_SLOW_TESTS=1, which `make ci` sets
@@ -292,6 +293,7 @@ tests/unit/web/test_cabinet_facts_pin_ui.py :: skipif :: shutil.which('node') is
 tests/unit/web/test_cabinet_home.py :: skipif :: shutil.which('node') is None :: x14  # ci: node is on the ubuntu-latest runner image
 tests/unit/web/test_cabinet_home_inbox_tile.py :: skipif :: shutil.which('node') is None :: x1  # ci: node is on the ubuntu-latest runner image
 tests/unit/web/test_cabinet_import_decrypt.py :: marker :: slow  # ci-slow: skipped unless RUN_SLOW_TESTS=1, which `make ci` sets
+tests/unit/web/test_cabinet_inbox_connections_ui.py :: skipif :: shutil.which('node') is None :: x7  # ci: node is on the ubuntu-latest runner image
 tests/unit/web/test_cabinet_link_proof_flow.py :: skipif :: shutil.which('node') is None :: x12  # ci: node is on the ubuntu-latest runner image
 tests/unit/web/test_cabinet_memory_ui.py :: skipif :: shutil.which('node') is None :: x21  # ci: node is on the ubuntu-latest runner image
 tests/unit/web/test_cabinet_modal.py :: skipif :: shutil.which('node') is None :: x4  # ci: node is on the ubuntu-latest runner image

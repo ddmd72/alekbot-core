@@ -94,6 +94,7 @@ MCP_PATH_CLASSES: Mapping[str, RouteClass] = {
     "/token": RouteClass.OAUTH_TOKEN,
     "/revoke": RouteClass.OAUTH_TOKEN,
     "/mcp": _AUTH, "/drive-mcp": _AUTH, "/tasks-mcp": _AUTH, "/memory-inbox-mcp": _AUTH,   # bearer token first
+    "/inbox-mcp": _AUTH,
 }
 _METADATA_PREFIX = "/.well-known/"
 
