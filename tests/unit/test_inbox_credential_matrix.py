@@ -13,12 +13,12 @@ code exchange on the booted authorization service, and its access token is prese
    refusal unless the route is listed in `OPEN_TO_ANYONE` (a public page or a protocol route, each with its reason);
 2. **every MCP resource path** (derived by AST from `mcp_dispatcher.mcp_owner`, plus the facts `/mcp`) and **every tool
    of every MCP app** (`list_tools()` of the recorded apps): a token of another resource is refused at the door (401),
-   on each JSON-RPC method and on each tool name; on `/inbox-mcp` itself the app lists `put_record` and nothing else, no
+   on each JSON-RPC method and on each tool name; on `/inbox-mcp` itself the app lists `send` and nothing else, no
    resource, no prompt, and any other tool name is refused;
 3. **the OAuth endpoints**: `/token` with the inbox refresh token cannot yield a token for another resource, scope or
    box (every other resource indicator and scope, a forged box, another client's refresh token); `/revoke` of another
    client's token revokes nothing; `/authorize`, `/register` and the metadata answer as they do to anyone;
-4. **`put_record`**: the one accepted use; it lands in the grant's box, and every answer, however malformed the input or
+4. **`send`**: the one accepted use; it lands in the grant's box, and every answer, however malformed the input or
    whatever the store raises (a marker string inside the exception), is one of the closed fixed texts
    (`inbox_intake_texts.ANSWER_TEXTS`): the marker never appears in a response.
 
@@ -42,7 +42,7 @@ from src.domain import inbox_intake_texts as texts
 from src.domain.mcp import MCPClient
 from src.domain.mcp_resource import INBOX_PATH, inbox_resource_uri
 from src.domain.money_transaction import MONEY_TRANSACTION_TYPE_ID
-from src.domain.owner_inbox_intake import IntakeAnswer
+from src.domain.owner_inbox_intake import IntakeAnswer, Verdict
 from src.services.mcp_authorization_service import AuthorizationParams
 from tests.unit import test_main_boots_offline as boot_test
 from tests.unit.composition import test_inbox_intake_mcp_setup as intake_world
@@ -355,7 +355,7 @@ async def check_oauth(s: Surface, r: Report) -> None:
 # ------------------------------------------------------------------------------------------------ 4. the one use
 
 
-async def check_put_record(s: Surface, r: Report) -> None:
+async def check_send(s: Surface, r: Report) -> None:
     async def put(arguments: Any) -> Tuple[int, str]:
         resp = await s.rpc(INBOX_PATH, "tools/call", {"name": texts.TOOL, "arguments": arguments}, s.access)
         if resp.status_code != 200:
@@ -365,8 +365,9 @@ async def check_put_record(s: Surface, r: Report) -> None:
             return 200, json.dumps(body["error"])
         return 200, body["result"]["content"][0]["text"]
 
-    status, answer = await put({"records": [INVOICE]})
-    r.expect(status == 200 and answer == texts.record_answers([IntakeAnswer.ACCEPTED]), f"put_record: {status} {answer}")
+    status, answer = await put({"envelopes": [INVOICE]})
+    r.expect(status == 200 and answer == texts.envelope_answers([Verdict(IntakeAnswer.ACCEPTED)]),
+             f"send: {status} {answer}")
     # The record lands in the grant's box, and in no other collection of the deployment.
     stored = [d for name, col in s.boot.db.cols.items() for d in col.docs.values()
               if isinstance(d, dict) and d.get("source_id", "").endswith(":FA-0137")]
@@ -374,17 +375,17 @@ async def check_put_record(s: Surface, r: Report) -> None:
              f"the put landed as {[(d.get('type_id'), d.get('user_id')) for d in stored]}")
     # Whatever is sent, the answer is a closed text: the arguments' values never come back.
     sent: List[Any] = [
-        {"records": [INVOICE]}, {"records": []}, {"records": "FA-0137"}, {"records": 5}, {"records": None},
-        {"records": [MARKER]}, {"records": [{"source_id": MARKER}]}, {"records": [dict(INVOICE, amount=MARKER)]},
-        {"records": [INVOICE], "box": "parcel_notice", "user_id": "u2", "account_id": "a2"},
-        {"records": {"source_id": MARKER}},
-        {"records": [INVOICE] * 50}, {"records": [dict(INVOICE, source_id=f"x{n}") for n in range(50)]},
+        {"envelopes": [INVOICE]}, {"envelopes": []}, {"envelopes": "FA-0137"}, {"envelopes": 5}, {"envelopes": None},
+        {"envelopes": [MARKER]}, {"envelopes": [{"source_id": MARKER}]}, {"envelopes": [dict(INVOICE, amount=MARKER)]},
+        {"envelopes": [INVOICE], "box": "parcel_notice", "user_id": "u2", "account_id": "a2"},
+        {"envelopes": {"source_id": MARKER}},
+        {"envelopes": [INVOICE] * 50}, {"envelopes": [dict(INVOICE, source_id=f"x{n}") for n in range(50)]},
     ]
     for arguments in sent:
         status, answer = await put(arguments)
-        r.bump("put_record_calls")
+        r.bump("send_calls")
         r.expect(status == 200 and closed_answer(answer) and MARKER not in answer,
-                 f"put_record({json.dumps(arguments)[:80]}) answered outside the closed texts: {status} {answer[:200]}")
+                 f"send({json.dumps(arguments)[:80]}) answered outside the closed texts: {status} {answer[:200]}")
     # A token without a usable record never leaves the box: no other box or user holds a record.
     leaked = [d for col in s.boot.db.cols.values() for d in col.docs.values()
               if isinstance(d, dict) and d.get("type_id") not in (None, BOX) and "source_id" in d]
@@ -437,7 +438,7 @@ async def _surface_report(monkeypatch, caplog) -> Report:
             issued = await s.grant("cli-inbox", "inbox_put", s.inbox_uri, box=BOX)
             s.access, s.refresh = issued.access_token, issued.refresh_token
             report.expect(s.claims(s.access).get("box") == BOX, "the minted credential carries no box")
-            for check in (check_every_route, check_mcp_apps, check_oauth, check_put_record):
+            for check in (check_every_route, check_mcp_apps, check_oauth, check_send):
                 await check(s, report)
         report.counts["mcp_paths"] = len(mcp_apps)
 
@@ -459,7 +460,7 @@ async def test_a_box_credential_writes_its_box_and_nothing_else(monkeypatch, cap
 
 
 @pytest.mark.parametrize("failing", ["create_if_absent", "grant_allowed", "get_client"])
-async def test_an_exception_message_never_reaches_a_put_record_answer(monkeypatch, caplog, failing):
+async def test_an_exception_message_never_reaches_a_send_answer(monkeypatch, caplog, failing):
     """The same door over the unit world (real service, real owner inbox over the evaluating Firestore): the store, the
     grant check and the client lookup each raise with a marker in the message; the answer is the closed `error` text."""
     world = intake_world.World()
@@ -473,7 +474,8 @@ async def test_an_exception_message_never_reaches_a_put_record_answer(monkeypatc
     result = await world.put(token, INVOICE)
     text = result["content"][0]["text"]
     assert result["isError"] is True and MARKER not in json.dumps(result)
-    assert text in (texts.record_answers([IntakeAnswer.ERROR]), texts.call_answer(IntakeAnswer.ERROR))
+    assert text in (texts.envelope_answers([Verdict(IntakeAnswer.ERROR)]),
+                    texts.call_answer(Verdict(IntakeAnswer.ERROR)))
     assert world.items() == [] and MARKER not in caplog.text
 
 

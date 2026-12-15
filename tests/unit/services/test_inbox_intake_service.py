@@ -21,11 +21,12 @@ def _connection(box: str = MONEY) -> IntakeConnection:
 
 async def test_a_box_without_a_spec_refuses_every_record_and_stores_nothing():
     world = World()
-    assert await world.intake.put(_connection("voice_note"), [INVOICE, INVOICE]) == [IntakeAnswer.REFUSED] * 2
+    assert await world.intake.send(_connection("voice_note"), [INVOICE, INVOICE]) == [IntakeAnswer.REFUSED] * 2
     assert world.items() == []
 
 
 def test_a_spec_registered_under_another_box_is_refused():
     world = World()
     with pytest.raises(ValueError):
-        InboxIntakeService(inbox=world.inbox, specs={"parcel_notice": MONEY_TRANSACTION_INTAKE}, counter=world.counter)
+        InboxIntakeService(inbox=world.inbox, specs={"parcel_notice": MONEY_TRANSACTION_INTAKE}, counter=world.counter,
+                           media=world.media)

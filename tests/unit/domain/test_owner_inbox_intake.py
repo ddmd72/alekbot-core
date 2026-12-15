@@ -4,7 +4,7 @@ import json
 
 import pytest
 
-from src.domain.owner_inbox_intake import IntakeCaps, records_sent
+from src.domain.owner_inbox_intake import IntakeCaps, envelopes_sent
 
 INVOICE = {"source_id": "FA-0137", "occurred_at": "2026-09-15", "text": "FA-0137 249,00 EUR"}
 
@@ -20,7 +20,7 @@ INVOICE = {"source_id": "FA-0137", "occurred_at": "2026-09-15", "text": "FA-0137
     ([], ()),
 ])
 def test_whatever_was_sent_is_read_as_records(raw, expected):
-    assert records_sent(raw).records == expected
+    assert envelopes_sent(raw).envelopes == expected
 
 
 @pytest.mark.parametrize("caps", [(0, 10, 20), (5, 10, 10), (5, 10, 9)])

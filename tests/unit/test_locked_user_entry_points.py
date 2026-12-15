@@ -63,7 +63,7 @@ ENTRY_POINTS: Dict[str, str] = {
                       "(inactive_users) refuses a key verified before the lock",
     "mcp_inbox_tool": "build_memory_inbox_mcp_or_none (inactive_users): _InboxCaller.run refuses every "
                       "submit_user_information call of a locked account before anything is stored",
-    "mcp_inbox_intake": "build_inbox_intake_mcp_or_none (inactive_users): _IntakeCaller.run refuses every put_record "
+    "mcp_inbox_intake": "build_inbox_intake_mcp_or_none (inactive_users): _IntakeCaller.run refuses every send "
                         "call of a locked account before anything is stored",
     "cabinet_sessions": "AccountLockService.lock step 2: every device session revoked (the gate then answers 401)",
 }
@@ -667,7 +667,7 @@ async def _mcp_inbox(w: World) -> None:
 
 @probe("mcp_inbox_intake")
 async def _mcp_inbox_intake(w: World) -> None:
-    """The intake app built as main.py builds it over the graph's owner inbox, and a put_record call on an access token
+    """The intake app built as main.py builds it over the graph's owner inbox, and a send call on an access token
     of the inbox resource (bound to the money box) issued before the lock: it answers the closed `refused` line and
     stores nothing."""
     from src.composition.inbox_intake_mcp_setup import build_inbox_intake_mcp_or_none
@@ -691,7 +691,7 @@ async def _mcp_inbox_intake(w: World) -> None:
     ctx = SimpleNamespace(request_context=SimpleNamespace(request=SimpleNamespace(
         user=SimpleNamespace(access_token=token))))
     record = {"source_id": "FA-0137", "occurred_at": "2026-09-15", "text": "FA-0137 249,00 EUR"}
-    result = await intake._tool_manager.get_tool(texts.TOOL).run({"records": [record]}, context=ctx)
+    result = await intake._tool_manager.get_tool(texts.TOOL).run({"envelopes": [record]}, context=ctx)
     assert (result.isError, [c.text for c in result.content]) == (True, [texts.call_answer(IntakeAnswer.REFUSED)])
     assert await w.app.owner_inbox.store.list_items(
         USER, {OwnerInboxState.RECEIVED, OwnerInboxState.PENDING}, MONEY_TRANSACTION_TYPE_ID) == []

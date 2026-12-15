@@ -5,9 +5,11 @@ Process now queues nothing, and a run (forced or ticked) hands nothing on and le
 Over the real `OwnerInboxService`, `OwnerInboxCabinet`, `OwnerInboxChat` and stores (evaluating), with the real
 `MoneyTransactionItemType`. Alex Doe is `u1` / `usr-1`; the record is the hardware shop's invoice `FA-0137`.
 """
-from datetime import time, timedelta
+from datetime import datetime, time, timedelta, timezone
+from types import SimpleNamespace
 
-from src.domain.money_transaction import MONEY_TRANSACTION_TYPE_ID, money_record_lines, parse_money_record
+from src.domain.inbox_envelope import envelope_lines, envelope_payload, read_envelope
+from src.domain.money_transaction import MONEY_TRANSACTION_INTAKE, MONEY_TRANSACTION_TYPE_ID
 from src.domain.owner_inbox import OwnerInboxState, item_id_for
 from src.domain.owner_inbox_cabinet_view import CabinetProcessResult, CabinetStatus
 from src.domain.owner_inbox_policy import InboxInvariants, InboxSchedule, InboxSettings, InboxTypePolicy, Provenance
@@ -17,14 +19,16 @@ from src.services.owner_inbox_service import OwnerInboxService
 from src.services.owner_timezone_resolver import OwnerTimezoneResolver
 from tests.support.owner_inbox_chat_world import MEMORY, OWNER, OWNER_ACCOUNT, VOICE, ChatWorld
 from tests.support.owner_inbox_test_type import CodeType
+from tests.support.task_file_fakes import InMemoryMediaStorage
 from tests.unit.services.test_owner_inbox_service import (
     DAILY, NOON, VOICE as VOICE_TYPE, Accounts, ScriptedType, Settings, Users, World)
 
 MONEY = MONEY_TRANSACTION_TYPE_ID
 SHOP = "Ferretería El Tornillo Feliz"
-RECORD = parse_money_record({"source_id": "FA-0137", "occurred_at": "2026-09-15", "amount": "249.00",
-                             "currency": "EUR", "counterparty": SHOP, "account": "**** 0000",
-                             "text": f"{SHOP}, invoice FA-0137: lock cylinder and two key copies, 249,00 EUR"})
+_ENVELOPE = read_envelope({"text": f"{SHOP}, invoice FA-0137: lock cylinder and two key copies, 249,00 EUR, "
+                                     "card **** 0000"}, MONEY_TRANSACTION_INTAKE.accepted)
+RECORD = SimpleNamespace(payload=envelope_payload(_ENVELOPE, [], "cli-1", "Bank feed"),
+                         occurred_at=datetime(2026, 9, 15, tzinfo=timezone.utc), body_hash=_ENVELOPE.body_hash)
 
 
 class MoneyWorld(World):
@@ -32,7 +36,7 @@ class MoneyWorld(World):
 
     def __init__(self) -> None:
         super().__init__()
-        types = {VOICE_TYPE: ScriptedType(VOICE_TYPE, DAILY), MONEY: MoneyTransactionItemType()}
+        types = {VOICE_TYPE: ScriptedType(VOICE_TYPE, DAILY), MONEY: MoneyTransactionItemType(InMemoryMediaStorage())}
         self.settings = Settings(types)
         self.svc = OwnerInboxService(store=self.inbox.repo, types=types, task_queue=self.queue,
                                      settings=self.settings, owner_zones=OwnerTimezoneResolver(Accounts(), Users()),
@@ -51,7 +55,7 @@ async def test_a_money_record_is_prepared_to_pending_and_listed_as_new_with_its_
     [entry] = await world.cabinet.notes("u1")
     assert (entry.type_id, entry.status, entry.schedule, entry.next_run_at) == (
         MONEY, CabinetStatus.NEW, InboxSchedule.ON_DEMAND.value, None)
-    assert entry.lines == tuple(money_record_lines(RECORD.payload))
+    assert entry.lines == tuple(envelope_lines(RECORD.payload))
     assert entry.lines[:2] == ("2026-09-15T00:00:00+00:00", "249.00 EUR") and SHOP in entry.lines
 
 

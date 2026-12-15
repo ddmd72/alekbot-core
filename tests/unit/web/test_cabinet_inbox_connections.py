@@ -12,7 +12,7 @@ from src.composition.connector_registry import ConnectorRegistry
 from src.domain import inbox_intake_texts as texts
 from src.domain.mcp import MCPClient
 from src.domain.mcp_resource import MCPResource
-from src.domain.owner_inbox_intake import IntakeAnswer
+from src.domain.owner_inbox_intake import IntakeAnswer, Verdict
 from src.domain.ui_messages import UIMessage
 from src.domain.user import UserBotConfig, UserProfile
 from src.adapters.file_localization_adapter import FileLocalizationAdapter
@@ -127,7 +127,7 @@ async def test_a_revoke_ends_one_connection_and_leaves_the_others():
     refused = await page.world.put(one, INVOICE)
     assert refused["isError"] is True and answered(refused) == texts.call_answer(IntakeAnswer.REFUSED)
     assert page.world.items() == []
-    assert answered(await page.world.put(two, INVOICE)) == texts.record_answers([IntakeAnswer.ACCEPTED])
+    assert answered(await page.world.put(two, INVOICE)) == texts.envelope_answers([Verdict(IntakeAnswer.ACCEPTED)])
     assert len(page.world.items()) == 1
 
 
@@ -147,7 +147,7 @@ async def test_another_users_grant_and_a_foreign_resource_grant_answer_404_and_w
     assert page.world.mcp.verify_access_token(theirs, resource=INBOX) is not None
     assert [g.grant_id for g in await page.world.mcp.resource_grants("u2", MCPResource.INBOX)] == [page.grant_id(theirs)]
     assert [g.grant_id for g in await page.world.mcp.resource_grants("u1", MCPResource.INBOX)] == [page.grant_id(mine)]
-    assert answered(await page.world.put(theirs, INVOICE)) == texts.record_answers([IntakeAnswer.ACCEPTED])
+    assert answered(await page.world.put(theirs, INVOICE)) == texts.envelope_answers([Verdict(IntakeAnswer.ACCEPTED)])
 
 
 async def test_without_the_service_the_list_is_empty_and_a_revoke_answers_404():

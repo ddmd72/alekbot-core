@@ -31,8 +31,8 @@ from src.composition.tasks_mcp_setup import TasksTokenVerifier
 from src.domain import inbox_intake_texts as texts
 from src.domain.billing import BillingAccount
 from src.domain.mcp import MCPClient
-from src.domain.money_transaction import MONEY_TRANSACTION_INTAKE, MONEY_TRANSACTION_TYPE_ID, parse_money_record
-from src.domain.owner_inbox_intake import IntakeAnswer, IntakeBox, IntakeCaps, InboxIntakeSpec
+from src.domain.money_transaction import MONEY_TRANSACTION_INTAKE, MONEY_TRANSACTION_TYPE_ID
+from src.domain.owner_inbox_intake import IntakeAnswer, IntakeBox, IntakeCaps, InboxIntakeSpec, Verdict
 from src.domain.user import UserBotConfig, UserProfile
 from src.services.inactive_user_check import InactiveUserCheck
 from src.services.inbox_intake_service import InboxIntakeService
@@ -46,6 +46,7 @@ from tests.support.firestore_eval import EvalDb
 from tests.support.mcp_gate_fakes import ALLOWED_EMAIL, FakeWhitelistRepo
 from tests.support.owner_inbox_store import owner_inbox_store
 from tests.support.recording_task_queue import make_task_queue
+from tests.support.task_file_fakes import InMemoryMediaStorage
 
 UTC = timezone.utc
 NOW = datetime(2026, 12, 15, 10, 0, tzinfo=UTC)
@@ -81,9 +82,10 @@ class ParcelType(MoneyTransactionItemType):
 
 
 SPECS = {
-    MONEY: InboxIntakeSpec(box=MONEY_TRANSACTION_INTAKE.box, caps=CAPS, format_text=MONEY_TRANSACTION_INTAKE.format_text,
-                           parse=parse_money_record),
-    PARCEL: InboxIntakeSpec(box=PARCEL_BOX, caps=CAPS, format_text="Parcel notices.", parse=parse_money_record),
+    MONEY: InboxIntakeSpec(box=MONEY_TRANSACTION_INTAKE.box, caps=CAPS, about=MONEY_TRANSACTION_INTAKE.about,
+                           accepted=MONEY_TRANSACTION_INTAKE.accepted, recommended=MONEY_TRANSACTION_INTAKE.recommended),
+    PARCEL: InboxIntakeSpec(box=PARCEL_BOX, caps=CAPS, about="Parcel notices.",
+                            accepted=MONEY_TRANSACTION_INTAKE.accepted, recommended=()),
 }
 
 
@@ -114,13 +116,15 @@ class World:
         self.users = Users()
         self.store = owner_inbox_store()
         self.queue, _ = make_task_queue()
-        types = {MONEY: MoneyTransactionItemType(), PARCEL: ParcelType()}
+        self.media = InMemoryMediaStorage()
+        types = {MONEY: MoneyTransactionItemType(self.media), PARCEL: ParcelType(self.media)}
         self.inbox = OwnerInboxService(store=self.store.repo, types=types, task_queue=self.queue,
                                        settings=Settings(types),
                                        owner_zones=OwnerTimezoneResolver(Accounts(), self.users),  # type: ignore[arg-type]
                                        clock=lambda: NOW)
         self.counter = FirestoreWindowCounter(EvalDb(), SimpleNamespace(worker_task_dedup_collection="rates"))
-        self.intake = InboxIntakeService(inbox=self.inbox, specs=SPECS, counter=self.counter, clock=lambda: NOW)
+        self.intake = InboxIntakeService(inbox=self.inbox, specs=SPECS, counter=self.counter, media=self.media,
+                                         clock=lambda: NOW)
         self.whitelist = FakeWhitelistRepo()
         self.mcp = MCPAuthorizationService(
             FirestoreMCPClientRepository(EvalDb(), ENV, cipher=AesGcmTestCipher(), digest_key=bytes(range(32))),
@@ -158,7 +162,7 @@ class World:
 
     async def put(self, token: str, *records: Any) -> Dict[str, Any]:
         body = {"jsonrpc": "2.0", "id": 1, "method": "tools/call",
-                "params": {"name": texts.TOOL, "arguments": {"records": list(records)}}}
+                "params": {"name": texts.TOOL, "arguments": {"envelopes": list(records)}}}
         resp = await self.post(body, token)
         assert resp.status_code == 200, resp.text
         data = next(line[len("data: "):] for line in resp.text.splitlines() if line.startswith("data: ")) \
@@ -174,7 +178,7 @@ def answered(result: Dict[str, Any]) -> str:
 
 
 def records(*answers: IntakeAnswer) -> str:
-    return texts.record_answers(list(answers))
+    return texts.envelope_answers([Verdict(a) for a in answers])
 
 
 @pytest.fixture
@@ -240,7 +244,7 @@ async def test_a_token_whose_box_is_not_served_is_refused_at_the_door(world):
         token = jwt.encode(forged, SECRET, algorithm="HS256")
         assert await verifier.verify_token(token) is None
         assert (await world.post({"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": {
-            "name": texts.TOOL, "arguments": {"records": [INVOICE]}}}, token)).status_code == 401
+            "name": texts.TOOL, "arguments": {"envelopes": [INVOICE]}}}, token)).status_code == 401
     assert world.items() == []
 
 
@@ -344,7 +348,7 @@ async def test_a_failing_grant_check_answers_only_the_fixed_error_text(world, mo
     monkeypatch.setattr(world.mcp, "grant_allowed", boom)
     caplog.set_level(logging.INFO)
     result = await world.put(money, INVOICE)
-    assert result["isError"] is True and answered(result) == texts.call_answer(IntakeAnswer.ERROR)
+    assert result["isError"] is True and answered(result) == texts.call_answer(Verdict(IntakeAnswer.ERROR))
     assert "failed: RuntimeError" in caplog.text and SHOP not in caplog.text
     assert world.items() == []
 
@@ -393,7 +397,7 @@ async def test_tokens_of_every_other_resource_are_refused_on_the_inbox(world):
     assert [await verifier.verify_token(t) for t in (*others, "not-a-token")] == [None] * 6
     for other in (*others, None):
         resp = await world.post({"jsonrpc": "2.0", "id": 1, "method": "tools/call",
-                                 "params": {"name": texts.TOOL, "arguments": {"records": [INVOICE]}}}, other)
+                                 "params": {"name": texts.TOOL, "arguments": {"envelopes": [INVOICE]}}}, other)
         assert resp.status_code == 401
     assert world.items() == []
 
@@ -419,7 +423,8 @@ async def test_the_app_serves_the_endpoint_and_only_public_metadata_besides(worl
 
 
 async def test_the_build_serves_the_built_boxes_or_nothing(world):
-    owner_inbox = SimpleNamespace(service=world.inbox, types={MONEY: MoneyTransactionItemType()})
+    owner_inbox = SimpleNamespace(service=world.inbox, types={MONEY: MoneyTransactionItemType(world.media)},
+                                  media=world.media)
     kwargs: Dict[str, Any] = dict(db_client=EvalDb(), env_config=SimpleNamespace(worker_task_dedup_collection="r"),
                                   inactive_users=world.inactive, auth_config=AUTH, authorization_service=world.mcp)
     built = iis.build_inbox_intake_mcp_or_none(owner_inbox=owner_inbox, **kwargs)
