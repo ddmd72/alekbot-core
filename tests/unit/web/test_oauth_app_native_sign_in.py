@@ -204,7 +204,7 @@ async def test_the_exchange_starts_an_app_session_and_answers_the_tokens(w):
                                                      "session_expires_at"}
     assert (session.client, session.auth_kind, session.label) == (SessionClient.APP, SessionAuthKind.GOOGLE,
                                                                   "iPhone — Lelik app")
-    assert len(w.kit.notices.sent) == 1
+    assert w.kit.notices.sent == []                                   # an app sign-in is not announced in the chat
     assert _set_cookie_names(resp) == set()
 
 
