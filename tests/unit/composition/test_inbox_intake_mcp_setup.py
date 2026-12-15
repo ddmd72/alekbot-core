@@ -323,6 +323,18 @@ async def test_a_call_with_no_record_is_refused_as_a_whole(world):
     assert result["isError"] is True and answered(result) == texts.call_answer(IntakeAnswer.REFUSED)
 
 
+@pytest.mark.parametrize("arguments", [{}, {"record": [INVOICE]}, {"FA-0137": "Ferreteria"}])
+async def test_a_call_without_records_reaches_the_tool_and_is_refused_as_a_whole(world, arguments):
+    # without the default the SDK's own validation answered, echoing the caller's input (`input_value=...`)
+    money = await world.grant(box=MONEY)
+    body = {"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": {"name": texts.TOOL, "arguments": arguments}}
+    resp = await world.post(body, money)
+    data = next(line[len("data: "):] for line in resp.text.splitlines() if line.startswith("data: "))
+    result = json.loads(data)["result"]
+    assert result["isError"] is True and answered(result) == texts.call_answer(IntakeAnswer.REFUSED)
+    assert world.items() == []
+
+
 async def test_a_mixed_call_answers_each_record_in_order(world):
     money = await world.grant(box=MONEY)
     result = await world.put(money, INVOICE, dict(KINDLE, amount="eighty-nine"), KINDLE)

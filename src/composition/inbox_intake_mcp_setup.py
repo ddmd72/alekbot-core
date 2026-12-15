@@ -35,7 +35,8 @@ from mcp.server.auth.settings import AuthSettings
 from mcp.server.fastmcp import Context, FastMCP
 from mcp.server.fastmcp.exceptions import ToolError
 from mcp.types import CallToolResult, TextContent
-from pydantic import AnyHttpUrl, BeforeValidator, SkipValidation, WithJsonSchema
+from mcp.server.fastmcp.tools import Tool
+from pydantic import AnyHttpUrl, BeforeValidator, Field, SkipValidation, WithJsonSchema
 
 from ..adapters.firestore_window_counter import FirestoreWindowCounter
 from ..config.auth import AuthConfig
@@ -68,9 +69,13 @@ SPAN = "mcp.inbox.put"
 NO_CREDENTIAL = "Authentication failed: no user context on this request."
 
 # Whatever the client sent, normalised before validation; the advertised schema is an array of objects, no constraint.
+# The default makes ANY argument shape reach the tool: a call without `records` (no arguments, another key) gets no
+# records, so the call's fixed `refused` line, never the SDK's validation text (which echoes the caller's input). The
+# arguments model ignores unknown keys (pydantic's default), so nothing else can fail validation.
 _Records = Annotated[SkipValidation[SentRecords], BeforeValidator(records_sent),
                      WithJsonSchema({"type": "array", "items": {"type": "object"},
-                                     "description": texts.RECORDS_FIELD_TEXT})]
+                                     "description": texts.RECORDS_FIELD_TEXT}),
+                     Field(default_factory=lambda: SentRecords(()))]
 
 
 class InboxIntakeTokenVerifier:
@@ -99,9 +104,18 @@ def build_inbox_intake_mcp_app(*, intake: InboxIntakeService, specs: Mapping[str
     """The inbox app with its one tool, serving the boxes of `specs`."""
     inbox_uri = inbox_resource_uri(auth_config.mcp_resource_uri)
     issuer = urlparse(auth_config.mcp_resource_uri)    # the facts app is the authorization server
+    caller = _IntakeCaller(intake, inactive_users, authorization_service)
+
+    async def put_record(ctx: Context, records: _Records) -> CallToolResult:
+        return await caller.run(ctx, records)
+
+    tool = Tool.from_function(put_record, name=texts.TOOL, description=texts.tool_description(list(specs.values())))
+    # The contract asks for `records`; the default only decides what a call without it gets (`refused`).
+    tool.parameters["required"] = [texts.PARAM]
     app = FastMCP(
         name="alekbot-inbox",
         instructions=texts.INSTRUCTIONS,
+        tools=[tool],
         token_verifier=InboxIntakeTokenVerifier(authorization_service, inbox_uri, frozenset(specs)),
         auth=AuthSettings(
             issuer_url=AnyHttpUrl(f"{issuer.scheme}://{issuer.netloc}"),
@@ -113,12 +127,6 @@ def build_inbox_intake_mcp_app(*, intake: InboxIntakeService, specs: Mapping[str
         transport_security=build_transport_security(auth_config.mcp_resource_uri),
         stateless_http=True,  # Cloud Run may route subsequent requests to different instances
     )
-    caller = _IntakeCaller(intake, inactive_users, authorization_service)
-
-    @app.tool(name=texts.TOOL, description=texts.tool_description(list(specs.values())))
-    async def put_record(ctx: Context, records: _Records) -> CallToolResult:
-        return await caller.run(ctx, records)
-
     return app
 
 
