@@ -27,9 +27,6 @@ from ..domain.fact_lifecycle_day import CounterField, counter_day
 from ..domain.fact_review_after_pass import after_pass
 from ..domain.fact_review_ask import AskRequest
 from ..domain.fact_review_answers import history_fallback
-from ..domain.fact_review_digest import (
-    pass_set_aside,
-)
 from ..domain.fact_review_frame import NOT_DELIVERED_REPLY, not_delivered_frame, question_text, review_frame
 from ..domain.fact_review_language import language_to_store
 from ..domain.fact_review_invoice import InvoiceRequest
@@ -105,7 +102,6 @@ from ..ports.fact_lifecycle_counters_port import FactLifecycleCountersPort
 from ..ports.fact_review_store import FactReviewStore
 from ..ports.fact_update_port import FactUpdatePort
 from ..ports.memory_write_lease import MemoryWriteLeasePort
-from ..ports.person_card_repository import PersonCardRepository
 from ..ports.repository import FactRepository
 from ..ports.session_store import SessionStore
 from ..ports.task_queue import TaskQueue
@@ -194,7 +190,7 @@ class FactReviewService:
     Dependencies, by the step that reads them:
     - `account_repo`, `user_repo`: the owner check (step 1);
     - `agent_factory`, `owner_zones`: the setup (step 3);
-    - `texts`: whether the language mirrors the owner (step 10), the send's message (step 12), the digest's lines (T8d2);
+    - `texts`: whether the language mirrors the owner (step 10), the send's message (step 12);
     - `lease`, `task_queue`, `run_timeout_s`: the lease and the deferral (step 4, and step 10 when no lease time is
       left); `task_queue` also takes the next question's release through `answer_service`;
     - `review_store`, `session_store`: housekeeping (step 5) and every question and state write; `session_store` also
@@ -205,13 +201,11 @@ class FactReviewService:
     - `answer_service`: every question close (steps 6, 11);
     - `coordinator`: the review pass (step 10);
     - `owner_channel` (`FactReviewOwnerChannel`): its `notification_state`, `channel_bindings` and `interactive` give the
-      send's channel and post (step 12); its `notifications` the owner's channel for his recent messages (step 10) and
-      the digest (T8d2);
+      send's channel and post (step 12); its `notifications` the owner's channel for his recent messages (step 10);
     - `alert_sink`: the revive alert (step 15);
     - `counters`: the day's counters (step 15);
     - `fact_updates`: the typed fact write of a history fallback (step 6, the timeout path), of the folds an ask supersedes
       and of nothing else (step 11);
-    - `cabinet_url`: where the digest's invoices block sends the owner;
     - `clock`: read once per run, and once more for the lease budget at routing time.
     """
 
@@ -237,9 +231,7 @@ class FactReviewService:
         *,
         fact_updates: FactUpdatePort,
         bio_cache: BiographicalCacheRefresher,
-        cabinet_url: str,
         profile_step: Optional["FactProfileService"] = None,
-        person_cards: Optional[PersonCardRepository] = None,
     ) -> None:
         if run_timeout_s <= _MARGIN_S:
             raise ValueError(f"run_timeout_s must exceed the lease margin ({_MARGIN_S:.0f} s), got {run_timeout_s}")
@@ -265,9 +257,7 @@ class FactReviewService:
         self._clock = clock
         self._fact_updates = fact_updates
         self._bio_cache = bio_cache
-        self._cabinet_url = cabinet_url
         self._profile_step = profile_step
-        self._person_cards = person_cards
 
     async def run(self, user_id: str, account_id: str, mode: ReviewMode = "daily") -> Dict[str, Any]:
         """One run; every result is 200-shaped.
@@ -275,9 +265,9 @@ class FactReviewService:
         `not_owner`: `user_id` is not the account's first owner, or the user's profile is of another account (one
         WARNING; nothing else read or written). `next`: the send only, then `completed`. `daily`: `deferred` when the
         lease is held (one named task per account and bucket), or when less than the lease margin was left for the pass
-        at routing time (the same task; nothing was routed and no mark is set, the send and the digest still run);
+        at routing time (the same task; nothing was routed and no mark is set, the send still runs);
         else `completed`, or `failed` when the review pass failed, a coordinator exception included (`review_failed`,
-        `mark_failed`; the send and the digest still run and every write stands). A lease, store or queue error raises.
+        `mark_failed`; the send still runs and every write stands). A lease, store or queue error raises.
         Raises ValueError for a mode that is neither."""
         if mode not in REVIEW_MODES:
             raise ValueError(f"{mode!r} is not a review mode")
@@ -574,10 +564,8 @@ class FactReviewService:
             stored = await self._asked_fact(account_id, question, "timed out")
             if stored is None:
                 if await self._silence_already_written(account_id, question):
-                    # The fallback landed and its close did not (a crash between): close it as the timeout it was, so
-                    # the digest still lists the silence.
+                    # The fallback landed and its close did not (a crash between): close it as the timeout it was.
                     if await self._answer_service.close_question(question, ClosedBy.TIMEOUT):
-                        await self._note_set_aside(account_id, now)
                         logger.info(f"[FactReview] question {question.question_id} timed out; its history was already written")
                 elif await self._answer_service.close_question(question, ClosedBy.RESOLVED_ELSEWHERE):
                     logger.info(f"[FactReview] question {question.question_id} timed out; its fact was settled elsewhere")
@@ -745,12 +733,6 @@ class FactReviewService:
             logger.info(f"[FactReview] question {question.question_id} back at the queue's front: {why}")
         else:
             logger.warning(f"[FactReview] question {question.question_id} not requeued ({why}): it changed meanwhile")
-
-    async def _note_set_aside(self, account_id: str, now: datetime) -> None:
-        """A fact was archived or invalidated in this run: the next digest has something to tell (`undigested_since`, the
-        first instant kept)."""
-        if not await self._review_store.mark_undigested(account_id, now):
-            logger.warning(f"[FactReview] account {short_account_id(account_id)} has no review state; undigested_since not set")
 
     # ------------------------------------------------------------------------------------------------ step 8: select
 
@@ -924,8 +906,6 @@ class FactReviewService:
                 if folded:
                     counts[CounterField.FOLDED] = counts.get(CounterField.FOLDED, 0) + folded
         invoices = await self._invoices(user_id, account_id, batch, result.invoices, now)
-        if pass_set_aside(counts):
-            await self._note_set_aside(account_id, now)
         removed = plan.offers_removed(queued)
         if removed and not await self._review_store.mark_removed(account_id, removed):
             logger.warning(f"[FactReview] account {short_account_id(account_id)} has no review state; offers not cleared")
@@ -943,10 +923,8 @@ class FactReviewService:
     ) -> _StepResult:
         """The fallback of each timed-out question (`_fallback`), counted as it lands: `timed_out`, `to_history` for a
         history fallback, `fallbacks_not_applied` for a history fallback that failed, and the facts it revived (the ones
-        whose fallback neither sets the fact aside nor writes history) for the revive alert. The account is marked
-        undigested when a fallback archived a fact or wrote history. Steps 6 and 11 both go through here."""
+        whose fallback neither sets the fact aside nor writes history) for the revive alert. Steps 6 and 11 both go through here."""
         timed_out = to_history = not_applied = 0
-        noted = False
         revived: List[str] = []
         for question in questions:
             result = await self._fallback(account_id, question, now, zone, writes)
@@ -956,13 +934,8 @@ class FactReviewService:
             timed_out += 1
             if result.wrote_history:
                 to_history += 1
-                noted = True
-            elif fallback_sets_aside(question):
-                noted = True
-            else:
+            elif not fallback_sets_aside(question):
                 revived.append(result.written_id)
-        if noted:
-            await self._note_set_aside(account_id, now)
         counts = {
             CounterField.TIMED_OUT: timed_out, CounterField.TO_HISTORY: to_history,
             CounterField.FALLBACKS_NOT_APPLIED: not_applied,
@@ -1077,8 +1050,6 @@ class FactReviewService:
             question = digest_question(written, uuid.uuid4().hex, user_id, request.paid, request.not_paid, at=now)
             if await self._review_store.create_queued(question):
                 created += 1
-        if created:
-            await self._note_set_aside(account_id, now)
         return created
 
     @staticmethod

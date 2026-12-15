@@ -69,7 +69,7 @@ class Memory:
 def build_memory(db_client: Any, env_config: EnvironmentConfig, *, container: Any, coordinator: AgentCoordinator,
                  agent_factory: Any, identity: Identity, ops: Operations, routing: SessionRouting,
                  memory_search: MemorySearch, notifications: Notifications, languages: Languages,
-                 cabinet_memory_url: str, external_tasks: Optional[ExternalTaskService] = None,
+                 external_tasks: Optional[ExternalTaskService] = None,
                  project_save_choice: Optional[ChoiceHandlerPort] = None,
                  confirmations: Optional[Confirmations] = None,
                  owner_inbox_choices: Sequence[ChoiceHandlerPort] = ()) -> Memory:
@@ -116,7 +116,7 @@ def build_memory(db_client: Any, env_config: EnvironmentConfig, *, container: An
     answers, choice, review, buttons = _build_fact_review(
         container=container, coordinator=coordinator, agent_factory=agent_factory, identity=identity, ops=ops,
         routing=routing, memory_search=memory_search, notifications=notifications, languages=languages,
-        owner_zones=owner_zones, lease=lease, profile_step=profile_step, cabinet_memory_url=cabinet_memory_url,
+        owner_zones=owner_zones, lease=lease, profile_step=profile_step,
         external_tasks=external_tasks, project_save_choice=project_save_choice, confirmations=confirmations,
         owner_inbox_choices=owner_inbox_choices)
     return Memory(consolidation_service=consolidation, fact_lifecycle_sweep=sweep, fact_answers=answers,
@@ -129,7 +129,7 @@ def build_memory(db_client: Any, env_config: EnvironmentConfig, *, container: An
 def _build_fact_review(*, container: Any, coordinator: AgentCoordinator, agent_factory: Any, identity: Identity,
                        ops: Operations, routing: SessionRouting, memory_search: MemorySearch,
                        notifications: Notifications, languages: Languages, owner_zones: OwnerTimezoneResolver,
-                       lease: FirestoreMemoryWriteLease, profile_step: Any, cabinet_memory_url: str,
+                       lease: FirestoreMemoryWriteLease, profile_step: Any,
                        external_tasks: Optional[ExternalTaskService],
                        project_save_choice: Optional[ChoiceHandlerPort] = None,
                        confirmations: Optional[Confirmations] = None,
@@ -221,9 +221,7 @@ def _build_fact_review(*, container: Any, coordinator: AgentCoordinator, agent_f
         run_timeout_s=CONSOLIDATION_CFG.timeout_ms / 1000,
         fact_updates=fact_updates,
         bio_cache=container.biographical_context_service,
-        cabinet_url=cabinet_memory_url,
         profile_step=profile_step,
-        person_cards=memory_search.person_cards,
     ) if (answers is not None and fact_updates is not None and queue is not None
           and ops.alert_sink is not None) else None
     return answers, choice, review, buttons

@@ -228,9 +228,6 @@ Envoie toi-même une commande, comme message à part commençant par `$` : elle 
     UIMessage.DRIVE_TRANSCRIPT_STUB_TOO_LARGE.value: "Cet enregistrement est trop volumineux pour être transcrit.",
     UIMessage.DRIVE_TRANSCRIPT_STUB_NO_AUDIO.value: "Cet enregistrement n'a pas de piste audio.",
     UIMessage.DEEP_RESEARCH_DRIVE_FOLDER.value: "Recherches approfondies",
-    UIMessage.DEEP_RESEARCH_DRIVE_COPIED.value: "📁 Copié sur ton disque : {path}",
-    UIMessage.DEEP_RESEARCH_DRIVE_NOT_CONNECTED.value: "Non copié sur ton disque : le disque n'est pas connecté.",
-    UIMessage.DEEP_RESEARCH_DRIVE_COPY_FAILED.value: "Non copié sur ton disque : l'enregistrement a échoué.",
     UIMessage.DRIVE_INACCESSIBLE_NOTICE.value: (
         "⚠️ Fichiers de ton dossier sur le disque que le bot ne peut pas ouvrir à cause de leurs paramètres de "
         "partage : {count}. Pour corriger cela, copie chaque fichier dans un nouveau dossier que tu crées dans le "
@@ -258,10 +255,6 @@ Envoie toi-même une commande, comme message à part commençant par `$` : elle 
     UIMessage.MEMORY_ALREADY_ANSWERED.value: "Déjà répondu, merci.",
     UIMessage.MEMORY_FACT_CHANGED.value: "Ce fait a changé entre-temps : je n'ai pas appliqué la réponse, j'y reviendrai.",
     UIMessage.MEMORY_QUESTION_CLOSED.value: "Cette question est fermée.",
-    UIMessage.MEMORY_DIGEST_HEADER.value: "Les faits que j'ai mis de côté cette semaine :",
-    UIMessage.MEMORY_DIGEST_FOOTER.value: "Pour en rétablir un, dis-moi dans le chat que c'est toujours vrai.",
-    UIMessage.MEMORY_DIGEST_ARCHIVED.value: "n'est plus vrai",
-    UIMessage.MEMORY_DIGEST_INVALIDATED.value: "n'a jamais été vrai",
     UIMessage.MEMORY_REVIEW_QUESTION_HAPPENED.value: "Est-ce que ça a eu lieu ?",
     UIMessage.MEMORY_REVIEW_QUESTION_RENEWED.value: "L'as-tu renouvelé ?",
     UIMessage.MEMORY_REVIEW_QUESTION_PAID.value: "Est-ce payé ?",
@@ -272,9 +265,6 @@ Envoie toi-même une commande, comme message à part commençant par `$` : elle 
     UIMessage.MEMORY_OPTION_NOT_NEEDED.value: "Plus nécessaire",
     UIMessage.MEMORY_OPTION_PAID.value: "Payé",
     UIMessage.MEMORY_OPTION_NOT_PAID.value: "Pas payé",
-    UIMessage.MEMORY_DIGEST_HISTORY_HEADER.value: "Enregistré comme historique sans ta réponse :",
-    UIMessage.MEMORY_DIGEST_INVOICES_HEADER.value: "Factures sans confirmation de paiement :",
-    UIMessage.MEMORY_DIGEST_INVOICES_CABINET.value: "Coche celles qui sont payées dans le Cabinet :",
     UIMessage.MEMORY_PROFILE_PLACE_QUESTION.value: "Lieu à confirmer",
     UIMessage.MEMORY_PROFILE_PERSON_QUESTION.value: "Personne à confirmer",
     UIMessage.MEMORY_PROFILE_DATE_QUESTION.value: "Date à confirmer",

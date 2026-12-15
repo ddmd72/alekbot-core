@@ -96,7 +96,6 @@ def create_voice_webhook_blueprint(
     user_repository,
     ephemeral_store,
     alert_sink,
-    notification_service,
     lelik_agent_provider: Callable[[str], Awaitable[Optional["LelikAgent"]]],
     answer_url,
     signature_verifier,

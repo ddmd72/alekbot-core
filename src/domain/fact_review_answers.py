@@ -15,7 +15,7 @@ from .fact_review_options import OPTIONS, options_of, text_key
 from .fact_review_question import UNKNOWN_TEXT, AnswerSource, FactReviewQuestion, QuestionKind
 from .fact_review_reasons import FallbackActor, answer_reason, fallback_reason, history_reason
 from .fact_review_rules import (
-    archived_only, confirmed_expiry, fallback_fields, fallback_sets_aside, fallback_writes_history,
+    archived_only, confirmed_expiry, fallback_fields, fallback_writes_history,
 )
 from .fact_update import ParsedFactUpdate
 from .fact_write_context import FactWriteContext, as_utc, reviews_stored_memory
@@ -24,7 +24,7 @@ from .local_time import local_moment
 from .new_fact_attributes import NewFactAttributes
 
 __all__ = [
-    "ARCHIVE_ONLY", "DECIDING_ANSWERS", "answer_closes_fact", "answer_fits", "answer_updates", "deciding_answer",
+    "ARCHIVE_ONLY", "DECIDING_ANSWERS", "answer_fits", "answer_updates", "deciding_answer",
     "digit_answer", "ended_text", "history_fact", "history_fallback", "history_moved_refusal", "history_refusal",
     "history_trail", "option_answer", "written_text",
 ]
@@ -192,15 +192,6 @@ def history_moved_refusal(shown_text: str, stored: FactEntity, requested_id: str
             "nothing was written"
         )
     return None
-
-
-def answer_closes_fact(kind: AnswerKind, question: FactReviewQuestion) -> bool:
-    """Whether the owner's answer `kind` sets the question's fact aside (archived or invalidated): `ended` and `never`
-    do; `dont_know` does when the question's fallback is to archive. Every other answer keeps the lineage current (a
-    history is a current version). What the digest tells him."""
-    if kind is AnswerKind.DONT_KNOW:
-        return fallback_sets_aside(question)
-    return kind in (AnswerKind.ENDED, AnswerKind.NEVER)
 
 
 def answer_updates(

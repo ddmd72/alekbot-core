@@ -500,12 +500,8 @@ class FirestoreProjectStore(ProjectStorePort, ProjectSpendRecorder):
         logger.info("[ProjectStore] %s structure %s: %s", record_id, who, outcome.value)
         return outcome
 
-    async def set_execution(self, user_id: str, slug: str, setting: ProjectExecutionSetting, *,
-                            announce: bool = False) -> bool:
-        changes: Dict[str, Any] = {"execution": _execution_doc(setting), "pending_execution": None}
-        if announce:
-            changes["model_notice"] = True
-        return await self._update(user_id, slug, changes)
+    async def set_execution(self, user_id: str, slug: str, setting: ProjectExecutionSetting) -> bool:
+        return await self._update(user_id, slug, {"execution": _execution_doc(setting), "pending_execution": None})
 
     async def set_pending_execution(self, user_id: str, slug: str, setting: ProjectExecutionSetting) -> bool:
         return await self._update(user_id, slug, {"pending_execution": _execution_doc(setting)})
@@ -529,26 +525,12 @@ class FirestoreProjectStore(ProjectStorePort, ProjectSpendRecorder):
             setting = ProjectExecutionSetting(**pending)
             changes: Dict[str, Any] = {"pending_execution": None}
             if apply:
-                changes.update({"execution": _execution_doc(setting), "model_notice": True})
+                changes["execution"] = _execution_doc(setting)
             transaction.update(ref, changes)
             return setting
 
         taken: Optional[ProjectExecutionSetting] = await _take(self._db.transaction())
         return taken
-
-    async def claim_model_notice(self, user_id: str, slug: str) -> bool:
-        ref = self._ref(user_id, slug)
-
-        @firestore.async_transactional
-        async def _claim(transaction: Any) -> bool:
-            snap = await self._read_record(ref, transaction)
-            if not snap.exists or not snap.to_dict().get("model_notice"):
-                return False
-            transaction.update(ref, {"model_notice": False})
-            return True
-
-        claimed: bool = await _claim(self._db.transaction())
-        return claimed
 
     async def mark_owner_turn_started(self, user_id: str, slug: str, started_at: datetime) -> bool:
         ref = self._ref(user_id, slug)
@@ -1018,7 +1000,7 @@ class FirestoreProjectStore(ProjectStorePort, ProjectSpendRecorder):
             switch = snap.to_dict().get("pending_execution")
             if switch:          # a fresh model switch waited for this fold: the next generation runs on it
                 record.update({"execution": _execution_doc(ProjectExecutionSetting(**switch)),
-                               "pending_execution": None, "model_notice": True})
+                               "pending_execution": None})
             transaction.update(ref, record)
             if fold.exists:
                 self._delete_fold(transaction, ref, fold_ref, stored)

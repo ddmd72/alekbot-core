@@ -79,19 +79,17 @@ _MAC = "Mac"   # the device word of a Mac in the label vocabulary (`device_label
 class DeviceSessionService:
 
     def __init__(self, repo: DeviceSessionRepository, session_service: "SessionService",
-                 notifications: Optional[object] = None, *, clock: Callable[[], datetime] = _utcnow,
+                 *, clock: Callable[[], datetime] = _utcnow,
                  new_sid: Callable[[], str] = _new_sid, new_secret: Callable[[], str] = _new_secret,
                  revoke_connector_grants: Optional[Callable[[str, datetime], Awaitable[int]]] = None,
                  geo: Optional[GeoLocatorPort] = None) -> None:
         """`revoke_connector_grants(user_id, now)` revokes every MCP refresh token of the user and returns how many;
         None: `revoke_all` revokes no connector grant (a service without the MCP server). `geo` names a sign-in's place;
-        None: no session gets one. `notifications` is unused (the new sign-in notice is gone) and kept so the
-        constructor's callers need not change."""
+        None: no session gets one."""
         self._repo = repo
         self._geo = geo
         self._revoke_connector_grants = revoke_connector_grants
         self._sessions = session_service
-        self._notifications = notifications
         self._clock = clock
         self._new_sid = new_sid
         self._new_secret = new_secret

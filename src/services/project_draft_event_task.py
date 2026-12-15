@@ -33,7 +33,6 @@ from ..domain.project_draft_event import (
 from ..domain.project_draft_event_texts import render_event_header
 from ..domain.turn_event import TurnEvent
 from ..ports.dedup_store import DedupStore
-from ..ports.project_store_port import ProjectStorePort
 from ..ports.user_repository import UserRepository
 from ..utils.logger import logger
 
@@ -49,10 +48,9 @@ DRAFT_EVENT_KIND = NotificationKind.EXTERNAL_TASK
 class ProjectDraftEventTask:
     """Runs one event; a `WorkerTask`."""
 
-    def __init__(self, *, store: ProjectStorePort, marks: DedupStore, users: UserRepository,
+    def __init__(self, *, marks: DedupStore, users: UserRepository,
                  notification_service: "UserNotificationService", ensure_agents: Callable[[str], Awaitable[Any]],
                  empty_answer_reporter: "BackgroundEmptyAnswerReporter") -> None:
-        self._store = store
         self._marks = marks
         self._users = users
         self._notification = notification_service

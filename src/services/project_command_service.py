@@ -361,7 +361,7 @@ class ProjectCommandService:
                                 render_model(setting))
                     return True, waiting
                 await self._store.drop_pending_execution(user_id, slug)
-            if not await self._store.set_execution(user_id, slug, setting, announce=True):
+            if not await self._store.set_execution(user_id, slug, setting):
                 return False, ProjectReply.of(UIMessage.PROJECT_PROPOSAL_NO_PROJECT, slug=slug)
             logger.info("[ProjectCommand] %s of %s switched to %s (fresh=%s)", slug, user_id[:8], render_model(setting),
                         fresh)

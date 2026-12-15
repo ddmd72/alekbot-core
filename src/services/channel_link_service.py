@@ -29,7 +29,7 @@ def _utcnow() -> datetime:
 class ChannelLinkService:
 
     def __init__(self, sessions: DeviceSessionRepository, facts_pin: "FactsPinService",
-                 notifications: Optional[object] = None, *, clock: Callable[[], datetime] = _utcnow) -> None:
+                 *, clock: Callable[[], datetime] = _utcnow) -> None:
         self._sessions = sessions
         self._facts_pin = facts_pin
         self._clock = clock

@@ -141,7 +141,7 @@ def build_device_auth(db_client: Any, env_config: EnvironmentConfig, *, session_
                                             env_config.passkeys_collection,
                                             facts_pin_collection=env_config.facts_pin_collection)
     mcp_grants = FirestoreMCPClientRepository(db_client, env_config, cipher=cipher, digest_key=digest_key)
-    sessions = DeviceSessionService(repo, session_service, notification_service,
+    sessions = DeviceSessionService(repo, session_service,
                                     revoke_connector_grants=mcp_grants.revoke_user_refresh_tokens, geo=geo)
     rp_id, origin = passkey_relying_party(oauth_redirect_uri)
     verifier = WebAuthnSignerVerifier(rp_id=rp_id, rp_name=PASSKEY_RP_NAME, origin=origin)
@@ -149,9 +149,9 @@ def build_device_auth(db_client: Any, env_config: EnvironmentConfig, *, session_
     account_lock = AccountLockService(sessions, notification_service)
     pins = FirestoreFactsPinRepository(db_client, env_config.facts_pin_collection, env_config.domain_users_collection)
     facts_pin = FactsPinService(pins, repo, account_lock, notification_service, digest_key)
-    passkeys = PasskeyService(repo, verifier, challenges, notification_service, app_key_verifier=AppKeySignerVerifier())
+    passkeys = PasskeyService(repo, verifier, challenges, app_key_verifier=AppKeySignerVerifier())
     return DeviceAuth(sessions=sessions, passkeys=passkeys, facts_pin=facts_pin, account_lock=account_lock,
-                      channel_links=ChannelLinkService(repo, facts_pin, notification_service),
+                      channel_links=ChannelLinkService(repo, facts_pin),
                       session_repo=repo, facts_pins=pins, native_sign_in=NativeSignInService(challenges))
 
 

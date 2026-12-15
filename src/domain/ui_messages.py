@@ -109,11 +109,8 @@ class UIMessage(Enum):
     DRIVE_TRANSCRIPT_STUB_TOO_LARGE = "drive_transcript_stub_too_large"
     DRIVE_TRANSCRIPT_STUB_NO_AUDIO = "drive_transcript_stub_no_audio"
     # Deep research report copy to the user's drive (decisions/deep_research_drive_copy.md): the drive
-    # folder's name per UI language, and the one line that follows the delivered report's link.
+    # folder's name per UI language.
     DEEP_RESEARCH_DRIVE_FOLDER = "deep_research_drive_folder"
-    DEEP_RESEARCH_DRIVE_COPIED = "deep_research_drive_copied"
-    DEEP_RESEARCH_DRIVE_NOT_CONNECTED = "deep_research_drive_not_connected"
-    DEEP_RESEARCH_DRIVE_COPY_FAILED = "deep_research_drive_copy_failed"
     # Files the bot cannot open (USER_DRIVE_INDEXING_RFC §26.2, D33): the fan-out's notice. The count and the fix
     # only; the paths travel in the attached list, so no file name is ever part of the chat text.
     DRIVE_INACCESSIBLE_NOTICE = "drive_inaccessible_notice"
@@ -142,10 +139,6 @@ class UIMessage(Enum):
     MEMORY_ALREADY_ANSWERED = "memory_already_answered"
     MEMORY_FACT_CHANGED = "memory_fact_changed"
     MEMORY_QUESTION_CLOSED = "memory_question_closed"
-    MEMORY_DIGEST_HEADER = "memory_digest_header"
-    MEMORY_DIGEST_FOOTER = "memory_digest_footer"
-    MEMORY_DIGEST_ARCHIVED = "memory_digest_archived"
-    MEMORY_DIGEST_INVALIDATED = "memory_digest_invalidated"
     MEMORY_REVIEW_QUESTION_HAPPENED = "memory_review_question_happened"
     MEMORY_REVIEW_QUESTION_RENEWED = "memory_review_question_renewed"
     MEMORY_REVIEW_QUESTION_PAID = "memory_review_question_paid"
@@ -156,9 +149,6 @@ class UIMessage(Enum):
     MEMORY_OPTION_NOT_NEEDED = "memory_option_not_needed"
     MEMORY_OPTION_PAID = "memory_option_paid"
     MEMORY_OPTION_NOT_PAID = "memory_option_not_paid"
-    MEMORY_DIGEST_HISTORY_HEADER = "memory_digest_history_header"
-    MEMORY_DIGEST_INVOICES_HEADER = "memory_digest_invoices_header"
-    MEMORY_DIGEST_INVOICES_CABINET = "memory_digest_invoices_cabinet"
     # Profile questions (FACT_PROFILE_RFC §4.7): the question line of each kind, the two options only they have, and the
     # note that a reply in words could not be read (the form that is read, by kind), and the date question's own reply hint.
     MEMORY_PROFILE_PLACE_QUESTION = "memory_profile_place_question"

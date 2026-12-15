@@ -422,7 +422,6 @@ async def main():
                         user_repository=app.user_repo,
                         ephemeral_store=voice_ephemeral_store,
                         alert_sink=app.alert_sink,
-                        notification_service=app.notification_service,
                         lelik_agent_provider=app.agent_factory.get_lelik,
                         answer_url=f"{app.deploy_topology.service_url}/voice/answer",
                         signature_verifier=_voice_twilio_signature_verifier,

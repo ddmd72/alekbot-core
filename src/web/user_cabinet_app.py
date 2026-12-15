@@ -62,7 +62,7 @@ from ..domain.user_drive import DriveItemNotFoundError, DriveNotConnectedError
 from ..domain.exceptions import FactResolutionError, FactWriteConflict
 from ..domain import fact_domains
 from ..domain.fact_review_answers import deciding_answer
-from ..domain.fact_review_digest import last_actor
+from ..domain.fact_review_reasons import last_actor
 from ..domain.fact_review_overview import (
     SET_ASIDE_LIMIT, SET_ASIDE_WINDOW, holds_other_users_question, listable_state, set_aside_since,
 )

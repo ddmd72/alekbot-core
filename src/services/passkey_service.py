@@ -61,7 +61,7 @@ from ..ports.signer_verifier import SignerVerifierPort
 from ..utils.logger import logger
 
 if TYPE_CHECKING:
-    from .user_notification_service import UserNotificationService
+    pass
 
 _REGISTER, _SIGN_IN, _STEP_UP = "register", "sign_in", "step_up"
 _APP_FORMAT_KINDS = (PasskeyKind.APP_KEY, PasskeyKind.CAPTURE_KEY)     # the kinds in the app key's format and verifier
@@ -97,13 +97,12 @@ class PasskeyService:
     CHALLENGE_TTL_S: ClassVar[int] = 300
 
     def __init__(self, repo: DeviceSessionRepository, verifier: SignerVerifierPort, challenges: EphemeralStore,
-                 notifications: "UserNotificationService", *, app_key_verifier: Optional[SignerVerifierPort] = None,
+                 *, app_key_verifier: Optional[SignerVerifierPort] = None,
                  clock: Callable[[], datetime] = _utcnow,
                  new_nonce: Callable[[], str] = _new_nonce, new_challenge: Callable[[], bytes] = _new_challenge) -> None:
         self._repo = repo
         self._verifier = verifier
         self._challenges = challenges
-        self._notifications = notifications
         self._app_key_verifier = app_key_verifier
         self._clock = clock
         self._new_nonce = new_nonce

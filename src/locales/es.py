@@ -228,9 +228,6 @@ Envía tú mismo un comando, como mensaje aparte que empiece por `$`: se ejecuta
     UIMessage.DRIVE_TRANSCRIPT_STUB_TOO_LARGE.value: "Esta grabación es demasiado grande para transcribirla.",
     UIMessage.DRIVE_TRANSCRIPT_STUB_NO_AUDIO.value: "Esta grabación no tiene pista de audio.",
     UIMessage.DEEP_RESEARCH_DRIVE_FOLDER.value: "Investigaciones",
-    UIMessage.DEEP_RESEARCH_DRIVE_COPIED.value: "📁 Copiado en tu disco: {path}",
-    UIMessage.DEEP_RESEARCH_DRIVE_NOT_CONNECTED.value: "No copiado en tu disco: el disco no está conectado.",
-    UIMessage.DEEP_RESEARCH_DRIVE_COPY_FAILED.value: "No copiado en tu disco: no se pudo guardar.",
     UIMessage.DRIVE_INACCESSIBLE_NOTICE.value: (
         "⚠️ Archivos de tu carpeta en el disco que el bot no puede abrir por su configuración de uso compartido: "
         "{count}. Para solucionarlo, copia cada archivo en una carpeta nueva que crees dentro de la carpeta del bot; "
@@ -258,10 +255,6 @@ Envía tú mismo un comando, como mensaje aparte que empiece por `$`: se ejecuta
     UIMessage.MEMORY_ALREADY_ANSWERED.value: "Ya respondiste, gracias.",
     UIMessage.MEMORY_FACT_CHANGED.value: "Ese dato ha cambiado entretanto, así que no apliqué tu respuesta; volveré a él.",
     UIMessage.MEMORY_QUESTION_CLOSED.value: "Esta pregunta está cerrada.",
-    UIMessage.MEMORY_DIGEST_HEADER.value: "Datos que dejé de lado esta semana:",
-    UIMessage.MEMORY_DIGEST_FOOTER.value: "Para recuperar uno, dime en el chat que sigue siendo cierto.",
-    UIMessage.MEMORY_DIGEST_ARCHIVED.value: "ya no es cierto",
-    UIMessage.MEMORY_DIGEST_INVALIDATED.value: "nunca fue cierto",
     UIMessage.MEMORY_REVIEW_QUESTION_HAPPENED.value: "¿Esto ocurrió?",
     UIMessage.MEMORY_REVIEW_QUESTION_RENEWED.value: "¿Lo renovaste?",
     UIMessage.MEMORY_REVIEW_QUESTION_PAID.value: "¿Está pagado?",
@@ -272,9 +265,6 @@ Envía tú mismo un comando, como mensaje aparte que empiece por `$`: se ejecuta
     UIMessage.MEMORY_OPTION_NOT_NEEDED.value: "Ya no hace falta",
     UIMessage.MEMORY_OPTION_PAID.value: "Pagado",
     UIMessage.MEMORY_OPTION_NOT_PAID.value: "No pagado",
-    UIMessage.MEMORY_DIGEST_HISTORY_HEADER.value: "Registrado como historia sin tu respuesta:",
-    UIMessage.MEMORY_DIGEST_INVOICES_HEADER.value: "Facturas sin confirmación de pago:",
-    UIMessage.MEMORY_DIGEST_INVOICES_CABINET.value: "Marca las pagadas en el Cabinet:",
     UIMessage.MEMORY_PROFILE_PLACE_QUESTION.value: "Lugar por confirmar",
     UIMessage.MEMORY_PROFILE_PERSON_QUESTION.value: "Persona por confirmar",
     UIMessage.MEMORY_PROFILE_DATE_QUESTION.value: "Fecha por confirmar",

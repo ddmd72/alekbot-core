@@ -44,7 +44,6 @@ MIN_FALLBACK_DAYS: Final[int] = 14
 MAX_FALLBACK_DAYS: Final[int] = 365
 REVIVE_ALERT: Final[int] = 3  # revives of one fact within REVIVE_WINDOW that raise an alert
 REVIVE_WINDOW: Final[timedelta] = timedelta(days=30)
-DIGEST_INTERVAL: Final[timedelta] = timedelta(days=7)
 # `queue_key` of a fact with no `stale_since`: it queues before every dated one.
 EARLIEST_QUEUE_KEY: Final[datetime] = datetime(1970, 1, 1, tzinfo=timezone.utc)
 # The `expires_at` of a fact with none, in the batch order: after every dated one.
@@ -404,22 +403,6 @@ def interval_elapsed(last_review_at: Optional[datetime], now: datetime, tz: str,
     if last_review_at is None:
         return True
     return (local_date(now, tz) - local_date(last_review_at, tz)).days >= interval
-
-
-def iso_week_of(day: date) -> str:
-    """The ISO week of a calendar day as `YYYY-Www` (the ISO year, which differs from the calendar year around 1 January):
-    the weekly digest goes out once per such week. Raises ValueError for a datetime, which is not a day."""
-    if isinstance(day, datetime):
-        raise ValueError("day must be a date, not a datetime")
-    year, week, _ = day.isocalendar()
-    return f"{year:04d}-W{week:02d}"
-
-
-def digest_due(state: FactReviewState, now: datetime) -> bool:
-    """Something was set aside since the last digest and the last one is DIGEST_INTERVAL old (or there is none)."""
-    if state.undigested_since is None:
-        return False
-    return state.last_digest_at is None or now - state.last_digest_at >= DIGEST_INTERVAL
 
 
 def review_due(

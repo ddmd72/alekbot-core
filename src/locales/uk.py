@@ -256,9 +256,6 @@ UI_STRINGS: Dict[str, str] = {
     UIMessage.DRIVE_TRANSCRIPT_STUB_TOO_LARGE.value: "Цей запис завеликий для розшифровки.",
     UIMessage.DRIVE_TRANSCRIPT_STUB_NO_AUDIO.value: "У цьому записі немає звукової доріжки.",
     UIMessage.DEEP_RESEARCH_DRIVE_FOLDER.value: "Глибокі дослідження",
-    UIMessage.DEEP_RESEARCH_DRIVE_COPIED.value: "📁 Скопійовано на твій диск: {path}",
-    UIMessage.DEEP_RESEARCH_DRIVE_NOT_CONNECTED.value: "Не скопійовано на диск: диск не підключено.",
-    UIMessage.DEEP_RESEARCH_DRIVE_COPY_FAILED.value: "Не скопійовано на диск: не вдалося зберегти.",
     UIMessage.DRIVE_INACCESSIBLE_NOTICE.value: (
         "⚠️ Файлів у вашій папці на диску, які бот не може відкрити через їхні налаштування спільного доступу: "
         "{count}. Щоб це виправити, скопіюйте кожен файл у нову папку, яку ви створите всередині папки бота: "
@@ -286,10 +283,6 @@ UI_STRINGS: Dict[str, str] = {
     UIMessage.MEMORY_ALREADY_ANSWERED.value: "На це питання вже є відповідь, дякую.",
     UIMessage.MEMORY_FACT_CHANGED.value: "Цей факт тим часом змінився, тому відповідь не застосовано; я до нього ще повернуся.",
     UIMessage.MEMORY_QUESTION_CLOSED.value: "Це питання закрите.",
-    UIMessage.MEMORY_DIGEST_HEADER.value: "Факти, які я відклав цього тижня:",
-    UIMessage.MEMORY_DIGEST_FOOTER.value: "Щоб повернути один із них, напиши мені в чаті, що це досі так.",
-    UIMessage.MEMORY_DIGEST_ARCHIVED.value: "більше не так",
-    UIMessage.MEMORY_DIGEST_INVALIDATED.value: "ніколи не було так",
     UIMessage.MEMORY_REVIEW_QUESTION_HAPPENED.value: "Це відбулося?",
     UIMessage.MEMORY_REVIEW_QUESTION_RENEWED.value: "Це поновили?",
     UIMessage.MEMORY_REVIEW_QUESTION_PAID.value: "Це оплачено?",
@@ -300,9 +293,6 @@ UI_STRINGS: Dict[str, str] = {
     UIMessage.MEMORY_OPTION_NOT_NEEDED.value: "Вже не потрібно",
     UIMessage.MEMORY_OPTION_PAID.value: "Оплачено",
     UIMessage.MEMORY_OPTION_NOT_PAID.value: "Не оплачено",
-    UIMessage.MEMORY_DIGEST_HISTORY_HEADER.value: "Записано як історію без твоєї відповіді:",
-    UIMessage.MEMORY_DIGEST_INVOICES_HEADER.value: "Рахунки без підтвердження оплати:",
-    UIMessage.MEMORY_DIGEST_INVOICES_CABINET.value: "Познач оплачені в кабінеті:",
     UIMessage.MEMORY_PROFILE_PLACE_QUESTION.value: "Місце для підтвердження",
     UIMessage.MEMORY_PROFILE_PERSON_QUESTION.value: "Людина для підтвердження",
     UIMessage.MEMORY_PROFILE_DATE_QUESTION.value: "Дата для підтвердження",
