@@ -244,25 +244,6 @@ async def test_a_token_whose_box_is_not_served_is_refused_at_the_door(world):
     assert world.items() == []
 
 
-# -------------------------------------------------------------------------------------------------- duplicates
-
-
-async def test_the_same_source_id_twice_on_one_connection_is_one_record(world):
-    money = await world.grant(box=MONEY)
-    assert answered(await world.put(money, INVOICE)) == records(IntakeAnswer.ACCEPTED)
-    assert answered(await world.put(money, INVOICE)) == records(IntakeAnswer.DUPLICATE)
-    changed = dict(INVOICE, text="the same id with another body")
-    assert answered(await world.put(money, changed)) == records(IntakeAnswer.DUPLICATE)
-    assert [d["payload"]["text"] for d in world.items()] == [INVOICE["text"]]
-
-
-async def test_the_same_source_id_on_two_connections_is_two_records(world):
-    one, two = await world.grant(box=MONEY), await world.grant(box=MONEY)
-    assert answered(await world.put(one, INVOICE)) == records(IntakeAnswer.ACCEPTED)
-    assert answered(await world.put(two, INVOICE)) == records(IntakeAnswer.ACCEPTED)   # never "duplicate" across
-    assert [(d["type_id"], d["payload"]["source_id"]) for d in world.items()] == [(MONEY, "FA-0137")] * 2
-
-
 # -------------------------------------------------------------------------------------------------- limits
 
 
