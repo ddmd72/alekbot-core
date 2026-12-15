@@ -197,6 +197,9 @@ class MCPAuthCode(BaseModel):
     # The external task queue's worker the user picked at consent (EXTERNAL_TASK_QUEUE_RFC §5.4); set only on a
     # grant of the tasks resource, None on every other.
     worker_id: Optional[str] = None
+    # The owner-inbox box (an intake-enabled item type id) the user picked at consent; set only on a grant of the inbox
+    # resource, None on every other.
+    box: Optional[str] = None
 
 
 class MCPRefreshToken(BaseModel):
@@ -216,6 +219,9 @@ class MCPRefreshToken(BaseModel):
     exchanged (copied through every rotation), `issued_at` when this token
     was issued (its rotation time): the Cabinet shows them as "granted" and
     "last refresh". Both are None on a token stored before they existed.
+
+    `box` is the owner-inbox box a grant of the inbox resource puts into (copied from the code, through every rotation,
+    into the access token as `box`); None on every other grant. A rotation never changes it.
     """
     token_hash: str
     client_id: str
@@ -229,6 +235,7 @@ class MCPRefreshToken(BaseModel):
     worker_id: Optional[str] = None
     granted_at: Optional[datetime] = None
     issued_at: Optional[datetime] = None
+    box: Optional[str] = None
 
     @property
     def is_active(self) -> bool:

@@ -10,6 +10,7 @@ covers:
   src/composition/voice_mcp_setup.py
   src/composition/tasks_mcp_setup.py
   src/composition/memory_inbox_mcp_setup.py
+  src/composition/inbox_intake_mcp_setup.py
   src/web/mcp_consent_app.py
   src/web/mcp_dispatcher.py
   src/web/mcp_oauth_guard.py
@@ -46,7 +47,7 @@ exocortex as a tool provider. Claude has the better chat experience but knows no
 has the memory. The connector closes that gap at conversation time, in one direction: the client calls in, the
 exocortex never calls out through this block.
 
-One authorization server fronts four protected resources, each its own FastMCP app with its own scope:
+One authorization server fronts five protected resources, each its own FastMCP app with its own scope:
 
 - **facts**, `/mcp`, scope `user_context`: the tool `get_user_context(queries, need)`. It hands the phrases and the
   need to the memory search agent (`FactsMemoryAgent`, the same entry point Smart, Quick and Lelik use) and returns the
@@ -65,6 +66,12 @@ One authorization server fronts four protected resources, each its own FastMCP a
   which an outside assistant sends what it learned about the owner. It reads nothing back and writes nothing a model reads
   as the owner's words: items wait as `received` submissions the owner checks one by one in the Cabinet before any can become
   a fact (`MCP_MEMORY_SUBMISSIONS_RFC.md`; the store, triage and final pass are in [`memory`](../memory/README.md) §5.7).
+- **owner inbox intake**, `/inbox-mcp`, scope `inbox_put`: one write-only tool, `put_record(records)`, with no inbox
+  parameter. The box a connection puts into (an owner-inbox type that opted in with an intake spec) is picked at consent
+  and bound to the grant; the tool reads nothing back and answers each record with one fixed line of a closed set
+  (`accepted`, `duplicate`, `limit`, `refused`, `error`). The decision and the invariant:
+  [`owner_inbox_single_intake.md`](../../04_solution_strategy/decisions/owner_inbox_single_intake.md); the box side is
+  [`owner_inbox`](../owner_inbox/README.md).
 
 Every tool call of every app reads the token's user fresh (`InactiveUserCheck`) and answers the tool error
 `ACCOUNT_LOCKED_TOOL_ERROR` for a locked account (`CABINET_DEVICE_SESSIONS_RFC.md` §7.8): an access token issued before
@@ -140,7 +147,7 @@ TTLs (access token, refresh token, code, consent request) are `AuthConfig.mcp_*_
 `main.py` builds the facts app (`src/composition/mcp_setup.py::build_mcp_components`), then the drive app, then the
 tasks app, then wraps them and the Quart app in one plain ASGI callable (`src/web/mcp_dispatcher.py::build_shared_asgi`,
 `build_mcp_parent_asgi`). `mcp_owner` decides by path: tasks paths first (`/tasks-mcp`, its protected-resource
-metadata), then inbox paths (`/memory-inbox-mcp`, its metadata), then drive paths (`/drive-mcp`, its protected-resource metadata), then the facts set (`/mcp`, `/authorize`, `/token`, `/register`, `/revoke`, the two `.well-known` families),
+metadata), then inbox paths (`/memory-inbox-mcp`, its metadata), then intake paths (`/inbox-mcp`, its metadata; `mcp_owner` answers `"intake"`, while `"inbox"` stays the memory inbox), then drive paths (`/drive-mcp`, its protected-resource metadata), then the facts set (`/mcp`, `/authorize`, `/token`, `/register`, `/revoke`, the two `.well-known` families),
 everything else to Quart, including `/mcp/consent`, `/d/<id>` and `/auth/*`. The lifespan enters every built FastMCP
 session manager. `main.py` serves the dispatcher as `public_rate_limit.wrap_asgi(guard_mcp_oauth(dispatcher))`: the rate
 limit counts first, then `src/web/mcp_oauth_guard.py` answers the two malformed calls the SDK cannot: an OPTIONS without
@@ -160,7 +167,9 @@ connector-text token, no file conversion) leaves `/mcp` up and `/drive-mcp` fall
 (`build_tasks_mcp_or_none`): no task queue, no prompt token store or a failed first load of its texts leaves it out and
 `/tasks-mcp` answers 404. The inbox app (`src/composition/memory_inbox_mcp_setup.py::build_memory_inbox_mcp_for`) is built
 the same way, last: no task queue (no inbox), no prompt token store or a failed first load of its texts leaves it out and
-`/memory-inbox-mcp` answers 404.
+`/memory-inbox-mcp` answers 404. The intake app (`src/composition/inbox_intake_mcp_setup.py`) is built after it, from
+the owner inbox's registered boxes: no owner inbox, no intake-enabled type or a failed build leaves it out and
+`/inbox-mcp` answers 404.
 
 ### Authorization (every resource)
 
@@ -212,7 +221,10 @@ the same way, last: no task queue (no inbox), no prompt token store or a failed 
    The drive verifier copies `gid` into the token it hands the tools; the facts one does not need it. The tasks
    verifier (below) sends every credential without the worker-key prefix here with `aud` = the tasks URI and copies
    `gid` and `wid`; a token without `wid` is refused. The inbox verifier (`MemoryInboxTokenVerifier`) takes OAuth access tokens only, `aud` =
-   the inbox URI, and copies `gid`; a token of another resource and a voice token never verify there.
+   the inbox URI, and copies `gid`; a token of another resource and a voice token never verify there. The intake verifier
+(`InboxIntakeTokenVerifier`) is the same shape, `aud` = the intake URI, and also requires the token's `box` claim to be
+one of the boxes the app serves; it copies `gid` and `box`. Neither verifies on the other's resource (the audiences
+differ).
 
 **Resource and scope binding.** `bind_resource` is applied at authorize and again at refresh. With `resource` given it
 must canonicalise to a served resource's URI, every requested scope must be that resource's own, and no scope means the
@@ -221,7 +233,20 @@ resource's own. Without `resource`, `drive_read` alone selects drive, `external_
 its scope does not belong to. The service serves the tasks resource only when its `scope_of` holds the tasks scope
 (composition's `SCOPE_OF` does); without it the tasks URI and scope are refused. The inbox resource is served only when `scope_of` holds `memory_submit`
 (`memory_inbox_resource_uri`: the facts host, path `MEMORY_INBOX_PATH`; no second deploy key); a grant of it is an ordinary
-grant.
+grant. The intake resource is served only when `scope_of` holds `inbox_put` (`inbox_resource_uri`: the facts host, path
+`INBOX_PATH`).
+
+**A grant of the intake resource** is bound to one box, as a tasks grant is to its worker.
+`issue_auth_code_for_consent(..., box)` refuses an intake consent whose `box` is not one of `inbox_boxes` (the
+intake-enabled owner-inbox types, handed to the service by composition) and any other consent with a `box`, and stamps
+the box on the code; the exchange copies it onto the refresh token and into the access token as the `box` claim, and
+every rotation keeps it: a refresh never changes or drops it. A grant whose box is no longer served is refused at the
+exchange and at the refresh (`invalid_grant`).
+
+**The consent page's box picker** (`src/web/mcp_consent_app.py`). For an intake consent the page lists `inbox_boxes` as
+radio buttons (each box's name and its one consent line, none picked in advance) and says the app can only put records
+into the box picked and cannot read anything; Approve needs one picked. The POST refuses (400, no code) a `box` that is
+not served; with no box served the page offers Deny only. Names and lines are escaped like every value on the page.
 
 **A grant of the tasks resource** (`EXTERNAL_TASK_QUEUE_RFC.md` §5.4 "OAuth") is bound to one worker:
 `issue_auth_code_for_consent(..., worker_id)` refuses a tasks consent without a worker and any other consent with one,
@@ -248,6 +273,13 @@ tokens read by `list_resource_grants` (equality filters `user_id`, `resource`, `
 when they carry `memory_submit`, shaped as `worker_grants` (one entry per `grant_id`). Revoke
 (`DELETE /api/user/memory-inbox/apps/<grant_id>`, resolved among those grants only) calls `revoke_grant`; the inbox tool
 re-checks `grant_allowed` on every call, so the app's next submission is refused at once.
+
+**The intake's grants** (`src/web/cabinet_inbox_connections.py`). The Cabinet's inbox connections block lists them through
+`MCPAuthorizationService.resource_grants(user_id, MCPResource.INBOX)`, one entry per `grant_id` with the client's name
+and the grant's box. `GET /api/user/inbox/connections` lists, `DELETE /api/user/inbox/connections/<grant_id>` (resolved
+among the caller's own live intake grants; `404` otherwise, nothing written) calls `revoke_grant`; the tool re-checks
+`grant_allowed` on every call, so the app's next call is refused at once. Both routes sit behind the Cabinet gate and the
+facts PIN.
 
 ### Facts tool call
 
@@ -347,6 +379,27 @@ over the day's cap is a success whose text names it. One span `mcp.memory_inbox.
 `[MemoryInbox] submit user=<8> client=<8> items=… stored=… cut=… over_day=…` line: counts and ids, never submitted text.
 Lelik has no path to the tool (a voice token never verifies on this resource), and no Smart or voice agent reads the inbox.
 
+### Owner inbox intake tool call
+
+`src/composition/inbox_intake_mcp_setup.py` builds a fifth MCP app (a plain `FastMCP`), a resource server only, with one tool
+(`put_record`, not read-only). Its texts are code constants (`src/domain/inbox_intake_texts.py`, not tokens); the tool
+description is the fixed text plus each served box's record format. `records` is advertised as one liberal parameter
+(`records_sent`: a list, a JSON string of a list or object, or one object is accepted; nothing raises; a call without
+`records`, or with other keys only, reaches the tool and gets the closed "refused" answer). One call:
+
+1. user, account, grant and box from the verified token, never from an argument;
+2. the account lock, read fresh;
+3. the grant, **re-checked on every call** (`grant_allowed`; a token without `gid` is refused);
+4. the registered client's name, then `InboxIntakeService.put(connection, records)`, which holds every limit (records
+   per call, the box's per-record validation, per connection and per box per user per day through the shared window
+   counter) and answers each record. A duplicate is decided per connection: the item's source id is the grant id
+   plus the source's own id.
+
+A call refused or failed as a whole (a locked account, a refused grant, an unexpected exception) answers one fixed line
+of the same closed set; an exception is logged by type only. One span `mcp.inbox.put` and one
+`[InboxIntake] put user=<8> client=<8> box=… records=… status=… ms=…` line: counts and ids, never record content. A voice
+token never verifies here.
+
 ### One-time download link
 
 `get_download_link(file_ref)` (and an open that is withheld as an image or an untranscribed recording, which prints
@@ -401,9 +454,13 @@ A second access-token kind for Lelik's own calls (`LELIK_VOICE_MCP_RFC` §5), fo
   same rule for a changed `items` schema. A client that caches `tools/list` needs the same re-add to see new drive or tasks texts, which the server reads from tokens on each listing; a changed tasks tool parameter needs it too: a claude.ai
   task connector keeps calling with the cached schema until it is removed and added again (a new grant, a new worker
   pick).
+- **The intake's invariant: a write credential gives only write into its own box.** No tool parameter names a box, the
+  box comes from the token, nothing is read back, answers are the closed set, and a duplicate is per connection. One
+  test pins it over every route and tool: the credential-matrix test (`tests/unit/test_inbox_credential_matrix.py`). A new tool or route on this
+  resource must be added to that matrix.
 - **No `Mount`.** Starlette's `Mount("/mcp")` does not match an exact `POST /mcp` and strips the prefix, which breaks
   the SDK's absolute routes; that is why the dispatcher is plain ASGI. `/mcp/consent` reaches Quart only because the
-  facts matcher is exact on `/mcp` and `/mcp/`: a new FastMCP path under `/mcp/` would shadow it. The tasks and drive
+  facts matcher is exact on `/mcp` and `/mcp/`: a new FastMCP path under `/mcp/` would shadow it. The tasks, intake and drive
   checks run first because the facts metadata test is a prefix match (`tests/unit/test_mcp_dispatch.py`).
 - **DNS-rebinding protection** must list the public host. FastMCP's default allowlist is loopback, which on Cloud Run
   rejects every request as `Invalid Host header`; `build_transport_security` allows the public host from
@@ -453,6 +510,8 @@ A second access-token kind for Lelik's own calls (`LELIK_VOICE_MCP_RFC` §5), fo
 - [`EXTERNAL_TASK_QUEUE_RFC.md`](../../10_rfcs/EXTERNAL_TASK_QUEUE_RFC.md) §5.4: the tasks resource.
 - [`MCP_MEMORY_SUBMISSIONS_RFC.md`](../../10_rfcs/MCP_MEMORY_SUBMISSIONS_RFC.md) §5: the memory inbox resource and its tool;
   [`memory_inbox_external_submissions.md`](../../04_solution_strategy/decisions/memory_inbox_external_submissions.md).
+- [`owner_inbox_single_intake.md`](../../04_solution_strategy/decisions/owner_inbox_single_intake.md): the intake
+  resource, the box binding and the invariant.
 - [`mcp_tool_schema_liberal_input.md`](../../04_solution_strategy/decisions/mcp_tool_schema_liberal_input.md),
   [`secrets_at_rest_cipher_and_digest.md`](../../04_solution_strategy/decisions/secrets_at_rest_cipher_and_digest.md).
 - Deployment keys and the TTL runbook: [`07_deployment/README.md`](../../07_deployment/README.md) (`MCP_RESOURCE_URI`,

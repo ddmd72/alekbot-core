@@ -41,6 +41,7 @@ from ..services.mcp_authorization_service import MCPAuthorizationService
 from ..utils.logger import logger
 from .facts_tool_setup import FACTS_TOOL, register_facts_tool  # noqa: F401  (FACTS_TOOL re-exported)
 from .mcp_sdk_oauth_provider import MCPSdkOAuthProvider
+from .owner_inbox_types import intake_boxes
 
 
 # OAuth scope advertised by the MCP server to claude.ai. Deliberately
@@ -58,8 +59,10 @@ TASKS_SCOPE = "external_tasks"
 # The memory inbox (`/memory-inbox-mcp`, MCP_MEMORY_SUBMISSIONS_RFC §5.1): a write-only resource of its own, registrable
 # but never a default scope, as the tasks scope: a facts connector never gains it, the owner adds it as a new connector.
 MEMORY_INBOX_SCOPE = "memory_submit"
+# The owner inbox's intake (`/inbox-mcp`): write-only into the one box a grant is bound to; registrable, never a default.
+INBOX_SCOPE = "inbox_put"
 SCOPE_OF = {MCPResource.FACTS: MCP_DEFAULT_SCOPE, MCPResource.DRIVE: DRIVE_SCOPE, MCPResource.TASKS: TASKS_SCOPE,
-            MCPResource.MEMORY_INBOX: MEMORY_INBOX_SCOPE}
+            MCPResource.MEMORY_INBOX: MEMORY_INBOX_SCOPE, MCPResource.INBOX: INBOX_SCOPE}
 
 # Redirect-URI host allowlist for DCR. Any OAuth client registering via
 # /register must supply a redirect_uri whose host matches (or is a
@@ -101,9 +104,10 @@ def build_transport_security(resource_uri: str) -> TransportSecuritySettings:
 
 def _facts_auth_settings(issuer_root: str, resource_uri: str) -> AuthSettings:
     """The facts app's OAuth settings: it is the authorization server for every resource, so its registration offers
-    the drive, tasks and memory inbox scopes too. A registration that names no scope gets the defaults, facts and
-    drive: the tasks and inbox scopes are never a default, so an existing connector never gains the task queue
-    (EXTERNAL_TASK_QUEUE_RFC §5.4) or a write path into memory (MCP_MEMORY_SUBMISSIONS_RFC §5.1)."""
+    the drive, tasks, memory inbox and owner inbox intake scopes too. A registration that names no scope gets the
+    defaults, facts and drive: the tasks and both inbox scopes are never a default, so an existing connector never gains
+    the task queue (EXTERNAL_TASK_QUEUE_RFC §5.4) or a write path into memory (MCP_MEMORY_SUBMISSIONS_RFC §5.1) or into
+    the owner inbox."""
     return AuthSettings(
         issuer_url=AnyHttpUrl(issuer_root),
         resource_server_url=AnyHttpUrl(resource_uri),
@@ -113,7 +117,7 @@ def _facts_auth_settings(issuer_root: str, resource_uri: str) -> AuthSettings:
         validate_token_resource=False,
         client_registration_options=ClientRegistrationOptions(
             enabled=True,
-            valid_scopes=[MCP_DEFAULT_SCOPE, DRIVE_SCOPE, TASKS_SCOPE, MEMORY_INBOX_SCOPE],
+            valid_scopes=[MCP_DEFAULT_SCOPE, DRIVE_SCOPE, TASKS_SCOPE, MEMORY_INBOX_SCOPE, INBOX_SCOPE],
             default_scopes=[MCP_DEFAULT_SCOPE, DRIVE_SCOPE],
         ),
         # RFC 7009 `/revoke`: the SDK authenticates the client and revokes only that client's own token
@@ -189,6 +193,7 @@ def build_mcp_components(
         effective_config=effective_config,
         ttls=MCPTokenTtls(access_token=auth_config.mcp_access_token_ttl, refresh_token=auth_config.mcp_refresh_token_ttl,
                           auth_code=auth_config.mcp_auth_code_ttl, consent_request=auth_config.mcp_consent_request_ttl),
+        inbox_boxes=intake_boxes(),     # the owner-inbox types that take records through `/inbox-mcp`
     )
     sdk_provider = MCPSdkOAuthProvider(mcp_service)
     inactive_users = InactiveUserCheck(user_repo)

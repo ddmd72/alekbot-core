@@ -35,6 +35,12 @@ list and the log keep the record.
 
 The memory inbox (MCP_MEMORY_SUBMISSIONS_RFC §5.1): its grant gets its own heading and intro (the connector only sends
 records the owner checks one by one in the Cabinet, and reads nothing); no worker picker, no closing block.
+
+The owner inbox's intake (`/inbox-mcp`): a grant of it is bound to one box (an owner-inbox type that takes records), so
+the page lists the boxes (`MCPAuthorizationService.inbox_boxes`: each one's name and the line saying what a connection
+to it may do) as radio buttons, none picked in advance, and says the app can only put records into the box picked and
+cannot read anything. Approve needs one picked; the POST refuses (400, no code) a `box` that is not one of them, and the
+service stamps the box on the code. No box served: the page says so and offers Deny only.
 """
 
 import base64
@@ -47,7 +53,8 @@ from quart import Blueprint, Response, abort, make_response, redirect, request
 
 from ..domain.external_task_refusal import ExternalTaskRefused, TaskRefusal
 from ..domain.external_worker import ExternalWorker
-from ..domain.mcp_resource import is_drive_grant, is_memory_inbox_grant, is_tasks_grant
+from ..domain.mcp_resource import is_drive_grant, is_inbox_grant, is_memory_inbox_grant, is_tasks_grant
+from ..domain.owner_inbox_intake import IntakeBox
 from ..services.mcp_authorization_service import (
     ConsentRequest,
     MCPAuthError,
@@ -124,6 +131,7 @@ _PIN_BLOCK = (
 _TASKS_UNAVAILABLE = "The external task queue is not available on this server."
 _TASKS_NOT_ENABLED = "The external task queue is not switched on for your account."
 _TASKS_LOCKED = "This account is locked: it can connect nothing until the administrator unlocks it."
+_INBOX_NO_BOXES = "No inbox on this server takes records from an app."
 _TASKS_NO_WORKERS = (
     "You have no workers yet. Add one in the Cabinet (Settings \u2192 Connections \u2192 External workers), "
     "then connect again."
@@ -187,6 +195,7 @@ def build_mcp_consent_blueprint(
         blocked: Optional[str] = None,
         pin_needed: bool = False,
     ) -> str:
+        picks = is_tasks_grant(resource) or is_inbox_grant(resource)     # the closing block is the form's picker
         # Every value is text: the client name comes from anonymous registration (RFC 7591).
         scope_list = "".join(f"<li><code>{escape(s)}</code></li>" for s in scopes) or "<li>(none)</li>"
         error_block = (
@@ -220,6 +229,15 @@ def build_mcp_consent_blueprint(
                 "(Memory \u2192 From your assistants). It cannot read your memory, your drives or your tasks.</p>"
             )
             closing_block = ""
+        elif is_inbox_grant(resource):
+            heading = "Authorize inbox connector"
+            intro_block = (
+                f"<p><strong>{client_name}</strong> is asking to put records into one inbox of your alekbot assistant. "
+                "It can only put records into the inbox you pick here; it cannot read anything: not that inbox, not "
+                "your memory, your drives or your tasks. Your assistant treats what it puts as content from outside, "
+                "never as your own words.</p>"
+            )
+            closing_block = _box_picker(mcp_service.inbox_boxes, blocked)
         else:
             heading = "Authorize MCP connector"
             intro_block = (
@@ -268,11 +286,11 @@ def build_mcp_consent_blueprint(
     {intro_block}
     <p>Requested scopes:</p>
     <ul>{scope_list}</ul>
-    {"" if is_tasks_grant(resource) else closing_block}
+    {"" if picks else closing_block}
     {pin_block}
     <form method="POST" action="/mcp/consent">
         <input type="hidden" name="req" value="{req_jwt}" />
-        {closing_block if is_tasks_grant(resource) else ""}
+        {closing_block if picks else ""}
         <div class="actions">
             {"" if blocked or pin_needed else '<button class="approve" name="action" value="approve">Approve</button>'}
             <button class="deny"    name="action" value="deny">Deny</button>
@@ -291,6 +309,8 @@ def build_mcp_consent_blueprint(
         blocked = None
         if is_tasks_grant(parsed.resource):
             workers, blocked = await _workers(user_id)
+        elif is_inbox_grant(parsed.resource) and not mcp_service.inbox_boxes:
+            blocked = _INBOX_NO_BOXES
         pin_needed = await _pin_closed(user_id, account_id, sid)
 
         html = _render_consent_html(
@@ -360,7 +380,7 @@ def build_mcp_consent_blueprint(
             logger.warning(f"MCP consent: approval refused for user={user_id[:8]}: the facts PIN was not entered")
             return await _consent_page(req_jwt, parsed, user_id, account_id, sid, status=403)
 
-        bound: dict[str, str] = {}    # a task grant's worker; every other grant carries none
+        bound: dict[str, str] = {}    # a task grant's worker, an inbox grant's box; every other grant carries none
         if is_tasks_grant(parsed.resource):
             # Read the workers again: the page may be stale, and the form value is the browser's.
             workers, _ = await _workers(user_id)
@@ -369,6 +389,12 @@ def build_mcp_consent_blueprint(
                 logger.warning(f"MCP consent: task grant refused for user={user_id[:8]}: no active worker picked")
                 abort(400, description="pick one of your active workers")
             bound = {"worker_id": worker_id}
+        elif is_inbox_grant(parsed.resource):
+            box = form.get("box")
+            if not mcp_service.is_inbox_box(box):
+                logger.warning(f"MCP consent: inbox grant refused for user={user_id[:8]}: no served box picked")
+                abort(400, description="pick one of the inboxes")
+            bound = {"box": str(box)}
 
         try:
             code, _ = await mcp_service.issue_auth_code_for_consent(
@@ -401,3 +427,16 @@ def _worker_picker(workers: List[ExternalWorker], blocked: Optional[str]) -> str
             f"<strong>{escape(worker.label)}</strong>{description}</label>"
         )
     return '<p>Pick the worker it acts as:</p>\n        <div class="workers">' + "".join(options) + "</div>"
+
+
+def _box_picker(boxes: Tuple[IntakeBox, ...], blocked: Optional[str]) -> str:
+    """The radio list of the boxes an inbox grant may put into (each name and line is text, none picked in advance), or
+    why there is none to pick."""
+    if blocked:
+        return f'<div class="error">{escape(blocked)}</div>'
+    options = [
+        f'<label class="worker"><input type="radio" name="box" value="{escape(box.box, quote=True)}" required /> '
+        f"<strong>{escape(box.title)}</strong> \u2014 {escape(box.consent_line)}</label>"
+        for box in boxes
+    ]
+    return '<p>Pick the one inbox it puts records into:</p>\n        <div class="workers">' + "".join(options) + "</div>"

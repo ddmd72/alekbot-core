@@ -356,6 +356,15 @@ def start_span(name: str, attributes: Optional[Dict[str, Any]] = None, ctx: Opti
     return _SpanWrapper()
 
 
+def annotate_span(span: Any, attributes: Dict[str, Any]) -> None:
+    """Add `attributes` to `span` (one `start_span` entered), sanitized as `start_span`'s own: the outcome of the work it
+    measured, known only at its end. A value that sanitizes to None is left out."""
+    for key, value in attributes.items():
+        cleaned = _sanitize_attribute(value)
+        if cleaned is not None:
+            span.set_attribute(key, cleaned)
+
+
 def mark_span_error(span: Any, description: str) -> None:
     """Give `span` (one `start_span` entered) the ERROR status with `description`: an outcome that ended in failure
     without raising, which the span would otherwise show as fine."""

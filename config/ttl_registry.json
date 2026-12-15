@@ -307,9 +307,10 @@
    "collection": null,
    "field": "expires_at",
    "deleted_by": "not-stored",
-   "note": "in-memory values: a provider token's expiry, a prompt cache's expiry, a voice token's `exp` claim; the Cabinet access token's `exp` claim; the tasks MCP resource's verified worker-key token (no expiry, `None`); the memory inbox resource's verified token (it copies the access token's `exp`)",
+   "note": "in-memory values: a provider token's expiry, a prompt cache's expiry, a voice token's `exp` claim; the Cabinet access token's `exp` claim; the tasks MCP resource's verified worker-key token (no expiry, `None`); the memory inbox resource's and the owner inbox intake resource's verified tokens (they copy the access token's `exp`)",
    "writers": [
     "src/adapters/google/google_drive_adapter.py",
+    "src/composition/inbox_intake_mcp_setup.py",
     "src/composition/memory_inbox_mcp_setup.py",
     "src/composition/tasks_mcp_setup.py",
     "src/domain/drive_media_source.py",

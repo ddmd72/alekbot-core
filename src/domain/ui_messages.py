@@ -495,6 +495,7 @@ class UIMessage(Enum):
     # Posted literally to the chat, never to a model. `CABINET_WORD` and `ALL_WORD` are PARSED in a reply: one word each.
     OWNER_INBOX_ALL_WORD = "owner_inbox_all_word"
     OWNER_INBOX_TYPE_VOICE_NOTE = "owner_inbox_type_voice_note"
+    OWNER_INBOX_TYPE_MONEY_TRANSACTION = "owner_inbox_type_money_transaction"
     OWNER_INBOX_PICKER_PROMPT = "owner_inbox_picker_prompt"
     OWNER_INBOX_PICKER_OK_LABEL = "owner_inbox_picker_ok_label"
     OWNER_INBOX_PICKER_PLAIN_HINT = "owner_inbox_picker_plain_hint"

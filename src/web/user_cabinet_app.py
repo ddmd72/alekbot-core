@@ -86,6 +86,7 @@ from .cabinet_auth import CabinetSessionVerifier, make_auth_required
 from .cabinet_external_workers import register_external_worker_routes
 from .cabinet_admin import register_admin_routes
 from .cabinet_consents import register_consent_routes
+from .cabinet_inbox_connections import register_inbox_connections_routes
 from .cabinet_memory_inbox import register_memory_inbox_routes
 from .cabinet_owner_inbox import register_owner_inbox_routes
 from .cabinet_voice_note_settings import register_voice_note_settings_routes
@@ -119,6 +120,7 @@ CABINET_ASSETS: Dict[str, str] = {
     "cabinet-home.js": "application/javascript",
     "cabinet-memory.js": "application/javascript",
     "cabinet-inbox.js": "application/javascript",
+    "cabinet-inbox-connections.js": "application/javascript",
     "cabinet-reminders.js": "application/javascript",
     "cabinet-consents.js": "application/javascript",
     "cabinet-zip.js": "application/javascript",
@@ -2687,6 +2689,8 @@ def create_user_cabinet_blueprint(
     register_external_worker_routes(bp, auth_required, external_tasks, mcp_authorization)
     register_memory_inbox_routes(bp, auth_required, facts_unlock_required, memory_inbox, user_repo, mcp_authorization)
     register_owner_inbox_routes(bp, auth_required, facts_unlock_required, owner_inbox)
+    register_inbox_connections_routes(bp, auth_required, facts_unlock_required, mcp_authorization, language_service,
+                                      localization)
     register_voice_note_settings_routes(bp, auth_required, voice_note_settings)
     register_consent_routes(bp, auth_required, user_repo,
                             lambda: connectors.specs().values() if connectors is not None else ())

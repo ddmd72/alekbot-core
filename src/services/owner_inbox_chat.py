@@ -1,6 +1,6 @@
 """OwnerInboxChat: the owner's chat commands of the inbox (VOICE_NOTES_RFC §9.7).
 
-- `picker`: `$inbox`. The kinds that have new (pending) items as a picker (Slack: checkboxes and an OK button; elsewhere
+- `picker`: `$inbox`. The kinds that have new (pending) items, a `store_only` kind never, as a picker (Slack: checkboxes and an OK button; elsewhere
   numbered rows, answered by a reply "1 3" or the localized "all"); none pending says so.
 - `status`: `$inbox status`. Per kind: the new and the failed items, and the next scheduled run.
 - `run_picked`: the confirmed picker. Each picked kind that has new items gets its run **queued**
@@ -160,9 +160,9 @@ class OwnerInboxChat:
                               keep_empty: bool = False) -> List[Tuple[str, int]]:
         """`(type id, pending items)` in registration order, the kinds with none left out unless `keep_empty`."""
         counts: List[Tuple[str, int]] = []
-        for type_id in self._types:
-            if only is not None and type_id not in only:
-                continue
+        for type_id, item_type in self._types.items():
+            if (only is not None and type_id not in only) or item_type.policy.invariants.store_only:
+                continue                    # a store-only type has no hand-over to offer
             count = len(await self._store.list_items(user_id, {OwnerInboxState.PENDING}, type_id))
             if count or keep_empty:
                 counts.append((type_id, count))

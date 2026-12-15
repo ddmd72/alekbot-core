@@ -23,6 +23,7 @@ OWNER_INBOX_PICK_KIND = "owner_inbox_pick"
 
 TYPE_NAMES: Mapping[str, UIMessage] = {
     "voice_note": UIMessage.OWNER_INBOX_TYPE_VOICE_NOTE,
+    "money_transaction": UIMessage.OWNER_INBOX_TYPE_MONEY_TRANSACTION,
 }
 
 

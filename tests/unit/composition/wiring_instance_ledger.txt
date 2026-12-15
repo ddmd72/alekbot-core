@@ -236,6 +236,7 @@ src.services.memory_inbox_sweep_task.MemoryInboxSweepTask 1  # by-design the one
 src.services.memory_inbox_triage_pass.MemoryInboxTriagePass 1  # by-design the one triage pass, built by build_memory_inbox (memory_inbox_setup.py) and held by the MemoryInbox bundle and the one memory_inbox_triage runner (MCP_MEMORY_SUBMISSIONS_RFC 7)
 src.services.memory_inbox_triage_task.MemoryInboxTriageTask 1  # by-design the one memory_inbox_triage runner, built by build_worker_tasks (worker_setup.py) and held in WorkerHandler._tasks
 src.services.memory_restore_service.MemoryRestoreService 1  # by-design the graph's one, built by build_user_data_import for the memory parts of the restore
+src.services.money_transaction_item_type.MoneyTransactionItemType 1  # by-design the one money_transaction owner inbox type, built by _build_money_transaction (owner_inbox_types.py) in build_owner_inbox and held by the OwnerInbox bundle, its OwnerInboxService, OwnerInboxCabinet and OwnerInboxChat
 src.services.oauth_connect_service.OAuthConnectService 1  # by-design the one connect flow behind the generic connect routes (integrations_setup.py, MULTI_DRIVE_RFC 5.2)
 src.services.overflow_routing_service.OverflowRoutingService 1  # by-design single instance
 src.services.native_sign_in_service.NativeSignInService 1  # by-design the one handoff service over the passkey challenge store (identity_setup.py, NATIVE_CALL_APP_RFC 5.2)

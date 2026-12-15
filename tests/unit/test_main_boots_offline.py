@@ -54,7 +54,7 @@ from src.composition.tasks_mcp_setup import RESULT_TEXTS_TOKEN as TASK_RESULT_TE
 from src.composition.tasks_mcp_setup import TOOL_TEXTS_TOKEN as TASK_TOOL_TEXTS_TOKEN
 from src.composition.memory_inbox_mcp_setup import RESULT_TEXTS_TOKEN as INBOX_RESULT_TEXTS_TOKEN
 from src.composition.memory_inbox_mcp_setup import TOOL_TEXTS_TOKEN as INBOX_TOOL_TEXTS_TOKEN
-from src.domain.mcp_resource import DRIVE_PATH, MEMORY_INBOX_PATH, TASKS_PATH
+from src.domain.mcp_resource import DRIVE_PATH, INBOX_PATH, MEMORY_INBOX_PATH, TASKS_PATH
 from tests.support.prompt_seed import seed_agent_prompt, seed_tokens
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -531,7 +531,8 @@ def _check_served_app(boot: Boot) -> List[str]:
 
 
 # The MCP apps beside the facts app; each is built at boot and handed to the dispatcher (`build_shared_asgi`).
-RESOURCE_APP_PATHS = (DRIVE_PATH, TASKS_PATH, MEMORY_INBOX_PATH)
+# reviewer edit, owner inbox intake: `/inbox-mcp` is a new resource app built at boot
+RESOURCE_APP_PATHS = (DRIVE_PATH, TASKS_PATH, MEMORY_INBOX_PATH, INBOX_PATH)
 
 
 def _check_resource_apps_served(boot: Boot) -> List[str]:
@@ -884,10 +885,10 @@ def test_every_resource_app_must_answer_its_metadata_through_the_dispatcher():
         return 200, {"resource": "https://mcp.example.test" + path}
     assert _check_resource_apps_served(Boot(resource_metadata={p: prm(p) for p in RESOURCE_APP_PATHS})) == []
     missing = Boot(resource_metadata={DRIVE_PATH: prm(DRIVE_PATH), TASKS_PATH: (404, None),
-                                      MEMORY_INBOX_PATH: prm(MEMORY_INBOX_PATH)})
+                                      MEMORY_INBOX_PATH: prm(MEMORY_INBOX_PATH), INBOX_PATH: prm(INBOX_PATH)})
     assert _check_resource_apps_served(missing) == [f"{TASKS_PATH} is not served by its MCP app: 404 None"]
     wrong = Boot(resource_metadata={DRIVE_PATH: prm(DRIVE_PATH), TASKS_PATH: prm(DRIVE_PATH),
-                                    MEMORY_INBOX_PATH: prm(MEMORY_INBOX_PATH)})
+                                    MEMORY_INBOX_PATH: prm(MEMORY_INBOX_PATH), INBOX_PATH: prm(INBOX_PATH)})
     assert len(_check_resource_apps_served(wrong)) == 1
     assert len(_check_resource_apps_served(Boot())) == len(RESOURCE_APP_PATHS)
 

@@ -8,7 +8,7 @@ Three collections, env-prefixed via EnvironmentConfig:
                                `grant_id` (the grant's stable id, not a secret) is a field, queried by
                                has_active_grant with three equality filters (user_id, grant_id, revoked_at null),
                                served by the automatic single-field indexes; `worker_id` (a tasks-resource grant's
-                               worker), `granted_at` and `issued_at` are fields too, absent on older documents (read
+                               worker), `box` (an inbox-resource grant's box), `granted_at` and `issued_at` are fields too, absent on older documents (read
                                as None); list_worker_grants, revoke_grant and revoke_worker_grants filter on
                                (user_id, worker_id or grant_id, revoked_at null) with equality only, as
                                has_active_grant does; revoke_user_refresh_tokens
@@ -148,6 +148,7 @@ class FirestoreMCPClientRepository(MCPClientRepository):
             "scopes": list(c.scopes),
             "expires_at": c.expires_at,
             "worker_id": c.worker_id,
+            "box": c.box,
         }
 
     @staticmethod
@@ -165,6 +166,7 @@ class FirestoreMCPClientRepository(MCPClientRepository):
             scopes=list(data.get("scopes", [])),
             expires_at=_to_utc(data["expires_at"]),
             worker_id=data.get("worker_id"),
+            box=data.get("box"),
         )
 
     async def save_auth_code(self, auth_code: MCPAuthCode) -> None:
@@ -208,6 +210,7 @@ class FirestoreMCPClientRepository(MCPClientRepository):
             "worker_id": t.worker_id,
             "granted_at": t.granted_at,
             "issued_at": t.issued_at,
+            "box": t.box,
         }
 
     @staticmethod
@@ -228,6 +231,7 @@ class FirestoreMCPClientRepository(MCPClientRepository):
             worker_id=data.get("worker_id"),
             granted_at=_to_utc(granted_raw) if granted_raw else None,
             issued_at=_to_utc(issued_raw) if issued_raw else None,
+            box=data.get("box"),
         )
 
     async def save_refresh_token(self, token: MCPRefreshToken) -> None:

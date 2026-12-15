@@ -70,7 +70,10 @@
         }
         factsPin.unlocked = true;
         hideFactsGate();
-        if (_activeSection === "inbox") loadOwnerInbox();
+        if (_activeSection === "inbox") {
+          loadOwnerInbox();
+          if (typeof loadInboxConnections === "function") loadInboxConnections();
+        }
         else if (factsMode === "idle") browseInit();
       }
 
