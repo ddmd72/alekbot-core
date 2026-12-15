@@ -261,6 +261,4 @@ def test_one_wording_per_language_for_drive_notes(module):
     if module is fr:
         assert strings[UIMessage.DRIVE_NOTES_NO_SUCH_REQUEST.value].startswith(
             "❌ Cette demande d'effacement n'existe pas : ")
-    if module is es:
-        assert "para borrarla para siempre" in strings[UIMessage.DRIVE_NOTE_CLEARED.value]
     assert "{erased}" in strings[UIMessage.DRIVE_NOTE_ERASE_ALL_PARTIAL.value]

@@ -340,7 +340,7 @@ def build_application_graph(config: dict, db_client: Any) -> ApplicationGraph:
     memory = build_memory(db_client, env_config, container=container, coordinator=coordinator,
                           agent_factory=agents.factory, identity=identity, ops=ops, routing=routing,
                           memory_search=memory_search, notifications=notifications, languages=languages,
-                          cabinet_memory_url=boot.deploy_topology.cabinet_memory_url, external_tasks=external_tasks, owner_inbox_choices=owner_inbox.choices if owner_inbox is not None else (), confirmations=build_command_confirmations(container, drive_notes, notifications.project_target),
+                          external_tasks=external_tasks, owner_inbox_choices=owner_inbox.choices if owner_inbox is not None else (), confirmations=build_command_confirmations(container, drive_notes, notifications.project_target),
                           project_save_choice=(ProjectDraftSaveChoice(drafts.service, projects.store,
                                                                       languages.resolver, languages.localization_port)
                                                if drafts.service is not None else None))

@@ -422,7 +422,6 @@ async def main():
                         user_repository=app.user_repo,
                         ephemeral_store=voice_ephemeral_store,
                         alert_sink=app.alert_sink,
-                        notification_service=app.notification_service,
                         lelik_agent_provider=app.agent_factory.get_lelik,
                         answer_url=f"{app.deploy_topology.service_url}/voice/answer",
                         signature_verifier=_voice_twilio_signature_verifier,
@@ -536,7 +535,6 @@ async def main():
                             mcp_service=mcp_components.authorization_service,
                             cabinet_sessions=cabinet_sessions,
                             external_tasks=app.external_tasks,   # a task grant's worker picker
-                            notifications=app.notification_service,   # the approved-connector notice
                             facts_pin=app.facts_pin,   # an approval needs the facts PIN when the user set one
                         )
                         main_app.register_blueprint(mcp_consent_bp)

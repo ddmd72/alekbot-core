@@ -205,17 +205,9 @@ NOTE_PENDING_VOICE_NOT_SHOWN = (
 NOTE_QUEUED = (
     "Tool note: task {task_id}, titled \"{title}\", is queued for {worker}: it is stored, the worker takes it on its own "
     "schedule, and its result comes back to the system later as an alert, never in this turn. This run is one of the "
-    "owner's reminders, and the owner approved that reminder when it was set, so no confirmation is asked: after this "
-    "run's answer the owner is shown the task in the chat (its title, its note and its exact text), as a notice with "
-    "no command. The owner is to be told in this answer that the task went to {worker}. There is no command. "
-    "It is not to be created again."
-)
-NOTE_QUEUED_NOT_SHOWN = (
-    "Tool note: task {task_id}, titled \"{title}\", is queued for {worker}: it is stored, the worker takes it on its own "
-    "schedule, and its result comes back to the system later as an alert, never in this turn. This run is one of the "
-    "owner's reminders, so no confirmation is asked, but the notice showing the owner the task could not be posted to "
-    "the chat. The owner is to be told in this answer that the task went to {worker} and that its notice did not "
-    "arrive. There is no command. It is not to be created again."
+    "owner's reminders, and the owner approved that reminder when it was set, so no confirmation is asked and the "
+    "chat gets no notice of the task. The owner is to be told in this answer that the task went to {worker}. There "
+    "is no command. It is not to be created again."
 )
 NOTE_FILES = (
     "The task carries these files, copied as they are now and shown to the owner with the task: {files}."

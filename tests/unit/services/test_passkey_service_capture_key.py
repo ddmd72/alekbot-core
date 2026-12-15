@@ -149,7 +149,7 @@ async def test_the_kill_switch_revokes_the_capture_key(w):
     device = AppKeyDevice()
     stored = await register_capture(w, device)
 
-    await DeviceSessionService(w.repo, None, w.notifier, clock=w.clock).revoke_all(  # type: ignore[arg-type]
+    await DeviceSessionService(w.repo, None, clock=w.clock).revoke_all(  # type: ignore[arg-type]
         "user-alex", SessionRevokeReason.KILL_SWITCH)
 
     assert w.repo.passkeys[stored.cred_hash].revoked_at is not None

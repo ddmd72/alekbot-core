@@ -181,14 +181,6 @@ class TestWrites:
         deleted = await world.ops.delete(CTX, "usr-1", f"drive:a1:{world.rd}", wait_s=5)
         assert deleted.text == "Deleted folder Drive/R&D (2 files)."
 
-    async def test_a_delete_receipt_carries_the_canonical_path(self, world):
-        notifier = AsyncMock()
-        localization = SimpleNamespace(get_ui_string=lambda lang, m: "DEL {path}")
-        ops = DriveOperations(conversion_service=AsyncMock(spec=FileConversionService), notification=notifier,
-                              drive_service=world.service, localization=localization)
-        await ops.delete(CTX, "usr-1", f"drive:a1:{world.plan}", wait_s=5)
-        assert notifier.notify_raw.await_args.args[2] == f"DEL Drive/R&D/{PLAN}"
-
     async def test_the_late_failure_notice_names_the_canonical_path(self, world):
         notifier = AsyncMock()
         localization = SimpleNamespace(get_ui_string=lambda lang, m: "FAIL {path}")

@@ -327,11 +327,8 @@ class Project(BaseModel):
     provenance_key: str = Field(repr=False)  # generation 0's key, drawn at create; Smart reads `current_key` (§5.3)
     pending_fold_id: Optional[str] = None  # the fold whose output is stored for the current generation, if any
     modules: List[AttachedModule] = Field(default_factory=list)   # attached modules, in attach order (§5.7)
-    # The execution setting changed and the owner has not been told yet: the next owner turn posts one line naming the
-    # model it now runs on, and clears this (`ProjectStorePort.claim_model_notice`).
-    model_notice: bool = False
     # A fresh model switch waiting for its fold (the owner's «Switch and start fresh»): the fold runs on `execution`,
-    # its cut makes this the execution (and sets `model_notice`); a fold that fails finally drops it.
+    # its cut makes this the execution; a fold that fails finally drops it.
     pending_execution: Optional[ProjectExecutionSetting] = None
     # The owner closed the project (`ProjectArchive`); None while it is active.
     archived: Optional[ProjectArchive] = None
@@ -352,6 +349,14 @@ class Project(BaseModel):
     # A Learning project's clock (`domain.learning_clock_state`): the day of the last round and every signal raised.
     # None: never ticked (and any other type); written only by `claim_clock_round` and `record_signal_raise`.
     clock: Optional[LearningClockState] = None
+
+    @model_validator(mode="before")
+    @classmethod
+    def _drop_retired_fields(cls, data: Any) -> Any:
+        """A record stored before the model line was removed still carries `model_notice`; it loads, the field is gone."""
+        if isinstance(data, dict) and "model_notice" in data:
+            return {key: value for key, value in data.items() if key != "model_notice"}
+        return data
 
     @model_validator(mode="after")
     def _modes_fit_the_type(self) -> "Project":

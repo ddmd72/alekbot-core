@@ -30,8 +30,8 @@ failed read counts as closed). While closed the page offers the PIN entry instea
 PIN to the Cabinet's own unlock route (`POST /api/user/facts-pin/unlock`, the one PIN check) and reloads the page, and
 the POST refuses an approval (403, no code). A user without a PIN, and Deny, are unchanged.
 
-An approval sends the owner a chat notice naming the client (`MCP_CONNECTOR_APPROVED_NOTICE`, through
-`UserNotificationService.notify_ui_notice`, as a new passkey does); a failed notice is logged and never fails the approval.
+An approval posts nothing to the owner's chat (decisions/chat_carries_conversation_only.md): the Cabinet's connector
+list and the log keep the record.
 
 The memory inbox (MCP_MEMORY_SUBMISSIONS_RFC §5.1): its grant gets its own heading and intro (the connector only sends
 records the owner checks one by one in the Cabinet, and reads nothing); no worker picker, no closing block.
@@ -39,18 +39,15 @@ records the owner checks one by one in the Cabinet, and reads nothing); no worke
 
 import base64
 import hashlib
-from datetime import datetime, timezone
 from html import escape
-from typing import TYPE_CHECKING, Callable, List, Optional, Tuple
+from typing import TYPE_CHECKING, List, Optional, Tuple
 from urllib.parse import quote, urlencode
 
 from quart import Blueprint, Response, abort, make_response, redirect, request
 
 from ..domain.external_task_refusal import ExternalTaskRefused, TaskRefusal
 from ..domain.external_worker import ExternalWorker
-from ..domain.mcp import normalize_client_name
 from ..domain.mcp_resource import is_drive_grant, is_memory_inbox_grant, is_tasks_grant
-from ..domain.ui_messages import UIMessage
 from ..services.mcp_authorization_service import (
     ConsentRequest,
     MCPAuthError,
@@ -62,7 +59,6 @@ from .cabinet_auth import CabinetSessionVerifier
 if TYPE_CHECKING:
     from ..services.external_task_service import ExternalTaskService
     from ..services.facts_pin_service import FactsPinService
-    from ..services.user_notification_service import UserNotificationService
 
 # The page has no script and no external resource: only its own inline <style>. It must never be framed (the
 # Approve button), and its URL carries the consent request token, so it sends no referrer.
@@ -134,26 +130,17 @@ _TASKS_NO_WORKERS = (
 )
 
 
-def _utcnow() -> datetime:
-    return datetime.now(timezone.utc)
-
-
-def _notice_time(now: datetime) -> str:
-    return now.astimezone(timezone.utc).strftime("%Y-%m-%d %H:%M UTC")
-
-
 def build_mcp_consent_blueprint(
     mcp_service: MCPAuthorizationService,
     cabinet_sessions: CabinetSessionVerifier,
     external_tasks: Optional["ExternalTaskService"] = None,
-    notifications: Optional["UserNotificationService"] = None,
     *,
     facts_pin: Optional["FactsPinService"] = None,
-    clock: Callable[[], datetime] = _utcnow,
 ) -> Blueprint:
     """`external_tasks` lists the workers a task-queue grant may be bound to; without it such a grant offers Deny only.
-    `notifications` sends the owner the notice of an approved connector; without it none is sent. `facts_pin` makes
-    an approval need open facts for a user with a PIN; without it nothing is asked."""
+    An approved connector posts no notice to the chat (decisions/chat_carries_conversation_only.md); the Cabinet's
+    connections page is the record. `facts_pin` makes an approval need open facts for a user with a PIN; without it
+    nothing is asked."""
     bp = Blueprint("mcp_consent", __name__)
 
     async def _pin_closed(user_id: str, account_id: str, sid: str) -> bool:
@@ -167,22 +154,6 @@ def build_mcp_consent_blueprint(
             logger.error(f"💥 MCP consent: facts PIN check failed, approval held: user={user_id[:8]}: {exc}",
                          exc_info=True)
             return True
-
-    async def _announce(user_id: str, account_id: str, client_id: str) -> None:
-        """The approved-connector notice; a failure is logged and never fails the approval."""
-        if notifications is None:
-            return
-        try:
-            client = await mcp_service.get_client(client_id)
-            name = normalize_client_name(client.client_name if client else None) or client_id
-            sent = await notifications.notify_ui_notice(
-                user_id, account_id, UIMessage.MCP_CONNECTOR_APPROVED_NOTICE, client=name, time=_notice_time(clock()))
-        except Exception as exc:
-            logger.error(f"💥 Connector approval notice failed: user={user_id[:8]} client={client_id}: {exc}",
-                         exc_info=True)
-            return
-        if not sent:
-            logger.warning(f"Connector approval notice not delivered: user={user_id[:8]} client={client_id}")
 
     async def _workers(user_id: str) -> Tuple[List[ExternalWorker], Optional[str]]:
         """The user's active workers, or why there are none to pick (a text for the page)."""
@@ -407,7 +378,6 @@ def build_mcp_consent_blueprint(
             logger.warning(f"MCP consent: failed to issue code — {e}")
             abort(400, description="the connection could not be authorized")
 
-        await _announce(user_id, account_id, parsed.client_id)
         qs = {"code": code}
         if parsed.state is not None:
             qs["state"] = parsed.state

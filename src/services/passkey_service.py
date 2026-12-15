@@ -54,7 +54,6 @@ from ..domain.passkey import Passkey, PasskeyKind, credential_hash
 from ..domain.passkey_app_key import AppKeyPurpose, app_key_message, valid_install_id
 from ..domain.passkey_ceremony import (CaptureKeyRevoked, CaptureKeyUnknown, CeremonyStart, PasskeyFreshRequired,
                                        PasskeyRejected)
-from ..domain.ui_messages import UIMessage
 from ..domain.user import UserProfile
 from ..ports.device_session_repository import DeviceSessionRepository
 from ..ports.ephemeral_store import EphemeralStore
@@ -62,7 +61,7 @@ from ..ports.signer_verifier import SignerVerifierPort
 from ..utils.logger import logger
 
 if TYPE_CHECKING:
-    from .user_notification_service import UserNotificationService
+    pass
 
 _REGISTER, _SIGN_IN, _STEP_UP = "register", "sign_in", "step_up"
 _APP_FORMAT_KINDS = (PasskeyKind.APP_KEY, PasskeyKind.CAPTURE_KEY)     # the kinds in the app key's format and verifier
@@ -88,10 +87,6 @@ def _b64(raw: bytes) -> str:
     return base64.urlsafe_b64encode(raw).decode("ascii")
 
 
-def _notice_time(now: datetime) -> str:
-    return now.astimezone(timezone.utc).strftime("%H:%M UTC")
-
-
 def _refuse(what: str) -> NoReturn:
     logger.warning(f"⛔ Passkey ceremony refused: {what}")
     raise PasskeyRejected(what)
@@ -102,13 +97,12 @@ class PasskeyService:
     CHALLENGE_TTL_S: ClassVar[int] = 300
 
     def __init__(self, repo: DeviceSessionRepository, verifier: SignerVerifierPort, challenges: EphemeralStore,
-                 notifications: "UserNotificationService", *, app_key_verifier: Optional[SignerVerifierPort] = None,
+                 *, app_key_verifier: Optional[SignerVerifierPort] = None,
                  clock: Callable[[], datetime] = _utcnow,
                  new_nonce: Callable[[], str] = _new_nonce, new_challenge: Callable[[], bytes] = _new_challenge) -> None:
         self._repo = repo
         self._verifier = verifier
         self._challenges = challenges
-        self._notifications = notifications
         self._app_key_verifier = app_key_verifier
         self._clock = clock
         self._new_nonce = new_nonce
@@ -165,8 +159,6 @@ class PasskeyService:
                     f"synced={passkey.backup_eligible}")
         if kind in _APP_FORMAT_KINDS:
             await self._revoke_older_keys(passkey, now)
-        notice = UIMessage.CAPTURE_KEY_ADDED_NOTICE if kind is PasskeyKind.CAPTURE_KEY else UIMessage.PASSKEY_ADDED_NOTICE
-        await self._notify(passkey, notice, now)
         return passkey
 
     # ------------------------------------------------------------------ sign-in
@@ -298,7 +290,6 @@ class PasskeyService:
         now = self._clock()
         if not await self._repo.revoke_passkey(cred_hash, now):
             return False
-        await self._notify(passkey, UIMessage.PASSKEY_REMOVED_NOTICE, now)
         return True
 
     # ------------------------------------------------------------------ helpers
@@ -396,15 +387,3 @@ class PasskeyService:
             return raw
         purpose = AppKeyPurpose(record["purpose"])
         return app_key_message(purpose, raw, record["sid"] if purpose is AppKeyPurpose.STEP_UP else None)
-
-    async def _notify(self, passkey: Passkey, message: UIMessage, now: datetime) -> None:
-        """A passkey notice; a failure is logged and never fails the ceremony."""
-        try:
-            sent = await self._notifications.notify_ui_notice(
-                passkey.user_id, passkey.account_id, message, label=passkey.label, time=_notice_time(now))
-        except Exception as exc:
-            logger.error(f"💥 Passkey notice failed: user={passkey.user_id[:8]} key={passkey.cred_hash[:8]}: {exc}",
-                         exc_info=True)
-            return
-        if not sent:
-            logger.warning(f"Passkey notice not delivered: user={passkey.user_id[:8]} key={passkey.cred_hash[:8]}")

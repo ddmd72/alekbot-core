@@ -1,9 +1,10 @@
-"""Drive-note receipts go out literally (DRIVE_FILE_NOTES_RFC §4.6, §4.8, §4.9; design §5 "Literal receipts", Δ10, Δ11).
+"""The drive-note erase request goes out literally (DRIVE_FILE_NOTES_RFC §4.6, §4.8, §4.9; design §5 "Literal receipts", Δ10,
+Δ11); a note receipt is no longer posted (decisions/chat_carries_conversation_only.md), only its history pair is kept.
 
 The note's words and a file path are text the bot did not write, so the platform shows them and obeys nothing in them.
 Both owner paths, on a real `SlackResponseChannel` whose `slack_sdk` client posts to a local HTTP server (the pattern of
 `test_literal_receipts_on_the_wire.py`; assertion on the bytes Slack would receive):
-  - the chat turn: `ConversationHandler._deliver_drive_note_receipt`;
+  - the chat turn: `ConversationHandler._deliver_drive_note_erase`;
   - the call and the late receipt: `UserNotificationService.notify_drive_note_receipt`, where a late receipt on a CHAT
     turn goes to the run's origin channel with chat wording, and a call's receipt keeps the call path.
 The erase COMMAND is the bot's own text: it is sent as a message (copyable, backtick wrapper kept for the adapters).
@@ -67,20 +68,10 @@ def _handler() -> ConversationHandler:
                                localization=LocalizationService(FileLocalizationAdapter()))
 
 
-async def test_on_a_chat_turn_the_receipt_shows_the_notes_words_and_obeys_none_of_them():
-    channel, api, server = await _wire_channel()
-    try:
-        await _handler()._deliver_drive_note_receipt(ITEM, channel, None)
-    finally:
-        await server.close()
-    assert len(api.posts) == 1 and api.posts[0]["text"].startswith("📝")
-    _shown_not_obeyed(api.posts[0])
-
-
 async def test_on_a_chat_turn_an_erase_request_is_a_literal_line_and_the_command_as_a_message():
     channel, api, server = await _wire_channel()
     try:
-        await _handler()._deliver_drive_note_receipt(ERASE_ITEM, channel, None)
+        await _handler()._deliver_drive_note_erase(ERASE_ITEM, channel, None)
     finally:
         await server.close()
     assert len(api.posts) == 2
@@ -89,16 +80,15 @@ async def test_on_a_chat_turn_an_erase_request_is_a_literal_line_and_the_command
     assert str(api.posts[1]["mrkdwn"]).lower() != "false"      # the bot's own command, formatted as ever
 
 
-async def test_on_a_call_the_receipt_is_literal_and_goes_to_the_primary_channel():
+async def test_on_a_call_the_receipt_is_not_posted_but_the_history_pair_is_kept():
     channel, api, server = await _wire_channel()
     try:
         service, factory, store = _service(channel)
         await service.notify_drive_note_receipt(USER, "a1", ITEM)
     finally:
         await server.close()
-    factory.create.assert_called_once_with(platform="slack", channel_id="D-PRIMARY")
-    assert len(api.posts) == 1
-    _shown_not_obeyed(api.posts[0])
+    factory.create.assert_not_called()
+    assert api.posts == []
     user = store.append_messages_batch.await_args.kwargs["messages"][0].parts[0].text
     assert user == "[System: drive note saved during a call with Lelik: Docs/a.pdf ref=drive:a v1]"
 
@@ -117,7 +107,7 @@ async def test_on_a_call_an_erase_request_is_a_literal_line_then_the_command_as_
     assert "c0ffee" not in history
 
 
-async def test_a_late_receipt_on_a_chat_turn_goes_to_the_origin_channel_with_chat_wording_and_literally():
+async def test_a_late_receipt_on_a_chat_turn_is_not_posted_and_its_history_pair_is_on_the_origin_session():
     channel, api, server = await _wire_channel()
     try:
         service, factory, store = _service(channel, primary=("telegram", "777"))
@@ -125,15 +115,14 @@ async def test_a_late_receipt_on_a_chat_turn_goes_to_the_origin_channel_with_cha
                                                 platform_override="slack")
     finally:
         await server.close()
-    factory.create.assert_called_once_with(platform="slack", channel_id="C-ORIGIN")      # not the primary
-    assert len(api.posts) == 1
-    _shown_not_obeyed(api.posts[0])
+    factory.create.assert_not_called()
+    assert api.posts == []
     kwargs = store.append_messages_batch.await_args.kwargs
     assert kwargs["session_id"] == f"{USER}:C-ORIGIN"
     user, model = kwargs["messages"]
     assert user.parts[0].text == "[System: drive note saved after the answer was sent: Docs/a.pdf ref=drive:a v1]"
     assert "Lelik" not in user.parts[0].text and "call" not in user.parts[0].text
-    assert model.parts[0].text == "[drive note receipt posted to the chat: Docs/a.pdf v1]"
+    assert model.parts[0].text == "[drive note receipt recorded, not posted: Docs/a.pdf v1]"
     assert "bathroom repair" not in repr(kwargs["messages"])
 
 

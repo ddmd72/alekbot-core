@@ -382,7 +382,7 @@ def create_voice_control_plane_blueprint(
                 # An alert, not just a log line. This `except` is the last stop
                 # for the entire end-of-call summary pipeline
                 # (CompanionExtractorRunner -> LelikSummarizerAgent ->
-                # notify_call_summary), and its silent-failure mode is
+                # record_call_summary), and its silent-failure mode is
                 # invisible from the outside: the call completes normally, the
                 # usage is billed, and simply nothing ever reaches chat or
                 # memory. That is exactly what a missing Firestore prompt

@@ -12,9 +12,11 @@ from src.domain.fact_review_reasons import (
     gives_window_reason,
     is_revive_reason,
     kept_twice_reason,
+    last_actor,
     queued_reason,
 )
 from src.domain.fact_review_rules import fallback_window_days, revive_alert_due, revives_in_window
+from tests.support.fact_kit import make_fact
 from tests.support.review_rule_builders import NOW, fact
 
 DAY = timedelta(days=1)
@@ -128,3 +130,12 @@ def test_an_answer_other_than_do_not_remember_needs_a_source():
     for kind in (AnswerKind.STILL_TRUE, AnswerKind.ENDED, AnswerKind.NEVER):
         with pytest.raises(ValueError):
             answer_reason(kind, "q1")
+
+
+def test_the_last_actor_is_the_last_trail_entrys():
+    fact_ = make_fact("Alex keeps a weight log", lifecycle_events=[
+        {"at": NOW, "from": None, "to": "current", "actor": "stage1", "reason": "x"},
+        {"at": NOW, "from": "current", "to": "archived", "actor": "owner", "reason": "y"},
+    ])
+    assert last_actor(fact_) == "owner"
+    assert last_actor(make_fact("Alex walks to Main Square")) is None

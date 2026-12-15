@@ -177,15 +177,14 @@ async def test_change_without_a_pin_is_409_and_a_mismatch_is_400(site, alex):
 
 # ---------------------------------------------------------------- remove
 
-async def test_remove_needs_the_current_pin_and_tells_the_owner(site, alex):
+async def test_remove_needs_the_current_pin_and_posts_no_notice(site, alex):
     await site.world.set_pin()
     wrong = await site.call(alex, "POST", "/api/user/facts-pin/remove", {"current": WRONG})
     assert wrong.status_code == 400 and (await wrong.get_json())["attempts_left"] == 4
     assert "user-alex" in site.world.pins.records
     done = await site.call(alex, "POST", "/api/user/facts-pin/remove", {"current": PIN})
     assert done.status_code == 200 and "user-alex" not in site.world.pins.records
-    stamp = site.world.clock.now.strftime("%Y-%m-%d %H:%M UTC")
-    assert en(UIMessage.FACTS_PIN_REMOVED_NOTICE, time=stamp) in [text for _, _, text in site.world.sent]
+    assert site.world.sent == []                 # decisions/chat_carries_conversation_only.md
 
 
 async def test_remove_without_a_pin_is_409_and_a_bad_body_is_400(site, alex):

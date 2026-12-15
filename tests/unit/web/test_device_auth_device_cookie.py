@@ -77,16 +77,16 @@ class TestDeviceCookie:
         (live,) = _live(world)
         assert live.sid == world.sid() != old_sid
         assert world.kit.repo.sessions[old_sid].revoke_reason is SessionRevokeReason.SUPERSEDED
-        assert len(world.kit.notices.sent) == 1                    # the browser was announced once, when it was new
+        assert world.kit.notices.sent == []                        # no notice, new browser or not
 
-    async def test_two_browsers_get_two_cookies_and_both_stay_signed_in_with_one_notice_each(self, world):
+    async def test_two_browsers_get_two_cookies_and_both_stay_signed_in_and_no_notice_is_posted(self, world):
         await world.google_sign_in()
         office = world.jar[DEVICE_COOKIE]
         world.browser()
         await world.google_sign_in()
 
         assert world.jar[DEVICE_COOKIE] != office
-        assert len(_live(world)) == 2 and len(world.kit.notices.sent) == 2
+        assert len(_live(world)) == 2 and world.kit.notices.sent == []
 
     async def test_a_malformed_device_cookie_is_replaced_by_a_fresh_one(self, world):
         world.client.set_cookie("localhost", DEVICE_COOKIE, "<script>")
@@ -108,11 +108,11 @@ class TestDeviceCookie:
         assert live.auth_kind is SessionAuthKind.PASSKEY and live.device_key == device_key_of(cookie)
         assert world.kit.notices.sent == []
 
-    async def test_a_passkey_sign_in_in_a_new_browser_is_announced_once(self, world):
+    async def test_a_passkey_sign_in_in_a_new_browser_posts_no_notice(self, world):
         await _enrolled(world)
         world.kit.notices.sent.clear()
         await world.passkey_sign_in()
-        assert len(world.kit.notices.sent) == 1
+        assert world.kit.notices.sent == []
 
 
 class TestSignInPlaceFromTheAddress:

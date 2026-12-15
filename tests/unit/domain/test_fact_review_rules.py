@@ -40,7 +40,6 @@ def test_the_constants_are_the_plans_numbers():
     assert (rules.QUEUE_ALERT, rules.POOL_CAP) == (35, 50)
     assert (rules.MIN_FALLBACK_DAYS, rules.MAX_FALLBACK_DAYS) == (14, 365)
     assert (rules.REVIVE_ALERT, rules.REVIVE_WINDOW) == (3, timedelta(days=30))
-    assert rules.DIGEST_INTERVAL == timedelta(days=7)
 
 
 def test_the_pool_cap_is_the_janitors_backlog_cap_not_a_second_copy():

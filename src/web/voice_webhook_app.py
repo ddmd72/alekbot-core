@@ -96,7 +96,6 @@ def create_voice_webhook_blueprint(
     user_repository,
     ephemeral_store,
     alert_sink,
-    notification_service,
     lelik_agent_provider: Callable[[str], Awaitable[Optional["LelikAgent"]]],
     answer_url,
     signature_verifier,
@@ -341,12 +340,8 @@ def create_voice_webhook_blueprint(
             await alert_sink.post(f"Voice: callback origination failed for user {pending['user_id']}: {exc}")
             return Response("", status=200)
 
-        # RFC §4.6: every session opened posts to the user's chat channel.
-        await notification_service.notify_raw(
-            user_id=pending["user_id"],
-            account_id=pending["account_id"],
-            text="📞 Calling you back now",
-        )
+        # No "calling you back" line in the chat: the phone ringing is the notice
+        # (decisions/chat_carries_conversation_only.md).
         return Response("", status=200)
 
     async def _ticket_from_callback() -> Optional[str]:

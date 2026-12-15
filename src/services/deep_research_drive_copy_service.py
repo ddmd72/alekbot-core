@@ -6,14 +6,13 @@ Zero-LLM and deterministic. Called once per delivered deep research HTML report,
 the user: when the user turned on "Copy deep research reports to my drive" in the Cabinet (the explicit
 consent, read uncached here), the HTML is saved through UserDriveService (never overwrites; same bytes →
 the existing file; otherwise a suffixed name) into a folder named in the user's UI language, as
-`YYYY-MM-DD <title>.html`. The result is one short localized line for the chat: copied (with the path),
-not connected, or failed. No retry, no queue, and it never raises: the delivery must not fail because
-of the copy.
+`YYYY-MM-DD <title>.html`. Nothing is posted to the chat (decisions/chat_carries_conversation_only.md); the outcome is a
+log line. No retry, no queue, and it never raises: the delivery must not fail because of the copy.
 
 The copy is an ordinary drive file: with drive indexing on, the indexer picks it up like any HTML (the
 save nudges it). It goes to the primary connection (MULTI_DRIVE_RFC §11.5, D7) under that connection's write folder
-(the report folder is created inside it): with no primary it is "not connected", never written elsewhere; a primary
-the access policy refuses (no write folder) is "failed", logged.
+(the report folder is created inside it): with no primary nothing is written elsewhere; a primary
+the access policy refuses (no write folder) is logged.
 """
 from __future__ import annotations
 
@@ -43,7 +42,7 @@ def _utcnow() -> datetime:
 
 
 class DeepResearchDriveCopyService:
-    """copy_report(user_id, html, query) -> the chat line, or None when nothing is to be said."""
+    """copy_report(user_id, html, query) -> None: the copy is made, nothing is said."""
 
     def __init__(
         self,
@@ -59,19 +58,18 @@ class DeepResearchDriveCopyService:
         self._language = language
         self._now = now
 
-    async def copy_report(self, user_id: str, html: bytes, query: str) -> Optional[str]:
-        """Copy the report if the user opted in. Returns the localized line to post after the report's
-        link, or None (toggle off, consent unreadable, or the line itself could not be built)."""
+    async def copy_report(self, user_id: str, html: bytes, query: str) -> None:
+        """Copy the report if the user opted in. Says nothing to the chat (decisions/chat_carries_conversation_only.md):
+        the file on the drive is the record and every outcome is a log line. Never raises."""
         try:
             user = await self._users.get_user(user_id)
         except Exception:
-            # Consent unknown → no copy (and nothing to tell: the user may never have asked for one).
+            # Consent unknown → no copy.
             logger.error("[DeepResearchDriveCopy] toggle unreadable for user=%s; not copied", user_id[:8],
                          exc_info=True)
-            return None
+            return
         if user is None or not user.config.drive_copy_deep_research:
-            return None
-
+            return
         try:
             lang = await self._language.resolve_ui_language(user_id)
         except Exception:
@@ -79,40 +77,27 @@ class DeepResearchDriveCopyService:
                            exc_info=True)
             lang = LanguageCode.EN
 
-        try:
-            folder = self._localization.get_ui_string(lang, UIMessage.DEEP_RESEARCH_DRIVE_FOLDER)
-            outcome = await self._save(user_id, html, query, folder, self._local_day(user.config.timezone))
-            return self._localization.get_ui_string(lang, outcome[0]).format(path=outcome[1])
-        except Exception:
-            logger.error("[DeepResearchDriveCopy] copy line could not be built for user=%s", user_id[:8],
-                         exc_info=True)
-            return None
-
-    async def _save(self, user_id: str, html: bytes, query: str, folder: str,
-                    day: date) -> tuple[UIMessage, str]:
-        """(the line's message, its path) — the save's outcome, never an exception."""
         if self._drive is None:
             logger.warning("[DeepResearchDriveCopy] no drive on this deployment; not copied for user=%s",
                            user_id[:8])
-            return UIMessage.DEEP_RESEARCH_DRIVE_NOT_CONNECTED, ""
-        title = report_title_from_html(html.decode("utf-8", errors="replace"))
-        filename = deep_research_drive_filename(day, title, query)
+            return
+
         try:
-            saved, path = await self._drive.save_to_primary(user_id, html, filename, REPORT_CONTENT_TYPE, folder)
+            folder = self._localization.get_ui_string(lang, UIMessage.DEEP_RESEARCH_DRIVE_FOLDER)
+            title = report_title_from_html(html.decode("utf-8", errors="replace"))
+            filename = deep_research_drive_filename(self._local_day(user.config.timezone), title, query)
+            saved, _path = await self._drive.save_to_primary(user_id, html, filename, REPORT_CONTENT_TYPE, folder)
         except DriveNotConnectedError:
             logger.info("[DeepResearchDriveCopy] drive not connected for user=%s; not copied", user_id[:8])
-            return UIMessage.DEEP_RESEARCH_DRIVE_NOT_CONNECTED, ""
         except DriveAccessRefused as refused:
             logger.warning("[DeepResearchDriveCopy] refused by the access policy for user=%s; not copied (%s)",
                            user_id[:8], refused.line)
-            return UIMessage.DEEP_RESEARCH_DRIVE_COPY_FAILED, ""
         except Exception:
             logger.error("[DeepResearchDriveCopy] save failed for user=%s; not copied", user_id[:8],
                          exc_info=True)
-            return UIMessage.DEEP_RESEARCH_DRIVE_COPY_FAILED, ""
-        logger.info("[DeepResearchDriveCopy] copied for user=%s (%d bytes, existed=%s)", user_id[:8],
-                    len(html), saved.already_existed)
-        return UIMessage.DEEP_RESEARCH_DRIVE_COPIED, path
+        else:
+            logger.info("[DeepResearchDriveCopy] copied for user=%s (%d bytes, existed=%s)", user_id[:8],
+                        len(html), saved.already_existed)
 
     def _local_day(self, tz_name: str) -> date:
         """Today in the user's timezone (the date in the file name); UTC when the zone is unknown."""

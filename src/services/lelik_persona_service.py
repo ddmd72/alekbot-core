@@ -57,7 +57,7 @@ class LelikPersonaService:
         )
 
     async def primary_channel(self, user_id: str) -> Optional["NotificationChannel"]:
-        # The chain notify_call_summary writes through: Lelik reads, and delegates
+        # The chain record_call_summary writes through: Lelik reads, and delegates
         # into, the session his own call summaries land in.
         return await self._notifications.resolve_channel(user_id)
 

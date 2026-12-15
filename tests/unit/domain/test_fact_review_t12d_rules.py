@@ -9,7 +9,7 @@ from src.domain.fact_lifecycle_day import FactLifecycleDay, counter_day
 from src.domain.fact_lifecycle_sweep import accounts_to_visit, unvisited_rows
 from src.domain.fact_answer_result import AnswerResult
 from src.domain.fact_review_answer_kind import AnswerKind
-from src.domain.fact_review_answers import answer_closes_fact, option_answer, option_id
+from src.domain.fact_review_answers import option_answer, option_id
 from src.domain.fact_review_language import LABEL_KEYS, is_review_text
 from src.domain.fact_review_question import QuestionStatus
 from src.domain.fact_review_reply import ClickPath, ClickShow, click_outcome, click_path
@@ -93,12 +93,6 @@ def test_a_fallback_sets_aside_exactly_when_it_does_not_revive(fallback):
     asked = question(QuestionStatus.ASKED, fallback=fallback)
     assert fallback_sets_aside(asked) is (not fallback_revives(asked))
     assert fallback_sets_aside(asked) is (fallback == "archive")
-
-
-@pytest.mark.parametrize("fallback", ["revive", "archive"])
-def test_dont_know_closes_the_fact_exactly_when_the_fallback_sets_it_aside(fallback):
-    asked = question(QuestionStatus.ASKED, fallback=fallback)
-    assert answer_closes_fact(AnswerKind.DONT_KNOW, asked) is fallback_sets_aside(asked)
 
 
 # ------------------------------------------------------------------------------------------------ the janitor

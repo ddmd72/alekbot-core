@@ -62,7 +62,7 @@ from ..domain.user_drive import DriveItemNotFoundError, DriveNotConnectedError
 from ..domain.exceptions import FactResolutionError, FactWriteConflict
 from ..domain import fact_domains
 from ..domain.fact_review_answers import deciding_answer
-from ..domain.fact_review_digest import last_actor
+from ..domain.fact_review_reasons import last_actor
 from ..domain.fact_review_overview import (
     SET_ASIDE_LIMIT, SET_ASIDE_WINDOW, holds_other_users_question, listable_state, set_aside_since,
 )
@@ -320,9 +320,6 @@ def create_user_cabinet_blueprint(
             return jsonify({"error": refusal.value}), 403
         return None
 
-    async def _announce_link(platform: str) -> None:
-        if channel_links is not None:
-            await channel_links.announce(g.user_id, g.account_id, platform)
     facts_unlock_required = make_facts_unlock_required(facts_pin)
 
     # Owner-only gate (the internal docs, the administration area): one shared decorator, `cabinet_owner.py`. The id is
@@ -472,7 +469,6 @@ def create_user_cabinet_blueprint(
             await user_repo.add_platform_id(g.user_id, platform, platform_user_id)
 
             logger.info(f"✅ Linked {platform}:{platform_user_id} to user {g.user_id}")
-            await _announce_link(platform)
             return jsonify({"success": True}), 200
             
         except ValueError as e:
@@ -538,7 +534,6 @@ def create_user_cabinet_blueprint(
             await user_repo.add_platform_id(g.user_id, "telegram", telegram_user_id)
 
             logger.info(f"✅ Linked telegram:{telegram_user_id} to user {g.user_id}")
-            await _announce_link("telegram")
             return jsonify({"success": True}), 200
             
         except ValueError as e:
@@ -621,7 +616,6 @@ def create_user_cabinet_blueprint(
             await user_repo.add_platform_id(g.user_id, "phone", phone_number)
 
             logger.info(f"✅ Linked phone:{phone_number} to user {g.user_id}")
-            await _announce_link("phone")
             return jsonify({"success": True}), 200
 
         except ValueError as e:

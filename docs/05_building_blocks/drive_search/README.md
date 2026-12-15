@@ -109,8 +109,9 @@ Below it, the specialist reads the passages or the file.
 to passages. Otherwise the head is shown with a cut line. Images and short documents are opened as they are.
 Opening goes through file conversion, so the same size, marking and deadline rules apply.
 
-**Changes.** The specialist can save, append, replace, copy, move, create a folder and delete, each as one operation. A
-receipt for deleting or replacing is sent to the user literally, because the path is text the bot did not write.
+**Changes.** The specialist can save, append, replace, copy, move, create a folder and delete, each as one operation. No
+receipt of a delete or a replace is posted to the chat; the answer to the owner's request says what was done, and the
+file's card in the Cabinet shows the result.
 
 ## Principles and what must never break
 

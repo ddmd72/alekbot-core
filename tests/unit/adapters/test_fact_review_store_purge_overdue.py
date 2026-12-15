@@ -1,10 +1,11 @@
 """Facts S4 · T4b: `purge_overdue` counts what is past its expiry and still stored, in the questions and the message
-claims, to watch the store's TTL lag."""
+translations, to watch the store's TTL lag."""
 from datetime import datetime, timedelta
 
 import pytest
 
 from src.domain.fact_review_question import QUESTION_RETENTION, ClosedBy, QuestionStatus
+from src.domain.fact_review_quote_translation import QUOTE_TRANSLATION_RETENTION, QuoteTranslation, quote_digest
 from tests.support.fact_review_world import ReviewWorld
 from tests.support.review_rule_builders import NOW
 from tests.support.review_rule_builders import question as build_question
@@ -35,11 +36,13 @@ async def test_it_counts_the_closed_questions_past_their_retention_and_no_open_o
     assert await world.review_store.purge_overdue(NOW + timedelta(days=90)) == 3
 
 
-async def test_it_counts_the_digest_claims_too_and_adds_both_collections(world):
+async def test_it_counts_the_quote_translations_too_and_adds_both_collections(world):
     await closed(world, "old", NOW - QUESTION_RETENTION - timedelta(days=1))
-    await world.review_store.claim_digest("u1", NOW.date(), NOW)
-    await world.review_store.claim_digest("u2", NOW.date(), NOW)
-    later = NOW + QUESTION_RETENTION + timedelta(days=1)
+    await world.review_store.set_quote_translations("acc", [
+        QuoteTranslation("uk", quote_digest("Alex plays tennis every Sunday"), "Алекс грає у теніс щонеділі"),
+        QuoteTranslation("uk", quote_digest("Alex keeps a weight log"), "Алекс веде журнал ваги"),
+    ], NOW)
+    later = NOW + QUOTE_TRANSLATION_RETENTION + QUESTION_RETENTION + timedelta(days=1)
 
     assert await world.review_store.purge_overdue(NOW) == 1
     assert await world.review_store.purge_overdue(later) == 3

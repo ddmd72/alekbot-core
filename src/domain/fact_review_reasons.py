@@ -185,3 +185,8 @@ def is_rewrite_reason(reason: object) -> bool:
 def gives_window_reason(reason: object) -> bool:
     """A revive or a rewrite: both give the fact a horizon from that moment, so the next silence doubles it."""
     return is_revive_reason(reason) or is_rewrite_reason(reason)
+
+
+def last_actor(fact: FactEntity) -> Optional[str]:
+    """Who made the fact's latest transition (its last trail entry), or None for a fact with no trail."""
+    return str(fact.lifecycle_events[-1].get("actor")) if fact.lifecycle_events else None

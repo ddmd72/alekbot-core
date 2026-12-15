@@ -27,10 +27,15 @@ async def read_state(world, account_id: str = "acc") -> FactReviewState:
 
 # ------------------------------------------------------------------------------------------------ all_states
 
+async def test_a_state_stored_with_the_retired_digest_fields_still_loads(world):
+    await world.seed_raw_state("acc", {"account_id": "acc", "sent": 0, "last_digest_at": NOW, "undigested_since": NOW})
+    assert await read_state(world) == FactReviewState(account_id="acc")
+
+
 async def test_every_state_round_trips_through_all_states(world):
     full = await world.seed_state(
         owner_user_id="u1", enqueued_at=NOW, started_at=NOW, last_review_at=NOW, last_failed_at=NOW,
-        unsuccessful_since=NOW, offers={"f1": 2, "f2": 1}, last_digest_at=NOW, undigested_since=NOW,
+        unsuccessful_since=NOW, offers={"f1": 2, "f2": 1},
         oldest_alert_at=NOW, queue_alert_at=NOW, current_question_id="q1", sent_on=date(2026, 10, 24), sent=1,
         delivery_failed_on=date(2026, 10, 23), profile_claimed_on=date(2026, 10, 22), message_language="uk",
         labels={"uk": {"still_true": "Так", "ended": "Ні"}, "en": {"still_true": "Yes"}},
@@ -69,7 +74,6 @@ async def test_mark_enqueued_creates_a_missing_state(world):
     lambda s: s.mark_failed("acc", NOW),
     lambda s: s.set_offers("acc", {"f1": 1}),
     lambda s: s.mark_removed("acc", ["f1"]),
-    lambda s: s.mark_digest("acc", NOW),
     lambda s: s.mark_oldest_alert("acc", NOW),
     lambda s: s.mark_queue_alert("acc", NOW),
     lambda s: s.mark_queue_alert("acc", None),
@@ -130,12 +134,6 @@ async def test_mark_removed_drops_only_those_facts_offers(world):
     assert world.state_doc()["offers"] == {"f2": 1}
 
 
-async def test_mark_digest_sets_the_digest_time_and_clears_undigested_since(world):
-    before = await world.seed_state(undigested_since=NOW, last_digest_at=NOW - timedelta(days=8))
-    assert await world.review_store.mark_digest("acc", T1)
-    assert await read_state(world) == before.model_copy(update={"last_digest_at": T1, "undigested_since": None})
-
-
 async def test_mark_oldest_alert(world):
     before = await world.seed_state()
     assert await world.review_store.mark_oldest_alert("acc", T1)
@@ -189,9 +187,9 @@ async def test_a_mark_keeps_the_fields_of_other_writers_and_of_the_claim(world):
 async def test_a_mark_on_a_state_document_with_only_some_fields_writes_only_its_own(world):
     await world.seed_raw_state("acc", {"account_id": "acc", "sent": 0})
 
-    assert await world.review_store.mark_digest("acc", T1)
+    assert await world.review_store.mark_oldest_alert("acc", T1)
 
-    assert world.state_doc() == {"account_id": "acc", "sent": 0, "last_digest_at": T1, "undigested_since": None}
+    assert world.state_doc() == {"account_id": "acc", "sent": 0, "oldest_alert_at": T1}
 
 
 # ------------------------------------------------------------------------------------------------ refusals

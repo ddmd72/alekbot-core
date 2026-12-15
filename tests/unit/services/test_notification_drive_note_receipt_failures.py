@@ -4,7 +4,7 @@ import logging
 
 import pytest
 
-from src.domain.drive_note_receipt import render_drive_note_receipt
+from src.domain.drive_note_receipt import render_drive_note_erase
 from src.locales import en
 
 from src.domain.agent import AgentMessage, AgentResponse, DeliveryItem
@@ -58,7 +58,7 @@ async def test_no_resolved_channel_is_an_error_for_the_operator_and_posts_nothin
 async def test_a_channel_factory_that_yields_nothing_is_a_warning_and_writes_no_history(caplog):
     service, channel, store, factory = _service()
     factory.create.return_value = None
-    await service.notify_drive_note_receipt("u1", "a1", RECEIPT_ITEM)
+    await service.notify_drive_note_receipt("u1", "a1", ERASE_ITEM)
     warnings = _records(caplog, logging.WARNING)
     assert len(warnings) == 1 and "Cannot create channel" in warnings[0] and "telegram" in warnings[0]
     assert channel.posted == []
@@ -68,7 +68,7 @@ async def test_a_channel_factory_that_yields_nothing_is_a_warning_and_writes_no_
 async def test_a_failed_post_is_logged_with_the_platform_and_no_history_pair_follows(caplog):
     service, channel, store, _ = _service()
     channel.send_literal.side_effect = RuntimeError("telegram down")
-    await service.notify_drive_note_receipt("u1", "a1", RECEIPT_ITEM)
+    await service.notify_drive_note_receipt("u1", "a1", ERASE_ITEM)
     errors = _records(caplog, logging.ERROR)
     assert len(errors) == 1 and "delivery failed" in errors[0] and "telegram down" in errors[0]
     assert not any("delivered to" in r.getMessage() for r in caplog.records)
@@ -84,11 +84,11 @@ async def test_a_failed_command_post_of_an_erase_request_also_stops_before_histo
     store.append_messages_batch.assert_not_called()
 
 
-async def test_without_a_session_store_the_receipt_is_delivered_and_no_history_is_attempted(caplog):
+async def test_without_a_session_store_the_erase_request_is_delivered_and_no_history_is_attempted(caplog):
     service, channel, store, _ = _service()
     service._session_store = None
-    await service.notify_drive_note_receipt("u1", "a1", RECEIPT_ITEM)
-    assert [kind for kind, _ in channel.posted] == ["literal"]
+    await service.notify_drive_note_receipt("u1", "a1", ERASE_ITEM)
+    assert [kind for kind, _ in channel.posted] == ["literal", "message"]
     assert any("delivered to telegram" in m for m in _records(caplog, logging.INFO))
     store.append_messages_batch.assert_not_called()
     assert _records(caplog, logging.ERROR) == []
@@ -98,7 +98,7 @@ async def test_a_history_write_failure_is_logged_and_never_raises(caplog):
     service, channel, store, _ = _service()
     store.append_messages_batch.side_effect = RuntimeError("firestore down")
     await service.notify_drive_note_receipt("u1", "a1", RECEIPT_ITEM)
-    assert [kind for kind, _ in channel.posted] == ["literal"]
+    assert channel.posted == []                                   # a receipt is not posted, only recorded
     assert any("history pair failed" in m for m in _records(caplog, logging.ERROR))
 
 
@@ -113,5 +113,6 @@ async def test_a_message_router_implementation_can_defer_to_the_protocol_stub():
 async def test_a_service_wired_without_a_language_service_posts_in_english():
     service, channel, _, _ = _service()
     service._language = None
-    await service.notify_drive_note_receipt("u1", "a1", RECEIPT_ITEM)
-    assert channel.posted == [("literal", render_drive_note_receipt(RECEIPT.delivery_data(), _strings(en)))]
+    await service.notify_drive_note_receipt("u1", "a1", ERASE_ITEM)
+    line, command = render_drive_note_erase(ERASE.delivery_data(), _strings(en))
+    assert channel.posted == [("literal", line), ("message", command)]

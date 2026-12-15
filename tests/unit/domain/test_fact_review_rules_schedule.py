@@ -8,7 +8,6 @@ from src.domain.entities import ExpiryKind, FactState
 from src.domain.fact_lifecycle import IN_PLACE_FIELDS, LIFECYCLE_EVENTS_CAP
 from src.domain.fact_review_question import QuestionStatus
 from src.domain.fact_review_rules import (
-    digest_due,
     fallback_fields,
     fallback_window_days,
     interval_elapsed,
@@ -294,24 +293,6 @@ def test_an_interval_of_three_needs_three_local_dates():
     assert interval_elapsed(_at(20, 9, 0), _at(24, 9, 0), "UTC", 3)
 
 
-# ------------------------------------------------------------------------------------------------ digest_due
-
-def test_nothing_set_aside_means_no_digest():
-    assert not digest_due(state(), NOW)
-    assert not digest_due(state(last_digest_at=NOW - 30 * DAY), NOW)
-
-
-def test_a_digest_is_due_when_something_was_set_aside_and_none_was_ever_sent():
-    assert digest_due(state(undigested_since=NOW - DAY), NOW)
-
-
-def test_a_digest_waits_seven_days_from_the_last_one():
-    st = lambda last: state(undigested_since=NOW - DAY, last_digest_at=last)  # noqa: E731
-    assert digest_due(st(NOW - timedelta(days=7)), NOW)
-    assert not digest_due(st(NOW - timedelta(days=7) + timedelta(seconds=1)), NOW)
-    assert digest_due(st(NOW - timedelta(days=30)), NOW)
-
-
 # ------------------------------------------------------------------------------------------------ review_due
 
 LONG_AGO = NOW - 3 * DAY
@@ -362,10 +343,6 @@ def test_a_question_past_its_timeout_is_due():
                st=state(current_question_id="q1", last_review_at=NOW - 2 * DAY)) is None
 
 
-def test_a_digest_that_is_due_is_a_reason():
-    assert due(st=state(undigested_since=NOW - DAY, last_review_at=NOW - DAY)) == "digest"
-
-
 def test_a_queued_question_with_nothing_out_is_due():
     assert due(questions=[question(Q.QUEUED)]) == "queue"
 
@@ -386,7 +363,7 @@ def test_a_pending_question_claimed_today_is_not_due():
 def test_a_stuck_pending_question_comes_after_a_timeout_and_before_the_digest():
     stuck = question(Q.PENDING, question_id="out", fact_id="f9")
     timed_out = question(Q.ASKED, question_id="t", fact_id="f1", asked_at=NOW - timedelta(days=15))
-    st = state(current_question_id="out", sent_on=NOW.date() - DAY, sent=1, undigested_since=NOW - DAY, last_review_at=NOW - 2 * DAY)
+    st = state(current_question_id="out", sent_on=NOW.date() - DAY, sent=1, last_review_at=NOW - 2 * DAY)
     assert due(questions=[stuck, timed_out], st=st) == "timeout"
     assert due(questions=[stuck], st=st) == "pending"
 
@@ -443,12 +420,12 @@ def test_no_queued_question_is_no_queue_reason():
 def test_the_reasons_are_tried_in_order():
     replied = question(Q.ASKED, question_id="r", fact_id="f1", asked_at=NOW - timedelta(days=15), reply_text="w", reply_at=NOW - DAY)
     queued = question(Q.QUEUED, question_id="k", fact_id="f2")
-    st = state(undigested_since=NOW - DAY, last_review_at=NOW - 2 * DAY)
+    st = state(last_review_at=NOW - 2 * DAY)
     assert due(stale=2, st=st, questions=[replied, queued]) == "stale"
     assert due(stale=0, st=st, questions=[replied, queued]) == "reply"
     timed_out = question(Q.ASKED, question_id="t", fact_id="f1", asked_at=NOW - timedelta(days=15))
     assert due(stale=0, st=st, questions=[timed_out, queued]) == "timeout"
-    assert due(stale=0, st=st, questions=[queued]) == "digest"
+    assert due(stale=0, st=st, questions=[queued]) == "queue"
     assert due(stale=0, st=state(last_review_at=NOW - 2 * DAY), questions=[queued]) == "queue"
 
 

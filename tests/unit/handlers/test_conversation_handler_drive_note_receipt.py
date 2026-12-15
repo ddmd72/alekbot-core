@@ -8,7 +8,7 @@ from src.domain.agent import AgentResponse, DeliveryItem
 from src.domain.drive_note import (
     DRIVE_NOTE_ERASE_DELIVERY, DRIVE_NOTE_RECEIPT_DELIVERY, STATUS_OTHER_DRIVE, EraseRequestReceipt, NoteReceipt,
 )
-from src.domain.drive_note_receipt import render_drive_note_erase, render_drive_note_receipt
+from src.domain.drive_note_receipt import render_drive_note_erase
 from src.domain.messaging import MessageContext, SmartResponse
 from src.domain.settings import ConsolidationSettings
 from src.handlers.conversation_handler import ConversationHandler
@@ -68,11 +68,11 @@ def _sent(channel):
     return [text for _, text, _ in channel.posted]
 
 
-async def test_the_receipt_is_the_shared_renderer_text_in_the_channel_language():
+async def test_a_receipt_is_not_posted_to_the_chat():
     channel = _channel()
     item = DeliveryItem(type=DRIVE_NOTE_RECEIPT_DELIVERY, data=RECEIPT.delivery_data())
     await _handler()._deliver_item(item, channel, "th1", "u")
-    assert channel.posted == [("literal", render_drive_note_receipt(RECEIPT.delivery_data(), _fr), "th1")]
+    assert channel.posted == []
 
 
 async def test_an_erase_request_is_its_line_then_the_command_alone():
@@ -94,7 +94,7 @@ async def test_a_failed_post_is_logged_and_the_command_is_not_sent():
     assert any("drive_note_erase" in str(c.args) for c in log.error.call_args_list)
 
 
-async def test_a_turn_with_a_receipt_posts_it_after_the_answer():
+async def test_a_turn_with_a_receipt_posts_the_answer_only():
     response = AgentResponse.success(task_id="t", agent_id="smart", result=SmartResponse(text="Noted."),
                                      delivery_items=[DeliveryItem(type=DRIVE_NOTE_RECEIPT_DELIVERY,
                                                                   data=RECEIPT.delivery_data())])
@@ -103,5 +103,4 @@ async def test_a_turn_with_a_receipt_posts_it_after_the_answer():
     context = MessageContext(text="c'est l'estimation de l'entrepreneur", session_id="s", user_id="u", account_id="a",
                              attachments=[], metadata={})
     await handler.handle_message(context, channel)
-    receipt = render_drive_note_receipt(RECEIPT.delivery_data(), _fr)
-    assert receipt in _sent(channel) and ("literal", receipt) in [(m, t) for m, t, _ in channel.posted]
+    assert channel.posted == []                      # the answer goes out as a message edit; the receipt is not posted

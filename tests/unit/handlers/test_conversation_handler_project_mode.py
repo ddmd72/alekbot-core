@@ -900,27 +900,17 @@ class _LiteralChannel(Channel):
         self.sent.append(text)
 
 
-class TestModelNotice:
-    """After a switch of the project's model (alek-ops design project_conversational_management.md, S3) the next owner
-    turn posts one line naming the model it runs on, before the answer, once."""
+class TestNoModelNotice:
+    """A switch of the project's model posts no line to the chat (decisions/chat_carries_conversation_only.md)."""
 
-    async def test_the_first_owner_turn_after_a_switch_names_the_model_once(self, world):
+    async def test_the_first_owner_turn_after_a_switch_posts_no_model_line(self, world):
         await world.bind()
         eco = ProjectExecutionSetting(provider="openai", tier=PerformanceTier.ECO, thinking_effort="low")
-        await world.store.set_execution(OWNER, SLUG, eco, announce=True)
+        await world.store.set_execution(OWNER, SLUG, eco)
         channel = _LiteralChannel()
         await world.handler.handle_message(turn_context("plan the week"), channel)
-        assert channel.sent[0] == "From this message: openai · eco · low."
+        assert not any(line.startswith("From this message") for line in channel.sent)
         assert world.contexts[0][PROJECT_EXECUTION_KEY]["provider"] == "openai"
-        again = _LiteralChannel()
-        await world.handler.handle_message(turn_context("and the next day"), again)
-        assert not any(line.startswith("From this message") for line in again.sent)
-
-    async def test_a_notice_that_cannot_be_posted_never_stops_the_turn(self, world, caplog):
-        await world.bind()
-        await world.store.set_execution(OWNER, SLUG, SETTING, announce=True)
-        await world.handler.handle_message(turn_context("plan the week"), Channel())     # no send_literal: it fails
-        assert len(world.contexts) == 1 and "model notice for demo-project not posted" in caplog.text
 
 
 # --- the own words as sent: the message kinds a project channel takes ---------------------------------------------

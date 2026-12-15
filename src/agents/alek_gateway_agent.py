@@ -13,9 +13,10 @@ answers (§4.10 rule 2); the relay never posts to chat.
 send_to_chat (§4.15.2, revised 2026-10-29): Lelik's channel tool, run here as an errand the caller is not waiting for. The commission says so, and
 Alek's whole answer is posted to chat — it is the only place the caller will see the outcome.
 
-Drive notes (DRIVE_FILE_NOTES_RFC §4.9, D18): on both paths, a note receipt or an erase request in Smart's answer is
-posted to chat through UserNotificationService.notify_drive_note_receipt, independent of the answer copy. A failed
-post is logged at ERROR and never fails the answer (the note is stored).
+Drive notes (DRIVE_FILE_NOTES_RFC §4.9, D18): on both paths, an erase request in Smart's answer is posted to chat
+through UserNotificationService.notify_drive_note_receipt, independent of the answer copy; a note receipt is not
+posted (decisions/chat_carries_conversation_only.md), only recorded in the history so "undo that" resolves the ref.
+A failed post is logged at ERROR and never fails the answer (the note is stored).
 """
 import asyncio
 from typing import TYPE_CHECKING, Dict, List, Optional, Sequence
@@ -160,7 +161,7 @@ class AlekGatewayAgent(BaseAgent):
 
     async def _post_drive_note_items(self, user_id: Optional[str], account_id: Optional[str],
                                      items: Sequence[DeliveryItem], timeout_s: float) -> None:
-        """Each drive-note receipt and erase request goes to chat (§4.9): the owner sees what was stored at once. The
+        """Each drive-note item is handled (§4.9): an erase request goes to chat, a receipt only to the history. The
         posts run in order under ONE `timeout_s` for all of them (final review C-M10): on `ask_alek` they hold the
         caller's answer, so several notes never add one wait each. An item not posted in time is logged at ERROR."""
         notes = [item for item in items or () if item.type in (DRIVE_NOTE_RECEIPT_DELIVERY, DRIVE_NOTE_ERASE_DELIVERY)]

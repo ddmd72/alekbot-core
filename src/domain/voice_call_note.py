@@ -60,7 +60,7 @@ def call_event_text(started_at: Optional[datetime], ended_at: Optional[datetime]
     mistakes the note that follows for a reply of his own. Times in the user's zone."""
     label = _call_label(call_kind)
     if started_at is None or ended_at is None:
-        return f"[System: {label} with Lelik ended. The note below was posted to the user's chat.]"
+        return f"[System: {label} with Lelik ended. The note below is the call's record; it was not posted to the user's chat.]"
     try:
         tz = ZoneInfo(timezone or "UTC")
     except (ZoneInfoNotFoundError, KeyError):
@@ -70,7 +70,7 @@ def call_event_text(started_at: Optional[datetime], ended_at: Optional[datetime]
     window = f"{started_at.astimezone(tz):%H:%M}–{ended_at.astimezone(tz):%H:%M}"
     return (
         f"[System: {label} with Lelik, {window} ({duration}). "
-        "The note below was posted to the user's chat.]"
+        "The note below is the call's record; it was not posted to the user's chat.]"
     )
 
 

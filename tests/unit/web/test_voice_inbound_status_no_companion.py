@@ -41,7 +41,7 @@ async def test_no_companion_releases_ticket_and_marker_and_alerts():
     app = Quart("voice_webhook_c1")
     app.register_blueprint(create_voice_webhook_blueprint(
         user_repository=Tripwire("user_repository", touched), ephemeral_store=store, alert_sink=alerts,
-        notification_service=Tripwire("notification_service", touched), lelik_agent_provider=no_companion,
+        lelik_agent_provider=no_companion,
         answer_url="https://app.example/voice/answer", signature_verifier=twilio, cipher=cipher, digest_key=b"k" * 32))
     with eval_transactions():
         await store.set("voice_pending_callback:CAin", {
@@ -55,4 +55,4 @@ async def test_no_companion_releases_ticket_and_marker_and_alerts():
     assert resp.status_code == 200
     assert db.collection("voice").docs == {}             # pending claim, ticket and marker all gone
     assert len(alerts.posted) == 1 and "not configured" in alerts.posted[0]
-    assert touched == []                                 # no "calling you back" message to the chat
+    assert touched == []

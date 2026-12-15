@@ -11,7 +11,7 @@ _START = datetime(2026, 9, 22, 20, 7, 56, tzinfo=timezone.utc)
 def test_names_lelik_and_the_window_in_the_users_timezone():
     text = call_event_text(_START, _START + timedelta(seconds=90), "Europe/Madrid")
     assert text.startswith("[System: phone call with Lelik, 22:07–22:09 (2 min).")
-    assert "posted to the user's chat" in text
+    assert "was not posted to the user's chat" in text
 
 
 def test_short_call_reads_under_one_minute():

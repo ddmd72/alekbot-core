@@ -7,7 +7,7 @@ what it returns. Assertions are on the stored questions, state, lease, session h
 import hashlib
 import logging
 from datetime import date, datetime, timedelta, timezone
-from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple
+from typing import Any, Callable, Dict, List, Optional, Tuple
 
 import pytest
 
@@ -122,9 +122,6 @@ class Recording(FactReviewService):
         built = await super()._send_next(user_id, account_id, now, zone, writes)
         return await self._answer("send", now, built, writes)
 
-    async def _digest(self, user_id, account_id, now, zone):
-        return await self._answer("digest", now, await super()._digest(user_id, account_id, now, zone))
-
     @property
     def stubs(self) -> List[str]:
         return [name for name, _ in self.calls]
@@ -165,7 +162,7 @@ class Rig:
             session_store=world.session_store,
             task_queue=world.queue, answer_service=answers, alert_sink=world.sink,
             run_timeout_s=600, clock=clock or world.clock,
-            fact_updates=self.fact_updates, cabinet_url="https://cabinet.example/cabinet?tab=memory",
+            fact_updates=self.fact_updates,
             owner_channel=FactReviewOwnerChannel(
                 notification_state=world.notification_state, channel_bindings=world.channel_bindings,
                 notifications=world.notifier, interactive=world.interactive,
@@ -352,7 +349,7 @@ class TestFactReviewServiceRun:
 
         assert await r.run() == {"status": "completed"}
 
-        assert r.service.stubs == ["timeouts", "kept_twice", "select", "send", "digest"]
+        assert r.service.stubs == ["timeouts", "kept_twice", "select", "send"]
         assert r.coordinator.routed == [] and r.agents.ensured == [USER]
         stored = await state(world)
         assert stored.started_at == world.now and stored.last_review_at == world.now
@@ -368,7 +365,7 @@ class TestFactReviewServiceRun:
         marks = [rec.getMessage() for rec in caplog.records if "has no review state" in rec.getMessage()]
         assert [m.rsplit(" ", 1)[-1] for m in marks] == ["started", "succeeded"]
 
-    async def test_an_agent_failure_is_200_shaped_counted_and_the_send_and_digest_still_run(self):
+    async def test_an_agent_failure_is_200_shaped_counted_and_the_send_still_runs(self):
         world = ReviewWorld()
         await world.seed_state()                                    # as the janitor's enqueue leaves it
         r = rig(world)
@@ -380,7 +377,7 @@ class TestFactReviewServiceRun:
 
         assert await r.run() == {"status": "failed"}
 
-        assert r.service.stubs == ["timeouts", "kept_twice", "select", "route", "send", "digest"]   # no after-pass
+        assert r.service.stubs == ["timeouts", "kept_twice", "select", "route", "send"]   # no after-pass
         row = await day_row(world)
         assert (row.review_failed, row.queued) == (1, 1)
         stored = await state(world)
@@ -401,7 +398,7 @@ class TestFactReviewServiceRun:
 
         assert await r.run() == {"status": "completed"}
 
-        assert r.service.stubs == ["timeouts", "kept_twice", "select", "route", "after_pass", "send", "digest"]
+        assert r.service.stubs == ["timeouts", "kept_twice", "select", "route", "after_pass", "send"]
         assert r.refreshes == [ACC]
         assert (await day_row(world)).reviewed == 3
 
@@ -588,7 +585,7 @@ class TestFactReviewServiceRun:
         assert len(ticks) == 2
         assert r.coordinator.routed[0].timeout_ms == 599_000
         assert {now for _, now in r.service.calls} == {ticks[0]}
-        assert r.service.stubs == ["timeouts", "kept_twice", "select", "route", "after_pass", "send", "digest"]
+        assert r.service.stubs == ["timeouts", "kept_twice", "select", "route", "after_pass", "send"]
         stored = await state(world)
         assert stored.started_at == stored.last_review_at == ticks[0]
 
@@ -603,5 +600,5 @@ def _kwargs_of(r: Rig) -> Dict[str, Any]:
             notifications=s._notifications, interactive=s._interactive,
         ), session_store=s._session_store, task_queue=s._task_queue,
         answer_service=s._answer_service, alert_sink=s._alert_sink,
-        fact_updates=s._fact_updates, bio_cache=s._bio_cache, cabinet_url=s._cabinet_url,
+        fact_updates=s._fact_updates, bio_cache=s._bio_cache,
     )

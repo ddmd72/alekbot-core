@@ -17,7 +17,6 @@ from src.domain.project import HISTORY_SESSION_ID_KEY, project_session_id
 from src.infrastructure.agent_coordinator import AgentCoordinator
 from src.infrastructure.agent_manifest import NOTES, Intent
 from src.infrastructure.agent_registry import AgentRegistry
-from src.services.user_notification_service import UserNotificationService
 from tests.support.fact_lifecycle_world import NOW
 from tests.support.fact_review_world import FakeNotificationState, RecordingChannelFactory
 from tests.support.firestore_eval import EvalDb
@@ -49,8 +48,6 @@ class Rig:
                                capabilities=["note_management"]),
             execution_context=execution_context(self.llm, "notes"), notes_port=self.notes,
             recurrence=DateutilRecurrenceAdapter(), prompt_builder=StubPromptBuilder(), user_timezone="Europe/Berlin",
-            notification_service=UserNotificationService(self.state, self.channels, coordinator=None,
-                                                         notification_sla={}),
             workspace_enabled=True))
         self.docs: Dict[str, Dict[str, Any]] = db.collection(env.orchestrator_notes_collection).docs
 
@@ -89,7 +86,7 @@ async def test_the_flag_outside_a_project_turn_stores_no_project_and_is_logged(c
     assert response.status == AgentStatus.SUCCESS
     [doc] = rig.docs.values()
     assert "project_slug" not in doc
-    assert "fires in project" not in rig.receipts[0] and "Tool note" not in str(response.result)
+    assert "Tool note" not in str(response.result)
     assert "[NotesAgent] about_this_project outside a project turn: ignored" in caplog.messages
     assert rig.finished()
 
@@ -122,7 +119,6 @@ async def test_every_create_of_the_request_gets_the_project():
 
     assert response.status == AgentStatus.SUCCESS
     assert sorted(d["project_slug"] for d in rig.docs.values()) == [SLUG, SLUG]
-    assert all(r.endswith(" · fires in project demo-project") for r in rig.receipts) and len(rig.receipts) == 2
     # The answer: code's line per create, the model's words, then after a blank line the project note, which names the
     # project once for every create of the run.
     ids = {d["text"]: note_id for note_id, d in rig.docs.items()}
@@ -221,63 +217,6 @@ async def test_outside_a_project_turn_a_projects_reminder_can_be_changed():
     assert response.status == AgentStatus.SUCCESS and rig.docs == {}
     assert rig.finished()
 
-
-# A project turn's notices go to its workroom (the turn's origin channel), never to the primary chat. The primary is C1
-# and the origin differs from it, so a dropped override lands the notice in C1 and the test sees it.
-WORKROOM = "C9"
-
-
-async def _delegate_from(rig: Rig, history_id: str, origin: str) -> AgentResponse:
-    return await rig.coordinator.handle_delegation(
-        intent=Intent.MANAGE_SELF_REMINDERS, query="manage the reminder",
-        context={"user_id": USER, "account_id": "a1", HISTORY_SESSION_ID_KEY: history_id,
-                 "origin_channel_id": origin, "origin_platform": "slack"})
-
-
-async def test_a_project_turns_set_and_deleted_notices_go_to_the_workroom():
-    rig = await Rig([tools(("delete_self_reminder", {"note_id": "<own>"})), text("Deleted."),
-                     tools(("create_self_reminder", CREATE)), text("Set.")]).start()
-    note_id = await rig.seed(SLUG)
-    rig.llm.script[0] = tools(("delete_self_reminder", {"note_id": note_id}))
-
-    await _delegate_from(rig, PROJECT_TURN, WORKROOM)
-    await _delegate_from(rig, PROJECT_TURN, WORKROOM)
-
-    assert [(p, c) for p, c, _ in rig.channels.sent_literal] == [("slack", WORKROOM)]
-    assert [(p, c) for p, c, *_ in rig.channels.sent_files] == [("slack", WORKROOM)]
-    assert [(p, c) for p, c, _ in rig.channels.sent] == [("slack", WORKROOM)] * 2
-    assert rig.channels.sent[0][2] == f"🗑️ Reminder deleted: ID {note_id}"
-    assert rig.finished()
-
-
-async def test_a_project_turns_updated_notice_goes_to_the_workroom():
-    rig = await Rig([tools(("update_self_reminder", {"note_id": "<own>", "text": "Topic delta"})),
-                     text("Updated.")]).start()
-    own = await rig.seed(SLUG)
-    rig.llm.script[0] = tools(("update_self_reminder", {"note_id": own, "text": "Topic delta"}))
-
-    await _delegate_from(rig, PROJECT_TURN, WORKROOM)
-
-    assert [(p, c) for p, c, _ in rig.channels.sent_literal] == [("slack", WORKROOM)]
-    assert rig.finished()
-
-
-async def test_a_main_chat_turns_notice_keeps_the_services_own_channel():
-    rig = await Rig([tools(("create_self_reminder", CREATE)), text("Set.")]).start()
-
-    await _delegate_from(rig, f"{USER}:C7", "C7")
-
-    assert [(p, c) for p, c, _ in rig.channels.sent_literal] == [("slack", "C1")]
-    assert rig.finished()
-
-
-async def test_another_users_project_history_is_no_project_turn_for_the_notice():
-    rig = await Rig([tools(("create_self_reminder", CREATE)), text("Set.")]).start()
-
-    await _delegate_from(rig, project_session_id("u2", SLUG), WORKROOM)
-
-    assert [(p, c) for p, c, _ in rig.channels.sent_literal] == [("slack", "C1")]
-    assert rig.finished()
 
 
 async def test_an_update_line_keeps_its_project_and_a_created_line_leaves_it_to_the_project_note():

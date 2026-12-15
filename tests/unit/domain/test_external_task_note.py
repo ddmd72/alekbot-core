@@ -108,15 +108,6 @@ def test_the_note_and_the_title_stay_out_of_the_message_and_the_held_receipt_kee
     assert command == "`$task send a1b2c3d4`" and notice.filename == "task-t1.txt"
 
 
-def test_a_queued_receipt_is_the_reminder_notice_with_the_same_file_and_no_command():
-    notice, command = render(receipt_data(created(S.QUEUED)), strings)
-    header = strings(UIMessage.EXTERNAL_TASK_QUEUED_FROM_REMINDER).format(worker="research", title=TITLE)
-    assert command is None and "$task send" not in notice.message
-    assert notice.message == f"{header}\nTask id: `t1`"
-    assert notice.text == receipt_file(receipt_data(created(S.QUEUED)))
-    assert split(notice.text) == ({"title": TITLE, "worker": "research", "note": NOTE}, TEXT)
-
-
 # --- the completion alert -------------------------------------------------------------------------------------------
 
 def task(status: ExternalTaskStatus = S.DONE, *, failure: TaskFailure = None, note=NOTE,

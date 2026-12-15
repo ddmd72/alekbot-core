@@ -35,7 +35,6 @@ from src.domain.external_task_texts import (
     NOTE_PENDING_VOICE,
     NOTE_PENDING_VOICE_NOT_SHOWN,
     NOTE_QUEUED,
-    NOTE_QUEUED_NOT_SHOWN,
 )
 from src.domain.llm import PROMPT_CACHE_BOUNDARY, LLMRequest, LLMResponse
 from src.domain.notification import NotificationChannel
@@ -338,7 +337,7 @@ async def test_a_run_cut_before_any_tool_says_nothing_was_done(world):
     assert response.delivery_items == []
 
 
-# --- a reminder's run: queued at once, a show-only receipt ---------------------------------------------------------
+# --- a reminder's run: queued at once, no receipt in the chat ---------------------------------------------------------
 
 REMINDER_RUN = {"interactive_delivery": None, "run_origin": REMINDER_RUN_ORIGIN}
 
@@ -358,7 +357,7 @@ class RecordingReceipts:
         return True
 
 
-async def test_a_reminders_create_is_queued_at_once_with_a_note_and_a_show_only_receipt(world):
+async def test_a_reminders_create_is_queued_at_once_with_a_note_and_posts_no_receipt(world):
     llm, notifications = ScriptedLLM([tools(CREATE), text("Handed over.")]), RecordingReceipts()
     response = await specialist_rig(llm, world, notifications=notifications).execute(
         specialist_message(INSTRUCTION, **REMINDER_RUN))
@@ -366,12 +365,7 @@ async def test_a_reminders_create_is_queued_at_once_with_a_note_and_a_show_only_
 
     [task] = world.tasks.tasks.values()
     assert task.status is S.QUEUED and task.hold is None and task.text == TEXT and task.origin == ORIGIN
-    assert response.delivery_items == []                   # the receipt was posted by the create, not handed back
-    [(user_id, account_id, data, channel)] = notifications.posted
-    assert (user_id, account_id) == (USER_ID, ACCOUNT_ID)
-    assert channel == {"channel_id_override": ORIGIN.channel_id, "platform_override": ORIGIN.platform}
-    assert data == {"status": "queued", "worker": "research", "title": TITLE, "text": TEXT, "note": NOTE,
-                    "task_id": task.task_id, "command": None}    # nothing to confirm: shown, never a command
+    assert response.delivery_items == [] and notifications.posted == []   # the chat gets no notice of the task
     queued = NOTE_QUEUED.format(task_id=task.task_id, worker="research", title=TITLE)
     assert response.result == "\n\n".join([ANSWER_RESULTS_HEAD, queued]) + f"\n\n{ANSWER_NOTE_HEAD}\nHanded over."
     assert [j["kind"] for j in world.jobs("external_task_timer")] == ["deadline"]     # no hold timer: nothing waits
@@ -405,7 +399,7 @@ async def test_the_gate_refuses_every_other_background_run(world, run_origin):
     assert response.result == ANSWER_UNAVAILABLE_TURN and llm.requests == [] and world.tasks.tasks == {}
 
 
-# --- a reminder's create posts its own receipt, once, when the task is queued ---------------------------------------
+# --- a reminder's create posts nothing (decisions/chat_carries_conversation_only.md) ---------------------------------------
 
 class ReceiptChannel:
     """Records the files and literal messages posted to one channel, in order."""
@@ -450,17 +444,14 @@ async def run_notified(world, script, channel, **context):
     [tools(CREATE), text("Handed over.")],                     # the run ends well
     [tools(CREATE), RuntimeError("provider down")],            # the run fails after the create
 ], ids=["answered", "failed_after_the_create"])
-async def test_a_reminders_create_posts_one_receipt_to_the_runs_channel_and_returns_none(world, script):
+async def test_a_reminders_create_posts_nothing_to_any_channel_and_returns_no_item(world, script):
     channel = ReceiptChannel()
     response, factory = await run_notified(world, script, channel, **REMINDER_RUN)
 
     [task] = world.tasks.tasks.values()
     assert task.status is S.QUEUED
-    assert response.status is AgentStatus.SUCCESS and response.delivery_items == []   # nothing for the caller to post
-    [(filed, filename), (lit, message)] = channel.posts
-    assert (filed, filename, lit) == ("file", f"task-{task.task_id}.txt", "literal")
-    assert task.task_id in message and "$task send" not in message
-    factory.create.assert_called_once_with(platform="slack", channel_id="C-garden")   # the run's channel
+    assert response.status is AgentStatus.SUCCESS and response.delivery_items == []
+    assert channel.posts == [] and factory.create.call_count == 0
 
 
 async def test_a_chat_create_posts_nothing_itself_and_returns_its_receipt_with_the_command(world):
@@ -471,17 +462,6 @@ async def test_a_chat_create_posts_nothing_itself_and_returns_its_receipt_with_t
     [item] = receipts(response)
     assert item.data["status"] == "held" and item.data["command"].startswith("$task send ")
     assert next(iter(world.tasks.tasks.values())).status is S.HELD
-
-
-async def test_a_reminders_receipt_that_cannot_be_posted_leaves_the_task_queued_and_the_answer_standing(world):
-    channel = ReceiptChannel(broken_file=True)
-    response, _ = await run_notified(world, [tools(CREATE), text("Handed over.")], channel, **REMINDER_RUN)
-
-    [task] = world.tasks.tasks.values()
-    assert task.status is S.QUEUED and channel.posts == []      # no message without its file
-    not_shown = NOTE_QUEUED_NOT_SHOWN.format(task_id=task.task_id, worker="research", title=TITLE)
-    assert response.status is AgentStatus.SUCCESS and not_shown in response.result and response.delivery_items == []
-    assert NOTE_QUEUED.format(task_id=task.task_id, worker="research", title=TITLE) not in response.result
 
 
 # --- a request from a voice call: held like a chat create, its receipt posted to the owner's chat by the create --------
@@ -561,8 +541,7 @@ class RefusingReceipts(RecordingReceipts):
 
 @pytest.mark.parametrize("context,shown,not_shown", [
     (voice_run(), NOTE_PENDING_VOICE, NOTE_PENDING_VOICE_NOT_SHOWN),
-    (REMINDER_RUN, NOTE_QUEUED, NOTE_QUEUED_NOT_SHOWN),
-], ids=["voice", "reminder"])
+], ids=["voice"])
 @pytest.mark.parametrize("notifications", [RefusingReceipts, None], ids=["post_refused", "no_notifier"])
 async def test_a_self_posted_receipt_that_was_not_posted_is_never_called_posted(world, context, shown, not_shown,
                                                                                notifications):

@@ -11,10 +11,9 @@ attached files only, never this file.
 
 The header follows the task's status. A task created in a chat turn is `held`: the receipt is the confirmation prompt,
 `ConversationHandler` posts it after the answer, and the command to paste is returned apart so the handler can post it
-as its own message, the easiest thing to copy back. A task created while one of the owner's reminders runs is `queued`
-at once: the receipt is a show-only notice that it was handed over from a reminder (so the owner sees at once when
-results keep spawning reminders that spawn tasks), posted by the create itself the moment the task is queued
-(`UserNotificationService.post_task_receipt`); it has no command and no button.
+as its own message, the easiest thing to copy back. A task created while one of the owner's reminders runs is `queued` at
+once and has no receipt in the chat (decisions/chat_carries_conversation_only.md); a voice create's held receipt is
+posted by the create itself (`UserNotificationService.post_task_receipt`).
 
 On a platform with buttons (`SEND_BUTTON_PLATFORMS`, Slack) the command message carries one more way to confirm: a
 «Send» button (`send_button`). It is an interactive message of the shared mechanism (`InteractiveMessage`): its prompt
@@ -29,7 +28,7 @@ Public interface:
     SEND_BUTTON_PLATFORMS                                            where the command message carries the button
     receipt_data(created) -> dict                                    the item's `data` from a `CreatedTask`
     receipt_file(data) -> str                                        the file's text: front matter, then the brief
-    render(data, strings) -> (LiteralNotice, command)                command None for a queued task
+    render(data, strings) -> (LiteralNotice, command)                command None when the data has none
     send_button(data, label) -> Optional[InteractiveMessage]         the command message with the button, from the data
     send_button_message(task_id, code, label) -> InteractiveMessage  the same message, from its parts (the click side)
     send_refusal_reply(reason) -> UIMessage                          the line of a refused confirmation, command or button
@@ -39,7 +38,7 @@ from __future__ import annotations
 import re
 from typing import Any, Callable, Dict, Final, FrozenSet, List, Mapping, Optional, Tuple
 
-from .external_task import HOLD_S, ExternalTaskStatus
+from .external_task import HOLD_S
 from .external_task_files import size_label
 from .external_task_refusal import TaskRefusal
 from .external_task_views import CreatedTask
@@ -96,19 +95,14 @@ def receipt_file(data: Mapping[str, Any]) -> str:
 
 
 def render(data: Mapping[str, Any], strings: Strings) -> Tuple[LiteralNotice, Optional[str]]:
-    """The notice (the receipt file, then the header and the id line), and the command alone. A queued task (a
-    reminder's) gets the handed-over header and no command; any other status the held header, which says the task is
-    not sent even when the data carries no command. The file is named by the task id (characters outside
+    """The notice (the receipt file, then the header and the id line), and the command alone. The held header says the
+    task is not sent even when the data carries no command. The file is named by the task id (characters outside
     `[A-Za-z0-9_-]` dropped) and shown under the task's title."""
     task_id = str(data.get("task_id") or "")
     title = str(data.get("title") or "")
     worker = data.get("worker") or "?"
-    if data.get("status") == ExternalTaskStatus.QUEUED.value:
-        header = strings(UIMessage.EXTERNAL_TASK_QUEUED_FROM_REMINDER).format(worker=worker, title=title)
-        command = None
-    else:
-        header = strings(UIMessage.EXTERNAL_TASK_HELD).format(worker=worker, title=title, hours=HOLD_S // 3600)
-        command = data.get("command")
+    header = strings(UIMessage.EXTERNAL_TASK_HELD).format(worker=worker, title=title, hours=HOLD_S // 3600)
+    command = data.get("command")
     id_line = strings(UIMessage.EXTERNAL_TASK_ID_LINE).format(task_id=task_id or "?")
     filename = f"task-{re.sub(r'[^A-Za-z0-9_-]', '', task_id) or 'text'}.txt"
     notice = render_literal_notice(header, receipt_file(data), filename=filename, title=title or filename,

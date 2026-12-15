@@ -7,6 +7,7 @@ from src.agents.file_management_agent import FileManagementAgent
 from src.domain.agent import AgentConfig
 from src.domain.drive_search_line import SearchLine
 from src.domain.language import LanguageCode
+from src.domain.ui_messages import UIMessage
 from src.domain.user_drive import DeleteOutcome, DriveItem
 from src.ports.file_storage_port import FileStoragePort
 from src.services.drive_search_service import DriveSearchService
@@ -37,6 +38,6 @@ async def test_its_own_drive_operations_holds_every_service_it_was_given():
     ops = agent.drive_operations
     assert (await ops.preflight("u1")).search is SearchLine.REBUILDING            # drive service + drive search
     drive.status.assert_awaited_once_with("u1")
-    await ops.delete(CTX, "u1", "drive:a1:x", wait_s=5)                           # notifier, localization, language
+    await ops._receipt(CTX, "u1", UIMessage.DRIVE_DELETE_FAILED, path="Inbox/a.txt")   # notifier, localization, language
     language.resolve_ui_language.assert_awaited_once_with("u1")
-    assert notifier.notify_raw.await_args.args[:3] == ("u1", "a1", "Deleted Drive/Inbox/a.txt")   # S-5
+    assert notifier.notify_raw.await_args.args[:3] == ("u1", "a1", "Deleted Inbox/a.txt")   # S-5

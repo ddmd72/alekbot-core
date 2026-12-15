@@ -50,9 +50,8 @@ What it is not:
   ([project channels](../../10_rfcs/PROJECT_CHANNELS_RFC.md) §5.8): it fires in that workroom and its run continues the
   project's conversation, on the project's model setting. Any other reminder, and a project's reminder whose project no
   longer has a channel, fires in the owner's main channel as before. A project's workroom does not change another
-  project's reminders. The set, updated and deleted notices of a change made in a project's workroom (by the owner, or
-  by a run there) are posted in that workroom, since every project message stays in the project's channel; a change
-  made anywhere else notifies the main channel as before. A project's log file can never be a reminder's workspace
+  project's reminders. A change to a reminder posts no notice anywhere; the answer to the request
+  says what was stored. A project's log file can never be a reminder's workspace
   file.
 - A reminder's run is one of the few entries allowed to hand work to an outside worker; see
   [external task queue](../external_task_queue/README.md). The owner approved the reminder when it was set.
@@ -63,9 +62,9 @@ What it is not:
    them) and delegates a change in natural language. The specialist reads the active reminders itself, so a change asked
    for in a project's channel works the same way. The specialist runs a small tool loop to create, update or delete, and can fix a refused call in the same run. Its
    answer to Smart is written by code from what was stored: every change with its name, time and schedule, every
-   failure, then the model's short note on what code cannot know. Every change sends the owner a
-   transparency notice that shows the instruction literally, byte for byte. A reminder needs no confirmation, because
-   the owner sees exactly what was stored, and Smart may also set one at Lelik's request.
+   failure, then the model's short note on what code cannot know. No separate notice is posted to
+   the chat. A reminder needs no confirmation, because the answer to the owner's own request and the Cabinet's
+   reminders show what was stored, and Smart may also set one at Lelik's request.
 2. **Time.** A time without a zone is the owner's wall-clock time in the owner's time zone. A wall time the clocks skip is
    refused, never guessed.
 3. **Schedule.** A repeating reminder is a calendar-standard recurrence rule anchored at the next fire. The rule owns the
@@ -99,8 +98,8 @@ reminder.
 - **The scheduler's rhythm and the minimum repeat interval are one contract.** Change one and the other must change
   with it.
 - **The rule is shown raw to models and phrased for people.** Prompts carry the exact rule so models can quote and edit
-  it; owner-facing notices and the Cabinet describe it in words.
-- **Reminder text is shown, not obeyed.** Notices carry the model's words literally; the platform shows them and
+  it; owner-facing texts and the Cabinet describe it in words.
+- **Reminder text is shown, not obeyed.** Where it is shown it carries the model's words literally; the platform shows them and
   executes nothing in them.
 - **The deadline for a fire is set by the wiring.** If it were left to a default, a long fire could be cut and the
   whole turn retried.

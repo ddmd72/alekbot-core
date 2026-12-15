@@ -127,11 +127,9 @@ class ProjectStorePort(ABC):
         touched. Nothing is written on any other outcome."""
 
     @abstractmethod
-    async def set_execution(self, user_id: str, slug: str, setting: ProjectExecutionSetting, *,
-                            announce: bool = False) -> bool:
+    async def set_execution(self, user_id: str, slug: str, setting: ProjectExecutionSetting) -> bool:
         """Replace the execution setting and clear `pending_execution` (an immediate switch replaces a fresh one still
-        waiting for its fold); with `announce`, also set `model_notice` (the next owner turn tells the owner the model
-        it now runs on). False when there is no such project."""
+        waiting for its fold). False when there is no such project."""
 
     @abstractmethod
     async def set_pending_execution(self, user_id: str, slug: str, setting: ProjectExecutionSetting) -> bool:
@@ -140,17 +138,12 @@ class ProjectStorePort(ABC):
 
     @abstractmethod
     async def apply_pending_execution(self, user_id: str, slug: str) -> Optional[ProjectExecutionSetting]:
-        """In one transaction: the pending execution, if any, becomes the execution, is cleared and `model_notice` is
-        set; returns it, or None when there was none (or no such project)."""
+        """In one transaction: the pending execution, if any, becomes the execution, is cleared;
+        returns it, or None when there was none (or no such project)."""
 
     @abstractmethod
     async def drop_pending_execution(self, user_id: str, slug: str) -> Optional[ProjectExecutionSetting]:
         """In one transaction: clear the pending execution and return it; None when there was none."""
-
-    @abstractmethod
-    async def claim_model_notice(self, user_id: str, slug: str) -> bool:
-        """Clear `model_notice` in one transaction with its read: True when it was set (the caller posts the notice,
-        once); False when it was not, or there is no such project."""
 
     @abstractmethod
     async def mark_owner_turn_started(self, user_id: str, slug: str, started_at: datetime) -> bool:
@@ -264,8 +257,7 @@ class ProjectStorePort(ABC):
         transaction), and the pending fold with its path records removed; `cut.modes_logged`, when not None, as
         `session.modes_logged`, `cut.structure_logged` as `session.structure_logged`; `cut.subproject_snapshots`, when
         not None, written as the children's snapshots of the next generation (each under its id; a child's snapshot
-        not in it is deleted), `closed.folded` set for each id of `cut.closed_folded`; a pending execution becomes the execution and
-        sets `model_notice` (a fresh model switch takes effect at the cut); a `closing` fold's cut also deletes both
+        not in it is deleted), `closed.folded` set for each id of `cut.closed_folded`; a pending execution becomes the execution (a fresh model switch takes effect at the cut); a `closing` fold's cut also deletes both
         frames (the owner turn's and the prefix), which no request re-sends after the closed project's last fold;
         True. False (nothing written) on another generation, another or no pending fold, another range, or no
         such project.

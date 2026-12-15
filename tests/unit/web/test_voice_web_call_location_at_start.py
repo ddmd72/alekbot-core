@@ -124,7 +124,7 @@ class SessionWorld(World):
             del self.kit.repo.sessions[signed_in.sid]
             verifier = signed_in_verifier("usr-1", "acc-1")
             self.headers = AUTH
-        passkeys = PasskeyService(self.kit.repo, MagicMock(), self.store, self.kit.notices, clock=self.kit.clock)
+        passkeys = PasskeyService(self.kit.repo, MagicMock(), self.store, clock=self.kit.clock)
         agent = MagicMock()
         agent.session_config = AsyncMock(return_value={"instructions": "you are Lelik", "tools": []})
         app = Quart(__name__)
@@ -207,7 +207,7 @@ class InterpreterWorld(SessionWorld):
                                              digest_key=DIGEST_KEY),
             media_room=self.room, ephemeral_store=self.store, relay_base_url=RELAY, cipher=self.cipher,
             digest_key=DIGEST_KEY, user_repo=self.users,
-            passkeys=PasskeyService(self.kit.repo, MagicMock(), self.store, self.kit.notices, clock=self.kit.clock),
+            passkeys=PasskeyService(self.kit.repo, MagicMock(), self.store, clock=self.kit.clock),
             language_service=SimpleNamespace(resolve_ui_language=AsyncMock(return_value=ui_language))))
         self.client = app.test_client()
 

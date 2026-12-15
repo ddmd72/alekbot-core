@@ -24,10 +24,6 @@ class DeployTopology:
         return f"{self.service_url}/cabinet"
 
     @property
-    def cabinet_memory_url(self) -> str:
-        return f"{self.cabinet_url}?tab=memory"
-
-    @property
     def cabinet_guide_url(self) -> str:
         return f"{self.cabinet_url}/help/guide"
 

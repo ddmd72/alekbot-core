@@ -9,7 +9,7 @@ import pytest
 
 from src.domain.drive_deleted_result import DeletedSearchResult
 from src.agents.file_management_agent import FileManagementAgent
-from src.domain.agent import AgentConfig, AgentIntent, AgentMessage, AgentStatus
+from src.domain.agent import AgentConfig, AgentIntent, AgentMessage
 from src.domain.drive_op import DriveOp
 from src.domain.drive_outcome_class import OutcomeClass
 from src.domain.drive_read_facts import ReadFacts
@@ -25,7 +25,6 @@ from src.domain.user_drive import (
     DriveNameConflictError, DriveNotConnectedError, DrivePathError, DriveRootProtectedError, ListOutcome,
     MoveOutcome,
 )
-from src.infrastructure.agent_manifest import Intent
 from src.infrastructure.drive_operations import (
     GONE, NAME_TAKEN, NOT_CONFIGURED, NOT_CONNECTED, STILL_RUNNING, DriveOperations,
 )
@@ -70,7 +69,7 @@ def notifier():
 def ops(drive, search, notifier):
     localization = MagicMock()
     localization.get_ui_string.side_effect = lambda lang, m: {
-        UIMessage.DRIVE_DELETE_FAILED: "DELFAIL {path}", UIMessage.DRIVE_DELETED_FILE: "DEL {path}",
+        UIMessage.DRIVE_DELETE_FAILED: "DELFAIL {path}",
         UIMessage.DRIVE_MIRROR_WRITE_REFUSED: "MIRROR"}[m]
     language = AsyncMock()
     language.resolve_ui_language.return_value = LanguageCode.EN

@@ -70,10 +70,6 @@ RU_LABELS = {
     UIMessage.MEMORY_ALREADY_ANSWERED.value: "Уже отвечено, спасибо.",
     UIMessage.MEMORY_FACT_CHANGED.value: "Этот факт тем временем изменился, ответ не применён; я к нему ещё вернусь.",
     UIMessage.MEMORY_QUESTION_CLOSED.value: "Этот вопрос закрыт.",
-    UIMessage.MEMORY_DIGEST_HEADER.value: "Факты, которые я отложил на этой неделе:",
-    UIMessage.MEMORY_DIGEST_FOOTER.value: "Чтобы вернуть один, скажите мне в чате, что это всё ещё так.",
-    UIMessage.MEMORY_DIGEST_ARCHIVED.value: "это уже не так",
-    UIMessage.MEMORY_DIGEST_INVALIDATED.value: "этого никогда не было",
     **RU_P2_LABELS,  # P2 revised (C11): the set is the 28 label keys
     **RU_PROFILE_LABELS,  # fact profile §4.7: the 8 profile keys (5d + the date reply hint), 36 in all
 }
@@ -129,7 +125,7 @@ class Rig:
             session_store=world.session_store,
             task_queue=world.queue, answer_service=self.answers, alert_sink=world.sink,
             run_timeout_s=600, clock=world.clock,
-            fact_updates=RecordingFactUpdates(world.store.adapter), cabinet_url="https://cabinet.example/cabinet?tab=memory",
+            fact_updates=RecordingFactUpdates(world.store.adapter),
             owner_channel=FactReviewOwnerChannel(
                 notification_state=world.notification_state, channel_bindings=world.channel_bindings,
                 notifications=world.notifier, interactive=world.interactive,

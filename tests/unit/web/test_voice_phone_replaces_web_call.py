@@ -99,7 +99,7 @@ class World:
         app = Quart(__name__)
         app.register_blueprint(create_voice_webhook_blueprint(
             user_repository=users, ephemeral_store=self.store, alert_sink=AsyncMock(),
-            notification_service=AsyncMock(), lelik_agent_provider=provider,
+            lelik_agent_provider=provider,
             answer_url="https://main.example.com/voice/answer", signature_verifier=AsyncMock(return_value=True),
             relay_stream_url="wss://relay.example.com/", cipher=CIPHER, digest_key=DIGEST_KEY,
             media_room=self.room if phone_sees_room else None, replace_wait_s=replace_wait_s, replace_poll_s=0.01))

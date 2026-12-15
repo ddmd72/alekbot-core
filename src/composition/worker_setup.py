@@ -190,7 +190,7 @@ def build_worker_tasks(*, notes_port: Optional[AgentNotePort], user_repo: UserRe
             "project_draft_event: projects not configured", 501, {"error": "projects not configured"})
     else:
         tasks["project_draft_event"] = ProjectDraftEventTask(
-            store=project_store, marks=draft_event_marks, users=user_repo, notification_service=notification_service,
+            marks=draft_event_marks, users=user_repo, notification_service=notification_service,
             ensure_agents=ensure_agents, empty_answer_reporter=empty_answer_reporter)
     if project_keepalive is None:
         tasks["project_keepalive"] = DisabledTask(

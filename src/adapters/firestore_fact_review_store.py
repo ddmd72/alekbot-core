@@ -5,9 +5,6 @@ FirestoreFactReviewStore — FactReviewStore on Firestore (Facts S4 plan §2.2, 
 as `message_platform`, `message_channel` and `message_id` (null until posted), statuses and closers as their string
 values, `fallback_date` as an ISO date string and every datetime as an aware UTC timestamp.
 
-`{prefix}fact_review_messages/{user_id}:digest:{iso_week}`: the weekly digest's claim (`user_id`, `kind` = `digest`,
-`claimed_at`), created once; a release deletes it. `iso_week` is the domain's `iso_week_of(day)`.
-
 `{prefix}fact_review_messages/{account_id}:quote:{language}:{source_digest}`: a quote translation (`account_id`, `kind` =
 `quote`, `language`, `source_digest`, `text`, `written_at`, `purge_after` = `written_at + QUOTE_TRANSLATION_RETENTION`, the
 collection's TTL policy, active since 2026-10-26); `purge_overdue` counts them with the digest claims.
@@ -46,7 +43,7 @@ from ..domain.fact_review_question import (
     OPEN_STATUSES, QUESTION_RETENTION, AnswerSource, ClosedBy, FactReviewQuestion, QuestionStatus,
 )
 from ..domain.fact_review_rules import (
-    QuestionScope, current_question, in_scope, iso_week_of, may_send, next_in_queue, profile_may_go,
+    QuestionScope, current_question, in_scope, may_send, next_in_queue, profile_may_go,
 )
 from ..domain.fact_review_state import FactReviewState
 from ..domain.messaging import MessageRef
@@ -64,7 +61,7 @@ _TTL_FIELD = "purge_after"
 _STATE_FIELDS = frozenset({
     "current_question_id", "sent", "sent_on", "delivery_failed_on", "profile_claimed_on",
     "enqueued_at", "started_at", "last_review_at", "last_failed_at", "unsuccessful_since", "offers",
-    "last_digest_at", "undigested_since", "oldest_alert_at", "queue_alert_at", "message_language", "labels",
+    "oldest_alert_at", "queue_alert_at", "message_language", "labels",
     "label_digests",
 })
 
@@ -148,17 +145,6 @@ class FirestoreFactReviewStore(FactReviewStore):
         if not account_id:
             raise ValueError("account_id is required to read the account's review questions")
         return [q for q in self._valid(await self._open_of_account(account_id).get()) if in_scope(q, scope)]
-
-    async def timeout_histories(self, account_id: str) -> List[FactReviewQuestion]:
-        """Three equalities (`account_id`, `closed_by`, `fallback`): merged single-field indexes, no composite index."""
-        if not account_id:
-            raise ValueError("account_id is required to read the account's timeout histories")
-        query = (
-            self._questions.where(filter=FieldFilter("account_id", "==", account_id))
-            .where(filter=FieldFilter("closed_by", "==", ClosedBy.TIMEOUT.value))
-            .where(filter=FieldFilter("fallback", "==", "history"))
-        )
-        return self._valid(await query.get())
 
     async def all_open(self, scope: QuestionScope = "lifecycle") -> List[FactReviewQuestion]:
         found = self._valid(await self._questions.where(filter=FieldFilter("status", "in", _OPEN_VALUES)).get())
@@ -341,12 +327,6 @@ class FirestoreFactReviewStore(FactReviewStore):
     async def mark_removed(self, account_id: str, fact_ids: Sequence[str]) -> bool:
         return await self._mark(account_id, lambda state: state.without_offers(fact_ids))
 
-    async def mark_digest(self, account_id: str, at: datetime) -> bool:
-        return await self._mark(account_id, lambda state: state.digested(at))
-
-    async def mark_undigested(self, account_id: str, at: datetime) -> bool:
-        return await self._mark(account_id, lambda state: state.undigested(at))
-
     async def mark_oldest_alert(self, account_id: str, at: Optional[datetime]) -> bool:
         return await self._mark(account_id, lambda state: {"oldest_alert_at": at})
 
@@ -355,22 +335,6 @@ class FirestoreFactReviewStore(FactReviewStore):
 
     async def set_language(self, account_id: str, lang: str, labels: Mapping[str, str], labels_digest: str) -> bool:
         return await self._mark(account_id, lambda state: state.with_language(lang, labels, labels_digest))
-
-    # ------------------------------------------------------------------------------------------------ digest claim
-
-    async def claim_digest(self, user_id: str, day: date, at: datetime) -> bool:
-        ref = self._digest_ref(user_id, day)
-        if at.tzinfo is None:
-            raise ValueError("at must be timezone-aware")
-        document = {"user_id": user_id, "kind": "digest", "claimed_at": at, _TTL_FIELD: at + QUESTION_RETENTION}
-        try:
-            await ref.create(document)
-        except AlreadyExists:
-            return False
-        return True
-
-    async def release_digest(self, user_id: str, day: date) -> None:
-        await self._digest_ref(user_id, day).delete()
 
     # ------------------------------------------------------------------------------------------------ quote translations
 
@@ -475,11 +439,6 @@ class FirestoreFactReviewStore(FactReviewStore):
         changed = FactReviewState.model_validate({**state.model_dump(), **changes})
         document = state_document(changed)
         return {"account_id": changed.account_id, **{name: document[name] for name in changes}}
-
-    def _digest_ref(self, user_id: str, day: date) -> Any:
-        if not user_id:
-            raise ValueError("user_id is required for the digest claim")
-        return self._messages.document(f"{user_id}:digest:{iso_week_of(day)}")
 
     def _quote_ref(self, account_id: str, language: str, digest: str) -> Any:
         return self._messages.document(f"{account_id}:quote:{language}:{digest}")

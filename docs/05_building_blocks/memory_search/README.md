@@ -145,7 +145,7 @@ confusing different people who share a name.
 ### People cards
 
 From the profiles, code builds a card for each person who appears in enough facts. Cards are built without a model.
-Search uses them to find a person named by another spelling or by relation, and the weekly digest lists them. They are
+Search uses them to find a person named by another spelling or by relation, and nothing else lists them. They are
 never facts and never enter a prompt.
 
 ### Who sees what

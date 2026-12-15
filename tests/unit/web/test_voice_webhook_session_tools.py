@@ -23,7 +23,7 @@ def _app(ephemeral_store, provider, alert_sink=None):
     app = Quart(__name__)
     app.register_blueprint(create_voice_webhook_blueprint(
         user_repository=AsyncMock(), ephemeral_store=ephemeral_store, alert_sink=alert_sink or AsyncMock(),
-        notification_service=AsyncMock(), lelik_agent_provider=provider,
+        lelik_agent_provider=provider,
         answer_url="https://main.example.com/voice/answer",
         signature_verifier=AsyncMock(return_value=True), relay_stream_url="wss://relay.example.com/", cipher=_CIPHER, digest_key=b"k" * 32
     ))

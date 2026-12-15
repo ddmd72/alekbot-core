@@ -121,7 +121,7 @@ def _world(monkeypatch):
                            specialist_seen=specialist_seen)
 
 
-async def test_a_chat_turn_reaches_the_lazy_specialist_and_back_with_receipts_vision_and_prefetch(monkeypatch):
+async def test_a_chat_turn_reaches_the_lazy_specialist_and_back_with_vision_and_prefetch(monkeypatch):
     world = _world(monkeypatch)
     smart_requests: list = []
     replies = [
@@ -153,11 +153,9 @@ async def test_a_chat_turn_reaches_the_lazy_specialist_and_back_with_receipts_vi
     assert (seen["interactive_delivery"], seen["session_id"], seen["turn_id"]) == (True, f"{USER}:C1", "turn-7")
     assert 'user_message (chat): "delete the old notes and show me the scan"' in \
         world.specialist_seen[0].system_instruction
-    # the delete really ran (no dry run here) and its receipt went to the chat the turn came from
+    # the delete really ran (no dry run here) and posted no receipt to the chat
     world.drive.delete.assert_awaited_once_with(connection_of(world.reads, USER).handle, "old")
-    world.notifier.notify_raw.assert_awaited_once_with(USER, ACCOUNT, "Deleted Drive/Inbox/old.txt",
-                                                       channel_id_override="C1", platform_override="slack",
-                                                       literal=True)
+    world.notifier.notify_raw.assert_not_awaited()
     # the opened PDF reached Smart's next request as a vision file, after the specialist's answer
     files = [p.file_data for m in smart_requests[1].messages for p in m.parts if p.file_data]
     assert [f["mime_type"] for f in files] == ["application/pdf"]

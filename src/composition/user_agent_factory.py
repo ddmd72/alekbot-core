@@ -526,7 +526,6 @@ class UserAgentFactory(AgentFactoryPort):
                 recurrence=self.recurrence,
                 prompt_builder=prompt_builder,
                 user_timezone=user_profile.config.timezone,
-                notification_service=self.notification_service,
                 workspace_enabled=self.workspace_service is not None,
             )
 

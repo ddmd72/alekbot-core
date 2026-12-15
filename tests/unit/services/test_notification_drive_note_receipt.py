@@ -9,7 +9,7 @@ from src.domain.agent import DeliveryItem
 from src.domain.drive_note import (
     DRIVE_NOTE_ERASE_DELIVERY, DRIVE_NOTE_RECEIPT_DELIVERY, STATUS_SOON, EraseRequestReceipt, NoteReceipt,
 )
-from src.domain.drive_note_receipt import render_drive_note_erase, render_drive_note_receipt
+from src.domain.drive_note_receipt import render_drive_note_erase
 from src.domain.language import LanguageCode
 from src.domain.notification import NotificationChannel
 from src.locales import en, uk
@@ -63,19 +63,18 @@ def _posted(channel):
     return [text for _, text in channel.posted]
 
 
-async def test_the_receipt_goes_to_the_primary_channel_in_the_owner_language_with_a_history_pair():
+async def test_a_receipt_is_not_posted_to_the_chat_only_a_history_pair_is_written():
     service, channel, store, factory = _service()
     await service.notify_drive_note_receipt("u1", "a1", DeliveryItem(type=DRIVE_NOTE_RECEIPT_DELIVERY,
                                                                      data=RECEIPT.delivery_data()))
-    factory.create.assert_called_once_with(platform="telegram", channel_id="777")
-    text = render_drive_note_receipt(RECEIPT.delivery_data(), _strings(uk))
-    assert channel.posted == [("literal", text)]
+    factory.create.assert_not_called()
+    assert channel.posted == []
     kwargs = store.append_messages_batch.await_args.kwargs
     assert kwargs["session_id"] == "u1:777" and kwargs["owner_id"] == "u1"
     user, model = kwargs["messages"]
     assert user.parts[0].text == "[System: drive note saved during a call with Lelik: Docs/a.pdf ref=drive:a v2]"
     # final review L-I2 / C-I1: the model turn is a neutral line, never the receipt (no note words in history)
-    neutral = "[drive note receipt posted to the chat: Docs/a.pdf v2]"
+    neutral = "[drive note receipt recorded, not posted: Docs/a.pdf v2]"
     assert model.parts[0].text == neutral and model.parts[0].full_text in (None, "", neutral)
 
 
@@ -100,22 +99,23 @@ async def test_no_channel_is_logged_and_skipped():
 async def test_without_localization_nothing_is_posted_and_an_error_is_logged():
     service, channel, _, _ = _service(localization=False)
     with patch("src.services.user_notification_service.logger") as log:
-        await service.notify_drive_note_receipt("u1", "a1", DeliveryItem(type=DRIVE_NOTE_RECEIPT_DELIVERY,
-                                                                         data=RECEIPT.delivery_data()))
+        await service.notify_drive_note_receipt("u1", "a1", DeliveryItem(type=DRIVE_NOTE_ERASE_DELIVERY,
+                                                                         data=ERASE.delivery_data()))
     assert channel.posted == []
     assert log.error.called
 
 
 async def test_a_language_lookup_failure_falls_back_to_english():
     service, channel, _, _ = _service(language_fails=True)
-    await service.notify_drive_note_receipt("u1", "a1", DeliveryItem(type=DRIVE_NOTE_RECEIPT_DELIVERY,
-                                                                     data=RECEIPT.delivery_data()))
-    assert channel.posted == [("literal", render_drive_note_receipt(RECEIPT.delivery_data(), _strings(en)))]
+    await service.notify_drive_note_receipt("u1", "a1", DeliveryItem(type=DRIVE_NOTE_ERASE_DELIVERY,
+                                                                     data=ERASE.delivery_data()))
+    line, command = render_drive_note_erase(ERASE.delivery_data(), _strings(en))
+    assert channel.posted == [("literal", line), ("message", command)]
 
 
 async def test_a_failed_post_writes_no_history_and_never_raises():
     service, channel, store, _ = _service()
     channel.send_literal.side_effect = RuntimeError("telegram down")
-    await service.notify_drive_note_receipt("u1", "a1", DeliveryItem(type=DRIVE_NOTE_RECEIPT_DELIVERY,
-                                                                     data=RECEIPT.delivery_data()))
+    await service.notify_drive_note_receipt("u1", "a1", DeliveryItem(type=DRIVE_NOTE_ERASE_DELIVERY,
+                                                                     data=ERASE.delivery_data()))
     store.append_messages_batch.assert_not_called()

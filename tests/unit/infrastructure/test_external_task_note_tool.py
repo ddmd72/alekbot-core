@@ -69,19 +69,15 @@ async def test_a_chat_create_puts_the_note_in_the_receipt_item(world):
     assert NOTE not in result.result_str
 
 
-async def test_a_reminders_create_posts_a_show_only_notice_with_no_command_and_returns_no_item(world):
+async def test_a_reminders_create_posts_no_notice_and_returns_no_item(world):
     posted = []
 
     async def post_receipt(data):
-        posted.append((dict(data), {i: t.status for i, t in world.tasks.tasks.items()}))   # and the store as it posted
+        posted.append(dict(data))
         return True
 
     result = await create(world, entry=TaskEntry.REMINDER, post_receipt=post_receipt)
     [task] = world.tasks.tasks.values()
     assert task.status is S.QUEUED and task.entry is TaskEntry.REMINDER and task.note == NOTE
     assert result.result_str == NOTE_QUEUED.format(task_id=task.task_id, worker="research", title=TITLE)
-    assert result.delivery_items == []                              # posted here, so never again by the caller
-    [(data, stored)] = posted                                       # once, after the task was queued
-    assert stored == {task.task_id: S.QUEUED}
-    assert data == {"status": "queued", "worker": "research", "title": TITLE, "text": TEXT, "note": NOTE,
-                    "task_id": task.task_id, "command": None}
+    assert result.delivery_items == [] and posted == []             # the chat gets no notice of a reminder's task

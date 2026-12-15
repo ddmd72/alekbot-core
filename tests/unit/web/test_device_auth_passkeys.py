@@ -25,7 +25,6 @@ from src.adapters.webauthn_signer_verifier import WebAuthnSignerVerifier
 from src.composition.connector_registry import ConnectorRegistry
 from src.domain.auth import OAuthTokens, OAuthUserInfo, TokenClaims
 from src.domain.device_session import SessionAuthKind, SessionRevokeReason
-from src.domain.ui_messages import UIMessage
 from src.ports.auth_port import AuthPort
 from src.services.auth_provider_registry import AuthProviderRegistry
 from src.services.authentication_service import AuthenticationService
@@ -97,8 +96,7 @@ class World:
                                           whitelist_repo=FirestoreWhitelistRepository(self.db, env))
         self.kit = CabinetSessionKit()
         self.passkeys = PasskeyService(self.kit.repo, WebAuthnSignerVerifier(rp_id=RP, rp_name="Alek", origin=ORIGIN),
-                                       FirestoreEphemeralStore(self.db, CHALLENGES), self.kit.notices,
-                                       clock=self.kit.clock)
+                                       FirestoreEphemeralStore(self.db, CHALLENGES), clock=self.kit.clock)
         self.authenticator = SoftAuthenticator(RP, ORIGIN)
         self.calls = MemoryStore()
         app = Quart("device_auth_passkeys")
@@ -252,11 +250,8 @@ class TestPasskeySignIn:
                 assert flag in headers[name]
         assert _deleted(resp, SIGN_IN_COOKIE)
         assert (await world.client.get("/auth/me")).status_code == 200
-        # a browser the user never signed in from is announced, a passkey sign-in as much as a Google one (owner,
-        # 2026-12-14); the notice names no sign-in kind
-        [(notified, message, params)] = world.kit.notices.sent
-        assert (notified, message) == (user_id, UIMessage.DEVICE_SIGN_IN_NOTICE)
-        assert not {"platform_hint", "time", "auth_kind"} & set(params)
+        # a browser the user never signed in from posts no notice (decisions/chat_carries_conversation_only.md)
+        assert world.kit.notices.sent == []
 
     async def test_the_options_cookie_is_short_lived_strict_and_the_options_ask_for_verification(self, world):
         resp = await world.post("/auth/passkey/options")
@@ -326,7 +321,7 @@ class TestEnrolment:
         resp = await world.client.get("/api/user/passkeys")
         assert resp.status_code == 200 and await resp.get_json() == {"passkeys": [], "offer": True}
 
-    async def test_adding_one_stores_it_under_the_session_label_and_tells_the_owner(self, world):
+    async def test_adding_one_stores_it_under_the_session_label_and_posts_no_notice(self, world):
         await world.google_sign_in()
         world.kit.notices.sent.clear()
         resp = await world.enrol()
@@ -336,8 +331,7 @@ class TestEnrolment:
             "Mac — Chrome", "Mac — Chrome", False, None)
         listed = await (await world.client.get("/api/user/passkeys")).get_json()
         assert listed["passkeys"] == [row]
-        [(_, message, params)] = world.kit.notices.sent
-        assert (message, params["label"]) == (UIMessage.PASSKEY_ADDED_NOTICE, "Mac — Chrome")
+        assert world.kit.notices.sent == []
 
     async def test_a_passkey_session_is_not_offered_one(self, world):
         await _enrolled(world)

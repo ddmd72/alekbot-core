@@ -64,8 +64,7 @@ class World:
         self.kit = CabinetSessionKit()
         self.passkeys = PasskeyService(
             self.kit.repo, WebAuthnSignerVerifier(rp_id=RP, rp_name="Alek", origin=ORIGIN),
-            FirestoreEphemeralStore(self.db, CHALLENGES), self.kit.notices,
-            app_key_verifier=AppKeySignerVerifier() if app_verifier else None, clock=self.kit.clock)
+            FirestoreEphemeralStore(self.db, CHALLENGES), app_key_verifier=AppKeySignerVerifier() if app_verifier else None, clock=self.kit.clock)
         self.authenticator = SoftAuthenticator(RP, ORIGIN)
         self.calls = MemoryStore()
         app = Quart("device_auth_app_keys")

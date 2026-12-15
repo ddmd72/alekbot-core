@@ -64,10 +64,6 @@ PT_LABELS = {
     UIMessage.MEMORY_ALREADY_ANSWERED.value: "Já respondido, obrigado.",
     UIMessage.MEMORY_FACT_CHANGED.value: "Esse facto mudou entretanto, por isso não apliquei a resposta; voltarei a ele.",
     UIMessage.MEMORY_QUESTION_CLOSED.value: "Esta pergunta está fechada.",
-    UIMessage.MEMORY_DIGEST_HEADER.value: "Factos que pus de lado esta semana:",
-    UIMessage.MEMORY_DIGEST_FOOTER.value: "Para recuperar um, diga-me no chat que ainda é verdade.",
-    UIMessage.MEMORY_DIGEST_ARCHIVED.value: "já não é verdade",
-    UIMessage.MEMORY_DIGEST_INVALIDATED.value: "nunca foi verdade",
     **PT_P2_LABELS,  # P2 revised (C11): the set is the 28 label keys
     **PT_PROFILE_LABELS,  # fact profile §4.7: the 8 profile keys (5d + the date reply hint), 36 in all
 }
@@ -151,7 +147,7 @@ class Rig:
             session_store=world.session_store,
             task_queue=world.queue, answer_service=answers, alert_sink=world.sink,
             run_timeout_s=600, clock=clock or world.clock,
-            fact_updates=RecordingFactUpdates(world.store.adapter), cabinet_url="https://cabinet.example/cabinet?tab=memory",
+            fact_updates=RecordingFactUpdates(world.store.adapter),
             owner_channel=FactReviewOwnerChannel(
                 notification_state=world.notification_state, channel_bindings=world.channel_bindings,
                 notifications=world.notifier, interactive=world.interactive,

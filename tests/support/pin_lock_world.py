@@ -78,7 +78,7 @@ class PinLockWorld:
         self.notifier = notifications or UserNotificationService(
             self.state, self.channels, coordinator=None, notification_sla={}, localization=_LOCALIZATION)
         self.device_sessions = DeviceSessionService(
-            self.devices, SessionService(secret_key=SECRET), self.notifier, clock=self.clock,
+            self.devices, SessionService(secret_key=SECRET), clock=self.clock,
             new_sid=_counter("sid"), new_secret=_counter("secret"),
             revoke_connector_grants=self.mcp.revoke_user_refresh_tokens)
         self.lock = AccountLockService(self.device_sessions, self.notifier)

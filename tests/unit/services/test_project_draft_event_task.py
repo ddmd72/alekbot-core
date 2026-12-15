@@ -19,7 +19,6 @@ from src.domain.project_draft import ProjectDraftKind
 from src.domain.project_draft_event import DraftEventResult, ProjectDraftEvent, draft_event
 from src.domain.project_draft_event_texts import render_event_header
 from src.domain.turn_event import TurnEvent
-from src.domain.ui_messages import UIMessage
 from src.domain.user import UserProfile
 from src.services.background_empty_answer_reporter import BackgroundEmptyAnswerReporter
 from src.services.project_draft_event_task import ProjectDraftEventTask
@@ -48,7 +47,7 @@ class World:
         self.notifications = notifications or Notifications()
         self.ensured: List[str] = []
         self.task = ProjectDraftEventTask(
-            store=self.store, marks=self.marks, users=Users(profile), notification_service=self.notifications,
+            marks=self.marks, users=Users(profile), notification_service=self.notifications,
             ensure_agents=self._ensure, empty_answer_reporter=BackgroundEmptyAnswerReporter(alert_sink=None))
 
     async def _ensure(self, user_id: str) -> None:
@@ -150,52 +149,18 @@ async def test_a_body_that_is_not_an_event_is_refused(payload):
 
 async def _switched(world: World) -> None:
     await world.sessions.create_project(USER, SLUG, "goal", MAIN)
-    assert await world.store.set_execution(USER, SLUG, CHEAP, announce=True)
+    assert await world.store.set_execution(USER, SLUG, CHEAP)
 
 
-async def test_a_done_switch_posts_the_one_time_model_line_before_its_turn_and_claims_it():
+async def test_a_done_or_refused_switch_posts_no_model_line():
     world = World()
     await _switched(world)
-    await world.run(_event(ProjectDraftKind.MODEL))
-    assert world.notifications.notices == [(UIMessage.PROJECT_MODEL_FROM_NOW, {
-        "channel_id_override": "C0SHED1", "platform_override": "slack", "model": "openai · eco · low"})]
-    assert not (await world.store.get_project(USER, SLUG)).model_notice
-    assert len(world.notifications.runs) == 1
-
-
-async def test_a_switch_whose_line_was_already_posted_or_was_refused_posts_none():
-    world = World()
-    await _switched(world)
-    assert await world.store.claim_model_notice(USER, SLUG)       # the owner's own turn came first
     await world.run(_event(ProjectDraftKind.MODEL))
     refused = World()
     await _switched(refused)
     await refused.run(_event(ProjectDraftKind.MODEL, DraftEventResult.REFUSED, "stale", "Not done."))
     assert world.notifications.notices == [] and refused.notifications.notices == []
-    assert (await refused.store.get_project(USER, SLUG)).model_notice
-
-
-async def test_a_model_line_that_fails_is_logged_and_the_turn_goes_on(caplog):
-    world = World(Notifications(notice_sent=False))
-    await _switched(world)
-    with caplog.at_level(logging.WARNING):
-        assert await world.run(_event(ProjectDraftKind.MODEL)) == ({"status": "told"}, 200)
-    assert any("model notice of garden-shed was not delivered" in r.getMessage() for r in caplog.records)
-    broken = World()          # no such project: the claim reads nothing and posts nothing
-    assert await broken.run(_event(ProjectDraftKind.MODEL)) == ({"status": "told"}, 200)
-    assert broken.notifications.notices == []
-
-
-async def test_a_model_line_whose_claim_raises_is_logged_and_the_turn_goes_on(caplog, monkeypatch):
-    world = World()
-
-    async def boom(*_: Any) -> bool:
-        raise RuntimeError("store down")
-
-    monkeypatch.setattr(world.store, "claim_model_notice", boom)
-    with caplog.at_level(logging.ERROR):
-        assert await world.run(_event(ProjectDraftKind.MODEL)) == ({"status": "told"}, 200)
-    assert any("model notice of garden-shed not posted" in r.getMessage() for r in caplog.records)
+    assert len(world.notifications.runs) == 1
 
 
 async def test_a_switch_event_without_a_place_posts_no_line():

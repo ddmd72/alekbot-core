@@ -113,6 +113,13 @@ a receipt item on the run's answer. The task is queued and its worker may be wok
 record of what left must not depend on the run answering: a run that fails or hits its cap after the create still
 shows it, and it is posted once. The chat task's receipt, command and button are unchanged.
 
+## Amendment (2026-12-14): the reminder-run notice is removed
+
+The owner removed the show-only notice of a reminder-run task (and with it the control this record and the security review
+(A1 register, item 8) required: the full instruction shown to the owner against an injected reminder). A task queued inside
+a reminder run posts nothing to the chat; the chat task's receipt, command and button are unchanged. Record:
+[chat_carries_conversation_only.md](chat_carries_conversation_only.md).
+
 ## Revise when
 
 - The owner finds the confirmation step too heavy for tasks they asked for explicitly.

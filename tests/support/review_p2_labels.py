@@ -20,9 +20,6 @@ RU_P2_LABELS: Dict[str, str] = {
     UIMessage.MEMORY_OPTION_NOT_NEEDED.value: "Уже не нужно",
     UIMessage.MEMORY_OPTION_PAID.value: "Оплачено",
     UIMessage.MEMORY_OPTION_NOT_PAID.value: "Не оплачено",
-    UIMessage.MEMORY_DIGEST_HISTORY_HEADER.value: "Записано как история без вашего ответа:",
-    UIMessage.MEMORY_DIGEST_INVOICES_HEADER.value: "Счета без подтверждения оплаты:",
-    UIMessage.MEMORY_DIGEST_INVOICES_CABINET.value: "Отметьте оплаченные в кабинете:",
 }
 
 PT_P2_LABELS: Dict[str, str] = {
@@ -36,9 +33,6 @@ PT_P2_LABELS: Dict[str, str] = {
     UIMessage.MEMORY_OPTION_NOT_NEEDED.value: "Já não é preciso",
     UIMessage.MEMORY_OPTION_PAID.value: "Pago",
     UIMessage.MEMORY_OPTION_NOT_PAID.value: "Não pago",
-    UIMessage.MEMORY_DIGEST_HISTORY_HEADER.value: "Registado como histórico sem a sua resposta:",
-    UIMessage.MEMORY_DIGEST_INVOICES_HEADER.value: "Faturas sem confirmação de pagamento:",
-    UIMessage.MEMORY_DIGEST_INVOICES_CABINET.value: "Marque as pagas no Cabinet:",
 }
 
 RU_PROFILE_LABELS: Dict[str, str] = {

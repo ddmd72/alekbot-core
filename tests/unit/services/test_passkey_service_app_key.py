@@ -3,7 +3,7 @@ verifiers, the real WebAuthn one answered by `SoftAuthenticator` and the real `A
 `AppKeyDevice` (a P-256 key made at test time), the repository twin, the real challenge store and the real notification
 service, with a controlled clock.
 
-Covers: registering an app key from an app session (its install id, the one notice), a new key revoking only its own
+Covers: registering an app key from an app session (its install id, no notice), a new key revoking only its own
 install's older app keys, the client-to-kind rule (each session proves with its own kind), the step-up and sign-in
 ceremonies, a signature never crossing a ceremony, a session or a key kind, and the kill switch ending app keys."""
 import base64
@@ -88,8 +88,7 @@ class World:
             localization=LocalizationService(FileLocalizationAdapter()))
         self.service = PasskeyService(
             self.repo, WebAuthnSignerVerifier(rp_id=RP, rp_name="Alek", origin=ORIGIN),
-            FirestoreEphemeralStore(EvalDb(), "t_auth_passkey_challenges"), self.notifier,
-            app_key_verifier=AppKeySignerVerifier() if with_app_verifier else None, clock=self.clock,
+            FirestoreEphemeralStore(EvalDb(), "t_auth_passkey_challenges"), app_key_verifier=AppKeySignerVerifier() if with_app_verifier else None, clock=self.clock,
             new_nonce=counter("nonce"), new_challenge=challenges())
         self.authenticator = SoftAuthenticator(RP, ORIGIN)
 
@@ -139,7 +138,7 @@ class TestAppKeyRegistration:
             account_id="acct-alex", kind=PasskeyKind.APP_KEY, public_key=device.public_key(), algorithm=-65537,
             sign_count=0, label=APP_LABEL, platform_hint=APP_LABEL, backup_eligible=False, created_at=T0,
             install_id=INSTALL_A)
-        assert len(w.channels.sent) == 1                                      # the "Passkey added" notice
+        assert w.channels.sent == []                                          # no notice
 
     async def test_a_new_key_revokes_only_its_installs_older_app_keys(self, w):          # Review Focus 4
         older, other_install, hanna = AppKeyDevice(), AppKeyDevice(), AppKeyDevice()
@@ -311,7 +310,7 @@ class TestAppKeySignIn:
     async def test_the_kill_switch_ends_the_app_key_too(self, w):                           # RFC §6
         device = AppKeyDevice()
         await w.register(device)
-        await DeviceSessionService(w.repo, None, w.notifier, clock=w.clock).revoke_all(  # type: ignore[arg-type]
+        await DeviceSessionService(w.repo, None, clock=w.clock).revoke_all(  # type: ignore[arg-type]
             "user-alex", SessionRevokeReason.KILL_SWITCH)
         with pytest.raises(PasskeyRejected, match="not a live passkey"):
             await w.sign_in(device)

@@ -49,7 +49,7 @@ PROFILE_FIELDS: Final[Mapping[str, str]] = MappingProxyType({
 # Who asked: the review model (it wrote the texts), code for a fact the review kept twice (code builds the texts), or code
 # for an open point of a fact's profile (no texts at all).
 QuestionOrigin = Literal["review", "kept_twice", "profile"]
-# Where it is answered: the owner's chat, or only the Cabinet, listed in the weekly digest (a routine invoice).
+# Where it is answered: the owner's chat, or only the Cabinet (a routine invoice).
 QuestionDelivery = Literal["chat", "digest"]
 # The text key of the `unknown` outcome: what "don't remember" and silence write as history.
 UNKNOWN_TEXT: Final = "unknown"

@@ -50,16 +50,10 @@ class FactReviewStore(ABC):
     async def questions_for_account(self, account_id: str, scope: QuestionScope = "lifecycle") -> List[FactReviewQuestion]:
         """The account's open questions of `scope`: `account_id ==` and `status in [queued, pending, asked, unanswered]`,
         then `in_scope`. The default is the lifecycle questions, the stale facts in the review's hands: every reader that
-        treats a question as one (held facts and the pool, the timeouts and kept-twice facts, the digest, the Cabinet
+        treats a question as one (held facts and the pool, the timeouts and kept-twice facts, the Cabinet
         queue) stays as it was and never sees a profile question; a reader that needs the others names `profile` or
         `all`, and the review's batch and the closes after its pass name `review` (the lifecycle questions and the profile
         questions with the owner's words recorded). Unordered: queue order is `queue_order`'s. No transaction."""
-
-    @abstractmethod
-    async def timeout_histories(self, account_id: str) -> List[FactReviewQuestion]:
-        """The account's questions closed by a timeout with the fallback `history`: `account_id ==`, `closed_by == "timeout"`
-        and `fallback == "history"`, served by merging single-field indexes (no composite index). Unordered, no transaction;
-        one that no longer validates is skipped (ERROR), as in the other list reads."""
 
     @abstractmethod
     async def all_open(self, scope: QuestionScope = "lifecycle") -> List[FactReviewQuestion]:
@@ -216,14 +210,6 @@ class FactReviewStore(ABC):
         """`FactReviewState.without_offers(fact_ids)`."""
 
     @abstractmethod
-    async def mark_digest(self, account_id: str, at: datetime) -> bool:
-        """`FactReviewState.digested(at)`."""
-
-    @abstractmethod
-    async def mark_undigested(self, account_id: str, at: datetime) -> bool:
-        """`FactReviewState.undigested(at)`. False when the account has no review state."""
-
-    @abstractmethod
     async def mark_oldest_alert(self, account_id: str, at: Optional[datetime]) -> bool:
         """`oldest_alert_at = at`; None re-arms the alert."""
 
@@ -234,19 +220,6 @@ class FactReviewStore(ABC):
     @abstractmethod
     async def set_language(self, account_id: str, lang: str, labels: Mapping[str, str], labels_digest: str) -> bool:
         """`FactReviewState.with_language(lang, labels, labels_digest)`."""
-
-    # ------------------------------------------------------------------------------------------------ digest claim
-
-    @abstractmethod
-    async def claim_digest(self, user_id: str, day: date, at: datetime) -> bool:
-        """True for the first claim, made `at`, of the user's weekly digest for the ISO week of `day` (the owner's local
-        day of the run, `iso_week_of`); False while that week's claim stands. Raises ValueError for an empty `user_id`,
-        a `datetime` as `day` or a naive `at`."""
-
-    @abstractmethod
-    async def release_digest(self, user_id: str, day: date) -> None:
-        """Drop the claim of the ISO week of `day`, so that week's digest may be claimed again; no claim is no error.
-        Raises ValueError for an empty `user_id` or a `datetime` as `day`."""
 
     # ------------------------------------------------------------------------------------------------ quote translations
 

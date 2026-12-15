@@ -1,5 +1,5 @@
 """FactQuestionTexts: the language and the texts of what the memory review says to the owner (Facts S4 plan §3.17).
-The fact a question or the digest quotes is shown in the review's translation into the lines' language when one is stored,
+The fact a question quotes is shown in the review's translation into the lines' language when one is stored,
 else as stored.
 
 The one place the language I/O of the memory review lives: the owner's language setting, the system default, the
@@ -12,9 +12,7 @@ from datetime import datetime, timezone
 from types import MappingProxyType
 from typing import Callable, Dict, Mapping, Optional, Sequence, Tuple
 
-from ..domain.entities import FactEntity
 from ..domain.fact_lifecycle_day import CounterField, counter_day
-from ..domain.fact_review_digest import digest_message
 from ..domain.fact_review_language import (
     LABEL_KEYS,
     fact_question_message,
@@ -143,32 +141,8 @@ class FactQuestionTexts:
         message = fact_question_message(question, labels, found.get(quote_digest(question.quoted_text)), language)
         return message, labels
 
-    async def digest_for(
-        self,
-        user_id: str,
-        account_id: str,
-        facts: Sequence[FactEntity],
-        *,
-        histories: Sequence[str] = (),
-        invoices: Sequence[str] = (),
-        cabinet_url: Optional[str] = None,
-        people: Sequence[str] = (),
-    ) -> str:
-        """The weekly digest's text: each fact, history text and invoice text in its translation into the lines' language
-        when one is stored, else as stored. `histories` and `invoices` are the texts of the two new blocks; `cabinet_url`
-        ends the invoices block. `people` is the last line's entries, passed through as printed (names are not translated)."""
-        code, state, ui_language = await self._read(user_id, account_id)
-        labels = await self._labels(code, state, ui_language, account_id)
-        language = shown_language(code, state, ui_language)
-        shown = [fact.text for fact in facts] + list(histories) + list(invoices)
-        found = await self._translations(account_id, language, shown)
-        return digest_message(
-            labels, facts, found, language, histories=histories, invoices=invoices, cabinet_url=cabinet_url,
-            people=people,
-        )
-
     async def text(self, user_id: str, account_id: str, message: UIMessage) -> str:
-        """One text of the review (an acknowledgement, the closed note, a digest line) from the same source as
+        """One text of the review (an acknowledgement, the closed note) from the same source as
         `labels_for`, so it is in the language of the question it answers. One call is one message the owner sees,
         counted once: a fallback here adds one `labels_fallback`, so a message built from several texts takes them from
         one `labels_for` instead. Raises ValueError for a message that is not one of the review's texts."""

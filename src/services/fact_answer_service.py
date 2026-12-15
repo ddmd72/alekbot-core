@@ -29,7 +29,7 @@ from ..domain.fact_lifecycle import walked_to_unseen_text
 from ..domain.fact_lifecycle_day import CounterField, counter_day
 from ..domain.fact_review_answer_kind import AnswerKind
 from ..domain.fact_review_answers import (
-    DECIDING_ANSWERS, answer_closes_fact, answer_fits, answer_updates, digit_answer, option_answer, option_id,
+    DECIDING_ANSWERS, answer_fits, answer_updates, digit_answer, option_answer, option_id,
 )
 from ..domain.fact_review_language import OPTION_KEYS, fact_question_message, is_review_text
 from ..domain.fact_review_profile_answer import profile_answer_refusal, shown_option_ids
@@ -129,7 +129,7 @@ class FactAnswerService(ChoiceHandlerPort):
         before the fact is read. Only an applied answer closes
         the question (`close_question`, the owner's close), under a per-question lock that re-reads the question first, so
         two deliveries of one click write one answer (the second is `not_open`); refreshes the biographical cache once, right after the write
-        and before the close (so it is refreshed even when a later step raises), and is counted by its source; an answer that sets the fact aside (`answer_closes_fact`) also marks the account undigested. Raises
+        and before the close (so it is refreshed even when a later step raises), and is counted by its source. Raises
         ValueError for a source that is not the owner's; store errors raise."""
         counter = ANSWER_COUNTERS.get(source)
         if counter is None:
@@ -198,8 +198,6 @@ class FactAnswerService(ChoiceHandlerPort):
         except FactExpiryError as exc:
             return await self._not_applied(question, now, f"expiry: {exc}")
         await self._bio_cache.refresh_cache(owner_id=account_id)  # first: a later step may raise, the fact is already written
-        if answer_closes_fact(kind, question):
-            await self._note_set_aside(account_id, now)
         await self._close(question, ClosedBy.OWNER, kind, source, None, now)
         await self._count(account_id, now, {counter: 1})
         logger.info(f"[FactAnswer] question {question_id} answered {kind.value} ({source}); applied")
@@ -580,15 +578,6 @@ class FactAnswerService(ChoiceHandlerPort):
         logger.warning(f"[FactAnswer] question {question.question_id}: the answer's write was refused ({why})")
         await self._count(question.account_id, now, {CounterField.ANSWERS_NOT_APPLIED: 1})
         return AnswerResult.NOT_APPLIED
-
-    async def _note_set_aside(self, account_id: str, now: datetime) -> None:
-        """A fact was set aside: the account's next digest has something to tell (`undigested_since`, the first instant
-        kept). Best effort: the answer is written, so a failure here is a WARNING and never the answer's."""
-        try:
-            if not await self._review_store.mark_undigested(account_id, now):
-                logger.warning(f"[FactAnswer] account {short_account_id(account_id)} has no review state; undigested_since not set")
-        except Exception as exc:
-            logger.warning(f"[FactAnswer] undigested_since of account {short_account_id(account_id)} not set: {type(exc).__name__}: {exc}")
 
     async def _count(self, account_id: str, now: datetime, counts: Dict[CounterField, int]) -> None:
         try:

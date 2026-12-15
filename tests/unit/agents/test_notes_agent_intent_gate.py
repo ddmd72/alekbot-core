@@ -9,7 +9,7 @@ from src.domain.agent import AgentMessage, AgentResponse
 from src.domain.intent_access_texts import intent_unavailable_text
 from src.infrastructure.agent_manifest import COMPUTE
 from tests.support.denied_profile import denying
-from tests.support.scripted_llm import text, tool_results, tools
+from tests.support.scripted_llm import text, tools
 from tests.support.seam_world import StandInAgent
 from tests.unit.agents.test_notes_agent_tool_fields_e2e import USER, Rig
 

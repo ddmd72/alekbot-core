@@ -10,9 +10,7 @@ an attached or removed module's procedure, quoted in it), which history keeps as
 reach the model as a turn-local `TurnEvent`.
 The run is not the owner's interactive turn, so Smart offers no proposal tool in it: the event approves nothing new.
 
-A done model switch first posts the one-time line naming the model this turn runs on (`PROJECT_MODEL_FROM_NOW`,
-claimed with `claim_model_notice`, so the owner's next turn does not post it again); a failure there is logged and the
-turn goes on.
+A done model switch posts no "from this message" line (decisions/chat_carries_conversation_only.md).
 
 Once per draft and outcome: a mark (`DedupStore`, `ProjectDraftEvent.key`, 7 days) is taken before the turn. A turn
 that never started (no channel, the project not read) releases it and answers 503, so Cloud Tasks retries; once the
@@ -28,17 +26,13 @@ from pydantic import ValidationError
 
 from ..domain.notification_kind import NotificationKind
 from ..domain.notify_result import NotifyResult, is_empty_answer, is_retryable_failure, is_turn_cap
-from ..domain.project_draft import ProjectDraftKind
 from ..domain.project_draft_event import (
     DRAFT_EVENT_ORIGIN,
-    DraftEventResult,
     ProjectDraftEvent,
 )
 from ..domain.project_draft_event_texts import render_event_header
 from ..domain.turn_event import TurnEvent
-from ..domain.ui_messages import UIMessage
 from ..ports.dedup_store import DedupStore
-from ..ports.project_store_port import ProjectStorePort
 from ..ports.user_repository import UserRepository
 from ..utils.logger import logger
 
@@ -54,10 +48,9 @@ DRAFT_EVENT_KIND = NotificationKind.EXTERNAL_TASK
 class ProjectDraftEventTask:
     """Runs one event; a `WorkerTask`."""
 
-    def __init__(self, *, store: ProjectStorePort, marks: DedupStore, users: UserRepository,
+    def __init__(self, *, marks: DedupStore, users: UserRepository,
                  notification_service: "UserNotificationService", ensure_agents: Callable[[str], Awaitable[Any]],
                  empty_answer_reporter: "BackgroundEmptyAnswerReporter") -> None:
-        self._store = store
         self._marks = marks
         self._users = users
         self._notification = notification_service
@@ -92,7 +85,6 @@ class ProjectDraftEventTask:
                 logger.info("[ProjectDraft] event of %s: no active profile with an account; nothing run", event.code)
                 return {"status": "skipped"}, 200
             await self._ensure_agents(event.user_id)
-            await self._model_notice(event, profile.account_id)
             result = await self._turn(event, profile.account_id)
         except Exception:
             await self._marks.release(event.key)
@@ -121,24 +113,6 @@ class ProjectDraftEventTask:
             # A whole-execution retry re-runs every tool call of the turn; `_call_llm`'s per-call retry covers a blip.
             suppress_transient_retry=True, origin_detail=DRAFT_EVENT_ORIGIN,
             fire_key=f"draft:{event.code}:{event.result.value}", **where)
-
-    async def _model_notice(self, event: ProjectDraftEvent, account_id: str) -> None:
-        """A done model switch: the one-time line naming the model this turn runs on, posted where the turn runs."""
-        if event.kind is not ProjectDraftKind.MODEL or event.result is not DraftEventResult.DONE or not event.model:
-            return
-        place = event.place()
-        if place is None:
-            return
-        try:
-            if not await self._store.claim_model_notice(event.user_id, event.slug):
-                return
-            sent = await self._notification.notify_ui_notice(
-                event.user_id, account_id, UIMessage.PROJECT_MODEL_FROM_NOW, channel_id_override=place[1],
-                platform_override=place[0], model=event.model)
-            if not sent:
-                logger.warning("[ProjectDraft] model notice of %s was not delivered", event.slug)
-        except Exception:
-            logger.error("[ProjectDraft] model notice of %s not posted", event.slug, exc_info=True)
 
     async def _outcome(self, result: NotifyResult, event: ProjectDraftEvent) -> str:
         """Name and log what the started turn did; none of it is retried."""

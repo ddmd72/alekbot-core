@@ -38,7 +38,7 @@ class Env:
         notifications = AsyncMock()
         notifications.notify_ui_notice.return_value = True
         self.service = DeviceSessionService(self.repo, SessionService(secret_key="test-secret-key-must-be-32-characters-minimum"),
-                                            notifications)
+                                            )
         self.handler = ConversationHandler(
             coordinator=MagicMock(), agent_factory=MagicMock(),
             global_config=ConsolidationSettings(threshold=50, batch_size=30),

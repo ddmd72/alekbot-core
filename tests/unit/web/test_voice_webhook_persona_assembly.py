@@ -36,7 +36,6 @@ def _app(*, ephemeral_store, lelik_agent_provider, alert_sink):
         user_repository=AsyncMock(),
         ephemeral_store=ephemeral_store,
         alert_sink=alert_sink,
-        notification_service=AsyncMock(),
         lelik_agent_provider=lelik_agent_provider,
         answer_url="https://main.example.com/voice/answer",
         signature_verifier=AsyncMock(return_value=True),

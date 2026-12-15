@@ -7,7 +7,7 @@ from src.domain.entities import ContextPriority, ExpiryKind, FactState
 from src.domain.fact_expiry import EXPIRY_NONE
 from src.domain.fact_review_answer_kind import AnswerKind
 from src.domain.fact_review_answers import (
-    DECIDING_ANSWERS, answer_closes_fact, answer_fits, answer_updates, deciding_answer, history_fallback, written_text,
+    DECIDING_ANSWERS, answer_fits, answer_updates, deciding_answer, history_fallback, written_text,
 )
 from src.domain.fact_review_options import OPTIONS
 from src.domain.fact_review_reasons import answer_reason, fallback_reason
@@ -228,16 +228,6 @@ def test_the_history_fallback_needs_a_history_question():
     for q in (asked("still_true"), question(fallback="archive", noise=True)):
         with pytest.raises(ValueError):
             history_fallback(fact(), q, NOW, OWNER_ZONE, "timeout")
-
-
-# ------------------------------------------------------------------------------------------------ which answers close the fact
-
-def test_only_ended_never_and_an_archive_fallback_set_the_fact_aside():
-    for kind in AnswerKind:
-        expected = kind in (A.ENDED, A.NEVER)
-        assert answer_closes_fact(kind, asked("still_true")) is expected
-    assert answer_closes_fact(A.DONT_KNOW, question(fallback="archive", noise=True))
-    assert not answer_closes_fact(A.DONT_KNOW, asked("happened"))
 
 
 # ------------------------------------------------------------------------------------------------ the fallback helpers

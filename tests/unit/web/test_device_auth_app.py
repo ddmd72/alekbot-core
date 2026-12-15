@@ -35,7 +35,7 @@ class World:
         self.sessions = SessionService(secret_key=SECRET)
         notifications = AsyncMock()
         notifications.notify_ui_notice.return_value = True
-        self.service = DeviceSessionService(self.repo, self.sessions, notifications)
+        self.service = DeviceSessionService(self.repo, self.sessions)
         app = Quart(__name__)
         app.register_blueprint(create_device_auth_blueprint(CabinetSessionVerifier(self.sessions, self.service), self.service))
         self.client = app.test_client()

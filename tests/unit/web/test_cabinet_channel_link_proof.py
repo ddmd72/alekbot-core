@@ -20,7 +20,6 @@ from src.adapters.firestore_user_repo import FirestoreUserRepository
 from src.composition.connector_registry import ConnectorRegistry
 from src.domain.billing import AccountTier, BillingAccount
 from src.domain.device_session import SessionAuthKind, SessionRevokeReason
-from src.domain.ui_messages import UIMessage
 from src.domain.user import UserProfile
 from src.services.channel_link_service import ChannelLinkService
 from src.services.session_service import SessionService
@@ -28,7 +27,7 @@ from src.web.cabinet_auth import CabinetSessionVerifier
 from src.web.facts_pin_app import create_facts_pin_blueprint
 from src.web.user_cabinet_app import create_user_cabinet_blueprint
 from tests.support.firestore_eval import EvalDb, eval_transactions
-from tests.support.pin_lock_world import PIN, SECRET, PinLockWorld, en
+from tests.support.pin_lock_world import PIN, SECRET, PinLockWorld
 
 ALEX = UserProfile(user_id="user-alex", external_user_id="firebase|alex", email="alex@example.com",
                    display_name="Alex", account_id="acct-alex")
@@ -66,7 +65,7 @@ class Site:
         self.users = FirestoreUserRepository(self.db, env, self.accounts)
         self.verify = RecordingVerify()
         verifier = CabinetSessionVerifier(SessionService(secret_key=SECRET), self.world.device_sessions)
-        links = ChannelLinkService(self.world.devices, self.world.service, self.world.notifier, clock=self.world.clock)
+        links = ChannelLinkService(self.world.devices, self.world.service, clock=self.world.clock)
         app = Quart("cabinet_channel_link")
         app.register_blueprint(create_facts_pin_blueprint(verifier, self.world.service, self.world.device_sessions))
         app.register_blueprint(create_user_cabinet_blueprint(
@@ -121,14 +120,13 @@ def _chat(platform: str):
 # ---------------------------------------------------------------- the fresh proof
 
 @pytest.mark.parametrize("platform", CHAT_IDS)
-async def test_a_google_sign_in_just_now_links_and_sends_one_notice_with_the_time_and_no_id(site, platform):
+async def test_a_google_sign_in_just_now_links_and_posts_no_notice(site, platform):
     route, body, key, name = _chat(platform)
     alex = await site.sign_in()
     resp = await site.link(alex, route, body)
     assert resp.status_code == 200
     assert key in site.identities()
-    assert site.link_notices() == [en(UIMessage.CHAT_ACCOUNT_LINKED_NOTICE, platform=name, time=site.notice_time())]
-    assert all(value not in site.link_notices()[0] for value in body.values() if value != "slack")
+    assert site.link_notices() == []
 
 
 @pytest.mark.parametrize("platform", CHAT_IDS)
@@ -205,7 +203,7 @@ async def test_after_the_cabinet_unlock_the_link_goes_through(site, platform):
     assert (await site.client.post("/api/user/facts-pin/unlock", headers=alex, json={"pin": PIN})).status_code == 200
     assert (await site.link(alex, route, body)).status_code == 200
     assert key in site.identities()
-    assert site.link_notices() == [en(UIMessage.CHAT_ACCOUNT_LINKED_NOTICE, platform=name, time=site.notice_time())]
+    assert site.link_notices() == []
 
 
 async def test_the_proof_is_asked_before_the_pin(site):
@@ -230,14 +228,13 @@ async def test_an_unlock_does_not_stand_in_for_the_fresh_proof(site):
 
 # ---------------------------------------------------------------- the phone code check
 
-async def test_a_phone_link_with_a_fresh_proof_checks_the_code_links_and_sends_the_phone_notice(site):
+async def test_a_phone_link_with_a_fresh_proof_checks_the_code_links_and_posts_no_notice(site):
     alex = await site.sign_in()
     resp = await site.link_phone(alex)
     assert resp.status_code == 200
     assert site.verify.checks == [(PHONE_NUMBER, "123456")]
     assert site.identities() == {"phone": PHONE_NUMBER}
-    assert site.link_notices() == [en(UIMessage.PHONE_NUMBER_LINKED_NOTICE, time=site.notice_time())]
-    assert PHONE_NUMBER not in site.link_notices()[0]
+    assert site.link_notices() == []
 
 
 async def test_a_phone_link_without_a_fresh_proof_is_refused_before_the_code_is_spent(site):
@@ -265,15 +262,10 @@ class _RaisingFactsPin:
         raise RuntimeError("store down")
 
 
-class _RaisingNotices:
-    async def notify_ui_notice(self, *args, **kwargs) -> bool:
-        raise RuntimeError("channel down")
-
-
 async def test_a_failed_pin_read_counts_as_closed():
     world = PinLockWorld()
     await world.add_session("sid-1")
-    links = ChannelLinkService(world.devices, _RaisingFactsPin(), world.notifier, clock=world.clock)
+    links = ChannelLinkService(world.devices, _RaisingFactsPin(), clock=world.clock)
     refusal = await links.refusal("user-alex", "acct-alex", "sid-1")
     assert refusal is not None and refusal.value == "facts_locked"
 
@@ -282,15 +274,9 @@ async def test_an_unknown_or_foreign_or_revoked_session_has_no_proof():
     world = PinLockWorld()
     await world.add_session("sid-1")
     await world.add_session("sid-other", user_id="user-other")
-    links = ChannelLinkService(world.devices, world.service, world.notifier, clock=world.clock)
+    links = ChannelLinkService(world.devices, world.service, clock=world.clock)
     assert (await links.refusal("user-alex", "acct-alex", "sid-1")) is None                # the positive control
     assert (await links.refusal("user-alex", "acct-alex", "sid-none")).value == "passkey_required"
     assert (await links.refusal("user-alex", "acct-alex", "sid-other")).value == "passkey_required"
     await world.device_sessions.revoke("user-alex", "sid-1", SessionRevokeReason.LOGOUT)
     assert (await links.refusal("user-alex", "acct-alex", "sid-1")).value == "passkey_required"
-
-
-async def test_a_failed_notice_never_fails_the_link():
-    world = PinLockWorld()
-    links = ChannelLinkService(world.devices, world.service, _RaisingNotices(), clock=world.clock)
-    await links.announce("user-alex", "acct-alex", "telegram")          # logged, not raised

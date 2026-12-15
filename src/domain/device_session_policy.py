@@ -28,9 +28,9 @@ import hashlib
 import hmac
 from datetime import datetime, timedelta
 from enum import Enum
-from typing import AbstractSet, ClassVar, Iterable, Optional
+from typing import AbstractSet, ClassVar, Optional
 
-from .device_session import DeviceSession, SessionAuthKind, SessionClient, SessionRevokeReason
+from .device_session import DeviceSession, SessionAuthKind, SessionClient
 from .passkey import PasskeyKind
 
 
@@ -58,45 +58,6 @@ def app_device_key_of(app_identity: str) -> str:
     """The stored `device_key` of an app-key sign-in: SHA-256 hex of the app install's id (the key's own id when the
     key carries no install), prefixed apart from the browser's kind."""
     return hashlib.sha256(f"app-install:{app_identity}".encode("utf-8")).hexdigest()
-
-
-# Why a session ended decides whether its device stays known to its user (the new-sign-in notice is sent only for a
-# device the user does not know, `vouches_for_device`). An end that says nothing about trust keeps the device known: the
-# owner's logout, a newer sign-in of the same device, no activity. An end that says the owner or the system no longer
-# trusts the session does not: a device-list removal, the kill switch (`$devices off`), a replayed refresh secret, the
-# account lock. So a device signed out out of distrust is announced again at its next sign-in, and so is every device
-# whose last session had already ended when the distrust came (`device_known_to_user`). Together the two sets are every
-# reason (a test holds them to the enum), so a new reason must be classified here.
-TRUSTED_END_REASONS: frozenset[SessionRevokeReason] = frozenset({
-    SessionRevokeReason.LOGOUT, SessionRevokeReason.SUPERSEDED, SessionRevokeReason.IDLE})
-DISTRUST_END_REASONS: frozenset[SessionRevokeReason] = frozenset({
-    SessionRevokeReason.DEVICE_LIST, SessionRevokeReason.KILL_SWITCH, SessionRevokeReason.REPLAY,
-    SessionRevokeReason.ACCOUNT_LOCK})
-
-
-def vouches_for_device(session: DeviceSession) -> bool:
-    """Whether `session` makes its `device_key` known to its user: it is not revoked, or it ended for a reason in
-    `TRUSTED_END_REASONS`. A revoked session with no recorded reason vouches for nothing."""
-    return session.revoked_at is None or session.revoke_reason in TRUSTED_END_REASONS
-
-
-def device_known_to_user(device_sessions: Iterable[DeviceSession], user_sessions: Iterable[DeviceSession]) -> bool:
-    """Whether a device is known to its user, so a new sign-in from it is not announced. `device_sessions` are the
-    user's earlier sessions with the device's `device_key`, `user_sessions` all the user's earlier sessions.
-
-    The device's latest session decides (each re-sign-in supersedes the one before, so an older superseded session says
-    nothing once a newer one was distrusted): it must vouch for the device (`vouches_for_device`). A live one does. An
-    ended one does only if it ended after the user's latest distrust (the latest `revoked_at` among the user's sessions
-    revoked for a reason in `DISTRUST_END_REASONS`): a device whose session had already ended when the owner removed a row
-    or ran the kill switch, such as one that signed itself out first, is announced again. No distrust ever: no cutoff."""
-    latest = max(device_sessions, key=lambda s: s.created_at, default=None)
-    if latest is None or not vouches_for_device(latest):
-        return False
-    if latest.revoked_at is None:
-        return True
-    cutoff = max((s.revoked_at for s in user_sessions
-                  if s.revoked_at is not None and s.revoke_reason in DISTRUST_END_REASONS), default=None)
-    return cutoff is None or latest.revoked_at > cutoff
 
 
 def _same(stored: Optional[str], presented: str) -> bool:

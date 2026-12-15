@@ -31,8 +31,6 @@ class FactReviewState(BaseModel):
     last_failed_at: Optional[AwareDatetime] = None
     unsuccessful_since: Optional[AwareDatetime] = None
     offers: Mapping[str, int] = Field(default_factory=dict)
-    last_digest_at: Optional[AwareDatetime] = None
-    undigested_since: Optional[AwareDatetime] = None
     oldest_alert_at: Optional[AwareDatetime] = None
     queue_alert_at: Optional[AwareDatetime] = None
     current_question_id: Optional[str] = None
@@ -126,13 +124,6 @@ class FactReviewState(BaseModel):
     def failed(self, at: datetime) -> Dict[str, Any]:
         """The first failure since a success starts the alert clock; a later one keeps it."""
         return {"last_failed_at": at, "unsuccessful_since": self.unsuccessful_since or at}
-
-    def undigested(self, at: datetime) -> Dict[str, Any]:
-        """A fact was set aside after the last digest; an earlier instant is kept."""
-        return {"undigested_since": self.undigested_since or at}
-
-    def digested(self, at: datetime) -> Dict[str, Any]:
-        return {"last_digest_at": at, "undigested_since": None}
 
     def without_offers(self, fact_ids: Iterable[str]) -> Dict[str, Any]:
         """The offers of these facts dropped; the others kept."""

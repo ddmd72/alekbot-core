@@ -31,7 +31,7 @@ async def _no_agents(user_id: str) -> None:
 
 def _task(world: PrefixWorld) -> ProjectDraftEventTask:
     return ProjectDraftEventTask(
-        store=world.store, marks=FirestoreDedupStore(db_client=world.db, collection_name="marks", ttl_seconds=60),
+        marks=FirestoreDedupStore(db_client=world.db, collection_name="marks", ttl_seconds=60),
         users=_Users(), notification_service=world.notifier, ensure_agents=_no_agents,
         empty_answer_reporter=BackgroundEmptyAnswerReporter(alert_sink=None))
 

@@ -30,7 +30,6 @@ NOTIFICATIONS = SimpleNamespace(slack_app=_SLACK_APP, channel_factory=_CHANNELS,
                                     "slack": SlackInteractiveMessageAdapter(_SLACK_APP.client),
                                     "telegram": PlainTextInteractiveMessageAdapter(_CHANNELS)}))
 LANGUAGES = SimpleNamespace(resolver=object(), localization_port=object(), system_default=object())
-URL = "https://svc.example.test/cabinet?tab=memory"
 
 
 def _container():
@@ -67,7 +66,7 @@ def build(monkeypatch):
         ops = SimpleNamespace(task_queue=queue, alert_sink=alert)
         memory = build_memory(EvalDb(), env, container=container, coordinator=COORDINATOR, agent_factory=FACTORY,  # type: ignore[arg-type]
                               identity=IDENTITY, ops=ops, routing=ROUTING, memory_search=SEARCH,
-                              notifications=NOTIFICATIONS, languages=LANGUAGES, cabinet_memory_url=URL)
+                              notifications=NOTIFICATIONS, languages=LANGUAGES)
         return SimpleNamespace(memory=memory, container=container, ops=ops, steps=steps)
     return run
 
@@ -128,11 +127,10 @@ def test_the_review_and_the_answers_share_one_router_one_text_set_and_one_fact_u
     assert router["slack"]._client is NOTIFICATIONS.slack_app.client
     assert router["telegram"]._channels is NOTIFICATIONS.channel_factory
     assert choice._handlers == {FACT_QUESTION_KIND: answers} and choice._iam is IDENTITY.iam_service
-    assert review._answer_service is answers and review._cabinet_url == URL
+    assert review._answer_service is answers
     assert (review._notification_state, review._channel_bindings, review._notifications) == (
         NOTIFICATIONS.state_repo, ROUTING.channel_binding_adapter, NOTIFICATIONS.service)
     assert answers._profile_answers._atlas is SEARCH.place_atlas
-    assert review._person_cards is SEARCH.person_cards
 
 
 def test_without_the_ops_sink_there_is_no_review_but_the_answers_stay(build):
@@ -190,7 +188,7 @@ def test_the_save_button_of_a_project_draft_joins_the_click_path_and_brings_the_
     memory = build_memory(EvalDb(), EnvironmentConfig(), container=_container(), coordinator=COORDINATOR,  # type: ignore[arg-type]
                           agent_factory=FACTORY, identity=IDENTITY, ops=SimpleNamespace(task_queue=queue, alert_sink="ALERT"),
                           routing=ROUTING, memory_search=SEARCH, notifications=NOTIFICATIONS, languages=LANGUAGES,
-                          cabinet_memory_url=URL, project_save_choice=save)  # type: ignore[arg-type]
+                          project_save_choice=save)  # type: ignore[arg-type]
     if queue is None:
         assert (memory.interactive_choice, memory.task_send_buttons) == (None, None)
         return
@@ -206,7 +204,7 @@ def test_the_commands_confirmed_by_code_join_the_click_path_and_bring_the_button
     memory = build_memory(EvalDb(), EnvironmentConfig(), container=_container(), coordinator=COORDINATOR,  # type: ignore[arg-type]
                           agent_factory=FACTORY, identity=IDENTITY, ops=SimpleNamespace(task_queue=queue, alert_sink="ALERT"),
                           routing=ROUTING, memory_search=SEARCH, notifications=NOTIFICATIONS, languages=LANGUAGES,
-                          cabinet_memory_url=URL, confirmations=confirmations)  # type: ignore[arg-type]
+                          confirmations=confirmations)  # type: ignore[arg-type]
     assert memory.confirmations is confirmations       # the chat handlers' typed commands answer from the same registry
     if queue is None:
         assert (memory.interactive_choice, memory.task_send_buttons) == (None, None)
