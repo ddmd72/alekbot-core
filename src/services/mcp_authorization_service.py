@@ -15,6 +15,11 @@ Owns:
   at code exchange and at every refresh rotation
 - The memory inbox (MCP_MEMORY_SUBMISSIONS_RFC §5.1): served only when `scope_of` holds its scope (its URI is the facts
   host with `MEMORY_INBOX_PATH`); a grant of it is an ordinary grant (no worker, no flag)
+- The owner inbox's intake (`/inbox-mcp`): served only when `scope_of` holds its scope (the facts host with
+  `INBOX_PATH`); a grant of it is bound to one box, one of `inbox_boxes` (the intake-enabled owner-inbox types), picked
+  at consent: `box` on the code and the refresh token, `box` in the access token. A refresh never changes or drops it,
+  and a grant whose box is no longer one of `inbox_boxes` is refused at exchange and at refresh. Any other grant
+  refuses a box
 
 This service is intentionally SDK-free. The `mcp` Python SDK calls into
 `MCPSdkOAuthProvider` (an adapter), which translates the SDK's typed
@@ -32,12 +37,14 @@ import jwt
 from ..domain.config_resolution import EffectiveConfig
 from ..domain.mcp import MCPTokenTtls, MCPAuthCode, MCPClient, MCPRefreshToken, normalize_client_name
 from ..domain.mcp_worker_grant import WorkerGrant
+from ..domain.owner_inbox_intake import IntakeBox
 from ..domain.mcp_resource import (
     MCPResource,
     ResourceRefused,
     ScopeRefused,
     bind_resource,
     canonical_resource,
+    inbox_resource_uri,
     memory_inbox_resource_uri,
     tasks_resource_uri,
 )
@@ -96,6 +103,7 @@ class VerifiedAccessToken:
     expires_at: int  # unix seconds
     grant_id: Optional[str] = None  # the `gid` claim; None on a token minted before the grant id existed
     worker_id: Optional[str] = None  # the `wid` claim: a tasks-resource grant's worker; None on every other grant
+    box: Optional[str] = None  # the `box` claim: an inbox-resource grant's box; None on every other grant
 
 
 # ---------------------------------------------------------------------------
@@ -157,6 +165,7 @@ class MCPAuthorizationService:
         whitelist_repo: WhitelistRepository,
         effective_config: Callable[[str], Awaitable[EffectiveConfig]],
         ttls: MCPTokenTtls = MCPTokenTtls(),
+        inbox_boxes: Tuple[IntakeBox, ...] = (),
     ):
         """
         Pure DI — no config imports. The composition layer reads values
@@ -184,6 +193,8 @@ class MCPAuthorizationService:
             effective_config: the user's resolved configuration (`ConfigurationService.effective_for`), read fresh
                 for the task queue's flag
             ttls: the lifetimes of the access token, refresh token, authorization code and consent request
+            inbox_boxes: the owner-inbox boxes an inbox grant may be bound to (the intake-enabled types); none: every
+                inbox grant is refused
         """
         self._repo = repo
         self._secret = jwt_secret
@@ -199,6 +210,11 @@ class MCPAuthorizationService:
             self._uris[MCPResource.TASKS] = self._tasks_uri
         if MCPResource.MEMORY_INBOX in self._scope_of:
             self._uris[MCPResource.MEMORY_INBOX] = canonical_resource(memory_inbox_resource_uri(mcp_resource_uri))
+        self._inbox_uri: Optional[str] = None
+        if MCPResource.INBOX in self._scope_of:
+            self._inbox_uri = canonical_resource(inbox_resource_uri(mcp_resource_uri))
+            self._uris[MCPResource.INBOX] = self._inbox_uri
+        self._inbox_boxes = tuple(inbox_boxes)
         self._user_repo = user_repo
         self._whitelist_repo = whitelist_repo
         self._effective_config = effective_config
@@ -236,6 +252,15 @@ class MCPAuthorizationService:
 
     async def get_client(self, client_id: str) -> Optional[MCPClient]:
         return await self._repo.get_client(client_id)
+
+    @property
+    def inbox_boxes(self) -> Tuple[IntakeBox, ...]:
+        """The boxes an inbox grant may be bound to (the consent page's picker), in registration order."""
+        return self._inbox_boxes
+
+    def is_inbox_box(self, box: Optional[str]) -> bool:
+        """`box` is one of the boxes an inbox grant may be bound to."""
+        return box is not None and any(b.box == box for b in self._inbox_boxes)
 
     # -----------------------------------------------------------------
     # /authorize — consent redirect
@@ -294,7 +319,8 @@ class MCPAuthorizationService:
         )
 
     async def issue_auth_code_for_consent(
-        self, consent_jwt: str, user_id: str, account_id: str, worker_id: Optional[str] = None
+        self, consent_jwt: str, user_id: str, account_id: str, worker_id: Optional[str] = None,
+        box: Optional[str] = None,
     ) -> tuple[str, ConsentRequest]:
         """
         Verify the consent JWT, mint a one-shot authorization code bound
@@ -305,7 +331,9 @@ class MCPAuthorizationService:
         A grant of the tasks resource needs `worker_id` (the worker the
         user picked; the caller has checked it is the user's active one)
         and a user allowed it now (lock, whitelist, flag); any other grant
-        refuses a `worker_id`. A refusal raises MCPAuthError, no code.
+        refuses a `worker_id`. A grant of the inbox resource needs `box`, one
+        of `inbox_boxes` (the box the user picked); any other grant refuses
+        a `box`. A refusal raises MCPAuthError, no code.
         """
         req = self.verify_consent_request(consent_jwt)
         if self._is_tasks(req.resource):
@@ -317,6 +345,11 @@ class MCPAuthorizationService:
                 raise MCPAuthError("grant not allowed")
         elif worker_id is not None:
             raise MCPAuthError("a worker is only bound to a grant of the task queue resource")
+        if self._is_inbox(req.resource):
+            if not self.is_inbox_box(box):
+                raise MCPAuthError("one of the inbox boxes is required for the inbox resource")
+        elif box is not None:
+            raise MCPAuthError("a box is only bound to a grant of the inbox resource")
         code_value = secrets.token_urlsafe(32)
         expires_at = datetime.now(timezone.utc) + timedelta(
             seconds=self._auth_code_ttl
@@ -333,6 +366,7 @@ class MCPAuthorizationService:
             scopes=req.scopes,
             expires_at=expires_at,
             worker_id=worker_id,
+            box=box,
         )
         await self._repo.save_auth_code(auth_code)
         logger.info(
@@ -371,6 +405,9 @@ class MCPAuthorizationService:
                 logger.warning(f"MCP code exchange refused: user={code_obj.user_id[:8]} resource=tasks "
                                f"reason={reason}")
                 raise MCPInvalidGrant("grant no longer allowed")
+        if self._box_refused(code_obj.resource, code_obj.box):
+            logger.warning(f"MCP code exchange refused: user={code_obj.user_id[:8]} reason=box")
+            raise MCPInvalidGrant("grant no longer allowed")
 
         now = datetime.now(timezone.utc)
         grant_id = self._new_grant_id()
@@ -382,6 +419,7 @@ class MCPAuthorizationService:
             resource=code_obj.resource,
             grant_id=grant_id,
             worker_id=code_obj.worker_id,
+            box=code_obj.box,
         )
         refresh_token_value = secrets.token_urlsafe(48)
         await self._repo.save_refresh_token(
@@ -397,6 +435,7 @@ class MCPAuthorizationService:
                 worker_id=code_obj.worker_id,
                 granted_at=now,
                 issued_at=now,
+                box=code_obj.box,
             )
         )
         return IssuedToken(
@@ -433,6 +472,9 @@ class MCPAuthorizationService:
             raise MCPInvalidGrant("refresh token not found or revoked")
         try:
             await self._require_allowed(existing.user_id, existing.resource)
+            if self._box_refused(existing.resource, existing.box):
+                logger.warning(f"MCP refresh refused: user={existing.user_id[:8]} reason=box")
+                raise MCPInvalidGrant("grant no longer allowed")
         except MCPInvalidGrant:
             await self._repo.revoke_refresh_token(self._hash_token(refresh_token_value))
             raise
@@ -463,6 +505,7 @@ class MCPAuthorizationService:
             worker_id=existing.worker_id,
             granted_at=existing.granted_at,
             issued_at=now,
+            box=existing.box,           # the grant's box: a rotation never changes or drops it
         )
         if not await self._repo.rotate_refresh_token_record(self._hash_token(refresh_token_value), successor):
             logger.warning(f"MCP refresh token replayed concurrently for user={existing.user_id[:8]}; refused")
@@ -475,6 +518,7 @@ class MCPAuthorizationService:
             resource=existing.resource,
             grant_id=grant_id,
             worker_id=existing.worker_id,
+            box=existing.box,
         )
         return IssuedToken(
             access_token=access_token,
@@ -525,6 +569,7 @@ class MCPAuthorizationService:
             expires_at=int(payload["exp"]),
             grant_id=payload.get("gid"),
             worker_id=payload.get("wid"),
+            box=payload.get("box"),
         )
 
     async def revoke_refresh_token_value(self, refresh_token_value: str) -> None:
@@ -593,7 +638,7 @@ class MCPAuthorizationService:
                 names[token.client_id] = client.client_name if client is not None else token.client_id
             grants.append(WorkerGrant(grant_id=grant_id, client_id=token.client_id,
                                       client_name=names[token.client_id], granted_at=token.granted_at,
-                                      last_refresh=token.issued_at))
+                                      last_refresh=token.issued_at, box=token.box))
         return sorted(grants, key=lambda g: (g.granted_at or _EPOCH, g.grant_id))
 
     async def revoke_grant(self, user_id: str, grant_id: str) -> int:
@@ -619,6 +664,15 @@ class MCPAuthorizationService:
         """The resource is the task queue's worker resource, and this server serves it."""
         return (self._tasks_uri is not None and resource is not None
                 and canonical_resource(resource) == self._tasks_uri)
+
+    def _is_inbox(self, resource: Optional[str]) -> bool:
+        """The resource is the owner inbox's intake, and this server serves it."""
+        return (self._inbox_uri is not None and resource is not None
+                and canonical_resource(resource) == self._inbox_uri)
+
+    def _box_refused(self, resource: Optional[str], box: Optional[str]) -> bool:
+        """An inbox grant without one of the served boxes, or another grant carrying a box."""
+        return not self.is_inbox_box(box) if self._is_inbox(resource) else box is not None
 
     async def _allow_reason(self, user_id: str, resource: Optional[str] = None) -> Optional[str]:
         """None when the user exists, is active (not locked: CABINET_DEVICE_SESSIONS_RFC §7.8), has an email and is
@@ -692,6 +746,7 @@ class MCPAuthorizationService:
         resource: Optional[str],
         grant_id: Optional[str] = None,
         worker_id: Optional[str] = None,
+        box: Optional[str] = None,
     ) -> str:
         now = datetime.now(timezone.utc)
         exp = now + timedelta(seconds=self._access_token_ttl)
@@ -709,6 +764,8 @@ class MCPAuthorizationService:
             payload["gid"] = grant_id
         if worker_id:
             payload["wid"] = worker_id
+        if box:
+            payload["box"] = box
         return jwt.encode(payload, self._secret, algorithm=_JWT_ALG)
 
     @staticmethod

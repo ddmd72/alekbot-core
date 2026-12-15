@@ -15,7 +15,7 @@ type's own policy behind `hand` (§9.4): this service, its run lock and its tick
   answers before the run, whose hand-over is the type's own and may take long.
 - `run(user_id, types)`: the `owner_inbox_process` task. Per type: takes the `(user, type)` run lock by a precondition
   write, lists the pending items (at most `RUN_MAX_ITEMS`) and, when there are any, calls the type's `hand` once with
-  them. No pending item, no `hand` call. A started hand-over makes the items it names `done` (their final hook runs); one
+  them. No pending item, no `hand` call; a `store_only` type is never handed on. A started hand-over makes the items it names `done` (their final hook runs); one
   that did not start (or raised) changes no item, counts no attempt and leaves the schedule's anchor where it was, with
   its `failed_runs` one higher, so the next tick retries the run (§9.5).
 - `retry(item_id, user_id)`: the Cabinet's Retry of a failed item: back where its failed step starts, that step enqueued.
@@ -196,6 +196,10 @@ class OwnerInboxService:
                         handed_items: List[OwnerInboxItem]) -> bool:
         """One type's run under its lock: False when its hand-over did not start (or raised)."""
         user_id, type_id = schedule.user_id, schedule.type_id
+        if item_type.policy.invariants.store_only:
+            # A box with no hand-over yet: its items wait `pending`; the run counts as done, so nothing retries it.
+            logger.info(f"[OwnerInbox] type={type_id} user={user_id[:8]} run: the type stores only; nothing handed")
+            return True
         items = await self._store.list_items(user_id, {OwnerInboxState.PENDING}, type_id, limit=RUN_MAX_ITEMS)
         if not items:
             return True

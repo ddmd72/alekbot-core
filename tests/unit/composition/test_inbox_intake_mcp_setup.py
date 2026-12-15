@@ -1,0 +1,438 @@
+"""The owner inbox's intake door `/inbox-mcp` end to end over the real streamable-HTTP app.
+
+The world: the real `MCPAuthorizationService` over `FirestoreMCPClientRepository` on `EvalDb`, minting tokens through
+consent and code exchange (each grant bound to one box); the real `InboxIntakeService` over the real `OwnerInboxService`
+and owner inbox store (`owner_inbox_store`, evaluating) and the real `FirestoreWindowCounter` on `EvalDb`; the real
+`InactiveUserCheck`. Two boxes are served: the real `money_transaction` (its caps lowered here so they can be reached)
+and a second box, `parcel_notice`, with the same record format, so "lands in its own box only" has another box to miss.
+Results are read from `tools/call` over HTTP; assertions are on the stored items and on the closed answer texts.
+
+Alex Doe is `u1` (account `a1`); the records are the hardware shop's invoice `FA-0137` (Ferretería El Tornillo Feliz,
+249,00 EUR, 15/09/2026) and a Kindle (89 EUR), card `**** 0000`.
+"""
+import json
+import logging
+from datetime import datetime, timezone
+from types import SimpleNamespace
+from typing import Any, Dict, List, Optional
+
+import httpx
+import jwt
+import pytest
+
+from src.adapters.firestore_mcp_client_repository import FirestoreMCPClientRepository
+from src.adapters.firestore_window_counter import FirestoreWindowCounter
+from src.composition import inbox_intake_mcp_setup as iis
+from src.composition.drive_mcp_setup import DriveTokenVerifier
+from src.composition.mcp_sdk_oauth_provider import MCPSdkOAuthProvider
+from src.composition.mcp_setup import SCOPE_OF
+from src.composition.memory_inbox_mcp_setup import MemoryInboxTokenVerifier
+from src.composition.tasks_mcp_setup import TasksTokenVerifier
+from src.domain import inbox_intake_texts as texts
+from src.domain.billing import BillingAccount
+from src.domain.mcp import MCPClient
+from src.domain.money_transaction import MONEY_TRANSACTION_INTAKE, MONEY_TRANSACTION_TYPE_ID, parse_money_record
+from src.domain.owner_inbox_intake import IntakeAnswer, IntakeBox, IntakeCaps, InboxIntakeSpec
+from src.domain.user import UserBotConfig, UserProfile
+from src.services.inactive_user_check import InactiveUserCheck
+from src.services.inbox_intake_service import InboxIntakeService
+from src.services.mcp_authorization_service import AuthorizationParams, MCPAuthorizationService
+from src.services.money_transaction_item_type import MoneyTransactionItemType
+from src.services.owner_inbox_service import OwnerInboxService
+from src.services.owner_timezone_resolver import OwnerTimezoneResolver
+from tests.support.aes_gcm_cipher import AesGcmTestCipher
+from tests.support.effective_config import resolving
+from tests.support.firestore_eval import EvalDb
+from tests.support.mcp_gate_fakes import ALLOWED_EMAIL, FakeWhitelistRepo
+from tests.support.owner_inbox_store import owner_inbox_store
+from tests.support.recording_task_queue import make_task_queue
+
+UTC = timezone.utc
+NOW = datetime(2026, 12, 15, 10, 0, tzinfo=UTC)
+BASE = "https://mcp.example.test"
+FACTS = f"{BASE}/mcp"
+DRIVE = f"{BASE}/drive-mcp"
+TASKS = f"{BASE}/tasks-mcp"
+MEMORY_INBOX = f"{BASE}/memory-inbox-mcp"
+INBOX = f"{BASE}/inbox-mcp"
+REDIRECT = "https://claude.ai/api/mcp/auth_callback"
+SECRET = "intake-oauth-jwt-secret-0123456789abcdef-xyz"
+AUTH = SimpleNamespace(mcp_resource_uri=FACTS, oauth_session_secret=SECRET, mcp_access_token_ttl=3600,
+                       mcp_refresh_token_ttl=2592000, mcp_auth_code_ttl=600, mcp_consent_request_ttl=600)
+ENV = SimpleNamespace(mcp_oauth_clients_collection="c", mcp_auth_codes_collection="a", mcp_refresh_tokens_collection="r")
+MONEY = MONEY_TRANSACTION_TYPE_ID
+PARCEL = "parcel_notice"
+SHOP = "Ferretería El Tornillo Feliz"
+INVOICE = {"source_id": "FA-0137", "occurred_at": "2026-09-15", "amount": "249.00", "currency": "EUR",
+           "counterparty": SHOP, "description": "lock cylinder and two key copies", "account": "**** 0000",
+           "text": f"{SHOP}, invoice FA-0137 of 15/09/2026: lock cylinder and two key copies, 249,00 EUR IVA incluido"}
+KINDLE = {"source_id": "card-kindle", "occurred_at": "2026-11-02T18:40:00+01:00", "amount": "-89", "currency": "eur",
+          "account": "**** 0000", "text": "Kindle, 89 EUR, card **** 0000"}
+CAPS = IntakeCaps(per_call=3, per_connection_per_day=4, per_box_per_day=6)
+PARCEL_BOX = IntakeBox(box=PARCEL, title="Parcel notices", consent_line="Notices about parcels on their way.")
+
+
+class ParcelType(MoneyTransactionItemType):
+    """A second box with the money record's format, so a put has another box to land in by mistake."""
+
+    @property
+    def type_id(self) -> str:
+        return PARCEL
+
+
+SPECS = {
+    MONEY: InboxIntakeSpec(box=MONEY_TRANSACTION_INTAKE.box, caps=CAPS, format_text=MONEY_TRANSACTION_INTAKE.format_text,
+                           parse=parse_money_record),
+    PARCEL: InboxIntakeSpec(box=PARCEL_BOX, caps=CAPS, format_text="Parcel notices.", parse=parse_money_record),
+}
+
+
+class Users:
+    def __init__(self) -> None:
+        self.profiles = {"u1": UserProfile(user_id="u1", account_id="a1", email=ALLOWED_EMAIL,
+                                           config=UserBotConfig(timezone="Europe/Lisbon"))}
+
+    async def get_user(self, user_id: str) -> Optional[UserProfile]:
+        return self.profiles.get(user_id)
+
+
+class Accounts:
+    async def get_account(self, account_id: str) -> Optional[BillingAccount]:
+        return BillingAccount(account_id=account_id, iam_policy={"u1": "owner"}) if account_id == "a1" else None
+
+
+class Settings:
+    def __init__(self, types: Dict[str, Any]) -> None:
+        self.types = types
+
+    async def resolve(self, user_id: str, type_id: str):
+        return self.types[type_id].policy.settings
+
+
+class World:
+    def __init__(self) -> None:
+        self.users = Users()
+        self.store = owner_inbox_store()
+        self.queue, _ = make_task_queue()
+        types = {MONEY: MoneyTransactionItemType(), PARCEL: ParcelType()}
+        self.inbox = OwnerInboxService(store=self.store.repo, types=types, task_queue=self.queue,
+                                       settings=Settings(types),
+                                       owner_zones=OwnerTimezoneResolver(Accounts(), self.users),  # type: ignore[arg-type]
+                                       clock=lambda: NOW)
+        self.counter = FirestoreWindowCounter(EvalDb(), SimpleNamespace(worker_task_dedup_collection="rates"))
+        self.intake = InboxIntakeService(inbox=self.inbox, specs=SPECS, counter=self.counter, clock=lambda: NOW)
+        self.whitelist = FakeWhitelistRepo()
+        self.mcp = MCPAuthorizationService(
+            FirestoreMCPClientRepository(EvalDb(), ENV, cipher=AesGcmTestCipher(), digest_key=bytes(range(32))),
+            jwt_secret=SECRET, mcp_resource_uri=FACTS, drive_resource_uri=DRIVE, scope_of=SCOPE_OF,
+            consent_base_url=f"{BASE}/mcp/consent", allowed_redirect_hosts=("claude.ai",), user_repo=self.users,  # type: ignore[arg-type]
+            whitelist_repo=self.whitelist, effective_config=resolving(self.users),  # type: ignore[arg-type]
+            inbox_boxes=(MONEY_TRANSACTION_INTAKE.box, PARCEL_BOX))
+        self.inactive: Any = InactiveUserCheck(self.users)  # type: ignore[arg-type]
+
+    async def grant(self, scope: str = "inbox_put", resource: str = INBOX, **bound: str) -> str:
+        """An access token through consent and code exchange, for a client registered with `scope`."""
+        client = MCPClient(client_id=f"cli-{scope}", client_secret="s", client_name="Bank\nfeed",
+                           redirect_uris=[REDIRECT], scope=scope, created_at=NOW)
+        await self.mcp.save_client(client)
+        url = await self.mcp.build_consent_redirect(client, AuthorizationParams(
+            redirect_uri=REDIRECT, code_challenge="c" * 43, scopes=[scope], resource=resource))
+        code, _ = await self.mcp.issue_auth_code_for_consent(url.split("req=", 1)[1], user_id="u1", account_id="a1",
+                                                             **bound)
+        return (await self.mcp.finalize_auth_code(code)).access_token
+
+    def app(self):
+        """A fresh app per request: a stateless app's session manager starts once per instance."""
+        return iis.build_inbox_intake_mcp_app(intake=self.intake, specs=SPECS, inactive_users=self.inactive,
+                                              auth_config=AUTH, authorization_service=self.mcp)  # type: ignore[arg-type]
+
+    async def post(self, body: Dict[str, Any], token: Optional[str]) -> httpx.Response:
+        app = self.app()
+        headers = {"Accept": "application/json, text/event-stream"}
+        if token is not None:
+            headers["Authorization"] = f"Bearer {token}"
+        transport = httpx.ASGITransport(app=app.streamable_http_app(), raise_app_exceptions=False)
+        async with httpx.AsyncClient(transport=transport, base_url=BASE) as http:
+            async with app.session_manager.run():
+                return await http.post("/inbox-mcp", json=body, headers=headers)
+
+    async def put(self, token: str, *records: Any) -> Dict[str, Any]:
+        body = {"jsonrpc": "2.0", "id": 1, "method": "tools/call",
+                "params": {"name": texts.TOOL, "arguments": {"records": list(records)}}}
+        resp = await self.post(body, token)
+        assert resp.status_code == 200, resp.text
+        data = next(line[len("data: "):] for line in resp.text.splitlines() if line.startswith("data: ")) \
+            if resp.headers["content-type"].startswith("text/event-stream") else resp.text
+        return json.loads(data)["result"]
+
+    def items(self) -> List[dict]:
+        return sorted(self.store.items.values(), key=lambda d: d["source_id"])
+
+
+def answered(result: Dict[str, Any]) -> str:
+    return result["content"][0]["text"]
+
+
+def records(*answers: IntakeAnswer) -> str:
+    return texts.record_answers(list(answers))
+
+
+@pytest.fixture
+async def world() -> World:
+    return World()
+
+
+# -------------------------------------------------------------------------------------------------- the listing
+
+
+async def test_the_one_tool_takes_records_only_and_no_box(world):
+    [tool] = await world.app().list_tools()
+    schema = tool.inputSchema
+    dumped = json.dumps(schema)
+    assert tool.name == texts.TOOL and list(schema["properties"]) == [texts.PARAM]
+    assert schema["required"] == [texts.PARAM]
+    assert schema["properties"][texts.PARAM]["type"] == "array"
+    keys: set = set()
+
+    def walk(node: Any) -> None:
+        if isinstance(node, dict):
+            keys.update(node)
+            for value in node.values():
+                walk(value)
+        elif isinstance(node, list):
+            for value in node:
+                walk(value)
+    walk(schema)
+    assert "box" not in keys and not {"anyOf", "maxItems", "maxLength", "minLength", "pattern"} & keys
+    assert '"null"' not in dumped
+    assert tool.annotations is None                                   # it writes: no read-only hint
+    assert MONEY_TRANSACTION_INTAKE.format_text in tool.description
+
+
+# -------------------------------------------------------------------------------------------------- the box
+
+
+async def test_a_put_lands_in_the_bound_box_only_with_the_record_and_its_connection(world):
+    money = await world.grant(box=MONEY)
+    result = await world.put(money, INVOICE)
+    assert result["isError"] is False and answered(result) == records(IntakeAnswer.ACCEPTED)
+    [item] = world.items()
+    grant_id = world.mcp.verify_access_token(money, resource=INBOX).grant_id
+    assert (item["user_id"], item["account_id"], item["type_id"], item["state"]) == ("u1", "a1", MONEY, "received")
+    assert item["source_id"] == f"{grant_id}:FA-0137"
+    assert item["payload"] == {
+        "source_id": "FA-0137", "occurred_at": "2026-09-15T00:00:00+00:00", "text": INVOICE["text"],
+        "amount": "249.00", "currency": "EUR", "account": "**** 0000", "counterparty": SHOP,
+        "description": "lock cylinder and two key copies", "client_id": "cli-inbox_put", "client_name": "Bank feed"}
+
+    parcel = await world.grant(box=PARCEL)
+    assert answered(await world.put(parcel, KINDLE)) == records(IntakeAnswer.ACCEPTED)
+    assert sorted((d["type_id"], d["payload"]["source_id"]) for d in world.items()) == [
+        (MONEY, "FA-0137"), (PARCEL, "card-kindle")]
+
+
+async def test_a_token_whose_box_is_not_served_is_refused_at_the_door(world):
+    money = await world.grant(box=MONEY)
+    claims = jwt.decode(money, SECRET, algorithms=["HS256"], options={"verify_aud": False})
+    verifier = iis.InboxIntakeTokenVerifier(world.mcp, INBOX, frozenset(SPECS))
+    for forged_box in ("voice_note", None):
+        forged = dict(claims, box=forged_box) if forged_box else {k: v for k, v in claims.items() if k != "box"}
+        token = jwt.encode(forged, SECRET, algorithm="HS256")
+        assert await verifier.verify_token(token) is None
+        assert (await world.post({"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": {
+            "name": texts.TOOL, "arguments": {"records": [INVOICE]}}}, token)).status_code == 401
+    assert world.items() == []
+
+
+# -------------------------------------------------------------------------------------------------- duplicates
+
+
+async def test_the_same_source_id_twice_on_one_connection_is_one_record(world):
+    money = await world.grant(box=MONEY)
+    assert answered(await world.put(money, INVOICE)) == records(IntakeAnswer.ACCEPTED)
+    assert answered(await world.put(money, INVOICE)) == records(IntakeAnswer.DUPLICATE)
+    changed = dict(INVOICE, text="the same id with another body")
+    assert answered(await world.put(money, changed)) == records(IntakeAnswer.DUPLICATE)
+    assert [d["payload"]["text"] for d in world.items()] == [INVOICE["text"]]
+
+
+async def test_the_same_source_id_on_two_connections_is_two_records(world):
+    one, two = await world.grant(box=MONEY), await world.grant(box=MONEY)
+    assert answered(await world.put(one, INVOICE)) == records(IntakeAnswer.ACCEPTED)
+    assert answered(await world.put(two, INVOICE)) == records(IntakeAnswer.ACCEPTED)   # never "duplicate" across
+    assert [(d["type_id"], d["payload"]["source_id"]) for d in world.items()] == [(MONEY, "FA-0137")] * 2
+
+
+# -------------------------------------------------------------------------------------------------- limits
+
+
+def _invoices(prefix: str, count: int) -> List[dict]:
+    return [dict(INVOICE, source_id=f"{prefix}-{n}") for n in range(count)]
+
+
+async def test_records_over_the_per_call_cap_are_the_limit_answer(world):
+    money = await world.grant(box=MONEY)
+    result = await world.put(money, *_invoices("FA", CAPS.per_call + 1))
+    assert answered(result) == records(*[IntakeAnswer.ACCEPTED] * CAPS.per_call, IntakeAnswer.LIMIT)
+    assert len(world.items()) == CAPS.per_call
+
+
+async def test_one_connections_day_cap_leaves_the_others_room_until_the_box_cap(world):
+    one, two = await world.grant(box=MONEY), await world.grant(box=MONEY)
+    assert answered(await world.put(one, *_invoices("a", 3))) == records(*[IntakeAnswer.ACCEPTED] * 3)
+    assert answered(await world.put(one, *_invoices("b", 2))) == records(IntakeAnswer.ACCEPTED, IntakeAnswer.LIMIT)
+    assert answered(await world.put(one, *_invoices("c", 1))) == records(IntakeAnswer.LIMIT)     # its own cap (4)
+    assert answered(await world.put(two, *_invoices("d", 2))) == records(*[IntakeAnswer.ACCEPTED] * 2)   # unaffected
+    # the box's cap (6) is reached by the two together; the second connection's own cap (4) is not
+    assert answered(await world.put(two, *_invoices("e", 1))) == records(IntakeAnswer.LIMIT)
+    assert len(world.items()) == CAPS.per_box_per_day
+
+
+async def test_the_box_cap_is_per_box(world):
+    one, two = await world.grant(box=MONEY), await world.grant(box=MONEY)
+    await world.put(one, *_invoices("a", 3))
+    await world.put(one, *_invoices("b", 1))
+    await world.put(two, *_invoices("c", 2))
+    parcel = await world.grant(box=PARCEL)
+    assert answered(await world.put(parcel, KINDLE)) == records(IntakeAnswer.ACCEPTED)
+
+
+# -------------------------------------------------------------------------------------------------- refusals
+
+
+@pytest.mark.parametrize("record", [
+    {k: v for k, v in INVOICE.items() if k != "text"},
+    {k: v for k, v in INVOICE.items() if k != "source_id"},
+    dict(INVOICE, occurred_at="15/09/2026"),
+    dict(INVOICE, amount="249,00"),
+    dict(INVOICE, currency="euro"),
+    dict(INVOICE, account="ZZ07 0000 1111 2222"),
+    dict(INVOICE, text="x" * 4001),
+    "FA-0137 249,00 EUR",
+])
+async def test_a_record_outside_the_format_is_refused_with_the_fixed_text_and_nothing_stored(world, record):
+    money = await world.grant(box=MONEY)
+    result = await world.put(money, record)
+    assert result["isError"] is True and answered(result) == records(IntakeAnswer.REFUSED)
+    assert world.items() == []
+
+
+async def test_a_call_with_no_record_is_refused_as_a_whole(world):
+    money = await world.grant(box=MONEY)
+    result = await world.put(money)
+    assert result["isError"] is True and answered(result) == texts.call_answer(IntakeAnswer.REFUSED)
+
+
+async def test_a_mixed_call_answers_each_record_in_order(world):
+    money = await world.grant(box=MONEY)
+    result = await world.put(money, INVOICE, dict(KINDLE, amount="eighty-nine"), KINDLE)
+    assert result["isError"] is False
+    assert answered(result) == records(IntakeAnswer.ACCEPTED, IntakeAnswer.REFUSED, IntakeAnswer.ACCEPTED)
+
+
+async def test_an_unexpected_store_failure_answers_only_the_fixed_error_text(world, monkeypatch, caplog):
+    async def boom(item):
+        raise RuntimeError(f"store down while writing {SHOP} FA-0137")
+
+    monkeypatch.setattr(world.store.repo, "create_if_absent", boom)
+    money = await world.grant(box=MONEY)
+    caplog.set_level(logging.INFO)
+    result = await world.put(money, INVOICE)
+    assert result["isError"] is True and answered(result) == records(IntakeAnswer.ERROR)
+    assert "store down" not in answered(result) and SHOP not in answered(result)
+    assert "not stored: RuntimeError" in caplog.text and SHOP not in caplog.text and "store down" not in caplog.text
+
+
+async def test_a_failing_grant_check_answers_only_the_fixed_error_text(world, monkeypatch, caplog):
+    async def boom(user_id, grant_id):
+        raise RuntimeError(f"store down while reading {SHOP}")
+
+    money = await world.grant(box=MONEY)
+    monkeypatch.setattr(world.mcp, "grant_allowed", boom)
+    caplog.set_level(logging.INFO)
+    result = await world.put(money, INVOICE)
+    assert result["isError"] is True and answered(result) == texts.call_answer(IntakeAnswer.ERROR)
+    assert "failed: RuntimeError" in caplog.text and SHOP not in caplog.text
+    assert world.items() == []
+
+
+async def test_a_revoked_grant_puts_nothing_and_the_other_connection_lives(world):
+    money, other = await world.grant(box=MONEY), await world.grant(box=MONEY)
+    await world.mcp.revoke_grant("u1", world.mcp.verify_access_token(money, resource=INBOX).grant_id)
+    assert world.mcp.verify_access_token(money, resource=INBOX) is not None      # the access token still verifies
+    result = await world.put(money, INVOICE)
+    assert result["isError"] is True and answered(result) == texts.call_answer(IntakeAnswer.REFUSED)
+    assert world.items() == []
+    assert answered(await world.put(other, INVOICE)) == records(IntakeAnswer.ACCEPTED)
+
+
+async def test_a_locked_account_puts_nothing(world):
+    money = await world.grant(box=MONEY)
+    world.users.profiles["u1"].is_active = False
+    result = await world.put(money, INVOICE)
+    assert result["isError"] is True and answered(result) == texts.call_answer(IntakeAnswer.REFUSED)
+    assert world.items() == []
+
+
+async def test_the_log_carries_counts_and_ids_never_the_record(world, caplog):
+    money = await world.grant(box=MONEY)
+    caplog.set_level(logging.INFO)
+    await world.put(money, INVOICE, dict(INVOICE, amount="x"))
+    lines = [r.getMessage() for r in caplog.records if "[InboxIntake]" in r.getMessage()]
+    assert any("accepted=1 refused=1" in line for line in lines)
+    assert all(SHOP not in line and "FA-0137" not in line and "249" not in line for line in lines)
+
+
+# -------------------------------------------------------------------------------------------------- the door
+
+
+async def test_tokens_of_every_other_resource_are_refused_on_the_inbox(world):
+    world.users.profiles["u1"].config.external_tasks_enabled = True
+    verifier = iis.InboxIntakeTokenVerifier(world.mcp, INBOX, frozenset(SPECS))
+    facts = await world.grant("user_context", FACTS)
+    drive = await world.grant("drive_read", DRIVE)
+    tasks = await world.grant("external_tasks", TASKS, worker_id="w1")
+    memory = await world.grant("memory_submit", MEMORY_INBOX)
+    voice = jwt.encode({"sub": "u1", "account_id": "a1", "aud": INBOX, "type": "mcp_access", "scope": "inbox_put",
+                        "client_id": "voice", "box": MONEY, "exp": 4_102_444_800},
+                       "voice-signing-key-0123456789abcdef-xyz", algorithm="HS256", headers={"kid": "voice-mcp"})
+    others = (facts, drive, tasks, memory, voice)
+    assert [await verifier.verify_token(t) for t in (*others, "not-a-token")] == [None] * 6
+    for other in (*others, None):
+        resp = await world.post({"jsonrpc": "2.0", "id": 1, "method": "tools/call",
+                                 "params": {"name": texts.TOOL, "arguments": {"records": [INVOICE]}}}, other)
+        assert resp.status_code == 401
+    assert world.items() == []
+
+
+async def test_an_inbox_token_is_refused_on_every_other_resource(world):
+    money = await world.grant(box=MONEY)
+    token = await iis.InboxIntakeTokenVerifier(world.mcp, INBOX, frozenset(SPECS)).verify_token(money)
+    assert token is not None and (token.user_id, token.box, token.scopes) == ("u1", MONEY, ["inbox_put"])
+    tasks = TasksTokenVerifier(None, None, TASKS, world.mcp, limiter=None)  # type: ignore[arg-type]
+    doors = [MCPSdkOAuthProvider(world.mcp).load_access_token(money),           # /mcp
+             DriveTokenVerifier(world.mcp, DRIVE).verify_token(money),         # /drive-mcp
+             tasks.verify_token(money),                                         # /tasks-mcp
+             MemoryInboxTokenVerifier(world.mcp, MEMORY_INBOX).verify_token(money)]   # /memory-inbox-mcp
+    assert [await door for door in doors] == [None] * 4
+
+
+async def test_the_app_serves_the_endpoint_and_only_public_metadata_besides(world):
+    paths = {route.path for route in world.app().streamable_http_app().routes}
+    assert paths == {"/inbox-mcp", "/.well-known/oauth-protected-resource/inbox-mcp"}
+
+
+# -------------------------------------------------------------------------------------------------- the build
+
+
+async def test_the_build_serves_the_built_boxes_or_nothing(world):
+    owner_inbox = SimpleNamespace(service=world.inbox, types={MONEY: MoneyTransactionItemType()})
+    kwargs: Dict[str, Any] = dict(db_client=EvalDb(), env_config=SimpleNamespace(worker_task_dedup_collection="r"),
+                                  inactive_users=world.inactive, auth_config=AUTH, authorization_service=world.mcp)
+    built = iis.build_inbox_intake_mcp_or_none(owner_inbox=owner_inbox, **kwargs)
+    assert built is not None
+    [tool] = await built.list_tools()
+    assert MONEY_TRANSACTION_INTAKE.format_text in tool.description
+    assert iis.build_inbox_intake_mcp_or_none(owner_inbox=None, **kwargs) is None
+    assert iis.build_inbox_intake_mcp_or_none(owner_inbox=SimpleNamespace(service=world.inbox, types={}),
+                                              **kwargs) is None

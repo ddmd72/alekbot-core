@@ -100,10 +100,13 @@ class InboxSettings:
 
 @dataclass(frozen=True)
 class InboxInvariants:
-    """The type's code half: never a setting (§9.2). `provenance` has no default: every type declares it."""
+    """The type's code half: never a setting (§9.2). `provenance` has no default: every type declares it.
+    `store_only`: the type has no hand-over yet (a box whose sorting skill is still to come): its items wait `pending`,
+    listed in the Cabinet; `$inbox` never offers it, Process now queues nothing and a run hands nothing on."""
     provenance: Provenance
     cabinet_gate: CabinetGate = CabinetGate.FACTS_PIN
     purge_after_final: timedelta = PURGE_AFTER_FINAL
+    store_only: bool = False
 
     def __post_init__(self) -> None:
         if self.purge_after_final <= timedelta(0):

@@ -80,6 +80,8 @@ class AlekAccessToken(SDKAccessToken):
     # The external task queue's worker this credential acts for (`/tasks-mcp`, EXTERNAL_TASK_QUEUE_RFC §5.7); None on
     # every other resource.
     worker_id: Optional[str] = None
+    # The owner-inbox box an inbox-resource grant puts into (`/inbox-mcp`); None on every other resource.
+    box: Optional[str] = None
 
 
 def voice_access_token(verified: VerifiedVoiceToken) -> AlekAccessToken:

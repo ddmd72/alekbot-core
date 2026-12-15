@@ -7,12 +7,17 @@ moment; the instance is built later, from `build`. Second, the late-wiring ratch
 `set_*` calls in composition. One place holds both halves, so a type cannot have settings without an instance definition
 or the reverse.
 
-`OWNER_INBOX_TYPES` holds one entry per type: the voice note.
+`OWNER_INBOX_TYPES` holds one entry per type: the voice note and the money transaction. A type that takes records
+through the owner inbox's intake door (`/inbox-mcp`) declares its `intake` spec in its entry, next to its policy: it is
+then a box a connection can be bound to (`intake_specs`, `intake_boxes`). A box holds outside data: its policy must
+declare `Provenance.OUTSIDE` (checked here, when the registry is read).
 """
 from dataclasses import dataclass
-from typing import TYPE_CHECKING, Any, Awaitable, Callable, Optional, Tuple
+from typing import TYPE_CHECKING, Any, Awaitable, Callable, Dict, Optional, Tuple
 
 from ..config.environment import EnvironmentConfig
+from ..domain.money_transaction import MONEY_TRANSACTION_INTAKE, MONEY_TRANSACTION_POLICY, MONEY_TRANSACTION_TYPE_ID
+from ..domain.owner_inbox_intake import IntakeBox, InboxIntakeSpec
 from ..domain.owner_inbox_policy import InboxTypePolicy
 from ..domain.voice_note import VOICE_NOTE_POLICY, VOICE_NOTE_SKILL_NAME, VOICE_NOTE_TYPE_ID
 from ..ports.owner_inbox_repository import OwnerInboxRepository
@@ -20,6 +25,7 @@ from ..ports.audio_transcription_port import AudioTranscriptionPort
 from ..ports.media_storage_port import MediaStoragePort
 from ..ports.owner_inbox_item_type_port import InboxItemTypePort
 from ..ports.sealed_note_opener_port import SealedNoteOpenerPort
+from ..services.money_transaction_item_type import MoneyTransactionItemType
 from ..services.voice_note_item_type import VoiceLanguages
 from ..services.voice_note_wake import SkillPresent, VoiceNoteWake
 from .voice_notes_setup import build_voice_note_type
@@ -53,10 +59,12 @@ class InboxTypeDeps:
 @dataclass(frozen=True)
 class InboxTypeRegistration:
     """`policy` is a domain constant of the type (its built-in settings feed the settings floor); `build` makes the type
-    from `InboxTypeDeps`, or None when its dependencies are absent in this process."""
+    from `InboxTypeDeps`, or None when its dependencies are absent in this process; `intake` makes the type a box of
+    the intake door (None: it takes no records from outside)."""
     type_id: str
     policy: InboxTypePolicy
     build: Callable[[InboxTypeDeps], Optional[InboxItemTypePort]]
+    intake: Optional[InboxIntakeSpec] = None
 
 
 def voice_notes_skill_present(skills: "SkillService") -> SkillPresent:
@@ -80,6 +88,31 @@ def _build_voice_note(deps: InboxTypeDeps) -> Optional[InboxItemTypePort]:
                                  skills=deps.skills, schedules=deps.store)
 
 
+def _build_money_transaction(deps: InboxTypeDeps) -> Optional[InboxItemTypePort]:
+    return MoneyTransactionItemType()
+
+
 OWNER_INBOX_TYPES: Tuple[InboxTypeRegistration, ...] = (
     InboxTypeRegistration(type_id=VOICE_NOTE_TYPE_ID, policy=VOICE_NOTE_POLICY, build=_build_voice_note),
+    InboxTypeRegistration(type_id=MONEY_TRANSACTION_TYPE_ID, policy=MONEY_TRANSACTION_POLICY,
+                          build=_build_money_transaction, intake=MONEY_TRANSACTION_INTAKE),
 )
+
+
+def intake_specs(registrations: Tuple[InboxTypeRegistration, ...] = OWNER_INBOX_TYPES) -> Dict[str, InboxIntakeSpec]:
+    """The boxes of the intake door by type id, in registration order. Raises when a box's spec names another type or
+    its policy is not `Provenance.OUTSIDE` (a box holds data from outside, never the owner's words)."""
+    specs: Dict[str, InboxIntakeSpec] = {}
+    for registration in registrations:
+        if registration.intake is None:
+            continue
+        if registration.intake.box.box != registration.type_id:
+            raise ValueError(f"the intake of {registration.type_id!r} names the box {registration.intake.box.box!r}")
+        registration.intake.check_policy(registration.policy)
+        specs[registration.type_id] = registration.intake
+    return specs
+
+
+def intake_boxes(registrations: Tuple[InboxTypeRegistration, ...] = OWNER_INBOX_TYPES) -> Tuple[IntakeBox, ...]:
+    """What the consent page and the authorization service know of each box."""
+    return tuple(spec.box for spec in intake_specs(registrations).values())

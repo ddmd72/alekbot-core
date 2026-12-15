@@ -28,6 +28,7 @@ from src.composition.drive_connector_tools import build_drive_connector_tools_fr
 from src.composition.drive_mcp_setup import build_drive_mcp_or_none
 from src.composition.tasks_mcp_setup import build_tasks_mcp_or_none
 from src.composition.memory_inbox_mcp_setup import build_memory_inbox_mcp_for
+from src.composition.inbox_intake_mcp_setup import build_inbox_intake_mcp_for
 from src.composition.drive_link_setup import build_drive_link_service
 from src.composition.voice_mcp_setup import build_voice_mcp_tokens, voice_mcp_tools_enabled
 from src.composition.voice_resume_setup import build_voice_resume_service
@@ -524,7 +525,7 @@ async def main():
                 # Mounted under /mcp in a Starlette parent alongside main_app.
                 # ====================================================================
                 drive_mcp = None
-                tasks_mcp = inbox_mcp = None
+                tasks_mcp = inbox_mcp = intake_mcp = None
                 try:
                     if mcp_components is not None:
                         # Consent blueprint is built in main.py (not in
@@ -573,6 +574,7 @@ async def main():
                             inactive_users=mcp_components.inactive_users, auth_config=app.auth_config,
                             authorization_service=mcp_components.authorization_service)   # OAuth worker grants
                         inbox_mcp = await build_memory_inbox_mcp_for(app, mcp_components)   # /memory-inbox-mcp or None
+                        intake_mcp = build_inbox_intake_mcp_for(app, mcp_components, db_client, env_config)  # /inbox-mcp
                 except Exception as mcp_err:
                     logger.error(
                         f"❌ Failed to initialize MCP connector: {mcp_err}",
@@ -594,6 +596,8 @@ async def main():
                         logger.info("   - /d/<id> (one-time drive links)")
                     if tasks_mcp is not None:
                         logger.info("   - /tasks-mcp (external task queue workers)")
+                    if intake_mcp is not None:
+                        logger.info("   - /inbox-mcp (owner inbox intake)")
 
                 # Override start() to launch shared app instead of individual adapter
                 async def start_shared_app():
@@ -609,7 +613,7 @@ async def main():
                             main_app,
                             facts_mcp=mcp_components.fastmcp if mcp_components is not None else None,
                             drive_mcp=drive_mcp,
-                            tasks_mcp=tasks_mcp, inbox_mcp=inbox_mcp,
+                            tasks_mcp=tasks_mcp, inbox_mcp=inbox_mcp, intake_mcp=intake_mcp,
                         ))),
                         hypercorn_config,
                     )
