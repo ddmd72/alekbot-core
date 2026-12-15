@@ -571,6 +571,7 @@ UI_STRINGS: Dict[str, str] = {
     UIMessage.MEMORY_INBOX_CANDIDATES_FROM.value: "Нові записи від *{source}* чекають на перевірку: {count}. Вони в Кабінеті, у розділі «Пам'ять»: до пам'яті не потрапить нічого, що ти не підтвердиш.",
     UIMessage.OWNER_INBOX_ALL_WORD.value: "усе",
     UIMessage.OWNER_INBOX_TYPE_VOICE_NOTE.value: "Голосові нотатки",
+    UIMessage.OWNER_INBOX_TYPE_MONEY_TRANSACTION.value: "Грошові транзакції",
     UIMessage.OWNER_INBOX_PICKER_PROMPT.value: "Що переглянути зараз?",
     UIMessage.OWNER_INBOX_PICKER_OK_LABEL.value: "OK",
     UIMessage.OWNER_INBOX_PICKER_PLAIN_HINT.value: "Відповідь — номери (\"1 3\") або \"{all}\".",

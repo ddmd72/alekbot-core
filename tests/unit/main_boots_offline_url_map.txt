@@ -8,6 +8,7 @@ DELETE /api/gmail/data
 DELETE /api/gmail/disconnect
 DELETE /api/tasks/disconnect
 DELETE /api/tasks/microsoft/disconnect
+DELETE /api/user/inbox/connections/<grant_id>
 DELETE /api/user/invite-codes/<invite_id>
 DELETE /api/user/link-platform
 DELETE /api/user/memory-inbox/apps/<grant_id>
@@ -44,6 +45,7 @@ GET /api/user/facts/domain-counts
 GET /api/user/facts/recently-closed
 GET /api/user/facts/review-queue
 GET /api/user/inbox
+GET /api/user/inbox/connections
 GET /api/user/interpreter-languages
 GET /api/user/invite-codes
 GET /api/user/language
