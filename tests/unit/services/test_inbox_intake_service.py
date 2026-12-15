@@ -147,3 +147,30 @@ async def test_an_unexpected_failure_reading_an_envelope_is_the_error_logged_by_
     assert await world.intake.send(_connection(), [INVOICE]) == [ERROR]
     assert "reading an envelope failed: KeyError" in caplog.text and SHOP not in caplog.text
     assert world.items() == []
+
+
+# ------------------------------------------------------------------------------------------------ masking (owner, 2026-12-15)
+
+
+async def test_a_full_number_is_masked_stored_and_answered_as_masked_and_the_log_names_only_the_code(caplog):
+    from tests.unit.domain.test_prohibited_content import IBAN, _masked_like
+    world = World()
+    caplog.set_level(logging.INFO)
+    csv = f"2026-09-15;{SHOP};{IBAN};249,00\n".encode("utf-8")
+    envelope = {"text": f"{INVOICE['text']} card {VISA}",
+                "attachments": [{"name": "statement.csv", "data": base64.b64encode(csv).decode()}]}
+
+    assert await world.intake.send(_connection(), [envelope, INVOICE]) == [
+        Verdict(IntakeAnswer.ACCEPTED_MASKED), ACCEPTED]
+
+    masked_item = next(i for i in world.items() if i["payload"]["attachments"])
+    assert masked_item["payload"]["text"] == f"{INVOICE['text']} card {_masked_like(VISA)}"
+    [ref] = masked_item["payload"]["attachments"]
+    stored = world.media.objects[ref["path"]][0]
+    assert stored == f"2026-09-15;{SHOP};{_masked_like(IBAN)};249,00\n".encode("utf-8")
+    assert ref["size"] == len(stored)
+    import hashlib
+    assert ref["sha256"] == hashlib.sha256(stored).hexdigest() and ref["path"].split("/")[-1].startswith(
+        f"1-{ref['sha256'][:16]}")
+    assert "accepted=1 accepted_masked=1" in caplog.text
+    assert VISA not in caplog.text and IBAN not in caplog.text and VISA[-4:] not in caplog.text

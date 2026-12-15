@@ -128,3 +128,40 @@ def test_the_item_keeps_refs_never_bytes_and_the_cabinet_shows_the_first_lines_a
     assert envelope_lines(payload) == ["FA-0137", "Ferretería El Tornillo Feliz", "249,00 EUR", "…",
                                        "FA-0137.pdf (pdf)", "from: Bank feed"]
     assert envelope_lines({"text": "", "attachments": [{"kind": "png"}]}) == ["attachment (png)"]
+
+
+# ------------------------------------------------------------------------------------------------ masking (owner, 2026-12-15)
+
+
+def test_a_full_number_in_the_text_is_masked_and_the_envelope_is_read_and_marked():
+    from tests.unit.domain.test_prohibited_content import _masked_like
+    envelope = read_envelope({"text": f"{TEXT}, paid from {VISA}"}, ACCEPTED)
+    assert envelope.masked is True and envelope.text == f"{TEXT}, paid from {_masked_like(VISA)}"
+    assert VISA not in envelope.text
+
+
+def test_a_full_number_in_a_text_file_is_masked_and_the_file_is_the_masked_one():
+    import hashlib
+    from tests.unit.domain.test_prohibited_content import _masked_like
+    csv = f"2026-09-15;Ferretería El Tornillo Feliz;{IBAN};249,00\n".encode("cp1252")
+    envelope = read_envelope({"text": TEXT, "attachments": [{"name": "statement.csv", "data": b64(csv)},
+                                                             {"name": "FA-0137.pdf", "data": b64(PDF)}]}, ACCEPTED)
+    [statement, pdf] = envelope.attachments
+    expected = f"2026-09-15;Ferretería El Tornillo Feliz;{_masked_like(IBAN)};249,00\n".encode("cp1252")
+    assert envelope.masked is True and envelope.text == TEXT
+    assert (statement.kind, statement.data, statement.sha256) == (
+        AttachmentKind.TEXT, expected, hashlib.sha256(expected).hexdigest())
+    assert pdf.data == PDF
+    key = attachment_key("u1", "money_transaction", "item-1", 1, statement)
+    assert attachment_ref(key, statement)["size"] == len(expected)
+
+
+def test_an_envelope_without_a_full_number_is_not_marked():
+    envelope = read_envelope({"text": TEXT, "attachments": [{"name": "FA-0137.csv", "data": b64(CSV)}]}, ACCEPTED)
+    assert envelope.masked is False and envelope.text == TEXT and envelope.attachments[0].data == CSV
+
+
+def test_a_full_number_in_a_pdf_is_neither_masked_nor_marked():
+    pdf = PDF + f"card {VISA}".encode()
+    envelope = read_envelope({"attachments": [{"data": b64(pdf)}]}, ACCEPTED)
+    assert envelope.masked is False and envelope.attachments[0].data == pdf

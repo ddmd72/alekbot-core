@@ -511,3 +511,21 @@ async def test_without_a_media_store_the_door_is_not_served(world):
     assert iis.build_inbox_intake_mcp_or_none(
         owner_inbox=owner_inbox, db_client=EvalDb(), env_config=SimpleNamespace(worker_task_dedup_collection="r"),
         inactive_users=world.inactive, auth_config=AUTH, authorization_service=world.mcp) is None
+
+
+# -------------------------------------------------------------------------------------------------- masking (2026-12-15)
+
+
+async def test_a_full_number_is_masked_and_the_answer_says_so_and_the_description_tells_the_sender(world):
+    # fire-and-forget senders never read the answer: a full number is masked and the envelope kept, never refused
+    from tests.unit.domain.test_prohibited_content import _masked_like
+    money = await world.grant(box=MONEY)
+    result = await world.put(money, {"text": f"{INVOICE['text']} card {VISA}"})
+    assert result["isError"] is False
+    assert answered(result) == texts.envelope_answers([Verdict(IntakeAnswer.ACCEPTED_MASKED)])
+    assert VISA not in json.dumps(result)
+    [item] = world.items()
+    assert item["payload"]["text"] == f"{INVOICE['text']} card {_masked_like(VISA)}"
+    [tool] = await world.app().list_tools()
+    rule = tool.description[tool.description.index("Never send a full card number"):]
+    assert "last four digits" in rule and "masked to its last four characters" in rule

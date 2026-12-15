@@ -8,9 +8,10 @@ reaches a claude.ai connector only after it is removed and added again (it cache
 
 The tool description explains first (the inbox is a mailbox: what it is for, that the content is free and sorted later,
 duplicates included, that nothing is read back), then each box's purpose, the attachment kinds it accepts and the
-formats it recommends with their reasons, then what must never be sent (why, then the rule), then the envelope's form,
-its limits and the answers. No examples. The answers carry nothing that was sent and nothing about stored items: one
-fixed line per envelope, numbered by its position in the call (a refusal names its reason), or one fixed line for the
+formats it recommends with their reasons, then what must never be sent (why, then the rule, then that the inbox masks
+the full numbers it finds), then the envelope's form, its limits and the answers. No examples. The answers carry
+nothing that was sent and nothing about stored items: one fixed line per envelope, numbered by its position in the call
+(a refusal names its reason, an accepted envelope whose full number was masked says so), or one fixed line for the
 whole call (`call_answer`). Pure.
 
 Public interface:
@@ -48,7 +49,9 @@ _PROHIBITED = (
     "one-time code. Why: what the inbox holds may be shown back to the user in a chat, and a full number there is an "
     "accidental leak; the user never needs more than the last four digits to recognise a card or an account. So mask "
     "every card and account number to its last four digits before you send. The inbox checks the text and text files "
-    "for full card numbers and IBANs and refuses an envelope that holds one; the rest of this rule is yours to keep."
+    "too: a full card number or IBAN it finds there is masked to its last four characters before the envelope is "
+    "stored, and the answer says so. PDFs, images and spreadsheets are not read for this, and codes, PINs and "
+    "passwords cannot be told from other text: for those the rule is yours alone to keep."
 )
 
 _FORM = (
@@ -61,9 +64,10 @@ _FORM = (
 
 _ANSWERS = (
     "The answer gives one line per envelope, in the order sent, each one of: accepted (it is stored as an item of its "
-    "own); limit (a cap on envelopes per call or per day is reached; nothing is stored, send it again later); refused, "
-    "with the reason (the envelope does not have the form above, passes a limit, carries a file of a kind this inbox "
-    "does not accept or a full card or account number; nothing is stored, and the same envelope sent again is refused "
+    "own; when a full card or account number was found and masked, the line says so: mask before you send next "
+    "time); limit (a cap on envelopes per call or per day is reached; nothing is stored, send it again later); refused, "
+    "with the reason (the envelope does not have the form above, passes a limit or carries a file of a kind this "
+    "inbox does not accept; nothing is stored, and the same envelope sent again is refused "
     "again); error (it could not be stored now; send it again later). Every envelope accepted is stored, so send each "
     "thing once unless its answer was limit or error. One answer line for the whole call means the call itself was "
     "refused or failed, and nothing from it was stored."
@@ -78,6 +82,8 @@ _REFUSED = Verdict.refused
 # Every answer the door gives, by verdict: the closed set (a refusal names its reason).
 ANSWER_TEXTS: Mapping[Verdict, str] = {
     Verdict(IntakeAnswer.ACCEPTED): "accepted: stored in the inbox.",
+    Verdict(IntakeAnswer.ACCEPTED_MASKED): "accepted: a full card or account number was masked to its last 4 "
+                                           "characters; stored in the inbox.",
     Verdict(IntakeAnswer.LIMIT): "limit: a cap on envelopes per call or per day is reached; nothing was stored; send it "
                                  "later.",
     Verdict(IntakeAnswer.ERROR): "error: it could not be stored now; send it again later.",
@@ -97,6 +103,7 @@ ANSWER_TEXTS: Mapping[Verdict, str] = {
                                            "stored.",
     _REFUSED(RefusalReason.KIND_NOT_ACCEPTED): "refused: an attachment is of a kind this inbox does not accept; "
                                                "nothing was stored.",
+    # never given now (masked instead): kept with its member until the old refusal's tests are retired
     _REFUSED(RefusalReason.FULL_NUMBER): "refused: it contains a full card or account number; mask it to the last 4 "
                                          "digits; nothing was stored.",
 }

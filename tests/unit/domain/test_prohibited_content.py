@@ -9,6 +9,7 @@ check digits recomputed so that mod 97 holds; the masked card is `**** 0000`.
 import pytest
 
 from src.domain.prohibited_content import find_full_number, text_of
+from src.domain.prohibited_content import mask_full_numbers, mask_text_file
 
 
 def _luhn_complete(body: str) -> str:
@@ -85,3 +86,69 @@ def test_a_text_file_is_read_as_its_kind_rule_reads_it():
     assert text_of("Ferretería".encode("utf-8")) == "Ferretería"
     assert text_of("Ferretería".encode("cp1252")) == "Ferretería"
     assert text_of(b"\x81") == "\x81"                              # not Windows-1252: Latin-1
+
+
+# ------------------------------------------------------------------------------------------------ masking (owner, 2026-12-15)
+
+
+def _masked_like(number: str, mask: str = "•") -> str:
+    """What masking makes of `number`: every letter and digit but the last four is `mask`, separators kept."""
+    total = sum(ch.isalnum() for ch in number)
+    seen, out = 0, []
+    for ch in number:
+        if ch.isalnum():
+            seen += 1
+            out.append(ch if seen > total - 4 else mask)
+        else:
+            out.append(ch)
+    return "".join(out)
+
+
+@pytest.mark.parametrize("number", [
+    VISA, _grouped(VISA, " "), _grouped(VISA, "-"), f"{AMEX[:4]} {AMEX[4:10]} {AMEX[10:]}", MASTERCARD_2,
+    IBAN, _grouped(IBAN, " "),
+])
+def test_a_full_number_is_masked_in_place_to_its_last_four_and_the_text_keeps_its_shape(number):
+    text = f"Ferreteria El Tornillo Feliz, FA-0137, 249,00 EUR, paid from {number} on 15/09/2026"
+    masked, count = mask_full_numbers(text)
+    assert count == 1 and len(masked) == len(text)
+    assert masked == text.replace(number, _masked_like(number))
+    kept = "".join(ch for ch in number if ch.isalnum())[-4:]
+    assert "".join(ch for ch in _masked_like(number) if ch.isalnum()) == kept
+    assert find_full_number(masked) is False
+
+
+def test_a_grouped_iban_followed_by_a_word_is_masked_without_the_word():
+    text = f"to {_grouped(IBAN, ' ')} EUR 249,00"
+    masked, count = mask_full_numbers(text)
+    assert count == 1 and masked.endswith(" EUR 249,00") and masked.startswith("to ••••")
+
+
+def test_every_number_of_a_text_is_masked_and_counted_and_nothing_else_changes():
+    text = f"card {VISA}; IBAN {IBAN}; card **** 0000; invoice FA-0137; reference {NO_NETWORK}"
+    masked, count = mask_full_numbers(text)
+    assert count == 2
+    assert masked == text.replace(VISA, _masked_like(VISA)).replace(IBAN, _masked_like(IBAN))
+
+
+def test_a_text_without_a_full_number_is_returned_unchanged():
+    text = f"card **** 0000, reference {NO_NETWORK}, FA-0137, 249,00 EUR"
+    assert mask_full_numbers(text) == (text, 0)
+
+
+@pytest.mark.parametrize("encoding, mask", [("utf-8", "•"), ("cp1252", "•")])
+def test_a_text_file_is_masked_and_encoded_again_as_it_was_read(encoding, mask):
+    text = f"fecha;tienda;importe;tarjeta\n2026-09-15;Ferretería El Tornillo Feliz;249,00;{VISA}\n"
+    data, count = mask_text_file(text.encode(encoding))
+    assert count == 1 and data == text.replace(VISA, _masked_like(VISA, mask)).encode(encoding)
+
+
+def test_a_latin1_text_file_is_masked_with_a_star():
+    data = b"\x81 " + f"IBAN {IBAN}".encode("latin-1")             # \x81 is not Windows-1252: read as Latin-1
+    masked, count = mask_text_file(data)
+    assert count == 1 and masked == b"\x81 " + f"IBAN {_masked_like(IBAN, '*')}".encode("latin-1")
+
+
+def test_a_text_file_without_a_full_number_is_the_same_bytes():
+    data = "Ferretería El Tornillo Feliz;249,00;**** 0000\n".encode("cp1252")
+    assert mask_text_file(data) == (data, 0)

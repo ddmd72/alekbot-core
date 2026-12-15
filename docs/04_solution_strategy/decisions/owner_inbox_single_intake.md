@@ -28,8 +28,8 @@ instruction", not a new entry.
   a revoked grant is refused.
 - **The binding invariant (owner, 2026-12-14):** a write credential gives only write into its own box — nothing else; it
   reads nothing, cannot name another box, learns nothing about stored records.
-  - The answer to each envelope is one of a closed set (`accepted`, `limit`, `refused` with one reason of a closed
-    list, `error`), each a fixed text: nothing that was sent, nothing about stored items, no exception text. Any
+  - The answer to each envelope is one of a closed set (`accepted`, `accepted_masked`, `limit`, `refused` with one
+    reason of a closed list, `error`), each a fixed text: nothing that was sent, nothing about stored items, no exception text. Any
     unexpected exception gives the fixed `error` text and is logged by exception type only.
   - Every limit lives in one intake service, never in a source: envelopes per call, the envelope's form and size, the
     attachment kinds of the box, the prohibited contents, per connection per day, per box per user per day. The
@@ -78,9 +78,18 @@ on duplicates: "we do not need a tracking number … a duplicate is decided by t
   as the personal-data gate checks a push (`src/domain/prohibited_content.py`): the envelope's text and every TEXT
   attachment are scanned for a full card number (13 to 19 digits, single spaces or dashes allowed, a card network's
   prefix AND the Luhn check: the prefix cuts the false positives, since about one random digit run in ten passes Luhn)
-  and for a valid IBAN (ISO 13616, mod 97); a hit refuses the envelope (`full_number`), nothing stored, and the log
-  names only the reason. PDFs, images and workbooks are not scanned (no parser or recognition runs at the door), and
-  codes, PINs and passwords cannot be told from other text: for those the description is the only guard.
+  and for a valid IBAN (ISO 13616, mod 97). PDFs, images and workbooks are not scanned (no parser or recognition runs
+  at the door), and codes, PINs and passwords cannot be told from other text: for those the description is the only
+  guard.
+- **A full number is masked, not refused** (owner, 2026-12-15: "fire-and-forget senders never read the answer, a
+  refusal would lose the envelope silently"). Every letter and digit of a number found but the last four becomes `•`,
+  separators kept, so the text keeps its length and stays readable. A TEXT attachment is decoded as the kind's rule
+  reads it (UTF-8, else Windows-1252, else Latin-1), masked and encoded again in the same encoding (Latin-1 has no `•`:
+  there the mask is `*`); the stored file is the masked one, its size and SHA-256 the masked bytes'. The envelope is
+  then accepted with its own closed answer, `accepted_masked` ("accepted: a full card or account number was masked
+  …"), and the log names only that code, never the match. The description keeps the rule (mask to the last four,
+  never send a CVV, PIN or password) and says the inbox masks what it finds. Until 2026-12-15 a hit refused the
+  envelope (`full_number`).
 - **Storage.** Attachments go to the media bucket through the same port the voice notes use, at
   `owner-inbox/<user>/<type>/<item_id>/<n>-<sha16>.<ext>`, BEFORE the item is received, so an item never names a
   missing file. The item's payload holds `text` and the attachments' refs (`path`, `kind`, `size`, `name`, `sha256`),
@@ -103,6 +112,8 @@ on duplicates: "we do not need a tracking number … a duplicate is decided by t
 - **Kinds by file name or declared MIME type.** Free to fake, and wrong for real files without an extension.
 - **Prohibited contents by description alone.** A request a sender may ignore; the code check is cheap for the two
   kinds of number that can be recognised.
+- **Refusing an envelope with a full number** (the first build). A sender that fires and forgets never reads the
+  answer, so the envelope was lost without anyone knowing; masking keeps it and still keeps the number out.
 - **A static bearer key per source.** Rejected for clients that can do browser consent; kept in mind for those that
   cannot (below).
 
