@@ -31,7 +31,7 @@ from src.composition.tasks_mcp_setup import TasksTokenVerifier
 from src.domain import inbox_intake_texts as texts
 from src.domain.billing import BillingAccount
 from src.domain.mcp import MCPClient
-from src.domain.money_transaction import MONEY_TRANSACTION_INTAKE, MONEY_TRANSACTION_TYPE_ID
+from src.domain.money_transaction import MONEY_TRANSACTION_INTAKE, MONEY_TRANSACTION_POLICY, MONEY_TRANSACTION_TYPE_ID
 from src.domain.inbox_envelope import TEXT_MAX_CHARS
 from src.domain.owner_inbox_intake import (
     IntakeAnswer, IntakeBox, IntakeCaps, InboxIntakeSpec, RefusalReason, Verdict,
@@ -40,7 +40,9 @@ from src.domain.user import UserBotConfig, UserProfile
 from src.services.inactive_user_check import InactiveUserCheck
 from src.services.inbox_intake_service import InboxIntakeService
 from src.services.mcp_authorization_service import AuthorizationParams, MCPAuthorizationService
-from src.services.money_transaction_item_type import MoneyTransactionItemType
+from src.domain.inbox_secretary import SecretaryBox
+from src.domain.money_inbox_skill_texts import default_money_inbox_skill
+from src.services.envelope_box_item_type import EnvelopeBoxItemType
 from src.services.owner_inbox_service import OwnerInboxService
 from src.services.owner_timezone_resolver import OwnerTimezoneResolver
 from tests.support.aes_gcm_cipher import AesGcmTestCipher
@@ -77,12 +79,16 @@ CAPS = IntakeCaps(per_call=3, per_connection_per_day=4, per_box_per_day=6)
 PARCEL_BOX = IntakeBox(box=PARCEL, title="Parcel notices", consent_line="Notices about parcels on their way.")
 
 
-class ParcelType(MoneyTransactionItemType):
-    """A second box accepting the money box's kinds, so a send has another box to land in by mistake."""
+def MoneyTransactionItemType(media: Any, type_id: str = MONEY) -> EnvelopeBoxItemType:
+    """The money box's type (the generic envelope box; no run happens here, so no secretary)."""
+    return EnvelopeBoxItemType(type_id=type_id, policy=MONEY_TRANSACTION_POLICY, title="Money transactions",
+                               box=SecretaryBox("inbox_secretary_money_transaction", default_money_inbox_skill),
+                               secretary=None)  # type: ignore[arg-type]
 
-    @property
-    def type_id(self) -> str:
-        return PARCEL
+
+def ParcelType(media: Any) -> EnvelopeBoxItemType:
+    """A second box accepting the money box's kinds, so a send has another box to land in by mistake."""
+    return MoneyTransactionItemType(media, PARCEL)
 
 
 SPECS = {

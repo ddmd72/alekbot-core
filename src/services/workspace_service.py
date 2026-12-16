@@ -39,7 +39,7 @@ import asyncio
 import secrets
 import time
 from dataclasses import dataclass
-from datetime import date
+from datetime import date, datetime
 from typing import TYPE_CHECKING, Any, Awaitable, Callable, Collection, Dict, FrozenSet, List, Mapping, Optional, Tuple
 
 from ..domain import drive_ref
@@ -1155,6 +1155,35 @@ class WorkspaceService:
                 continue      # a concurrent writer took the path: look again
             return BackgroundWrite.WRITTEN
         return BackgroundWrite.TAKEN
+
+    async def live_paths(self, user_id: str, folder: str) -> FrozenSet[str]:
+        """The paths of the live files in `folder` (a folder path ending in "/"), for code that picks a free name before
+        it writes (the inbox secretary's batch). A store failure propagates."""
+        folder = parse_workspace_path(folder, allow_folder=True, writable=True)
+        if not folder.endswith("/"):
+            raise WorkspaceRefused(f"live_paths needs a folder, got '{folder}'", reason="path")
+        return frozenset(entry.path for entry in await self._store.list(user_id, folder))
+
+    async def prune_background(self, user_id: str, folder: str, *, origin: str, older_than: datetime) -> int:
+        """Delete the live files in `folder` (a folder path ending in "/") that code wrote with `origin` and whose last
+        write is before `older_than`, for code that keeps its own records for a set time (the inbox secretary's
+        batches). A file of another origin is never touched. Each delete is conditional on the generation listed, so a
+        file written again meanwhile stays; such a race and a file already gone are skipped. The deleted versions stay in
+        history (restorable). Returns how many files were deleted; a store failure propagates."""
+        folder = parse_workspace_path(folder, allow_folder=True, writable=True)
+        if not folder.endswith("/"):
+            raise WorkspaceRefused(f"prune needs a folder, got '{folder}'", reason="path")
+        deleted = 0
+        for entry in await self._store.list(user_id, folder):
+            if entry.origin != origin or entry.updated >= older_than:
+                continue
+            try:
+                await self._store.delete(user_id, entry.path, entry.generation, WorkspaceDeleteMeta(deleted_by=origin))
+            except (WorkspaceConflict, FileNotFoundError):
+                logger.info("[Workspace] prune skipped %s: written or deleted meanwhile", entry.path)
+                continue
+            deleted += 1
+        return deleted
 
     async def replace_background(
         self, user_id: str, path: str, text: str, *, origin: str, fold_id: str,

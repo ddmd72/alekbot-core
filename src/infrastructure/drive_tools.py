@@ -43,7 +43,7 @@ from ..domain.drive_outcome import DriveOutcome
 from ..domain.drive_outcome_class import OutcomeClass
 from ..domain.drive_pass_through import PassThroughCollector, search_key
 from ..domain.llm import ToolCall
-from ..domain.skill import DELIVERED_REF_PREFIXES, SKILL_REF_PREFIX
+from ..domain.skill import SKILL_REF_PREFIX, is_delivered_ref
 from ..domain.drive_ref import is_drive_ref
 from ..domain.user_drive import MOVE_NEEDS_TARGET
 from ..domain.workspace import WORKSPACE_REF_PREFIX
@@ -411,7 +411,7 @@ def _is_bare_path(ref: str) -> bool:
     delivered-document key). A bare name has no `/` and keeps today's text (X2, X3)."""
     if "/" not in ref or is_drive_ref(ref):
         return False
-    return not ref.startswith((WORKSPACE_REF_PREFIX, SKILL_REF_PREFIX) + tuple(DELIVERED_REF_PREFIXES))
+    return not ref.startswith((WORKSPACE_REF_PREFIX, SKILL_REF_PREFIX)) and not is_delivered_ref(ref)
 
 
 def _not_finished(op: DriveOp, text: str) -> DriveOutcome:

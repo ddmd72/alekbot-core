@@ -379,9 +379,11 @@ def test_strategies_has_no_orphans():
     #   pins Claude with no fallback.
     # - email_card: built once by EmailCardRunner (composition/) with a default UserBotConfig and a pinned model, the
     #   same way as fact_profiler — the system's card writer, not a per-user instance; its entry pins Gemini, no fallback.
+    # - inbox_secretary: built per call by InboxSecretaryRunner (composition/) for the owner inbox's envelope boxes, the
+    #   drive reader's way, not UserAgentFactory (decisions/inbox_secretary.md). Reviewer addition, inbox secretary.
     _NON_FACTORY_STRATEGIES = {
         "email_classifier", "deep_research", "lelik_summarizer", "drive_reader", "drive_triage",
-        "drive_profiler", "drive_passages", "fact_profiler", "email_card",
+        "drive_profiler", "drive_passages", "fact_profiler", "email_card", "inbox_secretary",
     }
 
     all_strategies = set(AgentProviderStrategy.STRATEGIES.keys())

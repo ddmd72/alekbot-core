@@ -848,7 +848,7 @@ def _inbox_world() -> World:
     from src.domain.owner_inbox_settings import inbox_built_ins
     policy = InboxTypePolicy(
         settings=InboxSettings(schedule=InboxSchedule.DAILY, run_times=(time(8, 30), time(20, 0))),
-        invariants=InboxInvariants(provenance=Provenance.OWNER_DEVICE))
+        invariants=InboxInvariants(provenance=Provenance.OWNER_DEVICE, wakes_bot=True))
     world = World()
     world.configuration = ConfigurationService(
         user_repo=world.users, account_repo=world.accounts, system_store=world.system,

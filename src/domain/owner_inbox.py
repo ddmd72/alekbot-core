@@ -48,7 +48,7 @@ STUCK_AFTER = timedelta(minutes=15)     # three ticks: a `received` item older i
 # A run lock expires after the Cloud Tasks dispatch deadline (a dead run frees it): a run holds its type's hand-over,
 # which may be a whole background turn, inside the run task's 30-minute deadline.
 RUN_LOCK_FOR = timedelta(minutes=30)
-RUN_MAX_ITEMS = 50                      # pending items one run hands on; the rest wait for the next run
+RUN_MAX_ITEMS = 50                      # the default of a type's `run_max_items`: pending items one run hands on
 _LABEL_LENGTH = 8
 
 
@@ -147,7 +147,8 @@ class InboxScheduleState:
     that finished its work): the tick retries while it is above 0 and names the retry by it, because a task name dedupes
     for about an hour (repo trap). `skill_seeded_at` is the instant a type's default skill was seeded for the user (§10.2
     step 3), `skill_seed_refusal` the reason when the seed was refused: the core stores both and never interprets them;
-    only the voice-note type reads and writes them, so an owner-deleted skill is not seeded again."""
+    only a type that seeds a default skill (the voice note, an envelope box: `OwnerInboxSkillSeed`) reads and writes
+    them, so an owner-deleted skill is not seeded again."""
     user_id: str
     account_id: str
     type_id: str

@@ -178,7 +178,7 @@ async def test_a_note_prepared_before_its_file_existed_gets_its_file_before_the_
 
 def test_only_a_type_of_the_owners_own_words_may_wake_the_bot():
     outside = InboxTypePolicy(settings=VOICE_NOTE_POLICY.settings,
-                              invariants=InboxInvariants(provenance=Provenance.OUTSIDE))
+                              invariants=InboxInvariants(provenance=Provenance.OUTSIDE, wakes_bot=True))
     with pytest.raises(ValueError, match="own words"):
         VoiceNoteWake(policy=outside, users=None, notifications=None, ensure_agents=None,  # type: ignore[arg-type]
                       skill_present=None)  # type: ignore[arg-type]

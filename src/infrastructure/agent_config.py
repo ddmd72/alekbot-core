@@ -354,6 +354,21 @@ class DriveReaderAgentConfig:
 
 
 @dataclass
+class InboxSecretaryAgentConfig:
+    """The owner inbox's secretary (decisions/inbox_secretary.md): one tool-less call per letter, free Markdown out."""
+    # The largest envelope (5 files, 2.5 MiB together, about 30 statement pages at about 1.2k tokens a page) is about
+    # 40k output tokens, plus low thinking. 64k is the ceiling of the cheap-tier families in use (to confirm for
+    # claude-haiku-5-5 and gpt-6-luna on the providers' model pages: the repo records no output limits); an answer
+    # stopped at it is recorded with the "record cut" line. The timeout scales with it: 64k at about 110 tokens/s.
+    # Calibrate with the drive reader's live check (scripts/validation/drive_model_check.py).
+    call_timeout_s: int = 600
+    max_tokens: int = 64_000
+    max_empty_retries: int = 1        # an empty answer is asked once more, then the letter is recorded as not read
+    # Transcription needs no deliberation (the drive reader's reason); a user's agent_thinking wins.
+    thinking: str = "low"
+
+
+@dataclass
 class DriveTriageAgentConfig:
     call_timeout_s: int = TRIAGE_TIMEOUT_S
     # Triage v2 (USER_DRIVE_INDEXING_RFC §25.4.3, §25.4.4): TRIAGE_BATCH photo descriptions (description, objects with
@@ -476,6 +491,7 @@ MAPS_SEARCH = MapsSearchAgentConfig()
 COMPUTE = ComputeAgentConfig()
 WEB_SEARCH_LIGHT = WebSearchLightAgentConfig()
 DRIVE_READER = DriveReaderAgentConfig()
+INBOX_SECRETARY = InboxSecretaryAgentConfig()
 DRIVE_TRIAGE = DriveTriageAgentConfig()
 DRIVE_PROFILER = DriveProfilerAgentConfig()
 DRIVE_PASSAGES = DrivePassageAgentConfig()

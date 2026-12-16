@@ -26,6 +26,7 @@ Public interface:
     Attachment, Envelope, EnvelopeRefused
     read_envelope(raw, accepted) -> Envelope
     attachment_key(user_id, type_id, item_id, number, attachment) -> str
+    is_envelope_attachment_key(ref) -> bool
     attachment_ref(key, attachment) -> dict
     envelope_payload(envelope, refs, client_id, client_name) -> dict
     envelope_lines(payload) -> list of str
@@ -34,6 +35,7 @@ import base64
 import binascii
 import hashlib
 import json
+import re
 import unicodedata
 from dataclasses import dataclass
 from typing import Any, Collection, Dict, List, Mapping, Sequence, Tuple
@@ -49,6 +51,11 @@ NAME_MAX = 200
 _LINES_SHOWN = 3
 _LINE_MAX = 200
 _URLSAFE = str.maketrans("-_", "+/")
+# `attachment_key`'s shape, read back: `owner-inbox/<user>/<type>/<item>/<n>-<16 hex>.<a kind's extension>`. A voice
+# note's sealed blob (`…/<16 hex>.vnote`, no number, no kind extension) never matches.
+_ATTACHMENT_KEY = re.compile(
+    r"owner-inbox/[^/]+/[^/]+/[^/]+/[1-9][0-9]*-[0-9a-f]{16}\.(?:"
+    + "|".join(sorted(re.escape(ext) for ext in KIND_EXTENSIONS.values())) + r")")
 
 
 @dataclass(frozen=True)
@@ -179,6 +186,12 @@ def attachment_key(user_id: str, type_id: str, item_id: str, number: int, attach
     hex characters), the extension of its kind."""
     return (f"owner-inbox/{user_id}/{type_id}/{item_id}/{number}-{attachment.sha256[:16]}"
             f".{KIND_EXTENSIONS[attachment.kind]}")
+
+
+def is_envelope_attachment_key(ref: str) -> bool:
+    """Whether `ref` is the key `attachment_key` gives an envelope's attachment (the inverse of its shape): such a key
+    opens as a delivered document, under the ownership check on its second segment."""
+    return _ATTACHMENT_KEY.fullmatch(ref) is not None
 
 
 def attachment_ref(key: str, attachment: Attachment) -> Dict[str, Any]:

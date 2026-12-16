@@ -12,7 +12,7 @@ from src.domain.owner_inbox_policy import (
 from src.domain.owner_inbox_settings import inbox_built_ins, inbox_settings_of
 from src.domain.user import UserBotConfig
 
-_INVARIANTS = InboxInvariants(provenance=Provenance.OWNER_DEVICE)
+_INVARIANTS = InboxInvariants(provenance=Provenance.OWNER_DEVICE, wakes_bot=True)
 VOICE = InboxTypePolicy(
     settings=InboxSettings(schedule=InboxSchedule.DAILY, run_times=(time(8, 30), time(20, 0)),
                            expire_days=90),

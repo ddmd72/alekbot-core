@@ -63,7 +63,7 @@ class ScriptedType(InboxItemTypePort):
 
     def __init__(self, type_id: str, settings: InboxSettings) -> None:
         self._type_id = type_id
-        self._policy = InboxTypePolicy(settings=settings, invariants=InboxInvariants(provenance=Provenance.OWNER_DEVICE))
+        self._policy = InboxTypePolicy(settings=settings, invariants=InboxInvariants(provenance=Provenance.OWNER_DEVICE, wakes_bot=True))
         self.prepare_fails = 0
         self.prepare_empty = False
         self.process_fails = 0

@@ -658,7 +658,8 @@ content demotions stand until the content version or the deciding extractor chan
 **Why a charged outage.** Some files always get a 5xx or a single-page timeout from the provider. Treated as a plain
 outage, such a file came back after every backoff, re-read (and re-billed) the windows before the failing one, and drained
 the month's pages. Charging it to the file bounds it at `MAX_ATTEMPTS` reads; a rate limit or an account error is
-everyone's, so it is never charged (`src/infrastructure/drive_model_call.py::classify_model_error`).
+everyone's, so it is never charged (`classify_model_error`, in `src/infrastructure/model_call_errors.py` since the
+inbox secretary shares it; `drive_model_call.py` re-exports it).
 
 **The primary down for an hour, or a day.** All four model agents fail over to Gemini Flash (§4.16): a 429, a 5xx, a
 timeout, a network failure or an open breaker on the primary re-serves that call on Gemini, billed at Gemini's price. A 4xx
@@ -823,7 +824,7 @@ photo fields say which (§7.1).
 ### 4.16 The model agents: prompts and provider
 
 **Prompts** live in Firestore (tokens, blueprints, profiles), the single source of truth, assembled by `build_drive_prompt`
-with no biography, directives or user overrides. Per agent (`reader`, `triage`, `profiler`, `passages`; the transcriber
+(`src/infrastructure/model_call_errors.py`, shared with the inbox secretary) with no biography, directives or user overrides. Per agent (`reader`, `triage`, `profiler`, `passages`; the transcriber
 alike): tokens `COGNITIVE_PROCESS_DRIVE_<AGENT>` and `OUTPUT_FORMAT_DRIVE_<AGENT>`, a blueprint
 `drive_<agent>_agent_v1.yaml` and a profile `drive_<agent>.yaml` (mirrored in `prompts_snapshot/`; the owner uploads them,
 `docs/how_to/NEW_AGENT_PLAYBOOK.md`). **A trap:** triage v2 with the v1 tokens fails silently (the reply parses and images

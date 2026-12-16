@@ -64,11 +64,9 @@ class OwnerInboxCabinet:
 
     async def process_now(self, user_id: str, type_id: str) -> CabinetProcessResult:
         """Queue one run of the type's new items for the owner. A type with no new item (none, or only items still being
-        prepared), or a `store_only` type, queues nothing."""
+        prepared) queues nothing."""
         if type_id not in self._types:
             result = CabinetProcessResult.UNKNOWN_TYPE
-        elif self._types[type_id].policy.invariants.store_only:
-            result = CabinetProcessResult.NOTHING           # no hand-over yet: its items wait in the list
         elif not await self._store.list_items(user_id, {OwnerInboxState.PENDING}, type_id, limit=1):
             result = CabinetProcessResult.NOTHING
         elif await self._service.process_now(user_id, type_id):

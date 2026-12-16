@@ -1,7 +1,7 @@
 """The path rule for files written from outside the bot: the inbox folder under scratch/."""
 import pytest
 
-from src.domain.workspace import INBOX_PREFIX, is_outside_written
+from src.domain.workspace import OUTSIDE_JOB_FOLDER, is_outside_written
 
 
 @pytest.mark.parametrize("path", [
@@ -10,7 +10,7 @@ from src.domain.workspace import INBOX_PREFIX, is_outside_written
     "scratch/inbox/a/b/c/d.md",
 ])
 def test_paths_under_the_inbox_folder_are_outside_written(path):
-    assert path.startswith(INBOX_PREFIX)
+    assert path.startswith(OUTSIDE_JOB_FOLDER)
     assert is_outside_written(path)
 
 

@@ -45,7 +45,7 @@ class _Type(InboxItemTypePort):
     def __init__(self) -> None:
         self._policy = InboxTypePolicy(
             settings=InboxSettings(schedule=InboxSchedule.ON_DEMAND),
-            invariants=InboxInvariants(provenance=Provenance.OWNER_DEVICE))
+            invariants=InboxInvariants(provenance=Provenance.OWNER_DEVICE, wakes_bot=True))
 
     @property
     def type_id(self) -> str:

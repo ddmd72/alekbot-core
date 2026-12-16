@@ -76,6 +76,9 @@ def test_fallback_tier_is_the_primary_tier_when_the_strategy_names_none(monkeypa
     assert ctx.fallback_model_name == GeminiAdapter.MODEL_TIERS[ctx.tier]
 
 
-def test_only_the_drive_agents_name_a_fallback_tier():
+def test_only_the_drive_agents_and_the_inbox_secretary_name_a_fallback_tier():
+    # reviewer edit, inbox secretary: its strategy is the drive reader's (design E.6: vision, Gemini fallback), so it
+    # names the reader's fallback tier; pinned as equal to the reader's entry
     named = {name for name, s in AgentProviderStrategy.STRATEGIES.items() if "fallback_tier" in s}
-    assert named == set(AGENTS) | {"drive"}
+    assert named == set(AGENTS) | {"drive", "inbox_secretary"}
+    assert AgentProviderStrategy.get_strategy("inbox_secretary") == AgentProviderStrategy.get_strategy("drive_reader")

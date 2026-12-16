@@ -25,7 +25,7 @@ DAY = date(2026, 12, 1)                     # winter: Berlin is UTC+1
 MORNING = time(8, 30)
 EVENING = time(20, 0)
 DAILY = InboxSettings(schedule=InboxSchedule.DAILY, run_times=(MORNING,))
-INVARIANTS = InboxInvariants(provenance=Provenance.OWNER_DEVICE)
+INVARIANTS = InboxInvariants(provenance=Provenance.OWNER_DEVICE, wakes_bot=True)
 POLICY = InboxTypePolicy(settings=DAILY, invariants=INVARIANTS)
 
 

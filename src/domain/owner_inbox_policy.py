@@ -11,8 +11,10 @@ are declared by the type's code.
 
 `provenance` is what lets a type's items reach the bot at all: only an `owner_device` type (the owner's own voice
 notes) is handed to the bot as the owner's words; an `outside` type's text is outside content and is never handed as
-his words (its files go under the workspace's `scratch/inbox/`, read wrapped, §9.9). It has no default: every type
-declares it.
+his words (what is kept of it lies in the workspace under an outside path, read wrapped, §9.9). It has no default: every
+type declares it. `wakes_bot` says whether the type's hand-over starts a turn of the bot (the voice notes' wake-up): only
+such a type is offered in `$inbox`; a type that does not wake the bot (an envelope box, whose inbox secretary writes
+records the bot reads on its own reminder) is still handed on by every run. It has no default either.
 
 Settings are checked field by field before they arrive (the registry's ranges); what only the combination can break is
 checked here, after resolution, and a broken scheduling group (`schedule`, `run_times`, `interval_days`) falls back to
@@ -40,6 +42,8 @@ from datetime import date, datetime, time, timedelta, timezone
 from enum import Enum
 from typing import Optional, Tuple
 from zoneinfo import ZoneInfo
+
+from .owner_inbox import RUN_MAX_ITEMS
 
 UTC = timezone.utc
 PURGE_AFTER_FINAL = timedelta(days=30)      # a final item is kept this long, then purged (§9.8, §15)
@@ -100,17 +104,21 @@ class InboxSettings:
 
 @dataclass(frozen=True)
 class InboxInvariants:
-    """The type's code half: never a setting (§9.2). `provenance` has no default: every type declares it.
-    `store_only`: the type has no hand-over yet (a box whose sorting skill is still to come): its items wait `pending`,
-    listed in the Cabinet; `$inbox` never offers it, Process now queues nothing and a run hands nothing on."""
+    """The type's code half: never a setting (§9.2). `provenance` and `wakes_bot` have no default: every type declares
+    both. `wakes_bot`: the type's hand-over starts a turn of the bot, so `$inbox` offers it; a type that does not wake
+    the bot is never offered there, and its runs (scheduled, or the Cabinet's Process now) hand its items on all the
+    same. `run_max_items`: the most pending items one run hands on (the rest wait for the next run)."""
     provenance: Provenance
+    wakes_bot: bool
     cabinet_gate: CabinetGate = CabinetGate.FACTS_PIN
     purge_after_final: timedelta = PURGE_AFTER_FINAL
-    store_only: bool = False
+    run_max_items: int = RUN_MAX_ITEMS
 
     def __post_init__(self) -> None:
         if self.purge_after_final <= timedelta(0):
             raise ValueError("purge_after_final must be positive")
+        if self.run_max_items < 1:
+            raise ValueError("run_max_items must be at least 1")
 
 
 @dataclass(frozen=True)

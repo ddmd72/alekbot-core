@@ -60,7 +60,7 @@ class HandType(InboxItemTypePort):
 
     def __init__(self, type_id: str = "voice_note", settings: InboxSettings = DAILY) -> None:
         self._type_id = type_id
-        self._policy = InboxTypePolicy(settings=settings, invariants=InboxInvariants(provenance=Provenance.OWNER_DEVICE))
+        self._policy = InboxTypePolicy(settings=settings, invariants=InboxInvariants(provenance=Provenance.OWNER_DEVICE, wakes_bot=True))
         self.answer: Union[str, set] = "all"
         self.discard = False
         self.calls: List[List[OwnerInboxItem]] = []

@@ -461,6 +461,11 @@ that needs it, behind its `hand`, not to the core.
   - **invariants** (code, declared by the type): `cabinet_gate` (`facts_pin`), `purge_after_final` (30 days), and
     `provenance` (whose words the items hold: `owner_device` for voice notes; an `outside` type may never be handed to
     the bot as the owner's words, §17 F6). Phase 2 removes `chat_detail`, `execution` and the options.
+  - **Update 2026-12-16** (`decisions/inbox_secretary.md`): two more invariants. `wakes_bot` (no default, declared like
+    `provenance`): whether the type's hand-over wakes the bot; only such types are offered in the `$inbox` picker, and a
+    box that admits inbox keys must not wake it. It replaces `store_only`, which gated the run itself.
+    `run_max_items` (default `RUN_MAX_ITEMS`, at least 1): how many pending items one run hands at most; the money box
+    takes 20 per run.
 
 ### 9.3 States
 
@@ -586,6 +591,13 @@ included, lives behind its `hand`: adding it changes no line of the core, its ti
 > **Update 2026-12-15.** The intake is a mailbox: a box sets no record format; it declares what it is for, the
 > attachment kinds it accepts and the formats it recommends, and receives envelopes (text and/or attachments, the files
 > in the media bucket under the item) through the one tool `send`, with no deduplication at the door.
+> **Update 2026-12-16, a deviation from the paragraph above** (`decisions/inbox_secretary.md`). An envelope box is now
+> handed to the inbox secretary: one tool-less model reading per letter, written by code into one read-only batch file
+> per session under `references/inbox/<type_id>/` (`SECRETARY_RECORDS_FOLDER`), not under `scratch/inbox/`. `scratch/`
+> is deleted 7 days after the last write, and `scratch/inbox/` (`OUTSIDE_JOB_FOLDER`, formerly `INBOX_PREFIX`) is where
+> outside jobs write raw files, not where code keeps its records. The workspace tool reads both folders wrapped as
+> outside content (`is_outside_content`). Every envelope box shares one type, `EnvelopeBoxItemType`; a box is a
+> registration naming its policy, its intake spec and its `SecretaryBox` (prompt profile and default skill).
 
 ### 9.10 Settings: system default per type, per-user override
 

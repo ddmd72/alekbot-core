@@ -7,16 +7,21 @@ moment; the instance is built later, from `build`. Second, the late-wiring ratch
 `set_*` calls in composition. One place holds both halves, so a type cannot have settings without an instance definition
 or the reverse.
 
-`OWNER_INBOX_TYPES` holds one entry per type: the voice note and the money transaction (built only with the media store,
-where its envelopes' attachments live). A type that takes envelopes through the owner inbox's intake door
-(`/inbox-mcp`) declares its `intake` spec in its entry, next to its policy: it is then a box a connection can be bound
-to (`intake_specs`, `intake_boxes`). A box holds outside data: its policy must declare `Provenance.OUTSIDE` (checked
-here, when the registry is read).
+`OWNER_INBOX_TYPES` holds one entry per type: the voice note and the money transaction. A type that takes envelopes
+through the owner inbox's intake door (`/inbox-mcp`) declares its `intake` spec in its entry, next to its policy: it is
+then a box a connection can be bound to (`intake_specs`, `intake_boxes`). A box holds outside data: its policy must
+declare `Provenance.OUTSIDE` (checked here, when the registry is read). A box read by the inbox secretary also names its
+`SecretaryBox` (its prompt profile and default skill), and `envelope_box` makes its whole registration: ONE builder makes
+the generic `EnvelopeBoxItemType` for every such box, built only with the media store (the envelopes' files), the
+secretary service and the skill seed.
 """
 from dataclasses import dataclass
+from datetime import datetime, timezone
 from typing import TYPE_CHECKING, Any, Awaitable, Callable, Dict, Optional, Tuple
 
 from ..config.environment import EnvironmentConfig
+from ..domain.inbox_secretary import SecretaryBox
+from ..domain.money_inbox_skill_texts import default_money_inbox_skill
 from ..domain.money_transaction import MONEY_TRANSACTION_INTAKE, MONEY_TRANSACTION_POLICY, MONEY_TRANSACTION_TYPE_ID
 from ..domain.owner_inbox_intake import IntakeBox, InboxIntakeSpec
 from ..domain.owner_inbox_policy import InboxTypePolicy
@@ -26,12 +31,14 @@ from ..ports.audio_transcription_port import AudioTranscriptionPort
 from ..ports.media_storage_port import MediaStoragePort
 from ..ports.owner_inbox_item_type_port import InboxItemTypePort
 from ..ports.sealed_note_opener_port import SealedNoteOpenerPort
-from ..services.money_transaction_item_type import MoneyTransactionItemType
+from ..services.envelope_box_item_type import EnvelopeBoxItemType
+from ..services.owner_inbox_skill_seed import OwnerInboxSkillSeed
 from ..services.voice_note_item_type import VoiceLanguages
 from ..services.voice_note_wake import SkillPresent, VoiceNoteWake
 from .voice_notes_setup import build_voice_note_type
 
 if TYPE_CHECKING:
+    from ..services.inbox_secretary_service import InboxSecretaryService
     from ..services.skill_service import SkillService
     from ..services.user_notification_service import UserNotificationService
     from ..services.workspace_service import WorkspaceService
@@ -54,18 +61,22 @@ class InboxTypeDeps:
     notifications: Optional["UserNotificationService"] = None
     ensure_agents: Optional[Callable[[str], Awaitable[Any]]] = None
     skills: Optional["SkillService"] = None
-    store: Optional[OwnerInboxRepository] = None     # the inbox store: the voice type keeps its skill-seed marker there
+    store: Optional[OwnerInboxRepository] = None     # the inbox store: a type keeps its skill-seed marker there
+    secretary: Optional["InboxSecretaryService"] = None     # the envelope boxes' hand-over
+    seed: Optional[OwnerInboxSkillSeed] = None       # the one default-skill seeder every type shares (skills + store)
 
 
 @dataclass(frozen=True)
 class InboxTypeRegistration:
     """`policy` is a domain constant of the type (its built-in settings feed the settings floor); `build` makes the type
     from `InboxTypeDeps`, or None when its dependencies are absent in this process; `intake` makes the type a box of
-    the intake door (None: it takes no records from outside)."""
+    the intake door (None: it takes no records from outside); `secretary` makes a box read by the inbox secretary (set
+    by `envelope_box`)."""
     type_id: str
     policy: InboxTypePolicy
     build: Callable[[InboxTypeDeps], Optional[InboxItemTypePort]]
     intake: Optional[InboxIntakeSpec] = None
+    secretary: Optional[SecretaryBox] = None
 
 
 def voice_notes_skill_present(skills: "SkillService") -> SkillPresent:
@@ -78,6 +89,13 @@ def voice_notes_skill_present(skills: "SkillService") -> SkillPresent:
     return present
 
 
+def skill_seed(skills: Optional["SkillService"], store: Optional[OwnerInboxRepository]) -> Optional[OwnerInboxSkillSeed]:
+    """The types' one default-skill seeder (`InboxTypeDeps.seed`); None without the skill service or the inbox store."""
+    if skills is None or store is None:
+        return None
+    return OwnerInboxSkillSeed(skills=skills, schedules=store, clock=lambda: datetime.now(timezone.utc))
+
+
 def _build_voice_note(deps: InboxTypeDeps) -> Optional[InboxItemTypePort]:
     if (deps.voice_languages is None or deps.users is None or deps.notifications is None or deps.ensure_agents is None
             or deps.skills is None):
@@ -86,20 +104,26 @@ def _build_voice_note(deps: InboxTypeDeps) -> Optional[InboxItemTypePort]:
                          ensure_agents=deps.ensure_agents, skill_present=voice_notes_skill_present(deps.skills))
     return build_voice_note_type(opener=deps.opener, media=deps.media_storage, transcriber=deps.transcriber,
                                  files=deps.workspace_service, wake=wake, voice_languages=deps.voice_languages,
-                                 skills=deps.skills, schedules=deps.store)
+                                 seed=deps.seed)
 
 
-def _build_money_transaction(deps: InboxTypeDeps) -> Optional[InboxItemTypePort]:
-    """The box keeps its envelopes' attachments in the media bucket: no media store, no box."""
-    if deps.media_storage is None:
-        return None
-    return MoneyTransactionItemType(deps.media_storage)
+def envelope_box(type_id: str, policy: InboxTypePolicy, intake: InboxIntakeSpec,
+                 secretary: SecretaryBox) -> InboxTypeRegistration:
+    """The registration of an envelope box read by the inbox secretary: its type is the generic `EnvelopeBoxItemType`,
+    built only with the media store (where its envelopes' files live) and the secretary service; None otherwise."""
+    def build(deps: InboxTypeDeps) -> Optional[InboxItemTypePort]:
+        if deps.media_storage is None or deps.secretary is None:
+            return None
+        return EnvelopeBoxItemType(type_id=type_id, policy=policy, title=intake.box.title, box=secretary,
+                                   secretary=deps.secretary, seed=deps.seed)
+
+    return InboxTypeRegistration(type_id=type_id, policy=policy, build=build, intake=intake, secretary=secretary)
 
 
 OWNER_INBOX_TYPES: Tuple[InboxTypeRegistration, ...] = (
     InboxTypeRegistration(type_id=VOICE_NOTE_TYPE_ID, policy=VOICE_NOTE_POLICY, build=_build_voice_note),
-    InboxTypeRegistration(type_id=MONEY_TRANSACTION_TYPE_ID, policy=MONEY_TRANSACTION_POLICY,
-                          build=_build_money_transaction, intake=MONEY_TRANSACTION_INTAKE),
+    envelope_box(MONEY_TRANSACTION_TYPE_ID, MONEY_TRANSACTION_POLICY, MONEY_TRANSACTION_INTAKE,
+                 SecretaryBox(profile="inbox_secretary_money_transaction", skill=default_money_inbox_skill)),
 )
 
 

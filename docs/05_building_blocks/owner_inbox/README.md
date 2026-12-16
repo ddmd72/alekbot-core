@@ -10,7 +10,13 @@ about:
   src/composition/voice_notes_setup.py
   src/composition/inbox_intake_mcp_setup.py
   src/services/inbox_intake_service.py
-  src/services/money_transaction_item_type.py
+  src/services/envelope_box_item_type.py
+  src/services/inbox_secretary_service.py
+  src/domain/inbox_secretary.py
+  src/domain/money_inbox_skill_texts.py
+  src/ports/letter_reader_port.py
+  src/agents/inbox_secretary_agent.py
+  src/composition/inbox_secretary_runner.py
   src/domain/inbox_intake_texts.py
   src/domain/inbox_envelope.py
   src/domain/attachment_kind.py
@@ -36,7 +42,8 @@ voice notes are the first kind it holds. The point is that nothing the owner sai
 through the notes is a conversation with the bot in his usual chat, not a form to fill in.
 
 Outside apps can also send envelopes into it, through one standard door (see "The intake" below); the first such box
-takes anything about money movements.
+takes anything about money movements. What arrives in such a box is read once a day by the inbox secretary, which writes
+it down for the bot (see "The inbox secretary" below).
 
 What it is not: it is not the memory inbox, which takes in what outside assistants have learned about him, and it is not
 a place where the bot decides things alone.
@@ -119,16 +126,15 @@ envelopes, sometimes parcels, and it has a limit. So only the form of what is se
 - **Limits in one place.** Envelopes per call, the size of the text and of the files, envelopes per connection a day
   and per box a day are decided by one service, not by each source.
 - **Files stay out of the item.** Each file is kept in the bot's private file storage before the item is created, under
-  that item, and the item holds only where it is and what it is. When the item is removed, its files are removed with
-  it.
+  that item, and the item holds only where it is and what it is. A file stays 30 days, the storage's own rule, whatever
+  happens to the item: the secretary's records point at it until then.
 - **Outside data.** What arrives this way is never the owner's words. The box's kind must say so, and the memory never
   reads it as something the owner said.
 - **The money box.** Anything a source knows about a movement of money, in the source's own shape: a bank or card
-  notice, a statement, an invoice, a receipt, a screenshot. For now the box only stores: nothing is handed on to the
-  chat and the items are not offered in the inbox command, until the skill that sorts them with the owner exists. The
-  owner sees them in the Cabinet's inbox list: the first lines of the text and the names of the files. An item is kept
-  30 days: a box that keeps files never outlives the file storage's own 30-day rule, or its items would name files that
-  are gone.
+  notice, a statement, an invoice, a receipt, a screenshot. Once a day, at 07:00 by default, the inbox secretary reads
+  what came and writes it down for the bot; the bot keeps the owner's money records from that, with a skill of its own.
+  The box never wakes the bot and is not offered in the inbox command. The owner sees its items in the Cabinet's inbox
+  list (the first lines of the text and the names of the files), and can change the time in Admin, Inbox.
 - **Not built yet.** The voice-note upload keeps its own route, and the memory inbox stays separate; moving either onto
   this door is a decision of its own.
 
@@ -148,11 +154,43 @@ rules and limits as a connected app.
    deletes it, and the program's next call is refused at once. A key does not expire by itself: a program that sends now
    and then would otherwise fail on the day it lapsed, and nobody would notice.
 
-Only a box that stores and does nothing else takes keys: whatever later sorts what a program sent must run without
-tools that reach outside. Today that is the money box. The memory inbox never takes keys.
+Only a box that never wakes the bot takes keys: what a program sent is read by the secretary, which has no tools at
+all, and the bot meets only the secretary's written record, marked as outside content. Today that is the money box. The
+memory inbox never takes keys.
 
 The name the owner gives a key stays in the Cabinet. What arrives is marked as sent with an inbox key and that key's
 number, never with the name: a name such as a bank's would make a planted envelope look like it came from the bank.
+
+## The inbox secretary
+
+A box of outside envelopes needs someone to open the post. Letters come in every shape: a forwarded notice, a scanned
+statement, a photo of a receipt, sometimes the same file twice. The bot should not read raw post in the middle of a
+conversation, and a model with tools should never read what an outside program sent. So a separate reader, the
+secretary, opens each box's letters on the box's schedule and writes them down, and the bot later reads only what the
+secretary wrote.
+
+1. **A session.** At the box's time (or when the owner presses Process now in the Cabinet) the secretary takes the
+   box's new letters, oldest first, at most 20 for money.
+2. **Each letter, one reading.** Every file of the letter is opened the way the bot opens any file, and the letter's
+   text and files go to a model together, with no tools. The model writes down what the letter is and everything in it;
+   for money, every operation and every statement row exactly as printed, never a total or a summary.
+3. **Code adds the facts.** Before each record, code writes when the letter arrived, who sent it, each file with a link
+   that opens the original until its 30 days are over, and a note when a file or the text is exactly the same as in an
+   earlier letter. It never drops such a letter: the same statement sent again "for the tax return" says something new.
+   When a file could not be read, or its text was too long and was cut, code says so in its own words, so the bot
+   knows the original is then the only full source. Full card and account numbers are masked in everything written.
+4. **One file per session.** The records go into one file in the owner's workspace, in a folder of the box's own among
+   his reference files, named by the session's start time. The file is read-only: the bot can read it but never change it. Each
+   letter written is then marked handed in the Cabinet.
+5. **The bot reads it later.** The bot has a skill for the box (given once, which the owner can change) and a daily
+   reminder of its own. It reads the files after the last one it read, keeps its records, and tells the owner only when
+   something needs him.
+
+When the model cannot be reached, the letter stays new and the error alerts the developer; after two such letters in a
+row the session stops and the next one tries again. A letter the model refuses, or one with nothing readable, is
+written down as not read, with the reason. A session also stops starting new letters before its time runs out, and
+writes what it has. The secretary's files are deleted after 60 days, the same time the handed letters are kept for
+comparing a new file with an earlier one; a file the bot put in that folder is never touched.
 
 ## Principles and what must never break
 
@@ -172,6 +210,9 @@ number, never with the name: a name such as a bank's would make a planted envelo
 - **One run at a time per owner and kind,** and a wake-up that did not start costs the notes nothing.
 - **A failed hand-over is not the note's failure.** Only preparing can fail a note.
 - **Logs carry identifiers and counts, never the text** of a note.
+- **What an outside program sent is read only by a model without tools,** and the bot sees only that record, masked and
+  marked as outside content. The secretary's files are read-only to every model command.
+- **A letter is never lost to an outage:** it stays new until a reading succeeds or its files are gone.
 - **Nothing is handed on without the owner's schedule or request,** and an inactive account gets nothing.
 
 ## Decisions behind it
@@ -179,6 +220,8 @@ number, never with the name: a name such as a bank's would make a planted envelo
 - [owner_inbox_single_intake](../../04_solution_strategy/decisions/owner_inbox_single_intake.md): the one door, the
   binding of a connection to one box, the mailbox model and why.
 - [VOICE_NOTES_RFC](../../10_rfcs/VOICE_NOTES_RFC.md): the whole design, the owner's decisions and the phases.
+- [inbox_secretary](../../04_solution_strategy/decisions/inbox_secretary.md): the secretary, why a tool-less reader,
+  and why what a program sent may reach the bot this way.
 
 ## Where to start reading
 
@@ -193,6 +236,9 @@ number, never with the name: a name such as a bank's would make a planted envelo
   masking.
 - `src/services/inbox_intake_service.py`: every limit, the files before the item, and the answer to each envelope.
 - `src/composition/inbox_intake_mcp_setup.py`: the door and its one tool.
-- `src/domain/money_transaction.py` and `src/services/money_transaction_item_type.py`: the money box.
+- `src/domain/money_transaction.py`: the money box. `src/services/envelope_box_item_type.py`: the one kind of every
+  envelope box.
+- `src/services/inbox_secretary_service.py` and `src/domain/inbox_secretary.py`: the secretary's session, the notes on
+  repeated files and the file it writes; `src/agents/inbox_secretary_agent.py`: the reading of one letter.
 - `src/web/cabinet_inbox_connections.py`: the owner's list of connections and keys in the Cabinet.
 - `src/domain/inbox_key.py` and `src/services/inbox_key_service.py`: an inbox key, its shape, mint, lookup and delete.

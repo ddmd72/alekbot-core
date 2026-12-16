@@ -42,8 +42,10 @@ instruction", not a new entry.
   - The invariant is pinned over every route and tool by one credential-matrix test,
     `tests/unit/test_inbox_credential_matrix.py`.
 - **First box: `money_transaction`.** Anything a source knows about a movement of money, in the source's own shape.
-  It is store-only (`store_only`: no run, not offered in the `$inbox` picker; the items are listed in the Cabinet) until
-  the skill that sorts them with the owner exists; its items expire after 30 days (see Known gaps).
+  It does not wake the bot (`wakes_bot=False`: not offered in the `$inbox` picker; the items are listed in the
+  Cabinet); since 2026-12-16 the inbox secretary reads it daily at 07:00 and writes read-only batch files the bot reads
+  on its own reminder (`decisions/inbox_secretary.md`). Until then it was store-only (`store_only`, now removed); a
+  pending item still expires after 30 days (see Known gaps).
 
 ## The mailbox model (owner, 2026-12-15)
 
@@ -98,7 +100,8 @@ on duplicates: "we do not need a tracking number … a duplicate is decided by t
   never the bytes (a Firestore document is capped at 1 MiB). Each item's files sit under its own fresh id, so no two
   envelopes ever share an object: a failed file write deletes everything that envelope wrote; a `receive` that raises
   deletes nothing, because it can raise after the item was stored (its prepare step not enqueued), and an item must
-  never lose its files. The money type's `on_final` deletes its files, as the voice type deletes its sealed blob.
+  never lose its files. Since the inbox secretary (2026-12-16) an envelope box's `on_final` deletes nothing: the batch
+  files name the originals by ref until the bucket's 30-day rule removes them (`decisions/inbox_secretary.md`).
 
 ## Inbox keys (owner, 2026-12-15)
 
@@ -117,10 +120,11 @@ Shortcut that forwards a card notice. For them the door takes a second credentia
   check the OAuth refresh runs), the box served AND admitting keys. Every call re-reads the key (deleted: refused) and
   the user gate, as a grant is re-checked. A key is a connection: its daily cap counts under its connection id, the box
   cap stays shared. Refusals are the closed `401` and answers of the OAuth path.
-- **Which boxes admit keys: `bearer_keys` on the box's intake spec, off by default.** The owner's rule: a box that admits
-  keys must be `store_only`, because whatever later sorts a key-fed box must run without outward tools, and until such
-  a sorter exists the box only stores; the spec refuses the combination when it is registered. The money box admits
-  keys. The memory inbox never admits them: it is not an intake box at all, and nothing makes it one here.
+- **Which boxes admit keys: `bearer_keys` on the box's intake spec, off by default.** The owner's rule: whatever sorts
+  a key-fed box must run without outward tools. A box that admits keys must not wake the bot (`wakes_bot=False`; the
+  spec refuses the combination when it is registered): its letters are read by the tool-less inbox secretary, and the
+  bot meets only that record (`decisions/inbox_secretary.md`). Until 2026-12-16 the rule was "must be `store_only`",
+  because no such sorter existed. The money box admits keys. The memory inbox never admits them: it is not an intake box at all, and nothing makes it one here.
 - **The label is never shown to the bot.** An item sent with a key records the fixed source `inbox key <connection id>`,
   never the owner's label: a label such as a bank's name would lend a planted item the look of a real source. The
   Cabinet shows the label.
@@ -175,4 +179,5 @@ fixed term, which breaks fire-and-forget senders). Today keys never expire.
 - The consent picker lists enough boxes that a connection per box is a burden for the owner.
 - A third credential kind is proposed: the credential matrix must grow with it before it ships (inbox keys have their
   own walk in `tests/unit/test_inbox_credential_matrix.py`).
-- A box that admits keys needs a sorter with outward tools: the store-only rule must be revisited first.
+- A box that admits keys needs a sorter with outward tools: the `wakes_bot` rule and the secretary's tool-less reading
+  must be revisited first.
