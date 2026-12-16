@@ -4,7 +4,7 @@ name (`tests/support/recording_task_queue.py`) and a scripted item type. Asserti
 the queue was asked to create, and what the type was handed (its own record of the work it did)."""
 from dataclasses import replace
 from datetime import datetime, time, timedelta, timezone
-from typing import Any, Dict, List, Mapping, Optional, Sequence, Union
+from typing import Any, Dict, List, Mapping, Optional, Sequence, Tuple, Union
 
 import pytest
 
@@ -15,6 +15,7 @@ from src.domain.owner_inbox import (
     STUCK_AFTER,
     HandOutcome,
     InboxRunContext,
+    InboxRunSummary,
     InboxStep,
     OwnerInboxItem,
     OwnerInboxState,
@@ -278,6 +279,149 @@ async def test_a_run_under_a_held_lock_processes_nothing_and_a_dead_runs_lock_is
     assert (await world.item()).state is OwnerInboxState.PENDING
     world.now = NOON + RUN_LOCK_FOR + timedelta(seconds=1)
     assert [i.source_id for i in (await world.svc.run("u1", [VOICE])).handed] == ["n1"]
+
+
+class CountingType(ScriptedType):
+    """Hands item by item: reports its progress through the context after each one and leaves out the sources in
+    `leave_out`; keeps the stored schedule state it saw after each report."""
+
+    def __init__(self, world: "World") -> None:
+        super().__init__(VOICE, DAILY)
+        self.world = world
+        self.leave_out: List[str] = []
+        self.seen: List[Tuple[Optional[int], Optional[int]]] = []
+
+    async def hand(self, items: Sequence[OwnerInboxItem], context: InboxRunContext) -> HandOutcome:
+        await context.progress(0, len(items))
+        for done in range(1, len(items) + 1):
+            await context.progress(done, len(items))
+            state = await self.world.inbox.repo.schedule("u1", VOICE)
+            self.seen.append((state.run_done, state.run_total))
+        return HandOutcome.handed({i.item_id: f"keep:{i.source_id}" for i in items if i.source_id not in self.leave_out})
+
+
+def rebuilt(world: World, *, voice: Optional[ScriptedType] = None, queue: Any = None) -> World:
+    """The world's service built again over the same stores, with another voice type or task queue."""
+    if voice is not None:
+        world.voice = voice
+    types: Dict[str, InboxItemTypePort] = {VOICE: world.voice, MEMORY: world.memory}
+    world.settings = Settings(types)
+    world.svc = OwnerInboxService(store=world.inbox.repo, types=types, task_queue=queue or world.queue,
+                                  settings=world.settings, owner_zones=OwnerTimezoneResolver(Accounts(), Users()),
+                                  clock=lambda: world.now)
+    return world
+
+
+def counting_world() -> Tuple[World, CountingType]:
+    world = World()
+    counting = CountingType(world)
+    return rebuilt(world, voice=counting), counting
+
+
+async def test_process_now_records_the_request_and_the_run_that_takes_the_lock_clears_it():
+    world = World()
+    await world.pending()
+
+    assert await world.svc.process_now("u1", VOICE) is True
+    asked = await world.inbox.repo.schedule("u1", VOICE)
+    world.now = NOON + timedelta(seconds=40)
+    await world.svc.run("u1", [VOICE])
+    after = await world.inbox.repo.schedule("u1", VOICE)
+
+    assert asked.requested_at == NOON and len(world.worker_tasks("owner_inbox_process")) == 1
+    assert after.requested_at is None and after.lock_until is None
+
+
+async def test_a_process_now_whose_task_was_not_enqueued_records_no_request():
+    world = World()
+    await world.pending()
+    rebuilt(world, queue=FlakyQueue(world.queue, 1))     # the prepare went through; the run's enqueue fails
+
+    assert await world.svc.process_now("u1", VOICE) is False
+    assert (await world.inbox.repo.schedule("u1", VOICE)).requested_at is None
+
+
+async def test_a_run_with_items_records_what_it_handed_and_left_and_a_run_with_nothing_keeps_that_result():
+    world, counting = counting_world()
+    for source in ("n1", "n2", "n3"):
+        await world.pending(source)
+    counting.leave_out = ["n2"]
+    world.now = NOON + timedelta(minutes=1)
+
+    await world.svc.run("u1", [VOICE])
+    first = await world.inbox.repo.schedule("u1", VOICE)
+    world.now = NOON + timedelta(minutes=30)
+    counting.leave_out = ["n2"]
+    await world.svc.run("u1", [VOICE])                         # n2 is still pending, left out again
+    second = await world.inbox.repo.schedule("u1", VOICE)
+    world.inbox.items.clear()                                  # nothing pending any more
+    world.now = NOON + timedelta(hours=2)
+    await world.svc.run("u1", [VOICE])
+    third = await world.inbox.repo.schedule("u1", VOICE)
+
+    assert first.last_result == InboxRunSummary(finished_at=NOON + timedelta(minutes=1), handed=2, not_read=0, left=1)
+    assert second.last_result == InboxRunSummary(finished_at=NOON + timedelta(minutes=30), handed=0, not_read=0,
+                                                 left=1)
+    assert third.last_result == second.last_result and third.last_run_at == NOON + timedelta(hours=2)
+
+
+async def test_a_types_progress_is_stored_while_it_runs():
+    world, counting = counting_world()
+    for source in ("n1", "n2"):
+        await world.pending(source)
+
+    await world.svc.run("u1", [VOICE])
+
+    assert counting.seen == [(1, 2), (2, 2)]
+
+
+async def test_a_failed_progress_write_is_logged_and_never_fails_the_run(monkeypatch, caplog):
+    world, counting = counting_world()
+    await world.pending()
+
+    async def down(*args, **kwargs):
+        raise RuntimeError("Firestore unavailable")
+
+    monkeypatch.setattr(world.inbox.repo, "run_progress", down)
+    result = await world.svc.run("u1", [VOICE])
+
+    assert [i.source_id for i in result.handed] == ["n1"]
+    assert "run progress 0/1 not stored: RuntimeError" in caplog.text
+
+
+async def test_a_hand_over_that_raised_records_nothing_handed_and_every_item_left():
+    world = World()
+    for source in ("n1", "n2"):
+        await world.pending(source)
+    world.voice.process_fails = 1
+
+    result = await world.svc.run("u1", [VOICE])
+
+    state = await world.inbox.repo.schedule("u1", VOICE)
+    assert result.not_started == (VOICE,) and state.failed_runs == 1
+    assert state.last_result == InboxRunSummary(finished_at=NOON, handed=0, not_read=0, left=2)
+
+
+async def test_a_run_that_raises_after_handing_some_still_records_what_it_handed(monkeypatch):
+    world = World()
+    for source in ("n1", "n2", "n3"):
+        await world.pending(source)
+    apply = world.inbox.repo.apply
+    calls = []
+
+    async def second_write_fails(transition):
+        calls.append(transition.item_id)
+        if len(calls) == 2:
+            raise RuntimeError("Firestore unavailable")
+        return await apply(transition)
+
+    monkeypatch.setattr(world.inbox.repo, "apply", second_write_fails)
+    with pytest.raises(RuntimeError):
+        await world.svc.run("u1", [VOICE])
+
+    state = await world.inbox.repo.schedule("u1", VOICE)
+    assert state.last_result == InboxRunSummary(finished_at=NOON, handed=1, not_read=0, left=2)
+    assert state.lock_until is None and state.failed_runs == 1
 
 
 async def test_retry_of_a_failed_prepare_enqueues_the_prepare_again():

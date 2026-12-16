@@ -1,6 +1,6 @@
 """The Cabinet's Inbox routes (VOICE_NOTES_RFC §9.8) over the real owner inbox service and stores (`ChatWorld`): the
 notes list, Process now and Retry. Callers come from the invented cast: usr-1 Alex (acc-1), usr-2 Clara (acc-2)."""
-from datetime import timedelta
+from datetime import datetime, timedelta, timezone
 from typing import Any, Optional
 from unittest.mock import MagicMock
 
@@ -8,11 +8,11 @@ import pytest
 from quart import Quart
 
 from src.composition.connector_registry import ConnectorRegistry
-from src.domain.owner_inbox import OwnerInboxState, item_id_for
+from src.domain.owner_inbox import RUN_LOCK_FOR, OwnerInboxState, item_id_for
 from src.services.owner_inbox_cabinet import OwnerInboxCabinet
 from src.web.user_cabinet_app import create_user_cabinet_blueprint
 from tests.support.cabinet_session_kit import cabinet_session_for
-from tests.support.owner_inbox_chat_world import OTHER, OWNER, VOICE, ChatWorld
+from tests.support.owner_inbox_chat_world import MEMORY, OTHER, OWNER, VOICE, ChatWorld
 
 LIST = "/api/user/inbox"
 PROCESS = "/api/user/inbox/process"
@@ -306,3 +306,36 @@ async def test_the_list_is_refused_behind_a_locked_pin_and_answers_501_and_a_fix
     assert [(r.status_code, await r.get_json()) for r in answers][1:] == [
         (501, {"error": "Inbox not configured"}), (500, {"error": "Internal server error"})]
     assert (answers[0].status_code, (await answers[0].get_json())["error"]) == (403, "facts_locked")
+
+
+# ------------------------------------------------------------------------------------------------ the boxes' runs
+
+async def test_the_list_gives_every_box_its_run_with_progress_and_its_last_result_as_json():
+    page = Page()
+    await page.handed("n1")                                    # a run at the world's clock: handed 1
+    await page.world.pending("call dad", "n2")
+    started = datetime.now(timezone.utc).replace(microsecond=0)
+    await page.world.inbox.repo.take_run_lock(OWNER, VOICE, "r1", started, started + RUN_LOCK_FOR)
+    await page.world.inbox.repo.run_progress(OWNER, VOICE, 3, 12)
+
+    body = await (await page.get()).get_json()
+
+    ran = page.world.now.isoformat()
+    assert body["boxes"] == [
+        {"box": VOICE, "run": {"state": "running", "requested_at": None, "started_at": started.isoformat(),
+                               "done": 3, "total": 12},
+         "last_result": {"finished_at": ran, "handed": 1, "not_read": 0, "left": 0}, "last_run_at": ran},
+        {"box": MEMORY, "run": {"state": "idle", "requested_at": None, "started_at": None, "done": None, "total": None},
+         "last_result": None, "last_run_at": None}]
+
+
+async def test_process_now_shows_the_box_queued_in_the_next_list():
+    page = Page()
+    await page.world.pending("call dad", "n1")
+    page.world.now = datetime.now(timezone.utc).replace(microsecond=0)
+
+    resp = await page.process({"type": VOICE})
+    [voice, _] = (await (await page.get()).get_json())["boxes"]
+
+    assert resp.status_code == 200 and voice["run"]["state"] == "queued"
+    assert voice["run"]["requested_at"] == page.world.now.isoformat()

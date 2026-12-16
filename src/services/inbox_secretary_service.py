@@ -10,6 +10,8 @@ inbox holds for it:
    the run). Notes that name the batch being written are therefore never stale.
 3. The letters are taken in order of receipt while the deadline allows (`inbox_secretary.may_start_letter`: the run
    lock must still cover one model call and the margin), so the task is never cut mid-way and no letter is read twice.
+   The run's progress (`context.progress`) is 0 of the session's letters before the first and one more after each
+   letter, whatever its answer (the Cabinet shows "N of M").
 4. Per letter: identity notes against the box's handed letters and the letters recorded before it in this session;
    every attachment opened by the standard open path (`FileConversionService.open`, the reader's native formats), each
    given to the model after a text part `Attachment <n>: <name>`; a text body cut by the secretary itself at
@@ -119,7 +121,9 @@ class InboxSecretaryService:
         name = await self._free_name(user_id, type_id, context)
         recorded: List[RecordedLetter] = []
         in_a_row = 0
-        for item in sorted(items, key=lambda i: (i.received_at, i.item_id)):
+        total = len(items)
+        await context.progress(0, total)
+        for done, item in enumerate(sorted(items, key=lambda i: (i.received_at, i.item_id)), start=1):
             if not may_start_letter(self._clock() - context.now, self._call_timeout, RUN_LOCK_FOR):
                 logger.info(f"[InboxSecretary] type={type_id} user={user_id[:8]} the run's time is up after "
                             f"{len(recorded)} letters; the rest wait for the next session")
@@ -127,6 +131,7 @@ class InboxSecretaryService:
             letter = letter_of(item)
             notes = identity_notes(letter, earlier + [r.letter for r in recorded])
             reading, unread, cut = await self._read(letter, notes, box, context, formats, name)
+            await context.progress(done, total)
             if reading.status is ReadingStatus.UNAVAILABLE:
                 logger.error(f"❌ [InboxSecretary] type={type_id} letter={letter.label} received="
                              f"{letter.received_at:%Y-%m-%d} unread: {reading.reason}")

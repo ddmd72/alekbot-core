@@ -529,6 +529,15 @@ Unchanged from phase 1 except what a run does:
   stays quiet on a tick that already queued a run.
 - The tick keeps its other duties: re-enqueue items stuck in `received`, expire `failed` items, purge final items.
   Phase 2 removes the move to the Cabinet, the expiry of deferred items and the batched executions.
+- **The run as the Cabinet shows it** (built 2026-12, the Inbox redesign's first step): the schedule state also keeps
+  `requested_at` (written by `process_now` after its task is enqueued, cleared by `take_run_lock`), `run_done` and
+  `run_total` (written through `InboxRunContext.progress`, which a type may call; the inbox secretary reports 0 of N
+  before the first letter and one more after each; cleared by `take_run_lock`) and `last_result` (`InboxRunSummary`:
+  `finished_at`, `handed`, `not_read`, `left`; written by `finish_run(…, result=)` only for a run that had items, also
+  when it raised after handing some). Nothing of it steers a run. The state is derived, never stored
+  (`box_run`, `src/domain/owner_inbox_cabinet_view.py`): `running` while the lock is held, `queued` while a request is
+  fresher than `QUEUED_FOR` (10 minutes), `interrupted` when a lock ended with no `last_result` after the run's start
+  (`lock_until - RUN_LOCK_FOR`), else `idle`. A second Process now is harmless: the lock makes its task run nothing.
 
 ### 9.6 The digest **(superseded)**
 
@@ -567,7 +576,7 @@ time:
 - handed notes are listed until their item is purged (30 days); a discarded (empty) note is listed nowhere; the files
   stay in the workspace after the item is purged.
 
-`GET /api/user/inbox` answers that one list, `{"notes": [...]}`; each entry carries `item_id`, `type_id`, `status`
+`GET /api/user/inbox` answers that one list, `{"boxes": [...], "notes": [...]}` (`boxes`: each registered type's run, §9.5, and last result; the page shows queued, running "N of M" and the last result, hides Process now while a box's run is queued or going, and polls the list only while one is); each entry carries `item_id`, `type_id`, `status`
 (`new`, `processing`, `handed`, `failed`), `occurred_at`, `received_at`, `status_at`, `lines` (the type's rendering:
 local time, length, `(cut short)`, the transcript, `workspace:<path>`), and on a `new` entry its `schedule` and
 `next_run_at` (null on no clock), on a `failed` one its `failed_step`. `POST /api/user/inbox/<id>/decide` becomes

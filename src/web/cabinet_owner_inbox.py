@@ -1,7 +1,14 @@
 """The Cabinet's Inbox routes (VOICE_NOTES_RFC §9.8), behind the Cabinet gate (`auth_required` sets `g.user_id`) and the
 facts PIN (`facts_unlock_required`), as every facts route.
 
-- `GET /api/user/inbox`: `{"notes": [entry...]}`, the owner's notes, newest first by recording time. An entry:
+- `GET /api/user/inbox`: `{"boxes": [box...], "notes": [entry...]}`. A box, one per registered type in registration
+  order: `{"box", "run": {"state", "requested_at", "started_at", "done", "total"}, "last_result", "last_run_at"}`;
+  `run.state` is `idle`, `queued` (Process now asked, its task not running yet; `requested_at`), `running` (the run
+  lock is held; `started_at`, and `done` of `total` when the type reports its progress, else null) or `interrupted` (a
+  run's lock ended without its end recorded); `last_result` is `{"finished_at", "handed", "not_read", "left"}` of the
+  last run that had items, or null; `last_run_at` the last run that finished its work (the fallback when
+  `last_result` is null). The page polls this route while a box is queued or running. The notes are the owner's,
+  newest first by recording time. An entry:
   `{"item_id", "type_id", "status", "occurred_at", "received_at", "status_at", "lines", "schedule", "next_run_at",
   "failed_step"}`. `status` is `new` (waiting for its run), `processing` (being prepared), `handed` (handed to the bot;
   `status_at` is when) or `failed` (`failed_step` names the step; the page offers Retry). `lines` are the type's own
@@ -27,7 +34,7 @@ from typing import TYPE_CHECKING, Any, Callable, Dict, Optional
 from quart import Blueprint, g, jsonify, request
 
 from ..domain.owner_inbox import RetryOutcome
-from ..domain.owner_inbox_cabinet_view import CabinetInboxEntry, CabinetProcessResult
+from ..domain.owner_inbox_cabinet_view import CabinetBox, CabinetInboxEntry, CabinetProcessResult
 from ..utils.logger import logger
 
 if TYPE_CHECKING:
@@ -54,11 +61,12 @@ def register_owner_inbox_routes(bp: Blueprint, auth_required: Callable, facts_un
             return jsonify(_NOT_CONFIGURED), 501
         try:
             notes = await inbox.notes(g.user_id)
+            boxes = await inbox.boxes(g.user_id)
         except Exception as exc:
             logger.error(f"❌ [OwnerInbox] Cabinet listing for user {g.user_id[:8]} failed: {type(exc).__name__}: {exc}",
                          exc_info=True)
             return jsonify(_FAILED), 500
-        return jsonify({"notes": [_json(entry) for entry in notes]}), 200
+        return jsonify({"boxes": [_box_json(box) for box in boxes], "notes": [_json(entry) for entry in notes]}), 200
 
     @bp.route("/api/user/inbox/process", methods=["POST"])
     @auth_required
@@ -111,5 +119,23 @@ def _json(entry: CabinetInboxEntry) -> Dict[str, Any]:
     }
 
 
+def _box_json(box: CabinetBox) -> Dict[str, Any]:
+    """One box as the page reads it: its run now, its last result (null before the first) and its last finished run."""
+    run, last = box.run, box.last_result
+    return {
+        "box": box.type_id,
+        "run": {"state": run.state.value, "requested_at": _utc_or_none(run.requested_at),
+                "started_at": _utc_or_none(run.started_at), "done": run.done, "total": run.total},
+        "last_result": None if last is None else {
+            "finished_at": _utc(last.finished_at), "handed": last.handed, "not_read": last.not_read,
+            "left": last.left},
+        "last_run_at": _utc_or_none(box.last_run_at),
+    }
+
+
 def _utc(moment: Any) -> str:
     return moment.astimezone(timezone.utc).isoformat()
+
+
+def _utc_or_none(moment: Optional[Any]) -> Optional[str]:
+    return _utc(moment) if moment is not None else None

@@ -2,9 +2,10 @@
 
 Waived on purpose (one concept, several small types): `OwnerInboxItem` is one stored item with its state
 (`OwnerInboxState`) and the step that failed it (`InboxStep`); `InboxTransition` is one precondition write; the pure
-transition functions below build them; `InboxScheduleState` is the stored `(user, type)` schedule state; `PrepareDiscard`
-and `HandOutcome` are what a type's `prepare` and `hand` answer; `ReceiveOutcome`, `RetryOutcome`, `InboxRunContext`,
-`InboxRunResult` and `InboxTickReport` are what a receipt, a retry, a run and a tick answer.
+transition functions below build them; `InboxScheduleState` is the stored `(user, type)` schedule state and
+`InboxRunSummary` the last run's result it keeps; `PrepareDiscard` and `HandOutcome` are what a type's `prepare` and
+`hand` answer; `ReceiveOutcome`, `RetryOutcome`, `InboxRunContext`, `InboxRunResult` and `InboxTickReport` are what a
+receipt, a retry, a run and a tick answer.
 
 Named the owner inbox to keep it apart from the project inbox (`project_inbox.py`), a project's queue of things to read.
 
@@ -28,8 +29,8 @@ receipt (§7.3, §15). Logs use `label`, the id's first 8 characters, never a pa
 Public interface:
     MAX_ATTEMPTS, ID_KEEP, STUCK_AFTER, RUN_LOCK_FOR, RUN_MAX_ITEMS
     OwnerInboxState, FINAL_STATES, InboxStep, STEP_STATE, ReceiveOutcome, RetryOutcome
-    OwnerInboxItem, InboxTransition, IllegalTransition, InboxScheduleState, PrepareDiscard, HandOutcome,
-    InboxRunContext, InboxRunResult, InboxTickReport
+    OwnerInboxItem, InboxTransition, IllegalTransition, InboxScheduleState, InboxRunSummary, PrepareDiscard,
+    HandOutcome, InboxRunContext, InboxRunResult, InboxTickReport
     item_id_for(user_id, type_id, source_id) -> str
     received_item(...) -> OwnerInboxItem
     prepared / prepare_discarded / handed / expired / attempt_failed / retried -> InboxTransition
@@ -38,7 +39,7 @@ import hashlib
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 from enum import Enum
-from typing import Any, Dict, FrozenSet, Mapping, Optional, Tuple
+from typing import Any, Awaitable, Callable, Dict, FrozenSet, Mapping, Optional, Tuple
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
@@ -107,6 +108,9 @@ class OwnerInboxItem(BaseModel):
     error: Optional[str] = None
     failed_step: Optional[InboxStep] = None
     purge_after: Optional[datetime] = None
+    # Why a handed item was not (fully) read, as a code the Cabinet localises (the letter's own, else its first unread
+    # attachment's). None: read, or unknown (an item handed before the field existed). Read before anything writes it.
+    read_note: Optional[str] = None
 
     @model_validator(mode="after")
     def _consistent(self) -> "OwnerInboxItem":
@@ -140,6 +144,18 @@ class InboxTransition:
 
 
 @dataclass(frozen=True)
+class InboxRunSummary:
+    """What a run that had items did, kept on its schedule state until the next such run (the Cabinet shows it):
+    `handed` items handed on, `not_read` of those with a read note (`OwnerInboxItem.read_note`), `left` the run's items
+    still pending after it (left out by the type, or not reached when the run raised). A run with nothing to do writes
+    none, so it never hides the last result."""
+    finished_at: datetime
+    handed: int
+    not_read: int
+    left: int
+
+
+@dataclass(frozen=True)
 class InboxScheduleState:
     """The `(user, type)` schedule state (§9.5): created with the first item of the pair. `due_at` is the next scheduled
     run (None: the type runs on no clock), `last_run_at` the last run that finished its work, the run lock is held by
@@ -148,7 +164,13 @@ class InboxScheduleState:
     for about an hour (repo trap). `skill_seeded_at` is the instant a type's default skill was seeded for the user (§10.2
     step 3), `skill_seed_refusal` the reason when the seed was refused: the core stores both and never interprets them;
     only a type that seeds a default skill (the voice note, an envelope box: `OwnerInboxSkillSeed`) reads and writes
-    them, so an owner-deleted skill is not seeded again."""
+    them, so an owner-deleted skill is not seeded again.
+
+    The run as the Cabinet shows it (never read by the schedule): `requested_at` is the owner's Process now whose task
+    was enqueued and has not taken the lock yet (taking the lock clears it); `run_done` of `run_total` is the progress
+    the holding run reported (cleared when a run takes the lock; a type that reports none leaves them None);
+    `last_result` is the last run that had items (`InboxRunSummary`). A run's start is not stored: it is
+    `lock_until - RUN_LOCK_FOR`."""
     user_id: str
     account_id: str
     type_id: str
@@ -160,6 +182,10 @@ class InboxScheduleState:
     failed_runs: int = 0
     skill_seeded_at: Optional[datetime] = None
     skill_seed_refusal: Optional[str] = None
+    requested_at: Optional[datetime] = None
+    run_done: Optional[int] = None
+    run_total: Optional[int] = None
+    last_result: Optional[InboxRunSummary] = None
 
     @property
     def anchor(self) -> datetime:
@@ -193,13 +219,20 @@ class HandOutcome:
         return cls(False)
 
 
+async def _no_progress(done: int, total: int) -> None:
+    return None
+
+
 @dataclass(frozen=True)
 class InboxRunContext:
-    """What a type's `hand` gets besides the items: whose run, the owner's zone, the run's clock."""
+    """What a type's `hand` gets besides the items: whose run, the owner's zone, the run's clock, and `progress`, which
+    a type that works item by item may call with how many of how many it has done (the Cabinet shows "N of M"). The
+    inbox's callback never raises (a failed write is logged); the default does nothing."""
     user_id: str
     account_id: str
     zone: str
     now: datetime
+    progress: Callable[[int, int], Awaitable[None]] = field(default=_no_progress, compare=False, repr=False)
 
 
 @dataclass(frozen=True)

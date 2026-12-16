@@ -12,12 +12,15 @@ type's own policy behind `hand` (§9.4): this service, its run lock and its tick
   `owner_inbox_process` task at once, or at the end of the quiet hours.
 - `process_now(user_id, type_id)`: `$inbox` and the Cabinet's Process now. Enqueues the type's `owner_inbox_process` task
   at once (the task the tick enqueues on schedule). The owner started it, so the quiet hours do not apply; the request
-  answers before the run, whose hand-over is the type's own and may take long.
+  answers before the run, whose hand-over is the type's own and may take long. An enqueued task is recorded as the
+  pair's `requested_at` (the Cabinet shows "queued" until a run takes the lock, which clears it).
 - `run(user_id, types)`: the `owner_inbox_process` task. Per type: takes the `(user, type)` run lock by a precondition
   write, lists the pending items (at most the type's `run_max_items`) and, when there are any, calls the type's `hand`
   once with them. No pending item, no `hand` call. A started hand-over makes the items it names `done` (their final hook runs); one
   that did not start (or raised) changes no item, counts no attempt and leaves the schedule's anchor where it was, with
-  its `failed_runs` one higher, so the next tick retries the run (§9.5).
+  its `failed_runs` one higher, so the next tick retries the run (§9.5). The type may report its progress through the
+  context's `progress` (stored on the schedule state); a run that had items ends with its `InboxRunSummary` (handed, not
+  read, left) as the pair's `last_result`, also when it raised after handing some.
 - `retry(item_id, user_id)`: the Cabinet's Retry of a failed item: back where its failed step starts, that step enqueued.
 - `tick(now)`: the `owner_inbox_tick` job (§9.5). Recomputes every pair's `due_at` from fresh settings and enqueues a run
   for a due one, or for one whose last run did not start (both named by the due time or the retry and the count of failed
@@ -30,8 +33,9 @@ Log lines are `[OwnerInbox] type=<t> id=<8 chars> state=<s> ...`: ids, states, c
 payload.
 """
 import uuid
+from dataclasses import dataclass, field
 from datetime import datetime, timedelta, timezone
-from typing import TYPE_CHECKING, Any, Callable, Dict, List, Mapping, Optional, Sequence, Tuple, Union
+from typing import TYPE_CHECKING, Any, Awaitable, Callable, Dict, List, Mapping, Optional, Sequence, Tuple, Union
 
 from ..domain.owner_inbox import (
     RUN_LOCK_FOR,
@@ -39,6 +43,7 @@ from ..domain.owner_inbox import (
     IllegalTransition,
     InboxRunContext,
     InboxRunResult,
+    InboxRunSummary,
     InboxScheduleState,
     InboxStep,
     InboxTickReport,
@@ -78,6 +83,21 @@ def _utcnow() -> datetime:
 
 def _stamp(at: datetime) -> int:
     return int(at.timestamp())
+
+
+@dataclass
+class _RunTally:
+    """One type's run as it goes: how many items it took and which it handed. No items: no summary (the last result
+    stays)."""
+    items: int = 0
+    handed: List[OwnerInboxItem] = field(default_factory=list)
+
+    def summary(self, finished_at: datetime) -> Optional[InboxRunSummary]:
+        if not self.items:
+            return None
+        return InboxRunSummary(finished_at=finished_at, handed=len(self.handed),
+                               not_read=sum(1 for item in self.handed if item.read_note is not None),
+                               left=self.items - len(self.handed))
 
 
 class OwnerInboxService:
@@ -152,8 +172,15 @@ class OwnerInboxService:
         if type_id not in self._types:
             logger.error(f"❌ [OwnerInbox] type={type_id} user={user_id[:8]} process now: the type is not registered")
             return False
-        queued = await self._enqueue_process(user_id, type_id, key=f"now:{_stamp(self._clock())}")
+        now = self._clock()
+        queued = await self._enqueue_process(user_id, type_id, key=f"now:{_stamp(now)}")
         logger.info(f"[OwnerInbox] type={type_id} user={user_id[:8]} process now: queued={queued}")
+        if queued:
+            try:
+                await self._store.mark_requested(user_id, type_id, now)
+            except Exception as exc:       # the run is queued all the same; only the Cabinet's "queued" is missing
+                logger.error(f"❌ [OwnerInbox] type={type_id} user={user_id[:8]} process now: the request was not "
+                             f"recorded: {type(exc).__name__}")
         return queued
 
     async def run(self, user_id: str, types: Sequence[str]) -> InboxRunResult:
@@ -177,30 +204,35 @@ class OwnerInboxService:
                 locked.append(type_id)
                 continue
             ok = False
+            tally = _RunTally()
             try:
-                ok = await self._run_type(item_type, schedule, handed_items)
+                ok = await self._run_type(item_type, schedule, handed_items, tally)
                 if not ok:
                     not_started.append(type_id)
             except Exception as exc:
                 logger.error(f"❌ [OwnerInbox] type={type_id} user={user_id[:8]} run failed: {type(exc).__name__}")
                 raise
             finally:
-                await self._store.finish_run(user_id, type_id, run_id, self._clock(), ok)
+                ended = self._clock()
+                await self._store.finish_run(user_id, type_id, run_id, ended, ok, result=tally.summary(ended))
         logger.info(f"[OwnerInbox] user={user_id[:8]} run types={','.join(types)} handed={len(handed_items)} "
                     f"not_started={len(not_started)} locked={len(locked)} errors={len(errors)}")
         return InboxRunResult(user_id=user_id, handed=tuple(handed_items), not_started=tuple(not_started),
                               locked=tuple(locked), errors=tuple(errors))
 
     async def _run_type(self, item_type: InboxItemTypePort, schedule: InboxScheduleState,
-                        handed_items: List[OwnerInboxItem]) -> bool:
-        """One type's run under its lock: False when its hand-over did not start (or raised)."""
+                        handed_items: List[OwnerInboxItem], tally: "_RunTally") -> bool:
+        """One type's run under its lock: False when its hand-over did not start (or raised). `tally` counts the
+        run's items and the ones it handed, as they happen (a raise keeps what was counted)."""
         user_id, type_id = schedule.user_id, schedule.type_id
         items = await self._store.list_items(user_id, {OwnerInboxState.PENDING}, type_id,
                                              limit=item_type.policy.invariants.run_max_items)
         if not items:
             return True
+        tally.items = len(items)
         zone = (await self._owner_zones.resolve(schedule.account_id)).zone
-        context = InboxRunContext(user_id=user_id, account_id=schedule.account_id, zone=zone, now=self._clock())
+        context = InboxRunContext(user_id=user_id, account_id=schedule.account_id, zone=zone, now=self._clock(),
+                                  progress=self._progress_of(user_id, type_id))
         try:
             outcome = await item_type.hand(items, context)
         except Exception as exc:
@@ -218,8 +250,20 @@ class OwnerInboxService:
             transition = handed(item, outcome.refs[item.item_id], self._clock(), retain)
             if await self._apply(transition, "handed"):
                 handed_items.append(transition.item)
+                tally.handed.append(transition.item)
                 await self._on_final(item_type, transition.item)
         return True
+
+    def _progress_of(self, user_id: str, type_id: str) -> Callable[[int, int], Awaitable[None]]:
+        """The run's `progress` callback: stores `done` of `total` on the pair's schedule state; a failed write is
+        logged and never fails the run."""
+        async def progress(done: int, total: int) -> None:
+            try:
+                await self._store.run_progress(user_id, type_id, done, total)
+            except Exception as exc:
+                logger.warning(f"[OwnerInbox] type={type_id} user={user_id[:8]} run progress {done}/{total} not "
+                               f"stored: {type(exc).__name__}")
+        return progress
 
     # ------------------------------------------------------------------------------------------------ retry
 

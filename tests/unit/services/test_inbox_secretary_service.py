@@ -335,3 +335,21 @@ async def test_old_batches_of_the_secretary_are_pruned_and_the_bots_own_files_ke
     fresh.reader.formats_fail = True
     await fresh.session([await fresh.letter("a", text="x")])
     assert fresh.store.live_text(USER, kept.path) == "kept"   # a batch younger than 60 days stays
+
+
+async def test_the_runs_progress_counts_every_letter_whatever_its_answer_from_zero_of_all():
+    world = World(LetterReading.ok("rows"), LetterReading.refused("declined by the model"),
+                  LetterReading.unavailable("503"))
+    letters = [await world.letter(s, text=f"letter {s}", received=START - timedelta(hours=10 - n))
+               for n, s in enumerate("abc")]
+    letters.append(await world.letter("d", received=START - timedelta(hours=5)))       # nothing readable: no call
+    reported = []
+
+    async def progress(done: int, total: int) -> None:
+        reported.append((done, total))
+
+    context = InboxRunContext(user_id=USER, account_id=ACCOUNT, zone=BERLIN, now=START, progress=progress)
+    outcome = await world.service.session(letters, context, SECRETARY, title="Money transactions", keep=KEEP)
+
+    assert reported == [(0, 4), (1, 4), (2, 4), (3, 4), (4, 4)]
+    assert set(outcome.refs) == {letters[0].item_id, letters[1].item_id, letters[3].item_id}

@@ -365,3 +365,102 @@ def test_the_not_done_toast_exists_in_all_four_languages():
     for lang in LANGS:
         block = re.search(rf"\n        {lang}: \{{(.*?)\n        \}},", _STRINGS_JS, re.S).group(1)
         assert '"pin.action_not_done"' in block, lang
+
+
+# ---------------------------------------------------------------------------------------------- a box's run
+
+_BOXES = r"""
+const RESULT = { finished_at: "2026-12-16T08:34:00+00:00", handed: 20, not_read: 1, left: 0 };
+function box(state, over = {}) {
+  const run = { state, requested_at: null, started_at: null, done: null, total: null, ...(over.run || {}) };
+  return { box: "voice_note", last_result: null, last_run_at: null, ...over, run };
+}
+const money = { box: "money_transaction", run: { state: "idle", requested_at: null, started_at: null, done: null, total: null },
+                last_result: null, last_run_at: null };
+const withBoxes = (boxes, notes = NOTES) => ({ status: 200, body: { boxes: [...boxes, money], notes } });
+const QUEUED = box("queued", { run: { requested_at: "2026-12-16T08:30:00+00:00" } });
+const RUNNING = box("running", { run: { started_at: "2026-12-16T08:30:05+00:00", done: 3, total: 12 } });
+const DONE = box("idle", { last_result: RESULT, last_run_at: RESULT.finished_at });
+"""
+
+
+def _runs(tmp_path: Path, body: str):
+    return _run(tmp_path, _BOXES + body)
+
+
+@_node
+def test_a_run_shows_queued_then_running_n_of_m_with_a_native_bar_then_its_result_and_toasts_it_once(tmp_path):
+    out = _runs(tmp_path, """replies = [withBoxes([QUEUED])]; await loadOwnerInbox(); const queued = els["owner-inbox-body"].innerHTML;
+      replies = [withBoxes([RUNNING])]; await loadOwnerInbox(true); const running = els["owner-inbox-body"].innerHTML;
+      const during = toasts.length;
+      replies = [withBoxes([DONE])]; await loadOwnerInbox(true); const done = els["owner-inbox-body"].innerHTML;
+      replies = [withBoxes([DONE])]; await loadOwnerInbox(true);
+      return { queued, running, done, during, toasts };""")
+    queued, running, done = out["queued"], out["running"], out["done"]
+    assert "Run queued · you can close the page" in queued and '<span class="c-chip c-chip-run"><span class="c-dot"></span>Queued' in queued
+    assert "Voice notes" in queued and "Money transactions" not in queued        # a box with nothing to say is not shown
+    assert "Process now" not in queued and "Process now" not in running         # no second press while it is on
+    assert "Processing: 3 of 12" in running and '<progress class="c-progress" max="12" value="3"></progress>' in running
+    assert "Running" in running and "Last run" not in running
+    assert "Last run " in done and ": handed 20, not read 1" in done and "<progress" not in done and "c-chip-run" not in done
+    assert "Process now" in done                                                  # a new note and no run: it can start
+    assert out["during"] == 0 and out["toasts"] == [["Voice notes: handed 20, not read 1", "success"]]
+    assert "style=" not in queued + running + done
+
+
+@_node
+def test_a_reload_mid_run_shows_the_run_from_the_server_and_toasts_nothing_it_already_had(tmp_path):
+    out = _runs(tmp_path, """const mid = box("running", { run: { started_at: "2026-12-16T08:30:05+00:00", done: 7, total: 45 },
+                                                last_result: RESULT, last_run_at: RESULT.finished_at });
+      replies = [withBoxes([mid])]; await enterInbox(); await settle();
+      return { html: els["owner-inbox-body"].innerHTML, toasts };""")
+    assert "Processing: 7 of 45" in out["html"] and 'max="45" value="7"' in out["html"]
+    assert out["toasts"] == []
+
+
+@_node
+def test_a_run_its_type_does_not_count_shows_running_without_a_bar_and_an_interrupted_one_says_so(tmp_path):
+    out = _runs(tmp_path, """const uncounted = box("running", { run: { started_at: "2026-12-16T08:30:05+00:00" } });
+      replies = [withBoxes([uncounted])]; await loadOwnerInbox(); const running = els["owner-inbox-body"].innerHTML;
+      const cut = box("interrupted", { run: { started_at: "2026-12-16T08:30:05+00:00", done: 7, total: 45 },
+                                       last_run_at: "2026-12-15T08:30:00+00:00" });
+      replies = [withBoxes([cut])]; await loadOwnerInbox(); const interrupted = els["owner-inbox-body"].innerHTML;
+      return [running, interrupted];""")
+    running, interrupted = out
+    assert "Processing · " not in running and "<span class=\"c-row-sub\">Processing</span>" in running
+    assert "<progress" not in running and "started at " in running
+    assert "The last run stopped before it finished." in interrupted and "c-chip-warn" in interrupted
+    assert "Last run " in interrupted and "Process now" in interrupted and "<progress" not in interrupted
+
+
+@_node
+def test_the_list_is_polled_only_while_a_run_is_queued_or_going_and_stops_when_it_ends(tmp_path):
+    out = _runs(tmp_path, """document.visibilityState = "visible"; ownerInboxReloadMs = 5;
+      replies = [withBoxes([QUEUED]), withBoxes([RUNNING]), withBoxes([DONE])];
+      await loadOwnerInbox(); await new Promise((r) => setTimeout(r, 120));
+      return { reads: requests.length, timer: _inboxPollTimer, toasts };""")
+    assert out == {"reads": 3, "timer": None, "toasts": [["Voice notes: handed 20, not read 1", "success"]]}
+
+
+@_node
+def test_no_poll_while_the_page_is_hidden_the_section_is_another_or_the_gate_shows(tmp_path):
+    out = _runs(tmp_path, """ownerInboxReloadMs = 5;
+      document.visibilityState = "hidden"; replies = [withBoxes([QUEUED])]; await loadOwnerInbox();
+      const hidden = _inboxPollTimer;
+      document.visibilityState = "visible"; _activeSection = "memory"; await loadOwnerInbox();
+      const elsewhere = _inboxPollTimer;
+      _activeSection = "inbox"; await loadOwnerInbox(); const armed = _inboxPollTimer !== null;
+      showFactsGate(); const gated = _inboxPollTimer;
+      await new Promise((r) => setTimeout(r, 40));
+      return [hidden, elsewhere, armed, gated, requests.length];""")
+    assert out == [None, None, True, None, 3]
+
+
+def test_navigate_stops_the_inbox_poll_and_the_page_sets_no_inline_style():
+    shell = (STATIC / "cabinet-shell.js").read_text(encoding="utf-8")
+    navigate = shell[shell.index("function navigate(name)"):shell.index('if (name === "inbox") enterInbox();')]
+    assert "stopInboxPoll()" in navigate
+    assert "style=" not in _INBOX_JS and "_inboxPollTimer = setTimeout(" in _INBOX_JS
+    assert _INBOX_JS.count("setTimeout(") == 1                                   # one timer, the poll
+    css = (STATIC / "cabinet.css").read_text(encoding="utf-8")
+    assert ".c-progress {" in css and ".c-chip-run .c-dot {" in css
