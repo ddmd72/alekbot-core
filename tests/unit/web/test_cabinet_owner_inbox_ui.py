@@ -313,3 +313,55 @@ def test_the_tab_is_in_the_menu_behind_the_shared_gate():
     assert page.index('id="facts-pin-gate"') > page.index('id="section-reminders"')
     assert "if (name === \"inbox\") enterInbox();" in page
     assert ".section.active.pin-locked ~ #facts-pin-gate" in page
+
+
+# ---------------------------------------------------------------------------------------------- the unlock's clock
+
+@_node
+def test_a_page_whose_unlock_ends_locks_itself_and_shows_the_gate(tmp_path):
+    out = _run(tmp_path, """const soon = new Date(Date.now() + 40).toISOString();
+      factsPin = { has_pin: true, unlocked: true, unlocked_until: soon }; replies = [listing()]; await loadOwnerInbox();
+      armFactsExpiry();
+      const before = [els["section-inbox"].has("pin-locked"), els["owner-inbox-body"].innerHTML !== ""];
+      await new Promise((r) => setTimeout(r, 150));
+      return [before, els["section-inbox"].has("pin-locked"), factsPin.unlocked, els["owner-inbox-body"].innerHTML,
+        toasts, requests.length];""")
+    assert out == [[False, True], True, False, "", [], 1]
+
+
+@_node
+def test_an_unlock_end_already_past_locks_at_once_and_an_open_ended_one_never_arms(tmp_path):
+    out = _run(tmp_path, """factsPin = { has_pin: true, unlocked: true, unlocked_until: "2020-01-01T00:00:00+00:00" };
+      armFactsExpiry(); await new Promise((r) => setTimeout(r, 30));
+      const past = [els["section-inbox"].has("pin-locked"), factsPin.unlocked];
+      els["section-inbox"].classList.remove("pin-locked");
+      factsPin = { has_pin: false, unlocked: false, unlocked_until: null }; armFactsExpiry();
+      await new Promise((r) => setTimeout(r, 30));
+      return [past, els["section-inbox"].has("pin-locked")];""")
+    assert out == [[True, False], False]
+
+
+@_node
+def test_a_change_refused_as_locked_toasts_once_for_every_caller_and_a_read_does_not(tmp_path):
+    out = _run(tmp_path, """factsPin = { has_pin: true, unlocked: true };
+      replies = [{ status: 403, body: { error: "facts_locked" } }];
+      await factsFetch("/api/user/anything", { method: "POST" });
+      const afterPost = toasts.slice();
+      factsPin = { has_pin: true, unlocked: true };
+      await factsFetch("/api/user/anything");
+      await factsFetch("/api/user/anything", { method: "get" });
+      return [afterPost, toasts.length, requests.map((r) => r.method)];""")
+    assert out == [[["Enter your PIN: the action was not done.", "error"]], 1, ["POST", "GET", "get"]]
+
+
+@_node
+def test_another_403_on_a_change_shows_no_pin_toast(tmp_path):
+    out = _run(tmp_path, """replies = [{ status: 403, body: { error: "Not authorized" } }];
+      await factsFetch("/api/user/anything", { method: "POST" }); return toasts;""")
+    assert out == []
+
+
+def test_the_not_done_toast_exists_in_all_four_languages():
+    for lang in LANGS:
+        block = re.search(rf"\n        {lang}: \{{(.*?)\n        \}},", _STRINGS_JS, re.S).group(1)
+        assert '"pin.action_not_done"' in block, lang

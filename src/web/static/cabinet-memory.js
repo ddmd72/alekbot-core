@@ -69,6 +69,8 @@
           return;
         }
         factsPin.unlocked = true;
+        factsPin.unlocked_until = (r.data && r.data.unlocked_until) || null;
+        armFactsExpiry();
         hideFactsGate();
         if (_activeSection === "inbox") {
           loadOwnerInbox();
@@ -77,16 +79,38 @@
         else if (factsMode === "idle") browseInit();
       }
 
-      // A facts call that answers 403 facts_locked (the unlock ended, or another tab relocked): back to the gate.
+      // The page locks itself the moment the unlock ends (`unlocked_until` of the status and unlock answers), the way a
+      // `facts_locked` answer does: it forgets the facts and shows the gate, so a page left open never shows stale
+      // buttons. One timer, re-armed on every unlock and status read.
+      let factsExpiryTimer = null;
+
+      function armFactsExpiry() {
+        clearTimeout(factsExpiryTimer);
+        factsExpiryTimer = null;
+        const until = factsPin && factsPin.unlocked && factsPin.unlocked_until ? Date.parse(factsPin.unlocked_until) : NaN;
+        if (Number.isNaN(until)) return;
+        factsExpiryTimer = setTimeout(lockFacts, Math.max(0, until - Date.now()));
+      }
+
+      function lockFacts() {
+        clearTimeout(factsExpiryTimer);
+        factsExpiryTimer = null;
+        factsPin = { ...factsPin, has_pin: true, unlocked: false, unlocked_until: null };
+        forgetFacts();
+        if (_activeSection === "memory" || _activeSection === "inbox") showFactsGate();
+      }
+
+      // A facts call that answers 403 facts_locked (the unlock ended, or another tab relocked): back to the gate. A
+      // change (not a GET) refused that way was not done and is not resent: one toast says so, for every caller.
       async function factsFetch(url, opts) {
         const res = await authFetch(url, opts);
         if (res.status === 403) {
           let data = null;
           try { data = await res.clone().json(); } catch { /* not the guard's answer */ }
           if (data && data.error === "facts_locked") {
-            factsPin = { ...factsPin, has_pin: true, unlocked: false };
-            forgetFacts();
-            if (_activeSection === "memory" || _activeSection === "inbox") showFactsGate();
+            lockFacts();
+            const method = String((opts && opts.method) || "GET").toUpperCase();
+            if (method !== "GET") showToast(t("pin.action_not_done"), "error");
           }
         }
         return res;

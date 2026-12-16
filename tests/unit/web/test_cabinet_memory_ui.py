@@ -467,3 +467,16 @@ def test_the_inbox_strings_exist_in_four_languages():
         assert [lang for lang in LANGS if "{fact}" not in dicts[lang][f"memory.inbox_rel_{kind}"]] == []
     used = set(re.findall(r't\("(memory\.inbox_[\w]+)"\)', _MEMORY_JS))
     assert [(lang, k) for lang in LANGS for k in sorted(used) if not dicts[lang].get(k)] == []
+
+
+@_node
+def test_a_memory_edit_refused_as_locked_toasts_that_it_was_not_done(tmp_path):
+    out = _run_inbox(tmp_path, """
+      globalThis.renderPinReset = () => {};   // the Settings code that paints the reset line is not loaded here
+      await useInbox();
+      factsPin = { has_pin: true, unlocked: true };
+      authFetch = async (url, init) => ({ ok: false, status: 403, json: async () => ({ error: "facts_locked" }),
+        clone() { return this; } });
+      await answerInbox("confirm");
+      return [toasts, factsPin.unlocked, els["section-memory"].has("pin-locked")];""")
+    assert out == [[["Enter your PIN: the action was not done.", "error"]], False, True]

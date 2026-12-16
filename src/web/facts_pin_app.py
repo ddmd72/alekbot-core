@@ -1,13 +1,16 @@
 """The Cabinet's facts PIN routes and the guard of the facts routes (CABINET_DEVICE_SESSIONS_RFC §7.7).
 
 Behind the Cabinet gate (`make_auth_required`; it sets `g.user_id`, `g.account_id`, `g.session_id`):
-- `GET  /api/user/facts-pin` — `{has_pin, unlocked, reset_due_at, can_request_reset}`: what the page needs to decide
-  between the plain facts tab, the PIN prompt and the settings card. Never a code or a digest.
+- `GET  /api/user/facts-pin` — `{has_pin, unlocked, unlocked_until, reset_due_at, can_request_reset}`: what the page
+  needs to decide between the plain facts tab, the PIN prompt and the settings card. `unlocked_until` is when this
+  session's unlock ends (ISO 8601 UTC), null while locked: the page locks itself then, so it never shows stale buttons.
+  Never a code or a digest.
 - `POST /api/user/facts-pin/set` — `{pin, pin_confirm, duress, duress_confirm}`: a first PIN and duress code, each
   typed twice (a mismatch is 400 `mismatch`; a rule the codes break is 400 with the `CodeProblem` as `error`).
 - `POST /api/user/facts-pin/change` — `{current, pin, pin_confirm, duress, duress_confirm}`; `POST .../remove` —
   `{current}`. Both check `current` as an attempt: a wrong one counts.
-- `POST /api/user/facts-pin/unlock` — `{pin}`: opens the facts tab on this session for `FactsPinPolicy.UNLOCK_TTL`.
+- `POST /api/user/facts-pin/unlock` — `{pin}`: opens the facts tab on this session for `FactsPinPolicy.UNLOCK_TTL`;
+  answers `{status, unlocked_until}`.
 - `POST /api/user/facts-pin/relock` — the `sendBeacon` target (leaving the tab or closing the page); always 204.
 - `POST /api/user/facts-pin/reset` and `.../reset/cancel` — a forgotten PIN: the 24 h reset needs a Google sign-in under
   five minutes old on this session (403 `reset_refused` otherwise).
@@ -20,6 +23,7 @@ code in a row are both 423 `account_locked` (the same answer, so the page cannot
 set (or no service wired) passes; a PIN and a session not unlocked answers 403 `facts_locked`, and a failed read
 answers the same (closed).
 """
+from datetime import datetime, timezone
 from functools import wraps
 from typing import TYPE_CHECKING, Any, Callable, Dict, Optional
 
@@ -56,6 +60,15 @@ def make_facts_unlock_required(facts_pin: Optional["FactsPinService"]) -> Callab
         return wrapper
 
     return facts_unlock_required
+
+
+def _utc_iso(moment: Optional[datetime]) -> Optional[str]:
+    """`moment` as ISO 8601 UTC (a naive value is read as UTC); None stays None."""
+    if moment is None:
+        return None
+    if moment.tzinfo is None:
+        moment = moment.replace(tzinfo=timezone.utc)
+    return moment.astimezone(timezone.utc).isoformat()
 
 
 def _body_strings(body: Any, *names: str) -> Optional[Dict[str, str]]:
@@ -116,6 +129,7 @@ def create_facts_pin_blueprint(verifier: CabinetSessionVerifier, facts_pin: "Fac
         return jsonify({
             "has_pin": record is not None,
             "unlocked": unlocked,
+            "unlocked_until": _utc_iso(session.facts_unlocked_until) if unlocked and session else None,
             "reset_due_at": record.reset_due_at.isoformat() if record and record.reset_due_at else None,
             "can_request_reset": bool(record and session and facts_pin.can_request_reset(session)),
         }), 200
@@ -165,7 +179,9 @@ def create_facts_pin_blueprint(verifier: CabinetSessionVerifier, facts_pin: "Fac
             return _refusal(attempt)
         if not unlocked:
             return _bad("session_ended", 403)
-        return jsonify({"status": "unlocked"}), 200
+        session = await device_sessions.current(g.user_id, g.session_id)
+        return jsonify({"status": "unlocked",
+                        "unlocked_until": _utc_iso(session.facts_unlocked_until) if session else None}), 200
 
     @bp.route("/api/user/facts-pin/relock", methods=["POST"])
     @auth_required
