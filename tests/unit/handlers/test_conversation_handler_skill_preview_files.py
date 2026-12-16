@@ -63,6 +63,7 @@ def _make_channel(*, channel_id: str = "C-001", language: str | None = None) -> 
     ch.send_status = AsyncMock()
     ch.send_message = AsyncMock()
     ch.send_chunked_message = AsyncMock()
+    ch.send_long_text = AsyncMock()   # `$skill list` goes through it: split, never cut
     ch.update_message = AsyncMock()
     ch.send_rich_content = AsyncMock()
     ch.send_file = AsyncMock()
@@ -266,7 +267,8 @@ class TestSkillListFileCount:
 
         await handler.handle_command("skill list", _make_context(), channel)
 
-        text = channel.send_message.call_args.args[0]
+        channel.send_message.assert_not_awaited()
+        text = channel.send_long_text.call_args.args[0]
         assert f"- fs — Use when x. ({_ui_uk(UIMessage.SKILL_LIST_FILES, count=2)})" in text
 
     async def test_skill_list_no_files_unchanged(self):
@@ -280,7 +282,8 @@ class TestSkillListFileCount:
 
         await handler.handle_command("skill list", _make_context(), channel)
 
-        text = channel.send_message.call_args.args[0]
+        channel.send_message.assert_not_awaited()
+        text = channel.send_long_text.call_args.args[0]
         assert "- fs — Use when x." in text
         assert "files" not in text.lower() and "файл" not in text.lower()
 
@@ -296,6 +299,7 @@ class TestSkillListFileCount:
 
         await handler.handle_command("skill list", _make_context(), channel)
 
-        text = channel.send_message.call_args.args[0]
+        channel.send_message.assert_not_awaited()
+        text = channel.send_long_text.call_args.args[0]
         assert "- skill-creator" in text
         assert "files" not in text.lower() and "файл" not in text.lower()
