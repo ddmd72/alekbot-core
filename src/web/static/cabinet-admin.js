@@ -32,6 +32,9 @@
       // The account-level biography limits: the user card shows them as one read-only row pointing to the account.
       const ADMIN_BIOGRAPHY_KEYS = ["biographical_cache_limit", "principles_cache_limit"];
       const ADMIN_MEMORY_GROUP = "admin.group.memory";
+      // The owner inbox: each user sets his own boxes' schedules in Settings → Inbox, so this area edits the group's
+      // system defaults only (owner, 2026-12-17) and a user card shows none of it.
+      const ADMIN_INBOX_GROUP = "admin.group.inbox";
       // Voice & limits (S5): the cost alert threshold is an amount in US dollars (SYSTEM and Account cards only).
       const ADMIN_AMOUNT_KEY = "daily_cost_limit";
       // The models tables (CONFIG_OVERRIDE_HIERARCHY_RFC §4.9, S4). The choices mirror the registry (TIER_VALUES,
@@ -1049,7 +1052,7 @@
 
       function adminGroupsHtml(level) {
         const all = (_adminView.rows || []).filter((row) => !adminIsList(row));
-        const rows = all.filter((row) => adminAccepted(row, level));
+        const rows = all.filter((row) => adminAccepted(row, level) && !(level === "user" && row.group === ADMIN_INBOX_GROUP));
         if (level === "user" && !rows.some((row) => row.group === ADMIN_MEMORY_GROUP) && all.some((row) => row.group === ADMIN_MEMORY_GROUP)) {
           rows.push(...all.filter((row) => row.group === ADMIN_MEMORY_GROUP).slice(0, 1).map((row) => ({ ...row, _pointerOnly: true })));
         }

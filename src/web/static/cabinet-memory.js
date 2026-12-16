@@ -74,7 +74,7 @@
         hideFactsGate();
         if (_activeSection === "inbox") {
           loadOwnerInbox();
-          if (typeof loadInboxConnections === "function") loadInboxConnections();
+          if (typeof renderInboxBoxes === "function") renderInboxBoxes();
         }
         else if (factsMode === "idle") browseInit();
       }
@@ -123,7 +123,7 @@
         document.getElementById("memory-inbox-body").innerHTML = "";
         document.getElementById("memory-inbox").classList.add("hidden");
         document.getElementById("owner-inbox-body").innerHTML = "";
-        document.getElementById("owner-inbox-connections").innerHTML = "";
+        document.getElementById("owner-inbox-boxes").innerHTML = "";
       }
 
       // Leaving the tab or closing the page relocks the session (best effort: the 15-minute end is the guarantee).

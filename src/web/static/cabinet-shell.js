@@ -85,7 +85,7 @@
         const active = document.querySelector(".section.active");
         if (active && active.id === "section-settings") renderPinSettings();
         if (active && active.id === "section-inbox") renderOwnerInbox();   // its words, from what it read
-        if (active && active.id === "section-inbox" && typeof renderInboxConnections === "function") renderInboxConnections();
+        if (active && active.id === "section-inbox" && typeof renderInboxBoxes === "function") renderInboxBoxes();
         // The connection cards and the drive card render their text from t(): redraw them only when the language
         // changed (loadSettings applies the stored language on every visit; that must not read them all again).
         if (changed && active && active.id === "section-settings") {
@@ -94,7 +94,7 @@
           loadTasksStatus();
           loadExternalWorkers();
           renderInbox();   // from what it read: the language alone needs no new read
-          renderNotes();   // the same
+          loadBoxSettings();   // the boxes' names are the server's, in the new language
           renderAdminLanguage();   // the administration view, from what it read
           renderDataPrivacy();
         }
@@ -213,7 +213,7 @@
         if (name === "home") loadHome();
         if (name === "memory") enterMemory();
         if (name === "inbox") enterInbox();
-        if (name === "inbox" && typeof enterInboxConnections === "function") enterInboxConnections();
+        if (name === "inbox" && typeof enterInboxBoxes === "function") enterInboxBoxes();
         if (name === "drives") loadDriveStatus();
         if (name === "reminders") loadReminders();
         if (name === "settings") { loadSettings(); loadFactsPinSettings(); }

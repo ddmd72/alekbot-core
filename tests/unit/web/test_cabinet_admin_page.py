@@ -1381,3 +1381,20 @@ def test_typing_the_range_already_stored_at_the_level_is_no_change(tmp_path):
       out(_adminPending);""",
                routes={"GET /api/admin/user%3Au-two/view": {"status": 200, "data": _OWN_QUIET_VIEW}})
     assert res == {}
+
+
+@_node
+def test_the_inbox_group_is_edited_at_the_system_level_only_and_a_user_card_shows_none_of_it(tmp_path):
+    # Each user sets his own boxes' schedules in Settings → Inbox (owner, 2026-12-17): the administration keeps the
+    # system defaults, and a user card drops the whole group while keeping the others.
+    system_view = {**_INBOX_VIEW, "target": {"level": "system", "id": None}}
+    user_view = {**_INBOX_VIEW, "rows": [*_USER_VIEW["rows"], *_INBOX_VIEW["rows"]]}
+    res = _run(tmp_path, """await loadAdminEntry(); await openAdmin("users", "user:u-two"); const user = view();
+      await openAdmin("system", "system"); out({ user, system: view() });""",
+               routes={"GET /api/admin/user%3Au-two/view": {"status": 200, "data": user_view},
+                       "GET /api/admin/system/view": {"status": 200, "data": system_view}})
+    groups = lambda html: re.findall(r'<h2 class="c-glabel">([^<]*)</h2>', html)  # noqa: E731
+    assert "Access" in groups(res["user"]) and "Inbox" not in groups(res["user"])
+    assert "inbox_run_times" not in res["user"] and "Quiet hours" not in res["user"]
+    assert "Inbox" in groups(res["system"])
+    assert "inbox_run_times" in res["system"] and "Quiet hours" in res["system"]
