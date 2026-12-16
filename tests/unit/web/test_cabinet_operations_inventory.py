@@ -44,9 +44,13 @@ HANDLERS = [
     # added by review: the owner inbox (VOICE_NOTES_RFC §9.8, §9.10) as it stood before the Inbox redesign: the Inbox
     # tab's Process now and Retry, its Connections block (revoke, a key minted, copied, put away) and the voice-notes
     # schedule row of Settings → Voice with its phone line's link (its time selects call setNotesTime and setNotesQuiet
-    # through a helper's argument, which this scan cannot see)
+    # through a helper's argument, which this scan cannot see).
+    # Moved by the Inbox redesign (Settings → Inbox, one row per box): the Connections block's revoke, mint, copy and
+    # Done to each box's Connections, same names; the voice-notes row's handlers to every box, setNotesSchedule ->
+    # setBoxSchedule, addNotesTime -> addBoxTime, removeNotesTime -> removeBoxTime, setNotesDays -> setBoxDays;
+    # openNotesDevices to the voice-notes box's row, same name.
     "ownerInboxProcessAll", "ownerInboxRetry", "revokeInboxConnection", "mintInboxKey", "copyInboxKey",
-    "clearMintedInboxKey", "setNotesSchedule", "addNotesTime", "removeNotesTime", "setNotesDays", "openNotesDevices",
+    "clearMintedInboxKey", "setBoxSchedule", "addBoxTime", "removeBoxTime", "setBoxDays", "openNotesDevices",
 ]
 
 SERVER_CALLS = [
@@ -139,8 +143,9 @@ SERVER_CALLS = [
     ("GET", "/api/user/inbox/connections"),
     ("POST", "/api/user/inbox/connections"),
     ("DELETE", "/api/user/inbox/connections/{}"),
-    ("GET", "/api/user/voice-notes/settings"),
-    ("PUT", "/api/user/voice-notes/settings"),
+    # moved by the Inbox redesign: /api/user/voice-notes/settings -> /api/user/inbox/schedules (every box's schedule)
+    ("GET", "/api/user/inbox/schedules"),
+    ("PUT", "/api/user/inbox/schedules/{}"),
 ]
 
 PAGE_TARGETS = ["/cabinet/call", "/cabinet/call/modes", "/auth/connect/{}", "/auth/login", "/auth/login/google"]
