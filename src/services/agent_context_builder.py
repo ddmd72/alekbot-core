@@ -265,6 +265,15 @@ class AgentProviderStrategy:
             "fallback": "gemini",
             "fallback_tier": PerformanceTier.BALANCED,
         },
+        # The owner inbox's secretary (decisions/inbox_secretary.md): a letter's text and files in, a Markdown record
+        # out; resolved like the drive reader (vision; Gemini Flash at BALANCED as the fallback only).
+        "inbox_secretary": {
+            "default_provider": "openai",
+            "allowed_providers": ["claude", "openai"],   # gemini is the fallback only, never a primary
+            "required_capabilities": ["vision"],
+            "fallback": "gemini",
+            "fallback_tier": PerformanceTier.BALANCED,
+        },
         # Triage defaults to OpenAI (gpt-6-luna at ECO): in the live check (2026-10-13) Claude Haiku 5.5 shifted the
         # captions of a 16-image batch by one image in 1 call of 5 (11 captions on the wrong files); Luna shifted
         # none in 8, at a third of the cost.

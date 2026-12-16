@@ -11,9 +11,13 @@ The chat surface (VOICE_NOTES_RFC §9.7) is built here too: the delivery ledger 
 reply service and the picker's click handler; and the Cabinet tab's service (§9.8: the note list, Process now, Retry).
 The voice-note type's schedule row of Cabinet Settings (`InboxScheduleSettingsService`) is built here too, over the users
 and the configuration service; so are the intake's keys (`InboxKeyService`, the Cabinet mints them and `/inbox-mcp`
-resolves them), over the verify-only `digest_key`, for the built boxes whose intake spec admits keys.
+resolves them), over the verify-only `digest_key`, for the built boxes whose intake spec admits keys. The envelope
+boxes' hand-over, the inbox secretary (`InboxSecretaryService` over `InboxSecretaryRunner`), is built here too, over the
+container's context builder, prompt assembly, file opener, quota and prompt-content store and the languages' resolver;
+without the workspace, the file opener or the language service there is none, and no envelope box is built.
 """
 from dataclasses import dataclass
+from datetime import timedelta
 from typing import Any, Awaitable, Callable, Mapping, Optional, Tuple
 
 from ..config.environment import EnvironmentConfig
@@ -26,16 +30,20 @@ from ..ports.owner_inbox_delivery_ledger import InboxDeliveryLedger
 from ..ports.owner_inbox_item_type_port import InboxItemTypePort
 from ..ports.owner_inbox_repository import OwnerInboxRepository
 from ..ports.owner_inbox_settings_port import InboxSettingsPort
+from ..infrastructure.agent_config import INBOX_SECRETARY
 from ..services.inbox_key_service import InboxKeyService
+from ..services.inbox_secretary_service import InboxSecretaryService
 from ..services.inbox_schedule_settings_service import InboxScheduleSettingsService
 from ..services.owner_inbox_cabinet import OwnerInboxCabinet
 from ..services.owner_inbox_chat import OwnerInboxChat
 from ..services.owner_inbox_pick_choice import OwnerInboxPickChoice
 from ..services.owner_inbox_service import OwnerInboxService
 from ..services.owner_timezone_resolver import OwnerTimezoneResolver
+from ..services.prompt_builder import PromptBuilder
+from .inbox_secretary_runner import InboxSecretaryRunner
 from .operations_setup import Operations
 from ..domain.voice_note import VOICE_NOTE_POLICY, VOICE_NOTE_TYPE_ID
-from .owner_inbox_types import OWNER_INBOX_TYPES, InboxTypeDeps, intake_specs
+from .owner_inbox_types import OWNER_INBOX_TYPES, InboxTypeDeps, intake_specs, skill_seed
 from .voice_notes_setup import VoiceNotes, build_voice_note_opener, build_voice_notes, voice_languages_of
 
 
@@ -66,10 +74,12 @@ def build_owner_inbox(db_client: Any, env_config: EnvironmentConfig, *, containe
                       transcriber: Any = None, users: Any = None, workspace_service: Any = None,
                       key_version: Optional[str] = None, notifications: Optional[Any] = None,
                       ensure_agents: Optional[Callable[[str], Awaitable[Any]]] = None,
-                      skills: Any = None, digest_key: Optional[bytes] = None) -> Optional[OwnerInbox]:
+                      skills: Any = None, digest_key: Optional[bytes] = None,
+                      language_service: Any = None) -> Optional[OwnerInbox]:
     """The inbox over the main Firestore client; None without a task queue. The voice note's dependencies (`passkeys`,
     `inactive`, `media`, `transcriber`, `users`, `workspace_service`, the KMS `key_version`, and for its wake-up
-    `notifications`, `ensure_agents` and `skills`) are built here with the types: its opener must exist before the type,
+    `notifications`, `ensure_agents` and `skills`) and the envelope boxes' secretary (`workspace_service`, the
+    container's file opener, `language_service`) are built here with the types: its opener must exist before the type,
     and its upload intake after the service. `notifications` is the built notifications (its `service` starts the
     wake-up turn and reads the owner's UI strings, its `interactive` posts the picker). Without `notifications` there is
     no chat surface: the bundle has no chat or click handler (and the voice note has no wake-up, so no type). Without
@@ -82,7 +92,8 @@ def build_owner_inbox(db_client: Any, env_config: EnvironmentConfig, *, containe
                          transcriber=transcriber, workspace_service=workspace_service,
                          voice_languages=voice_languages_of(users), users=users,
                          notifications=notifications.service if notifications is not None else None,
-                         ensure_agents=ensure_agents, skills=skills, store=store)
+                         ensure_agents=ensure_agents, skills=skills, store=store, seed=skill_seed(skills, store),
+                         secretary=_build_secretary(container, store, workspace_service, users, language_service))
     types: Mapping[str, InboxItemTypePort] = {
         r.type_id: built for r in OWNER_INBOX_TYPES if (built := r.build(deps)) is not None}
     settings = container.config_service
@@ -107,3 +118,21 @@ def build_owner_inbox(db_client: Any, env_config: EnvironmentConfig, *, containe
     return OwnerInbox(service=service, store=store, types=types, settings=settings, owner_zones=owner_zones,
                       cabinet=cabinet, ledger=ledger, chat=chat, choices=choices, voice_notes=voice_notes,
                       voice_note_settings=voice_note_settings, media=media, keys=keys)
+
+
+def _build_secretary(container: Any, store: OwnerInboxRepository, workspace_service: Any, users: Any,
+                     language_service: Any) -> Optional[InboxSecretaryService]:
+    """The inbox secretary over the container's model wiring; None when the workspace (the batches), the file opener
+    (the originals), the users or the language service is absent."""
+    files = getattr(container, "file_conversion_service", None)
+    if workspace_service is None or files is None or users is None or language_service is None:
+        return None
+    # repo=None is safe: the secretary's prompt is built with include_biographical=False, the only path that reads it.
+    reader = InboxSecretaryRunner(
+        container.context_builder, users, PromptBuilder(repo=None, assembly_service=container.assembly_service),
+        language_service, quota_service=container.quota_service,
+        prompt_content_store=container.prompt_content_store,
+        effective_config=container.config_service.effective_for)
+    # A letter's budget is its model call; `inbox_secretary.may_start_letter` adds the margin.
+    return InboxSecretaryService(store=store, files=files, workspace=workspace_service, reader=reader,
+                                 call_timeout=timedelta(seconds=INBOX_SECRETARY.call_timeout_s))

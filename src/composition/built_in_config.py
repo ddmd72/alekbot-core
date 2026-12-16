@@ -43,10 +43,10 @@ from .owner_inbox_types import OWNER_INBOX_TYPES
 # knob); a level never reaches them.
 NOT_USER_RESOLVED = frozenset({"email_card", "fact_profiler"})
 # The agents whose wiring passes a thinking effort on (user_agent_factory: smart, the task specialist; the drive
-# specialist; the drive indexer's agents through drive_agent_build and the reader runner).
+# specialist; the drive indexer's agents through drive_agent_build and the reader runner; the inbox secretary's runner).
 THINKING_AGENTS = frozenset({
     "smart", EXTERNAL_TASKS.agent_type, DRIVE_SPECIALIST.agent_type, PROJECTS.agent_type,
-    "drive_reader", "drive_triage", "drive_profiler", "drive_passages",
+    "drive_reader", "drive_triage", "drive_profiler", "drive_passages", "inbox_secretary",
 })
 # The agent types `AgentContextBuilder._build` resolves no model for (deep research: the job adapter picks it) or whose
 # model a knob replaces after the build (the memory-search slots call).

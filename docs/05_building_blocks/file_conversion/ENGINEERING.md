@@ -76,7 +76,9 @@ index does not come through `open`: it builds its own `ReadRequest` with `CALLER
    stored name goes through `sanitize_filename`, `src/adapters/gcs_file_storage_adapter.py`), so only a prefixed ref can
    carry `drive:` in a name.
 2. The ref is resolved in its store. Delivered keys carry an ownership check (the second path segment must be the
-   requesting user; `_download_by_ref`). A drive ref goes through `DriveConnectionService` and the access policy's READ
+   requesting user; `_download_by_ref`). An owner inbox envelope's attachment key
+   (`owner-inbox/<user>/<type>/<item>/<n>-<sha16>.<ext>`, `is_envelope_attachment_key`) is a delivered ref too: the inbox
+   secretary's batches name the originals by it, and the bot opens them under the same check. A drive ref goes through `DriveConnectionService` and the access policy's READ
    check before any download or any text that prints its path (`_drive_item`). A workspace ref is read only through
    `_read_workspace`, which applies the workspace's project gate for the execution's project
    (`run_project.current_run_project()`, set once per execution; None reads every folder; no caller passes it):

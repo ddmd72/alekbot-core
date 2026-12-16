@@ -247,7 +247,7 @@ class TestResolveInboxSettings:
         from src.domain.owner_inbox_settings import inbox_built_ins
         policy = InboxTypePolicy(
             settings=InboxSettings(schedule=InboxSchedule.DAILY, run_times=(time(8, 30),)),
-            invariants=InboxInvariants(provenance=Provenance.OWNER_DEVICE))
+            invariants=InboxInvariants(provenance=Provenance.OWNER_DEVICE, wakes_bot=True))
         stores = _Stores()
         stores.service = ConfigurationService(
             user_repo=stores.users, account_repo=stores.accounts,

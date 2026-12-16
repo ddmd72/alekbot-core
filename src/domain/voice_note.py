@@ -48,7 +48,7 @@ MAX_NOTE_CLOCK_AHEAD = timedelta(days=1)    # or sealed further ahead of the ser
 
 VOICE_NOTE_POLICY = InboxTypePolicy(
     settings=InboxSettings(schedule=InboxSchedule.DAILY, run_times=(time(8, 30),), expire_days=90),
-    invariants=InboxInvariants(provenance=Provenance.OWNER_DEVICE))
+    invariants=InboxInvariants(provenance=Provenance.OWNER_DEVICE, wakes_bot=True))
 
 
 class VoiceNotePayload(BaseModel):

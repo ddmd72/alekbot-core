@@ -22,6 +22,7 @@ from src.domain.voice_note import VOICE_NOTE_SKILL_NAME, VOICE_NOTE_TYPE_ID
 from src.domain.voice_note_skill_texts import default_voice_note_skill
 from src.domain.voice_note_wake_texts import event_header
 from src.ports.audio_transcription_port import AudioTranscriptionPort
+from src.services.owner_inbox_skill_seed import OwnerInboxSkillSeed
 from src.services.skill_service import SkillService
 from src.services.voice_note_item_type import VoiceNoteItemType
 from src.services.workspace_service import WorkspaceService
@@ -65,7 +66,7 @@ class World:
         self.type = VoiceNoteItemType(
             opener=FakeNoteOpener(), media=self.media, transcriber=Transcriber(),
             files=WorkspaceService(InMemoryWorkspaceStore()), wake=None, voice_languages=languages,  # type: ignore[arg-type]
-            skills=self.skills, schedules=self.store.repo, clock=self._clock)
+            seed=OwnerInboxSkillSeed(skills=self.skills, schedules=self.store.repo, clock=self._clock))
 
     def _clock(self) -> datetime:
         self.clock_calls += 1

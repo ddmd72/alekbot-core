@@ -20,7 +20,7 @@ from __future__ import annotations
 from enum import Enum
 
 from . import drive_ref
-from .skill import DELIVERED_REF_PREFIXES, SKILL_REF_PREFIX
+from .skill import SKILL_REF_PREFIX, is_delivered_ref
 from .workspace import WORKSPACE_REF_PREFIX
 
 EMAIL_REF_PREFIX = "email:"
@@ -42,7 +42,7 @@ def classify_ref(ref: str) -> FileRefKind:
         return FileRefKind.SKILL
     if ref.startswith(WORKSPACE_REF_PREFIX):
         return FileRefKind.WORKSPACE
-    if ref.startswith(DELIVERED_REF_PREFIXES):
+    if is_delivered_ref(ref):           # a delivered document, or an envelope's attachment in the owner inbox
         return FileRefKind.DELIVERED
     if drive_ref.is_drive_ref(ref):
         return FileRefKind.DRIVE

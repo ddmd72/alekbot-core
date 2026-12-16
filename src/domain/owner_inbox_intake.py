@@ -11,7 +11,7 @@ read by the model that sends), its caps (`IntakeCaps`), the attachment kinds it 
 `attachment_kind.kind_of`) and the formats it RECOMMENDS, each with the reason a sender should prefer it. The type
 itself (its policy, its prepare and its later skill) is the box's instruction; the spec only describes the door. A
 connection is one OAuth grant or one inbox key (`inbox_key.py`, only into a box whose spec sets `bearer_keys`, which must
-be `store_only`) bound to one box: it can only send into that box and reads nothing. What arrives this way
+not wake the bot) bound to one box: it can only send into that box and reads nothing. What arrives this way
 is data from outside, never the owner's own words, so a box's type declares `Provenance.OUTSIDE` (`check_policy`).
 
 The answer to each envelope is one of a closed set (`IntakeAnswer`; a full number is masked, not refused:
@@ -126,12 +126,12 @@ class InboxIntakeSpec:
 
     def check_policy(self, policy: InboxTypePolicy) -> None:
         """A box holds data from outside: its type must declare `Provenance.OUTSIDE`. A box that admits inbox keys must
-        also be `store_only` (owner rule): whatever later sorts a key-fed box must run without outward tools, and until
-        such a sorter exists the box only stores."""
+        not wake the bot (owner rule): whatever sorts a key-fed box runs without outward tools, so its hand-over is the
+        inbox secretary's tool-less reading, never a turn of the bot."""
         if policy.invariants.provenance is not Provenance.OUTSIDE:
             raise ValueError(f"the intake box {self.box.box!r} must hold outside data (Provenance.OUTSIDE)")
-        if self.bearer_keys and not policy.invariants.store_only:
-            raise ValueError(f"the intake box {self.box.box!r} admits inbox keys, so it must be store_only")
+        if self.bearer_keys and policy.invariants.wakes_bot:
+            raise ValueError(f"the intake box {self.box.box!r} admits inbox keys, so it must not wake the bot")
 
 
 @dataclass(frozen=True)

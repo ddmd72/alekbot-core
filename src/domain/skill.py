@@ -11,6 +11,7 @@ from typing import Any, Dict, Iterable, List, Mapping, Optional, Sequence, Tuple
 
 from pydantic import BaseModel, field_validator, model_validator
 
+from .inbox_envelope import is_envelope_attachment_key
 from .llm import Message
 from .project_template import ProjectType
 
@@ -79,7 +80,10 @@ def parse_skill_ref(ref: str) -> Optional[Tuple[str, str]]:
 
 
 def is_delivered_ref(ref: str) -> bool:
-    return ref.startswith(DELIVERED_REF_PREFIXES)
+    """A key of a document the system delivered (a prefix of `DELIVERED_REF_PREFIXES`) or of an envelope's attachment
+    in the owner inbox (`inbox_envelope.is_envelope_attachment_key`): both live in the media bucket under the user's
+    own segment and open through the ownership check."""
+    return ref.startswith(DELIVERED_REF_PREFIXES) or is_envelope_attachment_key(ref)
 
 
 def human_size(n: int) -> str:

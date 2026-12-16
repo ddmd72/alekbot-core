@@ -24,7 +24,7 @@ from tests.support.task_file_fakes import InMemoryMediaStorage
 POLICY = InboxTypePolicy(
     settings=InboxSettings(schedule=InboxSchedule.INTERVAL, run_times=(time(8, 30), time(20, 0)), interval_days=3,
                            expire_days=60),
-    invariants=InboxInvariants(provenance=Provenance.OUTSIDE))
+    invariants=InboxInvariants(provenance=Provenance.OUTSIDE, wakes_bot=True))
 
 
 class _Scripted(InboxItemTypePort):
@@ -56,12 +56,23 @@ BANK = InboxTypeRegistration("bank_transaction", POLICY, lambda deps: _Scripted(
 ABSENT = InboxTypeRegistration("memory_submission", POLICY, lambda deps: None)
 
 
-def _build(task_queue: Any = object(), media: Any = None):
+SECRETARY_DEPS = ("workspace_service", "file_conversion_service", "users", "language_service")
+
+
+def _build(task_queue: Any = object(), media: Any = None, secretary: Sequence[str] = ()):
+    """`secretary` names which of the inbox secretary's dependencies are given (`SECRETARY_DEPS`, reviewer addition,
+    inbox secretary): placeholders, since building the secretary calls none of them."""
     store = owner_inbox_store()
     container = SimpleNamespace(config_service=object())
+    if secretary:
+        container = SimpleNamespace(config_service=SimpleNamespace(effective_for=object()), context_builder=object(),
+                                    assembly_service=None, quota_service=None, prompt_content_store=None)
+        if "file_conversion_service" in secretary:
+            container.file_conversion_service = object()
+    given = {name: object() for name in ("workspace_service", "users", "language_service") if name in secretary}
     owner_zones = object()
     inbox = build_owner_inbox(store.db, owner_inbox_env(), container=container, ops=SimpleNamespace(task_queue=task_queue),
-                              owner_zones=owner_zones, media=media)
+                              owner_zones=owner_zones, media=media, **given)
     return inbox, container, owner_zones
 
 
@@ -75,7 +86,10 @@ def test_the_registered_types_are_the_voice_note_and_the_money_transaction_and_w
     # reviewer edit, owner inbox intake: money_transaction is a second registered type; since the mailbox it needs the
     # media store (its envelopes' files live there), which is given here; the voice note, whose other dependencies are
     # absent, is still left out
-    inbox, container, owner_zones = _build(media=InMemoryMediaStorage())
+    # reviewer edit, inbox secretary: the money box's type is now the envelope box, whose hand-over is the secretary
+    # (design E.7: one builder for every registration with an intake and a secretary), so it needs the secretary's
+    # dependencies as well as the media store; they are given here
+    inbox, container, owner_zones = _build(media=InMemoryMediaStorage(), secretary=SECRETARY_DEPS)
 
     assert [r.type_id for r in OWNER_INBOX_TYPES] == [VOICE_NOTE_TYPE_ID, MONEY_TRANSACTION_TYPE_ID]
     assert inbox is not None and list(inbox.types) == [MONEY_TRANSACTION_TYPE_ID] and inbox.voice_notes is None
@@ -115,10 +129,12 @@ def test_the_floors_inbox_members_are_the_voice_notes_built_ins_of_the_rfc_and_t
 
     # VOICE_NOTES_RFC §9.10, §10.3: daily at 08:30, no interval (its schedule is not `interval`), 90 days to the
     # expiry of a failed item
-    # reviewer edit, owner inbox intake: the money transaction box is store-only, `on_demand` (no run times, no
-    # interval), 30 days to expiry since the mailbox: never past the media bucket's age rule (money_transaction.py)
-    assert floor.family("inbox_schedule") == {VOICE_NOTE_TYPE_ID: "daily", MONEY_TRANSACTION_TYPE_ID: "on_demand"}
-    assert floor.family("inbox_run_times") == {VOICE_NOTE_TYPE_ID: ["08:30"], MONEY_TRANSACTION_TYPE_ID: []}
+    # reviewer edit, owner inbox intake: 30 days to expiry since the mailbox: never past the media bucket's age rule
+    # (money_transaction.py)
+    # reviewer edit, inbox secretary (design A.3, E.7): the money transaction box runs daily at 07:00 (no interval),
+    # its expiry unchanged
+    assert floor.family("inbox_schedule") == {VOICE_NOTE_TYPE_ID: "daily", MONEY_TRANSACTION_TYPE_ID: "daily"}
+    assert floor.family("inbox_run_times") == {VOICE_NOTE_TYPE_ID: ["08:30"], MONEY_TRANSACTION_TYPE_ID: ["07:00"]}
     assert floor.family("inbox_interval_days") == {VOICE_NOTE_TYPE_ID: None, MONEY_TRANSACTION_TYPE_ID: None}
     assert floor.family("inbox_expire_days") == {VOICE_NOTE_TYPE_ID: 90, MONEY_TRANSACTION_TYPE_ID: 30}
     assert not hasattr(floor, "inbox_to_cabinet_days") and not hasattr(floor, "inbox_digest_max_items")    # §9.10
@@ -156,12 +172,19 @@ async def test_the_wake_up_asks_whether_the_owner_has_his_own_voice_notes_skill(
     assert await voice_notes_skill_present(Skills())("usr-1") is present         # type: ignore[arg-type]
 
 
-def test_the_money_box_is_built_only_with_the_media_store_and_the_bundle_carries_it():
+def test_the_money_box_is_built_only_with_the_media_store_and_the_secretary_and_the_bundle_carries_the_store():
+    # reviewer edit, inbox secretary: the box's hand-over is the secretary (design E.7), so the box is built only when
+    # the secretary is too; without it there would be a box no run can hand on (the removed store-only state)
+    from src.services.envelope_box_item_type import EnvelopeBoxItemType
     from tests.support.task_file_fakes import InMemoryMediaStorage
     media = InMemoryMediaStorage()
-    store = owner_inbox_store()
-    inbox = build_owner_inbox(store.db, owner_inbox_env(), container=SimpleNamespace(config_service=object()),
-                              ops=SimpleNamespace(task_queue=object()), owner_zones=object(), media=media)
+    inbox, _, _ = _build(media=media, secretary=SECRETARY_DEPS)
     assert inbox is not None and list(inbox.types) == [MONEY_TRANSACTION_TYPE_ID] and inbox.media is media
+    assert isinstance(inbox.types[MONEY_TRANSACTION_TYPE_ID], EnvelopeBoxItemType)
     without, _, _ = _build()
     assert without is not None and MONEY_TRANSACTION_TYPE_ID not in without.types and without.media is None
+    no_media, _, _ = _build(secretary=SECRETARY_DEPS)
+    assert no_media is not None and MONEY_TRANSACTION_TYPE_ID not in no_media.types
+    for missing in SECRETARY_DEPS:
+        partial, _, _ = _build(media=InMemoryMediaStorage(), secretary=[d for d in SECRETARY_DEPS if d != missing])
+        assert partial is not None and MONEY_TRANSACTION_TYPE_ID not in partial.types, missing

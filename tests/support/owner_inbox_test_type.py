@@ -22,7 +22,7 @@ class CodeType(InboxItemTypePort):
         self._type_id = type_id
         self.settings = InboxSettings(schedule=InboxSchedule.DAILY, run_times=(time(8, 30),))
         self._policy = InboxTypePolicy(settings=self.settings,
-                                       invariants=InboxInvariants(provenance=Provenance.OWNER_DEVICE))
+                                       invariants=InboxInvariants(provenance=Provenance.OWNER_DEVICE, wakes_bot=True))
         self.render_fails = False
         self.process_fails = False
         self.finals: List[str] = []

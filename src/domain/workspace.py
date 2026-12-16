@@ -41,7 +41,10 @@ TEXT_FOLDERS: Tuple[str, ...] = ("projects/", "references/", "scratch/")
 BINARY_FOLDER = "binary_files/"
 SCRATCH_FOLDER = "scratch/"
 # Files under this folder are written by an outside job, not by the bot; their text is read as outside content.
-INBOX_PREFIX = "scratch/inbox/"
+OUTSIDE_JOB_FOLDER = "scratch/inbox/"
+# What code wrote about letters from outside (the inbox secretary's batches, one folder per box:
+# `references/inbox/<type id>/`); their text is read as outside content.
+SECRETARY_RECORDS_FOLDER = "references/inbox/"
 TEXT_EXTENSIONS: Tuple[str, ...] = SKILL_FILE_EXTENSIONS
 
 # Caps (D4, §6). Soft: two concurrent creates can land one file over.
@@ -358,16 +361,18 @@ def workspace_kind(path: str) -> str:
 
 
 def is_outside_written(path: str) -> bool:
-    """True when the path lies under the inbox folder, where an outside job writes. Decided by the path alone."""
-    return path.startswith(INBOX_PREFIX) and len(path) > len(INBOX_PREFIX)
+    """True when the path lies under the folder where an outside job writes. Decided by the path alone."""
+    return path.startswith(OUTSIDE_JOB_FOLDER) and len(path) > len(OUTSIDE_JOB_FOLDER)
 
 
 def is_outside_content(path: str) -> bool:
     """True when the file's text came from outside the bot and is shown to a model wrapped as outside content: what an
-    outside job wrote into the inbox folder, and the owner's voice-note transcripts (what a phone's microphone heard,
-    whoever spoke; VOICE_NOTES_RFC §10.2). Decided by the path alone. Narrower uses that mean the inbox folder only
-    (the playbook inputs) keep `is_outside_written`."""
-    return is_outside_written(path) or (path.startswith(VOICE_NOTES_FOLDER) and len(path) > len(VOICE_NOTES_FOLDER))
+    outside job wrote into its folder, the owner's voice-note transcripts (what a phone's microphone heard, whoever
+    spoke; VOICE_NOTES_RFC §10.2), and the inbox secretary's records of letters from outside (a model's transcription of
+    what a source sent). Decided by the path alone. Narrower uses that mean the outside job's folder only (the playbook
+    inputs) keep `is_outside_written`."""
+    return (is_outside_written(path) or (path.startswith(VOICE_NOTES_FOLDER) and len(path) > len(VOICE_NOTES_FOLDER))
+            or (path.startswith(SECRETARY_RECORDS_FOLDER) and len(path) > len(SECRETARY_RECORDS_FOLDER)))
 
 
 def folder_of(path: str) -> str:
