@@ -191,6 +191,7 @@ def _usage(response: LLMResponse) -> tuple[int, int, int, int, int]:
 
 
 def _with_total(legs: tuple[int, int, int, int], total_input: int) -> tuple[int, int, int, int, int]:
+    """The legs and the total: the whole input (both cache legs included) + output, for every provider."""
     return (*legs, total_input + legs[3])
 
 
@@ -203,7 +204,8 @@ def _check_claude(request: LLMRequest, response: LLMResponse, exchanges: list[di
         (b["name"], b["input"], b["id"]) for b in blocks if b["type"] == "tool_use"]
     legs = [_legs("anthropic", ex["response"]) for ex in exchanges]
     summed = tuple(sum(leg[i] for leg in legs) for i in range(4))
-    assert _usage(response) == _with_total(summed, summed[0])   # Claude's total: input + output
+    # The total is every leg, as for OpenAI: the whole input (uncached + cache read + cache write) + output.
+    assert _usage(response) == _with_total(summed, summed[0] + summed[1] + summed[2])
     if request.use_grounding and any(m in request.model_name for m in ClaudeAdapter._DYNAMIC_SEARCH_MODELS):
         # The grounded pause_turn loop: no finish reason, no raw_content, usage summed over its calls.
         assert response.finish_reason is None and response.raw_content is None
