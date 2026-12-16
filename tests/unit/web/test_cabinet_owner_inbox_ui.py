@@ -227,7 +227,7 @@ def test_a_locked_answer_relocks_the_tab_and_forgets_what_it_showed(tmp_path):
     out = _run(tmp_path, """factsPin = { has_pin: true, unlocked: true }; replies = [listing()]; await loadOwnerInbox();
       replies = [{ status: 403, body: { error: "facts_locked" } }]; await ownerInboxRetry("n4");
       return [els["section-inbox"].has("pin-locked"), factsPin.unlocked, els["owner-inbox-body"].innerHTML, toasts, requests.length];""")
-    assert out == [True, False, "", [], 2]
+    assert out == [True, False, "", [["Enter your PIN: the action was not done.", "error"]], 2]
 
 
 # ---------------------------------------------------------------------------------------------- process now
@@ -269,7 +269,7 @@ def test_a_locked_answer_to_process_now_relocks_the_tab_and_reads_nothing(tmp_pa
     out = _run(tmp_path, """factsPin = { has_pin: true, unlocked: true }; replies = [listing()]; await loadOwnerInbox();
       replies = [{ status: 403, body: { error: "facts_locked" } }]; await ownerInboxProcessAll();
       return [els["section-inbox"].has("pin-locked"), els["owner-inbox-body"].innerHTML, toasts, requests.length];""")
-    assert out == [True, "", [], 2]
+    assert out == [True, "", [["Enter your PIN: the action was not done.", "error"]], 2]
 
 
 # ---------------------------------------------------------------------------------------------- strings and wiring

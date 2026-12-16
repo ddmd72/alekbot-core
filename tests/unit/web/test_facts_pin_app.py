@@ -82,7 +82,8 @@ async def pinned(site, alex):
 
 async def test_status_for_a_user_without_a_pin(site, alex):
     body = await (await site.call(alex, "GET", "/api/user/facts-pin")).get_json()
-    assert body == {"has_pin": False, "unlocked": False, "reset_due_at": None, "can_request_reset": False}
+    assert body == {"has_pin": False, "unlocked": False, "unlocked_until": None, "reset_due_at": None,
+                    "can_request_reset": False}
 
 
 async def test_status_with_a_pin_locked_then_unlocked(site, alex):
@@ -198,8 +199,10 @@ async def test_remove_without_a_pin_is_409_and_a_bad_body_is_400(site, alex):
 async def test_unlock_opens_the_session_for_fifteen_minutes_and_relock_closes_it(site, alex):
     await site.world.set_pin()
     assert (await site.call(alex, "GET", "/api/user/facts")).status_code == 403
+    start = site.world.clock.now
     response = await site.call(alex, "POST", "/api/user/facts-pin/unlock", {"pin": PIN})
-    assert response.status_code == 200 and (await response.get_json()) == {"status": "unlocked"}
+    assert response.status_code == 200 and (await response.get_json()) == {
+        "status": "unlocked", "unlocked_until": (start + timedelta(minutes=15)).isoformat()}
     assert (await site.call(alex, "GET", "/api/user/facts")).status_code == 200
     site.world.clock.advance(minutes=16)
     assert (await site.call(alex, "GET", "/api/user/facts")).status_code == 403

@@ -23,7 +23,7 @@ _FUNCTIONS = ["pinValue", "clearPinFields", "pinRequest", "loadFactsPin", "pinEr
               "pinDuressError", "submitPinSet", "submitPinChange", "submitPinRemove", "forgotPin", "requestPinReset",
               "cancelPinReset",
               "showFactsGate", "hideFactsGate", "enterMemory", "unlockFacts", "factsFetch", "forgetFacts",
-              "relockFacts"]
+              "relockFacts", "armFactsExpiry", "lockFacts"]
 needs_node = pytest.mark.skipif(shutil.which("node") is None, reason="node not installed")
 
 
@@ -136,7 +136,7 @@ def _run(body: str):
               'const PIN_FIELDS = ["pin-new", "pin-new2", "pin-duress", "pin-duress2", "pin-current-change", ' \
               '"pin-new-c", "pin-new2-c", "pin-duress-c", "pin-duress2-c", "pin-current-remove", "facts-pin-input"];\n' \
               + "\n".join(_const(name) for name in ("PIN_STEPS", "PIN_INPUT_STEPS", "PIN_ERROR_STEPS")) + "\n" \
-              + 'let _pinStep = "", _openSettingsRow = "pin";\n' \
+              + 'let _pinStep = "", _openSettingsRow = "pin", factsExpiryTimer = null;\n' \
               + "\n".join(_function(name) for name in _FUNCTIONS)
     script = (_PREAMBLE % {"en": json.dumps(_EN), "sources": sources}) + "(async () => {\n" + body + "\n})().then(" \
              "(out) => process.stdout.write(JSON.stringify(out)));"
