@@ -1,17 +1,23 @@
-"""InboxScheduleSettingsService — one owner inbox type's schedule in the owner's own Cabinet Settings (VOICE_NOTES_RFC
-§9.10; the "Voice notes" row of Settings → Voice for the voice-note type).
+"""InboxScheduleSettingsService — each owner inbox box's schedule in the owner's own Cabinet Settings (VOICE_NOTES_RFC
+§9.10; the rows of Settings → Inbox, one per box).
 
-- `view(user_id)` — the settings that apply to the user's type now: resolved field by field over the levels
+The boxes are the registered item types this process built, by their policy, in registration order. No store of its
+own: a box's schedule is its member of the per-type inbox families at the USER level of the user's profile, resolved over
+the levels by the configuration service, as the tick reads it.
+
+- `boxes` — the box ids, in registration order.
+- `views(user_id)` — per box, the settings that apply to the user now: resolved field by field over the levels
   (`ConfigurationService.resolve`) with a broken group replaced by the type's built-in (`InboxTypePolicy.effective`),
   as `inbox_schedule_edit.schedule_view` forms them.
-- `change(user_id, body)` — make `body` the type's whole schedule at the USER level (`inbox_schedule_edit.schedule_edit`:
-  the chosen schedule's own fields are set, the other schedule's are removed, every value checked by its registry
-  declaration), written as one compare-and-set on the user's document against what this call read; then the new view.
+- `change(user_id, type_id, body)` — make `body` the box's whole schedule at the USER level
+  (`inbox_schedule_edit.schedule_edit`: the chosen schedule's own fields are set, the other schedule's are removed,
+  every value checked by its registry declaration), written as one compare-and-set on the user's document against what
+  this call read; then the box's new view. A box this process does not serve is refused as `NOT_FOUND`.
 
-It writes only this type's members of the inbox families and the inbox-wide quiet hours, at the USER level of the
+It writes only the named box's members of the inbox families and the inbox-wide quiet hours, at the USER level of the
 signed-in user: the route hands it `g.user_id`, never a user from the request.
 """
-from typing import TYPE_CHECKING, Any, Dict, Tuple
+from typing import TYPE_CHECKING, Any, Dict, Mapping, Tuple
 
 from ..domain.field_update import UNSET, stored_at
 from ..domain.inbox_schedule_edit import (
@@ -28,22 +34,28 @@ if TYPE_CHECKING:
 
 class InboxScheduleSettingsService:
 
-    def __init__(self, *, users: UserRepository, configuration: "ConfigurationService", type_id: str,
-                 policy: InboxTypePolicy) -> None:
+    def __init__(self, *, users: UserRepository, configuration: "ConfigurationService",
+                 policies: Mapping[str, InboxTypePolicy]) -> None:
         self._users = users
         self._configuration = configuration
-        self._type_id = type_id
-        self._policy = policy
+        self._policies = dict(policies)
 
-    async def view(self, user_id: str) -> Dict[str, Any]:
-        resolved = await self._configuration.resolve(user_id, self._type_id)
-        return schedule_view(self._policy.effective(resolved))
+    @property
+    def boxes(self) -> Tuple[str, ...]:
+        """The box ids this service serves, in registration order."""
+        return tuple(self._policies)
 
-    async def change(self, user_id: str, body: Any) -> ScheduleChange:
+    async def views(self, user_id: str) -> Dict[str, Dict[str, Any]]:
+        """Every box's schedule that applies to the user now, by box id in registration order."""
+        return {type_id: await self._view(user_id, type_id) for type_id in self._policies}
+
+    async def change(self, user_id: str, type_id: str, body: Any) -> ScheduleChange:
+        if type_id not in self._policies:
+            return ScheduleChange(refused=ScheduleChangeRefusal.NOT_FOUND)
         members = self._configuration.built_in.family(INBOX_SCHEDULE.key)
-        edit = schedule_edit(self._type_id, body, members)
+        edit = schedule_edit(type_id, body, members)
         if isinstance(edit, EditRefusal):
-            logger.info(f"[InboxSettings] type={self._type_id} user={user_id[:8]} edit refused: {edit.value}")
+            logger.info(f"[InboxSettings] type={type_id} user={user_id[:8]} edit refused: {edit.value}")
             return ScheduleChange(invalid=edit)
         user = await self._users.get_user(user_id)
         if user is None:
@@ -56,9 +68,13 @@ class InboxScheduleSettingsService:
                 continue
             updates[path] = (old, new)
         if updates and not await self._users.compare_and_set_fields(user_id, updates):
-            logger.warning(f"[InboxSettings] type={self._type_id} user={user_id[:8]} edit stale: the stored values moved")
+            logger.warning(f"[InboxSettings] type={type_id} user={user_id[:8]} edit stale: the stored values moved")
             return ScheduleChange(refused=ScheduleChangeRefusal.STALE)
         changed = ", ".join(f"{path}{' removed' if new is UNSET else ''}" for path, (_old, new) in sorted(updates.items()))
-        logger.info(f"[InboxSettings] type={self._type_id} user={user_id[:8]} schedule={body['schedule']} "
+        logger.info(f"[InboxSettings] type={type_id} user={user_id[:8]} schedule={body['schedule']} "
                     f"written: {changed or 'nothing'}")
-        return ScheduleChange(view=await self.view(user_id))
+        return ScheduleChange(view=await self._view(user_id, type_id))
+
+    async def _view(self, user_id: str, type_id: str) -> Dict[str, Any]:
+        resolved = await self._configuration.resolve(user_id, type_id)
+        return schedule_view(self._policies[type_id].effective(resolved))

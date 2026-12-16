@@ -1,7 +1,9 @@
-"""The Cabinet's Inbox connections routes: what puts records into the owner's inbox through the intake door
-(`/inbox-mcp`), seen and revoked one by one: the apps connected by OAuth and the programs given an inbox key
-(`domain/inbox_key.py`). Behind the Cabinet gate (`auth_required` sets `g.user_id`, `g.account_id`) and the facts PIN
-(`facts_unlock_required`), as the other owner-inbox routes.
+"""The Cabinet's Inbox connections routes (Settings → Inbox, each box's "Connections"): what puts records into the
+owner's inbox through the intake door (`/inbox-mcp`), seen and revoked one by one: the apps connected by OAuth and the
+programs given an inbox key (`domain/inbox_key.py`). Behind the Cabinet gate (`auth_required` sets `g.user_id`,
+`g.account_id`). The list and a revoke are settings, not items, and take no facts PIN (the memory inbox's apps routes
+decide the same); a mint keeps the facts PIN (`facts_unlock_required`, 403 `facts_locked`): a session taken without the
+PIN must not make a lasting credential.
 
 - `GET /api/user/inbox/connections`: `{"connections": [...]}`, oldest first within each kind, the user's live `inbox`
   grants then their keys. A grant: `{kind: "oauth", grant_id, client_name, box, box_name, granted_at, last_active}`; a
@@ -49,7 +51,6 @@ def register_inbox_connections_routes(bp: Blueprint, auth_required: Callable, fa
 
     @bp.route("/api/user/inbox/connections", methods=["GET"])
     @auth_required
-    @facts_unlock_required
     async def inbox_connections():
         if mcp_authorization is None and inbox_keys is None:
             return jsonify({"connections": []}), 200
@@ -57,7 +58,7 @@ def register_inbox_connections_routes(bp: Blueprint, auth_required: Callable, fa
             grants = ([] if mcp_authorization is None
                       else await mcp_authorization.resource_grants(g.user_id, MCPResource.INBOX))
             keys = [] if inbox_keys is None else await inbox_keys.list_keys(g.user_id, g.account_id)
-            name_of = await _box_names(g.user_id, language_service, localization)
+            name_of = await box_names(g.user_id, language_service, localization)
         except Exception as exc:
             logger.error(f"❌ [OwnerInbox] connections listing for user {g.user_id[:8]} failed: "
                          f"{type(exc).__name__}: {exc}", exc_info=True)
@@ -79,7 +80,7 @@ def register_inbox_connections_routes(bp: Blueprint, auth_required: Callable, fa
             return jsonify({"error": "invalid_body"}), 400
         try:
             minted = await inbox_keys.mint(g.user_id, g.account_id, payload.get("box"), payload.get("label"))
-            name_of = await _box_names(g.user_id, language_service, localization)
+            name_of = await box_names(g.user_id, language_service, localization)
         except InboxKeyRefused as refused:
             return jsonify({"error": refused.reason.value}), 400
         except Exception as exc:
@@ -92,7 +93,6 @@ def register_inbox_connections_routes(bp: Blueprint, auth_required: Callable, fa
 
     @bp.route("/api/user/inbox/connections/<grant_id>", methods=["DELETE"])
     @auth_required
-    @facts_unlock_required
     async def inbox_connection_revoke(grant_id: str):
         try:
             revoked = False
@@ -113,7 +113,7 @@ def register_inbox_connections_routes(bp: Blueprint, auth_required: Callable, fa
         return jsonify({"revoked": True}), 200
 
 
-async def _box_names(user_id: str, language_service: Optional["LanguageServicePort"],
+async def box_names(user_id: str, language_service: Optional["LanguageServicePort"],
                      localization: Optional["LocalizationService"]) -> Callable[[str], str]:
     """A box's name in the owner's UI language; the type id for a box with no name or without localization."""
     if language_service is None or localization is None:

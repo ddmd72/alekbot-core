@@ -9,8 +9,8 @@ types answer as unavailable, as the memory inbox's do.
 
 The chat surface (VOICE_NOTES_RFC §9.7) is built here too: the delivery ledger of the `$inbox` pickers, the `$inbox` /
 reply service and the picker's click handler; and the Cabinet tab's service (§9.8: the note list, Process now, Retry).
-The voice-note type's schedule row of Cabinet Settings (`InboxScheduleSettingsService`) is built here too, over the users
-and the configuration service; so are the intake's keys (`InboxKeyService`, the Cabinet mints them and `/inbox-mcp`
+The boxes' schedule rows of Cabinet Settings (`InboxScheduleSettingsService`, one row per built type) are built here
+too, over the users, the configuration service and the built types' policies; so are the intake's keys (`InboxKeyService`, the Cabinet mints them and `/inbox-mcp`
 resolves them), over the verify-only `digest_key`, for the built boxes whose intake spec admits keys. The envelope
 boxes' hand-over, the inbox secretary (`InboxSecretaryService` over `InboxSecretaryRunner`), is built here too, over the
 container's context builder, prompt assembly, file opener, quota and prompt-content store and the languages' resolver;
@@ -42,7 +42,7 @@ from ..services.owner_timezone_resolver import OwnerTimezoneResolver
 from ..services.prompt_builder import PromptBuilder
 from .inbox_secretary_runner import InboxSecretaryRunner
 from .operations_setup import Operations
-from ..domain.voice_note import VOICE_NOTE_POLICY, VOICE_NOTE_TYPE_ID
+from ..domain.voice_note import VOICE_NOTE_TYPE_ID
 from .owner_inbox_types import OWNER_INBOX_TYPES, InboxTypeDeps, intake_specs, skill_seed
 from .voice_notes_setup import VoiceNotes, build_voice_note_opener, build_voice_notes, voice_languages_of
 
@@ -61,8 +61,8 @@ class OwnerInbox:
     chat: Optional[OwnerInboxChat] = None
     choices: Tuple[ChoiceHandlerPort, ...] = ()          # the click handler: `owner_inbox_pick`
     voice_notes: Optional[VoiceNotes] = None     # the voice notes upload and key routes; None without a KMS key version or a transcriber
-    # the "Voice notes" row of Cabinet Settings (the voice-note type's schedule at the user's level); None without `users`
-    voice_note_settings: Optional[InboxScheduleSettingsService] = None
+    # the rows of Cabinet Settings → Inbox (each built box's schedule at the user's level); None without `users`
+    schedules: Optional[InboxScheduleSettingsService] = None
     # where the types keep their files (the voice notes' sealed blobs, the intake's attachments); None without a bucket
     media: Optional[MediaStoragePort] = None
     # the intake's keys (minted in the Cabinet, resolved by `/inbox-mcp`); None without a digest key
@@ -97,8 +97,8 @@ def build_owner_inbox(db_client: Any, env_config: EnvironmentConfig, *, containe
     types: Mapping[str, InboxItemTypePort] = {
         r.type_id: built for r in OWNER_INBOX_TYPES if (built := r.build(deps)) is not None}
     settings = container.config_service
-    voice_note_settings = None if users is None else InboxScheduleSettingsService(
-        users=users, configuration=settings, type_id=VOICE_NOTE_TYPE_ID, policy=VOICE_NOTE_POLICY)
+    schedules = None if users is None else InboxScheduleSettingsService(
+        users=users, configuration=settings, policies={type_id: built.policy for type_id, built in types.items()})
     service = OwnerInboxService(store=store, types=types, task_queue=ops.task_queue, settings=settings,
                                 owner_zones=owner_zones)
     cabinet = OwnerInboxCabinet(store, types, service, settings)
@@ -110,14 +110,14 @@ def build_owner_inbox(db_client: Any, env_config: EnvironmentConfig, *, containe
         [box for box, spec in intake_specs().items() if box in types and spec.bearer_keys])
     if notifications is None:
         return OwnerInbox(service=service, store=store, types=types, settings=settings, owner_zones=owner_zones,
-                          cabinet=cabinet, voice_notes=voice_notes, voice_note_settings=voice_note_settings, media=media,
+                          cabinet=cabinet, voice_notes=voice_notes, schedules=schedules, media=media,
                           keys=keys)
     ledger = FirestoreInboxDeliveryLedger(db_client, env_config)
     chat = OwnerInboxChat(service, store, types, ledger, notifications.service, notifications.interactive, owner_zones)
     choices: Tuple[ChoiceHandlerPort, ...] = (OwnerInboxPickChoice(chat, ledger),)
     return OwnerInbox(service=service, store=store, types=types, settings=settings, owner_zones=owner_zones,
                       cabinet=cabinet, ledger=ledger, chat=chat, choices=choices, voice_notes=voice_notes,
-                      voice_note_settings=voice_note_settings, media=media, keys=keys)
+                      schedules=schedules, media=media, keys=keys)
 
 
 def _build_secretary(container: Any, store: OwnerInboxRepository, workspace_service: Any, users: Any,
