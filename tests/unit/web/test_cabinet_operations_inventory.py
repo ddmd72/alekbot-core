@@ -51,6 +51,10 @@ HANDLERS = [
     # openNotesDevices to the voice-notes box's row, same name.
     "ownerInboxProcessAll", "ownerInboxRetry", "revokeInboxConnection", "mintInboxKey", "copyInboxKey",
     "clearMintedInboxKey", "setBoxSchedule", "addBoxTime", "removeBoxTime", "setBoxDays", "openNotesDevices",
+    # added with Settings → Inbox: the time selects now visible to the scan, the key form's open, name and cancel, the
+    # PIN dialog of a mint refused for the PIN, and the Inbox tab's link to a box's row
+    "setBoxTime", "setBoxQuiet", "openBoxKeyForm", "setBoxKeyLabel", "closeBoxKeyForm", "askBoxKeyPin", "unlockForBoxKey",
+    "openBoxSettings",
 ]
 
 SERVER_CALLS = [
