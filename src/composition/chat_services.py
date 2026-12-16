@@ -38,6 +38,7 @@ class ChatServices:
     fallback_service: Optional[Any] = None
     short_link_service: Optional[Any] = None
     skill_service: Optional[Any] = None
+    skill_reader: Optional[Any] = None   # the SkillFileResolver behind `$skill NAME`
     memory_fact_service: Optional[Any] = None
     fact_answers: Optional[Any] = None
     drive_note_service: Optional[Any] = None   # `$drive-notes` (DRIVE_FILE_NOTES_RFC §4.8)
@@ -82,7 +83,7 @@ def build_conversation_handler(chat: ChatServices, rich_content: RichContentServ
         fact_answers=chat.fact_answers,
         long_turn_service=chat.long_turn_service,
         doc_delivery_service=chat.doc_delivery_service,
-        commands=CommandServices(skills=chat.skill_service, memory_facts=chat.memory_fact_service,
+        commands=CommandServices(skills=chat.skill_service, skill_reader=chat.skill_reader, memory_facts=chat.memory_fact_service,
                                  drive_notes=chat.drive_note_service, geo_marks=chat.geo_mark_service,
                                  device_sessions=chat.device_sessions, facts_pin=chat.facts_pin,
                                  external_tasks=chat.external_tasks, task_send_buttons=chat.task_send_buttons,

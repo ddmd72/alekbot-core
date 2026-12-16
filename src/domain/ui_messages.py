@@ -49,6 +49,7 @@ class UIMessage(Enum):
     SKILL_PREVIEW_DELIVERY_FAILED = "skill_preview_delivery_failed"
     # skill_preview: model-written reference files + change summary (delivery C, Task 7).
     SKILL_PREVIEW_REF_FILE_TITLE = "skill_preview_ref_file_title"
+    SKILL_FILE_TITLE = "skill_file_title"
     SKILL_LIST_FILES = "skill_list_files"
     SKILL_CHANGE_NEW = "skill_change_new"
     SKILL_CHANGE_NEW_UPLOAD = "skill_change_new_upload"

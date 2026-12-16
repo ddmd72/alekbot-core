@@ -132,6 +132,7 @@ UI_STRINGS: Dict[str, str] = {
 
 ## Навички
 - `$skill list` — твої збережені навички та вбудовані.
+- `$skill NAME` — уся навичка файлами (її SKILL.md з описом, потім кожен її файл).
 - `$skill save КОД` — підтверджує навичку, яку я склав; код приходить разом із чернеткою.
 - `$skill delete NAME` — видаляє одну з твоїх навичок.
 
@@ -185,13 +186,13 @@ UI_STRINGS: Dict[str, str] = {
     UIMessage.CONSOLIDATION_STARTED.value: "🧠 Розпочато консолідацію пам'яті…",
     UIMessage.VOICE_REQUEST_FAILED.value: "Запит не вдалося виконати.",
     UIMessage.SKILL_USAGE.value: (
-        "Навички: `$skill list` — ваші навички · `$skill save CODE` — зберегти чернетку · "
-        "`$skill delete NAME` — видалити одну з ваших навичок"
+        "Навички: `$skill list` — твої навички · `$skill NAME` — прочитати одну файлами · `$skill save CODE` — зберегти чернетку · "
+        "`$skill delete NAME` — видалити одну з твоїх навичок"
     ),
     UIMessage.SKILL_SAVED.value: "✅ Навичку `{name}` збережено (v{version}). Вона доступна з наступного повідомлення.",
     UIMessage.SKILL_DRAFT_NOT_FOUND.value: "❌ Немає чернетки з кодом `{code}`. Попросіть мене скласти навичку ще раз.",
     UIMessage.SKILL_NOT_SAVED.value: "❌ Не збережено: {reason}",
-    UIMessage.SKILL_LIST_HEADER.value: "Ваші навички:",
+    UIMessage.SKILL_LIST_HEADER.value: "Твої навички:",
     UIMessage.SKILL_LIST_EMPTY.value: "У вас ще немає власних навичок.",
     UIMessage.SKILL_SYSTEM_HEADER.value: "Вбудовані:",
     UIMessage.SKILL_DELETED.value: "🗑️ Навичку `{name}` видалено.",
@@ -201,6 +202,7 @@ UI_STRINGS: Dict[str, str] = {
     UIMessage.SKILL_PREVIEW_FILE_TITLE.value: "Чернетка навички: {name}",
     UIMessage.SKILL_PREVIEW_DELIVERY_FAILED.value: "⚠️ Чернетку навички не вдалося доставити. Попросіть мене скласти її ще раз.",
     UIMessage.SKILL_PREVIEW_REF_FILE_TITLE.value: "Чернетка навички: {name} — {path}",
+    UIMessage.SKILL_FILE_TITLE.value: "Навичка: {name} — {path}",
     UIMessage.SKILL_LIST_FILES.value: "файлів: {count}",
     UIMessage.SKILL_CHANGE_NEW.value: "+ {path} (нове, {size})",
     UIMessage.SKILL_CHANGE_NEW_UPLOAD.value: '+ {path} ← "{source}" (ваш файл, {size})',

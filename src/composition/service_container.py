@@ -481,6 +481,7 @@ class ServiceContainer:
         skill_file_resolver = SkillFileResolver(
             skill_repository, system_skills, system_skill_contents
         )
+        self.skill_file_resolver = skill_file_resolver   # `$skill NAME` reads a whole skill through it
         # The document service (EXTERNAL_FILES_RFC §4.4): the graph's parse adapter and transcriber, the reader over this
         # context builder and the graph's one quota service. Only with file storage, like the conversion service over it;
         # the email card step reads attachments through it too.

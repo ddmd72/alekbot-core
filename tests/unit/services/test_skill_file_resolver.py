@@ -168,3 +168,55 @@ class TestUserIsolation:
             assert call.args[0] == "u1"
         for call in repo.get_file.await_args_list:
             assert call.args[0] == "u1"
+
+
+# ---------------------------------------------------------------------------
+# read_skill (`$skill NAME`)
+# ---------------------------------------------------------------------------
+
+class TestReadSkill:
+
+    async def test_custom_skill_with_its_file_texts(self, repo):
+        skill = _skill()
+        repo.get_current.return_value = skill
+        repo.get_file.return_value = "hi"
+
+        found = await SkillFileResolver(repo).read_skill("u1", "fs")
+
+        assert found == (skill, {"r.md": "hi"})
+        repo.get_file.assert_awaited_once_with("u1", "fs", sha256_text("hi"))
+
+    async def test_built_in_skill_from_the_bundle(self, repo):
+        repo.get_current.return_value = None
+        system_skill = _skill(name="sys-skill", path="ref.md", content="sys content")
+        r = SkillFileResolver(
+            repo, system_skills=[system_skill],
+            system_contents={"sys-skill": {sha256_text("sys content"): "sys content"}},
+        )
+
+        assert await r.read_skill("u1", "sys-skill") == (system_skill, {"ref.md": "sys content"})
+        repo.get_file.assert_not_awaited()
+
+    async def test_custom_shadows_built_in(self, repo):
+        custom_skill = _skill(name="fs", path="r.md", content="custom content", version=2)
+        system_skill = _skill(name="fs", path="r.md", content="system content", version=1)
+        repo.get_current.return_value = custom_skill
+        repo.get_file.return_value = "custom content"
+        r = SkillFileResolver(
+            repo, system_skills=[system_skill],
+            system_contents={"fs": {sha256_text("system content"): "system content"}},
+        )
+
+        assert await r.read_skill("u1", "fs") == (custom_skill, {"r.md": "custom content"})
+
+    async def test_unknown_name_is_none(self, repo):
+        repo.get_current.return_value = None
+
+        assert await SkillFileResolver(repo).read_skill("u1", "ghost") is None
+
+    async def test_missing_content_raises_file_not_found(self, repo):
+        repo.get_current.return_value = _skill()
+        repo.get_file.return_value = None
+
+        with pytest.raises(FileNotFoundError):
+            await SkillFileResolver(repo).read_skill("u1", "fs")

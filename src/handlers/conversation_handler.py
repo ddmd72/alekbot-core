@@ -68,6 +68,10 @@ from ..domain.skill import (
     SKILL_PREVIEW_DELIVERY,
     fold_skill_contexts,
     human_size,
+    is_valid_skill_name,
+    render_skill_md,
+    short_description,
+    skill_file_name,
 )
 from ..infrastructure.agent_coordinator import AgentCoordinator
 from .command_services import CommandServices
@@ -241,6 +245,7 @@ class ConversationHandler(ConversationHandlerPort):
         self._accounts = commands.accounts   # the account's owners: the one who may change a binding with no binder
         self._short_link_service = short_link_service
         self._skill_service = commands.skills
+        self._skill_reader = commands.skill_reader   # `$skill NAME`
         self._long_turns = long_turn_service
         self._projects = commands.projects   # project channels (PROJECT_CHANNELS_RFC §5.1)
         self._project_folds = commands.project_folds   # the fold's triggers (§5.5)
@@ -431,7 +436,7 @@ class ConversationHandler(ConversationHandlerPort):
             path = f["path"]
             posts.append((
                 f["content"].encode("utf-8"),
-                f"{name}.{path.replace('/', '__')}",
+                skill_file_name(name, path),
                 self._ui_string_for_language(
                     language, UIMessage.SKILL_PREVIEW_REF_FILE_TITLE, name=name, path=path,
                 ),
@@ -2715,8 +2720,8 @@ class ConversationHandler(ConversationHandlerPort):
     async def _handle_skill_command(
         self, command: str, context: MessageContext, response_channel: ResponseChannel,
     ) -> None:
-        """Handle `$skill save CODE` / `$skill list` / `$skill delete NAME` (and bare
-        `$skill` / an unknown sub-command, both of which print usage).
+        """Handle `$skill save CODE` / `$skill list` / `$skill delete NAME` / `$skill NAME` (any other single
+        word reads that skill as files; bare `$skill` and a word followed by more words print usage).
 
         Every branch past the "no service" check runs under one broad try/except: the
         typed domain exceptions (`SkillDraftNotFound`, `SkillRejected`,
@@ -2735,7 +2740,15 @@ class ConversationHandler(ConversationHandlerPort):
         sub = parts[1] if len(parts) > 1 else None
 
         try:
-            if sub not in ("save", "list", "delete"):
+            if sub is not None and sub not in ("save", "list", "delete"):
+                if len(parts) != 2:
+                    await response_channel.send_message(
+                        self._ui_string(context, UIMessage.SKILL_USAGE), thread_id=context.thread_id,
+                    )
+                    return
+                await self._handle_skill_read(sub.lower(), context, response_channel)
+                return
+            if sub is None:
                 await response_channel.send_message(
                     self._ui_string(context, UIMessage.SKILL_USAGE), thread_id=context.thread_id,
                 )
@@ -2944,7 +2957,7 @@ class ConversationHandler(ConversationHandlerPort):
         lines = [self._ui_string(context, UIMessage.SKILL_LIST_HEADER)]
         if custom:
             lines.extend(
-                f"- {s.name} — {s.description}"
+                f"- {s.name} — {short_description(s.description)}"
                 + (
                     f" ({self._ui_string(context, UIMessage.SKILL_LIST_FILES, count=len(s.files))})"
                     if s.files else ""
@@ -2957,7 +2970,50 @@ class ConversationHandler(ConversationHandlerPort):
         lines.append(self._ui_string(context, UIMessage.SKILL_SYSTEM_HEADER))
         lines.extend(f"- {s.name}" for s in system if s.name not in shadowed)
 
-        await response_channel.send_message("\n".join(lines), thread_id=context.thread_id)
+        await response_channel.send_long_text("\n".join(lines), thread_id=context.thread_id)
+
+    async def _handle_skill_read(
+        self, name: str, context: MessageContext, response_channel: ResponseChannel,
+    ) -> None:
+        """`$skill NAME`: the skill's SKILL.md, then each of its files, one `send_file` each. Any failure while
+        reading or sending is logged and answered with one `SKILL_UNAVAILABLE`; no partial-content notice."""
+        if self._skill_reader is None:
+            await response_channel.send_message(
+                self._ui_string(context, UIMessage.SKILL_UNAVAILABLE), thread_id=context.thread_id,
+            )
+            return
+        found = None
+        if is_valid_skill_name(name):
+            try:
+                found = await self._skill_reader.read_skill(context.user_id, name)
+            except Exception as e:
+                logger.error("❌ [ConversationHandler] Skill read %r failed for user %s: %s",
+                             name, context.user_id[:8], e, exc_info=True)
+                await response_channel.send_message(
+                    self._ui_string(context, UIMessage.SKILL_UNAVAILABLE), thread_id=context.thread_id,
+                )
+                return
+        if found is None:
+            await response_channel.send_message(
+                self._ui_string(context, UIMessage.SKILL_NOT_FOUND, name=name), thread_id=context.thread_id,
+            )
+            return
+        skill, texts = found
+        posts = [(render_skill_md(skill), f"{name}.SKILL.md", "SKILL.md")]
+        posts.extend((texts[f.path], skill_file_name(name, f.path), f.path) for f in skill.files)
+        try:
+            for content, filename, path in posts:
+                await response_channel.send_file(
+                    content=content.encode("utf-8"), filename=filename,
+                    title=self._ui_string(context, UIMessage.SKILL_FILE_TITLE, name=name, path=path),
+                    thread_id=context.thread_id,
+                )
+        except Exception as e:
+            logger.error("❌ [ConversationHandler] Skill %r delivery failed for user %s: %s",
+                         name, context.user_id[:8], e, exc_info=True)
+            await response_channel.send_message(
+                self._ui_string(context, UIMessage.SKILL_UNAVAILABLE), thread_id=context.thread_id,
+            )
 
     async def _handle_skill_delete(
         self, name: str, context: MessageContext, response_channel: ResponseChannel,

@@ -1535,6 +1535,7 @@ _COMMANDS = GuideSection(id="commands", emoji="⌨️", title="Aide-mémoire des
             Command("$help", "La liste complète des commandes"),
             Command("$guide", "Ce guide sous forme de fichier, avec un lien vers sa page"),
             Command("$skill list", "Mes compétences et celles qui sont intégrées"),
+            Command("$skill NAME", "Lire une compétence : son SKILL.md et ses fichiers"),
             Command("$skill save CODE", "Enregistrer le brouillon de compétence envoyé par le bot"),
             Command("$skill delete NAME", "Supprimer ta propre compétence"),
             Command("$memory save CODE",

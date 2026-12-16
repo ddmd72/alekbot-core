@@ -297,7 +297,7 @@ _SKILLS = Feature(
         "Two skills are built in for everyone: one walks you through creating your own skill, and one maps the "
         "competencies of a profession into a Domain Manifest.",
     ),
-    commands=("$skill list", "$skill save CODE", "$skill delete NAME"),
+    commands=("$skill list", "$skill NAME", "$skill save CODE", "$skill delete NAME"),
     guide=("skills",),
     intents=("domain_research",),
 )

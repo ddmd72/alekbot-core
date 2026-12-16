@@ -1420,6 +1420,7 @@ _COMMANDS = GuideSection(id="commands", emoji="⌨️", title="Шпаргалк�
             Command("$help", "Повний список команд"),
             Command("$guide", "Цей посібник файлом, з посиланням на його сторінку"),
             Command("$skill list", "Мої навички й вбудовані"),
+            Command("$skill NAME", "Прочитати навичку: її SKILL.md і файли"),
             Command("$skill save CODE", "Зберегти чернетку навички, яку надіслав бот"),
             Command("$skill delete NAME", "Видалити свою навичку"),
             Command("$memory save CODE",

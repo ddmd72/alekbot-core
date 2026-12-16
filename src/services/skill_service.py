@@ -25,6 +25,7 @@ from ..domain.skill import (
     MAX_SKILL_FILE_BYTES,
     SKILL_FILE_EXTENSIONS,
     SKILL_REF_PREFIX,
+    SKILL_VERBS,
     DraftResult,
     Skill,
     SkillFileChange,
@@ -89,6 +90,10 @@ class SkillService:
     async def _check(self, user_id: str, skill: Skill) -> None:
         if self.is_system(skill.name):
             raise SkillNameReserved(f"'{skill.name}' is a system skill name")
+        if skill.name in SKILL_VERBS:
+            raise SkillNameReserved(
+                f"'{skill.name}' is a `$skill` command word (save, list, delete); choose another name"
+            )
         for field, text in (("description", skill.description), ("body", skill.body)):
             await self._check_text(user_id, skill.name, field, text)
 

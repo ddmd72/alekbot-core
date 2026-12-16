@@ -26,12 +26,14 @@ if TYPE_CHECKING:
     from ..services.project_keepalive_scheduler import ProjectKeepaliveScheduler
     from ..services.project_session_service import ProjectSessionService
     from ..services.project_draft_service import ProjectDraftService
+    from ..services.skill_file_resolver import SkillFileResolver
     from ..services.skill_service import SkillService
 
 
 @dataclass(frozen=True)
 class CommandServices:
     skills: Optional["SkillService"] = None              # `$skill`, and the skill preview delivery
+    skill_reader: Optional["SkillFileResolver"] = None   # `$skill NAME`: the whole skill as files
     memory_facts: Optional["MemoryFactService"] = None   # `$memory save`
     drive_notes: Optional["DriveNoteService"] = None     # `$drive-notes` (DRIVE_FILE_NOTES_RFC §4.8); None with notes off
     geo_marks: Optional["GeoMarkService"] = None         # `$geo` and the Telegram pin (GEO_MARKS_RFC §4.5, §4.6)

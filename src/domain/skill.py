@@ -37,6 +37,9 @@ MAX_MODEL_FILES_PER_DRAFT = 5
 MAX_FILE_PATH_LEN = 200
 DELIVERED_REF_PREFIXES = ("docs/", "email_review/", "deep_research/", "video_generation/")
 
+# The `$skill` command words: a skill cannot be named one, since `$skill <word>` is the command, not a skill read.
+SKILL_VERBS: Tuple[str, ...] = ("save", "list", "delete")
+
 _NAME_RE = re.compile(r"^[a-z0-9]+(?:-[a-z0-9]+)*$")
 # Strict and whole-line: the stub `[Skill "x" was applied here…]` must never match.
 _BODY_MARKER_RE = re.compile(r'^\[Skill "([a-z0-9-]+)" v(\d+)\]$', re.MULTILINE)
@@ -227,6 +230,31 @@ def render_skill_md(skill: Skill) -> str:
     description = json.dumps(skill.description, ensure_ascii=False)
     scope = f"project_types: {json.dumps(skill.project_types)}\n" if skill.project_types else ""
     return f"---\nname: {skill.name}\ndescription: {description}\n{scope}---\n{skill.body}\n"
+
+
+def is_valid_skill_name(name: str) -> bool:
+    """True when `name` has the shape of a skill name (lowercase words joined by hyphens)."""
+    return bool(_NAME_RE.fullmatch(name))
+
+
+def skill_file_name(name: str, path: str) -> str:
+    """The delivered file's name for a skill's manifest file (the draft preview and `$skill NAME` both use it)."""
+    return f"{name}.{path.replace('/', '__')}"
+
+
+def short_description(text: str, limit: int = 100) -> str:
+    """`text` cut to at most `limit` characters at a word boundary, ending in "…" when it was cut.
+
+    A single word longer than the limit is cut inside the word."""
+    text = " ".join(text.split())
+    if len(text) <= limit:
+        return text
+    head = text[: limit - 1]
+    if text[limit - 1] != " ":
+        space = head.rfind(" ")
+        if space > 0:
+            head = head[:space]
+    return head.rstrip() + "…"
 
 
 def merge_manifest(
