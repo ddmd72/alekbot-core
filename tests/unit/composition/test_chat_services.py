@@ -22,6 +22,7 @@ HELD_AS = {
     "fallback_service": "_fallback_service",
     "short_link_service": "_short_link_service",
     "skill_service": "_skill_service",
+    "skill_reader": "_skill_reader",   # `$skill NAME`
     "memory_fact_service": "_memory_facts",
     "fact_answers": "_fact_answers",
     "drive_note_service": "_drive_notes",
