@@ -92,6 +92,10 @@ What they are not:
    reads every folder. The same rule holds wherever a workspace file is read: the workspace tool, the file-opening tool,
    a file handed to a specialist or used as a picture's reference, a skill drafted from a file, a task's attachment.
    See [project channels](../project_channels/README.md).
+8. A file that code keeps and adds to, such as a ledger the system writes, can be marked read-only by the code that
+   writes it. The bot sees the mark in listings and file headers, can read and search such a file and copy it to
+   work on the copy, and is refused any change, move or delete of it, so its edits cannot collide with what code
+   writes next.
 
 ## Principles and what must never break
 
