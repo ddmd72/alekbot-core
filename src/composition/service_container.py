@@ -478,10 +478,9 @@ class ServiceContainer:
         workspace_bucket = config.get("GCS_WORKSPACE_BUCKET", "")
         self.workspace_store = GcsWorkspaceAdapter(workspace_bucket) if workspace_bucket else None
         system_skills, system_skill_contents = load_system_skill_bundle(SYSTEM_SKILLS_ROOT)
-        skill_file_resolver = SkillFileResolver(
+        skill_file_resolver = self.skill_file_resolver = SkillFileResolver(   # `$skill NAME` reads through it too
             skill_repository, system_skills, system_skill_contents
         )
-        self.skill_file_resolver = skill_file_resolver   # `$skill NAME` reads a whole skill through it
         # The document service (EXTERNAL_FILES_RFC §4.4): the graph's parse adapter and transcriber, the reader over this
         # context builder and the graph's one quota service. Only with file storage, like the conversion service over it;
         # the email card step reads attachments through it too.
