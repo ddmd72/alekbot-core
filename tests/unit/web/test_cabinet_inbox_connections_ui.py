@@ -192,3 +192,18 @@ def test_every_key_string_is_in_all_four_languages_and_translated():
     for lang in LANGS:
         assert [k for k in asked if not dicts[lang].get(k)] == [], lang
     assert [(lang, k) for lang in LANGS[1:] for k in asked if dicts[lang][k] == dicts["en"][k]] == []
+
+
+@_node
+def test_the_connections_block_empties_when_the_unlock_ends_and_is_read_again_after_a_fresh_unlock(tmp_path):
+    out = _run(tmp_path, """factsPin = { has_pin: true, unlocked: true,
+        unlocked_until: new Date(Date.now() + 40).toISOString() };
+      replies = [listing()]; await loadInboxConnections(); armFactsExpiry();
+      const shown = els["owner-inbox-connections"].innerHTML.includes("Claude");
+      await new Promise((r) => setTimeout(r, 150));
+      const locked = els["owner-inbox-connections"].innerHTML;
+      factsPin = { has_pin: true, unlocked: true, unlocked_until: null };
+      replies = [listing()]; await loadInboxConnections();
+      return [shown, locked, els["owner-inbox-connections"].innerHTML.includes("Claude"),
+        requests.map((r) => r.url)];""")
+    assert out == [True, "", True, ["/api/user/inbox/connections"] * 2]
