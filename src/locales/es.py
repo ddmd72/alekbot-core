@@ -103,6 +103,7 @@ Envía tú mismo un comando, como mensaje aparte que empiece por `$`: se ejecuta
 
 ## Habilidades
 - `$skill list` — tus habilidades guardadas y las integradas.
+- `$skill NAME` — la habilidad completa como archivos (su SKILL.md con la descripción, luego cada uno de sus archivos).
 - `$skill save CÓDIGO` — confirma una habilidad que redacté; el código llega con el borrador.
 - `$skill delete NAME` — elimina una de tus habilidades.
 
@@ -156,7 +157,7 @@ Envía tú mismo un comando, como mensaje aparte que empiece por `$`: se ejecuta
     UIMessage.CONSOLIDATION_STARTED.value: "🧠 Consolidación de memoria iniciada…",
     UIMessage.VOICE_REQUEST_FAILED.value: "La solicitud no se pudo completar.",
     UIMessage.SKILL_USAGE.value: (
-        "Habilidades: `$skill list` — tus habilidades · `$skill save CODE` — guardar un borrador · "
+        "Habilidades: `$skill list` — tus habilidades · `$skill NAME` — leer una como archivos · `$skill save CODE` — guardar un borrador · "
         "`$skill delete NAME` — eliminar una de tus habilidades"
     ),
     UIMessage.SKILL_SAVED.value: "✅ Habilidad `{name}` guardada (v{version}). Está disponible desde tu próximo mensaje.",
@@ -172,6 +173,7 @@ Envía tú mismo un comando, como mensaje aparte que empiece por `$`: se ejecuta
     UIMessage.SKILL_PREVIEW_FILE_TITLE.value: "Borrador de habilidad: {name}",
     UIMessage.SKILL_PREVIEW_DELIVERY_FAILED.value: "⚠️ No se pudo entregar el borrador de la habilidad. Pídeme que lo redacte otra vez.",
     UIMessage.SKILL_PREVIEW_REF_FILE_TITLE.value: "Borrador de habilidad: {name} — {path}",
+    UIMessage.SKILL_FILE_TITLE.value: "Habilidad: {name} — {path}",
     UIMessage.SKILL_LIST_FILES.value: "archivos: {count}",
     UIMessage.SKILL_CHANGE_NEW.value: "+ {path} (nuevo, {size})",
     UIMessage.SKILL_CHANGE_NEW_UPLOAD.value: '+ {path} ← "{source}" (tu archivo, {size})',

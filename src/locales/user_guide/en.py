@@ -1100,7 +1100,7 @@ _SKILLS = GuideSection(id="skills", emoji="🛠", title="Skills: procedures you 
 ), more=(
     Paragraph("Good to know:"),
     Bullets((
-        "`$skill list` shows your skills and the built-in ones; `$skill delete NAME` deletes one.",
+        "`$skill list` shows your skills and the built-in ones; `$skill NAME` sends one as files to read; `$skill delete NAME` deletes one.",
         "There are two built-in skills: a helper for creating skills and the “profession competence map” (Domain "
         "Manifest).",
         "A good trigger is specific: “when I send a photo of a receipt” is better than “when it's about money”. A "
@@ -1457,6 +1457,7 @@ _COMMANDS = GuideSection(id="commands", emoji="⌨️", title="Command cheat she
             Command("$help", "The full list of commands"),
             Command("$guide", "This guide as a file, with a link to its page"),
             Command("$skill list", "My skills and the built-in ones"),
+            Command("$skill NAME", "Read a skill: its SKILL.md and its files"),
             Command("$skill save CODE", "Save the skill draft the bot sent"),
             Command("$skill delete NAME", "Delete your own skill"),
             Command("$memory save CODE",

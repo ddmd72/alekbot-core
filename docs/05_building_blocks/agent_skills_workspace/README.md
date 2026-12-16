@@ -65,8 +65,8 @@ What they are not:
    the body drops from the prompt and the stub tells Smart it can load it again. A body still visible in history is not
    loaded twice, unless a newer version exists.
 4. Authoring happens only in an interactive chat. Smart can propose a skill; the proposal is checked and shown to the
-   owner as a rendered preview, with a save command. **Only the owner pasting that command saves it.** Listing and
-   deleting skills are owner commands too.
+   owner as a rendered preview, with a save command. **Only the owner pasting that command saves it.** Listing,
+   deleting and reading skills are owner commands too; reading sends the owner the whole skill as files.
 5. System skills are read from the repository at startup. A malformed one stops the boot instead of quietly vanishing.
 6. A system skill may name the project types it belongs to. Such a skill is offered only while the bot works in a
    project of one of those types; in the main chat and in other projects it is not offered. A skill that names no

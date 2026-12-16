@@ -103,6 +103,7 @@ Envoie toi-même une commande, comme message à part commençant par `$` : elle 
 
 ## Compétences
 - `$skill list` — tes compétences enregistrées et celles intégrées.
+- `$skill NAME` — la compétence entière sous forme de fichiers (son SKILL.md avec la description, puis chacun de ses fichiers).
 - `$skill save CODE` — confirme une compétence que j'ai rédigée ; le code arrive avec le brouillon.
 - `$skill delete NAME` — supprime une de tes compétences.
 
@@ -156,7 +157,7 @@ Envoie toi-même une commande, comme message à part commençant par `$` : elle 
     UIMessage.CONSOLIDATION_STARTED.value: "🧠 Consolidation de la mémoire lancée…",
     UIMessage.VOICE_REQUEST_FAILED.value: "La demande n'a pas abouti.",
     UIMessage.SKILL_USAGE.value: (
-        "Compétences : `$skill list` — vos compétences · `$skill save CODE` — enregistrer un brouillon · "
+        "Compétences : `$skill list` — vos compétences · `$skill NAME` — la lire sous forme de fichiers · `$skill save CODE` — enregistrer un brouillon · "
         "`$skill delete NAME` — supprimer une de vos compétences"
     ),
     UIMessage.SKILL_SAVED.value: "✅ Compétence `{name}` enregistrée (v{version}). Elle est disponible dès votre prochain message.",
@@ -172,6 +173,7 @@ Envoie toi-même une commande, comme message à part commençant par `$` : elle 
     UIMessage.SKILL_PREVIEW_FILE_TITLE.value: "Brouillon de compétence : {name}",
     UIMessage.SKILL_PREVIEW_DELIVERY_FAILED.value: "⚠️ Le brouillon de la compétence n'a pas pu être livré. Demandez-moi de le rédiger à nouveau.",
     UIMessage.SKILL_PREVIEW_REF_FILE_TITLE.value: "Brouillon de compétence : {name} — {path}",
+    UIMessage.SKILL_FILE_TITLE.value: "Compétence : {name} — {path}",
     UIMessage.SKILL_LIST_FILES.value: "fichiers : {count}",
     UIMessage.SKILL_CHANGE_NEW.value: "+ {path} (nouveau, {size})",
     UIMessage.SKILL_CHANGE_NEW_UPLOAD.value: '+ {path} ← "{source}" (votre fichier, {size})',

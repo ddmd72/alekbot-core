@@ -486,6 +486,7 @@ def _build_slack(config: dict, db_client: Any, *, container: ServiceContainer, c
         fallback_service=AgentFallbackService(coordinator=coordinator, alert_webhook=ops.alert_sink),
         short_link_service=delivery.short_link_service,
         skill_service=container.skill_service,
+        skill_reader=container.skill_file_resolver,
         memory_fact_service=container.memory_fact_service,
         fact_answers=memory.fact_answers,
         drive_note_service=drive_notes,

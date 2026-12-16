@@ -1493,6 +1493,7 @@ _COMMANDS = GuideSection(id="commands", emoji="⌨️", title="Chuleta de comand
             Command("$help", "La lista completa de comandos"),
             Command("$guide", "Esta guía como archivo, con un enlace a su página"),
             Command("$skill list", "Mis habilidades y las integradas"),
+            Command("$skill NAME", "Leer una habilidad: su SKILL.md y sus archivos"),
             Command("$skill save CODE", "Guardar el borrador de habilidad que envió el bot"),
             Command("$skill delete NAME", "Borrar tu propia habilidad"),
             Command("$memory save CODE",

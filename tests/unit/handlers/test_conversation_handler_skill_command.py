@@ -58,6 +58,7 @@ def _make_context(text: str = "skill list") -> MessageContext:
 def _make_channel() -> MagicMock:
     ch = MagicMock()
     ch.send_message = AsyncMock()
+    ch.send_long_text = AsyncMock()   # `$skill list` goes through it: split, never cut
     return ch
 
 
@@ -235,7 +236,8 @@ class TestSkillList:
 
         await handler.handle_command("skill list", _make_context(), channel)
 
-        text = channel.send_message.call_args.args[0]
+        channel.send_message.assert_not_awaited()
+        text = channel.send_long_text.call_args.args[0]
         assert _ui(UIMessage.SKILL_LIST_HEADER) in text
         assert "- my-skill — Does a thing" in text
         assert _ui(UIMessage.SKILL_SYSTEM_HEADER) in text
@@ -249,7 +251,8 @@ class TestSkillList:
 
         await handler.handle_command("skill list", _make_context(), channel)
 
-        text = channel.send_message.call_args.args[0]
+        channel.send_message.assert_not_awaited()
+        text = channel.send_long_text.call_args.args[0]
         assert _ui(UIMessage.SKILL_LIST_EMPTY) in text
 
     async def test_system_skill_shadowed_by_custom_copy_not_listed_under_built_in(self):
@@ -268,7 +271,8 @@ class TestSkillList:
 
         await handler.handle_command("skill list", _make_context(), channel)
 
-        text = channel.send_message.call_args.args[0]
+        channel.send_message.assert_not_awaited()
+        text = channel.send_long_text.call_args.args[0]
         assert "- skill-creator — My own version" in text
         assert "- domain-competency-research" in text
         # Only the custom line for "skill-creator" — not a second, Built-in one.

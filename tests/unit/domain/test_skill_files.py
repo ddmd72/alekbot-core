@@ -163,3 +163,47 @@ def test_file_change_empty_content_is_not_coerced():
     assert c.content == ""
     with pytest.raises(ValidationError):
         SkillFileChange.model_validate({"path": "a.md", "content": "", "from_file": "up.md"})
+
+
+# ---------------------------------------------------------------------------
+# `$skill` command helpers
+# ---------------------------------------------------------------------------
+
+def test_skill_file_name_flattens_the_path():
+    from src.domain.skill import skill_file_name
+    assert skill_file_name("my-skill", "b.txt") == "my-skill.b.txt"
+    assert skill_file_name("my-skill", "references/sub/a.md") == "my-skill.references__sub__a.md"
+
+
+def test_short_description_unchanged_up_to_the_limit():
+    from src.domain.skill import short_description
+    assert short_description("Use when x.") == "Use when x."
+    exact = "a" * 49 + " " + "b" * 50
+    assert len(exact) == 100 and short_description(exact) == exact
+
+
+def test_short_description_cuts_at_a_word_boundary():
+    from src.domain.skill import short_description
+    text = " ".join(["flight"] * 30)
+    cut = short_description(text)
+    assert cut.endswith("…") and len(cut) <= 100
+    assert cut[:-1].split() == ["flight"] * len(cut[:-1].split())  # whole words only
+
+
+def test_short_description_one_character_over_the_limit_is_cut():
+    from src.domain.skill import short_description
+    text = "a" * 50 + " " + "b" * 50
+    assert len(text) == 101
+    assert short_description(text) == "a" * 50 + "…"
+
+
+def test_short_description_cuts_a_single_long_word_inside_it():
+    from src.domain.skill import short_description
+    cut = short_description("x" * 300)
+    assert cut == "x" * 99 + "…"
+
+
+def test_is_valid_skill_name():
+    from src.domain.skill import is_valid_skill_name
+    assert is_valid_skill_name("flight-status") and not is_valid_skill_name("a/b")
+    assert not is_valid_skill_name("Upper") and not is_valid_skill_name("")

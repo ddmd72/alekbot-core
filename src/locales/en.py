@@ -127,6 +127,7 @@ Send a command yourself, as its own message starting with `$`: it runs at once, 
 
 ## Skills
 - `$skill list` — your saved skills and the built-in ones.
+- `$skill NAME` — the whole skill as files (its SKILL.md with the description, then each of its files).
 - `$skill save CODE` — confirms a skill I drafted; the code comes with the draft.
 - `$skill delete NAME` — removes one of your skills.
 
@@ -180,7 +181,7 @@ Send a command yourself, as its own message starting with `$`: it runs at once, 
     UIMessage.CONSOLIDATION_STARTED.value: "🧠 Memory consolidation started…",
     UIMessage.VOICE_REQUEST_FAILED.value: "The request did not go through.",
     UIMessage.SKILL_USAGE.value: (
-        "Skills: `$skill list` — your skills · `$skill save CODE` — save a draft · "
+        "Skills: `$skill list` — your skills · `$skill NAME` — read one as files · `$skill save CODE` — save a draft · "
         "`$skill delete NAME` — delete one of your skills"
     ),
     UIMessage.SKILL_SAVED.value: "✅ Skill `{name}` saved (v{version}). It is available from your next message.",
@@ -196,6 +197,7 @@ Send a command yourself, as its own message starting with `$`: it runs at once, 
     UIMessage.SKILL_PREVIEW_FILE_TITLE.value: "Skill draft: {name}",
     UIMessage.SKILL_PREVIEW_DELIVERY_FAILED.value: "⚠️ The skill draft could not be delivered. Ask me to draft it again.",
     UIMessage.SKILL_PREVIEW_REF_FILE_TITLE.value: "Skill draft: {name} — {path}",
+    UIMessage.SKILL_FILE_TITLE.value: "Skill: {name} — {path}",
     UIMessage.SKILL_LIST_FILES.value: "files: {count}",
     UIMessage.SKILL_CHANGE_NEW.value: "+ {path} (new, {size})",
     UIMessage.SKILL_CHANGE_NEW_UPLOAD.value: '+ {path} ← "{source}" (your upload, {size})',
