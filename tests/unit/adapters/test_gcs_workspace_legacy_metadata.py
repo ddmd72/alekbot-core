@@ -22,3 +22,14 @@ async def test_an_old_object_with_an_untrusted_key_reads_and_lists_and_its_next_
 
     await store.put("usr-1", P, b"v2", WorkspaceWriteMeta(origin="chat"), first.generation)
     assert "untrusted" not in fake.live(BUCKET, f"usr-1/{P}").metadata
+
+
+async def test_an_old_object_without_a_read_only_key_reads_false_and_the_key_is_read_back_when_present():
+    fake = FakeGcs(buckets={BUCKET: "versioned"})
+    store = GcsWorkspaceAdapter(BUCKET, client=fake.client())
+    for name, metadata in (("old.md", {"origin": "chat"}), ("kept.md", {"origin": "chat", "read_only": "1"})):
+        blob = fake.client().bucket(BUCKET).blob(f"usr-1/references/{name}")
+        blob.metadata = metadata
+        blob.upload_from_string(b"x", content_type="text/markdown")
+    flags = {e.path: e.read_only for e in await store.list("usr-1", "references/")}
+    assert flags == {"references/old.md": False, "references/kept.md": True}

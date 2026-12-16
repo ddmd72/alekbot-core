@@ -29,6 +29,9 @@ from src.domain.workspace import (
     render_mutation_echo,
     render_same_fire_line,
     render_view_header,
+    READ_ONLY,
+    read_only_note,
+    refusal_line,
     view_window,
     window_note,
 )
@@ -304,3 +307,19 @@ def test_entry_defaults():
     e = _e()
     assert e.live and e.origin == "" and e.deleted_by is None and e.restored_from is None
     assert e.updated + timedelta(0) == datetime(2026, 10, 19, 9, 10, tzinfo=UTC)
+
+
+class TestReadOnlyMark:
+    def test_the_view_header_and_the_listing_line_show_the_mark_only_on_a_read_only_file(self):
+        mine, kept = _e(path="projects/a.md", origin="chat"), _e(path="references/money/journal.md", read_only=True)
+        assert "read-only" not in render_view_header(mine, 3)
+        assert render_view_header(kept, 3).startswith("[workspace:references/money/journal.md · generation 101 · read-only · 3 lines")
+        listing = render_listing("", [mine, kept])
+        assert [ln for ln in listing.splitlines() if "journal.md" in ln][0].endswith(" · read-only")
+        assert not [ln for ln in listing.splitlines() if "a.md" in ln][0].endswith("read-only")
+
+    def test_the_refusal_is_a_tool_note_without_a_closing_full_stop_of_its_own(self):
+        line = refusal_line(WorkspaceRefused(read_only_note(P), reason=READ_ONLY))
+        assert line.startswith(f"Tool note: {P} is read-only: code keeps this file")
+        assert line.endswith("work on the copy.") and not line.endswith("..")
+        assert "view or grep" in line and "copy it to another path" in line
