@@ -81,7 +81,7 @@ async def test_the_list_has_the_new_and_handed_notes_of_the_session_user_as_json
     resp = await page.get()
     body = await resp.get_json()
 
-    assert resp.status_code == 200 and set(body) == {"notes"}
+    assert resp.status_code == 200 and set(body) == {"boxes", "notes"}
     assert gone is not None and gone.state is OwnerInboxState.DISCARDED
     assert [(n["item_id"], n["status"]) for n in body["notes"]] == [(handed.item_id, "handed"), (new.item_id, "new")]
     entry = body["notes"][0]                                    # newest first by recording time: -1 min, then -5 min
@@ -242,12 +242,16 @@ async def test_the_list_is_the_session_users_notes_with_their_status_as_json():
 
     resp = await page.get()
 
+    idle = {"state": "idle", "requested_at": None, "started_at": None, "done": None, "total": None}
     assert resp.status_code == 200
-    assert await resp.get_json() == {"notes": [{
-        "item_id": new.item_id, "type_id": "voice_note", "status": "new",
-        "occurred_at": new.occurred_at.isoformat(), "received_at": new.received_at.isoformat(),
-        "status_at": new.state_at.isoformat(), "lines": ["call dad"], "schedule": "daily",
-        "next_run_at": due.isoformat(), "failed_step": None}]}
+    assert await resp.get_json() == {
+        "boxes": [{"box": VOICE, "run": idle, "last_result": None, "last_run_at": None},
+                  {"box": MEMORY, "run": idle, "last_result": None, "last_run_at": None}],
+        "notes": [{
+            "item_id": new.item_id, "type_id": "voice_note", "status": "new",
+            "occurred_at": new.occurred_at.isoformat(), "received_at": new.received_at.isoformat(),
+            "status_at": new.state_at.isoformat(), "lines": ["call dad"], "schedule": "daily",
+            "next_run_at": due.isoformat(), "failed_step": None}]}
 
 
 async def test_a_failed_note_is_listed_with_its_step_and_retry_puts_it_back():
