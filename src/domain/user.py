@@ -176,8 +176,10 @@ _DEFAULT_AGENT_TIERS: Dict[str, "PerformanceTier"] = {
     # Drive indexer agents (USER_DRIVE_INDEXING_RFC §24.2, §24.9): verbatim transcription and photo triage at
     # ≈ $0.0006 a page. ECO = claude-haiku-5-5 / gpt-6-luna ($0.10 / $0.50 per million tokens).
     "drive_reader": PerformanceTier.ECO,
-    # The owner inbox's secretary: a transcription of each letter, as cheap as the drive reader.
-    "inbox_secretary": PerformanceTier.ECO,
+    # The owner inbox's secretary: its default provider is Gemini, where BALANCED is gemini-3.8-flash and ECO is
+    # flash-lite (owner decision 2026-12-16: Flash). On OpenAI, ECO and BALANCED are both gpt-6-luna, so a switch of
+    # the provider in the Cabinet keeps Luna at this tier; only PERFORMANCE and above are sol-class models.
+    "inbox_secretary": PerformanceTier.BALANCED,
     "drive_triage": PerformanceTier.ECO,
     # Search v2 enrichment (USER_DRIVE_INDEXING_RFC §25.4.4): a profile per text file, passage hints per chunk.
     "drive_profiler": PerformanceTier.ECO,
