@@ -286,6 +286,9 @@ class GeminiAdapter(LLMPort):
     def supports_caching(self) -> bool:
         return False
 
+    def provider_name(self) -> str:
+        return "gemini"
+
     def native_formats(self, model_name: str) -> Tuple[NativeFormat, ...]:
         """Images and PDF for the Gemini models; nothing for any other name."""
         return _GEMINI_NATIVE_FORMATS if model_name.startswith("gemini-") else ()
@@ -538,8 +541,11 @@ class GeminiAdapter(LLMPort):
             # completion_tokens is the billed output (as for OpenAI/Claude, whose counts include reasoning).
             visible = getattr(um, "candidates_token_count", 0) or 0
             thoughts = getattr(um, "thoughts_token_count", 0) or 0
+            # Code-execution intermediate prompts are billed as input but reported apart from prompt_token_count.
+            tool_use = getattr(um, "tool_use_prompt_token_count", None)
+            tool_use_prompt = tool_use if isinstance(tool_use, int) else 0
             usage_metadata = UsageMetadata(
-                prompt_tokens=total_input - cached,
+                prompt_tokens=total_input - cached + tool_use_prompt,
                 completion_tokens=visible + thoughts,
                 total_tokens=getattr(um, "total_token_count", 0) or 0,
                 cache_read_tokens=cached,

@@ -112,3 +112,8 @@ async def test_proxy_forwards_the_configs_lifetime_to_the_request(mock_inner, sa
 
     sent = mock_inner.generate_content.call_args.kwargs["request"]
     assert sent.cache_config.lifetime == CacheLifetime.LONG
+
+
+def test_provider_name_is_forwarded(mock_inner, proxy):
+    mock_inner.provider_name = MagicMock(return_value="claude")
+    assert proxy.provider_name() == "claude"

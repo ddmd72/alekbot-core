@@ -967,6 +967,14 @@ class BaseAgent(ABC):
         else:
             resilience.record_success(primary_name)
 
+    @staticmethod
+    def _llm_provider_name(llm: Any) -> str:
+        """The provider's own name for the telemetry record; a non-str answer (a test double) is ""."""
+        name = llm.provider_name() if hasattr(llm, "provider_name") else ""
+        if asyncio.iscoroutine(name):  # an AsyncMock double answers with a coroutine
+            name.close()
+        return name if isinstance(name, str) else ""
+
     async def _call_llm(
         self,
         request: "LLMRequest",
@@ -1043,7 +1051,9 @@ class BaseAgent(ABC):
         # when a cross-provider failover re-serves the turn on the fallback model.
         served_model = request.model_name
         served_request = request          # the request that was actually served (the fallback's after a failover)
-        served_provider = primary_name
+        # Agents run without an execution context (ALLOWED_WITHOUT) have no primary_name; the provider that
+        # served the call still names itself. Breaker and failover keep reading primary_name.
+        served_provider = primary_name or self._llm_provider_name(llm)
 
         _t0 = time.perf_counter()
         _t0_ns = time.time_ns()

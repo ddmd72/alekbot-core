@@ -52,6 +52,9 @@ class CachingLLMProxy(LLMPort):
     def get_capabilities(self) -> ProviderCapabilities:
         return self._inner.get_capabilities()
 
+    def provider_name(self) -> str:
+        return self._inner.provider_name()
+
     def native_formats(self, model_name: str) -> Tuple[NativeFormat, ...]:
         return self._inner.native_formats(model_name)
 
