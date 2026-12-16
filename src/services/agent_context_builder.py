@@ -266,13 +266,17 @@ class AgentProviderStrategy:
             "fallback_tier": PerformanceTier.BALANCED,
         },
         # The owner inbox's secretary (decisions/inbox_secretary.md): a letter's text and files in, a Markdown record
-        # out; resolved like the drive reader (vision; Gemini Flash at BALANCED as the fallback only).
+        # out. The owner chose Gemini Flash as the primary on 2026-12-16 (gemini-3.8-flash at BALANCED, set by its
+        # default tier in `_DEFAULT_AGENT_TIERS`); the fallback is OpenAI gpt-6-luna, which `fallback_tier` ECO resolves
+        # (applied as written: `_build` reads it for any fallback, below or above the primary's tier). If the owner
+        # switches the secretary to OpenAI in the Cabinet, the fallback equals the primary and `_build` skips it: the
+        # secretary then has no fallback. Both providers cache the shared prompt prefix implicitly.
         "inbox_secretary": {
-            "default_provider": "openai",
-            "allowed_providers": ["claude", "openai"],   # gemini is the fallback only, never a primary
+            "default_provider": "gemini",
+            "allowed_providers": ["gemini", "openai", "claude"],
             "required_capabilities": ["vision"],
-            "fallback": "gemini",
-            "fallback_tier": PerformanceTier.BALANCED,
+            "fallback": "openai",
+            "fallback_tier": PerformanceTier.ECO,
         },
         # Triage defaults to OpenAI (gpt-6-luna at ECO): in the live check (2026-10-13) Claude Haiku 5.5 shifted the
         # captions of a 16-image batch by one image in 1 call of 5 (11 captions on the wrong files); Luna shifted

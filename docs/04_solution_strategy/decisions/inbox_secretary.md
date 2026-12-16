@@ -34,10 +34,16 @@ owner wants the bot to keep his money records from what his sources send. Three 
   text are presented as outside content (`present_text`). A text body over 60,000 characters (`ATTACHMENT_TEXT_MAX`, the
   delivered store's presentation cap) is cut by the secretary itself, so the chat's cut note never reaches the model and
   the header says "Text cut at 60,000 characters; the rest is not in this record — open the original." The letter's text, every file and the code's notes go to the `inbox_secretary` agent
-  in one call; it answers free Markdown (ECO tier, Gemini fallback, thinking low, `max_tokens` 64k, 600 s). The prompt
+  in one call; it answers free Markdown (Gemini Flash primary, OpenAI Luna fallback, thinking low, `max_tokens` 64k, 600 s). The prompt
   is the box's profile: the shared `INBOX_SECRETARY` token (what the record is for) and the box's own token (money: every
   operation and statement row exactly as printed, nothing computed). The prompt is loaded as the drive's extractor
   prompts are, with the owner's language as a block and no biography, directives or user overrides.
+- **The model: Gemini Flash, Luna as the fallback (owner decision 2026-12-16).** The strategy's primary is Gemini
+  (`gemini-3.8-flash`, the BALANCED tier, which is the secretary's default tier), the fallback is OpenAI `gpt-6-luna` at
+  ECO, thinking is low on both, and Claude stays allowed as a switch. The owner preferred Flash for the reading; it costs
+  about 15 times Luna per token (`src/domain/billing.py`), which is cents a month at inbox volume. Nothing is added for
+  caching: both providers cache the shared prompt prefix implicitly and their adapters report it. A Cabinet switch of
+  the provider to OpenAI leaves no fallback (it would equal the primary).
 - **Code writes the facts.** Per letter, code writes the header: label, received time, sender (masked), each
   attachment with its number, masked name, kind, ref and "opens until" (received + 30 days, the media bucket's rule),
   identity notes, and why a file was not read in the secretary's own short words (`unread_reason`, by the read's status:

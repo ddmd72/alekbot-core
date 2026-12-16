@@ -357,14 +357,16 @@ class DriveReaderAgentConfig:
 class InboxSecretaryAgentConfig:
     """The owner inbox's secretary (decisions/inbox_secretary.md): one tool-less call per letter, free Markdown out."""
     # The largest envelope (5 files, 2.5 MiB together, about 30 statement pages at about 1.2k tokens a page) is about
-    # 40k output tokens, plus low thinking. 64k is the ceiling of the cheap-tier families in use (to confirm for
-    # claude-haiku-5-5 and gpt-6-luna on the providers' model pages: the repo records no output limits); an answer
-    # stopped at it is recorded with the "record cut" line. The timeout scales with it: 64k at about 110 tokens/s.
+    # 40k output tokens, plus low thinking. 64k stays within Gemini Flash's 65,536 output-token limit (the default
+    # primary); to confirm for gpt-6-luna and claude-haiku-5-5 on the providers' model pages: the repo records no
+    # output limits for them. An answer stopped at it is recorded with the "record cut" line. The timeout scales with it: 64k at about 110 tokens/s.
     # Calibrate with the drive reader's live check (scripts/validation/drive_model_check.py).
     call_timeout_s: int = 600
     max_tokens: int = 64_000
     max_empty_retries: int = 1        # an empty answer is asked once more, then the letter is recorded as not read
-    # Transcription needs no deliberation (the drive reader's reason); a user's agent_thinking wins.
+    # Transcription needs no deliberation (the drive reader's reason); a user's agent_thinking wins. On Gemini Flash
+    # "low" is ThinkingLevel.LOW; on gpt-6-luna it is reasoning effort "low", sent as is (the adapter clamps only
+    # gpt-5.5-pro up to medium and the sol models' "none" up to low).
     thinking: str = "low"
 
 
