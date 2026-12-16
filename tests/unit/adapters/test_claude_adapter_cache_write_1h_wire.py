@@ -58,3 +58,11 @@ def test_both_lifetimes():
 def test_a_total_without_the_split_reports_no_one_hour_part():
     usage = _read_usage(_usage(1000, 0, with_split=False))
     assert (usage.cache_creation_tokens, usage.cache_creation_1h_tokens) == (1000, 0)
+
+
+def test_total_tokens_is_the_sum_of_the_four_legs():
+    use = cs.usage(1000, 200, cache_read=300, cache_write=50)
+    usage = _read_usage(use)
+    assert (usage.prompt_tokens, usage.completion_tokens) == (1000, 200)
+    assert (usage.cache_read_tokens, usage.cache_creation_tokens) == (300, 50)
+    assert usage.total_tokens == 1000 + 200 + 300 + 50
