@@ -480,3 +480,19 @@ def test_a_memory_edit_refused_as_locked_toasts_that_it_was_not_done(tmp_path):
       await answerInbox("confirm");
       return [toasts, factsPin.unlocked, els["section-memory"].has("pin-locked")];""")
     assert out == [[["Enter your PIN: the action was not done.", "error"]], False, True]
+
+
+@_node
+def test_the_memory_tab_hides_itself_when_the_unlock_times_out(tmp_path):
+    out = _run_inbox(tmp_path, """
+      let gates = 0; globalThis.renderPinReset = () => { gates += 1; };
+      await useInbox();
+      els["facts-container"].innerHTML = "<div>morning yoga 30 min</div>";
+      const shown = [els["facts-container"].innerHTML !== "", els["memory-inbox-body"].innerHTML !== "",
+        els["memory-inbox"].has("hidden"), els["section-memory"].has("pin-locked")];
+      factsPin = { has_pin: true, unlocked: true, unlocked_until: new Date(Date.now() + 40).toISOString() };
+      armFactsExpiry();
+      await new Promise((r) => setTimeout(r, 150));
+      return [shown, els["facts-container"].innerHTML, els["memory-inbox-body"].innerHTML,
+        els["memory-inbox"].has("hidden"), gates, els["section-memory"].has("pin-locked"), factsPin.unlocked];""")
+    assert out == [[True, True, False, False], "", "", True, 1, True, False]
