@@ -198,6 +198,18 @@ def projects_unread(path: str, *, writing: bool) -> WorkspaceRefused:
         f"nothing was {'changed' if writing else 'read'}. Try again", reason=PROJECTS_UNREAD)
 
 
+READ_ONLY = "read_only"                 # a model command tried to change a file that code keeps
+
+
+def read_only_note(path: str) -> str:
+    """The refusal the model reads (a `Tool note:`, so no final full stop: `refusal_line` adds it) when a command
+    would change, move or delete a file marked read-only. The mark is set by the code that keeps the file, which adds
+    to it or rebuilds it; the text says why the file is closed and what still works."""
+    return (f"{path} is read-only: code keeps this file and adds to it, so a change made here would be lost or would "
+            "break what the code writes next. Nothing you run changes, moves or deletes it. You can read it with "
+            "view or grep, and copy it to another path to work on the copy")
+
+
 def refusal_line(refused: WorkspaceRefused) -> str:
     """The line a model reads for a workspace refusal: the project gate's is a `Tool error:` (final for this run, no
     fix to try), every other a `Tool note:` naming the fix."""
@@ -482,6 +494,7 @@ class WorkspaceEntry(BaseModel):
     delete_id: Optional[str] = None
     renamed_to: Optional[str] = None
     restored_from: Optional[int] = None
+    read_only: bool = False
 
 
 class BackgroundWrite(str, Enum):
@@ -504,6 +517,7 @@ class WorkspaceWriteMeta(BaseModel):
     origin: str
     fire: Optional[str] = None
     restored_from: Optional[int] = None
+    read_only: bool = False
 
 
 class WorkspaceDeleteMeta(BaseModel):
@@ -839,14 +853,16 @@ def _shown_target(renamed_to: Optional[str]) -> Optional[str]:
 
 
 def render_view_header(entry: WorkspaceEntry, total_lines: int, *, version_view: bool = False) -> str:
-    """Neutral (D17): path, generation, size, last writer and time — for history and debugging, not protection."""
+    """Path, generation, size, last writer and time, plus a `read-only` mark for a file code keeps. Neutral (D17): it
+    informs the model about the file, it is not a defence."""
     where = (
         f"version {entry.generation}, not current" if version_view and not entry.live
         else f"generation {entry.generation}"
     )
     fire = f" (fire {display_fire(entry.fire)})" if entry.fire else ""
+    mark = " · read-only" if entry.read_only else ""
     return (
-        f"[workspace:{entry.path} · {where} · {total_lines} lines · {format_size(entry.size)}\n"
+        f"[workspace:{entry.path} · {where}{mark} · {total_lines} lines · {format_size(entry.size)}\n"
         f" last written {_when(entry.updated)} by {display_origin(entry.origin)}{fire}]"
     )
 
@@ -939,7 +955,8 @@ def render_listing(prefix: str, entries: Sequence[WorkspaceEntry], depth: object
             if shown >= LISTING_MAX_ENTRIES:
                 return
             shown += 1
-            lines.append(f"{indent}{name} · {format_size(e.size)} · {_day(e.updated)} · {display_origin(e.origin)}")
+            lines.append(f"{indent}{name} · {format_size(e.size)} · {_day(e.updated)} · {display_origin(e.origin)}"
+                         f"{' · read-only' if e.read_only else ''}")
 
     walk(root, 1)
     if collapsed:
