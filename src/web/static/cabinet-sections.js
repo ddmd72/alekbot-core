@@ -1502,7 +1502,7 @@
       // logged or put in a URL, and every text shown is set as text (never as markup). The Settings row that sets,
       // changes and removes the PIN is the first block of cabinet-settings.js, right after this one; the Memory section's
       // gate (unlock, relock, the guarded facts fetch) is in cabinet-memory.js; it serves the Inbox tab too.
-      const NO_PIN = { has_pin: false, unlocked: false, reset_due_at: null, can_request_reset: false };
+      const NO_PIN = { has_pin: false, unlocked: false, unlocked_until: null, reset_due_at: null, can_request_reset: false };
       let factsPin = { ...NO_PIN };
       const PIN_FIELDS = ["pin-new", "pin-new2", "pin-duress", "pin-duress2", "pin-current-change", "pin-new-c",
         "pin-new2-c", "pin-duress-c", "pin-duress2-c", "pin-current-remove", "facts-pin-input"];
@@ -1530,7 +1530,10 @@
       async function loadFactsPin() {
         try {
           const r = await pinRequest("GET", "");
-          if (r.ok && r.data) factsPin = r.data;
+          if (r.ok && r.data) {
+            factsPin = r.data;
+            armFactsExpiry();
+          }
         } catch {
           // the facts routes refuse a locked tab themselves (403 facts_locked), whatever this read says
         }
