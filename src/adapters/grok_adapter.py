@@ -399,6 +399,9 @@ class GrokAdapter(LLMPort):
         """Return Grok provider capabilities."""
         return self.CAPABILITIES
 
+    def provider_name(self) -> str:
+        return "grok"
+
     def native_formats(self, model_name: str) -> Tuple[NativeFormat, ...]:
         """Images on the vision models, never a PDF."""
         return _GROK_NATIVE_FORMATS if model_name in _GROK_VISION_MODELS else ()

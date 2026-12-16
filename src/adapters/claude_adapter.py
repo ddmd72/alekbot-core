@@ -789,7 +789,7 @@ class ClaudeAdapter(LLMPort):
             usage_metadata=UsageMetadata(
                 prompt_tokens=total_input,
                 completion_tokens=total_output,
-                total_tokens=total_input + total_output,
+                total_tokens=total_input + total_output + (total_cache_read or 0) + (total_cache_creation or 0),
                 cache_read_tokens=total_cache_read,
                 cache_creation_tokens=total_cache_creation,
                 cache_creation_1h_tokens=total_cache_creation_1h,
@@ -804,6 +804,9 @@ class ClaudeAdapter(LLMPort):
     # Plan: docs/architecture/provider_refactor/PROVIDER_REFACTOR_EXECUTION_PLAN.md
     # Purpose: Expose provider feature support for routing/feature gating
     # ====================================================================
+    def provider_name(self) -> str:
+        return "claude"
+
     def native_formats(self, model_name: str) -> Tuple[NativeFormat, ...]:
         """Images and PDF for every Claude model; Haiku's PDF page cap is the smaller one (see the constants)."""
         if model_name.startswith("claude-haiku"):
@@ -1424,12 +1427,15 @@ class ClaudeAdapter(LLMPort):
 
         # Parse usage metadata — cache tokens included directly
         usage = response.usage
+        cache_read = getattr(usage, 'cache_read_input_tokens', 0)
+        cache_creation = getattr(usage, 'cache_creation_input_tokens', 0)
         usage_metadata = UsageMetadata(
             prompt_tokens=usage.input_tokens,
             completion_tokens=usage.output_tokens,
-            total_tokens=usage.input_tokens + usage.output_tokens,
-            cache_read_tokens=getattr(usage, 'cache_read_input_tokens', 0),
-            cache_creation_tokens=getattr(usage, 'cache_creation_input_tokens', 0),
+            total_tokens=(usage.input_tokens + usage.output_tokens
+                          + (cache_read or 0) + (cache_creation or 0)),
+            cache_read_tokens=cache_read,
+            cache_creation_tokens=cache_creation,
             cache_creation_1h_tokens=_cache_write_1h_tokens(usage),
         )
 
