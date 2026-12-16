@@ -3,7 +3,7 @@ InboxSecretaryRunner — the owner inbox secretary's agent as a `LetterReaderPor
 
 Per call it reads the user's resolved configuration (`effective_config`), builds the agent through the context builder
 (provider, tier and thinking are the user's resolved model settings; the `inbox_secretary` strategy: vision, Gemini
-Flash as the fallback), binds the quota service and the prompt-content store (the CompanionExtractorRunner pattern:
+Flash primary, OpenAI Luna at ECO as the fallback), binds the quota service and the prompt-content store (the CompanionExtractorRunner pattern:
 built outside the factory, nothing else binds them), and names the user for the call's telemetry
 (`request_user_scope`). The owner's UI language travels as the prompt's `owner_language` block. The prompt-content row
 is flushed before the read answers: the run task answers soon after, and Cloud Run throttles the CPU then (repo trap).
