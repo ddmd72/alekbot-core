@@ -7,7 +7,7 @@ builds the record; the agent only passes its native objects + identity. No store
 injected → no call, and the LLM result is returned unchanged.
 """
 
-from unittest.mock import AsyncMock
+from unittest.mock import AsyncMock, MagicMock
 
 import pytest
 
@@ -76,3 +76,38 @@ class TestContentCapture:
         resp = await agent._call_llm(_request())
 
         assert resp.text == "hi there"  # no error, result unchanged
+
+
+class _NamedLlm:
+    """A provider the way the registry holds it: it names itself."""
+
+    def __init__(self, name):
+        self._name = name
+
+    def provider_name(self):
+        return self._name
+
+    async def generate_content(self, request):
+        return _response()
+
+
+class TestProviderOfAnAgentWithoutExecutionContext:
+    async def test_the_record_carries_the_provider_the_llm_names(self):
+        agent = _agent()
+        store = AsyncMock(spec=PromptContentStore)
+        agent._prompt_content_store = store
+        agent.llm = _NamedLlm("claude")
+
+        await agent._call_llm(_request())
+
+        assert store.record_turn.call_args.kwargs["provider"] == "claude"
+
+    async def test_a_non_string_name_records_an_empty_provider(self):
+        agent = _agent()
+        store = AsyncMock(spec=PromptContentStore)
+        agent._prompt_content_store = store
+        agent.llm = _NamedLlm(MagicMock())
+
+        await agent._call_llm(_request())
+
+        assert store.record_turn.call_args.kwargs["provider"] == ""

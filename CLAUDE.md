@@ -437,7 +437,9 @@ no speculation from code alone, no proposed fixes before seeing the actual error
 
 - `prompt_content`: one row per LLM call, 30-day TTL. Columns: `trace_id, span_id, timestamp, user_id, account_id,
   agent_id, agent_type, model, provider, turn, request_text, response_text, tool_calls, prompt_tokens,
-  completion_tokens, total_tokens`. **A failed LLM call has NO row** (and no span): recording sits on the success path
+  completion_tokens, total_tokens, cache_read_tokens, cache_creation_tokens`. `prompt_tokens` is uncached input;
+  `total_tokens` = prompt + completion + both cache legs (deep_research rows carry input + output only, no cache legs).
+  **A failed LLM call has NO row** (and no span): recording sits on the success path
   of `_call_llm`. Failed calls are visible in **Logfire only**.
 - Logfire holds prompt/response content too (`LOGFIRE_CAPTURE_CONTENT=true`); prefer it for relationships between
   calls — BigQuery has no `parent_span_id`, and its `span_id` is the enclosing span.

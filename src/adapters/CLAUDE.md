@@ -362,6 +362,8 @@ retry) lives with each agent (see `src/agents/CLAUDE.md`).
 
 - **Usage legs never overlap:** `prompt_tokens` is always uncached input; `calculate_cost` bills it, `cache_read_tokens` and
   `cache_creation_tokens` as disjoint legs. OpenAI/Gemini report cached inside the input total, so the adapter subtracts both cache legs.
+  `total_tokens` is the sum of all four legs on every provider; Gemini's `tool_use_prompt_token_count` (code execution) goes into `prompt_tokens`.
+  `LLMPort.provider_name()` is overridden by every adapter (its registry name) and forwarded by the proxies; `BaseAgent` records it when the agent has no execution context.
   `completion_tokens` is the billed output: Gemini's `candidates_token_count` + `thoughts_token_count` (the SDK reports them apart); OpenAI/Claude counts already include reasoning.
 - **Claude counts a non-ASCII string nested in a tool call's `input` at ~7× its plain size.** Measured with `count_tokens`
   (20 000 Ukrainian characters): 8 750 tokens as a top-level parameter, 61 054 inside an object or a list (~3 tokens per

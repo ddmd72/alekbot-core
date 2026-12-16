@@ -87,6 +87,15 @@ class LLMPort(ABC):
         """
         return ()
 
+    def provider_name(self) -> str:
+        """The registry name of this provider ("claude", "openai", "gemini", "grok"): the label of the
+        `provider` column in the recorded LLM calls when the calling agent has no execution context.
+
+        Concrete and synchronous, like `native_formats`: "" (unknown) is the safe default and the answer is a static
+        property of the adapter. Adapters override it; proxies forward it.
+        """
+        return ""
+
     def cache_keepalive_s(self, model_name: str, lifetime: CacheLifetime) -> Optional[int]:
         """Seconds after a request that reads or writes `model_name`'s prompt cache at which a request that reads the
         same prefix again keeps it alive: the provider's cache lifetime for `lifetime` less a margin (the project cache

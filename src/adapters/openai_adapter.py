@@ -662,6 +662,9 @@ class OpenAIAdapter(LLMPort):
     def get_capabilities(self) -> ProviderCapabilities:
         return self.CAPABILITIES
 
+    def provider_name(self) -> str:
+        return "openai"
+
     def native_formats(self, model_name: str) -> Tuple[NativeFormat, ...]:
         """Images and PDF for the GPT models; nothing for any other name."""
         return _OPENAI_NATIVE_FORMATS if model_name.startswith("gpt-") else ()

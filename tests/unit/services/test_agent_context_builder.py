@@ -1,5 +1,5 @@
 import pytest
-from unittest.mock import MagicMock
+from unittest.mock import AsyncMock, MagicMock
 
 from src.services.agent_context_builder import AgentContextBuilder, AgentExecutionContext
 from src.services.provider_registry import ProviderRegistry
@@ -705,3 +705,23 @@ def test_a_project_runs_fallback_to_openai_runs_at_the_floor(monkeypatch):
     assert (project.model_name, project.fallback_provider_name, project.fallback_model_name) == (
         "claude-model-for-balanced", "openai", SOL)
     assert main.fallback_model_name == LUNA
+
+
+def test_the_wrapped_provider_names_itself_as_the_context_does():
+    """Both proxies are wired: a proxy that does not forward `provider_name` shows as "" here."""
+    from src.adapters.claude_adapter import ClaudeAdapter
+    from src.services.alerting_llm_proxy import AlertingLLMProxy
+    from src.services.caching_llm_proxy import CachingLLMProxy
+
+    registry = ProviderRegistry()
+    registry.register("claude", ClaudeAdapter(api_key="x"))
+    builder = AgentContextBuilder(
+        registry, InMemoryProviderResilience(), cache_strategy=PromptCacheStrategy(),
+        caching_proxy_factory=CachingLLMProxy,
+        alerting_proxy_factory=lambda inner: AlertingLLMProxy(inner, alert_fn=AsyncMock()),
+    )
+
+    ctx = builder.build("fact_profiler", resolved(UserBotConfig()))
+
+    assert isinstance(ctx.provider, AlertingLLMProxy) and isinstance(ctx.provider._inner, CachingLLMProxy)
+    assert ctx.provider.provider_name() == ctx.provider_name == "claude"

@@ -167,3 +167,9 @@ class TestDelegation:
         inner.upload_file = AsyncMock(return_value=part)
         proxy = AlertingLLMProxy(inner, alert_fn=AsyncMock())
         assert await proxy.upload_file("/p", "image/png") is part
+
+
+def test_provider_name_is_forwarded():
+    proxy, inner, _ = _make()
+    inner.provider_name = MagicMock(return_value="gemini")
+    assert proxy.provider_name() == "gemini"
