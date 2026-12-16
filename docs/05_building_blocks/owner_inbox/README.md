@@ -27,9 +27,10 @@ about:
   src/adapters/firestore_inbox_key_store.py
   src/services/inbox_key_service.py
   src/web/cabinet_inbox_connections.py
-  src/web/static/cabinet-inbox-connections.js
+  src/web/static/cabinet-inbox-settings.js
   src/web/cabinet_owner_inbox.py
-  src/web/cabinet_voice_note_settings.py
+  src/web/cabinet_inbox_schedules.py
+  src/services/inbox_schedule_settings_service.py
   src/web/voice_notes_api.py
 -->
 # Owner inbox, its intake and voice notes
@@ -57,7 +58,7 @@ a place where the bot decides things alone.
 - [self_reminders](../self_reminders/README.md) and [project_channels](../project_channels/README.md): what the bot
   turns a note into, once the owner agrees.
 - [user_cabinet](../user_cabinet/README.md) shows the list of notes with their status, behind the facts PIN, and holds
-  the owner's choice of when notes are handled.
+  in Settings → Inbox the owner's choice of when each box is handled and who may send into it.
 - [configuration_hierarchy](../configuration_hierarchy/README.md) holds those choices.
 - [memory_inbox](../memory_inbox/README.md) is a different mailbox with its own confirmation step. It may one day become
   a box here.
@@ -80,7 +81,8 @@ For a voice note the steps are these.
    its own in the owner's workspace, grouped by month. A recording with nothing said is dropped. The first time, the
    owner also gets a default skill for notes, which he can edit or delete; it is never put back.
 3. **Waiting.** The note is new until the owner's schedule says it is time: once a day by default, or every few days,
-   or right after recording, or only when he asks. A command in chat, or a button in the Cabinet, starts a run at once.
+   or right after recording, or only when he asks. Every box has such a schedule of its own, set in the Cabinet's
+   Settings → Inbox; the quiet hours of "at once" are one night for every box. A command in chat, or a button in the Cabinet, starts a run at once.
 4. **Handing on.** At the time, the bot is woken in the owner's main chat, the way a reminder wakes it. The wake-up says
    that new notes arrived, names their files and points at the skill. The bot reads the files, tells the owner what came
    in, proposes how to sort the notes and what to do with each, and acts after the owner agrees. If the wake-up could
@@ -134,7 +136,8 @@ envelopes, sometimes parcels, and it has a limit. So only the form of what is se
   notice, a statement, an invoice, a receipt, a screenshot. Once a day, at 07:00 by default, the inbox secretary reads
   what came and writes it down for the bot; the bot keeps the owner's money records from that, with a skill of its own.
   The box never wakes the bot and is not offered in the inbox command. The owner sees its items in the Cabinet's inbox
-  list (the first lines of the text and the names of the files), and can change the time in Admin, Inbox.
+  list (the first lines of the text and the names of the files), and changes its schedule in the Cabinet, Settings →
+  Inbox, Money transactions; until he does, it follows the default the system owner keeps in Admin, Inbox.
 - **Not built yet.** The voice-note upload keeps its own route, and the memory inbox stays separate; moving either onto
   this door is a decision of its own.
 
@@ -144,8 +147,9 @@ A script that runs on a server, or a shortcut on the phone that forwards a card 
 Such a program gets an **inbox key**: a long secret it sends with every call, through the same door, under the same
 rules and limits as a connected app.
 
-1. In the Cabinet, on the Inbox tab, the Connections block has a "New key" form. The owner picks the box and gives the
-   key a name he will recognise later.
+1. In the Cabinet, Settings → Inbox, the box's row has a "New key" button under Connections. The key is for that box;
+   the owner gives it a name he will recognise later. Creating a key needs the facts PIN, when the owner has one: a
+   session taken without the PIN must not make a credential that outlives it. Listing and revoking need no PIN.
 2. The key is shown once, with a Copy button. It is stored nowhere: the bot keeps only a fingerprint it can check a key
    against, so a lost key cannot be shown again; the owner makes a new one.
 3. The owner puts the key into the program. How a program sends, with placeholders only, is in the
@@ -241,4 +245,6 @@ comparing a new file with an earlier one; a file the bot put in that folder is n
 - `src/services/inbox_secretary_service.py` and `src/domain/inbox_secretary.py`: the secretary's session, the notes on
   repeated files and the file it writes; `src/agents/inbox_secretary_agent.py`: the reading of one letter.
 - `src/web/cabinet_inbox_connections.py`: the owner's list of connections and keys in the Cabinet.
+- `src/web/cabinet_inbox_schedules.py` and `src/services/inbox_schedule_settings_service.py`: each box's schedule as
+  the owner sets it.
 - `src/domain/inbox_key.py` and `src/services/inbox_key_service.py`: an inbox key, its shape, mint, lookup and delete.

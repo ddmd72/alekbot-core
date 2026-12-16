@@ -619,10 +619,13 @@ declaration is skipped with a log line and the next level applies.
 Phase 2 removes `inbox_to_cabinet_days` and `inbox_digest_max_items` (no proposals, no digest); a stored value of either
 is dropped by the cut-over script, so no stray key is chased.
 
-The owner's own Cabinet Settings row (Settings → Voice → "Voice notes", `PUT /api/user/voice-notes/settings`,
-`src/web/cabinet_voice_note_settings.py`) is unchanged: one dropdown "Process my notes" (Every day, Every few days, Right
-after I record, Only when I ask), only the chosen schedule's fields, the quiet hours shown only with "Right after I
-record", and a line on `$inbox` and Process now. "Process" now means "hand to the bot"; the row's help line says so.
+The owner's own Cabinet Settings row is, since the Inbox redesign, one row per box in Settings → Inbox
+(`PUT /api/user/inbox/schedules/<box>`, `src/web/cabinet_inbox_schedules.py`; it replaced Settings → Voice → "Voice
+notes" and `/api/user/voice-notes/settings`): a four-option segmented control (Every day, Every N days, At once, On
+request), only the chosen schedule's fields, the quiet hours shown only with "At once" and noted as one night for every
+box, and a line on `$inbox` and Process now. "Process" means "hand to the bot"; the row's help line says so. The row
+also lists the box's connections (the voice-note row: the iPhone capture key). Admin → Inbox keeps the system
+defaults only.
 
 ## 10. The voice-note type
 
@@ -835,7 +838,7 @@ Phase 1 as built, and what phase 2 changes.
 | `adapters/` | `firestore_owner_inbox_repository.py` (fields above), `firestore_owner_inbox_delivery_ledger.py` (pickers only) | `slack/inbox_digest_blocks.py`, the digest branch of the Slack and Telegram `send_rich_content` | the KMS opener, the picker's Slack and plain-text adapters |
 | `services/` | `voice_note_item_type.py` (`prepare` + file + seed; `hand`); `voice_note_wake.py` (new: the wake-up, §10.4); `owner_inbox_service.py` (`run` calls `hand`; no decide/correct/execute; retry by state); `owner_inbox_chat.py` (picker queues `process_now`; no digest reply); `owner_inbox_cabinet.py` (the note list, retry); `skill_service.py` (`seed`: create only if absent); `rich_content_service.py` (`deliver` returns nothing) | `owner_inbox_digest_service.py`, `owner_inbox_decisions.py`, `owner_inbox_choice.py`, `owner_inbox_purging_type.py`, `owner_inbox_showing_purge.py` (the ledger's pickers purge by their own `purge_after`); `UserNotificationService.post_rich_content` / `update_rich_content` and `ResponseChannel.update_rich_content` (the digest's post and redraw) | `voice_note_intake_service.py`, `owner_inbox_pick_choice.py`, `owner_inbox_worker_tasks.py` (minus `OwnerInboxExecuteTask`), `inbox_schedule_settings_service.py` |
 | `handlers/` | — | `/worker` type `owner_inbox_execute` | `owner_inbox_prepare`, `owner_inbox_process`, `owner_inbox_tick`; `$inbox` in `ConversationHandler`; the reply check (pickers only) |
-| `web/` | `cabinet_owner_inbox.py` (list, process, retry), `static/cabinet-inbox.js` (the list) | the decide route | `voice_notes_api.py`, `cabinet_voice_note_settings.py` |
+| `web/` | `cabinet_owner_inbox.py` (list, process, retry), `static/cabinet-inbox.js` (the list) | the decide route | `voice_notes_api.py`, `cabinet_inbox_schedules.py` |
 | `composition/` | `owner_inbox_setup.py` (no digest, decisions, choice; the wake-up's `notify` and `ensure_agents` and the skill service injected into the type), `owner_inbox_types.py` (`InboxTypeDeps` gains them) | — | `voice_notes_setup.py` |
 
 ## 15. Data stored and retention

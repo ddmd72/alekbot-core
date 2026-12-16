@@ -288,7 +288,7 @@ when they carry `memory_submit`, shaped as `worker_grants` (one entry per `grant
 (`DELETE /api/user/memory-inbox/apps/<grant_id>`, resolved among those grants only) calls `revoke_grant`; the inbox tool
 re-checks `grant_allowed` on every call, so the app's next submission is refused at once.
 
-**The intake's grants** (`src/web/cabinet_inbox_connections.py`). The Cabinet's inbox connections block lists them through
+**The intake's grants** (`src/web/cabinet_inbox_connections.py`). Each box's Connections in Cabinet Settings → Inbox lists them through
 `MCPAuthorizationService.resource_grants(user_id, MCPResource.INBOX)`, one entry per `grant_id` with the client's name
 and the grant's box. `GET /api/user/inbox/connections` lists, `DELETE /api/user/inbox/connections/<grant_id>` (resolved
 among the caller's own live intake grants; `404` otherwise, nothing written) calls `revoke_grant`; the tool re-checks
@@ -297,7 +297,8 @@ among the caller's own live intake grants; `404` otherwise, nothing written) cal
 through `InboxKeyService` (built by `build_owner_inbox` over `FirestoreInboxKeyStore` and the verify-only digest key,
 held by the `OwnerInbox` bundle as `keys`; main() hands it to the Cabinet blueprint and to `/inbox-mcp`); a `DELETE`
 whose id is no live grant of the caller deletes the caller's key with that connection id, scoped to the user and the
-account. All three routes sit behind the Cabinet gate and the facts PIN.
+account. All three routes sit behind the Cabinet gate; only the mint also takes the facts PIN (a session without it must
+not make a lasting credential), while the list and the revoke are settings and take none.
 
 ### Facts tool call
 
