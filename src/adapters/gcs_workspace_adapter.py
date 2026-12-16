@@ -2,7 +2,7 @@
 GcsWorkspaceAdapter — WorkspaceStorePort over a dedicated, versioned GCS bucket (AGENT_WORKSPACE_RFC §5).
 
 Object name `{user_id}/{path}`; the path is validated in domain before it reaches here, so it cannot leave the
-user's prefix. Every put stamps `origin`, `fire`, a fresh `write_id` (and `restored_from`), plus `customTime` under
+user's prefix. Every put stamps `origin`, `fire`, a fresh `write_id` (and `restored_from`, and `read_only` when set; an object without the key reads False), plus `customTime` under
 scratch/ (the 7-day lifecycle rule counts from it). Every mutation carries a generation precondition. A delete is a
 metadata patch (who deleted it, where it went, a fresh `delete_id`) and then a delete of the LIVE object, both under
 `if_generation_match`, the delete through a fresh blob (after patch() the SDK blob knows its generation and would
@@ -128,6 +128,8 @@ class GcsWorkspaceAdapter(WorkspaceStorePort):
             metadata["fire"] = meta.fire
         if meta.restored_from is not None:
             metadata["restored_from"] = str(meta.restored_from)
+        if meta.read_only:
+            metadata["read_only"] = "1"
         blob = bucket.blob(key)
         blob.metadata = metadata
         if path.startswith(SCRATCH_FOLDER):
@@ -219,4 +221,5 @@ class GcsWorkspaceAdapter(WorkspaceStorePort):
             delete_id=meta.get("delete_id"),
             renamed_to=meta.get("renamed_to"),
             restored_from=int(restored) if restored.isdigit() else None,
+            read_only=meta.get("read_only") == "1",
         )

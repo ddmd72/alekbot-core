@@ -147,3 +147,16 @@ def test_the_emulator_erases_on_a_generation_addressed_delete():
     blob.upload_from_string(b"v1", if_generation_match=0)
     client.bucket("b").blob("u1/" + P, generation=blob.generation).delete()
     assert client.list_blobs("b", prefix="u1/", versions=True) == []
+
+
+async def test_read_only_round_trips_and_defaults_to_false(store):
+    plain = await store.put("u1", P, b"a", CHAT, 0)
+    kept = await store.put("u1", "references/kept.md", b"a", WorkspaceWriteMeta(origin="background:x", read_only=True), 0)
+    assert plain.read_only is False and kept.read_only is True
+    listed = {e.path: e.read_only for e in await store.list("u1", "")}
+    assert listed == {P: False, "references/kept.md": True}
+    assert (await store.read("u1", "references/kept.md")).entry.read_only is True
+    # a version carries its own flag: a later write without it is an ordinary version
+    again = await store.put("u1", "references/kept.md", b"b", CHAT, kept.generation)
+    assert again.read_only is False
+    assert (await store.read("u1", "references/kept.md", generation=kept.generation)).entry.read_only is True

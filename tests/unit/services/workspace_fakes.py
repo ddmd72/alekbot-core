@@ -29,10 +29,10 @@ class InMemoryWorkspaceStore(WorkspaceStorePort):
     # -- test helpers ------------------------------------------------------------------------------------------
 
     def seed(self, user_id: str, path: str, data: Union[str, bytes], *, origin: str = "chat",
-             fire: Optional[str] = None, size: Optional[int] = None) -> WorkspaceEntry:
+             fire: Optional[str] = None, size: Optional[int] = None, read_only: bool = False) -> WorkspaceEntry:
         """Write a new live version directly (no precondition), as another conversation or run would."""
         raw = data.encode("utf-8") if isinstance(data, str) else data
-        entry = self._write(user_id, path, raw, WorkspaceWriteMeta(origin=origin, fire=fire))
+        entry = self._write(user_id, path, raw, WorkspaceWriteMeta(origin=origin, fire=fire, read_only=read_only))
         if size is not None:
             entry = entry.model_copy(update={"size": size})
             self.objects[(user_id, path)][-1][0] = entry
@@ -66,6 +66,7 @@ class InMemoryWorkspaceStore(WorkspaceStorePort):
         entry = WorkspaceEntry(
             path=path, generation=self._generation, size=len(data), updated=now, origin=meta.origin,
             fire=meta.fire, write_id=f"w{self._generation}", restored_from=meta.restored_from,
+            read_only=meta.read_only,
         )
         self.objects.setdefault((user_id, path), []).append([entry, data])
         return entry

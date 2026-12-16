@@ -22,14 +22,15 @@ class WorkspaceStorePort(ABC):
         that file (`projects/a.md` never returns `projects/a.md.bak`). Live versions only unless `include_versions`.
         Order: none. Limit: none (every matching version).
         Legacy: an object without our metadata lists with origin "", write_id/fire None; a non-numeric restored_from
-        is None.
+        is None; no read_only key reads False.
         Tenancy: only `{user_id}/` objects; another user's files (`u10/` for `u1`) never appear.
         Errors: nothing matches → []."""
 
     @abstractmethod
     async def read(self, user_id: str, path: str, generation: Optional[int] = None,
                    max_bytes: Optional[int] = None) -> WorkspaceBlob:
-        """The live version, or that generation (live or noncurrent); bytes and entry are of the same generation.
+        """The live version, or that generation (live or noncurrent); bytes and entry are of the same generation
+        (the entry carries `read_only` as that version was written).
         Tenancy: the user's prefix only.
         Errors: FileNotFoundError when absent, when the generation is unknown or erased, or when that version is gone
         between the metadata and the media read; WorkspaceFileTooLarge (a WorkspaceRefused carrying `size` and `limit`)
@@ -40,8 +41,8 @@ class WorkspaceStorePort(ABC):
     async def put(
         self, user_id: str, path: str, data: bytes, meta: WorkspaceWriteMeta, if_generation_match: int,
     ) -> WorkspaceEntry:
-        """Write a new live version; the previous one becomes noncurrent. Stamps origin, fire, restored_from and a
-        fresh write_id; a scratch/ version expires 7 days after its last write.
+        """Write a new live version; the previous one becomes noncurrent. Stamps origin, fire, restored_from, read_only
+        (a version's own flag: the caller decides whether a new version keeps the previous one's) and a fresh write_id; a scratch/ version expires 7 days after its last write.
         Atomicity: one conditional write; of two writers holding the same generation exactly one wins.
         Idempotency: a client retry of a write that landed is success (its write_id is read back), never a conflict;
         a repeated call with the same generation is WorkspaceConflict.

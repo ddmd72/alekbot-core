@@ -106,6 +106,8 @@ from ..domain.workspace import (
     parse_workspace_path,
     prior_generation_before_fire,
     projects_unread,
+    READ_ONLY,
+    read_only_note,
     refusal_line,
     render_grep,
     render_history,
@@ -310,14 +312,23 @@ class WorkspaceService:
                     writable: bool = False) -> str:
         """A path a model command names (`writable`: one it changes), through `parse_workspace_path` with the
         project gate: the owner's project list is read only when the path lies in a `projects/<x>/` subfolder the
-        gate would refuse were `<x>` a project, and at most once per execution."""
+        gate would refuse were `<x>` a project, and at most once per execution. A `writable` path whose live file is
+        read-only (kept by code) is refused here, so every model command that changes a file honours the mark."""
         path = parse_workspace_path(raw, allow_folder=allow_folder, writable=writable, by_model=writable)
         room = current_run_project()
-        if self._project_slugs is None or foreign_folder(path, room, writing=writable) is None:
-            return path
-        projects = await self._projects(call, path, writing=writable)
-        return parse_workspace_path(path, allow_folder=allow_folder, writable=writable, by_model=writable,
-                                    room=room, projects=projects)
+        if self._project_slugs is not None and foreign_folder(path, room, writing=writable) is not None:
+            projects = await self._projects(call, path, writing=writable)
+            path = parse_workspace_path(path, allow_folder=allow_folder, writable=writable, by_model=writable,
+                                        room=room, projects=projects)
+        if writable and not (allow_folder and path.endswith("/")):
+            await self._refuse_read_only(call, path)
+        return path
+
+    async def _refuse_read_only(self, call: WorkspaceCall, path: str) -> None:
+        """Raise the read-only refusal when the live file at `path` carries the mark."""
+        live = await self._store.list(call.user_id, path)
+        if any(e.path == path and e.read_only for e in live):
+            raise WorkspaceRefused(read_only_note(path), reason=READ_ONLY)
 
     async def _visible(self, call: WorkspaceCall, path: str, entries: List[WorkspaceEntry]) -> List[WorkspaceEntry]:
         """A listing's or a search's entries as a run bound to a project may read them: the files of other projects'
@@ -678,6 +689,8 @@ class WorkspaceService:
         for attempt in (1, 2):
             # Self-guarding (D13): read the current generation, write under it; on 412 re-read and re-apply once.
             blob = await self._store.read(call.user_id, path)
+            if blob.entry.read_only:              # the mark may have been set since the guard in `_path`
+                raise WorkspaceRefused(read_only_note(path), reason=READ_ONLY)
             text = _decode(blob.data)
             if text is None:
                 raise WorkspaceRefused(f"{path} is not UTF-8 text; str_replace cannot edit it", reason="kind")
@@ -718,6 +731,8 @@ class WorkspaceService:
         for attempt in (1, 2):
             # Self-guarding like str_replace; a middle line number is only valid for the generation the model saw.
             blob = await self._store.read(call.user_id, path)
+            if blob.entry.read_only:              # the mark may have been set since the guard in `_path`
+                raise WorkspaceRefused(read_only_note(path), reason=READ_ONLY)
             text = _decode(blob.data)
             if text is None:
                 raise WorkspaceRefused(f"{path} is not UTF-8 text; insert cannot edit it", reason="kind")
@@ -837,6 +852,9 @@ class WorkspaceService:
             raise WorkspaceRefused("restore needs a generation; history lists them", reason="generation")
         blob = await self._read_version(call, path, generation)
         log.nbytes = blob.entry.size
+        if blob.entry.read_only:
+            # Whatever code removed stays removed: a model command never brings a read-only file back.
+            raise WorkspaceRefused(read_only_note(path), reason=READ_ONLY)
         if blob.entry.live:
             log.gen = str(generation)
             return WorkspaceResult(
@@ -994,6 +1012,8 @@ class WorkspaceService:
 
     async def _record(self, call: WorkspaceCall, slug: str, tool: str, args: Mapping[str, Any], today: date,
                       log: _LogFields) -> WorkspaceResult:
+        """A record written to a project's registry file. It writes with `_meta(call)`, which never sets `read_only`,
+        so it never targets a file code keeps (a registry is the bot's own file)."""
         template = await self._registry_template(call.user_id, slug) if self._registry_template else None
         registries = tool_registries(template.registries(), tool) if template is not None else ()
         if template is None or not registries:
@@ -1093,6 +1113,8 @@ class WorkspaceService:
 
     async def _drop_from(self, call: WorkspaceCall, registry: str, ledger: LedgerFile, path: str,
                          updates: Dict[str, Optional[int]]) -> List[str]:
+        """Drop the records of a deleted file from a registry. Written with `_meta(call)` like `_record`: it never
+        targets a file code keeps."""
         for attempt in (1, 2):
             text, generation = await self._registry_text(call.user_id, registry)
             kept, dropped = drop_records_of(text, ledger, path)
@@ -1111,10 +1133,12 @@ class WorkspaceService:
 
     # -- background writes ------------------------------------------------------------------------------------------
 
-    async def write_background(self, user_id: str, path: str, text: str, *, origin: str) -> BackgroundWrite:
+    async def write_background(self, user_id: str, path: str, text: str, *, origin: str,
+                               read_only: Optional[bool] = None) -> BackgroundWrite:
         """Create `path` with `text`, for code that stores a file without a model turn (the external task delivery).
         Not a model command: nothing is overwritten. A live file with the same origin is an earlier attempt of the
-        same write and stays (REUSED); a live file with another origin is left alone (TAKEN). Refusals
+        same write and stays (REUSED); a live file with another origin is left alone (TAKEN). `read_only=True` marks the
+        file it creates as kept by code (model commands then refuse to change it). Refusals
         (caps, size, path) raise WorkspaceRefused; a store failure propagates."""
         path = parse_workspace_path(path, writable=True)
         data = text.encode("utf-8")
@@ -1126,7 +1150,7 @@ class WorkspaceService:
                 return BackgroundWrite.REUSED if existing.origin == origin else BackgroundWrite.TAKEN
             check_caps(live, len(data))
             try:
-                await self._store.put(user_id, path, data, WorkspaceWriteMeta(origin=origin), 0)
+                await self._store.put(user_id, path, data, WorkspaceWriteMeta(origin=origin, read_only=bool(read_only)), 0)
             except WorkspaceConflict:
                 continue      # a concurrent writer took the path: look again
             return BackgroundWrite.WRITTEN
@@ -1134,7 +1158,7 @@ class WorkspaceService:
 
     async def replace_background(
         self, user_id: str, path: str, text: str, *, origin: str, fold_id: str,
-        expected_generation: Optional[int] = None,
+        expected_generation: Optional[int] = None, read_only: Optional[bool] = None,
     ) -> WorkspaceEntry:
         """Set `path` to `text` (created when absent), for code that rewrites a file without a model turn (the project
         fold). The write is stamped `fire=fold_id`: a live file already stamped with it is the same fold applied
@@ -1146,12 +1170,16 @@ class WorkspaceService:
         landed after it, a retry of the same fold re-applies (overwrites the newer write). A caller that may retry tracks the paths it
         already applied (the fold records them in its pending-fold record) and does not call again for one. One fold
         writes one path at most once: a second write to the same path under the same fold id is taken as already
-        applied and dropped, so a fold composes all its edits to one path into a single write."""
-        return await self._write_guarded(user_id, path, text, origin, fold_id, expected_generation, append=False)
+        applied and dropped, so a fold composes all its edits to one path into a single write.
+
+        `read_only`: None keeps the live version's flag (a new file is ordinary), True or False sets it, the way an
+        OS sets a file's read-only bit."""
+        return await self._write_guarded(user_id, path, text, origin, fold_id, expected_generation, append=False,
+                                          read_only=read_only)
 
     async def append_background(
         self, user_id: str, path: str, text: str, *, origin: str, fold_id: str,
-        expected_generation: Optional[int] = None,
+        expected_generation: Optional[int] = None, read_only: Optional[bool] = None,
     ) -> WorkspaceEntry:
         """Append `text` to `path` (created when absent); same stamp, idempotency and generation guard as
         `replace_background`. The appended text is added to the stored text as is: the caller supplies its own line
@@ -1161,8 +1189,12 @@ class WorkspaceService:
         landed after it, a retry of the same fold re-applies (duplicates the appended text). A caller that may retry tracks the paths it
         already applied (the fold records them in its pending-fold record) and does not call again for one. One fold
         writes one path at most once: a second write to the same path under the same fold id is taken as already
-        applied and dropped, so a fold composes all its edits to one path into a single write."""
-        return await self._write_guarded(user_id, path, text, origin, fold_id, expected_generation, append=True)
+        applied and dropped, so a fold composes all its edits to one path into a single write.
+
+        `read_only`: None keeps the live version's flag (a new file is ordinary), True or False sets it, the way an
+        OS sets a file's read-only bit."""
+        return await self._write_guarded(user_id, path, text, origin, fold_id, expected_generation, append=True,
+                                          read_only=read_only)
 
     async def replace_owner_file(self, user_id: str, path: str, text: str, *, origin: str,
                                  expected_generation: int) -> WorkspaceEntry:
@@ -1186,6 +1218,7 @@ class WorkspaceService:
 
     async def _write_guarded(
         self, user_id: str, path: str, text: str, origin: str, fold_id: str, expected: Optional[int], *, append: bool,
+        read_only: Optional[bool] = None,
     ) -> WorkspaceEntry:
         path = parse_workspace_path(path, writable=True)
         live = await self._store.list(user_id, "")
@@ -1207,6 +1240,7 @@ class WorkspaceService:
             check_caps(live, len(data))
         else:
             check_replace_caps(live, existing.size, len(data))
+        flag = read_only if read_only is not None else (existing.read_only if existing is not None else False)
         return await self._store.put(
-            user_id, path, data, WorkspaceWriteMeta(origin=origin, fire=fold_id), generation,
+            user_id, path, data, WorkspaceWriteMeta(origin=origin, fire=fold_id, read_only=flag), generation,
         )

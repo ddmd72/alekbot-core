@@ -344,3 +344,13 @@ async def test_delete_of_a_path_never_written_is_file_not_found(fake, store):
     with pytest.raises(FileNotFoundError):
         await store.delete("u1", P, 1001, WorkspaceDeleteMeta(deleted_by="chat"))
     assert fake.versions(BUCKET, "u1/" + P) == []
+
+
+async def test_read_only_is_stored_as_object_metadata_and_a_legacy_object_reads_false(fake, store):
+    e = await store.put("u1", P, b"a", WorkspaceWriteMeta(origin="background:x", read_only=True), 0)
+    assert fake.live(BUCKET, "u1/" + P).metadata["read_only"] == "1" and e.read_only is True
+    e2 = await store.put("u1", P, b"b", CHAT, e.generation)
+    assert "read_only" not in fake.live(BUCKET, "u1/" + P).metadata and e2.read_only is False
+    _raw(fake, "u1/references/old.md", b"x", {"origin": "chat"})
+    [old] = await store.list("u1", "references/old.md")
+    assert old.read_only is False

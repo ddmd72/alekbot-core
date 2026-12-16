@@ -134,7 +134,8 @@ class TestBatchOrder:
         )
         assert [r.failed for r in results] == [False, False, False]
         assert store.live_text(USER, P) == "A: 2\nB: 3"
-        assert store.calls == [("read", P), ("read", P), ("put", P), ("read", P), ("put", P)]
+        # view reads; each str_replace runs the read-only guard (list), then reads and puts
+        assert store.calls == [("read", P), ("list", P), ("read", P), ("put", P), ("list", P), ("read", P), ("put", P)]
 
     async def test_view_and_create_in_one_batch(self):
         store = InMemoryWorkspaceStore()
