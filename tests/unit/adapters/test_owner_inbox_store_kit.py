@@ -9,6 +9,7 @@ import pytest
 
 from src.domain.owner_inbox import (
     ID_KEEP,
+    InboxRunSummary,
     InboxScheduleState,
     OwnerInboxItem,
     OwnerInboxState,
@@ -296,3 +297,66 @@ async def test_mark_skill_seeded_sets_the_marker_once_and_refuses_a_second_write
 async def test_mark_skill_seeded_without_a_schedule_state_writes_nothing(store):
     assert await store.repo.mark_skill_seeded("u1", VOICE, AT) is False
     assert store.schedules == {}
+
+
+# ------------------------------------------------------------------------------------------------ the run display
+
+async def test_a_request_and_a_runs_progress_are_stored_and_taking_the_lock_clears_them(store):
+    await store.repo.ensure_schedule("u1", "a1", VOICE, AT)
+
+    await store.repo.mark_requested("u1", VOICE, AT + timedelta(minutes=1))
+    await store.repo.run_progress("u1", VOICE, 3, 12)
+    asked = await store.repo.schedule("u1", VOICE)
+    assert await store.repo.take_run_lock("u1", VOICE, "r1", AT + timedelta(minutes=2), AT + timedelta(minutes=32))
+    taken = await store.repo.schedule("u1", VOICE)
+    await store.repo.run_progress("u1", VOICE, 0, 20)
+    going = await store.repo.schedule("u1", VOICE)
+
+    assert (asked.requested_at, asked.run_done, asked.run_total) == (AT + timedelta(minutes=1), 3, 12)
+    assert store.schedules[f"u1:{VOICE}"]["run_id"] == "r1"
+    assert (taken.requested_at, taken.run_done, taken.run_total) == (None, None, None)
+    assert (going.run_done, going.run_total) == (0, 20)
+
+
+async def test_a_request_without_a_schedule_state_writes_nothing(store):
+    await store.repo.mark_requested("u1", VOICE, AT)
+
+    assert store.schedules == {}
+
+
+async def test_finish_run_writes_the_runs_result_when_given_and_keeps_the_last_one_otherwise(store):
+    await store.repo.ensure_schedule("u1", "a1", VOICE, AT)
+    result = InboxRunSummary(finished_at=AT + timedelta(minutes=5), handed=20, not_read=1, left=3)
+    await store.repo.take_run_lock("u1", VOICE, "r1", AT, AT + timedelta(minutes=30))
+    await store.repo.finish_run("u1", VOICE, "r1", AT + timedelta(minutes=5), ok=True, result=result)
+    first = await store.repo.schedule("u1", VOICE)
+    await store.repo.take_run_lock("u1", VOICE, "r2", AT + timedelta(hours=1), AT + timedelta(hours=1, minutes=30))
+    await store.repo.finish_run("u1", VOICE, "r2", AT + timedelta(hours=1), ok=True)     # nothing to do: no result
+    second = await store.repo.schedule("u1", VOICE)
+
+    assert first.last_result == result and first.last_run_at == AT + timedelta(minutes=5)
+    assert store.schedules[f"u1:{VOICE}"]["last_result"] == {"finished_at": AT + timedelta(minutes=5), "handed": 20,
+                                                              "not_read": 1, "left": 3}
+    assert second.last_result == result and second.last_run_at == AT + timedelta(hours=1)
+
+
+async def test_a_schedule_written_before_the_run_display_reads_its_fields_as_none(store):
+    await store.repo.ensure_schedule("u1", "a1", VOICE, AT)
+    raw = {k: v for k, v in store.schedules[f"u1:{VOICE}"].items()
+           if k not in ("requested_at", "run_done", "run_total", "last_result")}
+    store.schedules[f"u1:{VOICE}"] = raw
+
+    state = await store.repo.schedule("u1", VOICE)
+
+    assert (state.requested_at, state.run_done, state.run_total, state.last_result) == (None, None, None, None)
+
+
+async def test_an_items_read_note_round_trips_and_an_item_stored_without_it_reads_none(store):
+    done = await a_done(store)
+    noted = done.model_copy(update={"read_note": "letter_refused"})
+    store.items[done.item_id] = {**store.items[done.item_id], "read_note": "letter_refused"}
+    with_note = await store.repo.get(done.item_id)
+    store.items[done.item_id] = {k: v for k, v in store.items[done.item_id].items() if k != "read_note"}
+
+    assert with_note == noted
+    assert (await store.repo.get(done.item_id)).read_note is None

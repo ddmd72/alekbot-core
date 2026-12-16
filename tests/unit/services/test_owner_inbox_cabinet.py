@@ -2,11 +2,11 @@
 and stores (`ChatWorld`). Invented cast: `usr-1` Alex owns the inbox, `usr-2` Clara is another user."""
 from datetime import timedelta
 
-from src.domain.owner_inbox import OwnerInboxState, item_id_for
-from src.domain.owner_inbox_cabinet_view import CabinetProcessResult
+from src.domain.owner_inbox import RUN_LOCK_FOR, InboxRunSummary, OwnerInboxState, item_id_for
+from src.domain.owner_inbox_cabinet_view import BoxRun, BoxRunState, CabinetBox, CabinetProcessResult
 from src.services.owner_inbox_cabinet import OwnerInboxCabinet
 from src.services.owner_inbox_worker_tasks import OwnerInboxProcessTask
-from tests.support.owner_inbox_chat_world import MEMORY, OTHER, OWNER, OWNER_ACCOUNT, VOICE, ChatWorld
+from tests.support.owner_inbox_chat_world import MEMORY, NOW, OTHER, OWNER, OWNER_ACCOUNT, VOICE, ChatWorld
 
 
 def cabinet_of(world: ChatWorld) -> OwnerInboxCabinet:
@@ -164,3 +164,39 @@ async def test_process_now_queues_one_run_and_hands_nothing_in_the_request():
     answer, status = await OwnerInboxProcessTask(service=world.service)(
         {"user_id": OWNER, "type_id": VOICE}, {})
     assert (status, answer["handed"]) == (200, 1) and (await world.item("n1")).state is OwnerInboxState.DONE
+
+
+# ------------------------------------------------------------------------------------------------ the boxes' runs
+
+async def test_each_registered_box_is_listed_with_its_run_queued_then_idle_with_its_result():
+    world = ChatWorld()
+    await world.pending("call dad", "n1")
+    await world.pending("call dad", "n2")
+    cabinet = OwnerInboxCabinet(world.inbox.repo, world.types, world.service, world.settings, clock=lambda: world.now)
+    before = await cabinet.boxes(OWNER)
+
+    assert await cabinet.process_now(OWNER, VOICE) is CabinetProcessResult.STARTED
+    queued = await cabinet.boxes(OWNER)
+    world.now += timedelta(minutes=1)
+    await world.service.run(OWNER, [VOICE])
+    after = await cabinet.boxes(OWNER)
+
+    assert [(b.type_id, b.run.state) for b in before] == [(VOICE, BoxRunState.IDLE), (MEMORY, BoxRunState.IDLE)]
+    assert before[0].last_result is None and before[1] == CabinetBox(type_id=MEMORY, run=BoxRun(BoxRunState.IDLE))
+    assert queued[0].run == BoxRun(BoxRunState.QUEUED, requested_at=NOW)
+    assert after[0] == CabinetBox(type_id=VOICE, run=BoxRun(BoxRunState.IDLE),
+                                  last_result=InboxRunSummary(finished_at=world.now, handed=2, not_read=0, left=0),
+                                  last_run_at=world.now)
+
+
+async def test_a_box_whose_run_holds_the_lock_is_running_with_the_progress_it_reported():
+    world = ChatWorld()
+    await world.pending("call dad", "n1")
+    cabinet = OwnerInboxCabinet(world.inbox.repo, world.types, world.service, world.settings, clock=lambda: world.now)
+    await world.inbox.repo.take_run_lock(OWNER, VOICE, "r1", NOW, NOW + RUN_LOCK_FOR)
+    await world.inbox.repo.run_progress(OWNER, VOICE, 12, 45)
+    world.now = NOW + timedelta(minutes=3)
+
+    [voice, _] = await cabinet.boxes(OWNER)
+
+    assert voice.run == BoxRun(BoxRunState.RUNNING, started_at=NOW, done=12, total=45)

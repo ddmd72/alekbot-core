@@ -1912,8 +1912,45 @@
         overflow-wrap: anywhere;
         color: var(--c-text);
       }
-      .c-oi-process {
+      .c-oi-process,
+      .c-oi-boxes {
         margin-bottom: var(--c-s3);
+      }
+
+      /* A chip for work in progress (a queued or running run): the "off" chip's colours, its dot pulsing */
+      .c-chip-run {
+        background: var(--c-fill);
+        color: var(--c-fill-text);
+      }
+      .c-chip-run .c-dot {
+        animation: pulse 1.6s ease-in-out infinite;
+      }
+      /* Progress of a run: a native <progress max value> drawn like the Drives bar, so no inline width is needed and
+         assistive technology reads the value */
+      .c-progress {
+        -webkit-appearance: none;
+        appearance: none;
+        display: block;
+        width: 100%;
+        height: 6px;
+        margin-top: var(--c-s2);
+        border: 0;
+        border-radius: 3px;
+        background: var(--bg-active);
+        color: var(--accent);
+        overflow: hidden;
+      }
+      .c-progress::-webkit-progress-bar {
+        background: var(--bg-active);
+        border-radius: 3px;
+      }
+      .c-progress::-webkit-progress-value {
+        background: var(--accent);
+        border-radius: 3px;
+      }
+      .c-progress::-moz-progress-bar {
+        background: var(--accent);
+        border-radius: 3px;
       }
 
       /* Search: the field and a dark button */
