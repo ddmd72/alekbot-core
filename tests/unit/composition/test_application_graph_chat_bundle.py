@@ -12,7 +12,7 @@ pytestmark = pytest.mark.slow
 # ChatServices field -> the ConversationHandler attribute that holds it (the overflow callback is checked apart)
 SHARED = (
     "coordinator", "agent_factory", "consolidation_queue", "global_config", "audio_service", "_notification_service",
-    "_localization", "_file_conversion_service", "_fallback_service", "_short_link_service", "_skill_service",
+    "_localization", "_file_conversion_service", "_fallback_service", "_short_link_service", "_skill_service", "_skill_reader",
     "_memory_facts", "_fact_answers", "_drive_notes", "_long_turns", "_doc_delivery_service",
     "_geo_marks", "_device_sessions", "_facts_pin", "_external_tasks", "_task_send_buttons", "_guide_page_base",
     "_projects", "_project_folds", "_project_keepalive", "_project_commands", "_project_drafts", "_confirmations",
