@@ -37,7 +37,7 @@ class TestCopyFromChat:
         assert r.text == f"copied lease (1).pdf to workspace:binary_files/lease.pdf · 14 B · generation {e.generation}"
         assert dict(r.generations) == {"binary_files/lease.pdf": e.generation}
         conversion.resolve_bytes.assert_awaited_once_with("lease (1).pdf", USER)
-        assert store.calls == [("list", ""), ("put", "binary_files/lease.pdf")]
+        assert store.calls == [("list", "binary_files/lease.pdf"), ("list", ""), ("put", "binary_files/lease.pdf")]
 
     async def test_delivered_document_key(self):
         conversion = _conversion(b"<html></html>")
@@ -135,7 +135,8 @@ class TestCopyDestination:
         r = await svc.run(_call(known={"binary_files/lease.pdf": e.generation}), "copy",
                           {"source": "lease.pdf", "path": "binary_files/lease.pdf"})
         assert not r.failed and store.live_text(USER, "binary_files/lease.pdf") == "new"
-        assert store.calls == [("list", ""), ("put", "binary_files/lease.pdf")]  # list: the byte cap on an overwrite
+        # the read-only guard on the destination, then the byte cap on an overwrite
+        assert store.calls == [("list", "binary_files/lease.pdf"), ("list", ""), ("put", "binary_files/lease.pdf")]
 
     async def test_cap(self, monkeypatch):
         monkeypatch.setattr(ws, "MAX_FILES_PER_USER", 100)  # the real cap is pinned in the domain test; seeding it is slow

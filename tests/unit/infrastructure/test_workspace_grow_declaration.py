@@ -13,8 +13,9 @@ from src.infrastructure.workspace_tools import (
 from src.services.workspace_service import WorkspaceService
 from tests.unit.services.workspace_fakes import InMemoryWorkspaceStore
 
-# 5,346 chars before D18 (json.dumps defaults); the growth feature may add about 1,000.
-DECLARATION_BUDGET = 6350
+# 5,346 chars before D18 (json.dumps defaults); the growth feature may add about 1,000 (6,327 after D18). D19's
+# one read-only sentence adds about 210.
+DECLARATION_BUDGET = 6550
 P = "projects/garden-shed.md"
 
 

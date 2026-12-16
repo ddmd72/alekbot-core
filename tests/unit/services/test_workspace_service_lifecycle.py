@@ -33,14 +33,14 @@ class TestDelete:
         assert dict(r.generations) == {P: None}
         [v] = store.versions_of(USER, P)
         assert (v.live, v.deleted_by, v.deleted_fire) == (False, "background:execute_reminder", F)
-        assert store.calls == [("list", P), ("delete", P)]
+        assert store.calls == [("list", P), ("list", P), ("delete", P)]  # the read-only guard, then the generation
 
     async def test_with_a_view_uses_the_session_generation(self):
         svc, store = _svc()
         e = store.seed(USER, P, "x")
         store.calls.clear()
         await svc.run(_call(known={P: e.generation}), "delete", {"path": P})
-        assert store.calls == [("delete", P)]
+        assert store.calls == [("list", P), ("delete", P)]  # the read-only guard; the generation comes from the view
 
     async def test_stale_session_generation_is_a_conflict(self):
         svc, store = _svc()
@@ -147,7 +147,7 @@ class TestRestore:
         assert r.text == f"restored generation {old.generation} as generation {new.generation} of workspace:{P}"
         assert (new.live, new.restored_from, new.origin) == (True, old.generation, "chat")
         assert store.live_text(USER, P) == "v1"
-        assert store.calls == [("read", P), ("list", ""), ("put", P)]
+        assert store.calls == [("list", P), ("read", P), ("list", ""), ("put", P)]  # the read-only guard first
 
     async def test_over_a_live_file_needs_no_cap(self, monkeypatch):
         monkeypatch.setattr(ws, "MAX_FILES_PER_USER", 100)  # the real cap is pinned in the domain test; seeding it is slow

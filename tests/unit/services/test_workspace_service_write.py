@@ -35,7 +35,7 @@ class TestCreate:
         assert not r.failed and r.text == f"created workspace:{P} · generation {e.generation} · 2 lines · 5 B"
         assert dict(r.generations) == {P: e.generation}
         assert (e.origin, e.fire) == ("background:execute_reminder", F)
-        assert store.calls == [("list", ""), ("list", P), ("put", P)]
+        assert store.calls == [("list", P), ("list", ""), ("list", P), ("put", P)]  # read-only guard, caps, history
         assert "op=create" in caplog.text and "had_history=0" in caplog.text
 
     async def test_had_history_when_the_path_was_deleted(self, caplog):
@@ -64,7 +64,7 @@ class TestCreate:
         r = await svc.run(_call(known={P: e.generation}), "create", {"path": P, "content": "new"})
         assert r.text.startswith(f"overwritten workspace:{P} · generation ") and r.text.endswith(" · 1 line · 3 B")
         assert store.live_text(USER, P) == "new"
-        assert store.calls == [("put", P)]  # no cap check for an overwrite
+        assert store.calls == [("list", P), ("put", P)]  # the read-only guard; no cap check for an overwrite
 
     async def test_overwrite_after_someone_else_wrote_is_a_conflict(self):
         svc, store = _svc()
@@ -129,7 +129,8 @@ class TestStrReplace:
         store.before_put.append(lambda: store.seed(USER, P, "A: 9\nB: 2"))
         r = await svc.run(_call(), "str_replace", {"path": P, "old_str": "B: 2", "new_str": "B: 3"})
         assert not r.failed and store.live_text(USER, P) == "A: 9\nB: 3"
-        assert store.calls == [("read", P), ("put", P), ("read", P), ("put", P)]
+        # the read-only guard runs once, not on the retry
+        assert store.calls == [("list", P), ("read", P), ("put", P), ("read", P), ("put", P)]
 
     async def test_second_conflict_is_reported(self):
         svc, store = _svc()
