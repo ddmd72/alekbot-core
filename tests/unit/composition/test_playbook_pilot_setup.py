@@ -460,3 +460,44 @@ class TestGenerationReaderWiring:
         monkeypatch.delenv(RANKING_KNOB, raising=False)
         selector = install_playbook_pilot(self._container(), STUB, sessions, gemini_api_key="test-key")
         assert selector.pilot._generation_reader is None
+
+
+class TestSignalReaderWiring:
+    """The ranked pilot reads a Learning run's code signals from the project's files when a template source and the
+    workspace store are given (U3 rework); without either it reads none."""
+
+    @staticmethod
+    def _container(store=None):
+        return SimpleNamespace(workspace_service=WorkspaceService(InMemoryWorkspaceStore()), playbook_pilot=None,
+                               prompt_content_store=None, workspace_store=store)
+
+    async def test_the_reader_reads_the_projects_words_file(self, monkeypatch):
+        from datetime import date, timedelta
+
+        from src.adapters.filesystem_project_template_loader import load_project_packages
+        from src.composition.project_setup import PROJECT_PACKAGES_ROOT
+        from src.domain.learner_record_write import write_learner_record
+        from src.domain.project_fold_inputs import project_file_path
+        from src.domain.project_template import ProjectType, RegistryRole
+        monkeypatch.setenv(KNOB, "1")
+        monkeypatch.setenv(RANKING_KNOB, "1")
+        template = load_project_packages(PROJECT_PACKAGES_ROOT).compose("vokabeln", ProjectType.LEARNING, [])
+        words = template.ledgers_with_role(RegistryRole.WORDS)[0]
+        text, start = "", date(2026, 12, 1)
+        for day, args in [(start, dict(op="add", word="Tisch")), (start + timedelta(days=2), dict(result="pass")),
+                          *((start + timedelta(days=n), dict(result="fail")) for n in (3, 4, 5))]:
+            args = args if "op" in args else dict(args, op="update", id="W1")
+            text = write_learner_record(template, words, text, "", args, today=day).text
+        store = InMemoryWorkspaceStore()
+        store.seed("usr-1", project_file_path("vokabeln", words.path), text)
+
+        async def template_of(user_id, slug):
+            return template
+        pilot = install_playbook_pilot(self._container(store), STUB, gemini_api_key="test-key",
+                                       template_of=template_of).pilot
+        read = await pilot.with_selector(None).read_signals(user_id="usr-1", slug="vokabeln", project_type="learning",
+                                                            timezone_name="UTC")
+        assert [s.subject for s in read] == ["W1"]
+        bare = install_playbook_pilot(self._container(), STUB, gemini_api_key="test-key", template_of=template_of)
+        assert await bare.pilot.read_signals(user_id="usr-1", slug="vokabeln", project_type="learning",
+                                             timezone_name="UTC") == ()

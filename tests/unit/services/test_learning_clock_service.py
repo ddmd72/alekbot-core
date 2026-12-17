@@ -214,3 +214,19 @@ async def test_the_worker_dispatches_the_learning_clock_task_type(world):
     body, status = await handler.handle({"task_type": "learning_clock"})
     assert status == 200 and body == {"projects": 1, "raised": 1, "skipped": 0, "errors": 0}
     assert len(world.notifier.calls) == 1
+
+
+async def test_a_pending_fact_alone_never_wakes_the_clock_and_its_run_carries_only_the_round(world):
+    # The clock wakes only for a task: a leech with nothing due starts no run; with a word due, the run carries the
+    # round line alone (the leech reaches that run through its ranker calls, `learning_signal_reader`).
+    from src.domain.learning_clock_texts import round_line
+    await world.project()
+    tisch = world.leech("Tisch", date(2026, 12, 5))
+    world.result(tisch, "fail", TODAY)             # a leech, answered today: not due
+    haus = world.word("Haus", date(2026, 12, 1))
+    world.result(haus, "pass", TODAY)               # answered today: not due
+    assert await world.service.tick(NOON) == {"projects": 1, "raised": 0, "skipped": 1, "errors": 0}
+    assert world.notifier.calls == []
+    await world.service.tick(NOON + timedelta(days=1))     # both due tomorrow
+    [call] = world.notifier.calls
+    assert call["turn_event"].lines == (round_line(2),)

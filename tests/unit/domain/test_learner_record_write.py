@@ -138,3 +138,30 @@ def test_the_profile_declares_how_to_talk_and_the_tool_writes_it_whole():
     record = read_registry(second.text, PROFILE)[0]
     assert record.fields["how_to_talk"] == "explain in German" and record.fields["language"] == "German"
 
+
+
+# --- the day of a word's last measure, read back from its code-dated `measure` entries (U3 rework) --------------------
+
+from src.domain.learner_record_write import last_measure_on  # noqa: E402
+
+
+def test_the_last_measure_day_is_read_from_the_code_dated_entries():
+    out = _write(WORDS, "", op="add", word="Tisch", meaning="table")
+    assert out.written, out.message
+    text = _write(WORDS, out.text, today=DAY + timedelta(days=3), op="reset", id=out.record_id,
+                  measure="back to the first step after the leech").text
+    text = _write(WORDS, text, today=DAY + timedelta(days=5), op="update", id=out.record_id, meaning="a table",
+                  measure="the meaning reworded").text
+    record = next(r for r in read_registry(text, WORDS) if r.record_id == out.record_id)
+    assert record.fields is not None
+    assert last_measure_on(record.fields["measure"], DAY + timedelta(days=9)) == DAY + timedelta(days=5)
+
+
+@pytest.mark.parametrize("measure, expected", [
+    ("", None),
+    ("tried a picture", None),                                   # no code date: not an entry code wrote
+    ("2026-03-01 park: one; 2026-03-04 reset: two", date(2026, 3, 4)),
+    ("2026-03-01 park: one; 2026-04-30 a later day in the text", date(2026, 3, 1)),   # after today: not code's date
+])
+def test_only_a_code_date_up_to_today_counts(measure, expected):
+    assert last_measure_on(measure, DAY + timedelta(days=5)) == expected

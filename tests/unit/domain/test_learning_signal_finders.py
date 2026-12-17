@@ -85,3 +85,44 @@ def test_a_leech_fact_quotes_the_word_and_caps_it():
                                   "has failed 3 times since its first right answer after a pause")
     assert f'word {long} "{("Lampe" * 40)[:SIGNAL_VALUE_MAX]}" has failed' in found[long].fact
     assert leech_fact("W9", "a  b\nc", LeechReason.RECENT_FAILS, 5).startswith('word W9 "a b c" failed 5 times')
+
+
+# --- closure by the files alone: a measure on the word's line, never a stored raise (U3 rework) ----------------------
+
+def _found(words: Words, day: date = DAY):
+    return find_signals(read_registry(words.text, WORDS), day)
+
+
+@pytest.mark.parametrize("args", [
+    dict(op="reset", measure="back to the first step"),
+    dict(op="update", word="der Tisch", measure="the word reworded with its article"),
+    dict(op="update", meaning="a table to eat at", measure="the meaning made concrete"),
+    dict(op="park", until="2026-12-12", measure="parked for two days"),
+], ids=["reset", "reworded-word", "reworded-meaning", "park-ended"])
+def test_a_leech_handled_in_the_words_file_raises_no_line_until_two_new_fails(args):
+    words = Words()
+    tisch = words.leech("Tisch", date(2026, 12, 1))                    # fails on the 2nd..4th
+    assert [s.subject for s in _found(words, date(2026, 12, 5))] == [tisch]
+    words._write(dict(args, id=tisch), date(2026, 12, 5))
+    assert _found(words, date(2026, 12, 13)) == []                     # handled: closed, the park over or not
+    words.result(tisch, "fail", date(2026, 12, 13))
+    assert _found(words, date(2026, 12, 14)) == []                     # one new fail: still closed
+    words.result(tisch, "fail", date(2026, 12, 14))
+    [again] = _found(words, date(2026, 12, 15))
+    assert again.subject == tisch and again.fact.endswith("has failed 2 more times since its last measure")
+
+
+def test_an_unhandled_leech_is_found_on_every_run_since_nothing_is_stored():
+    words = Words()
+    tisch = words.leech("Tisch", date(2026, 12, 5))
+    assert _found(words, DAY) == _found(words, DAY) == _found(words, DAY + timedelta(days=1))
+    assert [s.subject for s in _found(words, DAY)] == [tisch]
+
+
+def test_at_most_three_facts_of_one_kind_the_first_in_file_order_and_the_next_when_one_closes():
+    from src.domain.learning_signal import MAX_FACTS_PER_KIND
+    words = Words()
+    ids = [words.leech(w, date(2026, 12, 5)) for w in ("Tisch", "Stuhl", "Lampe", "Fenster")]
+    assert MAX_FACTS_PER_KIND == 3 and [s.subject for s in _found(words)] == ids[:3]
+    words._write(dict(op="drop", id=ids[0], measure="dropped: not needed"), DAY)
+    assert [s.subject for s in _found(words)] == ids[1:]

@@ -126,3 +126,18 @@ def test_a_reminder_run_piece_carries_the_checkpoint_due_value():
     [piece] = run_start_pieces({}, message, "background:execute_reminder", False)
     assert piece.value == "checkpoint-due"
 
+
+
+# --- the learning clock's run: its task lines are its one piece; a code signal is no piece (U3 rework) --------------
+
+def test_a_learning_clock_run_ranks_its_task_lines_as_one_piece():
+    from src.domain.learning_clock_texts import EVENT_HEADER, round_line
+    from src.domain.learning_signal import LEARNING_CLOCK_RUN_ORIGIN
+    context = {TURN_EVENT_KEY: TurnEvent(header=EVENT_HEADER, lines=(round_line(4),)).to_context()}
+    [piece] = run_start_pieces(context, "[System: the learning clock]", LEARNING_CLOCK_RUN_ORIGIN, False)
+    assert (piece.shape, piece.value, piece.text) == (InputShape.LEARNING_TASK, None, round_line(4))
+    assert run_start_pieces({}, "[System: the learning clock]", LEARNING_CLOCK_RUN_ORIGIN, False) == ()
+
+
+def test_no_run_has_a_code_signal_piece_any_more():
+    assert {shape.value for shape in InputShape}.isdisjoint({"code_signal"})

@@ -1538,3 +1538,118 @@ class TestHintsNameTheirParts:
         events = [ln for ln in lines if (ln.startswith("### ") or ln.startswith("- ")) and CHOOSE not in ln]
         assert events and all(" · for " not in ln for ln in events)
 
+
+
+# --- code signals: worked out at the run's start, read by every ranker call, a card placed only when ranked (U3) -----
+
+from datetime import date  # noqa: E402
+
+from src.domain.learning_clock_texts import EVENT_HEADER, leech_fact, round_line  # noqa: E402
+from src.domain.learning_signal import LEARNING_CLOCK_RUN_ORIGIN, CodeSignal, SignalKind  # noqa: E402
+from src.domain.moment_pointer import FACTS_PREAMBLE  # noqa: E402
+from src.domain.turn_event import TURN_EVENT_KEY, TurnEvent  # noqa: E402
+from src.domain.word_leech import LeechReason  # noqa: E402
+
+_LEECH = "playbook/moments/word-leech_by_code-signal_for_learning.md"
+_VOKABELN = Contour(("Vokabeln",), ContourType.LEARNING, "learning-words")
+
+
+def _leech_signal(record_id: str = "W3", word: str = "phrase one") -> CodeSignal:
+    return CodeSignal(SignalKind.WORD_LEECH, leech_fact(record_id, word, LeechReason.FAILS_AFTER_PASS, 3),
+                      subject=record_id)
+
+
+def _learning_chains(value: str):
+    return cut(MOMENTS, "moments", [_VOKABELN], value)
+
+
+async def _begin_learning(pilot, signals=(), *, owner=True, origin="chat", context=None) -> PlaybookTrace:
+    return await pilot.begin(user_id=USER, slug="vokabeln", project_type="learning", generation=1, run_origin=origin,
+                             owner_turn=owner, title="Vokabeln", mode="learning-words", context=context,
+                             signals=signals)
+
+
+class TestCodeSignalsRanked:
+    async def test_the_runs_signals_are_recorded_and_reach_every_ranker_call_but_point_nothing(self):
+        start, result = Ranker(ChainSelection()), Ranker(ChainSelection())
+        pilot = _result_pilot(start, result)
+        signal = _leech_signal()
+        trace = await _begin_learning(pilot, [signal])
+        assert trace.signals == ["word-leech"] and trace.code_signals == (signal,) and trace.event_pointers == []
+        await pilot.rank_run_start(trace, "Shall we go on?", {}, account_id="a")
+        await pilot.result_guidance(trace, _handler(MOMENT_TREE), _delegate_call(), _delegate_result())
+        assert [c["signals"] for c in start.calls + result.calls] == [(signal,), (signal,)]
+        assert [p.shape for p in start.calls[0]["pieces"]] == [InputShape.OWNER_TEXT]      # never a piece of its own
+
+    async def test_a_ranked_signal_card_is_placed_with_its_facts_under_its_heading_and_no_other_card_has_them(self):
+        leech = _learning_chains("code-signal")[0]
+        overload = _learning_chains("owner-message")[0]
+        pilot = _result_pilot(Ranker(ChainSelection(chains=(leech, overload))))
+        signals = [_leech_signal("W3"), _leech_signal("W5", "phrase two")]
+        trace = await _begin_learning(pilot, signals)
+        await pilot.select(trace, "Shall we go on?", account_id="a")
+        placement = await pilot.place(_handler(MOMENT_TREE), trace.note_pointers, trace)
+        lines = placement.text.split("\n")
+        head = lines.index(f"### 1 of 2 · {_LEECH}")
+        assert lines[head + 1:head + 4] == [FACTS_PREAMBLE, *(f"- {s.line()}" for s in signals)]
+        assert placement.text.count(FACTS_PREAMBLE) == 1 and placement.text.count(signals[0].line()) == 1
+
+    async def test_an_unranked_signal_card_is_not_placed_and_its_facts_reach_nothing(self):
+        overload = _learning_chains("owner-message")[0]
+        pilot = _result_pilot(Ranker(ChainSelection(chains=(overload,))))
+        signal = _leech_signal()
+        trace = await _begin_learning(pilot, [signal])
+        await pilot.select(trace, "Shall we go on?", account_id="a")
+        placement = await pilot.place(_handler(MOMENT_TREE), [*trace.note_pointers, *trace.event_pointers], trace)
+        assert _LEECH not in trace.placed and signal.fact not in placement.text and FACTS_PREAMBLE not in placement.text
+
+    async def test_an_in_run_ranked_signal_card_carries_its_facts_under_its_line(self):
+        leech = _learning_chains("code-signal")[0]
+        pilot = _result_pilot(result=Ranker(ChainSelection(chains=(leech,))))
+        signal = _leech_signal()
+        trace = await _begin_learning(pilot, [signal])
+        guidance, _ = await pilot.result_guidance(trace, _handler(MOMENT_TREE), _delegate_call(), _delegate_result())
+        assert f"\n  {FACTS_PREAMBLE}\n  - {signal.line()}" in guidance
+
+    async def test_the_clock_run_ranks_its_task_with_the_signals(self):
+        start = Ranker(ChainSelection())
+        pilot = _result_pilot(start)
+        context = {TURN_EVENT_KEY: TurnEvent(EVENT_HEADER, (round_line(3),)).to_context()}
+        trace = await _begin_learning(pilot, [_leech_signal()], owner=False, origin=LEARNING_CLOCK_RUN_ORIGIN,
+                                      context=context)
+        await pilot.rank_run_start(trace, "[System: the learning clock]", context, account_id="a")
+        [call] = start.calls
+        assert [p.shape for p in call["pieces"]] == [InputShape.LEARNING_TASK] and call["signals"] == trace.code_signals
+
+
+class TestReadSignals:
+    class _Reader:
+        def __init__(self, answer=(), fail=False):
+            self.answer, self.fail, self.calls = answer, fail, []
+
+        async def __call__(self, user_id, slug, day):
+            self.calls.append((user_id, slug, day))
+            if self.fail:
+                raise RuntimeError("the words file could not be read")
+            return self.answer
+
+    async def test_a_learning_run_reads_its_signals_for_the_learners_local_day(self):
+        reader = self._Reader((_leech_signal(),))
+        pilot = _ranked(clock=lambda: datetime(2026, 12, 9, 23, 30, tzinfo=timezone.utc), signal_reader=reader)
+        read = await pilot.read_signals(user_id=USER, slug="vokabeln", project_type="learning",
+                                        timezone_name="Europe/Berlin")
+        assert read == (_leech_signal(),) and reader.calls == [(USER, "vokabeln", date(2026, 12, 10))]
+        assert await pilot.with_selector(None).read_signals(user_id=USER, slug="vokabeln", project_type="learning",
+                                                            timezone_name="Not/AZone") == read   # an unknown zone: UTC
+
+    async def test_another_type_reads_none_and_a_failed_read_runs_on_without_signals(self, caplog):
+        reader = self._Reader((_leech_signal(),))
+        pilot = _ranked(signal_reader=reader)
+        assert await pilot.read_signals(user_id=USER, slug=SLUG, project_type="goal", timezone_name="UTC") == ()
+        assert reader.calls == []
+        failing = _ranked(signal_reader=self._Reader(fail=True))
+        assert await failing.read_signals(user_id=USER, slug="vokabeln", project_type="learning",
+                                          timezone_name="UTC") == ()
+        assert "signal read failed" in caplog.text
+        assert await _ranked().read_signals(user_id=USER, slug="vokabeln", project_type="learning",
+                                            timezone_name="UTC") == ()
