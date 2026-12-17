@@ -233,9 +233,9 @@ class TestTheLearnerRecord:
             "W1 · das Haus · word to meaning", "W2 · der Tisch · word to meaning"]   # each word's asking direction
         assert len(learner.store.versions_of(USER, WORDS_FILE)) == versions
 
-    async def test_an_unknown_kind_names_the_three(self, learner):
+    async def test_an_unknown_kind_names_the_four(self, learner):
         r = await self._record(learner, {"kind": "words", "op": "add", "word": "das Haus"})
-        assert r.failed and "its kinds are word, journal, profile" in r.text
+        assert r.failed and "its kinds are word, block, journal, profile" in r.text
 
 
 
