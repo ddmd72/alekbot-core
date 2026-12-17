@@ -1,5 +1,5 @@
-"""The learning clock's signals (`domain/learning_signal.py`): the TurnEvent line that carries one, the table that places
-its card (owner decision R1 (b): no ranking), and the cap of three a run by the table's priority."""
+"""Learning code signals (`domain/learning_signal.py`): the `<kind>: <fact>` line a fact reads as in the CODE SIGNALS block
+and under a ranked card, the one table that registers each kind's card, and the quoting of record values."""
 import pytest
 
 from src.adapters.filesystem_moment_playbook_loader import MOMENT_PLAYBOOK_PACKAGE_ROOT, load_moment_files
@@ -22,7 +22,7 @@ def test_every_kind_places_one_card_of_its_own_by_the_table():
     assert SIGNAL_CARDS[SignalKind.WORD_LEECH] == "playbook/moments/word-leech_by_code-signal_for_learning.md"
 
 
-# --- the table: priority by the order of `SIGNAL_CARDS`, the cap, and the one place a kind is registered -------------
+# --- the one place a kind is registered: every code-signal card has its kind and every kind its card ---------------
 
 
 def test_every_code_signal_card_has_a_kind_and_every_kind_has_its_card_in_the_tree():
