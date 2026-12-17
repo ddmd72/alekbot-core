@@ -82,9 +82,18 @@ class TestSkillSource:
         bundle = install_playbook_pilot(SimpleNamespace(workspace_service=None), STUB)
         packages = load_project_packages(PROJECT_PACKAGES_ROOT)
         project = SimpleNamespace(template="learning", modules=[], record_id="usr-1:garden-shed")
-        own = packages.type_package("learning").skill_text
+        own = packages.type_skill_text("learning")
         assert own.strip() and packages.common_text.strip() and packages.common_text not in own
         assert playbook_skill_source(bundle, packages)(project) == (own, own)
+
+    def test_the_learning_body_under_the_pilot_opens_with_the_skills_first_heading_not_frontmatter(self, monkeypatch):
+        monkeypatch.setenv(KNOB, "1")
+        bundle = install_playbook_pilot(SimpleNamespace(workspace_service=None), STUB)
+        packages = load_project_packages(PROJECT_PACKAGES_ROOT)
+        project = SimpleNamespace(template="learning", modules=[], record_id="usr-1:garden-shed")
+        _version, body = playbook_skill_source(bundle, packages)(project)
+        assert not body.startswith("---") and body.startswith("# Working in a Learning project")
+        assert "name: project-learning" not in body
 
     @pytest.mark.parametrize("template", ["goal", "area", "work", "case"])
     def test_every_other_type_still_carries_no_template_skill_under_the_pilot(self, monkeypatch, template):

@@ -23,6 +23,7 @@ module's `AGENT.md`, §5.7 "Composition").
 The module holds several small types of one concept (the loaded packages) on purpose, waiving the one-public-class
 rule.
 """
+import re
 from dataclasses import dataclass
 from dataclasses import field as dataclass_field
 from typing import FrozenSet, List, Mapping, Sequence, Tuple, Union
@@ -37,6 +38,10 @@ from .project_composition import (
     compose_template,
 )
 from .project_template import ProjectTemplate, ProjectType, TemplateError
+
+
+# The shape `utils/skill_md.py` parses (domain may not import it): a leading `---` block closed by `---`.
+_FRONTMATTER_RE = re.compile(r"\A---[ \t]*\n(.*?)\n---[ \t]*(?:\n|\Z)(.*)\Z", re.DOTALL)
 
 
 @dataclass(frozen=True)
@@ -128,9 +133,13 @@ class ProjectPackages:
         return frozenset(headings)
 
     def type_skill_text(self, project_type: Union[ProjectType, str]) -> str:
-        """The type's own skill text alone, without the common text or any module's agent text. TemplateError when the
-        type is unknown."""
-        return self.type_package(project_type).skill_text
+        """The type's own skill text alone, without the common text or any module's agent text, and without the leading
+        YAML frontmatter block of its SKILL.md (a model reads a text that opens with one as a catalogue skill, not as
+        its instruction); the blank lines after the block are trimmed. A text with no frontmatter is returned
+        unchanged. TemplateError when the type is unknown."""
+        text = self.type_package(project_type).skill_text
+        match = _FRONTMATTER_RE.match(text.lstrip("\ufeff"))
+        return match.group(2).lstrip("\r\n") if match else text
 
     def skill_text(self, project_type: Union[ProjectType, str], module_names: Sequence[str] = ()) -> str:
         """The project block's procedure: the type's skill text (it opens the room, so it comes first), then the
