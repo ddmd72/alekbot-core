@@ -43,6 +43,7 @@
          set and this session is not unlocked. It is one element (#facts-pin-gate), shown by the active section's
          `pin-locked` class (cabinet.css); the section it locks is the active one. */
       function showFactsGate() {
+        if (typeof stopInboxPoll === "function") stopInboxPoll();     // the Inbox's run poll (cabinet-inbox.js)
         document.getElementById("facts-pin-error").textContent = "";
         document.getElementById(`section-${_activeSection}`).classList.add("pin-locked");
         renderPinReset();

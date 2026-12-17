@@ -4,7 +4,8 @@ FirestoreOwnerInboxRepository — the owner inbox on Firestore (VOICE_NOTES_RFC 
 `{prefix}owner_inbox/{item_id}`: an `OwnerInboxItem` (the id derived from user, type and source id, `item_id_for`), its
 JSON form with the top-level instants kept as timestamps. `{prefix}owner_inbox_tombstones/{item_id}`: the id of a purged
 item with its user, type, source id and body hash, until `received_at` + ID_KEEP (`purge_after`).
-`{prefix}owner_inbox_schedules/{user_id}:{type_id}`: an `InboxScheduleState`.
+`{prefix}owner_inbox_schedules/{user_id}:{type_id}`: an `InboxScheduleState`, its `last_result` a map
+`{finished_at, handed, not_read, left}`; a document written before the run display's fields reads them as None.
 
 No TTL policy on any of the three: a purge must leave the tombstone in the same step, so the tick deletes in code
 (`purge`), and nothing is named `expires_at`.
@@ -12,7 +13,8 @@ No TTL policy on any of the three: a purge must leave the tombstone in the same 
 Every item change is a transaction that reads the item and writes it only while it is still in the state it entered at
 the instant the change was computed from (`state`, `state_at`); an aborted commit re-runs the body on what the retry
 reads (the client's retries), so of two writers racing on one item the second sees the first's result. The run lock, the
-run's end (`last_run_at`, `failed_runs`) and the schedule's creation are transactions on the schedule document. A
+run's end (`last_run_at`, `failed_runs`, `last_result`), the run request (`requested_at`) and the schedule's creation are
+transactions on the schedule document; the run's progress is a plain update. A
 document that no longer reads as an item is skipped (logged) by a list and left alone by a write. Logs carry ids and
 counts, never a payload.
 
@@ -34,6 +36,7 @@ from google.cloud.firestore import FieldFilter
 from ..config.environment import EnvironmentConfig
 from ..domain.owner_inbox import (
     ID_KEEP,
+    InboxRunSummary,
     InboxScheduleState,
     InboxTransition,
     OwnerInboxItem,
@@ -46,6 +49,8 @@ from ..utils.logger import logger
 T = TypeVar("T")
 _INSTANTS = ("received_at", "occurred_at", "state_at", "purge_after")
 _SCHEDULE_FIELDS = ("due_at", "last_run_at", "run_id", "lock_until")
+# The Cabinet's run display (absent from a document written before them: read as None).
+_RUN_FIELDS = ("requested_at", "run_done", "run_total")
 _LEGACY_FIELDS = ("revision", "proposal", "proposed_at", "corrections", "decision")    # phase 1's, dropped on read
 
 
@@ -61,12 +66,21 @@ def _schedule_id(user_id: str, type_id: str) -> str:
     return f"{user_id}:{type_id}"
 
 
+def _summary(data: Any) -> Optional[InboxRunSummary]:
+    """The stored `last_result` map; None when absent or not a map."""
+    if not isinstance(data, dict):
+        return None
+    return InboxRunSummary(finished_at=data["finished_at"], handed=int(data.get("handed") or 0),
+                           not_read=int(data.get("not_read") or 0), left=int(data.get("left") or 0))
+
+
 def _schedule(data: Dict[str, Any]) -> InboxScheduleState:
     return InboxScheduleState(
         user_id=data["user_id"], account_id=data["account_id"], type_id=data["type_id"],
         created_at=data["created_at"], failed_runs=int(data.get("failed_runs") or 0),
         skill_seeded_at=data.get("skill_seeded_at"), skill_seed_refusal=data.get("skill_seed_refusal"),
-        **{name: data.get(name) for name in _SCHEDULE_FIELDS},
+        last_result=_summary(data.get("last_result")),
+        **{name: data.get(name) for name in _SCHEDULE_FIELDS + _RUN_FIELDS},
     )
 
 
@@ -206,12 +220,25 @@ class FirestoreOwnerInboxRepository(OwnerInboxRepository):
             held = (snap.to_dict() or {}).get("lock_until")
             if held is not None and held >= now:
                 return False
-            transaction.update(ref, {"run_id": run_id, "lock_until": until})
+            transaction.update(ref, {"run_id": run_id, "lock_until": until, **{name: None for name in _RUN_FIELDS}})
             return True
 
         return await self._in_transaction(body, f"run lock of user {user_id[:8]} type {type_id}")
 
-    async def finish_run(self, user_id: str, type_id: str, run_id: str, now: datetime, ok: bool) -> None:
+    async def mark_requested(self, user_id: str, type_id: str, now: datetime) -> None:
+        ref = self._schedules.document(_schedule_id(user_id, type_id))
+
+        async def body(transaction: Any) -> None:
+            if (await ref.get(transaction=transaction)).exists:
+                transaction.update(ref, {"requested_at": now})
+
+        await self._in_transaction(body, f"run request of user {user_id[:8]} type {type_id}")
+
+    async def run_progress(self, user_id: str, type_id: str, done: int, total: int) -> None:
+        await self._schedules.document(_schedule_id(user_id, type_id)).update({"run_done": done, "run_total": total})
+
+    async def finish_run(self, user_id: str, type_id: str, run_id: str, now: datetime, ok: bool,
+                         result: Optional[InboxRunSummary] = None) -> None:
         ref = self._schedules.document(_schedule_id(user_id, type_id))
 
         async def body(transaction: Any) -> None:
@@ -226,6 +253,9 @@ class FirestoreOwnerInboxRepository(OwnerInboxRepository):
                 write.update({"last_run_at": now, "failed_runs": 0})
             else:
                 write["failed_runs"] = int(data.get("failed_runs") or 0) + 1
+            if result is not None:
+                write["last_result"] = {"finished_at": result.finished_at, "handed": result.handed,
+                                        "not_read": result.not_read, "left": result.left}
             transaction.update(ref, write)
 
         await self._in_transaction(body, f"run end of user {user_id[:8]} type {type_id}")

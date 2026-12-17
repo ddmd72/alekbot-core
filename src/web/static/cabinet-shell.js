@@ -177,6 +177,9 @@
           _driveStatusTimer = null;
         }
         _driveStatusSnapshot = null;   // reopening always renders
+        // The Inbox's run poll (`_inboxPollTimer`, cabinet-inbox.js) stops on every move; entering the Inbox reads the
+        // list again and restarts it while a run is queued or going.
+        if (typeof stopInboxPoll === "function") stopInboxPoll();
         document.querySelectorAll(".section").forEach((s) => {
           s.classList.remove("active");
         });

@@ -28,6 +28,7 @@ about:
   src/services/inbox_key_service.py
   src/web/cabinet_inbox_connections.py
   src/web/static/cabinet-inbox-settings.js
+  src/web/static/cabinet-inbox.js
   src/web/cabinet_owner_inbox.py
   src/web/cabinet_inbox_schedules.py
   src/services/inbox_schedule_settings_service.py
@@ -89,6 +90,26 @@ For a voice note the steps are these.
    not start, the notes stay new and the next tick tries again.
 5. **After.** A handed note shows as handed in the Cabinet until it is removed; its file stays. A note that could not be
    prepared after several tries shows as failed with a Retry button, and expires if nobody retries.
+
+### Seeing a run in the Cabinet
+
+A run happens in the background, and the owner should not have to guess whether it started, is going or is over. So
+the Cabinet's inbox shows each box's run as the server knows it, and a page reloaded in the middle of a run shows the
+same thing.
+
+- **Queued.** Right after the owner presses Process now (or asks in chat), the box says the run is queued. The button
+  disappears, so a second press cannot ask for a second run. If the run never starts, the box stops saying "queued"
+  after ten minutes.
+- **Running.** While the run works, the box says so. The money box counts as it goes, "Processing: 3 of 12" with a bar;
+  the voice notes hand everything over in one step, so their box only says it is running.
+- **Done.** The box then shows when the last run ended and what it did: how many items were handed over, how many could
+  not be read (counted once the secretary marks such letters), and how many still wait. The page also says it once in a
+  short message, if it was open while the run ended. A run that found nothing to do leaves the last result in place.
+- **Interrupted.** If a run stopped without finishing (the server was restarted in the middle), the box says so and
+  the owner can start it again.
+
+The page asks the server again every few seconds only while a run is queued or going, the inbox is the open tab and the
+page is visible; it stops as soon as the run ends, the owner leaves the tab or the PIN locks it.
 
 ## The intake: one door for outside apps
 

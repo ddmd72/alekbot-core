@@ -3,6 +3,7 @@ from datetime import datetime
 from typing import AbstractSet, List, Optional
 
 from ..domain.owner_inbox import (
+    InboxRunSummary,
     InboxScheduleState,
     InboxTransition,
     OwnerInboxItem,
@@ -75,14 +76,25 @@ class OwnerInboxRepository(ABC):
     @abstractmethod
     async def take_run_lock(self, user_id: str, type_id: str, run_id: str, now: datetime, until: datetime) -> bool:
         """Take the pair's run lock for `run_id` until `until`, when no lock is held or the held one ended before `now`
-        (True); otherwise write nothing (False). The pair's schedule state must exist (False when it does not)."""
+        (True), clearing the pair's `requested_at` and its run progress (`run_done`, `run_total`) in the same write;
+        otherwise write nothing (False). The pair's schedule state must exist (False when it does not)."""
 
     @abstractmethod
-    async def finish_run(self, user_id: str, type_id: str, run_id: str, now: datetime, ok: bool) -> None:
+    async def mark_requested(self, user_id: str, type_id: str, now: datetime) -> None:
+        """Set the pair's `requested_at` = `now` (the owner's Process now, its task enqueued); nothing when the schedule
+        state does not exist."""
+
+    @abstractmethod
+    async def run_progress(self, user_id: str, type_id: str, done: int, total: int) -> None:
+        """Set the pair's `run_done` and `run_total` (the holding run's progress; no lock check)."""
+
+    @abstractmethod
+    async def finish_run(self, user_id: str, type_id: str, run_id: str, now: datetime, ok: bool,
+                         result: Optional[InboxRunSummary] = None) -> None:
         """Release the lock when `run_id` still holds it, and record how the run ended: `ok` (its work is done: items
         handed on, or none to hand) sets `last_run_at` = `now` and `failed_runs` = 0; not `ok` (the hand-over did not
         start) adds 1 to `failed_runs` and leaves `last_run_at`. A lock another run took after this one's ended is left
-        alone."""
+        alone. `result` (given only by a run that had items) replaces `last_result`; None leaves it."""
 
     @abstractmethod
     async def mark_skill_seeded(self, user_id: str, type_id: str, now: datetime, refusal: Optional[str] = None) -> bool:
