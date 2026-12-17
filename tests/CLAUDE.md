@@ -90,8 +90,9 @@ behaviour; they never lower what is detected.
 
 The repository is public (root `CLAUDE.md` -> "PERSONAL DATA RULE"). An example about a person's life (a name, a
 relative, a place, a document, a number, a contact) uses only the owner's invented universe; its location is given in
-the session setup, and nothing from it is copied into this repository. A new fictional element is added to the universe
-first, then used. Nothing comes from real life, memory, journals, chat history or `get_user_context`, not even with the
+the session setup, and nothing from it is copied into this repository. Only elements the universe already holds are
+used, as stated there; it grows only with the owner's word, so a missing detail means choosing another element it
+holds. Nothing comes from real life, memory, journals, chat history or `get_user_context`, not even with the
 names swapped. Contacts use reserved ranges only (`example.com`/`.org`/`.net`, `.test`, `.invalid`, `+1 555 01xx`).
 
 Tests of the personal-data gate use invented markers of their own (`tests/unit/scripts/test_pii_*.py`).
