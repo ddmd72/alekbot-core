@@ -11,7 +11,8 @@ producer never names a ranking input. One rule per run kind, by the run's `run_o
   `RANK_DRAFT_PRESS` is the one switch for it;
 - the email review: the `email_for_triage` batch in the context (`run_inputs.run_start_inputs`);
 - any run of a Learning project, the owner's turn and the learning clock's run among them
-  (`learning_signal.carries_signals`): one code signal per `signal` line of its turn event, after the run's other
+  (`learning_signal.carries_signals`): one code signal per line of its turn event's code-only `signals` (never its
+  `lines`, which may quote a model's or the learner's text), after the run's other
   pieces (`learning_signal.signals_in`: by the table's priority, at most three raised ones, a run-start fact besides
   them). The pilot places each one's card by
   the table and never ranks it; the clock round's own lines bring no piece (the round is no moment). A goal's or an
@@ -72,6 +73,6 @@ def run_start_pieces(context: Mapping[str, Any], message_text: str, run_origin: 
             ))
     if carries_signals(project_type, run_origin):
         event = TurnEvent.from_context(context)
-        lines = event.lines if event is not None else ()
-        pieces.extend(code_signal_input(signal.kind.value, signal.fact) for signal in signals_in(lines))
+        found = signals_in(event.signals if event is not None else ())
+        pieces.extend(code_signal_input(signal.kind.value, signal.fact) for signal in found)
     return tuple(pieces)

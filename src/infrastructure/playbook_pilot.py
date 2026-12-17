@@ -8,7 +8,7 @@ A turn under the pilot:
    project's first owner run and the owner's return after `OWNER_RETURN_GAP_DAYS`, and a run that takes in
    `MANY_ITEMS_MIN` outside items (`run_events.events_for_run` decides from the facts `begin` gathers). Each event
    points to its entries (`EVENT_POINTERS`); they ride the TurnEvent header (Smart's `_with_turn_event`). The code
-   signals of any run of a Learning project (its TurnEvent's `signal` lines, `learning_signal.carries_signals`) point
+   signals of any run of a Learning project (its TurnEvent's code-only `signals`, `learning_signal.carries_signals`) point
    to their cards by the table (`learning_signal.SIGNAL_CARDS`, owner decision R1 (b)): placed like an event's, never
    ranked.
 2. `select` (the owner's turn only) runs ONE selector call over the groups, `common/` and the project's type folder,
@@ -215,7 +215,8 @@ class PlaybookPilot:
         return trace
 
     def _signal_pointers(self, trace: PlaybookTrace, context: Mapping[str, Any]) -> List[str]:
-        """The code signals of a Learning project's run, whatever started it (its turn event's `signal` lines, by the
+        """The code signals of a Learning project's run, whatever started it (its turn event's code-only `signals`, never
+        its `lines`, which may quote a model's or the learner's text; by the
         table's priority; the raised ones at most three, a run-start fact outside that cap): recorded on the trace, each
         pointing to its card by the table. A goal's or an area's run reads none. A card the tree does not hold places
         nothing (logged)."""
@@ -223,7 +224,8 @@ class PlaybookPilot:
             return []
         event = TurnEvent.from_context(context)
         paths: List[str] = []
-        for signal in signals_in(event.lines if event is not None else (), self._signal_cards, self._run_start_kinds):
+        for signal in signals_in(event.signals if event is not None else (), self._signal_cards,
+                                 self._run_start_kinds):
             trace.signals.append(signal.kind.value)
             path = self._signal_cards.get(signal.kind)
             if path is None or self._playbook.get(path) is None:

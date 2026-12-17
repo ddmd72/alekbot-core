@@ -113,13 +113,13 @@ class LearningClockService:
         if not due and not recorded:
             logger.info("[LearningClock] %s: nothing due and no signal on %s", who, day.isoformat())
             return False
-        lines = [s.line() for s in recorded] + ([round_line(len(due))] if due else [])
+        lines = [round_line(len(due))] if due else []
         await self._ensure_agents(user.user_id)
         result = await self._notifications.notify(
             user_id=user.user_id, account_id=user.account_id or "", system_alert=ALERT_FRAME,
             kind=NotificationKind.REMINDER, agent_id_override=f"smart_response_agent_{user.user_id}",
             suppress_transient_retry=True, origin_detail=LEARNING_CLOCK_ORIGIN, project_slug=project.slug,
-            turn_event=TurnEvent(EVENT_HEADER, tuple(lines)))
+            turn_event=TurnEvent(EVENT_HEADER, tuple(lines), signals=tuple(s.line() for s in recorded)))
         logger.info("[LearningClock] %s: round %s words=%d signals=%d delivered=%s", who, day.isoformat(), len(due),
                     len(recorded), result.delivered)
         if is_retryable_failure(result):

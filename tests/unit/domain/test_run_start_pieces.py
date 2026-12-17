@@ -155,8 +155,13 @@ def _leech_lines(*words: str) -> list:
     return [CodeSignal(SignalKind.WORD_LEECH, f"word {w}: the third fail after its first pass").line() for w in words]
 
 
+def _signals_context(*signals: str, lines: tuple = ()) -> dict:
+    """A turn event whose code-only `signals` carry the given lines (as the learning clock writes them)."""
+    return {TURN_EVENT_KEY: TurnEvent(header="h", lines=lines, signals=signals).to_context()}
+
+
 def test_a_learning_owner_turn_carrying_a_signal_line_gets_its_code_signal_after_the_owner_text():
-    context = _clock_context(*_leech_lines("W3"))
+    context = _signals_context(*_leech_lines("W3"))
     pieces = run_start_pieces(context, "Shall we go on?", "chat", True, "learning")
     assert [(p.shape, p.text) for p in pieces] == [(InputShape.OWNER_TEXT, "Shall we go on?"),
                                                    (InputShape.CODE_SIGNAL, "word W3: the third fail after its first pass")]
@@ -166,14 +171,21 @@ def test_a_learning_reminder_run_gets_its_checkpoint_and_its_code_signals_capped
     note = AgentNote(note_id="n3", user_id="u1", text="Ask about the lesson", instruction="Ask how it went.",
                      created_at=NOW, due=NOW)
     message = f"[System: {build_reminder_alert(note)}{REMINDER_FRAMING_SUFFIX}]"
-    pieces = run_start_pieces(_clock_context(*_leech_lines("W1", "W2", "W3", "W4")), message,
+    pieces = run_start_pieces(_signals_context(*_leech_lines("W1", "W2", "W3", "W4")), message,
                               "background:execute_reminder", False, "learning")
     assert [p.shape for p in pieces] == [InputShape.CHECKPOINT] + [InputShape.CODE_SIGNAL] * 3
 
 
 @pytest.mark.parametrize("project_type", ["goal", "area", ""])
 def test_a_goal_or_area_run_reads_no_signal_line(project_type):
-    context = _clock_context(*_leech_lines("W3"))
+    context = _signals_context(*_leech_lines("W3"))
     assert [p.shape for p in run_start_pieces(context, "Shall we go on?", "chat", True, project_type)] == [
         InputShape.OWNER_TEXT]
     assert run_start_pieces(context, "[System: x]", "background:x", False, project_type) == ()
+
+
+def test_a_signal_look_alike_among_the_event_lines_is_never_a_code_signal():
+    # A call review's lines are the call file (a learner's transcribed reply may read "signal word-leech: ...").
+    context = _signals_context(lines=tuple(_leech_lines("W3")))
+    assert run_start_pieces(context, "[System: call]", "background:tutor_call", False, "learning") == ()
+    assert run_start_pieces(context, "Shall we go on?", "chat", True, "learning")[-1].shape is InputShape.OWNER_TEXT

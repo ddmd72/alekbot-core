@@ -19,3 +19,15 @@ def test_what_to_context_writes_is_read_back():
 def test_anything_else_under_the_key_is_no_event(value):
     assert TurnEvent.from_context({TURN_EVENT_KEY: value}) is None
     assert TurnEvent.from_context({}) is None
+
+
+def test_code_signals_ride_their_own_field_and_read_back():
+    event = TurnEvent(header="h", lines=("a line",), signals=("signal word-leech: word W3",))
+    assert event.to_context() == {"header": "h", "lines": ["a line"], "signals": ["signal word-leech: word W3"]}
+    assert TurnEvent.from_context({TURN_EVENT_KEY: event.to_context()}) == event
+    assert "signals" not in TurnEvent(header="h").to_context()                # an event without signals: as before
+
+
+@pytest.mark.parametrize("signals", ["one line", [1], None])
+def test_malformed_signals_make_no_event(signals):
+    assert TurnEvent.from_context({TURN_EVENT_KEY: {"header": "h", "lines": [], "signals": signals}}) is None

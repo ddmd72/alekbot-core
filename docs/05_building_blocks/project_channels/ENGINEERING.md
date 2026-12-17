@@ -1404,13 +1404,16 @@ duplicate the word clock. Everything else in this document applies to it unchang
   scheduler job (`docs/07_deployment/SCHEDULERS.md` § Learning Clock owns the task). Once per learner day, inside the
   profile's `window_start` (`learning_clock_round.round_day`, the owner's time zone), it raises the round and up to three
   signals into the project's own run (`run_origin` `background:learning_clock`, `learning_signal.
-  LEARNING_CLOCK_RUN_ORIGIN`). A signal is a line of the run's TurnEvent (`CodeSignal.line`, read back by `signals_in`,
+  LEARNING_CLOCK_RUN_ORIGIN`). A signal is a line in the code-only `signals` field of the run's TurnEvent
+  (`TurnEvent.signals`, apart from its `lines`, which may quote a call file or a reply a model or the learner wrote, so a
+  look-alike there is never read as a signal; Smart shows the model the signals, then the lines). It is written by
+  `CodeSignal.line` and read back by `signals_in`,
   by the order of `SIGNAL_CARDS`, which is the priority; a signal over the cap waits for a later day and is recorded
   only when taken). The cap (`MAX_SIGNALS_PER_TURN`, 3) counts raised signals only: a run-start kind
   (`RUN_START_KINDS`, a fact computed afresh on every run and never stored; none exists yet) rides outside it, so it
-  never pushes a stored raise out of its run. **Any run of a Learning project** reads the `signal` lines of its
-  TurnEvent (`learning_signal.carries_signals`: the owner's turn, a reminder's run, the clock's run); a goal's or an
-  area's run reads none. The input is `InputShape.CODE_SIGNAL` (`run_inputs.code_signal_input`, the branch of
+  never pushes a stored raise out of its run. **Any run of a Learning project** reads the signals of its TurnEvent
+  (`learning_signal.carries_signals`: the owner's turn, a reminder's run, the clock's run); a goal's or an area's run
+  reads none. The input is `InputShape.CODE_SIGNAL` (`run_inputs.code_signal_input`, the branch of
   `run_start_pieces`, which takes the run's project type): it is placed **by table, not ranked**:
   `PlaybookPilot._signal_pointers` maps each signal's kind to its card (`SIGNAL_CARDS`) and puts the card in the run; a
   card the tree does not hold places nothing (logged). A code-signal card's `When:` line starts from "This turn's event

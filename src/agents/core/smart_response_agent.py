@@ -1290,7 +1290,8 @@ class SmartResponseAgent(BaseAgent):
     def _with_turn_event(history: List[Message], message: AgentMessage, turn_key: str, *,
                          turn_local: bool = False, pointers: str = "") -> List[Message]:
         """The event a code-started run reports (`TurnEvent`, set only by `notify`): one more part at the end of the
-        last user message, its header keyed with this attempt's key and its lines outside the key. Turn-local: it
+        last user message, its header keyed with this attempt's key and its code signals then its lines outside the key
+        (the model reads the facts; only the pilot reads the signals as code facts). Turn-local: it
         is added to the request in memory and never stored; in project mode (`turn_local`) the part is marked so, after
         the own words and outside the cached prefix (§5.3). No event, or no user message last: `history` as is.
 
@@ -1304,7 +1305,7 @@ class SmartResponseAgent(BaseAgent):
             text = keyed_header(pointers, [], turn_key)
         else:
             header = f"{event.header}\n{pointers}" if pointers else event.header
-            text = keyed_header(header, list(event.lines), turn_key)
+            text = keyed_header(header, [*event.signals, *event.lines], turn_key)
         part = MessagePart(text=text, turn_local=turn_local)
         return [*history[:-1], last.model_copy(update={"parts": [*last.parts, part]})]
 

@@ -257,3 +257,14 @@ async def test_the_worker_dispatches_the_learning_clock_task_type(world):
     body, status = await handler.handle({"task_type": "learning_clock"})
     assert status == 200 and body == {"projects": 1, "raised": 1, "skipped": 0, "errors": 0}
     assert len(world.notifier.calls) == 1
+
+
+async def test_the_clock_writes_its_signals_to_the_events_code_only_field_and_the_round_to_its_lines(world):
+    await world.project()
+    world.word("Haus")
+    leech = world.leech("Tisch", date(2026, 12, 5))
+    await world.service.tick(NOON)
+    event = world.notifier.calls[0]["turn_event"]
+    assert [line.startswith(f"signal word-leech: word {leech} ") for line in event.signals] == [True]
+    assert not any(line.startswith("signal ") for line in event.lines)
+    assert any("lang-word-review" in line for line in event.lines)

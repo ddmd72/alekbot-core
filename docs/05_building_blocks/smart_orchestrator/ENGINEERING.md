@@ -262,7 +262,7 @@ either history key is set.
    without `include_datetime`. Smart renders them as a keyed turn note
    (`project_turn_note_header` + `keyed_header`) appended to the last user message, in memory only. The anchor is not
    prepended to the owner's text in project mode: it is the first part after the owner's own words, and it, the turn
-   note, a run's TurnEvent part, `email_for_triage` (a static block on an ordinary turn), the project inbox's items
+   note, a run's TurnEvent part (its keyed header, then its code-only `signals` and its `lines` outside the key), `email_for_triage` (a static block on an ordinary turn), the project inbox's items
    (the handler held them for this owner turn, `PROJECT_INBOX_KEY`; at most `SHOW_MAX`,
    keyed `INBOX_HEADER`, the sender's text in the untrusted wrapper; project channels ENGINEERING § 12), the project's
    awaiting-answers part (every project run, after the inbox part; project channels ENGINEERING § 14), the project's mode in force (read fresh each run and handed to the playbook pilot's contour; the cached block shows the mode as of the generation start), the

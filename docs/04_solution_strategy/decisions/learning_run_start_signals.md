@@ -9,9 +9,15 @@ Technical map: docs/05_building_blocks/project_channels/ENGINEERING.md (§ Learn
 
 A Learning code signal is a fact code counted in the learner's files (today one kind: a word that keeps failing,
 `word_leech`). Code finds it (`learning_signal_finders.find_signals`, the one seam where a new kind adds its finding,
-each signal carrying its subject), writes it as one `signal <kind>: <fact>` line of the run's TurnEvent, and the
-playbook pilot places the kind's card by a table, "kind -> card" (`learning_signal.SIGNAL_CARDS`). The card is placed
-like an event's entry and is never ranked.
+each signal carrying its subject), writes it as one `signal <kind>: <fact>` line in the code-only `signals` field of the
+run's TurnEvent, and the playbook pilot places the kind's card by a table, "kind -> card"
+(`learning_signal.SIGNAL_CARDS`). The card is placed like an event's entry and is never ranked.
+
+- **Signals ride their own field.** A TurnEvent's `lines` may carry text a model or the learner wrote: the call review
+  passes the whole call file (transcribed replies, the call's summary) as lines. With the origin gate gone, a
+  `signal word-leech: …` said in a call would otherwise place a card as a code fact. Only `TurnEvent.signals`, which
+  only code that found the signal writes, is read as a code fact (`run_start_pieces`, `PlaybookPilot._signal_pointers`);
+  Smart shows the model the signals, then the lines, under the same keyed header.
 
 - **Any run of a Learning project carries its signals** (`learning_signal.carries_signals`): the owner's turn, a
   reminder's run and the learning clock's run read the `signal` lines of their TurnEvent the same way. A goal's or an
@@ -37,6 +43,9 @@ like an event's entry and is never ranked.
 - **Clock-only signals** (a signal read only on the learning clock's own run). A fact that matters while the learner
   is present, during a lesson or a chat, would wait for the next day's window; the card then reaches a run the learner
   is not in.
+- **Reading `signal` lines out of the event's `lines`.** Safe only while the clock's run alone read them; on any
+  Learning run the lines can quote a model's or the learner's words (a call file), so a code fact needs a field only
+  code writes.
 - **A separate list of future kinds or a priority list kept apart from the table.** It names kinds that do not exist
   and can drift from the table; the table's own order is the priority.
 - **Pruning old raises.** The leech's re-raise rule reads a word's last raise with no time window: after a raise, the

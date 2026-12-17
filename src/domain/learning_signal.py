@@ -5,11 +5,12 @@ Code already knows which threshold a word crossed, so ranking that known fact wo
 knowledge: the card is placed by a table, "signal kind -> card", the way an event's card is (`moment_index`), and the
 ranker never sees a signal. The card files keep their `_by_code-signal_` names (the tree and the name parser read them).
 
-A signal is found by code (`learning_signal_finders`) and travels as one line of the run's `TurnEvent`
-(`signal <kind>: <fact>`), the fact being the plain sentence code wrote ("word W3 'casa': the third fail after its first
-pass"). The line is material the event header introduces: the model reads the fact, the pilot reads the kind. Any run
-of a Learning project reads the `signal` lines its TurnEvent holds (`carries_signals`), the learning clock's run among
-them; a goal's or an area's run never does. The daily round is no signal and no moment: it arrives as the clock's event
+A signal is found by code (`learning_signal_finders`) and travels as one line in the code-only `signals` of the run's
+`TurnEvent` (`signal <kind>: <fact>`), the fact being the plain sentence code wrote ("word W3 "casa": the third fail
+after its first pass"). The line is material the event header introduces: the model reads the fact, the pilot reads the
+kind. A look-alike among the event's `lines` (a call file, a reply a model or the learner wrote) is never read as a
+signal. Any run of a Learning project reads the signals its TurnEvent holds (`carries_signals`), the learning clock's
+run among them; a goal's or an area's run never does. The daily round is no signal and no moment: it arrives as the clock's event
 header itself, pointing to the review skill, and carries no `signal` line.
 
 A fact line quotes every value it takes from the learner's records through `signal_value` (JSON-quoted, one line,
