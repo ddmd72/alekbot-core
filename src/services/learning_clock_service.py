@@ -17,13 +17,15 @@ not, recorded on its clock (`learning_silence.project_last_active_day`). By the 
 `word_schedule.due_today` over `words.md` at `round_cap` (cut after two full silent days); on the day the silence reaches
 a week, the comeback line instead of the round; past that day, nothing until the learner is active again.
 
-The round's day with nothing due (`domain.learning_lesson_offer`): when a lesson is owed (none added today, the learner
-active within three days) and the clock's last message was answered (`LearningClockState.last_sent_on`), one lesson
-offer naming the next block (`topic_map.next_block`), or with no topic map an invitation to pick a situation; a map
-whose every block is closed owes nothing; otherwise no run. A named next block (offer or round) carries the topics left
-waiting (`learning_lesson_offer.waiting_topics`) as counted facts the model may choose one from. A day with words due runs the round, its line naming the
-next block, when there is one, as the next step. A round or an offer that went out (delivered, or a send that may
-have left) records its day (`ProjectStorePort.record_clock_sent`); the comeback line records nothing.
+The round's day with nothing due (`domain.learning_lesson_offer`): when the next lesson can be offered (none added
+today, the learner active within three days, a block a lesson may be for: `topic_map.next_block`) and the clock's last
+message was answered (`LearningClockState.last_sent_on`), one lesson offer naming that block; otherwise no run. A
+project with no topic map gets no offer: it is in its start assessment, whose plan waits for the learner. A day with
+words due runs the round; while the last message was answered its line names the next block as the next step, and an
+unanswered message leaves the plain round line. A named next block (offer or round) carries the topics left waiting
+(`learning_lesson_offer.waiting_topics`) as counted facts the model may choose one from. A round or an offer that went
+out (delivered, or a send that may have left) records its day (`ProjectStorePort.record_clock_sent`); the comeback line
+records nothing.
 
 Public interface:
     LearningClockService(...)                  an instance is a `WorkerTask`
@@ -35,8 +37,7 @@ from datetime import date, datetime, timezone
 from typing import TYPE_CHECKING, Any, Awaitable, Callable, Dict, Optional, Sequence, Tuple
 
 from ..domain.learning_clock_round import round_day
-from ..domain.learning_clock_texts import (EVENT_HEADER, LESSON_OFFER_NO_MAP_LINE, alert_frame, comeback_line,
-                                           lesson_offer_line, round_line)
+from ..domain.learning_clock_texts import EVENT_HEADER, alert_frame, comeback_line, lesson_offer_line, round_line
 from ..domain.learning_lesson_offer import WaitingTopic, lesson_owed, offer_allowed, waiting_topics
 from ..domain.learning_signal import LEARNING_CLOCK_ORIGIN
 from ..domain.learning_signal_finders import known_words
@@ -144,14 +145,15 @@ class LearningClockService:
             words_text = await self._file(user.user_id, project.slug, words.path)
             phrases = read_phrases(words, words_text)
             blocks = await self._blocks(user.user_id, project.slug, template)
-            upcoming = next_block(blocks, phrases)
+            last_sent = project.clock.last_sent_on if project.clock is not None else None
+            upcoming = next_block(blocks, phrases) if offer_allowed(last_sent, last_active) else None
             waiting = waiting_topics(blocks, phrases, day, upcoming.topic) if upcoming is not None else ()
             words_due = self._due_count(words, words_text, day, round_cap(last_active, day))
             if words_due:
                 line = round_line(words_due, (upcoming.name, upcoming.topic) if upcoming is not None else None,
                                   waiting)
             else:
-                offer = self._offer_line(who, project, day, last_active, phrases, blocks, upcoming, waiting)
+                offer = self._offer_line(who, day, last_active, last_sent, phrases, upcoming, waiting)
                 if offer is None:
                     return False
                 line, kind = offer, "lesson offer"
@@ -171,21 +173,20 @@ class LearningClockService:
         return True
 
     @staticmethod
-    def _offer_line(who: str, project: Project, day: date, last_active: Optional[date], phrases: Sequence[Phrase],
-                    blocks: Sequence[Block], upcoming: Optional[Block],
+    def _offer_line(who: str, day: date, last_active: Optional[date], last_sent: Optional[date],
+                    phrases: Sequence[Phrase], upcoming: Optional[Block],
                     waiting: Sequence[WaitingTopic]) -> Optional[str]:
-        """The lesson offer of a day with nothing due (`domain.learning_lesson_offer`), or None (logged) when no
-        lesson is owed, the map has blocks and none open, or the clock's last message is unanswered."""
-        if not lesson_owed(phrases, last_active, day) or (blocks and upcoming is None):
-            logger.info("[LearningClock] %s: nothing due and no lesson owed on %s", who, day.isoformat())
-            return None
-        last_sent = project.clock.last_sent_on if project.clock is not None else None
+        """The lesson offer of a day with nothing due (`domain.learning_lesson_offer`), or None (logged) when the
+        clock's last message is unanswered (`upcoming` is then None too), or no lesson is owed: none added today with
+        recent activity, or no block a lesson may be for (no topic map: the start assessment, whose plan waits for the
+        learner; or every block closed)."""
         if not offer_allowed(last_sent, last_active):
             logger.info("[LearningClock] %s: lesson offer held on %s: the message of %s is unanswered (last active %s)",
                         who, day.isoformat(), last_sent, last_active)
             return None
-        if upcoming is None:
-            return LESSON_OFFER_NO_MAP_LINE
+        if upcoming is None or not lesson_owed(phrases, last_active, day):
+            logger.info("[LearningClock] %s: nothing due and no lesson owed on %s", who, day.isoformat())
+            return None
         return lesson_offer_line(upcoming.name, upcoming.topic, waiting)
 
     @staticmethod

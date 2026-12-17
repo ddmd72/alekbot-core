@@ -1498,18 +1498,22 @@ duplicate the word clock. Everything else in this document applies to it unchang
   (D - L <= 3, L as below). The run's one line is then `learning_clock_texts.lesson_offer_line`: the next block
   (`topic_map.next_block`: the latest lesson's block while its plan is open and it is not held, else the first block
   in map order open by plan and not held; `topic_map.open_blocks`) and its topic, record values quoted by
-  `signal_value`; the run writes one line offering it and never starts the lesson. No blocks at all:
-  `LESSON_OFFER_NO_MAP_LINE` (pick a situation of everyday life to start on); blocks but none open: no lesson owed, no
-  run. The offer is allowed only when the clock's last message was answered: `clock.last_sent_on`
+  `signal_value`, the first followed by "(names as the records write them)"; the run writes one line offering it and
+  never starts the lesson. The model is told the next lesson "can be offered", never that it is owed. No blocks at
+  all (the start assessment, whose plan waits for the learner) or blocks but none open: no lesson owed, no run. The
+  offer is allowed only when the clock's last message was answered: `clock.last_sent_on`
   (`ProjectStorePort.record_clock_sent`, one dotted field in a transaction, only a later day; written after a round or
   an offer went out, `NotifyResult.delivered` or `sent`) is None or L >= it; else the offer is held (logged), so an
-  unanswered message is followed by silence. `last_round_on` cannot serve: the claim takes the day before anything is
+  unanswered message is followed by silence; the same gate keeps a round's line plain (no next block, no waiting
+  topics) after an unanswered message. `last_round_on` cannot serve: the claim takes the day before anything is
   sent. A day with words due runs the round; its line names the next block as the proposed next step when there is
-  one (the text without a block is unchanged). Both the offer and the round's next step carry
+  one and the last message was answered (the text without a block is unchanged). Both the offer and the round's next step carry
   `learning_lesson_offer.waiting_topics`: up to `WAITING_TOPICS_CAP` (3) other topics, in map order, grouped by
   `topic_map.name_key` (the record tool's comparison), each with a block still open, a word in its blocks and none
   added for `WAITING_TOPIC_DAYS` (7) days or more, as counted facts (the name, the days, its next block); the model
-  proposes one lesson, the named block or a waiting topic's next block, never two. No per-topic state is stored.
+  proposes one lesson, the named block or a waiting topic's next block, never two, and does not tell the learner the
+  days counted. Dropping a topic the learner no longer needs is the type SKILL's (the block's plan). No per-topic
+  state is stored. The type SKILL's "The turns you get" lists the offer run.
 - **The silence ladder** (`learning_silence`, pure; method P18; `decisions/learning_silence_ladder.md`). Computed when
   asked from what is stored; code keeps no ladder state. The learner's last active day L
   (`learning_silence.project_last_active_day`, the one reading the clock, `due_today` and the return all take) is the

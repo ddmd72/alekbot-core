@@ -9,7 +9,7 @@ from typing import Optional
 from src.adapters.filesystem_project_template_loader import load_project_packages
 from src.composition.project_setup import PROJECT_PACKAGES_ROOT
 from src.domain.learner_record_write import write_learner_record
-from src.domain.learning_clock_texts import LESSON_OFFER_NO_MAP_LINE, comeback_line, lesson_offer_line, round_line
+from src.domain.learning_clock_texts import comeback_line, lesson_offer_line, round_line
 from src.domain.learning_lesson_offer import WaitingTopic
 from src.domain.project import Project, ProjectSessionState
 from src.domain.project_fold_inputs import project_file_path
@@ -123,10 +123,23 @@ async def test_an_offer_left_unanswered_is_not_repeated_the_next_day():
     assert len(learner.world.notifier.calls) == 1 and await learner.last_sent_on() == TODAY
 
 
-async def test_no_topic_map_invites_the_learner_to_pick_a_situation():
+async def test_no_topic_map_gets_no_offer():
+    # The start assessment: the plan waits for the learner, and no reminder comes.
     learner = await _learner(1, topics=None)
+    counts = await learner.tick()
+    assert learner.world.notifier.calls == [] and counts["skipped"] == 1 and await learner.last_sent_on() is None
+
+
+async def test_after_an_unanswered_offer_the_next_round_proposes_no_lesson():
+    learner = await _learner(1)
+    learner.phrase("phrase one", "B1", date(2026, 12, 1))
     await learner.tick()
-    assert learner.lines == [LESSON_OFFER_NO_MAP_LINE]
+    assert learner.lines == [lesson_offer_line("Asking for vitamin C", PHARMACY)]
+    learner.words = ""                                  # the next day: one word due, the learner silent since
+    learner.phrase("phrase one", "B1", date(2026, 12, 1), answered=None)
+    await learner.tick(NOON + timedelta(days=1))
+    assert learner.lines[1:] == [round_line(1)]
+    assert await learner.last_sent_on() == TODAY + timedelta(days=1)
 
 
 async def test_a_map_whose_every_block_is_closed_owes_nothing():

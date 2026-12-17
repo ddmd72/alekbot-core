@@ -9,11 +9,12 @@ The rules, on the learner's day D with the last active day L (`learning_silence.
 and calls, facts code saw, never a record a model wrote):
 - a lesson is owed when no phrase of a chat lesson was added on D (words.md `added`, origin lesson or none, as
   `topic_map.Phrase.of_lesson` reads it) and the learner was active within the last `OFFER_ACTIVE_DAYS` days
-  (D - L <= 3); no known activity owes nothing. The project's pause and the topic map (a map whose blocks are all
-  closed owes nothing, `topic_map.next_block`) are the clock's to check;
+  (D - L <= 3); no known activity owes nothing. The project's pause and the topic map (`topic_map.next_block`: no
+  map, the start assessment whose plan waits for the learner, or a map whose blocks are all closed owes nothing) are
+  the clock's to check. "Owed" is code's name for the condition only; the model is told the lesson can be offered;
 - an offer is allowed only when the clock's last message (a round or an offer, `LearningClockState.last_sent_on`) was
-  answered: the learner was active on or after its day. An unanswered message gets no offer after it, so the learner
-  hears silence until they come back. Activity is counted in days, so activity earlier on the day a message went out
+  answered: the learner was active on or after its day. An unanswered message gets no offer after it, and a round's
+  line then names no next lesson either, so the learner hears no proposal until they come back. Activity is counted in days, so activity earlier on the day a message went out
   counts as its answer;
 - the topics left waiting (`waiting_topics`), counted facts the offer and the round's next step carry so the model can
   choose to bring the learner back to one: every topic other than the offered block's that has a block a lesson may
