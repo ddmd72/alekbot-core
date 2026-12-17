@@ -15,9 +15,13 @@ UTC = timezone.utc
 NOTE = AgentNote(note_id="1729401234567", user_id="u1", text="Topic alpha", instruction="Check the venue.",
                  created_at=datetime(2026, 11, 2, tzinfo=UTC), due=datetime(2026, 11, 3, 9, tzinfo=UTC),
                  workspace_file="projects/demo-project/state.md")
+# The line names the run's folder too (amendment F8): a project without a channel fires its reminder in the main
+# channel, where no project block says it.
 PROJECT_LINE = ("Project: this reminder belongs to project demo-project; its files are under "
-                "workspace:projects/demo-project/. Without a project block in your instructions, the project has no "
-                "workroom now and this run is in the owner's main channel.\n")
+                "workspace:projects/demo-project/. Its folder projects/demo-project/ is this run's whole workspace: it "
+                "reads and writes only there; what the project needs from elsewhere comes through its inbox or from the "
+                "owner. Without a project block in your instructions, the project has no workroom now and this run is "
+                "in the owner's main channel.\n")
 
 
 def test_the_alert_names_the_project_after_the_workspace_line():
