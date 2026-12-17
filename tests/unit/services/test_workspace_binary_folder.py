@@ -56,10 +56,10 @@ class TestCopyIntoBinaryFiles:
         svc, store = _svc(_conversion(b"plain notes"))
         r = await svc.run(_call(), "copy", {"source": "a.md", "path": "binary_files/a.md"})
         assert r.text == ("Tool note: invalid workspace path 'binary_files/a.md': binary_files/ holds binary files only; "
-                          "copy a text file into projects/, references/ or scratch/.")
+                          "copy a text file into cases/, references/ or scratch/.")
         assert store.versions_of(USER, "binary_files/a.md") == []
 
-    @pytest.mark.parametrize("folder", ["projects", "references", "scratch"])
+    @pytest.mark.parametrize("folder", ["cases", "references", "scratch"])
     async def test_a_text_file_goes_into_every_text_folder(self, folder):
         svc, store = _svc(_conversion(b"plain notes"))
         r = await svc.run(_call(), "copy", {"source": "a.md", "path": f"{folder}/a.md"})
@@ -81,7 +81,7 @@ class TestCopyIntoBinaryFiles:
     async def test_the_old_folder_name_is_not_a_folder(self):
         svc, _ = _svc(_conversion(PDF))
         r = await svc.run(_call(), "copy", {"source": "lease.pdf", "path": "files/lease.pdf"})
-        assert r.failed and "start with projects/, references/, scratch/ or binary_files/" in r.text
+        assert r.failed and "start with cases/, projects/, references/, scratch/ or binary_files/" in r.text
 
 
 class TestRulesUnderBinaryFiles:
@@ -132,10 +132,10 @@ class TestCopyFromDrive:
         conversion.resolve_bytes.assert_awaited_once_with(self.REF, USER)
         assert store.objects[(USER, "binary_files/scan.pdf")][-1][1] == PDF
 
-    async def test_a_tagged_drive_text_file_lands_in_projects(self):
+    async def test_a_tagged_drive_text_file_lands_in_cases(self):
         svc, store = _svc(_conversion("garden shed plan".encode()))
-        r = await svc.run(_call(), "copy", {"source": "drive:g1:01ABC", "path": "projects/garden-shed.md"})
-        assert not r.failed and store.live_text(USER, "projects/garden-shed.md") == "garden shed plan"
+        r = await svc.run(_call(), "copy", {"source": "drive:g1:01ABC", "path": "cases/garden-shed.md"})
+        assert not r.failed and store.live_text(USER, "cases/garden-shed.md") == "garden shed plan"
 
     async def test_a_drive_text_file_is_refused_in_binary_files(self):
         svc, _ = _svc(_conversion(b"notes"))

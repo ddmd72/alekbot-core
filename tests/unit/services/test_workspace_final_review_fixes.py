@@ -34,15 +34,17 @@ def _conversion(data: bytes):
 class TestCopySteer:
     def test_source_text_says_where_a_text_file_and_a_binary_file_may_go(self):
         text = build_workspace_tool_declaration()["parameters"]["properties"]["source"]["description"]
-        assert "A text file may be copied into projects/, references/ or scratch/" in text
+        assert "A text file may be copied into cases/, references/ or scratch/" in text
+        assert "or in a project's run into that project's folder" in text
         assert "a binary file only into binary_files/" in text
+        assert "or in a project's run into its files/ folder (projects/<project>/files/)" in text
 
     def test_wrong_store_message_points_to_copy_with_both_rules(self):
         with pytest.raises(WorkspaceRefused) as e:
             ws.parse_workspace_path("briefing.txt")
         assert str(e.value).endswith(
             'use copy with source "briefing.txt" and a destination path '
-            "(a text file: projects/, references/ or scratch/; a binary file: under binary_files/)"
+            "(a text file: cases/, references/ or scratch/; a binary file: under binary_files/)"
         )
 
 

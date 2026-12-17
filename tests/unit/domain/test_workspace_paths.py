@@ -42,7 +42,7 @@ class TestPathRule:
         ("projects/.hidden.md", "starts with a letter or digit"),
         ("/projects/a.md", "no leading '/'"),
         ("projects//a.md", "no '//'"),
-        ("notes/a.md", "start with projects/, references/, scratch/ or binary_files/"),
+        ("notes/a.md", "start with cases/, projects/, references/, scratch/ or binary_files/"),
         ("projects/a", "needs an extension"),
         ("projects/a/b/c/d/e/f/g/h.md", "at most 8 segments"),  # 9 segments
         ("projects/" + "a" * 189 + ".md", "at most 200 characters"),  # 201 characters
@@ -151,13 +151,25 @@ class TestReminderField:
 
 class TestWorkspaceFile:
     @pytest.mark.parametrize("raw,expected", [
-        ("projects/morning-briefing.md", "projects/morning-briefing.md"),
+        ("cases/morning-briefing.md", "cases/morning-briefing.md"),
         ("workspace:references/sources.txt", "references/sources.txt"),
         ("scratch/draft.md", "scratch/draft.md"),       # any folder (D17); scratch expires (§10 row 12)
         ("binary_files/lease.pdf", "binary_files/lease.pdf"),         # any kind: what the run does with it is the instruction's
     ])
     def test_any_valid_path(self, raw, expected):
         assert validate_workspace_file(raw) == expected
+
+    @pytest.mark.parametrize("raw", ["projects/morning-briefing.md", "workspace:projects/log.md"])
+    def test_a_file_directly_under_projects_is_refused_with_its_cases_path(self, raw):
+        """T7a: every entry directly under projects/ is a project's folder, so no reminder's file can live there."""
+        name = raw.rsplit("/", 1)[-1]
+        with pytest.raises(WorkspaceRefused) as e:
+            validate_workspace_file(raw)
+        assert e.value.reason == "workspace_file"
+        assert str(e.value) == (
+            f"workspace_file: projects/{name} is refused: directly under projects/ every entry is the folder of one "
+            "of the owner's projects, each with or without a channel, so no reminder's file can live there. A "
+            f"reminder's working file is your own work and lives in cases/: pass cases/{name}. Nothing was saved.")
 
     @pytest.mark.parametrize("raw", ["Morning Briefing", "projects/../x.md", "drive:01ABC", "projects/"])
     def test_an_invalid_path_names_the_field(self, raw):
@@ -208,10 +220,10 @@ class TestWorkspaceFileNeverAProjectLog:
         assert str(e.value) == (
             f"workspace_file: projects/{slug}/log.md is refused: under projects/, a folder's log.md is a project's log, "
             "which only the fold appends to after a session, and a reminder's run pointed at it could write into the "
-            "record of what was decided and done. Point the reminder at another file of that folder, such as a "
-            "project's state.md or one of its registry files.")
+            "record of what was decided and done. A project's own reminder keeps its file elsewhere in that project's "
+            "folder (not a file the fold rebuilds); any other reminder's file lives in cases/.")
 
-    @pytest.mark.parametrize("raw", ["projects/x/state.md", "projects/x/people.md", "projects/log.md", "scratch/log.md",
+    @pytest.mark.parametrize("raw", ["projects/x/state.md", "projects/x/people.md", "cases/log.md", "scratch/log.md",
                                      "projects/x/notes/log.md"])
     def test_other_files_are_accepted(self, raw):
         assert validate_workspace_file(raw) == raw

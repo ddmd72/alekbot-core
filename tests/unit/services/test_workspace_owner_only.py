@@ -275,12 +275,14 @@ def test_a_subprojects_state_file_and_the_closed_list_are_fold_owned_and_nothing
 NOTE = "references/voice-notes/2026-12/2026-12-14-0830-9f1c2a3b.md"
 MONTH = "references/voice-notes/2026-12.md"           # a phase-1 month file: under the same rule
 NOTE_TEXT = "Recorded: 2026-12-14 08:30 (UTC+00:00)\n\nCall dad, Peter Doe, on Sunday."
+OWN = "cases/other.md"                                 # a file of the bot's own, which a run of no project may move
 
 
 def _notes_world():
     svc, store = _world()
     store.seed(USER, NOTE, NOTE_TEXT, origin="background:voice_note")
     store.seed(USER, MONTH, "### 2026-12-01 09:00\n\nOrder the roofing felt.", origin="background:voice_note")
+    store.seed(USER, OWN, "notes")
     return svc, store
 
 
@@ -291,7 +293,7 @@ def _notes_world():
     ("delete", {"path": NOTE}),
     ("delete", {"path": MONTH}),
     ("rename", {"path": NOTE, "new_path": "scratch/note.md"}),
-    ("rename", {"path": OTHER, "new_path": "references/voice-notes/2026-12/other.md"}),
+    ("rename", {"path": OWN, "new_path": "references/voice-notes/2026-12/other.md"}),
     ("restore", {"path": NOTE, "generation": 1}),
     ("copy", {"path": "references/voice-notes/2026-12/copy.md", "source": f"workspace:{NOTE}"}),
 ])
@@ -301,6 +303,7 @@ async def test_a_command_that_changes_a_voice_note_is_refused_with_a_tool_note(c
     assert result.failed and result.text.startswith("Tool note: ") and "voice notes" in result.text
     assert store.live_text(USER, NOTE) == NOTE_TEXT and len(store.versions_of(USER, NOTE)) == 1
     assert len(store.versions_of(USER, MONTH)) == 1 and store.live_text(USER, OTHER) == "notes"
+    assert store.live_text(USER, OWN) == "notes" and len(store.versions_of(USER, OWN)) == 1
     assert [p for (u, p) in store.objects if p.startswith("references/voice-notes/")] == [NOTE, MONTH]
 
 

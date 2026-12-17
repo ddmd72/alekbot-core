@@ -8,7 +8,7 @@ from src.infrastructure.workspace_tools import build_workspace_tool_declaration
 
 
 def test_the_folders():
-    assert FOLDERS == ("projects/", "references/", "scratch/", "binary_files/")
+    assert FOLDERS == ("cases/", "projects/", "references/", "scratch/", "binary_files/")
     assert BINARY_FOLDER == "binary_files/" and BINARY_FOLDER not in TEXT_FOLDERS
 
 
@@ -22,13 +22,13 @@ def test_binary_files_paths_are_accepted():
 def test_the_old_folder_is_an_unknown_start_folder():
     with pytest.raises(WorkspaceRefused) as e:
         parse_workspace_path("files/lease.pdf")
-    assert "start with projects/, references/, scratch/ or binary_files/" in str(e.value)
+    assert "start with cases/, projects/, references/, scratch/ or binary_files/" in str(e.value)
 
 
 def test_a_bare_name_points_at_the_new_folder():
     with pytest.raises(WorkspaceRefused) as e:
         parse_workspace_path("lease.pdf")
-    assert "a binary file: under binary_files/" in str(e.value) and "projects/, references/ or scratch/" in str(e.value)
+    assert "a binary file: under binary_files/" in str(e.value) and "a text file: cases/, references/ or scratch/" in str(e.value)
 
 
 def test_a_non_utf8_text_extension_file_is_not_text():

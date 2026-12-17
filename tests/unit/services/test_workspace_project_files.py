@@ -52,7 +52,7 @@ async def test_a_binary_is_refused_elsewhere_under_the_project_and_the_hint_name
     with run_project_scope("garden-shed"):
         r = await svc.run(_call(), "copy", {"source": "plan.pdf", "path": "projects/garden-shed/plan.pdf"})
     assert r.text == ("Tool note: invalid workspace path 'projects/garden-shed/plan.pdf': binary files go only under "
-                      "binary_files/ or projects/garden-shed/files/.")
+                      "projects/garden-shed/files/.")
     assert store.versions_of(USER, "projects/garden-shed/plan.pdf") == []
 
 
