@@ -95,7 +95,6 @@ from ..adapters.security.regex_adapter import RegexSecurityAdapter
 from ..services.skill_service import SkillService
 from ..services.memory_fact_service import MemoryFactService
 from ..services.project_registry_guard import ProjectRegistryGuard
-from ..services.workspace_service import WorkspaceService
 from ..adapters.firestore_memory_fact_draft_repository import FirestoreMemoryFactDraftRepository
 from ..adapters.firestore_fact_lifecycle_counters import FirestoreFactLifecycleCounters
 from ..adapters.firestore_fact_review_store import FirestoreFactReviewStore
@@ -105,6 +104,7 @@ from ..services.skill_file_resolver import SkillFileResolver
 from ..services.document_service import DocumentService
 from ..services.file_conversion_service import FileConversionService
 from .document_service_setup import DocumentBackends, build_document_service
+from .workspace_service_setup import build_workspace_service
 from .email_card_setup import attach_email_card_step
 from .email_classifier_runner import EmailClassifierRunner
 from .fact_profiler_runner import FactProfilerRunner, profiler_model
@@ -534,10 +534,8 @@ class ServiceContainer:
         self.fact_review_store: FactReviewStore = FirestoreFactReviewStore(db_client, env_config)
 
         # Built after FileConversionService: copy sources (uploads, delivered documents) go through it (§12).
-        self.workspace_service = WorkspaceService(  # a project's registry is checked when written, its records built
-            store=self.workspace_store, file_conversion=self.file_conversion_service, registry_ledger=registry_guard.ledger_for if registry_guard else None, registry_template=registry_guard.catalogues if registry_guard else None,
-            project_mode=registry_guard.mode_of if registry_guard else None,
-        ) if self.workspace_store else None
+        self.workspace_service = build_workspace_service(store=self.workspace_store, file_conversion=self.file_conversion_service,
+                                                         registry_guard=registry_guard, users=user_repo)
 
     # ------------------------------------------------------------------
     # Public API

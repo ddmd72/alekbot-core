@@ -24,7 +24,8 @@ a project's folder also removes every catalogue record whose ref is `workspace:<
 (`project_registry.gone_file_ids`). The project's composed template comes from `registry_template`
 (`ProjectRegistryGuard.catalogues`); None, no record is written and none is dropped. A Learning project's
 `learner_record` goes the same way, its lines built by `learner_record_write`; its `due_today` reads the words file and
-answers with the round code computes now, writing nothing.
+answers with the round code computes now, at the silence ladder's cap for the day (`round_cap`, the one the learning
+clock's round took), writing nothing.
 
 The path gate (`workspace.run_folder_refusal`, applied in `parse_workspace_path`; decision `workspace_cases_root.md`):
 `cases/` holds the bot's own work, and `projects/` only the owner's projects, one folder each, created by code. A run of
@@ -49,6 +50,7 @@ from ..domain.run_project import current_run_project
 from ..domain import project_catalogue_texts as record_texts
 from ..domain.learner_record_texts import LEARNER_RECORD_TOOL, OP_DUE_TODAY
 from ..domain.learner_record_write import due_today_result, learner_kind, write_learner_record
+from ..domain.word_schedule import ROUND_CAP
 from ..domain.project_catalogue_write import (
     drop_records_of,
     kind_of,
@@ -139,6 +141,9 @@ RegistryLedger = Callable[[str, str], Awaitable[Optional[LedgerFile]]]
 RegistryTemplate = Callable[[str, str], Awaitable[Optional[ProjectTemplate]]]
 # A project's current mode, for the user (user_id, slug); None when it has none or there is no such project.
 ProjectMode = Callable[[str, str], Awaitable[Optional[str]]]
+# A Learning project's round cap on the learner's day (user_id, slug, today): the silence ladder's cut
+# (`LearningSilenceReader.round_cap`), so due_today lists the words the clock's round counted.
+RoundCapOf = Callable[[str, str, date], Awaitable[int]]
 _INDEPENDENT_MODE = "learning-independent"   # the last stage of a Learning project; due_today is told whether the project is in it
 _PROJECTS = "projects"
 
@@ -204,6 +209,7 @@ class WorkspaceService:
         playbook: Optional[Playbook] = None,
         registry_template: Optional[RegistryTemplate] = None,
         project_mode: Optional[ProjectMode] = None,
+        round_cap: Optional[RoundCapOf] = None,
     ) -> None:
         self._store = store
         # The pilot's read-only `playbook/` root (module docstring). None → no playbook path is served.
@@ -217,13 +223,15 @@ class WorkspaceService:
         self._registry_template = registry_template
         # A project's current mode, read for a learning round's direction of asking. None → the default direction.
         self._project_mode = project_mode
+        # A Learning project's round cap for due_today (the silence ladder's cut). None → the full round.
+        self._round_cap = round_cap
 
     def with_playbook(self, playbook: Playbook) -> "WorkspaceService":
         """The same service (store, copy sources, nonce, registry ledger) that also serves `playbook` (composition, when
         the project pilot is on)."""
         return WorkspaceService(self._store, self._file_conversion, self._nonce, self._registry_ledger,
                                 playbook=playbook, registry_template=self._registry_template,
-                                project_mode=self._project_mode)
+                                project_mode=self._project_mode, round_cap=self._round_cap)
 
     async def run(self, call: WorkspaceCall, command: str, args: Mapping[str, Any]) -> WorkspaceResult:
         started = time.monotonic()
@@ -1044,7 +1052,9 @@ class WorkspaceService:
         log.path = path
         text, _ = await self._registry_text(call.user_id, path)
         mode = await self._project_mode(call.user_id, slug) if self._project_mode else None
-        return WorkspaceResult(text=due_today_result(words, text, today, independent=mode == _INDEPENDENT_MODE))
+        cap = await self._round_cap(call.user_id, slug, today) if self._round_cap else ROUND_CAP
+        return WorkspaceResult(text=due_today_result(words, text, today, independent=mode == _INDEPENDENT_MODE,
+                                                     cap=cap))
 
     async def _registry_text(self, user_id: str, path: str) -> Tuple[str, int]:
         """A project file's text and generation; ("", 0) when it does not exist (a write then creates it)."""

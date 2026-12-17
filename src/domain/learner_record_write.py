@@ -10,7 +10,9 @@ The model says what it observed; code writes the line:
   the prompt. An add of a word the file already holds (case and spaces ignored) writes nothing and returns that record;
 - `journal`: add only (the journal is append-only), dated today by code; an entry identical, whitespace aside, to one
   already written on the same day is refused (a turn repaired after a refused sibling may send its records again);
-- `profile`: one record; add and update both write it (code creates it when the file holds none).
+- `profile`: one record; add and update both write it (code creates it when the file holds none). Its `modes` (the
+  method's modes in force, § 5 "active modes") is dated by code like a word's `measure`: each value given is kept as a
+  dated entry after the earlier ones, so the field is the modes' history and no entry is rewritten.
 - the measures on a problem word (`park`, `drop`, `reset`; method P5): each names the word by id and the `measure` taken
   with the signal that called for it, and code does the schedule part (`word_schedule.park` / `drop` / `reset`): the
   model gives only the day a park ends (`until`), never a step or a due. Every `measure` the model gives, on these or on
@@ -25,7 +27,7 @@ Public interface:
     LEARNER_ROLES, learner_kind(ledger) -> str, learner_registries(registries) -> tuple
     learner_model_fields(ledger) -> tuple[FieldSpec, ...]
     write_learner_record(template, ledger, text, log_text, args, *, today) -> RecordOutcome
-    due_today_result(ledger, text, today, *, independent=False) -> str
+    due_today_result(ledger, text, today, *, independent=False, cap=ROUND_CAP) -> str
     last_measure_on(measure, today) -> Optional[date]   the day of the last measure a word's `measure` field holds
 """
 from datetime import date
@@ -55,6 +57,7 @@ from .project_template import (
 from .word_schedule import (
     DROPPED,
     PARKED_UNTIL,
+    ROUND_CAP,
     DueWord,
     WordClock,
     WordResult,
@@ -72,9 +75,9 @@ LEARNER_ROLES: Mapping[RegistryRole, str] = {
 }
 RESULT_PARAM = "result"
 UNTIL_PARAM = "until"
-WORD_FIELD, ENTRY_FIELD, MEASURE_FIELD, USE_FIELD = "word", "entry", "measure", "use"
+WORD_FIELD, ENTRY_FIELD, MEASURE_FIELD, USE_FIELD, MODES_FIELD = "word", "entry", "measure", "use", "modes"
 _RESERVED = frozenset({KIND_PARAM, OP_PARAM, ID_PARAM})
-_MEASURE_JOIN = "; "   # between the dated entries of a word's measure field
+_MEASURE_JOIN = "; "   # between the dated entries of a word's measure field and of the profile's modes
 
 
 class _Refused(Exception):
@@ -167,6 +170,8 @@ def write_learner_record(template: ProjectTemplate, ledger: LedgerFile, text: st
                 raise _Refused(texts.REASON_JOURNAL_APPEND_ONLY)
             record_id = _record_id(args, ledger, records)
         fields = _with_measure(fields, _held_measure(records, record_id), today, "")
+        fields = _with_dated(fields, MODES_FIELD, _held(records, record_id, MODES_FIELD), today, "",
+                             texts.REASON_MODES_TOO_LONG)
         new_text = _apply(ledger, text, op, record_id, fields, today)
         if result is not None:
             new_text = _record_result(ledger, new_text, record_id, result, today)
@@ -195,26 +200,37 @@ def _until(args: Mapping[str, Any], today: date) -> Optional[date]:
     return until
 
 
-def _held_measure(records: Sequence[Any], record_id: str) -> str:
+def _held(records: Sequence[Any], record_id: str, name: str) -> str:
     record = next((r for r in records if r.record_id == record_id), None)
-    return (record.fields or {}).get(MEASURE_FIELD, "") if record is not None and record.fields is not None else ""
+    return (record.fields or {}).get(name, "") if record is not None and record.fields is not None else ""
+
+
+def _held_measure(records: Sequence[Any], record_id: str) -> str:
+    return _held(records, record_id, MEASURE_FIELD)
 
 
 def _with_measure(fields: Mapping[str, str], held: str, today: date, label: str) -> Dict[str, str]:
     """`fields` with the model's `measure` kept as a dated entry after the entries already on the line (code dates and
-    joins them: the model gives the measure and its signal, never the history). An entry the line already holds, same
-    day and same words, is not added again: a record sent twice (a batch re-sent after a refused item) changes nothing."""
+    joins them: the model gives the measure and its signal, never the history)."""
+    return _with_dated(fields, MEASURE_FIELD, held, today, label, texts.REASON_MEASURE_TOO_LONG)
+
+
+def _with_dated(fields: Mapping[str, str], name: str, held: str, today: date, label: str,
+                too_long: str) -> Dict[str, str]:
+    """`fields` with the model's value of the dated field `name` kept as a dated entry after the entries already on the
+    line. An entry the line already holds, same day and same words, is not added again: a record sent twice (a batch
+    re-sent after a refused item) changes nothing."""
     out = dict(fields)
-    given = out.get(MEASURE_FIELD)
+    given = out.get(name)
     if not given:
         return out
     if len(given) > texts.MAX_MEASURE_CHARS:
-        raise _Refused(texts.REASON_MEASURE_TOO_LONG)
+        raise _Refused(too_long)
     entry = f"{today.isoformat()} {label + ': ' if label else ''}{given}"
     if f"{_MEASURE_JOIN}{held}{_MEASURE_JOIN}".find(f"{_MEASURE_JOIN}{entry}{_MEASURE_JOIN}") >= 0:
-        out[MEASURE_FIELD] = held
+        out[name] = held
         return out
-    out[MEASURE_FIELD] = f"{held}{_MEASURE_JOIN}{entry}" if held else entry
+    out[name] = f"{held}{_MEASURE_JOIN}{entry}" if held else entry
     return out
 
 
@@ -341,14 +357,16 @@ def _record_result(ledger: LedgerFile, text: str, record_id: str, result: WordRe
     return set_code_fields(text, ledger, record_id, apply_result(clock, result, today).fields())
 
 
-def due_today_result(ledger: LedgerFile, text: str, today: date, *, independent: bool = False) -> str:
-    """The tool's answer to `due_today`: the round code composes now from `text` (words.md), one line per word with the
-    direction it is asked in (`word_schedule.direction_for`; `independent`: the learner is at the independent stage)."""
+def due_today_result(ledger: LedgerFile, text: str, today: date, *, independent: bool = False,
+                     cap: int = ROUND_CAP) -> str:
+    """The tool's answer to `due_today`: the round code composes now from `text` (words.md), at most `cap` words (the
+    silence ladder's cut, `learning_silence.round_cap`), one line per word with the direction it is asked in
+    (`word_schedule.direction_for`; `independent`: the learner is at the independent stage)."""
     words = [DueWord(r.record_id, r.fields.get(WORD_FIELD, ""), clock,
                      direction_for(clock, r.fields.get(USE_FIELD, ""), independent))
              for r in read_registry(text, ledger)
              if r.fields is not None and (clock := clock_from_fields(r.fields)) is not None]
-    now, later = due_today(words, today)
+    now, later = due_today(words, today, cap)
     lines = [f"{w.record_id} · {w.word} · {w.direction.value}" + (" · recheck" if w.clock.recheck is not None else "")
              + (f" · due since {w.clock.due.isoformat()}" if w.clock.due < today else "") for w in now]
     return texts.due_today_text(today.isoformat(), lines, len(later))

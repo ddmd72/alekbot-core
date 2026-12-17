@@ -1706,6 +1706,15 @@ def test_the_passport_status_line_is_set_and_every_other_line_kept():
     assert new is not None and new == state.replace("status: active", "status: reached")
 
 
+def test_the_passport_status_is_read_from_the_status_line_and_none_without_one():
+    from src.adapters.filesystem_project_template_loader import PROJECT_PACKAGES_ROOT, load_project_packages
+    from src.domain.project_fold import passport_status
+    skeleton = load_project_packages(PROJECT_PACKAGES_ROOT).types["goal"].skeleton["state.md"]
+    assert passport_status(_goal_state_with_status("paused"), GOAL_TEMPLATE) == "paused"
+    assert passport_status(_goal_state_with_status("-"), GOAL_TEMPLATE) is None
+    assert passport_status(skeleton, GOAL_TEMPLATE) is None and passport_status("", GOAL_TEMPLATE) is None
+
+
 def test_a_passport_without_a_status_line_or_with_the_same_status_is_left_alone():
     from src.adapters.filesystem_project_template_loader import PROJECT_PACKAGES_ROOT, load_project_packages
     from src.domain.project_fold import with_passport_status

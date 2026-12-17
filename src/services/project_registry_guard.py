@@ -30,6 +30,12 @@ class ProjectRegistryGuard:
         self._store = store
         self._packages = packages
 
+    @property
+    def projects(self) -> ProjectStorePort:
+        """The project store the guard reads, for the workspace's other project reads (composition,
+        `build_workspace_service`)."""
+        return self._store
+
     async def mode_of(self, user_id: str, slug: str) -> Optional[str]:
         """The project's current mode (the last entry of its mode history), None when it has none or no such project."""
         project = await self._store.get_project(user_id, slug)

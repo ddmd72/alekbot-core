@@ -69,3 +69,17 @@ def test_the_thresholds_are_the_callers():
 def test_the_owner_return_gap_is_the_types_own_where_it_has_one(project_type, default, expected):
     from src.domain.run_events import owner_return_gap_days
     assert owner_return_gap_days(project_type, default) == expected
+
+
+def test_a_learners_return_after_a_week_fires_once():
+    # Learning's own gap (7 days): the learner's first message after a week of silence is the return; the next one is
+    # measured from that message, whose start the store keeps as the last owner turn, so it fires nothing.
+    from src.domain.run_events import OWNER_RETURN_GAP_DAYS_BY_TYPE, owner_return_gap_days
+    from src.domain.moment_vocabulary import ContourType
+    gap = timedelta(days=owner_return_gap_days("learning", 14))
+    assert gap == timedelta(days=7) == timedelta(days=OWNER_RETURN_GAP_DAYS_BY_TYPE[ContourType.LEARNING])
+    back = replace(PLAIN, last_owner_turn_at=NOW - timedelta(days=7))
+    assert events_for_run(back, owner_return_gap=gap) == (E.OWNER_RETURNS,)
+    after = replace(PLAIN, now=NOW + timedelta(minutes=5), last_owner_turn_at=NOW)
+    assert events_for_run(after, owner_return_gap=gap) == ()
+    assert events_for_run(replace(PLAIN, last_owner_turn_at=NOW - timedelta(days=6)), owner_return_gap=gap) == ()

@@ -23,8 +23,9 @@ ledgers:
     id_prefix: J
     role: journal
     fields: ["date:date", "about:round|call|contact|measure|note", "entry!"]
-  # The learner's profile: one record of the numbers the clock reads, written from the learner's own words.
+  # The learner's profile: one record of the numbers the clock reads, written from the learner's own words, and the
+  # modes in force (`modes`: dated entries code keeps after one another, src/domain/learner_record_write.py).
   - path: profile.md
     id_prefix: PR
     role: profile
-    fields: ["language!", "minutes_per_day:int", "window_start:time", how_to_talk]
+    fields: ["language!", "minutes_per_day:int", "window_start:time", how_to_talk, modes]

@@ -1287,6 +1287,18 @@ def replace_section_body(state_text: str, template: ProjectTemplate, heading: st
 _STATUS_LINE = "status: "
 
 
+def passport_status(state_text: str, template: ProjectTemplate) -> Optional[str]:
+    """The status the Passport of `state_text` says (the view code writes at every fold: the fold's checked status, or
+    the owner's close); None when there is no Passport, no status line yet (a project never folded) or it says `-`."""
+    heading = next((s.heading for s in template.sections if s.view is CodeView.PASSPORT), None)
+    body = section_body(state_text, template, heading) if heading is not None else None
+    if body is None:
+        return None
+    line = next((line for line in body.split("\n") if line.startswith(_STATUS_LINE)), None)
+    value = line[len(_STATUS_LINE):].strip() if line is not None else ""
+    return value if value and value != "-" else None
+
+
 def with_passport_status(state_text: str, template: ProjectTemplate, status: str) -> Optional[str]:
     """`state_text` with the `status:` line of its Passport (the view code writes at every fold) saying `status`; every
     other line kept. None when there is nothing to change: no Passport, a Passport with no status line yet (a project

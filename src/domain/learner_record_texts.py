@@ -86,6 +86,12 @@ FIELD_MEANINGS: Final[Dict[str, str]] = {
     "minutes_per_day": "the minutes a day the learner gives to words, as they said them.",
     "window_start": ("the time of day the learner's daily round of words may start, in the learner's own time zone; "
                      "the clock starts the round then."),
+    "modes": ("the method's modes in force for this learner, kept as their history: each value you give is one entry, a "
+              "mode coming into force or being lifted, with its reason in a few words; code dates it and keeps it after "
+              "the earlier entries, so a later turn sees which modes hold now and since when, and an entry is never "
+              "rewritten. You pace the work by the modes in force. The return mode after a silence comes into force "
+              "when the learner has been quiet for a week, and you lift it with an entry of its own after about two "
+              "weeks of the learner answering again."),
     "how_to_talk": ("how the learner wants to be talked to, in this chat and in calls with Lelik: which language "
                     "explains, the order of languages, the pace, how much new material one lesson may bring, "
                     "how long a question or a turn may be, in the learner's own terms. An update replaces the whole "
@@ -157,6 +163,7 @@ REASON_MEASURE_ON_NOT_WORD: Final[str] = "park, drop and reset act on a word of 
 REASON_NO_MEASURE_FIELDS: Final[str] = ("this project's words.md has no fields for measures, so code cannot move a word's "
                                         "schedule here")
 REASON_MEASURE_TOO_LONG: Final[str] = f"measure is one line of at most {MAX_MEASURE_CHARS} characters"
+REASON_MODES_TOO_LONG: Final[str] = f"modes takes one entry of at most {MAX_MEASURE_CHARS} characters"
 REASON_UNTIL_INVALID: Final[str] = "until is a day after today, written YYYY-MM-DD"
 REASON_WORD_MISSING: Final[str] = "add needs the word"
 REASON_ENTRY_MISSING: Final[str] = "add needs the entry"

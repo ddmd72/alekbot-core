@@ -485,3 +485,15 @@ def test_a_time_field_holds_hours_and_minutes(value, accepted):
     spec = parse_field_spec("window_start:time", "f")
     assert spec.kind is FieldKind.TIME and spec.spec_text() == "window_start:time"
     assert spec.accepts(value) is accepted
+
+
+def test_the_shipped_learning_profile_keeps_the_modes_in_force():
+    # The method's "active modes" (P18's return mode among them) are a profile field the model writes and code dates.
+    from src.adapters.filesystem_project_template_loader import PROJECT_PACKAGES_ROOT, load_project_packages
+    from src.domain.learner_record_texts import FIELD_MEANINGS
+    from src.domain.project_template import ProjectType, RegistryRole
+    template = load_project_packages(PROJECT_PACKAGES_ROOT).compose("vokabeln", ProjectType.LEARNING, [])
+    profile = template.ledgers_with_role(RegistryRole.PROFILE)[0]
+    spec = profile.field("modes")
+    assert spec is not None and spec.kind is FieldKind.TEXT and "modes" not in profile.code_fields
+    assert "two weeks" in FIELD_MEANINGS["modes"] and "code dates" in FIELD_MEANINGS["modes"]

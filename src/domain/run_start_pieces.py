@@ -11,8 +11,8 @@ producer never names a ranking input. One rule per run kind, by the run's `run_o
   `RANK_DRAFT_PRESS` is the one switch for it;
 - the email review: the `email_for_triage` batch in the context (`run_inputs.run_start_inputs`);
 - the learning clock's run (`LEARNING_CLOCK_RUN_ORIGIN`): the tasks it woke for, the code-written lines of its turn
-  event (today the round), as one task piece. The clock wakes only for a task; a code signal is no piece of any run
-  (it reaches every ranker call of a Learning run as context, `learning_signal`);
+  event (the round, or the comeback line of a week of silence), as one task piece. The clock wakes only for a task; a
+  code signal is no piece of any run (it reaches every ranker call of a Learning run as context, `learning_signal`);
 - any other run (an external task's delivery, a notice, a document delivery): no start piece. A worker's result is
   ranked when its file is read, as a tool result.
 
