@@ -14,7 +14,7 @@ from src.adapters.firestore_skill_repository import FirestoreSkillRepository
 from src.adapters.security.composite_adapter import CompositeAdapter
 from src.adapters.security.regex_adapter import RegexSecurityAdapter
 from src.config.environment import EnvironmentConfig
-from src.domain.inbox_envelope import envelope_lines, envelope_payload, read_envelope
+from src.domain.inbox_envelope import envelope_payload, read_envelope
 from src.domain.inbox_secretary import SecretaryBox
 from src.domain.money_inbox_skill_texts import MONEY_INBOX_SKILL_NAME, default_money_inbox_skill
 from src.domain.money_transaction import (

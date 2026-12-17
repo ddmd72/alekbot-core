@@ -19,7 +19,6 @@ from src.domain.inbox_envelope import (
     EnvelopeRefused,
     attachment_key,
     attachment_ref,
-    envelope_lines,
     envelope_payload,
     read_envelope,
 )
