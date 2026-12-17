@@ -614,8 +614,9 @@ _PROJECTS_STORAGE = GuideSubsection(id="storage", title="Où les choses sont gar
     Paragraph(
         "Tout cela se trouve dans les fichiers de travail du bot, dans le dossier `projects/NAME/`. Le bot peut "
         "ouvrir ces fichiers depuis le chat principal aussi, si tu le demandes : « ouvre le projet garden-shed, où "
-        "en est la prochaine étape ? ». Pas depuis le canal d'un autre projet : le canal d'un projet ne travaille "
-        "qu'avec ses propres fichiers et avec ce qui n'appartient à aucun projet."),
+        "en est la prochaine étape ? ». Le canal d'un projet ne travaille qu'avec ses propres fichiers ; tout le "
+        "reste dont il a besoin, tu le lui transmets (voir « Transmettre quelque chose à un projet depuis un autre "
+        "chat »)."),
 ), more=(
     Paragraph(
         "Pour ajouter quelque chose à un projet depuis un autre chat, transmets-le plutôt : le projet s'en occupe "
@@ -902,9 +903,11 @@ _PROJECTS_FROM_OTHER_CHATS = GuideSubsection(id="from-other-chats", title="Trans
         "cela marche depuis le chat principal (Telegram aussi, si c'est ton chat principal), depuis un appel, et "
         "depuis le canal d'un autre projet, où tu nommes le projet exactement ;",
         "tes propres mots passent comme ta demande : le projet l'exécute et dit ce qui a été fait. Ce que le bot "
-        "ajoute de son propre jugement passe comme sa suggestion, et le projet te demande avant d'agir ;",
-        "un fichier passe seulement par son lien. Si le lien a expiré entre-temps, le bot dit que le fichier n'est "
-        "plus disponible ;",
+        "ajoute de son propre jugement, ou transmet de lui-même parce que le travail du projet en a besoin, passe "
+        "comme sa suggestion, et le projet te demande avant d'agir ;",
+        "un fichier de travail du bot passe comme une copie gardée dans le dossier du projet ; un fichier du drive "
+        "ou du chat passe par son lien, et si le lien a expiré entre-temps, le bot dit que le fichier n'est plus "
+        "disponible ;",
         "tu as changé d'avis avant d'aller dans le projet ? Dis dans le même chat : « finalement, ne transmets pas ça "
         "au projet garden-shed » ;",
         "un projet sans canal garde les éléments jusqu'à ce qu'il en ait de nouveau un. Un projet fermé ne prend "
@@ -1315,11 +1318,13 @@ _WORKSPACE = GuideSection(id="workspace", emoji="📂", title="Workspace : les f
         "Si tu veux un fichier sur ton drive, demande « enregistre-le sur le drive ».",
         "**Rien ne se perd.** Chaque modification garde la version précédente ; un fichier supprimé peut être "
         "restauré. Tu peux demander « montre l'historique de ce fichier » ou « ramène la version d'hier ».",
+        "**Tes affaires et tes projets.** Le bot garde tes propres affaires dans son dossier des cas ; les fichiers "
+        "d'un projet sont dans le dossier du projet et ne changent que depuis le canal du projet.",
     )),
     Paragraph("Comment s'en servir, avec des mots simples :"),
     Bullets((
         "« crée un fichier pour préparer les examens »",
-        "« note dans le fichier du projet que nous avons choisi l'option B et pourquoi »",
+        "« note dans le fichier du voyage que nous avons choisi l'option B et pourquoi »",
         "« où en est-on avec le voyage ? » : le bot ouvrira le fichier et répondra à partir de lui",
         "« montre mon workspace » : la liste des fichiers",
     )),
@@ -1337,7 +1342,8 @@ _CASES = GuideSection(
     id="cases", emoji="🗂", title="La pratique des cas : comment mener une affaire pendant des mois", summary=(
         "Une affaire qui dure des mois repose sur trois choses : un fichier du cas avec ses règles, son statut "
         "et son journal ; une compétence « comment mener les cas » ; et, si tu veux, un rappel. Ensuite, tu "
-        "parles simplement de l'affaire dans n'importe quel chat."), blocks=(
+        "parles simplement de l'affaire dans le chat principal ou dans tout chat qui n'est pas le canal d'un "
+        "projet (le canal d'un projet ne travaille qu'avec ses propres fichiers)."), blocks=(
         Paragraph(
             "Un cas est toute affaire qui s'étire dans le temps et qui a ses propres règles : entrer à "
             "l'université, rénover une chambre, se préparer à une compétition, acheter un ordinateur portable. "
@@ -1379,7 +1385,9 @@ _CASES = GuideSection(
             "Lis le brouillon de la compétence, corrige-le et enregistre-le avec la commande `$skill save CODE`.",
             "Lance le premier cas : « nouveau cas : préparation du camp d'été ; règles : l'inscription "
             "doit être faite avant le 1er mars, nous suivons les documents et le paiement ».",
-            "Ensuite, parle simplement de l'affaire dans n'importe quel chat, et le bot mettra le fichier à jour "
+            "Ensuite, parle simplement de l'affaire dans le chat principal ou dans tout chat qui n'est pas le canal "
+            "d'un projet (le canal d'un projet ne travaille qu'avec ses propres fichiers), et le bot mettra le "
+            "fichier à jour "
             "lui-même. Demande « où en est le cas du camp ? », et il répondra à partir du fichier.",
         )),
         Paragraph(
