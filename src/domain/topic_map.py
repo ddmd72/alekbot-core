@@ -6,8 +6,10 @@ stored: code computes it here from words.md, so it cannot drift from the review 
 
 The rules:
 - a phrase of a block is a word of words.md whose `block` names it and that is not dropped;
-- a phrase is held when it was recalled after two spaced pauses: its step is `HELD_STEP` or more and no recheck is
-  pending (`word_schedule`: a fail sets a recheck, a pass at step 0 and at step 1 raises the step);
+- a phrase is held when it was recalled on two later days after its lesson (owner decision: recalled after two
+  pauses): its step is `HELD_STEP` or more and no recheck is pending. A word added and recalled on its lesson's day is
+  on step 1 (`word_schedule`: a pass at step 0 on a due word raises the step), the next day's pass puts it on step 2
+  and the pass after the next pause on step 3; a fail sets a recheck;
 - a block is dropped when its plan says so; else not started with no phrase; held when every phrase holds; else in
   progress. Its plan (open, complete, dropped) is shown beside the status: it is the one part the model decides;
 - a lesson is the phrases of one block added on one day in this chat (`origin` lesson, or none on a line written
@@ -41,7 +43,7 @@ from .project_template import BLOCK_NAME_FIELD, BLOCK_PLAN_FIELD, BLOCK_TOPIC_FI
 from .word_schedule import ORIGIN, ORIGIN_CALL, WordClock, clock_from_fields
 
 LESSON_NEW_PHRASES: Final[int] = 3
-HELD_STEP: Final[int] = 2
+HELD_STEP: Final[int] = 3          # the lesson day's pass, then two later days' passes
 BLOCK_FIELD: Final[str] = "block"           # a word's block: the id of its topics.md line
 OPEN_PLAN, DROPPED_PLAN = "open", "dropped"
 _WORD_FIELD = "word"
@@ -131,7 +133,7 @@ def read_phrases(ledger: LedgerFile, text: str) -> Tuple[Phrase, ...]:
 
 
 def is_held(clock: WordClock) -> bool:
-    """Whether a phrase holds: recalled after two spaced pauses, no recheck pending."""
+    """Whether a phrase holds: recalled on two later days after its lesson, no recheck pending."""
     return clock.step >= HELD_STEP and clock.recheck is None
 
 

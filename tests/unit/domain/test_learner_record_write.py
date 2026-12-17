@@ -35,8 +35,9 @@ def _clock(text: str, record_id: str) -> WordClock:
     return clock
 
 
-def test_the_tool_names_its_three_files_by_kind():
-    assert [learner_kind(r) for r in learner_registries(TEMPLATE.registries())] == ["word", "journal", "profile"]
+def test_the_tool_names_its_four_files_by_kind():
+    assert [learner_kind(r) for r in learner_registries(TEMPLATE.registries())] == [
+        "word", "block", "journal", "profile"]
 
 
 def test_an_added_word_starts_its_clock_today_and_reads_back():
@@ -267,10 +268,15 @@ def test_topic_map_shows_each_topic_its_blocks_with_computed_status_and_the_late
         "B3 Block three · dropped · 0/0 hold · plan dropped",
         "latest lesson: B1 on 2026-03-02: W1 phrase 1 (answered today); W2 phrase 2 (due today); W3 phrase 3 (due today)",
     ])
-    held = _write(WORDS, text, today=DAY + timedelta(days=1), op="update", id="W1", result="pass").text   # step 2
-    later = topic_map_result(WORDS, held, BLOCKS, TOPICS, DAY + timedelta(days=2)).splitlines()
-    assert later[2] == "B1 Block one · in progress · 1/3 hold · plan open"
+    # held = recalled on two later days after the lesson (owner, Q2): the next day's pass (step 2) is one pause only
+    once = _write(WORDS, text, today=DAY + timedelta(days=1), op="update", id="W1", result="pass").text   # step 2
+    later = topic_map_result(WORDS, once, BLOCKS, TOPICS, DAY + timedelta(days=2)).splitlines()
+    assert later[2] == "B1 Block one · in progress · 0/3 hold · plan open"
     assert later[-1].endswith("W1 phrase 1 (not due); W2 phrase 2 (due today); W3 phrase 3 (due today)")
+    held = _write(WORDS, once, today=DAY + timedelta(days=5), op="update", id="W1", result="pass").text   # step 3
+    assert _clock(held, "W1").step == 3
+    after = topic_map_result(WORDS, held, BLOCKS, TOPICS, DAY + timedelta(days=5)).splitlines()
+    assert after[2] == "B1 Block one · in progress · 1/3 hold · plan open"
     assert topic_map_result(WORDS, "", BLOCKS, "", DAY) == "Tool note: 0 topics.\nlatest lesson: none yet"
 
 

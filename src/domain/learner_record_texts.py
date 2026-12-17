@@ -53,9 +53,9 @@ LEARNER_RECORD_DESCRIPTION: Final[str] = (
     "and it builds every line, its id and its dates. You give only what you observed and what you decided. A result is "
     "the learner's first answer to a word in a contact, recorded in the turn it came; code keeps one result per word a "
     "day and refuses a later one. due_today returns the words due now, computed at the moment you ask, each with the "
-    "way it is asked. park, drop and reset move the schedule of a word that keeps failing; each carries the measure "
-    "you took and the signal that called for it, which code keeps on the word's line so the next signal shows what was "
-    "tried. bind_tutor connects the voice tutor's calls to this project, on the learner's own request; a learner has "
+    "way it is asked. park, drop and reset move the schedule of a word named by id - one that keeps failing, and for "
+    "drop also one the learner no longer wants; each carries the measure you took and the signal or the wish that "
+    "called for it, which code keeps on the word's line so the next signal shows what was tried. bind_tutor connects the voice tutor's calls to this project, on the learner's own request; a learner has "
     "one such binding, so binding here releases any other project, and the result names it. Records are never "
     "deleted, and a journal row is never changed: a correction is a new row."
 )
@@ -67,7 +67,8 @@ LEARNER_PARAMS: Final[Dict[str, str]] = {
         "add for a word, a block or a journal row the file does not hold yet, and for the profile; update for a word "
         "named by id (its meaning, its use, its block, a measure, or with result the learner's first answer of the "
         "day), for a block named by id (its name or its plan), and for the profile. park, drop and reset act on a word "
-        "that keeps failing, named by id, each with measure: park takes it out of the rounds until the day given as "
+        "named by id - one that keeps failing, and drop also one the learner no longer wants - each with its measure: "
+        "park takes it out of the rounds until the day given as "
         "until, drop takes it out for good, reset puts it back on the first step, due tomorrow. due_today lists the "
         "words due now; topic_map shows the topics, their blocks with the status code computes, and the latest lesson; "
         "send_sheet attaches a phrase sheet of scope lesson, block, topic or ids; bind_tutor connects the voice tutor's "
@@ -117,8 +118,9 @@ FIELD_MEANINGS: Final[Dict[str, str]] = {
               "code's: send_sheet with scope lesson writes it when the lesson closes."),
     "block": ("the id of the topics.md block the phrase was taught for, when it was taught in a lesson; leave it out "
               "for a word from the learner's life or a call."),
-    "topic": ("the area of everyday life the block belongs to, as the learner would name it, in their language. "
-              "Required by add."),
+    "topic": ("the area of everyday life the block belongs to, as the learner would name it, in the language you "
+              "explain in; every block of one topic repeats that topic exactly as topic_map shows it, since the map "
+              "groups blocks by it. Required by add."),
     "name": "one moment of that area, named in a few words. Required by add.",
     "plan": ("open while more of the block may be taught; complete when nothing more is needed; dropped when the "
              "learner no longer wants it. Code computes the status the learner sees; plan is the one part of it that "

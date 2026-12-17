@@ -1089,7 +1089,7 @@ under it (no per-project switch). Off, every pilot object is `None` and every pa
   (`WorkspaceService`, `workspace_tools.py`). Entries are guidance text, not skills. The engine is
   `src/infrastructure/playbook_pilot.py::PlaybookPilot`; the selector `src/agents/playbook_selector_agent.py`; the wiring
   `src/composition/playbook_pilot_setup.py::install_playbook_pilot`, which also drops the template skill from the project
-  block (`no_template_skill`) and gives each user's Smart a pilot copy holding that user's selector.
+  block (`no_template_skill`; an `OWN_CARDS_ONLY` type keeps its own type text) and gives each user's Smart a pilot copy holding that user's selector.
 - **A turn.** (1) `begin` records the run and its code events. (2) On an owner turn, `select` makes ONE selector call
   over the group blocks of `common/` and of the project type's folder (agent `playbook_selector`; tokens
   `PROTOCOL_PLAYBOOK_SELECTOR`, `OUTPUT_FORMAT_PLAYBOOK_SELECTOR`; strategy in `AgentContextBuilder`: OpenAI gpt-6-luna
@@ -1377,8 +1377,8 @@ duplicate the word clock. Everything else in this document applies to it unchang
   as `lesson`. The journal's `date` is code's too.
 - **Topics, blocks and lessons** (`topic_map`, pure). A block's status is computed, never stored: `dropped` when its
   plan says so, else `not started` with no phrase, `held` when every phrase holds, else `in progress`; a phrase is a
-  non-dropped word naming the block, and it holds at step `HELD_STEP` (2) or more with no recheck pending (recalled
-  after two spaced pauses). A lesson has no record: it is the `lesson`-origin phrases of one block added on one learner
+  non-dropped word naming the block, and it holds at step `HELD_STEP` (3) or more with no recheck pending (recalled
+  on two later days after its lesson: the lesson day's pass puts a new word on step 1). A lesson has no record: it is the `lesson`-origin phrases of one block added on one learner
   day; the latest lesson is the group of the lesson phrase added last (by day, then by the highest id). A word the call
   review adds (`origin` call) counts for its block's status but never opens, joins or counts toward a lesson. A lesson
   closes when its phrase sheet is sent (`send_sheet` scope `lesson`): code then writes the lesson's journal row,

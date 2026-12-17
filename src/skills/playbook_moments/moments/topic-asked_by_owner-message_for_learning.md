@@ -14,9 +14,11 @@ Weigh:
 - the learner's stage, which sets how plain the block names are.
 
 Do:
-- write the area's blocks to topics.md in one records call: names only, in the order they will be worked;
-- show the map in a few lines, block names and their status, and never the content of a block;
-- propose the first block and start its lesson by the lang-lesson skill, or ask when the learner wants it;
+- write the area's blocks to topics.md in one records call, each with its topic and name, nothing of its content, in
+  the order they will be worked;
+- show the map in a few lines: the block names and, for a map that already existed, their status; never the content
+  of a block;
+- start the first block's lesson by the lang-lesson skill;
 - when the learner moved from another topic, say in a line that it stays open and the way back is there.
 
 Good outcome: topics.md holds the area's blocks, the chat shows a short map, and at most three new phrases of one block

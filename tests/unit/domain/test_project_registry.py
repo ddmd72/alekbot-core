@@ -610,11 +610,13 @@ WORD_NOW = ("W1 · das Haus · the house · say · - · 2026-10-01 · 1 · 2026-
 
 
 def _learning_run(words: str, seen: str, edits: Optional[List[Dict[str, Any]]] = None) -> RegistryResult:
-    inputs = {"words.md": RegistryInput(words, seen=seen), "journal.md": RegistryInput("", seen=""),
-              "profile.md": RegistryInput("", seen="")}
+    # every registry of the template gets an input (the runner passes an absent file as ""): topics.md is empty here
+    inputs = {"words.md": RegistryInput(words, seen=seen), "topics.md": RegistryInput("", seen=""),
+              "journal.md": RegistryInput("", seen=""), "profile.md": RegistryInput("", seen="")}
     return _apply(edits or [], inputs, template=_learning_template())
 
 
+# WORD_SEEN and WORD_NOW are written without the trailing `block` and `origin`: a line from before they existed reads.
 def test_the_fold_keeps_the_clock_the_record_tool_wrote_since_the_previous_fold():
     result = _learning_run(WORD_NOW, WORD_SEEN)
     assert not result.violations and not result.warnings
@@ -632,7 +634,11 @@ def test_a_word_whose_clock_does_not_hold_together_is_kept_as_written_out_of_the
 def test_a_word_the_fold_adds_starts_its_clock_and_the_fold_never_writes_one():
     added = _learning_run(WORD_SEEN, WORD_SEEN, [{"op": "add", "id": "W2", "fields": {"word": "der Tisch"}}])
     assert not added.violations
-    assert _lines(added, "words.md")[-1] == f"W2 · der Tisch · - · - · - · {FOLD_DAY} · 0 · {FOLD_DAY} · - · 0 · - · - · -"
+    # the line ends with the word's block and origin, both empty: the fold names no block and never sets an origin
+    assert _lines(added, "words.md")[-1] == (
+        f"W2 · der Tisch · - · - · - · {FOLD_DAY} · 0 · {FOLD_DAY} · - · 0 · - · - · - · - · -")
     for field in ("due", "parked_until", "dropped"):
         refused = _learning_run(WORD_SEEN, WORD_SEEN, [{"op": "update", "id": "W1", "fields": {field: "2026-12-01"}}])
         assert [v.check for v in refused.violations] == [FoldCheck.RECORD_CODE_FIELD], field
+    refused = _learning_run(WORD_SEEN, WORD_SEEN, [{"op": "update", "id": "W1", "fields": {"origin": "call"}}])
+    assert [v.check for v in refused.violations] == [FoldCheck.RECORD_CODE_FIELD]

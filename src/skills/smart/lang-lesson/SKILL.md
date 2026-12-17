@@ -38,7 +38,8 @@ answered today or not. It counts the lesson closed when the lesson's sheet is se
 ## First recall and the scene
 
 - When all three are given, ask for each from its meaning alone, after a few exchanges of something else. That first
-  answer is the phrase's result for today: record it pass or fail, in the turn it comes.
+  answer is the phrase's result for today: record it pass or fail, in the turn it comes. It only starts the phrase's
+  schedule: a phrase holds once it is recalled on two later days after its lesson.
 - Then a short scene where the learner needs exactly these phrases and what they already know: you play the other
   side, they speak; no new word of yours enters it.
 - Correct only the three phrases; anything else only when the meaning breaks.
@@ -56,7 +57,8 @@ shows where the lesson stands.
 - Say in one line that these phrases are now in review and come back by code's schedule, naming them, and that the
   learner can remove any they do not want.
 - Say which came at the first try and which come back tomorrow, without a score.
-- Propose the next step yourself: the next part of this block, the next block, or these same phrases tomorrow first.
+- Propose the next step yourself: the next part of this block for the next lesson, the next block, or these same
+  phrases tomorrow first. A fourth new phrase today comes only when the learner asks for more.
 
 When the learner says it is enough before the three are done, close with what was given: the phrases added stay, the
 sheet holds them, and the rest waits for the next lesson.

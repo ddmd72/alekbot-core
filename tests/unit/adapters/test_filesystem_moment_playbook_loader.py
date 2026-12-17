@@ -75,6 +75,7 @@ SHIPPED_MOMENTS = (
     "step-handed-over_by_owner-message",
     "step-reported_by_owner-message_for_goal",
     "step-seen-done_not-by_owner-message",
+    "topic-asked_by_owner-message_for_learning",    # the learning type's card: the learner asks for a topic or to move on
     "topic-news_for_area-topic",
     "unfamiliar-field",
     "watch-missed_by_owner-message_for_area-topic",

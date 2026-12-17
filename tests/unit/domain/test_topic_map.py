@@ -1,5 +1,5 @@
-"""A Learning project's topic map (`domain/topic_map.py`): a block's status computed from its phrases (held = step 2 or
-more with no recheck pending), the latest lesson (block, day added; ties by the highest id; call-review words never a
+"""A Learning project's topic map (`domain/topic_map.py`): a block's status computed from its phrases (held = step 3 or
+more with no recheck pending: the lesson day's pass, then two later days' passes), the latest lesson (block, day added; ties by the highest id; call-review words never a
 lesson's) and the lesson's count the cap is held on."""
 from datetime import date, timedelta
 from typing import Optional
@@ -40,12 +40,14 @@ BLOCK = Block("B1", "Topic one", "Block one")
 @pytest.mark.parametrize("phrases, status, held, taught", [
     ([], BlockStatus.NOT_STARTED, 0, 0),
     ([_phrase("W1", step=1)], BlockStatus.IN_PROGRESS, 0, 1),
-    ([_phrase("W1", step=2)], BlockStatus.HELD, 1, 1),                                  # the step-2 boundary
-    ([_phrase("W1", step=2, recheck=DAY)], BlockStatus.IN_PROGRESS, 0, 1),              # a recheck pending
-    ([_phrase("W1", step=2), _phrase("W2", step=1)], BlockStatus.IN_PROGRESS, 1, 2),
+    # the step-3 boundary: step 2 is one pause after the lesson day's recall, not held; step 3 is two, held
+    ([_phrase("W1", step=2)], BlockStatus.IN_PROGRESS, 0, 1),
+    ([_phrase("W1", step=3)], BlockStatus.HELD, 1, 1),
+    ([_phrase("W1", step=3, recheck=DAY)], BlockStatus.IN_PROGRESS, 0, 1),              # a recheck pending
+    ([_phrase("W1", step=3), _phrase("W2", step=1)], BlockStatus.IN_PROGRESS, 1, 2),
     ([_phrase("W1", step=3), _phrase("W2", step=0, dropped=DAY)], BlockStatus.HELD, 1, 1),   # a dropped one is out
-    ([_phrase("W1", step=2), _phrase("W2", block="B2", step=0)], BlockStatus.HELD, 1, 1),   # another block's
-    ([_phrase("W1", step=2, origin="call")], BlockStatus.HELD, 1, 1),                   # a call's phrase is the block's
+    ([_phrase("W1", step=3), _phrase("W2", block="B2", step=0)], BlockStatus.HELD, 1, 1),   # another block's
+    ([_phrase("W1", step=3, origin="call")], BlockStatus.HELD, 1, 1),                   # a call's phrase is the block's
 ])
 def test_a_blocks_status_is_computed_from_its_phrases(phrases, status, held, taught):
     state = block_states([BLOCK], phrases)[0]
@@ -54,7 +56,7 @@ def test_a_blocks_status_is_computed_from_its_phrases(phrases, status, held, tau
 
 def test_a_dropped_plan_makes_the_block_dropped_whatever_its_phrases():
     dropped = Block("B1", "Topic one", "Block one", plan="dropped")
-    assert block_states([dropped], [_phrase("W1", step=2)])[0].status is BlockStatus.DROPPED
+    assert block_states([dropped], [_phrase("W1", step=3)])[0].status is BlockStatus.DROPPED   # even held
 
 
 def test_the_latest_lesson_is_the_group_of_the_phrase_added_last_ties_by_the_highest_id():
