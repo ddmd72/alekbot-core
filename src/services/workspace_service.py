@@ -47,8 +47,15 @@ from ..domain.exceptions import EmailFileNotTransferable, WorkspaceConflict, Wor
 from ..domain.playbook import Playbook, PlaybookFile, is_playbook_path, playbook_path
 from ..domain.run_project import current_run_project
 from ..domain import project_catalogue_texts as record_texts
-from ..domain.learner_record_texts import LEARNER_RECORD_TOOL, OP_DUE_TODAY
-from ..domain.learner_record_write import due_today_result, learner_kind, write_learner_record
+from ..domain.learner_record_texts import LEARNER_RECORD_TOOL, OP_DUE_TODAY, OP_TOPIC_MAP
+from ..domain.learner_record_write import (
+    due_today_result,
+    learner_kind,
+    topic_map_result,
+    word_origin_for,
+    write_learner_record,
+)
+from ..domain.topic_map import BLOCK_FIELD
 from ..domain.project_catalogue_write import (
     drop_records_of,
     kind_of,
@@ -1023,6 +1030,8 @@ class WorkspaceService:
         name_of = learner_kind if learner else kind_of
         if learner and str(args.get("op") or "").strip().lower() == OP_DUE_TODAY:
             return await self._due_today(call, slug, registries, today, log)
+        if learner and str(args.get("op") or "").strip().lower() == OP_TOPIC_MAP:
+            return await self._topic_map(call, slug, registries, today, log)
         kinds = [name_of(ledger) for ledger in registries]
         kind = str(args.get("kind") or "").strip().lower()
         ledger = next((r for r in registries if name_of(r) == kind), None)
@@ -1036,7 +1045,9 @@ class WorkspaceService:
             text, generation = await self._registry_text(call.user_id, path)
             log_text, _ = await self._registry_text(call.user_id, project_file_path(slug, LOG_FILE))
             live = await self._project_files(call.user_id, slug) if ledger.field(REF_FIELD) is not None else None
-            outcome = (write_learner_record(template, ledger, text, log_text, args, today=today) if learner
+            blocks_text = await self._blocks_text(call.user_id, slug, registries, ledger, args) if learner else None
+            outcome = (write_learner_record(template, ledger, text, log_text, args, today=today,
+                                            blocks_text=blocks_text, origin=word_origin_for(call.origin)) if learner
                        else write_record(template, ledger, text, log_text, args, today=today,
                                          provenance=provenance_for(call.origin), live_paths=live))
             if not outcome.written:
@@ -1067,6 +1078,31 @@ class WorkspaceService:
         text, _ = await self._registry_text(call.user_id, path)
         mode = await self._project_mode(call.user_id, slug) if self._project_mode else None
         return WorkspaceResult(text=due_today_result(words, text, today, independent=mode == _INDEPENDENT_MODE))
+
+    async def _blocks_text(self, user_id: str, slug: str, registries: Tuple[LedgerFile, ...], ledger: LedgerFile,
+                           args: Mapping[str, Any]) -> Optional[str]:
+        """topics.md's text, read only for a word that names a block (the record checks the block exists and holds
+        the lesson's cap); None otherwise."""
+        blocks = next((r for r in registries if r.role is RegistryRole.BLOCKS), None)
+        if blocks is None or ledger.role is not RegistryRole.WORDS or not str(args.get(BLOCK_FIELD) or "").strip():
+            return None
+        text, _ = await self._registry_text(user_id, project_file_path(slug, blocks.path))
+        return text
+
+    async def _topic_map(self, call: WorkspaceCall, slug: str, registries: Tuple[LedgerFile, ...], today: date,
+                         log: _LogFields) -> WorkspaceResult:
+        """`learner_record`'s `topic_map`: the topics, each block's status computed now from the words, and the
+        latest lesson; nothing is written."""
+        words = next((r for r in registries if r.role is RegistryRole.WORDS), None)
+        blocks = next((r for r in registries if r.role is RegistryRole.BLOCKS), None)
+        if words is None or blocks is None:
+            log.result = "refused:no_registry"
+            return WorkspaceResult(text=record_texts.refused(record_texts.REASON_NO_REGISTRY), failed=True)
+        path = project_file_path(slug, blocks.path)
+        log.path = path
+        words_text, _ = await self._registry_text(call.user_id, project_file_path(slug, words.path))
+        blocks_text, _ = await self._registry_text(call.user_id, path)
+        return WorkspaceResult(text=topic_map_result(words, words_text, blocks, blocks_text, today))
 
     async def _registry_text(self, user_id: str, path: str) -> Tuple[str, int]:
         """A project file's text and generation; ("", 0) when it does not exist (a write then creates it)."""

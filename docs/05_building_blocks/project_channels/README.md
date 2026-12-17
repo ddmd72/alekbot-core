@@ -216,12 +216,15 @@ as one of a few types, each a preset over one shared core of sections:
   spawned. It may also be a topic of interest with no standard to keep.
 
 A third type, **Learning**, is for learning a language with the assistant as the tutor. It keeps the learner's words,
-a journal of the work and a profile (the language, the minutes a day, the time of day the practice starts), and it runs
+a map of the topics the learner works through (each area of life split into blocks, one moment of it each), a journal
+of the work and a profile (the language, the minutes a day, the time of day the practice starts), and it runs
 in four modes by what the learner can already say: separate words, simple sentences, grammar, and independent speech.
 It takes only guidance written for those modes, none borrowed from other kinds of project. The review schedule of each
 word is kept by code, not by the assistant: the assistant says how the learner answered, and code decides when the word
 comes back, which way it is asked, and when a word that keeps failing needs another approach (set aside for a while,
-dropped, or started over). Once a day, at the learner's chosen time, the project starts a round of its own, with the
+dropped, or started over). A lesson in the chat brings three new phrases of one block, and code refuses a fourth the
+same day unless the learner asked for more; each block's status on the map (not started, in progress, held, dropped)
+is computed by code from the words, never written by the assistant. Once a day, at the learner's chosen time, the project starts a round of its own, with the
 words due and any word that needs attention. The learner can also bind the voice tutor to one Learning project: the
 call then knows the learner's profile, the words to practise and how to train them live. When the learner wants, the
 call page sends the whole call, word for word with the tutor's own notes and no summary, to the project's channel as a

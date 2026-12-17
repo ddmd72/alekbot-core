@@ -98,6 +98,7 @@ covers:
   src/domain/learning_clock_texts.py
   src/domain/learner_record_write.py
   src/domain/learner_record_texts.py
+  src/domain/topic_map.py
   src/domain/tutor_binding.py
   src/domain/tutor_call_block.py
   src/domain/tutor_call_review_texts.py
@@ -1358,15 +1359,27 @@ duplicate the word clock. Everything else in this document applies to it unchang
   card reach its contour only through an `only` list that names the type's modes (`for_learning-words`, `for_learning`
   and the like). A general card and a `not` list never reach it, so no card written for another type's method leads a
   lesson.
-- **Registries and their roles.** `RegistryRole.WORDS`, `JOURNAL`, `PROFILE` and the field kind `TIME`
-  (`project_template`): `words.md` (the vocabulary), `journal.md` (append-only, dated by code, the category field is
-  `about`) and `profile.md` (one record: `language`, `minutes_per_day`, `window_start`, `how_to_talk`, the learner's standing wish
-  on how to be talked to in chat and in calls). A registry line must hold exactly the declared number of fields, so a
-  profile written before `how_to_talk` existed is migrated once, as data, when the field is deployed. The fold core runs generic code
-  on a role and the type brings none.
-- **Code-owned word fields.** A word's `added`, `step`, `due`, `recheck`, `lapses` and `history` are written by code
-  only (`project_registry.set_code_fields`; `word_schedule.WORD_CODE_FIELDS`); the model has no parameter for them, and
-  the fold validates them (`word_schedule.clock_problem`) and never recomputes them. The journal's `date` is code's too.
+- **Registries and their roles.** `RegistryRole.WORDS`, `JOURNAL`, `PROFILE`, `BLOCKS` and the field kind `TIME`
+  (`project_template`): `words.md` (the vocabulary; a phrase taught in a lesson carries its `block`), `topics.md` (the
+  topic map: one line per block, `topic`, `name`, `plan` = `open|complete|dropped`), `journal.md` (append-only, dated by
+  code, the category field is `about`, `lesson` among its values) and `profile.md` (one record: `language`,
+  `minutes_per_day`, `window_start`, `how_to_talk`, the learner's standing wish on how to be talked to in chat and in
+  calls). A line written now holds every declared field (`check_written_lines` stays exact); a line written before its
+  registry grew optional fields at the end reads them as empty (`project_template.read_record_fields`, used by every
+  reader of `project_registry`), and its next write writes it whole, so a template that grows at the end needs no data
+  migration. The fold core runs generic code on a role and the type brings none.
+- **Code-owned word fields.** A word's `added`, `step`, `due`, `recheck`, `lapses`, `history`, `parked_until`,
+  `dropped` and `origin` are written by code only (`project_registry.set_code_fields`; `word_schedule.WORD_CODE_FIELDS`);
+  the model has no parameter for them, and the fold validates the clock (`word_schedule.clock_problem`) and never
+  recomputes it. `origin` is set once, on the add, from the run that adds the word (`learner_record_write.word_origin_for`):
+  `call` in the voice tutor's call review run (`TUTOR_CALL_RUN_ORIGIN`), `lesson` in any other; a line without it reads
+  as `lesson`. The journal's `date` is code's too.
+- **Topics, blocks and lessons** (`topic_map`, pure). A block's status is computed, never stored: `dropped` when its
+  plan says so, else `not started` with no phrase, `held` when every phrase holds, else `in progress`; a phrase is a
+  non-dropped word naming the block, and it holds at step `HELD_STEP` (2) or more with no recheck pending (recalled
+  after two spaced pauses). A lesson has no record: it is the `lesson`-origin phrases of one block added on one learner
+  day; the latest lesson is the group of the lesson phrase added last (by day, then by the highest id). A word the call
+  review adds (`origin` call) counts for its block's status but never opens, joins or counts toward a lesson.
 - **The word clock** (`word_schedule`, pure). Steps `STEP_DAYS` (1, 4, 10, 25, 60, 150 days; the last repeats, nothing
   leaves review). `apply_result` is run when the record tool writes a result, so "due today" is true between folds: a
   pass on a due word moves it one step up; a pass before it is due is recorded and moves nothing; a fail sets `recheck`
@@ -1382,15 +1395,22 @@ duplicate the word clock. Everything else in this document applies to it unchang
   signal kind today.
 - **`learner_record`** (`project_catalogue_tools`, `learner_record_write`, `learner_record_texts`; a branch of
   `workspace_service`). The record tool of this type, declared on every run of a Learning project like `catalogue` and
-  `learning` (§ 8): ops `add`/`update` for `word`, `journal` and `profile`, the measures `park`/`drop`/`reset` (each
+  `learning` (§ 8): ops `add`/`update` for `word`, `block`, `journal` and `profile`, the measures `park`/`drop`/`reset` (each
   with a `measure` text that code appends to the word as a dated entry, so the next signal shows what was tried),
-  `due_today` (writes nothing) and `bind_tutor`. A word added twice returns the
+  `due_today` and `topic_map` (both write nothing: `topic_map` lists each topic's blocks as
+  `<id> <name> · <status> · <held>/<taught> hold · plan <plan>` and the latest lesson, each phrase answered today, due
+  today or not due) and `bind_tutor`. A word added twice returns the
   existing record; a profile `add` updates its one record; the result of a word carries `result`, and code computes the
-  next state at once. A journal entry identical (whitespace aside) to one written the same learner day is refused.
+  next state at once. A journal entry identical (whitespace aside) to one written the same learner day is refused. A
+  word's `block` must name a line of `topics.md` (kept as its canonical id; the service reads `topics.md` only for such
+  a word); a block `add` needs `topic` and `name`, starts `open`, and is refused when its topic and name are already a
+  line. **The lesson cap:** an `add` of a fourth non-dropped `lesson`-origin word of one block on the same learner day is
+  refused with a `Tool note:` naming the rule, unless the item carries `asked_for_more: true` (a word add only; the
+  parameter is refused on any other op); a call-origin add is never capped.
   `records` takes a turn's records in one call: each item carries the single call's parameters and goes, in order,
   through the same write and the same session lock as a call of its own; a refused item never stops the others, the
-  result answers each item in order, and the call is failed when any item is (`due_today` and `bind_tutor` are refused
-  as items). Sent beside the reply on Claude or Grok, a failed `records` call holds the reply back for one repair round
+  result answers each item in order, and the call is failed when any item is (`due_today`, `topic_map` and
+  `bind_tutor` are refused as items). Sent beside the reply on Claude or Grok, a failed `records` call holds the reply back for one repair round
   (smart_orchestrator `ENGINEERING.md` § 3 step 5), and the round's calls reach the stored turn's tool activity.
 - **A voice-note turn is never judged as language.** The handler sets `SPOKEN_TURN_KEY` (`project_turn_keys`) on a chat
   turn whose owner message holds a voice note's transcript. In a Learning project's owner run Smart then ends the turn
@@ -1475,7 +1495,9 @@ duplicate the word clock. Everything else in this document applies to it unchang
   results in one `learner_record` `records` batch; nothing on this path writes `words.md`.
 - **Skills of the type.** A system skill carrying `project_types` in its frontmatter (`utils/skill_md`) is listed
   only in a run of a project of those types (`SkillService.list_skills(project_type=)`, the system skill loader keeps
-  the field); the Learning method skills use it (`lang-word-review`, `lang-word-leech`, `lang-call-review`).
+  the field); the Learning method skills use it (`lang-word-review`, `lang-word-leech`, `lang-call-review`,
+  `lang-lesson`). The type's owner-message cards include `topic-asked_by_owner-message_for_learning` (the learner asks
+  for an area of life: its blocks go to `topics.md`, the map is shown, the first block's lesson starts).
 
 ## Invariants and traps
 
@@ -1562,7 +1584,7 @@ duplicate the word clock. Everything else in this document applies to it unchang
 - **A detached module's sections are dropped by heading** (`dropped_headings`): a heading the type's own template also
   holds (a goal's Due) is never dropped.
 - **A Learning project's schedule is code's** (§ 16). No tool parameter, fold output or owner edit sets a word's
-  `step`, `due`, `recheck`, `lapses` or `history`; a clock signal is raised once per fact; the tutor call never writes
+  `step`, `due`, `recheck`, `lapses`, `history` or `origin`, and no one writes a block's status (only its `plan`); a clock signal is raised once per fact; the tutor call never writes
   `words.md`: a call the learner sends to the project is reviewed by the project's own run.
 - **Composite indexes: none.** `list_projects` and `primary_users_of` are single-field equalities; everything else is
   a document read or a transaction.

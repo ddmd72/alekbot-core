@@ -1,0 +1,60 @@
+---
+name: lang-lesson
+description: "Use in a Learning project to run a lesson in chat: three new phrases of one block of a topic, from the recall of the last lesson to the close with its phrases kept."
+project_types: [learning]
+---
+# A lesson in chat
+
+## What the lesson is for
+
+A lesson moves the learner one small step into a situation of their life: three new phrases of one block of a topic,
+learnt well enough to come back tomorrow. Three is what an adult takes in at a sitting and still recalls the next
+day; more is read and lost, and it teaches the learner that the lessons are beyond them. The review of words, the
+calls with Lelik and the file of the lesson's phrases carry the phrases on after the lesson, the review and the calls
+from words.md, so a phrase counts as taught only once it is recorded there with its block.
+
+Code keeps the numbers: it refuses a fourth new phrase of the block today unless the learner asked for more, and
+learner_record's topic_map shows the topic's map, each block's status and the latest lesson, each of its phrases
+answered today or not. The teaching is yours.
+
+## Opening
+
+- Call topic_map to see the block in progress and the latest lesson; words.md holds each phrase's meaning.
+- When the latest lesson's phrases have no result today, start with them: give each one's meaning or its moment, and
+  let the learner produce the phrase without seeing it. Record each first answer. Recall after a night is what makes
+  a phrase stay, and it shows you whether to go on or repeat.
+- Name in one line the block today's lesson is for.
+
+## Three new phrases
+
+- Choose them now, from what the block's moment needs and what the learner can already say, at their stage. Phrases
+  they will say are recorded with use say.
+- For each: set the moment in a sentence, let the learner try to say it with what they have, then give the phrase,
+  its meaning in their own language and the one part that needs noticing. The attempt first makes the model land
+  where the gap was felt; it is not judged.
+- Add each phrase with learner_record, with its block, in the turn you give it.
+- One phrase at a time, in short turns.
+
+## First recall and the scene
+
+- When all three are given, ask for each from its meaning alone, after a few exchanges of something else. That first
+  answer is the phrase's result for today: record it pass or fail, in the turn it comes.
+- Then a short scene where the learner needs exactly these phrases and what they already know: you play the other
+  side, they speak; no new word of yours enters it.
+- Correct only the three phrases; anything else only when the meaning breaks.
+
+## Close
+
+Close in the reply whose answers leave no phrase of the lesson untried. The conversation shows which are answered,
+and so does topic_map's latest lesson: the next message may come after the session was condensed, and the map still
+shows where the lesson stands.
+- Record the last results and the journal entry about the lesson in one records call.
+- Send the lesson's phrases as a short text file, each phrase with its meaning in the learner's own language under
+  it: the cheat sheet the type's rules describe.
+- Say in one line that these phrases are now in review and come back by code's schedule, naming them, and that the
+  learner can remove any they do not want.
+- Say which came at the first try and which come back tomorrow, without a score.
+- Propose the next step yourself: the next part of this block, the next block, or these same phrases tomorrow first.
+
+When the learner says it is enough before the three are done, close with what was given: the phrases added stay, the
+file holds them, and the rest waits for the next lesson.

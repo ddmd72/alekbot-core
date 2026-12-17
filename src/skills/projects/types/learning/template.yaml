@@ -11,18 +11,27 @@ close_statuses: [stopped]        # what the owner's close of a Learning project 
 log_tags: [round, measure, call]
 ledgers:
   # The words: code owns added, step, due, recheck, lapses, history, parked_until and dropped (src/domain/word_schedule.py);
-  # the model gives the word, its meaning, whether the learner must say it or only recognise it, and the measures taken
-  # on it (code dates each entry of `measure`).
+  # the model gives the word, its meaning, whether the learner must say it or only recognise it, the measures taken
+  # on it (code dates each entry of `measure`) and, for a phrase taught in a lesson, its block (a B id of topics.md, which
+  # code checks). `origin` is code's too: set on the add from the run that added the word (lesson: a chat turn; call:
+  # the voice tutor's call review). `block` and `origin` are last: a line written before they existed reads them as
+  # empty, and a word without an origin counts as a lesson's.
   - path: words.md
     id_prefix: W
     role: words
     fields: ["word!", meaning, "use:say|recognise", measure, "added:date", "step:int", "due:date", "recheck:date",
-             "lapses:int", history, "parked_until:date", "dropped:date"]
+             "lapses:int", history, "parked_until:date", "dropped:date", block, "origin:lesson|call"]
+  # The topic map: one line per block of a topic, in the order the blocks are worked. The model gives the topic, the
+  # block's name and its plan; the block's status is computed by code from words.md (src/domain/topic_map.py).
+  - path: topics.md
+    id_prefix: B
+    role: blocks
+    fields: ["topic!", "name!", "plan:open|complete|dropped"]
   # The journal: one append-only row per contact, measure or note, dated by code.
   - path: journal.md
     id_prefix: J
     role: journal
-    fields: ["date:date", "about:round|call|contact|measure|note", "entry!"]
+    fields: ["date:date", "about:round|call|contact|lesson|measure|note", "entry!"]
   # The learner's profile: one record of the numbers the clock reads, written from the learner's own words.
   - path: profile.md
     id_prefix: PR

@@ -1,0 +1,174 @@
+"""A Learning project's topic map (alek-ops `designs/learning_topics_lessons_plan.md` §2.2-2.4). Pure: stdlib and domain.
+
+A topic is an area of everyday life the learner works through, learnt as a map of blocks, one moment of it each;
+`topics.md` holds one line per block (its topic, its name and its plan, the model's words). A block's status is never
+stored: code computes it here from words.md, so it cannot drift from the review the first time a held phrase fails.
+
+The rules:
+- a phrase of a block is a word of words.md whose `block` names it and that is not dropped;
+- a phrase is held when it was recalled after two spaced pauses: its step is `HELD_STEP` or more and no recheck is
+  pending (`word_schedule`: a fail sets a recheck, a pass at step 0 and at step 1 raises the step);
+- a block is dropped when its plan says so; else not started with no phrase; held when every phrase holds; else in
+  progress. Its plan (open, complete, dropped) is shown beside the status: it is the one part the model decides;
+- a lesson is the phrases of one block added on one day in this chat (`origin` lesson, or none on a line written
+  before code kept it); there is no lesson record. A phrase the voice tutor's call review added (`origin` call) belongs
+  to its block but never opens, joins or counts toward a lesson. The latest lesson is the group of the lesson phrase
+  added last (by day, then by the highest id);
+- a lesson brings at most `LESSON_NEW_PHRASES` new phrases of a block a day (`lesson_phrases_added` counts them; the
+  record tool refuses a fourth unless the learner asked for more).
+
+The module holds the block, the phrase, the block's state and the lesson on purpose (one concept), waiving the
+one-public-class rule.
+
+Public interface:
+    LESSON_NEW_PHRASES, HELD_STEP, BlockStatus, Block, Phrase, BlockState, Lesson
+    read_blocks(ledger, text) -> tuple[Block, ...], read_phrases(ledger, text) -> tuple[Phrase, ...]
+    block_id_of(value) -> str
+    is_held(clock) -> bool
+    lesson_phrases_added(phrases, block_id, day) -> int
+    block_states(blocks, phrases) -> tuple[BlockState, ...]
+    latest_lesson(phrases) -> Optional[Lesson]
+"""
+from __future__ import annotations
+
+from dataclasses import dataclass
+from datetime import date
+from enum import Enum
+from typing import Final, Optional, Sequence, Tuple
+
+from .project_registry import read_registry
+from .project_template import BLOCK_NAME_FIELD, BLOCK_PLAN_FIELD, BLOCK_TOPIC_FIELD, LedgerFile, canonical_id
+from .word_schedule import ORIGIN, ORIGIN_CALL, WordClock, clock_from_fields
+
+LESSON_NEW_PHRASES: Final[int] = 3
+HELD_STEP: Final[int] = 2
+BLOCK_FIELD: Final[str] = "block"           # a word's block: the id of its topics.md line
+OPEN_PLAN, DROPPED_PLAN = "open", "dropped"
+_WORD_FIELD = "word"
+
+
+class BlockStatus(str, Enum):
+    """A block's status as code computes it from words.md."""
+
+    NOT_STARTED = "not started"
+    IN_PROGRESS = "in progress"
+    HELD = "held"
+    DROPPED = "dropped"
+
+
+@dataclass(frozen=True)
+class Block:
+    """One line of topics.md: the block's id, its topic, its name and its plan (an empty plan reads as open)."""
+
+    record_id: str
+    topic: str
+    name: str
+    plan: str = OPEN_PLAN
+
+
+@dataclass(frozen=True)
+class Phrase:
+    """A word of words.md with a readable clock: its id, its text, its block id ("" when none), its clock and its
+    origin ("" on a line written before code kept it, read as a lesson's)."""
+
+    record_id: str
+    word: str
+    block: str
+    clock: WordClock
+    origin: str = ""
+
+    @property
+    def of_lesson(self) -> bool:
+        """Whether the phrase was added in a chat lesson, not by a call review."""
+        return self.origin != ORIGIN_CALL
+
+
+@dataclass(frozen=True)
+class BlockState:
+    """A block with its computed status, its phrases held and its phrases taught (dropped ones excluded)."""
+
+    block: Block
+    status: BlockStatus
+    held: int
+    taught: int
+
+
+@dataclass(frozen=True)
+class Lesson:
+    """The phrases of one block added on one day, in id order (dropped ones excluded)."""
+
+    block_id: str
+    day: date
+    phrases: Tuple[Phrase, ...]
+
+
+def block_id_of(value: str) -> str:
+    """A block id as code keeps it: upper case, canonical (`b03` -> `B3`); "" for no value."""
+    text = value.strip().upper()
+    return canonical_id(text) if text else ""
+
+
+def _id_number(record_id: str) -> int:
+    digits = "".join(c for c in record_id if c.isdigit())
+    return int(digits) if digits else 0
+
+
+def read_blocks(ledger: LedgerFile, text: str) -> Tuple[Block, ...]:
+    """The readable blocks of topics.md, in id order."""
+    blocks = [Block(r.record_id, r.fields.get(BLOCK_TOPIC_FIELD, ""), r.fields.get(BLOCK_NAME_FIELD, ""),
+                    r.fields.get(BLOCK_PLAN_FIELD, "") or OPEN_PLAN)
+              for r in read_registry(text, ledger) if r.fields is not None]
+    return tuple(sorted(blocks, key=lambda b: _id_number(b.record_id)))
+
+
+def read_phrases(ledger: LedgerFile, text: str) -> Tuple[Phrase, ...]:
+    """The words of words.md whose clock reads, each with its block id, in id order."""
+    phrases = [Phrase(r.record_id, r.fields.get(_WORD_FIELD, ""), block_id_of(r.fields.get(BLOCK_FIELD, "")), clock,
+                      r.fields.get(ORIGIN, ""))
+               for r in read_registry(text, ledger)
+               if r.fields is not None and (clock := clock_from_fields(r.fields)) is not None]
+    return tuple(sorted(phrases, key=lambda p: _id_number(p.record_id)))
+
+
+def is_held(clock: WordClock) -> bool:
+    """Whether a phrase holds: recalled after two spaced pauses, no recheck pending."""
+    return clock.step >= HELD_STEP and clock.recheck is None
+
+
+def _in_block(phrases: Sequence[Phrase], block_id: str) -> Tuple[Phrase, ...]:
+    return tuple(p for p in phrases if p.block == block_id and p.clock.dropped is None)
+
+
+def lesson_phrases_added(phrases: Sequence[Phrase], block_id: str, day: date) -> int:
+    """The lesson phrases of `block_id` added on `day` and not dropped: the lesson's count the cap is held on."""
+    return sum(1 for p in _in_block(phrases, block_id) if p.clock.added == day and p.of_lesson)
+
+
+def block_states(blocks: Sequence[Block], phrases: Sequence[Phrase]) -> Tuple[BlockState, ...]:
+    """Each block's status, in the order given."""
+    states = []
+    for block in blocks:
+        own = _in_block(phrases, block.record_id)
+        held = sum(1 for p in own if is_held(p.clock))
+        if block.plan == DROPPED_PLAN:
+            status = BlockStatus.DROPPED
+        elif not own:
+            status = BlockStatus.NOT_STARTED
+        elif held == len(own):
+            status = BlockStatus.HELD
+        else:
+            status = BlockStatus.IN_PROGRESS
+        states.append(BlockState(block, status, held, len(own)))
+    return tuple(states)
+
+
+def latest_lesson(phrases: Sequence[Phrase]) -> Optional[Lesson]:
+    """The group (block, day added) of the lesson phrase added last, by day and then by the highest id; None when no
+    lesson phrase carries a block."""
+    taught = [p for p in phrases if p.block and p.clock.dropped is None and p.of_lesson]
+    if not taught:
+        return None
+    last = max(taught, key=lambda p: (p.clock.added, _id_number(p.record_id)))
+    group = sorted((p for p in taught if p.block == last.block and p.clock.added == last.clock.added),
+                   key=lambda p: _id_number(p.record_id))
+    return Lesson(last.block, last.clock.added, tuple(group))

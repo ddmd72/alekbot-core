@@ -1,6 +1,6 @@
 """Smart's record tools in a project run (decision `project_catalogue_tool.md`): `catalogue` writes the project's
-catalogues, `learning` Learning's review and mistakes files, `learner_record` a Learning project's words, journal and
-profile (its own operations `due_today` and `bind_tutor` are answered by Smart's handler, not written). The model gives what the record is about; code builds the
+catalogues, `learning` Learning's review and mistakes files, `learner_record` a Learning project's words, topic blocks,
+journal and profile (its reads `due_today` and `topic_map` write nothing; `bind_tutor` is answered by Smart's handler). The model gives what the record is about; code builds the
 line (`domain/project_catalogue_write.py`) and `WorkspaceService.catalogue_record` writes it.
 
 `learner_record` also takes a turn's records in one call (`records`, owner decision 2026-12-11: every model round is a
@@ -41,6 +41,7 @@ from ..domain.project_catalogue_texts import (
     refused,
 )
 from ..domain.learner_record_texts import (
+    ASKED_FOR_MORE_PARAM,
     LEARNER_OPS,
     LEARNER_PARAMS,
     LEARNER_RECORD_DESCRIPTION,
@@ -141,9 +142,9 @@ def build_learning_declaration(registries: Sequence[LedgerFile]) -> Optional[Dic
 
 
 def build_learner_record_declaration(registries: Sequence[LedgerFile]) -> Optional[Dict[str, Any]]:
-    """The `learner_record` tool for a Learning project's words, journal and profile; None when it has none. Its
-    parameters are the union of the files' own fields (each saying which kinds use it) and, with a words file, the
-    result; never a field code owns. `records` takes a turn's records at once, each item with those same parameters;
+    """The `learner_record` tool for a Learning project's words, topic blocks, journal and profile; None when it has
+    none. Its parameters are the union of the files' own fields (each saying which kinds use it), with a words file the
+    result and until, and with a blocks file asked_for_more (the cap of a lesson's phrases); never a field code owns. `records` takes a turn's records at once, each item with those same parameters;
     so a call needs either `op` or `records`, and the schema requires neither."""
     files = learner_registries(registries)
     if not files:
@@ -166,6 +167,8 @@ def build_learner_record_declaration(registries: Sequence[LedgerFile]) -> Option
     if any(f.role is RegistryRole.WORDS for f in files):
         props["result"] = _string(LEARNER_PARAMS["result"], ["pass", "fail"])
         props["until"] = _string(LEARNER_PARAMS["until"])
+    if any(f.role is RegistryRole.BLOCKS for f in files):
+        props[ASKED_FOR_MORE_PARAM] = {"type": "boolean", "description": LEARNER_PARAMS[ASKED_FOR_MORE_PARAM]}
     item = {"type": "object", "properties": dict(props), "required": ["op"]}
     props[RECORDS_PARAM] = {"type": "array", "description": LEARNER_PARAMS[RECORDS_PARAM], "items": item}
     return {"name": LEARNER_RECORD_TOOL, "description": LEARNER_RECORD_DESCRIPTION,

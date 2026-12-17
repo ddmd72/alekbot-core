@@ -485,3 +485,28 @@ def test_a_time_field_holds_hours_and_minutes(value, accepted):
     spec = parse_field_spec("window_start:time", "f")
     assert spec.kind is FieldKind.TIME and spec.spec_text() == "window_start:time"
     assert spec.accepts(value) is accepted
+
+
+def test_a_registry_line_written_before_its_registry_grew_optional_fields_reads_them_as_empty():
+    from src.domain.project_template import read_record_fields, record_values
+    specs = (FieldSpec("name", required=True), FieldSpec("due", FieldKind.DATE), FieldSpec("plan", FieldKind.CHOICE,
+                                                                                            ("open", "complete")))
+    assert read_record_fields("· Name one", specs) == {"name": "Name one", "due": "", "plan": ""}
+    assert record_values("· Name one · 2026-11-02", specs) == ["Name one", "2026-11-02", ""]
+    assert read_record_fields("· Name one · soon", specs) is None                 # a value still checked
+    assert read_record_fields("· Name one · - · open · more", specs) is None      # more values than fields
+    assert read_record_fields("", specs) is None                                  # a required field never missing
+    status = (FieldSpec("name"), FieldSpec("status", FieldKind.CHOICE, ("active", "inactive")))
+    assert read_record_fields("· Name one", status) is None                       # nor a status
+    assert read_fields("· Name one", specs) is None                               # the exact reader stays exact
+
+
+def test_the_learning_type_declares_the_topic_blocks_registry():
+    from src.adapters.filesystem_project_template_loader import load_project_packages
+    from src.composition.project_setup import PROJECT_PACKAGES_ROOT
+    template = load_project_packages(PROJECT_PACKAGES_ROOT).compose("vokabeln", ProjectType.LEARNING, [])
+    (blocks,) = template.ledgers_with_role(RegistryRole.BLOCKS)
+    assert (blocks.path, blocks.id_prefix) == ("topics.md", "B")
+    assert [s.spec_text() for s in blocks.fields] == ["topic!", "name!", "plan:open|complete|dropped"]
+    (words,) = template.ledgers_with_role(RegistryRole.WORDS)
+    assert [s.name for s in words.fields][-2:] == ["block", "origin"] and "origin" in words.code_fields
