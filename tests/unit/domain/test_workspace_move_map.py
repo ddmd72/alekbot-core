@@ -79,7 +79,8 @@ def test_destination_problem_applies_the_path_caps():
 
 
 def test_rewrite_maps_workspace_tokens_and_keeps_the_prefix():
-    moved = {"projects/coimbra-weekend.md": "cases/coimbra-weekend.md"}
+    moved = {"projects/coimbra-weekend.md": "cases/coimbra-weekend.md",
+             "projects/coimbra-weekend/files/tickets.pdf": "binary_files/coimbra-weekend/tickets.pdf"}
     text = ("Read workspace:projects/coimbra-weekend.md first. Shed state: workspace:projects/garden-shed/state.md. "
             "Tickets at workspace:projects/coimbra-weekend/files/tickets.pdf.")
     result = rewrite_references(text, PROJECTS, moved)
@@ -105,9 +106,9 @@ def test_rewrite_classifies_bare_tokens():
     result = rewrite_references(text, PROJECTS, moved)
     assert result.text == (
         "See cases/coimbra-weekend.md, the folder cases/trip-ideas/ and cases/trip-ideas, "
-        "a new cases/trip-ideas/braga.md, projects/garden-shed/shed-check.md, projects/garden-shed/log.md, "
+        "a new projects/trip-ideas/braga.md, projects/garden-shed/shed-check.md, projects/garden-shed/log.md, "
         "projects/kitchen-garden and projects/old-plan.md and projects/lost-folder/.")
-    assert result.unknown == ("projects/old-plan.md", "projects/lost-folder/")
+    assert result.unknown == ("projects/trip-ideas/braga.md", "projects/old-plan.md", "projects/lost-folder/")
 
 
 def test_rewrite_leaves_longer_paths_and_other_refs_alone():

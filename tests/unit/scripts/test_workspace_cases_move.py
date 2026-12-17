@@ -153,10 +153,11 @@ async def test_apply_moves_every_class_and_leaves_the_moved_note(world):
 
     moved = world.live("cases/coimbra-weekend.md")
     assert world.text("cases/coimbra-weekend.md") == "Plan. Tickets: workspace:binary_files/coimbra-weekend/tickets.pdf"
-    assert (moved.origin, moved.fire) == ("chat", MOVE_FIRE)
+    assert (moved.origin, moved.fire) == ("chat", MOVE_REFS_FIRE)          # M4 rewrote its link after the move
     assert world.store.live_text(USER, "binary_files/coimbra-weekend/tickets.pdf") == "%PDF"
+    assert world.live("binary_files/coimbra-weekend/tickets.pdf").fire == MOVE_FIRE
     ledger = world.live("cases/household-budget.md")
-    assert (ledger.origin, ledger.read_only) == ("reminder", True)
+    assert (ledger.origin, ledger.read_only, ledger.fire) == ("reminder", True, MOVE_FIRE)
     assert world.text("projects/garden-shed/shed-check.md") == "check the felt"       # F9
     assert world.text("projects/garden-shed/state.md") == "shed state"
     old = world.store.versions_of(USER, WEEKEND)[-1]
@@ -232,7 +233,7 @@ async def test_m4_rewrites_own_files_and_skips_what_code_or_outside_wrote(world)
     for path, origin in (("references/where.md", "chat"), ("scratch/draft.md", "reminder:n1@x")):
         entry = world.live(path)
         assert world.text(path) == "see workspace:cases/coimbra-weekend.md"
-        assert (entry.origin, entry.fire) == (origin, MOVE_FIRE)
+        assert (entry.origin, entry.fire) == (origin, MOVE_REFS_FIRE)
     for path in ("references/kept.md", "scratch/inbox/routine.md", "references/voice-notes/n1.md",
                  "references/external_tasks/r1.md"):
         assert world.text(path) == ref
