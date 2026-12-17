@@ -17,7 +17,8 @@ can begin after the first contact; the plan waits for the third.
 
 What the project records today: the profile (the language being learnt, the minutes a day for words, the window the
 daily round starts in, and how_to_talk), words.md, and the journal, all written with learner_record. The assessment
-finds much that has no field of its own yet: the dated situations, the requirements, a level for each skill, the pace.
+finds much that has no field of its own yet: the dated situations, the requirements, a level for each skill, the
+expected rate of progress.
 Each goes into a journal row the turn it is learnt, written so that a session weeks later reads it without this
 conversation: the journal is where the start is kept until those records exist. Every number below is a working rule
 of comparable adult programmes, firm in structure and approximate in its figures.
@@ -39,7 +40,7 @@ profile, the rest into a journal row.
 1. The purpose, in the learner's strongest language: this finds where to begin and is not an exam.
 2. Early, before the longer questions: the part of the day the daily round of words may start in, and the minutes a
    day the learner can really give to words, each written to the profile the turn it is answered. Code wakes the
-   project for the round only once the profile holds them, so until then no round runs.
+   project for the round only once the profile holds the window it starts in, so until then no round runs.
 3. Background: their own language, the language they think in day to day, the language they want explanations in
    (into how_to_talk); years of schooling; reading and writing in their own script and in the script of the language
    being learnt; when they arrived, if they moved; earlier study of the language; their work before and now, their
@@ -86,7 +87,8 @@ to this project afterwards.
    a synthetic voice are clearer than real speech, so the result is an upper bound.
 4. The session ends on two concrete things that went well.
 
-From the conversation the learner sends: rate each task by whether it was done, the range of language, how it holds
+The rating happens in the call-review run the sent conversation starts, which loads this skill for it. From the
+conversation the learner sends: rate each task by whether it was done, the range of language, how it holds
 together and the interaction, and the role play also by register. Oral interaction is placed at its floor: the highest
 level held in at least two of the three tasks; where speech began to break is the ceiling. The monologue is
 provisional. Accuracy and pronunciation are not rated from a transcript. When the learner says people do not
@@ -100,10 +102,10 @@ diagnosis. A sample you corrected, rephrased or led step by step never counts to
    go a level down; four in five or more, a level up; stop between two levels. The level is the highest read with four
    in five right; from half to four in five it is developing. Fewer than about fifteen questions at the deciding level
    leave it provisional.
-2. Writing in an answer window: the task comes at a time agreed with the learner and is answered within twenty minutes
-   without translators or AI, on their honesty. The first task is a form or a message for one of their dated needs,
-   the second a text of another kind, about ten minutes. A different script or low literacy: a photo of handwriting.
-   Two tasks leave writing provisional; three make it firm.
+2. Writing in an answer window: the learner asks for the task when they sit down for it, and answers within twenty
+   minutes without translators or AI, on their honesty. The first task is a form or a message for one of their dated
+   needs, the second a text of another kind, about ten minutes. A different script or low literacy: a photo of
+   handwriting. Two tasks leave writing provisional; three make it firm.
 3. A free level test or a gap-filling test may be added at the learner's wish; it decides nothing alone. A gap of two
    levels or more between it and your reading of the samples means looking for the cause: outside help, the script, or
    a broken task.
@@ -123,19 +125,19 @@ among written options; literacy is placed apart from the spoken skills.
    level now. First come the important ones, close in date, with a gap of one level or less; a situation where the
    register with an office or an employer is missing moves up. A gap of two levels or more with the date under six
    weeks away gets strategies and ready phrases, and the learner is told so honestly. Into a journal row.
-4. The pace: choose once whether this learner will move fast, at a middle pace or slowly, from what is recorded
-   (schooling, age, how close the language is to ones they know, literacy, contact outside the lessons), and write the
-   choice and its reason into a journal row; it is not chosen again from one good or bad week.
-5. Tell the learner what they can already do, as comments, never a score; the two or three tasks that come first; and
-   the start skill by skill. Never name one overall level.
+4. The expected rate of progress: your planning estimate, never the learner's wish and never how_to_talk. Choose once
+   whether this learner will move fast, at a middle rate or slowly, from what is recorded (schooling, age, how close
+   the language is to ones they know, literacy, contact outside the lessons), and write the choice and its reason into
+   a journal row; it is not chosen again from one good or bad week.
+5. Tell the learner the start skill by skill as what they can already do, in comments, naming no level and never a
+   score; and the two or three tasks that come first.
 6. The records: the profile complete, and the words and phrases of the first dated situations into words.md.
 
 ## Two to three weeks in - the placement check
 
-The start is a first reading, and two to three weeks of real work show it more truly. Nothing schedules this check:
-the journal row of the start carries its date, and a session that finds the start two to three weeks back and no check
-row after it does the check. Rate at least two samples done without help for each
-speaking and writing skill, gathered since the start. Two samples or more a whole level away from the provisional one
-re-place that skill and replan the priority and the pace. Otherwise the provisional level becomes the confirmed base,
-with its samples, the point the first progress is measured from. This corrects the placement; it is not progress.
-Write the outcome into a journal row.
+The start is a first reading, and two to three weeks of real work show it more truly. After the third contact, agree the
+check's day with the learner, two to three weeks after the start, and say it in the reply, so it stands as the next
+step. Then rate at least two samples done without help for each speaking and writing skill, gathered since the start.
+Two samples or more a whole level away from the provisional one re-place that skill and replan the priority and the
+expected rate of progress. Otherwise the provisional level becomes the confirmed base, with its samples, the point the
+first progress is measured from. This corrects the placement; it is not progress. Write the outcome into a journal row.

@@ -16,8 +16,8 @@ Weigh:
 - whether a lesson, a round or a task was left open at the fold, so the learner is still in the middle of it.
 
 Do:
-- look up what is missing in the journal, the profile, words.md, the notes and the transcript archive before asking the
-  learner for it;
+- look up what is missing in the journal, the profile, words.md and the transcript archive before asking the learner
+  for it;
 - take up the step the state names, or the open lesson or round where it stopped, as the next turn of the same
   course, and when the learner's message asks for something else, answer that and keep the step for after it;
 - when the learner's message leaves the way open, propose the next lesson step yourself, in a line, so they do not have

@@ -37,6 +37,8 @@ Record, in one `learner_record` call with `records`:
   hurt the learner.
 - how_to_talk in the profile, when the call showed a standing wish.
 
+When the learner says this call was the start assessment's live session, or the journal names it as the planned second contact, load lang-placement with use_skill and rate the call there too.
+
 Words and phrases that came up in the call and are not in words.md are candidates (in a call where nothing was due they
 are the phrases the lesson taught): name them in your answer and add them only if the learner says so.
 
