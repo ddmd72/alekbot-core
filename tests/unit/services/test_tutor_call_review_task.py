@@ -133,3 +133,22 @@ async def test_a_started_turn_that_failed_is_final():
     body, status = await w.task(dict(PAYLOAD), {})
 
     assert (body, status) == ({"status": "reviewed"}, 200) and len(w.notes.runs) == 1
+
+
+async def test_the_runs_records_are_dated_by_the_calls_day_the_kept_files_name_holds():
+    dated = "projects/vokabeln/calls/call-2026-03-01-2350-0a1b2c3d.md"     # held late on the 1st, reviewed later
+    w = _world(kept=False)
+    w.task._workspace.seed("u1", dated, CALL_TEXT, origin="tutor_call")
+
+    await w.task({"user_id": "u1", "slug": "vokabeln", "path": dated}, {})
+
+    assert w.notes.runs[0]["record_day"] == "2026-03-01"
+
+
+async def test_a_kept_file_whose_name_holds_no_day_leaves_the_runs_own_day():
+    w = _world()
+
+    await w.task(dict(PAYLOAD), {})
+
+    assert "record_day" not in w.notes.runs[0]
+

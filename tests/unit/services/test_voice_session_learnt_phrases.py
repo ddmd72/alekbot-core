@@ -1,0 +1,109 @@
+"""A lesson call's `learnt_phrases` (domain/voice_learnt_phrases.py): the relay answers it at once from the learnt list
+the call's config carried, never delegates it, owes the reply that speaks it, gives a phrase once per call and reports
+nothing of it with the call's end. A call whose config carries no list (an unbound tutor call) has no such tool: the
+name goes the delegation's way, as any other."""
+import asyncio
+import json
+from datetime import date
+from typing import List, Optional
+from unittest.mock import AsyncMock, MagicMock
+
+from src.domain.voice_learnt_phrases import ANSWER_CAP, LEARNT_FIELD, LEARNT_PHRASES, LearntList, LearntPhrase, answer
+from src.domain.voice_playback_tracker import PlaybackTracker
+from src.ports.realtime_session_port import RealtimeSessionEvent as E
+from src.services.voice_session_service import VoiceSessionService, _CallState
+from tests.unit.services.test_voice_session_lesson_note import _TOOLS, _XAI, _hold, _opening, _session
+
+DAY = date(2026, 3, 2)
+LEARNT = LearntList(DAY, tuple(LearntPhrase(f"das Training {n}", "the workout", "Gym", DAY, DAY, n % 3, 0, n == 5)
+                               for n in range(1, ANSWER_CAP + 4)))
+
+
+async def _run(session, learnt: Optional[dict]):
+    control = AsyncMock()
+    config = {"instructions": "you are Lelik", "user_id": "u1", "account_id": "a1", "tools": _TOOLS, "mode": "tutor",
+              "voice": _XAI.to_dict(), **({LEARNT_FIELD: learnt} if learnt is not None else {})}
+    control.fetch_session_config.return_value = config
+    control.delegate.side_effect = AsyncMock(return_value="an answer")
+    states: List[_CallState] = []
+    service = VoiceSessionService(realtime_session_factory=MagicMock(return_value=session), control_plane=control,
+                                  alert_sink=AsyncMock())
+    consume = service._consume_events
+
+    async def spy(*args, **kwargs):
+        states.append(args[-1])
+        return await consume(*args, **kwargs)
+
+    service._consume_events = spy  # type: ignore[method-assign]
+
+    async def inbound():
+        await asyncio.sleep(0.3)
+        return
+        yield  # pragma: no cover
+
+    await service.handle_call(ticket="t1", inbound_audio=inbound(), send_outbound_audio=AsyncMock(),
+                              clear_outbound_audio=AsyncMock(), playback=PlaybackTracker())
+    return control, states[0]
+
+
+def _ask(call_id="l1", **arguments):
+    return E(type="tool_call", payload={"call_id": call_id, "name": LEARNT_PHRASES, "arguments": json.dumps(arguments)})
+
+
+def _events(*asks):
+    async def events():
+        for e in _opening():
+            yield e
+        yield E(type="response_created", payload={})
+        for ask in asks:
+            yield ask
+        yield E(type="response_done", payload={})
+        await _hold()
+        yield  # pragma: no cover
+    return events
+
+
+async def test_the_relay_answers_at_once_from_the_calls_list_and_owes_the_reply():
+    order: List[str] = []
+
+    control, state = await _run(_session(_events(_ask()), order), LEARNT.to_config())
+
+    first, _ = answer(LEARNT, "{}", set())
+    assert order == ["create", f"result l1={first}", "create"]          # answered, then the owed reply
+    control.delegate.assert_not_awaited()
+    assert state.learnt == LEARNT
+
+
+async def test_asking_again_in_the_call_brings_the_next_phrases_and_records_nothing():
+    order: List[str] = []
+
+    control, state = await _run(_session(_events(_ask("l1"), _ask("l2")), order), LEARNT.to_config())
+
+    given: set = set()
+    first, now = answer(LEARNT, "{}", given)
+    given.update(now)
+    second, _ = answer(LEARNT, "{}", given)
+    assert order == ["create", f"result l1={first}", f"result l2={second}", "create"]
+    assert len(state.learnt_given) == len(LEARNT.phrases)
+    report = control.submit_transcript.await_args.kwargs
+    assert "send_to_project" not in report and not any("learnt" in key for key in report)
+    assert state.learnt == LEARNT                                          # the list itself is never changed
+
+
+async def test_a_call_without_the_list_delegates_the_name_like_any_other_tool():
+    order: List[str] = []
+
+    control, state = await _run(_session(_events(_ask()), order), None)
+
+    assert state.learnt is None
+    control.delegate.assert_awaited()
+    assert not any(entry.startswith("result l1=learnt_phrases") for entry in order)
+
+
+async def test_an_unreadable_list_answers_nothing_locally():
+    order: List[str] = []
+
+    control, state = await _run(_session(_events(_ask()), order), {"day": "soon", "phrases": []})
+
+    assert state.learnt is None
+    control.delegate.assert_awaited()

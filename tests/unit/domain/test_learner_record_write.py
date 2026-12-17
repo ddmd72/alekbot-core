@@ -382,3 +382,12 @@ def test_nothing_to_send_says_there_is_nothing_to_send_again():
     from src.domain.learner_record_texts import SHEET_EMPTY
     assert _sheet(_three(), scope="block", block="B2") == (SHEET_EMPTY, None)
     assert "nothing to send again" in SHEET_EMPTY
+
+
+def test_only_the_call_review_run_adds_a_calls_word():
+    from src.domain.learner_record_write import word_origin_for
+    from src.domain.tutor_call_review_texts import TUTOR_CALL_RUN_ORIGIN
+
+    assert word_origin_for(TUTOR_CALL_RUN_ORIGIN) == "call"
+    for origin in ("chat", "background:execute_reminder", "background:unknown", ""):
+        assert word_origin_for(origin) == "lesson"

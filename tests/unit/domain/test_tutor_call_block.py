@@ -9,8 +9,12 @@ from src.domain.project_template import ProjectType, RegistryRole
 from src.domain.word_schedule import ROUND_CAP
 from src.domain.tutor_call_block import (
     TUTOR_BLOCK_FRAMING,
+    MustSayWord,
     learner_profile,
+    lesson_lists,
     must_say_words,
+    new_phrases,
+    open_topics,
     practise_words,
     render_tutor_block,
 )
@@ -133,3 +137,131 @@ def test_the_block_carries_how_to_talk_capped_at_400_characters():
     assert f'how_to_talk: "{"x" * 400}"' in block and "x" * 401 not in block
     assert "how_to_talk is how the learner wants to be talked to" in block
     assert 'how_to_talk: ""' in render_tutor_block({}, "", ())
+
+
+# --- the lists of a lesson call: must_say capped, the latest lesson's phrases, open topics, one list per phrase -------
+
+BLOCKS = TEMPLATE.ledgers_with_role(RegistryRole.BLOCKS)[0]
+
+
+def _record(ledger, text, today=DAY, blocks_text=None, **args):
+    out = write_learner_record(TEMPLATE, ledger, text, "", args, today=today, blocks_text=blocks_text)
+    assert out.written, out.message
+    return out.text
+
+
+def _topics(*rows):
+    """topics.md with one block per (topic, name[, plan]) row, B1 first."""
+    text = ""
+    for row in rows:
+        topic, name, *plan = row
+        text = _record(BLOCKS, text, op="add", topic=topic, name=name, **({"plan": plan[0]} if plan else {}))
+    return text
+
+
+def _say(text, word, day, topics=None, block=None):
+    """`word` added on `day`, a say word with meaning `m <word>`, in `block` when given."""
+    extra = {"block": block} if block else {}
+    return _record(WORDS, text, today=day, blocks_text=topics, op="add", word=word, meaning=f"m {word}", use="say",
+                   **extra)
+
+
+def _pass(text, record_id, day, result="pass"):
+    return _record(WORDS, text, today=day, op="update", id=record_id, result=result)
+
+
+def test_must_say_today_holds_at_most_three_say_words_the_longest_due_first_and_leaves_recognise_words_out():
+    text = _record(WORDS, "", today=DAY - timedelta(days=9), op="add", word="der Notfall", use="recognise")
+    for back, word in ((5, "der Termin"), (1, "die Werkstatt"), (7, "das Training"), (3, "die Praxis")):
+        text = _record(WORDS, text, today=DAY - timedelta(days=back), op="add", word=word, use="say")
+
+    assert [w.word for w in must_say_words(WORDS, text, DAY)] == ["das Training", "der Termin", "die Praxis"]
+
+
+def test_the_latest_lesson_fills_new_phrases_less_what_must_say_holds_and_the_rest_stays_due():
+    topics = _topics(("Dentist", "Booking a check-up"))
+    text = _say("", "der Termin", DAY - timedelta(days=10))
+    text = _pass(text, "W1", DAY - timedelta(days=10))                               # due again since DAY - 9
+    for word in ("der Zahnarzt", "die Praxis", "die Zahnbürste"):                    # the lesson of the day before
+        text = _say(text, word, DAY - timedelta(days=1), topics, "B1")
+    for record_id in ("W2", "W3", "W4"):
+        text = _pass(text, record_id, DAY - timedelta(days=1))                        # all due again today
+
+    lists = lesson_lists(WORDS, text, DAY, BLOCKS, topics)
+
+    assert [w.record_id for w in lists.must_say] == ["W1", "W2", "W3"]                # three, the longest due first
+    assert [(w.word, w.meaning) for w in lists.new] == [("die Zahnbürste", "m die Zahnbürste")]
+    assert lists.practise == () and lists.topics == ("Dentist",)
+
+
+def test_a_phrase_of_the_latest_lesson_already_answered_today_is_in_new_phrases_not_in_practise_today():
+    topics = _topics(("Car service", "At the garage"))
+    text = _say("", "das Training", DAY - timedelta(days=5))                          # no block: never a lesson's
+    text = _pass(text, "W1", DAY - timedelta(days=5))
+    text = _pass(text, "W1", DAY - timedelta(days=4))
+    for word in ("die Werkstatt", "der Ölwechsel"):                                   # today's lesson, recalled today
+        text = _say(text, word, DAY, topics, "B1")
+    text = _pass(_pass(text, "W2", DAY), "W3", DAY, "fail")
+    text = _pass(text, "W1", DAY)                                                     # answered today, not a lesson's
+
+    lists = lesson_lists(WORDS, text, DAY, BLOCKS, topics)
+
+    assert lists.must_say == ()
+    assert [w.record_id for w in lists.new] == ["W2", "W3"]
+    assert [w.record_id for w in lists.practise] == ["W1"]                           # never twice
+    every = [w.record_id for w in (*lists.must_say, *lists.new, *lists.practise)]
+    assert len(every) == len(set(every))
+
+
+def test_new_phrases_are_capped_at_three_and_empty_with_no_lesson():
+    topics = _topics(("Gym", "Booking a class"))
+    text = ""
+    for index, word in enumerate(("das Training", "der Kurs", "die Umkleide", "das Handtuch")):
+        extra = {"asked_for_more": "yes"} if index == 3 else {}
+        text = _record(WORDS, text, blocks_text=topics, op="add", word=word, use="say", block="B1", **extra)
+        text = _pass(text, f"W{index + 1}", DAY)
+
+    assert [w.word for w in lesson_lists(WORDS, text, DAY, BLOCKS, topics).new] == ["das Training", "der Kurs",
+                                                                                      "die Umkleide"]
+    no_lesson = _say("", "der Termin", DAY)                                          # no block: no lesson
+    assert lesson_lists(WORDS, no_lesson, DAY, BLOCKS, topics).new == ()
+    assert new_phrases(WORDS, "") == ()
+
+
+def test_topics_name_each_open_topic_once_leave_out_held_and_dropped_blocks_and_stop_at_eight():
+    topics = _topics(("Dentist", "Booking a check-up"), ("Dentist", "At the reception"), ("Gym", "Booking a class"),
+                     ("Car service", "At the garage", "dropped"))
+    text = _say("", "das Training", DAY, topics, "B3")
+    for day in (DAY, DAY + timedelta(days=1), DAY + timedelta(days=5)):              # step 3: the Gym block is held
+        text = _pass(text, "W1", day)
+
+    assert open_topics(BLOCKS, topics, WORDS, text) == ("Dentist",)
+    many = _topics(*((f"Topic {n}", "Block") for n in range(1, 11)))
+    assert open_topics(BLOCKS, many, WORDS, "") == tuple(f"Topic {n}" for n in range(1, 9))
+    assert lesson_lists(WORDS, text, DAY).topics == ()                               # no topics.md ledger
+
+
+def test_the_block_renders_every_list_and_each_empty_one_as_empty():
+    full = render_tutor_block({}, "", (MustSayWord("W1", "der Termin", "the appointment"),),
+                              (MustSayWord("W3", "das Training", "the workout"),),
+                              (MustSayWord("W2", "die Praxis", "the practice"),), ("Dentist", "Gym"))
+    empty = render_tutor_block({}, "", ())
+
+    assert ('    new_phrases: [\n        {word: "die Praxis", meaning: "the practice"}\n    ]\n'
+            '    practise_today: [\n        {word: "das Training", meaning: "the workout"}\n    ]\n'
+            '    topics: [\n        "Dentist"\n        "Gym"\n    ]\n}') in full
+    assert "W2" not in full and "W3" not in full                                    # practice lists carry no id
+    for name in ("must_say_today", "new_phrases", "practise_today", "topics"):
+        assert f"    {name}: [\n    ]" in empty
+
+
+def test_the_framing_reads_the_new_lists_and_the_tool_under_every_value():
+    for sentence in ("at most three, the longest due first",
+                     "new_phrases lists the phrases of the learner's latest lesson in their project's chat",
+                     "an empty new_phrases means the latest lesson's phrases are already in must_say_today or there was "
+                     "no lesson",
+                     "an empty topics means none is open",
+                     "A phrase appears in one list only: must_say_today first, then new_phrases, then practise_today",
+                     "learnt_phrases returns, on the learner's request, phrases they have learnt and answered at least "
+                     "once, the weakest first"):
+        assert sentence in TUTOR_BLOCK_FRAMING

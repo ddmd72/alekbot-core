@@ -107,6 +107,7 @@ covers:
   src/domain/tutor_call_block.py
   src/domain/tutor_call_review_texts.py
   src/domain/tutor_lesson_opening.py
+  src/domain/voice_learnt_phrases.py
   src/services/learning_clock_service.py
   src/services/learning_signal_reader.py
   src/domain/learning_run_start.py
@@ -1577,10 +1578,14 @@ duplicate the word clock. Everything else in this document applies to it unchang
   wires only in a run with the owner present: `SmartResponseAgent._tutor_bind`) replaces a previous binding in one
   transaction and the tool answers which project lost it; closing the bound project clears the pointer
   (`ProjectCommandService`). `TutorCallService.call_context` adds to a call's session config the block drawn by code
-  (`tutor_call_block`: the profile with `how_to_talk` (capped at 400 characters), the project's mode, today's must-say
-  words, each with its id and its `meaning` from `words.md`; an empty list means nothing is due; and `practise_today`,
-  the say words whose result for today is already recorded (`practise_words`: today's fails first, then by id, at most a
-  round), each with its `meaning` and no id, since the call's review never scores them); a failure is logged and the call goes on without it. A tutor
+  (`tutor_call_block`: the profile with `how_to_talk` (capped at 400 characters), the project's mode;
+  `must_say_today`, the say words due today, at most three (`MUST_SAY_CAP`), the longest due first, each with its id
+  and its `meaning` from `words.md` (the rest stay due for the round in chat; an empty list means nothing is due);
+  `new_phrases`, the latest chat lesson's phrases (`topic_map.latest_lesson`, at most three); `practise_today`, the say
+  words whose result for today is already recorded (`practise_words`: today's fails first, then by id, at most a
+  round); and `topics`, the names of the topics with a block neither held nor dropped (at most eight). A phrase is in
+  one list only, must_say_today before new_phrases before practise_today (`lesson_lists`); the practice lists carry
+  no id, since the call's review never scores them); a failure is logged and the call goes on without it. A tutor
   call with the block is a lesson: `VoiceCallSetupService.prepare` asks `LelikAgent.session_config(lesson=True)`, which
   builds the provider's `lesson_profile` (`VoiceProviderProfile`; on xAI `lelik_xai_lesson`, `lelik_xai_tutor` with
   Lelik's lesson role `VOICE_PERSONA_LESSON_ES` in the persona slot), and the role states how the lesson runs and how
@@ -1589,7 +1594,18 @@ duplicate the word clock. Everything else in this document applies to it unchang
   words) on the call's call-kind record (`OPENING_FIELD`, `tutor_opening`); an unbound tutor call has none. A lesson
   declares `send_call_to_project` in place of `send_to_chat` (`LelikAgent._tool_declarations`): the lesson reaches the
   project only as the call's own text, never as a retelling posted to the chat; an unbound tutor call keeps
-  `send_to_chat`. No summary is made when a tutor call ends.
+  `send_to_chat`. No summary is made when a tutor call ends. A lesson also carries `learnt_phrases`
+  (`domain/voice_learnt_phrases.py`): `prepare` appends its declaration to the session's tools together with its data,
+  the learnt list (`TutorCallContext.learnt`, config field `tutor_learnt`: every word not dropped with at least one
+  result and not on the call's must_say_today (the call is judged on those, so the tool never hands one to Lelik), with
+  its meaning, its block's topic (texts cut to 80 characters), its added and last-result days, step, lapses and whether
+  its last result failed, the weakest first, at most 300), so a call has the tool exactly when it has the list; an
+  unbound call has neither, and its ticket is unchanged. The relay answers the tool itself, at once and without a round trip
+  (`VoiceSessionService._answer_learnt`, beside `send_call_to_project`): at most twelve phrases, the weakest first,
+  filtered by `topic` (any area the project names, not only the open ones in `topics`) and `days` (first learnt, that
+  is added, within that many days of the call's day), each phrase given once per call so asking again brings the next
+  ones; a `Tool note:` for each empty case (nothing learnt; an area no phrase is in, naming the areas the list holds;
+  a time no phrase was first learnt in; everything already given); it records nothing and logs only counts.
 - **The call sent to the project.** One server path, `TutorCallHandoff` (`services/tutor_call_handoff_service.py`), for
   both ways the learner sends a call: asking Lelik during it, or the call page's button after it. The call's text is
   the server's own record, the turns the relay reported at the call's end, never the page's lines. At every tutor
@@ -1628,8 +1644,15 @@ duplicate the word clock. Everything else in this document applies to it unchang
   since the press), the file's whole text as the `TurnEvent` lines and a header that names the `lang-call-review`
   skill and the kept file and explains the list part (`tutor_call_review_texts`). The skill scores only the listed
   words: a word passes only when the learner said it before Lelik said it, its start or a recast of it anywhere in
-  the call (the closing re-ask is practice); no list, or `(none)`, records no word results. The run records the call's
-  results in one `learner_record` `records` batch; nothing on this path writes `words.md`.
+  the call (the closing re-ask is practice); no list, or `(none)`, records no word results. It adds, by the tutor's
+  rule and without asking, at most three phrases not in `words.md` that the learner reached for and lacked in the call
+  (Lelik gave them or recast their attempt into them) and that fit a topic block or a coming situation; such a word gets
+  `origin` `call` from the run (`word_origin_for`), so it never opens, joins or caps a chat lesson. Where Lelik asked for
+  a word again or corrected a sound, the journal entry names the word and the sound, with no score. The run records the
+  call's results in one `learner_record` `records` batch, dated by the call's day: the task reads it from the kept
+  file's name (`call_project_file_day`, the learner's zone) and hands it to `notify(record_day=)`, which puts it in
+  the run context (`RECORD_DAY_KEY`), and Smart dates the run's record writes by it; a name without a day leaves the
+  run's own day. Nothing on this path writes `words.md` but that run.
 - **Skills of the type.** A system skill carrying `project_types` in its frontmatter (`utils/skill_md`) is listed
   only in a run of a project of those types (`SkillService.list_skills(project_type=)`, the system skill loader keeps
   the field); the Learning method skills use it (`lang-word-review`, `lang-word-leech`, `lang-call-review`,

@@ -16,6 +16,7 @@ from typing import TYPE_CHECKING, Awaitable, Callable, Optional
 from src.domain.secret_digest import fingerprint
 from src.domain.tutor_lesson_opening import OPENING_FIELD
 from src.domain.voice_control_protocol import LOCATION_AT_START_FIELD
+from src.domain.voice_learnt_phrases import LEARNT_FIELD, learnt_phrases_tool_declaration
 from src.domain.voice_language_pair import INTERPRETER_LANGUAGES_FIELD
 from src.domain.voice_mode import UnsupportedVoiceMode, VoiceMode
 from src.domain.voice_ticket_keys import call_kind_key, one_call_owner, ticket_key
@@ -137,7 +138,7 @@ class VoiceCallSetupService:
             # A tutor call bound to an open Learning project is a lesson: its prompt is the provider's lesson profile
             # (Lelik's lesson role), and the project's block is appended as data after the prompt; its opening (the
             # project's slug and the must_say_today list) rides the call-kind record, so the end-of-call report knows
-            # which project the call goes to and which words its review scores.
+            # which project the call goes to and which words its review scores. An unbound call gets none of it.
             tutor = await self._tutor.call_context(user_id) if mode is VoiceMode.TUTOR and self._tutor is not None else None
             session = await agent.session_config(user_id=user_id, account_id=account_id, mode=mode,
                                                  lesson=tutor is not None)
@@ -145,6 +146,11 @@ class VoiceCallSetupService:
             if tutor is not None:
                 session = {**session, "instructions": f"{session['instructions']}\n\n{tutor.block}"}
                 kind_record[OPENING_FIELD] = tutor.opening.to_record()
+                if tutor.learnt is not None:
+                    # The call-local tool and its data travel together: the relay answers `learnt_phrases` from this
+                    # list, so a call declares the tool exactly when it carries the list (domain/voice_learnt_phrases).
+                    session = {**session, "tools": [*session.get("tools", []), learnt_phrases_tool_declaration()],
+                               LEARNT_FIELD: tutor.learnt.to_config()}
             # identity wins over anything the session carried: /voice/delegate trusts these ids.
             await self._store.set(ticket_key(self._digest_key, ticket), {
                 **session, "user_id": user_id, "account_id": account_id, "call_kind": call_kind, "mode": mode.value,

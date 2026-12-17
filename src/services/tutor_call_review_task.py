@@ -7,7 +7,8 @@ is one task while it lives); the route has answered by then. This task reads the
 run through `UserNotificationService.notify` (`origin_detail` `tutor_call`, `project_slug`), the file's whole text as
 the turn-local `TurnEvent` lines under the keyed header that names the `lang-call-review` skill
 (`domain.tutor_call_review_texts`). The run records the call's results with `learner_record` and answers the learner
-in the channel.
+in the channel; its records are dated by the call's day, which the kept file's name holds (`record_day`, the run
+context's `RECORD_DAY_KEY`), not by the day the run happens to run.
 
 The account is the stored profile's, read fresh: a profile that is gone, inactive or without an account runs nothing,
 nor does a project closed since the press (the route's own gate refuses a locked user before this). A kept file that
@@ -22,6 +23,7 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, Any, Awaitable, Callable, Tuple
 
+from ..domain.call_text_markdown import call_project_file_day
 from ..domain.notification_kind import NotificationKind
 from ..domain.notify_result import is_retryable_failure
 from ..domain.turn_event import TurnEvent
@@ -75,13 +77,17 @@ class TutorCallReviewTask:
             logger.error("[TutorCallReview] %s: the kept call file is gone; nothing run", who)
             return {"status": "gone"}, 200
         text = blob.data.decode("utf-8", errors="replace")
+        # The results are the call's day's, in the learner's zone, as the kept file's name holds it; a name that holds
+        # no day leaves the run's own day.
+        call_day = call_project_file_day(path.rsplit("/", 1)[-1])
         await self._ensure_agents(user_id)
         result = await self._notification.notify(
             user_id=user_id, account_id=profile.account_id, system_alert=alert_frame(path), kind=CALL_REVIEW_KIND,
             agent_id_override=f"smart_response_agent_{user_id}",
             # A whole-execution retry re-runs every tool call of the turn; `_call_llm`'s per-call retry covers a blip.
             suppress_transient_retry=True, origin_detail=TUTOR_CALL_ORIGIN, project_slug=slug,
-            turn_event=TurnEvent(event_header(path), tuple(text.splitlines())))
+            turn_event=TurnEvent(event_header(path), tuple(text.splitlines())),
+            **({"record_day": call_day.isoformat()} if call_day is not None else {}))
         if is_retryable_failure(result):
             logger.warning("[TutorCallReview] %s: the turn never started (%s); retried", who,
                            result.error or "no channel")

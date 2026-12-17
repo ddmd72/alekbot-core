@@ -34,13 +34,23 @@ How Lelik talked. When the learner asked Lelik during the call to change how he 
 Record, in one `learner_record` call with `records`:
 - one result for each word on the list that the call reached, `pass` or `fail` by that rule.
 - one journal entry for the call: what was practised, each error with its right form, what Lelik did that helped or
-  hurt the learner.
+  hurt the learner. Where Lelik asked the learner to say a word again more clearly, or corrected a sound, the entry
+  names the word and the sound as heard in the text: Lelik hears the call's audio, so these are the call's only
+  evidence of pronunciation, and the same sound coming back over several calls is what makes it a target for later
+  lessons. Record no score or rating of pronunciation.
 - how_to_talk in the profile, when the call showed a standing wish.
 
 When the learner says this call was the start assessment's live session, or the journal names it as the planned second contact, load lang-placement with use_skill and rate the call there too.
 
-Words and phrases that came up in the call and are not in words.md are candidates (in a call where nothing was due they
-are the phrases the lesson taught): name them in your answer and add them only if the learner says so.
+New phrases from the call. A call shows what the learner reached for in live speech and could not say: those gaps
+are the most useful material the call yields, because the learner met them in a real exchange. A phrase not in
+words.md goes into review when both hold: the learner tried to say something and lacked it, so Lelik gave it or
+corrected their attempt into it; and it serves their life, fitting a block of a topic in topic_map or a situation
+coming up for them. A word Lelik only said, which the learner did not need to say, is not added: hearing it once
+is not a gap the learner met. In a call where nothing was due, the phrases the lesson taught are added by the same
+test. Add at most three from one call, the ones the learner will need soonest, each with its block when one fits,
+in the same records call as the rest. Your answer names the phrases added in one line and says the learner can
+remove any; when none qualified, say so in a line.
 
 Then answer the learner in the project, briefly: what counted as said, what comes back, one thing to do next time.
 When a word comes back is code's schedule, computed from the results you record, so name no dates. When the file has no
