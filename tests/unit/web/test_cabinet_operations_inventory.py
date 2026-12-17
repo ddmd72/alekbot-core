@@ -55,6 +55,10 @@ HANDLERS = [
     # PIN dialog of a mint refused for the PIN, and the Inbox tab's link to a box's row
     "setBoxTime", "setBoxQuiet", "openBoxKeyForm", "setBoxKeyLabel", "closeBoxKeyForm", "askBoxKeyPin", "unlockForBoxKey",
     "openBoxSettings",
+    # added with the Inbox tab, variant Б: each box row's own Process now, the records' search, box filter, an item and a
+    # period opened in place, and a period's next ten rows
+    "ownerInboxProcessNow", "ownerInboxSearch", "ownerInboxFilter", "ownerInboxToggle", "ownerInboxTogglePeriod",
+    "ownerInboxMore",
 ]
 
 SERVER_CALLS = [
