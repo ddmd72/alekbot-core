@@ -6,6 +6,7 @@ from datetime import datetime, timedelta, timezone
 import pytest
 
 from src.domain.owner_inbox import RUN_LOCK_FOR, InboxRunSummary, InboxScheduleState, OwnerInboxState
+from src.domain.owner_inbox_cabinet_view import TITLE_MAX, card_title
 from src.domain.owner_inbox_cabinet_view import (
     LISTED_STATES,
     QUEUED_FOR,
@@ -77,3 +78,14 @@ def _result(at: datetime) -> InboxRunSummary:
 ])
 def test_a_boxs_run_is_derived_from_its_lock_its_request_and_its_last_result(schedule, expected):
     assert box_run(schedule, NOW) == expected
+
+
+@pytest.mark.parametrize("line, title", [
+    ("Invoice FA-0137, Ferretería El Tornillo Feliz", "Invoice FA-0137, Ferretería El Tornillo Feliz"),
+    ("  Café   Andorinha,  receipt No. 0412  ", "Café Andorinha, receipt No. 0412"),
+    ("Lock cylinder and two key copies for the front door, total 249,00 EUR IVA incluido, paid by card",
+     "Lock cylinder and two key copies for the front door, total 249,00 EUR IVA…"),
+    ("x" * 100, "x" * TITLE_MAX + "…"),
+])
+def test_a_card_title_is_the_first_line_whole_or_cut_at_a_word_with_an_ellipsis(line, title):
+    assert card_title(line) == title and len(card_title(line)) <= TITLE_MAX + 1

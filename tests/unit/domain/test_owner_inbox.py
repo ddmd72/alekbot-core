@@ -130,3 +130,13 @@ def test_a_hand_over_that_did_not_start_hands_no_item():
     assert HandOutcome.handed({"i1": "ref"}).refs == {"i1": "ref"}
     with pytest.raises(ValueError):
         HandOutcome(False, {"i1": "ref"})
+
+
+def test_a_hand_over_keeps_the_types_read_note_on_the_handed_item_and_a_note_names_a_handed_item_only():
+    noted = handed(pending(), "2026-10-20-0700", LATER, RETAIN, read_note="encrypted").item
+    plain = handed(pending(), "2026-10-20-0700", LATER, RETAIN).item
+    assert (noted.state, noted.read_note) == (S.DONE, "encrypted") and plain.read_note is None
+    outcome = HandOutcome.handed({"i1": "b", "i2": "b"}, {"i2": "letter_refused"})
+    assert outcome.notes == {"i2": "letter_refused"} and HandOutcome.handed({"i1": "b"}).notes == {}
+    with pytest.raises(ValueError):
+        HandOutcome.handed({"i1": "b"}, {"i2": "letter_refused"})

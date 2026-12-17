@@ -9,6 +9,7 @@ from typing import List, Optional, Sequence
 import pytest
 
 from src.domain.owner_inbox import InboxRunContext, OwnerInboxItem, PrepareDiscard, received_item
+from src.domain.owner_inbox_cabinet_view import InboxCard
 from src.domain.voice_note import VOICE_NOTE_POLICY
 from src.ports.audio_transcription_port import AudioTranscriptionPort
 from src.ports.sealed_note_opener_port import NoteOpenError
@@ -284,3 +285,15 @@ async def test_a_blank_transcript_or_an_empty_recording_is_the_types_own_discard
 
     assert answer == PrepareDiscard(reason="empty_transcript")
     assert [p for (_, p) in rig.workspace.objects] == []
+
+
+async def test_the_card_is_the_transcripts_first_line_its_lines_the_length_the_cut_mark_and_the_file(rig):
+    item = rig.item(transcript="Dry garden shed: order the door.\n\n  Ask about the roofing felt.  ", cut_short=True,
+                    file_path=NOTE_PATH)
+    assert await rig.type.render(item) == InboxCard(
+        title="Dry garden shed: order the door.", text=("Dry garden shed: order the door.",
+                                                       "Ask about the roofing felt."),
+        duration_s=3.0, cut_short=True, file=NOTE_PATH)
+    bare = await rig.type.render(rig.item())                    # received, not transcribed yet
+    assert (bare.title, bare.text, bare.duration_s, bare.cut_short, bare.file, bare.sender) == (
+        "", (), None, False, None, None)

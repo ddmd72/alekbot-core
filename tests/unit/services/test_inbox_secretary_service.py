@@ -353,3 +353,46 @@ async def test_the_runs_progress_counts_every_letter_whatever_its_answer_from_ze
 
     assert reported == [(0, 4), (1, 4), (2, 4), (3, 4), (4, 4)]
     assert set(outcome.refs) == {letters[0].item_id, letters[1].item_id, letters[3].item_id}
+
+
+# ------------------------------------------------------------------------------------------------ the read note
+
+def _unreadable(status: ReadStatus) -> OpenedFile:
+    return OpenedFile(ReadOutcome(status=status), note="[Tool note: 'statement.pdf' could not be read.]")
+
+
+@pytest.mark.parametrize(("answer", "text", "opened", "note", "batch_line"), [
+    (LetterReading.ok("rows"), "statement attached", None, None, None),
+    (LetterReading.refused("declined by the model"), "statement attached", None, "letter_refused",
+     "Letter not read: declined by the model."),
+    (None, "", _unreadable(ReadStatus.NO_TEXT), "nothing_readable", "Letter not read: nothing in it could be read."),
+    (LetterReading.ok("rows"), "statement attached", _unreadable(ReadStatus.ENCRYPTED), "encrypted",
+     "Not read: the file is password-protected."),
+    (LetterReading.ok("rows"), "statement attached", FileNotFoundError("gone"), "gone",
+     "Not read: the file is no longer stored."),
+    (LetterReading.ok("rows"), "statement attached", _unreadable(ReadStatus.ERROR), "conversion",
+     "Not read: the file could not be converted to text."),
+])
+async def test_each_handed_letter_carries_its_read_note_and_the_batch_keeps_its_words(answer, text, opened, note,
+                                                                                    batch_line):
+    world = World(*([answer] if answer is not None else []))
+    letter = await world.letter("a", text=text, files=[("statement.pdf", STATEMENT)])
+    if opened is not None:
+        world.opener.answers[letter.payload["attachments"][0]["path"]] = opened
+    outcome = await world.session([letter])
+    assert dict(outcome.refs) == {letter.item_id: NAME}
+    assert dict(outcome.notes) == ({} if note is None else {letter.item_id: note})
+    batch = world.batch() or ""
+    assert (batch_line is None and "not read" not in batch.lower()) or (batch_line is not None and batch_line in batch)
+
+
+async def test_a_letter_with_two_unread_attachments_notes_the_first_by_number_and_an_unavailable_one_none():
+    world = World(LetterReading.ok("rows"), LetterReading.unavailable("429"))
+    letter = await world.letter("a", text="statement and receipt", files=[("statement.pdf", STATEMENT),
+                                                                         ("IMG_0412.pdf", RECEIPT)])
+    first, second = (ref["path"] for ref in letter.payload["attachments"])
+    world.opener.answers[first] = _unreadable(ReadStatus.TOO_LARGE)
+    world.opener.answers[second] = PermissionError("not this owner's")
+    later = await world.letter("b", text="the receipt", received=START - timedelta(hours=1))
+    outcome = await world.session([letter, later])
+    assert dict(outcome.notes) == {letter.item_id: "too_large"} and later.item_id not in outcome.refs

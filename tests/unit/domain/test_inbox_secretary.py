@@ -32,6 +32,7 @@ from src.domain.inbox_secretary import (
     render_batch,
     unread_reason,
 )
+from src.domain.inbox_secretary import read_note, unread_code, unread_text
 from src.domain.owner_inbox import RUN_LOCK_FOR, received_item
 from src.domain.workspace import is_outside_content
 from tests.support.clock_instants import BERLIN
@@ -205,3 +206,22 @@ def test_an_attachment_label_carries_its_number_and_its_masked_name():
     assert attachment_label(2, "statement-2026-09.pdf") == "Attachment 2: statement-2026-09.pdf"
     assert attachment_label(1, f"{CARD}.pdf") == f"Attachment 1: {MASKED}.pdf"
     assert attachment_label(3, "") == "Attachment 3: attachment"
+
+
+@pytest.mark.parametrize(("reading", "unread", "nothing", "note"), [
+    (LetterReading.ok("rows"), {}, False, None),
+    (LetterReading.ok("rows"), {3: "encrypted", 2: "gone"}, False, "gone"),         # the first unread by number
+    (LetterReading.refused("declined by the model"), {2: "gone"}, False, "letter_refused"),   # the letter's own first
+    (LetterReading.refused("nothing in it could be read"), {1: "not_owned"}, True, "nothing_readable"),
+])
+def test_a_recorded_letters_read_note_is_its_own_code_else_its_first_unread_attachments(reading, unread, nothing, note):
+    assert read_note(reading, unread, nothing_readable=nothing) == note
+
+
+def test_each_unread_code_names_the_batch_reason_of_its_cause():
+    for status in ReadStatus:
+        assert unread_text(unread_code(status)) == unread_reason(status)
+    assert (unread_code(ReadStatus.ENCRYPTED), unread_code(ReadStatus.ERROR), unread_code(None)) == \
+        ("encrypted", "conversion", "conversion")
+    assert (unread_text("gone"), unread_text("not_owned")) == ("the file is no longer stored",
+                                                               "the file does not belong to this owner")
