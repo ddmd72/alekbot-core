@@ -160,6 +160,24 @@ def test_every_event_pointer_is_in_the_shipped_tree():
         assert all(tree.get(path) is not None for path in paths)
 
 
+def test_every_type_variant_of_an_event_is_in_the_shipped_tree_and_in_its_types_slice():
+    """`MOMENT_EVENT_OVERRIDES` names each type's own entries of an event (the Learning lesson cards among them): a
+    missing file would fail the pilot at startup, and one the type's slice drops would never reach its runs."""
+    from src.domain.moment_cut import Contour
+    from src.domain.moment_index import MOMENT_EVENT_OVERRIDES
+    from src.domain.moment_vocabulary import MODE_DIMENSION
+    files, updated = load_moment_files(MOMENT_PLAYBOOK_PACKAGE_ROOT)
+    tree = moment_tree(files, updated, None)
+    named = {(kind, path) for by_type in MOMENT_EVENT_OVERRIDES.values() for kind, paths in by_type.items()
+             for path in paths}
+    assert {"playbook/events/lesson-open_for_learning.md", "playbook/events/lesson-lapsed_for_learning.md"} <= {
+        path for _, path in named}
+    for kind, path in sorted(named):
+        assert tree.get(path) is not None, path
+        mode = next(iter(MODE_DIMENSION.groups.get(kind.value, ())), None)
+        assert path in moment_tree(files, updated, [Contour(("Part",), kind, mode)]).files, (kind, path)
+
+
 def test_the_whole_shipped_tree_loads_and_its_index_has_one_line_per_moment_without_how_to_doubling():
     files, updated = load_moment_files(MOMENT_PLAYBOOK_PACKAGE_ROOT)
     moments = [p for p in files if p.startswith("moments/")]

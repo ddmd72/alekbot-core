@@ -1616,9 +1616,12 @@ duplicate the word clock. Everything else in this document applies to it unchang
 - **The lesson card** (owner 2026-12-17; `decisions/learning_lesson_mode.md`). While the latest lesson is not closed,
   every Learning owner run (never the clock's, a reminder's, the call review's or another background run) carries one
   unranked lesson event, placed in full like the other events: `lesson_lapsed` → `events/lesson-lapsed_for_learning.md`
-  (start the same lesson again from its opening recall with the same phrases, no new ones; or close it with what was
-  given), else `lesson_open` → `events/lesson-open_for_learning.md` (load `lang-lesson`, answer, bring back the next
-  step from the untried phrases, no second lesson, close with `send_sheet` scope lesson). Both are Learning's entries
+  (start the same lesson again by `lang-lesson`'s restart path: the opening recall of its own phrases, the first
+  recall and the scene, no new phrase, since the cap stops only a fourth; a phrase answered today keeps that result,
+  as code refuses a second one a day; or close it with what was given), else `lesson_open` →
+  `events/lesson-open_for_learning.md` (load `lang-lesson`, answer, bring back the next step from the phrases not
+  tried since the lesson last started, which the conversation shows, as topic_map's "answered today" can predate a
+  restart; no second lesson; close with `send_sheet` scope lesson). Both are Learning's entries
   of `MOMENT_EVENT_OVERRIDES` with no general entry; static, no facts line: the model reads the lesson with `topic_map`.
   Nothing is stored for the lesson:
   - **open**: `LearningSignalReader.run_start` reads `journal.md` beside `words.md` in the same run-start read

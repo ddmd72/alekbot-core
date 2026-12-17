@@ -19,11 +19,12 @@ Weigh:
 Do:
 - look up what is missing in the journal, the profile, words.md and the transcript archive before asking the learner
   for it;
-- take up the step the state names, or the open round where it stopped, as the next turn of the same
-  course, and when the learner's message asks for something else, answer that and keep the step for after it;
+- take up the step the state names, or the open round where it stopped, as the next turn of the same course, except
+  a step of a lesson not yet closed, whose card decides whether it goes on or starts again; when the learner's
+  message asks for something else, answer that and keep the step for after it;
 - when the learner's message leaves the way open, propose the next lesson step yourself, in a line, so they do not have
   to work out where the learning stands;
 - leave the fold, and any recap of earlier lessons the learner did not ask for, out of the reply.
 
-Good outcome: the reply reads as the next turn of the same lessons, and the learning goes on from where it stopped with
-the tutor leading the next step.
+Good outcome: the reply reads as the next turn of the same lessons, and the learning goes on from where it stopped, or
+an unclosed lesson as its card says, with the tutor leading the next step.
