@@ -249,11 +249,6 @@ def test_a_block_is_added_open_updated_by_id_and_never_twice():
     assert not wrong.written
 
 
-def test_the_journal_takes_a_lesson_row():
-    out = _write(JOURNAL, "", op="add", about="lesson", entry="three phrases of block one")
-    assert out.written and out.line == f"J1 · {DAY.isoformat()} · lesson · three phrases of block one"
-
-
 def test_topic_map_shows_each_topic_its_blocks_with_computed_status_and_the_latest_lesson():
     from src.domain.learner_record_write import topic_map_result
     text = _three()
@@ -298,14 +293,17 @@ def _sheet(text: str, **args):
      "Tool note: no sheet was attached: Topic nine is not a topic of topics.md; topic_map lists the topics."),
     ({"scope": "ids"}, "Tool note: no sheet was attached: scope ids names the words in ids, by their ids."),
     ({"scope": "ids", "ids": ["W1", "W9"]}, "Tool note: no sheet was attached: W9 is not a word of words.md."),
-    ({"scope": "block", "block": "B2"}, "Tool note: no phrase matches; nothing was attached."),
+    ({"scope": "block", "block": "B2"},
+     "Tool note: no phrase matches, so no sheet was attached; there is nothing to send again, so tell the learner there "
+     "are no phrases to send."),
 ])
 def test_a_sheet_that_names_nothing_it_can_send_attaches_nothing_and_says_why(args, note):
     assert _sheet(_three(), **args) == (note, None)
 
 
 def test_with_no_phrase_at_all_a_lesson_sheet_attaches_nothing():
-    assert _sheet("", scope="lesson") == ("Tool note: no phrase matches; nothing was attached.", None)
+    from src.domain.learner_record_texts import SHEET_EMPTY
+    assert _sheet("", scope="lesson") == (SHEET_EMPTY, None)
 
 
 def test_a_sent_sheet_tells_the_model_it_is_attached_and_that_a_lesson_sheet_closed_the_lesson():

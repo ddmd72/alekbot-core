@@ -418,7 +418,7 @@ async def test_a_sheet_sent_alone_carries_its_file_and_one_with_nothing_to_send_
     handler = _learner_handler(learner_world, WorkspaceSession())
     await handler(_learner_call(kind="block", op="add", topic="Topic one", name="Block one"))
     empty = await handler(_learner_call(op="send_sheet", scope="lesson"))
-    assert empty.failed and empty.delivery_items == []
+    assert not empty.failed and empty.delivery_items == [] and "nothing to send again" in empty.result_str
     await handler(_learner_call(kind="word", op="add", word="phrase 1", meaning="meaning 1", block="B1"))
     sent = await handler(_learner_call(op="send_sheet", scope="block", block="B1"))
     assert not sent.failed and [i.data["data"]["filename"] for i in sent.delivery_items] == ["phrases-B1.md"]

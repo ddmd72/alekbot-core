@@ -317,7 +317,8 @@ class TestThePhraseSheet:
         assert not (await self._record(learner, {"kind": "block", "op": "add", "topic": "Topic one",
                                                  "name": "Block two"})).failed
         empty = await self._record(learner, {"op": "send_sheet", "scope": "block", "block": "B2"})
-        assert empty.failed and empty.text == "Tool note: no phrase matches; nothing was attached."
+        from src.domain.learner_record_texts import SHEET_EMPTY
+        assert not empty.failed and empty.text == SHEET_EMPTY
         assert empty.delivery_items == ()
 
 
