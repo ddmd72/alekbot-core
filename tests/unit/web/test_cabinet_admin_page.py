@@ -1306,16 +1306,19 @@ _INBOX_VIEW = {"target": {"level": "user", "id": "u-two"}, "rows": [
 ], "options": {"inbox_schedule:bank_transaction": {
     "allowed": ["immediate", "daily", "interval", "on_demand"], "labels": {}, "reads_as": {}}},
     "read_only": {"is_active": True, "inactive_reason": None, "account_id": "acc-1", "user_decided": {}}, "refusal": None}
+# Each user sets his own boxes' schedules in Settings → Inbox (owner, 2026-12-17): the inbox group is drawn on the
+# system card only, so its rows are read there.
+_INBOX_SYSTEM_VIEW = {**_INBOX_VIEW, "target": {"level": "system", "id": None}}
+_INBOX_SYSTEM_ROUTES = {"GET /api/admin/system/view": {"status": 200, "data": _INBOX_SYSTEM_VIEW}}
 
 
 @_node
-def test_a_user_card_shows_an_inbox_family_as_per_type_rows_with_a_time_list_and_the_quiet_hours_range(tmp_path):
-    res = _run(tmp_path, """await loadAdminEntry(); await openAdmin("users", "user:u-two");
+def test_the_system_card_shows_an_inbox_family_as_per_type_rows_with_a_time_list_and_the_quiet_hours_range(tmp_path):
+    res = _run(tmp_path, """await loadAdminEntry(); await openAdmin("system", "system");
       adminToggleFamily("inbox_run_times"); adminToggleValue("inbox_run_times:bank_transaction");
       const list = view();
       adminToggleValue("inbox_quiet_hours");
-      out({ list, range: view() });""",
-               routes={"GET /api/admin/user%3Au-two/view": {"status": 200, "data": _INBOX_VIEW}})
+      out({ list, range: view() });""", routes=_INBOX_SYSTEM_ROUTES)
     list_view, range_view = res["list"], res["range"]
     assert "Inbox" in list_view and "1 types · 0 own" in list_view
     assert '>bank_transaction<' in list_view and "08:30, 20:00" in list_view
@@ -1327,9 +1330,9 @@ def test_a_user_card_shows_an_inbox_family_as_per_type_rows_with_a_time_list_and
 
 @_node
 def test_a_family_row_of_a_choice_offers_its_four_schedules_by_name(tmp_path):
-    res = _run(tmp_path, """await loadAdminEntry(); await openAdmin("users", "user:u-two");
+    res = _run(tmp_path, """await loadAdminEntry(); await openAdmin("system", "system");
       adminToggleFamily("inbox_schedule"); adminToggleValue("inbox_schedule:bank_transaction"); out(view());""",
-               routes={"GET /api/admin/user%3Au-two/view": {"status": 200, "data": _INBOX_VIEW}})
+               routes=_INBOX_SYSTEM_ROUTES)
     for name in ("At once", "Every day", "Every few days", "Only on request"):
         assert name in res
 
@@ -1362,12 +1365,11 @@ _OWN_QUIET_VIEW = {**_INBOX_VIEW, "rows": [
 
 @_node
 def test_a_quiet_hours_edit_enters_the_pending_set_as_one_range(tmp_path):
-    res = _run(tmp_path, """await loadAdminEntry(); await openAdmin("users", "user:u-two");
+    res = _run(tmp_path, """await loadAdminEntry(); await openAdmin("system", "system");
       adminToggleValue("inbox_quiet_hours");
       adminTimeEdit({ dataset: { ref: "inbox_quiet_hours", index: "0" }, value: "22:30" });
       adminTimeSet("inbox_quiet_hours");
-      out({ staged: _adminPending, shown: view().includes("22:30-08:00") });""",
-               routes={"GET /api/admin/user%3Au-two/view": {"status": 200, "data": _INBOX_VIEW}})
+      out({ staged: _adminPending, shown: view().includes("22:30-08:00") });""", routes=_INBOX_SYSTEM_ROUTES)
     assert res["staged"] == {"inbox_quiet_hours": {"value": "22:30-08:00", "keep": False}}
     assert res["shown"] is True
 

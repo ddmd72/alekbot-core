@@ -281,14 +281,21 @@ async def test_another_users_key_cannot_be_deleted_or_seen():
     assert len(alex.world.stored_keys()) == 2
 
 
-async def test_a_locked_facts_pin_answers_facts_locked_on_mint_list_and_delete():
+async def test_a_locked_facts_pin_answers_facts_locked_on_mint_only_while_list_and_delete_answer():
+    # Settings → Inbox (owner, 2026-12-17): the list and a revoke are settings and take no PIN; a mint keeps it.
     page = KeyPage(facts_pin=LockedPin())
     minted = await page.world.mint()
-    answers = [await page.mint({"box": MONEY, "label": "sms-forward"}), await page.list(),
-               await page.revoke(minted.record.connection_id)]
-    assert [r.status_code for r in answers] == [403, 403, 403]
-    assert [await r.get_json() for r in answers] == [{"error": "facts_locked"}] * 3
-    assert len(page.world.stored_keys()) == 1
+    stored_before = dict(page.world.stored_keys())
+    refused = await page.mint({"box": MONEY, "label": "sms-forward"})
+    stored_after_mint = dict(page.world.stored_keys())
+    listed = await page.list()
+    revoked = await page.revoke(minted.record.connection_id)
+    assert [r.status_code for r in (refused, listed, revoked)] == [403, 200, 200]
+    assert await refused.get_json() == {"error": "facts_locked"}
+    assert len(stored_before) == 1 and stored_after_mint == stored_before   # the refused mint stored nothing
+    assert [(c["kind"], c["label"]) for c in (await listed.get_json())["connections"]] == [("key", "bank-sync")]
+    assert await revoked.get_json() == {"revoked": True}
+    assert page.world.stored_keys() == {}
 
 
 async def test_without_the_key_service_a_mint_answers_501_and_no_key_boxes_are_offered():

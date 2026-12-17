@@ -527,3 +527,64 @@ def test_the_settings_rows_reach_the_box_rows_once_drawn(tmp_path):
       return [before, boxSettingsRows(), rowOpen("voice_note"), els["srow-box-voice_note"].scrolled];""")
     assert out[1] == ["box-voice_note", "box-money_transaction"]
     assert out[2] == ["true", False] and out[3] is True
+
+
+# What the retired voice-notes row and connections block tests asserted beyond the tests above (review, 2026-12-17).
+
+@_node
+def test_each_options_fields_show_the_stored_times_selected_and_the_closed_row_names_the_option(tmp_path):
+    out = _run(tmp_path, """
+      const seen = {};
+      for (const [name, state] of [
+          ["daily1", { schedule: "daily", run_times: ["08:30"], interval_days: null }],
+          ["daily3", { schedule: "daily", run_times: ["07:00", "13:00", "19:30"], interval_days: null }],
+          ["interval", { schedule: "interval", run_times: ["07:00"], interval_days: 3 }],
+          ["immediate", { schedule: "immediate", run_times: ["07:00"], interval_days: null }]]) {
+        const b = { box: "money_transaction", name: "Money transactions", quiet_hours: "23:00-08:00", ...state };
+        seen[name] = [boxFields(b), boxScheduleShort(b)];
+      }
+      return seen;""")
+    selected = lambda html: re.findall(r'<option value="([^"]+)" selected>', html)  # noqa: E731
+    daily1, daily1_value = out["daily1"]
+    assert selected(daily1) == ["08:30"] and "removeBoxTime(" not in daily1 and "addBoxTime(" in daily1
+    assert daily1_value == "daily at 08:30"
+    assert selected(out["daily3"][0]) == ["07:00", "13:00", "19:30"] and out["daily3"][1] == "daily, 3 times"
+    assert selected(out["interval"][0]) == ["07:00"] and out["interval"][1] == "every 3 days at 07:00"
+    assert selected(out["immediate"][0]) == ["23:00", "08:00"] and out["immediate"][1] == "at once"
+
+
+@_node
+def test_a_day_count_below_two_or_above_thirty_is_not_sent(tmp_path):
+    out = _run(tmp_path, """await loadBoxSettings();
+      routes["PUT /api/user/inbox/schedules/money_transaction"] = (b) => ({ status: 200, body: {
+        schedule: b.schedule, run_times: ["07:00"], interval_days: b.interval_days ?? null, quiet_hours: "23:00-08:00" } });
+      await setBoxSchedule("money_transaction", "interval");
+      await setBoxDays("money_transaction", "1"); await setBoxDays("money_transaction", "31");
+      return [sent("PUT").map((p) => p[1]), toasts.filter((x) => x[1] === "error"), boxOf("money_transaction").interval_days];""")
+    puts, errors, days = out
+    assert puts == [{"schedule": "interval", "interval_days": 3}]
+    assert errors == [["Choose from 2 to 30 days.", "error"]] * 2 and days == 3
+
+
+@_node
+def test_only_a_box_that_takes_keys_offers_a_new_key_and_a_mint_reads_the_connections_again(tmp_path):
+    out = _run(tmp_path, f"""const CONNECTIONS = {json.dumps(CONNECTIONS)};
+      routes["GET /api/user/inbox/connections"] = {{ status: 200, body: {{ ...CONNECTIONS, key_boxes: [] }} }};
+      await loadBoxSettings(); const none = group();
+      routes["GET /api/user/inbox/connections"] = {{ status: 200, body: CONNECTIONS }};
+      await loadBoxSettings(); const offered = group();
+      toggleSettingsRow("box-money_transaction"); openBoxKeyForm("money_transaction"); setBoxKeyLabel("sms-forward");
+      routes["POST /api/user/inbox/connections"] = {{ status: 201, body: MINTED }};
+      const added = {{ kind: "key", grant_id: MINTED.grant_id, label: MINTED.label, box: MINTED.box,
+        box_name: MINTED.box_name, granted_at: "2026-12-04T10:00:00+00:00", last_active: null }};
+      routes["GET /api/user/inbox/connections"] = {{ status: 200, body: {{ ...CONNECTIONS,
+        connections: [...CONNECTIONS.connections, added] }} }};
+      const before = requests.length;
+      await mintInboxKey("money_transaction");
+      return [none, offered, requests.slice(before).map((r) => [r.method, r.url]), group()];""")
+    none, offered, calls, after = out
+    money = lambda html: html[html.index('id="srow-box-money_transaction-body"'):]  # noqa: E731
+    assert "openBoxKeyForm" not in money(none) and "Desk assistant" in money(none)
+    assert 'data-box="money_transaction" onclick="openBoxKeyForm(this.dataset.box)">New key</button>' in money(offered)
+    assert calls == [["POST", "/api/user/inbox/connections"], ["GET", "/api/user/inbox/connections"]]
+    assert "on request · 3 connections" in after and 'data-grant="k2" data-kind="key"' in money(after)
