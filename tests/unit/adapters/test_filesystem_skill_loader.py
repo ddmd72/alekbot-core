@@ -163,7 +163,7 @@ def _learning_texts():
         mode = parse_moment_name(path.rsplit("/", 1)[-1]).mode
         if mode.kind is RestrictionKind.ONLY and any(v.startswith("learning-") for v in mode.values):
             yield f"playbook_moments/{path}", text
-    for path in sorted((PROJECT_PACKAGES_ROOT / "types" / "learning").glob("*.md")):
+    for path in sorted(p for p in (PROJECT_PACKAGES_ROOT / "types" / "learning").iterdir() if p.suffix == ".md"):
         yield f"types/learning/{path.name}", path.read_text(encoding="utf-8")
     for skill in load_system_skills(SYSTEM_SKILLS_ROOT):
         if "learning" in skill.project_types:
