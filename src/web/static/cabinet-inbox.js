@@ -365,7 +365,7 @@
         if (card && card.files && card.files.length) {
           html += `<div class="c-stack">${card.files.map((f) => {
             const about = [String(f.kind || "").toUpperCase(), ownerInboxSize(f.size)].filter(Boolean).join(" · ");
-            return `<div class="c-mini"><div class="c-mini-main"><div class="c-mini-t">${escapeHtml(f.name)}</div><div class="c-mini-s">${escapeHtml(about)}</div></div></div>`;
+            return `<div class="c-mini"><div class="c-mini-main"><div class="c-mini-t">${escapeHtml(f.name || t("inbox.attachment"))}</div><div class="c-mini-s">${escapeHtml(about)}</div></div></div>`;
           }).join("")}</div>`;
         }
         if (card) {
@@ -373,6 +373,8 @@
           if (typeof card.duration_s === "number") voice.push(ownerInboxSeconds(card.duration_s));
           if (card.cut_short) voice.push(t("inbox.cut_short"));
           if (voice.length) html += `<p class="c-hint">${escapeHtml(voice.join(" · "))}</p>`;
+          // The voice note's file in the workspace, where the secretary filed its words.
+          if (card.file) html += `<p class="c-hint c-mono">${escapeHtml(card.file)}</p>`;
           html += `<p class="c-hint">${escapeHtml(`${ownerInboxSenderText(card)} · ${ownerInboxWhen(e.occurred_at)}`)}</p>`;
         }
         const status = ownerInboxStatusText(e);

@@ -743,3 +743,41 @@ def test_an_unlock_on_the_inbox_tab_reads_the_schedules_too_and_each_box_row_say
     assert out["urls"] == ["/api/user/inbox", "/api/user/inbox/schedules"]
     assert "All processed · daily at 07:00" in html[:html.index('data-box="voice_note"')]
     assert "1 new · interval at 08:30" in html[html.index('data-box="voice_note"'):]
+
+
+@_node
+def test_an_opened_voice_note_shows_its_workspace_file_as_one_escaped_hint_line(tmp_path):
+    out = _tab(tmp_path, """const odd = item("v3", "new", ago(60e3), { type_id: "voice_note",
+      card: card("Dry garden shed: order the door", { sender: null, sender_kind: null,
+      file: "references/voice-notes/<b>2026-12-16-0601.md" }) });
+      replies = [inbox([CAFE, SHED, odd])]; await loadOwnerInbox();
+      ownerInboxToggle("list:v1"); const shed = records();
+      ownerInboxToggle("list:v3"); const markup = records();
+      ownerInboxToggle("list:m1"); const cafe = records();
+      return { shed, markup, cafe };""")
+    shed = out["shed"][out["shed"].index('<div class="c-row-body">'):]
+    assert '<p class="c-hint c-mono">references/voice-notes/2026-12-16-0600.md</p>' in shed
+    assert shed.count("references/voice-notes/2026-12-16-0600.md") == 1 and "style=" not in shed
+    assert "references/voice-notes/&#60;b&#62;2026-12-16-0601.md" in out["markup"] and "<b>2026" not in out["markup"]
+    assert "c-mono" not in out["cafe"][out["cafe"].index('<div class="c-row-body">'):]   # no file, no line
+
+
+@_node
+def test_a_nameless_attachment_is_named_attachment_in_the_page_language(tmp_path):
+    out = _tab(tmp_path, """const nameless = item("m3", "handed", ago(60e3), { card: card("Invoice FA-0137, Ferretería El Tornillo Feliz",
+      { files: [{ name: "", kind: "pdf", size: 188416 }, { name: "FA-0137.pdf", kind: "pdf", size: 188416 }] }) });
+      replies = [inbox([nameless])]; await loadOwnerInbox(); ownerInboxToggle("list:m3");
+      const en = records();
+      _currentLang = "uk"; renderOwnerInbox(); const uk = records(); _currentLang = "en";
+      return { en, uk };""")
+    titles = lambda html: re.findall(r'<div class="c-mini-t">([^<]*)</div>', html)
+    assert titles(out["en"]) == ["attachment", "FA-0137.pdf"]
+    assert titles(out["uk"]) == ["вкладення", "FA-0137.pdf"]
+    assert '<div class="c-mini-t"></div>' not in out["en"] + out["uk"]
+
+
+def test_the_word_for_a_nameless_attachment_is_in_the_four_languages():
+    dicts = _dicts()
+    assert dicts["uk"]["inbox.attachment"] == "вкладення"
+    for lang in LANGS:
+        assert dicts[lang].get("inbox.attachment"), lang
