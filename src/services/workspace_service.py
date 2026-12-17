@@ -47,14 +47,17 @@ from ..domain.exceptions import EmailFileNotTransferable, WorkspaceConflict, Wor
 from ..domain.playbook import Playbook, PlaybookFile, is_playbook_path, playbook_path
 from ..domain.run_project import current_run_project
 from ..domain import project_catalogue_texts as record_texts
-from ..domain.learner_record_texts import LEARNER_RECORD_TOOL, OP_DUE_TODAY, OP_TOPIC_MAP
+from ..domain.learner_record_texts import LEARNER_RECORD_TOOL, OP_DUE_TODAY, OP_SEND_SHEET, OP_TOPIC_MAP
 from ..domain.learner_record_write import (
     due_today_result,
     learner_kind,
+    lesson_row,
+    send_sheet_result,
     topic_map_result,
     word_origin_for,
     write_learner_record,
 )
+from ..domain.phrase_sheet import sheet_delivery_item
 from ..domain.topic_map import BLOCK_FIELD
 from ..domain.project_catalogue_write import (
     drop_records_of,
@@ -1032,6 +1035,8 @@ class WorkspaceService:
             return await self._due_today(call, slug, registries, today, log)
         if learner and str(args.get("op") or "").strip().lower() == OP_TOPIC_MAP:
             return await self._topic_map(call, slug, registries, today, log)
+        if learner and str(args.get("op") or "").strip().lower() == OP_SEND_SHEET:
+            return await self._send_sheet(call, slug, template, registries, args, today, log)
         kinds = [name_of(ledger) for ledger in registries]
         kind = str(args.get("kind") or "").strip().lower()
         ledger = next((r for r in registries if name_of(r) == kind), None)
@@ -1103,6 +1108,51 @@ class WorkspaceService:
         words_text, _ = await self._registry_text(call.user_id, project_file_path(slug, words.path))
         blocks_text, _ = await self._registry_text(call.user_id, path)
         return WorkspaceResult(text=topic_map_result(words, words_text, blocks, blocks_text, today))
+
+    async def _send_sheet(self, call: WorkspaceCall, slug: str, template: ProjectTemplate,
+                          registries: Tuple[LedgerFile, ...], args: Mapping[str, Any], today: date,
+                          log: _LogFields) -> WorkspaceResult:
+        """`learner_record`'s `send_sheet`: the phrase sheet code renders from words.md as stored now (so an earlier item
+        of the same records call is on it), returned as a delivery item the reply carries out. A lesson's sheet first
+        writes the lesson's journal row (`lesson_row`), under the generation it read and re-read once on a conflict: the
+        sheet goes out only once the row is written, since the row is how code knows the lesson closed."""
+        words = next((r for r in registries if r.role is RegistryRole.WORDS), None)
+        blocks = next((r for r in registries if r.role is RegistryRole.BLOCKS), None)
+        journal = next((r for r in registries if r.role is RegistryRole.JOURNAL), None)
+        if words is None:
+            log.result = "refused:no_registry"
+            return WorkspaceResult(text=record_texts.refused(record_texts.REASON_NO_REGISTRY), failed=True)
+        log.path = project_file_path(slug, words.path)
+        words_text, _ = await self._registry_text(call.user_id, log.path)
+        blocks_text = (await self._registry_text(call.user_id, project_file_path(slug, blocks.path)))[0] if blocks else ""
+        text, sheet = send_sheet_result(words, words_text, blocks, blocks_text, args, today)
+        if sheet is None:
+            log.result = "refused:sheet"
+            return WorkspaceResult(text=text, failed=True)
+        generations: Dict[str, Optional[int]] = {}
+        if sheet.lesson is not None and journal is not None:
+            path = project_file_path(slug, journal.path)
+            for attempt in (1, 2):
+                journal_text, generation = await self._registry_text(call.user_id, path)
+                log_text, _ = await self._registry_text(call.user_id, project_file_path(slug, LOG_FILE))
+                row = lesson_row(template, journal, journal_text, log_text, sheet, blocks, blocks_text, today)
+                if row is None:          # the row is already there: the sheet sent again
+                    break
+                if not row.written:
+                    log.result = "refused:record"
+                    return WorkspaceResult(text=row.message, failed=True)
+                data = row.text.encode("utf-8")
+                check_file_size(path, data)
+                try:
+                    entry = await self._store.put(call.user_id, path, data, self._meta(call), generation)
+                except WorkspaceConflict:
+                    if attempt == 2:
+                        raise
+                    continue
+                generations[path] = entry.generation
+                log.gen, log.nbytes = str(entry.generation), len(data)
+                break
+        return WorkspaceResult(text=text, generations=generations, delivery_items=(sheet_delivery_item(sheet),))
 
     async def _registry_text(self, user_id: str, path: str) -> Tuple[str, int]:
         """A project file's text and generation; ("", 0) when it does not exist (a write then creates it)."""

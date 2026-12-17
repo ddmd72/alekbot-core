@@ -24,7 +24,10 @@ The model says what it observed; code writes the line:
   a plain add or update, is kept by code as a dated entry after the earlier ones, so the next signal shows what was tried.
 The model never gives a code field: the tool takes no such parameter. `due_today` reads the words and lists the round
 code composes now (`word_schedule.due_today`); `topic_map` reads the blocks and the words and shows each block's status
-and the latest lesson as code computes them now (`topic_map`); neither writes anything.
+and the latest lesson as code computes them now (`topic_map`); neither writes anything. `send_sheet` renders a phrase
+sheet from words.md (`phrase_sheet`, scope lesson, block, topic or ids), which the caller attaches to the reply; a lesson's
+sheet also gets the lesson's journal row (`lesson_row`, about lesson), written by code and never by the model: that row
+is how code knows the lesson closed.
 
 Every write runs the fold's own edit code (`project_registry.apply_record_edit`, `set_code_fields`) and ends with the
 write-time check (`check_written_lines`), so a line the tool writes is one the fold reads.
@@ -37,6 +40,8 @@ Public interface:
         -> RecordOutcome
     due_today_result(ledger, text, today, *, independent=False) -> str
     topic_map_result(words, words_text, blocks, blocks_text, today) -> str
+    send_sheet_result(words, words_text, blocks, blocks_text, args, today) -> (str, Optional[PhraseSheet])
+    lesson_row(template, journal, text, log_text, sheet, blocks, blocks_text, today) -> Optional[RecordOutcome]
 """
 from datetime import date
 from typing import Any, Dict, List, Mapping, Optional, Sequence, Tuple
@@ -44,6 +49,16 @@ from typing import Any, Dict, List, Mapping, Optional, Sequence, Tuple
 from . import learner_record_texts as texts
 from . import project_catalogue_texts as record_texts
 from .project_catalogue_write import ID_PARAM, KIND_PARAM, OP_PARAM, RecordOutcome, clean_value, field_form
+from .phrase_sheet import (
+    SHEET_SCOPES,
+    PhraseSheet,
+    SheetScope,
+    block_sheet,
+    ids_sheet,
+    lesson_sheet,
+    read_sheet_phrases,
+    topic_sheet,
+)
 from .project_fold_inputs import next_free_id
 from .project_registry import (
     RecordEdit,
@@ -102,6 +117,7 @@ LEARNER_ROLES: Mapping[RegistryRole, str] = {
 RESULT_PARAM = "result"
 UNTIL_PARAM = "until"
 WORD_FIELD, ENTRY_FIELD, MEASURE_FIELD, USE_FIELD = "word", "entry", "measure", "use"
+JOURNAL_ABOUT_FIELD, LESSON_ABOUT = "about", "lesson"   # the journal row code writes when a lesson's sheet is sent
 _RESERVED = frozenset({KIND_PARAM, OP_PARAM, ID_PARAM})
 _MEASURE_JOIN = "; "   # between the dated entries of a word's measure field
 
@@ -433,3 +449,78 @@ def topic_map_result(words: LedgerFile, words_text: str, blocks: LedgerFile, blo
                                      [(p.record_id, p.word, _lesson_state(p.clock, today)) for p in lesson.phrases])
                    if lesson is not None else texts.NO_LESSON_YET)
     return texts.topic_map_text(list(topics.items()), lesson_text)
+
+
+# --- send_sheet ----------------------------------------------------------------------------------------------------------
+
+def _sheet_ids(value: Any) -> Tuple[str, ...]:
+    """The word ids of `ids` (a list, or one text of ids split by commas or spaces), canonical, in the order given."""
+    items = value if isinstance(value, (list, tuple)) else str(value or "").replace(",", " ").split()
+    return tuple(canonical_id(clean_value(v).upper()) for v in items if clean_value(v))
+
+
+def send_sheet_result(words: LedgerFile, words_text: str, blocks: Optional[LedgerFile], blocks_text: str,
+                      args: Mapping[str, Any], today: date) -> Tuple[str, Optional[PhraseSheet]]:
+    """The tool's answer to `send_sheet` and the sheet to attach (None: nothing is attached, the text says why). The
+    sheet is rendered from `words_text` (words.md) as it is now, so an item of the same records call written before it
+    is on it; topics.md (`blocks_text`) gives the blocks and the titles. Writes nothing."""
+    scope = clean_value(args.get(texts.SCOPE_PARAM) or "").lower()
+    if scope not in SHEET_SCOPES:
+        return texts.sheet_refused(texts.REASON_SCOPE), None
+    known_blocks = read_blocks(blocks, blocks_text) if blocks is not None else ()
+    phrases = read_sheet_phrases(words, words_text)
+    block_value = clean_value(args.get(BLOCK_FIELD) or "")
+    block = next((b for b in known_blocks if b.record_id == block_id_of(block_value)), None) if block_value else None
+    sheet: Optional[PhraseSheet]
+    if scope == SheetScope.LESSON.value:
+        if block_value and block is None:
+            return texts.sheet_refused(texts.reason_sheet_unknown_block(block_value)), None
+        sheet = lesson_sheet(phrases, read_phrases(words, words_text), known_blocks,
+                             block.record_id if block is not None else "")
+    elif scope == SheetScope.BLOCK.value:
+        if not block_value:
+            return texts.sheet_refused(texts.REASON_SCOPE_BLOCK), None
+        if block is None:
+            return texts.sheet_refused(texts.reason_sheet_unknown_block(block_value)), None
+        sheet = block_sheet(block, phrases)
+    elif scope == SheetScope.TOPIC.value:
+        topic = clean_value(args.get(BLOCK_TOPIC_FIELD) or "")
+        if not topic:
+            return texts.sheet_refused(texts.REASON_SCOPE_TOPIC), None
+        own = [b for b in known_blocks if _key(b.topic) == _key(topic)]
+        if not own:
+            return texts.sheet_refused(texts.reason_sheet_unknown_topic(topic)), None
+        sheet = topic_sheet(own, phrases)
+    else:
+        ids = _sheet_ids(args.get(texts.IDS_PARAM))
+        if not ids:
+            return texts.sheet_refused(texts.REASON_SCOPE_IDS), None
+        held = {r.record_id for r in read_registry(words_text, words)}
+        unknown = [i for i in ids if i not in held]
+        if unknown:
+            return texts.sheet_refused(texts.reason_sheet_unknown_ids(unknown)), None
+        sheet = ids_sheet(ids, phrases, known_blocks, today)
+    if sheet is None:
+        return texts.SHEET_EMPTY, None
+    lesson = (sheet.lesson.block_id, sheet.lesson.day.isoformat()) if sheet.lesson is not None else None
+    return texts.sheet_sent(sheet.title, len(sheet.phrases), lesson), sheet
+
+
+def lesson_row(template: ProjectTemplate, journal: LedgerFile, text: str, log_text: str, sheet: PhraseSheet,
+               blocks: Optional[LedgerFile], blocks_text: str, today: date) -> Optional[RecordOutcome]:
+    """The journal row of a lesson whose sheet is sent (`about` lesson, dated today), naming the block, the lesson's day
+    and the phrases sent; None when the journal already holds that very row (the sheet sent again writes no second
+    one). Only code writes this row: it is how code knows the lesson closed."""
+    lesson = sheet.lesson
+    if lesson is None:
+        return None
+    known = read_blocks(blocks, blocks_text) if blocks is not None else ()
+    name = next((b.name for b in known if b.record_id == lesson.block_id), "")
+    entry = clean_value(texts.lesson_closed_entry(lesson.block_id, name, lesson.day.isoformat(),
+                                                  [(p.record_id, p.word) for p in sheet.phrases]))
+    for record in read_registry(text, journal):
+        if record.fields is not None and _key(record.fields.get(ENTRY_FIELD, "")) == _key(entry):
+            return None
+    return write_learner_record(template, journal, text, log_text,
+                                {OP_PARAM: texts.OP_ADD, JOURNAL_ABOUT_FIELD: LESSON_ABOUT, ENTRY_FIELD: entry},
+                                today=today)

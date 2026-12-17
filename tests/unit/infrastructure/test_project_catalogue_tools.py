@@ -378,3 +378,41 @@ async def test_topic_map_is_a_call_of_its_own_never_an_item_of_records():
     batched = await handle(ToolCall(name=LEARNER_RECORD_TOOL, args={"records": [{"op": "topic_map"}]}))
     assert not alone.failed and seen == ["topic_map"]
     assert batched.failed and REASON_NOT_IN_RECORDS in batched.result_str
+
+
+# --- send_sheet: an item of records that reads the items before it, its file carried out on the tool result ----------
+
+def test_the_learner_tool_takes_send_sheet_with_its_scope_and_ids():
+    props = record_tool_declarations(_learning_registries())[0]["parameters"]["properties"]
+    assert "send_sheet" in props["op"]["enum"]
+    assert props["scope"]["enum"] == ["lesson", "block", "topic", "ids"]
+    assert props["ids"]["type"] == "array" and props["ids"]["items"] == {"type": "string"}
+    item = props["records"]["items"]["properties"]
+    assert item["scope"] == props["scope"] and item["ids"] == props["ids"]
+
+
+async def test_a_sheet_sent_as_the_last_item_of_records_holds_the_phrases_the_earlier_items_added(learner_world):
+    handler = _learner_handler(learner_world, WorkspaceSession())
+    block = await handler(_learner_call(kind="block", op="add", topic="Topic one", name="Block one"))
+    assert not block.failed, block.result_str
+    result = await handler(_learner_call(records=[
+        {"kind": "word", "op": "add", "word": "phrase 1", "meaning": "meaning 1", "block": "B1"},
+        {"kind": "word", "op": "add", "word": "phrase 2", "meaning": "meaning 2", "block": "B1"},
+        {"op": "send_sheet", "scope": "lesson"},
+    ]))
+    lines = result.result_str.splitlines()
+    assert not result.failed and lines[3].startswith('3. written: the sheet "Topic one · Block one · ')
+    [item] = result.delivery_items
+    content = item.data["data"]["content"]
+    assert "phrase 1\nmeaning 1\n" in content and "phrase 2\nmeaning 2\n" in content
+    assert " · lesson · lesson of B1 Block one on " in _learner_text(learner_world, "journal.md")
+
+
+async def test_a_sheet_sent_alone_carries_its_file_and_one_with_nothing_to_send_carries_none(learner_world):
+    handler = _learner_handler(learner_world, WorkspaceSession())
+    await handler(_learner_call(kind="block", op="add", topic="Topic one", name="Block one"))
+    empty = await handler(_learner_call(op="send_sheet", scope="lesson"))
+    assert empty.failed and empty.delivery_items == []
+    await handler(_learner_call(kind="word", op="add", word="phrase 1", meaning="meaning 1", block="B1"))
+    sent = await handler(_learner_call(op="send_sheet", scope="block", block="B1"))
+    assert not sent.failed and [i.data["data"]["filename"] for i in sent.delivery_items] == ["phrases-B1.md"]

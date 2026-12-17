@@ -17,6 +17,7 @@ from typing import (
 
 from pydantic import BaseModel
 
+from .agent import DeliveryItem
 from .drive_ref import REF_PREFIX as DRIVE_REF_PREFIX
 from .exceptions import WorkspaceFileTooLarge, WorkspaceRefused
 from .project_template import LOG_FILE as PROJECT_LOG_FILE
@@ -1227,9 +1228,11 @@ class WorkspaceCall:
 
 @dataclass(frozen=True)
 class WorkspaceResult:
-    """Model-facing text and the session-map updates the handler applies (None removes a path)."""
+    """Model-facing text and the session-map updates the handler applies (None removes a path); `delivery_items`: what
+    the reply carries out to the user besides (a record tool's phrase sheet), delivered after it by the chat handler."""
 
     text: str
     failed: bool = False
     generations: Mapping[str, Optional[int]] = field(default_factory=dict)
     line_generations: Mapping[str, int] = field(default_factory=dict)
+    delivery_items: Tuple[DeliveryItem, ...] = ()
