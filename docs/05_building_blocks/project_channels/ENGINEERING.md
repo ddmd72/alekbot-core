@@ -1101,7 +1101,7 @@ under it (no per-project switch). Off, every pilot object is `None` and every pa
   (`WorkspaceService`, `workspace_tools.py`). Entries are guidance text, not skills. The engine is
   `src/infrastructure/playbook_pilot.py::PlaybookPilot`; the selector `src/agents/playbook_selector_agent.py`; the wiring
   `src/composition/playbook_pilot_setup.py::install_playbook_pilot`, which also drops the template skill from the project
-  block (`no_template_skill`) and gives each user's Smart a pilot copy holding that user's selector.
+  block (`no_template_skill`; an `OWN_CARDS_ONLY` type keeps its own type text) and gives each user's Smart a pilot copy holding that user's selector.
 - **A turn.** (1) `begin` records the run and its code events. (2) On an owner turn, `select` makes ONE selector call
   over the group blocks of `common/` and of the project type's folder (agent `playbook_selector`; tokens
   `PROTOCOL_PLAYBOOK_SELECTOR`, `OUTPUT_FORMAT_PLAYBOOK_SELECTOR`; strategy in `AgentContextBuilder`: OpenAI gpt-6-luna
