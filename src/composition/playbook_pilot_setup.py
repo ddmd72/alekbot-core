@@ -4,13 +4,13 @@
 nothing, the project texts keep their skill source, every user's Smart gets no pilot: every path runs as without it.
 On: the playbook tree is loaded (a broken tree fails startup), the container's workspace service is replaced by the same
 service serving the read-only `playbook/` root, the container hands the shared `PlaybookPilot` to the agent factory,
-the project block carries no template skill (`no_template_skill`: the playbook replaces it), and each user's Smart gets
+the project block carries no template skill (`no_template_skill`: the playbook replaces it) except an own-cards-only type's own text, and each user's Smart gets
 the pilot with that user's selector (`user_playbook_pilot`). The selector reads the generation's earlier turns through `project_history_reader`.
 """
 import functools
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any, List, Optional, Sequence
+from typing import Any, List, Optional, Sequence, Tuple
 
 from ..adapters.filesystem_moment_playbook_loader import MOMENT_PLAYBOOK_PACKAGE_ROOT, load_moment_files
 from ..adapters.gemini_decision_ranker_adapter import GeminiDecisionRankerAdapter
@@ -20,10 +20,12 @@ from ..agents.playbook_selector_agent import AGENT_TYPE as SELECTOR_AGENT_TYPE, 
 from ..domain.agent import AgentConfig
 from ..domain.chain_selection import Cutoff
 from ..domain.moment_index import MOMENT_EVENT_OVERRIDES, MOMENT_EVENT_POINTERS, moment_tree
+from ..domain.moment_vocabulary import OWN_CARDS_ONLY, ContourType
 from ..domain.moment_playbook import load_moment_playbook
 from ..domain.playbook import Playbook, PlaybookGeneration, PlaybookHistoryTurn
-from ..domain.project import TurnKind, history_order
+from ..domain.project import Project, TurnKind, history_order
 from ..domain.project_packages import ProjectPackages
+from ..domain.project_template import TemplateError
 from ..domain.user import PerformanceTier
 from ..infrastructure.agent_config import PLAYBOOK_SELECTOR
 from ..infrastructure.agent_manifest import ALL_DESCRIPTORS
@@ -173,9 +175,27 @@ def install_playbook_pilot(container: Any, root: Path = PLAYBOOK_PACKAGE_ROOT, s
 
 
 def playbook_skill_source(bundle: Optional[PlaybookPilotBundle], packages: ProjectPackages) -> SkillSource:
-    """The project block's procedure: none under the pilot (the playbook and the standing rules replace the template
-    texts), else the packages' text as before."""
-    return no_template_skill if bundle is not None else project_skill_source(packages)
+    """The project block's procedure under the pilot: none for a project-manager type (the playbook and the standing
+    rules replace its template texts), but a type in `OWN_CARDS_ONLY` (Learning) is no such type, its own cards do not
+    replace its main instruction, so it keeps its type text alone (not the common text, not the modules' texts). Pilot
+    off: the packages' text as before. A TemplateError is logged at ERROR and gives None, as `project_skill_source`."""
+    if bundle is None:
+        return project_skill_source(packages)
+
+    def source(project: Project) -> Optional[Tuple[str, str]]:
+        try:
+            own = ContourType(project.template) in OWN_CARDS_ONLY
+        except ValueError:   # a type outside ContourType: no contour, no own text
+            return no_template_skill(project)
+        if not own:
+            return no_template_skill(project)
+        try:
+            text = packages.type_skill_text(project.template)
+        except TemplateError as e:
+            logger.error("[ProjectPrompt] no procedure for %s: %s", project.record_id, e)
+            return None
+        return (text, text) if text.strip() else None
+    return source
 
 
 def user_playbook_pilot(pilot: Optional[PlaybookPilot], context_builder: Any, effective: Any,
