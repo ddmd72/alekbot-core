@@ -124,9 +124,11 @@ def test_the_item_keeps_refs_never_bytes_and_the_cabinet_shows_the_first_lines_a
     assert ref == {"path": key, "kind": "pdf", "size": len(PDF), "name": "FA-0137.pdf", "sha256": attachment.sha256}
     payload = envelope_payload(envelope, [ref], "cli-1", "Bank feed")
     assert payload == {"text": envelope.text, "attachments": [ref], "client_id": "cli-1", "client_name": "Bank feed"}
-    assert envelope_lines(payload) == ["FA-0137", "Ferretería El Tornillo Feliz", "249,00 EUR", "…",
-                                       "FA-0137.pdf (pdf)", "from: Bank feed"]
-    assert envelope_lines({"text": "", "attachments": [{"kind": "png"}]}) == ["attachment (png)"]
+    assert envelope_card(payload) == InboxCard(
+        title="FA-0137", text=("FA-0137", "Ferretería El Tornillo Feliz", "249,00 EUR", "…"),
+        files=(InboxCardFile("FA-0137.pdf", "pdf", len(PDF)),), sender="Bank feed", sender_kind=SenderKind.APP)
+    assert envelope_card({"text": "", "attachments": [{"kind": "png"}]}) == InboxCard(
+        title="", files=(InboxCardFile("", "png", None),))
 
 
 # ------------------------------------------------------------------------------------------------ masking (owner, 2026-12-15)

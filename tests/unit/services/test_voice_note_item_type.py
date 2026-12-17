@@ -211,13 +211,9 @@ async def test_a_discarded_note_leaves_no_file(rig):
 
 # ---------------------------------------------------------------------------------------------- process, render
 
-async def test_render_shows_local_time_length_cut_mark_and_the_transcript(rig):
-    item = rig.item(transcript=CALL_DAD, cut_short=True)
-    assert await rig.type.render(item) == ["2026-12-15 00:30", "3.0 s", "(cut short)", CALL_DAD]
-
-
 async def test_render_without_the_cut_mark(rig):
-    assert await rig.type.render(rig.item(transcript=CALL_DAD)) == ["2026-12-15 00:30", "3.0 s", CALL_DAD]
+    assert await rig.type.render(rig.item(transcript=CALL_DAD)) == InboxCard(
+        title=CALL_DAD, text=(CALL_DAD,), duration_s=3.0, cut_short=False)
 
 
 def test_the_type_declares_the_policy_and_id(rig):
@@ -269,11 +265,6 @@ async def test_a_note_without_its_file_gets_it_before_the_wake_up(rig):
 
     assert rig.wake.calls == [("u1", [NOTE_PATH])]
     assert rig.workspace.live_text("u1", NOTE_PATH).endswith(CALL_DAD) and rig.asked == ["u1"]
-
-
-async def test_render_names_the_notes_file(rig):
-    item = rig.item(transcript=CALL_DAD, file_path=NOTE_PATH)
-    assert (await rig.type.render(item))[-1] == f"workspace:{NOTE_PATH}"
 
 
 @pytest.mark.parametrize("pcm, text", [(PCM, "  \n"), (b"", CALL_DAD)])

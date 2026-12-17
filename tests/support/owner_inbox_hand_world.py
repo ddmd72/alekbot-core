@@ -18,6 +18,7 @@ from src.domain.owner_inbox import (
     PrepareDiscard,
     item_id_for,
 )
+from src.domain.owner_inbox_cabinet_view import InboxCard
 from src.domain.owner_inbox_policy import (
     InboxInvariants,
     InboxSchedule,
@@ -90,8 +91,9 @@ class HandType(InboxItemTypePort):
         chosen = [i for i in items if self.answer == "all" or i.source_id in self.answer]
         return HandOutcome.handed({i.item_id: f"ref:{i.source_id}" for i in chosen})
 
-    async def render(self, item: OwnerInboxItem) -> List[str]:
-        return [str(item.payload.get("text", ""))]
+    async def render(self, item: OwnerInboxItem) -> InboxCard:
+        text = str(item.payload.get("text", ""))
+        return InboxCard(title=text, text=(text,))
 
     async def on_final(self, item: OwnerInboxItem) -> None:
         self.finals.append(item.source_id)

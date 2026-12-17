@@ -15,7 +15,7 @@ from src.adapters.firestore_skill_repository import FirestoreSkillRepository
 from src.adapters.security.composite_adapter import CompositeAdapter
 from src.adapters.security.regex_adapter import RegexSecurityAdapter
 from src.config.environment import EnvironmentConfig
-from src.domain.inbox_envelope import envelope_payload, read_envelope
+from src.domain.inbox_envelope import envelope_card, envelope_payload, read_envelope
 from src.domain.inbox_key import INBOX_KEY_CLIENT_ID, InboxKey, key_source_name
 from src.domain.inbox_secretary import SecretaryBox
 from src.domain.money_inbox_skill_texts import MONEY_INBOX_SKILL_NAME, default_money_inbox_skill
@@ -24,7 +24,7 @@ from src.domain.money_transaction import (
 )
 from src.domain.owner_inbox import HandOutcome, InboxRunContext, OwnerInboxItem, OwnerInboxState, item_id_for
 from src.domain.owner_inbox_cabinet_view import CabinetProcessResult, CabinetStatus
-from src.domain.owner_inbox_cabinet_view import SenderKind
+from src.domain.owner_inbox_cabinet_view import InboxCard, SenderKind
 from src.domain.owner_inbox_policy import InboxSchedule
 from src.services.envelope_box_item_type import EnvelopeBoxItemType
 from src.services.owner_inbox_cabinet import OwnerInboxCabinet
@@ -96,12 +96,13 @@ async def test_a_money_record_is_prepared_to_pending_and_listed_as_new_on_the_da
     await world.pending_money()
     [entry] = await world.cabinet.notes("u1")
     assert (entry.type_id, entry.status, entry.schedule) == (MONEY, CabinetStatus.NEW, InboxSchedule.DAILY.value)
-    assert entry.lines == tuple(envelope_lines(RECORD.payload)) and SHOP in entry.lines[0]
+    assert entry.card == envelope_card(RECORD.payload) and entry.card.title.startswith(SHOP)
     assert MONEY_TRANSACTION_POLICY.settings.run_times == (time(7, 0),)
     # reviewer addition, inbox secretary: what the retired store-only listing test pinned (test_owner_inbox_store_only.py,
     # its next_run_at: on no clock then; now, once the tick has scheduled the box, the next 07:00 in the owner's zone;
-    # and the exact lines: the text and its sender)
-    assert entry.lines == (RECORD.payload["text"], "from: test-client")
+    # and the exact card: the text, its first line as the title, and its sender)
+    assert entry.card == InboxCard(title=f"{SHOP}, invoice FA-0137: lock cylinder and two key…",
+                                   text=(RECORD.payload["text"],), sender="test-client", sender_kind=SenderKind.APP)
     await world.svc.tick(world.now)
     [entry] = await world.cabinet.notes("u1")
     assert entry.next_run_at == datetime(2026, 12, 2, 6, 0, tzinfo=timezone.utc)
