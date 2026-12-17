@@ -16,7 +16,10 @@ module holds the facts code knows and writes into them.
 - **The batch** (`render_batch`): a file header, then per letter a header written by code (label, received time, the
   sender's name, each attachment's number, name, kind, ref, the date its original stops opening, its identity note or
   why it was not read in the secretary's own short words (`unread_reason`, never the chat's tool notes), or that its
-  text was cut at `ATTACHMENT_TEXT_MAX`), then the model's Markdown, then the code's cut or not-read line. Full card numbers and IBANs
+  text was cut at `ATTACHMENT_TEXT_MAX`), then the model's Markdown, then the code's cut or not-read line.
+- **The read note** (`read_note`): one code per recorded letter for the Cabinet (`OwnerInboxItem.read_note`), the
+  letter's own when it was not read, else its first unread attachment's (`unread_code`, the same cause as the batch's
+  words, `unread_text`), else none. Never in the batch, never read by a model. Full card numbers and IBANs
   are masked (`prohibited_content.mask_full_numbers`) in what a sender or the model chose: the model's text, the
   sender's name and the attachment names; never in what code made (refs, dates, labels).
 
@@ -32,6 +35,8 @@ Public interface:
     Sameness, LetterNotes, identity_notes(letter, earlier) -> LetterNotes
     may_start_letter(elapsed, call_timeout, run_lock) -> bool
     ATTACHMENT_TEXT_MAX, GONE, NOT_OWNED, unread_reason(status) -> str, attachment_label(number, name) -> str
+    LETTER_REFUSED, NOTHING_READABLE, GONE_CODE, NOT_OWNED_CODE, CONVERSION_CODE
+    unread_code(status) -> str, unread_text(code) -> str, read_note(reading, unread, nothing_readable=) -> str | None
     batch_names(start_local) -> list of str; batch_path(type_id, name) -> str
     RecordedLetter, letter_header(...) -> str, render_batch(...) -> str
 """
@@ -73,6 +78,18 @@ _UNREAD_REASONS: Mapping[ReadStatus, str] = {
     ReadStatus.NO_TEXT: "no text could be found in the file",
     ReadStatus.UNSUPPORTED: "the file's format cannot be read",
     ReadStatus.ENCRYPTED: "the file is password-protected",
+}
+# Read-note codes (`OwnerInboxItem.read_note`, localised by the Cabinet): why a handed letter was not (fully) read. The
+# letter's own: refused by the reader, or nothing in it could be read (no call made). An attachment's: the same cause
+# as its batch reason above, as a stable code (the read status's value, `gone`, `not_owned`, else `conversion`).
+LETTER_REFUSED = "letter_refused"
+NOTHING_READABLE = "nothing_readable"
+GONE_CODE = "gone"
+NOT_OWNED_CODE = "not_owned"
+CONVERSION_CODE = "conversion"
+_UNREAD_TEXTS: Mapping[str, str] = {
+    GONE_CODE: GONE, NOT_OWNED_CODE: NOT_OWNED, CONVERSION_CODE: _CONVERSION,
+    **{status.value: reason for status, reason in _UNREAD_REASONS.items()},
 }
 _STAMP = "%Y-%m-%d %H:%M"
 _DAY = "%Y-%m-%d"
@@ -227,12 +244,32 @@ def may_start_letter(elapsed: timedelta, call_timeout: timedelta, run_lock: time
     return elapsed + call_timeout + LETTER_MARGIN < run_lock
 
 
+def unread_code(status: Optional[ReadStatus]) -> str:
+    """The read-note code of an attachment the open path answered with a note: the read's status when it has its own
+    reason, else a failed conversion (a conversion error, no read at all)."""
+    if status is None or status not in _UNREAD_REASONS:
+        return CONVERSION_CODE
+    return status.value
+
+
+def unread_text(code: str) -> str:
+    """The batch's short reason for an attachment's read-note code (an unknown code: a failed conversion)."""
+    return _UNREAD_TEXTS.get(code, _CONVERSION)
+
+
 def unread_reason(status: Optional[ReadStatus]) -> str:
     """The batch's short reason for an attachment the open path answered with a note: by the read's status, never the
     note's text. Any status without its own reason (a conversion error, no read at all) is a failed conversion."""
-    if status is None:
-        return _CONVERSION
-    return _UNREAD_REASONS.get(status, _CONVERSION)
+    return unread_text(unread_code(status))
+
+
+def read_note(reading: "LetterReading", unread: Mapping[int, str], *, nothing_readable: bool = False) -> Optional[str]:
+    """A recorded letter's read note (`OwnerInboxItem.read_note`): the letter's own code when it was not read
+    (`NOTHING_READABLE` when nothing in it could be read, else `LETTER_REFUSED`), else the code of its first unread
+    attachment by number (`unread`: number -> code), else None (read in full)."""
+    if reading.status is ReadingStatus.REFUSED:
+        return NOTHING_READABLE if nothing_readable else LETTER_REFUSED
+    return unread[min(unread)] if unread else None
 
 
 def attachment_label(number: int, name: str) -> str:

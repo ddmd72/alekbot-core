@@ -19,8 +19,9 @@ type's own policy behind `hand` (§9.4): this service, its run lock and its tick
   once with them. No pending item, no `hand` call. A started hand-over makes the items it names `done` (their final hook runs); one
   that did not start (or raised) changes no item, counts no attempt and leaves the schedule's anchor where it was, with
   its `failed_runs` one higher, so the next tick retries the run (§9.5). The type may report its progress through the
-  context's `progress` (stored on the schedule state); a run that had items ends with its `InboxRunSummary` (handed, not
-  read, left) as the pair's `last_result`, also when it raised after handing some.
+  context's `progress` (stored on the schedule state). A handed item keeps the type's read note for it
+  (`HandOutcome.notes`, `OwnerInboxItem.read_note`); a run that had items ends with its `InboxRunSummary` (handed, not
+  read: those with a read note, left) as the pair's `last_result`, also when it raised after handing some.
 - `retry(item_id, user_id)`: the Cabinet's Retry of a failed item: back where its failed step starts, that step enqueued.
 - `tick(now)`: the `owner_inbox_tick` job (§9.5). Recomputes every pair's `due_at` from fresh settings and enqueues a run
   for a due one, or for one whose last run did not start (both named by the due time or the retry and the count of failed
@@ -247,7 +248,8 @@ class OwnerInboxService:
         for item in items:
             if item.item_id not in outcome.refs:
                 continue                    # left out by the type: still pending, for the next run
-            transition = handed(item, outcome.refs[item.item_id], self._clock(), retain)
+            transition = handed(item, outcome.refs[item.item_id], self._clock(), retain,
+                                read_note=outcome.notes.get(item.item_id))
             if await self._apply(transition, "handed"):
                 handed_items.append(transition.item)
                 tally.handed.append(transition.item)

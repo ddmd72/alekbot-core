@@ -101,12 +101,13 @@ def build_owner_inbox(db_client: Any, env_config: EnvironmentConfig, *, containe
         users=users, configuration=settings, type_id=VOICE_NOTE_TYPE_ID, policy=VOICE_NOTE_POLICY)
     service = OwnerInboxService(store=store, types=types, task_queue=ops.task_queue, settings=settings,
                                 owner_zones=owner_zones)
-    cabinet = OwnerInboxCabinet(store, types, service, settings)
+    key_store = None if digest_key is None else FirestoreInboxKeyStore(db_client, env_config)
+    cabinet = OwnerInboxCabinet(store, types, service, settings, keys=key_store)
     voice_notes = build_voice_notes(opener=opener, media=media, inbox=service if VOICE_NOTE_TYPE_ID in types else None,
                                     key_version_name=key_version, passkeys=passkeys, inactive=inactive,
                                     db_client=db_client, env_config=env_config)
-    keys = None if digest_key is None else InboxKeyService(
-        FirestoreInboxKeyStore(db_client, env_config), digest_key,
+    keys = None if key_store is None or digest_key is None else InboxKeyService(
+        key_store, digest_key,
         [box for box, spec in intake_specs().items() if box in types and spec.bearer_keys])
     if notifications is None:
         return OwnerInbox(service=service, store=store, types=types, settings=settings, owner_zones=owner_zones,
