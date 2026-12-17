@@ -75,4 +75,5 @@ def test_every_code_signal_card_has_a_rank_line_that_reads_the_code_signals_bloc
         rank = moments[card].rank
         assert rank is not None, card
         assert f"`{CODE_SIGNALS_TITLE}`" in rank and kind.value in rank, card
-        assert "shown under this card" in moments[card].when, card
+        assert "the facts come with this card when it is placed" in moments[card].when, card
+        assert "under this card" not in moments[card].when, card
