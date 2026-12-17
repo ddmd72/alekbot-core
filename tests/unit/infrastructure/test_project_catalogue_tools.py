@@ -422,3 +422,16 @@ async def test_a_sheet_sent_alone_carries_its_file_and_one_with_nothing_to_send_
     await handler(_learner_call(kind="word", op="add", word="phrase 1", meaning="meaning 1", block="B1"))
     sent = await handler(_learner_call(op="send_sheet", scope="block", block="B1"))
     assert not sent.failed and [i.data["data"]["filename"] for i in sent.delivery_items] == ["phrases-B1.md"]
+
+
+async def test_an_empty_sheet_in_records_is_answered_as_written_so_the_batch_is_not_sent_again(learner_world):
+    from src.domain.learner_record_texts import RECORDS_RESEND_ONLY_REFUSED
+    handler = _learner_handler(learner_world, WorkspaceSession())
+    await handler(_learner_call(kind="block", op="add", topic="Topic one", name="Block one"))
+    result = await handler(_learner_call(records=[
+        {"kind": "journal", "op": "add", "about": "note", "entry": "a short contact"},
+        {"op": "send_sheet", "scope": "block", "block": "B1"},
+    ]))
+    lines = result.result_str.splitlines()
+    assert not result.failed and result.delivery_items == [] and RECORDS_RESEND_ONLY_REFUSED not in result.result_str
+    assert lines[2].startswith("2. written: no phrase matches") and "nothing to send again" in lines[2]

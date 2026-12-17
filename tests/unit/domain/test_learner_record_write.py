@@ -334,3 +334,26 @@ def test_the_lesson_row_is_code_written_about_lesson_naming_the_block_and_the_ph
     assert lesson_row(TEMPLATE, JOURNAL, row.text, "", sheet, BLOCKS, TOPICS, DAY + timedelta(days=1)) is None
     _, block = _sheet(_three(), scope="block", block="B1")
     assert block is not None and lesson_row(TEMPLATE, JOURNAL, "", "", block, BLOCKS, TOPICS, DAY) is None
+
+
+def test_a_model_written_lesson_row_is_refused_and_the_code_row_shows_the_lesson_closed():
+    from src.domain.learner_record_texts import REASON_LESSON_ROW_IS_CODES
+    from src.domain.learner_record_write import lesson_closed, lesson_row
+    forged = _write(JOURNAL, "", op="add", about="lesson", entry="lesson of B1 on 2026-03-02 closed, its sheet sent")
+    assert not forged.written and forged.message == f"Tool note: nothing was written: {REASON_LESSON_ROW_IS_CODES}."
+    assert "row about note" in REASON_LESSON_ROW_IS_CODES
+    note = _write(JOURNAL, "", op="add", about="note", entry="lesson of B1 on 2026-03-02 closed, its sheet sent")
+    assert note.written and not lesson_closed(JOURNAL, note.text, "B1", DAY)          # only a row about lesson counts
+    _, sheet = _sheet(_three(), scope="lesson")
+    assert sheet is not None
+    row = lesson_row(TEMPLATE, JOURNAL, "", "", sheet, BLOCKS, TOPICS, DAY)
+    assert row is not None and row.written
+    assert lesson_closed(JOURNAL, row.text, "B1", DAY)
+    assert not lesson_closed(JOURNAL, row.text, "B1", DAY + timedelta(days=1))
+    assert not lesson_closed(JOURNAL, row.text, "B2", DAY) and not lesson_closed(None, row.text, "B1", DAY)
+
+
+def test_nothing_to_send_says_there_is_nothing_to_send_again():
+    from src.domain.learner_record_texts import SHEET_EMPTY
+    assert _sheet(_three(), scope="block", block="B2") == (SHEET_EMPTY, None)
+    assert "nothing to send again" in SHEET_EMPTY

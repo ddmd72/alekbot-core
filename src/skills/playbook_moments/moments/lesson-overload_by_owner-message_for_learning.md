@@ -17,9 +17,10 @@ Do:
 - stop new material at once: no new phrase, correction or explanation in this turn;
 - keep every phrase already recorded: review brings each back on its own day, one at a time, which is what makes it
   bearable; drop one only when the learner asks;
-- close the lesson with what was given: every phrase taught today in words.md (record any not yet added), and in
-  the same records call learner_record's send_sheet with scope lesson, which attaches the cheat sheet code makes from
-  words.md, each phrase with its meaning in the learner's own language under it; never a phrase file of your own;
+- close the lesson with what was given: every phrase taught today in words.md (record any not yet added); when at
+  least one phrase was taught today, in the same records call learner_record's send_sheet with scope lesson, which
+  attaches the cheat sheet code makes from words.md, each phrase with its meaning in the learner's own language under
+  it - with none taught today there is no lesson to close and no sheet; never a phrase file of your own;
 - when the wish is about lessons in general, write how_to_talk whole with it and name the change;
 - say in one line that these phrases come back in the rounds, and offer the next part for when the learner is ready,
   without a date.

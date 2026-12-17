@@ -321,6 +321,52 @@ class TestThePhraseSheet:
         assert empty.delivery_items == ()
 
 
+class TestTheSheetOnlyOnAChatTurn:
+    """`send_sheet` goes out only on the owner's chat turn (run origin `chat`), the one run whose reply items the chat
+    handler delivers; on any other run it is a `Tool error:` with no file and no lesson row. Once a lesson's sheet is
+    sent, topic_map shows that lesson closed, read from code's journal row."""
+
+    JOURNAL_FILE = f"projects/{LEARNING_SLUG}/journal.md"
+
+    async def _record(self, world, args: dict, origin: str = "chat"):
+        from src.domain.learner_record_texts import LEARNER_RECORD_TOOL
+        call = world.call(origin=origin, tools={LEARNER_RECORD_TOOL})
+        return await world.service.catalogue_record(call, LEARNING_SLUG, LEARNER_RECORD_TOOL, args, TODAY)
+
+    async def _lesson(self, world) -> None:
+        assert not (await self._record(world, {"kind": "block", "op": "add", "topic": "Topic one",
+                                               "name": "Block one"})).failed
+        for n in (1, 2):
+            assert not (await self._record(world, {"kind": "word", "op": "add", "word": f"phrase {n}",
+                                                   "meaning": f"meaning {n}", "block": "B1"})).failed
+
+    @pytest.mark.parametrize("origin", ["background:tutor_call", "background:learning_clock", "voice:send_to_chat"])
+    async def test_a_sheet_on_a_run_no_chat_handler_delivers_is_a_tool_error_with_no_file_and_no_row(self, learner,
+                                                                                                   origin):
+        from src.domain.learner_record_texts import SHEET_NOT_IN_CHAT
+        await self._lesson(learner)
+        refused = await self._record(learner, {"op": "send_sheet", "scope": "lesson"}, origin=origin)
+        assert refused.failed and refused.text == SHEET_NOT_IN_CHAT and refused.text.startswith("Tool error:")
+        assert refused.delivery_items == () and not learner.store.versions_of(USER, self.JOURNAL_FILE)
+
+    async def test_on_a_chat_turn_the_sheet_goes_out_and_topic_map_shows_the_lesson_closed(self, learner):
+        await self._lesson(learner)
+        before = await self._record(learner, {"op": "topic_map"})
+        assert before.text.splitlines()[-1] == (
+            "latest lesson: B1 on 2026-12-08: W1 phrase 1 (due today); W2 phrase 2 (due today)")
+        sent = await self._record(learner, {"op": "send_sheet", "scope": "lesson"})
+        assert not sent.failed and len(sent.delivery_items) == 1
+        after = await self._record(learner, {"op": "topic_map"})
+        assert after.text.splitlines()[-1] == (
+            "latest lesson: B1 on 2026-12-08 (closed, its sheet sent): W1 phrase 1 (due today); W2 phrase 2 (due today)")
+
+    async def test_a_block_sheet_does_not_close_the_lesson(self, learner):
+        await self._lesson(learner)
+        assert not (await self._record(learner, {"op": "send_sheet", "scope": "block", "block": "B1"})).failed
+        shown = await self._record(learner, {"op": "topic_map"})
+        assert "(closed" not in shown.text
+
+
 class TestTheRoundsDirectionFollowsTheProjectsMode:
     """`due_today` lists each word with the way it is asked: a word to say is asked from its meaning to the word in
     every stage, the independent one included, and any other word from the word to its meaning in every stage."""

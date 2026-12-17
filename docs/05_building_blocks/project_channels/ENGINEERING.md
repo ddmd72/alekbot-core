@@ -1384,7 +1384,11 @@ duplicate the word clock. Everything else in this document applies to it unchang
   closes when its phrase sheet is sent (`send_sheet` scope `lesson`): code then writes the lesson's journal row,
   `about` lesson, entry `lesson of <block id> <block name> on <lesson day> closed, its sheet sent: <id> <word>; …`
   (`learner_record_texts.lesson_closed_entry`), once per such entry (the same sheet sent again writes none). That row
-  is how later code knows the lesson closed; no signal raise records it.
+  is the lesson's closed state; no signal raise records it. `topic_map` reads it (`learner_record_write.lesson_closed`:
+  a row about lesson whose entry starts with `lesson of <block id> ` and holds ` on <lesson day> closed, its sheet sent: `,
+  so a block renamed since still matches) and marks the latest lesson `(closed, its sheet
+  sent)`. Since code relies on the row, the tool refuses a model-written journal row about lesson
+  (`REASON_LESSON_ROW_IS_CODES`, pointing at a row about note for how the lesson went).
 - **Phrase sheets** (`phrase_sheet`, pure). The file of phrases the learner keeps, rendered by code from words.md and
   never by the model, so it is byte-faithful to the lines the review asks from: a title line (`# <topic> · <block
   name> · <day>` for a lesson, `# <topic> · <block name>` for a block, `# <topic>` for a topic, a set of words taking
@@ -1394,8 +1398,9 @@ duplicate the word clock. Everything else in this document applies to it unchang
   The sheet leaves as a `rich_content` file delivery item (`sheet_delivery_item`: `filename`, `title`, `content`)
   carried on the tool result (`WorkspaceResult.delivery_items` → `ToolResult.delivery_items`), which the delegation
   engine folds into the turn's items and `ConversationHandler._deliver_item` uploads through the platform's media
-  adapter after the reply, on Slack and on Telegram alike. A run whose items no chat handler delivers (a background
-  system run) does not send the file.
+  adapter after the reply, on Slack and on Telegram alike. Only the owner's chat turn delivers a reply's items, so
+  `send_sheet` is refused on any run whose origin is not `chat` (`CHAT_ORIGIN`; a round, the call review, a voice
+  request) with a `Tool error:` (`SHEET_NOT_IN_CHAT`), before anything is read or written: no file, no lesson row.
 - **The word clock** (`word_schedule`, pure). Steps `STEP_DAYS` (1, 4, 10, 25, 60, 150 days; the last repeats, nothing
   leaves review). `apply_result` is run when the record tool writes a result, so "due today" is true between folds: a
   pass on a due word moves it one step up; a pass before it is due is recorded and moves nothing; a fail sets `recheck`
@@ -1416,8 +1421,9 @@ duplicate the word clock. Everything else in this document applies to it unchang
   `due_today` and `topic_map` (both write nothing: `topic_map` lists each topic's blocks as
   `<id> <name> · <status> · <held>/<taught> hold · plan <plan>` and the latest lesson, each phrase answered today, due
   today or not due), `send_sheet` (`scope` lesson, block, topic or ids, with `block`, `topic` or `ids` as the target:
-  the phrase sheet above, attached to the reply; nothing to send is a failed `Tool note:` with no file; a lesson's
-  sheet goes out only once its journal row is written) and `bind_tutor`. A word added twice returns the
+  the phrase sheet above, attached to the reply, on the owner's chat turn only; nothing to send is a `Tool note:`
+  with no file that says there is nothing to send again, answered as written, not as refused, so a `records` batch is
+  not sent again for it; a lesson's sheet goes out only once its journal row is written) and `bind_tutor`. A word added twice returns the
   existing record; a profile `add` updates its one record; the result of a word carries `result`, and code computes the
   next state at once. A journal entry identical (whitespace aside) to one written the same learner day is refused. A
   word's `block` must name a line of `topics.md` (kept as its canonical id; the service reads `topics.md` only for such
