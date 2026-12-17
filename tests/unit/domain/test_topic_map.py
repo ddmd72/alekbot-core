@@ -16,6 +16,9 @@ from src.domain.topic_map import (
     block_states,
     latest_lesson,
     lesson_phrases_added,
+    name_key,
+    next_block,
+    open_blocks,
     read_blocks,
     read_phrases,
 )
@@ -91,3 +94,25 @@ def test_an_old_word_line_without_block_or_origin_reads_as_a_lesson_word_of_no_b
 def test_blocks_read_in_id_order_and_an_empty_plan_reads_open():
     text = "B2 · Topic one · Block two · complete\nB1 · Topic one · Block one · -"
     assert [(b.record_id, b.plan) for b in read_blocks(BLOCKS, text)] == [("B1", "open"), ("B2", "complete")]
+
+
+def test_name_key_folds_case_and_collapses_spaces():
+    assert name_key("  At  Farmácia\tExemplo ") == name_key("at farmácia exemplo") == "at farmácia exemplo"
+
+
+def test_the_next_block_is_the_latest_lessons_while_open_else_the_first_open_in_map_order():
+    # B1 is closed (complete), B2 the latest lesson's and open, B3 open: B2 is next.
+    blocks = [Block("B1", "At Café Andorinha", "Ordering a coffee", plan="complete"),
+              Block("B2", "At Café Andorinha", "Paying the bill"),
+              Block("B3", "At Farmácia Exemplo", "Asking for vitamin C")]
+    assert next_block(blocks, [_phrase("W1", "B2", step=1)]) == blocks[1]
+    # The latest lesson's block held: the first open block in map order that is not held (B1 is complete).
+    assert next_block(blocks, [_phrase("W1", "B2", step=3)]) == blocks[2]
+    # Dropped by its plan: skipped the same way.
+    dropped = [blocks[0], Block("B2", "At Café Andorinha", "Paying the bill", plan="dropped"), blocks[2]]
+    assert next_block(dropped, [_phrase("W1", "B2", step=1)]) == blocks[2]
+    # No lesson yet: the first open block.
+    assert next_block(blocks, []) == blocks[1]
+    # Every block closed: none.
+    assert next_block([blocks[0]], [_phrase("W1", "B2", step=1)]) is None
+    assert open_blocks(blocks, [_phrase("W1", "B2", step=3)]) == (blocks[2],)

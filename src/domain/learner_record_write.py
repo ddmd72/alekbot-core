@@ -92,6 +92,7 @@ from .topic_map import (
     block_states,
     latest_lesson,
     lesson_phrases_added,
+    name_key,
     read_blocks,
     read_phrases,
 )
@@ -204,10 +205,6 @@ def _result(args: Mapping[str, Any]) -> Optional[WordResult]:
         return WordResult(clean_value(args[RESULT_PARAM]).lower())
     except ValueError:
         raise _Refused(record_texts.reason_invalid(RESULT_PARAM, "one of pass, fail")) from None
-
-
-def _key(text: str) -> str:
-    return " ".join(text.split()).casefold()
 
 
 def write_learner_record(template: ProjectTemplate, ledger: LedgerFile, text: str, log_text: str,
@@ -393,7 +390,7 @@ def _check_add(ledger: LedgerFile, fields: Mapping[str, str], result: Optional[W
         if not fields.get(WORD_FIELD):
             raise _Refused(texts.REASON_WORD_MISSING)
         for record in records:
-            if record.fields is not None and _key(record.fields.get(WORD_FIELD, "")) == _key(fields[WORD_FIELD]):
+            if record.fields is not None and name_key(record.fields.get(WORD_FIELD, "")) == name_key(fields[WORD_FIELD]):
                 raise _Refused(texts.reason_duplicate_word(record.record_id, record.line.strip()))
         block = fields.get(BLOCK_FIELD, "")
         if (block and not asked_for_more
@@ -404,8 +401,8 @@ def _check_add(ledger: LedgerFile, fields: Mapping[str, str], result: Optional[W
             raise _Refused(texts.REASON_BLOCK_NEEDS)
         for record in records:
             held = record.fields or {}
-            if (record.fields is not None and _key(held.get(BLOCK_TOPIC_FIELD, "")) == _key(fields[BLOCK_TOPIC_FIELD])
-                    and _key(held.get(BLOCK_NAME_FIELD, "")) == _key(fields[BLOCK_NAME_FIELD])):
+            if (record.fields is not None and name_key(held.get(BLOCK_TOPIC_FIELD, "")) == name_key(fields[BLOCK_TOPIC_FIELD])
+                    and name_key(held.get(BLOCK_NAME_FIELD, "")) == name_key(fields[BLOCK_NAME_FIELD])):
                 raise _Refused(texts.reason_duplicate_block(record.record_id, record.line.strip()))
     if ledger.role is RegistryRole.JOURNAL:
         if not fields.get(ENTRY_FIELD):
@@ -538,7 +535,7 @@ def send_sheet_result(words: LedgerFile, words_text: str, blocks: Optional[Ledge
         topic = clean_value(args.get(BLOCK_TOPIC_FIELD) or "")
         if not topic:
             return texts.sheet_refused(texts.REASON_SCOPE_TOPIC), None
-        own = [b for b in known_blocks if _key(b.topic) == _key(topic)]
+        own = [b for b in known_blocks if name_key(b.topic) == name_key(topic)]
         if not own:
             return texts.sheet_refused(texts.reason_sheet_unknown_topic(topic)), None
         sheet = topic_sheet(own, phrases)
@@ -570,7 +567,7 @@ def lesson_row(template: ProjectTemplate, journal: LedgerFile, text: str, log_te
     entry = clean_value(texts.lesson_closed_entry(lesson.block_id, name, lesson.day.isoformat(),
                                                   [(p.record_id, p.word) for p in sheet.phrases]))
     for record in read_registry(text, journal):
-        if record.fields is not None and _key(record.fields.get(ENTRY_FIELD, "")) == _key(entry):
+        if record.fields is not None and name_key(record.fields.get(ENTRY_FIELD, "")) == name_key(entry):
             return None
     return _write(template, journal, text, log_text,
                   {OP_PARAM: texts.OP_ADD, JOURNAL_ABOUT_FIELD: LESSON_ABOUT, ENTRY_FIELD: entry}, today=today,

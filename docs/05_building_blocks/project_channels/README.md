@@ -234,7 +234,12 @@ A lesson is meant for one sitting: until its file is sent, every message of the 
 the lesson back to its next step, and after a pause of about two hours, or once the learner starts the conversation
 afresh, the lesson starts again with the same phrases instead of going on half-remembered.
 Once a day, at the learner's chosen time, the
-project starts a round of its own with the words due. A word that keeps failing is not pushed into a fixed slot: code
+project starts a round of its own with the words due, and names the lesson it proposes next. On a day with no words
+due, a learner who was active in the last three days and had no lesson that day gets one line offering the next lesson
+(or, with no topics yet, asking which situation of their life to start on); the lesson itself starts only when the
+learner answers, and after a message the learner has not answered no further offer comes until they are back. Topics
+left untouched for a week or more are named beside the offer, and the assistant may propose one of them instead, never
+both. A word that keeps failing is not pushed into a fixed slot: code
 counts it, and the assistant brings it up when the conversation makes that fitting. When the learner goes quiet (no
 message in the project and no call with the tutor bound to it, sent to the project or not), the reminders get smaller,
 not more: after two silent days the daily round brings only the fifteen most overdue words; a week into the silence
