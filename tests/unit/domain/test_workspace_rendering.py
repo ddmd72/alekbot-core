@@ -323,3 +323,45 @@ class TestReadOnlyMark:
         assert line.startswith(f"Tool note: {P} is read-only: code keeps this file")
         assert line.endswith("work on the copy.") and not line.endswith("..")
         assert "view or grep" in line and "copy it to another path" in line
+
+
+# --- the cases/ root (decision workspace_cases_root.md) ----------------------------------------------------------------
+
+def test_a_run_of_no_project_sees_every_root_with_what_it_holds_on_an_empty_workspace():
+    from src.domain.workspace import ROOT_TAGS
+    assert render_listing("", []).splitlines() == [
+        "workspace (all folders) — empty",
+        f"binary_files/ · empty — {ROOT_TAGS['binary_files/']}",
+        f"cases/ · empty — {ROOT_TAGS['cases/']}",
+        f"projects/ · empty — {ROOT_TAGS['projects/']}",
+        f"references/ · empty — {ROOT_TAGS['references/']}",
+        f"scratch/ · empty — {ROOT_TAGS['scratch/']}",
+    ]
+    assert ROOT_TAGS["cases/"] == "your own work carried between conversations: one file or folder per case"
+    assert "read any; each is written only by its own project's runs" in ROOT_TAGS["projects/"]
+
+
+def test_a_view_of_one_root_says_what_it_holds_and_a_projects_run_reads_its_own_folder():
+    from src.domain.workspace import ROOT_TAGS
+    case = _e(path="cases/coimbra-weekend.md", origin="chat")
+    shed = _e(path="projects/garden-shed/notes.md", origin="chat")
+
+    assert render_listing("cases/", [case]).splitlines()[0] == f"workspace:cases/ — 1 file — {ROOT_TAGS['cases/']}"
+    for prefix in ("", "projects/"):
+        assert render_listing(prefix, [shed], room="garden-shed").splitlines()[0] == (
+            "workspace (project garden-shed's folder) — 1 file — this run belongs to project garden-shed and works "
+            "only in projects/garden-shed/: a project's run sees no other folder, and what it needs from elsewhere "
+            "comes through its inbox or from the owner")
+
+
+def test_a_file_moved_to_cases_says_where_it_went_and_offers_no_restore():
+    from src.domain.workspace import MOVE_ORIGIN
+    moved = _e(path="projects/coimbra-weekend.md", live=False, deleted_by=MOVE_ORIGIN,
+               renamed_to="cases/coimbra-weekend.md", deleted_at=datetime(2026, 12, 18, 9, tzinfo=UTC))
+
+    text = render_missing("projects/coimbra-weekend.md", [moved])
+
+    assert text == ("workspace:projects/coimbra-weekend.md was moved to cases/coimbra-weekend.md; use that path. If a "
+                    "skill or reminder names the old path, tell the owner it needs updating.")
+    assert "moved to cases/coimbra-weekend.md 2026-12-18 09:00 UTC" in render_history("projects/coimbra-weekend.md",
+                                                                                       [moved])

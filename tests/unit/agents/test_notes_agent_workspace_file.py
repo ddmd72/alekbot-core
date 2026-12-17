@@ -227,3 +227,91 @@ class TestBindingRefusalExhaustsTurns:
         port.delete_note.assert_not_called()
         port.create_note.assert_not_called()
         port.update_note.assert_not_called()
+
+
+# --- where a reminder's working file lives (decision workspace_cases_root.md) ---------------------------------------
+# A reminder's working file is the bot's own work and lives in cases/; a project's own reminder fires as that
+# project's run, which works only in its folder. Nothing is stored when the file and the reminder do not match.
+
+SHED = "garden-shed"
+SHED_TURN = {"history_session_id": f"project:{USER}:{SHED}", "history_window": "full"}
+
+
+def _project_message(*, about_this_project=None, **fields):
+    message = _message(**fields)
+    message.context.update(SHED_TURN)
+    if about_this_project is not None:
+        message.payload["about_this_project"] = about_this_project
+    return message
+
+
+class TestWhereTheFileLives:
+    async def test_a_file_directly_under_projects_is_refused_before_any_model_call(self):
+        agent, port, _ = _agent()
+        agent._call_llm = AsyncMock()
+
+        r = await agent.execute(_message(workspace_file="projects/coimbra-weekend.md"))
+
+        assert r.status == AgentStatus.FAILED
+        assert "directly under projects/" in r.error and "pass cases/coimbra-weekend.md" in r.error
+        agent._call_llm.assert_not_awaited()
+        port.create_note.assert_not_called()
+        port.update_note.assert_not_called()
+
+    async def test_a_projects_own_reminder_keeps_its_file_in_that_projects_folder(self):
+        agent, port, _ = _agent()
+        agent._call_llm = AsyncMock(side_effect=[_tools(CREATE), _text()])
+
+        r = await agent.execute(_project_message(about_this_project=True,
+                                                 workspace_file=f"projects/{SHED}/felt-check.md"))
+
+        assert r.status == AgentStatus.SUCCESS
+        created = port.create_note.call_args[0][0]
+        assert (created.project_slug, created.workspace_file) == (SHED, f"projects/{SHED}/felt-check.md")
+
+    async def test_a_projects_own_reminder_with_a_file_in_cases_is_refused_at_create(self):
+        agent, port, _ = _agent()
+        agent._call_llm = AsyncMock(side_effect=[_tools(CREATE), _text()])
+
+        r = await agent.execute(_project_message(about_this_project=True, workspace_file="cases/coimbra-weekend.md"))
+
+        port.create_note.assert_not_called()
+        assert (f"workspace_file: cases/coimbra-weekend.md is refused: this reminder is project {SHED}'s own"
+                in str(r.result) + str(r.error))
+        assert f"Pass a path under projects/{SHED}/." in str(r.result) + str(r.error)
+
+    async def test_a_projects_own_reminder_with_a_file_in_cases_is_refused_at_update(self):
+        agent, port, _ = _agent()
+        port.get_note.return_value = _note(project_slug=SHED)
+        agent._call_llm = AsyncMock(side_effect=[_tools(UPDATE), _text()])
+
+        r = await agent.execute(_project_message(workspace_file="cases/coimbra-weekend.md"))
+
+        port.update_note.assert_not_called()
+        assert f"this reminder is project {SHED}'s own" in str(r.result) + str(r.error)
+
+    @pytest.mark.parametrize("in_the_projects_channel", [False, True])
+    async def test_an_ordinary_reminder_keeps_no_file_in_a_projects_folder(self, in_the_projects_channel):
+        agent, port, _ = _agent()
+        agent._call_llm = AsyncMock(side_effect=[_tools(CREATE), _text()])
+        fields = {"workspace_file": f"projects/{SHED}/notes.md"}
+
+        r = await agent.execute(_project_message(**fields) if in_the_projects_channel else _message(**fields))
+
+        port.create_note.assert_not_called()
+        answer = str(r.result) + str(r.error)
+        assert f"is in project {SHED}'s folder, and this reminder is not project {SHED}'s own" in answer
+        assert "pass a path under cases/" in answer
+        if in_the_projects_channel:
+            assert "create it with context about_this_project: true." in answer
+        else:
+            assert f"belongs to a reminder created in project {SHED}'s channel as that project's own." in answer
+
+    async def test_an_ordinary_reminders_file_in_cases_is_kept(self):
+        agent, port, _ = _agent()
+        agent._call_llm = AsyncMock(side_effect=[_tools(CREATE), _text()])
+
+        r = await agent.execute(_message(workspace_file="cases/coimbra-weekend.md"))
+
+        assert r.status == AgentStatus.SUCCESS
+        assert port.create_note.call_args[0][0].workspace_file == "cases/coimbra-weekend.md"

@@ -215,3 +215,30 @@ class TestWorkspaceFileNeverAProjectLog:
                                      "projects/x/notes/log.md"])
     def test_other_files_are_accepted(self, raw):
         assert validate_workspace_file(raw) == raw
+
+
+# --- the cases/ root (decision workspace_cases_root.md) ----------------------------------------------------------------
+
+@pytest.mark.parametrize("room,empty,copy_hint", [
+    (None, "a path is required, such as cases/<name>.md",
+     "(a text file: cases/, references/ or scratch/; a binary file: under binary_files/)"),
+    ("garden-shed", "a path is required under projects/garden-shed/",
+     "(a text file: under projects/garden-shed/; a binary file: under projects/garden-shed/files/)"),
+])
+def test_a_path_error_names_the_folders_this_run_may_use(room, empty, copy_hint):
+    from src.domain.workspace import parse_workspace_path
+    with pytest.raises(WorkspaceRefused) as missing:
+        parse_workspace_path("", writable=True, by_model=True, room=room)
+    with pytest.raises(WorkspaceRefused) as bare:
+        parse_workspace_path("shed-plan.pdf", writable=True, by_model=True, room=room)
+
+    assert empty in str(missing.value)
+    assert str(bare.value).endswith(copy_hint)
+    assert "paths start with cases/, projects/, references/, scratch/ or binary_files/" in str(bare.value)
+
+
+def test_cases_is_a_text_root_any_run_of_no_project_writes():
+    from src.domain.workspace import TEXT_FOLDERS, parse_workspace_path
+    assert "cases/" in TEXT_FOLDERS
+    assert parse_workspace_path("workspace:cases/coimbra-weekend/plan.md", writable=True, by_model=True) == (
+        "cases/coimbra-weekend/plan.md")
