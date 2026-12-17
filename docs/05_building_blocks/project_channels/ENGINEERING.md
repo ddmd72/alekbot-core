@@ -1574,12 +1574,15 @@ duplicate the word clock. Everything else in this document applies to it unchang
   `send_to_chat`. No summary is made when a tutor call ends. A lesson also carries `learnt_phrases`
   (`domain/voice_learnt_phrases.py`): `prepare` appends its declaration to the session's tools together with its data,
   the learnt list (`TutorCallContext.learnt`, config field `tutor_learnt`: every word not dropped with at least one
-  result, with its meaning, its block's topic, its added and last-result days, step, lapses and whether its last result
-  failed, the weakest first, at most 300), so a call has the tool exactly when it has the list; an unbound call has
-  neither, and its ticket is unchanged. The relay answers the tool itself, at once and without a round trip
+  result and not on the call's must_say_today (the call is judged on those, so the tool never hands one to Lelik), with
+  its meaning, its block's topic (texts cut to 80 characters), its added and last-result days, step, lapses and whether
+  its last result failed, the weakest first, at most 300), so a call has the tool exactly when it has the list; an
+  unbound call has neither, and its ticket is unchanged. The relay answers the tool itself, at once and without a round trip
   (`VoiceSessionService._answer_learnt`, beside `send_call_to_project`): at most twelve phrases, the weakest first,
-  filtered by `topic` and `days` (added within that many days of the call's day), each phrase given once per call so
-  asking again brings the next ones, a `Tool note:` for each empty case; it records nothing and logs only counts.
+  filtered by `topic` (any area the project names, not only the open ones in `topics`) and `days` (first learnt, that
+  is added, within that many days of the call's day), each phrase given once per call so asking again brings the next
+  ones; a `Tool note:` for each empty case (nothing learnt; an area no phrase is in, naming the areas the list holds;
+  a time no phrase was first learnt in; everything already given); it records nothing and logs only counts.
 - **The call sent to the project.** One server path, `TutorCallHandoff` (`services/tutor_call_handoff_service.py`), for
   both ways the learner sends a call: asking Lelik during it, or the call page's button after it. The call's text is
   the server's own record, the turns the relay reported at the call's end, never the page's lines. At every tutor

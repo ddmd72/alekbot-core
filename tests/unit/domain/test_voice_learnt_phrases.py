@@ -18,7 +18,8 @@ from src.domain.voice_learnt_phrases import (
     LEARNT_CAP,
     LEARNT_PHRASES,
     MORE_LEFT,
-    NO_MATCH,
+    DAYS_NO_MATCH,
+    NO_AREAS,
     NONE_LEARNT,
     NONE_LEFT,
     LearntList,
@@ -125,15 +126,14 @@ def test_topic_and_days_filter_case_and_spaces_aside():
     assert _shown(answer(learnt, json.dumps({"days": 2}), set())[0]) == ["der Termin", "der Kurs"]
     assert _shown(answer(learnt, {"topic": "Gym", "days": "7"}, set())[0]) == ["der Kurs"]
     assert _shown(answer(learnt, json.dumps({"days": 0.0}), set())[0]) == []        # nothing added today
-    assert answer(learnt, json.dumps({"days": 0}), set())[0] == NO_MATCH
+    assert answer(learnt, json.dumps({"days": 0}), set())[0] == DAYS_NO_MATCH
 
 
 @pytest.mark.parametrize("arguments, expected", [
-    (json.dumps({"topic": "Car service"}), NO_MATCH),
     (json.dumps({"days": -1}), BAD_DAYS),
     (json.dumps({"days": "a week"}), BAD_DAYS),
     (json.dumps({"days": True}), BAD_DAYS),
-], ids=["unknown-topic", "negative-days", "words-for-days", "bool-days"])
+], ids=["negative-days", "words-for-days", "bool-days"])
 def test_each_empty_or_bad_ask_gets_its_own_note_and_gives_nothing(arguments, expected):
     learnt = LearntList(DAY, (_phrase("das Training"),))
     assert answer(learnt, arguments, set()) == (expected, ())
@@ -156,3 +156,40 @@ def test_the_tool_takes_an_optional_topic_and_days_and_says_it_records_nothing()
     assert tool["parameters"]["properties"]["days"]["type"] == "integer"
     assert "required" not in tool["parameters"]
     assert "judges this call only on must_say_today, so these phrases get no result from it" in tool["description"]
+
+
+def test_the_calls_must_say_words_are_never_in_the_learnt_list():
+    # W3 last failed, so it would come first; it is on the call's must_say_today, the list the call is judged on.
+    phrases = learnt_from_words(WORDS, _files(), BLOCKS, TOPICS, exclude={"W3", "W1"})
+    assert [p.word for p in phrases] == ["die Praxis", "der Kurs"]
+
+
+def test_a_topic_no_phrase_is_in_gets_the_areas_the_list_holds_quoted_and_capped():
+    learnt = LearntList(DAY, (_phrase("das Training", "Gym"), _phrase("der Kurs", " gym "),
+                              _phrase("der Termin", 'Dentist "x"'), _phrase("das Handtuch", "")))
+    text, given = answer(learnt, json.dumps({"topic": "Car service"}), set())
+
+    assert given == () and text.startswith("Tool note: no learnt phrase is in that area.")
+    assert '"Gym", "Dentist \\"x\\""' in text and text.count("Gym") == 1      # each area once, as JSON data
+    many = LearntList(DAY, tuple(_phrase(f"w{n}", f"Area {n}") for n in range(1, 12)))
+    capped, _ = answer(many, json.dumps({"topic": "Car service"}), set())
+    assert '"Area 8" and more.' in capped and "Area 9" not in capped
+    no_areas = LearntList(DAY, (_phrase("das Handtuch", ""),))
+    assert answer(no_areas, json.dumps({"topic": "Gym"}), set()) == (NO_AREAS, ())
+
+
+def test_a_time_no_phrase_of_the_area_was_first_learnt_in_points_to_the_newest_lists():
+    learnt = LearntList(DAY, (_phrase("das Training", "Gym", DAY - timedelta(days=20)),
+                              _phrase("der Termin", "Dentist", DAY - timedelta(days=1))))
+    assert answer(learnt, json.dumps({"topic": "Gym", "days": 3}), set()) == (DAYS_NO_MATCH, ())
+    assert "new_phrases or must_say_today" in DAYS_NO_MATCH
+
+
+def test_the_config_cuts_each_text_as_the_answer_does():
+    long = "der  sehr " + "x" * 120
+    learnt = LearntList(DAY, (LearntPhrase(long, "m " * 60, "Gym\n" + "y" * 100, DAY, DAY, 1, 0, False),))
+    item = learnt.to_config()["phrases"][0]
+    assert item["word"] == ("der sehr " + "x" * 120)[:80] and len(item["meaning"]) <= 80 and len(item["topic"]) == 80
+    shown, _ = answer(LearntList.from_config(learnt.to_config()), "{}", set())
+    assert shown == answer(learnt, "{}", set())[0]                                # the same text either way
+

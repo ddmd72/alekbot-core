@@ -143,7 +143,9 @@ class TutorCallService:
             blocks = next(iter(template.ledgers_with_role(RegistryRole.BLOCKS)), None) if template else None
             blocks_text = await self._text(user_id, project.slug, blocks.path) if blocks is not None else ""
             lists = lesson_lists(words, words_text, today, blocks, blocks_text)
-            learnt = LearntList(today, learnt_from_words(words, words_text, blocks, blocks_text))
+            # The must-say words are what the call is judged on: the learnt list never holds one (the tool would give it away).
+            learnt = LearntList(today, learnt_from_words(words, words_text, blocks, blocks_text,
+                                                         exclude={w.record_id for w in lists.must_say}))
             mode = project.modes[-1].mode if project.modes else ""
             block = render_tutor_block(fields, mode, lists.must_say, lists.practise, lists.new, lists.topics)
             return TutorCallContext(project.slug, block, lists.must_say, learnt)

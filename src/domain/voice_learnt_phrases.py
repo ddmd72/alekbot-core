@@ -2,7 +2,7 @@
 stdlib and domain.
 
 At call start code draws the learnt list from the project's files (`learnt_from_words`): every word of `words.md` not
-dropped with at least one result, each with its meaning, its block's topic, the day it was added, the day of its last
+dropped with at least one result and not in the call's must_say_today (the call is judged on those), each with its meaning, its block's topic, the day it was added, the day of its last
 result, its step, its lapses and whether its last result was a fail, the weakest first (last result a fail, then a lower
 step, then more lapses, then id order), at most `LEARNT_CAP`. The list rides the call's session config under
 `LEARNT_FIELD` (`LearntList.to_config`), next to the tool's declaration, so a call has the tool exactly when it has the
@@ -20,7 +20,7 @@ Public interface:
     LEARNT_PHRASES, LEARNT_FIELD, LEARNT_CAP, ANSWER_CAP
     LearntPhrase, LearntList(day, phrases)
     LearntList.to_config() -> dict, LearntList.from_config(value) -> Optional[LearntList]
-    learnt_from_words(words, words_text, blocks, blocks_text) -> Tuple[LearntPhrase, ...]
+    learnt_from_words(words, words_text, blocks, blocks_text, exclude=()) -> Tuple[LearntPhrase, ...]
     answer(learnt, arguments, given) -> (text, given_now)
     learnt_phrases_tool_declaration() -> dict
 """
@@ -29,7 +29,7 @@ from __future__ import annotations
 import json
 from dataclasses import dataclass
 from datetime import date, timedelta
-from typing import Any, Dict, Final, List, Optional, Set, Tuple
+from typing import Any, Collection, Dict, Final, List, Optional, Sequence, Set, Tuple
 
 from .project_registry import read_registry
 from .project_template import LedgerFile
@@ -49,8 +49,12 @@ _WORD, _MEANING, _TOPIC, _ADDED, _LAST_DAY, _STEP, _LAPSES, _LAST_FAIL = (
 NONE_LEARNT: Final[str] = (
     "Tool note: the learner has no learnt phrase answered yet, so there is nothing to go over. Tell them so in a few "
     "words and go on with the lesson.")
-NO_MATCH: Final[str] = (
-    "Tool note: no learnt phrase matches; ask the learner which area or time they mean, or call again without them.")
+DAYS_NO_MATCH: Final[str] = (
+    "Tool note: no phrase first learnt in that time has been answered yet; the newest phrases, when there are any, are "
+    "in new_phrases or must_say_today. Call again with more days, or without them.")
+NO_AREAS: Final[str] = (
+    "Tool note: no learnt phrase is in that area; the learner's learnt phrases carry no area. Call again without one.")
+_AREAS_SHOWN = 8
 ALL_GIVEN: Final[str] = (
     "Tool note: every learnt phrase that matches was given earlier in this call. Go over those again, or ask the "
     "learner for another area or time.")
@@ -60,8 +64,8 @@ MORE_LEFT: Final[str] = "More phrases match: call again for the next ones."
 NONE_LEFT: Final[str] = "These are all the phrases that match."
 
 _DESCRIPTION = (
-    "Returns phrases the learner has learnt in their Learning project and answered at least once, for practice in "
-    "this call: each with its meaning as the project records it and its area, the weakest first, at most twelve. The "
+    "Returns phrases the learner has learnt in their Learning project and answered at least once, none of them in "
+    "must_say_today, for practice in this call: each with its meaning as the project records it and its area, the weakest first, at most twelve. The "
     "project schedules every phrase by its own days and judges this call only on must_say_today, so these phrases "
     "get no result from it. Call it when the learner asks to go over what they have learnt, for one area of their life or "
     "over recent days. It answers at once, and asking again in this call brings the next phrases.")
@@ -91,16 +95,18 @@ def _id_number(record_id: str) -> int:
     return int(digits) if digits else 0
 
 
-def learnt_from_words(words: LedgerFile, words_text: str, blocks: Optional[LedgerFile],
-                      blocks_text: str) -> Tuple[LearntPhrase, ...]:
+def learnt_from_words(words: LedgerFile, words_text: str, blocks: Optional[LedgerFile], blocks_text: str,
+                      exclude: Collection[str] = ()) -> Tuple[LearntPhrase, ...]:
     """Every word of `words_text` not dropped with at least one result, the weakest first (then id order), at most
-    `LEARNT_CAP`; its topic is its block's (none without a blocks ledger)."""
+    `LEARNT_CAP`; its topic is its block's (none without a blocks ledger). The ids in `exclude` (the call's
+    must_say_today) are left out: the call is judged on them, so the tool must never hand one to Lelik."""
     topics = {b.record_id: b.topic for b in read_blocks(blocks, blocks_text)} if blocks is not None else {}
     found = []
     for record in read_registry(words_text, words):
         fields = record.fields
         clock = clock_from_fields(fields) if fields is not None else None
-        if fields is None or clock is None or clock.dropped is not None or not clock.history:
+        if (fields is None or clock is None or clock.dropped is not None or not clock.history
+                or record.record_id in exclude):
             continue
         last = clock.history[-1]
         phrase = LearntPhrase(
@@ -120,8 +126,10 @@ class LearntList:
     phrases: Tuple[LearntPhrase, ...]
 
     def to_config(self) -> Dict[str, Any]:
+        """The list for the session config, each text cut as the answer cuts it (`_text`): a longer one would only
+        weigh on the ticket."""
         return {_DAY: self.day.isoformat(), _PHRASES: [
-            {_WORD: p.word, _MEANING: p.meaning, _TOPIC: p.topic, _ADDED: p.added.isoformat(),
+            {_WORD: _text(p.word), _MEANING: _text(p.meaning), _TOPIC: _text(p.topic), _ADDED: p.added.isoformat(),
              _LAST_DAY: p.last_result_day.isoformat(), _STEP: p.step, _LAPSES: p.lapses, _LAST_FAIL: p.last_fail}
             for p in self.phrases]}
 
@@ -151,8 +159,28 @@ def _key(text: str) -> str:
     return " ".join(text.split()).lower()
 
 
+def _text(text: str) -> str:
+    """A value as the call shows it: whitespace collapsed, at most `_VALUE_MAX` characters, no trailing space (so a cut
+    value cut again is the same)."""
+    return " ".join(str(text).split())[:_VALUE_MAX].rstrip()
+
+
 def _value(text: str) -> str:
-    return json.dumps(" ".join(str(text).split())[:_VALUE_MAX], ensure_ascii=False)
+    return json.dumps(_text(text), ensure_ascii=False)
+
+
+def _no_area_match(phrases: Sequence[LearntPhrase]) -> str:
+    """The note for a topic no learnt phrase is in: the areas the list holds, each once, as data."""
+    areas: List[str] = []
+    for phrase in phrases:
+        if phrase.topic and _key(phrase.topic) not in {_key(a) for a in areas}:
+            areas.append(phrase.topic)
+    if not areas:
+        return NO_AREAS
+    shown = ", ".join(_value(a) for a in areas[:_AREAS_SHOWN])
+    more = " and more" if len(areas) > _AREAS_SHOWN else ""
+    return (f"Tool note: no learnt phrase is in that area. The areas the learner's learnt phrases are in: {shown}{more}. "
+            "Call again with one of them as written, or without an area.")
 
 
 def _days(raw: Any) -> Tuple[bool, Optional[int]]:
@@ -183,7 +211,8 @@ def _arguments(arguments: Any) -> Dict[str, Any]:
 def answer(learnt: LearntList, arguments: Any, given: Set[str]) -> Tuple[str, Tuple[str, ...]]:
     """The tool's answer to one call and the words it gives now (the caller adds them to `given`, the words already
     given in this call, which are not given again). `topic` keeps the phrases of that topic (case and spaces
-    ignored); `days` those added on or after `days` days before the list's day. Records nothing."""
+    ignored); `days` those added on or after `days` days before the list's day. A topic no phrase is in gets the
+    areas the list holds; a time no phrase of the area was added in gets its own note. Records nothing."""
     if not learnt.phrases:
         return NONE_LEARNT, ()
     args = _arguments(arguments)
@@ -192,10 +221,12 @@ def answer(learnt: LearntList, arguments: Any, given: Set[str]) -> Tuple[str, Tu
         return BAD_DAYS, ()
     topic = _key(args[TOPIC_PARAM]) if isinstance(args.get(TOPIC_PARAM), str) else ""
     since = learnt.day - timedelta(days=days) if days is not None else None
-    matching = [p for p in sorted(learnt.phrases, key=LearntPhrase.weakness)
-                if (not topic or _key(p.topic) == topic) and (since is None or p.added >= since)]
+    in_area = [p for p in sorted(learnt.phrases, key=LearntPhrase.weakness) if not topic or _key(p.topic) == topic]
+    if not in_area:
+        return _no_area_match(learnt.phrases), ()
+    matching = [p for p in in_area if since is None or p.added >= since]
     if not matching:
-        return NO_MATCH, ()
+        return DAYS_NO_MATCH, ()
     fresh = [p for p in matching if _key(p.word) not in given]
     if not fresh:
         return ALL_GIVEN, ()
@@ -215,9 +246,11 @@ def learnt_phrases_tool_declaration() -> Dict[str, Any]:
             "type": "object",
             "properties": {
                 TOPIC_PARAM: {"type": "string", "description": (
-                    "One of the areas listed in topics, as written there. Leave it out for every area.")},
+                    "The area's name as the learner's project writes it. topics lists only the open areas; phrases "
+                    "of other areas exist too. Leave it out for every area.")},
                 DAYS_PARAM: {"type": "integer", "description": (
-                    "Only phrases first learnt within this many days. Leave it out for every phrase.")},
+                    "Only phrases first learnt, that is added to the project, within this many days: it counts from "
+                    "that day, not from when a phrase was last practised. Leave it out for every phrase.")},
             },
         },
     }

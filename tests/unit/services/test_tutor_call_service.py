@@ -483,3 +483,19 @@ async def test_an_unknown_opening_or_another_projects_sends_the_call_without_a_l
     out = await w.service.send_call("u1", "a1", CALL_TEXT, NAME, "Lesson call", opening=opening)
 
     assert out.saved and w.store.live_text("u1", KEPT) == CALL_TEXT
+
+
+async def test_a_word_due_today_after_a_fail_is_on_must_say_and_never_in_the_learnt_list():
+    # Failed yesterday, so it is due today (a recheck) and would be the weakest learnt phrase: the call is judged on it.
+    day = date(2026, 3, 1)
+    words = write_learner_record(TEMPLATE, WORDS, "", "", {"op": "add", "word": "der Termin", "use": "say"},
+                                 today=day).text
+    words = write_learner_record(TEMPLATE, WORDS, words, "", {"op": "update", "id": "W1", "result": "fail"},
+                                 today=day).text
+    files = {"projects/vokabeln/words.md": words.encode(),
+             "projects/vokabeln/profile.md": _file(PROFILE, op="add", language="German")}
+
+    context = await _service(files=files).call_context("u1")
+
+    assert context is not None and [w.record_id for w in context.words] == ["W1"]
+    assert context.learnt is not None and context.learnt.phrases == ()
