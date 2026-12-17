@@ -13,12 +13,20 @@ The model says what it observed; code writes the line:
 - `profile`: one record; add and update both write it (code creates it when the file holds none). Its `modes` (the
   method's modes in force, § 5 "active modes") is dated by code like a word's `measure`: each value given is kept as a
   dated entry after the earlier ones, so the field is the modes' history and no entry is rewritten.
+- `block`: one line of topics.md, a block of a topic (its topic, its name, its plan; an add without a plan is open); an
+  add of a block whose topic and name the file already holds (case and spaces ignored) is refused. A word's `block`
+  must name a block of topics.md (code keeps its canonical id). A lesson is the phrases of one block added on one day
+  (`topic_map`): an add of a fourth such phrase is refused unless the item says the learner asked for more
+  (`asked_for_more`, a word add only). A word's `origin` is code's, set on the add from the run that adds it
+  (`word_origin_for`): a word the voice tutor's call review adds is a call's, any other a lesson's; a call's word is
+  never capped and never joins a lesson.
 - the measures on a problem word (`park`, `drop`, `reset`; method P5): each names the word by id and the `measure` taken
   with the signal that called for it, and code does the schedule part (`word_schedule.park` / `drop` / `reset`): the
   model gives only the day a park ends (`until`), never a step or a due. Every `measure` the model gives, on these or on
   a plain add or update, is kept by code as a dated entry after the earlier ones, so the next signal shows what was tried.
 The model never gives a code field: the tool takes no such parameter. `due_today` reads the words and lists the round
-code composes now (`word_schedule.due_today`); it writes nothing.
+code composes now (`word_schedule.due_today`); `topic_map` reads the blocks and the words and shows each block's status
+and the latest lesson as code computes them now (`topic_map`); neither writes anything.
 
 Every write runs the fold's own edit code (`project_registry.apply_record_edit`, `set_code_fields`) and ends with the
 write-time check (`check_written_lines`), so a line the tool writes is one the fold reads.
@@ -26,12 +34,15 @@ write-time check (`check_written_lines`), so a line the tool writes is one the f
 Public interface:
     LEARNER_ROLES, learner_kind(ledger) -> str, learner_registries(registries) -> tuple
     learner_model_fields(ledger) -> tuple[FieldSpec, ...]
-    write_learner_record(template, ledger, text, log_text, args, *, today) -> RecordOutcome
+    word_origin_for(run_origin) -> str
+    write_learner_record(template, ledger, text, log_text, args, *, today, blocks_text=None, origin=ORIGIN_LESSON)
+        -> RecordOutcome
     due_today_result(ledger, text, today, *, independent=False, cap=ROUND_CAP) -> str
+    topic_map_result(words, words_text, blocks, blocks_text, today) -> str
     last_measure_on(measure, today) -> Optional[date]   the day of the last measure a word's `measure` field holds
 """
 from datetime import date
-from typing import Any, Dict, Mapping, Optional, Sequence, Tuple
+from typing import Any, Dict, List, Mapping, Optional, Sequence, Tuple
 
 from . import learner_record_texts as texts
 from . import project_catalogue_texts as record_texts
@@ -46,6 +57,9 @@ from .project_registry import (
     set_code_fields,
 )
 from .project_template import (
+    BLOCK_NAME_FIELD,
+    BLOCK_PLAN_FIELD,
+    BLOCK_TOPIC_FIELD,
     JOURNAL_DATE_FIELD,
     FieldKind,
     FieldSpec,
@@ -54,8 +68,23 @@ from .project_template import (
     RegistryRole,
     canonical_id,
 )
+from .topic_map import (
+    BLOCK_FIELD,
+    LESSON_NEW_PHRASES,
+    OPEN_PLAN,
+    block_id_of,
+    block_states,
+    latest_lesson,
+    lesson_phrases_added,
+    read_blocks,
+    read_phrases,
+)
+from .tutor_call_review_texts import TUTOR_CALL_RUN_ORIGIN
 from .word_schedule import (
     DROPPED,
+    ORIGIN,
+    ORIGIN_CALL,
+    ORIGIN_LESSON,
     PARKED_UNTIL,
     ROUND_CAP,
     DueWord,
@@ -72,6 +101,7 @@ from .word_schedule import (
 
 LEARNER_ROLES: Mapping[RegistryRole, str] = {
     RegistryRole.WORDS: "word", RegistryRole.JOURNAL: "journal", RegistryRole.PROFILE: "profile",
+    RegistryRole.BLOCKS: "block",
 }
 RESULT_PARAM = "result"
 UNTIL_PARAM = "until"
@@ -85,7 +115,7 @@ class _Refused(Exception):
 
 
 def learner_kind(ledger: LedgerFile) -> str:
-    """The kind the tool names a registry by: word, journal or profile."""
+    """The kind the tool names a registry by: word, journal, profile or block."""
     role = ledger.role
     return LEARNER_ROLES[role] if role is not None and role in LEARNER_ROLES else ledger.path.removesuffix(".md")
 
@@ -108,7 +138,8 @@ def _fields(ledger: LedgerFile, args: Mapping[str, Any]) -> Dict[str, str]:
     """The model's field values given (an empty one is not given); a parameter the record has no field for, or a value
     invalid for its field, is refused."""
     own = {spec.name: spec for spec in learner_model_fields(ledger)}
-    takes = set(own) | ({RESULT_PARAM, UNTIL_PARAM} if ledger.role is RegistryRole.WORDS else set())
+    takes = set(own) | ({RESULT_PARAM, UNTIL_PARAM, texts.ASKED_FOR_MORE_PARAM} if ledger.role is RegistryRole.WORDS
+                        else set())
     for name, value in args.items():
         if name not in _RESERVED and name not in takes and _given(value):
             if name == RESULT_PARAM:
@@ -128,6 +159,27 @@ def _fields(ledger: LedgerFile, args: Mapping[str, Any]) -> Dict[str, str]:
     return fields
 
 
+def word_origin_for(run_origin: str) -> str:
+    """The origin code gives a word added in a run of `run_origin`: a call's in the voice tutor's call review, a
+    lesson's in any other run."""
+    return ORIGIN_CALL if run_origin == TUTOR_CALL_RUN_ORIGIN else ORIGIN_LESSON
+
+
+def _asked_for_more(args: Mapping[str, Any]) -> bool:
+    """Whether the item says the learner asked for more than a lesson's phrases (true, or its text)."""
+    value = args.get(texts.ASKED_FOR_MORE_PARAM)
+    return value is True or str(value).strip().lower() in ("true", "yes")
+
+
+def _known_block(value: str, template: ProjectTemplate, blocks_text: Optional[str]) -> str:
+    """A word's block as its canonical id, when topics.md holds that block; refused otherwise."""
+    block_id = block_id_of(value)
+    blocks = template.ledgers_with_role(RegistryRole.BLOCKS)
+    if not blocks or block_id not in {b.record_id for b in read_blocks(blocks[0], blocks_text or "")}:
+        raise _Refused(texts.reason_unknown_block(value))
+    return block_id
+
+
 def _result(args: Mapping[str, Any]) -> Optional[WordResult]:
     if not _given(args.get(RESULT_PARAM)):
         return None
@@ -142,15 +194,22 @@ def _key(text: str) -> str:
 
 
 def write_learner_record(template: ProjectTemplate, ledger: LedgerFile, text: str, log_text: str,
-                         args: Mapping[str, Any], *, today: date) -> RecordOutcome:
+                         args: Mapping[str, Any], *, today: date, blocks_text: Optional[str] = None,
+                         origin: str = ORIGIN_LESSON) -> RecordOutcome:
     """One add or update of a record of `ledger` (a registry of `template`; `text` its current text, `log_text` the
-    project's `log.md`, for the quarantined ids) from the tool's arguments. Never raises for the model's input: a
-    refusal is an outcome with nothing written."""
+    project's `log.md`, for the quarantined ids) from the tool's arguments. `blocks_text`: topics.md's text, read by
+    the caller when a word names a block (None reads as an empty file); `origin`: a new word's origin
+    (`word_origin_for` of the run). Never raises for the model's input: a refusal is an outcome with nothing written."""
     try:
         op = clean_value(args.get(OP_PARAM) or "").lower()
         if op not in (texts.OP_ADD, texts.OP_UPDATE, *texts.WORD_MEASURE_OPS):
             raise _Refused(texts.REASON_OP)
         fields = _fields(ledger, args)
+        asked_for_more = _asked_for_more(args)
+        if asked_for_more and op != texts.OP_ADD:
+            raise _Refused(texts.REASON_ASKED_FOR_MORE_ADD_ONLY)
+        if fields.get(BLOCK_FIELD) and ledger.role is RegistryRole.WORDS:
+            fields[BLOCK_FIELD] = _known_block(fields[BLOCK_FIELD], template, blocks_text)
         result = _result(args)
         records = read_registry(text, ledger)
         until = _until(args, today)
@@ -164,7 +223,10 @@ def write_learner_record(template: ProjectTemplate, ledger: LedgerFile, text: st
             record_id = existing.record_id if existing is not None else next_free_id(template, ledger, text, log_text)
         elif op == texts.OP_ADD:
             record_id = next_free_id(template, ledger, text, log_text)
-            _check_add(ledger, fields, result, records, today)
+            _check_add(ledger, fields, result, records, today, text=text,
+                       asked_for_more=asked_for_more or origin == ORIGIN_CALL)
+            if ledger.role is RegistryRole.BLOCKS and not fields.get(BLOCK_PLAN_FIELD):
+                fields = {**fields, BLOCK_PLAN_FIELD: OPEN_PLAN}
         else:
             if ledger.role is RegistryRole.JOURNAL:
                 raise _Refused(texts.REASON_JOURNAL_APPEND_ONLY)
@@ -173,6 +235,8 @@ def write_learner_record(template: ProjectTemplate, ledger: LedgerFile, text: st
         fields = _with_dated(fields, MODES_FIELD, _held(records, record_id, MODES_FIELD), today, "",
                              texts.REASON_MODES_TOO_LONG)
         new_text = _apply(ledger, text, op, record_id, fields, today)
+        if op == texts.OP_ADD and ledger.role is RegistryRole.WORDS and ledger.field(ORIGIN) is not None:
+            new_text = set_code_fields(new_text, ledger, record_id, {ORIGIN: origin})
         if result is not None:
             new_text = _record_result(ledger, new_text, record_id, result, today)
         elif op == texts.OP_UPDATE and not fields:
@@ -294,7 +358,7 @@ def _moved(clock: WordClock, op: str, until: Optional[date], today: date) -> Wor
 
 
 def _check_add(ledger: LedgerFile, fields: Mapping[str, str], result: Optional[WordResult],
-               records: Sequence[Any], today: date) -> None:
+               records: Sequence[Any], today: date, *, text: str, asked_for_more: bool) -> None:
     if result is not None:
         raise _Refused(texts.REASON_RESULT_ON_ADD)
     if ledger.role is RegistryRole.WORDS:
@@ -303,6 +367,18 @@ def _check_add(ledger: LedgerFile, fields: Mapping[str, str], result: Optional[W
         for record in records:
             if record.fields is not None and _key(record.fields.get(WORD_FIELD, "")) == _key(fields[WORD_FIELD]):
                 raise _Refused(texts.reason_duplicate_word(record.record_id, record.line.strip()))
+        block = fields.get(BLOCK_FIELD, "")
+        if (block and not asked_for_more
+                and lesson_phrases_added(read_phrases(ledger, text), block, today) >= LESSON_NEW_PHRASES):
+            raise _Refused(texts.reason_lesson_cap(block))
+    if ledger.role is RegistryRole.BLOCKS:
+        if not fields.get(BLOCK_TOPIC_FIELD) or not fields.get(BLOCK_NAME_FIELD):
+            raise _Refused(texts.REASON_BLOCK_NEEDS)
+        for record in records:
+            held = record.fields or {}
+            if (record.fields is not None and _key(held.get(BLOCK_TOPIC_FIELD, "")) == _key(fields[BLOCK_TOPIC_FIELD])
+                    and _key(held.get(BLOCK_NAME_FIELD, "")) == _key(fields[BLOCK_NAME_FIELD])):
+                raise _Refused(texts.reason_duplicate_block(record.record_id, record.line.strip()))
     if ledger.role is RegistryRole.JOURNAL:
         if not fields.get(ENTRY_FIELD):
             raise _Refused(texts.REASON_ENTRY_MISSING)
@@ -370,3 +446,25 @@ def due_today_result(ledger: LedgerFile, text: str, today: date, *, independent:
     lines = [f"{w.record_id} · {w.word} · {w.direction.value}" + (" · recheck" if w.clock.recheck is not None else "")
              + (f" · due since {w.clock.due.isoformat()}" if w.clock.due < today else "") for w in now]
     return texts.due_today_text(today.isoformat(), lines, len(later))
+
+
+def _lesson_state(clock: WordClock, today: date) -> str:
+    if clock.answered_on(today):
+        return texts.LESSON_ANSWERED_TODAY
+    return texts.LESSON_DUE_TODAY if clock.in_rounds(today) and clock.due <= today else texts.LESSON_NOT_DUE
+
+
+def topic_map_result(words: LedgerFile, words_text: str, blocks: LedgerFile, blocks_text: str, today: date) -> str:
+    """The tool's answer to `topic_map`: each topic of topics.md with its blocks, each block's status computed now from
+    words.md (`topic_map.block_states`), and the latest lesson with where each of its phrases stands today."""
+    phrases = read_phrases(words, words_text)
+    topics: Dict[str, List[str]] = {}
+    for state in block_states(read_blocks(blocks, blocks_text), phrases):
+        block = state.block
+        topics.setdefault(block.topic, []).append(texts.block_line(
+            block.record_id, block.name, state.status.value, state.held, state.taught, block.plan))
+    lesson = latest_lesson(phrases)
+    lesson_text = (texts.lesson_line(lesson.block_id, lesson.day.isoformat(),
+                                     [(p.record_id, p.word, _lesson_state(p.clock, today)) for p in lesson.phrases])
+                   if lesson is not None else texts.NO_LESSON_YET)
+    return texts.topic_map_text(list(topics.items()), lesson_text)

@@ -219,19 +219,23 @@ as one of a few types, each a preset over one shared core of sections:
   spawned. It may also be a topic of interest with no standard to keep.
 
 A third type, **Learning**, is for learning a language with the assistant as the tutor. It keeps the learner's words,
-a journal of the work and a profile (the language, the minutes a day, the time of day the practice starts), and it runs
+a map of the topics the learner works through (each area of life split into blocks, one moment of it each), a journal
+of the work and a profile (the language, the minutes a day, the time of day the practice starts), and it runs
 in four modes by what the learner can already say: separate words, simple sentences, grammar, and independent speech.
 It takes only guidance written for those modes, none borrowed from other kinds of project. The review schedule of each
 word is kept by code, not by the assistant: the assistant says how the learner answered, and code decides when the word
 comes back, which way it is asked, and when a word that keeps failing needs another approach (set aside for a while,
-dropped, or started over). Once a day, at the learner's chosen time, the project starts a round of its own with the
-words due. A word that keeps failing is not pushed into a fixed slot: code counts it, and the assistant brings it up when
-the conversation makes that fitting. When the learner goes quiet (no message in the project and no call with the tutor
-bound to it, sent to the project or not), the reminders get smaller, not more: after two silent days the daily round
-brings only the fifteen most overdue words; a week into the silence the project sends one short message about what is realistic now instead of a round, and
-then nothing at all until the learner is back. A learner who returns after a week or more is welcomed without comment on
-the gap and starts again with one small task; the assistant notes a return mode in the profile and asks for less until
-the learner has been answering again for about two weeks. A paused Learning project sends nothing. The learner can also bind the voice tutor to one Learning project: the
+dropped, or started over). A lesson in the chat brings three new phrases of one block, and code refuses a fourth the
+same day unless the learner asked for more; each block's status on the map (not started, in progress, held, dropped)
+is computed by code from the words, never written by the assistant. Once a day, at the learner's chosen time, the
+project starts a round of its own with the words due. A word that keeps failing is not pushed into a fixed slot: code
+counts it, and the assistant brings it up when the conversation makes that fitting. When the learner goes quiet (no
+message in the project and no call with the tutor bound to it, sent to the project or not), the reminders get smaller,
+not more: after two silent days the daily round brings only the fifteen most overdue words; a week into the silence
+the project sends one short message about what is realistic now instead of a round, and then nothing at all until the
+learner is back. A learner who returns after a week or more is welcomed without comment on the gap and starts again
+with one small task; the assistant notes a return mode in the profile and asks for less until the learner has been
+answering again for about two weeks. A paused Learning project sends nothing. The learner can also bind the voice tutor to one Learning project: the
 call then knows the learner's profile, the words to practise and how to train them live. When the learner wants, the
 call page sends the whole call, word for word with the tutor's own notes and no summary, to the project's channel as a
 file; the project then reviews it, records the results itself and answers the learner there.

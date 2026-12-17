@@ -236,9 +236,42 @@ class TestTheLearnerRecord:
             "W1 · das Haus · word to meaning", "W2 · der Tisch · word to meaning"]   # each word's asking direction
         assert len(learner.store.versions_of(USER, WORDS_FILE)) == versions
 
-    async def test_an_unknown_kind_names_the_three(self, learner):
+    async def test_an_unknown_kind_names_the_four(self, learner):
         r = await self._record(learner, {"kind": "words", "op": "add", "word": "das Haus"})
-        assert r.failed and "its kinds are word, journal, profile" in r.text
+        assert r.failed and "its kinds are word, block, journal, profile" in r.text
+
+
+
+class TestTheTopicMap:
+    """A word that names a block is checked against the project's topics.md, read from the store; the lesson cap counts
+    the words written there; a call review run's word is a call's; `topic_map` answers from both files and writes
+    nothing."""
+
+    async def _record(self, world, args: dict, origin: str = "chat"):
+        from src.domain.learner_record_texts import LEARNER_RECORD_TOOL
+        call = world.call(origin=origin, tools={LEARNER_RECORD_TOOL})
+        return await world.service.catalogue_record(call, LEARNING_SLUG, LEARNER_RECORD_TOOL, args, TODAY)
+
+    async def test_a_lesson_is_capped_from_the_stored_files_and_the_map_is_computed_from_them(self, learner):
+        block = await self._record(learner, {"kind": "block", "op": "add", "topic": "Topic one", "name": "Block one"})
+        assert not block.failed, block.text
+        for n in (1, 2, 3):
+            added = await self._record(learner, {"kind": "word", "op": "add", "word": f"phrase {n}", "block": "B1"})
+            assert not added.failed, added.text
+        fourth = await self._record(learner, {"kind": "word", "op": "add", "word": "phrase 4", "block": "B1"})
+        assert fourth.failed and "B1 already has three new phrases today" in fourth.text
+        unknown = await self._record(learner, {"kind": "word", "op": "add", "word": "phrase 5", "block": "B2"})
+        assert unknown.failed and "B2 is not a block of topics.md" in unknown.text
+        from src.domain.tutor_call_review_texts import TUTOR_CALL_RUN_ORIGIN
+        call = await self._record(learner, {"kind": "word", "op": "add", "word": "phrase 6", "block": "B1"},
+                                  origin=TUTOR_CALL_RUN_ORIGIN)
+        assert not call.failed and call.text.endswith(" · B1 · call")
+        versions = len(learner.store.versions_of(USER, WORDS_FILE))
+        answer = await self._record(learner, {"op": "topic_map"})
+        assert not answer.failed and answer.text.splitlines() == [
+            "Tool note: 1 topics.", "Topic one:", "B1 Block one · in progress · 0/4 hold · plan open",
+            "latest lesson: B1 on 2026-12-08: W1 phrase 1 (due today); W2 phrase 2 (due today); W3 phrase 3 (due today)"]
+        assert len(learner.store.versions_of(USER, WORDS_FILE)) == versions
 
 
 class TestTheRoundsDirectionFollowsTheProjectsMode:

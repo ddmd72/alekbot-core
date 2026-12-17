@@ -7,9 +7,10 @@ never in these texts: the model says what it observed, code writes the line and 
 
 Public interface:
     LEARNER_RECORD_TOOL, LEARNER_RECORD_DESCRIPTION, LEARNER_PARAMS, RECORDS_PARAM, field_description(name, kinds, form)
-    OP_ADD, OP_UPDATE, OP_PARK, OP_DROP, OP_RESET, OP_DUE_TODAY, OP_BIND_TUTOR, LEARNER_OPS, WORD_MEASURE_OPS
-    due_today_text(...), measure_taken(...), tutor_bound(...), records_outcome(outcomes), the REASON_* texts and the
-    reason builders
+    OP_ADD, OP_UPDATE, OP_PARK, OP_DROP, OP_RESET, OP_DUE_TODAY, OP_TOPIC_MAP, OP_BIND_TUTOR, LEARNER_OPS,
+    WORD_MEASURE_OPS, ASKED_FOR_MORE_PARAM
+    due_today_text(...), topic_map_text(...), block_line(...), lesson_line(...), measure_taken(...), tutor_bound(...),
+    records_outcome(outcomes), the REASON_* texts and the reason builders
     SPOKEN_TURN_NOTE: the turn note of a run whose owner message came as a voice note
 """
 from typing import Dict, Final, Optional, Sequence, Tuple
@@ -21,48 +22,65 @@ OP_PARK: Final[str] = "park"
 OP_DROP: Final[str] = "drop"
 OP_RESET: Final[str] = "reset"
 OP_DUE_TODAY: Final[str] = "due_today"
+OP_TOPIC_MAP: Final[str] = "topic_map"
 OP_BIND_TUTOR: Final[str] = "bind_tutor"
 WORD_MEASURE_OPS: Final[Tuple[str, ...]] = (OP_PARK, OP_DROP, OP_RESET)   # a measure on a problem word: code's schedule
-LEARNER_OPS: Final[Tuple[str, ...]] = (OP_ADD, OP_UPDATE, *WORD_MEASURE_OPS, OP_DUE_TODAY, OP_BIND_TUTOR)
+LEARNER_OPS: Final[Tuple[str, ...]] = (OP_ADD, OP_UPDATE, *WORD_MEASURE_OPS, OP_DUE_TODAY, OP_TOPIC_MAP, OP_BIND_TUTOR)
 MAX_MEASURE_CHARS: Final[int] = 240
 RECORDS_PARAM: Final[str] = "records"
-NOT_BATCHABLE_OPS: Final[Tuple[str, ...]] = (OP_DUE_TODAY, OP_BIND_TUTOR)   # a read and the learner's own bind
+ASKED_FOR_MORE_PARAM: Final[str] = "asked_for_more"
+# The reads and the learner's own bind: calls of their own, never an item of records.
+NOT_BATCHABLE_OPS: Final[Tuple[str, ...]] = (OP_DUE_TODAY, OP_TOPIC_MAP, OP_BIND_TUTOR)
 
 LEARNER_RECORD_DESCRIPTION: Final[str] = (
     "This project's records are what the learner's schedule and every later session stand on, and only you are there "
     "when the learner answers, so you write them here, at the moment you observe something. words.md holds each word "
     "or phrase being learned, with its schedule; journal.md holds one dated row per contact, measure or note; "
-    "profile.md holds the learner's own numbers the clock reads and the modes in force for them. Code keeps the schedule: when you record a word's "
+    "profile.md holds the learner's own numbers the clock reads and the modes in force for them. topics.md holds the "
+    "map of each topic the learner "
+    "works through, one line per block, with the block's plan; code computes each block's status from words.md, and "
+    "topic_map shows the map with the statuses and the latest lesson. A phrase taught in a lesson is added with its "
+    "block, so code knows the lesson as the phrases of one block added on one day; it refuses a fourth new phrase of a "
+    "block on the same day unless asked_for_more says the learner asked. Code keeps the schedule: when you record a word's "
     "result, code computes when the word comes back, whether it needs a check the next day and which way it is asked, "
     "and it builds every line, its id and its dates. You give only what you observed and what you decided. A result is "
     "the learner's first answer to a word in a contact, recorded in the turn it came; code keeps one result per word a "
     "day and refuses a later one. due_today returns the words due now, computed at the moment you ask, each with the "
-    "way it is asked. park, drop and reset move the schedule of a word that keeps failing; each carries the measure "
-    "you took and the signal that called for it, which code keeps on the word's line so the next signal shows what was "
-    "tried. bind_tutor connects the voice tutor's calls to this project, on the learner's own request; a learner has "
+    "way it is asked. park, drop and reset move the schedule of a word named by id - one that keeps failing, and for "
+    "drop also one the learner no longer wants; each carries the measure you took and the signal or the wish that "
+    "called for it, which code keeps on the word's line so the next signal shows what was tried. bind_tutor connects the voice tutor's calls to this project, on the learner's own request; a learner has "
     "one such binding, so binding here releases any other project, and the result names it. Records are never "
     "deleted, and a journal row is never changed: a correction is a new row."
 )
 
 LEARNER_PARAMS: Final[Dict[str, str]] = {
-    "kind": "Which file the record belongs to: word, journal or profile. due_today and bind_tutor take none.",
+    "kind": ("Which file the record belongs to: word, block, journal or profile. due_today, topic_map and bind_tutor "
+             "take none."),
     "op": (
-        "add for a word or a journal row the file does not hold yet, and for the profile; update for a word named by "
-        "id (its meaning, its use, a measure, or with result the learner's first answer of the day), and for the "
-        "profile. park, drop and reset act on a word that keeps failing, named by id, each with measure: park takes it "
-        "out of the rounds until the day given as until, drop takes it out for good, reset puts it back on the first "
-        "step, due tomorrow. due_today lists the words due now; bind_tutor connects the voice tutor's calls to this "
-        "project."
+        "add for a word, a block or a journal row the file does not hold yet, and for the profile; update for a word "
+        "named by id (its meaning, its use, its block, a measure, or with result the learner's first answer of the "
+        "day), for a block named by id (its name or its plan), and for the profile. park, drop and reset act on a word "
+        "named by id - one that keeps failing, and drop also one the learner no longer wants - each with its measure: "
+        "park takes it out of the rounds until the day given as "
+        "until, drop takes it out for good, reset puts it back on the first step, due tomorrow. due_today lists the "
+        "words due now; topic_map shows the topics, their blocks with the status code computes, and the latest lesson; "
+        "bind_tutor connects the voice tutor's calls to this project."
     ),
     "until": "park only: the day the word comes back into the rounds, written YYYY-MM-DD, a day after today.",
-    "id": "update, park, drop or reset of a word: the word's id, as words.md or an earlier result of this tool gives it.",
+    "id": ("update, park, drop or reset of a word, or update of a block: its id, as words.md, topics.md or an earlier "
+           "result of this tool gives it."),
+    ASKED_FOR_MORE_PARAM: (
+        "word, with add only: true only when the learner asked in this conversation for more than three new phrases of "
+        "this block today. Code holds a lesson to three new phrases of one block, because more is not recalled the "
+        "next day."
+    ),
     RECORDS_PARAM: (
         "Every record of this turn in one call. Each model round is a full call the learner waits for, and a record "
         "written in a round of its own adds one such wait, so all the records one turn observed go together here, "
         "each item one record with the same fields a single call takes: kind, op, id and the file's own fields. Code "
         "writes them in the order given and answers each one, written or refused with its reason; a refused record "
-        "never stops the others, and the ones written stay written. due_today and bind_tutor are calls of their own "
-        "and are refused inside records. A call with records carries no other field."
+        "never stops the others, and the ones written stay written. due_today, topic_map and bind_tutor are calls of "
+        "their own and are refused inside records. A call with records carries no other field."
     ),
     "result": (
         "word, with update: the learner's first answer to the word in this contact: pass when they recalled it on "
@@ -79,7 +97,16 @@ FIELD_MEANINGS: Final[Dict[str, str]] = {
                 "and keeps it after the earlier ones, so the next signal shows what was tried."),
     "use": ("say when the learner needs to produce the word themselves, recognise when they only need to understand "
             "it; code always asks a word to say from its meaning to the word."),
-    "about": "what the row records: a round, a call, a live contact, a measure taken, or a note.",
+    "about": "what the row records: a round, a call, a live contact, a lesson, a measure taken, or a note.",
+    "block": ("the id of the topics.md block the phrase was taught for, when it was taught in a lesson; leave it out "
+              "for a word from the learner's life or a call."),
+    "topic": ("the area of everyday life the block belongs to, as the learner would name it, in the language you "
+              "explain in; every block of one topic repeats that topic exactly as topic_map shows it, since the map "
+              "groups blocks by it. Required by add."),
+    "name": "one moment of that area, named in a few words. Required by add.",
+    "plan": ("open while more of the block may be taught; complete when nothing more is needed; dropped when the "
+             "learner no longer wants it. Code computes the status the learner sees; plan is the one part of it that "
+             "is your decision."),
     "entry": ("what happened, in a line or two that a session weeks later can read without this conversation. "
               "Required by add."),
     "language": "the language being learned.",
@@ -96,7 +123,8 @@ FIELD_MEANINGS: Final[Dict[str, str]] = {
               "entry of its own after about two weeks of the learner answering again."),
     "how_to_talk": ("how the learner wants to be talked to, in this chat and in calls with Lelik: which language "
                     "explains, the order of languages, the pace, how much new material one lesson may bring, "
-                    "how long a question or a turn may be, in the learner's own terms. An update replaces the whole "
+                    "how long a question or a turn may be, how and when they want to be corrected, in the "
+                    "learner's own terms. An update replaces the whole "
                     "value, so write it whole, keeping what the learner has not changed. Lelik gets it at the start "
                     "of every call and holds to it over his defaults."),
 }
@@ -118,6 +146,36 @@ def due_today_text(today: str, lines: Sequence[str], later: int) -> str:
     rest = f" {later} more are due; they wait for a later day, and code brings them back." if later else ""
     return (f"Tool note: {len(lines)} words are due on {today}, the most overdue first.{rest}\n"
             + "\n".join(lines))
+
+
+def block_line(record_id: str, name: str, status: str, held: int, taught: int, plan: str) -> str:
+    """One block of the topic map: its id and name, the status code computed, its phrases held of those taught, and
+    its plan."""
+    return f"{record_id} {name} · {status} · {held}/{taught} hold · plan {plan}"
+
+
+LESSON_ANSWERED_TODAY: Final[str] = "answered today"
+LESSON_DUE_TODAY: Final[str] = "due today"
+LESSON_NOT_DUE: Final[str] = "not due"
+
+
+def lesson_line(block_id: str, day: str, phrases: Sequence[Tuple[str, str, str]]) -> str:
+    """The latest lesson: its block and day, then each phrase (id, word, where it stands today)."""
+    listed = "; ".join(f"{record_id} {word} ({state})" for record_id, word, state in phrases)
+    return f"latest lesson: {block_id} on {day}: {listed}"
+
+
+NO_LESSON_YET: Final[str] = "latest lesson: none yet"
+
+
+def topic_map_text(topics: Sequence[Tuple[str, Sequence[str]]], lesson: str) -> str:
+    """The topic map as code computed it now: each topic with its block lines, then the latest lesson's line."""
+    lines = [f"Tool note: {len(topics)} topics."]
+    for topic, blocks in topics:
+        lines.append(f"{topic}:")
+        lines.extend(blocks)
+    lines.append(lesson)
+    return "\n".join(lines)
 
 
 def measure_taken(op: str, record_id: str, until: Optional[str], line: str) -> str:
@@ -157,7 +215,7 @@ def tutor_bound(slug: str, previous: Optional[str]) -> str:
             "them, so its learner calls no longer reach it.")
 
 
-REASON_OP: Final[str] = "op is add, update, park, drop, reset, due_today or bind_tutor"
+REASON_OP: Final[str] = "op is add, update, park, drop, reset, due_today, topic_map or bind_tutor"
 REASON_MEASURE_MISSING: Final[str] = ("park, drop and reset carry measure, what you did and the signal that called for it, "
                                       "so the next signal shows what was tried")
 REASON_UNTIL_MISSING: Final[str] = "park carries until, the day the word comes back into the rounds"
@@ -175,7 +233,11 @@ REASON_RESULT_ON_ADD: Final[str] = "a result is recorded with update, on the wor
 REASON_RESULT_ON_MEASURE: Final[str] = "a result is recorded with update; park, drop and reset take none"
 REASON_RESULT_NOT_WORD: Final[str] = "result belongs to a word"
 REASON_NO_WORDS: Final[str] = "this project keeps no words file"
-REASON_NOT_IN_RECORDS: Final[str] = "due_today and bind_tutor are calls of their own, never an item of records"
+REASON_NOT_IN_RECORDS: Final[str] = ("due_today, topic_map and bind_tutor are calls of their own, never an item of "
+                                     "records")
+REASON_ASKED_FOR_MORE_ADD_ONLY: Final[str] = ("asked_for_more belongs to the add of a word taught in a lesson; leave it "
+                                              "out of every other op")
+REASON_BLOCK_NEEDS: Final[str] = "add of a block needs its topic and its name"
 REASON_RECORD_NOT_OBJECT: Final[str] = "an item of records is one record, an object of its fields"
 REASON_RECORDS_NOT_LIST: Final[str] = "records is a list of records, each an object of its fields"
 REASON_RECORDS_ALONE: Final[str] = ("a call with records carries no other field; put each record's kind, op and fields "
@@ -217,6 +279,20 @@ def reason_word_dropped(record_id: str, word: str) -> str:
 
 def reason_duplicate_word(record_id: str, line: str) -> str:
     return f"this word is already {record_id} in words.md, which reads: {line}. Update {record_id} instead"
+
+
+def reason_lesson_cap(block_id: str) -> str:
+    return (f"{block_id} already has three new phrases today - the lesson's three. A fourth is added only when the "
+            "learner asked for more in this conversation; then send it again with asked_for_more")
+
+
+def reason_unknown_block(value: str) -> str:
+    return (f"{value} is not a block of topics.md; add the block first, or leave block out for a word that belongs to "
+            "no lesson")
+
+
+def reason_duplicate_block(record_id: str, line: str) -> str:
+    return f"this block is already {record_id} in topics.md, which reads: {line}. Update {record_id} instead"
 
 
 def reason_duplicate_entry(record_id: str) -> str:

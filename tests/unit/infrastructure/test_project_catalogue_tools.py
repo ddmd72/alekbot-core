@@ -137,11 +137,16 @@ def test_the_learner_tool_takes_the_kinds_meaning_fields_and_a_result_and_never_
     decls = record_tool_declarations(_learning_registries())
     assert [d["name"] for d in decls] == [LEARNER_RECORD_TOOL]
     props = decls[0]["parameters"]["properties"]
-    assert props["kind"]["enum"] == ["word", "journal", "profile"]
+    assert props["kind"]["enum"] == ["word", "block", "journal", "profile"]
     # the measures on a problem word are ops of their own (park, drop, reset); the model gives the measure, code moves the clock
-    assert props["op"]["enum"] == ["add", "update", "park", "drop", "reset", "due_today", "bind_tutor"]
+    assert props["op"]["enum"] == ["add", "update", "park", "drop", "reset", "due_today", "topic_map", "bind_tutor"]
     assert props["result"]["enum"] == ["pass", "fail"] and props["use"]["enum"] == ["say", "recognise"]
     assert {"word", "meaning", "measure", "about", "entry", "language", "minutes_per_day", "window_start"} <= set(props)
+    # the topic map: a word's block, a block's topic, name and plan, and the lesson cap's asked_for_more
+    assert {"block", "topic", "name", "plan", "asked_for_more"} <= set(props)
+    assert props["plan"]["enum"] == ["open", "complete", "dropped"] and "lesson" in props["about"]["enum"]
+    # a word's origin is code's (set from the run), never the model's
+    assert "origin" in WORD_CODE_FIELDS and "origin" not in props
     assert not set(WORD_CODE_FIELDS) & set(props) and "date" not in props
     assert {"parked_until", "dropped"} <= set(WORD_CODE_FIELDS) and not {"parked_until", "dropped"} & set(props)
     # A batch call carries `records` and no top-level `op`, so the top level requires nothing (code refuses a call with
@@ -358,3 +363,28 @@ async def test_a_spoken_turn_refuses_a_words_result_sent_as_an_item_of_records_a
     assert result.failed and seen == ["add"]
     assert lines[1].startswith("1. refused:") and REASON_RESULT_SPOKEN in lines[1]
     assert lines[2].startswith("2. written:")
+
+
+def test_the_learner_tool_takes_blocks_topic_map_and_asked_for_more_and_never_the_words_origin():
+    props = record_tool_declarations(_learning_registries())[0]["parameters"]["properties"]
+    assert "block" in props["kind"]["enum"] and "topic_map" in props["op"]["enum"]
+    assert {"block", "topic", "name"} <= set(props) and props["plan"]["enum"] == ["open", "complete", "dropped"]
+    assert props["asked_for_more"]["type"] == "boolean" and "origin" not in props
+    assert props["records"]["items"]["properties"]["asked_for_more"] == props["asked_for_more"]
+
+
+async def test_topic_map_is_a_call_of_its_own_never_an_item_of_records():
+    from src.domain.learner_record_texts import LEARNER_RECORD_TOOL, REASON_NOT_IN_RECORDS
+    from src.infrastructure.project_catalogue_tools import make_learner_record_handler
+    from src.infrastructure.delegation_engine import ToolResult
+    seen = []
+
+    async def records(call):
+        seen.append(call.args["op"])
+        return ToolResult(name=call.name, result_str="Tool note: 0 topics.")
+
+    handle = make_learner_record_handler(records, None)
+    alone = await handle(ToolCall(name=LEARNER_RECORD_TOOL, args={"op": "topic_map"}))
+    batched = await handle(ToolCall(name=LEARNER_RECORD_TOOL, args={"records": [{"op": "topic_map"}]}))
+    assert not alone.failed and seen == ["topic_map"]
+    assert batched.failed and REASON_NOT_IN_RECORDS in batched.result_str

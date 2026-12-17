@@ -35,8 +35,9 @@ def _clock(text: str, record_id: str) -> WordClock:
     return clock
 
 
-def test_the_tool_names_its_three_files_by_kind():
-    assert [learner_kind(r) for r in learner_registries(TEMPLATE.registries())] == ["word", "journal", "profile"]
+def test_the_tool_names_its_four_files_by_kind():
+    assert [learner_kind(r) for r in learner_registries(TEMPLATE.registries())] == [
+        "word", "block", "journal", "profile"]
 
 
 def test_an_added_word_starts_its_clock_today_and_reads_back():
@@ -165,3 +166,142 @@ def test_the_last_measure_day_is_read_from_the_code_dated_entries():
 ])
 def test_only_a_code_date_up_to_today_counts(measure, expected):
     assert last_measure_on(measure, DAY + timedelta(days=5)) == expected
+
+
+# --- topics, blocks and the lesson cap ------------------------------------------------------------------------------
+
+BLOCKS = TEMPLATE.ledgers_with_role(RegistryRole.BLOCKS)[0]
+TOPICS = "B1 · Topic one · Block one · open\nB2 · Topic one · Block two · open\n"
+OLD_WORD = "W1 · phrase old · meaning old · say · - · 2026-03-01 · 0 · 2026-03-01 · - · 0 · - · - · -"
+
+
+def _phrase(text: str, n: int, block: str = "B1", today: date = DAY, **args):
+    return write_learner_record(TEMPLATE, WORDS, text, "", {"op": "add", "word": f"phrase {n}", "meaning": f"meaning {n}",
+                                                            "block": block, **args}, today=today, blocks_text=TOPICS)
+
+
+def _three(text: str = "", block: str = "B1") -> str:
+    for n in (1, 2, 3):
+        out = _phrase(text, n, block)
+        assert out.written, out.message
+        text = out.text
+    return text
+
+
+def test_an_old_word_line_without_block_or_origin_still_reads_and_takes_a_result():
+    record = read_registry(OLD_WORD, WORDS)[0]
+    assert record.fields is not None and record.fields["block"] == "" and record.fields["origin"] == ""
+    out = _write(WORDS, OLD_WORD, op="update", id="W1", result="pass")
+    assert out.written and out.line == ("W1 · phrase old · meaning old · say · - · 2026-03-01 · 1 · 2026-03-03 · - · 0 · "
+                                        "2026-03-02 pass · - · - · - · -")
+
+
+def test_three_phrases_of_a_block_pass_and_a_fourth_the_same_day_is_refused_naming_the_rule():
+    text = _three()
+    fourth = _phrase(text, 4)
+    assert not fourth.written and fourth.text == text
+    assert fourth.message == ("Tool note: nothing was written: B1 already has three new phrases today - the lesson's "
+                              "three. A fourth is added only when the learner asked for more in this conversation; then "
+                              "send it again with asked_for_more.")
+
+
+@pytest.mark.parametrize("args, today, block, written", [
+    ({"asked_for_more": True}, DAY, "B1", True),                  # the learner asked for more
+    ({"asked_for_more": "true"}, DAY, "B1", True),
+    ({"asked_for_more": False}, DAY, "B1", False),
+    ({}, DAY + timedelta(days=1), "B1", True),                    # another day: a new lesson
+    ({}, DAY, "B2", True),                                        # another block: another lesson
+    ({}, DAY, "b01", False),                                      # the same block, spelled otherwise
+])
+def test_a_fourth_phrase_passes_only_when_asked_for_or_of_another_lesson(args, today, block, written):
+    assert _phrase(_three(), 4, block, today, **args).written is written
+
+
+def test_a_dropped_phrase_does_not_count_toward_the_cap():
+    text = _three()
+    dropped = _write(WORDS, text, op="drop", id="W2", measure="the learner asked to remove it")
+    assert dropped.written
+    assert _phrase(dropped.text, 4).written
+
+
+def test_a_call_review_word_is_never_capped_and_never_counts_toward_a_lesson():
+    text = _three()
+    call = write_learner_record(TEMPLATE, WORDS, text, "", {"op": "add", "word": "phrase call", "block": "B1"},
+                                today=DAY, blocks_text=TOPICS, origin="call")
+    assert call.written and call.line is not None and call.line.endswith(" · B1 · call")
+    first_call = write_learner_record(TEMPLATE, WORDS, "", "", {"op": "add", "word": "phrase call", "block": "B1"},
+                                      today=DAY, blocks_text=TOPICS, origin="call")
+    after_call = _three(first_call.text)                    # three lesson phrases still fit beside the call's word
+    assert len(read_registry(after_call, WORDS)) == 4 and not _phrase(after_call, 4).written
+
+
+def test_a_lesson_word_carries_origin_lesson_and_the_model_cannot_set_origin():
+    out = _phrase("", 1)
+    assert out.written and out.line is not None and out.line.endswith(" · B1 · lesson")
+    forced = _write(WORDS, "", op="add", word="phrase two", origin="call")
+    assert not forced.written and "origin is not a field of word" in forced.message
+
+
+def test_an_unknown_block_is_refused_and_a_word_without_a_block_is_never_capped():
+    unknown = _phrase("", 1, "B9")
+    assert not unknown.written and unknown.message == (
+        "Tool note: nothing was written: B9 is not a block of topics.md; add the block first, or leave block out for a "
+        "word that belongs to no lesson.")
+    no_topics = write_learner_record(TEMPLATE, WORDS, "", "", {"op": "add", "word": "phrase one", "block": "B1"},
+                                     today=DAY)
+    assert not no_topics.written and "B1 is not a block of topics.md" in no_topics.message
+    text = _three()
+    loose = _write(WORDS, text, op="add", word="phrase loose")
+    assert loose.written and loose.line is not None and loose.line.endswith(" · - · lesson")
+
+
+def test_asked_for_more_belongs_to_a_word_add_only():
+    text = _three()
+    update = _write(WORDS, text, op="update", id="W1", meaning="meaning one", asked_for_more=True)
+    assert not update.written and "asked_for_more belongs to the add of a word" in update.message
+    journal = _write(JOURNAL, "", op="add", about="lesson", entry="three phrases of block one", asked_for_more=True)
+    assert not journal.written and "asked_for_more is not a field of journal" in journal.message
+
+
+def test_a_block_is_added_open_updated_by_id_and_never_twice():
+    added = _write(BLOCKS, "", op="add", kind="block", topic="Topic one", name="Block one")
+    assert added.written and added.line == "B1 · Topic one · Block one · open"
+    again = _write(BLOCKS, added.text, op="add", topic=" topic  one", name="block one")
+    assert not again.written and "this block is already B1 in topics.md" in again.message
+    nameless = _write(BLOCKS, added.text, op="add", topic="Topic one")
+    assert not nameless.written and "add of a block needs its topic and its name" in nameless.message
+    complete = _write(BLOCKS, added.text, op="update", id="B1", plan="complete")
+    assert complete.written and complete.line == "B1 · Topic one · Block one · complete"
+    wrong = _write(BLOCKS, added.text, op="update", id="B1", plan="mastered")
+    assert not wrong.written
+
+
+def test_the_journal_takes_a_lesson_row():
+    out = _write(JOURNAL, "", op="add", about="lesson", entry="three phrases of block one")
+    assert out.written and out.line == f"J1 · {DAY.isoformat()} · lesson · three phrases of block one"
+
+
+def test_topic_map_shows_each_topic_its_blocks_with_computed_status_and_the_latest_lesson():
+    from src.domain.learner_record_write import topic_map_result
+    text = _three()
+    text = _write(WORDS, text, op="update", id="W1", result="pass").text
+    topics = TOPICS + "B3 · Topic two · Block three · dropped\n"
+    assert topic_map_result(WORDS, text, BLOCKS, topics, DAY) == "\n".join([
+        "Tool note: 2 topics.",
+        "Topic one:",
+        "B1 Block one · in progress · 0/3 hold · plan open",
+        "B2 Block two · not started · 0/0 hold · plan open",
+        "Topic two:",
+        "B3 Block three · dropped · 0/0 hold · plan dropped",
+        "latest lesson: B1 on 2026-03-02: W1 phrase 1 (answered today); W2 phrase 2 (due today); W3 phrase 3 (due today)",
+    ])
+    # held = recalled on two later days after the lesson (owner, Q2): the next day's pass (step 2) is one pause only
+    once = _write(WORDS, text, today=DAY + timedelta(days=1), op="update", id="W1", result="pass").text   # step 2
+    later = topic_map_result(WORDS, once, BLOCKS, TOPICS, DAY + timedelta(days=2)).splitlines()
+    assert later[2] == "B1 Block one · in progress · 0/3 hold · plan open"
+    assert later[-1].endswith("W1 phrase 1 (not due); W2 phrase 2 (due today); W3 phrase 3 (due today)")
+    held = _write(WORDS, once, today=DAY + timedelta(days=5), op="update", id="W1", result="pass").text   # step 3
+    assert _clock(held, "W1").step == 3
+    after = topic_map_result(WORDS, held, BLOCKS, TOPICS, DAY + timedelta(days=5)).splitlines()
+    assert after[2] == "B1 Block one · in progress · 1/3 hold · plan open"
+    assert topic_map_result(WORDS, "", BLOCKS, "", DAY) == "Tool note: 0 topics.\nlatest lesson: none yet"
