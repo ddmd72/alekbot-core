@@ -916,7 +916,8 @@ class ProjectManagementService:
     async def _keep_copy(self, user_id: str, source: str, copy: str, item_id: str) -> None:
         """Copy the item's workspace file into the target's folder, right before the item is stored, so a refused send
         leaves no copy. A repeat of the same send finds its own copy and reuses it."""
-        assert self._inbox is not None
+        if self._inbox is None:
+            raise RuntimeError("the inbox copy runs only where a project's inbox is wired")
         try:
             done = await self._inbox.keep_copy(user_id, source, copy, f"{INBOX_HANDOVER_ORIGIN}:{item_id}")
         except FileNotFoundError:
