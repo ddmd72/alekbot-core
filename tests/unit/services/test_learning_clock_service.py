@@ -1,6 +1,6 @@
 """The learning clock (`services/learning_clock_service.py`): once per learner day, inside the profile's window, the
-round and up to three leech signals reach the Learning project's own run. The project store is the real one over `EvalDb`,
-the workspace the in-memory store; the run's start is a recording notifier. Words are written by the record tool's own
+round, a task, starts the Learning project's own run (a pending fact alone never does). The project store is the real
+one over `EvalDb`, the workspace the in-memory store; the run's start is a recording notifier. Words are written by the record tool's own
 code (`write_learner_record`), so their clocks are real."""
 from datetime import date, datetime, timedelta, timezone
 from typing import Any, Dict, List, Optional
@@ -115,7 +115,7 @@ def world() -> World:
     return World()
 
 
-async def test_the_round_and_a_leech_start_one_run_of_the_project_with_its_origin(world):
+async def test_the_round_starts_one_run_of_the_project_with_its_origin_and_a_leech_rides_no_line(world):
     await world.project()
     due = world.word("Haus")
     leech = world.leech("Tisch", date(2026, 12, 5))
@@ -125,11 +125,13 @@ async def test_the_round_and_a_leech_start_one_run_of_the_project_with_its_origi
     assert call["project_slug"] == SLUG and call["user_id"] == USER and call["account_id"] == "a1"
     assert f"background:{call['origin_detail']}" == LEARNING_CLOCK_RUN_ORIGIN and call["origin_detail"] == LEARNING_CLOCK_ORIGIN
     assert world.ensured == [USER]
-    signal_lines = [line for line in world.notifier.lines if line.startswith("signal word-leech: ")]
-    assert len(signal_lines) == 1 and leech in signal_lines[0]
+    # The leech rides no line of the clock's event and no raise is recorded: a Learning run works its signals out at
+    # its start, from the files (U3 rework).
+    assert leech and not any(line.startswith(("signal ", f"{SignalKind.WORD_LEECH.value}:"))
+                             for line in world.notifier.lines)
     assert due and any("lang-word-review" in line for line in world.notifier.lines)
     clock = (await world.store.get_project(USER, SLUG)).clock
-    assert clock.last_round_on == TODAY and clock.last_raise(SignalKind.WORD_LEECH.value, leech) == TODAY
+    assert clock.last_round_on == TODAY and clock.signals == []
 
 
 async def test_the_day_is_raised_once_whatever_the_ticks(world):

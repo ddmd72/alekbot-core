@@ -139,12 +139,10 @@ def test_the_shipped_tree_holds_exactly_its_moments_and_events_each_in_the_card_
     assert set(files) == {f"moments/{name}.md" for name in SHIPPED_MOMENTS} | set(SHIPPED_EVENTS)
     for path, text in files.items():
         lines = text.split("\n")
-        # A card raised by a code signal alone is placed by the table and never ranked (U3, D1): it has no Rank line.
-        code_signal = path.startswith("moments/") and "_by_code-signal_" in path
-        head = 2 if path.startswith("moments/") and not code_signal else 1   # When, then Rank (ranked moments), blank
+        # Every moment is ranked, a code-signal card included (U3 rework: its card is an ordinary chain of the table).
+        head = 2 if path.startswith("moments/") else 1   # When, then Rank (moments), blank
         assert lines[0].startswith("When: "), path
         assert head == 1 or lines[1].startswith("Rank: "), path
-        assert not code_signal or not any(line.startswith("Rank:") for line in lines), path
         assert lines[head] == "" and lines[head + 1].strip(), path
         assert not any(line.startswith("# ") for line in lines), path      # no title line
 
