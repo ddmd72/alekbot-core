@@ -14,6 +14,7 @@
    it changed. It is cleared before every set, in `navigate()` and when the PIN gate shows. A box whose
    `last_result.finished_at` moved on since the page last read it toasts its result once (the first read after entering
    the tab only takes note of it).
+   Each box row ends with a link to that box's row in Settings → Inbox (`openBoxSettings`, cabinet-inbox-settings.js).
    Loaded after cabinet-memory.js; the plain scripts share one global scope.
    The indentation is the old inline script's, kept on purpose: the text tests find functions by it. */
       let ownerInboxNotes = [],
@@ -197,6 +198,7 @@
         return `<div class="c-row c-oi-box" data-box="${escapeHtml(b.box)}"><div class="c-row-head">
           <span class="c-set-title">${escapeHtml(ownerInboxBoxName(b.box))}</span>
           ${subs.map((s) => `<span class="c-row-sub">${escapeHtml(s)}</span>`).join("")}${bar}
+          <span class="c-set-links"><button type="button" class="c-lnk" data-box="${escapeHtml(b.box)}" onclick="openBoxSettings(this.dataset.box)">${escapeHtml(t("settings.boxes_link"))}</button></span>
         </div>${chip}</div>`;
       }
 

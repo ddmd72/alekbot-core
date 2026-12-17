@@ -189,7 +189,7 @@ async def main():
             mcp_authorization=mcp_components.authorization_service if mcp_components is not None else None,
             memory_inbox=app.memory_inbox.service if app.memory_inbox is not None else None,
             owner_inbox=app.owner_inbox.cabinet if app.owner_inbox is not None else None,
-            voice_note_settings=app.owner_inbox.voice_note_settings if app.owner_inbox is not None else None,
+            inbox_schedules=app.owner_inbox.schedules if app.owner_inbox is not None else None,
             channel_links=app.channel_links, user_data_export=app.user_data_export,
             user_data_import=app.user_data_import,
             config_admin=app.config_admin, provider_catalogue=app.provider_catalogue,

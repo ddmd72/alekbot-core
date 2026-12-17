@@ -90,7 +90,7 @@ from .cabinet_consents import register_consent_routes
 from .cabinet_inbox_connections import register_inbox_connections_routes
 from .cabinet_memory_inbox import register_memory_inbox_routes
 from .cabinet_owner_inbox import register_owner_inbox_routes
-from .cabinet_voice_note_settings import register_voice_note_settings_routes
+from .cabinet_inbox_schedules import register_inbox_schedule_routes
 from .cabinet_owner import make_owner_only, owner_user_id
 from .facts_pin_app import make_facts_unlock_required
 
@@ -121,7 +121,7 @@ CABINET_ASSETS: Dict[str, str] = {
     "cabinet-home.js": "application/javascript",
     "cabinet-memory.js": "application/javascript",
     "cabinet-inbox.js": "application/javascript",
-    "cabinet-inbox-connections.js": "application/javascript",
+    "cabinet-inbox-settings.js": "application/javascript",
     "cabinet-reminders.js": "application/javascript",
     "cabinet-consents.js": "application/javascript",
     "cabinet-zip.js": "application/javascript",
@@ -222,7 +222,7 @@ def create_user_cabinet_blueprint(
     memory_inbox: Optional[MemoryInboxService] = None,
     owner_inbox: Optional[OwnerInboxCabinet] = None,
     inbox_keys: Optional[InboxKeyService] = None,
-    voice_note_settings: Optional[InboxScheduleSettingsService] = None,
+    inbox_schedules: Optional[InboxScheduleSettingsService] = None,
     config_admin: Optional[ConfigAdminService] = None,
     provider_catalogue: Optional[ProviderCatalogue] = None,
     channel_links: Optional[ChannelLinkService] = None,
@@ -243,10 +243,10 @@ def create_user_cabinet_blueprint(
     without the flag. `mcp_authorization` lists and revokes the workers' OAuth grants there; without it they have none.
     `memory_inbox` serves the memory-inbox routes (`cabinet_memory_inbox.py`, MCP_MEMORY_SUBMISSIONS_RFC §8.2).
     `owner_inbox` serves the Inbox tab's routes (`cabinet_owner_inbox.py`, VOICE_NOTES_RFC §9.8), behind the facts PIN; 501
-    without it. `inbox_keys` serves the inbox keys of the Connections block (`cabinet_inbox_connections.py`: mint, list,
-    revoke); without it there are none and a mint answers 501.
-    `voice_note_settings` serves the "Voice notes" row of Settings → Voice (`cabinet_voice_note_settings.py`, the voice-note
-    type's schedule at the user's own level, VOICE_NOTES_RFC §9.10); 501 without it.
+    without it. `inbox_keys` serves the inbox keys of each box's Connections in Settings → Inbox
+    (`cabinet_inbox_connections.py`: mint, list, revoke); without it there are none and a mint answers 501.
+    `inbox_schedules` serves the rows of Settings → Inbox (`cabinet_inbox_schedules.py`, each box's schedule at the
+    user's own level, VOICE_NOTES_RFC §9.10); 501 without it.
     `config_admin` serves the owner's administration area (`cabinet_admin.py`, owner gate `cabinet_owner.py`; 501
     without it); `provider_catalogue` is the read-only data its system view adds.
     `channel_links` guards the routes that link a new chat account or phone number (Slack, Telegram, the phone code
@@ -2694,7 +2694,7 @@ def create_user_cabinet_blueprint(
     register_owner_inbox_routes(bp, auth_required, facts_unlock_required, owner_inbox)
     register_inbox_connections_routes(bp, auth_required, facts_unlock_required, mcp_authorization, language_service,
                                       localization, inbox_keys)
-    register_voice_note_settings_routes(bp, auth_required, voice_note_settings)
+    register_inbox_schedule_routes(bp, auth_required, inbox_schedules, language_service, localization)
     register_consent_routes(bp, auth_required, user_repo,
                             lambda: connectors.specs().values() if connectors is not None else ())
     register_admin_routes(bp, owner_only, config_admin, provider_catalogue)

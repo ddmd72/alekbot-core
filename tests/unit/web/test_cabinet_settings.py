@@ -101,6 +101,8 @@ def test_switches_and_selects_save_at_once_and_only_the_city_has_a_save_button()
 # Every operation the old Integrations (but the drive card), Devices, Team and Settings sections offered, by the row
 # that offers it now: (where it is written, what is written there). "markup" is the row's body (or the row itself),
 # a function name is the renderer whose markup the row's body receives.
+# The voice-notes row moved to Settings → Inbox, whose box rows are drawn by cabinet-inbox-settings.js: their
+# operations (schedule, its fields, the save, the iPhone key line) are run there, test_cabinet_inbox_settings_ui.py.
 _OPERATIONS = {
     "account": [("markup", 'onclick="logout()"')],
     "tz": [("markup", "saveTimezone()")],
@@ -112,17 +114,6 @@ _OPERATIONS = {
     "interp": [("markup", 'id="interp-mine" onchange="saveInterpreterLanguages()"'),
                ("markup", 'id="interp-target" onchange="saveInterpreterLanguages()"'),
                ("saveInterpreterLanguages", "authFetch(`${API}/api/user/interpreter-languages`")],
-    # Voice notes (VOICE_NOTES_RFC §9.10): the one choice in the markup, the chosen schedule's own fields drawn into
-    # #notes-fields, the phone line's link into #notes-phone, every change saved to the voice-notes settings route.
-    "notes": [("markup", 'id="notes-how" class="c-input" onchange="setNotesSchedule(this.value)"'),
-              ("renderNotes", "fields.innerHTML = _notes ? notesFields(_notes)"),
-              ("renderNotes", 'getElementById("notes-phone")'), ("renderNotes", 'onclick="openNotesDevices()"'),
-              ("notesFields", "`setNotesTime(${i}, this.value)`"), ("notesFields", 'onclick="removeNotesTime(${i})"'),
-              ("notesFields", 'onclick="addNotesTime()"'), ("notesFields", 'onchange="setNotesDays(this.value)"'),
-              ("notesFields", '"setNotesTime(0, this.value)"'), ("notesFields", '"setNotesQuiet(0, this.value)"'),
-              ("notesFields", '"setNotesQuiet(1, this.value)"'),
-              ("notesTimeSelect", 'onchange="${handler}"'),
-              ("saveNotes", "authFetch(`${API}/api/user/voice-notes/settings`")],
     "platforms": [("platformItem", "linkPlatform('${id}', '${label}')"), ("platformItem", "unlinkPlatform('${id}')"),
                   ("renderPlatforms", 'platformItem("telegram"'), ("renderPlatforms", 'platformItem("slack"'),
                   ("renderPlatforms", 'platformItem("phone"')],
@@ -187,8 +178,7 @@ _TARGETS = {"platformItem": None, "renderPlatforms": "platforms-container", "ren
             "loadCodes": "codes-list-container", "renderExternalWorkers": "workers-list",
             "renderDataPrivacy": "data-consents", "downloadMyData": "data-export-btn",
             "askExportPassphrase": None, "startEncryptedDownload": None, "downloadEncrypted": "data-export-btn",
-            "saveInterpreterLanguages": None, "renderNotes": "notes-fields", "notesFields": None,
-            "notesTimeSelect": None, "saveNotes": None}
+            "saveInterpreterLanguages": None}
 
 
 @pytest.mark.parametrize("row", sorted(_OPERATIONS))
