@@ -49,7 +49,9 @@ HANDLERS = [
     # Done to each box's Connections, same names; the voice-notes row's handlers to every box, setNotesSchedule ->
     # setBoxSchedule, addNotesTime -> addBoxTime, removeNotesTime -> removeBoxTime, setNotesDays -> setBoxDays;
     # openNotesDevices to the voice-notes box's row, same name.
-    "ownerInboxProcessAll", "ownerInboxRetry", "revokeInboxConnection", "mintInboxKey", "copyInboxKey",
+    # Moved by the Inbox tab, variant Б: the one Process now for every type to each box row, ownerInboxProcessAll ->
+    # ownerInboxProcessNow (below); Retry from the failed item's row into its opened body, same name.
+    "ownerInboxRetry", "revokeInboxConnection", "mintInboxKey", "copyInboxKey",
     "clearMintedInboxKey", "setBoxSchedule", "addBoxTime", "removeBoxTime", "setBoxDays", "openNotesDevices",
     # added with Settings → Inbox: the time selects now visible to the scan, the key form's open, name and cancel, the
     # PIN dialog of a mint refused for the PIN, and the Inbox tab's link to a box's row

@@ -499,7 +499,9 @@ def test_each_box_row_on_the_inbox_tab_links_to_its_row_in_settings_which_opens_
         link = (f'<button type="button" class="c-lnk" data-box="{box}" onclick="openBoxSettings(this.dataset.box)">'
                 "Inbox settings ›</button>")
         assert row.count("openBoxSettings") == 1 and link in row, box
-    assert "Inboxes" not in html and "c-glabel" not in html          # no group of links of its own
+    # no group of links of its own: the tab's one heading is the records', and every link is a box row's own
+    assert "Inboxes" not in html and re.findall(r'<h2 class="c-glabel">([^<]*)</h2>', html) == ["Records"]
+    assert html.count("openBoxSettings") == len(rows)
     assert navigated == ["settings"] and open_row == "box-money_transaction"
     assert opened == ["true", False] and scrolled is True
 
