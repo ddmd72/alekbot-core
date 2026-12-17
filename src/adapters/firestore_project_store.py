@@ -137,6 +137,8 @@ def _draw_key() -> str:
 def _record_doc(project: Project) -> Dict[str, Any]:
     data = project.model_dump()
     data["execution"]["tier"] = project.execution.tier.value
+    if project.session.cut_by is not None:    # stored as its text, like the tier
+        data["session"]["cut_by"] = project.session.cut_by.value
     if project.clock is not None:      # its days stored as ISO text (Firestore holds no bare date)
         data["clock"] = project.clock.model_dump(mode="json")
     return data
@@ -985,6 +987,8 @@ class FirestoreProjectStore(ProjectStorePort, ProjectSpendRecorder):
                 # Written by every cut, "" included, so a note never outlives the generation it was written for.
                 "session.thread": cut.thread,
                 "session.folded_at": cut.folded_at,
+                # What raised the fold that cuts (`ProjectSessionState.cut_by`; None: not known), every cut writes it.
+                "session.cut_by": cut.cut_by.value if cut.cut_by is not None else None,
                 "pending_fold_id": None,
             }
             if cut.modes_logged is not None:

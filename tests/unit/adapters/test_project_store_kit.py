@@ -1795,3 +1795,22 @@ async def test_a_bound_call_day_and_a_round_claim_at_once_keep_both_fields(kit):
     clock = (await kit.store.get_project("u1", "demo-project")).clock
     assert (clock.last_round_on, clock.last_call_on) == (ROUND_DAY, ROUND_DAY)
     assert clock.signals == [RaisedSignal(kind="word-leech", subject="W3", raised_on=date(2026, 12, 7))]
+
+
+async def test_each_cut_records_what_raised_it_and_the_next_cut_replaces_it(kit):
+    """`cut_by` belongs to the generation its cut starts, like the thread: written by every cut, None included."""
+    from src.domain.project_fold_task_keys import FoldTrigger
+    await _three_turns(kit)
+    require(await kit.store.save_pending_fold("u1", "demo-project", _fold("u1:demo-project:0", [], 4)) is not None,
+            "the first fold is stored")
+    assert await kit.store.commit_cut("u1", "demo-project", SessionCut(
+        fold_id="u1:demo-project:0", expected_generation=0, active_from_seq=4, cut_by=FoldTrigger.NEW)) is True
+    assert kit.records[REC]["session"]["cut_by"] == "new"
+    state = (await kit.store.get_project("u1", "demo-project")).session
+    assert state.cut_by is FoldTrigger.NEW and state.restarted_since_owner_turn()
+    require(await kit.store.save_pending_fold("u1", "demo-project", _fold("u1:demo-project:1", [], 4,
+                                                                           generation=1)) is not None,
+            "the second fold is stored")
+    assert await kit.store.commit_cut("u1", "demo-project", SessionCut(
+        fold_id="u1:demo-project:1", expected_generation=1, active_from_seq=4)) is True
+    assert (await kit.store.get_project("u1", "demo-project")).session.cut_by is None

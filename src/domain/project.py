@@ -30,6 +30,7 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator, model_valida
 
 from .learning_clock_state import LearningClockState
 from .llm import Message, MessagePart, NativeItems
+from .project_fold_task_keys import FoldTrigger
 from .project_mode import ProjectModeEntry, modes_problem
 from .project_thread_note import thread_note_message
 from .subproject import StructureEvent, Subproject, children_problem
@@ -134,6 +135,10 @@ class ProjectSessionState(BaseModel):
     # When the fold that started this generation was stored (its cut writes it): the date of the generation's state
     # snapshot as the last fold left it. None: generation 0 (the starting skeleton) or a record from before the field.
     folded_at: Optional[datetime] = None
+    # What raised the fold whose cut started this generation (its cut writes it): `$new`, `$project off`, the owner's
+    # quiet, the prompt size, the close. None: generation 0, or a record from before the field. Code-only: the lesson
+    # card reads it (`restarted_since_owner_turn`), since a cut the owner asked for ends a lesson and a size cut does not.
+    cut_by: Optional[FoldTrigger] = None
     # How many entries of `Project.modes` the folds have written a `[mode]` line for (set only by a cut).
     modes_logged: int = 0
     # How many entries of `Project.structure` the folds have written a `[subproject]` line for (set only by a cut).
@@ -143,6 +148,13 @@ class ProjectSessionState(BaseModel):
         """The seqs of the current generation in order: the kept turns, then `active_from_seq` .. `next_seq - 1`."""
         kept = sorted({s for s in self.kept_seqs if s < self.active_from_seq})
         return kept + list(range(self.active_from_seq, self.next_seq))
+
+    def restarted_since_owner_turn(self) -> bool:
+        """Whether the owner cut the session (`$new`, or `$project off` before an unbind) after the latest stored owner
+        turn: this generation was started by such a cut and that turn sits below `active_from_seq`, so it was left in an
+        earlier generation. A cut by the owner's quiet or by the prompt's size never counts; no stored owner turn: False."""
+        return (self.cut_by in (FoldTrigger.NEW, FoldTrigger.UNBIND) and self.last_owner_seq is not None
+                and self.last_owner_seq < self.active_from_seq)
 
     def owner_turn_in_progress(self, now: datetime, stale_after: timedelta) -> bool:
         """True when an owner turn started after the start of every stored owner turn, less than `stale_after` ago.
@@ -520,6 +532,8 @@ class SessionCut(BaseModel):
     thread: str = ""
     # When the fold's output was stored (`PendingFold.stored_at`); becomes the next generation's `folded_at`.
     folded_at: Optional[datetime] = None
+    # The trigger of the fold that cuts; becomes the next generation's `cut_by` (None: not known).
+    cut_by: Optional[FoldTrigger] = None
     # The watermark `ProjectSessionState.modes_logged` becomes (None: unchanged).
     modes_logged: Optional[int] = None
     # The watermark `ProjectSessionState.structure_logged` becomes (None: unchanged).

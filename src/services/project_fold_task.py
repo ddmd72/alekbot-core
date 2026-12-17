@@ -1420,7 +1420,8 @@ class _Applier:
                          active_from_seq=self.pending.active_from_seq, kept_seqs=list(self.pending.kept_seqs),
                          state_snapshot=state[0] if state is not None else "",
                          registry_baseline=await self._baseline_texts(), thread=self._thread(),
-                         folded_at=self.pending.stored_at, modes_logged=self.pending.modes_through, **extra)
+                         folded_at=self.pending.stored_at, modes_logged=self.pending.modes_through,
+                         cut_by=self.run_.trigger, **extra)
         try:
             committed = await self.t._store.commit_cut(self.user_id, self.ctx.slug, cut)
         except ProjectContentTooLarge:
