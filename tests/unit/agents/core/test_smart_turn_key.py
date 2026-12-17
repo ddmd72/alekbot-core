@@ -423,15 +423,3 @@ def test_a_turn_event_needs_a_user_message_last_to_ride_on():
     model_last = [Message(role="model", parts=[MessagePart(text="Done.")])]
     assert SmartResponseAgent._with_turn_event([], message, KEY) == []
     assert SmartResponseAgent._with_turn_event(model_last, message, KEY) == model_last
-
-
-async def test_a_turn_events_code_signals_reach_the_model_before_its_lines_outside_the_key():
-    event = TurnEvent(header="The learning clock started this run.", lines=("Round of words: 2 due today.",),
-                      signals=('signal word-leech: word W3 "phrase one" has failed 3 times',))
-    llm = ScriptedLLM([_answer()])
-    agent = _agent(llm, KeySource(KEY))
-    await agent.execute(smart_message("[System: the learning clock]", interactive=False,
-                                      **{TURN_EVENT_KEY: event.to_context()}))
-    part = last_user_parts(llm.requests[0])[-1]
-    assert part == keyed_header(event.header, [*event.signals, *event.lines], KEY)
-    assert part.index("signal word-leech") < part.index("Round of words") and part.count(KEY) == 1

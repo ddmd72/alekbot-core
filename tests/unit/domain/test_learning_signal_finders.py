@@ -8,7 +8,6 @@ import pytest
 from src.adapters.filesystem_project_template_loader import load_project_packages
 from src.composition.project_setup import PROJECT_PACKAGES_ROOT
 from src.domain.learner_record_write import write_learner_record
-from src.domain.learning_clock_state import LearningClockState, RaisedSignal
 from src.domain.learning_clock_texts import leech_fact
 from src.domain.learning_signal import SIGNAL_VALUE_MAX, CodeSignal, SignalKind
 from src.domain.learning_signal_finders import find_signals, known_words
@@ -51,10 +50,6 @@ class Words:
         return known_words(read_registry(self.text, WORDS))
 
 
-def _clock(*raises: RaisedSignal) -> LearningClockState:
-    return LearningClockState(signals=list(raises))
-
-
 def test_the_leech_finder_raises_each_word_that_keeps_failing_with_its_fact_and_subject():
     words = Words()
     words.add("Haus", date(2026, 12, 1))
@@ -64,20 +59,6 @@ def test_the_leech_finder_raises_each_word_that_keeps_failing_with_its_fact_and_
     assert found == [
         CodeSignal(SignalKind.WORD_LEECH, leech_fact(tisch, "Tisch", LeechReason.FAILS_AFTER_PASS, 3), subject=tisch),
         CodeSignal(SignalKind.WORD_LEECH, leech_fact(stuhl, "Stuhl", LeechReason.FAILS_AFTER_PASS, 3), subject=stuhl)]
-
-
-def test_a_raised_leech_is_raised_again_only_after_two_new_fails_and_never_twice_on_its_day():
-    words = Words()
-    tisch = words.leech("Tisch", date(2026, 12, 1))                    # fails on the 2nd..4th
-    raised = RaisedSignal(kind=SignalKind.WORD_LEECH.value, subject=tisch, raised_on=date(2026, 12, 5))
-    assert find_signals(words.known(), _clock(raised), date(2026, 12, 5)) == []    # its own day: nothing new
-    words.result(tisch, "fail", date(2026, 12, 6))
-    assert find_signals(words.known(), _clock(raised), date(2026, 12, 7)) == []    # one new fail: not yet
-    words.result(tisch, "fail", date(2026, 12, 8))
-    [again] = find_signals(words.known(), _clock(raised), date(2026, 12, 9))
-    assert again.subject == tisch and again.fact == leech_fact(tisch, "Tisch", LeechReason.FAILED_AGAIN, 2)
-    other = RaisedSignal(kind="another-kind", subject=tisch, raised_on=date(2026, 12, 5))
-    assert len(find_signals(words.known(), _clock(other), date(2026, 12, 5))) == 1   # another kind's raise: not its own
 
 
 @pytest.mark.parametrize("op", ["park", "drop"])

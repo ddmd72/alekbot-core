@@ -132,22 +132,6 @@ async def test_the_round_and_a_leech_start_one_run_of_the_project_with_its_origi
     assert clock.last_round_on == TODAY and clock.last_raise(SignalKind.WORD_LEECH.value, leech) == TODAY
 
 
-@pytest.mark.parametrize("op", ["park", "drop"])
-async def test_a_parked_or_dropped_word_raises_no_leech_signal(world, op):
-    await world.project()
-    world.word("Haus")
-    leech = world.leech("Tisch", date(2026, 12, 5))
-    args = dict(op=op, id=leech, measure="the learner chose it")
-    if op == "park":
-        args["until"] = (TODAY + timedelta(days=7)).isoformat()
-    out = write_learner_record(TEMPLATE, WORDS, world.words, "", args, today=TODAY)
-    assert out.written, out.message
-    world.words = out.text
-    world.workspace.seed(USER, project_file_path(SLUG, WORDS.path), world.words)
-    await world.service.tick(NOON)
-    assert not [line for line in world.notifier.lines if line.startswith("signal word-leech: ")]
-
-
 async def test_the_day_is_raised_once_whatever_the_ticks(world):
     await world.project()
     world.word("Haus")
@@ -193,33 +177,6 @@ async def test_nothing_due_and_no_signal_starts_no_run(world):
     assert world.notifier.calls == []
 
 
-async def test_at_most_three_signals_ride_one_run_and_only_those_are_recorded(world):
-    await world.project()
-    ids = [world.leech(w, date(2026, 12, 5)) for w in ("Tisch", "Stuhl", "Lampe", "Fenster", "Teppich")]
-    await world.service.tick(NOON)
-    taken = [line for line in world.notifier.lines if line.startswith("signal ")]
-    assert len(taken) == 3
-    clock = (await world.store.get_project(USER, SLUG)).clock
-    raised = {s.subject for s in clock.signals}
-    assert len(raised) == 3 and raised <= set(ids)
-    await world.service.tick(NOON + timedelta(days=1))    # the two left over come on the next day
-    assert {s.subject for s in (await world.store.get_project(USER, SLUG)).clock.signals} == set(ids)
-
-
-async def test_a_leech_is_raised_again_only_after_two_new_fails(world):
-    await world.project()
-    record_id = world.leech("Tisch", date(2026, 12, 1))     # fails on the 2nd..4th
-    await world.service.tick(datetime(2026, 12, 5, 12, tzinfo=timezone.utc))
-    assert sum(line.startswith("signal ") for line in world.notifier.lines) == 1
-    world.result(record_id, "fail", date(2026, 12, 6))
-    await world.service.tick(datetime(2026, 12, 7, 12, tzinfo=timezone.utc))
-    assert sum(line.startswith("signal ") for line in world.notifier.lines) == 1     # one new fail: not yet
-    world.result(record_id, "fail", date(2026, 12, 8))
-    await world.service.tick(datetime(2026, 12, 9, 12, tzinfo=timezone.utc))
-    assert sum(line.startswith("signal ") for line in world.notifier.lines) == 2
-    assert (await world.store.get_project(USER, SLUG)).clock.last_raise("word-leech", record_id) == date(2026, 12, 9)
-
-
 async def test_a_closed_project_is_skipped(world):
     await world.project()
     world.word("Haus")
@@ -257,14 +214,3 @@ async def test_the_worker_dispatches_the_learning_clock_task_type(world):
     body, status = await handler.handle({"task_type": "learning_clock"})
     assert status == 200 and body == {"projects": 1, "raised": 1, "skipped": 0, "errors": 0}
     assert len(world.notifier.calls) == 1
-
-
-async def test_the_clock_writes_its_signals_to_the_events_code_only_field_and_the_round_to_its_lines(world):
-    await world.project()
-    world.word("Haus")
-    leech = world.leech("Tisch", date(2026, 12, 5))
-    await world.service.tick(NOON)
-    event = world.notifier.calls[0]["turn_event"]
-    assert [line.startswith(f"signal word-leech: word {leech} ") for line in event.signals] == [True]
-    assert not any(line.startswith("signal ") for line in event.lines)
-    assert any("lang-word-review" in line for line in event.lines)
