@@ -1,16 +1,17 @@
-"""The workspace's project gate (PROJECT_INBOX_RFC §4.2, §5 S5) and its read twin (owner decision 2026-12-14).
+"""The workspace's path gate (PROJECT_INBOX_RFC §4.2, §5 S5; decision workspace_cases_root.md).
 
 Writes: a model command changes a project's folder `projects/<x>/` only in a run of that project; every other
-run is refused, the main chat included. Reads: a run bound to a project reads its own folder and everything that
-belongs to no project, never another project's folder; a run of no project reads every folder. Background writes and
-the owner's save are never gated. The owner's project list is read only for a command that touches a foreign folder,
-at most once per execution; a failed read refuses the command.
+run is refused, the main chat included (R1), and no run writes a file directly under `projects/` (R3). Reads: a run
+bound to a project reads its own folder and nothing else (RP); a run of no project reads every folder. Background
+writes and the owner's save are never gated. The path alone decides: no project list is read. Every refusal is a
+`Tool note:`.
 
 The run's project is a property of the execution (`domain.run_project`): set by `BaseAgent.process` and the queued-task
 worker, read only where the rule applies. A service-level test opens the scope itself (`_run`); an agent-level test
 goes through `process`, as production does, and the readers' own code is never told the project.
 
-The owner Alex has two projects, "Dry garden shed" and "Herb bed"; `projects/recipes/` is a plain subfolder, no project.
+The owner Alex has two projects, "Dry garden shed" and "Herb bed"; `projects/recipes/` is a folder Alex does not count
+as a project, which the path gate treats as one all the same (only code creates a folder under `projects/`).
 """
 from typing import Any, Dict, Optional
 from unittest.mock import AsyncMock
@@ -36,9 +37,19 @@ SHED, HERB = "dry-garden-shed", "herb-bed"
 SHED_NOTES = f"projects/{SHED}/notes.md"
 HERB_NOTES = f"projects/{HERB}/notes.md"
 HERB_OLD = f"projects/{HERB}/old.md"
-RECIPES = "projects/recipes/basil.md"            # a subfolder that names no project
-TOP_LEVEL = "projects/watering.md"               # a top-level projects/ file
+RECIPES = "projects/recipes/basil.md"            # a subfolder that names no project the owner counts
+TOP_LEVEL = "projects/watering.md"               # a top-level projects/ file (old data the move did not reach)
 REFERENCE = "references/springfield-shops.md"
+
+
+def _r1(path: str, project: str) -> str:
+    """The head of R1: a run of no project writes under `projects/<project>/`."""
+    return f"Tool note: {path} is under projects/{project}/; nothing was written."
+
+
+def _rp(path: str, room: str) -> str:
+    """The head of RP: a run of project `room` touches a path outside its own folder."""
+    return f"Tool note: {path} is outside projects/{room}/, and this run belongs to project {room}."
 
 
 def _world():
@@ -77,14 +88,33 @@ def test_the_project_folder_a_path_lies_in(path, expected):
 
 # --- writes (S5) --------------------------------------------------------------------------------------------------
 
+# (command, args, the path the refusal names in a run of no project, the path it names in another project's run): a
+# rename gates its source first, then its destination; a copy gates its destination as a write, then its source as a
+# read. Another project's run may not touch references/ either, so its refusal of the rename onto herb-bed's folder
+# names the source.
 FOREIGN_WRITES = [
+    ("create", {"path": f"projects/{HERB}/new.md", "content": "x"}, f"projects/{HERB}/new.md", f"projects/{HERB}/new.md"),
+    ("str_replace", {"path": HERB_NOTES, "old_str": "sown", "new_str": "up"}, HERB_NOTES, HERB_NOTES),
+    ("insert", {"path": HERB_NOTES, "insert_line": -1, "insert_text": "x"}, HERB_NOTES, HERB_NOTES),
+    ("delete", {"path": HERB_NOTES}, HERB_NOTES, HERB_NOTES),
+    ("rename", {"path": HERB_NOTES, "new_path": "references/herbs.md"}, HERB_NOTES, HERB_NOTES),      # the source
+    ("rename", {"path": REFERENCE, "new_path": f"projects/{HERB}/shops.md"}, f"projects/{HERB}/shops.md",
+     REFERENCE),                                                                                       # the destination
+    ("copy", {"path": f"projects/{HERB}/shops.md", "source": REFERENCE}, f"projects/{HERB}/shops.md",
+     f"projects/{HERB}/shops.md"),                                                                     # the destination
+    ("restore", {"path": HERB_OLD, "generation": "GEN"}, HERB_OLD, HERB_OLD),
+]
+# The same commands kept inside herb-bed's own folder: the other side of each rename and copy is herb-bed's too, since
+# herb-bed's own run touches nothing outside its folder.
+HERB_SHOPS = f"projects/{HERB}/springfield-shops.md"
+OWN_WRITES = [
     ("create", {"path": f"projects/{HERB}/new.md", "content": "x"}),
     ("str_replace", {"path": HERB_NOTES, "old_str": "sown", "new_str": "up"}),
     ("insert", {"path": HERB_NOTES, "insert_line": -1, "insert_text": "x"}),
     ("delete", {"path": HERB_NOTES}),
-    ("rename", {"path": HERB_NOTES, "new_path": "references/herbs.md"}),      # the source
-    ("rename", {"path": REFERENCE, "new_path": f"projects/{HERB}/shops.md"}),  # the destination
-    ("copy", {"path": f"projects/{HERB}/shops.md", "source": REFERENCE}),     # the destination
+    ("rename", {"path": HERB_NOTES, "new_path": f"projects/{HERB}/herbs.md"}),
+    ("rename", {"path": HERB_SHOPS, "new_path": f"projects/{HERB}/shops.md"}),
+    ("copy", {"path": f"projects/{HERB}/shops.md", "source": HERB_SHOPS}),
     ("restore", {"path": HERB_OLD, "generation": "GEN"}),
 ]
 
@@ -96,21 +126,31 @@ def _args(store: InMemoryWorkspaceStore, args: Dict[str, Any]) -> Dict[str, Any]
 
 
 @pytest.mark.parametrize("room", [None, SHED], ids=["main-chat", "other-project"])
-@pytest.mark.parametrize("command,args", FOREIGN_WRITES)
-async def test_every_mutating_command_on_another_projects_folder_is_refused(room, command, args):
+@pytest.mark.parametrize("command,args,named_unbound,named_bound", FOREIGN_WRITES)
+async def test_every_mutating_command_on_another_projects_folder_is_refused(room, command, args, named_unbound,
+                                                                           named_bound):
     svc, store, _ = _world()
     before = _versions(store)
 
     result = await _run(svc, room, command, _args(store, args))
 
-    assert result.failed and result.text.startswith("Tool error: ")
-    assert f"projects/{HERB}/" in result.text and "Nothing was changed." in result.text
+    assert result.failed
+    if room is None:
+        assert result.text.startswith(_r1(named_unbound, HERB))
+        assert f"delegate manage_project to put it in project {HERB}'s inbox" in result.text
+    else:
+        assert result.text.startswith(_rp(named_bound, room)) and "Nothing was written." in result.text
+        if path_project(named_bound) == HERB:
+            assert f"delegate manage_project to put it in project {HERB}'s inbox" in result.text
+        else:
+            assert f"This project's own work goes under projects/{room}/" in result.text
     assert _versions(store) == before
 
 
-@pytest.mark.parametrize("command,args", FOREIGN_WRITES)
+@pytest.mark.parametrize("command,args", OWN_WRITES)
 async def test_the_same_commands_pass_in_the_projects_own_run(command, args):
     svc, store, _ = _world()
+    store.seed(ALEX, HERB_SHOPS, "The hardware shop on Main Street.")
 
     result = await _run(svc, HERB, command, _args(store, args))
 
@@ -124,12 +164,31 @@ async def test_the_same_commands_pass_in_the_projects_own_run(command, args):
     ("insert", {"path": TOP_LEVEL, "insert_line": -1, "insert_text": "Not at noon."}),
 ])
 @pytest.mark.parametrize("room", [None, SHED])
-async def test_a_subfolder_that_is_no_project_and_a_top_level_file_are_written(room, command, args):
-    svc, _, slugs = _world()
+async def test_a_subfolder_that_is_no_project_and_a_top_level_file_are_refused_and_cases_takes_them(room, command,
+                                                                                                    args):
+    """The path decides: `projects/recipes/` is a project's folder by construction (R1) and a file directly under
+    projects/ is no one's (R3); a run of no project is pointed at cases/, where the same command then works. Another
+    project's run touches neither (RP)."""
+    svc, store, _ = _world()
+    store.seed(ALEX, "cases/recipes/basil.md", "Pesto.")           # what the move left of the two old files
+    store.seed(ALEX, "cases/watering.md", "Water at dusk.")
+    before = _versions(store)
+    path = args["path"]
+    rest = path.removeprefix("projects/")
 
     result = await _run(svc, room, command, args)
 
-    assert not result.failed, result.text
+    assert result.failed and _versions(store) == before
+    if room is None:
+        if "/" in rest:
+            assert result.text.startswith(_r1(path, "recipes")) and f"write it at cases/{rest}." in result.text
+        else:
+            assert result.text.startswith(f"Tool note: {path} would sit directly under projects/")
+            assert result.text.endswith(f"Write it at cases/{rest}.")
+        moved = await _run(svc, None, command, {**args, "path": f"cases/{rest}"})
+        assert not moved.failed, moved.text
+    else:
+        assert result.text.startswith(_rp(path, room)) and "Nothing was written." in result.text
 
 
 async def test_the_refusal_says_whose_the_path_is_and_points_nowhere_else():
@@ -182,7 +241,9 @@ async def test_a_bound_run_reading_another_projects_folder_is_refused(command, a
 
     result = await _run(svc, SHED, command, _args(store, args))
 
-    assert result.failed and result.text.startswith("Tool error: ") and "Basil" not in result.text
+    named = args["source"].removeprefix("workspace:") if command == "copy" else args["path"]
+    assert result.failed and result.text.startswith(_rp(named, SHED)) and "Nothing was read." in result.text
+    assert "Basil" not in result.text
     assert _versions(store) == before
 
 
@@ -200,13 +261,19 @@ async def test_a_run_of_no_project_and_the_projects_own_run_read_it(room, comman
     assert not result.failed, result.text
 
 
-@pytest.mark.parametrize("path", [RECIPES, TOP_LEVEL, REFERENCE, SHED_NOTES])
-async def test_a_bound_run_reads_its_own_folder_and_what_belongs_to_no_project(path):
+@pytest.mark.parametrize("path,allowed", [(RECIPES, False), (TOP_LEVEL, False), (REFERENCE, False),
+                                          (SHED_NOTES, True)])
+async def test_a_bound_run_reads_its_own_folder_and_nothing_else(path, allowed):
     svc, _, _ = _world()
 
     result = await _run(svc, SHED, "view", {"path": path})
 
-    assert not result.failed, result.text
+    if allowed:
+        assert not result.failed, result.text
+        assert "Roof felt: ordered." in result.text
+    else:
+        assert result.failed and result.text.startswith(_rp(path, SHED)) and "Nothing was read." in result.text
+        assert not any(line in result.text for line in ("Pesto", "Water at dusk", "Main Street"))
 
 
 @pytest.mark.parametrize("command,args", [
@@ -220,8 +287,8 @@ async def test_a_bound_runs_listing_and_search_leave_other_projects_out(command,
     unbound = await _run(svc, None, command, args)
 
     assert not bound.failed and HERB not in bound.text and "Basil" not in bound.text
-    assert "recipes" in bound.text and SHED in bound.text
-    assert HERB in unbound.text
+    assert "recipes" not in bound.text and "watering" not in bound.text and SHED in bound.text
+    assert HERB in unbound.text and "recipes" in unbound.text
 
 
 # --- the run's project, from the run's context (Smart) ------------------------------------------------------------
@@ -230,15 +297,15 @@ def _smart(llm, svc):
     return smart_rig(llm, user_id=ALEX, workspace_service=svc, project_prompts=FixedProjectPrompts((ALEX, HERB)))
 
 
-@pytest.mark.parametrize("context,allowed", [
-    ({}, False),                                                                          # the main chat
-    ({"history_session_id": f"project:{ALEX}:{HERB}", "history_window": "full"}, True),  # the project's workroom
-    ({"history_session_id": f"project:{ALEX}:{SHED}", "history_window": "full"}, False),  # another workroom
-    ({"run_origin": "background:reminder", PROJECT_RUN_SLUG_KEY: HERB}, True),           # its reminder, main chat
-    ({"run_origin": "background:reminder", PROJECT_RUN_SLUG_KEY: SHED}, False),
-    ({"run_origin": "background:daily_email_review"}, False),                            # an ordinary background run
+@pytest.mark.parametrize("context,room,allowed", [
+    ({}, None, False),                                                                          # the main chat
+    ({"history_session_id": f"project:{ALEX}:{HERB}", "history_window": "full"}, HERB, True),  # the project's workroom
+    ({"history_session_id": f"project:{ALEX}:{SHED}", "history_window": "full"}, SHED, False),  # another workroom
+    ({"run_origin": "background:reminder", PROJECT_RUN_SLUG_KEY: HERB}, HERB, True),           # its reminder, main chat
+    ({"run_origin": "background:reminder", PROJECT_RUN_SLUG_KEY: SHED}, SHED, False),
+    ({"run_origin": "background:daily_email_review"}, None, False),                            # an ordinary background run
 ])
-async def test_smart_binds_the_workspace_to_the_runs_project(context, allowed):
+async def test_smart_binds_the_workspace_to_the_runs_project(context, room, allowed):
     svc, store, _ = _world()
     if context.get("history_session_id", "").endswith(SHED):
         prompts = FixedProjectPrompts((ALEX, HERB), (ALEX, SHED))
@@ -253,7 +320,8 @@ async def test_smart_binds_the_workspace_to_the_runs_project(context, allowed):
 
     assert response.status == AgentStatus.SUCCESS
     (_, result), = tool_results(llm)
-    assert result.startswith("Tool error: ") is not allowed
+    refusal = _r1(HERB_NOTES, HERB) if room is None else _rp(HERB_NOTES, room)
+    assert result.startswith(refusal) is not allowed
     assert (store.live_text(ALEX, HERB_NOTES) == "Basil: up.") is allowed
     assert llm.unanswered == 0 and llm.pending() == 0
 
@@ -267,7 +335,7 @@ async def test_a_workroom_run_cannot_read_another_projects_files():
     await _smart(llm, svc).process(message)
 
     (_, result), = tool_results(llm)
-    assert result.startswith("Tool error: ") and "Roof felt" not in result
+    assert result.startswith(_rp(SHED_NOTES, HERB)) and "Nothing was read." in result and "Roof felt" not in result
     assert llm.unanswered == 0 and llm.pending() == 0
 
 
@@ -277,7 +345,7 @@ async def test_a_workroom_run_cannot_read_another_projects_files():
 
 HERB_FILE = f"workspace:projects/{HERB}/files/sowing.txt"
 SHED_FILE = f"workspace:projects/{SHED}/files/felt.txt"
-LOOSE_FILE = "workspace:binary_files/springfield-map.txt"      # belongs to no project
+LOOSE_FILE = "workspace:binary_files/springfield-map.txt"      # belongs to no project: closed to a project's run
 HERB_IMAGE = f"workspace:projects/{HERB}/files/basil.png"
 TEXTS = {HERB_FILE: "Basil in March.", SHED_FILE: "Felt: two rolls.", LOOSE_FILE: "Main Street."}
 WORKROOM = {"history_session_id": f"project:{ALEX}:{SHED}", "history_window": "full"}
@@ -310,7 +378,7 @@ def _bound(context: Dict[str, Any]):
 
 @pytest.mark.parametrize("context,ref,allowed", [
     (WORKROOM, HERB_FILE, False), (SHED_REMINDER, HERB_FILE, False),
-    (WORKROOM, SHED_FILE, True), (WORKROOM, LOOSE_FILE, True),
+    (WORKROOM, SHED_FILE, True), (WORKROOM, LOOSE_FILE, False),
     ({}, HERB_FILE, True), ({}, SHED_FILE, True),
 ])
 async def test_a_delegations_file_ref_is_read_as_the_runs_project_may_read_it(context, ref, allowed):
@@ -326,8 +394,8 @@ async def test_a_delegations_file_ref_is_read_as_the_runs_project_may_read_it(co
         assert "file_note" not in params and TEXTS[ref] in params["file_content"]
     else:
         assert "file_content" not in params
-        assert params["file_note"].startswith("Tool error: ") and f"projects/{HERB}/" in params["file_note"]
-        assert "this run works only on its own project" in params["file_note"]
+        assert params["file_note"].startswith(_rp(ref.removeprefix("workspace:"), SHED))
+        assert "Nothing was read." in params["file_note"] and TEXTS[ref] not in params["file_note"]
 
 
 @pytest.mark.parametrize("context,allowed", [(WORKROOM, False), (SHED_REMINDER, False), ({}, True)])
@@ -342,7 +410,7 @@ async def test_a_queued_tasks_file_ref_is_read_as_its_runs_project_may_read_it(c
          "context": {**_ctx(**context), "params": params}})
 
     assert ("file_content" in params) is allowed
-    assert params.get("file_note", "").startswith("Tool error: ") is not allowed
+    assert params.get("file_note", "").startswith(_rp(HERB_FILE.removeprefix("workspace:"), SHED)) is not allowed
     assert current_run_project() is None
 
 
@@ -365,7 +433,7 @@ def _file_message(intent: str, ref: str, context: Dict[str, Any]):
 
 @pytest.mark.parametrize("context,ref,allowed", [
     (WORKROOM, HERB_FILE, False), (SHED_REMINDER, HERB_FILE, False),
-    (WORKROOM, SHED_FILE, True), (WORKROOM, LOOSE_FILE, True),
+    (WORKROOM, SHED_FILE, True), (WORKROOM, LOOSE_FILE, False),
     ({}, HERB_FILE, True),
 ])
 async def test_open_file_reads_as_the_runs_project_may_read_it(context, ref, allowed):
@@ -378,8 +446,8 @@ async def test_open_file_reads_as_the_runs_project_may_read_it(context, ref, all
     if allowed:
         assert TEXTS[ref] in response.result
     else:
-        assert response.result.startswith("Tool error: ") and "Basil" not in response.result
-        assert f"belongs to another project ({HERB})" in response.result and "Nothing was read." in response.result
+        assert response.result.startswith(_rp(ref.removeprefix("workspace:"), SHED))
+        assert TEXTS[ref] not in response.result and "Nothing was read." in response.result
 
 
 @pytest.mark.parametrize("context,allowed", [(WORKROOM, False), ({}, True)])
@@ -393,7 +461,7 @@ async def test_send_file_to_user_reads_as_the_runs_project_may_read_it(context, 
         _file_message(Intent.SEND_FILE_TO_USER, HERB_FILE, context))
 
     assert response.status == AgentStatus.SUCCESS
-    assert response.result.startswith("Tool error: ") is not allowed
+    assert response.result.startswith(_rp(HERB_FILE.removeprefix("workspace:"), SHED)) is not allowed
     assert notification.notify_file_bytes.await_count == (1 if allowed else 0)
 
 
@@ -524,7 +592,7 @@ async def test_a_bound_run_leaves_no_project_behind():
     refused = await agent.process(_file_message(Intent.OPEN_FILE, HERB_FILE, WORKROOM))
     after = await agent.process(_file_message(Intent.OPEN_FILE, HERB_FILE, {}))
 
-    assert refused.result.startswith("Tool error: ")
+    assert refused.result.startswith(_rp(HERB_FILE.removeprefix("workspace:"), SHED))
     assert current_run_project() is None and TEXTS[HERB_FILE] in after.result
 
 
