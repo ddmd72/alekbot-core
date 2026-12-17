@@ -110,10 +110,14 @@ def test_none_is_no_cut():
     assert len(_tags(_tree(None))) == 4
 
 
-@pytest.mark.parametrize("contours", [None, (), [GOAL], [AREA], [GOAL, AREA], [WORK]])
-def test_events_are_kept_in_every_slice(contours):
-    assert _tags(_tree(contours), "events") == {
-        "worker-result", "specialist-answer", "after-fold", "odd_by_worker-result-or-web-search_for_area"}
+# An event unrestricted in mode is kept in every slice; one restricted to a type (`_for_<type>`) only where that type
+# applies, like a ranked moment (U1: a type's own event variant never reaches another type's slice).
+@pytest.mark.parametrize("contours, typed_kept", [
+    (None, True), ((), False), ([GOAL], False), ([AREA], True), ([GOAL, AREA], True), ([WORK], False)])
+def test_events_are_kept_in_every_slice(contours, typed_kept):
+    general = {"worker-result", "specialist-answer", "after-fold"}
+    assert _tags(_tree(contours), "events") == (
+        general | {"odd_by_worker-result-or-web-search_for_area"} if typed_kept else general)
 
 
 @pytest.mark.parametrize("contours", [None, (), [GOAL], [AREA], [GOAL, AREA], [WORK]])

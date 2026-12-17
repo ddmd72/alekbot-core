@@ -15,6 +15,7 @@ ENTRY = "When: when a step is reported.\n\nRead the report against the plan.\n"
 SHIPPED_MOMENTS = (
     "advice-missed_by_owner-message",
     "asked-to-choose_by_owner-message",
+    "back-after-pause_by_owner-message_for_learning",   # the learning type's return card, also its owner-returns event
     "bot-statement-wrong",
     "check-due_by_checkpoint-due_for_area-standard",
     "check-missed_by_checkpoint-due_for_area-standard",
@@ -85,6 +86,8 @@ SHIPPED_EVENTS = (
     "events/worker-result.md", "events/specialist-answer.md", "events/after-fold.md",
     # the run-start event cards (owner 2026-12-07)
     "events/project-opened.md", "events/owner-returns.md", "events/many-items.md",
+    # the learning type's own variants of two events (moment_index.MOMENT_EVENT_OVERRIDES)
+    "events/project-opened_for_learning.md", "events/after-fold_for_learning.md",
 )
 
 

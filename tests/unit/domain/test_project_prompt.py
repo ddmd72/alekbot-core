@@ -90,7 +90,9 @@ FIRST_SESSION = "    // This is the project's first session:"
 
 
 def test_a_project_never_folded_is_told_this_is_its_first_session_and_pointed_at_the_skill():
-    block = render_project_block(SLUG, "Keep the log.", "", "Topic alpha: open", NONCE, generation=0)
+    # The pointer names the skill's own first-session section, so the skill text carries that heading (U1).
+    skill = "Keep the log.\n\n## The first session\n\nSet up the frame."
+    block = render_project_block(SLUG, skill, "", "Topic alpha: open", NONCE, generation=0)
     first = [line for line in _comment(block) if line.startswith(FIRST_SESSION)]
     assert first == [FIRST_SESSION + " no session of it has been folded into its files yet, so nothing has been set up "
                      "beyond what it was created with; the first session in project_skill applies."]
