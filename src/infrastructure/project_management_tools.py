@@ -573,8 +573,9 @@ def build_send_to_project_inbox_declaration(place_kind: ProjectPlaceKind) -> Dic
             "and nothing private beyond it. Code marks whether an item rests on the owner's own words, from where "
             "this run is and from the owner's words code holds for it (the words the orchestrator quoted from his "
             "message, or on a call his own last lines), and the result says which mark the item got and why. The project may carry out the owner's quoted words themselves; whatever your text adds "
-            "beyond them it puts to him first. A file goes by its ref only, and it may be gone by the time the project "
-            "reads it. One call per item: the same text sent again in this turn is stored once, an item withdrawn in "
+            "beyond them it puts to him first. A workspace file goes as a copy that code keeps in the project's folder, "
+            "because a project's run reads only its own folder; a drive or chat file goes by its ref and may be gone "
+            "by the time the project reads it. One call per item: the same text sent again in this turn is stored once, an item withdrawn in "
             "this turn is not sent again in it, and the result lists what this turn already sent to that project, so "
             "a thing sent is not sent again in other words." + _INBOX_HERE.get(place_kind, "")
         ),
@@ -589,8 +590,9 @@ def build_send_to_project_inbox_declaration(place_kind: ProjectPlaceKind) -> Dic
                     "name it needs.")},
                 "file_ref": {"type": "string", "description": (
                     "Optional: the ref of one file that goes with the item, exactly as it was given (a workspace path "
-                    "with its workspace: prefix, a drive ref, or a chat file's ref). Only the ref is handed over: the "
-                    "file is not copied.")},
+                    "with its workspace: prefix, a drive ref, or a chat file's ref). A workspace file outside the "
+                    "project's folder is copied into it by code and the item names the copy; the project never sees "
+                    "later changes to the original. A drive or chat file goes by its ref only.")},
             },
             "required": ["project", "text"],
         },

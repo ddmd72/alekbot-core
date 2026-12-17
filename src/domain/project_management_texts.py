@@ -89,7 +89,9 @@ _PLACES = {
         "it, and propose its changes here: a module attached or removed, another model, this channel unbound, a new "
         "title, aliases or description, or the project closed. A new project starts in a new channel or in the owner's main chat, and the list of all "
         "projects answers only in the main chat. What the owner explicitly hands over to another of his projects, or "
-        "says for that project to have, goes to its inbox, the project named exactly; a question about another "
+        "says for that project to have, goes to its inbox, the project named exactly; so does what the orchestrator hands "
+        "over on its own judgement because that project's work needs it, which code marks as its judgement and the "
+        "project puts to the owner before acting on it; a question about another "
         "project is no item, and is read in that project's channel or in the main chat. What concerns this project is "
         "said and written here."),
     ProjectPlaceKind.UNBOUND: (
@@ -106,7 +108,9 @@ _PLACES = {
         "his projects or giving one a new title, aliases or description, naming it as the owner does. Its other changes (a module, "
         "its model, unbinding) are proposed only in that project's own channel: say so in your note. What the owner "
         "explicitly hands over to one of his projects, or says for that project to have, goes to that project's "
-        "inbox, and an item still waiting there can be withdrawn when he asks; a question about a project is no item: "
+        "inbox, so does what the orchestrator hands over on its own judgement because that project's work needs it, "
+        "which code marks as its judgement and the project puts to the owner before acting on it; and an item still "
+        "waiting there can be withdrawn when he asks; a question about a project is no item: "
         "it is answered by reading the project."),
     ProjectPlaceKind.VOICE: (
         "This run is the owner's request relayed from a voice call with him; nobody else hears or reads it. Here you "
@@ -129,7 +133,8 @@ _PLACES = {
 _PRIMARY_NO_PROPOSALS = (
     "This turn is in the owner's main chat, on a platform where a proposal cannot be posted (its button lives in "
     "Slack). Here you can list and read all his projects, hand to a project's inbox what he explicitly hands over "
-    "to it or says for it to have, and withdraw an item still waiting there when he asks; a question about a project "
+    "to it or says for it to have, or what the orchestrator judges that project's work needs (marked as its "
+    "judgement), and withdraw an item still waiting there when he asks; a question about a project "
     "is no item: it is answered by reading the project. A new project, a close, a rename or any other change of a "
     "project is proposed only in Slack: say so in your note.")
 
@@ -355,16 +360,17 @@ OPEN_PROJECTS_HEADER = (
     "    // the id alone, then the other names it answers to) and a sentence on what it is about, once the owner\n"
     "    // has written one.\n"
     "    // A project's files are written only by its own conversation in its channel, so that the conversation and\n"
-    "    // its fold stay the one account of the work. Something the project's work needs (a decision, a fact, a\n"
-    "    // task, a file) reaches it from here only as an item in its inbox, through the projects specialist, and\n"
-    "    // waits there until the owner next writes in the project's channel (a project without a channel keeps it\n"
-    "    // until it has one). Never write a project's files from here.\n"
+    "    // its fold stay the one account of the work; its folder projects/<its id>/ is open to read with the\n"
+    "    // workspace tool. Something the project's work needs reaches it from here only as an item in its inbox,\n"
+    "    // through the projects specialist, and waits there until the owner next writes in the project's channel (a\n"
+    "    // project without a channel keeps it until it has one). Never write a project's files from here.\n"
     "    // The list is here so that a skill in available_skills that routes his words to a project can fire, and so\n"
     "    // that you know which project he means when he asks to pass something on. Hand an item over when such a\n"
-    "    // skill or his own request says so. When neither does but his message carries something the project's work\n"
-    "    // needs, you may say so once, in one line, as a statement; if he agrees later, the item rests on words\n"
-    "    // outside his current message, so it is stored as your judgement and the project asks him before acting.\n"
-    "    // A question about a project, or a project merely named, is answered, never offered.\n"
+    "    // skill or his own request says so, and also on your own judgement when his message or your work carries\n"
+    "    // something a project's work needs: the project learns of it only through its inbox, and every item waits\n"
+    "    // there for the owner's word in the project's channel; an item that rests on your judgement is marked so,\n"
+    "    // and the project asks him before acting on it. Say in your answer what you handed over and to which\n"
+    "    // project. A question about a project, or a project merely named, is answered, never handed over.\n"
     "    // Names and descriptions only. The projects specialist has the rest: a project's type, modules and\n"
     "    // channel, and in the main chat also its state; on a call, only its list.\n"
     "    // A snapshot taken when the request started, not refreshed between delegation turns; closed projects\n"
@@ -438,10 +444,11 @@ def _inbox_items(items: Sequence[InboxItem]) -> str:
 
 
 def render_inbox_sent(item: InboxItem, project: Project, why: str, this_turn: Sequence[InboxItem], *,
-                      repeated: bool) -> str:
-    """The result of a send: the item's label and the project, how it is marked and why, where it waits, and the items
-    this turn already sent there (so the model does not send one twice in other words). An item sent from a call is
-    withdrawn on that call, or later by its label in the owner's main chat, where he can read the label."""
+                      repeated: bool, copied: Optional[str] = None) -> str:
+    """The result of a send: the item's label and the project, how it is marked and why, where it waits, the copy of a
+    workspace file code kept in the project's folder (`copied`, its ref), and the items this turn already sent there
+    (so the model does not send one twice in other words). An item sent from a call is withdrawn on that call, or
+    later by its label in the owner's main chat, where he can read the label."""
     head = ("Tool note: already sent. An item with the same text (resting on the same quoted words of the owner, when "
             "it rests on any) was stored earlier in this turn, and it is not stored twice: " if repeated
             else "Tool note: Done. ")
@@ -455,6 +462,9 @@ def render_inbox_sent(item: InboxItem, project: Project, why: str, this_turn: Se
                  "chat" if item.source.kind is InboxSourceKind.VOICE else "it can be withdrawn by its label while it "
                  "waits")
     part = f" (for its subproject {item.addressee.subproject})" if item.addressee.subproject else ""
+    if copied:
+        waits += (f" Its file went as a copy kept in the project's folder, {copied}; the project never sees later "
+                  "changes to the original.")
     return (f"{head}Item {item.label} is in the inbox of project {model_name(project)}{part}, {mark} ({why}). {waits} "
             f"Items this turn has sent to that project: {_inbox_items(this_turn)}. The orchestrator tells the owner in "
             f"one line where it went, under which label and how it is marked; {withdrawn}.")

@@ -445,6 +445,10 @@ def is_outside_content(path: str) -> bool:
             or _PROJECT_INBOX_OUTSIDE.fullmatch(path) is not None)
 
 
+# The origin of a copy code keeps for a project inbox item (`:<item id>` follows): a repeat of the send reuses it.
+INBOX_HANDOVER_ORIGIN = "background:inbox-handover"
+
+
 def inbox_copy_path(source: str, target: str, item_id: str) -> str:
     """Where the copy of workspace file `source` handed to project `target`'s inbox is kept (decision
     `workspace_cases_root.md`): a binary file in the project's `files/`, an outside-content file under

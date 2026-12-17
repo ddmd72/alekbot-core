@@ -50,14 +50,21 @@ around the model on both ends:
   call only); a closed project, the room's own project, an empty or too long text, a malformed file ref and a project
   with `MAX_OPEN_ITEMS` waiting are refused (`InboxSendRefused`); the provenance is the domain's
   (`project_inbox_sending`), read from the run's context, never from the model. The item's id makes a retried send one
-  item. `withdraw_inbox_item` drops an item still waiting, on the owner's request. Nothing runs in the project.
+  item. A workspace file the item names outside the target's folder is copied into it by code (`InboxHandover`,
+  decision `workspace_cases_root.md`), because a project's run reads only its own folder: a binary file into its
+  `files/`, an outside-content file into `inbox/outside/`, any other into `inbox/`, named by the item id's first 8
+  characters; the item names the copy. The sender must be able to read the source (the path gate for its run), a
+  missing source refuses the send, and the copy is made after every other check, right before the item is stored, so
+  a refused send leaves no copy. `withdraw_inbox_item` drops an item still waiting, on the owner's request. Nothing
+  runs in the project.
 """
 import secrets
 from datetime import datetime, timezone
 from typing import TYPE_CHECKING, Any, Awaitable, Callable, Dict, List, Mapping, Optional, Sequence, Tuple
 
 from ..domain.billing import output_price
-from ..domain.exceptions import InboxSendRefused, ProjectDraftRefused, ProjectDraftRejected
+from ..domain.exceptions import InboxSendRefused, ProjectDraftRefused, ProjectDraftRejected, WorkspaceRefused
+from ..domain.file_ref import FileRefKind, classify_ref
 from ..domain.project import AttachedModule, ModeChange, NamesChange, Project, ProjectExecutionSetting, children_digest
 from ..domain.project_catalogue import render_catalogue, section_text
 from ..domain.project_command import ModuleArg, ProjectApplied, ProjectReply, module_params
@@ -91,6 +98,14 @@ from ..domain.project_inbox import (
     inbox_item_id,
 )
 from ..domain.project_inbox_sending import InboxSender, file_ref_problem, provenance
+from ..domain.workspace import (
+    INBOX_HANDOVER_ORIGIN,
+    WORKSPACE_REF_PREFIX,
+    BackgroundWrite,
+    in_run_folder,
+    inbox_copy_path,
+    parse_workspace_path,
+)
 from ..domain.project_management_texts import (
     SPEND_UNREADABLE,
     render_inbox_not_resent,
@@ -158,7 +173,7 @@ from ..domain.provider_catalogue import ProviderCatalogue
 from ..domain.ui_messages import UIMessage
 from ..domain.user import PerformanceTier
 from ..ports.notification_state_port import NotificationStatePort
-from ..ports.project_inbox_port import ProjectInboxPort
+from ..ports.project_inbox_port import InboxHandover, ProjectInboxPort
 from ..ports.project_draft_repository import ProjectDraftRepository
 from ..ports.project_store_port import ProjectStorePort
 from ..ports.security_port import SecurityPort
@@ -193,8 +208,9 @@ class ProjectManagementService:
                  main_setting: MainSetting,
                  code_source: Callable[[], str] = _draw_code,
                  close_reminders: Optional["ProjectCloseReminders"] = None,
-                 inbox: Optional[ProjectInboxPort] = None) -> None:
-        """`inbox`: the projects' inbox the sending tools write (None: every send is refused as unavailable)."""
+                 inbox: Optional[InboxHandover] = None) -> None:
+        """`inbox`: the projects' inbox the sending tools write and the copy a handed-over workspace file takes (None:
+        every send is refused as unavailable)."""
         self._store = store
         self._packages = packages
         self._drafts = drafts
@@ -827,6 +843,7 @@ class ProjectManagementService:
                                    "inbox: say it in this run's answer")
         marked = provenance(sender, quoted)
         item_id = inbox_item_id(sender.turn_id, target.slug, marked.quote, body)
+        copy = self._workspace_copy(ref, sender, target.slug, item_id)
         waiting = await inbox.list_open(user_id, target.slug)
         stored = next((i for i in waiting if i.item_id == item_id), None)
         repeated = stored is not None
@@ -834,10 +851,14 @@ class ProjectManagementService:
             if len(waiting) >= MAX_OPEN_ITEMS:
                 raise InboxSendRefused(f"project {target.slug} already has {len(waiting)} items waiting and the owner "
                                        "has not been there since; tell him rather than add more")
+            if copy is not None:
+                await self._keep_copy(user_id, copy[0], copy[1], item_id)
             item = InboxItem(
                 item_id=item_id, user_id=user_id, account_id=account_id, addressee=InboxAddressee(ref=target.slug, subproject=part),
                 source=InboxSource(kind=sender.kind, ref=sender.ref, turn_id=sender.turn_id), whose=marked.whose,
-                quoted_owner_words=marked.quote, text=body, file_ref=ref, created_at=datetime.now(timezone.utc))
+                quoted_owner_words=marked.quote, text=body,
+                file_ref=f"{WORKSPACE_REF_PREFIX}{copy[1]}" if copy is not None else ref,
+                created_at=datetime.now(timezone.utc))
             stored = await inbox.put(item)
             repeated = stored != item
             if stored.state is not InboxState.NEW:
@@ -850,7 +871,8 @@ class ProjectManagementService:
         this_run = [i for i in in_order(waiting) if i.source.turn_id == sender.turn_id]
         logger.info("[ProjectManage] inbox item %s to %s for %s: source=%s whose=%s repeated=%s", stored.label,
                     target.slug, user_id[:8], stored.source.kind.value, stored.whose.value, repeated)
-        return render_inbox_sent(stored, target, marked.why, this_run, repeated=repeated)
+        return render_inbox_sent(stored, target, marked.why, this_run, repeated=repeated,
+                                 copied=stored.file_ref if copy is not None else None)
 
     async def withdraw_inbox_item(self, user_id: str, place: ProjectPlace, *, project: str, item: str) -> str:
         """Drop the item labelled `item`, still waiting in the inbox of the project `project` names, on the owner's
@@ -874,7 +896,37 @@ class ProjectManagementService:
     def _inbox_port(self) -> ProjectInboxPort:
         if self._inbox is None:
             raise InboxSendRefused("the projects' inbox is not available in this deployment")
-        return self._inbox
+        return self._inbox.port
+
+    @staticmethod
+    def _workspace_copy(ref: Optional[str], sender: InboxSender, target: str, item_id: str) -> Optional[Tuple[str, str]]:
+        """(source path, copy path) when the item's file is a workspace file outside the target project's folder, which
+        code copies into it (module docstring); None for any other file. The sender must be able to read the source:
+        the path gate for the sender's run (`sender.room`) refuses a project's run naming a file outside its folder."""
+        if ref is None or classify_ref(ref) is not FileRefKind.WORKSPACE:
+            return None
+        try:
+            source = parse_workspace_path(ref, room=sender.room)
+        except WorkspaceRefused as e:
+            raise InboxSendRefused(f"file_ref: {e}") from None
+        if in_run_folder(source, target):
+            return None
+        return source, inbox_copy_path(source, target, item_id)
+
+    async def _keep_copy(self, user_id: str, source: str, copy: str, item_id: str) -> None:
+        """Copy the item's workspace file into the target's folder, right before the item is stored, so a refused send
+        leaves no copy. A repeat of the same send finds its own copy and reuses it."""
+        assert self._inbox is not None
+        try:
+            done = await self._inbox.keep_copy(user_id, source, copy, f"{INBOX_HANDOVER_ORIGIN}:{item_id}")
+        except FileNotFoundError:
+            raise InboxSendRefused(f"file_ref: workspace:{source} does not exist; nothing was sent") from None
+        except WorkspaceRefused as e:
+            raise InboxSendRefused(f"file_ref: workspace:{source} could not be copied into the project's folder: "
+                                   f"{e}") from None
+        if done is BackgroundWrite.TAKEN:
+            raise InboxSendRefused(f"file_ref: another file already holds {copy}, where the copy would go; nothing "
+                                   "was sent")
 
     async def _inbox_target(self, user_id: str, place: ProjectPlace,
                             words: str) -> Tuple[Project, Optional[str]]:
