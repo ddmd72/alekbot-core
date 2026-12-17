@@ -262,7 +262,7 @@ either history key is set.
    without `include_datetime`. Smart renders them as a keyed turn note
    (`project_turn_note_header` + `keyed_header`) appended to the last user message, in memory only. The anchor is not
    prepended to the owner's text in project mode: it is the first part after the owner's own words, and it, the turn
-   note, a run's TurnEvent part (its keyed header, then its code-only `signals` and its `lines` outside the key), `email_for_triage` (a static block on an ordinary turn), the project inbox's items
+   note, a run's TurnEvent part, `email_for_triage` (a static block on an ordinary turn), the project inbox's items
    (the handler held them for this owner turn, `PROJECT_INBOX_KEY`; at most `SHOW_MAX`,
    keyed `INBOX_HEADER`, the sender's text in the untrusted wrapper; project channels ENGINEERING § 12), the project's
    awaiting-answers part (every project run, after the inbox part; project channels ENGINEERING § 14), the project's mode in force (read fresh each run and handed to the playbook pilot's contour; the cached block shows the mode as of the generation start), the
@@ -304,6 +304,9 @@ composition, off by default). Smart then holds a `PlaybookPilot` and a project t
   the project block carries no template skill (the playbook replaces it; an own-cards-only type such as Learning keeps its type text).
 - On an owner turn the selector call (`pilot.select`, one call over the `common/` and project-type groups) runs among the
   pre-turn work, before the delegation loop starts; the pilot's `begin` has already recorded the run's code events.
+  In a Learning project's run Smart first asks `pilot.read_signals` (the code signals pending in the project's files on
+  the learner's day, in the user's time zone) and hands them to `begin` as `signals`; every ranker call of the run then
+  reads them (`project_channels/ENGINEERING.md` § 16, "The code signals").
   With `PROJECT_PLAYBOOK_RANKING` on, the same step is the chain ranking instead, and it runs at the start of every
   deciding run, not only an owner turn (`PlaybookPilot.rank_run_start`: the run's new pieces derived from its context,
   each ranked by its own parallel call, no selector agent; `project_channels/ENGINEERING.md` § 13, ranked mode); a

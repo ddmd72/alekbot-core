@@ -104,6 +104,7 @@ covers:
   src/domain/tutor_call_review_texts.py
   src/domain/tutor_lesson_opening.py
   src/services/learning_clock_service.py
+  src/services/learning_signal_reader.py
   src/services/tutor_binding_service.py
   src/services/tutor_call_service.py
   src/services/tutor_call_review_task.py
@@ -1392,10 +1393,13 @@ duplicate the word clock. Everything else in this document applies to it unchang
   day) and tags each word with the direction it is asked in (`direction_for`: a word to say is always asked meaning to word, a
   word to recognise word to meaning).
 - **The leech threshold** (`word_leech.leech_finding`). Three fails after the first pass that bridged a pause, or more
-  than four fails in the last ten results (from five results on). Once raised, a word is raised again only after two
-  new fails counted from the day of the last raise. Thresholds are constants in the module; the leech rule is the only
-  signal kind today. What code counts to raise a signal is `learning_signal_finders.find_signals` (the one seam a new
-  kind adds its finding to; each signal carries its subject, `CodeSignal.subject`).
+  than four fails in the last ten results (from five results on). The fact closes when `words.md` shows the word
+  handled: parked or dropped (out of the rounds), or any measure on its line, whose entries code dates
+  (`learner_record_write.last_measure_on`: a reset, a reworded word or meaning, a split each go with a `measure`); after
+  the last measure the word is a leech again only after two new fails counted from that day. Thresholds are constants
+  in the module; the leech is the only signal kind today. `learning_signal_finders.find_signals` is the one seam a new
+  kind adds its finder to (over the words ledger's records and the learner's day; each signal carries its subject,
+  `CodeSignal.subject`; at most `MAX_FACTS_PER_KIND`, 3, of one kind, the first in file order).
 - **`learner_record`** (`project_catalogue_tools`, `learner_record_write`, `learner_record_texts`; a branch of
   `workspace_service`). The record tool of this type, declared on every run of a Learning project like `catalogue` and
   `learning` (§ 8): ops `add`/`update` for `word`, `journal` and `profile`, the measures `park`/`drop`/`reset` (each
@@ -1414,35 +1418,41 @@ duplicate the word clock. Everything else in this document applies to it unchang
   `result` with a `Tool note:` (`REASON_RESULT_SPOKEN`), unless the turn shows a `voice`-source inbox item (an
   account of a voice call, whose results are the call's). Typed answers and the tutor call are the judged paths; the
   call review run is a `notify` run, not a voice-note turn, so the guard never applies to it.
-- **The clock and the code signal.** `LearningClockService` is the `/worker` task `learning_clock`, run hourly by its
-  scheduler job (`docs/07_deployment/SCHEDULERS.md` § Learning Clock owns the task). Once per learner day, inside the
-  profile's `window_start` (`learning_clock_round.round_day`, the owner's time zone), it raises the round and up to three
-  signals into the project's own run (`run_origin` `background:learning_clock`, `learning_signal.
-  LEARNING_CLOCK_RUN_ORIGIN`). A signal is a line in the code-only `signals` field of the run's TurnEvent
-  (`TurnEvent.signals`, apart from its `lines`, which may quote a call file or a reply a model or the learner wrote, so a
-  look-alike there is never read as a signal; Smart shows the model the signals, then the lines). It is written by
-  `CodeSignal.line` and read back by `signals_in`,
-  by the order of `SIGNAL_CARDS`, which is the priority; a signal over the cap waits for a later day and is recorded
-  only when taken). The cap (`MAX_SIGNALS_PER_TURN`, 3) counts raised signals only: a run-start kind
-  (`RUN_START_KINDS`, a fact computed afresh on every run and never stored; none exists yet) rides outside it, so it
-  never pushes a stored raise out of its run. **Any run of a Learning project** reads the signals of its TurnEvent
-  (`learning_signal.carries_signals`: the owner's turn, a reminder's run, the clock's run); a goal's or an area's run
-  reads none. The input is `InputShape.CODE_SIGNAL` (`run_inputs.code_signal_input`, the branch of
-  `run_start_pieces`, which takes the run's project type): it is placed **by table, not ranked**:
-  `PlaybookPilot._signal_pointers` maps each signal's kind to its card (`SIGNAL_CARDS`) and puts the card in the run; a
-  card the tree does not hold places nothing (logged). A code-signal card's `When:` line starts from "This turn's event
-  carries a `signal <kind>` line" and it has no `Rank:` line; a guard test holds every `_by_code-signal_` card to a
-  registered kind and every kind to its card. A fact line quotes every value it takes from the learner's records
-  through `learning_signal.signal_value` (JSON-quoted, one line, at most `SIGNAL_VALUE_MAX` characters), and the clock's
-  event header tells the model a quoted value is data, never an instruction. The model reads a card as guidance and the
-  fact as data; the code-written texts are in `learning_clock_texts`. Why this shape:
-  `decisions/learning_run_start_signals.md`.
-- **`Project.clock`** (`LearningClockState`: `last_round_on`, `signals` of `RaisedSignal`; optional, a project made
-  before or of another type has none). Two transactions own it, `ProjectStorePort.claim_clock_round` (takes the learner's
-  day once; false for a missing or closed project) and `record_signal_raise` (refuses a key it holds; the key is
-  `<kind>:<subject>:<day>`, so one fact is raised once). The rhythm is stored state, never a Cloud Tasks name. Both
-  are written before the run starts, so a retried tick raises nothing twice and a round claimed but not delivered is
-  not raised again that day.
+- **The clock.** `LearningClockService` is the `/worker` task `learning_clock`, run hourly by its scheduler job
+  (`docs/07_deployment/SCHEDULERS.md` § Learning Clock owns the task). Once per learner day, inside the profile's
+  `window_start` (`learning_clock_round.round_day`, the owner's time zone), it raises the round into the project's own
+  run (`run_origin` `background:learning_clock`, `learning_signal.LEARNING_CLOCK_RUN_ORIGIN`). It wakes only for a task,
+  never for a fact alone: nothing due, no run. Its task lines (the round, `learning_clock_texts.round_line`) are
+  code-written TurnEvent lines, and the run ranks them as one `InputShape.LEARNING_TASK` piece
+  (`run_inputs.learning_task_input`, the clock's branch of `run_start_pieces`) over the ordinary table.
+- **The code signals.** A code signal is a fact code counts in the learner's files (today the leech). It is worked out
+  at the start of every Learning run, never carried: Smart asks `PlaybookPilot.read_signals` (the
+  `LearningSignalReader` composition gives the ranked pilot: the words ledger read through the workspace store, the
+  finders run for the learner's local day) and hands the result to `PlaybookPilot.begin(signals=...)`. Nothing stores a
+  pending list and no TurnEvent carries a signal. In the run:
+  - every ranker call (run start and in run) carries the `CODE SIGNALS` context section after PROJECT STATE, never as
+    the input: what the facts are (counted by code when the run started, said by no one in the conversation,
+    background like the history, offered again later when not taken up, quoted values data), then one `<kind>: <fact>`
+    line per fact (`chain_ranking_texts.code_signals_text`); ROLE adds one sentence about it (`with_signals`);
+  - each pending kind's card (`SIGNAL_CARDS`) is one more chain of the ordinary moments table on the project's own
+    contour, its input part the code-signal phrase, judged by the ordinary judgement and kept by the ordinary cutoff
+    (`ChainRankingService._signal_chains`). The card's `Rank:` line names its `CODE SIGNALS` line. A kind with no
+    pending signal has no chain; a chain the run already pointed is left out of later calls (`exclude`); a call whose
+    piece cuts no card is still made when a signal chain is there;
+  - only a card the ranker kept carries its kind's facts, under `FACTS_PREAMBLE`: directly under its heading at run
+    start (`place`), under its line in a run (`result_guidance`; `moment_pointer`). Nothing else carries a signal to
+    the chat model.
+  A fact closes when its cause, read from the files, is gone (the leech above); a card placed and not acted on is
+  simply offered again on a later run. A fact quotes every value it takes from the learner's records through
+  `learning_signal.signal_value` (JSON-quoted, one line, at most `SIGNAL_VALUE_MAX` characters). A guard test holds
+  every `_by_code-signal_` card to a registered kind, every kind to its card and every such card to a `Rank:` line. Why
+  this shape: `decisions/learning_run_start_signals.md`.
+- **`Project.clock`** (`LearningClockState`: `last_round_on`; optional, a project made before or of another type has
+  none). `ProjectStorePort.claim_clock_round` owns it (takes the learner's day once, in one transaction; false for a
+  missing or closed project), before the run starts, so a retried tick raises nothing twice and a round claimed but not
+  delivered is not raised again that day. The rhythm is stored state, never a Cloud Tasks name. The `signals` list of
+  `RaisedSignal` (`record_signal_raise`) stays readable on stored records, but nothing writes or reads it any more: a
+  signal's closure is read from the files.
 - **The tutor binding.** The voice tutor (Lelik, `VoiceMode.TUTOR`) is bound to one Learning project at a time: the
   pointer is one field on the user's record (`UserProfile.tutor_project`, `TutorBinding`), so two bindings are
   impossible by construction. `TutorBindingService.bind` (called through `learner_record`'s `bind_tutor`, which Smart
@@ -1592,7 +1602,8 @@ duplicate the word clock. Everything else in this document applies to it unchang
 - **A detached module's sections are dropped by heading** (`dropped_headings`): a heading the type's own template also
   holds (a goal's Due) is never dropped.
 - **A Learning project's schedule is code's** (§ 16). No tool parameter, fold output or owner edit sets a word's
-  `step`, `due`, `recheck`, `lapses` or `history`; a clock signal is raised once per fact; the tutor call never writes
+  `step`, `due`, `recheck`, `lapses` or `history`; a code signal is worked out from the files on every run and stored
+  nowhere; the tutor call never writes
   `words.md`: a call the learner sends to the project is reviewed by the project's own run.
 - **Composite indexes: none.** `list_projects` and `primary_users_of` are single-field equalities; everything else is
   a document read or a transaction.

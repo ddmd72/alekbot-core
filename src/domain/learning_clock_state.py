@@ -4,9 +4,10 @@ the code clock; the repo trap: a Cloud Tasks name is no "once per day" guard, so
 - `last_round_on`: the learner's day the daily round was last raised; the clock raises the round only when the window
   has started and this is not today, and takes the day in one transaction (`ProjectStorePort.claim_clock_round`), so two
   ticks never raise one day's round twice;
-- `signals`: every signal raised, one entry per raise (`RaisedSignal`): one fact, one raise. Its `key` names the fact
-  (`<kind>:<subject>:<day>`); the store refuses a key it holds (`ProjectStorePort.record_signal_raise`), and the leech
-  rule reads the last raise of a word to decide whether it may be raised again (`word_leech`).
+- `signals`: the raises an earlier clock recorded, one entry per raise (`RaisedSignal`, its `key`
+  `<kind>:<subject>:<day>`; `ProjectStorePort.record_signal_raise` refuses a key it holds). Nothing writes or reads it
+  now: a code signal is worked out from the learner's files at the start of every Learning run and closes when the
+  files show it handled (`learning_signal`). It stays so that stored records keep parsing.
 
 Optional on the record: a project made before (or of another type) has none, and no migration is needed.
 
@@ -23,8 +24,8 @@ from pydantic import BaseModel, ConfigDict, Field
 
 
 class RaisedSignal(BaseModel):
-    """One raise of a code signal: its kind (`learning_signal.SignalKind` value), what it is about (`CodeSignal.subject`,
-    a word's record id for a leech) and the learner's day it was raised."""
+    """One raise of a code signal an earlier clock recorded: its kind (`learning_signal.SignalKind` value), what it is
+    about (a word's record id for a leech) and the learner's day it was raised."""
     model_config = ConfigDict(extra="forbid", frozen=True)
     kind: str
     subject: str
