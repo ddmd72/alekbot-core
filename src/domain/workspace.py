@@ -178,6 +178,13 @@ def _code_owned_note(path: str) -> Optional[str]:
 FOREIGN_PROJECT = "foreign_project"     # the refusal reason of the path gate (`run_folder_refusal`)
 
 
+def run_folder_sentence(slug: str) -> str:
+    """What a run of project `slug` is told about its workspace where no project block says it (a project's reminder or
+    its learning clock when the project has no channel)."""
+    return (f"Its folder projects/{slug}/ is this run's whole workspace: it reads and writes only there; what the "
+            "project needs from elsewhere comes through its inbox or from the owner.")
+
+
 def path_project(path: str) -> Optional[str]:
     """The `<x>` of a path inside the subfolder `projects/<x>/` (a file under it, or the folder itself); None for any
     other path, a top-level `projects/<name>.md` and `projects/` included. Only code creates a folder under `projects/`

@@ -491,8 +491,10 @@ NOTES = AgentDescriptor(
     context_schemas={
         Intent.MANAGE_SELF_REMINDERS: {
             "workspace_file": (
-                "Optional: a workspace path (e.g. projects/morning-briefing.md) for the reminder's run to use as its "
-                "instruction says. Passed here, the path is kept exactly. \"remove\" takes it off the reminder."
+                "Optional: the workspace path of the file the reminder's run keeps and works from, as its "
+                "instruction says. A reminder's working file is your own work and lives in cases/; a project's own "
+                "reminder, created in its channel, keeps its file in that project's folder, because its runs work "
+                "only there. Passed here, the path is kept exactly. \"remove\" takes it off the reminder."
             ),
             # PROJECT_CHANNELS_RFC §5.8: read by code in NotesAgent on create only, never through its LLM.
             ABOUT_PROJECT_FIELD: {"type": "boolean", "description": ABOUT_PROJECT_DESCRIPTION},
@@ -647,7 +649,7 @@ FILE_MANAGEMENT = AgentDescriptor(
             "Also opens skill files listed under 'Files' in a loaded skill: pass the ref as "
             "shown, e.g. skill:<name>/<path>."
             " Also opens copies kept in the workspace: pass workspace:binary_files/<name> or "
-            "workspace:projects/<project>/files/<name>."
+            "workspace:projects/<project>/files/<name>. In a project's run, only that project's files/."
         ),
         Intent.DELETE_FILE: (
             "Delete a chat file ([File: ...] label) from storage. A drive file ([Drive: ...] label) "

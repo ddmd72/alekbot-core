@@ -67,6 +67,7 @@ from ..domain.workspace import (
     ReminderField,
     binding_system_line,
     parse_reminder_field,
+    reminder_workspace_file_refusal,
     validate_workspace_file,
 )
 from ..infrastructure.agent_config import NOTES as NOTES_CFG
@@ -476,8 +477,10 @@ class NotesAgent(BaseAgent):
         )
 
     def _check_workspace_file(self, field: ReminderField) -> Tuple[Optional[str], ReminderField]:
-        """Before any LLM call (§8.3): a workspace is configured and the path parses. Any folder (D17); the file
-        need not exist — a first run may create it. Returns (refusal, field with the normalised path)."""
+        """Before any LLM call (§8.3): a workspace is configured and the path parses, and it is not directly under
+        projects/ (`validate_workspace_file`); the file need not exist — a first run may create it. Whether the
+        reminder may keep its file in a project's folder is checked at the write, where its project is known. Returns
+        (refusal, field with the normalised path)."""
         if not self._workspace_enabled:
             return "workspace_file needs the workspace, which is not configured on this deployment", field
         try:
@@ -776,6 +779,9 @@ class NotesAgent(BaseAgent):
                 # "Tue and Fri" proposed with a Wednesday due must fire Friday — the
                 # rule owns the schedule, the proposed due only says "not before".
                 due = snapped
+            refusal = self._workspace_file_refusal(binding, project.create_slug, project)
+            if refusal is not None:
+                return {"error": f"{name}: {refusal}"}
             instruction = args.get("instruction", "")
             note = await self._notes.create_note(NoteCreate(
                 user_id=user_id,
@@ -837,6 +843,9 @@ class NotesAgent(BaseAgent):
                 due = snapped
             if before is None:
                 return {"error": f"Reminder {note_id!r} not found."}
+            refusal = self._workspace_file_refusal(binding, before.project_slug, project)
+            if refusal is not None:
+                return {"error": f"{name}: {refusal}"}
 
             note = await self._notes.update_note(NoteUpdate(
                 note_id=note_id,
@@ -887,6 +896,19 @@ class NotesAgent(BaseAgent):
             return self._recurrence.normalize(text)
         except ValueError as exc:
             raise ValueError(f"Invalid recurrence rule {text!r}: {exc}") from exc
+
+    @staticmethod
+    def _workspace_file_refusal(binding: Optional[ReminderField], reminder_project: Optional[str],
+                                project: _ProjectRun) -> Optional[str]:
+        """Why the workspace file this write binds may not be the reminder's, now that its project is known (a create's
+        `create_slug`, an update's stored `project_slug`); None when nothing is bound or it may. Nothing is stored on a
+        refusal: the line goes back as the write's error."""
+        if binding is None or binding.value is None:
+            return None
+        refusal = reminder_workspace_file_refusal(binding.value, reminder_project, project.turn_slug)
+        if refusal is not None:
+            logger.info("📌 [NotesAgent] workspace_file refused for the reminder's project: %s", binding.value)
+        return refusal
 
     @staticmethod
     def _other_project(note_id: str, note: Optional[AgentNote], project: _ProjectRun) -> Optional[Dict[str, Any]]:
