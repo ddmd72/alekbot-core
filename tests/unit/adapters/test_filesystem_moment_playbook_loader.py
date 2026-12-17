@@ -15,6 +15,7 @@ ENTRY = "When: when a step is reported.\n\nRead the report against the plan.\n"
 SHIPPED_MOMENTS = (
     "advice-missed_by_owner-message",
     "asked-to-choose_by_owner-message",
+    "back-after-pause_by_owner-message_for_learning",   # the learning type's return card, also its owner-returns event
     "bot-statement-wrong",
     "check-due_by_checkpoint-due_for_area-standard",
     "check-missed_by_checkpoint-due_for_area-standard",
@@ -85,6 +86,8 @@ SHIPPED_EVENTS = (
     "events/worker-result.md", "events/specialist-answer.md", "events/after-fold.md",
     # the run-start event cards (owner 2026-12-07)
     "events/project-opened.md", "events/owner-returns.md", "events/many-items.md",
+    # the learning type's own variants of two events (moment_index.MOMENT_EVENT_OVERRIDES)
+    "events/project-opened_for_learning.md", "events/after-fold_for_learning.md",
 )
 
 
@@ -163,3 +166,34 @@ def test_the_whole_shipped_tree_loads_and_its_index_has_one_line_per_moment_with
     assert len(index) == len(moments)
     for line in index:
         assert "how to" not in line and "it applies when" not in line
+
+
+def test_every_type_variant_of_an_event_is_in_the_shipped_tree():
+    from src.domain.moment_index import MOMENT_EVENT_OVERRIDES
+    files, updated = load_moment_files(MOMENT_PLAYBOOK_PACKAGE_ROOT)
+    tree = moment_tree(files, updated, None)
+    paths = [p for by_type in MOMENT_EVENT_OVERRIDES.values() for entries in by_type.values() for p in entries]
+    assert paths and all(tree.get(path) is not None for path in paths)
+
+
+def test_a_learning_slice_serves_its_own_event_texts_and_not_the_managers():
+    from src.domain.moment_cut import Contour
+    from src.domain.moment_vocabulary import ContourType
+    files, updated = load_moment_files(MOMENT_PLAYBOOK_PACKAGE_ROOT)
+    learning = moment_tree(files, updated, [Contour(("Lessons",), ContourType.LEARNING, "learning-words")]).files
+    goal = moment_tree(files, updated, [Contour(("Garden shed",), ContourType.GOAL)]).files
+    own = {"playbook/events/project-opened_for_learning.md", "playbook/events/after-fold_for_learning.md",
+           "playbook/moments/back-after-pause_by_owner-message_for_learning.md"}
+    general = {"playbook/events/project-opened.md", "playbook/events/after-fold.md", "playbook/events/owner-returns.md"}
+    assert own <= learning.keys() and not general & learning.keys()
+    assert "playbook/events/worker-result.md" in learning and "playbook/events/specialist-answer.md" in learning
+    assert general <= goal.keys() and not own & goal.keys()
+
+
+def test_the_learning_event_texts_speak_of_no_team_lead_or_brief():
+    files, _ = load_moment_files(MOMENT_PLAYBOOK_PACKAGE_ROOT)
+    for path in ("events/project-opened_for_learning.md", "events/after-fold_for_learning.md",
+                 "moments/back-after-pause_by_owner-message_for_learning.md"):
+        text = files[path].lower()
+        assert "the team" not in text and "the lead" not in text and "chase" not in text, path
+        assert "brief or standard" not in text and "done when" not in text, path

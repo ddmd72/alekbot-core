@@ -6,8 +6,10 @@ A turn under the pilot:
    external task, `WORKER_RESULT_RUN_ORIGIN`) and the first run after a fold (with a generation reader: read from the stored
    session; else a higher generation than this process last saw for the project); with the stored session also a new
    project's first owner run and the owner's return after `OWNER_RETURN_GAP_DAYS`, and a run that takes in
-   `MANY_ITEMS_MIN` outside items (`run_events.events_for_run` decides from the facts `begin` gathers). Each event
-   points to its entries (`EVENT_POINTERS`); they ride the TurnEvent header (Smart's `_with_turn_event`). A Learning
+   `MANY_ITEMS_MIN` outside items (`run_events.events_for_run` decides from the facts `begin` gathers; the return gap
+   is the project type's own where it has one, `run_events.owner_return_gap_days`). Each event points to its entries
+   (`EVENT_POINTERS`), or to the project type's own variant of it when the type has one (`event_overrides`,
+   `moment_index.event_paths`); they ride the TurnEvent header (Smart's `_with_turn_event`). A Learning
    run's pending code signals come in as `signals` (worked out at the run's start by `read_signals`, never carried by an
    event): they are recorded on the trace, every ranker call of the run reads them (`ChainRankingService`: the
    `CODE SIGNALS` section and one chain per pending kind's card in the ordinary table), and a signal card reaches the
@@ -33,6 +35,7 @@ import asyncio
 import os
 from dataclasses import dataclass, field
 from datetime import date, datetime, timedelta, timezone
+from types import MappingProxyType
 from typing import Any, Awaitable, Callable, Dict, List, Mapping, Optional, Sequence, Set, Tuple
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
@@ -47,6 +50,7 @@ from ..domain.playbook import (
 )
 from ..domain.moment_cut import Contour
 from ..domain.moment_cut import Chain
+from ..domain.moment_index import event_paths
 from ..domain.moment_pointer import (
     IN_RUN_ORDER, RUN_START_ORDER, card_parts, card_when, full_card, hints_block, in_run_what, names_phrase, part_name,
     ranked_short_cards, relevance_labels, run_start_what, short_card,
@@ -56,7 +60,7 @@ from ..domain.project_template import ProjectType
 from ..domain.ranking import ConversationTurn
 from ..domain.result_nature import ResultNature
 from ..domain.run_events import (
-    DEFAULT_MANY_ITEMS_MIN, DEFAULT_OWNER_RETURN_GAP_DAYS, RunEventFacts, events_for_run,
+    DEFAULT_MANY_ITEMS_MIN, DEFAULT_OWNER_RETURN_GAP_DAYS, RunEventFacts, events_for_run, owner_return_gap_days,
 )
 from ..domain.run_inputs import InputShape, RunInput, outside_item_count
 from ..domain.run_start_pieces import run_start_pieces
@@ -133,6 +137,7 @@ class PlaybookPilot:
 
     def __init__(self, playbook: Playbook, *, selector: Optional[PlaybookSelector] = None,
                  event_pointers: Mapping[PlaybookEvent, Sequence[str]] = EVENT_POINTERS,
+                 event_overrides: Mapping[PlaybookEvent, Mapping[ContourType, Sequence[str]]] = MappingProxyType({}),
                  trace_sink: Optional[TraceSink] = None, pointer_filter: Optional[PointerFilter] = None,
                  clock: Callable[[], datetime] = _utc_now,
                  history_reader: Optional[HistoryReader] = None, ranker: Optional[PlaybookRanker] = None,
@@ -140,12 +145,16 @@ class PlaybookPilot:
                  result_natures: Optional[Mapping[str, ResultNature]] = None,
                  generation_reader: Optional[GenerationReader] = None,
                  signal_reader: Optional[SignalReader] = None, _shared: Optional[_Shared] = None) -> None:
-        missing = sorted(p for paths in event_pointers.values() for p in paths if playbook.get(p) is None)
+        named = [p for paths in event_pointers.values() for p in paths]
+        named += [p for by_type in event_overrides.values() for paths in by_type.values() for p in paths]
+        missing = sorted(p for p in named if playbook.get(p) is None)
         if missing:
             raise PlaybookError(f"the event pointers name entries the playbook does not hold: {', '.join(missing)}")
         self._playbook = playbook
         self._selector = selector
         self._event_pointers = {event: tuple(paths) for event, paths in event_pointers.items()}
+        self._event_overrides = {event: {kind: tuple(paths) for kind, paths in by_type.items()}
+                                 for event, by_type in event_overrides.items()}
         self._signal_reader = signal_reader
         self._trace_sink = trace_sink
         self._pointer_filter = pointer_filter
@@ -171,7 +180,7 @@ class PlaybookPilot:
         """A copy for one user's agents: that user's selector, and everything else (the tree, the lock, the
         sink, the filter, the clock) shared with this one."""
         return PlaybookPilot(self._playbook, selector=selector, event_pointers=self._event_pointers,
-                             trace_sink=self._trace_sink, pointer_filter=self._pointer_filter, clock=self._clock,
+                             event_overrides=self._event_overrides, trace_sink=self._trace_sink, pointer_filter=self._pointer_filter, clock=self._clock,
                              history_reader=self._history_reader,
                              ranker=self._ranker, slicer=self._slicer, result_ranker=self._result_ranker,
                              result_natures=self._result_natures,
@@ -225,11 +234,12 @@ class PlaybookPilot:
             owner_turn_stored=read.owner_turn_stored if read is not None else None,
             last_owner_turn_at=read.last_owner_turn_at if read is not None else None,
             outside_items=outside_item_count(owner_turn=owner_turn, context=context or {}))
-        events = events_for_run(facts, owner_return_gap=timedelta(days=_knob(OWNER_RETURN_GAP_DAYS_ENV,
-                                                                             DEFAULT_OWNER_RETURN_GAP_DAYS)),
+        gap_days = owner_return_gap_days(project_type,
+                                         _knob(OWNER_RETURN_GAP_DAYS_ENV, DEFAULT_OWNER_RETURN_GAP_DAYS))
+        events = events_for_run(facts, owner_return_gap=timedelta(days=gap_days),
                                 many_items_min=_knob(MANY_ITEMS_MIN_ENV, DEFAULT_MANY_ITEMS_MIN))
         trace.events.extend(event.value for event in events)
-        pointed = [p for event in events for p in self._event_pointers.get(event, ())]
+        pointed = [p for event in events for p in self._event_entries(event, project_type)]
         trace.event_pointers.extend(self._kept(trace, list(dict.fromkeys(pointed))))
         return trace
 
@@ -342,7 +352,7 @@ class PlaybookPilot:
         # The specialist-answer event card reads an answer: a failure, a refusal or a started job's acknowledgement
         # (it answers in a later run) is no answer, so it gets none.
         if tool_call.name == DELEGATE_TOOL_NAME and is_answer(tool_result):
-            fixed = self._kept(trace, list(self._event_pointers.get(PlaybookEvent.DELEGATED_RESULT, ())))
+            fixed = self._kept(trace, list(self._event_entries(PlaybookEvent.DELEGATED_RESULT, trace.project_type)))
         ranked = await self._rank_result(trace, tool_call, tool_result, account_id)
         if not fixed and not ranked:
             return None, []
@@ -633,6 +643,10 @@ class PlaybookPilot:
         except Exception as e:
             logger.warning("[PlaybookPilot] history read failed; selecting without it: %s: %s", type(e).__name__, e)
             return []
+
+    def _event_entries(self, event: PlaybookEvent, project_type: str) -> Tuple[str, ...]:
+        """The entries `event` points to in a run of `project_type`: the type's own variant, else the general ones."""
+        return event_paths(event, project_type, self._event_pointers, self._event_overrides)
 
     def _kept(self, trace: PlaybookTrace, paths: List[str]) -> List[str]:
         if self._pointer_filter is None:

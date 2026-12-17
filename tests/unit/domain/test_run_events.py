@@ -55,3 +55,17 @@ def test_the_thresholds_are_the_callers():
     assert events_for_run(facts) == ()
     assert events_for_run(facts, owner_return_gap=timedelta(days=3), many_items_min=2) == (E.OWNER_RETURNS,
                                                                                            E.MANY_ITEMS)
+
+
+@pytest.mark.parametrize("project_type, default, expected", [
+    ("learning", 14, 7),
+    ("learning", 3, 7),          # the general knob sets only the default
+    ("goal", 14, 14),
+    ("area", 14, 14),
+    ("work", 10, 10),
+    ("case", 14, 14),
+    ("unknown", 14, 14),
+])
+def test_the_owner_return_gap_is_the_types_own_where_it_has_one(project_type, default, expected):
+    from src.domain.run_events import owner_return_gap_days
+    assert owner_return_gap_days(project_type, default) == expected

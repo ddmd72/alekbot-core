@@ -1135,7 +1135,8 @@ under it (no per-project switch). Off, every pilot object is `None` and every pa
   - `project_opened` → `events/project-opened.md`: an owner run of generation 0 with no owner turn stored. A reminder or
     a worker's result that runs first does not fire it; the first owner turn does.
   - `owner_returns` → `events/owner-returns.md`: an owner run whose previous stored owner turn started
-    `OWNER_RETURN_GAP_DAYS` (default 14) days or more ago. The mark is the record's
+    `OWNER_RETURN_GAP_DAYS` (default 14) days or more ago; a type with its own gap keeps it whatever the knob says
+    (`run_events.OWNER_RETURN_GAP_DAYS_BY_TYPE`: Learning, 7). The mark is the record's
     `session.last_finished_owner_turn_started_at`: only an owner turn's append moves it and no cut resets it, so it spans
     generations and every existing project already carries it. No mark, or no read: no event.
   - `many_items` → `events/many-items.md`: the run takes in `MANY_ITEMS_MIN` (default 5) or more separate outside items
@@ -1143,6 +1144,13 @@ under it (no per-project switch). Off, every pilot object is `None` and every pa
     `SHOW_MAX` 8, plus each email of the `email_for_triage` batch; never the owner's message or a tool result).
   Both knobs are optional `os.getenv` reads on each run (unset or not a positive integer: the default, an invalid value
   logged). Without the stored-session read (the selector mode, or a failed read) the first two never fire.
+- **Typed events.** An event may have a project type's own variant (`moment_index.MOMENT_EVENT_OVERRIDES`: an
+  `events/<event>_for_<type>.md` entry or a moment card), placed instead of the general entries in a run of that type
+  (`moment_index.event_paths`, at `begin` and in `result_guidance`; the pilot's `event_overrides`, passed by
+  `install_playbook_pilot` in ranked mode, and checked against the tree at start like the general pointers). A type
+  with a variant never gets the general entries; goal, area, work and case have none. `moment_tree` keeps an event
+  restricted in mode only in a slice where it applies (the moment cut), and drops a general event from a slice whose
+  every contour's type has its own variant of it. Learning's variants: § 16.
 - **Ranked mode (`PROJECT_PLAYBOOK_RANKING`, under the pilot; on by default in the deploy).** Off, everything above is unchanged: the
   selector and the `src/skills/playbook/` tree. On, `install_playbook_pilot` serves the moment tree
   `src/skills/playbook_moments/` instead (a missing Gemini key fails startup, never a silent fall back to the selector;
@@ -1514,7 +1522,19 @@ duplicate the word clock. Everything else in this document applies to it unchang
   results in one `learner_record` `records` batch; nothing on this path writes `words.md`.
 - **Skills of the type.** A system skill carrying `project_types` in its frontmatter (`utils/skill_md`) is listed
   only in a run of a project of those types (`SkillService.list_skills(project_type=)`, the system skill loader keeps
-  the field); the Learning method skills use it (`lang-word-review`, `lang-word-leech`, `lang-call-review`).
+  the field); the Learning method skills use it (`lang-word-review`, `lang-word-leech`, `lang-call-review`,
+  `lang-placement`: the start assessment, which keeps what has no record yet in journal rows).
+- **Its own event texts** (§ 13, typed events). The project-manager texts of a new project, an owner's return and a
+  fold push a Brief, dated waits, chase days and "the team"; a Learning run gets instead
+  `events/project-opened_for_learning.md` (opens the start assessment, loads `lang-placement`),
+  `moments/back-after-pause_by_owner-message_for_learning.md` for the owner's return, after a gap of 7 days instead of
+  14, and `events/after-fold_for_learning.md` (continuity of the lessons from the state's Next step). The worker-result,
+  specialist-answer and many-items events keep the general text.
+- **The project block of a Learning project.** The generation-0 line names "the first session in project_skill" only
+  when the skill text has a `## The first session` heading (`project_prompt._first_session_line`; Learning's has none).
+  Under the pilot the turn note's header says the procedure is project_skill alone, without the clause on module
+  procedures quoted since (`project_turn_note_header(type_text_only=)`, Smart passes it when it holds the pilot: the
+  pilot's block never composes a module's text).
 
 ## Invariants and traps
 
@@ -1635,7 +1655,8 @@ levers.
   Deployed from `_PROJECT_PLAYBOOK_RANKING` (default `1`; deploy-only key `PROJECT_PLAYBOOK_RANKING_DEV`, `0` rolls back to the selector); a change needs a
   new revision.
 - `OWNER_RETURN_GAP_DAYS` (default 14), `MANY_ITEMS_MIN` (default 5): read on every project run
-  (`src/infrastructure/playbook_pilot.py::_knob`); not a positive integer is the default (§ 13, run-start events).
+  (`src/infrastructure/playbook_pilot.py::_knob`); not a positive integer is the default (§ 13, run-start events). The
+  gap knob sets the default only: a type's own gap (Learning, 7 days) is a constant.
 - The cache lifetime class `long` of a project execution is not a knob (`decisions/prompt_cache_lifetime_class.md`).
 
 ## Where to start reading

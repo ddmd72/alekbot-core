@@ -816,6 +816,70 @@ class TestRunStartEvents:
         assert trace.event_pointers == ["playbook/events/project-opened.md", "playbook/events/many-items.md"]
 
 
+class TestTypedEvents:
+    """A project type's own variant of an event (`moment_index.event_paths`) and its own owner-return gap: a Learning
+    run gets its tutor texts, never the manager's, and is met as returning after seven days."""
+    from src.domain.moment_index import MOMENT_EVENT_OVERRIDES as OVERRIDES
+    BACK = "playbook/moments/back-after-pause_by_owner-message_for_learning.md"
+
+    @staticmethod
+    async def _begin(pilot, project_type, *, generation=0, owner=True):
+        return await pilot.begin(user_id=USER, slug=SLUG, project_type=project_type, generation=generation,
+                                 run_origin="chat", owner_turn=owner, title="Lessons", description=PURPOSE)
+
+    def _pilot(self, reader):
+        return _ranked(generation_reader=reader, event_overrides=self.OVERRIDES)
+
+    async def test_a_new_learning_project_places_its_own_opening_text(self):
+        pilot = self._pilot(TestRunStartEvents._stored(False))
+        trace = await self._begin(pilot, "learning")
+        assert trace.events == [PlaybookEvent.PROJECT_OPENED.value]
+        assert trace.event_pointers == ["playbook/events/project-opened_for_learning.md"]
+        placement = await pilot.place(_handler(MOMENT_TREE), trace.event_pointers, trace)
+        assert [p for p, _ in placement.placed] == trace.event_pointers
+
+    async def test_the_first_learning_run_after_a_fold_places_its_own_text(self):
+        from src.domain.playbook import PlaybookGeneration
+        pilot = self._pilot(_GenerationReader(PlaybookGeneration(turns=(), after_fold=True)))
+        trace = await self._begin(pilot, "learning", generation=1)
+        assert trace.event_pointers == ["playbook/events/after-fold_for_learning.md"]
+
+    @pytest.mark.parametrize("project_type, days, pointers", [
+        ("learning", 6, []),
+        ("learning", 7, [BACK]),
+        ("goal", 7, []),
+        ("goal", 13, []),
+        ("goal", 14, ["playbook/events/owner-returns.md"]),
+        ("area", 14, ["playbook/events/owner-returns.md"]),
+    ])
+    async def test_the_owner_return_gap_and_entry_are_the_types(self, project_type, days, pointers):
+        pilot = self._pilot(TestRunStartEvents._stored(True, NOW - timedelta(days=days)))
+        trace = await self._begin(pilot, project_type, generation=3)
+        assert trace.events == ([PlaybookEvent.OWNER_RETURNS.value] if pointers else [])
+        assert trace.event_pointers == pointers
+
+    async def test_the_general_knob_does_not_move_the_learning_gap(self, monkeypatch):
+        monkeypatch.setenv("OWNER_RETURN_GAP_DAYS", "3")
+        pilot = self._pilot(TestRunStartEvents._stored(True, NOW - timedelta(days=4)))
+        assert (await self._begin(pilot, "goal", generation=3)).events == [PlaybookEvent.OWNER_RETURNS.value]
+        assert (await self._begin(pilot, "learning", generation=3)).events == []
+
+    async def test_a_goal_run_keeps_the_general_texts_with_the_overrides_installed(self):
+        pilot = self._pilot(TestRunStartEvents._stored(False))
+        trace = await self._begin(pilot, "goal")
+        assert trace.event_pointers == ["playbook/events/project-opened.md"]
+
+    async def test_with_selector_carries_the_overrides(self):
+        pilot = self._pilot(TestRunStartEvents._stored(False)).with_selector(None)
+        assert (await self._begin(pilot, "learning")).event_pointers == [
+            "playbook/events/project-opened_for_learning.md"]
+
+    def test_an_override_the_tree_does_not_hold_fails_the_start(self):
+        overrides = {PlaybookEvent.FOLD: {ContourType.LEARNING: ("playbook/events/absent_for_learning.md",)}}
+        with pytest.raises(PlaybookError, match="absent_for_learning"):
+            PlaybookPilot(MOMENT_TREE, event_pointers=MOMENT_EVENT_POINTERS, event_overrides=overrides)
+
+
 # -- the run's start pieces and the ranking of tool results (chain ranking S3) ------------------------------------------
 
 import asyncio  # noqa: E402

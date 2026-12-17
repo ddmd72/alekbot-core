@@ -22,7 +22,7 @@ from ..agents.agent_runtime import AgentRuntime
 from ..agents.playbook_selector_agent import AGENT_TYPE as SELECTOR_AGENT_TYPE, PlaybookSelectorAgent
 from ..domain.agent import AgentConfig
 from ..domain.chain_selection import Cutoff
-from ..domain.moment_index import MOMENT_EVENT_POINTERS, moment_tree
+from ..domain.moment_index import MOMENT_EVENT_OVERRIDES, MOMENT_EVENT_POINTERS, moment_tree
 from ..domain.moment_vocabulary import OWN_CARDS_ONLY, ContourType
 from ..domain.moment_playbook import load_moment_playbook
 from ..domain.playbook import Playbook, PlaybookGeneration, PlaybookHistoryTurn
@@ -164,7 +164,8 @@ def install_playbook_pilot(container: Any, root: Path = PLAYBOOK_PACKAGE_ROOT, s
         reader = LearningSignalReader(template_of, store) if template_of is not None and store is not None else None
         ranked = PlaybookPilot(tree, ranker=service.rank_run_start, result_ranker=service.rank_in_run,
                                result_natures=result_natures_by_intent(ALL_DESCRIPTORS), slicer=functools.partial(moment_tree, files, updated),
-                               event_pointers=MOMENT_EVENT_POINTERS, history_reader=history_reader,
+                               event_pointers=MOMENT_EVENT_POINTERS, event_overrides=MOMENT_EVENT_OVERRIDES,
+                               history_reader=history_reader,
                                generation_reader=generation_reader,
                                signal_reader=reader.pending if reader is not None else None)
         if container.workspace_service is not None:
