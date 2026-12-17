@@ -1,7 +1,9 @@
 """What the Cabinet's Inbox tab shows of the owner inbox (VOICE_NOTES_RFC §9.8): the list of notes with their status.
 
 Waived on purpose (one view concept, several small types): `CabinetStatus` is a note's status as the tab names it and
-`status_of` the one rule that maps an item's state to it; `CabinetInboxEntry` is one item as the tab reads it;
+`status_of` the one rule that maps an item's state to it; `InboxCard` (with `InboxCardFile`, `SenderKind` and
+`card_title`) is what a type renders of an item, structured, so the page reads fields and parses no text;
+`CabinetInboxEntry` is one item as the tab reads it;
 `CabinetProcessResult` is what the tab's service answers to "Process now"; `BoxRunState`, `BoxRun` and `box_run` are a
 box's run as the tab shows it, derived from the stored schedule state; `CabinetBox` is one box (a registered type) with it.
 
@@ -14,7 +16,14 @@ reported, if any); **queued** while the owner's Process now is fresher than `QUE
 task that never starts stops showing after that); **interrupted** when a lock ended without the run's end being recorded
 (no `last_result` finished after the run's start); else **idle**.
 
+An item's card (`InboxItemTypePort.render`): `title` (one line), `text` (the lines the page shows, in order), `files`
+(name, kind, size in bytes), who sent it (`sender` and `sender_kind`: an app connected by OAuth, or a program holding
+the owner's inbox key, whose `sender` is the key's label joined at view time; None: recorded by the owner, a voice
+note), and a voice note's `duration_s`, `cut_short` and verbatim `file`. All of it is the sender's or the type's text,
+shown escaped.
+
 Public interface:
+    SenderKind, InboxCardFile, InboxCard, card_title(line) -> str
     CabinetStatus, status_of, CabinetInboxEntry, CabinetProcessResult
     QUEUED_FOR, BoxRunState, BoxRun, box_run(schedule, now) -> BoxRun, CabinetBox
 """
@@ -26,6 +35,46 @@ from typing import Mapping, Optional, Tuple
 from .owner_inbox import RUN_LOCK_FOR, InboxRunSummary, InboxScheduleState, OwnerInboxState
 
 QUEUED_FOR = timedelta(minutes=10)      # a Process now whose task has not taken the lock shows "queued" this long
+TITLE_MAX = 80                          # a card's title is cut here, at a word where one is near
+
+
+class SenderKind(str, Enum):
+    APP = "app"                         # an app the owner connected by OAuth: `sender` is its name
+    KEY = "key"                         # a program holding an inbox key: `sender` is the key's label (None: deleted)
+
+
+@dataclass(frozen=True)
+class InboxCardFile:
+    """One file of an item: its name as sent, its kind (`attachment_kind` value) and size in bytes (None: unknown)."""
+    name: str
+    kind: str
+    size: Optional[int] = None
+
+
+@dataclass(frozen=True)
+class InboxCard:
+    """What a type renders of an item for the Cabinet (module docstring). `key_connection` is the inbox key's
+    connection id an item sent with a key names, for the label join; it never leaves the server."""
+    title: str
+    text: Tuple[str, ...] = ()
+    files: Tuple[InboxCardFile, ...] = ()
+    sender: Optional[str] = None
+    sender_kind: Optional[SenderKind] = None
+    key_connection: Optional[str] = None
+    duration_s: Optional[float] = None
+    cut_short: bool = False
+    file: Optional[str] = None
+
+
+def card_title(line: str) -> str:
+    """A card's title from its first line: whole up to `TITLE_MAX` characters, else cut at the last word that fits
+    (mid-word when the first word is longer) with an ellipsis."""
+    line = " ".join(line.split())
+    if len(line) <= TITLE_MAX:
+        return line
+    head = line[:TITLE_MAX]
+    space = head.rfind(" ")
+    return (head[:space] if space > TITLE_MAX // 2 else head).rstrip() + "\u2026"
 
 
 class CabinetStatus(str, Enum):
@@ -51,21 +100,23 @@ def status_of(state: OwnerInboxState) -> Optional[CabinetStatus]:
 
 @dataclass(frozen=True)
 class CabinetInboxEntry:
-    """One item as the tab shows it. `lines` are the type's own rendering (plain text, shown literally: for a voice note
-    its local recording time, length, a cut-short mark, the transcript and its file). `status_at` is when the item
-    entered its status (handed: when it was handed). `schedule` is the type's effective schedule for this owner
-    (`daily`, `interval`, `immediate`, `on_demand`) and `next_run_at` its next scheduled run (None: on no clock, or not
-    computed yet); both are set for a new item only. `failed_step` names the step a failed item stopped at."""
+    """One item as the tab shows it. `card` is the type's structured rendering (None: its render failed; the page still
+    lists the item). `status_at` is when the item entered its status (handed: when it was handed). `schedule` is the
+    type's effective schedule for this owner (`daily`, `interval`, `immediate`, `on_demand`) and `next_run_at` its next
+    scheduled run (None: on no clock, or not computed yet); both are set for a new item only. `failed_step` names the
+    step a failed item stopped at. `read_note` is why a handed item was not (fully) read, as a code the page localises
+    (None: read, or unknown)."""
     item_id: str
     type_id: str
     status: CabinetStatus
     occurred_at: datetime
     received_at: datetime
     status_at: datetime
-    lines: Tuple[str, ...]
+    card: Optional[InboxCard] = None
     schedule: Optional[str] = None
     next_run_at: Optional[datetime] = None
     failed_step: Optional[str] = None
+    read_note: Optional[str] = None
 
 
 class CabinetProcessResult(str, Enum):

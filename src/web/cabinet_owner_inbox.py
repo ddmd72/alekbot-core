@@ -9,11 +9,15 @@ facts PIN (`facts_unlock_required`), as every facts route.
   last run that had items, or null; `last_run_at` the last run that finished its work (the fallback when
   `last_result` is null). The page polls this route while a box is queued or running. The notes are the owner's,
   newest first by recording time. An entry:
-  `{"item_id", "type_id", "status", "occurred_at", "received_at", "status_at", "lines", "schedule", "next_run_at",
-  "failed_step"}`. `status` is `new` (waiting for its run), `processing` (being prepared), `handed` (handed to the bot;
-  `status_at` is when) or `failed` (`failed_step` names the step; the page offers Retry). `lines` are the type's own
-  plain-text lines, shown literally (a voice note: its local recording time, its length, `(cut short)` when so, the
-  transcript, and its verbatim file as `workspace:<path>`). `schedule` (the type's effective schedule: `daily`,
+  `{"item_id", "type_id", "status", "occurred_at", "received_at", "status_at", "card", "read_note", "schedule",
+  "next_run_at", "failed_step"}`. `status` is `new` (waiting for its run), `processing` (being prepared), `handed`
+  (handed to the bot; `status_at` is when) or `failed` (`failed_step` names the step; the page offers Retry). `card` is
+  the type's structured rendering, null when it failed: `{"title", "text": [line...], "files": [{"name", "kind",
+  "size"}], "sender", "sender_kind", "duration_s", "cut_short", "file"}` (`sender_kind` `app`, `key` (`sender` the
+  key's label, null when the key is gone) or null (the owner's own recording); `duration_s`, `cut_short` and `file`, the
+  verbatim workspace file, are a voice note's). `read_note` is why a handed item was not (fully) read, a code the page
+  localises (`letter_refused`, `nothing_readable`, an attachment's `gone`, `not_owned`, `conversion` or read status),
+  null when read or unknown. `schedule` (the type's effective schedule: `daily`,
   `interval`, `immediate`, `on_demand`) and `next_run_at` (the next scheduled run, null when on no clock: under
   `on_demand` "when you ask") are set on a `new` entry only, else null. Times are ISO 8601 UTC. A discarded (empty) or
   expired note is in no list.
@@ -34,7 +38,7 @@ from typing import TYPE_CHECKING, Any, Callable, Dict, Optional
 from quart import Blueprint, g, jsonify, request
 
 from ..domain.owner_inbox import RetryOutcome
-from ..domain.owner_inbox_cabinet_view import CabinetBox, CabinetInboxEntry, CabinetProcessResult
+from ..domain.owner_inbox_cabinet_view import CabinetBox, CabinetInboxEntry, CabinetProcessResult, InboxCard
 from ..utils.logger import logger
 
 if TYPE_CHECKING:
@@ -113,9 +117,21 @@ def _json(entry: CabinetInboxEntry) -> Dict[str, Any]:
     return {
         "item_id": entry.item_id, "type_id": entry.type_id, "status": entry.status.value,
         "occurred_at": _utc(entry.occurred_at), "received_at": _utc(entry.received_at),
-        "status_at": _utc(entry.status_at), "lines": list(entry.lines), "schedule": entry.schedule,
-        "next_run_at": _utc(entry.next_run_at) if entry.next_run_at is not None else None,
+        "status_at": _utc(entry.status_at), "card": _card_json(entry.card), "read_note": entry.read_note,
+        "schedule": entry.schedule, "next_run_at": _utc(entry.next_run_at) if entry.next_run_at is not None else None,
         "failed_step": entry.failed_step,
+    }
+
+
+def _card_json(card: Optional[InboxCard]) -> Optional[Dict[str, Any]]:
+    """A card as the page reads it; the key's connection id stays on the server."""
+    if card is None:
+        return None
+    return {
+        "title": card.title, "text": list(card.text),
+        "files": [{"name": f.name, "kind": f.kind, "size": f.size} for f in card.files],
+        "sender": card.sender, "sender_kind": card.sender_kind.value if card.sender_kind is not None else None,
+        "duration_s": card.duration_s, "cut_short": card.cut_short, "file": card.file,
     }
 
 

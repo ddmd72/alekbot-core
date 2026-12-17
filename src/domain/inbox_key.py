@@ -45,6 +45,14 @@ def key_source_name(connection_id: str) -> str:
     return f"inbox key {connection_id}"
 
 
+def key_connection_of(client_name: str) -> Optional[str]:
+    """The connection an item sent with a key names (the inverse of `key_source_name`); None for any other source
+    name. Read only to show the key's label in the Cabinet."""
+    prefix = key_source_name("")
+    connection = client_name[len(prefix):] if client_name.startswith(prefix) else ""
+    return connection or None
+
+
 def label_of(raw: Any) -> Optional[str]:
     """The owner's label as stored: a string with its whitespace runs collapsed to one space, 1 to `LABEL_MAX_CHARS`
     characters and no control character; None otherwise."""

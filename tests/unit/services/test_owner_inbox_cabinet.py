@@ -3,7 +3,7 @@ and stores (`ChatWorld`). Invented cast: `usr-1` Alex owns the inbox, `usr-2` Cl
 from datetime import timedelta
 
 from src.domain.owner_inbox import RUN_LOCK_FOR, InboxRunSummary, OwnerInboxState, item_id_for
-from src.domain.owner_inbox_cabinet_view import BoxRun, BoxRunState, CabinetBox, CabinetProcessResult
+from src.domain.owner_inbox_cabinet_view import BoxRun, BoxRunState, CabinetBox, CabinetProcessResult, InboxCard
 from src.services.owner_inbox_cabinet import OwnerInboxCabinet
 from src.services.owner_inbox_worker_tasks import OwnerInboxProcessTask
 from tests.support.owner_inbox_chat_world import MEMORY, NOW, OTHER, OWNER, OWNER_ACCOUNT, VOICE, ChatWorld
@@ -115,7 +115,8 @@ async def test_the_notes_list_has_each_status_newest_first_and_never_another_use
     assert item_id_for(OWNER, VOICE, "empty") not in by_source
     assert (await world.item("empty")).state is OwnerInboxState.DISCARDED
     entry = by_source[new.item_id]
-    assert entry.lines == ("roofing felt (10 m²) priced and ordered",)
+    assert entry.card == InboxCard(title="roofing felt (10 m²) priced and ordered",
+                                   text=("roofing felt (10 m²) priced and ordered",))
     assert (entry.schedule, entry.next_run_at) == ("daily", world.now + timedelta(hours=20))
     handed = next(n for n in notes if n.status.value == "handed")
     assert (handed.schedule, handed.next_run_at, handed.status_at) == (None, None, world.now - timedelta(minutes=1))
@@ -127,7 +128,7 @@ async def _discarding(item):
     return PrepareDiscard(reason="empty_transcript")
 
 
-async def test_a_render_that_raises_leaves_the_note_listed_with_no_lines_and_an_unregistered_type_is_skipped():
+async def test_a_render_that_raises_leaves_the_note_listed_with_no_card_and_an_unregistered_type_is_skipped():
     world = ChatWorld()
     await world.pending("call dad", "n1")
     world.voice.render_fails = True
@@ -135,7 +136,7 @@ async def test_a_render_that_raises_leaves_the_note_listed_with_no_lines_and_an_
     [entry] = await cabinet_of(world).notes(OWNER)
     without_voice = OwnerInboxCabinet(world.inbox.repo, {MEMORY: world.types[MEMORY]}, world.service, world.settings)
 
-    assert entry.lines == () and entry.status.value == "new"
+    assert entry.card is None and entry.status.value == "new"
     assert await without_voice.notes(OWNER) == []
 
 

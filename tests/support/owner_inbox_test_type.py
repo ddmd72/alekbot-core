@@ -1,10 +1,11 @@
 """A code-only owner inbox item type for the chat surface's tests (VOICE_NOTES_RFC §9.4): `hand` hands every item on
-(`process_fails` makes it raise); `render` returns the note's text and an action line; `render_fails` makes its render
-raise."""
+(`process_fails` makes it raise); `render` returns a card whose title and one text line are the note's text;
+`render_fails` makes its render raise."""
 from datetime import time
 from typing import Any, List, Mapping, Sequence, Union
 
 from src.domain.owner_inbox import HandOutcome, InboxRunContext, OwnerInboxItem, PrepareDiscard
+from src.domain.owner_inbox_cabinet_view import InboxCard
 from src.domain.owner_inbox_policy import (
     InboxInvariants,
     InboxSchedule,
@@ -45,10 +46,11 @@ class CodeType(InboxItemTypePort):
         self.executed.extend(i.item_id for i in items)
         return HandOutcome.handed({i.item_id: f"kept:{i.source_id}" for i in items})
 
-    async def render(self, item: OwnerInboxItem) -> List[str]:
+    async def render(self, item: OwnerInboxItem) -> InboxCard:
         if self.render_fails:
             raise RuntimeError("cannot render")
-        return [str(item.payload.get("text", ""))]
+        text = str(item.payload.get("text", ""))
+        return InboxCard(title=text, text=(text,))
 
     async def on_final(self, item: OwnerInboxItem) -> None:
         self.finals.append(item.item_id)

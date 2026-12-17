@@ -1,15 +1,17 @@
 """OwnerInboxCabinet: what the Cabinet's Inbox tab lists and does (VOICE_NOTES_RFC §9.8).
 
 `notes` is the owner's items of every registered type that the tab lists (new, processing, handed, failed; a discarded
-or expired one never), newest first by when the thing happened (a note's recording time), each rendered by its type, a
-new one with its type's effective schedule and next scheduled run (the stored `due_at`, which `$inbox status` reads
-too). A handed item is listed until its purge (30 days after it was handed). `process_now` queues one run of a type
+or expired one never), newest first by when the thing happened (a note's recording time), each with its type's card
+(`InboxCard`) and its read note, a new one with its type's effective schedule and next scheduled run (the stored
+`due_at`, which `$inbox status` reads too). An item sent with an inbox key shows the key's label as its sender, read
+from the key store once per listing (a deleted key: no label; an unreadable store: no labels, logged). A handed item is listed until its purge (30 days after it was handed). `process_now` queues one run of a type
 through `OwnerInboxService.process_now` (the `owner_inbox_process` task, the run `$inbox` queues). `retry` puts a failed
 item back where its failed step starts (`OwnerInboxService.retry`). `boxes` is every registered type with its run as
 the tab shows it (`box_run`: idle, queued, running with its progress, interrupted) and its last run's result, read from
 the pair's schedule state. A bad item never fails the page: an unregistered type
-is skipped, a render that raises leaves the item with no lines. The log names ids and kinds, never an item's text.
+is skipped, a render that raises leaves the item with no card. The log names ids and kinds, never an item's text.
 """
+import dataclasses
 from datetime import datetime, timezone
 from typing import TYPE_CHECKING, Callable, Dict, List, Mapping, Optional, Tuple
 
@@ -20,9 +22,12 @@ from ..domain.owner_inbox_cabinet_view import (
     CabinetInboxEntry,
     CabinetProcessResult,
     CabinetStatus,
+    InboxCard,
+    SenderKind,
     box_run,
     status_of,
 )
+from ..ports.inbox_key_store import InboxKeyStore
 from ..ports.owner_inbox_item_type_port import InboxItemTypePort
 from ..ports.owner_inbox_repository import OwnerInboxRepository
 from ..ports.owner_inbox_settings_port import InboxSettingsPort
@@ -39,8 +44,9 @@ def _utcnow() -> datetime:
 class OwnerInboxCabinet:
     def __init__(self, store: OwnerInboxRepository, types: Mapping[str, InboxItemTypePort],
                  service: "OwnerInboxService", settings: InboxSettingsPort,
-                 clock: Callable[[], datetime] = _utcnow) -> None:
+                 clock: Callable[[], datetime] = _utcnow, keys: Optional[InboxKeyStore] = None) -> None:
         self._store = store
+        self._keys = keys               # the inbox keys, for a key's label (None: no keys; a key item names none)
         self._types = types
         self._service = service
         self._settings = settings
@@ -62,6 +68,7 @@ class OwnerInboxCabinet:
         """The items the tab lists, newest first by `occurred_at`."""
         items = await self._store.list_items(user_id, LISTED_STATES)
         schedules: Dict[str, Tuple[Optional[str], Optional[datetime]]] = {}
+        labels: Optional[Dict[str, str]] = None
         entries: List[CabinetInboxEntry] = []
         for item in sorted(items, key=lambda i: (i.occurred_at, i.item_id), reverse=True):
             type_ = self._types.get(item.type_id)
@@ -76,11 +83,17 @@ class OwnerInboxCabinet:
                 if item.type_id not in schedules:
                     schedules[item.type_id] = await self._schedule(user_id, type_)
                 schedule, next_run = schedules[item.type_id]
+            card = await self._card(type_, item)
+            if card is not None and card.sender_kind is SenderKind.KEY:
+                if labels is None:
+                    labels = await self._key_labels(user_id)
+                card = dataclasses.replace(card, sender=labels.get(card.key_connection or ""))
             entries.append(CabinetInboxEntry(
                 item_id=item.item_id, type_id=item.type_id, status=status, occurred_at=item.occurred_at,
-                received_at=item.received_at, status_at=item.state_at, lines=await self._lines(type_, item),
+                received_at=item.received_at, status_at=item.state_at, card=card,
                 schedule=schedule, next_run_at=next_run,
-                failed_step=item.failed_step.value if item.failed_step is not None else None))
+                failed_step=item.failed_step.value if item.failed_step is not None else None,
+                read_note=item.read_note))
         return entries
 
     async def process_now(self, user_id: str, type_id: str) -> CabinetProcessResult:
@@ -115,10 +128,22 @@ class OwnerInboxCabinet:
             return None, None
         return settings.schedule.value, state.due_at if state is not None else None
 
-    @staticmethod
-    async def _lines(type_: InboxItemTypePort, item: OwnerInboxItem) -> Tuple[str, ...]:
+    async def _key_labels(self, user_id: str) -> Dict[str, str]:
+        """The owner's inbox keys' labels by connection; empty without the key store or when it cannot be read
+        (logged): the items are listed all the same, their sender unnamed."""
+        if self._keys is None:
+            return {}
         try:
-            return tuple(await type_.render(item))
+            return {key.connection_id: key.label for key in await self._keys.list_keys(user_id)}
+        except Exception as exc:
+            logger.error(f"❌ [OwnerInbox] Cabinet could not read the inbox keys of user {user_id[:8]}: "
+                         f"{type(exc).__name__}")
+            return {}
+
+    @staticmethod
+    async def _card(type_: InboxItemTypePort, item: OwnerInboxItem) -> Optional[InboxCard]:
+        try:
+            return await type_.render(item)
         except Exception as exc:
             logger.error(f"❌ [OwnerInbox] Cabinet could not render item {item.label}: {type(exc).__name__}")
-            return ()
+            return None

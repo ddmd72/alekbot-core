@@ -109,7 +109,8 @@ class OwnerInboxItem(BaseModel):
     failed_step: Optional[InboxStep] = None
     purge_after: Optional[datetime] = None
     # Why a handed item was not (fully) read, as a code the Cabinet localises (the letter's own, else its first unread
-    # attachment's). None: read, or unknown (an item handed before the field existed). Read before anything writes it.
+    # attachment's: `inbox_secretary.read_note`), written at the hand-over from `HandOutcome.notes`. None: read, or
+    # unknown (an item handed before the field existed); the Cabinet then shows no mark.
     read_note: Optional[str] = None
 
     @model_validator(mode="after")
@@ -201,18 +202,23 @@ class PrepareDiscard:
 
 @dataclass(frozen=True)
 class HandOutcome:
-    """What a type's `hand` answers. Started: `refs` maps each item handed on to a reference to what was made; those items become `done`, an item left out stays `pending` for the next run. Not started
-    (`started` False, `refs` empty): nothing changes and the schedule's run is retried (§9.5)."""
+    """What a type's `hand` answers. Started: `refs` maps each item handed on to a reference to what was made; those
+    items become `done`, an item left out stays `pending` for the next run; `notes` maps a handed item that was not
+    (fully) read to its read-note code (`OwnerInboxItem.read_note`). Not started (`started` False, `refs` empty):
+    nothing changes and the schedule's run is retried (§9.5)."""
     started: bool
     refs: Mapping[str, Optional[str]] = field(default_factory=dict)
+    notes: Mapping[str, str] = field(default_factory=dict)
 
     def __post_init__(self) -> None:
         if not self.started and self.refs:
             raise ValueError("a hand-over that did not start hands no item")
+        if not set(self.notes) <= set(self.refs):
+            raise ValueError("a read note belongs to an item handed on")
 
     @classmethod
-    def handed(cls, refs: Mapping[str, Optional[str]]) -> "HandOutcome":
-        return cls(True, dict(refs))
+    def handed(cls, refs: Mapping[str, Optional[str]], notes: Optional[Mapping[str, str]] = None) -> "HandOutcome":
+        return cls(True, dict(refs), dict(notes or {}))
 
     @classmethod
     def not_started(cls) -> "HandOutcome":
@@ -301,10 +307,13 @@ def prepare_discarded(item: OwnerInboxItem, now: datetime, retain: timedelta) ->
     return _move(item, attempts=0, error=None, **_final(OwnerInboxState.DISCARDED, now, retain))
 
 
-def handed(item: OwnerInboxItem, effect_ref: Optional[str], now: datetime, retain: timedelta) -> InboxTransition:
-    """`pending` -> `done`: the item was handed on; `effect_ref` names what the hand-over made."""
+def handed(item: OwnerInboxItem, effect_ref: Optional[str], now: datetime, retain: timedelta,
+           read_note: Optional[str] = None) -> InboxTransition:
+    """`pending` -> `done`: the item was handed on; `effect_ref` names what the hand-over made, `read_note` why it was
+    not (fully) read (None: read)."""
     _require(item, frozenset({OwnerInboxState.PENDING}), "a hand-over")
-    return _move(item, effect_ref=effect_ref, attempts=0, error=None, **_final(OwnerInboxState.DONE, now, retain))
+    return _move(item, effect_ref=effect_ref, attempts=0, error=None, read_note=read_note,
+                 **_final(OwnerInboxState.DONE, now, retain))
 
 
 def expired(item: OwnerInboxItem, now: datetime, retain: timedelta) -> InboxTransition:

@@ -9,6 +9,8 @@ from quart import Quart
 
 from src.composition.connector_registry import ConnectorRegistry
 from src.domain.owner_inbox import RUN_LOCK_FOR, OwnerInboxState, item_id_for
+from src.domain.owner_inbox_cabinet_view import (
+    CabinetInboxEntry, CabinetStatus, InboxCard, InboxCardFile, SenderKind)
 from src.services.owner_inbox_cabinet import OwnerInboxCabinet
 from src.web.user_cabinet_app import create_user_cabinet_blueprint
 from tests.support.cabinet_session_kit import cabinet_session_for
@@ -16,6 +18,8 @@ from tests.support.owner_inbox_chat_world import MEMORY, OTHER, OWNER, VOICE, Ch
 
 LIST = "/api/user/inbox"
 PROCESS = "/api/user/inbox/process"
+CALL_DAD_CARD = {"title": "call dad", "text": ["call dad"], "files": [], "sender": None, "sender_kind": None,
+                 "duration_s": None, "cut_short": False, "file": None}       # CodeType's card of the note "call dad"
 
 
 class LockedPin:
@@ -88,8 +92,8 @@ async def test_the_list_has_the_new_and_handed_notes_of_the_session_user_as_json
     assert entry == {
         "item_id": handed.item_id, "type_id": "voice_note", "status": "handed",
         "occurred_at": handed.occurred_at.isoformat(), "received_at": handed.received_at.isoformat(),
-        "status_at": handed.state_at.isoformat(), "lines": ["call dad"], "schedule": None, "next_run_at": None,
-        "failed_step": None}
+        "status_at": handed.state_at.isoformat(), "card": CALL_DAD_CARD, "read_note": None, "schedule": None,
+        "next_run_at": None, "failed_step": None}
     assert entry["received_at"].endswith("+00:00")
 
 
@@ -250,7 +254,7 @@ async def test_the_list_is_the_session_users_notes_with_their_status_as_json():
         "notes": [{
             "item_id": new.item_id, "type_id": "voice_note", "status": "new",
             "occurred_at": new.occurred_at.isoformat(), "received_at": new.received_at.isoformat(),
-            "status_at": new.state_at.isoformat(), "lines": ["call dad"], "schedule": "daily",
+            "status_at": new.state_at.isoformat(), "card": CALL_DAD_CARD, "read_note": None, "schedule": "daily",
             "next_run_at": due.isoformat(), "failed_step": None}]}
 
 
@@ -343,3 +347,36 @@ async def test_process_now_shows_the_box_queued_in_the_next_list():
 
     assert resp.status_code == 200 and voice["run"]["state"] == "queued"
     assert voice["run"]["requested_at"] == page.world.now.isoformat()
+
+
+# ------------------------------------------------------------------------------------------------ the card
+
+async def test_an_entry_carries_its_card_and_read_note_as_json_and_a_keys_connection_never_leaves_the_server():
+    at = datetime(2026, 12, 16, 8, 30, tzinfo=timezone.utc)
+    card = InboxCard(title="Invoice FA-0137", text=("Invoice FA-0137", "249,00 EUR"),
+                     files=(InboxCardFile("FA-0137.pdf", "pdf", 188416),), sender="bank-sync",
+                     sender_kind=SenderKind.KEY, key_connection="c0ffee12")
+    voice = InboxCard(title="call dad", text=("call dad",), duration_s=3.0, cut_short=True,
+                      file="references/voice-notes/2026-12-16-0930.md")
+
+    class Fixed:
+        async def notes(self, user_id: str):
+            return [CabinetInboxEntry("i1", "money_transaction", CabinetStatus.HANDED, at, at, at, card=card,
+                                      read_note="encrypted"),
+                    CabinetInboxEntry("i2", VOICE, CabinetStatus.NEW, at, at, at, card=voice),
+                    CabinetInboxEntry("i3", VOICE, CabinetStatus.FAILED, at, at, at, failed_step="prepare")]
+
+        async def boxes(self, user_id: str):
+            return []
+
+    notes = (await (await Page(cabinet=Fixed()).get()).get_json())["notes"]
+
+    assert notes[0]["card"] == {
+        "title": "Invoice FA-0137", "text": ["Invoice FA-0137", "249,00 EUR"],
+        "files": [{"name": "FA-0137.pdf", "kind": "pdf", "size": 188416}], "sender": "bank-sync", "sender_kind": "key",
+        "duration_s": None, "cut_short": False, "file": None}
+    assert notes[0]["read_note"] == "encrypted" and "lines" not in notes[0] and "c0ffee12" not in str(notes)
+    assert notes[1]["card"] == {"title": "call dad", "text": ["call dad"], "files": [], "sender": None,
+                                "sender_kind": None, "duration_s": 3.0, "cut_short": True,
+                                "file": "references/voice-notes/2026-12-16-0930.md"}
+    assert notes[1]["read_note"] is None and (notes[2]["card"], notes[2]["failed_step"]) == (None, "prepare")

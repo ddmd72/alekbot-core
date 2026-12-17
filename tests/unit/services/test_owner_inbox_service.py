@@ -515,3 +515,28 @@ async def test_the_tick_reenqueues_a_stuck_pending_item_of_an_immediate_type_out
 
     assert quiet.requeued == 0 and day.requeued == 1
     assert len(world.worker_tasks("owner_inbox_process")) == tasks_before + 1
+
+
+class NotingType(ScriptedType):
+    """Hands every item and gives a read note to the sources in `notes`."""
+
+    def __init__(self, notes: Dict[str, str]) -> None:
+        super().__init__(VOICE, DAILY)
+        self.notes = notes
+
+    async def hand(self, items: Sequence[OwnerInboxItem], context: InboxRunContext) -> HandOutcome:
+        return HandOutcome.handed({i.item_id: f"keep:{i.source_id}" for i in items},
+                                  {i.item_id: self.notes[i.source_id] for i in items if i.source_id in self.notes})
+
+
+async def test_a_handed_item_keeps_its_read_note_and_the_runs_result_counts_the_noted_ones_as_not_read():
+    world = rebuilt(World(), voice=NotingType({"n1": "letter_refused", "n3": "encrypted"}))
+    for source in ("n1", "n2", "n3"):
+        await world.pending(source)
+
+    await world.svc.run("u1", [VOICE])
+
+    notes = {s: (await world.inbox.repo.get(item_id_for("u1", VOICE, s))).read_note for s in ("n1", "n2", "n3")}
+    assert notes == {"n1": "letter_refused", "n2": None, "n3": "encrypted"}
+    state = await world.inbox.repo.schedule("u1", VOICE)
+    assert state.last_result == InboxRunSummary(finished_at=NOON, handed=3, not_read=2, left=0)

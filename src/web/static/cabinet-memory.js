@@ -73,7 +73,7 @@
         factsPin.unlocked_until = (r.data && r.data.unlocked_until) || null;
         armFactsExpiry();
         hideFactsGate();
-        if (_activeSection === "inbox") loadOwnerInbox();
+        if (_activeSection === "inbox") openOwnerInbox();
         else if (factsMode === "idle") browseInit();
       }
 
