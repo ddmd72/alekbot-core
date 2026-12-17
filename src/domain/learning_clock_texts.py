@@ -2,35 +2,44 @@
 
 Model-read text. The alert frame is the run's own message (`[System: ...]`, kept in the project's history and sent
 again on later turns), so it only names what started the run; the event header, keyed for this run alone, says what
-the run is and how its lines read; each line is a task the clock woke for: the round, pointing to the review skill, or
-on the day a silence reaches a week (`learning_silence.ClockStep.COMEBACK`) the comeback line, pointing to the
-comeback skill, with the days counted. The clock wakes only for a task, never for a fact alone: code signals reach a
+the run is and how its lines read; each line is a task the clock woke for: the round, pointing to the review skill and
+naming the block the next lesson is for when there is one; on the day a silence reaches a week
+(`learning_silence.ClockStep.COMEBACK`) the comeback line, pointing to the comeback skill, with the days counted; or,
+on a day with no words due when the next lesson can be offered (`learning_lesson_offer`), the lesson offer, one line that offers the next
+lesson and never starts it, the block named (a project with no topic map gets none: it is still in its start
+assessment, and the plan waits for the learner). The offer and
+the round's next step also carry the topics left waiting (`learning_lesson_offer.waiting_topics`), counted facts the
+model may choose one from: one proposal, never two; each value has its own text, built here. The clock wakes only for a task, never for a fact alone: code signals reach a
 run through its ranker calls (`learning_signal`), whatever started it, and never ride the event. The facts code needs
 the model to see (the skill to open, how many words are due, how long the learner has been quiet) are fixed here, and
 so is the leech's fact (`leech_fact`), which the finder writes.
 
 Public interface:
-    ROUND_SKILL, COMEBACK_SKILL, EVENT_HEADER, ALERT_FRAME, alert_frame(slug), round_line(words_due),
+    ROUND_SKILL, COMEBACK_SKILL, LESSON_SKILL, EVENT_HEADER, ALERT_FRAME, alert_frame(slug),
+    round_line(words_due, next_block=None, waiting=()), lesson_offer_line(block_name, topic_name, waiting=()),
     comeback_line(last_active, quiet_days), leech_fact(record_id, word, reason, fails)
 """
 from __future__ import annotations
 
 from datetime import date
-from typing import Final, Mapping
+from typing import Final, Mapping, Optional, Sequence, Tuple
 
+from .learning_lesson_offer import WaitingTopic
 from .learning_signal import signal_value
 from .word_leech import RECENT_WINDOW, LeechReason
 from .workspace import run_folder_sentence
 
 ROUND_SKILL: Final[str] = "lang-word-review"
 COMEBACK_SKILL: Final[str] = "lang-comeback"
+LESSON_SKILL: Final[str] = "lang-lesson"
 EVENT_HEADER: Final[str] = (
     "This run was started by the learning clock of this project, not by the learner. Once a day, at the start of the "
     "learner's window, code reads the learner's words and starts a run when a task waits for the tutor. The lines "
     "below say what: a line starting with Round says that words are due today and how many; a line starting with "
-    "Quiet says that the learner has been silent for a week, and stands in place of the round. Take every line up in "
-    "this one answer. The learner is not present: what you write reaches them as a message in this channel, and they "
-    "answer when they have time.")
+    "Quiet says that the learner has been silent for a week, and stands in place of the round; a line starting with "
+    "Lesson offer says that no words are due today and the next lesson can be offered, and asks for one line that offers it. Take "
+    "every line up in this one answer. The learner is not present: what you write reaches them as a message in this "
+    "channel, and they answer when they have time.")
 ALERT_FRAME: Final[str] = "The learning clock of this project started this run; what it found is in the event below."
 
 
@@ -47,10 +56,67 @@ _LEECH_FACTS: Final[Mapping[LeechReason, str]] = {
 }
 
 
-def round_line(words_due: int) -> str:
-    """The event's line pointing to the review skill (the round is an event, not a moment)."""
-    return (f"Round of words: {words_due} due today. Load the {ROUND_SKILL} skill with use_skill and run the round by "
+_OFFER_ONCE: Final[str] = (
+    "Code sends no other lesson offer until the learner is active again, so this one line is the whole invitation.")
+_START_LATER: Final[str] = f"it starts when the learner says they want it, by the {LESSON_SKILL} skill."
+_LESSON_STARTS_LATER: Final[str] = f"the lesson starts when the learner says they want it, by the {LESSON_SKILL} skill."
+_WAITING_RULES: Final[str] = (
+    "A return to a waiting topic is a plain offer, never something the learner owes. The days counted are for your "
+    "choice only: the learner is not told how long a topic has waited.")
+
+
+def _named(block: Tuple[str, str]) -> str:
+    """The block and its topic, quoted; said once per line, so the note that the quoted values are data rides here."""
+    return (f"the block {signal_value(block[0])} (names as the records write them) of the topic "
+            f"{signal_value(block[1])}")
+
+
+def _waiting_facts(waiting: Sequence[WaitingTopic]) -> str:
+    """The waiting topics as counted facts, each quoted by `signal_value` (the model wrote the names)."""
+    return "Other topics are left waiting: " + "; ".join(
+        f"{signal_value(w.topic)}, no word added for {w.idle_days} days, next block {signal_value(w.next_block)}"
+        for w in waiting) + "."
+
+
+_CHOICE: Final[str] = (
+    "the block the map puts next, or, when you judge that a waiting topic matters more for the learner's life now, that topic's next "
+    "block")
+
+
+def round_line(words_due: int, next_block: Optional[Tuple[str, str]] = None,
+               waiting: Sequence[WaitingTopic] = ()) -> str:
+    """The event's line pointing to the review skill (the round is an event, not a moment); with `next_block` (the
+    block's name and its topic, `topic_map.next_block`), also the lesson to propose as the next step, and with
+    `waiting` (`learning_lesson_offer.waiting_topics`) the topics left waiting to choose from, every record value quoted
+    by `signal_value` (the model wrote them). Without `next_block`, the text is the round alone."""
+    line = (f"Round of words: {words_due} due today. Load the {ROUND_SKILL} skill with use_skill and run the round by "
             "it; due_today gives the words.")
+    if next_block is None:
+        return line
+    if not waiting:
+        return (f"{line} The next step after the round is a lesson on {_named(next_block)}: name it as an offer in one "
+                f"line at the end of this message, and do not start the lesson in this run; {_START_LATER}")
+    return (f"{line} The next step after the round is one lesson. The block the map puts next is {_named(next_block)}. "
+            f"{_waiting_facts(waiting)} Choose the one lesson to propose: {_CHOICE}. Name it as an offer "
+            "in one line at the end of this message, one proposal and never two, and do not start the lesson in this "
+            f"run; {_START_LATER} {_WAITING_RULES}")
+
+
+def lesson_offer_line(block_name: str, topic_name: str, waiting: Sequence[WaitingTopic] = ()) -> str:
+    """The event's line on a day with no words due when the next lesson can be offered (`learning_lesson_offer`): the block the next
+    lesson is for (`topic_map.next_block`) and its topic, and with `waiting` the topics left waiting to choose from,
+    every record value quoted by `signal_value` (the model wrote them)."""
+    block = (block_name, topic_name)
+    if not waiting:
+        return (f"Lesson offer: no words are due today, and the learner's next lesson is waiting: {_named(block)}. "
+                "Write one line that offers this lesson and names its block, and nothing else: do not start the lesson, "
+                f"teach no phrase and ask no question of practice in this run; {_LESSON_STARTS_LATER} "
+                + _OFFER_ONCE)
+    return (f"Lesson offer: no words are due today, and the learner's next lesson is waiting. The block the map puts "
+            f"next is {_named(block)}. {_waiting_facts(waiting)} Write one line that offers one lesson and names its "
+            f"block: {_CHOICE}; one proposal, never two, and nothing else: do not start the lesson, teach no "
+            f"phrase and ask no question of practice in this run; {_LESSON_STARTS_LATER} "
+            f"{_WAITING_RULES} " + _OFFER_ONCE)
 
 
 def comeback_line(last_active: date, quiet_days: int) -> str:

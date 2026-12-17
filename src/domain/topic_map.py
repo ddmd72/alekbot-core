@@ -17,7 +17,10 @@ The rules:
   to its block but never opens, joins or counts toward a lesson. The latest lesson is the group of the lesson phrase
   added last (by day, then by the highest id);
 - a lesson brings at most `LESSON_NEW_PHRASES` new phrases of a block a day (`lesson_phrases_added` counts them; the
-  record tool refuses a fourth unless the learner asked for more).
+  record tool refuses a fourth unless the learner asked for more);
+- the next block a lesson is for (`next_block`, which the learning clock names): the latest lesson's block while it is
+  open by its plan and not held; else the first block in map order open by its plan and not held; else none (a map
+  whose every block is held, complete or dropped owes no lesson).
 
 The module holds the block, the phrase, the block's state and the lesson on purpose (one concept), waiving the
 one-public-class rule.
@@ -26,10 +29,12 @@ Public interface:
     LESSON_NEW_PHRASES, HELD_STEP, BlockStatus, Block, Phrase, BlockState, Lesson
     read_blocks(ledger, text) -> tuple[Block, ...], read_phrases(ledger, text) -> tuple[Phrase, ...]
     block_id_of(value) -> str
+    name_key(text) -> str
     is_held(clock) -> bool
     lesson_phrases_added(phrases, block_id, day) -> int
     block_states(blocks, phrases) -> tuple[BlockState, ...]
     latest_lesson(phrases) -> Optional[Lesson]
+    open_blocks(blocks, phrases) -> tuple[Block, ...], next_block(blocks, phrases) -> Optional[Block]
 """
 from __future__ import annotations
 
@@ -110,6 +115,12 @@ def block_id_of(value: str) -> str:
     return canonical_id(text) if text else ""
 
 
+def name_key(text: str) -> str:
+    """A name as the records compare it: whitespace collapsed, case folded (a word, a topic, a block's name, a journal
+    entry: `learner_record_write` refuses a second add of one, and a topic's blocks are grouped by it)."""
+    return " ".join(text.split()).casefold()
+
+
 def _id_number(record_id: str) -> int:
     digits = "".join(c for c in record_id if c.isdigit())
     return int(digits) if digits else 0
@@ -174,3 +185,21 @@ def latest_lesson(phrases: Sequence[Phrase]) -> Optional[Lesson]:
     group = sorted((p for p in taught if p.block == last.block and p.clock.added == last.clock.added),
                    key=lambda p: _id_number(p.record_id))
     return Lesson(last.block, last.clock.added, tuple(group))
+
+
+def next_block(blocks: Sequence[Block], phrases: Sequence[Phrase]) -> Optional[Block]:
+    """The block the next lesson is for (module rules): the latest lesson's block while its plan is open and it is not
+    held, else the first such block of `blocks` in their order; None when no block is open and not held."""
+    still_open = open_blocks(blocks, phrases)
+    lesson = latest_lesson(phrases)
+    if lesson is not None:
+        current = next((b for b in still_open if b.record_id == lesson.block_id), None)
+        if current is not None:
+            return current
+    return still_open[0] if still_open else None
+
+
+def open_blocks(blocks: Sequence[Block], phrases: Sequence[Phrase]) -> Tuple[Block, ...]:
+    """The blocks a lesson may still be for, in the order given: open by their plan and not held."""
+    return tuple(s.block for s in block_states(blocks, phrases)
+                 if s.block.plan == OPEN_PLAN and s.status not in (BlockStatus.HELD, BlockStatus.DROPPED))
