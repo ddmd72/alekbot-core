@@ -7,7 +7,9 @@
    The page, top to bottom:
    - One row per box that has something to say (a registered type, in the server's order; a box never used has none):
      its run as the server derives it (`run.state`: queued, running with "N of M" and a native <progress> when the
-     type reports its progress, interrupted), else its new items or "all processed" and its last run's result (`last_result`; `last_run_at` when there is none). "Process now" on
+     type reports its progress, interrupted), else its new items or "all processed", its schedule (in the words of its
+     Settings row, from GET /api/user/inbox/schedules, read once on entering the tab; unread: a new item's next run's
+     time), and its last run's result (`last_result`; `last_run_at` when there is none). "Process now" on
      the row while the box has a new item and no run is queued or going: POST /api/user/inbox/process {type}, the
      button saying "Starting…" until the POST answers; then the list is read again and the server's state takes over.
      Under the row, the box's failed items.
@@ -35,6 +37,7 @@
         ownerInboxFailed = false,
         ownerInboxSnapshot = null,
         ownerInboxSeen = null,          // box -> the `last_result.finished_at` the page last saw (null: none read yet)
+        ownerInboxSchedules = {},       // box -> its schedule as Settings → Inbox keeps it (read once per entry; {}: unknown)
         ownerInboxReloadMs = 4000;
       let _inboxPollTimer = null;
       const OWNER_INBOX_PAGE = 10;      // rows shown per opened period, and per "Show more"
@@ -51,6 +54,22 @@
         if (factsPin.has_pin && !factsPin.unlocked) { showFactsGate(); return; }
         hideFactsGate();
         loadOwnerInbox();
+        loadInboxSchedules();
+      }
+
+      // The boxes' schedules (GET /api/user/inbox/schedules, a settings read without the PIN), for each box row's
+      // schedule in the words of its Settings row (`boxScheduleShort`, cabinet-inbox-settings.js). A failed read leaves
+      // the rows with the next run's time of a new item instead.
+      async function loadInboxSchedules() {
+        try {
+          const res = await authFetch(`${API}/api/user/inbox/schedules`, { credentials: "include" });
+          if (!res.ok) return;
+          const boxes = (await res.json()).boxes || [];
+          ownerInboxSchedules = Object.fromEntries(boxes.map((b) => [b.box, b]));
+        } catch {
+          return;
+        }
+        if (_activeSection === "inbox" && ownerInboxLoaded && !ownerInboxLocked()) renderOwnerInbox();
       }
 
       function ownerInboxLocked() {
@@ -170,6 +189,12 @@
         return ownerInboxNotes.filter((e) => e.type_id === box && e.status === "new").length;
       }
 
+      // The box's schedule in its Settings row's words; "" when the schedules were not read.
+      function ownerInboxScheduleText(box) {
+        const schedule = ownerInboxSchedules[box];
+        return schedule && typeof boxScheduleShort === "function" ? boxScheduleShort(schedule) : "";
+      }
+
       // When a new item of the box is processed: its next run's time, or "when you ask" on no clock.
       function ownerInboxWhenNew(box) {
         const e = ownerInboxNotes.find((x) => x.type_id === box && x.status === "new");
@@ -202,8 +227,8 @@
             subs.push(t("inbox.run.interrupted"));
             right = `<span class="c-chip c-chip-warn">${escapeHtml(t("inbox.run.interrupted_chip"))}</span>`;
           }
-          const when = ownerInboxWhenNew(b.box);
-          subs.push(n ? t("inbox.new_count").replace("{n}", n) + (when ? ` · ${when}` : "") : t("inbox.all_done"));
+          const when = ownerInboxScheduleText(b.box) || (n ? ownerInboxWhenNew(b.box) : "");
+          subs.push((n ? t("inbox.new_count").replace("{n}", n) : t("inbox.all_done")) + (when ? ` · ${when}` : ""));
           if (b.last_result) {
             subs.push(t("inbox.run.last").replace("{when}", ownerInboxWhen(b.last_result.finished_at))
               .replace("{result}", ownerInboxResultText(b.last_result)));

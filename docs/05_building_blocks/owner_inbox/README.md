@@ -113,7 +113,8 @@ page is visible; it stops as soon as the run ends, the owner leaves the tab or t
 
 ### The Inbox tab
 
-The tab is work, not settings. At the top, one row per box: its run as above, how many items are new, its last result,
+The tab is work, not settings. At the top, one row per box: its run as above, how many items are new, its schedule in
+the words of its Settings row, its last result,
 a Process now button of its own while it has new items, and a link to the box's own settings (its schedule and who may
 send into it, in Settings → Inbox); a box's failed items sit right under its row. A box never used has no row yet. Below, the
 records: a search field, a switch between all boxes and each box, and the items grouped by when they arrived (today,
