@@ -192,3 +192,82 @@ async def test_the_call_reaches_the_project_as_the_file_of_its_turns_with_its_li
     assert "2026-03-02 10:50–10:58" in text                          # Rome time of the reported turns, not "now"
     assert "> Sí, vamos\n\nMuy bien, la primera …" in text and 'W1: "das Haus"' in text
     assert len(sent.tasks.created_bodies()) == 1
+
+
+class CallDays:
+    """The bound call day recorder (`TutorCallService.record_call_day`), recorded."""
+
+    def __init__(self) -> None:
+        self.recorded: list = []
+
+    async def __call__(self, user_id, slug, started):
+        self.recorded.append((user_id, slug, started))
+        return True
+
+
+STARTED = datetime(2026, 3, 2, 9, 50, tzinfo=timezone.utc)
+
+
+@pytest.mark.parametrize("send_requested", [False, True], ids=["kept", "sent-by-lelik"])
+async def test_a_bound_calls_end_records_its_start_on_its_project_whether_or_not_it_is_sent(send_requested):
+    days = CallDays()
+    handoff = TutorCallHandoff(MemoryStore(), Files(), digest_key=DIGEST_KEY, call_day=days, now=lambda: NOW)
+
+    await handoff.call_ended("u1", "a1", BOUND, TURNS, send_requested=send_requested)
+
+    assert days.recorded == [("u1", "vokabeln", STARTED)]
+
+
+async def test_a_send_that_failed_during_the_call_still_records_the_day_once():
+    days = CallDays()
+    handoff = TutorCallHandoff(MemoryStore(), Files(CallTextFileOutcome(saved=False, reason="failed")),
+                               digest_key=DIGEST_KEY, call_day=days, now=lambda: NOW)
+
+    await handoff.call_ended("u1", "a1", BOUND, TURNS, send_requested=True)
+
+    assert days.recorded == [("u1", "vokabeln", STARTED)]
+
+
+@pytest.mark.parametrize("kind_record, turns", [
+    (UNBOUND, TURNS),                                                    # no project bound
+    (BOUND, [{"request_text": "", "response_text": ""}]),                # nothing was said
+], ids=["unbound", "no-text"])
+async def test_an_unbound_or_empty_call_records_no_day(kind_record, turns):
+    days = CallDays()
+    handoff = TutorCallHandoff(MemoryStore(), Files(), digest_key=DIGEST_KEY, call_day=days, now=lambda: NOW)
+
+    await handoff.call_ended("u1", "a1", kind_record, turns, send_requested=False)
+
+    assert days.recorded == []
+
+
+async def test_the_call_day_is_the_learners_and_a_failed_write_never_raises(caplog):
+    import logging
+    from types import SimpleNamespace
+    from src.services.tutor_call_service import CallDelivery, TutorCallService
+
+    class Projects:
+        def __init__(self, fail=False):
+            self.days, self.fail = [], fail
+
+        async def record_call_day(self, user_id, slug, day):
+            if self.fail:
+                raise RuntimeError("store down")
+            self.days.append((user_id, slug, day))
+            return True
+
+    class Users:
+        async def get_user(self, user_id):
+            return SimpleNamespace(config=SimpleNamespace(timezone="Asia/Tokyo"))
+
+    def service(projects):
+        return TutorCallService(None, projects, None, None, Users(),  # type: ignore[arg-type]
+                                delivery=CallDelivery(None, None, None, 0))  # type: ignore[arg-type]
+
+    late = datetime(2026, 3, 2, 18, 0, tzinfo=timezone.utc)              # the 3rd in Tokyo
+    ok = Projects()
+    assert await service(ok).record_call_day("u1", "vokabeln", late) is True
+    assert ok.days == [("u1", "vokabeln", datetime(2026, 3, 3).date())]
+    with caplog.at_level(logging.ERROR):
+        assert await service(Projects(fail=True)).record_call_day("u1", "vokabeln", late) is False
+    assert "the bound call's day was not recorded" in caplog.text

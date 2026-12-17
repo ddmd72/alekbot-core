@@ -816,6 +816,81 @@ class TestRunStartEvents:
         assert trace.event_pointers == ["playbook/events/project-opened.md", "playbook/events/many-items.md"]
 
 
+class TestTypedEvents:
+    """A project type's own variant of an event (`moment_index.event_paths`) and its own owner-return gap: a Learning
+    run gets its tutor texts, never the manager's, and is met as returning after seven days."""
+    from src.domain.moment_index import MOMENT_EVENT_OVERRIDES as OVERRIDES
+    BACK = "playbook/moments/back-after-pause_by_owner-message_for_learning.md"
+
+    @staticmethod
+    async def _begin(pilot, project_type, *, generation=0, owner=True):
+        return await pilot.begin(user_id=USER, slug=SLUG, project_type=project_type, generation=generation,
+                                 run_origin="chat", owner_turn=owner, title="Lessons", description=PURPOSE)
+
+    def _pilot(self, reader, quiet=None):
+        return _ranked(generation_reader=reader, event_overrides=self.OVERRIDES, quiet_reader=quiet)
+
+    @staticmethod
+    def _quiet(days):
+        """A scripted silence reader: the learner's silent days at the run's start (`LearningSilenceReader.quiet_days`),
+        the measure of a Learning return."""
+        async def read(user_id, slug, now):
+            return days
+        return read
+
+    async def test_a_new_learning_project_places_its_own_opening_text(self):
+        pilot = self._pilot(TestRunStartEvents._stored(False))
+        trace = await self._begin(pilot, "learning")
+        assert trace.events == [PlaybookEvent.PROJECT_OPENED.value]
+        assert trace.event_pointers == ["playbook/events/project-opened_for_learning.md"]
+        placement = await pilot.place(_handler(MOMENT_TREE), trace.event_pointers, trace)
+        assert [p for p, _ in placement.placed] == trace.event_pointers
+
+    async def test_the_first_learning_run_after_a_fold_places_its_own_text(self):
+        from src.domain.playbook import PlaybookGeneration
+        pilot = self._pilot(_GenerationReader(PlaybookGeneration(turns=(), after_fold=True)))
+        trace = await self._begin(pilot, "learning", generation=1)
+        assert trace.event_pointers == ["playbook/events/after-fold_for_learning.md"]
+
+    @pytest.mark.parametrize("project_type, days, pointers", [
+        ("learning", 6, []),
+        ("learning", 7, [BACK]),
+        ("goal", 7, []),
+        ("goal", 13, []),
+        ("goal", 14, ["playbook/events/owner-returns.md"]),
+        ("area", 14, ["playbook/events/owner-returns.md"]),
+    ])
+    async def test_the_owner_return_gap_and_entry_are_the_types(self, project_type, days, pointers):
+        # A Learning run's gap is counted in the learner's silent days (the silence reader); another type's in the time
+        # since the last stored owner turn.
+        quiet = self._quiet(days) if project_type == "learning" else None
+        pilot = self._pilot(TestRunStartEvents._stored(True, NOW - timedelta(days=days)), quiet)
+        trace = await self._begin(pilot, project_type, generation=3)
+        assert trace.events == ([PlaybookEvent.OWNER_RETURNS.value] if pointers else [])
+        assert trace.event_pointers == pointers
+
+    async def test_the_general_knob_does_not_move_the_learning_gap(self, monkeypatch):
+        monkeypatch.setenv("OWNER_RETURN_GAP_DAYS", "3")
+        pilot = self._pilot(TestRunStartEvents._stored(True, NOW - timedelta(days=4)), self._quiet(4))
+        assert (await self._begin(pilot, "goal", generation=3)).events == [PlaybookEvent.OWNER_RETURNS.value]
+        assert (await self._begin(pilot, "learning", generation=3)).events == []
+
+    async def test_a_goal_run_keeps_the_general_texts_with_the_overrides_installed(self):
+        pilot = self._pilot(TestRunStartEvents._stored(False))
+        trace = await self._begin(pilot, "goal")
+        assert trace.event_pointers == ["playbook/events/project-opened.md"]
+
+    async def test_with_selector_carries_the_overrides(self):
+        pilot = self._pilot(TestRunStartEvents._stored(False)).with_selector(None)
+        assert (await self._begin(pilot, "learning")).event_pointers == [
+            "playbook/events/project-opened_for_learning.md"]
+
+    def test_an_override_the_tree_does_not_hold_fails_the_start(self):
+        overrides = {PlaybookEvent.FOLD: {ContourType.LEARNING: ("playbook/events/absent_for_learning.md",)}}
+        with pytest.raises(PlaybookError, match="absent_for_learning"):
+            PlaybookPilot(MOMENT_TREE, event_pointers=MOMENT_EVENT_POINTERS, event_overrides=overrides)
+
+
 # -- the run's start pieces and the ranking of tool results (chain ranking S3) ------------------------------------------
 
 import asyncio  # noqa: E402
@@ -1540,65 +1615,223 @@ class TestHintsNameTheirParts:
 
 
 
-# --- a learning clock run: its code signals' cards are placed by the table, never ranked (owner decision R1 (b)) ------
+# --- code signals: worked out at the run's start, read by every ranker call, a card placed only when ranked (U3) -----
 
-LEECH_CARD = "playbook/moments/word-leech_by_code-signal_for_learning.md"
-_LEARNING_TREE = moment_tree({**_FILES, "moments/word-leech_by_code-signal_for_learning.md":
-                              "When: a word keeps failing\n\nPick one measure and record it."}, _UPDATED)
-_NO_LEECH_TREE = moment_tree({k: v for k, v in _FILES.items() if k != "moments/word-leech_by_code-signal_for_learning.md"},
-                             _UPDATED)
+from datetime import date  # noqa: E402
+
+from src.domain.learning_clock_texts import EVENT_HEADER, leech_fact, round_line  # noqa: E402
+from src.domain.learning_signal import LEARNING_CLOCK_RUN_ORIGIN, CodeSignal, SignalKind  # noqa: E402
+from src.domain.moment_pointer import FACTS_PREAMBLE  # noqa: E402
+from src.domain.turn_event import TURN_EVENT_KEY, TurnEvent  # noqa: E402
+from src.domain.word_leech import LeechReason  # noqa: E402
+
+_LEECH = "playbook/moments/word-leech_by_code-signal_for_learning.md"
+_VOKABELN = Contour(("Vokabeln",), ContourType.LEARNING, "learning-words")
 
 
-class TestCodeSignals:
-    @staticmethod
-    def _context(*facts: str) -> Dict[str, Any]:
-        from src.domain.learning_signal import CodeSignal, SignalKind
-        from src.domain.turn_event import TURN_EVENT_KEY, TurnEvent
-        lines = ("W1 · das Haus", *(CodeSignal(SignalKind.WORD_LEECH, fact).line() for fact in facts))
-        return {TURN_EVENT_KEY: TurnEvent(header="Today's round: 1 word is due.", lines=lines).to_context()}
+def _leech_signal(record_id: str = "W3", word: str = "phrase one") -> CodeSignal:
+    return CodeSignal(SignalKind.WORD_LEECH, leech_fact(record_id, word, LeechReason.FAILS_AFTER_PASS, 3),
+                      subject=record_id)
 
-    @staticmethod
-    async def _begin(pilot, context):
-        from src.domain.learning_signal import LEARNING_CLOCK_RUN_ORIGIN
-        return await pilot.begin(user_id=USER, slug="vokabeln", project_type="learning", generation=1,
-                                 run_origin=LEARNING_CLOCK_RUN_ORIGIN, owner_turn=False, title="Vokabeln",
-                                 mode="learning-words", context=context)
 
-    async def test_a_signal_points_to_its_card_by_the_table_and_the_ranker_is_never_called(self):
-        ranker = Ranker()
-        pilot = PlaybookPilot(_LEARNING_TREE, ranker=ranker, clock=lambda: NOW, event_pointers=MOMENT_EVENT_POINTERS)
-        context = self._context("word W3 'die Tür': the third fail after its first pass")
-        trace = await self._begin(pilot, context)
-        assert trace.signals == ["word-leech"] and trace.event_pointers == [LEECH_CARD]
-        assert await pilot.rank_run_start(trace, "[System: the learning clock]", context, account_id="a") == []
-        assert ranker.calls == [] and trace.inputs_ranked == [] and trace.relevance == {}
-        assert [p.shape for p in trace.run_pieces] == [InputShape.CODE_SIGNAL]
-        placement = await pilot.place(_handler(_LEARNING_TREE), trace.event_pointers, trace)
-        assert placement.text.startswith("---\n## Behaviour hints for the facts code raised that started this run")
-        assert "Pick one measure and record it." in placement.text and placement.placed[0][0] == LEECH_CARD
+def _learning_chains(value: str):
+    return cut(MOMENTS, "moments", [_VOKABELN], value)
 
-    async def test_several_signals_of_one_kind_place_its_card_once(self):
-        pilot = PlaybookPilot(_LEARNING_TREE, ranker=Ranker(), clock=lambda: NOW, event_pointers=MOMENT_EVENT_POINTERS)
-        trace = await self._begin(pilot, self._context("word W3", "word W5", "word W8", "word W9"))
-        assert trace.signals == ["word-leech"] * 3 and trace.event_pointers == [LEECH_CARD]
 
-    async def test_the_shipped_tree_places_the_shipped_leech_card(self):
-        pilot = _ranked(Ranker())
-        trace = await self._begin(pilot, self._context("word W3"))
-        assert trace.signals == ["word-leech"] and trace.event_pointers == [LEECH_CARD]
-        placement = await pilot.place(_handler(MOMENT_TREE), trace.event_pointers, trace)
-        assert [path for path, *_ in placement.placed] == [LEECH_CARD]
+async def _begin_learning(pilot, signals=(), *, owner=True, origin="chat", context=None) -> PlaybookTrace:
+    return await pilot.begin(user_id=USER, slug="vokabeln", project_type="learning", generation=1, run_origin=origin,
+                             owner_turn=owner, title="Vokabeln", mode="learning-words", context=context,
+                             signals=signals)
 
-    async def test_a_card_the_tree_does_not_hold_places_nothing_and_the_pilot_still_starts(self, caplog):
-        assert _NO_LEECH_TREE.get(LEECH_CARD) is None
-        pilot = PlaybookPilot(_NO_LEECH_TREE, ranker=Ranker(), clock=lambda: NOW, event_pointers=MOMENT_EVENT_POINTERS)
-        trace = await self._begin(pilot, self._context("word W3"))
-        assert trace.signals == ["word-leech"] and trace.event_pointers == []
-        assert "signal word-leech has no card in the tree" in caplog.text
 
-    async def test_another_runs_turn_event_brings_no_signal(self):
-        pilot = PlaybookPilot(_LEARNING_TREE, ranker=Ranker(), clock=lambda: NOW, event_pointers=MOMENT_EVENT_POINTERS)
-        trace = await pilot.begin(user_id=USER, slug="vokabeln", project_type="learning", generation=1,
-                                  run_origin="background:execute_reminder", owner_turn=False, mode="learning-words",
-                                  context=self._context("word W3"))
-        assert trace.signals == [] and trace.event_pointers == []
+class TestCodeSignalsRanked:
+    async def test_the_runs_signals_are_recorded_and_reach_every_ranker_call_but_point_nothing(self):
+        start, result = Ranker(ChainSelection()), Ranker(ChainSelection())
+        pilot = _result_pilot(start, result)
+        signal = _leech_signal()
+        trace = await _begin_learning(pilot, [signal])
+        assert trace.signals == ["word-leech"] and trace.code_signals == (signal,) and trace.event_pointers == []
+        await pilot.rank_run_start(trace, "Shall we go on?", {}, account_id="a")
+        await pilot.result_guidance(trace, _handler(MOMENT_TREE), _delegate_call(), _delegate_result())
+        assert [c["signals"] for c in start.calls + result.calls] == [(signal,), (signal,)]
+        assert [p.shape for p in start.calls[0]["pieces"]] == [InputShape.OWNER_TEXT]      # never a piece of its own
+
+    async def test_a_ranked_signal_card_is_placed_with_its_facts_under_its_heading_and_no_other_card_has_them(self):
+        leech = _learning_chains("code-signal")[0]
+        overload = _learning_chains("owner-message")[0]
+        pilot = _result_pilot(Ranker(ChainSelection(chains=(leech, overload))))
+        signals = [_leech_signal("W3"), _leech_signal("W5", "phrase two")]
+        trace = await _begin_learning(pilot, signals)
+        await pilot.select(trace, "Shall we go on?", account_id="a")
+        placement = await pilot.place(_handler(MOMENT_TREE), trace.note_pointers, trace)
+        lines = placement.text.split("\n")
+        head = lines.index(f"### 1 of 2 · {_LEECH}")
+        assert lines[head + 1:head + 4] == [FACTS_PREAMBLE, *(f"- {s.line()}" for s in signals)]
+        assert placement.text.count(FACTS_PREAMBLE) == 1 and placement.text.count(signals[0].line()) == 1
+
+    async def test_an_unranked_signal_card_is_not_placed_and_its_facts_reach_nothing(self):
+        overload = _learning_chains("owner-message")[0]
+        pilot = _result_pilot(Ranker(ChainSelection(chains=(overload,))))
+        signal = _leech_signal()
+        trace = await _begin_learning(pilot, [signal])
+        await pilot.select(trace, "Shall we go on?", account_id="a")
+        placement = await pilot.place(_handler(MOMENT_TREE), [*trace.note_pointers, *trace.event_pointers], trace)
+        assert _LEECH not in trace.placed and signal.fact not in placement.text and FACTS_PREAMBLE not in placement.text
+
+    async def test_an_in_run_ranked_signal_card_carries_its_facts_under_its_line(self):
+        leech = _learning_chains("code-signal")[0]
+        pilot = _result_pilot(result=Ranker(ChainSelection(chains=(leech,))))
+        signal = _leech_signal()
+        trace = await _begin_learning(pilot, [signal])
+        guidance, _ = await pilot.result_guidance(trace, _handler(MOMENT_TREE), _delegate_call(), _delegate_result())
+        assert f"\n  {FACTS_PREAMBLE}\n  - {signal.line()}" in guidance
+
+    async def test_the_clock_run_ranks_its_task_with_the_signals(self):
+        start = Ranker(ChainSelection())
+        pilot = _result_pilot(start)
+        context = {TURN_EVENT_KEY: TurnEvent(EVENT_HEADER, (round_line(3),)).to_context()}
+        trace = await _begin_learning(pilot, [_leech_signal()], owner=False, origin=LEARNING_CLOCK_RUN_ORIGIN,
+                                      context=context)
+        await pilot.rank_run_start(trace, "[System: the learning clock]", context, account_id="a")
+        [call] = start.calls
+        assert [p.shape for p in call["pieces"]] == [InputShape.LEARNING_TASK] and call["signals"] == trace.code_signals
+
+
+class TestReadSignals:
+    class _Reader:
+        def __init__(self, answer=(), fail=False):
+            self.answer, self.fail, self.calls = answer, fail, []
+
+        async def __call__(self, user_id, slug, day):
+            self.calls.append((user_id, slug, day))
+            if self.fail:
+                raise RuntimeError("the words file could not be read")
+            return self.answer
+
+    async def test_a_learning_run_reads_its_signals_for_the_learners_local_day(self):
+        reader = self._Reader((_leech_signal(),))
+        pilot = _ranked(clock=lambda: datetime(2026, 12, 9, 23, 30, tzinfo=timezone.utc), signal_reader=reader)
+        read = await pilot.read_signals(user_id=USER, slug="vokabeln", project_type="learning",
+                                        timezone_name="Europe/Berlin")
+        assert read == (_leech_signal(),) and reader.calls == [(USER, "vokabeln", date(2026, 12, 10))]
+        assert await pilot.with_selector(None).read_signals(user_id=USER, slug="vokabeln", project_type="learning",
+                                                            timezone_name="Not/AZone") == read   # an unknown zone: UTC
+
+    async def test_another_type_reads_none_and_a_failed_read_runs_on_without_signals(self, caplog):
+        reader = self._Reader((_leech_signal(),))
+        pilot = _ranked(signal_reader=reader)
+        assert await pilot.read_signals(user_id=USER, slug=SLUG, project_type="goal", timezone_name="UTC") == ()
+        assert reader.calls == []
+        failing = _ranked(signal_reader=self._Reader(fail=True))
+        assert await failing.read_signals(user_id=USER, slug="vokabeln", project_type="learning",
+                                          timezone_name="UTC") == ()
+        assert "signal read failed" in caplog.text
+        assert await _ranked().read_signals(user_id=USER, slug="vokabeln", project_type="learning",
+                                            timezone_name="UTC") == ()
+
+
+# ------------------------------------------------------------------------------------------------ the lesson's events
+# Owner 2026-12-17: on a Learning owner turn of an unclosed lesson the pilot fires the lesson's event, unranked, and
+# places its card in full: the lapsed card after the idle fold's pause or the owner's cut since the previous owner
+# turn (read from the session record by the pause reader), the open card otherwise.
+
+from src.domain.learning_run_start import LearningRunStart  # noqa: E402
+from src.domain.lesson_pause import LessonPause  # noqa: E402
+from src.domain.moment_index import MOMENT_EVENT_OVERRIDES  # noqa: E402
+
+LESSON_OPEN_CARD = "playbook/events/lesson-open_for_learning.md"
+LESSON_LAPSED_CARD = "playbook/events/lesson-lapsed_for_learning.md"
+_IDLE = timedelta(seconds=7500)
+
+
+class _PauseReader:
+    def __init__(self, answer=None) -> None:
+        self.answer, self.calls = answer, []
+
+    async def __call__(self, user_id, slug):
+        self.calls.append((user_id, slug))
+        if isinstance(self.answer, BaseException):
+            raise self.answer
+        return self.answer
+
+
+def _lesson_pilot(pause=None, **kw) -> PlaybookPilot:
+    return _ranked(Ranker(ChainSelection()), event_overrides=MOMENT_EVENT_OVERRIDES, pause_reader=pause, **kw)
+
+
+async def _begin_lesson(pilot, *, lesson_open=True, owner=True, origin="chat", project_type="learning"):
+    return await pilot.begin(user_id=USER, slug="vokabeln", project_type=project_type, generation=1,
+                             run_origin=origin, owner_turn=owner, title="Vokabeln", mode="learning-words",
+                             lesson_open=lesson_open)
+
+
+class TestLessonEvents:
+    async def test_an_open_lesson_places_the_open_card_in_full(self):
+        pause = _PauseReader(LessonPause(previous_owner_turn_at=NOW - timedelta(minutes=20), idle_delay=_IDLE))
+        pilot = _lesson_pilot(pause)
+        trace = await _begin_lesson(pilot)
+        assert trace.events == ["lesson_open"] and trace.event_pointers == [LESSON_OPEN_CARD]
+        assert pause.calls == [(USER, "vokabeln")]
+        placement = await pilot.place(_handler(MOMENT_TREE), [*trace.note_pointers, *trace.event_pointers], trace)
+        body = MOMENT_TREE.files[LESSON_OPEN_CARD].text.split("\n\n", 1)[1].strip()
+        assert body.split("\n")[0] in placement.text and "load the lang-lesson skill" in placement.text
+
+    @pytest.mark.parametrize("pause", [
+        LessonPause(previous_owner_turn_at=NOW - _IDLE, idle_delay=_IDLE),            # the idle fold's pause
+        LessonPause(previous_owner_turn_at=NOW - timedelta(minutes=5), idle_delay=_IDLE, restarted=True),   # $new
+    ])
+    async def test_a_lapse_places_the_lapsed_card_instead(self, pause):
+        trace = await _begin_lesson(_lesson_pilot(_PauseReader(pause)))
+        assert trace.events == ["lesson_lapsed"] and trace.event_pointers == [LESSON_LAPSED_CARD]
+
+    async def test_just_below_the_idle_delay_the_lesson_is_still_open(self):
+        pause = LessonPause(previous_owner_turn_at=NOW - _IDLE + timedelta(seconds=1), idle_delay=_IDLE)
+        assert (await _begin_lesson(_lesson_pilot(_PauseReader(pause)))).event_pointers == [LESSON_OPEN_CARD]
+
+    @pytest.mark.parametrize("kw", [
+        dict(lesson_open=False),                                  # the lesson's sheet was sent
+        dict(lesson_open=None),                                   # the lesson's state not read
+        dict(owner=False, origin=LEARNING_CLOCK_RUN_ORIGIN),      # the learning clock's run
+        dict(owner=False, origin="reminder"),                     # a reminder's run
+        dict(project_type="goal"),                                # not a Learning project
+    ])
+    async def test_no_lesson_card_and_no_session_read(self, kw):
+        pause = _PauseReader(LessonPause(restarted=True))
+        trace = await _begin_lesson(_lesson_pilot(pause), **kw)
+        assert not {"lesson_open", "lesson_lapsed"} & set(trace.events) and pause.calls == []
+
+    async def test_a_failed_pause_read_keeps_the_open_card(self, caplog):
+        trace = await _begin_lesson(_lesson_pilot(_PauseReader(RuntimeError("the record could not be read"))))
+        assert trace.event_pointers == [LESSON_OPEN_CARD] and "lesson pause read failed" in caplog.text
+        assert (await _begin_lesson(_lesson_pilot(None))).event_pointers == [LESSON_OPEN_CARD]    # no reader at all
+
+
+class TestReadRunStart:
+    class _StartReader:
+        def __init__(self, answer=None) -> None:
+            self.answer, self.calls = answer, []
+
+        async def __call__(self, user_id, slug, day):
+            self.calls.append((user_id, slug, day))
+            if isinstance(self.answer, BaseException):
+                raise self.answer
+            return self.answer
+
+    async def test_the_start_reader_gives_the_signals_and_the_lesson_in_one_read(self):
+        start = LearningRunStart(signals=(_leech_signal(),), lesson_open=True)
+        reader = self._StartReader(start)
+        pilot = _ranked(start_reader=reader)
+        read = await pilot.read_run_start(user_id=USER, slug="vokabeln", project_type="learning", timezone_name="UTC")
+        assert read == start and reader.calls == [(USER, "vokabeln", NOW.date())]
+        assert await pilot.read_signals(user_id=USER, slug="vokabeln", project_type="learning",
+                                        timezone_name="UTC") == start.signals
+
+    async def test_a_failed_read_knows_no_lesson_and_another_type_reads_nothing(self, caplog):
+        failing = _ranked(start_reader=self._StartReader(RuntimeError("the journal could not be read")))
+        assert await failing.read_run_start(user_id=USER, slug="vokabeln", project_type="learning",
+                                            timezone_name="UTC") == LearningRunStart()
+        assert "signal read failed" in caplog.text
+        reader = self._StartReader(LearningRunStart(lesson_open=True))
+        assert await _ranked(start_reader=reader).read_run_start(
+            user_id=USER, slug=SLUG, project_type="goal", timezone_name="UTC") == LearningRunStart()
+        assert reader.calls == []

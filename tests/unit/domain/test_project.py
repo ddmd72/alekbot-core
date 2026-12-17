@@ -438,3 +438,38 @@ def test_the_mode_history_refuses_a_mode_of_another_type_and_a_falling_generatio
     early = ProjectModeEntry(mode="goal-engineer", since=T0, generation=2)
     with pytest.raises(ValidationError):
         _project(template="goal", modes=[late, early])
+
+
+# ------------------------------------------------------------------------------------------------ the owner's cut
+# Whether the owner cut the session since their latest stored turn (`restarted_since_owner_turn`): the lesson card reads
+# it, since `$new` or an unbind before a new binding ends a lesson; a cut by the prompt's size or the owner's quiet does
+# not count here (the quiet is measured by the pause itself).
+
+from src.domain.project import ProjectSessionState  # noqa: E402
+from src.domain.project_fold_task_keys import FoldTrigger  # noqa: E402
+
+
+def _cut(trigger, *, last_owner_seq=4, active_from_seq=6) -> ProjectSessionState:
+    return ProjectSessionState(generation=2, active_from_seq=active_from_seq, next_seq=7, last_owner_seq=last_owner_seq,
+                               cut_by=trigger)
+
+
+@pytest.mark.parametrize("trigger, restarted", [
+    (FoldTrigger.NEW, True),
+    (FoldTrigger.UNBIND, True),
+    (FoldTrigger.CEILING, False),
+    (FoldTrigger.IDLE, False),
+    (FoldTrigger.CLOSE, False),
+    (None, False),                 # generation 0, or a record from before the field
+])
+def test_only_the_owners_own_cut_after_the_latest_owner_turn_counts(trigger, restarted):
+    assert _cut(trigger).restarted_since_owner_turn() is restarted
+
+
+def test_an_owner_turn_after_the_cut_ends_it():
+    """The learner wrote in the new generation already: that turn is past the cut, so the next one is no restart."""
+    assert _cut(FoldTrigger.NEW, last_owner_seq=6).restarted_since_owner_turn() is False
+
+
+def test_no_owner_turn_ever_stored_is_no_restart():
+    assert _cut(FoldTrigger.NEW, last_owner_seq=None).restarted_since_owner_turn() is False

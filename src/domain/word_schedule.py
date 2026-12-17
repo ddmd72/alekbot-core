@@ -24,7 +24,7 @@ The rule:
 
 `due_today` is the round code composes at the moment it is asked: the words due on or before the day and not yet
 answered that day, neither parked until a later day nor dropped, the most overdue first, at most `ROUND_CAP`; the rest
-wait for tomorrow. Each word carries the direction it is asked in (`direction_for`, review rule of § 2): from the word
+stay due and come up on a later day. Each word carries the direction it is asked in (`direction_for`, review rule of § 2): from the word
 to its meaning; a word the learner must say is asked from its meaning (or a situation) to the word from the first ask,
 because recognising a word is not yet being able to say it; a word the learner only recognises stays from the word to its
 meaning.
@@ -33,7 +33,7 @@ The module holds a result word, a history entry and the clock state on purpose (
 one-public-class rule.
 
 Public interface:
-    STEP_DAYS, NEW_STEP, LAST_STEP, ROUND_CAP, WORD_CODE_FIELDS
+    STEP_DAYS, NEW_STEP, LAST_STEP, ROUND_CAP, WORD_CODE_FIELDS, ORIGIN, ORIGIN_LESSON, ORIGIN_CALL
     WordResult, HistoryEntry, WordClock, Direction
     parse_history(text) -> Optional[tuple[HistoryEntry, ...]], render_history(entries) -> str
     new_word(today) -> WordClock
@@ -58,10 +58,13 @@ LAST_STEP: Final[int] = len(STEP_DAYS)
 STEPS_DOWN_ON_FAIL: Final[int] = 2
 ROUND_CAP: Final[int] = 20
 
-# The fields of a word record code owns, by name (the record tool writes them; the fold never does).
+# The fields of a word record code owns, by name (the record tool writes them; the fold never does). `origin` is not
+# the schedule's: the record tool sets it once, on the add, from the run that added the word (`ORIGIN_LESSON` for a
+# chat turn, `ORIGIN_CALL` for the voice tutor's call review); a line without it reads as a lesson's.
 ADDED, STEP, DUE, RECHECK, LAPSES, HISTORY = "added", "step", "due", "recheck", "lapses", "history"
-PARKED_UNTIL, DROPPED = "parked_until", "dropped"
-WORD_CODE_FIELDS: Final[Tuple[str, ...]] = (ADDED, STEP, DUE, RECHECK, LAPSES, HISTORY, PARKED_UNTIL, DROPPED)
+PARKED_UNTIL, DROPPED, ORIGIN = "parked_until", "dropped", "origin"
+ORIGIN_LESSON, ORIGIN_CALL = "lesson", "call"
+WORD_CODE_FIELDS: Final[Tuple[str, ...]] = (ADDED, STEP, DUE, RECHECK, LAPSES, HISTORY, PARKED_UNTIL, DROPPED, ORIGIN)
 USE_SAY: Final[str] = "say"
 
 _ENTRY_JOIN: Final[str] = ", "
@@ -284,7 +287,7 @@ def _id_number(record_id: str) -> int:
 def due_today(words: Sequence[DueWord], today: date, cap: int = ROUND_CAP
               ) -> Tuple[Tuple[DueWord, ...], Tuple[DueWord, ...]]:
     """Today's round, computed now: the words due on or before `today` and not answered today, the most overdue first
-    (then by id), at most `cap`; and the rest of the due ones, which wait for tomorrow. A word parked until a later day
+    (then by id), at most `cap`; and the rest of the due ones, which stay due for a later day. A word parked until a later day
     or dropped is no one's due."""
     due = sorted((w for w in words if w.clock.in_rounds(today) and w.clock.due <= today
                   and not w.clock.answered_on(today)),

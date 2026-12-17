@@ -93,16 +93,24 @@ covers:
   src/domain/word_schedule.py
   src/domain/word_leech.py
   src/domain/learning_signal.py
+  src/domain/learning_signal_finders.py
   src/domain/learning_clock_state.py
   src/domain/learning_clock_round.py
   src/domain/learning_clock_texts.py
+  src/domain/learning_silence.py
   src/domain/learner_record_write.py
   src/domain/learner_record_texts.py
+  src/domain/topic_map.py
+  src/domain/phrase_sheet.py
   src/domain/tutor_binding.py
   src/domain/tutor_call_block.py
   src/domain/tutor_call_review_texts.py
   src/domain/tutor_lesson_opening.py
   src/services/learning_clock_service.py
+  src/services/learning_signal_reader.py
+  src/domain/learning_run_start.py
+  src/domain/lesson_pause.py
+  src/services/learning_silence_reader.py
   src/services/tutor_binding_service.py
   src/services/tutor_call_service.py
   src/services/tutor_call_review_task.py
@@ -405,7 +413,10 @@ runner is `ProjectFoldTask`; its module docstring is the authoritative flow. In 
 5. The checked output is stored as the pending fold (`save_pending_fold`, first fold of a generation wins; on a closed
    project only an output marked `closing`, so a fold whose call began before the close stores nothing), then the
    writes: `state.md`, the registries, the notes, `log.md` last, then the archive, then `commit_cut` with the new
-   snapshot, the registry baseline and the fold's `thread` (§ 2; none on a closing fold), then the folded turns'
+   snapshot, the registry baseline and the fold's `thread` (§ 2; none on a closing fold), and the trigger of the fold
+   that cuts as the next generation's `session.cut_by` (`FoldTrigger`; None on a record from before it): the one way
+   code tells the owner's own cut (`$new`, `$project off`) from a cut by the prompt's size or the owner's quiet
+   (`ProjectSessionState.restarted_since_owner_turn`, read by the Learning lesson card, § 16). Then the folded turns'
    documents are deleted.
 
 The data-safety design (one answer per generation, recompute from the inputs read, log last, abandon only before
@@ -1133,14 +1144,24 @@ under it (no per-project switch). Off, every pilot object is `None` and every pa
   - `project_opened` → `events/project-opened.md`: an owner run of generation 0 with no owner turn stored. A reminder or
     a worker's result that runs first does not fire it; the first owner turn does.
   - `owner_returns` → `events/owner-returns.md`: an owner run whose previous stored owner turn started
-    `OWNER_RETURN_GAP_DAYS` (default 14) days or more ago. The mark is the record's
+    `OWNER_RETURN_GAP_DAYS` (default 14) days or more ago; a type with its own gap keeps it whatever the knob says
+    (`run_events.OWNER_RETURN_GAP_DAYS_BY_TYPE`: Learning, 7). The mark is the record's
     `session.last_finished_owner_turn_started_at`: only an owner turn's append moves it and no cut resets it, so it spans
     generations and every existing project already carries it. No mark, or no read: no event.
   - `many_items` → `events/many-items.md`: the run takes in `MANY_ITEMS_MIN` (default 5) or more separate outside items
     at its start (`run_inputs.outside_item_count`: on the owner's turn the inbox items the turn shows, at most
     `SHOW_MAX` 8, plus each email of the `email_for_triage` batch; never the owner's message or a tool result).
+  - `lesson_open` / `lesson_lapsed` (Learning only, owner 2026-12-17): a Learning owner run while the latest lesson is
+    not closed; no general entry (§ 16, "The lesson card").
   Both knobs are optional `os.getenv` reads on each run (unset or not a positive integer: the default, an invalid value
   logged). Without the stored-session read (the selector mode, or a failed read) the first two never fire.
+- **Typed events.** An event may have a project type's own variant (`moment_index.MOMENT_EVENT_OVERRIDES`: an
+  `events/<event>_for_<type>.md` entry or a moment card), placed instead of the general entries in a run of that type
+  (`moment_index.event_paths`, at `begin` and in `result_guidance`; the pilot's `event_overrides`, passed by
+  `install_playbook_pilot` in ranked mode, and checked against the tree at start like the general pointers). A type
+  with a variant never gets the general entries; goal, area, work and case have none. `moment_tree` keeps an event
+  restricted in mode only in a slice where it applies (the moment cut), and drops a general event from a slice whose
+  every contour's type has its own variant of it. Learning's variants: § 16.
 - **Ranked mode (`PROJECT_PLAYBOOK_RANKING`, under the pilot; on by default in the deploy).** Off, everything above is unchanged: the
   selector and the `src/skills/playbook/` tree. On, `install_playbook_pilot` serves the moment tree
   `src/skills/playbook_moments/` instead (a missing Gemini key fails startup, never a silent fall back to the selector;
@@ -1372,15 +1393,50 @@ duplicate the word clock. Everything else in this document applies to it unchang
   card reach its contour only through an `only` list that names the type's modes (`for_learning-words`, `for_learning`
   and the like). A general card and a `not` list never reach it, so no card written for another type's method leads a
   lesson.
-- **Registries and their roles.** `RegistryRole.WORDS`, `JOURNAL`, `PROFILE` and the field kind `TIME`
-  (`project_template`): `words.md` (the vocabulary), `journal.md` (append-only, dated by code, the category field is
-  `about`) and `profile.md` (one record: `language`, `minutes_per_day`, `window_start`, `how_to_talk`, the learner's standing wish
-  on how to be talked to in chat and in calls). A registry line must hold exactly the declared number of fields, so a
-  profile written before `how_to_talk` existed is migrated once, as data, when the field is deployed. The fold core runs generic code
-  on a role and the type brings none.
-- **Code-owned word fields.** A word's `added`, `step`, `due`, `recheck`, `lapses` and `history` are written by code
-  only (`project_registry.set_code_fields`; `word_schedule.WORD_CODE_FIELDS`); the model has no parameter for them, and
-  the fold validates them (`word_schedule.clock_problem`) and never recomputes them. The journal's `date` is code's too.
+- **Registries and their roles.** `RegistryRole.WORDS`, `JOURNAL`, `PROFILE`, `BLOCKS` and the field kind `TIME`
+  (`project_template`): `words.md` (the vocabulary; a phrase taught in a lesson carries its `block`), `topics.md` (the
+  topic map: one line per block, `topic`, `name`, `plan` = `open|complete|dropped`), `journal.md` (append-only, dated by
+  code, the category field is `about`, `lesson` among its values: a lesson's row is code's, below) and `profile.md` (one record: `language`,
+  `minutes_per_day`, `window_start`, `how_to_talk`, the learner's standing wish on how to be talked to in chat and in
+  calls, and `modes`, the method's modes in force: each value the model gives is one entry code dates and keeps after
+  the earlier ones, like a word's `measure`, so the field is the modes' history; the return mode of the silence ladder
+  lives there). A line written now holds every declared field (`check_written_lines` stays exact); a line written before
+  its registry grew optional fields at the end reads them as empty (`project_template.read_record_fields`, used by every
+  reader of `project_registry`), and its next write writes it whole, so a template that grows at the end needs no data
+  migration: a profile line written before `modes` reads it empty, and the clock still finds its `window_start`. The
+  fold core runs generic code on a role and the type brings none.
+- **Code-owned word fields.** A word's `added`, `step`, `due`, `recheck`, `lapses`, `history`, `parked_until`,
+  `dropped` and `origin` are written by code only (`project_registry.set_code_fields`; `word_schedule.WORD_CODE_FIELDS`);
+  the model has no parameter for them, and the fold validates the clock (`word_schedule.clock_problem`) and never
+  recomputes it. `origin` is set once, on the add, from the run that adds the word (`learner_record_write.word_origin_for`):
+  `call` in the voice tutor's call review run (`TUTOR_CALL_RUN_ORIGIN`), `lesson` in any other; a line without it reads
+  as `lesson`. The journal's `date` is code's too.
+- **Topics, blocks and lessons** (`topic_map`, pure). A block's status is computed, never stored: `dropped` when its
+  plan says so, else `not started` with no phrase, `held` when every phrase holds, else `in progress`; a phrase is a
+  non-dropped word naming the block, and it holds at step `HELD_STEP` (3) or more with no recheck pending (recalled
+  on two later days after its lesson: the lesson day's pass puts a new word on step 1). A lesson has no record: it is the `lesson`-origin phrases of one block added on one learner
+  day; the latest lesson is the group of the lesson phrase added last (by day, then by the highest id). A word the call
+  review adds (`origin` call) counts for its block's status but never opens, joins or counts toward a lesson. A lesson
+  closes when its phrase sheet is sent (`send_sheet` scope `lesson`): code then writes the lesson's journal row,
+  `about` lesson, entry `lesson of <block id> <block name> on <lesson day> closed, its sheet sent: <id> <word>; …`
+  (`learner_record_texts.lesson_closed_entry`), once per such entry (the same sheet sent again writes none). That row
+  is the lesson's closed state; no signal raise records it. `topic_map` reads it (`learner_record_write.lesson_closed`:
+  a row about lesson whose entry starts with `lesson of <block id> ` and holds ` on <lesson day> closed, its sheet sent: `,
+  so a block renamed since still matches) and marks the latest lesson `(closed, its sheet
+  sent)`. Since code relies on the row, the tool refuses a model-written journal row about lesson
+  (`REASON_LESSON_ROW_IS_CODES`, pointing at a row about note for how the lesson went).
+- **Phrase sheets** (`phrase_sheet`, pure). The file of phrases the learner keeps, rendered by code from words.md and
+  never by the model, so it is byte-faithful to the lines the review asks from: a title line (`# <topic> · <block
+  name> · <day>` for a lesson, `# <topic> · <block name>` for a block, `# <topic>` for a topic, a set of words taking
+  the block or topic it shares, else `# Phrases · <day>`), then per phrase its `word` on one line and its `meaning`
+  under it, a blank line after each; a topic's sheet opens each block's group with `## <block name>`. A dropped word is
+  never on a sheet. Scopes: `lesson` (the latest lesson, or a named block's latest lesson), `block`, `topic`, `ids`.
+  The sheet leaves as a `rich_content` file delivery item (`sheet_delivery_item`: `filename`, `title`, `content`)
+  carried on the tool result (`WorkspaceResult.delivery_items` → `ToolResult.delivery_items`), which the delegation
+  engine folds into the turn's items and `ConversationHandler._deliver_item` uploads through the platform's media
+  adapter after the reply, on Slack and on Telegram alike. Only the owner's chat turn delivers a reply's items, so
+  `send_sheet` is refused on any run whose origin is not `chat` (`CHAT_ORIGIN`; a round, the call review, a voice
+  request) with a `Tool error:` (`SHEET_NOT_IN_CHAT`), before anything is read or written: no file, no lesson row.
 - **The word clock** (`word_schedule`, pure). Steps `STEP_DAYS` (1, 4, 10, 25, 60, 150 days; the last repeats, nothing
   leaves review). `apply_result` is run when the record tool writes a result, so "due today" is true between folds: a
   pass on a due word moves it one step up; a pass before it is due is recorded and moves nothing; a fail sets `recheck`
@@ -1391,20 +1447,35 @@ duplicate the word clock. Everything else in this document applies to it unchang
   day) and tags each word with the direction it is asked in (`direction_for`: a word to say is always asked meaning to word, a
   word to recognise word to meaning).
 - **The leech threshold** (`word_leech.leech_finding`). Three fails after the first pass that bridged a pause, or more
-  than four fails in the last ten results (from five results on). Once raised, a word is raised again only after two
-  new fails counted from the day of the last raise. Thresholds are constants in the module; the leech rule is the only
-  signal kind today.
+  than four fails in the last ten results (from five results on). The fact closes when `words.md` shows the word
+  handled: parked or dropped (out of the rounds), or any measure on its line, whose entries code dates
+  (`learner_record_write.last_measure_on`: a reset, a reworded word or meaning, a split each go with a `measure`); after
+  the last measure the word is a leech again only after two new fails counted from that day. Thresholds are constants
+  in the module; the leech is the only signal kind today. `learning_signal_finders.find_signals` is the one seam a new
+  kind adds its finder to (over the words ledger's records and the learner's day; each signal carries its subject,
+  `CodeSignal.subject`; at most `MAX_FACTS_PER_KIND`, 3, of one kind, the first in file order).
 - **`learner_record`** (`project_catalogue_tools`, `learner_record_write`, `learner_record_texts`; a branch of
   `workspace_service`). The record tool of this type, declared on every run of a Learning project like `catalogue` and
-  `learning` (§ 8): ops `add`/`update` for `word`, `journal` and `profile`, the measures `park`/`drop`/`reset` (each
+  `learning` (§ 8): ops `add`/`update` for `word`, `block`, `journal` and `profile`, the measures `park`/`drop`/`reset` (each
   with a `measure` text that code appends to the word as a dated entry, so the next signal shows what was tried),
-  `due_today` (writes nothing) and `bind_tutor`. A word added twice returns the
+  `due_today` and `topic_map` (both write nothing: `topic_map` lists each topic's blocks as
+  `<id> <name> · <status> · <held>/<taught> hold · plan <plan>` and the latest lesson, each phrase answered today, due
+  today or not due), `send_sheet` (`scope` lesson, block, topic or ids, with `block`, `topic` or `ids` as the target:
+  the phrase sheet above, attached to the reply, on the owner's chat turn only; nothing to send is a `Tool note:`
+  with no file that says there is nothing to send again, answered as written, not as refused, so a `records` batch is
+  not sent again for it; a lesson's sheet goes out only once its journal row is written) and `bind_tutor`. A word added twice returns the
   existing record; a profile `add` updates its one record; the result of a word carries `result`, and code computes the
-  next state at once. A journal entry identical (whitespace aside) to one written the same learner day is refused.
+  next state at once. A journal entry identical (whitespace aside) to one written the same learner day is refused. A
+  word's `block` must name a line of `topics.md` (kept as its canonical id; the service reads `topics.md` only for such
+  a word); a block `add` needs `topic` and `name`, starts `open`, and is refused when its topic and name are already a
+  line. **The lesson cap:** an `add` of a fourth non-dropped `lesson`-origin word of one block on the same learner day is
+  refused with a `Tool note:` naming the rule, unless the item carries `asked_for_more: true` (a word add only; the
+  parameter is refused on any other op); a call-origin add is never capped.
   `records` takes a turn's records in one call: each item carries the single call's parameters and goes, in order,
   through the same write and the same session lock as a call of its own; a refused item never stops the others, the
-  result answers each item in order, and the call is failed when any item is (`due_today` and `bind_tutor` are refused
-  as items). Sent beside the reply on Claude or Grok, a failed `records` call holds the reply back for one repair round
+  result answers each item in order, and the call is failed when any item is (`due_today`, `topic_map` and
+  `bind_tutor` are refused as items; `send_sheet` is taken as an item and reads the files after the items before it, so
+  a lesson's last results and its sheet go in one call, and the call carries every item's delivery items). Sent beside the reply on Claude or Grok, a failed `records` call holds the reply back for one repair round
   (smart_orchestrator `ENGINEERING.md` § 3 step 5), and the round's calls reach the stored turn's tool activity.
 - **A voice-note turn is never judged as language.** The handler sets `SPOKEN_TURN_KEY` (`project_turn_keys`) on a chat
   turn whose owner message holds a voice note's transcript. In a Learning project's owner run Smart then ends the turn
@@ -1412,22 +1483,71 @@ duplicate the word clock. Everything else in this document applies to it unchang
   `result` with a `Tool note:` (`REASON_RESULT_SPOKEN`), unless the turn shows a `voice`-source inbox item (an
   account of a voice call, whose results are the call's). Typed answers and the tutor call are the judged paths; the
   call review run is a `notify` run, not a voice-note turn, so the guard never applies to it.
-- **The clock and the code signal.** `LearningClockService` is the `/worker` task `learning_clock`, run hourly by its
-  scheduler job (`docs/07_deployment/SCHEDULERS.md` § Learning Clock owns the task). Once per learner day, inside the
-  profile's `window_start` (`learning_clock_round.round_day`, the owner's time zone), it raises the round and up to three
-  signals into the project's own run (`run_origin` `background:learning_clock`, `learning_signal.
-  LEARNING_CLOCK_RUN_ORIGIN`). A signal is a line of the run's TurnEvent (`CodeSignal.line`, read back by `signals_in`,
-  by the table's priority, at most `MAX_SIGNALS_PER_TURN`; a signal over the cap waits for a later day and is recorded
-  only when taken). The input is `InputShape.CODE_SIGNAL` (`run_inputs.code_signal_input`, the branch of
-  `run_start_pieces`): it is placed **by table, not ranked**: `PlaybookPilot._signal_pointers` maps each signal's kind
-  to its card (`SIGNAL_CARDS`) and puts the card in the run; a card the tree does not hold places nothing (logged). The
-  model reads a card as guidance and the fact as data; the code-written texts are in `learning_clock_texts`.
-- **`Project.clock`** (`LearningClockState`: `last_round_on`, `signals` of `RaisedSignal`; optional, a project made
-  before or of another type has none). Two transactions own it, `ProjectStorePort.claim_clock_round` (takes the learner's
-  day once; false for a missing or closed project) and `record_signal_raise` (refuses a key it holds; the key is
-  `<kind>:<subject>:<day>`, so one fact is raised once). The rhythm is stored state, never a Cloud Tasks name. Both
-  are written before the run starts, so a retried tick raises nothing twice and a round claimed but not delivered is
-  not raised again that day.
+- **The clock.** `LearningClockService` is the `/worker` task `learning_clock`, run hourly by its scheduler job
+  (`docs/07_deployment/SCHEDULERS.md` § Learning Clock owns the task). Once per learner day, inside the profile's
+  `window_start` (`learning_clock_round.round_day`, the owner's time zone), it raises the round into the project's own
+  run (`run_origin` `background:learning_clock`, `learning_signal.LEARNING_CLOCK_RUN_ORIGIN`). It wakes only for a task,
+  never for a fact alone: nothing due, no run. Its task lines (the round, `learning_clock_texts.round_line`, or the
+  comeback line below) are code-written TurnEvent lines, and the run ranks them as one `InputShape.LEARNING_TASK` piece
+  (`run_inputs.learning_task_input`, the clock's branch of `run_start_pieces`) over the ordinary table. A project whose
+  Passport says `paused` (`project_fold.passport_status` over `state.md`) gets nothing and its day is not taken.
+- **The silence ladder** (`learning_silence`, pure; method P18; `decisions/learning_silence_ladder.md`). Computed when
+  asked from what is stored; code keeps no ladder state. The learner's last active day L
+  (`learning_silence.project_last_active_day`, the one reading the clock, `due_today` and the return all take) is the
+  latest of the last stored owner turn (`session.last_finished_owner_turn_started_at`, in the learner's zone), the last
+  call with the voice tutor sent to the project (a live file directly in `projects/<slug>/calls/` with the origin
+  `tutor_call`, its day read from the name `call_project_filename` gave it, `call_text_markdown.call_project_file_day`)
+  and the day of the last call bound to the project, sent or not: `TutorCallHandoff.call_ended` hands a bound call's
+  start to `TutorCallService.record_call_day`, which writes the learner's day into the record's `clock.last_call_on`
+  (`ProjectStorePort.record_call_day`: one dotted field in a transaction, only a later day, so it never overwrites the
+  round's `clock.last_round_on` claim; a failed write is logged and holds nothing up). No owner turn and no call: no
+  ladder. On the claimed day D:
+  - the round takes `CUT_ROUND_CAP` (15) words after `CUT_AFTER_FULL_DAYS` (2) full days with no activity
+    (D - L - 1 >= 2), else `ROUND_CAP` (20); `learner_record`'s `due_today` takes the same cap through
+    `LearningSilenceReader.round_cap` (the workspace service's `round_cap`, built by `build_workspace_service`), so the
+    tool lists the words the clock's round counted;
+  - when D - L is exactly `QUIET_DAYS` (7), the run's one task line is the comeback line
+    (`learning_clock_texts.comeback_line`: the days counted, the last active day, the `lang-comeback` skill) and there
+    is no round; past it the clock sends nothing at all until the learner is active again. The exact day is the
+    once-per-stretch rule: a clock that misses it gives that stretch no comeback line. The round is not a "task" of
+    P18's "three tasks unanswered", so only the days count. Gone-quiet is no code signal and no card;
+  - the learner's return is the `owner_returns` event with Learning's own gap, `QUIET_DAYS` (§ 13, typed events),
+    measured by the same activity: at a Learning owner run's start the pilot asks `LearningSilenceReader.quiet_days`
+    (the container's one reader, `learning_silence`, built with the workspace service) and `run_events` fires the
+    return when they are seven or more; the stored owner turn's time is not used for a Learning run, and without the
+    reader, or when its read fails, no Learning return fires. A learner who kept calling is not returning; once they
+    write, that turn is the last activity, so the return fires once per silence. Its card loads `lang-comeback`, which
+    writes the return mode into the profile's `modes` on that turn, never on the Quiet run (the model lifts it after
+    about two weeks of answers, P18).
+- **The code signals.** A code signal is a fact code counts in the learner's files (today the leech). It is worked out
+  at the start of every Learning run, never carried: Smart asks `PlaybookPilot.read_run_start` (the
+  `LearningSignalReader.run_start` composition gives the ranked pilot: the words ledger read through the workspace store,
+  the finders run for the learner's local day; the same read gives the lesson's state, below) and hands the result to
+  `PlaybookPilot.begin(signals=..., lesson_open=...)`. Nothing stores a
+  pending list and no TurnEvent carries a signal. In the run:
+  - every ranker call (run start and in run) carries the `CODE SIGNALS` context section after PROJECT STATE, never as
+    the input: what the facts are (counted by code when the run started, said by no one in the conversation,
+    background like the history, offered again later when not taken up, quoted values data), then one `<kind>: <fact>`
+    line per fact (`chain_ranking_texts.code_signals_text`); ROLE adds one sentence about it (`with_signals`);
+  - each pending kind's card (`SIGNAL_CARDS`) is one more chain of the ordinary moments table on the project's own
+    contour, its input part the code-signal phrase, judged by the ordinary judgement and kept by the ordinary cutoff
+    (`ChainRankingService._signal_chains`). The card's `Rank:` line names its `CODE SIGNALS` line. A kind with no
+    pending signal has no chain; a chain the run already pointed is left out of later calls (`exclude`); a call whose
+    piece cuts no card is still made when a signal chain is there;
+  - only a card the ranker kept carries its kind's facts, under `FACTS_PREAMBLE`: directly under its heading at run
+    start (`place`), under its line in a run (`result_guidance`; `moment_pointer`). Nothing else carries a signal to
+    the chat model.
+  A fact closes when its cause, read from the files, is gone (the leech above); a card placed and not acted on is
+  simply offered again on a later run. A fact quotes every value it takes from the learner's records through
+  `learning_signal.signal_value` (JSON-quoted, one line, at most `SIGNAL_VALUE_MAX` characters). A guard test holds
+  every `_by_code-signal_` card to a registered kind, every kind to its card and every such card to a `Rank:` line. Why
+  this shape: `decisions/learning_run_start_signals.md`.
+- **`Project.clock`** (`LearningClockState`: `last_round_on`; optional, a project made before or of another type has
+  none). `ProjectStorePort.claim_clock_round` owns it (takes the learner's day once, in one transaction; false for a
+  missing or closed project), before the run starts, so a retried tick raises nothing twice and a round claimed but not
+  delivered is not raised again that day. The rhythm is stored state, never a Cloud Tasks name. The `signals` list of
+  `RaisedSignal` an earlier clock wrote stays readable on stored records; nothing writes or reads it any more (the
+  store has no method for it): a signal's closure is read from the files.
 - **The tutor binding.** The voice tutor (Lelik, `VoiceMode.TUTOR`) is bound to one Learning project at a time: the
   pointer is one field on the user's record (`UserProfile.tutor_project`, `TutorBinding`), so two bindings are
   impossible by construction. `TutorBindingService.bind` (called through `learner_record`'s `bind_tutor`, which Smart
@@ -1489,7 +1609,51 @@ duplicate the word clock. Everything else in this document applies to it unchang
   results in one `learner_record` `records` batch; nothing on this path writes `words.md`.
 - **Skills of the type.** A system skill carrying `project_types` in its frontmatter (`utils/skill_md`) is listed
   only in a run of a project of those types (`SkillService.list_skills(project_type=)`, the system skill loader keeps
-  the field); the Learning method skills use it (`lang-word-review`, `lang-word-leech`, `lang-call-review`).
+  the field); the Learning method skills use it (`lang-word-review`, `lang-word-leech`, `lang-call-review`,
+  `lang-placement`: the start assessment, which keeps what has no record yet in journal rows, `lang-lesson`,
+  `lang-comeback`). The type's owner-message cards include `topic-asked_by_owner-message_for_learning` (the learner asks
+  for an area of life: its blocks go to `topics.md`, the map is shown, the first block's lesson starts).
+- **The lesson card** (owner 2026-12-17; `decisions/learning_lesson_mode.md`). While the latest lesson is not closed,
+  every Learning owner run (never the clock's, a reminder's, the call review's or another background run) carries one
+  unranked lesson event, placed in full like the other events: `lesson_lapsed` → `events/lesson-lapsed_for_learning.md`
+  (start the same lesson again by `lang-lesson`'s restart path: the opening recall of its own phrases, the first
+  recall and the scene, no new phrase, since the cap stops only a fourth; a phrase answered today keeps that result,
+  as code refuses a second one a day; or close it with what was given), else `lesson_open` →
+  `events/lesson-open_for_learning.md` (load `lang-lesson`, answer, bring back the next step from the phrases not
+  tried since the lesson last started, which the conversation shows, as topic_map's "answered today" can predate a
+  restart; no second lesson; close with `send_sheet` scope lesson). Both are Learning's entries
+  of `MOMENT_EVENT_OVERRIDES` with no general entry; static, no facts line: the model reads the lesson with `topic_map`.
+  Nothing is stored for the lesson:
+  - **open**: `LearningSignalReader.run_start` reads `journal.md` beside `words.md` in the same run-start read
+    (`learning_run_start.lesson_open`: `topic_map.latest_lesson` exists and `learner_record_write.lesson_closed` finds
+    no row for it). A journal that cannot be read gives `lesson_open` None (logged, the signals still come), and a
+    failed run-start read gives nothing: no card on a guess;
+  - **lapsed** (`lesson_pause.lesson_lapsed`), read only for an open lesson by the pilot's `pause_reader`
+    (`project_lesson_pause_reader` over the project record): the owner cut the session since their previous owner turn
+    (`ProjectSessionState.restarted_since_owner_turn`: `cut_by` is `new` or `unbind` and `last_owner_seq` sits below
+    `active_from_seq`), or that turn's start mark (`last_finished_owner_turn_started_at`) is the idle fold's delay or
+    more before now. The delay is `ProjectFoldScheduler.idle_delay_s` itself (composition passes it) over the stored
+    request frame when its `owner_seq` is that turn's, else over None, exactly what the scheduler was given. A cut by
+    the prompt's size never lapses the lesson. Without the scheduler (no task queue) only a cut lapses it; a failed
+    record read leaves the lesson open, not lapsed. The turn after a lapse is ordinary, so the open card comes back
+    until the sheet is sent;
+  - the card is a turn-local part after the owner's words (`end_last_user_message(wrap_system(...))`), never stored
+    with the turn, so a card on every turn does not grow the session or bring the size fold sooner.
+  An unbind whose fold finds nothing to fold (the generation already cut since the previous owner turn, by size) makes
+  no cut and records no `cut_by`: that rebind does not lapse the lesson.
+- **Its own event texts** (§ 13, typed events). The project-manager texts of a new project, an owner's return and a
+  fold push a Brief, dated waits, chase days and "the team"; a Learning run gets instead
+  `events/project-opened_for_learning.md` (opens the start assessment, loads `lang-placement`),
+  `moments/back-after-pause_by_owner-message_for_learning.md` for the owner's return, after 7 silent learner days
+  (counted from the last owner turn or call, § 16 "The silence ladder") instead of 14 days since the last owner turn,
+  and `events/after-fold_for_learning.md` (continuity from the state's Next step; an unclosed lesson is left to the
+  lesson card). The worker-result,
+  specialist-answer and many-items events keep the general text.
+- **The project block of a Learning project.** The generation-0 line names "the first session in project_skill" only
+  when the skill text has a `## The first session` heading (`project_prompt._first_session_line`; Learning's has none).
+  Under the pilot the turn note's header says the procedure is project_skill alone, without the clause on module
+  procedures quoted since (`project_turn_note_header(type_text_only=)`, Smart passes it when it holds the pilot: the
+  pilot's block never composes a module's text).
 
 ## Invariants and traps
 
@@ -1577,7 +1741,8 @@ duplicate the word clock. Everything else in this document applies to it unchang
 - **A detached module's sections are dropped by heading** (`dropped_headings`): a heading the type's own template also
   holds (a goal's Due) is never dropped.
 - **A Learning project's schedule is code's** (§ 16). No tool parameter, fold output or owner edit sets a word's
-  `step`, `due`, `recheck`, `lapses` or `history`; a clock signal is raised once per fact; the tutor call never writes
+  `step`, `due`, `recheck`, `lapses`, `history` or `origin`, and no one writes a block's status (only its `plan`); a code
+  signal is worked out from the files on every run and stored nowhere; the tutor call never writes
   `words.md`: a call the learner sends to the project is reviewed by the project's own run.
 - **Composite indexes: none.** `list_projects` and `primary_users_of` are single-field equalities; everything else is
   a document read or a transaction.
@@ -1609,7 +1774,8 @@ levers.
   Deployed from `_PROJECT_PLAYBOOK_RANKING` (default `1`; deploy-only key `PROJECT_PLAYBOOK_RANKING_DEV`, `0` rolls back to the selector); a change needs a
   new revision.
 - `OWNER_RETURN_GAP_DAYS` (default 14), `MANY_ITEMS_MIN` (default 5): read on every project run
-  (`src/infrastructure/playbook_pilot.py::_knob`); not a positive integer is the default (§ 13, run-start events).
+  (`src/infrastructure/playbook_pilot.py::_knob`); not a positive integer is the default (§ 13, run-start events). The
+  gap knob sets the default only: a type's own gap (Learning, 7 days) is a constant.
 - The cache lifetime class `long` of a project execution is not a knob (`decisions/prompt_cache_lifetime_class.md`).
 
 ## Where to start reading
@@ -1629,5 +1795,5 @@ levers.
   awaiting-answers list.
 - `src/domain/project_spend.py` and `src/agents/base_agent.py::BaseAgent._flush_billing` — what a project costs.
 - `src/domain/project_composition.py::compose_template` — types and modules into a template.
-- `src/domain/word_schedule.py`, `src/services/learning_clock_service.py` and `src/services/tutor_call_service.py` — the
+- `src/domain/word_schedule.py`, `src/domain/learning_silence.py`, `src/services/learning_clock_service.py` and `src/services/tutor_call_service.py` — the
   Learning type's word clock, daily round and tutor call.
