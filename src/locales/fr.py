@@ -346,7 +346,7 @@ Envoie toi-même une commande, comme message à part commençant par `$` : elle 
     UIMessage.PROJECT_TYPE_REQUIRED.value: "Il n'y a pas encore de projet `{slug}`. Pour le créer, ajoute son mode, qui donne aussi son type : `$project {slug} MODE`, où MODE est l'un des modes indiqués après chaque type : {types}. `$help` les explique.",
     UIMessage.PROJECT_TYPE_UNKNOWN.value: "`{type}` n'est pas un type de projet. Utilise l'un de {types}.",
     UIMessage.PROJECT_CREATE_REFUSED.value: "Le projet n'a pas été créé : {reason}",
-    UIMessage.PROJECT_FOLDER_TAKEN.value: "Le projet n'a pas été créé : tes fichiers de travail ont déjà un dossier `projects/{slug}/` qui n'appartient à aucun projet. Choisis un autre nom, ou demande-moi d'abord de déplacer ces fichiers.",
+    UIMessage.PROJECT_FOLDER_TAKEN.value: "Le projet n'a pas été créé : tes fichiers de travail ont déjà un dossier `projects/{slug}/`, et les fichiers qu'il contient n'appartiennent à aucun projet. Tu peux choisir un autre nom.",
     UIMessage.PROJECT_CREATED.value: "Le projet {project} (`{template}`) est créé, et ce canal est désormais son espace de travail. Ce qui se dit ici reste dans le projet et n'entre pas dans ta mémoire ; je garde les fichiers du projet dans `projects/{slug}/` de tes fichiers de travail.",
     UIMessage.PROJECT_BOUND.value: "Ce canal est maintenant l'espace de travail du projet {project} (`{template}`). La conversation reprend là où elle s'était arrêtée.",
     UIMessage.PROJECT_MOVED.value: "Le projet {project} (`{template}`) a été déplacé ici depuis <#{old_channel}>, qui redevient un chat ordinaire. La conversation reprend là où elle s'était arrêtée.",

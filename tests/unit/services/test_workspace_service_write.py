@@ -12,7 +12,7 @@ from src.services.workspace_service import WorkspaceService
 from tests.unit.services.workspace_fakes import InMemoryWorkspaceStore
 
 USER = "u1"
-P = "projects/a.md"
+P = "cases/a.md"
 F = "reminder:1729401234567@2026-10-20T06:00:00+00:00"
 
 
@@ -82,15 +82,15 @@ class TestCreate:
 
     async def test_text_kinds_only(self):
         svc, _ = _svc()
-        r = await svc.run(_call(), "create", {"path": "projects/a.pdf", "content": "x"})
-        assert r.text == ("Tool note: invalid workspace path 'projects/a.pdf': create writes text files only "
+        r = await svc.run(_call(), "create", {"path": "cases/a.pdf", "content": "x"})
+        assert r.text == ("Tool note: invalid workspace path 'cases/a.pdf': create writes text files only "
                           "(.md .txt .csv .tsv .json .yaml .yml).")
 
     async def test_text_size(self):
         svc, _ = _svc()
         r = await svc.run(_call(), "create", {"path": P, "content": "x" * (MAX_TEXT_FILE_BYTES + 1)})
         assert r.text == (f"Tool note: {P}: text file over 3 MB — rename it to an archive name "
-                          "(e.g. projects/a-archive-1.md) and start a new file.")
+                          "(e.g. cases/a-archive-1.md) and start a new file.")
 
     async def test_file_cap(self, monkeypatch):
         monkeypatch.setattr(ws, "MAX_FILES_PER_USER", 100)  # the real cap is pinned in the domain test; seeding it is slow
@@ -103,7 +103,7 @@ class TestCreate:
     async def test_byte_cap_counts_the_new_size(self):
         svc, store = _svc()
         store.seed(USER, "binary_files/big.pdf", b"x", size=MAX_BYTES_PER_USER - 3)
-        assert not (await svc.run(_call(), "create", {"path": "projects/ok.md", "content": "abc"})).failed
+        assert not (await svc.run(_call(), "create", {"path": "cases/ok.md", "content": "abc"})).failed
         r = await svc.run(_call(), "create", {"path": P, "content": "d"})
         assert r.text == f"Tool note: workspace full ({MAX_BYTES_PER_USER // (1024 * 1024)} MB); delete or merge first."
 

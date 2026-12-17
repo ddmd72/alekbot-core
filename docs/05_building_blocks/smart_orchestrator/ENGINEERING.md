@@ -301,7 +301,7 @@ either history key is set.
 **Under the playbook pilot** (`PROJECT_PLAYBOOK_PILOT`; `project_channels/ENGINEERING.md` § 13; the knob is read once in
 composition, off by default). Smart then holds a `PlaybookPilot` and a project turn differs in four points:
 - The prompt profile is `smart_project_pilot`: `PROTOCOL_PROJECT_STANDING_RULES` replaces `PROTOCOL_PROJECT_LEAD`, and
-  the project block carries no template skill (the playbook replaces it).
+  the project block carries no template skill (the playbook replaces it; an own-cards-only type such as Learning keeps its type text).
 - On an owner turn the selector call (`pilot.select`, one call over the `common/` and project-type groups) runs among the
   pre-turn work, before the delegation loop starts; the pilot's `begin` has already recorded the run's code events.
   With `PROJECT_PLAYBOOK_RANKING` on, the same step is the chain ranking instead, and it runs at the start of every

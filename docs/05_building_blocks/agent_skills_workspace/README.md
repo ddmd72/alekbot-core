@@ -36,6 +36,16 @@ The **workspace** is a set of versioned files that Smart builds and follows betw
 log, a checklist a reminder updates, a notes file a skill appends to. It is how an instruction that must "keep state"
 gets somewhere to keep it.
 
+Its folders say whose a file is:
+
+| Folder | What it holds |
+|---|---|
+| cases | the bot's own long-running work for the owner, one file or folder per case: a plan, a running record, a reminder's or a recurring job's working file |
+| projects | only the owner's projects, one folder each, with or without a channel; nothing of the bot's own sits there |
+| references | where things live and how to find them |
+| scratch | drafts, removed a week after the last change |
+| binary files | binary files (PDF, images, scans) that belong to no project; a project keeps its own in its folder |
+
 What they are not:
 - Neither stores facts about the owner. Facts go to [memory](../memory/README.md), and only by the owner's own save.
 - The workspace is not the owner's [drive](../user_drive/README.md); it is the bot's working area.
@@ -86,12 +96,15 @@ What they are not:
 6. Binary files (PDF, images, scans) live in two kinds of folder only: the account-wide binary-files folder and a
    project's own files folder, so a project's files go with the project. Both are copy-only: the model
    cannot create or edit them and search skips them; the file-opening tool opens them by their workspace path.
-7. A project's folder belongs to that project. Only the project's own work changes it; any other run is refused. A run
-   bound to a project reads its own folder and everything that belongs to no project, never another project's folder,
-   and its listings and searches leave the other projects out. A run that belongs to no project, such as the main chat,
-   reads every folder. The same rule holds wherever a workspace file is read: the workspace tool, the file-opening tool,
-   a file handed to a specialist or used as a picture's reference, a skill drafted from a file, a task's attachment.
-   See [project channels](../project_channels/README.md).
+7. Where a file sits decides who touches it. A project's folder belongs to that project: only the project's own work
+   changes it. A run that belongs to no project, such as the main chat, reads every folder, keeps its own work in the
+   cases folder and hands a project what it should get through the project's inbox; when it tries to write a project's
+   folder, it is told those two ways. A run bound to a project reads and writes only that project's folder, because a
+   project's channel may have other readers and its conversation should carry only the project's own work; what it
+   needs from elsewhere reaches it through its inbox or from the owner, and its listings and searches show only its
+   folder. The same rule holds wherever a workspace file is read: the workspace tool, the file-opening tool, a file
+   handed to a specialist or used as a picture's reference, a skill drafted from a file, a task's attachment. See
+   [project channels](../project_channels/README.md).
 8. A file that code keeps and adds to, such as a ledger the system writes, can be marked read-only by the code that
    writes it. The bot sees the mark in listings and file headers, can read and search such a file and copy it to
    work on the copy, and is refused any change, move or delete of it, so its edits cannot collide with what code
@@ -130,8 +143,9 @@ What they are not:
   contract, reminders, and the review criterion.
 - [Agent skills](../../04_solution_strategy/decisions/agent_skills.md) and
   [agent workspace storage](../../04_solution_strategy/decisions/agent_workspace_storage.md).
-- [Project workspace gate](../../04_solution_strategy/decisions/project_workspace_gate.md): who writes and who reads a
-  project's folder.
+- [Project workspace gate](../../04_solution_strategy/decisions/project_workspace_gate.md) and
+  [the cases folder](../../04_solution_strategy/decisions/workspace_cases_root.md): who writes and who reads a
+  project's folder, and where the bot's own work lives.
 - [System turn fingerprint RFC](../../10_rfcs/SYSTEM_TURN_FINGERPRINT_RFC.md): why the defence is who is speaking.
 
 ## Where to start reading

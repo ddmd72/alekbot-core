@@ -203,3 +203,13 @@ def test_registry_paths_are_the_types_own_then_each_modules_in_attach_order():
     assert SHIPPED.registry_paths("goal") == ((), ())
     with pytest.raises(TemplateError):
         SHIPPED.registry_paths("goal", [("no-such-module", {})])
+
+
+def test_type_skill_text_drops_a_leading_frontmatter_block_and_the_blank_lines_after_it():
+    text = "\ufeff---\nname: goal\ndescription: x\n---\n\n# Heading\n\nBody.\n"
+    assert _packages(skill=text).type_skill_text("goal") == "# Heading\n\nBody.\n"
+
+
+def test_type_skill_text_without_frontmatter_is_returned_unchanged():
+    text = "# Heading\n\n---\nnot a block\n---\n"
+    assert _packages(skill=text).type_skill_text("goal") == text

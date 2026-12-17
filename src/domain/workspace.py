@@ -12,7 +12,7 @@ from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from enum import Enum
 from typing import (
-    TYPE_CHECKING, Any, Callable, Container, Dict, FrozenSet, List, Mapping, Optional, Sequence, Tuple,
+    TYPE_CHECKING, Any, Callable, Dict, FrozenSet, List, Mapping, Optional, Sequence, Tuple,
 )
 
 from pydantic import BaseModel
@@ -36,9 +36,18 @@ COMMANDS: Tuple[str, ...] = (
 )
 MUTATING_COMMANDS = frozenset({"create", "str_replace", "insert", "delete", "rename", "copy", "restore"})
 
-FOLDERS: Tuple[str, ...] = ("projects/", "references/", "scratch/", "binary_files/")
-TEXT_FOLDERS: Tuple[str, ...] = ("projects/", "references/", "scratch/")
+FOLDERS: Tuple[str, ...] = ("cases/", "projects/", "references/", "scratch/", "binary_files/")
+TEXT_FOLDERS: Tuple[str, ...] = ("cases/", "projects/", "references/", "scratch/")
+CASES_FOLDER = "cases/"
 BINARY_FOLDER = "binary_files/"
+
+# The one-time move of the bot's own files out of `projects/` into `cases/` (decision `workspace_cases_root.md`): the
+# move's deletions carry MOVE_ORIGIN (a view of an old path then says where the file went), its reverse's
+# MOVE_BACK_ORIGIN, and every file it writes is stamped `fire=MOVE_FIRE` (a resumed run knows its own puts).
+MOVE_ORIGIN = "background:cases-move"
+MOVE_BACK_ORIGIN = "background:cases-move-back"
+MOVE_FIRE = "cases-move"
+MOVE_REFS_FIRE = "cases-move-refs"  # a file whose links the move rewrote in place
 SCRATCH_FOLDER = "scratch/"
 # Files under this folder are written by an outside job, not by the bot; their text is read as outside content.
 OUTSIDE_JOB_FOLDER = "scratch/inbox/"
@@ -167,38 +176,108 @@ def _code_owned_note(path: str) -> Optional[str]:
             "read it with view or grep, and copy it to another path to work on the copy")
 
 
-FOREIGN_PROJECT = "foreign_project"     # the refusal reason of the project gate (`parse_workspace_path`)
+FOREIGN_PROJECT = "foreign_project"     # the refusal reason of the path gate (`run_folder_refusal`)
+
+
+def run_folder_sentence(slug: str) -> str:
+    """What a run of project `slug` is told about its workspace where no project block says it (a project's reminder or
+    its learning clock when the project has no channel)."""
+    return (f"Its folder projects/{slug}/ is this run's whole workspace: it reads and writes only there; what the "
+            "project needs from elsewhere comes through its inbox or from the owner.")
 
 
 def path_project(path: str) -> Optional[str]:
     """The `<x>` of a path inside the subfolder `projects/<x>/` (a file under it, or the folder itself); None for any
-    other path, a top-level `projects/<name>.md` and `projects/` included. Whether `<x>` is a project is the owner's
-    project list's to say."""
+    other path, a top-level `projects/<name>.md` and `projects/` included. Only code creates a folder under `projects/`
+    (a project's create), so `<x>` is a project by construction (decision `workspace_cases_root.md`)."""
     segments = path.split("/")
     if len(segments) < 3 or segments[0] != _PROJECTS_FOLDER or not segments[1]:
         return None
     return segments[1]
 
 
-def foreign_folder(path: str, room: Optional[str], *, writing: bool) -> Optional[str]:
-    """The `projects/<x>/` subfolder `path` is in when the project gate would refuse it should `<x>` be a project
-    (PROJECT_INBOX_RFC §4.2): a model command changing a subfolder other than its run's project (`room`, None when the
-    run belongs to no project), or a run bound to a project reading another subfolder (the read rule, owner decision
-    2026-12-14). None when nothing need be checked: a caller reads the owner's project list only then."""
-    folder = path_project(path)
-    if folder is None or folder == room:
+def _is_top_level_project_file(path: str) -> bool:
+    """A file directly under `projects/` (`projects/<name>.<ext>`), where every entry is a project's folder."""
+    segments = path.split("/")
+    return len(segments) == 2 and segments[0] == _PROJECTS_FOLDER and bool(segments[1])
+
+
+def in_run_folder(path: str, room: str) -> bool:
+    """True when a run of project `room` may touch `path`: a path in its own folder `projects/<room>/`."""
+    return path_project(path) == room
+
+
+def _rest_under_projects(path: str) -> str:
+    return path[len(_PROJECTS_FOLDER) + 1:]
+
+
+def _project_write_note(path: str, project: str) -> str:
+    """R1: a run of no project writes under a project's folder."""
+    return (f"{path} is under projects/{project}/; nothing was written. projects/ holds only the folders of the "
+            "owner's projects, each with or without a channel: view projects/ lists them, and open_projects names them "
+            f"where it is shown. If {project} is one of his projects, reading its folder stays open to you and is part "
+            "of your work, but only that project's own runs write it, because its conversation keeps the folder and "
+            "folds into it, so a change written from here is one that conversation would never learn of and could "
+            f"overwrite. To give project {project} what you meant to put there, delegate manage_project to put it in "
+            f"project {project}'s inbox, where it waits for the owner's next word in the project's channel; if this "
+            f"run cannot delegate manage_project, or it refuses, tell the owner what project {project} should get. "
+            f"Only if {project} is not one of his projects, this is your own work: write it at "
+            f"cases/{_rest_under_projects(path)}")
+
+
+def _top_level_note(path: str) -> str:
+    """R3: a run of no project writes a file directly under `projects/`."""
+    return (f"{path} would sit directly under projects/, where every entry is the folder of one of the owner's "
+            "projects, each with or without a channel, and none is a file of your own. Your own long-running work — a "
+            "plan, a running record, the working file of a recurring job or a reminder — lives in cases/. Nothing was "
+            f"written. Write it at cases/{_rest_under_projects(path)}")
+
+
+def _outside_run_folder_note(path: str, room: str, *, writing: bool) -> str:
+    """RP: a run of project `room` touches a path outside its own folder."""
+    head = (f"{path} is outside projects/{room}/, and this run belongs to project {room}. A project's run works only "
+            "in its own folder, because the project's conversation should carry only the project's own work and "
+            f"people other than the owner may read its channel. Nothing was {'written' if writing else 'read'}.")
+    other = path_project(path)
+    if not writing:
+        tail = ("What this project needs from elsewhere reaches it through its inbox: ask the owner to bring it here, "
+                "or to send it to this project from his main chat or from the other project's channel.")
+    elif other is not None:
+        tail = (f"To give project {other} something, delegate manage_project to put it in project {other}'s inbox, "
+                "where it waits for the owner in that project's channel; if this run cannot delegate manage_project, "
+                f"or it refuses, tell the owner what project {other} should get.")
+    else:
+        tail = (f"This project's own work goes under projects/{room}/ (a binary file under projects/{room}/files/). "
+                "Work that belongs to no project is kept from the owner's main chat: tell him what to keep there.")
+    return (f"{head} {tail} If a skill or reminder of this run names {path}, tell the owner it points outside this "
+            "project's folder")
+
+
+def run_folder_refusal(path: str, room: Optional[str], *, writing: bool) -> Optional[WorkspaceRefused]:
+    """The path gate (decision `workspace_cases_root.md`): what a run may touch, decided by the path and the run's
+    project `room` (code-set, `run_project.current_run_project()`; None for a run of no project). None when allowed.
+
+    - A run of no project reads everything; it writes no file under a project's folder `projects/<x>/` (R1: only that
+      project's own runs write it, anything else reaches it through its inbox) and no file directly under `projects/`
+      (R3: the bot's own work lives in `cases/`).
+    - A run of project `room` reads and writes only its own folder `projects/<room>/`; any other path is refused (RP).
+      The whole workspace ("") and `projects/` stay viewable: the caller scopes the listing to the run's folder.
+
+    Every refusal is a `Tool note:` with reason FOREIGN_PROJECT."""
+    if room is None:
+        if not writing:
+            return None
+        project = path_project(path)
+        if project is not None:
+            return WorkspaceRefused(_project_write_note(path, project), reason=FOREIGN_PROJECT)
+        if _is_top_level_project_file(path):
+            return WorkspaceRefused(_top_level_note(path), reason=FOREIGN_PROJECT)
         return None
-    return folder if writing or room is not None else None
-
-
-PROJECTS_UNREAD = "projects_unread"     # the owner's project list could not be read, so the gate could not decide
-
-
-def projects_unread(path: str, *, writing: bool) -> WorkspaceRefused:
-    """The refusal when the owner's project list could not be read for the project gate (fail closed)."""
-    return WorkspaceRefused(
-        f"the owner's projects could not be read, so whether {path} belongs to another project is not known; "
-        f"nothing was {'changed' if writing else 'read'}. Try again", reason=PROJECTS_UNREAD)
+    if in_run_folder(path, room):
+        return None
+    if not writing and path in ("", f"{_PROJECTS_FOLDER}/"):
+        return None
+    return WorkspaceRefused(_outside_run_folder_note(path, room, writing=writing), reason=FOREIGN_PROJECT)
 
 
 READ_ONLY = "read_only"                 # a model command tried to change a file that code keeps
@@ -214,42 +293,31 @@ def read_only_note(path: str) -> str:
 
 
 def refusal_line(refused: WorkspaceRefused) -> str:
-    """The line a model reads for a workspace refusal: the project gate's is a `Tool error:` (final for this run, no
-    fix to try), every other a `Tool note:` naming the fix."""
-    lead = "Tool error" if refused.reason == FOREIGN_PROJECT else "Tool note"
-    return f"{lead}: {refused}."
-
-
-def _foreign_project_note(path: str, project: str, room: Optional[str], *, writing: bool) -> str:
-    """The refusal the model reads (after `Tool error: `): whose the path is and why this run may not touch it."""
-    done = "changed" if writing else "read"
-    if room is not None:
-        return (f"{path} belongs to another project ({project}), and this run works only on its own project "
-                f"({room}): it reads and changes no other project's files. Nothing was {done}")
-    return (f"{path} belongs to the project {project}, whose files are changed only by that project's own runs, and "
-            f"this run belongs to no project. Nothing was {done}")
+    """The line a model reads for a workspace refusal: a `Tool note:` naming what happened and the fix."""
+    return f"Tool note: {refused}."
 
 
 def parse_workspace_path(raw: object, *, allow_folder: bool = False, writable: bool = False,
-                         by_model: bool = False, by_owner: bool = False, room: Optional[str] = None,
-                         projects: Optional[Container[str]] = None) -> str:
-    """The path without its `workspace:` prefix (§6). With `writable` (a path a command or a background write
-    changes) an owner-only file is refused; with `writable` and `by_model` (a model command) a fold-owned file and a
-    code-owned one (the voice notes) are refused too. `by_owner` is the owner's save of a draft: it writes an owner-only file and nothing else.
+                         by_model: bool = False, by_owner: bool = False, room: Optional[str] = None) -> str:
+    """The path without its `workspace:` prefix (§6). `by_owner` is the owner's save of a draft: it writes an
+    owner-only file and nothing else.
 
-    The project gate (PROJECT_INBOX_RFC §4.2), applied when `projects` (the owner's project slugs, closed ones
-    included) is given: a model command that changes a path under `projects/<x>/`, `<x>` one of `projects`, is refused
-    unless `<x>` is `room`, the project whose run this is (code-set, never a model's word; None for a run of no
-    project). Its read twin: a read (not `writable`) by a run bound to a project is refused under another project's
-    folder; a run of no project reads every folder. Background writes (`writable` without `by_model`) and the owner's
-    save are never gated; top-level `projects/<name>.md` files and subfolders that name no project pass.
+    The path gate (`run_folder_refusal`, for the run's project `room`) comes first, for a model command (`writable`
+    and `by_model`) and for every read (not `writable`); background writes (`writable` without `by_model`) and the
+    owner's save are never gated. Then, with `writable`, an owner-only file is refused; with `writable` and `by_model`
+    a fold-owned file and a code-owned one (the voice notes) too. The gate goes first so the fold's and the owner's
+    notes are reached only by a run of that project inside its own folder, where they are true.
 
     This is the one place those rules live."""
-    path = _parse_workspace_path(raw, allow_folder=allow_folder)
+    path = _parse_workspace_path(raw, allow_folder=allow_folder, room=room)
     if by_owner:
         if not is_owner_only_path(path):
             raise WorkspaceRefused(f"{path} is not an owner's file", reason="path")
         return path
+    if by_model or not writable:
+        refused = run_folder_refusal(path, room, writing=writable)
+        if refused is not None:
+            raise refused
     if writable and is_owner_only_path(path):
         raise WorkspaceRefused(
             f"{path} is the owner's file: only the owner changes it; you can read it with view", reason="owner_only")
@@ -260,16 +328,12 @@ def parse_workspace_path(raw: object, *, allow_folder: bool = False, writable: b
         note = _code_owned_note(path)
         if note is not None:
             raise WorkspaceRefused(note, reason="code_owned")
-    if projects is not None and (by_model or not writable):
-        folder = foreign_folder(path, room, writing=writable)
-        if folder is not None and folder in projects:
-            raise WorkspaceRefused(_foreign_project_note(path, folder, room, writing=writable),
-                                   reason=FOREIGN_PROJECT)
     return path
 
 
-def _parse_workspace_path(raw: object, *, allow_folder: bool = False) -> str:
-    """The path without its `workspace:` prefix (§6).
+def _parse_workspace_path(raw: object, *, allow_folder: bool = False, room: Optional[str] = None) -> str:
+    """The path without its `workspace:` prefix (§6). `room`, the run's project, picks the hints a refusal names (a
+    project's run writes only under its own folder).
 
     With `allow_folder` (view, history) also "" for the whole workspace, or a folder prefix ending in "/"; a bare
     folder name or an extension-less last segment is read as a folder. Raises WorkspaceRefused naming the rule, or
@@ -289,14 +353,16 @@ def _parse_workspace_path(raw: object, *, allow_folder: bool = False) -> str:
     if path == "":
         if allow_folder:
             return ""
-        raise _invalid(text, "a path is required, e.g. projects/<name>.md")
+        raise _invalid(text, f"a path is required under projects/{room}/" if room is not None
+                       else "a path is required, such as cases/<name>.md")
     if allow_folder and path.rstrip("/") in _FOLDER_NAMES and path.count("/") <= 1:
         return path.rstrip("/") + "/"
     if "/" not in path:
+        where = (f"(a text file: under projects/{room}/; a binary file: under projects/{room}/files/)"
+                 if room is not None else "(a text file: cases/, references/ or scratch/; a binary file: under binary_files/)")
         raise WorkspaceRefused(
-            f"'{text}' is not a workspace path (paths start with projects/, references/, scratch/ or binary_files/); "
-            f"to keep a chat file, use copy with source \"{text}\" and a destination path "
-            "(a text file: projects/, references/ or scratch/; a binary file: under binary_files/)",
+            f"'{text}' is not a workspace path (paths start with cases/, projects/, references/, scratch/ or "
+            f"binary_files/); to keep a chat file, use copy with source \"{text}\" and a destination path {where}",
             reason="wrong_store",
         )
     if len(path) > MAX_PATH_CHARS:
@@ -313,7 +379,7 @@ def _parse_workspace_path(raw: object, *, allow_folder: bool = False) -> str:
     if any(not _SEGMENT.fullmatch(s) for s in segments):
         raise _invalid(text, "every segment starts with a letter or digit; '.' and '..' are not allowed")
     if segments[0] + "/" not in FOLDERS:
-        raise _invalid(text, "start with projects/, references/, scratch/ or binary_files/")
+        raise _invalid(text, "start with cases/, projects/, references/, scratch/ or binary_files/")
     if is_folder:
         if not allow_folder:
             raise _invalid(text, "a file path has no trailing '/'")
@@ -365,14 +431,37 @@ def is_outside_written(path: str) -> bool:
     return path.startswith(OUTSIDE_JOB_FOLDER) and len(path) > len(OUTSIDE_JOB_FOLDER)
 
 
+# A project's copies of outside-content files handed to it through its inbox (`inbox_copy_path`): still outside content.
+_PROJECT_INBOX_OUTSIDE = re.compile(r"^projects/[a-z0-9][a-z0-9-]*/inbox/outside/.+$")
+
+
 def is_outside_content(path: str) -> bool:
     """True when the file's text came from outside the bot and is shown to a model wrapped as outside content: what an
     outside job wrote into its folder, the owner's voice-note transcripts (what a phone's microphone heard, whoever
-    spoke; VOICE_NOTES_RFC §10.2), and the inbox secretary's records of letters from outside (a model's transcription of
-    what a source sent). Decided by the path alone. Narrower uses that mean the outside job's folder only (the playbook
-    inputs) keep `is_outside_written`."""
+    spoke; VOICE_NOTES_RFC §10.2), the inbox secretary's records of letters from outside (a model's transcription of
+    what a source sent), and a project's copies of such files handed to it through its inbox
+    (`projects/<slug>/inbox/outside/`). Decided by the path alone. Narrower uses that mean the outside job's folder only
+    (the playbook inputs) keep `is_outside_written`."""
     return (is_outside_written(path) or (path.startswith(VOICE_NOTES_FOLDER) and len(path) > len(VOICE_NOTES_FOLDER))
-            or (path.startswith(SECRETARY_RECORDS_FOLDER) and len(path) > len(SECRETARY_RECORDS_FOLDER)))
+            or (path.startswith(SECRETARY_RECORDS_FOLDER) and len(path) > len(SECRETARY_RECORDS_FOLDER))
+            or _PROJECT_INBOX_OUTSIDE.fullmatch(path) is not None)
+
+
+# The origin of a copy code keeps for a project inbox item (`:<item id>` follows): a repeat of the send reuses it.
+INBOX_HANDOVER_ORIGIN = "background:inbox-handover"
+
+
+def inbox_copy_path(source: str, target: str, item_id: str) -> str:
+    """Where the copy of workspace file `source` handed to project `target`'s inbox is kept (decision
+    `workspace_cases_root.md`): a binary file in the project's `files/`, an outside-content file under
+    `inbox/outside/` (so it stays marked as such), any other text file under `inbox/`; named `<id8>-<name>`, `id8` the
+    item id's first 8 characters, so two items never share a copy."""
+    name = f"{item_id[:8]}-{source.rsplit('/', 1)[-1]}"
+    if workspace_kind(source) == "binary":
+        return f"{_PROJECTS_FOLDER}/{target}/files/{name}"
+    if is_outside_content(source):
+        return f"{_PROJECTS_FOLDER}/{target}/inbox/outside/{name}"
+    return f"{_PROJECTS_FOLDER}/{target}/inbox/{name}"
 
 
 def folder_of(path: str) -> str:
@@ -442,23 +531,59 @@ def parse_reminder_field(raw: object) -> ReminderField:
 
 
 def validate_workspace_file(raw: str) -> str:
-    """The normalised path of a reminder's workspace file: any valid file path, any folder (D17); it need not exist
-    yet — a first run may create it (§8.3)."""
+    """The normalised path of a reminder's workspace file: any valid file path but one directly under `projects/` and
+    a project's `log.md`; it need not exist yet — a first run may create it (§8.3). Whose reminder may keep its file in
+    a project's folder is decided where the reminder's project is known (`reminder_workspace_file_refusal`)."""
     try:
         path = parse_workspace_path(raw)
     except WorkspaceRefused as e:
         raise WorkspaceRefused(f"workspace_file: {e}", reason="workspace_file") from e
     segments = path.split("/")
+    if _is_top_level_project_file(path):
+        raise WorkspaceRefused(
+            f"workspace_file: {path} is refused: directly under projects/ every entry is the folder of one of the "
+            "owner's projects, each with or without a channel, so no reminder's file can live there. A reminder's "
+            f"working file is your own work and lives in cases/: pass cases/{segments[1]}. Nothing was saved.",
+            reason="workspace_file",
+        )
     if len(segments) == 3 and segments[0] == _PROJECTS_FOLDER and segments[2] == PROJECT_LOG_FILE:
         # PROJECT_CHANNELS_RFC §5.8: a project's log is the fold's record; no reminder is pointed at it.
         raise WorkspaceRefused(
             f"workspace_file: {path} is refused: under projects/, a folder's log.md is a project's log, which only "
             "the fold appends to after a session, and a reminder's run pointed at it could write into the record of "
-            "what was decided and done. Point the reminder at another file of that folder, such as a project's "
-            "state.md or one of its registry files.",
+            "what was decided and done. A project's own reminder keeps its file elsewhere in that project's folder "
+            "(not a file the fold rebuilds); any other reminder's file lives in cases/.",
             reason="workspace_file",
         )
     return path
+
+
+def reminder_workspace_file_refusal(path: str, reminder_project: Optional[str],
+                                    turn_project: Optional[str] = None) -> Optional[str]:
+    """Why a reminder whose project is `reminder_project` (None: an ordinary reminder) may not keep its file at `path`
+    (a path `validate_workspace_file` passed), or None. A project's own reminder fires as that project's run, which
+    works only in its folder; an ordinary reminder's runs could never write a project's folder. `turn_project`, the
+    project whose channel the request comes from, picks which fix leads: there, that project's own reminder is one
+    flag away and this run could not use cases/."""
+    if reminder_project is not None:
+        if in_run_folder(path, reminder_project):
+            return None
+        return (f"workspace_file: {path} is refused: this reminder is project {reminder_project}'s own and fires as "
+                f"project {reminder_project}'s run, which works only in projects/{reminder_project}/ and could not "
+                f"open that file. Nothing was saved. Pass a path under projects/{reminder_project}/.")
+    project = path_project(path)
+    if project is None:
+        return None
+    head = (f"workspace_file: {path} is in project {project}'s folder, and this reminder is not project {project}'s "
+            "own: its runs could never change the file, because only that project's own runs write its folder. "
+            "Nothing was saved.")
+    if turn_project == project:
+        return (f"{head} If this reminder is the project's own work, create it with context about_this_project: true "
+                "and keep this path; an ordinary reminder keeps its file under cases/, and one that only reads this "
+                "file leaves workspace_file empty and names the path in its instruction.")
+    return (f"{head} A reminder's working file is your own work: pass a path under cases/. For a file the reminder "
+            "only reads, leave workspace_file empty and name the path in its instruction. A file kept in project "
+            f"{project}'s folder belongs to a reminder created in project {project}'s channel as that project's own.")
 
 
 def binding_system_line(field: ReminderField) -> str:
@@ -924,9 +1049,31 @@ def parse_flag(raw: object) -> bool:
     return str(raw if raw is not None else "").strip().lower() in ("true", "yes", "1")
 
 
-def render_listing(prefix: str, entries: Sequence[WorkspaceEntry], depth: object = None) -> str:
+# What each root holds, as a listing of the whole workspace or of one root says it (a run of no project).
+ROOT_TAGS: Mapping[str, str] = {
+    "cases/": "your own work carried between conversations: one file or folder per case",
+    "projects/": ("the owner's projects, each with or without a channel, one folder each: read any; each is written "
+                  "only by its own project's runs and receives things from elsewhere through its inbox"),
+    "references/": "where things live and how to find them",
+    "scratch/": "drafts, deleted 7 days after the last write",
+    "binary_files/": "binary files that belong to no project",
+}
+
+
+def _run_folder_header(room: str, total: int) -> str:
+    return (f"workspace (project {room}'s folder) — {_count(total, 'file')} — this run belongs to project {room} and "
+            f"works only in projects/{room}/: a project's run sees no other folder, and what it needs from elsewhere "
+            "comes through its inbox or from the owner")
+
+
+def render_listing(prefix: str, entries: Sequence[WorkspaceEntry], depth: object = None,
+                   room: Optional[str] = None) -> str:
     """A folder `view`: a tree of the live files, folders first then files, both alphabetical; folders deeper than
-    `depth` levels below the viewed prefix collapse to a count and size; deleted files counted (§6, §7.4)."""
+    `depth` levels below the viewed prefix collapse to a count and size; deleted files counted (§6, §7.4).
+
+    A run of no project (`room` None) viewing the whole workspace sees every root, empty ones included, each with what
+    it holds (`ROOT_TAGS`); a view of one root says it in its header. A run of project `room` viewing "" or
+    `projects/` (its entries already scoped to its folder) reads a header that says so."""
     live = {e.path: e for e in entries if e.live}
     deleted = {e.path for e in entries if not e.live} - set(live)
     max_depth = parse_depth(depth)
@@ -938,9 +1085,18 @@ def render_listing(prefix: str, entries: Sequence[WorkspaceEntry], depth: object
         for part in folders:
             node = node.folders.setdefault(part, _Node())
         node.files[name] = e
+    tagged = room is None and prefix == ""
+    if tagged:
+        for folder in FOLDERS:
+            root.folders.setdefault(folder.rstrip("/"), _Node())
     label = f"workspace:{prefix}" if prefix else "workspace (all folders)"
     total = len(live)
-    lines = [f"{label} — {_count(total, 'file')}" if total else f"{label} — empty"]
+    if room is not None and prefix in ("", f"{_PROJECTS_FOLDER}/"):
+        lines = [_run_folder_header(room, total)]
+    else:
+        lines = [f"{label} — {_count(total, 'file')}" if total else f"{label} — empty"]
+        if room is None and prefix in ROOT_TAGS:
+            lines[0] += f" — {ROOT_TAGS[prefix]}"
     shown = 0
     collapsed = False
 
@@ -953,7 +1109,11 @@ def render_listing(prefix: str, entries: Sequence[WorkspaceEntry], depth: object
                 collapsed = True
                 lines.append(f"{indent}{name}/ · {_count(child.count(), 'file')} · {format_size(child.size())}")
                 continue
-            lines.append(f"{indent}{name}/ · {_count(child.count(), 'file')}")
+            if tagged and level == 1:
+                count = child.count()
+                lines.append(f"{name}/ · {_count(count, 'file') if count else 'empty'} — {ROOT_TAGS[name + '/']}")
+            else:
+                lines.append(f"{indent}{name}/ · {_count(child.count(), 'file')}")
             walk(child, level + 1)
         for name in sorted(node.files):
             e = node.files[name]
@@ -1088,10 +1248,16 @@ def render_missing(path: str, versions: Sequence[WorkspaceEntry]) -> str:
     when = _when(newest.deleted_at) if newest.deleted_at else "at an unknown time"
     by = f" by {display_origin(newest.deleted_by)}" if newest.deleted_by else ""
     target = _shown_target(newest.renamed_to)
+    if target and newest.deleted_by == MOVE_ORIGIN:
+        # The one-time move into cases/ (decision `workspace_cases_root.md`): the file lives on at its new path.
+        return (f"workspace:{path} was moved to {target}; use that path. If a skill or reminder names the old path, "
+                "tell the owner it needs updating.")
     if target:
+        renamed_when = f"on {_when(newest.deleted_at)}" if newest.deleted_at else "at an unknown time"
         second = (
-            f"It was renamed to {target} {('on ' + _when(newest.deleted_at)) if newest.deleted_at else 'at an unknown time'}{by}; update the reminder's workspace_file "
-            f"(manage_self_reminders, context={{\"workspace_file\": \"{target}\"}}) or rename it back."
+            f"It was renamed to {target} {renamed_when}{by}; use that path, and tell the owner the skill or reminder "
+            "that names the old one needs updating (a reminder: manage_self_reminders, "
+            f"context={{\"workspace_file\": \"{target}\"}})."
         )
     else:
         second = f"It was deleted {when}{by}."
@@ -1112,6 +1278,8 @@ def _status(v: WorkspaceEntry) -> str:
     when = f" {_when(v.deleted_at)}" if v.deleted_at else ""
     by = f" by {display_origin(v.deleted_by)}" if v.deleted_by else ""
     target = _shown_target(v.renamed_to)
+    if target and v.deleted_by == MOVE_ORIGIN:
+        return f"moved to {target}{when}"
     if target:
         return f"renamed to {target}{by}{when}"
     if v.deleted_by:
@@ -1190,15 +1358,6 @@ def find_references(path: str, refs: WorkspaceReferences, new_path: Optional[str
     return warnings
 
 
-@dataclass
-class ProjectSlugsSeen:
-    """The owner's project slugs as one execution read them (`slugs`, None until read): the project gate reads them at
-    most once per execution, and only for a command that touches another project's folder (PROJECT_INBOX_RFC §4.2).
-    Held by the execution's session and shared by every `WorkspaceCall` it builds."""
-
-    slugs: Optional[FrozenSet[str]] = None
-
-
 @dataclass(frozen=True)
 class WorkspaceCall:
     """One command's context, built by the per-execution handler: who runs it, which fire, and the generations this
@@ -1221,8 +1380,6 @@ class WorkspaceCall:
     # writes is refused to create, str_replace and insert, which point to the tool. Empty: every registry write is
     # checked line by line as before (the main chat, a generation whose prefix predates the tools).
     record_tools: FrozenSet[str] = frozenset()
-    # The owner's project slugs this execution has read for the project gate (`ProjectSlugsSeen`).
-    project_slugs: ProjectSlugsSeen = field(default_factory=ProjectSlugsSeen)
 
 
 @dataclass(frozen=True)
@@ -1233,3 +1390,4 @@ class WorkspaceResult:
     failed: bool = False
     generations: Mapping[str, Optional[int]] = field(default_factory=dict)
     line_generations: Mapping[str, int] = field(default_factory=dict)
+

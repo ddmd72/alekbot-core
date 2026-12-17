@@ -1,11 +1,19 @@
 """Port: a project's inbox (docs/10_rfcs/PROJECT_INBOX_RFC.md §4.3). Narrow on purpose, beside `ProjectStorePort` as
 `ProjectSpendRecorder` is: the sending specialist, the chat handler and the `$project` service use the inbox without
-holding the whole project store. Items are `InboxItem`s; the state transitions are the domain's (`project_inbox`)."""
+holding the whole project store. Items are `InboxItem`s; the state transitions are the domain's (`project_inbox`).
+
+Waived on purpose (one concept): `InboxHandover` is the frozen bundle a sender of items gets, the port and the copy a
+workspace file takes into the project's folder (decision `workspace_cases_root.md`)."""
 from abc import ABC, abstractmethod
+from dataclasses import dataclass
 from datetime import datetime
-from typing import List, Optional, Sequence
+from typing import Awaitable, Callable, List, Optional, Sequence
 
 from ..domain.project_inbox import InboxDropReason, InboxItem
+from ..domain.workspace import BackgroundWrite
+
+# (user_id, source path, destination path, origin): copy a workspace file by code (`WorkspaceService.keep_copy_background`).
+KeepCopy = Callable[[str, str, str, str], Awaitable[BackgroundWrite]]
 
 
 class ProjectInboxPort(ABC):
@@ -44,3 +52,11 @@ class ProjectInboxPort(ABC):
     @abstractmethod
     async def list_open(self, user_id: str, slug: str) -> List[InboxItem]:
         """The project's `new` items, oldest first (the user data export)."""
+
+
+@dataclass(frozen=True)
+class InboxHandover:
+    """What hands items to projects: the inbox (`port`) and `keep_copy`, which copies a workspace file the item names
+    into the target project's folder, since a project's run reads only its own folder."""
+    port: ProjectInboxPort
+    keep_copy: KeepCopy

@@ -22,7 +22,7 @@ from typing import TYPE_CHECKING, Any, Awaitable, Callable, Dict, List, Optional
 
 from ..domain.learning_clock_round import round_day
 from ..domain.learning_clock_state import RaisedSignal
-from ..domain.learning_clock_texts import ALERT_FRAME, EVENT_HEADER, round_line
+from ..domain.learning_clock_texts import EVENT_HEADER, alert_frame, round_line
 from ..domain.learning_signal import LEARNING_CLOCK_ORIGIN, CodeSignal, take_signals
 from ..domain.learning_signal_finders import find_signals, known_words
 from ..domain.notification_kind import NotificationKind
@@ -116,7 +116,7 @@ class LearningClockService:
         lines = [round_line(len(due))] if due else []
         await self._ensure_agents(user.user_id)
         result = await self._notifications.notify(
-            user_id=user.user_id, account_id=user.account_id or "", system_alert=ALERT_FRAME,
+            user_id=user.user_id, account_id=user.account_id or "", system_alert=alert_frame(project.slug),
             kind=NotificationKind.REMINDER, agent_id_override=f"smart_response_agent_{user.user_id}",
             suppress_transient_retry=True, origin_detail=LEARNING_CLOCK_ORIGIN, project_slug=project.slug,
             turn_event=TurnEvent(EVENT_HEADER, tuple(lines), signals=tuple(s.line() for s in recorded)))

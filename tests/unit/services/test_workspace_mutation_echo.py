@@ -4,7 +4,7 @@ from src.services.workspace_service import WorkspaceService
 from tests.unit.services.workspace_fakes import InMemoryWorkspaceStore
 
 USER = "u1"
-P = "projects/garden-shed.md"
+P = "cases/garden-shed.md"
 BASE = "survey booked\nplans drawn\nform submitted\n"
 
 

@@ -8,8 +8,8 @@ from src.services.workspace_service import WorkspaceService
 from tests.unit.services.workspace_fakes import InMemoryWorkspaceStore
 
 USER = "u1"
-P = "projects/a.md"
-Q = "projects/b.md"
+P = "cases/a.md"
+Q = "cases/b.md"
 F = "reminder:1729401234567@2026-10-20T06:00:00+00:00"
 
 
@@ -103,7 +103,7 @@ class TestRename:
         svc, store = _svc()
         store.seed(USER, "binary_files/lease.pdf", b"%PDF")
         store.seed(USER, P, "x")
-        r = await svc.run(_call(), "rename", {"path": "binary_files/lease.pdf", "new_path": "projects/lease.pdf"})
+        r = await svc.run(_call(), "rename", {"path": "binary_files/lease.pdf", "new_path": "cases/lease.pdf"})
         assert r.failed and "a file in binary_files/ stays in binary_files/" in r.text
         r = await svc.run(_call(), "rename", {"path": P, "new_path": "binary_files/a.md"})
         assert r.failed and "a file may not move into binary_files/" in r.text

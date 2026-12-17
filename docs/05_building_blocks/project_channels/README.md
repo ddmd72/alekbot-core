@@ -191,19 +191,22 @@ assistant says briefly what came and deals with it, a few items at a time when m
 conversation hears of it and the fold records it. Items can be handed over from the main chat (Telegram too, when it is
 the main chat), from a call and from another project's channel, where the project is named exactly; a reminder that
 runs without the owner can hand something over as well. The owner's own words go over as his request, which the
-project carries out; what the assistant adds on its own judgement goes over as its suggestion, which the project puts
-to him before acting. A file goes over as its link only and may have expired by the time the project reads it. An item
+project carries out; what the assistant adds on its own judgement, or hands over on its own because the project's work
+needs it, goes over as its suggestion, which the project puts to him before acting. A working file of the bot's goes
+over as a copy kept in the project's folder; a drive or chat file goes over as its link and may have expired by the
+time the project reads it. An item
 can be taken back while it still waits. A project without a channel keeps its items until it has one again, a closed
 project takes nothing, and closing a project clears what was waiting. So that the assistant in the main chat and on a
 call knows which project the owner means, it sees the list of his open projects with their one-sentence descriptions.
 
 The inbox is the only way in: a project's files are changed only by the project's own work, its conversation, its
 fold and its own reminders. The assistant in the main chat, on a call, in another project's channel or in an ordinary
-background run is refused when it tries to change them. Reading has a matching rule. Work bound to a project reads that
-project's files and everything that belongs to no project, never another project's files, however it asks for them:
-with the workspace tool, by opening a file, by handing a file to a specialist or by attaching it to other work. A project channel may have members,
-so one project's work never shows another project's material there. The main chat and a call belong to no project and
-read every project's files.
+background run is refused when it tries to change them, and is told to hand the project the thing through its inbox,
+or to keep its own work in its cases folder. Reading has a matching rule. Work bound to a project reads and writes only
+that project's own files, however it asks for them: with the workspace tool, by opening a file, by handing a file to a
+specialist or by attaching it to other work. A project channel may have members, and the project's conversation
+should carry only the project's work, so anything else it needs reaches it through its inbox or from the owner. The
+main chat and a call belong to no project and read every project's files.
 
 ## Types and modules
 
@@ -388,7 +391,7 @@ Such messages are kept only while the project's owner is active and allowed in.
 - Types and modules: `src/skills/projects/`, `src/domain/project_composition.py`.
 - Decisions: `docs/04_solution_strategy/decisions/project_provenance_key_per_generation.md`,
   `prompt_cache_lifetime_class.md`, `project_fold_data_safety.md`, `project_owner_only_files.md`,
-  `project_binding_safety.md`, `project_owner_texts_by_draft.md`, `project_workspace_gate.md`.
+  `project_binding_safety.md`, `project_owner_texts_by_draft.md`, `project_workspace_gate.md`, `workspace_cases_root.md`.
 - The awaiting-answers list: `src/domain/project_awaiting_answers.py`, `src/services/project_awaiting_answers_service.py`,
   `docs/04_solution_strategy/decisions/awaiting_answers_list.md`.
 - The owner's texts: `src/services/project_text_service.py`, `src/infrastructure/project_text_tools.py`.

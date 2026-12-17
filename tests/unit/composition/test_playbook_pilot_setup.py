@@ -1,6 +1,6 @@
 """The pilot's composition (`composition/playbook_pilot_setup.py`, `infrastructure/project_flags.py`): the knob read
 once, off by default and then nothing is touched; on, the tree is loaded and installed, the workspace serves the
-playbook root, the project block carries no template skill and each user's Smart gets a pilot with its own selector."""
+playbook root, the project block carries no template skill (an own-cards-only type keeps its own text) and each user's Smart gets a pilot with its own selector."""
 import json
 from pathlib import Path
 from types import SimpleNamespace
@@ -10,6 +10,8 @@ import pytest
 from src.adapters.filesystem_moment_playbook_loader import MOMENT_PLAYBOOK_PACKAGE_ROOT
 from src.agents.agent_runtime import AgentRuntime
 from src.composition.playbook_pilot_setup import install_playbook_pilot, playbook_skill_source, user_playbook_pilot
+from src.adapters.filesystem_project_template_loader import PROJECT_PACKAGES_ROOT, load_project_packages
+from src.composition.project_setup import project_skill_source
 from src.domain.chain_selection import Cutoff
 from src.domain.exceptions import PlaybookError
 from src.domain.workspace import WorkspaceCall
@@ -74,6 +76,37 @@ class TestSkillSource:
         monkeypatch.setenv(KNOB, "1")
         bundle = install_playbook_pilot(SimpleNamespace(workspace_service=None), STUB)
         assert playbook_skill_source(bundle, self.PACKAGES)(self.PROJECT) is None
+
+    def test_an_own_cards_only_type_keeps_its_own_text_alone_under_the_pilot(self, monkeypatch):
+        monkeypatch.setenv(KNOB, "1")
+        bundle = install_playbook_pilot(SimpleNamespace(workspace_service=None), STUB)
+        packages = load_project_packages(PROJECT_PACKAGES_ROOT)
+        project = SimpleNamespace(template="learning", modules=[], record_id="usr-1:garden-shed")
+        own = packages.type_skill_text("learning")
+        assert own.strip() and packages.common_text.strip() and packages.common_text not in own
+        assert playbook_skill_source(bundle, packages)(project) == (own, own)
+
+    def test_the_learning_body_under_the_pilot_opens_with_the_skills_first_heading_not_frontmatter(self, monkeypatch):
+        monkeypatch.setenv(KNOB, "1")
+        bundle = install_playbook_pilot(SimpleNamespace(workspace_service=None), STUB)
+        packages = load_project_packages(PROJECT_PACKAGES_ROOT)
+        project = SimpleNamespace(template="learning", modules=[], record_id="usr-1:garden-shed")
+        _version, body = playbook_skill_source(bundle, packages)(project)
+        assert not body.startswith("---") and body.startswith("# Working in a Learning project")
+        assert "name: project-learning" not in body
+
+    @pytest.mark.parametrize("template", ["goal", "area", "work", "case"])
+    def test_every_other_type_still_carries_no_template_skill_under_the_pilot(self, monkeypatch, template):
+        monkeypatch.setenv(KNOB, "1")
+        bundle = install_playbook_pilot(SimpleNamespace(workspace_service=None), STUB)
+        packages = load_project_packages(PROJECT_PACKAGES_ROOT)
+        project = SimpleNamespace(template=template, modules=[], record_id="usr-1:garden-shed")
+        assert playbook_skill_source(bundle, packages)(project) is None
+
+    def test_without_the_pilot_a_learning_project_gets_the_composed_text(self):
+        packages = load_project_packages(PROJECT_PACKAGES_ROOT)
+        project = SimpleNamespace(template="learning", modules=[], record_id="usr-1:garden-shed")
+        assert playbook_skill_source(None, packages)(project) == project_skill_source(packages)(project)
 
     def test_without_the_pilot_the_packages_text_stays(self):
         assert playbook_skill_source(None, self.PACKAGES)(self.PROJECT) == ("the template procedure",) * 2

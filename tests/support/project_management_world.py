@@ -1,10 +1,11 @@
 """The world of a projects-specialist test (alek-ops design project_conversational_management.md, slice S1): the real
 `ProjectManagementService` over the real `ProjectCommandService`, the project store, the channel bindings with their
 caching service, the notification state (the primary chat), the draft repository and a chat session store, all on one
-`kit_db`; the in-memory workspace store under the real `WorkspaceService`; the shipped packages; the real security
-adapter; a provider catalogue of two providers whose models carry real price rows; and the `ProjectDraftService`
-(`saves`) that dispatches the owner's save of a `create` or `bind` draft to the management service as
-`build_project_drafts` does.
+`kit_db`; the in-memory workspace store under the real `WorkspaceService`, which also keeps the copy of a workspace
+file handed to a project's inbox (wired as `project_draft_setup._inbox_handover` wires it); the shipped packages; the
+real security adapter; a provider catalogue of two providers whose models carry real price rows; and the
+`ProjectDraftService` (`saves`) that dispatches the owner's save of a `create` or `bind` draft to the management
+service as `build_project_drafts` does.
 
 The channel-visibility check is off, as in production (`PROJECT_CHANNEL_VISIBILITY_CHECK` unset). Default: `u1`'s primary
 is the DM `D0DM1`; `C0PROJ1` and `C0PROJ2` are channels bound to nothing; the main Smart setting is claude · balanced.
@@ -28,6 +29,8 @@ from src.domain.project_draft import ProjectDraftKind
 from src.domain.project_proposal import ProjectPlace, ProjectPlaceKind
 from src.domain.provider_catalogue import ProviderCatalogue
 from src.domain.user import PerformanceTier
+from src.domain.workspace import BackgroundWrite
+from src.ports.project_inbox_port import InboxHandover
 from src.services.channel_binding_service import ChannelBindingService
 from src.services.channel_session_handoff import ChannelSessionHandoff
 from src.services.project_command_service import ProjectCommandQueues, ProjectCommandService
@@ -77,29 +80,35 @@ class ManagementWorld:
         self.adapter = FirestoreChannelBindingAdapter(self.db, SimpleNamespace(firestore_collection_prefix="eval_"))
         self.bindings = ChannelBindingService(self.adapter)
         self.ws = InMemoryWorkspaceStore()
+        self.workspace = WorkspaceService(self.ws)
         self.chat_sessions = FirestoreSessionStore(self.db, collection_prefix="eval_")
         self.state = FirestoreNotificationStateAdapter(self.db, SimpleNamespace(
             user_notification_state_collection="eval_user_notification_state", firestore_collection_prefix="eval_"))
         self.routed: List[List[str]] = []
         self.commands = ProjectCommandService(
             store=self.store, sessions=self.sessions, packages=PACKAGES, bindings=self.bindings,
-            workspace=WorkspaceService(self.ws), workspace_store=self.ws, queues=ProjectCommandQueues(),
+            workspace=self.workspace, workspace_store=self.ws, queues=ProjectCommandQueues(),
             handoff=ChannelSessionHandoff(self.chat_sessions, self._route, self._batch),
             notification_state=self.state, channel_info=None, main_setting=self._main)
         self.drafts = FirestoreProjectDraftRepository(self.db, SimpleNamespace(project_drafts_collection=DRAFTS))
         self.codes: List[str] = ["ab12", "cd34", "ef56", "ab78", "cd90"]
         self.main = MAIN
-        # The projects' inbox the specialist sends to (PROJECT_INBOX_RFC §4.4), under each project's record.
+        # The projects' inbox the specialist sends to (PROJECT_INBOX_RFC §4.4), under each project's record, with the
+        # copy a handed-over workspace file takes into the target project's folder.
         self.inbox = FirestoreProjectInbox(self.db, PROJECTS)
         self.service = ProjectManagementService(
             store=self.store, packages=PACKAGES, drafts=self.drafts, commands=self.commands, bindings=self.bindings,
             notification_state=self.state, security=CompositeAdapter([RegexSecurityAdapter()]), catalogue=CATALOGUE,
-            main_setting=self._main, code_source=lambda: self.codes.pop(0), inbox=self.inbox)
+            main_setting=self._main, code_source=lambda: self.codes.pop(0),
+            inbox=InboxHandover(port=self.inbox, keep_copy=self._keep_copy))
         self.saves = ProjectDraftService(self.drafts, {ProjectDraftKind.CREATE: self.service,
                                                        ProjectDraftKind.BIND: self.service})
 
     async def _route(self, user_id: str, session_id: str, messages: List[Any]) -> None:
         self.routed.append([m.parts[0].text for m in messages])
+
+    async def _keep_copy(self, user_id: str, src: str, dst: str, origin: str) -> BackgroundWrite:
+        return await self.workspace.keep_copy_background(user_id, src, dst, origin=origin)
 
     @staticmethod
     async def _batch() -> int:

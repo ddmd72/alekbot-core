@@ -447,9 +447,9 @@ _PROJECTS_STORAGE = GuideSubsection(id="storage", title="Where things are kept a
     ),
     Paragraph(
         "All of this lies in the bot's working files, in the folder `projects/NAME/`. The bot can open these files "
-        "from the main chat too, if you ask: “open the garden-shed project, what about the next step?”. Not from "
-        "another project's channel: a project's channel works only with its own files and with what belongs to no "
-        "project."),
+        "from the main chat too, if you ask: “open the garden-shed project, what about the next step?”. A project's "
+        "channel works only with its own files; anything else it needs, you hand over to it (see Handing something "
+        "to a project from another chat)."),
 ), more=(
     Paragraph(
         "To add something to a project from another chat, hand it over instead: the project takes it up in its own "
@@ -726,9 +726,10 @@ _PROJECTS_FROM_OTHER_CHATS = GuideSubsection(id="from-other-chats", title="Handi
         "it works from the main chat (Telegram too, if it is your main chat), from a call, and from another "
         "project's channel, where you name the project exactly;",
         "your own words go over as your request: the project carries it out and says what was done. What the bot "
-        "adds on its own judgement goes over as its suggestion, and the project asks you before acting on it;",
-        "a file goes over as its link only. If the link has expired by then, the bot says the file is no longer "
-        "available;",
+        "adds on its own judgement, or hands over on its own because the project's work needs it, goes over as its "
+        "suggestion, and the project asks you before acting on it;",
+        "a working file of the bot's goes over as a copy kept in the project's folder; a drive or chat file goes as "
+        "its link, and if the link has expired by then, the bot says the file is no longer available;",
         "changed your mind before you got to the project? Say in the same chat: “don't pass that to the garden-shed "
         "project after all”;",
         "a project without a channel keeps the items until it has one again. A closed project takes nothing, and "
@@ -1171,11 +1172,13 @@ _WORKSPACE = GuideSection(id="workspace", emoji="📂", title="Workspace: the bo
         "file on your drive, ask “save it to the drive”.",
         "**Nothing gets lost.** Every change keeps the previous version; a deleted file can be restored. You can ask "
         "“show the history of this file” or “bring back yesterday's version”.",
+        "**Your own things and your projects.** The bot keeps your own matters in its cases folder; a project's files "
+        "live in the project's folder and change only from the project's channel.",
     )),
     Paragraph("How to use it, in plain words:"),
     Bullets((
         "“set up a file for exam prep”",
-        "“write in the project file that we chose option B and why”",
+        "“write in the trip file that we chose option B and why”",
         "“where are we with the trip?”: the bot will open the file and answer from it",
         "“show my workspace”: the list of files",
     )),
@@ -1191,7 +1194,8 @@ _WORKSPACE = GuideSection(id="workspace", emoji="📂", title="Workspace: the bo
 
 _CASES = GuideSection(id="cases", emoji="🗂", title="The case practice: how to keep track of something for months", summary=(
     "A matter that lasts months runs on three things: a case file with its rules, status and log; one skill “how "
-    "to run cases”; and, if you like, a reminder. After that you just talk about the matter in any chat."), blocks=(
+    "to run cases”; and, if you like, a reminder. After that you just talk about the matter in the main chat or "
+    "any chat that is not a project's channel (a project's channel works only with its own files)."), blocks=(
     Paragraph(
         "A case is anything that stretches over time and has its own rules: getting into university, renovating a "
         "room, preparing for a competition, buying a laptop. This practice has already been tested in real life. It "
@@ -1232,7 +1236,8 @@ _CASES = GuideSection(id="cases", emoji="🗂", title="The case practice: how to
         "Read the skill draft, fix it and save it with the command `$skill save CODE`.",
         "Start the first case: “new case: getting ready for summer camp; rules: the sign-up deadline is March 1, we "
         "keep track of the documents and the payment”.",
-        "After that, just talk about it in any chat, and the bot will update the file itself. Ask “what's up "
+        "After that, just talk about it in the main chat or any chat that is not a project's channel (a project's "
+        "channel works only with its own files), and the bot will update the file itself. Ask “what's up "
         "with the camp case?”, and it will answer from the file.",
     )),
     Paragraph(

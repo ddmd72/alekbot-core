@@ -18,8 +18,8 @@ from src.services.workspace_service import WorkspaceService
 from tests.unit.services.workspace_fakes import InMemoryWorkspaceStore
 
 USER = "u1"
-P = "projects/a.md"
-Q = "projects/b.md"
+P = "cases/a.md"
+Q = "cases/b.md"
 F = "reminder:1729401234567@2026-10-20T06:00:00+00:00"
 
 

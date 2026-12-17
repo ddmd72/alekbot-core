@@ -4,7 +4,9 @@
 Delivery is the asynchronous end of a task the bot handed out, so it comes back to the bot the way a fired reminder
 does: through `UserNotificationService.notify`, as the user turn of a background Smart run in the task's origin channel,
 and Smart tells the owner. First, a done task's result is written to the workspace as an ordinary file under a
-code-written header; a task the worker failed with a reason gets that reason written the same way. The alert names the
+code-written header (in the folder of the project whose run created the task, `TaskOrigin.project`, else under
+`references/external_tasks/`: `external_task_delivery.result_path`); a task the worker failed with a reason gets that
+reason written the same way. The alert names the
 file and carries only code-made values, plus the task's note: the bot's own return instructions, given back to it as
 its own instructions for this turn (`domain/external_task_alert.py`). History keeps the alert without the note and a code-made label, so the note never
 reaches saved history (the consolidator reads a user-role line as the owner's words). The run's origin is
@@ -140,7 +142,7 @@ class ExternalTaskDeliveryTask:
         """The short name first; the full id when a file of another provenance holds it; a file with this task's origin
         is an earlier attempt and is reused."""
         for full_id in (False, True):
-            path = result_path(task.task_id, at, full_id=full_id)
+            path = result_path(task.task_id, at, full_id=full_id, project=task.origin.project)
             try:
                 outcome = await workspace.write_background(
                     task.user_id, path, text, origin=external_task_origin(task.task_id))
