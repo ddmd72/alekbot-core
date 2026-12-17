@@ -1376,8 +1376,8 @@ duplicate the word clock. Everything else in this document applies to it unchang
   as `lesson`. The journal's `date` is code's too.
 - **Topics, blocks and lessons** (`topic_map`, pure). A block's status is computed, never stored: `dropped` when its
   plan says so, else `not started` with no phrase, `held` when every phrase holds, else `in progress`; a phrase is a
-  non-dropped word naming the block, and it holds at step `HELD_STEP` (2) or more with no recheck pending (recalled
-  after two spaced pauses). A lesson has no record: it is the `lesson`-origin phrases of one block added on one learner
+  non-dropped word naming the block, and it holds at step `HELD_STEP` (3) or more with no recheck pending (recalled
+  on two later days after its lesson: the lesson day's pass puts a new word on step 1). A lesson has no record: it is the `lesson`-origin phrases of one block added on one learner
   day; the latest lesson is the group of the lesson phrase added last (by day, then by the highest id). A word the call
   review adds (`origin` call) counts for its block's status but never opens, joins or counts toward a lesson.
 - **The word clock** (`word_schedule`, pure). Steps `STEP_DAYS` (1, 4, 10, 25, 60, 150 days; the last repeats, nothing
