@@ -224,8 +224,9 @@ in four modes by what the learner can already say: separate words, simple senten
 It takes only guidance written for those modes, none borrowed from other kinds of project. The review schedule of each
 word is kept by code, not by the assistant: the assistant says how the learner answered, and code decides when the word
 comes back, which way it is asked, and when a word that keeps failing needs another approach (set aside for a while,
-dropped, or started over). Once a day, at the learner's chosen time, the project starts a round of its own, with the
-words due and any word that needs attention. The learner can also bind the voice tutor to one Learning project: the
+dropped, or started over). Once a day, at the learner's chosen time, the project starts a round of its own with the
+words due. A word that keeps failing is not pushed into a fixed slot: code counts it, and the assistant brings it up when
+the conversation makes that fitting. The learner can also bind the voice tutor to one Learning project: the
 call then knows the learner's profile, the words to practise and how to train them live. When the learner wants, the
 call page sends the whole call, word for word with the tutor's own notes and no summary, to the project's channel as a
 file; the project then reviews it, records the results itself and answers the learner there.

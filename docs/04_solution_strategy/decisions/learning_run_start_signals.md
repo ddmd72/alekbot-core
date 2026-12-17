@@ -4,6 +4,7 @@
 **Date:** 2026-12-17
 Human docs: docs/05_building_blocks/project_channels/README.md
 Technical map: docs/05_building_blocks/project_channels/ENGINEERING.md (§ 16, "The clock", "The code signals")
+User guide: none — the user guide does not describe when a failing word is brought up
 
 ## Decision
 
