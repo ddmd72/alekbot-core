@@ -25,6 +25,7 @@ from typing import Mapping, Optional, Sequence
 
 from .learning_signal import CodeSignal
 from .moment_cut import Contour, contour_kind
+from .moment_vocabulary import INPUTS
 from .ranking_texts import (
     ALONGSIDE_HEADING, HISTORY_HEADING, INPUT_HEADING, ITEMS_HEADING, LAST_REPLY_HEADING, OPEN_TURN_HEADING,
 )
@@ -96,13 +97,20 @@ _STATE_SENTENCE_KEPT = (
     "turns that fold read, then carries what came after it, so where they differ the conversation is newer."
 )
 
-# Said in ROLE only when the request carries the CODE SIGNALS section. The section is background for every chain; a
-# chain whose entry depends on one of its facts names that line in its condition, and the ordinary judgement then reads
-# the input with the fact in view (one table, one cutoff: owner, 2026-12-17).
+# Said in ROLE only when the request carries the CODE SIGNALS section, last, after the paragraph of the input's shape.
+# The section is background for every chain. A signal chain's input part is the code-signal phrase, which names a line
+# of the section, not the turn's input: the fact its entry needs is already there, so the question for that chain is
+# whether the input makes now the moment to act on it, and the same grades are read as how well the moment fits (one
+# table, one scale, one cutoff: owner, 2026-12-17).
+_SIGNAL_INPUT_PHRASE = INPUTS["code-signal"].phrase
 _SIGNALS_SENTENCE = (
     f" `{CODE_SIGNALS_TITLE}` lists facts code counted in the project's records when this run started, background for "
-    "every chain as the conversation is. A chain whose condition names a line of it applies only while that line is "
-    "listed; judge it like any other chain, with that fact in view."
+    f"every chain as the conversation is. A chain whose input part is `{_SIGNAL_INPUT_PHRASE}` names a line of that "
+    f"section, not `{INPUT_HEADING}`: the line is the fact its entry needs, so the input does not have to bring it, and "
+    "the chain applies only while that line is listed. Whatever the input is, judge such a chain by whether this input "
+    "makes now the moment to act on that fact, and read the grades for it as how well the moment fits: the input's "
+    "work is what the fact bears on, a primary focus; the input leaves room to act on it beside its main focus, a "
+    "secondary effect; acting on it now would cut across what the input is for, background only or not applicable."
 )
 
 
