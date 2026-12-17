@@ -47,6 +47,7 @@ BINARY_FOLDER = "binary_files/"
 MOVE_ORIGIN = "background:cases-move"
 MOVE_BACK_ORIGIN = "background:cases-move-back"
 MOVE_FIRE = "cases-move"
+MOVE_REFS_FIRE = "cases-move-refs"  # a file whose links the move rewrote in place
 SCRATCH_FOLDER = "scratch/"
 # Files under this folder are written by an outside job, not by the bot; their text is read as outside content.
 OUTSIDE_JOB_FOLDER = "scratch/inbox/"
@@ -1387,8 +1388,3 @@ class WorkspaceResult:
     generations: Mapping[str, Optional[int]] = field(default_factory=dict)
     line_generations: Mapping[str, int] = field(default_factory=dict)
 
-
-MOVE_ORIGIN = "background:cases-move"
-MOVE_BACK_ORIGIN = "background:cases-move-back"
-MOVE_FIRE = "cases-move"
-MOVE_REFS_FIRE = "cases-move-refs"
