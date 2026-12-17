@@ -222,8 +222,8 @@ class TestTreeView:
         svc, store = _seeded()
         store.seed(USER, "projects/trips/a/b/c.md", "x")
         r = await svc.run(_call(), "view", {"path": "projects/", "depth": "1"})
-        assert r.text.splitlines()[:3] == [f"workspace:projects/ — 3 files — {ROOT_TAGS['projects/']}", "trips/ · 2 files",
-                                           "  a/ · 1 file · 1 B"]
+        assert r.text.splitlines()[:3] == [f"workspace:projects/ — 3 files — {ROOT_TAGS['projects/']}",
+                                           "trips/ · 2 files", "  a/ · 1 file · 1 B"]
         assert "(deeper folders are collapsed — view that folder to open it)" in r.text
         assert store.calls == [("list", "projects/")]
 

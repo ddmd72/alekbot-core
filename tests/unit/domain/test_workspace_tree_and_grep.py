@@ -95,8 +95,9 @@ class TestTree:
         assert "c/ · 1 file · 1.0 KB" in render_listing("", deep, depth=-2)
 
     def test_empty(self):
-        assert render_listing("", []) == "\n".join(["workspace (all folders) — empty"] + [
-            f"{root} · empty — {TAG[root]}" for root in ("binary_files/", "cases/", "projects/", "references/", "scratch/")])
+        roots = ("binary_files/", "cases/", "projects/", "references/", "scratch/")
+        assert render_listing("", []) == "\n".join(
+            ["workspace (all folders) — empty"] + [f"{root} · empty — {TAG[root]}" for root in roots])
         assert render_listing("scratch/", []) == f"workspace:scratch/ — empty — {TAG['scratch/']}"
 
     def test_deleted_trailer(self):
