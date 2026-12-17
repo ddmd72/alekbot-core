@@ -1745,17 +1745,72 @@ async def test_concurrent_claims_of_one_day_give_the_round_to_one(kit):
     assert sorted(claims) == [False, False, True]
 
 
-async def test_a_signal_raise_is_recorded_once_and_the_round_mark_survives_it(kit):
+async def test_an_old_clocks_stored_signals_still_read_and_the_round_mark_survives_a_claim(kit):
+    # An earlier clock wrote raise records into `clock.signals`; nothing writes them now, but a stored record keeps them
+    # and must still read, and a claim of a later day leaves them as they are.
     from src.domain.learning_clock_state import RaisedSignal
     await _seed(kit)
-    await kit.store.claim_clock_round("u1", "demo-project", ROUND_DAY)
-    raised = RaisedSignal(kind="word-leech", subject="W3", raised_on=ROUND_DAY)
-    assert await kit.store.record_signal_raise("u1", "demo-project", raised) is True
-    assert await kit.store.record_signal_raise("u1", "demo-project", raised) is False
-    later = RaisedSignal(kind="word-leech", subject="W3", raised_on=ROUND_DAY + timedelta(days=4))
-    assert await kit.store.record_signal_raise("u1", "demo-project", later) is True
+    kit.records[REC]["clock"] = {"last_round_on": "2026-12-08",
+                                 "signals": [{"kind": "word-leech", "subject": "W3", "raised_on": "2026-12-08"}]}
+    assert await kit.store.claim_clock_round("u1", "demo-project", ROUND_DAY + timedelta(days=1)) is True
     clock = (await kit.store.get_project("u1", "demo-project")).clock
-    assert clock.last_round_on == ROUND_DAY and clock.signals == [raised, later]
-    assert clock.last_raise("word-leech", "W3") == ROUND_DAY + timedelta(days=4)
-    assert kit.records[REC]["clock"]["signals"][0] == {"kind": "word-leech", "subject": "W3", "raised_on": "2026-12-08"}
-    assert await kit.store.record_signal_raise("u1", "missing", raised) is False
+    assert clock.last_round_on == ROUND_DAY + timedelta(days=1)
+    assert clock.signals == [RaisedSignal(kind="word-leech", subject="W3", raised_on=ROUND_DAY)]
+
+
+async def test_a_bound_call_day_is_recorded_only_when_later_and_never_on_a_closed_or_missing_project(kit):
+    from src.domain.project import ProjectArchive
+    await _seed(kit)
+    assert await kit.store.record_call_day("u1", "demo-project", ROUND_DAY) is True
+    assert kit.records[REC]["clock"] == {"last_call_on": "2026-12-08"}
+    assert await kit.store.record_call_day("u1", "demo-project", ROUND_DAY) is False             # the same day
+    assert await kit.store.record_call_day("u1", "demo-project", ROUND_DAY - timedelta(days=1)) is False   # earlier
+    assert (await kit.store.get_project("u1", "demo-project")).clock.last_call_on == ROUND_DAY
+    assert await kit.store.record_call_day("u1", "missing", ROUND_DAY) is False
+
+    await kit.store.archive_project("u1", "demo-project", ProjectArchive(outcome="dropped", archived_at=CLOSED_AT))
+    assert await kit.store.record_call_day("u1", "demo-project", ROUND_DAY + timedelta(days=1)) is False
+    assert kit.records[REC]["clock"]["last_call_on"] == "2026-12-08"
+
+
+async def test_a_bound_call_day_and_a_round_claim_at_once_keep_both_fields(kit):
+    # Both read the record before either commits: each writes its own dotted field, so neither overwrites the other.
+    from src.domain.learning_clock_state import RaisedSignal
+    await _seed(kit)
+    kit.records[REC]["clock"] = {"last_round_on": "2026-12-07",
+                                 "signals": [{"kind": "word-leech", "subject": "W3", "raised_on": "2026-12-07"}]}
+    rv = Rendezvous(parties=2)
+    rv.wrap(kit.store, "_read_record")
+
+    async def run(coro):
+        try:
+            return await coro
+        finally:
+            rv.done()
+
+    claimed, recorded = await asyncio.gather(run(kit.store.claim_clock_round("u1", "demo-project", ROUND_DAY)),
+                                             run(kit.store.record_call_day("u1", "demo-project", ROUND_DAY)))
+    require(rv.met and not rv.stalled, "the claim and the call day read the record before either committed")
+    assert claimed is True and recorded is True
+    clock = (await kit.store.get_project("u1", "demo-project")).clock
+    assert (clock.last_round_on, clock.last_call_on) == (ROUND_DAY, ROUND_DAY)
+    assert clock.signals == [RaisedSignal(kind="word-leech", subject="W3", raised_on=date(2026, 12, 7))]
+
+
+async def test_each_cut_records_what_raised_it_and_the_next_cut_replaces_it(kit):
+    """`cut_by` belongs to the generation its cut starts, like the thread: written by every cut, None included."""
+    from src.domain.project_fold_task_keys import FoldTrigger
+    await _three_turns(kit)
+    require(await kit.store.save_pending_fold("u1", "demo-project", _fold("u1:demo-project:0", [], 4)) is not None,
+            "the first fold is stored")
+    assert await kit.store.commit_cut("u1", "demo-project", SessionCut(
+        fold_id="u1:demo-project:0", expected_generation=0, active_from_seq=4, cut_by=FoldTrigger.NEW)) is True
+    assert kit.records[REC]["session"]["cut_by"] == "new"
+    state = (await kit.store.get_project("u1", "demo-project")).session
+    assert state.cut_by is FoldTrigger.NEW and state.restarted_since_owner_turn()
+    require(await kit.store.save_pending_fold("u1", "demo-project", _fold("u1:demo-project:1", [], 4,
+                                                                           generation=1)) is not None,
+            "the second fold is stored")
+    assert await kit.store.commit_cut("u1", "demo-project", SessionCut(
+        fold_id="u1:demo-project:1", expected_generation=1, active_from_seq=4)) is True
+    assert (await kit.store.get_project("u1", "demo-project")).session.cut_by is None

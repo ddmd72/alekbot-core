@@ -1,6 +1,6 @@
 ---
 name: lang-word-leech
-description: "Use in a Learning project when code signals a problem word - one that keeps failing in review, or another counted problem with one word - to choose one measure for it and record it."
+description: "Use in a Learning project when a hint brings a word code counted as failing in review, with its facts, or when you notice one word keep going wrong in the learner's use: to choose one measure for it and record it."
 project_types: [learning]
 ---
 # A word that keeps failing
@@ -9,11 +9,11 @@ project_types: [learning]
 
 A word that keeps failing costs review time in every round and teaches the learner that the drill does not work;
 asked again unchanged, it rarely sticks. The cause usually lies outside the drill: the word is not needed, it is
-confused with another, it has nothing to hang on, or one part of it is what fails. Code counts the failures, keeps the
-word's schedule and raises the signal with the fact named; after a measure, it raises the signal for that word again
-only once the word has failed twice more. Your part is to find the likely cause and apply one measure to it, so the
-word comes back changed. The measure you record on the word's line is what the next signal for that word shows as
-already tried.
+confused with another, it has nothing to hang on, or one part of it is what fails. Code counts the failures and keeps
+the word's schedule; a word it counted as failing shows up as a hint with its facts when the moment in a run fits it.
+After a measure, code counts the word as failing again only once it has failed twice more. Your part is to find the
+likely cause and apply one measure to it, so the word comes back changed. The measure you record on the word's line is
+what that line shows as already tried the next time the word comes up.
 
 ## The measures
 
@@ -32,7 +32,8 @@ Choose one: the first measure whose cause fits what the word's line shows, leavi
 measure at a time, because when two things change at once, nobody can tell which one worked. When two measures have
 already failed for this word, the choice is between parking it for a month and dropping it.
 
-The signal names its fact, and some facts point straight at a measure:
+Code counts only the fails. Other problems with one word are yours to notice in the learner's answers, speech or
+writing, since code does not count them, and some of them point straight at a measure:
 - the same swap with another studied word, twice: separate the two (measure 2);
 - right in review, yet twice not used in a task that needed it: the learner knows the word when they see it but does
   not reach for it. Give the learner a short task to write a sentence about their own life with it, and when its use
@@ -51,9 +52,9 @@ The signal names its fact, and some facts point straight at a measure:
 
 ## Recording and telling the learner
 
-- Record the measure in this turn, with learner_record and its measure field: what you did and the signal that called
-  for it. A measure that changes what the word is or how it is learnt goes with update on the word; a part or a
-  combination split off is added as its own word.
+- Record the measure in this turn, with learner_record and its measure field: what you did and what called for it.
+  A measure that changes what the word is or how it is learnt goes with update on the word; a part or a combination
+  split off is added as its own word.
 - A measure that moves the word's schedule is one of learner_record's ops, since the schedule is code's: park takes the
   word out of the rounds until the day you give as until, drop takes it out for good, reset puts it back on the first
   step, due tomorrow. Each carries measure, and code refuses one without it.

@@ -33,8 +33,10 @@ def build_tutor_calls(*, container: Any, projects: Projects, basis: ProjectBasis
                               review_deadline_s=dispatch_deadline_s(CALL_REVIEW_KIND), alerts=alerts))
 
 
-def build_tutor_call_handoff(*, store: EphemeralStore, digest_key: bytes,
-                             call_text_files: CallTextFileService) -> TutorCallHandoff:
+def build_tutor_call_handoff(*, store: EphemeralStore, digest_key: bytes, call_text_files: CallTextFileService,
+                             tutor_calls: Optional[TutorCallService] = None) -> TutorCallHandoff:
     """The handoff over the voice tickets `store`; it saves through `call_text_files`, whose tutor call service (None
-    without the workspace) answers `no_project` when there is no project to send to."""
-    return TutorCallHandoff(store, call_text_files, digest_key=digest_key)
+    without the workspace) answers `no_project` when there is no project to send to. `tutor_calls` records each bound
+    call's day on its project's clock (the Learning silence ladder's activity); None records none."""
+    return TutorCallHandoff(store, call_text_files, digest_key=digest_key,
+                            call_day=tutor_calls.record_call_day if tutor_calls is not None else None)

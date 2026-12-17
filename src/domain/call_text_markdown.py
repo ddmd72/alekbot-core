@@ -7,12 +7,14 @@ quoted `> <source>` line and the reply under it (` …` after an interrupted one
 
 A call sent to its project (`call_project_filename`) is named by its start minute and a digest of its entries, in the
 form a workspace path takes (lowercase, no spaces), because the same name is the Slack file's, the project folder's
-and the review task's dedup key.
+and the review task's dedup key. `call_project_file_day` reads the call's day back from that name: the one stored
+trace of the day a call reached its project (the Learning silence ladder, `learning_silence`).
 """
 import hashlib
 import json
-from datetime import datetime, timedelta
-from typing import Sequence
+import re
+from datetime import date, datetime, timedelta
+from typing import Optional, Sequence
 
 from .call_text_file import CallTextEntry
 from .user_drive import stamped_drive_filename
@@ -35,6 +37,21 @@ def call_project_filename(started: datetime, entries: Sequence[CallTextEntry]) -
     content = json.dumps([[e.source, e.text, e.interrupted, e.lelik] for e in entries], ensure_ascii=False)
     digest = hashlib.sha256(content.encode("utf-8")).hexdigest()[:8]
     return f"call-{started.strftime('%Y-%m-%d-%H%M')}-{digest}{CALL_FILE_EXTENSION}"
+
+
+_PROJECT_FILENAME = re.compile(r"call-(\d{4}-\d{2}-\d{2})-\d{4}-[0-9a-f]{8}" + re.escape(CALL_FILE_EXTENSION))
+
+
+def call_project_file_day(name: str) -> Optional[date]:
+    """The day, in the user's zone, a call sent to its project started, read from its file name as
+    `call_project_filename` wrote it; None for any other name or a day that is not a date."""
+    found = _PROJECT_FILENAME.fullmatch(name)
+    if found is None:
+        return None
+    try:
+        return date.fromisoformat(found.group(1))
+    except ValueError:
+        return None
 
 
 def _line(text: str) -> str:

@@ -1882,3 +1882,18 @@ async def test_the_retry_judge_judges_a_family_fold_whole(kit_db, monkeypatch):
     codes = {(v.check.value, v.detail.split(":")[0]) for v in check(parse_fold_output(json.dumps(broken)))}
     assert ("status_unknown", "subproject S1") in codes
     assert any(code == "subproject_part_missing" for code, _ in codes)
+
+
+# ------------------------------------------------------------------------------------------------ what raised the cut
+# The cut records the trigger of the fold that commits it (`ProjectSessionState.cut_by`): the lesson card tells the
+# owner's own cut ($new, unbind) from a cut by the prompt's size, which never ends a lesson.
+
+@pytest.mark.parametrize("trigger, restarted", [("new", True), ("unbind", True), ("ceiling", False)])
+async def test_the_cut_records_the_trigger_that_cut(kit_db, trigger, restarted):
+    from src.domain.project_fold_task_keys import FoldTrigger
+    world = await _world(kit_db)
+    world.answers = [_fold()]
+    assert (await world.deliver(trigger))[0]["status"] == "folded"
+    state = (await world.project()).session
+    assert (state.generation, state.cut_by) == (1, FoldTrigger(trigger))
+    assert state.restarted_since_owner_turn() is restarted

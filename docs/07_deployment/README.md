@@ -909,7 +909,7 @@ deploy key unless stated; set one by hand only for a test, a lasting value goes 
   read with `os.getenv` on every project run by `src/infrastructure/playbook_pilot.py::_knob`, so a change applies on the
   next run of a new revision's environment; unset, blank or not a positive integer is the default, an invalid value with
   one WARNING; no deploy key): the days since the owner's last stored message after which an owner run places
-  `events/owner-returns.md`, and the outside items one run takes in at which it places `events/many-items.md`. Ranked
+  `events/owner-returns.md` (not for a type with its own gap: Learning keeps 7), and the outside items one run takes in at which it places `events/many-items.md`. Ranked
   mode only. Engineering map: `project_channels/ENGINEERING.md` § 13.
 - **Project channel visibility check.** `PROJECT_CHANNEL_VISIBILITY_CHECK` (main service; **off** unless exactly `1`):
   when `1`, `$project` binding reads the channel from Slack (`conversations.info`; scopes `channels:read`,

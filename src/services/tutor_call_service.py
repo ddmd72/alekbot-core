@@ -16,6 +16,10 @@ Two moments:
   task is queued for the project's own run "call review" (`TutorCallReviewTask`, which reads the kept file). The route answers in seconds: the run takes
   minutes, and Cloud Run throttles the CPU once a response is sent, so it never runs in the route. The run records the
   results with `learner_record`; nothing here writes `words.md`.
+- `record_call_day(user_id, slug, started)`, when a call bound to a project ends, sent or not (`TutorCallHandoff`): the
+  learner's day the call started, in their zone, goes on the project's clock (`ProjectStorePort.record_call_day`), the
+  call's trace the silence ladder reads as activity (`learning_silence.project_last_active_day`). A failure is logged
+  and answers False: the call itself is never held up by it.
 
 The module also holds the two small value objects of the service's moments (`TutorCallContext`, `CallDelivery`): the
 one-public-class rule is waived on purpose, they are the service's own arguments and answers.
@@ -24,6 +28,7 @@ Public interface:
     TutorCallService(bound_project, projects, template_of, workspace, users, *, delivery, now=...)
     call_context(user_id) -> Optional[TutorCallContext]
     send_call(user_id, account_id, text, name, title, opening=None) -> CallTextFileOutcome     never raises
+    record_call_day(user_id, slug, started) -> bool                                           never raises
 """
 from __future__ import annotations
 
@@ -32,6 +37,7 @@ from datetime import datetime, timezone
 from typing import TYPE_CHECKING, Awaitable, Callable, Optional, Tuple
 
 from ..domain.call_text_file import CallTextFileOutcome
+from ..domain.local_time import local_date
 from ..domain.project import Project
 from ..domain.project_awaiting_answers import local_today
 from ..domain.project_fold_inputs import project_file_path
@@ -172,6 +178,19 @@ class TutorCallService:
         if path:
             await self._queue_review(user_id, project.slug, path)
         return CallTextFileOutcome(saved=True)
+
+    async def record_call_day(self, user_id: str, slug: str, started: datetime) -> bool:
+        """Record on project `slug`'s clock the learner's day (in their zone) a call bound to it started; True when the
+        day was written. The day of a later call already recorded, a missing or closed project, or a failure (logged)
+        writes nothing."""
+        try:
+            user = await self._users.get_user(user_id)
+            day = local_date(started, user.config.timezone if user is not None else "UTC")
+            return await self._projects.record_call_day(user_id, slug, day)
+        except Exception:
+            logger.error("[TutorCall] %s/%s: the bound call's day was not recorded; the silence ladder may count the "
+                         "learner as quiet", user_id[:8], slug, exc_info=True)
+            return False
 
     async def _keep(self, user_id: str, slug: str, name: str, text: str) -> str:
         """The workspace path the file is kept at; "" when it could not be (logged and alerted: no review then, the

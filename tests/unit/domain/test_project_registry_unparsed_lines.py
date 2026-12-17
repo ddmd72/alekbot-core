@@ -88,6 +88,22 @@ class TestAWriteIsChecked:
         assert "status:active|inactive|merged→<id>" in problem
 
 
+    def test_reads_are_tolerant_of_a_line_written_before_the_registry_grew_but_a_new_short_line_is_refused(self):
+        from src.adapters.filesystem_project_template_loader import load_project_packages
+        from src.composition.project_setup import PROJECT_PACKAGES_ROOT
+        from src.domain.project_registry import read_registry
+        from src.domain.project_template import ProjectType, RegistryRole
+        template = load_project_packages(PROJECT_PACKAGES_ROOT).compose("vokabeln", ProjectType.LEARNING, [])
+        words = template.ledgers_with_role(RegistryRole.WORDS)[0]
+        short = "W1 · phrase one · meaning one · say · - · 2026-03-01 · 0 · 2026-03-01 · - · 0 · - · - · -"
+        [record] = read_registry(short, words)                         # without block and origin: read, both empty
+        assert record.fields is not None and (record.fields["block"], record.fields["origin"]) == ("", "")
+        assert check_written_lines(short, short + "\n", words) == []   # a line there before is not judged
+        [problem] = check_written_lines("", short + "\n", words)       # the same line new in a write is refused
+        assert problem.startswith(f"line {short!r} does not parse as <id> · word")
+        assert check_written_lines("", short + " · - · lesson\n", words) == []
+
+
 class TestTheFieldSeparator:
     def test_a_dot_inside_a_record_value_is_kept(self):
         fields: Dict[str, Any] = {"op": "update", "id": "CH1", "fields": {"description": "the 3·4 plan, a ·draft"}}
