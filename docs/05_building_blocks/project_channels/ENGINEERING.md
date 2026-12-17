@@ -1073,7 +1073,9 @@ twin (item 9).
    learning clock frame say the same where no project block is. A reminder's `workspace_file` follows the rule: never
    directly under `projects/` (refused before any model call), a project's own reminder only in its folder, an ordinary
    reminder never in a project's folder (`reminder_workspace_file_refusal`, at the write, where the reminder's project
-   is known). An external task a project's run created (`TaskOrigin.project`) writes its result to
+   is known; before any model call when no reminder the request may write could keep the file). The refusal reaches
+   the orchestrator word for word, in place of the generic "not applied" note, since only it can change the field.
+   An external task a project's run created (`TaskOrigin.project`) writes its result to
    `projects/<slug>/external_tasks/`. `decisions/project_workspace_gate.md`, superseded in part by
    `decisions/workspace_cases_root.md`.
 

@@ -28,8 +28,8 @@ from .untrusted_text import EXTERNAL_REMINDER, escape_text, wrap_untrusted
 NOTE_PREFIX = "Inbox note: "
 
 _INBOX_EXPLAINED = (
-    "What other places handed to this project since the owner was last here. A project's files are written only from "
-    "its own channel, so that this conversation and the project's fold stay the one account of the work; what the "
+    "What other places handed to this project since the owner was last here. A project's files are written only by the "
+    "project's own runs (its channel, its reminders), so that this conversation and the project's fold stay the one account of the work; what the "
     "owner says about the project in another chat, asks for on a call, or what the bot elsewhere judges the project "
     "needs, therefore waits "
     "in the project's inbox until his next message here, and this turn is that message. Nothing below is part of his "

@@ -564,8 +564,8 @@ def build_send_to_project_inbox_declaration(place_kind: ProjectPlaceKind) -> Dic
     return {
         "name": SEND_TO_PROJECT_INBOX_TOOL,
         "description": (
-            "Hands one item to one of the owner's projects, into its inbox. A project's files are written only from "
-            "its own channel, so that its conversation and its fold (the summary that keeps its files current) stay "
+            "Hands one item to one of the owner's projects, into its inbox. A project's files are written only by "
+            "the project's own runs (its channel, its reminders), so that its conversation and its fold (the summary that keeps its files current) stay "
             "the one account of the work; the inbox is how anything said or found elsewhere reaches the project. "
             "Nothing runs when the item arrives: the project reads its inbox on the owner's next message in its "
             "channel, which may be days away, and shows him what came. Its bot reads the item there without this "

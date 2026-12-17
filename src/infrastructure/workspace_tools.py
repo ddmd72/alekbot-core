@@ -35,44 +35,31 @@ if TYPE_CHECKING:
 
 _DESCRIPTION = (
     "Your workspace: the files you keep between conversations and runs, and the folders of the owner's projects. It is "
-    "opened by the user's request, by an instruction you work under (a skill, a project's skill, a reminder) that "
-    "names a workspace file, asks you to keep state or asks for files to be kept, or by a firing reminder that carries "
-    "a workspace file; without one of these it stays closed. "
+    "opened by the user's request (a question about one of his projects is one), by an instruction you work under (a "
+    "skill, a project's skill, a reminder) that names a workspace file, asks you to keep state or asks for files to be "
+    "kept, or by a firing reminder that carries a workspace file; without one of these it stays closed. "
     "How to use a file is up to that instruction; when it says nothing, use your judgement. "
     '"Keep state in the workspace" means: keep one file for it, view it at the start, update it before you finish. '
-    "Folders. cases/ holds your own long-running work, carried from one conversation or run to the next, one file or "
-    "one folder per case: a matter you follow for the owner, a plan, a running record, the working file of a "
-    "recurring job or of a reminder; its structure is yours. Something the owner calls a project that is not one of "
-    "his projects (view projects/ or the projects specialist lists them) is your own work and lives in cases/. "
-    "projects/ holds only the owner's projects, each with or without a channel, one folder each: projects/<project>/ "
-    "keeps that project's state, log, notes, materials and files/. Outside a project's run, reading these folders is "
-    "part of your work: they are where you learn where each project stands and what it already holds. Writing them is "
-    "not, because each project's own conversation keeps its folder and folds into it: a project's folder is written "
-    "only by that project's own runs, and from anywhere else a project receives things as an item in its inbox, sent "
-    "through the projects specialist (manage_project); the item waits for the owner in the project's channel. A run "
-    "of a project works only in that project's folder: it keeps the project's work there and reads nothing in cases/, "
-    "references/, scratch/, binary_files/ or another project's folder, because the project's conversation should "
-    "carry only the project's own work and people other than the owner may read its channel; what it needs from "
-    "elsewhere comes through its inbox or from the owner. references/ holds where things live and how to find them; "
-    "scratch/ holds drafts, deleted 7 days after the last write; binary_files/ holds binary files (PDF, images, "
-    "scans) that belong to no project, and projects/<project>/files/ holds a project's binary files. Binary files "
-    "live only in those two: copy puts them there byte for byte; you cannot create or edit them and grep does not "
-    "search them; look at one with open_file and the ref workspace:binary_files/<name> or "
-    "workspace:projects/<project>/files/<name>. Text files go to the other folders; copy puts a text file into any "
-    "folder this run may write. Files may grow: add new entries with insert at insert_line -1 (the end; no view "
+    "Folders. cases/ holds your own long-running work, one file or folder per case: a matter you follow for the "
+    "owner, a plan, a running record, the working file of a recurring job or a reminder. projects/ holds only the "
+    "owner's projects, with or without a channel, one folder each (state, log, notes, files/): read them to learn "
+    "where a project stands; only that project's own runs write its folder, and from anywhere else it gets things as "
+    "an item in its inbox (manage_project). Something he calls a project that has no folder there is your own work, "
+    "in cases/. A project's run reads and writes only its own folder. references/: where things live and how to find "
+    "them; scratch/: drafts, deleted 7 days after the last write. Binary files (PDF, images, scans) live only in "
+    "binary_files/ (no project's) and projects/<project>/files/: copy puts them there byte for byte; you cannot "
+    "create or edit them and grep does not search them; open one with open_file and its workspace: ref. "
+    "Files may grow: add new entries with insert at insert_line -1 (the end; no view "
     "needed), newest last, and read the latest with a negative offset (-50 = the last 50 lines); change existing text "
     "with str_replace. Write a long document by creating it with the first part and adding the rest with insert -1. "
-    "Facts of the user's life beyond what a case or a project needs never go here: what the user says reaches memory "
-    "by itself, and a case's or a project's files keep only what that work needs of where the user stands in it; facts "
-    "you read in a file or other source go through propose_memory_facts, only when the user asks. Something to do at "
-    "a given time is a reminder. A file marked read-only in a listing or view header is kept by code, which adds to it "
-    "or rebuilds it, so a change of yours would be lost: view, grep and copy read it; any change, move or delete is "
-    "refused. Every change keeps the previous version: history shows who wrote each one, restore brings one back. If "
+    "Facts of the user's life beyond what the work needs never go here: what the user says reaches memory by itself; "
+    "facts you read in a file or other source go through propose_memory_facts, only when the user asks. Something to "
+    "do at a given time is a reminder. A file marked read-only is kept by code: read or copy it, never change it. "
+    "Every change keeps the previous version: history shows who wrote each one, restore brings one back. If "
     "a view header says an earlier attempt of this same reminder fire wrote the file, its result may not have reached "
     "the user: view the generation it names and work from that. If a file a skill or reminder names is missing, view "
-    "shows whether it was deleted, renamed or moved: use a renamed or moved file at its new path and tell the user "
-    "the skill or reminder names the old one; for a deleted file tell the user and offer to restore it; never "
-    "recreate it silently. A file that never existed may be created. To see the structure, view with path \"\" shows "
+    "says what became of it and what to do; never recreate it silently. A file that never existed may be created. "
+    "To see the structure, view with path \"\" shows "
     "the tree of what this run can see and view <folder>/ just that folder (depth opens collapsed levels). To find "
     "text, grep (literal by default; regex: true for a regular expression), narrowed by path; the result says where "
     "it searched; start with files_only on a big workspace, then view the file with offset near the hit."
@@ -102,9 +89,7 @@ def build_workspace_tool_declaration(playbook: bool = False) -> Dict[str, Any]:
                     "description": (
                         "Workspace path: lowercase letters, digits, - _ . and /, starting "
                         + ("with cases/, projects/, references/, scratch/, binary_files/ or (view and grep only) "
-                           "playbook/ (in a project's run, only with projects/<that project>/ or playbook/), "
-                           if playbook else "with cases/, projects/, references/, scratch/ or binary_files/ (in a "
-                           "project's run, only with projects/<that project>/), ")
+                           "playbook/, " if playbook else "with cases/, projects/, references/, scratch/ or binary_files/, ")
                         + "with a file extension, "
                         f"at most {MAX_PATH_CHARS} characters. For view, history and grep also a folder (cases/) or "
                         "\"\" for everything this run can see. For copy: the destination."
@@ -153,8 +138,7 @@ def build_workspace_tool_declaration(playbook: bool = False) -> Dict[str, Any]:
                 "content": {
                     "type": "string",
                     "description": (
-                        "create: the full text of the file — text files only (.md .txt .csv .tsv .json .yaml .yml) "
-                        "— under cases/, references/ or scratch/, or in a project's run under that project's folder, "
+                        "create: the full text of the file — text files only (.md .txt .csv .tsv .json .yaml .yml), "
                         "at most 3 MB."
                     ),
                 },
@@ -177,21 +161,16 @@ def build_workspace_tool_declaration(playbook: bool = False) -> Dict[str, Any]:
                 "new_path": {
                     "type": "string",
                     "description": (
-                        "rename: the new path; it must not exist. A file in binary_files/ stays in binary_files/ and a file in "
-                        "a project's files/ folder stays among binary files; nothing else can move into either."
+                        "rename: the new path; it must not exist. A binary file stays in a binary folder; nothing "
+                        "else moves into one."
                     ),
                 },
                 "source": {
                     "type": "string",
                     "description": (
                         "copy: a chat file name from a [File: …] label, a delivered-document key, a drive file ref "
-                        "exactly as the drive tool returned it, or a workspace path this run may read. A text file "
-                        "may be copied into cases/, references/ or scratch/ (into cases/ to keep it as your own and "
-                        "edit it later: a copy of a project's file made there is yours, the project's own file stays "
-                        "as it was and the project never sees your copy; what the project should get goes to its "
-                        "inbox), or in a project's run into that project's folder; a binary file only into "
-                        "binary_files/, which holds binary files only, or in a project's run into its files/ folder "
-                        "(projects/<project>/files/)."
+                        "exactly as the drive tool returned it, or a workspace path. A copy is a new file of its own: "
+                        "a project never sees your copy of its file, and what it should get goes to its inbox."
                     ),
                 },
             },

@@ -159,16 +159,11 @@ def _binary_holder(path: str) -> str:
     return BINARY_FOLDER if folder_of(path) == BINARY_FOLDER else path.rsplit("/", 1)[0] + "/"
 
 
-def _binary_only_under(dst: str) -> str:
+def _binary_only_under() -> str:
     """Where binary files go, for the refusal of one that is not headed there: in a project's run only its own
-    `files/` folder; elsewhere `binary_files/`, and a path inside a project's folder also names that project's `files/`."""
+    `files/` folder; in a run of no project `binary_files/` (the path gate refuses it any project's folder first)."""
     room = current_run_project()
-    if room is not None:
-        return f"projects/{room}/files/"
-    parts = dst.split("/")
-    if len(parts) >= 3 and parts[0] == "projects":
-        return f"binary_files/ or {'/'.join(parts[:2])}/files/"
-    return "binary_files/"
+    return f"projects/{room}/files/" if room is not None else "binary_files/"
 
 
 def _text_folders_hint() -> str:
@@ -915,7 +910,7 @@ class WorkspaceService:
             )
         if not is_binary_path(dst) and not text:
             raise WorkspaceRefused(
-                f"invalid workspace path '{dst}': binary files go only under {_binary_only_under(dst)}",
+                f"invalid workspace path '{dst}': binary files go only under {_binary_only_under()}",
                 reason="kind",
             )
         return data

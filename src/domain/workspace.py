@@ -215,13 +215,14 @@ def _project_write_note(path: str, project: str) -> str:
     """R1: a run of no project writes under a project's folder."""
     return (f"{path} is under projects/{project}/; nothing was written. projects/ holds only the folders of the "
             "owner's projects, each with or without a channel: view projects/ lists them, and open_projects names them "
-            f"where it is shown. If {project} is not one of his projects, this is your own work: write it at "
-            f"cases/{_rest_under_projects(path)}. If it is, reading project {project}'s folder stays open to you and "
-            "is part of your work, but only that project's own runs write it, because its conversation keeps the "
-            "folder and folds into it, so a change written from here is one that conversation would never learn of "
-            f"and could overwrite. To give project {project} what you meant to put there, delegate manage_project to "
-            f"put it in project {project}'s inbox, where it waits for the owner in the project's channel; if this run "
-            f"cannot delegate manage_project, or it refuses, tell the owner what project {project} should get")
+            f"where it is shown. If {project} is one of his projects, reading its folder stays open to you and is part "
+            "of your work, but only that project's own runs write it, because its conversation keeps the folder and "
+            "folds into it, so a change written from here is one that conversation would never learn of and could "
+            f"overwrite. To give project {project} what you meant to put there, delegate manage_project to put it in "
+            f"project {project}'s inbox, where it waits for the owner's next word in the project's channel; if this "
+            f"run cannot delegate manage_project, or it refuses, tell the owner what project {project} should get. "
+            f"Only if {project} is not one of his projects, this is your own work: write it at "
+            f"cases/{_rest_under_projects(path)}")
 
 
 def _top_level_note(path: str) -> str:
@@ -239,8 +240,8 @@ def _outside_run_folder_note(path: str, room: str, *, writing: bool) -> str:
             f"people other than the owner may read its channel. Nothing was {'written' if writing else 'read'}.")
     other = path_project(path)
     if not writing:
-        tail = ("What this project needs from elsewhere reaches it through its inbox, or the owner brings it here: "
-                "ask him.")
+        tail = ("What this project needs from elsewhere reaches it through its inbox: ask the owner to bring it here, "
+                "or to send it to this project from his main chat or from the other project's channel.")
     elif other is not None:
         tail = (f"To give project {other} something, delegate manage_project to put it in project {other}'s inbox, "
                 "where it waits for the owner in that project's channel; if this run cannot delegate manage_project, "
@@ -562,8 +563,8 @@ def reminder_workspace_file_refusal(path: str, reminder_project: Optional[str],
     """Why a reminder whose project is `reminder_project` (None: an ordinary reminder) may not keep its file at `path`
     (a path `validate_workspace_file` passed), or None. A project's own reminder fires as that project's run, which
     works only in its folder; an ordinary reminder's runs could never write a project's folder. `turn_project`, the
-    project whose channel the request comes from, picks the last sentence: there, that project's own reminder is one
-    flag away."""
+    project whose channel the request comes from, picks which fix leads: there, that project's own reminder is one
+    flag away and this run could not use cases/."""
     if reminder_project is not None:
         if in_run_folder(path, reminder_project):
             return None
@@ -573,16 +574,16 @@ def reminder_workspace_file_refusal(path: str, reminder_project: Optional[str],
     project = path_project(path)
     if project is None:
         return None
-    if turn_project == project:
-        last = (f"A file kept in project {project}'s folder belongs to a reminder that is that project's own: create "
-                "it with context about_this_project: true.")
-    else:
-        last = (f"A file kept in project {project}'s folder belongs to a reminder created in project {project}'s "
-                "channel as that project's own.")
-    return (f"workspace_file: {path} is in project {project}'s folder, and this reminder is not project {project}'s "
+    head = (f"workspace_file: {path} is in project {project}'s folder, and this reminder is not project {project}'s "
             "own: its runs could never change the file, because only that project's own runs write its folder. "
-            "Nothing was saved. A reminder's working file is your own work: pass a path under cases/. For a file the "
-            f"reminder only reads, leave workspace_file empty and name the path in its instruction. {last}")
+            "Nothing was saved.")
+    if turn_project == project:
+        return (f"{head} If this reminder is the project's own work, create it with context about_this_project: true "
+                "and keep this path; an ordinary reminder keeps its file under cases/, and one that only reads this "
+                "file leaves workspace_file empty and names the path in its instruction.")
+    return (f"{head} A reminder's working file is your own work: pass a path under cases/. For a file the reminder "
+            "only reads, leave workspace_file empty and name the path in its instruction. A file kept in project "
+            f"{project}'s folder belongs to a reminder created in project {project}'s channel as that project's own.")
 
 
 def binding_system_line(field: ReminderField) -> str:
@@ -1252,9 +1253,11 @@ def render_missing(path: str, versions: Sequence[WorkspaceEntry]) -> str:
         return (f"workspace:{path} was moved to {target}; use that path. If a skill or reminder names the old path, "
                 "tell the owner it needs updating.")
     if target:
+        renamed_when = f"on {_when(newest.deleted_at)}" if newest.deleted_at else "at an unknown time"
         second = (
-            f"It was renamed to {target} {('on ' + _when(newest.deleted_at)) if newest.deleted_at else 'at an unknown time'}{by}; update the reminder's workspace_file "
-            f"(manage_self_reminders, context={{\"workspace_file\": \"{target}\"}}) or rename it back."
+            f"It was renamed to {target} {renamed_when}{by}; use that path, and tell the owner the skill or reminder "
+            "that names the old one needs updating (a reminder: manage_self_reminders, "
+            f"context={{\"workspace_file\": \"{target}\"}})."
         )
     else:
         second = f"It was deleted {when}{by}."
