@@ -71,17 +71,3 @@ async def test_without_the_service_notes_refuses_workspace_files(mock_dependenci
     cached = await _factory(mock_dependencies)._create_and_cache_agents("user123")
     assert cached["smart_agent"].workspace_service is None
     assert cached["notes_agent"]._workspace_enabled is False
-
-
-@pytest.mark.slow
-def test_the_project_gate_reads_the_production_project_list(prod_graph):  # noqa: F811
-    """PROJECT_INBOX_RFC §4.2: without the project list the workspace gates no project folder, so a dropped wire would
-    silently open every project's files to every run."""
-    from src.services.project_registry_guard import ProjectRegistryGuard
-    service = prod_graph.app.container.workspace_service
-    guard = service._project_slugs.__self__
-    assert isinstance(guard, ProjectRegistryGuard) and service._project_slugs.__func__ is ProjectRegistryGuard.slugs
-    assert guard is service._registry_template.__self__
-    # Every other workspace-ref read (open_file, a delegation's file_ref) checks against the same list.
-    files = prod_graph.app.container.file_conversion_service
-    assert files._project_slugs.__self__ is guard and files._project_slugs.__func__ is ProjectRegistryGuard.slugs

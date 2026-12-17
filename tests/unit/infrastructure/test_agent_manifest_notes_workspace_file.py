@@ -5,8 +5,11 @@ from src.domain.agent_note import ABOUT_PROJECT_FIELD
 from src.infrastructure.agent_manifest import ABOUT_PROJECT_DESCRIPTION, ALL_DESCRIPTORS, NOTES, Intent
 from src.infrastructure.agent_registry import AgentRegistry
 
-DESCRIPTION = ('Optional: a workspace path (e.g. projects/morning-briefing.md) for the reminder\'s run to use as its '
-               'instruction says. Passed here, the path is kept exactly. "remove" takes it off the reminder.')
+# Design v2 T7c: a reminder's working file lives in cases/, a project's own reminder's in its folder; no example.
+DESCRIPTION = ('Optional: the workspace path of the file the reminder\'s run keeps and works from, as its instruction '
+               'says. A reminder\'s working file is your own work and lives in cases/; a project\'s own reminder, '
+               'created in its channel, keeps its file in that project\'s folder, because its runs work only there. '
+               'Passed here, the path is kept exactly. "remove" takes it off the reminder.')
 
 
 def test_the_schema_is_exact():

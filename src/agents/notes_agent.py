@@ -67,6 +67,7 @@ from ..domain.workspace import (
     ReminderField,
     binding_system_line,
     parse_reminder_field,
+    reminder_workspace_file_refusal,
     validate_workspace_file,
 )
 from ..infrastructure.agent_config import NOTES as NOTES_CFG
@@ -349,13 +350,16 @@ class _ProjectRun:
     """The project side of one `_run` (PROJECT_CHANNELS_RFC §5.8), a local like `_BindGuard`, never instance state.
     `create_slug`: the project every create of this request stores (the flag was true in a project turn of this user);
     `turn_slug`: the project whose workroom this turn is in (None outside one); `stored`: a create stored the
-    slug; `notes`: the code-written `Tool note:` lines the result to the orchestrator carries."""
+    slug; `notes`: the code-written `Tool note:` lines the result to the orchestrator carries; `file_refusal`: the
+    last refusal of the request's workspace file for the reminder's project, which the orchestrator reads in place of
+    the generic note when the file was bound to nothing (only it can change the request)."""
 
     def __init__(self, create_slug: Optional[str] = None, turn_slug: Optional[str] = None) -> None:
         self.create_slug = create_slug
         self.turn_slug = turn_slug
         self.stored = False
         self.notes: List[str] = []
+        self.file_refusal: Optional[str] = None
 
     def summary(self, text: str) -> str:
         """`text`, then the project's notes after a blank line."""
@@ -445,6 +449,11 @@ class NotesAgent(BaseAgent):
         )
         if project.create_slug is None and about_project_flag(message.payload.get(ABOUT_PROJECT_FIELD)):
             logger.info("[NotesAgent] about_this_project outside a project turn: ignored")
+        if binding.value is not None:
+            refusal = self._refused_for_every_write(binding.value, project)
+            if refusal:
+                logger.info("📌 [NotesAgent] workspace_file refused for every reminder this request may write")
+                return AgentResponse.failure(task_id=message.task_id, agent_id=self.agent_id, error=refusal)
         self._on_agent_start(query[:60])
         start_time = time.time()
         # The run's own hard timeout (BaseAgent.process cancels at it); `_run` answers from the record before it.
@@ -476,14 +485,31 @@ class NotesAgent(BaseAgent):
         )
 
     def _check_workspace_file(self, field: ReminderField) -> Tuple[Optional[str], ReminderField]:
-        """Before any LLM call (§8.3): a workspace is configured and the path parses. Any folder (D17); the file
-        need not exist — a first run may create it. Returns (refusal, field with the normalised path)."""
+        """Before any LLM call (§8.3): a workspace is configured and the path parses, and it is not directly under
+        projects/ (`validate_workspace_file`); the file need not exist — a first run may create it. Whether the
+        reminder may keep its file in a project's folder is checked at the write, where its project is known. Returns
+        (refusal, field with the normalised path)."""
         if not self._workspace_enabled:
             return "workspace_file needs the workspace, which is not configured on this deployment", field
         try:
             return None, ReminderField(value=validate_workspace_file(field.value or ""))
         except WorkspaceRefused as e:
             return str(e), field
+
+    @staticmethod
+    def _refused_for_every_write(path: str, project: _ProjectRun) -> Optional[str]:
+        """Before any LLM call: the create's refusal of `path` (`reminder_workspace_file_refusal` with `create_slug`)
+        when no reminder this request may write could keep the file either, else None. Which write the request makes
+        is known only after the model runs: a create stores `create_slug`, an update keeps the reminder's own project.
+        In a project's turn only that project's or an ordinary reminder may be updated, so both are tried; outside one
+        any project's reminder may be, and one of the path's project, or an ordinary one, keeps any path: the check
+        then waits for the write (`_workspace_file_refusal`)."""
+        refusal = reminder_workspace_file_refusal(path, project.create_slug, project.turn_slug)
+        if refusal is None or project.turn_slug is None:
+            return None
+        if any(reminder_workspace_file_refusal(path, owner) is None for owner in (None, project.turn_slug)):
+            return None
+        return refusal
 
     # ------------------------------------------------------------------
     # LLM call
@@ -604,7 +630,8 @@ class NotesAgent(BaseAgent):
                 engine.cancel()
             await asyncio.gather(engine, return_exceptions=True)
         note = (outcome.text or "").strip() if outcome is not None else ""
-        answer = project.summary(self._binding_note(self._compose(record, note, ending), binding, guard))
+        answer = project.summary(self._binding_note(self._compose(record, note, ending), binding, guard,
+                                                    project.file_refusal))
         logger.info("[NotesAgent] user=%s writes=%s failed=%s unfinished=%s ended=%s", user_id[:8], record.stored,
                     record.failed, record.unfinished, {None: "answer", ANSWER_STOPPED: "error"}.get(ending, "cut"))
         # Success: anything stored or possibly stored; or nothing failed and something answered (the model's text, a
@@ -776,6 +803,9 @@ class NotesAgent(BaseAgent):
                 # "Tue and Fri" proposed with a Wednesday due must fire Friday — the
                 # rule owns the schedule, the proposed due only says "not before".
                 due = snapped
+            refusal = self._workspace_file_refusal(binding, project.create_slug, project)
+            if refusal is not None:
+                return {"error": f"{name}: {refusal}"}
             instruction = args.get("instruction", "")
             note = await self._notes.create_note(NoteCreate(
                 user_id=user_id,
@@ -837,6 +867,9 @@ class NotesAgent(BaseAgent):
                 due = snapped
             if before is None:
                 return {"error": f"Reminder {note_id!r} not found."}
+            refusal = self._workspace_file_refusal(binding, before.project_slug, project)
+            if refusal is not None:
+                return {"error": f"{name}: {refusal}"}
 
             note = await self._notes.update_note(NoteUpdate(
                 note_id=note_id,
@@ -889,6 +922,20 @@ class NotesAgent(BaseAgent):
             raise ValueError(f"Invalid recurrence rule {text!r}: {exc}") from exc
 
     @staticmethod
+    def _workspace_file_refusal(binding: Optional[ReminderField], reminder_project: Optional[str],
+                                project: _ProjectRun) -> Optional[str]:
+        """Why the workspace file this write binds may not be the reminder's, now that its project is known (a create's
+        `create_slug`, an update's stored `project_slug`); None when nothing is bound or it may. Nothing is stored on a
+        refusal: the line goes back as the write's error, and is kept for the orchestrator's note (`_binding_note`)."""
+        if binding is None or binding.value is None:
+            return None
+        refusal = reminder_workspace_file_refusal(binding.value, reminder_project, project.turn_slug)
+        if refusal is not None:
+            logger.info("📌 [NotesAgent] workspace_file refused for the reminder's project: %s", binding.value)
+            project.file_refusal = refusal
+        return refusal
+
+    @staticmethod
     def _other_project(note_id: str, note: Optional[AgentNote], project: _ProjectRun) -> Optional[Dict[str, Any]]:
         """In a project turn, the refusal of a change to a reminder of ANOTHER project (PROJECT_CHANNELS_RFC §5.8): its
         runs continue that project's conversation, which this workroom's members do not read. The refusal is not an
@@ -912,11 +959,15 @@ class NotesAgent(BaseAgent):
         return f" · fires in project {slug}" if slug else ""
 
     @staticmethod
-    def _binding_note(summary: str, binding: Optional[ReminderField], guard: _BindGuard) -> str:
-        """`summary`, then after a blank line a `Tool note:` when the request's workspace file was bound to nothing."""
+    def _binding_note(summary: str, binding: Optional[ReminderField], guard: _BindGuard,
+                      file_refusal: Optional[str] = None) -> str:
+        """`summary`, then after a blank line a `Tool note:` when the request's workspace file was bound to nothing:
+        the refusal of the file for the reminder's project when that is why (`file_refusal`; only the orchestrator can
+        change the request, so it reads the fix itself), else the generic line."""
         if binding is None or guard.applied:
             return summary
-        line = f"Tool note: {BINDING_NOT_APPLIED}: no reminder was created or updated in this request."
+        line = (f"Tool note: {file_refusal}" if file_refusal
+                else f"Tool note: {BINDING_NOT_APPLIED}: no reminder was created or updated in this request.")
         return f"{summary}\n\n{line}" if summary else line
 
     async def _active_count(self, user_id: str) -> Optional[int]:

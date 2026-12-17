@@ -374,7 +374,7 @@ UI_STRINGS: Dict[str, str] = {
     UIMessage.PROJECT_TYPE_REQUIRED.value: 'Проєкту `{slug}` ще немає. Щоб створити його, додай режим — він називає й тип: `$project {slug} MODE`, де MODE — один із режимів, наведених після кожного типу: {types}. `$help` пояснює їх.',
     UIMessage.PROJECT_TYPE_UNKNOWN.value: '`{type}` — не тип проєкту. Використай один із {types}.',
     UIMessage.PROJECT_CREATE_REFUSED.value: 'Проєкт не створено: {reason}',
-    UIMessage.PROJECT_FOLDER_TAKEN.value: 'Проєкт не створено: у твоїх робочих файлах уже є тека `projects/{slug}/`, яка не належить проєкту. Обери іншу назву або спершу попроси мене перенести ці файли.',
+    UIMessage.PROJECT_FOLDER_TAKEN.value: 'Проєкт не створено: у твоїх робочих файлах уже є тека `projects/{slug}/`, і файли в ній не належать проєкту. Можеш обрати іншу назву.',
     UIMessage.PROJECT_CREATED.value: "Проєкт {project} (`{template}`) створено, і відтепер цей канал — його робочий простір. Сказане тут лишається в проєкті й не потрапляє до твоєї пам'яті; файли проєкту я тримаю в `projects/{slug}/` у твоїх робочих файлах.",
     UIMessage.PROJECT_BOUND.value: 'Тепер цей канал — робочий простір проєкту {project} (`{template}`). Розмова продовжується з того місця, де зупинилася.',
     UIMessage.PROJECT_MOVED.value: 'Проєкт {project} (`{template}`) перенесено сюди з <#{old_channel}>, який знову звичайний чат. Розмова продовжується з того місця, де зупинилася.',

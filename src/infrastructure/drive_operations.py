@@ -759,9 +759,9 @@ class DriveOperations:
             return _fail(DriveOp.OPEN, error, OutcomeClass.NOT_FOUND)
         except Exception as e:
             if isinstance(e, WorkspaceRefused) and e.reason == FOREIGN_PROJECT:
-                # The workspace's project gate (decision project_workspace_gate.md): an answer, not a failure, so the
+                # The workspace's path gate (decision workspace_cases_root.md): an answer, not a failure, so the
                 # model is not told to correct its input and try again.
-                logger.info("DriveOperations: open refused by the project gate '%s'", ref)
+                logger.info("DriveOperations: open refused by the path gate '%s'", ref)
                 return DriveOutcome(op=DriveOp.OPEN, cls=OutcomeClass.REFUSED, success=True, text=refusal_line(e))
             logger.error("DriveOperations: fetch failed '%s': %s", ref, e, exc_info=True)
             if ref.startswith(WORKSPACE_REF_PREFIX):
@@ -1008,7 +1008,7 @@ class DriveOperations:
             return data
         except DriveItemNotFoundError:
             raise
-        except WorkspaceRefused as e:   # the workspace's project gate, or its project list unread
+        except WorkspaceRefused as e:   # the workspace's path gate
             raise _Refusal(refusal_line(e), OutcomeClass.REFUSED)
         except EmailFileNotTransferable as e:
             raise _Refusal(str(e), OutcomeClass.REFUSED)

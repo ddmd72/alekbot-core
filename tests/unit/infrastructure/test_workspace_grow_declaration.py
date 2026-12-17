@@ -16,7 +16,7 @@ from tests.unit.services.workspace_fakes import InMemoryWorkspaceStore
 # 5,346 chars before D18 (json.dumps defaults); the growth feature may add about 1,000 (6,327 after D18). D19's
 # one read-only sentence adds about 210.
 DECLARATION_BUDGET = 6550
-P = "projects/garden-shed.md"
+P = "cases/garden-shed.md"
 
 
 def test_declaration_fits_the_budget():

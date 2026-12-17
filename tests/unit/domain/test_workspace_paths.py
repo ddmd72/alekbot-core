@@ -42,7 +42,7 @@ class TestPathRule:
         ("projects/.hidden.md", "starts with a letter or digit"),
         ("/projects/a.md", "no leading '/'"),
         ("projects//a.md", "no '//'"),
-        ("notes/a.md", "start with projects/, references/, scratch/ or binary_files/"),
+        ("notes/a.md", "start with cases/, projects/, references/, scratch/ or binary_files/"),
         ("projects/a", "needs an extension"),
         ("projects/a/b/c/d/e/f/g/h.md", "at most 8 segments"),  # 9 segments
         ("projects/" + "a" * 189 + ".md", "at most 200 characters"),  # 201 characters
@@ -151,13 +151,25 @@ class TestReminderField:
 
 class TestWorkspaceFile:
     @pytest.mark.parametrize("raw,expected", [
-        ("projects/morning-briefing.md", "projects/morning-briefing.md"),
+        ("cases/morning-briefing.md", "cases/morning-briefing.md"),
         ("workspace:references/sources.txt", "references/sources.txt"),
         ("scratch/draft.md", "scratch/draft.md"),       # any folder (D17); scratch expires (§10 row 12)
         ("binary_files/lease.pdf", "binary_files/lease.pdf"),         # any kind: what the run does with it is the instruction's
     ])
     def test_any_valid_path(self, raw, expected):
         assert validate_workspace_file(raw) == expected
+
+    @pytest.mark.parametrize("raw", ["projects/morning-briefing.md", "workspace:projects/log.md"])
+    def test_a_file_directly_under_projects_is_refused_with_its_cases_path(self, raw):
+        """T7a: every entry directly under projects/ is a project's folder, so no reminder's file can live there."""
+        name = raw.rsplit("/", 1)[-1]
+        with pytest.raises(WorkspaceRefused) as e:
+            validate_workspace_file(raw)
+        assert e.value.reason == "workspace_file"
+        assert str(e.value) == (
+            f"workspace_file: projects/{name} is refused: directly under projects/ every entry is the folder of one "
+            "of the owner's projects, each with or without a channel, so no reminder's file can live there. A "
+            f"reminder's working file is your own work and lives in cases/: pass cases/{name}. Nothing was saved.")
 
     @pytest.mark.parametrize("raw", ["Morning Briefing", "projects/../x.md", "drive:01ABC", "projects/"])
     def test_an_invalid_path_names_the_field(self, raw):
@@ -208,10 +220,86 @@ class TestWorkspaceFileNeverAProjectLog:
         assert str(e.value) == (
             f"workspace_file: projects/{slug}/log.md is refused: under projects/, a folder's log.md is a project's log, "
             "which only the fold appends to after a session, and a reminder's run pointed at it could write into the "
-            "record of what was decided and done. Point the reminder at another file of that folder, such as a "
-            "project's state.md or one of its registry files.")
+            "record of what was decided and done. A project's own reminder keeps its file elsewhere in that project's "
+            "folder (not a file the fold rebuilds); any other reminder's file lives in cases/.")
 
-    @pytest.mark.parametrize("raw", ["projects/x/state.md", "projects/x/people.md", "projects/log.md", "scratch/log.md",
+    @pytest.mark.parametrize("raw", ["projects/x/state.md", "projects/x/people.md", "cases/log.md", "scratch/log.md",
                                      "projects/x/notes/log.md"])
     def test_other_files_are_accepted(self, raw):
         assert validate_workspace_file(raw) == raw
+
+
+# --- the cases/ root (decision workspace_cases_root.md) ----------------------------------------------------------------
+
+@pytest.mark.parametrize("room,empty,copy_hint", [
+    (None, "a path is required, such as cases/<name>.md",
+     "(a text file: cases/, references/ or scratch/; a binary file: under binary_files/)"),
+    ("garden-shed", "a path is required under projects/garden-shed/",
+     "(a text file: under projects/garden-shed/; a binary file: under projects/garden-shed/files/)"),
+])
+def test_a_path_error_names_the_folders_this_run_may_use(room, empty, copy_hint):
+    from src.domain.workspace import parse_workspace_path
+    with pytest.raises(WorkspaceRefused) as missing:
+        parse_workspace_path("", writable=True, by_model=True, room=room)
+    with pytest.raises(WorkspaceRefused) as bare:
+        parse_workspace_path("shed-plan.pdf", writable=True, by_model=True, room=room)
+
+    assert empty in str(missing.value)
+    assert str(bare.value).endswith(copy_hint)
+    assert "paths start with cases/, projects/, references/, scratch/ or binary_files/" in str(bare.value)
+
+
+def test_cases_is_a_text_root_any_run_of_no_project_writes():
+    from src.domain.workspace import TEXT_FOLDERS, parse_workspace_path
+    assert "cases/" in TEXT_FOLDERS
+    assert parse_workspace_path("workspace:cases/coimbra-weekend/plan.md", writable=True, by_model=True) == (
+        "cases/coimbra-weekend/plan.md")
+
+
+# --- the path gate as a table (decision workspace_cases_root.md): path × the run's project × reading or writing ->
+# which refusal, or None. N = a run of no project; P = a run of project garden-shed.
+
+R1, R3, RP = "R1", "R3", "RP"
+
+
+@pytest.mark.parametrize("path,room,writing,expected", [
+    # N reads everything.
+    ("projects/garden-shed/state.md", None, False, None),
+    ("projects/notes.md", None, False, None),
+    ("cases/coimbra-weekend.md", None, False, None),
+    ("", None, False, None),
+    # N writes everything but a project's folder (R1) and a file directly under projects/ (R3).
+    ("projects/garden-shed/notes.md", None, True, R1),
+    ("projects/garden-shed/files/plan.pdf", None, True, R1),
+    ("projects/notes.md", None, True, R3),
+    ("cases/coimbra-weekend.md", None, True, None),
+    ("references/where.md", None, True, None),
+    ("scratch/draft.md", None, True, None),
+    ("binary_files/plan.pdf", None, True, None),
+    # P reads and writes only its own folder; "" and projects/ stay viewable, scoped by the caller.
+    ("projects/garden-shed/notes.md", "garden-shed", False, None),
+    ("projects/garden-shed/notes.md", "garden-shed", True, None),
+    ("projects/garden-shed/files/plan.pdf", "garden-shed", True, None),
+    ("", "garden-shed", False, None),
+    ("projects/", "garden-shed", False, None),
+    ("projects/kitchen-garden/state.md", "garden-shed", False, RP),
+    ("projects/kitchen-garden/state.md", "garden-shed", True, RP),
+    ("projects/notes.md", "garden-shed", False, RP),
+    ("cases/coimbra-weekend.md", "garden-shed", False, RP),
+    ("cases/coimbra-weekend.md", "garden-shed", True, RP),
+    ("scratch/draft.md", "garden-shed", True, RP),
+    ("binary_files/plan.pdf", "garden-shed", False, RP),
+    ("", "garden-shed", True, RP),
+])
+def test_the_path_gate_table(path, room, writing, expected):
+    from src.domain.workspace import FOREIGN_PROJECT, run_folder_refusal
+    refused = run_folder_refusal(path, room, writing=writing)
+    if expected is None:
+        assert refused is None
+        return
+    assert refused is not None and refused.reason == FOREIGN_PROJECT
+    text = str(refused)
+    shape = {R1: "nothing was written. projects/ holds only the folders", R3: "would sit directly under projects/",
+             RP: f"is outside projects/{room}/, and this run belongs to project {room}."}
+    assert text.startswith(path) and shape[expected] in text
+    assert sum(marker in text for marker in shape.values() if marker) == 1

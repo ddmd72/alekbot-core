@@ -8,7 +8,7 @@ from src.infrastructure.workspace_tools import build_workspace_tool_declaration
 
 
 def test_the_folders():
-    assert FOLDERS == ("projects/", "references/", "scratch/", "binary_files/")
+    assert FOLDERS == ("cases/", "projects/", "references/", "scratch/", "binary_files/")
     assert BINARY_FOLDER == "binary_files/" and BINARY_FOLDER not in TEXT_FOLDERS
 
 
@@ -22,13 +22,13 @@ def test_binary_files_paths_are_accepted():
 def test_the_old_folder_is_an_unknown_start_folder():
     with pytest.raises(WorkspaceRefused) as e:
         parse_workspace_path("files/lease.pdf")
-    assert "start with projects/, references/, scratch/ or binary_files/" in str(e.value)
+    assert "start with cases/, projects/, references/, scratch/ or binary_files/" in str(e.value)
 
 
 def test_a_bare_name_points_at_the_new_folder():
     with pytest.raises(WorkspaceRefused) as e:
         parse_workspace_path("lease.pdf")
-    assert "a binary file: under binary_files/" in str(e.value) and "projects/, references/ or scratch/" in str(e.value)
+    assert "a binary file: under binary_files/" in str(e.value) and "a text file: cases/, references/ or scratch/" in str(e.value)
 
 
 def test_a_non_utf8_text_extension_file_is_not_text():
@@ -41,21 +41,21 @@ class TestDeclaration:
 
     def test_the_description_names_the_folder_rule(self):
         d = build_workspace_tool_declaration()["description"]
-        assert ("binary_files/ (binary files — PDF, images, scans — that belong to no project) and "
-                "projects/<project>/files/ (a project's binary files, which go with it). Binary files live only in "
-                "those two: copy puts them there byte for byte; you cannot create or edit them and grep does not "
-                "search them; look at one with open_file and the ref workspace:binary_files/<name> or "
-                "workspace:projects/<project>/files/<name>. Text files go to the other folders (copy accepts a text "
-                "file for any of them).") in d
+        assert ("Binary files (PDF, images, scans) live only in binary_files/ (no project's) and "
+                "projects/<project>/files/: copy puts them there byte for byte; you cannot create or edit them and "
+                "grep does not search them; open one with open_file and its workspace: ref.") in d
         assert " files/ " not in d and "workspace:files" not in d
 
     def test_the_parameter_texts(self):
         props = self._props()
         assert "binary_files/" in props["path"]["description"]
-        assert "binary_files/ stays in binary_files/" in props["new_path"]["description"]
+        assert props["new_path"]["description"] == (
+            "rename: the new path; it must not exist. A binary file stays in a binary folder; nothing else moves into "
+            "one.")
         source = props["source"]["description"]
         assert "drive file ref exactly as the drive tool returned it" in source
-        assert "binary_files/, which holds binary files only" in source
+        # Which folder takes which kind is said by the kind refusal, per run (test_workspace_final_review_fixes.py
+        # TestCopySteer::test_a_copy_into_the_wrong_kind_of_folder_says_where_it_goes_in_this_run).
 
     def test_the_pattern_text_explains_line_anchors(self):
         text = self._props()["pattern"]["description"]

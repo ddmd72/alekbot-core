@@ -3,6 +3,7 @@ FileConversionService.resolve_bytes, workspace to workspace through the port."""
 from unittest.mock import AsyncMock
 
 import src.domain.workspace as ws
+from src.domain.run_project import run_project_scope
 from src.domain.workspace import MAX_FILE_BYTES, WorkspaceCall
 from src.services.workspace_service import WorkspaceService
 from tests.unit.services.workspace_fakes import InMemoryWorkspaceStore
@@ -46,20 +47,20 @@ class TestCopyFromChat:
         assert not r.failed
         conversion.resolve_bytes.assert_awaited_once_with("docs/u1/report.html", USER)
 
-    async def test_a_text_upload_may_go_into_projects(self):
-        """A1: the owner's long instruction lands in projects/ byte for byte, an ordinary editable file (§0.2)."""
+    async def test_a_text_upload_may_go_into_cases(self):
+        """A1: the owner's long instruction lands in cases/ byte for byte, an ordinary editable file (§0.2)."""
         conversion = _conversion("Morning briefing\n1. Read the news.".encode("utf-8"))
         svc, store = _svc(conversion)
-        r = await svc.run(_call(), "copy", {"source": "briefing.txt", "path": "projects/morning-briefing.md"})
+        r = await svc.run(_call(), "copy", {"source": "briefing.txt", "path": "cases/morning-briefing.md"})
         assert not r.failed
-        assert store.live_text(USER, "projects/morning-briefing.md") == "Morning briefing\n1. Read the news."
+        assert store.live_text(USER, "cases/morning-briefing.md") == "Morning briefing\n1. Read the news."
 
     async def test_a_binary_upload_goes_only_into_binary_files(self):
         svc, store = _svc(_conversion(b"%PDF-1.4 \xff\xfe"))
-        r = await svc.run(_call(), "copy", {"source": "lease.pdf", "path": "projects/lease.pdf"})
-        assert r.text == ("Tool note: invalid workspace path 'projects/lease.pdf': "
+        r = await svc.run(_call(), "copy", {"source": "lease.pdf", "path": "cases/lease.pdf"})
+        assert r.text == ("Tool note: invalid workspace path 'cases/lease.pdf': "
                           "binary files go only under binary_files/.")
-        assert store.versions_of(USER, "projects/lease.pdf") == []
+        assert store.versions_of(USER, "cases/lease.pdf") == []
 
     async def test_a_drive_source_is_read_and_a_skill_source_is_refused(self):
         conversion = _conversion()
@@ -105,18 +106,18 @@ class TestCopyWithinTheWorkspace:
     async def test_bare_workspace_path_source(self):
         svc, store = _svc()
         store.seed(USER, "scratch/sources.md", "a")
-        r = await svc.run(_call(), "copy", {"source": "scratch/sources.md", "path": "projects/sources.md"})
+        r = await svc.run(_call(), "copy", {"source": "scratch/sources.md", "path": "cases/sources.md"})
         assert not r.failed
 
     async def test_binary_cannot_go_to_a_text_folder(self):
         svc, store = _svc()
         store.seed(USER, "binary_files/a.png", b"\x89PNG\xff\xfe")  # not UTF-8: binary, whatever the new extension says
-        r = await svc.run(_call(), "copy", {"source": "binary_files/a.png", "path": "projects/a.md"})
+        r = await svc.run(_call(), "copy", {"source": "binary_files/a.png", "path": "cases/a.md"})
         assert r.failed and "binary files go only under binary_files/" in r.text
 
     async def test_missing_workspace_source(self):
         svc, _ = _svc()
-        r = await svc.run(_call(), "copy", {"source": "scratch/nope.md", "path": "projects/nope.md"})
+        r = await svc.run(_call(), "copy", {"source": "scratch/nope.md", "path": "cases/nope.md"})
         assert r.text == "Tool note: workspace:scratch/nope.md does not exist; view it to see its history."
 
 
@@ -152,7 +153,9 @@ class TestCopyNormalisesTheFileName:
 
     async def test_spaces_brackets_and_capitals_land_at_the_normalised_name(self):
         svc, store = _svc(_conversion(b"%PDF-1.4 plan"))
-        r = await svc.run(_call(), "copy", {"source": "Shed Plan (1).pdf", "path": "projects/shed/files/Shed Plan (1).pdf"})
+        with run_project_scope("shed"):        # a project's files/ folder is written by that project's own run
+            r = await svc.run(_call(), "copy", {"source": "Shed Plan (1).pdf",
+                                                "path": "projects/shed/files/Shed Plan (1).pdf"})
         [e] = store.versions_of(USER, "projects/shed/files/shed-plan-1.pdf")
         assert not r.failed
         assert r.text.startswith("copied Shed Plan (1).pdf to workspace:projects/shed/files/shed-plan-1.pdf")

@@ -6,6 +6,7 @@ Read by the `execute_reminder` worker task (`services/execute_reminder_task.py`)
 from typing import Final, Optional
 
 from .agent_note import AgentNote
+from .workspace import run_folder_sentence
 
 
 def build_reminder_alert_summary(note: AgentNote) -> str:
@@ -35,11 +36,11 @@ def build_reminder_alert(note: AgentNote) -> str:
     # AGENT_WORKSPACE_RFC §8.3, D15: one code-rendered line; what to do with the file is the instruction's business.
     workspace_line = f"Workspace file: workspace:{note.workspace_file}\n" if note.workspace_file else ""
     # PROJECT_CHANNELS_RFC §5.8: whose reminder this is, read in the project's workroom and, when the project has lost
-    # its channel, in the main channel (no project block there).
+    # its channel, in the main channel (no project block there, so the line also says the run's folder).
     project_line = (
         f"Project: this reminder belongs to project {note.project_slug}; its files are under "
-        f"workspace:projects/{note.project_slug}/. Without a project block in your instructions, the project has no "
-        f"workroom now and this run is in the owner's main channel.\n"
+        f"workspace:projects/{note.project_slug}/. {run_folder_sentence(note.project_slug)} Without a project block in "
+        f"your instructions, the project has no workroom now and this run is in the owner's main channel.\n"
         if note.project_slug else ""
     )
 

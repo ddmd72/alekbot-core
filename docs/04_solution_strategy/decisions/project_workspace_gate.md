@@ -4,7 +4,9 @@ Human docs: docs/05_building_blocks/project_channels/README.md, docs/05_building
 User guide: projects
 
 **Date:** 2026-12-14
-**Status:** Built (PROJECT_INBOX_RFC §5 S5, with its read twin)
+**Status:** Built (PROJECT_INBOX_RFC §5 S5, with its read twin). Superseded in part by `workspace_cases_root.md`
+(2026-12-17): the gate decides by the path and the run alone, with no project list read; a project's run reads and
+writes only its own folder; the bot's own work moved to `cases/`; every refusal is a `Tool note:`.
 **Scope:** `src/domain/workspace.py` (`parse_workspace_path`, `foreign_folder`, `refusal_line`),
 `src/domain/run_project.py` (the run's project), `src/agents/base_agent.py` and `src/handlers/agent_worker_handler.py`
 (where it is set), `src/services/workspace_service.py` and `src/services/file_conversion_service.py` (`_read_workspace`;

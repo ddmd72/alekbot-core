@@ -566,3 +566,14 @@ async def test_a_posted_receipt_keeps_the_shown_line(world, context, shown):
         specialist_message(INSTRUCTION, **context))
     [task] = world.tasks.tasks.values()
     assert shown.format(task_id=task.task_id, worker="research", title=TITLE, hours=HOURS) in response.result
+
+
+async def test_a_task_created_in_a_projects_run_remembers_the_project_whose_folder_keeps_its_result(world):
+    from src.domain.run_project import run_project_scope
+    llm = ScriptedLLM([tools(CREATE), text("Handed the comparison to research.")])
+
+    with run_project_scope("garden-shed"):
+        await specialist_rig(llm, world).execute(specialist_message(INSTRUCTION))
+
+    [task] = world.tasks.tasks.values()
+    assert task.origin == ORIGIN.model_copy(update={"project": "garden-shed"})

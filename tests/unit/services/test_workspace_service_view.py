@@ -2,7 +2,7 @@
 import logging
 import re
 
-from src.domain.workspace import WorkspaceCall, WorkspaceDeleteMeta, render_same_fire_line
+from src.domain.workspace import ROOT_TAGS, WorkspaceCall, WorkspaceDeleteMeta, render_same_fire_line
 from src.services.workspace_service import WorkspaceService
 from tests.unit.services.workspace_fakes import InMemoryWorkspaceStore
 
@@ -135,7 +135,7 @@ class TestViewFolder:
         store.seed(USER, "references/r.md", "r")
         store.calls.clear()
         r = await svc.run(_call(), "view", {"path": "projects/"})
-        assert r.text.startswith("workspace:projects/ — 1 file\na.md · 1 B · ")
+        assert r.text.startswith(f"workspace:projects/ — 1 file — {ROOT_TAGS['projects/']}\na.md · 1 B · ")
         assert r.text.endswith("(1 deleted file in this folder — history projects/ lists them)")
         assert store.calls == [("list", "projects/")]
         assert dict(r.generations) == {}

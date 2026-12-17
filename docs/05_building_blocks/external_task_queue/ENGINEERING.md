@@ -73,7 +73,7 @@ community-garden irrigation kits for Shelbyville".
                                                                             │
                                          submit / fail / expiry ──► external_task_deliver (Cloud Task)
                                                                             │
-                            workspace file references/external_tasks/… ◄───┤
+      workspace file references/ or projects/<slug>/external_tasks/… ◄───┤
                                                                             ▼
                                       system alert (+ the task's note) ──► Smart, background run in the origin channel
                                                                             ▼
@@ -302,7 +302,11 @@ enqueued with the dispatch deadline `DELIVER_DEADLINE_S` (the alert is a Smart r
 1. **File.** A done task's result, or the reason a worker gave when it failed the task, is written as an ordinary
    workspace file `references/external_tasks/<date>-<short id>.md` (the full id when the short name holds a file of
    another provenance) below a code-written outside-content header naming the task, title, worker and time
-   (`src/domain/external_task_delivery.py`). A workspace refusal (caps, size) or no workspace means no file; the text
+   (`src/domain/external_task_delivery.py`). A task a project's run created carries that project in its origin
+   (`TaskOrigin.project`, set by code from `current_run_project()` when the task is created), and its file goes to
+   `projects/<slug>/external_tasks/` instead: the alert's run is the project's, which reads only its own folder. A task
+   stored before the field has none and keeps `references/` (decision `workspace_cases_root.md`); past results are not
+   moved. A workspace refusal (caps, size) or no workspace means no file; the text
    stays in the task record.
 2. **Alert** (`src/domain/external_task_alert.py`). `UserNotificationService.notify` with kind `EXTERNAL_TASK`, Smart as
    the recipient, the task's origin channel, origin `external_task_deliver`: the alert is the user turn of a background

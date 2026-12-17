@@ -6,13 +6,15 @@ the run is and how its lines read; each line is a round (pointing to the review 
 code needs the model to see (the skill to open, how many words are due, the word and its count) are fixed here.
 
 Public interface:
-    ROUND_SKILL, EVENT_HEADER, ALERT_FRAME, round_line(words_due), leech_fact(record_id, word, reason, fails)
+    ROUND_SKILL, EVENT_HEADER, ALERT_FRAME, alert_frame(slug), round_line(words_due),
+    leech_fact(record_id, word, reason, fails)
 """
 from __future__ import annotations
 
 from typing import Final, Mapping
 
 from .word_leech import RECENT_WINDOW, LeechReason
+from .workspace import run_folder_sentence
 
 ROUND_SKILL: Final[str] = "lang-word-review"
 EVENT_HEADER: Final[str] = (
@@ -23,6 +25,12 @@ EVENT_HEADER: Final[str] = (
     "every line up in this one answer. The learner is not present: what you write reaches them as a message in this "
     "channel, and they answer when they have time.")
 ALERT_FRAME: Final[str] = "The learning clock of this project started this run; what it found is in the event below."
+
+
+def alert_frame(slug: str) -> str:
+    """The clock's frame for project `slug`: `ALERT_FRAME` and the run's folder, said here because a project without a
+    channel has no project block to say it."""
+    return f"{ALERT_FRAME} {run_folder_sentence(slug)}"
 
 _LEECH_FACTS: Final[Mapping[LeechReason, str]] = {
     LeechReason.FAILS_AFTER_PASS: "has failed {fails} times since its first right answer after a pause",

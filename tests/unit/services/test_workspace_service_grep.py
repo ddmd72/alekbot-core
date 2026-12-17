@@ -3,7 +3,9 @@ import logging
 
 import pytest
 
-from src.domain.workspace import GREP_MAX_PATTERN_CHARS, GREP_MAX_SCAN_BYTES, WorkspaceCall, WorkspaceDeleteMeta
+from src.domain.workspace import (
+    GREP_MAX_PATTERN_CHARS, GREP_MAX_SCAN_BYTES, ROOT_TAGS, WorkspaceCall, WorkspaceDeleteMeta,
+)
 from src.services.workspace_service import WorkspaceService
 from tests.unit.services.workspace_fakes import InMemoryWorkspaceStore
 
@@ -220,7 +222,8 @@ class TestTreeView:
         svc, store = _seeded()
         store.seed(USER, "projects/trips/a/b/c.md", "x")
         r = await svc.run(_call(), "view", {"path": "projects/", "depth": "1"})
-        assert r.text.splitlines()[:3] == ["workspace:projects/ — 3 files", "trips/ · 2 files", "  a/ · 1 file · 1 B"]
+        assert r.text.splitlines()[:3] == [f"workspace:projects/ — 3 files — {ROOT_TAGS['projects/']}",
+                                           "trips/ · 2 files", "  a/ · 1 file · 1 B"]
         assert "(deeper folders are collapsed — view that folder to open it)" in r.text
         assert store.calls == [("list", "projects/")]
 

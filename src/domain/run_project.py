@@ -1,11 +1,13 @@
-"""The run's project: the project whose work an execution is, held for that execution (decision
-`project_workspace_gate.md`, PROJECT_INBOX_RFC §4.2).
+"""The run's project: the project whose work an execution is, held for that execution (decisions
+`project_workspace_gate.md`, `workspace_cases_root.md`; PROJECT_INBOX_RFC §4.2).
 
-The workspace's project gate (`workspace.parse_workspace_path`) needs to know which project a run belongs to. That is a
+The workspace's path gate (`workspace.parse_workspace_path`) needs to know which project a run belongs to. That is a
 property of the execution, not of one call: every reader of a `workspace:` ref (the workspace tool, `open_file`, a
 delegation's prefetched `file_ref`, a generator's reference image, a skill draft's `from_file`, a task's attached file)
 runs inside some execution, so the binding is set once where an execution starts and read only where the rule is
-applied (`WorkspaceService`, `FileConversionService._read_workspace`). A new reader needs nothing.
+applied (`WorkspaceService`, `FileConversionService._read_workspace`). A new reader needs nothing. A run bound to a
+project reads and writes only that project's folder `projects/<slug>/`; a run of no project reads everything and writes
+no project's folder.
 
 Set by `BaseAgent.process` for every agent execution, from its message context, and by `AgentWorkerHandler` around a
 queued task's prefetch and run. The value is `project_room` of the context: the slug of `history_session_id` when it is a
