@@ -3,7 +3,7 @@
 import json
 
 from src.domain.llm import ToolCall
-from src.domain.workspace import COMMANDS, MUTATING_COMMANDS, WorkspaceReferences
+from src.domain.workspace import COMMANDS, MUTATING_COMMANDS, ROOT_TAGS, WorkspaceReferences
 from src.infrastructure.workspace_tools import (
     WorkspaceSession,
     build_workspace_tool_declaration,
@@ -69,8 +69,15 @@ class TestHandler:
 
     async def test_view_empty_path_with_depth_filler(self):
         result, _ = await self._run(command="view", path="", depth="")
-        assert result.result_str.splitlines()[:3] == [
-            "workspace (all folders) — 1 file", "projects/ · 1 file", "  garden-shed.md · 18 B · 2026-10-20 · chat",
+        # Every root is listed with what it holds (T6; the tags' wording is pinned in test_workspace_tree_and_grep.py).
+        assert result.result_str.splitlines() == [
+            "workspace (all folders) — 1 file",
+            f"binary_files/ · empty — {ROOT_TAGS['binary_files/']}",
+            f"cases/ · empty — {ROOT_TAGS['cases/']}",
+            f"projects/ · 1 file — {ROOT_TAGS['projects/']}",
+            "  garden-shed.md · 18 B · 2026-10-20 · chat",
+            f"references/ · empty — {ROOT_TAGS['references/']}",
+            f"scratch/ · empty — {ROOT_TAGS['scratch/']}",
         ]
 
 

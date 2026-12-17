@@ -28,6 +28,18 @@ def _contains(needle):
     return lambda line: needle in line
 
 
+# What each root holds, as a run of no project reads it in a listing of "" and in a root's header (T6, decision
+# workspace_cases_root.md).
+TAG = {
+    "binary_files/": "binary files that belong to no project",
+    "cases/": "your own work carried between conversations: one file or folder per case",
+    "projects/": ("the owner's projects, each with or without a channel, one folder each: read any; each is written "
+                  "only by its own project's runs and receives things from elsewhere through its inbox"),
+    "references/": "where things live and how to find them",
+    "scratch/": "drafts, deleted 7 days after the last write",
+}
+
+
 class TestTree:
     def test_nesting_order_and_counts(self):
         entries = [
@@ -36,20 +48,23 @@ class TestTree:
         ]
         assert render_listing("", entries) == "\n".join([
             "workspace (all folders) — 5 files",
-            "projects/ · 4 files",
+            f"binary_files/ · empty — {TAG['binary_files/']}",
+            f"cases/ · empty — {TAG['cases/']}",
+            f"projects/ · 4 files — {TAG['projects/']}",
             "  trips/ · 2 files",
             "    list.md · 1.0 KB · 2026-10-20 · chat",
             "    packing.md · 1.0 KB · 2026-10-20 · chat",
             "  a.md · 1.0 KB · 2026-10-20 · chat",
             "  b.md · 1.0 KB · 2026-10-20 · chat",
-            "references/ · 1 file",
+            f"references/ · 1 file — {TAG['references/']}",
             "  z.md · 1.0 KB · 2026-10-20 · chat",
+            f"scratch/ · empty — {TAG['scratch/']}",
         ])
 
     def test_viewed_prefix_is_level_zero(self):
         text = render_listing("projects/", [_e("projects/trips/list.md"), _e("projects/a.md")])
         assert text.splitlines() == [
-            "workspace:projects/ — 2 files",
+            f"workspace:projects/ — 2 files — {TAG['projects/']}",
             "trips/ · 1 file",
             "  list.md · 1.0 KB · 2026-10-20 · chat",
             "a.md · 1.0 KB · 2026-10-20 · chat",
@@ -60,10 +75,14 @@ class TestTree:
         text = render_listing("", entries, depth=2)
         assert text.splitlines() == [
             "workspace (all folders) — 3 files",
-            "projects/ · 3 files",
+            f"binary_files/ · empty — {TAG['binary_files/']}",
+            f"cases/ · empty — {TAG['cases/']}",
+            f"projects/ · 3 files — {TAG['projects/']}",
             "  a/ · 3 files",
             "    b/ · 2 files · 4.0 KB",
             "    f.md · 1.0 KB · 2026-10-20 · chat",
+            f"references/ · empty — {TAG['references/']}",
+            f"scratch/ · empty — {TAG['scratch/']}",
             "(deeper folders are collapsed — view that folder to open it)",
         ]
 
@@ -76,8 +95,9 @@ class TestTree:
         assert "c/ · 1 file · 1.0 KB" in render_listing("", deep, depth=-2)
 
     def test_empty(self):
-        assert render_listing("", []) == "workspace (all folders) — empty"
-        assert render_listing("scratch/", []) == "workspace:scratch/ — empty"
+        assert render_listing("", []) == "\n".join(["workspace (all folders) — empty"] + [
+            f"{root} · empty — {TAG[root]}" for root in ("binary_files/", "cases/", "projects/", "references/", "scratch/")])
+        assert render_listing("scratch/", []) == f"workspace:scratch/ — empty — {TAG['scratch/']}"
 
     def test_deleted_trailer(self):
         entries = [_e("projects/a.md"), _e("projects/old.md", live=False), _e("projects/old.md", live=False)]
