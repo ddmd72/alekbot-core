@@ -46,6 +46,7 @@ GET /api/user/facts/recently-closed
 GET /api/user/facts/review-queue
 GET /api/user/inbox
 GET /api/user/inbox/connections
+GET /api/user/inbox/schedules
 GET /api/user/interpreter-languages
 GET /api/user/invite-codes
 GET /api/user/language
@@ -58,7 +59,6 @@ GET /api/user/platforms
 GET /api/user/reminders
 GET /api/user/timezone
 GET /api/user/voice-languages
-GET /api/user/voice-notes/settings
 GET /api/voice-notes/key
 GET /api/voice/ui-language
 GET /api/voice/web-call/<call_id>/status
@@ -212,10 +212,10 @@ PUT /api/gmail/auto-index
 PUT /api/gmail/daily-review
 PUT /api/user/call-location
 PUT /api/user/deep-research
+PUT /api/user/inbox/schedules/<box>
 PUT /api/user/interpreter-languages
 PUT /api/user/location
 PUT /api/user/memory-inbox/settings
 PUT /api/user/reminders/<note_id>
 PUT /api/user/timezone
 PUT /api/user/voice-languages
-PUT /api/user/voice-notes/settings

@@ -381,7 +381,8 @@ _VOICE_NOTES = Feature(
         "Today the inbox holds only voice notes from the iPhone app. It is not my memory inbox, whose items from "
         "other assistants you confirm in the Cabinet's Memory tab, and not the drive's Inbox folder. A voice message "
         "you send me in chat is not a voice note and does not go there.",
-        "At the time you chose in Settings (once a day by default) I go through your new notes in our main chat by "
+        "At the time you chose in Settings, in the Inbox group's Voice notes row (once a day by default), I go "
+        "through your new notes in our main chat by "
         "your own protocol for them, a skill you can change by telling me how to do it next time, and propose what "
         "each should become: a reminder, a project item, a fact to remember, or nothing. I do nothing before you "
         "answer. `$inbox` hands me the new notes now and `$inbox status` says what waits and when it next runs.",

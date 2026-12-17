@@ -5,9 +5,9 @@
    sender, a voice note's length) and its `read_note`; the page parses no text, and every value is escaped.
 
    The page, top to bottom:
-   - One row per box (a registered type, in the server's order): its run as the server derives it (`run.state`: queued,
-     running with "N of M" and a native <progress> when the type reports its progress, interrupted), else its new items
-     or "all processed" and its last run's result (`last_result`; `last_run_at` when there is none). "Process now" on
+   - One row per box that has something to say (a registered type, in the server's order; a box never used has none):
+     its run as the server derives it (`run.state`: queued, running with "N of M" and a native <progress> when the
+     type reports its progress, interrupted), else its new items or "all processed" and its last run's result (`last_result`; `last_run_at` when there is none). "Process now" on
      the row while the box has a new item and no run is queued or going: POST /api/user/inbox/process {type}, the
      button saying "Starting…" until the POST answers; then the list is read again and the server's state takes over.
      Under the row, the box's failed items.
@@ -26,6 +26,7 @@
    it changed. It is cleared before every set, in `navigate()` and when the PIN gate shows. A box whose
    `last_result.finished_at` moved on since the page last read it toasts its result once (the first read after entering
    the tab only takes note of it).
+   Each box row ends with a link to that box's row in Settings → Inbox (`openBoxSettings`, cabinet-inbox-settings.js).
    Loaded after cabinet-memory.js; the plain scripts share one global scope.
    The indentation is the old inline script's, kept on purpose: the text tests find functions by it. */
       let ownerInboxNotes = [],
@@ -215,15 +216,24 @@
             right += `<button type="button" class="c-btn c-pri" data-box="${escapeHtml(b.box)}" onclick="ownerInboxProcessNow(this.dataset.box)">${escapeHtml(t("inbox.process_now"))}</button>`;
           }
         }
-        return `<div class="c-row" data-box="${escapeHtml(b.box)}"><div class="c-row-head">
+        return `<div class="c-row c-oi-box" data-box="${escapeHtml(b.box)}"><div class="c-row-head">
           <span class="c-set-title">${escapeHtml(ownerInboxBoxName(b.box))}</span>
           ${subs.map((s) => `<span class="c-row-sub">${escapeHtml(s)}</span>`).join("")}${bar}
+          <span class="c-set-links"><button type="button" class="c-lnk" data-box="${escapeHtml(b.box)}" onclick="openBoxSettings(this.dataset.box)">${escapeHtml(t("settings.boxes_link"))}</button></span>
         </div>${right}</div>`;
       }
 
+      // A box row says something when a run is asked for, going or cut off, when a run ever finished, or when the box
+      // has an item; a box never used has no row.
+      function ownerInboxBoxShown(b) {
+        const state = b.run ? b.run.state : "idle";
+        return state !== "idle" || !!b.last_result || !!b.last_run_at || ownerInboxNotes.some((e) => e.type_id === b.box);
+      }
+
       function ownerInboxTopHtml() {
-        if (!ownerInboxBoxes.length) return "";
-        const rows = ownerInboxBoxes.map((b) => ownerInboxBoxHtml(b) + ownerInboxNotes
+        const shown = ownerInboxBoxes.filter(ownerInboxBoxShown);
+        if (!shown.length) return "";
+        const rows = shown.map((b) => ownerInboxBoxHtml(b) + ownerInboxNotes
           .filter((e) => e.type_id === b.box && e.status === "failed")
           .map((e) => ownerInboxItemHtml(e, "top", {})).join(""));
         return `<div class="c-group">${rows.join("")}</div>`;

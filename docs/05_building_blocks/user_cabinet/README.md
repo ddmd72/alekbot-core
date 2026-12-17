@@ -119,6 +119,14 @@ to change them.
    location, schedules, research switches) are written field by field, so a concurrent change somewhere else survives.
    Reminders are shown in the owner's time zone, and a rule for repeating is phrased by the system, never parsed by the
    page.
+   The **Inbox** group has one row per inbox box (voice notes, money transactions), closed to its schedule and who puts
+   records into it. Opened, a row shows the schedule as four choices (every day, every few days, at once, on request)
+   with only the chosen one's own fields, saved at once and put back if the server refuses; then the box's connections:
+   the apps and inbox keys that send into it, each revocable, and for a box that takes keys a "New key" whose key is
+   shown once. The voice-notes row shows the iPhone capture key instead, with a link to the device rows where it is
+   removed. These rows are settings, not the inbox's content, so they need no facts PIN, except creating a key: a
+   session taken without the PIN must not make a lasting credential, so a refused create says so and offers the PIN.
+   Each box's status row on the Inbox tab links to the box's row here.
 10. **Security rows.** Devices, passkeys, the facts PIN and the duress code live in settings. Linking a new chat account
     needs a recent proof (see [account security](../account_security/README.md)). A person with a facts PIN sees the
     memory section only after unlocking it.
@@ -170,6 +178,8 @@ to change them.
     an active one can be regenerated or revoked (after a confirmation), an expired one regenerated.
 15. **Administration.** Visible only to the system owner. It lets him see and change settings of the system, of accounts
     and of users. Nothing saves at once there: every change is previewed, then confirmed. Other people get "not found".
+    The inbox settings are edited there at the system level only, as the defaults for everyone: each user sets his own
+    boxes' schedules in Settings → Inbox.
 
 ## Principles and what must never break
 
@@ -227,6 +237,7 @@ to change them.
 - `src/web/cabinet_admin.py`: the owner-only administration routes.
 - `src/services/cabinet_fact_service.py`: closing a fact.
 - `src/web/cabinet_memory_inbox.py`: the memory inbox routes.
+- `src/web/static/cabinet-inbox-settings.js`: Settings → Inbox, the boxes' schedules and connections.
 - `src/web/cabinet_consents.py` and `src/web/static/cabinet-consents.js`: the agreement sheets and the Data & privacy row.
 - `src/services/user_data_export_service.py` and `src/services/user_data_import_service.py`: the export and the restore.
 - `src/utils/age_stream.py` and `src/web/static/cabinet-age.js`: the protected file, written and opened in slices.

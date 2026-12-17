@@ -41,6 +41,20 @@ HANDLERS = [
     "submitIndexModal", "submitPinChange", "submitPinRemove", "submitPinSet", "toggleDriveCard",
     "toggleDrivePickerFolder", "toggleDrivePickerWhole", "toggleDriveScopeWhole", "triggerGmailIndex", "unlinkPlatform",
     "unlockFacts", "updateIndexModal",
+    # added by review: the owner inbox (VOICE_NOTES_RFC §9.8, §9.10) as it stood before the Inbox redesign: the Inbox
+    # tab's Process now and Retry, its Connections block (revoke, a key minted, copied, put away) and the voice-notes
+    # schedule row of Settings → Voice with its phone line's link (its time selects call setNotesTime and setNotesQuiet
+    # through a helper's argument, which this scan cannot see).
+    # Moved by the Inbox redesign (Settings → Inbox, one row per box): the Connections block's revoke, mint, copy and
+    # Done to each box's Connections, same names; the voice-notes row's handlers to every box, setNotesSchedule ->
+    # setBoxSchedule, addNotesTime -> addBoxTime, removeNotesTime -> removeBoxTime, setNotesDays -> setBoxDays;
+    # openNotesDevices to the voice-notes box's row, same name.
+    "ownerInboxProcessAll", "ownerInboxRetry", "revokeInboxConnection", "mintInboxKey", "copyInboxKey",
+    "clearMintedInboxKey", "setBoxSchedule", "addBoxTime", "removeBoxTime", "setBoxDays", "openNotesDevices",
+    # added with Settings → Inbox: the time selects now visible to the scan, the key form's open, name and cancel, the
+    # PIN dialog of a mint refused for the PIN, and the Inbox tab's link to a box's row
+    "setBoxTime", "setBoxQuiet", "openBoxKeyForm", "setBoxKeyLabel", "closeBoxKeyForm", "askBoxKeyPin", "unlockForBoxKey",
+    "openBoxSettings",
 ]
 
 SERVER_CALLS = [
@@ -126,6 +140,16 @@ SERVER_CALLS = [
     ("PUT", "/api/external-workers/{}/wake"),
     ("DELETE", "/api/external-workers/{}/wake"),
     ("DELETE", "/api/external-workers/{}/grants/{}"),
+    # added by review: the owner inbox as it stood before the Inbox redesign (the handlers above)
+    ("GET", "/api/user/inbox"),
+    ("POST", "/api/user/inbox/process"),
+    ("POST", "/api/user/inbox/{}/retry"),
+    ("GET", "/api/user/inbox/connections"),
+    ("POST", "/api/user/inbox/connections"),
+    ("DELETE", "/api/user/inbox/connections/{}"),
+    # moved by the Inbox redesign: /api/user/voice-notes/settings -> /api/user/inbox/schedules (every box's schedule)
+    ("GET", "/api/user/inbox/schedules"),
+    ("PUT", "/api/user/inbox/schedules/{}"),
 ]
 
 PAGE_TARGETS = ["/cabinet/call", "/cabinet/call/modes", "/auth/connect/{}", "/auth/login", "/auth/login/google"]
