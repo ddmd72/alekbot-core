@@ -21,7 +21,7 @@ from __future__ import annotations
 
 import re
 from dataclasses import dataclass
-from typing import FrozenSet, List, Mapping, Optional, Set, Tuple
+from typing import Dict, FrozenSet, List, Mapping, Optional, Set, Tuple
 
 from .workspace import (
     MAX_PATH_CHARS,
@@ -214,15 +214,36 @@ def rewrite_path_value(value: str, projects: FrozenSet[str], moved: Mapping[str,
     return None if new is None or new == path else prefix + new
 
 
+def inverse_folders(inverse: Mapping[str, str]) -> Dict[str, str]:
+    """The moved folders of `inverse` (new file path -> old file path), new folder -> old folder: each folder level the
+    two paths share by name below their roots (`cases/trip-ideas/porto.md` <- `projects/trip-ideas/porto.md` gives
+    `cases/trip-ideas/` -> `projects/trip-ideas/`; `binary_files/x/a.pdf` <- `projects/x/files/a.pdf` gives
+    `binary_files/x/` -> `projects/x/files/`). A root (`cases/`) is never a pair, and a folder two moves would send to
+    different places is left out."""
+    pairs: Dict[str, Set[str]] = {}
+    for new, old in inverse.items():
+        new_segments, old_segments = new.split("/"), old.split("/")
+        while len(new_segments) > 2 and len(old_segments) > 2 and new_segments[-1] == old_segments[-1]:
+            new_segments, old_segments = new_segments[:-1], old_segments[:-1]
+            pairs.setdefault("/".join(new_segments) + "/", set()).add("/".join(old_segments) + "/")
+    return {new: next(iter(olds)) for new, olds in pairs.items() if len(olds) == 1}
+
+
 def revert_references(text: str, inverse: Mapping[str, str]) -> Rewrite:
-    """The reverse's rewrite: every exact path token (with or without `workspace:`) that is a landed move's
-    destination (`inverse`, destination -> source) goes back to the source; nothing else changes."""
+    """The reverse's rewrite: every exact file token (with or without `workspace:`) that is a move's destination
+    (`inverse`, destination -> source) goes back to the source, and every folder token naming a moved folder
+    (`inverse_folders`) goes back to the old folder; nothing else changes."""
     changes: List[Tuple[str, str]] = []
+    folders = inverse_folders(inverse)
 
     def replace(match: "re.Match[str]") -> str:
         prefix = match.group(1) or ""
         path, tail = _split_token(match.group(2))
-        old = inverse.get(path)
+        if _is_folder_token(path):
+            old_folder = folders.get(path.rstrip("/") + "/")
+            old = None if old_folder is None else (old_folder if path.endswith("/") else old_folder.rstrip("/"))
+        else:
+            old = inverse.get(path)
         if old is None:
             return match.group(0)
         changes.append((prefix + path, prefix + old))

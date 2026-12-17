@@ -166,3 +166,14 @@ def test_revert_puts_back_exact_destination_tokens_only():
                            "workspace:cases/lisbon-trip.md projects/shed-check.md")
     assert revert_path_value("workspace:cases/coimbra-weekend.md", inverse) == "workspace:projects/coimbra-weekend.md"
     assert revert_path_value("cases/lisbon-trip.md", inverse) is None
+
+
+def test_revert_maps_folder_links_through_the_folders_that_went_back():
+    inverse = {"cases/trip-ideas/porto.md": "projects/trip-ideas/porto.md",
+               "binary_files/trip-ideas/map.png": "projects/trip-ideas/files/map.png",
+               "cases/coimbra-weekend.md": "projects/coimbra-weekend.md"}
+    text = ("workspace:cases/trip-ideas/ and cases/trip-ideas, workspace:binary_files/trip-ideas/ "
+            "workspace:cases/lisbon-trip/ workspace:cases/")
+    assert revert_references(text, inverse).text == (
+        "workspace:projects/trip-ideas/ and projects/trip-ideas, workspace:projects/trip-ideas/files/ "
+        "workspace:cases/lisbon-trip/ workspace:cases/")

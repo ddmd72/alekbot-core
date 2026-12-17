@@ -507,3 +507,45 @@ async def test_the_reverse_compares_a_file_by_its_bytes_not_its_generation(world
     assert await world.run("reverse", reverse=manifest_path(world.out_dir, USER)) == EXIT_OK
     assert world.text("references/where.md") == "see workspace:projects/coimbra-weekend.md"
     assert world.report("reverse")["reverted"]["files"] == 1
+
+
+# ------------------------------------------------------------------------------------------------ second review
+
+async def test_a_conflicted_move_finishes_on_a_rerun_and_then_gets_its_links(world):
+    world.store.seed(USER, "projects/trip-ideas/porto.md", "Porto")
+    world.store.seed(USER, WEEKEND, "plan, see workspace:projects/trip-ideas/porto.md")
+    world.store.before_put.extend([
+        lambda: None,                                                                  # porto's put
+        lambda: world.store.seed(USER, WEEKEND, "plan and museum, see workspace:projects/trip-ideas/porto.md"),
+    ])
+
+    assert await world.run() == EXIT_SKIPPED
+    assert world.manifest()["moves"][WEEKEND]["state"] == "delete_conflict"
+    assert world.live("cases/coimbra-weekend.md").fire == MOVE_FIRE               # M4 left the move's own put alone
+
+    assert await world.run() == EXIT_OK
+    assert world.text("cases/coimbra-weekend.md") == "plan and museum, see workspace:cases/trip-ideas/porto.md"
+    assert world.live(WEEKEND) is None
+
+
+async def test_the_reverse_puts_back_only_links_to_files_that_went_back(world):
+    world.store.seed(USER, WEEKEND, "plan")
+    world.store.seed(USER, "projects/trip-ideas/porto.md", "Porto")
+    world.store.seed(USER, "references/where.md",
+                     "trip: workspace:projects/coimbra-weekend.md, city: workspace:projects/trip-ideas/porto.md")
+    note_id = await world.note("Trip", "Read workspace:projects/coimbra-weekend.md and projects/trip-ideas/porto.md")
+    assert await world.run() == EXIT_OK
+    porto = world.live("cases/trip-ideas/porto.md")
+    await world.store.delete(USER, "cases/trip-ideas/porto.md", porto.generation, WorkspaceDeleteMeta(deleted_by="chat"))
+    world.store.seed(USER, "cases/trip-ideas/porto.md", "another Porto case")
+
+    assert await world.run("reverse", reverse=manifest_path(world.out_dir, USER)) == EXIT_SKIPPED
+    assert world.text(WEEKEND) == "plan"
+    assert world.text("cases/trip-ideas/porto.md") == "another Porto case"
+    assert world.text("references/where.md") \
+        == "trip: workspace:projects/coimbra-weekend.md, city: workspace:cases/trip-ideas/porto.md"
+    assert (await world.notes.get_note(USER, note_id)).instruction \
+        == "Read workspace:projects/coimbra-weekend.md and cases/trip-ideas/porto.md"
+
+    assert await world.run("reverse", reverse=manifest_path(world.out_dir, USER)) == EXIT_SKIPPED
+    assert world.text(WEEKEND) == "plan"

@@ -18,11 +18,12 @@ Modes:
   landed) and M5 (waiting inbox items' workspace files copied into their project's folder). A destination holding a
   live file this run did not put there is skipped and reported (F1.3). An F9 target the project already holds sends
   the file to `cases/` instead.
-- `--reverse MANIFEST`: M7 over that manifest's entries only. A moved file goes back only while its new path still
-  holds what this script wrote (else it is reported and stays), with its links to other moved files put back; each
-  reference is reverted where its current value is still the manifest's "after", and otherwise keeps its change with
-  its links to moved files put back. The report lists live `cases/` files the manifest does not name and reminders
-  created after the cut-over that name `cases/`.
+- `--reverse MANIFEST`: M7 over that manifest's entries only, the moves first. A moved file goes back with its
+  CURRENT bytes (F10) while its new path descends from this script's write there with no delete in between (a
+  destination missing, or deleted and created again, is reported and stays); its links to files that went back go
+  back with it. Then every reference the run rewrote gets its links to files that went back put back, any later change
+  kept. The report lists live `cases/` files the manifest does not name and reminders created after the cut-over that
+  name `cases/`. A second reverse skips what already went back.
 
 Resume (F2): the manifest records each move's source generation before the put. A destination stamped `MOVE_FIRE`
 whose manifest record is a move to it still in flight means the put happened: with the source unchanged only the delete
@@ -518,10 +519,12 @@ async def rewrite_files(deps: Deps, plan: Plan, manifest: Optional[Manifest]) ->
     unknown: List[Dict[str, str]] = []
     moved_into = {dst: src for src, dst in manifest.moved_map().items()} if manifest else {}
     extra = set(moved_into) if manifest else {src for src, _ in plan.moves if src in plan.moved}
+    # A move still in flight (a delete conflict) finishes on a re-run only while its destination is its own put.
+    pending = {r["dst"] for r in manifest.moves.values() if in_flight(r)} if manifest else set()
     entries = [e for e in await deps.store.list(plan.user_id, "")
                if e.live and (e.path.startswith(REWRITE_ROOTS) or e.path in extra)]
     for entry in sorted(entries, key=lambda e: e.path):
-        if not _rewritable(entry):
+        if not _rewritable(entry) or entry.path in pending:
             continue
         read = await _read_text(deps, plan.user_id, entry.path)
         if read is None:
@@ -791,8 +794,98 @@ class _Tally:
         self.report["not_reverted"].append({"kind": kind, "what": what, "why": why})
 
 
+PARTLY = "not every file it names went back"
+
+
+async def _lineage_generation(store: Any, user_id: str, rec: Dict[str, Any]) -> Optional[int]:
+    """The live generation at a landed move's destination when it descends from this script's write there with no
+    delete in between (later edits are the file's own: F10); None when the destination is missing or was deleted
+    and created again (another file under the same name)."""
+    put_generation = rec.get("dst_generation")
+    if put_generation is None:
+        return None
+    versions = sorted((v for v in await store.list(user_id, rec["dst"], include_versions=True)
+                       if v.generation >= put_generation), key=lambda v: v.generation)
+    if not versions or not versions[-1].live or any(v.deleted_by for v in versions[:-1]):
+        return None
+    if versions[0].generation == put_generation and versions[0].fire not in (MOVE_FIRE, MOVE_REFS_FIRE):
+        return None
+    return versions[-1].generation
+
+
+async def _move_files_back(deps: Deps, user_id: str, manifest: Manifest, tally: _Tally) -> None:
+    """Each landed move goes back, byte for byte, while its new path descends from this script's write there; its
+    later edits go with it (F10). A second reverse skips what already went back."""
+    back_moves: Dict[str, Dict[str, Any]] = manifest.data.setdefault("reverse_moves", {})
+    for src, rec in reversed(list(manifest.moves.items())):
+        if rec.get("state") != "moved":
+            tally.kept("move", src, f"the move did not finish ({rec.get('state')})")
+            continue
+        if rec.get("reversed"):
+            continue
+        generation = await _lineage_generation(deps.store, user_id, rec)
+        if generation is None:
+            tally.kept("move", src, "its new path is missing, or was deleted and created again since the move")
+            continue
+
+        def ours(blob: WorkspaceBlob, generation: int = generation) -> bool:
+            return blob.entry.generation == generation
+
+        back = manifest.data["reverse_moves"].get(rec["dst"])
+        if back is None or not in_flight(back):
+            back = back_moves[rec["dst"]] = {"dst": src}
+        state = await move_one(deps.store, user_id, rec["dst"], src, back, manifest.save,
+                               deleted_by=MOVE_BACK_ORIGIN, accept=ours)
+        if state == "moved":
+            rec["reversed"] = True
+            manifest.save()
+            tally.reverted("moves")
+        else:
+            tally.kept("move", src, "changed during the reverse: left at its new path" if state == "changed_since"
+                       else state)
+    for rec in manifest.data.get("superseded_moves", []):
+        tally.kept("move", rec["src"], f"superseded by a later move; still at {rec['dst']}")
+
+
+async def _put_back_links(deps: Deps, user_id: str, path: str, inverse: Dict[str, str]) -> None:
+    """The links inside a file that went back, through the moves that went back."""
+    live = await _live(deps.store, user_id, path)
+    if live is None:
+        return
+    try:
+        blob = await deps.store.read(user_id, path)
+    except (FileNotFoundError, WorkspaceRefused):
+        return
+    data, changes = _inverse_rewriter(inverse)(blob.entry, blob.data)
+    if not changes:
+        return
+    meta = WorkspaceWriteMeta(origin=blob.entry.origin, fire=blob.entry.fire, read_only=blob.entry.read_only)
+    try:
+        await deps.store.put(user_id, path, data, meta, blob.entry.generation)
+    except WorkspaceConflict:
+        logger.warning("[CasesMove] %s: %s changed while its links were put back", user_id[:8], path)
+
+
+async def _reverse_inbox(deps: Deps, user_id: str, manifest: Manifest, tally: _Tally) -> None:
+    landed, gone_back = manifest.moved_map(), set(manifest.inverse_map().values())
+    for rec in reversed(manifest.data["inbox"]):
+        if rec.get("reversed"):
+            continue
+        before = _bare(rec["before"])
+        if before in landed and before not in gone_back:
+            tally.kept("inbox", rec["item_id"], "its file did not go back")
+            continue
+        if await deps.inbox_refs.set_file_ref(user_id, rec["project"], rec["item_id"], rec["after"], rec["before"]):
+            tally.reverted("inbox")
+        elif rec.get("state") == "done":
+            tally.kept("inbox", rec["item_id"], "the item changed or left the inbox")
+        rec["reversed"] = True
+        manifest.save()
+
+
 async def _reverse_reminders(deps: Deps, user_id: str, manifest: Manifest, inverse: Dict[str, str],
                              tally: _Tally) -> None:
+    """Each field's links to files that went back go back; a field changed since the move keeps its change."""
     for rec in reversed(manifest.data["reminders"]):
         note = await deps.notes.get_note(user_id, rec["note_id"])
         if note is None:
@@ -801,16 +894,19 @@ async def _reverse_reminders(deps: Deps, user_id: str, manifest: Manifest, inver
         back: Dict[str, str] = {}
         for name, after in rec["after"].items():
             current = getattr(note, name) or ""
-            if current == after:
-                back[name] = rec["before"][name]
-                continue
             undone = (revert_path_value(current, inverse) if name == "workspace_file"
-                      else (revert_references(current, inverse).text or None))
-            if undone and undone != current:
-                back[name] = undone
-                tally.links("reminder", f"{rec['note_id']}.{name}")
-            else:
-                tally.kept("reminder", f"{rec['note_id']}.{name}", "changed since the move")
+                      else revert_references(current, inverse).text)
+            result = undone if undone is not None else current
+            if result != current:
+                back[name] = result
+            what = f"{rec['note_id']}.{name}"
+            if current != after:
+                if result != current:
+                    tally.links("reminder", what)
+                elif current != rec["before"][name]:
+                    tally.kept("reminder", what, "changed since the move")
+            elif result != rec["before"][name]:
+                tally.kept("reminder", what, PARTLY)
         if back:
             await deps.notes.update_note(NoteUpdate(note_id=rec["note_id"], user_id=user_id, **back))
             tally.reverted("reminder_fields", len(back))
@@ -819,7 +915,7 @@ async def _reverse_reminders(deps: Deps, user_id: str, manifest: Manifest, inver
 async def _reverse_skills(deps: Deps, user_id: str, account_id: str, manifest: Manifest, inverse: Dict[str, str],
                           tally: _Tally) -> None:
     for rec in reversed(manifest.data["skills"]):
-        if rec.get("state") == "skipped_changed":
+        if rec.get("state") == "skipped_changed" or rec.get("reversed"):
             continue
         current = await deps.skills.get_current(user_id, rec["name"])
         if current is None:
@@ -827,55 +923,58 @@ async def _reverse_skills(deps: Deps, user_id: str, account_id: str, manifest: M
             continue
         files = await _skill_files(deps, user_id, current)
         after = rec["after"]
-        if current.body == after["body"] and all(files.get(p) == c for p, c in after["files"].items()):
-            body, changed, how = rec["before"]["body"], dict(rec["before"]["files"]), "reverted"
-        else:
-            body = revert_references(current.body, inverse).text
-            changed = {p: revert_references(c, inverse).text for p, c in files.items()}
-            changed = {p: c for p, c in changed.items() if c != files[p]}
-            how = "links"
-            if body == current.body and not changed:
-                tally.kept("skill", rec["name"], "changed since the move")
-                continue
+        as_written = current.body == after["body"] and all(files.get(p) == c for p, c in after["files"].items())
+        body = revert_references(current.body, inverse).text
+        changed = {p: revert_references(c, inverse).text for p, c in files.items()}
+        changed = {p: c for p, c in changed.items() if c != files[p]}
+        if body == current.body and not changed:
+            tally.kept("skill", rec["name"], PARTLY if as_written else "changed since the move")
+            continue
         if await _save_skill(deps, user_id, account_id, current, body, changed) is None:
             tally.kept("skill", rec["name"], "changed during the reverse")
-        elif how == "reverted":
+            continue
+        rec["reversed"] = True
+        manifest.save()
+        whole = as_written and body == rec["before"]["body"] and all(
+            changed.get(p, files.get(p)) == c for p, c in rec["before"]["files"].items())
+        if whole:
             tally.reverted("skills")
         else:
-            tally.links("skill", rec["name"])
+            tally.links("skill", rec["name"], "changed since the move" if not as_written else PARTLY)
 
 
 async def _reverse_files(deps: Deps, user_id: str, manifest: Manifest, inverse: Dict[str, str],
                          tally: _Tally) -> None:
     """M4 records of files that did not move (a moved file's links go back with the file)."""
     for rec in reversed(manifest.data["files"]):
-        if rec.get("move_src") or rec.get("state") not in ("intent", "done"):
+        if rec.get("move_src") or rec.get("state") not in ("intent", "done") or rec.get("reversed"):
             continue
         try:
             blob = await deps.store.read(user_id, rec["path"])
         except (FileNotFoundError, WorkspaceRefused):
             tally.kept("file", rec["path"], "the file is gone")
             continue
-        unchanged = sha(blob.data) == rec["after_sha"]
-        data: Optional[bytes] = None
-        how, why = "reverted", "changed since the move"
-        if unchanged:
-            try:
-                data = (await deps.store.read(user_id, rec["path"], generation=rec["before_generation"])).data
-            except FileNotFoundError:
-                why = "the old version is gone"
-        if data is None:
-            data, changes = _inverse_rewriter(inverse)(blob.entry, blob.data)
-            how = "links"
-            if not changes:
-                tally.kept("file", rec["path"], why)
-                continue
+        undone, changes = _inverse_rewriter(inverse)(blob.entry, blob.data)
+        data, how, why = undone, "links", "changed since the move"
+        if sha(blob.data) == rec["after_sha"]:
+            why = PARTLY
+            if sha(undone) == rec["before_sha"]:
+                try:
+                    data = (await deps.store.read(user_id, rec["path"], generation=rec["before_generation"])).data
+                    how = "reverted"
+                except FileNotFoundError:
+                    why = "the old version is gone"
+        if how == "links" and not changes:
+            tally.kept("file", rec["path"], why)
+            continue
         meta = WorkspaceWriteMeta(origin=blob.entry.origin, fire=MOVE_REFS_FIRE, read_only=blob.entry.read_only)
         try:
             await deps.store.put(user_id, rec["path"], data, meta, blob.entry.generation)
         except WorkspaceConflict:
             tally.kept("file", rec["path"], "changed during the reverse")
             continue
+        rec["reversed"] = True
+        manifest.save()
         if how == "reverted":
             tally.reverted("files")
         else:
@@ -883,46 +982,22 @@ async def _reverse_files(deps: Deps, user_id: str, manifest: Manifest, inverse: 
 
 
 async def reverse(deps: Deps, manifest: Manifest) -> Dict[str, Any]:
-    """Undo the manifest's entries only, references first, then the moves. A file goes back only when its new path
-    still holds what this script wrote there (its generation, or the bytes' sha256); its links to other moved files go
-    back with it. A reference changed since the move keeps the change, with its links to moved files put back."""
+    """Undo the manifest's entries only: the moves first, then the references, through the moves that went back. A
+    file goes back while its new path descends from this script's write there (its later edits go with it, F10), and
+    its links to files that went back go back with it. A reference changed since the move keeps the change, with its
+    links to files that went back put back."""
     user_id, account_id = manifest.data["user_id"], manifest.data["account_id"]
     report: Dict[str, Any] = {"user_id": user_id, "reverted": {}, "links_reverted": [], "not_reverted": []}
     tally = _Tally(report)
-    inverse = manifest.inverse_map()
 
-    for rec in reversed(manifest.data["inbox"]):
-        if await deps.inbox_refs.set_file_ref(user_id, rec["project"], rec["item_id"], rec["after"], rec["before"]):
-            tally.reverted("inbox")
-        elif rec.get("state") == "done":
-            tally.kept("inbox", rec["item_id"], "the item changed or left the inbox")
+    await _move_files_back(deps, user_id, manifest, tally)
+    inverse = {rec["dst"]: src for src, rec in manifest.moves.items() if rec.get("reversed")}
+    for src in inverse.values():
+        await _put_back_links(deps, user_id, src, inverse)
+    await _reverse_inbox(deps, user_id, manifest, tally)
     await _reverse_reminders(deps, user_id, manifest, inverse, tally)
     await _reverse_skills(deps, user_id, account_id, manifest, inverse, tally)
     await _reverse_files(deps, user_id, manifest, inverse, tally)
-
-    back_moves: Dict[str, Dict[str, Any]] = manifest.data.setdefault("reverse_moves", {})
-    rewrite = _inverse_rewriter(inverse)
-    for src, rec in reversed(list(manifest.moves.items())):
-        if rec.get("state") != "moved":
-            tally.kept("move", src, f"the move did not finish ({rec.get('state')})")
-            continue
-
-        def ours(blob: WorkspaceBlob, rec: Dict[str, Any] = rec) -> bool:
-            return blob.entry.generation == rec.get("dst_generation") or (
-                blob.entry.fire in (MOVE_FIRE, MOVE_REFS_FIRE) and sha(blob.data) == rec.get("dst_sha"))
-
-        back = back_moves.get(rec["dst"])
-        if back is None or not in_flight(back):
-            back = back_moves[rec["dst"]] = {"dst": src}
-        state = await move_one(deps.store, user_id, rec["dst"], src, back, manifest.save,
-                               deleted_by=MOVE_BACK_ORIGIN, accept=ours, rewrite=rewrite)
-        if state == "moved":
-            tally.reverted("moves")
-        else:
-            tally.kept("move", src, "changed since the move: left at its new path" if state == "changed_since"
-                       else state)
-    for rec in manifest.data.get("superseded_moves", []):
-        tally.kept("move", rec["src"], f"superseded by a later move; still at {rec['dst']}")
 
     destinations = {rec["dst"] for rec in manifest.moves.values()}
     report["cases_files_not_in_manifest"] = sorted(
