@@ -89,6 +89,8 @@ SHIPPED_EVENTS = (
     "events/project-opened.md", "events/owner-returns.md", "events/many-items.md",
     # the learning type's own variants of two events (moment_index.MOMENT_EVENT_OVERRIDES)
     "events/project-opened_for_learning.md", "events/after-fold_for_learning.md",
+    # the learning lesson's own events, with no general entry (owner 2026-12-17)
+    "events/lesson-open_for_learning.md", "events/lesson-lapsed_for_learning.md",
 )
 
 

@@ -197,11 +197,16 @@ GENERAL_EVENT_PATHS = {
     PlaybookEvent.PROJECT_OPENED: ("playbook/events/project-opened.md",),
     PlaybookEvent.OWNER_RETURNS: ("playbook/events/owner-returns.md",),
     PlaybookEvent.MANY_ITEMS: ("playbook/events/many-items.md",),
+    # The lesson's events are Learning's alone: no general entry, so no other type ever gets a lesson card.
+    PlaybookEvent.LESSON_OPEN: (),
+    PlaybookEvent.LESSON_LAPSED: (),
 }
 LEARNING_VARIANTS = {
     PlaybookEvent.FOLD: ("playbook/events/after-fold_for_learning.md",),
     PlaybookEvent.PROJECT_OPENED: ("playbook/events/project-opened_for_learning.md",),
     PlaybookEvent.OWNER_RETURNS: ("playbook/moments/back-after-pause_by_owner-message_for_learning.md",),
+    PlaybookEvent.LESSON_OPEN: ("playbook/events/lesson-open_for_learning.md",),
+    PlaybookEvent.LESSON_LAPSED: ("playbook/events/lesson-lapsed_for_learning.md",),
 }
 
 
