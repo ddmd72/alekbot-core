@@ -6,6 +6,7 @@ import pytest
 
 import src.domain.workspace as ws
 from src.domain.llm import ToolCall
+from src.domain.run_project import run_project_scope
 from src.domain.user_drive import DriveRefRefused
 from src.domain.workspace import WorkspaceCall, WorkspaceRefused, WorkspaceReferences, parse_generation
 from src.infrastructure.workspace_tools import build_workspace_tool_declaration, make_workspace_handler
@@ -32,12 +33,35 @@ def _conversion(data: bytes):
 
 
 class TestCopySteer:
-    def test_source_text_says_where_a_text_file_and_a_binary_file_may_go(self):
+    def test_the_source_text_says_what_a_copy_is(self):
         text = build_workspace_tool_declaration()["parameters"]["properties"]["source"]["description"]
-        assert "A text file may be copied into cases/, references/ or scratch/" in text
-        assert "or in a project's run into that project's folder" in text
-        assert "a binary file only into binary_files/" in text
-        assert "or in a project's run into its files/ folder (projects/<project>/files/)" in text
+        assert text == ("copy: a chat file name from a [File: …] label, a delivered-document key, a drive file ref "
+                        "exactly as the drive tool returned it, or a workspace path. A copy is a new file of its own: a "
+                        "project never sees your copy of its file, and what it should get goes to its inbox.")
+
+    # Where a text file and a binary file may go is said where a copy lands in the wrong folder (the kind refusal),
+    # for the run that copies: a run of no project keeps text in cases/, references/ or scratch/ and binaries in
+    # binary_files/; a project's run keeps both in its own folder.
+    @pytest.mark.parametrize("room,data,path,expected", [
+        (None, b"plain notes", "binary_files/a.md",
+         "Tool note: invalid workspace path 'binary_files/a.md': binary_files/ holds binary files only; copy a text "
+         "file into cases/, references/ or scratch/."),
+        (None, b"%PDF-1.4 \xff\xfe", "cases/a.pdf",
+         "Tool note: invalid workspace path 'cases/a.pdf': binary files go only under binary_files/."),
+        ("garden-shed", b"plain notes", "projects/garden-shed/files/a.md",
+         "Tool note: invalid workspace path 'projects/garden-shed/files/a.md': projects/garden-shed/files/ holds "
+         "binary files only; copy a text file into projects/garden-shed/."),
+        ("garden-shed", b"%PDF-1.4 \xff\xfe", "projects/garden-shed/notes/a.pdf",
+         "Tool note: invalid workspace path 'projects/garden-shed/notes/a.pdf': binary files go only under "
+         "projects/garden-shed/files/."),
+    ])
+    async def test_a_copy_into_the_wrong_kind_of_folder_says_where_it_goes_in_this_run(self, room, data, path,
+                                                                                        expected):
+        svc, store = _svc(_conversion(data))
+        with run_project_scope(room):
+            r = await svc.run(_call(), "copy", {"source": path.rsplit("/", 1)[-1], "path": path})
+        assert r.failed and r.text == expected
+        assert store.versions_of(USER, path) == []
 
     def test_wrong_store_message_points_to_copy_with_both_rules(self):
         with pytest.raises(WorkspaceRefused) as e:

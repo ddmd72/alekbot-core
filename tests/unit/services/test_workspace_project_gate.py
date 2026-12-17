@@ -191,18 +191,38 @@ async def test_a_subfolder_that_is_no_project_and_a_top_level_file_are_refused_a
         assert result.text.startswith(_rp(path, room)) and "Nothing was written." in result.text
 
 
-async def test_the_refusal_says_whose_the_path_is_and_points_nowhere_else():
+async def test_the_refusal_says_whose_the_path_is_and_the_call_that_fixes_it():
+    """Each refusal says whose the path is, why this run may not touch it, and the one route on: the target
+    project's inbox through manage_project (or telling the owner), and for a run of no project a cases/ path only if
+    the folder is no project of his (decision workspace_cases_root.md, R1 and RP)."""
     svc, _, _ = _world()
     bound = (await _run(svc, SHED, "str_replace", {"path": HERB_NOTES, "old_str": "sown", "new_str": "up"})).text
     unbound = (await _run(svc, None, "delete", {"path": HERB_NOTES})).text
     read = (await _run(svc, SHED, "view", {"path": HERB_NOTES})).text
 
-    assert bound == (f"Tool error: {HERB_NOTES} belongs to another project ({HERB}), and this run works only on its own "
-                     f"project ({SHED}): it reads and changes no other project's files. Nothing was changed.")
-    assert unbound == (f"Tool error: {HERB_NOTES} belongs to the project {HERB}, whose files are changed only by that "
-                       "project's own runs, and this run belongs to no project. Nothing was changed.")
-    assert read.endswith("Nothing was read.") and read.startswith("Tool error: ")
-    assert not any(word in text_ for text_ in (bound, unbound, read) for word in ("inbox", "try", "instead"))
+    confined = (f"Tool note: {HERB_NOTES} is outside projects/{SHED}/, and this run belongs to project {SHED}. A "
+                "project's run works only in its own folder, because the project's conversation should carry only "
+                "the project's own work and people other than the owner may read its channel.")
+    closing = (f" If a skill or reminder of this run names {HERB_NOTES}, tell the owner it points outside this "
+               "project's folder.")
+    assert bound == (f"{confined} Nothing was written. To give project {HERB} something, delegate manage_project to put "
+                     f"it in project {HERB}'s inbox, where it waits for the owner in that project's channel; if this run "
+                     f"cannot delegate manage_project, or it refuses, tell the owner what project {HERB} should get."
+                     f"{closing}")
+    assert unbound == (
+        f"Tool note: {HERB_NOTES} is under projects/{HERB}/; nothing was written. projects/ holds only the folders of "
+        "the owner's projects, each with or without a channel: view projects/ lists them, and open_projects names "
+        f"them where it is shown. If {HERB} is one of his projects, reading its folder stays open to you and is part "
+        "of your work, but only that project's own runs write it, because its conversation keeps the folder and "
+        "folds into it, so a change written from here is one that conversation would never learn of and could "
+        f"overwrite. To give project {HERB} what you meant to put there, delegate manage_project to put it in "
+        f"project {HERB}'s inbox, where it waits for the owner's next word in the project's channel; if this run "
+        f"cannot delegate manage_project, or it refuses, tell the owner what project {HERB} should get. Only if {HERB} "
+        f"is not one of his projects, this is your own work: write it at cases/{HERB}/notes.md.")
+    assert read == (f"{confined} Nothing was read. What this project needs from elsewhere reaches it through its inbox: "
+                    "ask the owner to bring it here, or to send it to this project from his main chat or from the "
+                    f"other project's channel.{closing}")
+    assert "Basil" not in bound + unbound + read
 
 
 @pytest.mark.parametrize("method", ["write_background", "replace_background", "append_background"])
