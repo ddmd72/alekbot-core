@@ -25,7 +25,9 @@ inbox holds for it:
    session.
 6. The batch is written ONCE, at the end, read-only (`write_background(read_only=True)`), under the chosen name; a file
    that took the name meanwhile makes the session raise (nothing is handed; the inbox retries the run).
-7. The letters written are handed (`done`, their reference the batch name); the others stay pending.
+7. The letters written are handed (`done`, their reference the batch name), each that was not (fully) read with its
+   read note (`inbox_secretary.read_note`: the letter's own code, else its first unread attachment's), which the
+   Cabinet shows; the others stay pending.
 
 Dependencies by constructor injection: the inbox store (the handed letters), the file opener, the workspace, the letter
 reader and a clock; `call_timeout` is the reader's call budget (composition passes the agent config's). Services import
@@ -45,8 +47,8 @@ from ..domain.drive_open_cut import head_at_paragraph
 from ..domain.file_ref import FileRefKind
 from ..domain.inbox_secretary import (
     ATTACHMENT_TEXT_MAX,
-    GONE,
-    NOT_OWNED,
+    GONE_CODE,
+    NOT_OWNED_CODE,
     SECRETARY_ORIGIN,
     Letter,
     LetterNotes,
@@ -63,8 +65,10 @@ from ..domain.inbox_secretary import (
     letter_header,
     letter_of,
     may_start_letter,
+    read_note,
     render_batch,
-    unread_reason,
+    unread_code,
+    unread_text,
 )
 from ..domain.native_format import NativeFormat
 from ..domain.owner_inbox import RUN_LOCK_FOR, HandOutcome, InboxRunContext, OwnerInboxItem, OwnerInboxState
@@ -120,6 +124,7 @@ class InboxSecretaryService:
             return HandOutcome.handed({})
         name = await self._free_name(user_id, type_id, context)
         recorded: List[RecordedLetter] = []
+        notes_of: Dict[str, str] = {}
         in_a_row = 0
         total = len(items)
         await context.progress(0, total)
@@ -130,7 +135,7 @@ class InboxSecretaryService:
                 break
             letter = letter_of(item)
             notes = identity_notes(letter, earlier + [r.letter for r in recorded])
-            reading, unread, cut = await self._read(letter, notes, box, context, formats, name)
+            reading, unread, cut, nothing = await self._read(letter, notes, box, context, formats, name)
             await context.progress(done, total)
             if reading.status is ReadingStatus.UNAVAILABLE:
                 logger.error(f"❌ [InboxSecretary] type={type_id} letter={letter.label} received="
@@ -142,19 +147,25 @@ class InboxSecretaryService:
                     break
                 continue
             in_a_row = 0
-            recorded.append(RecordedLetter(letter=letter, notes=notes, reading=reading, unread=unread, cut=cut))
+            recorded.append(RecordedLetter(letter=letter, notes=notes, reading=reading, cut=cut,
+                                           unread={number: unread_text(code) for number, code in unread.items()}))
+            note = read_note(reading, unread, nothing_readable=nothing)
+            if note is not None:
+                notes_of[letter.item_id] = note
         if not recorded:
             return HandOutcome.handed({})
         await self._write(user_id, type_id, name, recorded, title=title, context=context, keep=keep)
         logger.info(f"[InboxSecretary] type={type_id} user={user_id[:8]} batch {name}: {len(recorded)} of "
                     f"{len(items)} letters recorded")
-        return HandOutcome.handed({r.letter.item_id: name for r in recorded})
+        return HandOutcome.handed({r.letter.item_id: name for r in recorded}, notes_of)
 
     # ------------------------------------------------------------------------------------------------ one letter
 
     async def _read(self, letter: Letter, notes: LetterNotes, box: SecretaryBox, context: InboxRunContext,
                     formats: Tuple[NativeFormat, ...],
-                    batch: str) -> Tuple[LetterReading, Dict[int, str], FrozenSet[int]]:
+                    batch: str) -> Tuple[LetterReading, Dict[int, str], FrozenSet[int], bool]:
+        """The letter's reading, its unread attachments (number -> read-note code), the attachments whose text was cut,
+        and whether nothing in it could be read (then refused without a call)."""
         deadline_at = self._clock().timestamp() + self._call_timeout.total_seconds()
         parts: List[LetterPart] = []
         unread: Dict[int, str] = {}
@@ -170,10 +181,10 @@ class InboxSecretaryService:
                     opened = await self._files.open(attachment.path, context.user_id, context.account_id,
                                                     consumer=formats, deadline_at=deadline_at)
                 except FileNotFoundError:
-                    unread[attachment.number] = GONE
+                    unread[attachment.number] = GONE_CODE
                     continue
                 except PermissionError:
-                    unread[attachment.number] = NOT_OWNED
+                    unread[attachment.number] = NOT_OWNED_CODE
                     continue
                 except Exception as exc:
                     raise _Outage(f"opening attachment {attachment.number} failed: {type(exc).__name__}") from exc
@@ -189,16 +200,17 @@ class InboxSecretaryService:
                 if was_cut:
                     cut.add(attachment.number)
             if not parts:
-                return LetterReading.refused("nothing in it could be read"), unread, frozenset(cut)
-            header = letter_header(letter, notes, unread, batch=batch, zone=context.zone, cut=cut)
+                return LetterReading.refused("nothing in it could be read"), unread, frozenset(cut), True
+            header = letter_header(letter, notes, {number: unread_text(code) for number, code in unread.items()},
+                                   batch=batch, zone=context.zone, cut=cut)
             try:
                 reading = await self._reader.read(context.user_id, context.account_id, profile=box.profile,
                                                   parts=parts, notes=header, deadline_at=deadline_at)
             except Exception as exc:          # the port answers, never raises; a raise is still an outage
                 reading = LetterReading.unavailable(f"the reader raised {type(exc).__name__}")
-            return reading, unread, frozenset(cut)
+            return reading, unread, frozenset(cut), False
         except _Outage as outage:
-            return LetterReading.unavailable(str(outage)), unread, frozenset(cut)
+            return LetterReading.unavailable(str(outage)), unread, frozenset(cut), False
         finally:
             for path in staged:
                 try:
@@ -208,9 +220,9 @@ class InboxSecretaryService:
 
     @staticmethod
     def _part(opened: OpenedFile, ref: str, name: str) -> Tuple[Optional[LetterPart], str, bool]:
-        """The model's part of one opened attachment and whether its text was cut, or (None, why it was not read,
-        False). The open path's note is never passed on: the reason is the secretary's (`unread_reason`). An outage of
-        the open path raises `_Outage`."""
+        """The model's part of one opened attachment and whether its text was cut, or (None, the read-note code of why
+        it was not read, False). The open path's note is never passed on: the reason is the secretary's (`unread_code`,
+        its batch words `unread_text`). An outage of the open path raises `_Outage`."""
         if opened.native_path:
             return LetterPart(path=opened.native_path, mime=opened.native_mime, name=name), "", False
         if opened.body:
@@ -224,7 +236,7 @@ class InboxSecretaryService:
         if opened.outcome is None or opened.outcome.status in _OUTAGE_STATUSES:
             status = "no read" if opened.outcome is None else opened.outcome.status.value
             raise _Outage(f"the open path is unavailable ({status})")
-        return None, unread_reason(opened.outcome.status), False
+        return None, unread_code(opened.outcome.status), False
 
     # ------------------------------------------------------------------------------------------------ the batch
 

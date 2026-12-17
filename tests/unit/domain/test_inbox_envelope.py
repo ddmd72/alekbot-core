@@ -19,11 +19,13 @@ from src.domain.inbox_envelope import (
     EnvelopeRefused,
     attachment_key,
     attachment_ref,
-    envelope_lines,
     envelope_payload,
     read_envelope,
 )
+from src.domain.inbox_envelope import envelope_card
+from src.domain.inbox_key import INBOX_KEY_CLIENT_ID, key_source_name
 from src.domain.money_transaction import MONEY_TRANSACTION_INTAKE
+from src.domain.owner_inbox_cabinet_view import InboxCard, InboxCardFile, SenderKind
 from src.domain.owner_inbox_intake import RefusalReason
 from tests.unit.domain.test_prohibited_content import IBAN, VISA
 
@@ -122,9 +124,11 @@ def test_the_item_keeps_refs_never_bytes_and_the_cabinet_shows_the_first_lines_a
     assert ref == {"path": key, "kind": "pdf", "size": len(PDF), "name": "FA-0137.pdf", "sha256": attachment.sha256}
     payload = envelope_payload(envelope, [ref], "cli-1", "Bank feed")
     assert payload == {"text": envelope.text, "attachments": [ref], "client_id": "cli-1", "client_name": "Bank feed"}
-    assert envelope_lines(payload) == ["FA-0137", "Ferretería El Tornillo Feliz", "249,00 EUR", "…",
-                                       "FA-0137.pdf (pdf)", "from: Bank feed"]
-    assert envelope_lines({"text": "", "attachments": [{"kind": "png"}]}) == ["attachment (png)"]
+    assert envelope_card(payload) == InboxCard(
+        title="FA-0137", text=("FA-0137", "Ferretería El Tornillo Feliz", "249,00 EUR", "…"),
+        files=(InboxCardFile("FA-0137.pdf", "pdf", len(PDF)),), sender="Bank feed", sender_kind=SenderKind.APP)
+    assert envelope_card({"text": "", "attachments": [{"kind": "png"}]}) == InboxCard(
+        title="", files=(InboxCardFile("", "png", None),))
 
 
 # ------------------------------------------------------------------------------------------------ masking (owner, 2026-12-15)
@@ -162,3 +166,28 @@ def test_a_full_number_in_a_pdf_is_neither_masked_nor_marked():
     pdf = PDF + f"card {VISA}".encode()
     envelope = read_envelope({"attachments": [{"data": b64(pdf)}]}, ACCEPTED)
     assert envelope.masked is False and envelope.attachments[0].data == pdf
+
+
+# ------------------------------------------------------------------------------------------------ the Cabinet's card
+
+def test_the_card_is_the_first_line_as_title_the_first_lines_the_files_and_the_app_that_sent_it():
+    envelope = read_envelope({"text": "FA-0137\n\nFerretería El Tornillo Feliz\n249,00 EUR\nIVA incluido",
+                              "attachments": [{"name": "FA-0137.pdf", "data": b64(PDF)}]}, ACCEPTED)
+    [attachment] = envelope.attachments
+    ref = attachment_ref(attachment_key("u1", "money_transaction", "item-1", 1, attachment), attachment)
+    card = envelope_card(envelope_payload(envelope, [ref], "cli-1", "Claude"))
+    assert card == InboxCard(title="FA-0137", text=("FA-0137", "Ferretería El Tornillo Feliz", "249,00 EUR", "…"),
+                             files=(InboxCardFile("FA-0137.pdf", "pdf", len(PDF)),), sender="Claude",
+                             sender_kind=SenderKind.APP)
+
+
+def test_a_card_without_text_takes_its_first_files_name_and_a_key_item_names_its_connection_not_a_sender():
+    payload = {"text": "", "attachments": [{"name": "receipt-andorinha.jpg", "kind": "jpeg", "size": 412},
+                                           {"name": "garage-receipt.jpg", "kind": "jpeg"}],
+               "client_id": INBOX_KEY_CLIENT_ID, "client_name": key_source_name("c0ffee12")}
+    card = envelope_card(payload)
+    assert (card.title, card.text, card.sender, card.sender_kind, card.key_connection) == (
+        "receipt-andorinha.jpg", (), None, SenderKind.KEY, "c0ffee12")
+    assert card.files == (InboxCardFile("receipt-andorinha.jpg", "jpeg", 412), InboxCardFile("garage-receipt.jpg",
+                                                                                             "jpeg", None))
+    assert envelope_card({}) == InboxCard(title="")

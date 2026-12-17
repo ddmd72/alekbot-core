@@ -9,6 +9,7 @@ from typing import List, Optional, Sequence
 import pytest
 
 from src.domain.owner_inbox import InboxRunContext, OwnerInboxItem, PrepareDiscard, received_item
+from src.domain.owner_inbox_cabinet_view import InboxCard
 from src.domain.voice_note import VOICE_NOTE_POLICY
 from src.ports.audio_transcription_port import AudioTranscriptionPort
 from src.ports.sealed_note_opener_port import NoteOpenError
@@ -210,13 +211,9 @@ async def test_a_discarded_note_leaves_no_file(rig):
 
 # ---------------------------------------------------------------------------------------------- process, render
 
-async def test_render_shows_local_time_length_cut_mark_and_the_transcript(rig):
-    item = rig.item(transcript=CALL_DAD, cut_short=True)
-    assert await rig.type.render(item) == ["2026-12-15 00:30", "3.0 s", "(cut short)", CALL_DAD]
-
-
 async def test_render_without_the_cut_mark(rig):
-    assert await rig.type.render(rig.item(transcript=CALL_DAD)) == ["2026-12-15 00:30", "3.0 s", CALL_DAD]
+    assert await rig.type.render(rig.item(transcript=CALL_DAD)) == InboxCard(
+        title=CALL_DAD, text=(CALL_DAD,), duration_s=3.0, cut_short=False)
 
 
 def test_the_type_declares_the_policy_and_id(rig):
@@ -270,11 +267,6 @@ async def test_a_note_without_its_file_gets_it_before_the_wake_up(rig):
     assert rig.workspace.live_text("u1", NOTE_PATH).endswith(CALL_DAD) and rig.asked == ["u1"]
 
 
-async def test_render_names_the_notes_file(rig):
-    item = rig.item(transcript=CALL_DAD, file_path=NOTE_PATH)
-    assert (await rig.type.render(item))[-1] == f"workspace:{NOTE_PATH}"
-
-
 @pytest.mark.parametrize("pcm, text", [(PCM, "  \n"), (b"", CALL_DAD)])
 async def test_a_blank_transcript_or_an_empty_recording_is_the_types_own_discard(pcm, text):
     rig = Rig(text)
@@ -284,3 +276,15 @@ async def test_a_blank_transcript_or_an_empty_recording_is_the_types_own_discard
 
     assert answer == PrepareDiscard(reason="empty_transcript")
     assert [p for (_, p) in rig.workspace.objects] == []
+
+
+async def test_the_card_is_the_transcripts_first_line_its_lines_the_length_the_cut_mark_and_the_file(rig):
+    item = rig.item(transcript="Dry garden shed: order the door.\n\n  Ask about the roofing felt.  ", cut_short=True,
+                    file_path=NOTE_PATH)
+    assert await rig.type.render(item) == InboxCard(
+        title="Dry garden shed: order the door.", text=("Dry garden shed: order the door.",
+                                                       "Ask about the roofing felt."),
+        duration_s=3.0, cut_short=True, file=NOTE_PATH)
+    bare = await rig.type.render(rig.item())                    # received, not transcribed yet
+    assert (bare.title, bare.text, bare.duration_s, bare.cut_short, bare.file, bare.sender) == (
+        "", (), None, False, None, None)

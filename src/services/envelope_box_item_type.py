@@ -6,17 +6,18 @@ whose registration names a `SecretaryBox`; the money transaction box is the firs
   (`OwnerInboxSkillSeed`).
 - `hand`: the secretary session (`InboxSecretaryService.session`): each letter read and written into one read-only
   batch, the letters written handed with the batch's name as their reference.
-- `render`: the Cabinet's plain lines (`envelope_lines`).
+- `render`: the Cabinet's card (`envelope_card`): title, text lines, files, the sender.
 - `on_final`: nothing. The originals stay in the media bucket until its 30-day rule, so a batch's refs keep opening;
   the handed item itself is kept `purge_after_final` for its text and its attachments' hashes (the identity window).
 
 The secretary service and the seed are injected (REQ-ARCH-22: no runtime import of another service).
 """
-from typing import TYPE_CHECKING, Any, List, Mapping, Optional, Sequence, Union
+from typing import TYPE_CHECKING, Any, Mapping, Optional, Sequence, Union
 
-from ..domain.inbox_envelope import envelope_lines
+from ..domain.inbox_envelope import envelope_card
 from ..domain.inbox_secretary import SecretaryBox
 from ..domain.owner_inbox import HandOutcome, InboxRunContext, OwnerInboxItem, PrepareDiscard
+from ..domain.owner_inbox_cabinet_view import InboxCard
 from ..domain.owner_inbox_policy import InboxTypePolicy
 from ..ports.owner_inbox_item_type_port import InboxItemTypePort
 
@@ -53,8 +54,8 @@ class EnvelopeBoxItemType(InboxItemTypePort):
         return await self._secretary.session(items, context, self._box, title=self._title,
                                              keep=self._policy.invariants.purge_after_final)
 
-    async def render(self, item: OwnerInboxItem) -> List[str]:
-        return envelope_lines(item.payload)
+    async def render(self, item: OwnerInboxItem) -> InboxCard:
+        return envelope_card(item.payload)
 
     async def on_final(self, item: OwnerInboxItem) -> None:
         return None

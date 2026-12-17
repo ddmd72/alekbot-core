@@ -1,7 +1,8 @@
 from abc import ABC, abstractmethod
-from typing import Any, List, Mapping, Sequence, Union
+from typing import Any, Mapping, Sequence, Union
 
 from ..domain.owner_inbox import HandOutcome, InboxRunContext, OwnerInboxItem, PrepareDiscard
+from ..domain.owner_inbox_cabinet_view import InboxCard
 from ..domain.owner_inbox_policy import InboxTypePolicy
 
 
@@ -35,12 +36,13 @@ class InboxItemTypePort(ABC):
     @abstractmethod
     async def hand(self, items: Sequence[OwnerInboxItem], context: InboxRunContext) -> HandOutcome:
         """Hand a run's `pending` items on (voice: one wake-up turn of the bot in the owner's main chat, §10.4): started,
-        with a reference per item handed (those become `done`), or not started (nothing changes, the run is retried).
-        Called only with one or more items."""
+        with a reference per item handed (those become `done`) and a read note per handed item not (fully) read, or not
+        started (nothing changes, the run is retried). Called only with one or more items."""
 
     @abstractmethod
-    async def render(self, item: OwnerInboxItem) -> List[str]:
-        """The item's lines for the Cabinet, as plain text; the Cabinet shows them literally."""
+    async def render(self, item: OwnerInboxItem) -> InboxCard:
+        """The item's card for the Cabinet: structured fields (title, text lines, files, sender, a voice note's length),
+        so the page parses no text; every value is shown escaped."""
 
     @abstractmethod
     async def on_final(self, item: OwnerInboxItem) -> None:

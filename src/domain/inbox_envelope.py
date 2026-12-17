@@ -17,7 +17,9 @@ masked one (`masked` says so), and a masked attachment's bytes, size and SHA-256
 
 What is stored: each attachment at `attachment_key` in the media bucket, and an item whose payload holds the text and a
 list of attachment refs (`attachment_ref`: path, kind, size, name, sha256), never the bytes (Firestore's 1 MiB document
-cap). `envelope_lines` is how the Cabinet shows an item: the text's first lines and each attachment's name and kind.
+cap). `envelope_card` is how the Cabinet shows an item (`InboxCard`): a title (the text's first line, else the first
+attachment's name), the text's first lines, each attachment's name, kind and size, and the client it came from (an app,
+or an inbox key, whose label the Cabinet joins).
 
 Waived on purpose (one concept): the attachment, the envelope and the refusal. Pure, stdlib only.
 
@@ -29,7 +31,7 @@ Public interface:
     is_envelope_attachment_key(ref) -> bool
     attachment_ref(key, attachment) -> dict
     envelope_payload(envelope, refs, client_id, client_name) -> dict
-    envelope_lines(payload) -> list of str
+    envelope_card(payload) -> InboxCard
 """
 import base64
 import binascii
@@ -41,6 +43,8 @@ from dataclasses import dataclass
 from typing import Any, Collection, Dict, List, Mapping, Sequence, Tuple
 
 from .attachment_kind import KIND_EXTENSIONS, AttachmentKind, kind_of
+from .inbox_key import INBOX_KEY_CLIENT_ID, key_connection_of
+from .owner_inbox_cabinet_view import InboxCard, InboxCardFile, SenderKind, card_title
 from .owner_inbox_intake import RefusalReason
 from .prohibited_content import mask_full_numbers, mask_text_file
 
@@ -207,16 +211,21 @@ def envelope_payload(envelope: Envelope, refs: Sequence[Mapping[str, Any]], clie
             "client_name": client_name}
 
 
-def envelope_lines(payload: Mapping[str, Any]) -> List[str]:
-    """A stored envelope as the Cabinet shows it, plain text lines shown literally: the text's first non-empty lines
-    (each cut to a length), each attachment's name and kind, and the client it came from."""
+def envelope_card(payload: Mapping[str, Any]) -> InboxCard:
+    """A stored envelope as the Cabinet shows it: the title (the text's first non-empty line, else the first
+    attachment's name), the text's first non-empty lines (each cut to a length, "…" when more follow), each attachment's
+    name, kind and size, and its sender: an inbox key (its connection, for the label join) or an app (its name)."""
     text_lines = [line.strip() for line in str(payload.get("text") or "").splitlines() if line.strip()]
-    lines = [line if len(line) <= _LINE_MAX else line[:_LINE_MAX] + "…" for line in text_lines[:_LINES_SHOWN]]
+    text = [line if len(line) <= _LINE_MAX else line[:_LINE_MAX] + "…" for line in text_lines[:_LINES_SHOWN]]
     if len(text_lines) > _LINES_SHOWN:
-        lines.append("…")
-    for ref in payload.get("attachments") or []:
-        if isinstance(ref, Mapping):
-            lines.append(f"{ref.get('name') or 'attachment'} ({ref.get('kind', '')})")
-    if payload.get("client_name"):
-        lines.append(f"from: {payload['client_name']}")
-    return lines
+        text.append("…")
+    files = [InboxCardFile(name=str(ref.get("name") or ""), kind=str(ref.get("kind") or ""),
+                           size=ref["size"] if isinstance(ref.get("size"), int) else None)
+             for ref in payload.get("attachments") or [] if isinstance(ref, Mapping)]
+    title = card_title(text_lines[0]) if text_lines else next((f.name for f in files if f.name), "")
+    client = str(payload.get("client_name") or "")
+    if payload.get("client_id") == INBOX_KEY_CLIENT_ID:
+        return InboxCard(title=title, text=tuple(text), files=tuple(files), sender_kind=SenderKind.KEY,
+                         key_connection=key_connection_of(client))
+    return InboxCard(title=title, text=tuple(text), files=tuple(files), sender=client or None,
+                     sender_kind=SenderKind.APP if client else None)

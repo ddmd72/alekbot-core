@@ -584,6 +584,16 @@ local time, length, `(cut short)`, the transcript, `workspace:<path>`), and on a
 control left. The full contract is the route module's docstring (`src/web/cabinet_owner_inbox.py`).
 `src/web/static/cabinet-inbox.js` is rewritten to the list.
 
+> **Update 2026-12-17 (the Inbox tab, variant Б).** An entry no longer carries `lines`: a type renders a structured
+> `InboxCard` (`src/domain/owner_inbox_cabinet_view.py`: title, text lines, files `{name, kind, size}`, sender and
+> `sender_kind` `app` | `key` (the key's label, joined at view time from the key store) | null, a voice note's
+> `duration_s`, `cut_short` and `file`), served as the entry's `card`, with the item's `read_note` (§9.5's hand-over
+> stores the type's `HandOutcome.notes`; the inbox secretary writes the letter's own code, else its first unread
+> attachment's). The tab: one row per box (its run, new count, last result, its own Process now; its failed items under
+> it), then a client-side search, a segmented control by box and the items by period (browser zone), ten per page, an
+> item opening in place with Retry inside a failed one. The owner's page: `docs/05_building_blocks/owner_inbox/README.md`
+> § "The Inbox tab".
+
 ### 9.9 Adding a type (the test of extensibility)
 
 A new source registers a type in `OWNER_INBOX_TYPES`: its source adapter (an authenticated route calling `receive`), its

@@ -4,6 +4,7 @@ from datetime import datetime, timedelta, timezone
 import pytest
 
 from src.domain.external_worker_key import has_key_shape
+from src.domain.inbox_key import key_connection_of
 from src.domain.inbox_key import (
     INBOX_KEY_LENGTH,
     INBOX_KEY_PREFIX,
@@ -63,3 +64,10 @@ def test_the_last_use_is_stamped_once_a_utc_day():
     assert used_on(None, now) is False
     assert used_on(now - timedelta(hours=9), now) is True               # 01:00 the same day
     assert used_on(now - timedelta(hours=11), now) is False             # 23:00 the day before
+
+
+@pytest.mark.parametrize("name, connection", [
+    (key_source_name("c0ffee12"), "c0ffee12"), ("inbox key ", None), ("Claude", None), ("", None),
+])
+def test_the_connection_is_read_back_from_a_key_items_source_name_only(name, connection):
+    assert key_connection_of(name) == connection

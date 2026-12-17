@@ -12,8 +12,9 @@ sees in the Cabinet; it is never turned into a silent discard.
 `hand`: the run's new notes, oldest first by recording time, go to the bot as their file paths in ONE wake-up turn of
 the owner's main chat (`VoiceNoteWake`, §10.4); a note prepared before its file existed (phase 1) gets its file first.
 The turn started: every note is handed, its reference the wake-up's fire key; it never started: nothing is handed. The
-transcript never enters a chat message (§10.6): the bot reads it from the file. `render`: the Cabinet's lines, the
-note's local recording time, its length, a mark when it was cut short, the transcript and its file, literally.
+transcript never enters a chat message (§10.6): the bot reads it from the file. `render`: the Cabinet's card, the
+transcript's first line as its title, the transcript's lines, the note's length, whether it was cut short, and its
+file.
 `on_final`: the sealed blob is deleted (a handed note's server audio goes at the hand-over, §6.3).
 
 The skill seed (§10.2 step 3): after the note's file is kept, a user whose schedule state has no `skill_seeded_at` gets
@@ -28,6 +29,7 @@ from datetime import datetime, timedelta, timezone
 from typing import TYPE_CHECKING, Any, Awaitable, Callable, List, Mapping, Optional, Sequence, Union
 
 from ..domain.owner_inbox import HandOutcome, InboxRunContext, OwnerInboxItem, PrepareDiscard
+from ..domain.owner_inbox_cabinet_view import InboxCard, card_title
 from ..domain.owner_inbox_policy import InboxTypePolicy
 from ..domain.voice_note import (VOICE_NOTE_ORIGIN, VOICE_NOTE_POLICY, VOICE_NOTE_TYPE_ID, voice_note_file_text,
                                  voice_note_path)
@@ -55,10 +57,6 @@ def _local_of(payload: Mapping[str, Any]) -> datetime:
     recorded = datetime.fromisoformat(str(payload["recorded_at"]))
     shifted = recorded.astimezone(timezone.utc) + timedelta(minutes=int(payload.get("utc_offset_min", 0)))
     return shifted.replace(tzinfo=None)
-
-
-def _local(item: OwnerInboxItem) -> datetime:
-    return _local_of(item.payload)
 
 
 def _write_wav(path: str, pcm: bytes, sample_rate: int) -> None:
@@ -166,19 +164,13 @@ class VoiceNoteItemType(InboxItemTypePort):
             return HandOutcome.not_started()
         return HandOutcome.handed({item.item_id: f"wake:{fire_key}" for item in notes})
 
-    async def render(self, item: OwnerInboxItem) -> List[str]:
-        lines = [_local(item).strftime("%Y-%m-%d %H:%M")]
+    async def render(self, item: OwnerInboxItem) -> InboxCard:
+        lines = [line.strip() for line in str(item.payload.get("transcript") or "").splitlines() if line.strip()]
         duration = item.payload.get("duration_s")
-        if duration is not None:
-            lines.append(f"{duration} s")
-        if item.payload.get("cut_short"):
-            lines.append("(cut short)")
-        transcript = item.payload.get("transcript")
-        if transcript:
-            lines.append(str(transcript))
-        if item.payload.get("file_path"):
-            lines.append(f"workspace:{item.payload['file_path']}")
-        return lines
+        return InboxCard(title=card_title(lines[0]) if lines else "", text=tuple(lines),
+                         duration_s=float(duration) if isinstance(duration, (int, float)) else None,
+                         cut_short=bool(item.payload.get("cut_short")),
+                         file=str(item.payload["file_path"]) if item.payload.get("file_path") else None)
 
     async def on_final(self, item: OwnerInboxItem) -> None:
         await self._media.delete(str(item.payload["blob_key"]))
