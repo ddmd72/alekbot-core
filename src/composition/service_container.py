@@ -502,7 +502,7 @@ class ServiceContainer:
                 connections=self.drive_connection_service,
                 access=self.user_drive_service,
                 email=self.email_search_service,
-                documents=documents, project_slugs=registry_guard.slugs if registry_guard else None,  # the project gate
+                documents=documents,
                 # D13's ZIP macro facts, read by the same light service (U4b, owner decision O2)
                 containers=document_backends.parser if documents is not None else None,
             )
@@ -536,7 +536,7 @@ class ServiceContainer:
         # Built after FileConversionService: copy sources (uploads, delivered documents) go through it (§12).
         self.workspace_service = WorkspaceService(  # a project's registry is checked when written, its records built
             store=self.workspace_store, file_conversion=self.file_conversion_service, registry_ledger=registry_guard.ledger_for if registry_guard else None, registry_template=registry_guard.catalogues if registry_guard else None,
-            project_mode=registry_guard.mode_of if registry_guard else None, project_slugs=registry_guard.slugs if registry_guard else None,
+            project_mode=registry_guard.mode_of if registry_guard else None,
         ) if self.workspace_store else None
 
     # ------------------------------------------------------------------

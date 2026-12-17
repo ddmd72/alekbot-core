@@ -1319,7 +1319,8 @@ class SmartResponseAgent(BaseAgent):
         specialist repeats the gate in code.
 
         A project turn offers it on every run, whatever started it: the tool list is part of the generation's one
-        cached prefix (PROJECT_CHANNELS_RFC §5.3), and the specialist refuses a run that is not the owner's turn."""
+        cached prefix (PROJECT_CHANNELS_RFC §5.3); the specialist serves a project's `notify` runs (its reminder, its
+        tutor review) as place `BACKGROUND`, listing and sending to another project's inbox."""
         from ...infrastructure.agent_coordinator import AgentCoordinator
         context = message.context
         if self._project_management is None or not user_id:

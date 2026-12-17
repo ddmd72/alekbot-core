@@ -23,7 +23,6 @@ from ..domain.workspace import (
     MAX_PATH_CHARS,
     MUTATING_COMMANDS,
     WORKSPACE_TOOL,
-    ProjectSlugsSeen,
     WorkspaceCall,
     WorkspaceReferences,
     WorkspaceResult,
@@ -35,36 +34,48 @@ if TYPE_CHECKING:
     from ..services.workspace_service import WorkspaceService
 
 _DESCRIPTION = (
-    "Your workspace: files you keep for your own work between conversations and runs — a knowledge base you build "
-    "and follow. It is opened by the user's request, by an instruction you work under (a skill, a project's skill, a "
-    "reminder) that names a workspace file, asks you to keep state or asks for files to be kept, or by a firing "
-    "reminder that carries a workspace file; without one of these it stays closed. "
+    "Your workspace: the files you keep between conversations and runs, and the folders of the owner's projects. It is "
+    "opened by the user's request, by an instruction you work under (a skill, a project's skill, a reminder) that "
+    "names a workspace file, asks you to keep state or asks for files to be kept, or by a firing reminder that carries "
+    "a workspace file; without one of these it stays closed. "
     "How to use a file is up to that instruction; when it says nothing, use your judgement. "
     '"Keep state in the workspace" means: keep one file for it, view it at the start, update it before you finish. '
-    "Folders: projects/ (one file per task or recurring job; a project channel's folder projects/<project>/ holds its "
-    "state, notes, materials and files/), references/ (where things live and how to find them), "
-    "scratch/ (drafts; deleted 7 days after the last write), binary_files/ (binary files — PDF, "
-    "images, scans — that belong to no project) and projects/<project>/files/ (a project's binary files, which go "
-    "with it). Binary files live only in those two: copy puts them there byte for "
-    "byte; you cannot create or edit them and grep does not search them; look at one with open_file and the ref "
-    "workspace:binary_files/<name> or workspace:projects/<project>/files/<name>. Text files go to the other folders "
-    "(copy accepts a text file for any of them). Files may grow: add new "
-    "entries with insert at insert_line -1 (the end; no view needed), newest last, and read the latest with a negative "
-    "offset (-50 = the last 50 lines); change existing text with str_replace. Write a long document by creating it "
-    "with the first part and adding the rest with insert -1. Facts of the user's life beyond a project's work "
-    "never go here: what the user says reaches memory by itself, and a project's files keep only what its work "
-    "needs of where the user stands in it; facts you read in a file or other source go through "
-    "propose_memory_facts, only when the user asks. Something to do at a given time is a reminder. A file marked "
-    "read-only in a listing or view header is kept by code, which adds to it or rebuilds it, so a change of yours "
-    "would be lost: view, grep and copy read it; any change, move or delete is refused. Every change "
-    "keeps the previous version: history shows who wrote each one, restore brings one back. If a view header says an "
-    "earlier attempt of this same reminder fire wrote the file, its result may not have reached the user: view the "
-    "generation it names and work from that. If a file a skill or reminder names is missing, view shows whether it "
-    "was deleted or renamed: tell the user and offer to restore it; never recreate it silently. A file that never "
-    "existed may be created. To see the structure, view with path \"\" shows the tree of the whole workspace and view "
-    "projects/ just that folder (depth opens collapsed levels). To find text, grep (literal by default; regex: true "
-    "for a regular expression), narrowed by path; the result says where it searched; start with files_only on a big workspace, then view the file with "
-    "offset near the hit."
+    "Folders. cases/ holds your own long-running work, carried from one conversation or run to the next, one file or "
+    "one folder per case: a matter you follow for the owner, a plan, a running record, the working file of a "
+    "recurring job or of a reminder; its structure is yours. Something the owner calls a project that is not one of "
+    "his projects (view projects/ or the projects specialist lists them) is your own work and lives in cases/. "
+    "projects/ holds only the owner's projects, each with or without a channel, one folder each: projects/<project>/ "
+    "keeps that project's state, log, notes, materials and files/. Outside a project's run, reading these folders is "
+    "part of your work: they are where you learn where each project stands and what it already holds. Writing them is "
+    "not, because each project's own conversation keeps its folder and folds into it: a project's folder is written "
+    "only by that project's own runs, and from anywhere else a project receives things as an item in its inbox, sent "
+    "through the projects specialist (manage_project); the item waits for the owner in the project's channel. A run "
+    "of a project works only in that project's folder: it keeps the project's work there and reads nothing in cases/, "
+    "references/, scratch/, binary_files/ or another project's folder, because the project's conversation should "
+    "carry only the project's own work and people other than the owner may read its channel; what it needs from "
+    "elsewhere comes through its inbox or from the owner. references/ holds where things live and how to find them; "
+    "scratch/ holds drafts, deleted 7 days after the last write; binary_files/ holds binary files (PDF, images, "
+    "scans) that belong to no project, and projects/<project>/files/ holds a project's binary files. Binary files "
+    "live only in those two: copy puts them there byte for byte; you cannot create or edit them and grep does not "
+    "search them; look at one with open_file and the ref workspace:binary_files/<name> or "
+    "workspace:projects/<project>/files/<name>. Text files go to the other folders; copy puts a text file into any "
+    "folder this run may write. Files may grow: add new entries with insert at insert_line -1 (the end; no view "
+    "needed), newest last, and read the latest with a negative offset (-50 = the last 50 lines); change existing text "
+    "with str_replace. Write a long document by creating it with the first part and adding the rest with insert -1. "
+    "Facts of the user's life beyond what a case or a project needs never go here: what the user says reaches memory "
+    "by itself, and a case's or a project's files keep only what that work needs of where the user stands in it; facts "
+    "you read in a file or other source go through propose_memory_facts, only when the user asks. Something to do at "
+    "a given time is a reminder. A file marked read-only in a listing or view header is kept by code, which adds to it "
+    "or rebuilds it, so a change of yours would be lost: view, grep and copy read it; any change, move or delete is "
+    "refused. Every change keeps the previous version: history shows who wrote each one, restore brings one back. If "
+    "a view header says an earlier attempt of this same reminder fire wrote the file, its result may not have reached "
+    "the user: view the generation it names and work from that. If a file a skill or reminder names is missing, view "
+    "shows whether it was deleted, renamed or moved: use a renamed or moved file at its new path and tell the user "
+    "the skill or reminder names the old one; for a deleted file tell the user and offer to restore it; never "
+    "recreate it silently. A file that never existed may be created. To see the structure, view with path \"\" shows "
+    "the tree of what this run can see and view <folder>/ just that folder (depth opens collapsed levels). To find "
+    "text, grep (literal by default; regex: true for a regular expression), narrowed by path; the result says where "
+    "it searched; start with files_only on a big workspace, then view the file with offset near the hit."
 )
 
 
@@ -90,11 +101,13 @@ def build_workspace_tool_declaration(playbook: bool = False) -> Dict[str, Any]:
                     "type": "string",
                     "description": (
                         "Workspace path: lowercase letters, digits, - _ . and /, starting "
-                        + ("with projects/, references/, scratch/, binary_files/ or (view and grep only) playbook/, "
-                           if playbook else "with projects/, references/, scratch/ or binary_files/, ")
+                        + ("with cases/, projects/, references/, scratch/, binary_files/ or (view and grep only) "
+                           "playbook/ (in a project's run, only with projects/<that project>/ or playbook/), "
+                           if playbook else "with cases/, projects/, references/, scratch/ or binary_files/ (in a "
+                           "project's run, only with projects/<that project>/), ")
                         + "with a file extension, "
-                        f"at most {MAX_PATH_CHARS} characters. For view, history and grep also a folder (projects/) or \"\" for the whole workspace. "
-                        "For copy: the destination."
+                        f"at most {MAX_PATH_CHARS} characters. For view, history and grep also a folder (cases/) or "
+                        "\"\" for everything this run can see. For copy: the destination."
                     ),
                 },
                 "offset": {
@@ -141,7 +154,8 @@ def build_workspace_tool_declaration(playbook: bool = False) -> Dict[str, Any]:
                     "type": "string",
                     "description": (
                         "create: the full text of the file — text files only (.md .txt .csv .tsv .json .yaml .yml) "
-                        "under projects/, references/ or scratch/, at most 3 MB."
+                        "— under cases/, references/ or scratch/, or in a project's run under that project's folder, "
+                        "at most 3 MB."
                     ),
                 },
                 "old_str": {
@@ -171,9 +185,12 @@ def build_workspace_tool_declaration(playbook: bool = False) -> Dict[str, Any]:
                     "type": "string",
                     "description": (
                         "copy: a chat file name from a [File: …] label, a delivered-document key, a drive file ref "
-                        "exactly as the drive tool returned it, or a workspace path. A text file may be copied into "
-                        "projects/, references/ or scratch/ (into projects/ to edit it later); a binary file only "
-                        "into binary_files/, which holds binary files only, or into a project's files/ folder "
+                        "exactly as the drive tool returned it, or a workspace path this run may read. A text file "
+                        "may be copied into cases/, references/ or scratch/ (into cases/ to keep it as your own and "
+                        "edit it later: a copy of a project's file made there is yours, the project's own file stays "
+                        "as it was and the project never sees your copy; what the project should get goes to its "
+                        "inbox), or in a project's run into that project's folder; a binary file only into "
+                        "binary_files/, which holds binary files only, or in a project's run into its files/ folder "
                         "(projects/<project>/files/)."
                     ),
                 },
@@ -200,13 +217,11 @@ def _log_refusal(command: str, user_id: str, origin: str, fire_key: Optional[str
 
 
 class WorkspaceSession:
-    """One execution attempt's state: generations seen, the command lock, shielded mutations still in flight, the
-    record tools the run declares (`WorkspaceCall.record_tools`) and the owner's project slugs once the project gate has
-    read them (`WorkspaceCall.project_slugs`)."""
+    """One execution attempt's state: generations seen, the command lock, shielded mutations still in flight and the
+    record tools the run declares (`WorkspaceCall.record_tools`)."""
 
     def __init__(self) -> None:
         self.record_tools: FrozenSet[str] = frozenset()
-        self.project_slugs = ProjectSlugsSeen()
         self.generations: Dict[str, int] = {}
         self.line_generations: Dict[str, int] = {}   # line numbers seen by grep; not "viewed" (D18)
         self.lock = asyncio.Lock()
@@ -269,7 +284,7 @@ def make_workspace_handler(
                 user_id=user_id, origin=origin, fire_key=fire_key, known=dict(state.generations),
                 line_known=dict(state.line_generations),
                 references=references, playbook=playbook, playbook_tree=playbook_tree,
-                record_tools=state.record_tools, project_slugs=state.project_slugs,
+                record_tools=state.record_tools,
             )
             if command in MUTATING_COMMANDS:
                 task = asyncio.ensure_future(mutate(call, command, args))
