@@ -1745,17 +1745,14 @@ async def test_concurrent_claims_of_one_day_give_the_round_to_one(kit):
     assert sorted(claims) == [False, False, True]
 
 
-async def test_a_signal_raise_is_recorded_once_and_the_round_mark_survives_it(kit):
+async def test_an_old_clocks_stored_signals_still_read_and_the_round_mark_survives_a_claim(kit):
+    # An earlier clock wrote raise records into `clock.signals`; nothing writes them now, but a stored record keeps them
+    # and must still read, and a claim of a later day leaves them as they are.
     from src.domain.learning_clock_state import RaisedSignal
     await _seed(kit)
-    await kit.store.claim_clock_round("u1", "demo-project", ROUND_DAY)
-    raised = RaisedSignal(kind="word-leech", subject="W3", raised_on=ROUND_DAY)
-    assert await kit.store.record_signal_raise("u1", "demo-project", raised) is True
-    assert await kit.store.record_signal_raise("u1", "demo-project", raised) is False
-    later = RaisedSignal(kind="word-leech", subject="W3", raised_on=ROUND_DAY + timedelta(days=4))
-    assert await kit.store.record_signal_raise("u1", "demo-project", later) is True
+    kit.records[REC]["clock"] = {"last_round_on": "2026-12-08",
+                                 "signals": [{"kind": "word-leech", "subject": "W3", "raised_on": "2026-12-08"}]}
+    assert await kit.store.claim_clock_round("u1", "demo-project", ROUND_DAY + timedelta(days=1)) is True
     clock = (await kit.store.get_project("u1", "demo-project")).clock
-    assert clock.last_round_on == ROUND_DAY and clock.signals == [raised, later]
-    assert clock.last_raise("word-leech", "W3") == ROUND_DAY + timedelta(days=4)
-    assert kit.records[REC]["clock"]["signals"][0] == {"kind": "word-leech", "subject": "W3", "raised_on": "2026-12-08"}
-    assert await kit.store.record_signal_raise("u1", "missing", raised) is False
+    assert clock.last_round_on == ROUND_DAY + timedelta(days=1)
+    assert clock.signals == [RaisedSignal(kind="word-leech", subject="W3", raised_on=ROUND_DAY)]

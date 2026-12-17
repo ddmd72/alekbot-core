@@ -347,7 +347,7 @@ class Project(BaseModel):
     subprojects: List[Subproject] = Field(default_factory=list)
     structure: List[StructureEvent] = Field(default_factory=list)
     # A Learning project's clock (`domain.learning_clock_state`): the day of the last round and every signal raised.
-    # None: never ticked (and any other type); written only by `claim_clock_round` and `record_signal_raise`.
+    # None: never ticked (and any other type); written only by `claim_clock_round`.
     clock: Optional[LearningClockState] = None
 
     @model_validator(mode="before")

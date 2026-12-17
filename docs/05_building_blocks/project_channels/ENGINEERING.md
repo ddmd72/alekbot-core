@@ -1451,8 +1451,8 @@ duplicate the word clock. Everything else in this document applies to it unchang
   none). `ProjectStorePort.claim_clock_round` owns it (takes the learner's day once, in one transaction; false for a
   missing or closed project), before the run starts, so a retried tick raises nothing twice and a round claimed but not
   delivered is not raised again that day. The rhythm is stored state, never a Cloud Tasks name. The `signals` list of
-  `RaisedSignal` (`record_signal_raise`) stays readable on stored records, but nothing writes or reads it any more: a
-  signal's closure is read from the files.
+  `RaisedSignal` an earlier clock wrote stays readable on stored records; nothing writes or reads it any more (the
+  store has no method for it): a signal's closure is read from the files.
 - **The tutor binding.** The voice tutor (Lelik, `VoiceMode.TUTOR`) is bound to one Learning project at a time: the
   pointer is one field on the user's record (`UserProfile.tutor_project`, `TutorBinding`), so two bindings are
   impossible by construction. `TutorBindingService.bind` (called through `learner_record`'s `bind_tutor`, which Smart
