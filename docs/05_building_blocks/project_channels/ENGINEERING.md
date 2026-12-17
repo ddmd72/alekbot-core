@@ -97,6 +97,7 @@ covers:
   src/domain/learning_clock_state.py
   src/domain/learning_clock_round.py
   src/domain/learning_clock_texts.py
+  src/domain/learning_lesson_offer.py
   src/domain/learning_silence.py
   src/domain/learner_record_write.py
   src/domain/learner_record_texts.py
@@ -1487,10 +1488,32 @@ duplicate the word clock. Everything else in this document applies to it unchang
   (`docs/07_deployment/SCHEDULERS.md` § Learning Clock owns the task). Once per learner day, inside the profile's
   `window_start` (`learning_clock_round.round_day`, the owner's time zone), it raises the round into the project's own
   run (`run_origin` `background:learning_clock`, `learning_signal.LEARNING_CLOCK_RUN_ORIGIN`). It wakes only for a task,
-  never for a fact alone: nothing due, no run. Its task lines (the round, `learning_clock_texts.round_line`, or the
+  never for a fact alone. Its task lines (the round, `learning_clock_texts.round_line`, the lesson offer below, or the
   comeback line below) are code-written TurnEvent lines, and the run ranks them as one `InputShape.LEARNING_TASK` piece
   (`run_inputs.learning_task_input`, the clock's branch of `run_start_pieces`) over the ordinary table. A project whose
   Passport says `paused` (`project_fold.passport_status` over `state.md`) gets nothing and its day is not taken.
+- **The lesson offer** (`learning_lesson_offer`, pure; owner 2026-12-17). On a round day (`ClockStep.ROUND`; the comeback
+  and the silent days past it are unchanged) with no words due, a lesson is owed when no phrase of a chat lesson was
+  added that day (`Phrase.of_lesson`, `added` == D) and the learner was active within `OFFER_ACTIVE_DAYS` (3) days
+  (D - L <= 3, L as below). The run's one line is then `learning_clock_texts.lesson_offer_line`: the next block
+  (`topic_map.next_block`: the latest lesson's block while its plan is open and it is not held, else the first block
+  in map order open by plan and not held; `topic_map.open_blocks`) and its topic, record values quoted by
+  `signal_value`, the first followed by "(names as the records write them)"; the run writes one line offering it and
+  never starts the lesson. The model is told the next lesson "can be offered", never that it is owed. No blocks at
+  all (the start assessment, whose plan waits for the learner) or blocks but none open: no lesson owed, no run. The
+  offer is allowed only when the clock's last message was answered: `clock.last_sent_on`
+  (`ProjectStorePort.record_clock_sent`, one dotted field in a transaction, only a later day; written after a round or
+  an offer went out, `NotifyResult.delivered` or `sent`) is None or L >= it; else the offer is held (logged), so an
+  unanswered message is followed by silence; the same gate keeps a round's line plain (no next block, no waiting
+  topics) after an unanswered message. `last_round_on` cannot serve: the claim takes the day before anything is
+  sent. A day with words due runs the round; its line names the next block as the proposed next step when there is
+  one and the last message was answered (the text without a block is unchanged). Both the offer and the round's next step carry
+  `learning_lesson_offer.waiting_topics`: up to `WAITING_TOPICS_CAP` (3) other topics, in map order, grouped by
+  `topic_map.name_key` (the record tool's comparison), each with a block still open, a word in its blocks and none
+  added for `WAITING_TOPIC_DAYS` (7) days or more, as counted facts (the name, the days, its next block); the model
+  proposes one lesson, the named block or a waiting topic's next block, never two, and does not tell the learner the
+  days counted. Dropping a topic the learner no longer needs is the type SKILL's (the block's plan). No per-topic
+  state is stored. The type SKILL's "The turns you get" lists the offer run.
 - **The silence ladder** (`learning_silence`, pure; method P18; `decisions/learning_silence_ladder.md`). Computed when
   asked from what is stored; code keeps no ladder state. The learner's last active day L
   (`learning_silence.project_last_active_day`, the one reading the clock, `due_today` and the return all take) is the

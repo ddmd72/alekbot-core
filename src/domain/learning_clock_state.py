@@ -9,6 +9,10 @@ the code clock; the repo trap: a Cloud Tasks name is no "once per day" guard, so
   `ProjectStorePort.record_call_day`, one field in one transaction, so it never overwrites the round's claim). The
   silence ladder reads it as activity beside the learner's owner turns and the calls kept in `calls/`
   (`learning_silence.project_last_active_day`);
+- `last_sent_on`: the learner's day a round or a lesson offer of the clock last went out (recorded after the send,
+  through `ProjectStorePort.record_clock_sent`, one field in one transaction). `last_round_on` cannot say it: the claim
+  takes the day before anything is sent, and a day with nothing to send keeps its claim. The clock offers a lesson only
+  when the learner has been active on or after this day, so an unanswered message gets no offer after it;
 - `signals`: the raises an earlier clock recorded, one entry per raise (`RaisedSignal`). Nothing writes or reads it
   now: a code signal is worked out from the learner's files at the start of every Learning run and closes when the
   files show it handled (`learning_signal`). It stays so that stored records keep parsing.
@@ -19,7 +23,7 @@ The module holds the clock state and one raise on purpose (one concept), waiving
 
 Public interface:
     RaisedSignal(kind, subject, raised_on)
-    LearningClockState(last_round_on, last_call_on, signals)
+    LearningClockState(last_round_on, last_call_on, last_sent_on, signals)
 """
 from datetime import date
 from typing import List, Optional
@@ -41,4 +45,5 @@ class LearningClockState(BaseModel):
     model_config = ConfigDict(extra="forbid")
     last_round_on: Optional[date] = None
     last_call_on: Optional[date] = None
+    last_sent_on: Optional[date] = None
     signals: List[RaisedSignal] = Field(default_factory=list)

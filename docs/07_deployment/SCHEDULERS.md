@@ -89,7 +89,7 @@ All Scheduler jobs POST to the main service, with OIDC (`/health` keep-alive exc
 | `renew_all_task_subscriptions` | Scheduler | `WorkerHandler._handle_renew_all_task_subscriptions` | Fan-out: `renew_task_subscriptions` per To Do user (Microsoft webhook subscriptions expire; this keeps them alive) |
 | `renew_task_subscriptions`, `setup_microsoft_todo`, `reindex_task_list` | Cloud Task | `WorkerHandler._handle_*` | To Do onboarding and upkeep; 501 without the To Do services |
 | `reconnect_notice_sweep` | Scheduler | `WorkerHandler._handle_reconnect_notice_sweep` → `IntegrationReconnectService.sweep` | See below |
-| `learning_clock` | Scheduler | `LearningClockService` | Hourly; once per learner day, inside the profile's `window_start`, raises the review round (cut after silent days), or on the seventh silent day the one comeback line, into each Learning project's own run, never a fact alone and nothing past that day of a silence (see § Learning Clock); 501 without projects or workspace |
+| `learning_clock` | Scheduler | `LearningClockService` | Hourly; once per learner day, inside the profile's `window_start`, raises the review round (cut after silent days), or with nothing due a one-line lesson offer when the next lesson can be offered and the last clock message was answered, or on the seventh silent day the one comeback line, into each Learning project's own run, never a fact alone and nothing past that day of a silence (see § Learning Clock); 501 without projects or workspace |
 | `start_drive_sync` | Scheduler | `WorkerHandler._handle_start_drive_sync` → `DriveSyncSchedulerService.fan_out` | See § Start Drive Sync |
 | `drive_sync` | Cloud Task on the drive queue | the indexer service (`indexer_main.py`), not this hub | See § Start Drive Sync |
 | `sweep_consolidation`, `consolidation` | Scheduler, Cloud Task | `WorkerHandler._handle_sweep_consolidation`, `_handle_consolidation` | See § Consolidation sweeps |
@@ -220,7 +220,14 @@ the day of the last call bound to it, which code records on the project when the
 `due_today` over `words.md`, cut to 15 words after two full silent days; on the day the silence reaches seven days the
 run's one line is the comeback line instead of a round; past that day nothing is sent (logged) until the learner is
 active again. The run starts through `UserNotificationService.notify` with `origin_detail="learning_clock"` (`run_origin`
-`background:learning_clock`). Nothing due: no run. The clock wakes only for a task, never for a code signal alone; the
+`background:learning_clock`). Nothing due on a round day: one lesson offer when the next lesson can be offered (no chat-lesson
+phrase added that day, the learner active within three days; `learning_lesson_offer`), naming the next block
+(`topic_map.next_block`); no topic map (the start assessment), a map whose every block is held, complete or dropped,
+or no lesson to offer: no run. The offer is held (no run, logged) while the clock's last message is
+unanswered: `record_clock_sent` writes `Project.clock.last_sent_on` after a round or an offer went out (delivered, or
+a send that may have left), and an offer needs the learner's last active day on or after it. A round's line names the
+next block too while the last message was answered (else it is the plain round line), and both carry up to three topics left waiting (seven days or more with no word added); the comeback
+line records no send day. The clock wakes only for a task, never for a code signal alone; the
 signals are worked out at the start of every Learning run, this one among them (project_channels `ENGINEERING.md` § 16,
 "The code signals"). A round claimed but not delivered is not raised again that day. Read-only check of the
 stored clock against today's due words: `scripts/learning_clock_check.py`.

@@ -310,6 +310,13 @@ class ProjectStorePort(ABC):
         missing or closed, or it already holds `day` or a later one."""
 
     @abstractmethod
+    async def record_clock_sent(self, user_id: str, slug: str, day: date) -> bool:
+        """In one transaction: the learning clock's `last_sent_on` set to `day` (the learner's day a round or a lesson
+        offer of the clock went out) when it holds an earlier day or none, written as that one field so it never
+        overwrites the round's claim or the call day (`domain.learning_clock_state`). False, nothing written, when the
+        project is missing or closed, or it already holds `day` or a later one."""
+
+    @abstractmethod
     async def get_spend(self, user_id: str, slug: str) -> Dict[date, DaySpend]:
         """The project's recorded spend, one bucket per UTC day a cost was recorded on (`ProjectSpendRecorder.record`
         writes it); empty when nothing was recorded or there is no such project. A kind the reader does not know counts

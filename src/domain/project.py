@@ -359,8 +359,9 @@ class Project(BaseModel):
     subprojects: List[Subproject] = Field(default_factory=list)
     structure: List[StructureEvent] = Field(default_factory=list)
     # A Learning project's clock (`domain.learning_clock_state`): the day of the last round, the day of the latest bound
-    # tutor call and every signal raised. None: never ticked and no bound call ended (and any other type); written only
-    # by `claim_clock_round` and `record_call_day`, each one field.
+    # tutor call, the day a clock message last went out and every signal raised. None: never ticked and no bound call
+    # ended (and any other type); written only by `claim_clock_round`, `record_call_day` and `record_clock_sent`, each
+    # one field.
     clock: Optional[LearningClockState] = None
 
     @model_validator(mode="before")

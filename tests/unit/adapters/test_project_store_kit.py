@@ -1773,6 +1773,29 @@ async def test_a_bound_call_day_is_recorded_only_when_later_and_never_on_a_close
     assert kit.records[REC]["clock"]["last_call_on"] == "2026-12-08"
 
 
+async def test_a_clock_message_day_is_recorded_as_its_own_field_only_when_later_and_an_old_clock_reads(kit):
+    # A clock stored before `last_sent_on` existed still reads (the field is None); the record writes only that field,
+    # so the round's claim and the call day stay; never on a closed or missing project.
+    from src.domain.project import ProjectArchive
+    await _seed(kit)
+    kit.records[REC]["clock"] = {"last_round_on": "2026-12-08", "last_call_on": "2026-12-07"}
+    assert (await kit.store.get_project("u1", "demo-project")).clock.last_sent_on is None
+    assert await kit.store.record_clock_sent("u1", "demo-project", ROUND_DAY) is True
+    assert kit.records[REC]["clock"] == {"last_round_on": "2026-12-08", "last_call_on": "2026-12-07",
+                                         "last_sent_on": "2026-12-08"}
+    assert await kit.store.record_clock_sent("u1", "demo-project", ROUND_DAY) is False             # the same day
+    assert await kit.store.record_clock_sent("u1", "demo-project", ROUND_DAY - timedelta(days=1)) is False   # earlier
+    assert await kit.store.claim_clock_round("u1", "demo-project", ROUND_DAY + timedelta(days=1)) is True
+    clock = (await kit.store.get_project("u1", "demo-project")).clock
+    assert (clock.last_round_on, clock.last_call_on, clock.last_sent_on) == (
+        ROUND_DAY + timedelta(days=1), date(2026, 12, 7), ROUND_DAY)
+    assert await kit.store.record_clock_sent("u1", "missing", ROUND_DAY) is False
+
+    await kit.store.archive_project("u1", "demo-project", ProjectArchive(outcome="dropped", archived_at=CLOSED_AT))
+    assert await kit.store.record_clock_sent("u1", "demo-project", ROUND_DAY + timedelta(days=1)) is False
+    assert kit.records[REC]["clock"]["last_sent_on"] == "2026-12-08"
+
+
 async def test_a_bound_call_day_and_a_round_claim_at_once_keep_both_fields(kit):
     # Both read the record before either commits: each writes its own dotted field, so neither overwrites the other.
     from src.domain.learning_clock_state import RaisedSignal
