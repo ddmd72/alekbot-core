@@ -18,6 +18,8 @@ from tests.support.owner_inbox_chat_world import MEMORY, OTHER, OWNER, VOICE, Ch
 
 LIST = "/api/user/inbox"
 PROCESS = "/api/user/inbox/process"
+CALL_DAD_CARD = {"title": "call dad", "text": ["call dad"], "files": [], "sender": None, "sender_kind": None,
+                 "duration_s": None, "cut_short": False, "file": None}       # CodeType's card of the note "call dad"
 
 
 class LockedPin:
@@ -90,8 +92,8 @@ async def test_the_list_has_the_new_and_handed_notes_of_the_session_user_as_json
     assert entry == {
         "item_id": handed.item_id, "type_id": "voice_note", "status": "handed",
         "occurred_at": handed.occurred_at.isoformat(), "received_at": handed.received_at.isoformat(),
-        "status_at": handed.state_at.isoformat(), "lines": ["call dad"], "schedule": None, "next_run_at": None,
-        "failed_step": None}
+        "status_at": handed.state_at.isoformat(), "card": CALL_DAD_CARD, "read_note": None, "schedule": None,
+        "next_run_at": None, "failed_step": None}
     assert entry["received_at"].endswith("+00:00")
 
 
@@ -252,7 +254,7 @@ async def test_the_list_is_the_session_users_notes_with_their_status_as_json():
         "notes": [{
             "item_id": new.item_id, "type_id": "voice_note", "status": "new",
             "occurred_at": new.occurred_at.isoformat(), "received_at": new.received_at.isoformat(),
-            "status_at": new.state_at.isoformat(), "lines": ["call dad"], "schedule": "daily",
+            "status_at": new.state_at.isoformat(), "card": CALL_DAD_CARD, "read_note": None, "schedule": "daily",
             "next_run_at": due.isoformat(), "failed_step": None}]}
 
 
