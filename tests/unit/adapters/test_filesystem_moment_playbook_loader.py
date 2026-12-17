@@ -22,6 +22,7 @@ SHIPPED_MOMENTS = (
     "closing_by_owner-message_for_area-standard",
     "closing_by_owner-message_for_area-topic",
     "closing_by_owner-message_for_goal",
+    "contact-avoided_by_owner-message_for_learning",    # the learning type's learner-message cards (U10)
     "date-near_for_area-topic",
     "date-near_for_goal",
     "deadline-missed",
@@ -33,7 +34,9 @@ SHIPPED_MOMENTS = (
     "goal-in-doubt_for_goal",
     "harm-now",
     "hold-review-due_by_checkpoint-due",
+    "language-switched_by_owner-message_for_learning",
     "lesson-overload_by_owner-message_for_learning",    # the learning type's tutor card, raised by the learner's words
+    "method-change-asked_by_owner-message_for_learning",
     "mode-no-longer-fits_for_goal-dispatcher",
     "mode-no-longer-fits_for_goal-engineer",
     "mode-no-longer-fits_for_goal-mapping",
