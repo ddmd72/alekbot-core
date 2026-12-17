@@ -4,6 +4,7 @@ import pytest
 
 from src.domain.exceptions import WorkspaceConflict, WorkspaceRefused
 from src.domain.project_archive import archive_paths
+from src.domain.run_project import run_project_scope
 from src.domain.workspace import WorkspaceCall, is_code_owned_path, is_fold_owned_path, is_owner_only_path
 from src.services.workspace_service import WorkspaceService
 from tests.unit.services.workspace_fakes import InMemoryWorkspaceStore
@@ -43,7 +44,8 @@ def test_only_a_projects_rules_file_is_owner_only():
 ])
 async def test_a_command_that_changes_the_rules_file_is_refused_with_a_tool_note(command, args):
     svc, store = _world()
-    result = await svc.run(_call(), command, args)
+    with run_project_scope("demo-project"):
+        result = await svc.run(_call(), command, args)
     assert result.failed and result.text.startswith("Tool note: ") and "owner's file" in result.text
     assert store.live_text(USER, RULES) == "Answer in short lines." and len(store.versions_of(USER, RULES)) == 1
     assert store.live_text(USER, OTHER) == "notes" and len(store.versions_of(USER, OTHER)) == 1
@@ -51,9 +53,10 @@ async def test_a_command_that_changes_the_rules_file_is_refused_with_a_tool_note
 
 async def test_the_rules_file_can_still_be_read_and_copied_from():
     svc, store = _world()
-    viewed = await svc.run(_call(), "view", {"path": RULES})
-    assert not viewed.failed and "Answer in short lines." in viewed.text
-    copied = await svc.run(_call(), "copy", {"path": "projects/demo-project/copy.md", "source": f"workspace:{RULES}"})
+    with run_project_scope("demo-project"):
+        viewed = await svc.run(_call(), "view", {"path": RULES})
+        assert not viewed.failed and "Answer in short lines." in viewed.text
+        copied = await svc.run(_call(), "copy", {"path": "projects/demo-project/copy.md", "source": f"workspace:{RULES}"})
     assert not copied.failed and store.live_text(USER, "projects/demo-project/copy.md") == "Answer in short lines."
 
 
@@ -98,7 +101,8 @@ def test_only_a_projects_state_file_is_fold_owned():
 ])
 async def test_a_command_that_changes_the_state_file_is_refused_with_a_tool_note_saying_why(command, args):
     svc, store = _state_world()
-    result = await svc.run(_call(), command, args)
+    with run_project_scope("demo-project"):
+        result = await svc.run(_call(), command, args)
     assert result.failed and result.text.startswith("Tool note: ") and "fold" in result.text
     assert "registry files" in result.text and "view" in result.text
     assert store.live_text(USER, STATE) == "## Focus\nTopic alpha." and len(store.versions_of(USER, STATE)) == 1
@@ -107,9 +111,10 @@ async def test_a_command_that_changes_the_state_file_is_refused_with_a_tool_note
 
 async def test_the_state_file_can_still_be_read_and_copied_from():
     svc, store = _state_world()
-    viewed = await svc.run(_call(), "view", {"path": STATE})
-    assert not viewed.failed and "Topic alpha." in viewed.text
-    copied = await svc.run(_call(), "copy", {"path": "projects/demo-project/copy.md", "source": f"workspace:{STATE}"})
+    with run_project_scope("demo-project"):
+        viewed = await svc.run(_call(), "view", {"path": STATE})
+        assert not viewed.failed and "Topic alpha." in viewed.text
+        copied = await svc.run(_call(), "copy", {"path": "projects/demo-project/copy.md", "source": f"workspace:{STATE}"})
     assert not copied.failed and store.live_text(USER, "projects/demo-project/copy.md") == "## Focus\nTopic alpha."
 
 
@@ -161,7 +166,8 @@ async def test_a_command_that_changes_the_log_or_the_archive_is_refused_with_a_t
         path, kind, command, args):
     svc, store = _log_world()
     before = {p: (store.live_text(USER, p), len(store.versions_of(USER, p))) for p in (LOG, ARCHIVE, OTHER)}
-    result = await svc.run(_call(), command, {"path": path, **args})
+    with run_project_scope("demo-project"):
+        result = await svc.run(_call(), command, {"path": path, **args})
     assert result.failed and result.text.startswith("Tool note: ") and "fold" in result.text and "view" in result.text
     assert ("transcript archive" in result.text) is (kind == "archive")
     assert {p: (store.live_text(USER, p), len(store.versions_of(USER, p))) for p in (LOG, ARCHIVE, OTHER)} == before
@@ -179,9 +185,10 @@ async def test_a_rename_onto_the_log_or_into_the_archive_is_refused(target):
 @pytest.mark.parametrize("path,text", [(LOG, "D1 the venue changed"), (ARCHIVE, "Topic alpha")])
 async def test_the_log_and_the_archive_can_still_be_read_and_copied_from(path, text):
     svc, store = _log_world()
-    viewed = await svc.run(_call(), "view", {"path": path})
-    assert not viewed.failed and text in viewed.text
-    copied = await svc.run(_call(), "copy", {"path": "projects/demo-project/copy.md", "source": f"workspace:{path}"})
+    with run_project_scope("demo-project"):
+        viewed = await svc.run(_call(), "view", {"path": path})
+        assert not viewed.failed and text in viewed.text
+        copied = await svc.run(_call(), "copy", {"path": "projects/demo-project/copy.md", "source": f"workspace:{path}"})
     assert not copied.failed and text in store.live_text(USER, "projects/demo-project/copy.md")
 
 

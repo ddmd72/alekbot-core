@@ -6,6 +6,7 @@ import pytest
 from src.adapters.filesystem_project_template_loader import PROJECT_PACKAGES_ROOT, load_project_packages
 from src.adapters.firestore_project_store import FirestoreProjectStore
 from src.domain.project import AttachedModule, ProjectExecutionSetting
+from src.domain.run_project import run_project_scope
 from src.domain.user import PerformanceTier
 from src.domain.workspace import WorkspaceCall
 from src.services.project_registry_guard import ProjectRegistryGuard
@@ -35,8 +36,9 @@ class World:
         await self.sessions.create_project(USER, SLUG, "goal", SETTING, modules=[AttachedModule(name="learning")])
 
     async def run(self, command: str, args: dict, known: dict = None):
-        return await self.service.run(WorkspaceCall(user_id=USER, origin="chat", fire_key=None,
-                                                    known=dict(known or {})), command, args)
+        with run_project_scope(SLUG):
+            return await self.service.run(WorkspaceCall(user_id=USER, origin="chat", fire_key=None,
+                                                        known=dict(known or {})), command, args)
 
 
 @pytest.fixture
