@@ -204,7 +204,9 @@ Secret Manager, into its own environment, at start. The mapping has two sources:
 in `.env` (comma list of names, never values: secrets only local tools need, such as routine or skill keys, that no
 service mounts; env name = secret name). A name in both must map to the same secret or the launcher fails; `scripts/with_secrets.py` reads those lines, fetches
 each secret's `latest` version with your Application Default Credentials (`gcloud auth application-default login`) from
-the project in `GOOGLE_CLOUD_PROJECT`, and `exec`s the command with the values added to its environment.
+the project in `GOOGLE_CLOUD_PROJECT`, and `exec`s the command with the values added to its environment. One mapping
+entry is replaced locally: `GEMINI_API_KEY` is read from the secret `GEMINI_API_KEY_LOCAL` (a separate dev project's key),
+so local runs never spend or risk the production key.
 
 - **Run:** `make <target>` (the targets that call live APIs already prefix the launcher: `test-e2e-*`, `contract-record`,
   `check-pricing`, `check-models`) or `python scripts/with_secrets.py [--only K1,K2] [--strict] -- <command>`. `--only`

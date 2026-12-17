@@ -7,7 +7,9 @@ Usage: python scripts/with_secrets.py [--only K1,K2] [--strict] -- <command> [ar
 
 No secret lives in the local `.env`. Cloud Run gets its secrets from the `--set-secrets=ENV=SECRET:latest,...` lines of
 `cloudbuild-dev.yaml`; this launcher reads the same lines (plus the names in the config key LOCAL_SECRETS: secrets only
-local tools need, no service mounts them; env name = secret name), fetches each secret's `latest` version with the caller's
+local tools need, no service mounts them; env name = secret name; then LOCAL_SECRET_OVERRIDES swaps the source secret of
+an ENV name for local runs: GEMINI_API_KEY -> the dev project's GEMINI_API_KEY_LOCAL), fetches each secret's `latest`
+version with the caller's
 Application Default Credentials from the project in GOOGLE_CLOUD_PROJECT (environment, else the repo `.env`), adds the
 values to the environment and `exec`s the command. A new secret is a Secret Manager secret plus a `--set-secrets` entry,
 never a `.env` line.
@@ -39,6 +41,11 @@ Fetcher = Callable[[str], str]
 # A mapped key that is a local config value, not a secret: `.env` may set it (a localhost callback; the deployed secret
 # holds the production URI).
 LOCAL_CONFIG_KEYS = frozenset({"OAUTH_CONNECT_REDIRECT_URI"})
+
+
+# ENV name -> the secret a local run reads instead of the deployed one: local runs use the dev project's Gemini key,
+# never the production one.
+LOCAL_SECRET_OVERRIDES = {"GEMINI_API_KEY": "GEMINI_API_KEY_LOCAL"}
 
 
 class SecretMappingError(ValueError):
@@ -76,6 +83,17 @@ def merge_local_secrets(cloudbuild: Mapping[str, str], local_names: Iterable[str
             mapping[name] = name
             sources[name] = "local"
     return mapping, sources
+
+
+def apply_local_overrides(mapping: Mapping[str, str], sources: Mapping[str, str]) -> tuple[dict[str, str], dict[str, str]]:
+    """(mapping, sources) with `LOCAL_SECRET_OVERRIDES` applied: the ENV name stays, only its source secret changes."""
+    new_mapping = dict(mapping)
+    new_sources = dict(sources)
+    for env_name, secret in LOCAL_SECRET_OVERRIDES.items():
+        if env_name in new_mapping:
+            new_mapping[env_name] = secret
+            new_sources[env_name] = "local override"
+    return new_mapping, new_sources
 
 
 def parse_local_secrets(value: str) -> list[str]:
@@ -171,9 +189,11 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(args_in)
 
     try:
-        mapping, sources = merge_local_secrets(
-            parse_secret_mapping(CLOUDBUILD.read_text()),
-            parse_local_secrets(_config_value("LOCAL_SECRETS", os.environ)),
+        mapping, sources = apply_local_overrides(
+            *merge_local_secrets(
+                parse_secret_mapping(CLOUDBUILD.read_text()),
+                parse_local_secrets(_config_value("LOCAL_SECRETS", os.environ)),
+            )
         )
     except SecretMappingError as exc:
         print(f"with_secrets: {exc}", file=sys.stderr)

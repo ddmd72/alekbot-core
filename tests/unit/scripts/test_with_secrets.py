@@ -102,3 +102,29 @@ def test_local_secret_that_cloudbuild_maps_elsewhere_is_refused():
 def test_local_secrets_value_is_parsed_as_a_name_list():
     assert ws.parse_local_secrets(" A, B ,,C") == ["A", "B", "C"]
     assert ws.parse_local_secrets("") == []
+
+
+def test_local_override_swaps_only_the_source_secret_of_gemini_key():
+    mapping, sources = ws.merge_local_secrets({"GEMINI_API_KEY": "GEMINI_API_KEY", "XAI_API_KEY": "XAI_API_KEY"}, [])
+    mapping, sources = ws.apply_local_overrides(mapping, sources)
+    assert mapping == {"GEMINI_API_KEY": "GEMINI_API_KEY_LOCAL", "XAI_API_KEY": "XAI_API_KEY"}
+    assert sources["GEMINI_API_KEY"] == "local override"
+    assert sources["XAI_API_KEY"] == "cloudbuild"
+
+
+def test_local_override_does_not_add_a_name_the_mapping_lacks():
+    mapping, _ = ws.apply_local_overrides({"A": "sa"}, {"A": "cloudbuild"})
+    assert mapping == {"A": "sa"}
+
+
+def test_real_mapping_resolves_gemini_key_to_the_local_secret():
+    mapping, _ = ws.apply_local_overrides(
+        *ws.merge_local_secrets(ws.parse_secret_mapping((ROOT / "cloudbuild-dev.yaml").read_text()), [])
+    )
+    assert mapping["GEMINI_API_KEY"] == "GEMINI_API_KEY_LOCAL"
+
+
+def test_overridden_key_set_in_the_environment_is_not_fetched_and_only_selects_it():
+    mapping, _ = ws.apply_local_overrides({"GEMINI_API_KEY": "GEMINI_API_KEY"}, {"GEMINI_API_KEY": "cloudbuild"})
+    assert ws.select_missing(mapping, {"GEMINI_API_KEY": "test-value"}) == {}
+    assert ws.select_missing(mapping, {}, only=["GEMINI_API_KEY"]) == {"GEMINI_API_KEY": "GEMINI_API_KEY_LOCAL"}
