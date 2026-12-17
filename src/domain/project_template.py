@@ -35,8 +35,9 @@ Shape of the mapping (unknown keys are refused, so a typo never passes silently)
     ledgers:                          # optional: the registries (§5.7)
       - path: <file>.md
         id_prefix: <A-Z, 1-3 letters>
-        role: catalogue | review | mistakes | chronology | words | journal | profile   # optional: which generic
-                                                                                     # checks and views apply
+        role: catalogue | review | mistakes | chronology | words | journal | profile | blocks   # optional: which
+                                                                                              # generic checks and
+                                                                                              # views apply
         fields: [<field spec>, ...]                        # optional: the record's fields after the id
 
 A field spec is `name` (text), `name:date` (ISO date), `name:int`, `name:cadence` (`<n>d`, `<n>w` or `<n>m`),
@@ -48,8 +49,13 @@ A registry is a keyed file outside `state.md` (§5.7): one record per line led b
 deleted. Its role picks the generic code that runs on it: a catalogue's duplicate-name check, review's Leitner step
 (code owns its `box`, `due` and `lapses`), the mistakes and review lines of the Recurring mistakes view, and the
 chronology's append-only rows and Gaps view; Learning's word clock (code owns a word's `added`, `step`, `due`,
-`recheck`, `lapses` and `history`, computed when its result is written, `word_schedule`), its append-only journal and the
-learner's profile, whose typed fields the clock reads. A ledger with no fields is a reserved prefix only (the B1 shape).
+`recheck`, `lapses` and `history`, computed when its result is written, `word_schedule`), its append-only journal, the
+learner's profile, whose typed fields the clock reads, and the blocks of its topics, whose status code computes from the
+words (`topic_map`). A ledger with no fields is a reserved prefix only (the B1 shape).
+
+A registry may grow optional fields at the end of its declaration: a line written before reads the fields it lacks as
+empty (`read_record_fields`), so a template that grows does not turn the lines already written into unparsed ones; the
+next write of the line writes it whole.
 """
 import re
 from dataclasses import dataclass
@@ -133,6 +139,7 @@ class RegistryRole(str, Enum):
     WORDS = "words"            # Learning's words: the word clock (`word_schedule`)
     JOURNAL = "journal"        # Learning's journal: append-only rows, dated by code
     PROFILE = "profile"        # the learner's profile: one record of the typed fields the clock reads
+    BLOCKS = "blocks"          # Learning's topic map: one record per block of a topic; its status is code's (`topic_map`)
 
 
 class FieldKind(str, Enum):
@@ -262,6 +269,25 @@ def read_fields(rest: str, specs: Tuple[FieldSpec, ...]) -> Optional[Dict[str, s
     return {spec.name: value for spec, value in zip(specs, values)}
 
 
+def record_values(rest: str, specs: Tuple[FieldSpec, ...]) -> Optional[List[str]]:
+    """The field texts of a registry line's rest, one per declared field, or None when the count cannot fit: more
+    values than fields, or fewer when a field the line lacks may not be empty. A line written before its registry grew
+    optional fields at the end reads them as empty."""
+    values = split_fields(rest)
+    missing = specs[len(values):]
+    if len(values) > len(specs) or not all(spec.accepts("") for spec in missing):
+        return None
+    return values + [""] * len(missing)
+
+
+def read_record_fields(rest: str, specs: Tuple[FieldSpec, ...]) -> Optional[Dict[str, str]]:
+    """`read_fields` for a registry line (`record_values`): trailing optional fields the line lacks read as empty."""
+    values = record_values(rest, specs)
+    if values is None or not all(spec.accepts(value) for spec, value in zip(specs, values)):
+        return None
+    return {spec.name: value for spec, value in zip(specs, values)}
+
+
 @dataclass(frozen=True)
 class StateSection:
     """One `## heading` section of `state.md`; `id_prefix`, `max_items` and `fields` are set for an itemised section
@@ -288,6 +314,8 @@ JOURNAL_DATE_FIELD = "date"                     # a journal row's day: code's, t
 MINUTES_PER_DAY_FIELD = "minutes_per_day"       # the profile's minutes a day for words (the clock reads it)
 WINDOW_START_FIELD = "window_start"             # the profile's daily round window start, HH:MM (the clock reads it)
 HOW_TO_TALK_FIELD = "how_to_talk"               # the profile's standing wish on how to talk with the learner (chat and calls)
+BLOCK_TOPIC_FIELD, BLOCK_NAME_FIELD, BLOCK_PLAN_FIELD = "topic", "name", "plan"   # a topic block's fields
+BLOCK_PLANS: Tuple[str, ...] = ("open", "complete", "dropped")                    # a block's plan, the model's word
 _ROLE_FIELDS: Mapping[RegistryRole, Tuple[Tuple[str, FieldKind], ...]] = {
     RegistryRole.CATALOGUE: (("name", FieldKind.TEXT), ("aliases", FieldKind.TEXT), (STATUS_FIELD, FieldKind.CHOICE)),
     RegistryRole.REVIEW: (("box", FieldKind.INT), ("due", FieldKind.DATE), ("last_reviewed", FieldKind.DATE),
@@ -300,11 +328,14 @@ _ROLE_FIELDS: Mapping[RegistryRole, Tuple[Tuple[str, FieldKind], ...]] = {
     RegistryRole.JOURNAL: ((JOURNAL_DATE_FIELD, FieldKind.DATE), ("entry", FieldKind.TEXT)),
     RegistryRole.PROFILE: (("language", FieldKind.TEXT), (MINUTES_PER_DAY_FIELD, FieldKind.INT),
                            (WINDOW_START_FIELD, FieldKind.TIME), (HOW_TO_TALK_FIELD, FieldKind.TEXT)),
+    RegistryRole.BLOCKS: ((BLOCK_TOPIC_FIELD, FieldKind.TEXT), (BLOCK_NAME_FIELD, FieldKind.TEXT),
+                          (BLOCK_PLAN_FIELD, FieldKind.CHOICE)),
 }
 _ROLE_CHOICES: Mapping[Tuple[RegistryRole, str], Tuple[str, ...]] = {
     (RegistryRole.CATALOGUE, STATUS_FIELD): ("active", "inactive", MERGED_STATUS),
     (RegistryRole.REVIEW, "last_result"): ("pass", "partial", "fail"),
     (RegistryRole.MISTAKES, STATUS_FIELD): ("open", "fixed"),
+    (RegistryRole.BLOCKS, BLOCK_PLAN_FIELD): BLOCK_PLANS,
 }
 REVIEW_CODE_FIELDS = ("box", "due", "lapses")
 # The fields only code writes, by role (the fold never writes one; the record tool computes them).

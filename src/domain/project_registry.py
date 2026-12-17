@@ -72,7 +72,8 @@ from .project_template import (
     merged_target,
     parse_iso_date,
     read_fields,
-    split_fields,
+    read_record_fields,
+    record_values,
 )
 from .project_views import LEITNER_INTERVALS_DAYS, Record, leitner_step
 from .ui_messages import UIMessage
@@ -184,7 +185,7 @@ def _record_fields(rest: str, ledger: LedgerFile) -> Optional[Mapping[str, str]]
     """A record line's fields, or None when it does not parse. A word whose code fields are no clock state
     (`word_schedule.clock_problem`) does not parse either: the fold validates the clock and never recomputes it, so such
     a line stays as written, out of the views, and the owner is told once (a kept unparsed line)."""
-    fields = read_fields(rest, ledger.fields)
+    fields = read_record_fields(rest, ledger.fields)
     if fields is not None and ledger.role is RegistryRole.WORDS and clock_problem(fields) is not None:
         return None
     return fields
@@ -332,7 +333,8 @@ def check_registry(text: str, ledger: LedgerFile, *, seen: Optional[str] = None,
 def check_written_lines(old_text: str, new_text: str, ledger: LedgerFile) -> List[str]:
     """The defects a write brings to a registry, checked when it is written (the agent's workspace tool): every line of
     `new_text` that `old_text` does not hold must be blank, a `#` heading, or a record led by a canonical id that leads
-    no other line, whose fields parse as the declaration, read by the fold's own reader. One message per bad line,
+    no other line, whose fields parse as the declaration, every field written: the fold's reader lets a line written
+    before its registry grew optional fields at the end lack them, a line written now never does. One message per bad line,
     naming it and what to write instead (an id another line holds is never suggested: the next free one is); [] when
     the write brings none. A line `old_text` already holds is never judged: a defect written before is the fold's to
     report, and refusing it here would block every later write to the file."""
@@ -519,9 +521,9 @@ def _record_at(lines: Sequence[str], position: int, ledger: LedgerFile) -> Optio
 
 
 def _counted(rest: str, ledger: LedgerFile) -> Optional[List[str]]:
-    """The field values of a record's rest when their count matches the declaration."""
-    values = split_fields(rest)
-    return values if len(values) == len(ledger.fields) else None
+    """The field values of a record's rest when their count fits the declaration (`record_values`: trailing optional
+    fields a line written before they were declared lacks read as empty)."""
+    return record_values(rest, ledger.fields)
 
 
 def _values(lines: Sequence[str], position: int, ledger: LedgerFile) -> Optional[List[str]]:
@@ -573,7 +575,7 @@ def _quarantine(lines: List[str], ledger: LedgerFile, seen_text: Optional[str],
                     UIMessage.PROJECT_FOLD_WARN_ID_CANONICALISED, path=ledger.path, old=found.group(1),
                     new=canonical))
         elif (ledger.append_only and found.group(1) not in seen_ids
-              and read_fields(found.group(2) or "", ledger.fields) is None):
+              and read_record_fields(found.group(2) or "", ledger.fields) is None):
             why = f"does not parse as {_shape(ledger)}, and an append-only row is never rewritten"
             notice, extra = UIMessage.PROJECT_FOLD_WARN_QUARANTINED_UNPARSED, {"shape": _shape(ledger)}
         if why is None:
@@ -694,7 +696,7 @@ def _initial(spec: FieldSpec, fold_date: date, ledger: Optional[LedgerFile] = No
     a word as `word_schedule.new_word` starts it; a journal row dated the day it is written."""
     role = ledger.role if ledger is not None else None
     if role is RegistryRole.WORDS:
-        return new_word(fold_date).fields()[spec.name]
+        return new_word(fold_date).fields().get(spec.name, "")   # `origin` is set by the record tool after the add
     if role is RegistryRole.JOURNAL:
         return fold_date.isoformat()
     return {"box": "1", "due": fold_date.isoformat()}.get(spec.name, "0")
@@ -890,7 +892,7 @@ def _review_step(lines: List[str], ledger: LedgerFile, seen: Mapping[str, Option
     names = [s.name for s in ledger.fields]
     for index in range(len(lines)):
         record = _record_at(lines, index, ledger)
-        valid = read_fields(record[1], ledger.fields) if record else None
+        valid = read_record_fields(record[1], ledger.fields) if record else None
         if record is None or valid is None:
             continue  # not a record, or an invalid one: reported by check_registry, stepped once repaired
         record_id, fields = record[0], dict(valid)

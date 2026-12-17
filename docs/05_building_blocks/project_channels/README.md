@@ -191,19 +191,22 @@ assistant says briefly what came and deals with it, a few items at a time when m
 conversation hears of it and the fold records it. Items can be handed over from the main chat (Telegram too, when it is
 the main chat), from a call and from another project's channel, where the project is named exactly; a reminder that
 runs without the owner can hand something over as well. The owner's own words go over as his request, which the
-project carries out; what the assistant adds on its own judgement goes over as its suggestion, which the project puts
-to him before acting. A file goes over as its link only and may have expired by the time the project reads it. An item
+project carries out; what the assistant adds on its own judgement, or hands over on its own because the project's work
+needs it, goes over as its suggestion, which the project puts to him before acting. A working file of the bot's goes
+over as a copy kept in the project's folder; a drive or chat file goes over as its link and may have expired by the
+time the project reads it. An item
 can be taken back while it still waits. A project without a channel keeps its items until it has one again, a closed
 project takes nothing, and closing a project clears what was waiting. So that the assistant in the main chat and on a
 call knows which project the owner means, it sees the list of his open projects with their one-sentence descriptions.
 
 The inbox is the only way in: a project's files are changed only by the project's own work, its conversation, its
 fold and its own reminders. The assistant in the main chat, on a call, in another project's channel or in an ordinary
-background run is refused when it tries to change them. Reading has a matching rule. Work bound to a project reads that
-project's files and everything that belongs to no project, never another project's files, however it asks for them:
-with the workspace tool, by opening a file, by handing a file to a specialist or by attaching it to other work. A project channel may have members,
-so one project's work never shows another project's material there. The main chat and a call belong to no project and
-read every project's files.
+background run is refused when it tries to change them, and is told to hand the project the thing through its inbox,
+or to keep its own work in its cases folder. Reading has a matching rule. Work bound to a project reads and writes only
+that project's own files, however it asks for them: with the workspace tool, by opening a file, by handing a file to a
+specialist or by attaching it to other work. A project channel may have members, and the project's conversation
+should carry only the project's work, so anything else it needs reaches it through its inbox or from the owner. The
+main chat and a call belong to no project and read every project's files.
 
 ## Types and modules
 
@@ -216,13 +219,29 @@ as one of a few types, each a preset over one shared core of sections:
   spawned. It may also be a topic of interest with no standard to keep.
 
 A third type, **Learning**, is for learning a language with the assistant as the tutor. It keeps the learner's words,
-a journal of the work and a profile (the language, the minutes a day, the time of day the practice starts), and it runs
+a map of the topics the learner works through (each area of life split into blocks, one moment of it each), a journal
+of the work and a profile (the language, the minutes a day, the time of day the practice starts), and it runs
 in four modes by what the learner can already say: separate words, simple sentences, grammar, and independent speech.
 It takes only guidance written for those modes, none borrowed from other kinds of project. The review schedule of each
 word is kept by code, not by the assistant: the assistant says how the learner answered, and code decides when the word
 comes back, which way it is asked, and when a word that keeps failing needs another approach (set aside for a while,
-dropped, or started over). Once a day, at the learner's chosen time, the project starts a round of its own, with the
-words due and any word that needs attention. The learner can also bind the voice tutor to one Learning project: the
+dropped, or started over). A lesson in the chat brings three new phrases of one block, and code refuses a fourth the
+same day unless the learner asked for more; each block's status on the map (not started, in progress, held, dropped)
+is computed by code from the words, never written by the assistant. A lesson ends with a file of its phrases, each
+phrase with its meaning under it, that the learner keeps and rereads; code makes the file from the words themselves, so
+the assistant never retypes a phrase, and the same file of a whole block or topic comes when the learner asks for it.
+A lesson is meant for one sitting: until its file is sent, every message of the learner reminds the assistant to bring
+the lesson back to its next step, and after a pause of about two hours, or once the learner starts the conversation
+afresh, the lesson starts again with the same phrases instead of going on half-remembered.
+Once a day, at the learner's chosen time, the
+project starts a round of its own with the words due. A word that keeps failing is not pushed into a fixed slot: code
+counts it, and the assistant brings it up when the conversation makes that fitting. When the learner goes quiet (no
+message in the project and no call with the tutor bound to it, sent to the project or not), the reminders get smaller,
+not more: after two silent days the daily round brings only the fifteen most overdue words; a week into the silence
+the project sends one short message about what is realistic now instead of a round, and then nothing at all until the
+learner is back. A learner who returns after a week or more is welcomed without comment on the gap and starts again
+with one small task; the assistant notes a return mode in the profile and asks for less until the learner has been
+answering again for about two weeks. A paused Learning project sends nothing. The learner can also bind the voice tutor to one Learning project: the
 call then knows the learner's profile, the words to practise and how to train them live. When the learner wants, the
 call page sends the whole call, word for word with the tutor's own notes and no summary, to the project's channel as a
 file; the project then reviews it, records the results itself and answers the learner there.
@@ -388,7 +407,7 @@ Such messages are kept only while the project's owner is active and allowed in.
 - Types and modules: `src/skills/projects/`, `src/domain/project_composition.py`.
 - Decisions: `docs/04_solution_strategy/decisions/project_provenance_key_per_generation.md`,
   `prompt_cache_lifetime_class.md`, `project_fold_data_safety.md`, `project_owner_only_files.md`,
-  `project_binding_safety.md`, `project_owner_texts_by_draft.md`, `project_workspace_gate.md`.
+  `project_binding_safety.md`, `project_owner_texts_by_draft.md`, `project_workspace_gate.md`, `workspace_cases_root.md`.
 - The awaiting-answers list: `src/domain/project_awaiting_answers.py`, `src/services/project_awaiting_answers_service.py`,
   `docs/04_solution_strategy/decisions/awaiting_answers_list.md`.
 - The owner's texts: `src/services/project_text_service.py`, `src/infrastructure/project_text_tools.py`.

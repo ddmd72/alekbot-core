@@ -78,3 +78,25 @@ def test_the_mode_is_explained_only_when_a_part_has_one(shape):
     assert "<mode>" not in without and "is its mode" not in without
     assert "(<type>[, <mode>])" in moded and "is its mode: how the work on that part is run now" in moded
     assert moded.endswith(without[len(_CHAINS_EXPLAINED):])
+
+
+# --- the CODE SIGNALS sentence: what a signal chain's input part names and how its grades read (U3 rework) -----------
+
+from src.domain.chain_ranking_texts import CODE_SIGNALS_TITLE, _SIGNALS_SENTENCE  # noqa: E402
+from src.domain.moment_vocabulary import INPUTS  # noqa: E402
+from src.domain.ranking_texts import INPUT_HEADING  # noqa: E402
+
+
+@pytest.mark.parametrize("shape", list(InputShape))
+def test_the_signals_sentence_closes_role_only_when_the_block_is_there(shape):
+    plain = role_text(shape, open_turn=True, alongside=True, with_state=True)
+    with_signals = role_text(shape, open_turn=True, alongside=True, with_state=True, with_signals=True)
+    assert CODE_SIGNALS_TITLE not in plain and with_signals == plain + _SIGNALS_SENTENCE
+
+
+def test_a_signal_chains_input_part_names_the_blocks_line_not_the_turns_input_and_its_grades_read_as_fit():
+    assert INPUTS["code-signal"].phrase == "fact code counted"
+    assert f"input part is `{INPUTS['code-signal'].phrase}` names a line of that section, not `{INPUT_HEADING}`" in (
+        _SIGNALS_SENTENCE)
+    assert "the input does not have to bring it" in _SIGNALS_SENTENCE
+    assert "read the grades for it as how well the moment fits" in _SIGNALS_SENTENCE

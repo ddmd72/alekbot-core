@@ -6,10 +6,21 @@ A turn under the pilot:
    external task, `WORKER_RESULT_RUN_ORIGIN`) and the first run after a fold (with a generation reader: read from the stored
    session; else a higher generation than this process last saw for the project); with the stored session also a new
    project's first owner run and the owner's return after `OWNER_RETURN_GAP_DAYS`, and a run that takes in
-   `MANY_ITEMS_MIN` outside items (`run_events.events_for_run` decides from the facts `begin` gathers). Each event
-   points to its entries (`EVENT_POINTERS`); they ride the TurnEvent header (Smart's `_with_turn_event`). A learning
-   clock run's code signals point to their cards by the table (`learning_signal.SIGNAL_CARDS`, owner decision R1 (b)):
-   placed like an event's, never ranked.
+   `MANY_ITEMS_MIN` outside items (`run_events.events_for_run` decides from the facts `begin` gathers; the return gap
+   is the project type's own where it has one, `run_events.owner_return_gap_days`; a Learning run's return is measured
+   by the learner's silent days, which `quiet_reader` counts from their last owner turn or call, and without that
+   reader, or when its read fails, no Learning return is known and none fires). Each event points to its entries
+   (`EVENT_POINTERS`), or to the project type's own variant of it when the type has one (`event_overrides`,
+   `moment_index.event_paths`); they ride the TurnEvent header (Smart's `_with_turn_event`). A Learning
+   run's pending code signals come in as `signals` (worked out at the run's start by `read_signals`, never carried by an
+   event): they are recorded on the trace, every ranker call of the run reads them (`ChainRankingService`: the
+   `CODE SIGNALS` section and one chain per pending kind's card in the ordinary table), and a signal card reaches the
+   run only when ranked over the cutoff, carrying its kind's facts under it (`place`, `result_guidance`). The same
+   read (`read_run_start`) tells whether the latest lesson is open; on a Learning owner turn of an open lesson `begin`
+   fires the lesson's event (`run_events`, owner 2026-12-17): the lapsed card when the lesson lapsed since the
+   previous owner turn (`lesson_pause.lesson_lapsed`, on what `pause_reader` reads from the session record), else
+   the open card; unranked, placed in full like the other events. Without the pause reader, or when it fails, the
+   lesson is open and does not lapse.
 2. `select` (the owner's turn only) runs ONE selector call over the groups, `common/` and the project's type folder,
    on the owner's message, the bot's last reply and the generation's earlier turns (`history_reader`); the chosen entries ride the keyed turn note.
 3. `place` renders each pointed entry the run has not placed yet, through the same handler a model's `view` reaches,
@@ -30,13 +41,17 @@ from __future__ import annotations
 import asyncio
 import os
 from dataclasses import dataclass, field
-from datetime import datetime, timedelta, timezone
+from datetime import date, datetime, timedelta, timezone
+from types import MappingProxyType
 from typing import Any, Awaitable, Callable, Dict, List, Mapping, Optional, Sequence, Set, Tuple
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from ..domain.chain_ranking_texts import ContourState
 from ..domain.chain_selection import ChainSelection, chain_identity
 from ..domain.exceptions import PlaybookError
-from ..domain.learning_signal import LEARNING_CLOCK_RUN_ORIGIN, SIGNAL_CARDS, SignalKind, signals_in
+from ..domain.learning_run_start import LearningRunStart
+from ..domain.learning_signal import CodeSignal, card_kind
+from ..domain.lesson_pause import LessonPause
 from ..domain.llm import ToolCall
 from ..domain.playbook import (
     EVENT_POINTERS, PLAYBOOK_ROOT, Playbook, PlaybookEvent, PlaybookFile, PlaybookGeneration, PlaybookHistoryTurn, PlaybookPlacement,
@@ -44,20 +59,21 @@ from ..domain.playbook import (
 )
 from ..domain.moment_cut import Contour
 from ..domain.moment_cut import Chain
+from ..domain.moment_index import event_paths
 from ..domain.moment_pointer import (
     IN_RUN_ORDER, RUN_START_ORDER, card_parts, card_when, full_card, hints_block, in_run_what, names_phrase, part_name,
     ranked_short_cards, relevance_labels, run_start_what, short_card,
 )
 from ..domain.moment_vocabulary import MODE_DIMENSION, ContourType
+from ..domain.project_template import ProjectType
 from ..domain.ranking import ConversationTurn
 from ..domain.result_nature import ResultNature
 from ..domain.run_events import (
-    DEFAULT_MANY_ITEMS_MIN, DEFAULT_OWNER_RETURN_GAP_DAYS, RunEventFacts, events_for_run,
+    DEFAULT_MANY_ITEMS_MIN, DEFAULT_OWNER_RETURN_GAP_DAYS, RunEventFacts, events_for_run, owner_return_gap_days,
 )
 from ..domain.run_inputs import InputShape, RunInput, outside_item_count
 from ..domain.run_start_pieces import run_start_pieces
 from ..domain.subproject import Subproject
-from ..domain.turn_event import TurnEvent
 from ..domain.workspace import WORKSPACE_TOOL
 from ..utils.logger import logger
 from .delegation_engine import DELEGATE_TOOL_NAME, LocalToolHandler, ToolResult
@@ -81,10 +97,29 @@ PointerFilter = Callable[[PlaybookTrace, str], bool]
 PlaybookRanker = Callable[..., Awaitable[ChainSelection]]
 ResultRanker = Callable[..., Awaitable[ChainSelection]]
 PlaybookSlicer = Callable[[Sequence[Contour]], Playbook]
+# (user_id, slug, the learner's day) -> the code signals pending in the project's files (`LearningSignalReader.pending`).
+SignalReader = Callable[[str, str, date], Awaitable[Sequence[CodeSignal]]]
+# (user_id, slug, the learner's day) -> the signals and the lesson's state read at the run's start
+# (`LearningSignalReader.run_start`); replaces `SignalReader` when given.
+StartReader = Callable[[str, str, date], Awaitable[LearningRunStart]]
+# (user_id, slug) -> what the session record says since the previous owner turn (its start mark, the idle fold's delay
+# after it by the scheduler's own rule, the owner's cut since it; composition's `project_lesson_pause_reader`), None
+# when the project is gone.
+PauseReader = Callable[[str, str], Awaitable[Optional[LessonPause]]]
+# (user_id, slug, now) -> a Learning project's silent learner days at the run's start, None when not known
+# (`LearningSilenceReader.quiet_days`).
+QuietReader = Callable[[str, str, datetime], Awaitable[Optional[int]]]
 _COMMON_GROUP = PLAYBOOK_ROOT + "common/"
 # The event thresholds: optional knobs, read on each run (`_knob`); unset or not a positive integer: the default.
 OWNER_RETURN_GAP_DAYS_ENV = "OWNER_RETURN_GAP_DAYS"
 MANY_ITEMS_MIN_ENV = "MANY_ITEMS_MIN"
+
+
+def _signals_only(reader: SignalReader) -> StartReader:
+    """A signal reader read as a start reader that knows no lesson (`lesson_open` None)."""
+    async def read(user_id: str, slug: str, day: date) -> LearningRunStart:
+        return LearningRunStart(signals=tuple(await reader(user_id, slug, day)))
+    return read
 
 
 def _utc_now() -> datetime:
@@ -123,27 +158,36 @@ def _input_label(piece: RunInput) -> str:
 
 
 class PlaybookPilot:
-    """Public interface: `with_selector`, `begin`, `select`, `note_pointer_block`, `event_pointer_block`, `place`,
-    `result_guidance`, `commit`, `end`; `playbook`."""
+    """Public interface: `with_selector`, `read_signals`, `begin`, `select`, `note_pointer_block`,
+    `event_pointer_block`, `place`, `result_guidance`, `commit`, `end`; `playbook`."""
 
     def __init__(self, playbook: Playbook, *, selector: Optional[PlaybookSelector] = None,
                  event_pointers: Mapping[PlaybookEvent, Sequence[str]] = EVENT_POINTERS,
+                 event_overrides: Mapping[PlaybookEvent, Mapping[ContourType, Sequence[str]]] = MappingProxyType({}),
                  trace_sink: Optional[TraceSink] = None, pointer_filter: Optional[PointerFilter] = None,
                  clock: Callable[[], datetime] = _utc_now,
                  history_reader: Optional[HistoryReader] = None, ranker: Optional[PlaybookRanker] = None,
                  slicer: Optional[PlaybookSlicer] = None, result_ranker: Optional[ResultRanker] = None,
                  result_natures: Optional[Mapping[str, ResultNature]] = None,
                  generation_reader: Optional[GenerationReader] = None,
-                 signal_cards: Mapping[SignalKind, str] = SIGNAL_CARDS, _shared: Optional[_Shared] = None) -> None:
-        missing = sorted(p for paths in event_pointers.values() for p in paths if playbook.get(p) is None)
+                 signal_reader: Optional[SignalReader] = None, quiet_reader: Optional[QuietReader] = None,
+                 start_reader: Optional[StartReader] = None, pause_reader: Optional[PauseReader] = None,
+                 _shared: Optional[_Shared] = None) -> None:
+        named = [p for paths in event_pointers.values() for p in paths]
+        named += [p for by_type in event_overrides.values() for paths in by_type.values() for p in paths]
+        missing = sorted(p for p in named if playbook.get(p) is None)
         if missing:
             raise PlaybookError(f"the event pointers name entries the playbook does not hold: {', '.join(missing)}")
         self._playbook = playbook
         self._selector = selector
         self._event_pointers = {event: tuple(paths) for event, paths in event_pointers.items()}
-        # Unlike an event's entry, a signal's card may be absent from a tree (the type's texts ship apart from the
-        # mechanics): its signal then places nothing, logged on the run (`begin`), and the pilot still starts.
-        self._signal_cards = dict(signal_cards)
+        self._event_overrides = {event: {kind: tuple(paths) for kind, paths in by_type.items()}
+                                 for event, by_type in event_overrides.items()}
+        # One run-start read: a signal reader alone (it knows no lesson) is read as a start reader without one.
+        self._start_reader = start_reader if start_reader is not None else (
+            _signals_only(signal_reader) if signal_reader is not None else None)
+        self._pause_reader = pause_reader
+        self._quiet_reader = quiet_reader
         self._trace_sink = trace_sink
         self._pointer_filter = pointer_filter
         self._clock = clock
@@ -168,65 +212,108 @@ class PlaybookPilot:
         """A copy for one user's agents: that user's selector, and everything else (the tree, the lock, the
         sink, the filter, the clock) shared with this one."""
         return PlaybookPilot(self._playbook, selector=selector, event_pointers=self._event_pointers,
-                             trace_sink=self._trace_sink, pointer_filter=self._pointer_filter, clock=self._clock,
+                             event_overrides=self._event_overrides, trace_sink=self._trace_sink, pointer_filter=self._pointer_filter, clock=self._clock,
                              history_reader=self._history_reader,
                              ranker=self._ranker, slicer=self._slicer, result_ranker=self._result_ranker,
                              result_natures=self._result_natures,
-                             generation_reader=self._generation_reader, signal_cards=self._signal_cards,
-                             _shared=self._shared)
+                             generation_reader=self._generation_reader,
+                             quiet_reader=self._quiet_reader, start_reader=self._start_reader,
+                             pause_reader=self._pause_reader, _shared=self._shared)
 
     # -- the turn ------------------------------------------------------------------------------------------------
+
+    async def read_signals(self, *, user_id: str, slug: str, project_type: str, timezone_name: str
+                           ) -> Tuple[CodeSignal, ...]:
+        """The code signals of `read_run_start`."""
+        return (await self.read_run_start(user_id=user_id, slug=slug, project_type=project_type,
+                                          timezone_name=timezone_name)).signals
+
+    async def read_run_start(self, *, user_id: str, slug: str, project_type: str, timezone_name: str
+                             ) -> LearningRunStart:
+        """What a Learning project's files say at the start of its run, whatever started it: the code signals pending
+        and whether the latest lesson is open, read by the start reader (a signal reader alone knows no lesson) over
+        the project's files for the learner's day (in `timezone_name`; an unknown zone reads UTC). Nothing for another
+        type, without a reader, or when the read fails (logged: the run goes on without them)."""
+        if project_type != ProjectType.LEARNING.value or self._start_reader is None:
+            return LearningRunStart()
+        try:
+            zone = ZoneInfo(timezone_name)
+        except (ZoneInfoNotFoundError, ValueError):
+            zone = ZoneInfo("UTC")
+        day = self._clock().astimezone(zone).date()
+        try:
+            return await self._start_reader(user_id, slug, day)
+        except Exception as e:
+            logger.warning("[PlaybookPilot] signal read failed project=%s; the run goes on without signals: %s: %s",
+                           slug, type(e).__name__, e)
+            return LearningRunStart()
 
     async def begin(self, *, user_id: str, slug: str, project_type: str, generation: int, run_origin: str,
                     owner_turn: bool, title: Optional[str] = None,
                     description: Optional[str] = None, mode: Optional[str] = None,
                     context: Optional[Mapping[str, Any]] = None,
-                    subprojects: Sequence[Subproject] = ()) -> PlaybookTrace:
+                    subprojects: Sequence[Subproject] = (), signals: Sequence[CodeSignal] = (),
+                    lesson_open: Optional[bool] = None) -> PlaybookTrace:
         """The turn's trace, with the code events it sees and their pointers (U8); `title` and `description` are the
         project's owner-saved names, which name and describe its contour to the ranker; `mode` is the mode in force now
         (the record's current one), which the contour carries so `_for_<mode>` moments reach the run; `context` is the
         run's context, whose outside items the many-items event counts. The events are decided by
         `run_events.events_for_run` from the facts gathered here. `subprojects` are the project's open children, fresh from
-        the record: each is a contour of its own beside the project's."""
+        the record: each is a contour of its own beside the project's. `signals` are the code signals pending at the run's
+        start (`read_signals`): recorded on the trace for every ranker call of the run; none places anything here. A
+        Learning run's return is measured by the learner's silent days alone (`_quiet_days`), never by the stored owner
+        turn's time. `lesson_open` is whether the latest lesson is open (`read_run_start`; None: not known): on a
+        Learning owner turn of an open lesson the lesson's event fires, lapsed or open (`_lesson_pause`)."""
         trace = PlaybookTrace(at=self._clock(), user_id=user_id, slug=slug, project_type=project_type,
                               generation=generation, run_origin=run_origin, owner_turn=owner_turn,
                               title=title, description=description, mode=mode,
-                              subprojects=tuple(subprojects))
+                              subprojects=tuple(subprojects), code_signals=tuple(signals))
+        trace.signals.extend(dict.fromkeys(signal.kind.value for signal in signals))
         async with self._shared.lock:
             seen = self._shared.seen_generation.get((user_id, slug))
         read = await self._read_generation(trace)
+        learning = project_type == ProjectType.LEARNING.value
         facts = RunEventFacts(
             run_origin=run_origin, owner_turn=owner_turn, generation=generation, now=trace.at,
             after_fold=read.after_fold if read is not None else (seen is not None and generation > seen),
             owner_turn_stored=read.owner_turn_stored if read is not None else None,
-            last_owner_turn_at=read.last_owner_turn_at if read is not None else None,
-            outside_items=outside_item_count(owner_turn=owner_turn, context=context or {}))
-        events = events_for_run(facts, owner_return_gap=timedelta(days=_knob(OWNER_RETURN_GAP_DAYS_ENV,
-                                                                             DEFAULT_OWNER_RETURN_GAP_DAYS)),
+            last_owner_turn_at=read.last_owner_turn_at if read is not None and not learning else None,
+            outside_items=outside_item_count(owner_turn=owner_turn, context=context or {}),
+            quiet_days=await self._quiet_days(user_id, slug, trace.at) if learning and owner_turn else None,
+            lesson_open=lesson_open if learning and owner_turn else None,
+            lesson_pause=await self._lesson_pause(user_id, slug) if learning and owner_turn and lesson_open else None)
+        gap_days = owner_return_gap_days(project_type,
+                                         _knob(OWNER_RETURN_GAP_DAYS_ENV, DEFAULT_OWNER_RETURN_GAP_DAYS))
+        events = events_for_run(facts, owner_return_gap=timedelta(days=gap_days),
                                 many_items_min=_knob(MANY_ITEMS_MIN_ENV, DEFAULT_MANY_ITEMS_MIN))
         trace.events.extend(event.value for event in events)
-        pointed = [p for event in events for p in self._event_pointers.get(event, ())]
-        pointed.extend(self._signal_pointers(trace, context or {}))
+        pointed = [p for event in events for p in self._event_entries(event, project_type)]
         trace.event_pointers.extend(self._kept(trace, list(dict.fromkeys(pointed))))
         return trace
 
-    def _signal_pointers(self, trace: PlaybookTrace, context: Mapping[str, Any]) -> List[str]:
-        """A learning clock run's code signals (its turn event's `signal` lines, by the table's priority, at most
-        three): recorded on the trace, each pointing to its card by the table. A card the tree does not hold places
-        nothing (logged)."""
-        if trace.run_origin != LEARNING_CLOCK_RUN_ORIGIN:
-            return []
-        event = TurnEvent.from_context(context)
-        paths: List[str] = []
-        for signal in signals_in(event.lines if event is not None else ()):
-            trace.signals.append(signal.kind.value)
-            path = self._signal_cards.get(signal.kind)
-            if path is None or self._playbook.get(path) is None:
-                logger.warning("[PlaybookPilot] signal %s has no card in the tree; nothing placed for it project=%s",
-                               signal.kind.value, trace.slug)
-                continue
-            paths.append(path)
-        return paths
+    async def _lesson_pause(self, user_id: str, slug: str) -> Optional[LessonPause]:
+        """What the session record says since the previous owner turn, read for an open lesson (`pause_reader`); None
+        without the reader or when the read fails (logged): the lesson is then open and does not lapse."""
+        if self._pause_reader is None:
+            return None
+        try:
+            return await self._pause_reader(user_id, slug)
+        except Exception as e:
+            logger.warning("[PlaybookPilot] lesson pause read failed project=%s; the lesson does not lapse this run: "
+                           "%s: %s", slug, type(e).__name__, e)
+            return None
+
+    async def _quiet_days(self, user_id: str, slug: str, at: datetime) -> Optional[int]:
+        """A Learning learner's silent days at the run's start (`quiet_reader`); None without the reader or when the
+        read fails (logged): no return is then known."""
+        if self._quiet_reader is None:
+            return None
+        try:
+            return await self._quiet_reader(user_id, slug, at)
+        except Exception as e:
+            logger.warning("[PlaybookPilot] silence read failed project=%s; no learner return known this run: %s: %s",
+                           slug, type(e).__name__, e)
+            return None
 
     async def select(self, trace: PlaybookTrace, owner_message: str, *, account_id: Optional[str]) -> List[str]:
         """The owner's turn: one selector call over all groups; the chosen paths ride the turn note. Nothing is
@@ -275,8 +362,8 @@ class PlaybookPilot:
         workspace handler. A view the handler fails is left out (not placed). A recurring moment is placed again in the
         run it recurs in: nothing is remembered across runs. Ranked, the text is the run-start behaviour hints block
         (owner, 2026-12-07, Markdown): the event cards first, then the ranked ones (`trace.relevance`) with their
-        relevance, under the heading for the run's input (`run_start_what`). The selector mode renders
-        `render_placed_entries` as before."""
+        relevance, under the heading for the run's input (`run_start_what`); a ranked code-signal card carries its kind's
+        facts under its heading. The selector mode renders `render_placed_entries` as before."""
         entries = await self._take(handler, paths, trace)
         if not entries:
             return PlaybookPlacement()
@@ -288,7 +375,8 @@ class PlaybookPilot:
         parts = {f.path: trace.card_parts.get(f.path, []) for f, _ in entries} if trace is not None else {}
         events = [full_card(f.path, f.text) for f, _ in entries if f.path not in relevance]
         ranked = [full_card(f.path, f.text, relevance[f.path],
-                            names_phrase([names[p] for p in parts[f.path] if p in names]) if names else None)
+                            names_phrase([names[p] for p in parts[f.path] if p in names]) if names else None,
+                            self._facts(trace, f.path))
                   for f, _ in entries if f.path in relevance]
         what = run_start_what([p.shape for p in trace.run_pieces] if trace is not None else [],
                               trace.run_origin if trace is not None else "")
@@ -328,14 +416,15 @@ class PlaybookPilot:
         the ranking on every result that is a decision input (`tool_result_piece`) also the chains ranked on it which
         the run has not pointed yet. Ranked (owner, 2026-12-07), the field is one behaviour hints block for the tool and its
         main argument: the event card with its text when this call placed it (else one line), then one line per ranked
-        card (its relevance, When line and path), never its text; no note follows the tool turn. The selector mode keeps the pointer block
+        card (its relevance, When line and path; a code-signal card's facts under it), never its text; no note follows
+        the tool turn. The selector mode keeps the pointer block
         and the note of the unplaced body. A ranking failure is recorded and never raised: a hook failure must not fail
         the turn."""
         fixed: List[str] = []
         # The specialist-answer event card reads an answer: a failure, a refusal or a started job's acknowledgement
         # (it answers in a later run) is no answer, so it gets none.
         if tool_call.name == DELEGATE_TOOL_NAME and is_answer(tool_result):
-            fixed = self._kept(trace, list(self._event_pointers.get(PlaybookEvent.DELEGATED_RESULT, ())))
+            fixed = self._kept(trace, list(self._event_entries(PlaybookEvent.DELEGATED_RESULT, trace.project_type)))
         ranked = await self._rank_result(trace, tool_call, tool_result, account_id)
         if not fixed and not ranked:
             return None, []
@@ -362,7 +451,8 @@ class PlaybookPilot:
         chains = [c for c, _ in ranked]
         names = self._part_names(trace)
         several = names is not None and any(len(card_parts(c.moment.path, chains, names)) > 1 for c in chains)
-        return hints_block(in_run_what(tool, argument), events, ranked_short_cards(chains, names), IN_RUN_ORDER,
+        facts = {c.moment.path: self._facts(trace, c.moment.path) for c in chains}
+        return hints_block(in_run_what(tool, argument), events, ranked_short_cards(chains, names, facts), IN_RUN_ORDER,
                            for_each=several), []
 
     async def rank_run_start(self, trace: PlaybookTrace, message_text: str, context: Mapping[str, Any], *,
@@ -370,11 +460,11 @@ class PlaybookPilot:
         """The run's start pieces (`run_start_pieces`, derived from what the run carries), each ranked at once: the
         chosen chains' moments are the run's to place (`note_pointers`), each with its relevance (`trace.relevance`);
         nothing rides the turn note. No piece, no call. A failure (an exception or an
-        unavailable engine) is recorded once under "ranking"; the chains that did come back are still used. A code
-        signal is never ranked: its card was placed by the table at `begin`."""
+        unavailable engine) is recorded once under "ranking"; the chains that did come back are still used. The run's
+        pending code signals go to every call (`signals`); a signal card is placed only when ranked."""
         ranker = self._ranker
         trace.run_pieces = list(run_start_pieces(context, message_text, trace.run_origin, trace.owner_turn))
-        pieces = [p for p in trace.run_pieces if p.shape is not InputShape.CODE_SIGNAL]
+        pieces = list(trace.run_pieces)
         contours = self._contours(trace)
         if ranker is None or not contours or not pieces:
             return []
@@ -383,7 +473,8 @@ class PlaybookPilot:
         try:
             selection = await ranker(user_id=trace.user_id, account_id=account_id or "", contours=contours,
                                      purposes=purposes, history=history, pieces=pieces,
-                                     states=self._states(trace), kept_lead=trace.kept_lead)
+                                     states=self._states(trace), kept_lead=trace.kept_lead,
+                                     signals=trace.code_signals)
         except Exception as e:
             logger.warning("[PlaybookPilot] ranking failed; nothing chosen: %s: %s", type(e).__name__, e)
             trace.selector_failures.append("ranking")
@@ -453,6 +544,14 @@ class PlaybookPilot:
                 continue
             contours.append(Contour(path=(parent, child.title), type=child_kind, mode=child.mode))
         return contours
+
+    @staticmethod
+    def _facts(trace: Optional[PlaybookTrace], path: str) -> Tuple[str, ...]:
+        """The fact lines a ranked card carries: its kind's pending signals when it is a code-signal card, else none."""
+        kind = card_kind(path)
+        if trace is None or kind is None:
+            return ()
+        return tuple(signal.line() for signal in trace.code_signals if signal.kind is kind)
 
     def _part_names(self, trace: PlaybookTrace) -> Optional[Dict[Tuple[str, ...], str]]:
         """The card names of the run's parts (parent first, then the record's order); None without a subproject."""
@@ -532,7 +631,7 @@ class PlaybookPilot:
         if piece is None:
             return []
         owner = next((p for p in trace.run_pieces if p.shape is InputShape.OWNER_TEXT), None)
-        alongside = [p for p in trace.run_pieces if p is not owner and p.shape is not InputShape.CODE_SIGNAL]
+        alongside = [p for p in trace.run_pieces if p is not owner]
         purposes, history = await self._ranking_context(trace, contours)
         trace.inputs_ranked.append(_input_label(piece))
         try:
@@ -540,7 +639,8 @@ class PlaybookPilot:
                                      purposes=purposes, history=history, piece=piece,
                                      open_turn=owner.text if owner else "", alongside=alongside,
                                      exclude=frozenset(trace.pointed_chains),
-                                     states=self._states(trace), kept_lead=trace.kept_lead)
+                                     states=self._states(trace), kept_lead=trace.kept_lead,
+                                     signals=trace.code_signals)
         except Exception as e:
             logger.warning("[PlaybookPilot] result ranking failed: %s: %s", type(e).__name__, e)
             trace.selector_failures.append("ranking:result")
@@ -615,6 +715,10 @@ class PlaybookPilot:
         except Exception as e:
             logger.warning("[PlaybookPilot] history read failed; selecting without it: %s: %s", type(e).__name__, e)
             return []
+
+    def _event_entries(self, event: PlaybookEvent, project_type: str) -> Tuple[str, ...]:
+        """The entries `event` points to in a run of `project_type`: the type's own variant, else the general ones."""
+        return event_paths(event, project_type, self._event_pointers, self._event_overrides)
 
     def _kept(self, trace: PlaybookTrace, paths: List[str]) -> List[str]:
         if self._pointer_filter is None:

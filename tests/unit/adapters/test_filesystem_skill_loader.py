@@ -191,3 +191,13 @@ async def test_a_learning_method_skill_parses_and_is_listed_only_in_a_learning_r
     for project_type in (None, "goal"):
         assert name not in {s.name for s in await skills.list_skills("u1", project_type=project_type)}
     assert name in {s.name for s in await skills.list_skills("u1", project_type="learning")}
+
+
+def test_the_lesson_skill_no_longer_carries_a_lesson_across_the_fold():
+    """Owner 2026-12-17: a lesson lives in one sitting. After the pause that condenses the conversation, or a fresh
+    start of it, the lesson lapsed and starts again with the same phrases; the lesson card says so. The skill must not
+    tell the bot that the lesson simply goes on after the session was condensed."""
+    body = " ".join({s.name: s.body for s in load_system_skills(SYSTEM_SKILLS_ROOT)}["lang-lesson"].split())
+    assert "the next message may come after the session was condensed" not in body
+    assert "the map still shows where the lesson stands" not in body
+    assert "the lesson has lapsed" in body and "with the same phrases and no new ones" in body

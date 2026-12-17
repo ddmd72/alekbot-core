@@ -178,26 +178,29 @@ class TestSameFire:
 class TestListing:
     def test_folder(self):
         entries = [
-            _e(path="projects/garden-shed.md", generation=110, size=4300, origin="chat",
+            _e(path="cases/garden-shed.md", generation=110, size=4300, origin="chat",
                updated=datetime(2026, 10, 18, 8, tzinfo=UTC)),
-            _e(path="projects/garden-shed.md", generation=105, size=10, live=False),
-            _e(path=P, generation=111, size=2150, origin="background:execute_reminder",
+            _e(path="cases/garden-shed.md", generation=105, size=10, live=False),
+            _e(path="cases/morning-briefing.md", generation=111, size=2150, origin="background:execute_reminder",
                updated=datetime(2026, 10, 20, 6, tzinfo=UTC)),
-            _e(path="projects/summer-trip.md", generation=104, size=1024, origin="voice:send_to_chat",
+            _e(path="cases/summer-trip.md", generation=104, size=1024, origin="voice:send_to_chat",
                updated=datetime(2026, 10, 2, 8, tzinfo=UTC)),
-            _e(path="projects/old.md", generation=102, live=False),
-            _e(path="projects/gone.md", generation=103, live=False),
+            _e(path="cases/old.md", generation=102, live=False),
+            _e(path="cases/gone.md", generation=103, live=False),
         ]
-        assert render_listing("projects/", entries) == (
-            "workspace:projects/ — 3 files\n"
+        # A root's header says what the root holds (T6): here cases/, where the bot's own files live.
+        assert render_listing("cases/", entries) == (
+            "workspace:cases/ — 3 files — your own work carried between conversations: one file or folder per case\n"
             "garden-shed.md · 4.2 KB · 2026-10-18 · chat\n"
             "morning-briefing.md · 2.1 KB · 2026-10-20 · background:execute_reminder\n"
             "summer-trip.md · 1.0 KB · 2026-10-02 · voice:send_to_chat\n"
-            "(2 deleted files in this folder — history projects/ lists them)"
+            "(2 deleted files in this folder — history cases/ lists them)"
         )
 
     def test_empty_and_whole_workspace(self):
-        assert render_listing("projects/", []) == "workspace:projects/ — empty"
+        assert render_listing("projects/", []) == (
+            "workspace:projects/ — empty — the owner's projects, each with or without a channel, one folder each: read "
+            "any; each is written only by its own project's runs and receives things from elsewhere through its inbox")
         assert render_listing("", [_e(origin="chat")]).startswith("workspace (all folders) — 1 file\n")
 
 
@@ -217,14 +220,15 @@ class TestMissing:
     def test_renamed(self):
         text = render_missing(P, [self._deleted(renamed_to="projects/briefing.md")])
         assert (
-            "It was renamed to projects/briefing.md on 2026-10-19 14:02 UTC by chat; update the reminder's "
-            "workspace_file (manage_self_reminders, context={\"workspace_file\": \"projects/briefing.md\"}) or "
-            "rename it back. Versions kept:"
+            "It was renamed to projects/briefing.md on 2026-10-19 14:02 UTC by chat; use that path, and tell the owner "
+            "the skill or reminder that names the old one needs updating (a reminder: manage_self_reminders, "
+            "context={\"workspace_file\": \"projects/briefing.md\"}). Versions kept:"
         ) in text
 
     def test_renamed_with_unknown_deleted_at(self):
         text = render_missing(P, [_e(live=False, renamed_to="projects/briefing.md")])
-        assert "It was renamed to projects/briefing.md at an unknown time; update the reminder's workspace_file" in text
+        assert ("It was renamed to projects/briefing.md at an unknown time; use that path, and tell the owner the skill "
+                "or reminder that names the old one needs updating") in text
 
     def test_never_existed(self):
         assert render_missing(P, []) == f"workspace:{P} does not exist and never did."
@@ -323,3 +327,45 @@ class TestReadOnlyMark:
         assert line.startswith(f"Tool note: {P} is read-only: code keeps this file")
         assert line.endswith("work on the copy.") and not line.endswith("..")
         assert "view or grep" in line and "copy it to another path" in line
+
+
+# --- the cases/ root (decision workspace_cases_root.md) ----------------------------------------------------------------
+
+def test_a_run_of_no_project_sees_every_root_with_what_it_holds_on_an_empty_workspace():
+    from src.domain.workspace import ROOT_TAGS
+    assert render_listing("", []).splitlines() == [
+        "workspace (all folders) — empty",
+        f"binary_files/ · empty — {ROOT_TAGS['binary_files/']}",
+        f"cases/ · empty — {ROOT_TAGS['cases/']}",
+        f"projects/ · empty — {ROOT_TAGS['projects/']}",
+        f"references/ · empty — {ROOT_TAGS['references/']}",
+        f"scratch/ · empty — {ROOT_TAGS['scratch/']}",
+    ]
+    assert ROOT_TAGS["cases/"] == "your own work carried between conversations: one file or folder per case"
+    assert "read any; each is written only by its own project's runs" in ROOT_TAGS["projects/"]
+
+
+def test_a_view_of_one_root_says_what_it_holds_and_a_projects_run_reads_its_own_folder():
+    from src.domain.workspace import ROOT_TAGS
+    case = _e(path="cases/coimbra-weekend.md", origin="chat")
+    shed = _e(path="projects/garden-shed/notes.md", origin="chat")
+
+    assert render_listing("cases/", [case]).splitlines()[0] == f"workspace:cases/ — 1 file — {ROOT_TAGS['cases/']}"
+    for prefix in ("", "projects/"):
+        assert render_listing(prefix, [shed], room="garden-shed").splitlines()[0] == (
+            "workspace (project garden-shed's folder) — 1 file — this run belongs to project garden-shed and works "
+            "only in projects/garden-shed/: a project's run sees no other folder, and what it needs from elsewhere "
+            "comes through its inbox or from the owner")
+
+
+def test_a_file_moved_to_cases_says_where_it_went_and_offers_no_restore():
+    from src.domain.workspace import MOVE_ORIGIN
+    moved = _e(path="projects/coimbra-weekend.md", live=False, deleted_by=MOVE_ORIGIN,
+               renamed_to="cases/coimbra-weekend.md", deleted_at=datetime(2026, 12, 18, 9, tzinfo=UTC))
+
+    text = render_missing("projects/coimbra-weekend.md", [moved])
+
+    assert text == ("workspace:projects/coimbra-weekend.md was moved to cases/coimbra-weekend.md; use that path. If a "
+                    "skill or reminder names the old path, tell the owner it needs updating.")
+    assert "moved to cases/coimbra-weekend.md 2026-12-18 09:00 UTC" in render_history("projects/coimbra-weekend.md",
+                                                                                       [moved])

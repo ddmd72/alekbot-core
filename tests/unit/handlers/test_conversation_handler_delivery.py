@@ -1427,3 +1427,50 @@ class TestGcsRefHistoryCleanup:
             "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
             user_id=_USER_ID,
         )
+
+
+# ---------------------------------------------------------------------------
+# A Learning project's phrase sheet reaches the chat as a file, on Slack and on Telegram
+# ---------------------------------------------------------------------------
+
+class _SlackClient:
+    """The Slack SDK client at the boundary: keeps what files_upload_v2 was given."""
+
+    def __init__(self):
+        self.uploads = []
+
+    async def files_upload_v2(self, **kwargs):
+        self.uploads.append(kwargs)
+
+
+class _TelegramBot:
+    """The Telegram Bot at the boundary: keeps what send_document was given, the document read out."""
+
+    def __init__(self):
+        self.uploads = []
+
+    async def send_document(self, chat_id, document, filename, caption):
+        self.uploads.append({"channel": chat_id, "file": document.read(), "filename": filename, "title": caption})
+
+
+class TestAPhraseSheetReachesTheChat:
+    """`learner_record`'s send_sheet returns the sheet as a delivery item (`phrase_sheet.sheet_delivery_item`); the
+    handler's `_deliver_item` uploads it through the platform's real media adapter as the file code rendered."""
+
+    @pytest.mark.parametrize("platform", ["slack", "telegram"])
+    async def test_the_sheet_item_is_uploaded_as_the_file_code_rendered(self, platform):
+        from src.adapters.slack.media_adapter import SlackMediaAdapter
+        from src.adapters.telegram.media_adapter import TelegramMediaAdapter
+        from src.domain.phrase_sheet import PhraseSheet, SheetPhrase, sheet_delivery_item
+
+        content = "# Topic one · Block one · 2026-12-08\n\nphrase 1 — é\nmeaning 1\n\n"
+        sheet = PhraseSheet("Topic one · Block one · 2026-12-08", "phrases-B1-2026-12-08.md", content,
+                            (SheetPhrase("W1", "phrase 1 — é", "meaning 1", "B1"),))
+        sdk = _SlackClient() if platform == "slack" else _TelegramBot()
+        media = SlackMediaAdapter(sdk, "xoxb-test") if platform == "slack" else TelegramMediaAdapter(sdk)
+        handler = _make_handler(MagicMock(), rich_content_service=RichContentService(media_port=media))
+        channel = _make_channel(channel_id="C-LEARN")
+        await handler._deliver_item(sheet_delivery_item(sheet), channel, thread_id=None, user_id=_USER_ID)
+        assert sdk.uploads == [{"channel": "C-LEARN", "file": content.encode("utf-8"),
+                                "filename": "phrases-B1-2026-12-08.md", "title": "Topic one · Block one · 2026-12-08"}]
+        channel.send_rich_content.assert_not_awaited()

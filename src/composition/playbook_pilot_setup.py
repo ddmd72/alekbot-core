@@ -6,11 +6,19 @@ On: the playbook tree is loaded (a broken tree fails startup), the container's w
 service serving the read-only `playbook/` root, the container hands the shared `PlaybookPilot` to the agent factory,
 the project block carries no template skill (`no_template_skill`: the playbook replaces it) except an own-cards-only type's own text, and each user's Smart gets
 the pilot with that user's selector (`user_playbook_pilot`). The selector reads the generation's earlier turns through `project_history_reader`.
+With the ranking on and a template source given, the ranked pilot gets the Learning signal reader
+(`LearningSignalReader` over the container's workspace store): a Learning run's code signals are worked out from the
+project's files at its start, and with them whether the latest lesson is open (`LearningSignalReader.run_start`). The
+ranked pilot also gets the container's one silence reader (`learning_silence`): a Learning run's return is measured by
+the learner's silent days, counted from their last owner turn or call. With the fold scheduler's delay rule
+(`idle_delay`, `ProjectFoldScheduler.idle_delay_s`) its pause reader (`project_lesson_pause_reader`) gives the idle
+fold's delay after the previous owner turn: an open lesson lapses with the same pause that folds the session.
 """
 import functools
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any, List, Optional, Sequence, Tuple
+from datetime import timedelta
+from typing import Any, Callable, List, Optional, Sequence, Tuple
 
 from ..adapters.filesystem_moment_playbook_loader import MOMENT_PLAYBOOK_PACKAGE_ROOT, load_moment_files
 from ..adapters.gemini_decision_ranker_adapter import GeminiDecisionRankerAdapter
@@ -19,22 +27,24 @@ from ..agents.agent_runtime import AgentRuntime
 from ..agents.playbook_selector_agent import AGENT_TYPE as SELECTOR_AGENT_TYPE, PlaybookSelectorAgent
 from ..domain.agent import AgentConfig
 from ..domain.chain_selection import Cutoff
-from ..domain.moment_index import MOMENT_EVENT_POINTERS, moment_tree
+from ..domain.moment_index import MOMENT_EVENT_OVERRIDES, MOMENT_EVENT_POINTERS, moment_tree
 from ..domain.moment_vocabulary import OWN_CARDS_ONLY, ContourType
 from ..domain.moment_playbook import load_moment_playbook
 from ..domain.playbook import Playbook, PlaybookGeneration, PlaybookHistoryTurn
-from ..domain.project import Project, TurnKind, history_order
+from ..domain.project import Project, RequestFrame, TurnKind, history_order
 from ..domain.project_packages import ProjectPackages
 from ..domain.project_template import TemplateError
 from ..domain.user import PerformanceTier
 from ..infrastructure.agent_config import PLAYBOOK_SELECTOR
 from ..infrastructure.agent_manifest import ALL_DESCRIPTORS
-from ..infrastructure.playbook_pilot import GenerationReader, HistoryReader, PlaybookPilot
+from ..domain.lesson_pause import LessonPause
+from ..infrastructure.playbook_pilot import GenerationReader, HistoryReader, PauseReader, PlaybookPilot
 from ..infrastructure.playbook_tool_inputs import result_natures_by_intent
 from ..infrastructure.project_flags import playbook_pilot_enabled, playbook_ranking_enabled
 from ..ports.llm_port import LLMPort
 from ..ports.prompt_builder_port import PromptBuilderPort
 from ..services.chain_ranking_service import ChainRankingService
+from ..services.learning_signal_reader import LearningSignalReader, TemplateOf
 from ..services.llm_ranker import LlmRanker
 from ..services.project_prompt_service import SkillSource, no_template_skill
 from ..utils.logger import logger
@@ -121,16 +131,50 @@ def project_generation_reader(sessions: Any) -> GenerationReader:
     return read
 
 
+# The fold scheduler's delay rule: the idle fold's delay in seconds after an owner turn whose stored frame is the
+# argument (`ProjectFoldScheduler.idle_delay_s`).
+IdleDelay = Callable[[Optional[RequestFrame]], int]
+
+
+def project_lesson_pause_reader(sessions: Any, idle_delay: Optional[IdleDelay]) -> PauseReader:
+    """What an open lesson's lapse reads from the project's record (`lesson_pause`): the previous owner turn's start
+    mark, whether the owner cut the session since it (`ProjectSessionState.restarted_since_owner_turn`), and the idle
+    fold's delay after it by the scheduler's own rule over the frame it was given: the stored request frame when it is
+    that turn's (its `owner_seq` is the turn's seq), else None, which is what the scheduler got when that turn's frame
+    was not stored (`ConversationHandler._schedule_folds`). Without `idle_delay` the delay is not known. None when the
+    project is gone."""
+    async def read(user_id: str, slug: str) -> Optional[LessonPause]:
+        project = await sessions.get_project(user_id, slug)
+        if project is None:
+            return None
+        state = project.session
+        delay: Optional[timedelta] = None
+        if idle_delay is not None and state.last_finished_owner_turn_started_at is not None:
+            frame = await sessions.get_request_frame(user_id, slug)
+            delay = timedelta(seconds=idle_delay(
+                frame if frame is not None and frame.owner_seq == state.last_owner_seq else None))
+        return LessonPause(previous_owner_turn_at=state.last_finished_owner_turn_started_at, idle_delay=delay,
+                           restarted=state.restarted_since_owner_turn())
+    return read
+
+
 def install_playbook_pilot(container: Any, root: Path = PLAYBOOK_PACKAGE_ROOT, sessions: Any = None, *,
                            moment_root: Path = MOMENT_PLAYBOOK_PACKAGE_ROOT,
                            gemini_api_key: str = "",
-                           fallback_llm: Optional[LLMPort] = None) -> Optional[PlaybookPilotBundle]:
+                           fallback_llm: Optional[LLMPort] = None,
+                           template_of: Optional[TemplateOf] = None,
+                           idle_delay: Optional[IdleDelay] = None) -> Optional[PlaybookPilotBundle]:
     """The pilot when `PROJECT_PLAYBOOK_PILOT` is on, installed on the container (its `workspace_service` and
     `playbook_pilot`, both read by everything built after it); None, and nothing touched, when it is off. With
     `PROJECT_PLAYBOOK_RANKING` also on, the pilot serves the moment tree and ranks the owner's turn through
     `ChainRankingService` (a missing Gemini key fails startup: never a silent selector); the workspace then serves the
     full moment tree, and each turn the project's slice of it. `fallback_llm` (the Claude adapter) becomes the
-    service's fallback engine for a piece the primary cannot rank; without it a failed ranking places nothing."""
+    service's fallback engine for a piece the primary cannot rank; without it a failed ranking places nothing.
+    `template_of` (the registry guard's template source) and the container's workspace store give the ranked pilot its
+    Learning signal reader; without either, a Learning run reads no code signal. The container's `learning_silence`
+    gives it the Learning return's silent days; without it no Learning return fires. With `sessions` an open lesson
+    lapses by the owner's cut, and with `idle_delay` (the fold scheduler's `idle_delay_s`) also after the idle fold's
+    pause; without `sessions` it never lapses."""
     if not playbook_pilot_enabled():
         return None
     history_reader = project_history_reader(sessions) if sessions is not None else None
@@ -153,10 +197,18 @@ def install_playbook_pilot(container: Any, root: Path = PLAYBOOK_PACKAGE_ROOT, s
             service = ChainRankingService(primary, load_moment_playbook(files), _TURN_START_CUTOFF, _IN_RUN_CUTOFF,
                                           fallback=fallback, fallback_cutoff=_FALLBACK_CUTOFF,
                                           fallback_in_run_cutoff=_FALLBACK_IN_RUN_CUTOFF)
+        store = getattr(container, "workspace_store", None)
+        reader = LearningSignalReader(template_of, store) if template_of is not None and store is not None else None
+        silence = getattr(container, "learning_silence", None)
         ranked = PlaybookPilot(tree, ranker=service.rank_run_start, result_ranker=service.rank_in_run,
                                result_natures=result_natures_by_intent(ALL_DESCRIPTORS), slicer=functools.partial(moment_tree, files, updated),
-                               event_pointers=MOMENT_EVENT_POINTERS, history_reader=history_reader,
-                               generation_reader=generation_reader)
+                               event_pointers=MOMENT_EVENT_POINTERS, event_overrides=MOMENT_EVENT_OVERRIDES,
+                               history_reader=history_reader,
+                               generation_reader=generation_reader,
+                               start_reader=reader.run_start if reader is not None else None,
+                               quiet_reader=silence.quiet_days if silence is not None else None,
+                               pause_reader=(project_lesson_pause_reader(sessions, idle_delay)
+                                             if sessions is not None else None))
         if container.workspace_service is not None:
             container.workspace_service = container.workspace_service.with_playbook(tree)
         container.playbook_pilot = ranked

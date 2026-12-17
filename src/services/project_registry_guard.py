@@ -12,11 +12,8 @@ A path is a registry when it is `projects/<slug>/<file>` of a project the user h
 of that project's composed template. Anything else (no such project, a template that does not compose, any other file)
 is not judged: None, and the write goes through as before. A template that does not compose is logged, since the fold
 refuses that project too.
-
-It also gives the workspace's project gate the user's project slugs (`slugs`, PROJECT_INBOX_RFC §4.2): which
-`projects/<x>/` subfolders are projects.
 """
-from typing import FrozenSet, Optional
+from typing import Optional
 
 from ..domain.project_packages import ProjectPackages
 from ..domain.project_template import LedgerFile, ProjectTemplate, TemplateError
@@ -33,10 +30,11 @@ class ProjectRegistryGuard:
         self._store = store
         self._packages = packages
 
-    async def slugs(self, user_id: str) -> FrozenSet[str]:
-        """Every project slug of the user, closed projects included: the folders the workspace's project gate guards.
-        A store error propagates (the gate then refuses the command)."""
-        return frozenset(project.slug for project in await self._store.list_projects(user_id))
+    @property
+    def projects(self) -> ProjectStorePort:
+        """The project store the guard reads, for the workspace's other project reads (composition,
+        `build_workspace_service`)."""
+        return self._store
 
     async def mode_of(self, user_id: str, slug: str) -> Optional[str]:
         """The project's current mode (the last entry of its mode history), None when it has none or no such project."""

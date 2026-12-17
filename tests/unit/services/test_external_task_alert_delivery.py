@@ -362,3 +362,27 @@ async def test_a_body_that_is_not_a_delivery_routes_no_turn_and_records_nothing(
     assert world.bot.messages == [] and world.ensured == [] and world.channel.posts == []
     assert world.sessions.appended == [] and world.stored(task_id).delivery is None
     assert await world.store.list("usr-1", "") == []
+
+
+async def test_a_projects_task_result_lands_in_that_projects_folder_and_the_alert_names_it(world):
+    task_id = await world.done()
+    stored = world.stored(task_id)
+    world.tasks.tasks[task_id] = stored.model_copy(update={"origin": stored.origin.model_copy(
+        update={"project": "garden-shed"})})
+
+    assert await world.deliver() == ({"status": "delivered"}, 200)
+
+    path, task = f"projects/garden-shed/external_tasks/{T0.date().isoformat()}-{task_id[:8]}.md", world.stored(task_id)
+    assert task.delivery.path == path
+    assert len(await world.store.list("usr-1", path)) == 1
+    assert world.store is not None and await world.store.list("usr-1", path_of(task_id)) == []
+    assert world.turn() == f"[System: {render_alert(AlertKind.DONE, task, path, note=True)}{SUFFIX}]"
+
+
+async def test_a_task_of_no_project_keeps_its_result_in_references(world):
+    task_id = await world.done()
+
+    await world.deliver()
+
+    assert world.stored(task_id).origin.project is None
+    assert world.stored(task_id).delivery.path == path_of(task_id)

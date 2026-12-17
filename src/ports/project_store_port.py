@@ -22,7 +22,6 @@ from ..domain.project import (
     SessionCut,
     SnapshotReplace,
 )
-from ..domain.learning_clock_state import RaisedSignal
 from ..domain.project_mode import ProjectModeEntry
 from ..domain.project_spend import DaySpend
 from ..domain.subproject import StructureChange, StructureOutcome
@@ -304,9 +303,11 @@ class ProjectStorePort(ABC):
         round was already raised: the round's rhythm comes from this stored state, never from a task's name."""
 
     @abstractmethod
-    async def record_signal_raise(self, user_id: str, slug: str, raised: RaisedSignal) -> bool:
-        """In one transaction: `raised` appended to the clock's signals unless one with its key is held (one fact, one
-        raise). False, nothing written, when the project is missing or closed, or the key is held."""
+    async def record_call_day(self, user_id: str, slug: str, day: date) -> bool:
+        """In one transaction: the learning clock's `last_call_on` set to `day` (the learner's day a call with the voice
+        tutor bound to this project started) when it holds an earlier day or none, written as that one field so it never
+        overwrites the round's claim (`domain.learning_clock_state`). False, nothing written, when the project is
+        missing or closed, or it already holds `day` or a later one."""
 
     @abstractmethod
     async def get_spend(self, user_id: str, slug: str) -> Dict[date, DaySpend]:

@@ -62,8 +62,8 @@ DRAFT = {
 }
 
 # --- workspace -----------------------------------------------------------------------------------------------------
-SHED = "projects/garden-shed.md"
-SHED_COPY = "projects/garden-shed-copy.md"
+SHED = "cases/garden-shed.md"                    # the bot's own case: a run of no project writes cases/, never projects/
+SHED_COPY = "cases/garden-shed-copy.md"
 SHED_NOTES = "references/garden-shed-notes.md"
 SHED_V1 = "# Garden shed\nPlanning permission: decision expected by 2026-10-30.\n"
 WS_CREATE = {"command": "create", "path": SHED, "content": SHED_V1}
@@ -77,7 +77,7 @@ WS_RESTORE = {"command": "restore", "path": SHED, "generation": "1"}      # the 
 WS_VIEW_VERSION = {"command": "view", "path": SHED, "generation": "1"}    # idem
 WS_DELETE = {"command": "delete", "path": SHED_NOTES}
 WS_TREE = {"command": "view", "path": "", "depth": 1}
-WS_GREP = {"command": "grep", "path": "projects/", "pattern": "PLANNING +permission", "regex": True,
+WS_GREP = {"command": "grep", "path": "cases/", "pattern": "PLANNING +permission", "regex": True,
            "ignore_case": True, "context": 0}
 WS_GREP_FILES = {"command": "grep", "path": "", "pattern": "planning permission", "ignore_case": True,
                  "files_only": True}

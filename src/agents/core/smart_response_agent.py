@@ -651,14 +651,20 @@ class SmartResponseAgent(BaseAgent):
             agent_notes = [] if project_mode else (message.context.get("agent_notes") or [])
             prompt_user_id = self.user_id or user_id
             if pilot is not None and project is not None:
-                # The project pilot's turn: its code events and their pointers (U8); the owner's turn also selects.
+                # The project pilot's turn: its code events and their pointers (U8); the owner's turn also selects. A
+                # Learning run's code signals are worked out now, from the project's files, for every ranker call, and
+                # with them whether the latest lesson is open (the lesson's event on an owner turn).
+                start = await pilot.read_run_start(user_id=prompt_user_id or "", slug=project.slug,
+                                                   project_type=project.project_type,
+                                                   timezone_name=self._user_timezone)
                 pilot_trace = await pilot.begin(
                     user_id=prompt_user_id or "", slug=project.slug, project_type=project.project_type,
                     generation=project.generation, title=project.title, description=project.description, mode=project.mode,
                     subprojects=project.subprojects,
                     run_origin=str(message.context.get("run_origin")
                                    or ("chat" if message.context.get("interactive_delivery") else "")),
-                    owner_turn=bool(message.context.get("interactive_delivery")), context=message.context)
+                    owner_turn=bool(message.context.get("interactive_delivery")), context=message.context,
+                    signals=start.signals, lesson_open=start.lesson_open)
 
             # Biographical and skills are two independent reads — fetch concurrently.
             # Each keeps its own failure handling: biographical warns and degrades to [],
@@ -943,7 +949,9 @@ class SmartResponseAgent(BaseAgent):
                 # The per-turn parts end the last user message, keyed: the system prompt and the history before
                 # stay the same between turns (PROJECT_CHANNELS_RFC §5.3). In memory only, never stored. The project
                 # pilot's selected pointers ride it (U5).
-                header = project_turn_note_header(project.slug, has_skill=project.has_skill, pointers=note_pointers)
+                # Under the pilot the block's procedure is a type text alone: no module text is ever composed in.
+                header = project_turn_note_header(project.slug, has_skill=project.has_skill,
+                                                  type_text_only=pilot is not None, pointers=note_pointers)
                 end_last_user_message(keyed_header(header, turn_parts, turn_key))
             if spoken_learning and clean_history and clean_history[-1].role == "user":
                 # Code's note on how the owner's words arrived: the system's, keyed, turn-local and never stored.
@@ -1319,7 +1327,8 @@ class SmartResponseAgent(BaseAgent):
         specialist repeats the gate in code.
 
         A project turn offers it on every run, whatever started it: the tool list is part of the generation's one
-        cached prefix (PROJECT_CHANNELS_RFC §5.3), and the specialist refuses a run that is not the owner's turn."""
+        cached prefix (PROJECT_CHANNELS_RFC §5.3); the specialist serves a project's `notify` runs (its reminder, its
+        tutor review) as place `BACKGROUND`, listing and sending to another project's inbox."""
         from ...infrastructure.agent_coordinator import AgentCoordinator
         context = message.context
         if self._project_management is None or not user_id:

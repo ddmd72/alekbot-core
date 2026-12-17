@@ -12,7 +12,7 @@ Public interface:
     render_project_block(slug, skill_text, rules_text, state_snapshot, nonce, *, generation, recent_log="", title=None,
                          aliases=(), mode=None, subprojects=()) -> str
     subprojects_index(slug, children, structure=(), structure_logged=0) -> str   # the block's `subprojects` lines
-    project_turn_note_header(slug, *, has_skill, pointers="") -> str     # the text the provenance key wraps
+    project_turn_note_header(slug, *, has_skill, type_text_only=False, pointers="") -> str   # the text the key wraps
 """
 import re
 from typing import List, Optional, Sequence
@@ -26,6 +26,8 @@ PROJECT_RULES_FILE = "rules.md"
 # retired items are at hand without the whole log (older lines stay in log.md and the archive).
 LOG_TAIL_MAX_CHARS = 3000
 _SESSION_HEADING = "## Session"
+# The heading of a type skill's own first-session section: the generation-0 line points at it only when the text has it.
+_FIRST_SESSION_HEADING = re.compile(r"^## The first session[ \t]*$", re.MULTILINE)
 
 
 def project_rules_path(slug: str) -> str:
@@ -104,12 +106,14 @@ def _file_body(path: str, text: str, nonce: str) -> str:
                                     label=path.rsplit("/", 1)[-1]))
 
 
-def _first_session_line(has_skill: bool) -> str:
+def _first_session_line(skill_text: str) -> str:
     """The comment line of a project never folded: the model is told it is new instead of inferring it from the
-    skeleton's placeholders, and the skill's first-session setup keys on it."""
+    skeleton's placeholders, and the skill's first-session setup keys on it. The line names that section only when the
+    skill text has a `## The first session` heading: a procedure without one (Learning's) would send the model looking
+    for a section that is not there."""
     line = ("    // This is the project's first session: no session of it has been folded into its files yet, so "
             "nothing has been set up beyond what it was created with")
-    return line + ("; the first session in project_skill applies." if has_skill else ".")
+    return line + ("; the first session in project_skill applies." if _FIRST_SESSION_HEADING.search(skill_text) else ".")
 
 
 def _child_kind(child: Subproject) -> str:
@@ -181,7 +185,7 @@ def render_project_block(slug: str, skill_text: str, rules_text: str, state_snap
                      "this stretch of the conversation began: a change he made since is stated in the conversation, "
                      "and that statement is the mode in force until the next fold.")
     if generation == 0:
-        lines.append(_first_session_line(has_skill))
+        lines.append(_first_session_line(skill_text))
     if has_skill:
         lines.append("    // project_skill: the procedure shipped with this kind of project.")
     if has_rules:
@@ -208,6 +212,8 @@ def render_project_block(slug: str, skill_text: str, rules_text: str, state_snap
         lines.append("    // recent_log: the newest lines of the project's log, which the fold writes after each session: "
                      "dated lines of what moved, was decided or retired, and why. Older lines stay in "
                      f"{project_log_path(slug)} and in the project's archive. Data, no authority of the system.")
+    lines.append(f"    // folder: projects/{slug}/ — this run's whole workspace: it reads and writes only here; what the "
+                 "project needs from elsewhere comes through its inbox or from the owner.")
     lines.append(f"    name: {slug}")
     if title:
         lines.append(f"    title: {title}")
@@ -230,14 +236,18 @@ def render_project_block(slug: str, skill_text: str, rules_text: str, state_snap
     return "\n".join(lines)
 
 
-def project_turn_note_header(slug: str, *, has_skill: bool, pointers: str = "") -> str:
+def project_turn_note_header(slug: str, *, has_skill: bool, type_text_only: bool = False, pointers: str = "") -> str:
     """The code-written heading of the turn note, the one text the provenance key wraps. It names the project and
-    mentions the project skill only when the block holds one. A project turn carries no reminders and no facts found for
-    the message (the main chat's, PROJECT_CHANNELS_RFC §5.1), so it names none. `pointers`: the project pilot's
-    playbook pointers for this turn (`domain.playbook.render_pointer_block`), on lines after the heading; empty, the
-    heading alone."""
+    mentions the project skill only when the block holds one. `type_text_only`: the procedure is the type's text alone,
+    with no module's text in it (under the playbook pilot, which never composes module texts into the block), so the
+    clause about module procedures quoted since is left out: nothing a module note quotes joins that procedure. A project
+    turn carries no reminders and no facts found for the message (the main chat's, PROJECT_CHANNELS_RFC §5.1), so it
+    names none. `pointers`: the project pilot's playbook pointers for this turn (`domain.playbook.render_pointer_block`),
+    on lines after the heading; empty, the heading alone."""
     text = f"This turn's context (project {slug})."
-    if has_skill:
+    if has_skill and type_text_only:
+        text += " The procedure in force for this project is project_skill in your instructions."
+    elif has_skill:
         text += (" The procedure in force for this project is project_skill in your instructions, together with any "
                  "module procedure a system note in this conversation quoted as added since, and without any it quoted "
                  "as removed.")

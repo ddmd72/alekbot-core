@@ -9,6 +9,7 @@ from src.composition.project_setup import project_registries_source
 from src.domain.agent import AgentStatus
 from src.domain.project import AttachedModule
 from src.domain.project_catalogue_texts import CATALOGUE_TOOL, LEARNING_TOOL
+from src.domain.run_project import run_project_of, run_project_scope
 from src.services.project_prompt_service import ProjectPromptService
 from src.services.project_registry_guard import ProjectRegistryGuard
 from src.services.project_session_service import ProjectSessionService
@@ -42,7 +43,8 @@ class _World:
     async def run(self, message, *steps):
         llm = ScriptedLLM([*steps, tools(("deliver_response", {"response": "Roof first."}))])
         agent = smart_rig_for(self, llm)
-        response = await agent.execute(message)
+        with run_project_scope(run_project_of(message.context)):
+            response = await agent.execute(message)
         assert response.status == AgentStatus.SUCCESS and llm.pending() == 0 and llm.unanswered == 0
         return llm
 

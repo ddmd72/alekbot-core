@@ -32,10 +32,10 @@ The body holds when to use the skill and what to do. Material needed only someti
 
 Some procedures carry state from one run to the next: a language tutor tracks the words learned and the mistakes that repeat; a weekly report compares with last week. Keep that state in a workspace file, not in the skill: the body is the procedure and changes only when the owner saves a new version; the file changes every run.
 
-- Name the file in the body with its full ref, describe what it holds, and say when to read and update it, e.g. "At the start, view `workspace:projects/spanish-tutor.md`. Before you finish, update its Learned and Repeating mistakes sections with str_replace."
+- Name the file in the body with its full ref under `workspace:cases/`, say what it holds, and say when to read it and when to update it. A skill a project runs keeps its file in that project's folder, because a project's run works only there.
 - Keep the file short and current: say in the body what to replace and what to drop, so it does not grow into a log.
-- If the file is missing, the view says whether it was deleted or renamed: tell the owner and offer to restore it. Create it only if it never existed.
-- Long reference files can be drafted in `scratch/` and passed as `from_file: "workspace:scratch/<name>.md"`.
+- If the file is missing, the view says whether it was deleted, renamed or moved: use a renamed or moved file at its new path and tell the owner the skill names the old one; for a deleted file tell the owner and offer to restore it. Create it only if it never existed.
+- Long reference files can be drafted in `scratch/` (in a project's run, in that project's folder) and passed as `from_file`.
 
 ## Hand it over
 

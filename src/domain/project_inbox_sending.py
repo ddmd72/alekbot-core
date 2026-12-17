@@ -16,7 +16,8 @@ no field naming the source or whose words it carries. This module reads them, pu
   commission text or a model's argument); a background run's item is always the sender's judgement (A4). A quote not found makes the item the
   sender's judgement, never a refusal: a paraphrase must not lose the owner's item.
 - `file_ref_problem(ref)`: the shape check of a handed-over file's ref (A6): a workspace, drive or chat-file ref, one
-  line, kept as given; nothing is copied.
+  line. A drive or chat-file ref is kept as given; a workspace file outside the target project's folder is copied into
+  it by the sending service (decision `workspace_cases_root.md`).
 
 Public interface:
     QUOTED_OWNER_WORDS_FIELD, FILE_REF_MAX_CHARS

@@ -7,15 +7,18 @@ A word is a leech when either holds over its results (`word_schedule.HistoryEntr
   the count starts at the first pass that bridged a pause; fails are one a day, so any two of them lie a day apart;
 - more than four fails among its last ten results, once it has five or more results.
 
-The signal is raised once per word: the clock records each raise on the project record (`Project.clock`, one fact one
-raise). After a raise the bot takes one measure; the word is raised again only when two new fails follow it, counted
-from the day of the last raise (the measure is taken in the run the signal starts, that same day).
+The fact closes when the word is handled, as the learner's words file shows: the bot records every measure on the
+word's `measure` field, and code dates each entry (`learner_record_write`), so the day of the last measure is in the
+file. After a measure the word is a leech again only when two new fails follow it, counted from the day of that
+measure (a fail on the measure's own day is the one that called for it). A parked or dropped word is out of the rounds
+and is found by no rule (`learning_signal_finders`). A measure recorded before the word ever crossed a threshold counts
+the same way: the word then needs two fails after it.
 
 Public interface:
     FAILS_AFTER_FIRST_PASS, RECENT_WINDOW, RECENT_FAILS_ABOVE, MIN_REPETITIONS, NEW_FAILS_TO_RAISE_AGAIN
     LeechReason, LeechFinding(reason, fails)
     first_spaced_pass(added, history) -> Optional[int]
-    leech_finding(added, history, last_raised_on=None) -> Optional[LeechFinding]
+    leech_finding(added, history, last_measure_on=None) -> Optional[LeechFinding]
 """
 from __future__ import annotations
 
@@ -38,7 +41,7 @@ class LeechReason(str, Enum):
 
     FAILS_AFTER_PASS = "fails_after_pass"      # three fails after the first spaced pass
     RECENT_FAILS = "recent_fails"              # more than four fails in the last ten, five or more results
-    FAILED_AGAIN = "failed_again"              # two new fails after the last raise (its measure)
+    FAILED_AGAIN = "failed_again"              # two new fails after the last measure
 
 
 @dataclass(frozen=True)
@@ -65,11 +68,11 @@ def _is_fail(entry: HistoryEntry) -> bool:
 
 
 def leech_finding(added: date, history: Sequence[HistoryEntry],
-                  last_raised_on: Optional[date] = None) -> Optional[LeechFinding]:
-    """The leech threshold the word crosses now, or None. `last_raised_on`: the day the signal was last raised for it
-    (None: never); after a raise only two new fails after that day raise it again."""
-    if last_raised_on is not None:
-        new_fails = sum(1 for entry in history if _is_fail(entry) and entry.day > last_raised_on)
+                  last_measure_on: Optional[date] = None) -> Optional[LeechFinding]:
+    """The leech threshold the word crosses now, or None. `last_measure_on`: the day of the last measure recorded on
+    the word (None: never); after a measure only two new fails after that day find it again."""
+    if last_measure_on is not None:
+        new_fails = sum(1 for entry in history if _is_fail(entry) and entry.day > last_measure_on)
         return LeechFinding(LeechReason.FAILED_AGAIN, new_fails) if new_fails >= NEW_FAILS_TO_RAISE_AGAIN else None
     passed = first_spaced_pass(added, history)
     if passed is not None:

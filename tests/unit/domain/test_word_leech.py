@@ -49,6 +49,6 @@ def test_the_window_is_the_last_ten_results():
 def test_after_a_raise_only_two_new_fails_raise_it_again():
     history = _history("pp" + "fff" + "pf")
     raised_on = ADDED + timedelta(days=4)
-    assert leech_finding(ADDED, history, last_raised_on=raised_on) is None          # one fail since
-    again = leech_finding(ADDED, history + _history("f", start=ADDED + timedelta(days=7)), last_raised_on=raised_on)
+    assert leech_finding(ADDED, history, last_measure_on=raised_on) is None          # one fail since
+    again = leech_finding(ADDED, history + _history("f", start=ADDED + timedelta(days=7)), last_measure_on=raised_on)
     assert again is not None and (again.reason, again.fails) == (LeechReason.FAILED_AGAIN, 2)

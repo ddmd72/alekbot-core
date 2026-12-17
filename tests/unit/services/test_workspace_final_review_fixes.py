@@ -6,6 +6,7 @@ import pytest
 
 import src.domain.workspace as ws
 from src.domain.llm import ToolCall
+from src.domain.run_project import run_project_scope
 from src.domain.user_drive import DriveRefRefused
 from src.domain.workspace import WorkspaceCall, WorkspaceRefused, WorkspaceReferences, parse_generation
 from src.infrastructure.workspace_tools import build_workspace_tool_declaration, make_workspace_handler
@@ -32,17 +33,42 @@ def _conversion(data: bytes):
 
 
 class TestCopySteer:
-    def test_source_text_says_where_a_text_file_and_a_binary_file_may_go(self):
+    def test_the_source_text_says_what_a_copy_is(self):
         text = build_workspace_tool_declaration()["parameters"]["properties"]["source"]["description"]
-        assert "A text file may be copied into projects/, references/ or scratch/" in text
-        assert "a binary file only into binary_files/" in text
+        assert text == ("copy: a chat file name from a [File: …] label, a delivered-document key, a drive file ref "
+                        "exactly as the drive tool returned it, or a workspace path. A copy is a new file of its own: a "
+                        "project never sees your copy of its file, and what it should get goes to its inbox.")
+
+    # Where a text file and a binary file may go is said where a copy lands in the wrong folder (the kind refusal),
+    # for the run that copies: a run of no project keeps text in cases/, references/ or scratch/ and binaries in
+    # binary_files/; a project's run keeps both in its own folder.
+    @pytest.mark.parametrize("room,data,path,expected", [
+        (None, b"plain notes", "binary_files/a.md",
+         "Tool note: invalid workspace path 'binary_files/a.md': binary_files/ holds binary files only; copy a text "
+         "file into cases/, references/ or scratch/."),
+        (None, b"%PDF-1.4 \xff\xfe", "cases/a.pdf",
+         "Tool note: invalid workspace path 'cases/a.pdf': binary files go only under binary_files/."),
+        ("garden-shed", b"plain notes", "projects/garden-shed/files/a.md",
+         "Tool note: invalid workspace path 'projects/garden-shed/files/a.md': projects/garden-shed/files/ holds "
+         "binary files only; copy a text file into projects/garden-shed/."),
+        ("garden-shed", b"%PDF-1.4 \xff\xfe", "projects/garden-shed/notes/a.pdf",
+         "Tool note: invalid workspace path 'projects/garden-shed/notes/a.pdf': binary files go only under "
+         "projects/garden-shed/files/."),
+    ])
+    async def test_a_copy_into_the_wrong_kind_of_folder_says_where_it_goes_in_this_run(self, room, data, path,
+                                                                                        expected):
+        svc, store = _svc(_conversion(data))
+        with run_project_scope(room):
+            r = await svc.run(_call(), "copy", {"source": path.rsplit("/", 1)[-1], "path": path})
+        assert r.failed and r.text == expected
+        assert store.versions_of(USER, path) == []
 
     def test_wrong_store_message_points_to_copy_with_both_rules(self):
         with pytest.raises(WorkspaceRefused) as e:
             ws.parse_workspace_path("briefing.txt")
         assert str(e.value).endswith(
             'use copy with source "briefing.txt" and a destination path '
-            "(a text file: projects/, references/ or scratch/; a binary file: under binary_files/)"
+            "(a text file: cases/, references/ or scratch/; a binary file: under binary_files/)"
         )
 
 
@@ -60,49 +86,49 @@ class TestCopyGuards:
 
     async def test_text_upload_over_3mb_into_projects_is_refused(self):
         svc, store = _svc(_conversion(b"a" * (ws.MAX_TEXT_FILE_BYTES + 1)))
-        r = await svc.run(_call(), "copy", {"source": "big.txt", "path": "projects/big.md"})
+        r = await svc.run(_call(), "copy", {"source": "big.txt", "path": "cases/big.md"})
         assert r.failed and "text file over 3 MB" in r.text
-        assert store.live_text(USER, "projects/big.md") is None
+        assert store.live_text(USER, "cases/big.md") is None
 
     async def test_overwrite_with_a_stale_known_generation_is_a_conflict(self):
         svc, store = _svc(_conversion(b"new"))
-        stale = store.seed(USER, "projects/a.md", "old")
-        store.seed(USER, "projects/a.md", "theirs")
-        r = await svc.run(_call({"projects/a.md": stale.generation}), "copy",
-                          {"source": "a.txt", "path": "projects/a.md"})
+        stale = store.seed(USER, "cases/a.md", "old")
+        store.seed(USER, "cases/a.md", "theirs")
+        r = await svc.run(_call({"cases/a.md": stale.generation}), "copy",
+                          {"source": "a.txt", "path": "cases/a.md"})
         assert r.failed and "changed since you read it" in r.text
-        assert store.live_text(USER, "projects/a.md") == "theirs"
+        assert store.live_text(USER, "cases/a.md") == "theirs"
 
 
 class TestByteCapOnOverwrite:
     async def test_copy_overwrite_refused_when_it_would_pass_the_cap(self, monkeypatch):
         monkeypatch.setattr(ws, "MAX_BYTES_PER_USER", 100)
         svc, store = _svc(_conversion(b"x" * 60))
-        a = store.seed(USER, "projects/a.md", "a" * 50)
-        store.seed(USER, "projects/b.md", "b" * 45)
-        r = await svc.run(_call({"projects/a.md": a.generation}), "copy",
-                          {"source": "u.txt", "path": "projects/a.md"})
+        a = store.seed(USER, "cases/a.md", "a" * 50)
+        store.seed(USER, "cases/b.md", "b" * 45)
+        r = await svc.run(_call({"cases/a.md": a.generation}), "copy",
+                          {"source": "u.txt", "path": "cases/a.md"})
         assert r.failed and r.text.startswith("Tool note: workspace full (")
-        assert store.live_text(USER, "projects/a.md") == "a" * 50
+        assert store.live_text(USER, "cases/a.md") == "a" * 50
 
     async def test_copy_overwrite_within_the_cap_is_allowed(self, monkeypatch):
         monkeypatch.setattr(ws, "MAX_BYTES_PER_USER", 100)
         svc, store = _svc(_conversion(b"x" * 60))
-        a = store.seed(USER, "projects/a.md", "a" * 50)
-        store.seed(USER, "projects/b.md", "b" * 30)
-        r = await svc.run(_call({"projects/a.md": a.generation}), "copy",
-                          {"source": "u.txt", "path": "projects/a.md"})
+        a = store.seed(USER, "cases/a.md", "a" * 50)
+        store.seed(USER, "cases/b.md", "b" * 30)
+        r = await svc.run(_call({"cases/a.md": a.generation}), "copy",
+                          {"source": "u.txt", "path": "cases/a.md"})
         assert not r.failed
 
     async def test_restore_over_a_live_file_refused_when_it_would_pass_the_cap(self, monkeypatch):
         monkeypatch.setattr(ws, "MAX_BYTES_PER_USER", 100)
         svc, store = _svc()
-        old = store.seed(USER, "projects/a.md", "o" * 80)
-        store.seed(USER, "projects/a.md", "n" * 10)
-        store.seed(USER, "projects/b.md", "b" * 30)
-        r = await svc.run(_call(), "restore", {"path": "projects/a.md", "generation": str(old.generation)})
+        old = store.seed(USER, "cases/a.md", "o" * 80)
+        store.seed(USER, "cases/a.md", "n" * 10)
+        store.seed(USER, "cases/b.md", "b" * 30)
+        r = await svc.run(_call(), "restore", {"path": "cases/a.md", "generation": str(old.generation)})
         assert r.failed and r.text.startswith("Tool note: workspace full (")
-        assert store.live_text(USER, "projects/a.md") == "n" * 10
+        assert store.live_text(USER, "cases/a.md") == "n" * 10
 
 
 class TestAsciiDigits:
@@ -137,15 +163,15 @@ class TestRefusalLogLevel:
 class TestDryRunWorkspace:
     async def test_reads_pass_through_and_mutations_are_accepted_unwritten(self):
         svc, store = _svc()
-        store.seed(USER, "projects/a.md", "hello")
+        store.seed(USER, "cases/a.md", "hello")
         dry = DryRunWorkspace(svc)
-        assert "hello" in (await dry.run(_call(), "view", {"path": "projects/a.md"})).text
-        for command, args in [("create", {"path": "projects/n.md", "content": "x"}),
-                              ("delete", {"path": "projects/a.md"}),
-                              ("copy", {"source": "a.txt", "path": "projects/c.md"})]:
+        assert "hello" in (await dry.run(_call(), "view", {"path": "cases/a.md"})).text
+        for command, args in [("create", {"path": "cases/n.md", "content": "x"}),
+                              ("delete", {"path": "cases/a.md"}),
+                              ("copy", {"source": "a.txt", "path": "cases/c.md"})]:
             assert (await dry.run(_call(), command, args)).text == DRY_RUN_ACCEPTED
-        assert store.live_text(USER, "projects/n.md") is None
-        assert store.live_text(USER, "projects/a.md") == "hello"
+        assert store.live_text(USER, "cases/n.md") is None
+        assert store.live_text(USER, "cases/a.md") == "hello"
 
     def test_both_dry_run_scripts_install_the_wrapper(self):
         from pathlib import Path

@@ -27,13 +27,12 @@ keeps refusing `email:` (its callers edit or copy bytes, not save or send). `act
 email attachment: header bytes compared here, the ZIP macro facts read by the sandbox (`ContainerFactsPort`, owner
 decision O2), given at construction with the document service; it fails closed.
 
-The project gate on `workspace:` refs (decision `project_workspace_gate.md`): every read of a workspace ref, whoever
-asks for it, goes through `_read_workspace`, which applies the rule of `parse_workspace_path` for the run's project
-(`run_project.current_run_project()`, set once per execution; None, a run of no project, reads every folder). The
-owner's project list (`project_slugs`, given by composition) is read only for a path in another project's subfolder; a
-failed read refuses. The gate's refusal (`WorkspaceRefused`, reason `FOREIGN_PROJECT`) propagates from `open`,
-`resolve_file` and `resolve_bytes` for the caller to answer (`workspace.refusal_line`); `prefetch` answers it as its
-note.
+The path gate on `workspace:` refs (decision `workspace_cases_root.md`): every read of a workspace ref, whoever asks
+for it, goes through `_read_workspace`, which applies the rule of `parse_workspace_path` for the run's project
+(`run_project.current_run_project()`, set once per execution): a run bound to a project reads only its own folder; a run
+of no project reads every folder. Decided by the path alone; no project list is read. The gate's refusal
+(`WorkspaceRefused`, reason `FOREIGN_PROJECT`) propagates from `open`, `resolve_file` and `resolve_bytes` for the caller
+to answer (`workspace.refusal_line`); `prefetch` answers it as its note.
 """
 import mimetypes
 import os
@@ -41,7 +40,7 @@ import secrets
 import tempfile
 import unicodedata
 import uuid
-from typing import TYPE_CHECKING, Awaitable, Callable, Collection, List, NamedTuple, Optional, Tuple
+from typing import TYPE_CHECKING, List, NamedTuple, Optional, Tuple
 
 import aiofiles
 
@@ -91,9 +90,7 @@ from ..domain.workspace import (
     FOREIGN_PROJECT,
     OPEN_FILE_MAX_TEXT_BYTES,
     WORKSPACE_REF_PREFIX,
-    foreign_folder,
     parse_workspace_path,
-    projects_unread,
     refusal_line,
     workspace_kind,
 )
@@ -112,9 +109,6 @@ if TYPE_CHECKING:
     from .skill_file_resolver import SkillFileResolver
     from .user_drive_service import UserDriveService
 
-
-# The user's project slugs, closed projects included (user_id): what the project gate checks a folder against.
-ProjectSlugs = Callable[[str], Awaitable[Collection[str]]]
 
 _KIND_SUFFIX = {"docx": ".docx", "xlsx": ".xlsx", "pptx": ".pptx", "pdf": ".pdf", "markdown": ".md",
                 "text": ".txt", "csv": ".csv"}
@@ -263,7 +257,6 @@ class FileConversionService:
         email: Optional["EmailSearchService"] = None,
         documents: Optional["DocumentReadPort"] = None,
         containers: Optional["ContainerFactsPort"] = None,
-        project_slugs: Optional[ProjectSlugs] = None,
     ) -> None:
         self._storage = storage
         # MediaStoragePort serves system-delivered documents (docs/, email_review/,
@@ -291,8 +284,6 @@ class FileConversionService:
         # The ZIP macro facts of D13 (`parse.container_facts`), read by the sandbox's light service. None → every email
         # attachment that needs the check reads as unchecked and is not sent (fail closed).
         self._containers = containers
-        # The owner's project slugs, for the project gate on workspace refs (module docstring). None → no folder gated.
-        self._project_slugs = project_slugs
 
     async def open(self, ref: str, user_id: str, account_id: str, *, consumer: Tuple[NativeFormat, ...] = (),
                    deadline_at: float, caller: str = CALLER_OPEN) -> OpenedFile:
@@ -306,7 +297,7 @@ class FileConversionService:
         Store-specific branches (folders, recordings, the drive's §29 decision, video) stay with the callers (`DriveOperations`).
         An `email:` ref opens through `open_email` with its part id (its notes come back as the note); a ref of the
         wrong shape raises FileNotFoundError.
-        Store errors (FileNotFoundError, PermissionError, DriveRefRefused, DriveItemNotFoundError, the project gate's
+        Store errors (FileNotFoundError, PermissionError, DriveRefRefused, DriveItemNotFoundError, the path gate's
         WorkspaceRefused) propagate; the callers map them. Every failed read is logged at WARNING (the file's) or ERROR (the system's)."""
         return (await self._open(ref, user_id, account_id, consumer, deadline_at, caller)).opened
 
@@ -367,7 +358,7 @@ class FileConversionService:
             except WorkspaceRefused as e:
                 logger.warning("[FileOpen] refused store=workspace ref=%s reason=%s: %s", ref, e.reason, e)
                 if e.reason == FOREIGN_PROJECT:
-                    raise          # the project gate's refusal: the caller answers it (module docstring)
+                    raise          # the path gate's refusal: the caller answers it (module docstring)
                 return _Opening(OpenedFile(None, note=f"[Tool note: {e}.]"), display)
             declared_mime = mimetypes.guess_type(path)[0] or "application/octet-stream"
             name = path
@@ -482,7 +473,7 @@ class FileConversionService:
         `deadline_at`, answering the text as `content` (marked, cut at D20's 60 000), or a `note` the specialist
         reports when the file could not be read (a recording, a folder or a video ref gets a note too). Never
         transcribes (P21) and never raises: a store error becomes a one-line note, logged at WARNING. A skill ref's
-        body is the system's own text and comes back unmarked. The project gate's refusal is the note, a `Tool error:`."""
+        body is the system's own text and comes back unmarked. The path gate's refusal is the note, a `Tool note:`."""
         try:
             opening = await self._open(ref, user_id, account_id, (), deadline_at, CALLER_PREFETCH)
         except Exception as e:
@@ -546,21 +537,14 @@ class FileConversionService:
     async def _read_workspace(self, ref: str, user_id: str, *, for_open: bool = False) -> Tuple[str, bytes]:
         """The live bytes of a `workspace:` ref, for the requesting user. Any folder: draft_skill's from_file reads
         scratch/; open_file's files/-only rule lives in FileManagementAgent (§12). The one place every workspace-ref
-        read passes: the project gate for the run's project (module docstring) raises WorkspaceRefused before any read."""
+        read passes: the path gate for the run's project (module docstring) raises WorkspaceRefused before any read."""
         if self._workspace is None:
             raise FileNotFoundError("The workspace is unavailable")
         try:
             path = parse_workspace_path(ref)
         except WorkspaceRefused as e:
             raise FileNotFoundError(str(e)) from e
-        room = current_run_project()
-        if self._project_slugs is not None and foreign_folder(path, room, writing=False) is not None:
-            try:
-                projects = await self._project_slugs(user_id)
-            except Exception as e:
-                logger.error("❌ [FileOpen] project list not read user=%s: %s", user_id[:8], e, exc_info=True)
-                raise projects_unread(path, writing=False) from e
-            parse_workspace_path(path, room=room, projects=projects)
+        parse_workspace_path(path, room=current_run_project())    # the path gate: raises before any read
         limit: Optional[int] = None
         if for_open:  # open_file's caps, decided from the stored size before the download
             limit = OPEN_FILE_MAX_TEXT_BYTES if workspace_kind(path) == "text" else MAX_FILE_BYTES

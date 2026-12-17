@@ -127,24 +127,17 @@ def test_a_reminder_run_piece_carries_the_checkpoint_due_value():
     assert piece.value == "checkpoint-due"
 
 
-def _clock_context(*lines: str) -> dict:
-    return {TURN_EVENT_KEY: TurnEvent(header="Today's round: 7 words are due.", lines=lines).to_context()}
+
+# --- the learning clock's run: its task lines are its one piece; a code signal is no piece (U3 rework) --------------
+
+def test_a_learning_clock_run_ranks_its_task_lines_as_one_piece():
+    from src.domain.learning_clock_texts import EVENT_HEADER, round_line
+    from src.domain.learning_signal import LEARNING_CLOCK_RUN_ORIGIN
+    context = {TURN_EVENT_KEY: TurnEvent(header=EVENT_HEADER, lines=(round_line(4),)).to_context()}
+    [piece] = run_start_pieces(context, "[System: the learning clock]", LEARNING_CLOCK_RUN_ORIGIN, False)
+    assert (piece.shape, piece.value, piece.text) == (InputShape.LEARNING_TASK, None, round_line(4))
+    assert run_start_pieces({}, "[System: the learning clock]", LEARNING_CLOCK_RUN_ORIGIN, False) == ()
 
 
-def test_a_learning_clock_run_brings_one_code_signal_per_signal_line_and_none_for_the_round():
-    from src.domain.learning_signal import LEARNING_CLOCK_RUN_ORIGIN, CodeSignal, SignalKind
-    leech = CodeSignal(SignalKind.WORD_LEECH, "word W3 'die Tür': the third fail after its first pass")
-    context = _clock_context("W1 · das Haus", leech.line(), "W2 · der Tisch")
-    pieces = run_start_pieces(context, "[System: the learning clock]", LEARNING_CLOCK_RUN_ORIGIN, False)
-    assert [(p.shape, p.value, p.kind, p.text) for p in pieces] == [
-        (InputShape.CODE_SIGNAL, "code-signal", "fact code raised, word-leech", leech.fact)]
-    assert run_start_pieces(_clock_context("W1 · das Haus"), "[System: x]", LEARNING_CLOCK_RUN_ORIGIN, False) == ()
-    assert run_start_pieces({}, "[System: x]", LEARNING_CLOCK_RUN_ORIGIN, False) == ()
-
-
-def test_a_learning_clock_run_carries_at_most_three_signals():
-    from src.domain.learning_signal import LEARNING_CLOCK_RUN_ORIGIN, CodeSignal, SignalKind
-    lines = [CodeSignal(SignalKind.WORD_LEECH, f"word W{n}: the third fail after its first pass").line()
-             for n in range(1, 6)]
-    pieces = run_start_pieces(_clock_context(*lines), "[System: x]", LEARNING_CLOCK_RUN_ORIGIN, False)
-    assert [p.text for p in pieces] == [f"word W{n}: the third fail after its first pass" for n in (1, 2, 3)]
+def test_no_run_has_a_code_signal_piece_any_more():
+    assert {shape.value for shape in InputShape}.isdisjoint({"code_signal"})

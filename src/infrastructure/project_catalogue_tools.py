@@ -1,6 +1,7 @@
 """Smart's record tools in a project run (decision `project_catalogue_tool.md`): `catalogue` writes the project's
-catalogues, `learning` Learning's review and mistakes files, `learner_record` a Learning project's words, journal and
-profile (its own operations `due_today` and `bind_tutor` are answered by Smart's handler, not written). The model gives what the record is about; code builds the
+catalogues, `learning` Learning's review and mistakes files, `learner_record` a Learning project's words, topic blocks,
+journal and profile (its reads `due_today` and `topic_map` write nothing; `send_sheet` returns the phrase sheet code
+renders as a delivery item the reply carries out; `bind_tutor` is answered by Smart's handler). The model gives what the record is about; code builds the
 line (`domain/project_catalogue_write.py`) and `WorkspaceService.catalogue_record` writes it.
 
 `learner_record` also takes a turn's records in one call (`records`, owner decision 2026-12-11: every model round is a
@@ -41,6 +42,8 @@ from ..domain.project_catalogue_texts import (
     refused,
 )
 from ..domain.learner_record_texts import (
+    ASKED_FOR_MORE_PARAM,
+    IDS_PARAM,
     LEARNER_OPS,
     LEARNER_PARAMS,
     LEARNER_RECORD_DESCRIPTION,
@@ -56,10 +59,12 @@ from ..domain.learner_record_texts import (
     REASON_TUTOR_OWNER_ONLY,
     REASON_TUTOR_UNAVAILABLE,
     RECORDS_PARAM,
+    SCOPE_PARAM,
     field_description,
     records_outcome,
 )
 from ..domain.learner_record_write import learner_kind, learner_model_fields, learner_registries
+from ..domain.phrase_sheet import SHEET_SCOPES
 from ..domain.project_catalogue_write import field_form, kind_of, model_fields, tool_registries
 from ..domain.project_template import FieldSpec, LedgerFile, RegistryRole
 from ..domain.workspace import WorkspaceResult
@@ -141,9 +146,10 @@ def build_learning_declaration(registries: Sequence[LedgerFile]) -> Optional[Dic
 
 
 def build_learner_record_declaration(registries: Sequence[LedgerFile]) -> Optional[Dict[str, Any]]:
-    """The `learner_record` tool for a Learning project's words, journal and profile; None when it has none. Its
-    parameters are the union of the files' own fields (each saying which kinds use it) and, with a words file, the
-    result; never a field code owns. `records` takes a turn's records at once, each item with those same parameters;
+    """The `learner_record` tool for a Learning project's words, topic blocks, journal and profile; None when it has
+    none. Its parameters are the union of the files' own fields (each saying which kinds use it), with a words file the
+    result and until, and with a blocks file asked_for_more (the cap of a lesson's phrases) and send_sheet's scope and
+    ids; never a field code owns. `records` takes a turn's records at once, each item with those same parameters;
     so a call needs either `op` or `records`, and the schema requires neither."""
     files = learner_registries(registries)
     if not files:
@@ -166,6 +172,11 @@ def build_learner_record_declaration(registries: Sequence[LedgerFile]) -> Option
     if any(f.role is RegistryRole.WORDS for f in files):
         props["result"] = _string(LEARNER_PARAMS["result"], ["pass", "fail"])
         props["until"] = _string(LEARNER_PARAMS["until"])
+    if any(f.role is RegistryRole.BLOCKS for f in files):
+        props[ASKED_FOR_MORE_PARAM] = {"type": "boolean", "description": LEARNER_PARAMS[ASKED_FOR_MORE_PARAM]}
+        if any(f.role is RegistryRole.WORDS for f in files):
+            props[SCOPE_PARAM] = _string(LEARNER_PARAMS[SCOPE_PARAM], SHEET_SCOPES)
+            props[IDS_PARAM] = {"type": "array", "items": {"type": "string"}, "description": LEARNER_PARAMS[IDS_PARAM]}
     item = {"type": "object", "properties": dict(props), "required": ["op"]}
     props[RECORDS_PARAM] = {"type": "array", "description": LEARNER_PARAMS[RECORDS_PARAM], "items": item}
     return {"name": LEARNER_RECORD_TOOL, "description": LEARNER_RECORD_DESCRIPTION,
@@ -192,7 +203,8 @@ def make_learner_record_handler(records: LocalToolHandler, bind: Optional[TutorB
     """`learner_record`: `bind_tutor` binds the voice tutor through `bind` (None: refused, a run without the learner or
     without the binding service); every other operation goes to `records` (`make_record_handler`). A call with
     `records` sends each item, in order, through the same path as a call of its own (`due_today` and `bind_tutor` are
-    refused there), and answers every item in one result, failed when any item is. `spoken`: the run's owner message
+    refused there; `send_sheet` is not, and reads the files after the items before it), and answers every item in one
+    result, failed when any item is, carrying every item's delivery items (a sheet) in order. `spoken`: the run's owner message
     came as a voice note and no voice tutor call's account is shown with it, so an update carrying a word's result is
     refused, alone or as an item: the transcript is no evidence of recall. Never raises."""
 
@@ -233,7 +245,8 @@ def make_learner_record_handler(records: LocalToolHandler, bind: Optional[TutorB
         results = [await item(tool_call, args) for args in items]
         return ToolResult(name=tool_call.name,
                           result_str=records_outcome([(not r.failed, r.result_str) for r in results]),
-                          failed=any(r.failed for r in results))
+                          failed=any(r.failed for r in results),
+                          delivery_items=[item for r in results for item in r.delivery_items])
 
     return handle
 
@@ -261,6 +274,7 @@ def make_record_handler(record: RecordCall, session: WorkspaceSession) -> LocalT
         except Exception as e:
             logger.error("[%s] not written: %s: %s", tool_call.name, type(e).__name__, e, exc_info=True)
             return ToolResult(name=tool_call.name, result_str=refused(REASON_UNAVAILABLE), failed=True)
-        return ToolResult(name=tool_call.name, result_str=result.text, failed=result.failed)
+        return ToolResult(name=tool_call.name, result_str=result.text, failed=result.failed,
+                          delivery_items=list(result.delivery_items))
 
     return handle

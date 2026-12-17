@@ -8,6 +8,7 @@ import pytest
 from src.domain.llm import ToolCall
 from src.domain.project import AttachedModule
 from src.domain.project_catalogue_texts import CATALOGUE_DESCRIPTION, CATALOGUE_TOOL, LEARNING_DESCRIPTION, LEARNING_TOOL
+from src.domain.run_project import run_project_scope
 from src.domain.workspace import WorkspaceReferences, WorkspaceResult
 from src.infrastructure.project_catalogue_tools import (
     build_catalogue_declaration,
@@ -85,7 +86,10 @@ async def world():
 
 
 async def test_a_copy_and_its_record_in_one_batch_land_in_the_order_written(world):
-    world.store.seed(USER, "scratch/felt-quote.md", "Felt: 10 m², black.")
+    # The project's own run copies a file that reached it through its inbox: a project's folder is written only by
+    # its own runs, which read nothing outside it.
+    inbox_copy = f"projects/{SLUG}/inbox/0a1b2c3d-felt-quote.md"
+    world.store.seed(USER, inbox_copy, "Felt: 10 m², black.")
     session = WorkspaceSession()
     session.record_tools = frozenset({CATALOGUE_TOOL})
     call = world.call()
@@ -95,10 +99,11 @@ async def test_a_copy_and_its_record_in_one_batch_land_in_the_order_written(worl
     workspace = make_workspace_handler(world.service, USER, "chat", None, WorkspaceReferences(), session=session)
     catalogue = make_record_handler(record, session)
     # The engine creates a batch's tasks in emission order: the copy first, then its record.
-    copy = asyncio.ensure_future(workspace(ToolCall(name="workspace", args={
-        "command": "copy", "source": "workspace:scratch/felt-quote.md", "path": FELT_FILE})))
-    add = asyncio.ensure_future(catalogue(ToolCall(name=CATALOGUE_TOOL, args={
-        "kind": "materials", "op": "add", "name": "Roofing felt quote", "ref": f"workspace:{FELT_FILE}"})))
+    with run_project_scope(SLUG):        # each task copies the run's context, as the engine's tasks do
+        copy = asyncio.ensure_future(workspace(ToolCall(name="workspace", args={
+            "command": "copy", "source": f"workspace:{inbox_copy}", "path": FELT_FILE})))
+        add = asyncio.ensure_future(catalogue(ToolCall(name=CATALOGUE_TOOL, args={
+            "kind": "materials", "op": "add", "name": "Roofing felt quote", "ref": f"workspace:{FELT_FILE}"})))
     copied, added = await asyncio.gather(copy, add)
     assert not copied.failed and not added.failed, (copied.result_str, added.result_str)
     assert f"MA1 · Roofing felt quote · - · workspace:{FELT_FILE} · " in world.store.live_text(USER, MATERIALS)
@@ -132,11 +137,17 @@ def test_the_learner_tool_takes_the_kinds_meaning_fields_and_a_result_and_never_
     decls = record_tool_declarations(_learning_registries())
     assert [d["name"] for d in decls] == [LEARNER_RECORD_TOOL]
     props = decls[0]["parameters"]["properties"]
-    assert props["kind"]["enum"] == ["word", "journal", "profile"]
+    assert props["kind"]["enum"] == ["word", "block", "journal", "profile"]
     # the measures on a problem word are ops of their own (park, drop, reset); the model gives the measure, code moves the clock
-    assert props["op"]["enum"] == ["add", "update", "park", "drop", "reset", "due_today", "bind_tutor"]
+    assert props["op"]["enum"] == ["add", "update", "park", "drop", "reset", "due_today", "topic_map", "send_sheet",
+                                   "bind_tutor"]
     assert props["result"]["enum"] == ["pass", "fail"] and props["use"]["enum"] == ["say", "recognise"]
     assert {"word", "meaning", "measure", "about", "entry", "language", "minutes_per_day", "window_start"} <= set(props)
+    # the topic map: a word's block, a block's topic, name and plan, and the lesson cap's asked_for_more
+    assert {"block", "topic", "name", "plan", "asked_for_more"} <= set(props)
+    assert props["plan"]["enum"] == ["open", "complete", "dropped"] and "lesson" in props["about"]["enum"]
+    # a word's origin is code's (set from the run), never the model's
+    assert "origin" in WORD_CODE_FIELDS and "origin" not in props
     assert not set(WORD_CODE_FIELDS) & set(props) and "date" not in props
     assert {"parked_until", "dropped"} <= set(WORD_CODE_FIELDS) and not {"parked_until", "dropped"} & set(props)
     # A batch call carries `records` and no top-level `op`, so the top level requires nothing (code refuses a call with
@@ -353,3 +364,87 @@ async def test_a_spoken_turn_refuses_a_words_result_sent_as_an_item_of_records_a
     assert result.failed and seen == ["add"]
     assert lines[1].startswith("1. refused:") and REASON_RESULT_SPOKEN in lines[1]
     assert lines[2].startswith("2. written:")
+
+
+def test_the_learner_tool_takes_blocks_topic_map_and_asked_for_more_and_never_the_words_origin():
+    props = record_tool_declarations(_learning_registries())[0]["parameters"]["properties"]
+    assert "block" in props["kind"]["enum"] and "topic_map" in props["op"]["enum"]
+    assert {"block", "topic", "name"} <= set(props) and props["plan"]["enum"] == ["open", "complete", "dropped"]
+    assert props["asked_for_more"]["type"] == "boolean" and "origin" not in props
+    assert props["records"]["items"]["properties"]["asked_for_more"] == props["asked_for_more"]
+
+
+async def test_topic_map_is_a_call_of_its_own_never_an_item_of_records():
+    from src.domain.learner_record_texts import LEARNER_RECORD_TOOL, REASON_NOT_IN_RECORDS
+    from src.infrastructure.project_catalogue_tools import make_learner_record_handler
+    from src.infrastructure.delegation_engine import ToolResult
+    seen = []
+
+    async def records(call):
+        seen.append(call.args["op"])
+        return ToolResult(name=call.name, result_str="Tool note: 0 topics.")
+
+    handle = make_learner_record_handler(records, None)
+    alone = await handle(ToolCall(name=LEARNER_RECORD_TOOL, args={"op": "topic_map"}))
+    batched = await handle(ToolCall(name=LEARNER_RECORD_TOOL, args={"records": [{"op": "topic_map"}]}))
+    assert not alone.failed and seen == ["topic_map"]
+    assert batched.failed and REASON_NOT_IN_RECORDS in batched.result_str
+
+
+# --- send_sheet: an item of records that reads the items before it, its file carried out on the tool result ----------
+
+def test_the_learner_tool_takes_send_sheet_with_its_scope_and_ids():
+    props = record_tool_declarations(_learning_registries())[0]["parameters"]["properties"]
+    assert "send_sheet" in props["op"]["enum"]
+    assert props["scope"]["enum"] == ["lesson", "block", "topic", "ids"]
+    assert props["ids"]["type"] == "array" and props["ids"]["items"] == {"type": "string"}
+    item = props["records"]["items"]["properties"]
+    assert item["scope"] == props["scope"] and item["ids"] == props["ids"]
+
+
+def test_without_a_words_file_the_learner_tool_offers_no_sheet_scope_since_a_sheet_is_drawn_from_the_words():
+    from src.domain.project_registry import RegistryRole
+    files = [f for f in _learning_registries() if f.role is not RegistryRole.WORDS]
+    props = record_tool_declarations(files)[0]["parameters"]["properties"]
+    assert "asked_for_more" in props
+    assert "scope" not in props and "ids" not in props
+
+
+async def test_a_sheet_sent_as_the_last_item_of_records_holds_the_phrases_the_earlier_items_added(learner_world):
+    handler = _learner_handler(learner_world, WorkspaceSession())
+    block = await handler(_learner_call(kind="block", op="add", topic="Topic one", name="Block one"))
+    assert not block.failed, block.result_str
+    result = await handler(_learner_call(records=[
+        {"kind": "word", "op": "add", "word": "phrase 1", "meaning": "meaning 1", "block": "B1"},
+        {"kind": "word", "op": "add", "word": "phrase 2", "meaning": "meaning 2", "block": "B1"},
+        {"op": "send_sheet", "scope": "lesson"},
+    ]))
+    lines = result.result_str.splitlines()
+    assert not result.failed and lines[3].startswith('3. written: the sheet "Topic one · Block one · ')
+    [item] = result.delivery_items
+    content = item.data["data"]["content"]
+    assert "phrase 1\nmeaning 1\n" in content and "phrase 2\nmeaning 2\n" in content
+    assert " · lesson · lesson of B1 Block one on " in _learner_text(learner_world, "journal.md")
+
+
+async def test_a_sheet_sent_alone_carries_its_file_and_one_with_nothing_to_send_carries_none(learner_world):
+    handler = _learner_handler(learner_world, WorkspaceSession())
+    await handler(_learner_call(kind="block", op="add", topic="Topic one", name="Block one"))
+    empty = await handler(_learner_call(op="send_sheet", scope="lesson"))
+    assert not empty.failed and empty.delivery_items == [] and "nothing to send again" in empty.result_str
+    await handler(_learner_call(kind="word", op="add", word="phrase 1", meaning="meaning 1", block="B1"))
+    sent = await handler(_learner_call(op="send_sheet", scope="block", block="B1"))
+    assert not sent.failed and [i.data["data"]["filename"] for i in sent.delivery_items] == ["phrases-B1.md"]
+
+
+async def test_an_empty_sheet_in_records_is_answered_as_written_so_the_batch_is_not_sent_again(learner_world):
+    from src.domain.learner_record_texts import RECORDS_RESEND_ONLY_REFUSED
+    handler = _learner_handler(learner_world, WorkspaceSession())
+    await handler(_learner_call(kind="block", op="add", topic="Topic one", name="Block one"))
+    result = await handler(_learner_call(records=[
+        {"kind": "journal", "op": "add", "about": "note", "entry": "a short contact"},
+        {"op": "send_sheet", "scope": "block", "block": "B1"},
+    ]))
+    lines = result.result_str.splitlines()
+    assert not result.failed and result.delivery_items == [] and RECORDS_RESEND_ONLY_REFUSED not in result.result_str
+    assert lines[2].startswith("2. written: no phrase matches") and "nothing to send again" in lines[2]

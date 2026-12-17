@@ -1412,3 +1412,122 @@ async def test_a_saved_mode_names_the_project_by_its_title_then_its_id(moded):
                                               reason="The result is now stated with its test.")
     saved = await moded.saves.save(U, stored.code)
     assert saved.reply.lines == ((M.PROJECT_MODE_SET, {"project": f"Herb bed (`{SLUG}`)", "mode": "goal-dispatcher"}),)
+
+
+# ------------------------------------------------------------------------------------------------ a file handed over
+# A project's run reads only its own folder (decision workspace_cases_root.md), so a workspace file an item names goes
+# as a copy kept in the target's folder; a drive or chat file goes by its ref. The world's service gets the inbox
+# with the copy (`InboxHandover`), as `build_project_drafts` wires it.
+
+class _HandoverWorld(ManagementWorld):
+    def __init__(self, kit_db) -> None:
+        super().__init__(kit_db)
+        from src.ports.project_inbox_port import InboxHandover
+        from src.services.project_management_service import ProjectManagementService
+        from src.services.workspace_service import WorkspaceService
+        workspace = WorkspaceService(self.ws)
+
+        async def keep_copy(user_id: str, src: str, dst: str, origin: str):
+            return await workspace.keep_copy_background(user_id, src, dst, origin=origin)
+
+        old = self.service
+        self.service = ProjectManagementService(
+            store=old._store, packages=old._packages, drafts=old._drafts, commands=old._commands,
+            bindings=old._bindings, notification_state=old._notification_state, security=old._security,
+            catalogue=old._catalogue, main_setting=old._main_setting, code_source=old._code_source,
+            inbox=InboxHandover(port=self.inbox, keep_copy=keep_copy))
+
+
+@pytest.fixture
+async def handover(kit_db):
+    world = await _HandoverWorld(kit_db).start()
+    await world.existing("garden-shed")
+    await world.existing("kitchen-garden")
+    world.ws.seed(U, "cases/coimbra-weekend.md", "Train to Coimbra on Friday.")
+    world.ws.seed(U, "binary_files/felt-invoice.pdf", b"%PDF felt invoice")
+    world.ws.seed(U, "references/voice-notes/2026-12-17-roof.md", "The roofer comes on Tuesday.",
+                  origin="background:voice_note")
+    return world
+
+
+def _main_chat(turn: str = "slack:Ev1"):
+    return inbox_sender(ProjectPlaceKind.PRIMARY, {"turn_id": turn}, U, "f")
+
+
+async def _send(world, file_ref, sender=None, place=None, text="The felt came; lay it on a dry day."):
+    return await world.service.send_to_inbox(U, "a1", place or primary(), sender or _main_chat(),
+                                             project="garden-shed", text=text, file_ref=file_ref, quoted="")
+
+
+async def _waiting(world, slug="garden-shed"):
+    return await world.inbox.list_open(U, slug)
+
+
+async def test_a_workspace_file_goes_as_a_copy_kept_in_the_projects_inbox_folder(handover):
+    result = await _send(handover, "workspace:cases/coimbra-weekend.md")
+
+    (item,) = await _waiting(handover)
+    copy = item.file_ref.removeprefix("workspace:")
+    assert copy == f"projects/garden-shed/inbox/{item.item_id[:8]}-coimbra-weekend.md"
+    assert handover.ws.live_text(U, copy) == "Train to Coimbra on Friday."
+    assert handover.ws.live_text(U, "cases/coimbra-weekend.md") == "Train to Coimbra on Friday."
+    assert f"a copy kept in the project's folder, workspace:{copy}" in result
+
+
+async def test_a_binary_goes_to_the_projects_files_and_outside_content_stays_marked(handover):
+    from src.domain.workspace import is_outside_content
+    await _send(handover, "workspace:binary_files/felt-invoice.pdf")
+    await _send(handover, "workspace:references/voice-notes/2026-12-17-roof.md", text="The roofer comes on Tuesday.")
+
+    refs = sorted(i.file_ref.removeprefix("workspace:") for i in await _waiting(handover))
+    binary, outside = sorted(refs, key=lambda r: "/files/" not in r)
+    assert binary.startswith("projects/garden-shed/files/") and binary.endswith("-felt-invoice.pdf")
+    assert outside.startswith("projects/garden-shed/inbox/outside/") and is_outside_content(outside)
+
+
+async def test_a_resend_reuses_the_copy(handover):
+    await _send(handover, "workspace:cases/coimbra-weekend.md")
+    again = await _send(handover, "workspace:cases/coimbra-weekend.md")
+
+    (item,) = await _waiting(handover)
+    copy = item.file_ref.removeprefix("workspace:")
+    assert again.startswith("Tool note: already sent.")
+    assert len(handover.ws.versions_of(U, copy)) == 1
+
+
+async def test_a_missing_source_refuses_the_send(handover):
+    with pytest.raises(InboxSendRefused, match=r"file_ref: workspace:cases/lisbon\.md does not exist; nothing was sent"):
+        await _send(handover, "workspace:cases/lisbon.md")
+
+    assert await _waiting(handover) == []
+
+
+async def test_a_projects_run_cannot_hand_over_a_file_outside_its_own_folder(handover):
+    sender = inbox_sender(ProjectPlaceKind.PROJECT,
+                          {"turn_id": "slack:Ev2", "history_session_id": f"project:{U}:kitchen-garden"}, U, "f")
+
+    with pytest.raises(InboxSendRefused, match="is outside projects/kitchen-garden/"):
+        await _send(handover, "workspace:cases/coimbra-weekend.md", sender=sender,
+                    place=in_project("kitchen-garden"))
+
+    assert await _waiting(handover) == []
+    assert not [p for (_, p) in handover.ws.objects if p.startswith("projects/garden-shed/")]
+
+
+async def test_a_drive_ref_is_stored_as_given(handover):
+    await _send(handover, "drive:od1:item-42")
+
+    (item,) = await _waiting(handover)
+    assert item.file_ref == "drive:od1:item-42"
+    assert not [p for (_, p) in handover.ws.objects if p.startswith("projects/garden-shed/")]
+
+
+async def test_a_send_refused_for_a_full_inbox_leaves_no_copy(handover):
+    from src.domain.project_inbox import MAX_OPEN_ITEMS
+    for n in range(MAX_OPEN_ITEMS):
+        await _send(handover, None, text=f"Item {n} for the shed.")
+
+    with pytest.raises(InboxSendRefused, match="items waiting"):
+        await _send(handover, "workspace:cases/coimbra-weekend.md")
+
+    assert not [p for (_, p) in handover.ws.objects if p.startswith("projects/garden-shed/")]

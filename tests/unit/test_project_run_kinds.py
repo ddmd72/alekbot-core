@@ -87,6 +87,11 @@ RUN_KINDS: Dict[str, Row] = {
         "prefix", "smart", True, "the generation's stored prefix, reused while its key matches"),
     "src/adapters/firestore_project_store.py::FirestoreProjectStore.claim_prefix_frame::frame:get_prefix_frame": Row(
         "prefix", "smart", True, "a claim that lost reads the winner's prefix back"),
+    # -- frame reads that start no run ---------------------------------------------------------------------------
+    "src/composition/playbook_pilot_setup.py::project_lesson_pause_reader.read::frame:get_request_frame": Row(
+        "lesson_pause", "none", False,
+        "no model request: the previous owner turn's frame only feeds the fold scheduler's `idle_delay_s` (an open "
+        "lesson's lapse); nothing is sent or stored"),
     # -- turns that are no model request ---------------------------------------------------------------------------
     "src/handlers/conversation_handler.py::ConversationHandler._save_unanswered_owner_message::"
     "write:append_unanswered_owner_turn": Row(
