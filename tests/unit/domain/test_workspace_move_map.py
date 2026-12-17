@@ -10,6 +10,8 @@ from src.domain.workspace_move_map import (
     map_old_path,
     referenced_paths,
     reminder_home,
+    revert_path_value,
+    revert_references,
     rewrite_path_value,
     rewrite_references,
 )
@@ -128,3 +130,38 @@ def test_rewrite_path_value_for_stored_fields():
 def test_referenced_paths_reads_both_forms():
     text = "workspace:projects/shed-check.md and projects/garden-shed/notes.md. And projects/ alone."
     assert referenced_paths(text) == {"projects/shed-check.md", "projects/garden-shed/notes.md"}
+
+
+def test_a_file_link_follows_only_a_move_that_landed():
+    moved = {"projects/coimbra-weekend.md": "cases/coimbra-weekend.md"}
+    text = ("workspace:projects/coimbra-weekend.md workspace:projects/porto-notes.md "
+            "workspace:projects/trip-ideas/files/map.png workspace:projects/trip-ideas/")
+    result = rewrite_references(text, PROJECTS, moved)
+    assert result.text == ("workspace:cases/coimbra-weekend.md workspace:projects/porto-notes.md "
+                           "workspace:projects/trip-ideas/files/map.png workspace:cases/trip-ideas/")
+    assert rewrite_path_value("projects/porto-notes.md", PROJECTS, moved) is None
+    bare = rewrite_references("projects/trip-ideas/braga.md", PROJECTS, {"projects/trip-ideas/porto.md": "cases/x"})
+    assert (bare.text, bare.unknown) == ("projects/trip-ideas/braga.md", ("projects/trip-ideas/braga.md",))
+
+
+@pytest.mark.parametrize("text", [
+    "https://example.com/view?f=projects/coimbra-weekend.md",
+    "https://example.com/page#projects/coimbra-weekend.md",
+    "https://example.com/view?a=1&projects/coimbra-weekend.md",
+])
+def test_a_path_inside_a_url_is_left_alone(text):
+    moved = {"projects/coimbra-weekend.md": "cases/coimbra-weekend.md"}
+    assert rewrite_references(text, PROJECTS, moved).text == text
+    assert referenced_paths(text) == set()
+
+
+def test_revert_puts_back_exact_destination_tokens_only():
+    inverse = {"cases/coimbra-weekend.md": "projects/coimbra-weekend.md",
+               "projects/garden-shed/shed-check.md": "projects/shed-check.md"}
+    text = ("workspace:cases/coimbra-weekend.md, cases/coimbra-weekend.md. workspace:cases/lisbon-trip.md "
+            "projects/garden-shed/shed-check.md")
+    result = revert_references(text, inverse)
+    assert result.text == ("workspace:projects/coimbra-weekend.md, projects/coimbra-weekend.md. "
+                           "workspace:cases/lisbon-trip.md projects/shed-check.md")
+    assert revert_path_value("workspace:cases/coimbra-weekend.md", inverse) == "workspace:projects/coimbra-weekend.md"
+    assert revert_path_value("cases/lisbon-trip.md", inverse) is None

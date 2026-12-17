@@ -12,19 +12,25 @@ Modes:
 - `--dry-run` (the default): reads the store and the records, writes nothing but the report. Hard hits (two sources on
   one destination, a project named `cases`, a destination the path rule would refuse) are printed and exit 2.
 - `--apply`: the same preflight; any hard hit aborts before anything is written (with `--all-active`, every user's
-  preflight runs first and one hard hit aborts every user). Then M3 (the moves, `projects/cases/` first, then the other
-  non-project folders, then top-level files), M4 (reference rewrites in `references/`, `scratch/`, `cases/`, the
-  owner's skills and the reminders) and M5 (waiting inbox items' workspace files copied into their project's folder).
-  A destination holding a live file not stamped `fire == "cases-move"` is skipped and reported (F1.3).
-- `--reverse MANIFEST`: M7 over that manifest's entries only: each moved file's CURRENT bytes go back to the old path,
-  each reference is reverted only where its current value is still the manifest's "after", and the report lists live
-  `cases/` files the manifest does not name and reminders created after the cut-over that name `cases/`.
+  preflight runs first and one hard hit aborts every user). Then M3 (the moves, byte for byte, `projects/cases/`
+  first, then the other non-project folders, then top-level files), M4 (link rewrites in `references/`, `scratch/`,
+  `cases/` and the moved files themselves, the owner's skills and the reminders, each following only the moves that
+  landed) and M5 (waiting inbox items' workspace files copied into their project's folder). A destination holding a
+  live file this run did not put there is skipped and reported (F1.3). An F9 target the project already holds sends
+  the file to `cases/` instead.
+- `--reverse MANIFEST`: M7 over that manifest's entries only. A moved file goes back only while its new path still
+  holds what this script wrote (else it is reported and stays), with its links to other moved files put back; each
+  reference is reverted where its current value is still the manifest's "after", and otherwise keeps its change with
+  its links to moved files put back. The report lists live `cases/` files the manifest does not name and reminders
+  created after the cut-over that name `cases/`.
 
-Resume (F2): the manifest records each move's source generation at the put. A destination stamped by this script whose
-source is still live means the put happened: with the source unchanged only the delete runs; with it changed, the
-destination is put again from the current source (precondition: the destination's generation) and then the source is
-deleted. A delete conflict is skipped and reported; a re-run then moves the current bytes by the same rule. The manifest
-is rewritten after every step, so a crash keeps what was done.
+Resume (F2): the manifest records each move's source generation before the put. A destination stamped `MOVE_FIRE`
+whose manifest record is a move to it still in flight means the put happened: with the source unchanged only the delete
+runs; with it changed, the destination is put again from the current source (precondition: the destination's
+generation) and then the source is deleted. A delete conflict is skipped and reported; a re-run then moves the current
+bytes by the same rule. Any other live destination is taken: M4 stamps its own `MOVE_REFS_FIRE`, so a file it
+rewrote never passes for a move's put. Every reference write is recorded (before and after) before it is made, and the
+manifest is rewritten after every step, so a crash keeps what was done.
 
 Exit codes: 0 done, 1 done with files skipped or reported for a re-run, 2 a hard hit (nothing written).
 
@@ -37,6 +43,7 @@ from __future__ import annotations
 
 import argparse
 import asyncio
+import hashlib
 import json
 import os
 import re
@@ -56,7 +63,9 @@ from src.domain.workspace import (  # noqa: E402
     MOVE_BACK_ORIGIN,
     MOVE_FIRE,
     MOVE_ORIGIN,
+    MOVE_REFS_FIRE,
     WORKSPACE_REF_PREFIX,
+    WorkspaceBlob,
     WorkspaceDeleteMeta,
     WorkspaceEntry,
     WorkspaceWriteMeta,
@@ -71,6 +80,8 @@ from src.domain.workspace_move_map import (  # noqa: E402
     map_old_path,
     referenced_paths,
     reminder_home,
+    revert_path_value,
+    revert_references,
     rewrite_path_value,
     rewrite_references,
 )
@@ -134,8 +145,24 @@ class Deps:
 
 # ------------------------------------------------------------------------------------------------ manifest
 
+# A move whose put may have landed: its record names the source generation it put from (F2).
+IN_FLIGHT = ("putting", "put", "delete_conflict")
+
+
+def in_flight(rec: Optional[Dict[str, Any]], dst: Optional[str] = None) -> bool:
+    """True when `rec` is a move this script started and has not finished (to `dst`, when given): only then does a
+    stamped destination count as this script's own put."""
+    return (rec is not None and rec.get("state") in IN_FLIGHT and rec.get("src_generation") is not None
+            and (dst is None or rec.get("dst") == dst))
+
+
+def sha(data: bytes) -> str:
+    return hashlib.sha256(data).hexdigest()
+
+
 class Manifest:
-    """One user's record of what was done, JSON, rewritten whole (temp file + rename) after every step."""
+    """One user's record of what was done, JSON, rewritten whole (temp file + rename) after every step. Every
+    reference write is recorded as an intent (before and after) before it is made."""
 
     def __init__(self, path: Path, data: Dict[str, Any]) -> None:
         self.path = path
@@ -149,8 +176,8 @@ class Manifest:
                 raise SystemExit(f"{path} belongs to another user")
             return cls(path, data)
         return cls(path, {"user_id": user_id, "account_id": account_id, "started_at": now.isoformat(),
-                          "moves": {}, "files": [], "skills": [], "reminders": [], "inbox": [],
-                          "reverse_moves": {}})
+                          "moves": {}, "superseded_moves": [], "files": [], "skills": [], "reminders": [],
+                          "inbox": [], "reverse_moves": {}})
 
     @classmethod
     def load(cls, path: Path) -> "Manifest":
@@ -162,12 +189,23 @@ class Manifest:
         tmp.write_text(json.dumps(self.data, indent=1, ensure_ascii=False), encoding="utf-8")
         os.replace(tmp, self.path)
 
+    def record(self, kind: str, rec: Dict[str, Any]) -> Dict[str, Any]:
+        """Append an intent record to `kind` and save it, before the write it describes."""
+        self.data.setdefault(kind, []).append(rec)
+        self.save()
+        return rec
+
     @property
     def moves(self) -> Dict[str, Dict[str, Any]]:
         return self.data["moves"]
 
     def moved_map(self) -> Dict[str, str]:
+        """The moves that landed: old path -> new path."""
         return {src: rec["dst"] for src, rec in self.moves.items() if rec.get("state") == "moved"}
+
+    def inverse_map(self) -> Dict[str, str]:
+        """The moves that landed, new path -> old path (the reverse's link rewrite)."""
+        return {dst: src for src, dst in self.moved_map().items()}
 
 
 def manifest_path(out_dir: Path, user_id: str) -> Path:
@@ -184,7 +222,8 @@ class Plan:
     live: Dict[str, WorkspaceEntry]
     notes: List[AgentNote]
     moves: List[Tuple[str, str]]                 # (source, destination), in M3 order
-    moved: Dict[str, str]                        # every source -> destination this run and earlier runs move
+    # The links follow these moves: in a dry run every planned move not skipped; in an apply the moves that landed.
+    moved: Dict[str, str]
     hard: List[str] = field(default_factory=list)
     report: Dict[str, Any] = field(default_factory=dict)
 
@@ -210,8 +249,10 @@ def _note_refs(note: AgentNote) -> set:
 
 
 def _f9_overrides(sources: Sequence[str], notes: Sequence[AgentNote], projects: FrozenSet[str],
-                  report: Dict[str, Any]) -> Dict[str, str]:
-    """F9: a top-level `projects/<name>` that only one project y's reminders use goes to `projects/<y>/<name>`."""
+                  live: Dict[str, WorkspaceEntry], report: Dict[str, Any]) -> Dict[str, str]:
+    """F9: a top-level `projects/<name>` that only one project y's reminders use goes to `projects/<y>/<name>`. When
+    the project already holds a file at that path, or it is a path the fold or the owner keeps, the file goes to
+    `cases/` as any other (reported)."""
     overrides: Dict[str, str] = {}
     f9: List[Dict[str, Any]] = []
     for src in sources:
@@ -225,8 +266,12 @@ def _f9_overrides(sources: Sequence[str], notes: Sequence[AgentNote], projects: 
         if slug is None or slug not in projects:
             continue
         home = reminder_home(src, slug)
-        f9.append({"path": src, "project": slug, "to": home, "reminders": [n.note_id for n in users],
-                   "note": None if home else "a path the project's fold or owner keeps: goes to cases/"})
+        note = None
+        if home is None:
+            note = "a path the project's fold or owner keeps: goes to cases/"
+        elif home in live:
+            note, home = f"the project already holds {home}: goes to cases/", None
+        f9.append({"path": src, "project": slug, "to": home, "reminders": [n.note_id for n in users], "note": note})
         if home:
             overrides[src] = home
     report["f9"] = f9
@@ -244,8 +289,9 @@ async def preflight(deps: Deps, user_id: str, account_id: str, manifest: Optiona
         hard.append("a project named cases exists: its folder would collide with cases/")
 
     sources = sorted((p for p in live if map_old_path(p, projects, workspace_kind(p)) is not None), key=_order)
-    overrides = _f9_overrides(sources, notes, projects, report)
+    overrides = _f9_overrides(sources, notes, projects, live, report)
     moves = [(src, map_old_path(src, projects, workspace_kind(src), overrides) or "") for src in sources]
+    records = manifest.moves if manifest else {}
 
     by_destination: Dict[str, List[str]] = {}
     for src, dst in moves:
@@ -253,13 +299,18 @@ async def preflight(deps: Deps, user_id: str, account_id: str, manifest: Optiona
         problem = destination_problem(dst)
         if problem:
             hard.append(f"{src} -> {dst}: the destination is {problem}")
+        rec = records.get(src)
+        if in_flight(rec) and rec is not None and rec.get("dst") != dst:
+            hard.append(f"{src}: a move to {rec.get('dst')} is in flight, the plan now says {dst}")
     for dst, srcs in sorted(by_destination.items()):
         if len(srcs) > 1:
             hard.append(f"{', '.join(srcs)} all map to {dst}")
 
-    taken = [{"source": src, "destination": dst} for src, dst in moves
-             if dst in live and live[dst].fire != MOVE_FIRE]
-    resumed = [src for src, dst in moves if dst in live and live[dst].fire == MOVE_FIRE]
+    def ours(src: str, dst: str) -> bool:
+        return live[dst].fire == MOVE_FIRE and in_flight(records.get(src), dst)
+
+    taken = [{"source": src, "destination": dst} for src, dst in moves if dst in live and not ours(src, dst)]
+    resumed = [src for src, dst in moves if dst in live and ours(src, dst)]
     skipped = {t["source"] for t in taken}
     moved = {**(manifest.moved_map() if manifest else {}), **{s: d for s, d in moves if s not in skipped}}
 
@@ -379,20 +430,28 @@ async def _live(store: Any, user_id: str, path: str) -> Optional[WorkspaceEntry]
     return next((e for e in await store.list(user_id, path) if e.live), None)
 
 
+Rewriter = Callable[[WorkspaceEntry, bytes], Tuple[bytes, list]]
+
+
 async def move_one(store: Any, user_id: str, src: str, dst: str, rec: Dict[str, Any], save: Callable[[], None],
-                   *, deleted_by: str, rewrite: Optional[Callable[[WorkspaceEntry, bytes], Tuple[bytes, list]]]
-                   ) -> str:
-    """Move `src` to `dst` (put, then delete the source with the move's note), resumable by F2. Returns the state:
-    moved, taken, put_conflict, delete_conflict, source_gone, too_large."""
+                   *, deleted_by: str, accept: Optional[Callable[[WorkspaceBlob], bool]] = None,
+                   rewrite: Optional[Rewriter] = None) -> str:
+    """Move `src` to `dst` (put, then delete the source with the move's note), resumable by F2. A live destination is
+    this script's own put only when it is stamped `MOVE_FIRE` AND `rec` is a move to `dst` in flight; any other live
+    destination is "taken". `accept` may refuse the source as read (the reverse: changed since the move). Returns the
+    state: moved, taken, destination_changed, changed_since, put_conflict, delete_conflict, source_gone, too_large."""
     def done(state: str) -> str:
         rec["state"] = state
         save()
         return state
 
-    rec.setdefault("dst", dst)
+    if rec.get("dst") != dst:
+        if in_flight(rec):
+            return "destination_changed"
+        rec["dst"] = dst
     dst_live = await _live(store, user_id, dst)
-    if dst_live is not None and dst_live.fire != MOVE_FIRE:
-        logger.warning("[CasesMove] %s: %s is taken by a file not written by the move; skipped", user_id[:8], dst)
+    if dst_live is not None and not (dst_live.fire == MOVE_FIRE and in_flight(rec, dst)):
+        logger.warning("[CasesMove] %s: %s holds a file this move did not write; skipped", user_id[:8], dst)
         return done("taken")
     try:
         blob = await store.read(user_id, src)
@@ -400,10 +459,12 @@ async def move_one(store: Any, user_id: str, src: str, dst: str, rec: Dict[str, 
         return done("source_gone")
     except WorkspaceRefused:
         return done("too_large")
+    if accept is not None and not accept(blob):
+        return done("changed_since")
     generation = blob.entry.generation
     if dst_live is None or rec.get("src_generation") != generation:
         data, changes = rewrite(blob.entry, blob.data) if rewrite else (blob.data, [])
-        rec.update(src_generation=generation, changes=changes)
+        rec.update(src_generation=generation, changes=changes, dst_sha=sha(data))
         done("putting")
         meta = WorkspaceWriteMeta(origin=blob.entry.origin, fire=MOVE_FIRE, read_only=blob.entry.read_only)
         try:
@@ -413,6 +474,8 @@ async def move_one(store: Any, user_id: str, src: str, dst: str, rec: Dict[str, 
             return done("put_conflict")
         rec["dst_generation"] = put.generation
         done("put")
+    elif rec.get("dst_generation") is None:
+        rec["dst_generation"] = dst_live.generation       # the put landed before the crash that lost its answer
     try:
         await store.delete(user_id, src, generation, WorkspaceDeleteMeta(deleted_by=deleted_by, renamed_to=dst))
     except WorkspaceConflict:
@@ -425,26 +488,20 @@ async def move_one(store: Any, user_id: str, src: str, dst: str, rec: Dict[str, 
     return done("moved")
 
 
-def _content_rewriter(plan: Plan) -> Callable[[WorkspaceEntry, bytes], Tuple[bytes, list]]:
-    def rewrite(entry: WorkspaceEntry, data: bytes) -> Tuple[bytes, list]:
-        if not _rewritable(entry):
-            return data, []
-        try:
-            text = data.decode("utf-8")
-        except UnicodeDecodeError:
-            return data, []
-        result = rewrite_references(text, plan.projects, plan.moved)
-        return result.text.encode("utf-8"), [list(c) for c in result.changes]
-    return rewrite
-
-
 async def apply_moves(deps: Deps, plan: Plan, manifest: Manifest) -> Dict[str, List[str]]:
+    """M3, byte for byte: the links inside the moved files are rewritten by M4 once every move has landed, so that
+    a file's links follow only moves that happened, whatever the order."""
     outcomes: Dict[str, List[str]] = {}
-    rewrite = _content_rewriter(plan)
     for src, dst in plan.moves:
-        rec = manifest.moves.setdefault(src, {"dst": dst})
-        state = await move_one(deps.store, plan.user_id, src, dst, rec, manifest.save,
-                               deleted_by=MOVE_ORIGIN, rewrite=rewrite)
+        rec = manifest.moves.get(src)
+        if rec is not None and rec.get("state") == "moved":
+            # A file at the old path again, after a finished move: a new move; the old record is kept aside.
+            manifest.data.setdefault("superseded_moves", []).append({"src": src, **rec})
+            rec = None
+        if rec is None or not in_flight(rec):
+            rec = {"dst": dst}
+            manifest.moves[src] = rec
+        state = await move_one(deps.store, plan.user_id, src, dst, rec, manifest.save, deleted_by=MOVE_ORIGIN)
         outcomes.setdefault(state, []).append(src)
     return outcomes
 
@@ -452,12 +509,17 @@ async def apply_moves(deps: Deps, plan: Plan, manifest: Manifest) -> Dict[str, L
 # ------------------------------------------------------------------------------------------------ M4: references
 
 async def rewrite_files(deps: Deps, plan: Plan, manifest: Optional[Manifest]) -> Dict[str, Any]:
-    """Live text files in references/, scratch/, cases/: rewritten under a generation precondition, origin kept,
-    `fire` stamped. Skipped: read-only, outside content, code-owned, any background write."""
+    """Live text files in references/, scratch/, cases/ and the moves' destinations (a moved file's own links):
+    rewritten under a generation precondition, origin kept, `fire` stamped `MOVE_REFS_FIRE`. Skipped: read-only,
+    outside content, code-owned, any background write. A dry run reads the planned sources in place of their
+    destinations."""
     changed: List[Dict[str, Any]] = []
     conflicts: List[str] = []
     unknown: List[Dict[str, str]] = []
-    entries = [e for e in await deps.store.list(plan.user_id, "") if e.live and e.path.startswith(REWRITE_ROOTS)]
+    moved_into = {dst: src for src, dst in manifest.moved_map().items()} if manifest else {}
+    extra = set(moved_into) if manifest else {src for src, _ in plan.moves if src in plan.moved}
+    entries = [e for e in await deps.store.list(plan.user_id, "")
+               if e.live and (e.path.startswith(REWRITE_ROOTS) or e.path in extra)]
     for entry in sorted(entries, key=lambda e: e.path):
         if not _rewritable(entry):
             continue
@@ -469,20 +531,30 @@ async def rewrite_files(deps: Deps, plan: Plan, manifest: Optional[Manifest]) ->
         unknown.extend({"where": current.path, "token": t} for t in result.unknown)
         if not result.changed:
             continue
-        changed.append({"path": current.path, "changes": [list(c) for c in result.changes]})
+        changes = [list(c) for c in result.changes]
+        changed.append({"path": current.path, "changes": changes})
         if manifest is None:
             continue
-        meta = WorkspaceWriteMeta(origin=current.origin, fire=MOVE_FIRE, read_only=current.read_only)
+        after = result.text.encode("utf-8")
+        move_src = moved_into.get(current.path)
+        rec = {"path": current.path, "move_src": move_src, "before_generation": current.generation,
+               "before_sha": sha(text.encode("utf-8")), "after_sha": sha(after), "changes": changes,
+               "state": "intent"}
+        if move_src is not None:
+            manifest.moves[move_src]["dst_sha"] = rec["after_sha"]
+        manifest.record("files", rec)
+        meta = WorkspaceWriteMeta(origin=current.origin, fire=MOVE_REFS_FIRE, read_only=current.read_only)
         try:
-            put = await deps.store.put(plan.user_id, current.path, result.text.encode("utf-8"), meta,
-                                       current.generation)
+            put = await deps.store.put(plan.user_id, current.path, after, meta, current.generation)
         except WorkspaceConflict:
+            rec["state"] = "conflict"
+            manifest.save()
             conflicts.append(current.path)
             changed.pop()
             continue
-        manifest.data["files"].append({"path": current.path, "before_generation": current.generation,
-                                       "after_generation": put.generation,
-                                       "changes": [list(c) for c in result.changes]})
+        rec.update(state="done", after_generation=put.generation)
+        if move_src is not None:
+            manifest.moves[move_src]["dst_generation"] = put.generation
         manifest.save()
     return {"files": changed, "conflicts": conflicts, "unknown": unknown}
 
@@ -492,10 +564,18 @@ def _draft_code() -> str:
 
 
 async def _save_skill(deps: Deps, user_id: str, account_id: str, skill: Skill, body: str,
-                      changed_files: Dict[str, str]) -> int:
-    """A new current version of `skill` with `body` and `changed_files` (path -> content): SKILL.md alone through
-    `save_version`; any other file through `create_draft(staged=…)` then `save_version(draft_code=…)`."""
+                      changed_files: Dict[str, str]) -> Optional[int]:
+    """A new current version of `skill` (read at `skill.version`) with `body` and `changed_files` (path -> content):
+    SKILL.md alone through `save_version`; any other file through `create_draft(staged=…)` then
+    `save_version(draft_code=…)`. The current version is read again right before the save: None, nothing saved, when
+    it moved on since `skill` was read."""
+    async def unchanged() -> bool:
+        current = await deps.skills.get_current(user_id, skill.name)
+        return current is not None and current.version == skill.version
+
     if not changed_files:
+        if not await unchanged():
+            return None
         return int(await deps.skills.save_version(user_id, account_id, skill.model_copy(update={"body": body}),
                                                   cap=MAX_CUSTOM_SKILLS_PER_USER))
     manifest = merge_manifest(skill.files, sorted(changed_files.items()))
@@ -505,14 +585,26 @@ async def _save_skill(deps: Deps, user_id: str, account_id: str, skill: Skill, b
     for _ in range(10):
         code = _draft_code()
         if await deps.skills.create_draft(user_id, code, full, staged=staged):
+            if not await unchanged():
+                return None
             return int(await deps.skills.save_version(user_id, account_id, full, cap=MAX_CUSTOM_SKILLS_PER_USER,
                                                       draft_code=code))
     raise RuntimeError(f"no free draft code for skill {skill.name}")
 
 
+async def _skill_files(deps: Deps, user_id: str, skill: Skill) -> Dict[str, str]:
+    files: Dict[str, str] = {}
+    for f in skill.files:
+        content = await deps.skills.get_file(user_id, skill.name, f.sha256)
+        if content is not None:
+            files[f.path] = content
+    return files
+
+
 async def rewrite_skills(deps: Deps, plan: Plan, manifest: Optional[Manifest]) -> Dict[str, Any]:
     """The owner's personal skills at their current version (no drafts): body and files."""
     changed: List[Dict[str, Any]] = []
+    skipped: List[str] = []
     unknown: List[Dict[str, str]] = []
     for skill in await deps.skills.list_current(plan.user_id):
         body = rewrite_references(skill.body, plan.projects, plan.moved)
@@ -520,55 +612,71 @@ async def rewrite_skills(deps: Deps, plan: Plan, manifest: Optional[Manifest]) -
         before_files: Dict[str, str] = {}
         after_files: Dict[str, str] = {}
         changes = [list(c) for c in body.changes]
-        for f in skill.files:
-            content = await deps.skills.get_file(plan.user_id, skill.name, f.sha256)
-            if content is None:
-                continue
+        for path, content in (await _skill_files(deps, plan.user_id, skill)).items():
             result = rewrite_references(content, plan.projects, plan.moved)
-            unknown.extend({"where": f"skill:{skill.name}/{f.path}", "token": t} for t in result.unknown)
+            unknown.extend({"where": f"skill:{skill.name}/{path}", "token": t} for t in result.unknown)
             if result.changed:
-                before_files[f.path], after_files[f.path] = content, result.text
+                before_files[path], after_files[path] = content, result.text
                 changes.extend(list(c) for c in result.changes)
         if not changes:
             continue
         changed.append({"name": skill.name, "changes": changes})
         if manifest is None:
             continue
-        version = await _save_skill(deps, plan.user_id, plan.account_id, skill, body.text, after_files)
-        manifest.data["skills"].append({
-            "name": skill.name, "before_version": skill.version, "after_version": version,
+        rec = manifest.record("skills", {
+            "name": skill.name, "before_version": skill.version, "state": "intent",
             "before": {"body": skill.body, "files": before_files},
             "after": {"body": body.text, "files": after_files},
             "change_note": "workspace paths moved to cases/: " + ", ".join(sorted({c[0] for c in changes}))})
+        version = await _save_skill(deps, plan.user_id, plan.account_id, skill, body.text, after_files)
+        if version is None:
+            rec["state"] = "skipped_changed"
+            manifest.save()
+            changed.pop()
+            skipped.append(skill.name)
+            continue
+        rec.update(state="done", after_version=version)
         manifest.save()
         logger.info("[CasesMove] %s: skill %s v%s -> v%s", plan.user_id[:8], skill.name, skill.version, version)
-    return {"skills": changed, "unknown": unknown}
+    return {"skills": changed, "skipped": skipped, "unknown": unknown}
+
+
+def _note_rewrite(note: AgentNote, plan: Plan, unknown: List[Dict[str, str]]) -> Tuple[Dict[str, str],
+                                                                                        Dict[str, str]]:
+    before: Dict[str, str] = {}
+    after: Dict[str, str] = {}
+    if note.workspace_file:
+        new = rewrite_path_value(note.workspace_file, plan.projects, plan.moved)
+        if new is not None:
+            before["workspace_file"], after["workspace_file"] = note.workspace_file, new
+    for name in ("text", "instruction"):
+        value = getattr(note, name) or ""
+        result = rewrite_references(value, plan.projects, plan.moved)
+        unknown.extend({"where": f"reminder:{note.note_id}.{name}", "token": t} for t in result.unknown)
+        if result.changed:
+            before[name], after[name] = value, result.text
+    return before, after
 
 
 async def rewrite_reminders(deps: Deps, plan: Plan, manifest: Optional[Manifest]) -> Dict[str, Any]:
-    """Every reminder (active and paused): `workspace_file`, `text`, `instruction`."""
+    """Every reminder (active and paused): `workspace_file`, `text`, `instruction`. In an apply each reminder is read
+    again right before its write and rewritten from that value (the port has no compare-and-set)."""
     changed: List[Dict[str, Any]] = []
     unknown: List[Dict[str, str]] = []
-    for n in plan.notes:
-        before: Dict[str, str] = {}
-        after: Dict[str, str] = {}
-        if n.workspace_file:
-            new = rewrite_path_value(n.workspace_file, plan.projects, plan.moved)
-            if new is not None:
-                before["workspace_file"], after["workspace_file"] = n.workspace_file, new
-        for name in ("text", "instruction"):
-            value = getattr(n, name) or ""
-            result = rewrite_references(value, plan.projects, plan.moved)
-            unknown.extend({"where": f"reminder:{n.note_id}.{name}", "token": t} for t in result.unknown)
-            if result.changed:
-                before[name], after[name] = value, result.text
+    for listed in plan.notes:
+        note = listed if manifest is None else await deps.notes.get_note(plan.user_id, listed.note_id)
+        if note is None:
+            continue
+        before, after = _note_rewrite(note, plan, unknown)
         if not after:
             continue
-        changed.append({"note_id": n.note_id, "after": after})
+        changed.append({"note_id": note.note_id, "after": after})
         if manifest is None:
             continue
-        await deps.notes.update_note(NoteUpdate(note_id=n.note_id, user_id=plan.user_id, **after))
-        manifest.data["reminders"].append({"note_id": n.note_id, "before": before, "after": after})
+        rec = manifest.record("reminders", {"note_id": note.note_id, "before": before, "after": after,
+                                            "state": "intent"})
+        await deps.notes.update_note(NoteUpdate(note_id=note.note_id, user_id=plan.user_id, **after))
+        rec["state"] = "done"
         manifest.save()
     return {"reminders": changed, "unknown": unknown}
 
@@ -591,32 +699,39 @@ async def copy_inbox_files(deps: Deps, plan: Plan, manifest: Optional[Manifest])
         if manifest is None:
             done.append(entry)
             continue
+        new_ref = WORKSPACE_REF_PREFIX + target
+        rec = manifest.record("inbox", {"project": slug, "item_id": item.item_id, "before": item.file_ref,
+                                        "after": new_ref, "copy": target, "state": "intent"})
+
+        def skip(why: str) -> None:
+            rec["state"] = "skipped"
+            manifest.save()
+            skipped.append({**entry, "why": why})
+
         origin = HANDOVER_ORIGIN.format(item_id=item.item_id)
         existing = await _live(deps.store, plan.user_id, target)
         if target == source:
             if existing is None:
-                skipped.append({**entry, "why": "the source does not exist"})
+                skip("the source does not exist")
                 continue
         elif existing is not None and existing.origin != origin:
-            skipped.append({**entry, "why": "the copy path holds a file of another origin"})
+            skip("the copy path holds a file of another origin")
             continue
         if existing is None:
             try:
                 blob = await deps.store.read(plan.user_id, source)
             except (FileNotFoundError, WorkspaceRefused):
-                skipped.append({**entry, "why": "the source does not exist"})
+                skip("the source does not exist")
                 continue
             try:
                 existing = await deps.store.put(plan.user_id, target, blob.data, WorkspaceWriteMeta(origin=origin), 0)
             except WorkspaceConflict:
-                skipped.append({**entry, "why": "the copy path changed meanwhile; re-run"})
+                skip("the copy path changed meanwhile; re-run")
                 continue
-        new_ref = WORKSPACE_REF_PREFIX + target
         if not await deps.inbox_refs.set_file_ref(plan.user_id, slug, item.item_id, item.file_ref, new_ref):
-            skipped.append({**entry, "why": "the item changed or left the inbox meanwhile"})
+            skip("the item changed or left the inbox meanwhile")
             continue
-        manifest.data["inbox"].append({"project": slug, "item_id": item.item_id, "before": item.file_ref,
-                                       "after": new_ref, "copy_generation": existing.generation})
+        rec.update(state="done", copy_generation=existing.generation)
         manifest.save()
         done.append(entry)
     return {"items": done, "skipped": skipped}
@@ -629,9 +744,8 @@ async def run_user(deps: Deps, plan: Plan, apply: bool, manifest: Optional[Manif
     report = plan.report
     if apply:
         assert manifest is not None and not plan.hard
-        outcomes = await apply_moves(deps, plan, manifest)
-        report["move_outcomes"] = outcomes
-        plan.moved = {**manifest.moved_map(), **{s: d for s, d in plan.moves if s in outcomes.get("moved", [])}}
+        report["move_outcomes"] = await apply_moves(deps, plan, manifest)
+        plan.moved = manifest.moved_map()           # links follow only the moves that landed
     target = manifest if apply else None
     report["m4_files"] = await rewrite_files(deps, plan, target)
     report["m4_skills"] = await rewrite_skills(deps, plan, target)
@@ -643,72 +757,172 @@ async def run_user(deps: Deps, plan: Plan, apply: bool, manifest: Optional[Manif
 def _skips(report: Dict[str, Any]) -> int:
     outcomes = report.get("move_outcomes", {})
     return (sum(len(v) for k, v in outcomes.items() if k != "moved") + len(report["m4_files"]["conflicts"])
-            + len(report["m5_inbox"]["skipped"]) + len(report["taken_destinations"]))
+            + len(report["m4_skills"]["skipped"]) + len(report["m5_inbox"]["skipped"])
+            + len(report["taken_destinations"]))
 
 
 # ------------------------------------------------------------------------------------------------ M7: reverse
 
-async def reverse(deps: Deps, manifest: Manifest) -> Dict[str, Any]:
-    """Undo the manifest's entries only, references first, then the moves (each file's CURRENT bytes go back)."""
-    user_id, account_id = manifest.data["user_id"], manifest.data["account_id"]
-    report: Dict[str, Any] = {"user_id": user_id, "reverted": {}, "not_reverted": []}
-    reverted: Dict[str, int] = report["reverted"]
+def _inverse_rewriter(inverse: Dict[str, str]) -> Rewriter:
+    def rewrite(entry: WorkspaceEntry, data: bytes) -> Tuple[bytes, list]:
+        if not _rewritable(entry):
+            return data, []
+        try:
+            text = data.decode("utf-8")
+        except UnicodeDecodeError:
+            return data, []
+        result = revert_references(text, inverse)
+        return result.text.encode("utf-8"), [list(c) for c in result.changes]
+    return rewrite
 
-    def kept(kind: str, what: str, why: str) -> None:
-        report["not_reverted"].append({"kind": kind, "what": what, "why": why})
 
-    for rec in reversed(manifest.data["inbox"]):
-        if await deps.inbox_refs.set_file_ref(user_id, rec["project"], rec["item_id"], rec["after"], rec["before"]):
-            reverted["inbox"] = reverted.get("inbox", 0) + 1
-        else:
-            kept("inbox", rec["item_id"], "the item changed or left the inbox")
+class _Tally:
+    def __init__(self, report: Dict[str, Any]) -> None:
+        self.report = report
 
+    def reverted(self, kind: str, n: int = 1) -> None:
+        counts = self.report["reverted"]
+        counts[kind] = counts.get(kind, 0) + n
+
+    def links(self, kind: str, what: str, why: str = "changed since the move") -> None:
+        self.report["links_reverted"].append({"kind": kind, "what": what, "why": why})
+
+    def kept(self, kind: str, what: str, why: str) -> None:
+        self.report["not_reverted"].append({"kind": kind, "what": what, "why": why})
+
+
+async def _reverse_reminders(deps: Deps, user_id: str, manifest: Manifest, inverse: Dict[str, str],
+                             tally: _Tally) -> None:
     for rec in reversed(manifest.data["reminders"]):
         note = await deps.notes.get_note(user_id, rec["note_id"])
         if note is None:
-            kept("reminder", rec["note_id"], "the reminder is gone")
+            tally.kept("reminder", rec["note_id"], "the reminder is gone")
             continue
-        back = {k: rec["before"][k] for k, v in rec["after"].items() if getattr(note, k) == v}
-        for k in set(rec["after"]) - set(back):
-            kept("reminder", f"{rec['note_id']}.{k}", "changed since the move")
+        back: Dict[str, str] = {}
+        for name, after in rec["after"].items():
+            current = getattr(note, name) or ""
+            if current == after:
+                back[name] = rec["before"][name]
+                continue
+            undone = (revert_path_value(current, inverse) if name == "workspace_file"
+                      else (revert_references(current, inverse).text or None))
+            if undone and undone != current:
+                back[name] = undone
+                tally.links("reminder", f"{rec['note_id']}.{name}")
+            else:
+                tally.kept("reminder", f"{rec['note_id']}.{name}", "changed since the move")
         if back:
             await deps.notes.update_note(NoteUpdate(note_id=rec["note_id"], user_id=user_id, **back))
-            reverted["reminder_fields"] = reverted.get("reminder_fields", 0) + len(back)
+            tally.reverted("reminder_fields", len(back))
 
+
+async def _reverse_skills(deps: Deps, user_id: str, account_id: str, manifest: Manifest, inverse: Dict[str, str],
+                          tally: _Tally) -> None:
     for rec in reversed(manifest.data["skills"]):
+        if rec.get("state") == "skipped_changed":
+            continue
         current = await deps.skills.get_current(user_id, rec["name"])
-        if current is None or current.version != rec["after_version"]:
-            kept("skill", rec["name"], "a newer version was saved since the move")
+        if current is None:
+            tally.kept("skill", rec["name"], "the skill is gone")
             continue
-        await _save_skill(deps, user_id, account_id, current, rec["before"]["body"], rec["before"]["files"])
-        reverted["skills"] = reverted.get("skills", 0) + 1
+        files = await _skill_files(deps, user_id, current)
+        after = rec["after"]
+        if current.body == after["body"] and all(files.get(p) == c for p, c in after["files"].items()):
+            body, changed, how = rec["before"]["body"], dict(rec["before"]["files"]), "reverted"
+        else:
+            body = revert_references(current.body, inverse).text
+            changed = {p: revert_references(c, inverse).text for p, c in files.items()}
+            changed = {p: c for p, c in changed.items() if c != files[p]}
+            how = "links"
+            if body == current.body and not changed:
+                tally.kept("skill", rec["name"], "changed since the move")
+                continue
+        if await _save_skill(deps, user_id, account_id, current, body, changed) is None:
+            tally.kept("skill", rec["name"], "changed during the reverse")
+        elif how == "reverted":
+            tally.reverted("skills")
+        else:
+            tally.links("skill", rec["name"])
 
+
+async def _reverse_files(deps: Deps, user_id: str, manifest: Manifest, inverse: Dict[str, str],
+                         tally: _Tally) -> None:
+    """M4 records of files that did not move (a moved file's links go back with the file)."""
     for rec in reversed(manifest.data["files"]):
-        live = await _live(deps.store, user_id, rec["path"])
-        if live is None or live.generation != rec["after_generation"]:
-            kept("file", rec["path"], "changed since the move")
+        if rec.get("move_src") or rec.get("state") not in ("intent", "done"):
             continue
-        before = await deps.store.read(user_id, rec["path"], generation=rec["before_generation"])
-        meta = WorkspaceWriteMeta(origin=live.origin, fire=MOVE_FIRE, read_only=live.read_only)
         try:
-            await deps.store.put(user_id, rec["path"], before.data, meta, live.generation)
-        except WorkspaceConflict:
-            kept("file", rec["path"], "changed during the reverse")
+            blob = await deps.store.read(user_id, rec["path"])
+        except (FileNotFoundError, WorkspaceRefused):
+            tally.kept("file", rec["path"], "the file is gone")
             continue
-        reverted["files"] = reverted.get("files", 0) + 1
+        unchanged = sha(blob.data) == rec["after_sha"]
+        data: Optional[bytes] = None
+        how, why = "reverted", "changed since the move"
+        if unchanged:
+            try:
+                data = (await deps.store.read(user_id, rec["path"], generation=rec["before_generation"])).data
+            except FileNotFoundError:
+                why = "the old version is gone"
+        if data is None:
+            data, changes = _inverse_rewriter(inverse)(blob.entry, blob.data)
+            how = "links"
+            if not changes:
+                tally.kept("file", rec["path"], why)
+                continue
+        meta = WorkspaceWriteMeta(origin=blob.entry.origin, fire=MOVE_REFS_FIRE, read_only=blob.entry.read_only)
+        try:
+            await deps.store.put(user_id, rec["path"], data, meta, blob.entry.generation)
+        except WorkspaceConflict:
+            tally.kept("file", rec["path"], "changed during the reverse")
+            continue
+        if how == "reverted":
+            tally.reverted("files")
+        else:
+            tally.links("file", rec["path"], why)
+
+
+async def reverse(deps: Deps, manifest: Manifest) -> Dict[str, Any]:
+    """Undo the manifest's entries only, references first, then the moves. A file goes back only when its new path
+    still holds what this script wrote there (its generation, or the bytes' sha256); its links to other moved files go
+    back with it. A reference changed since the move keeps the change, with its links to moved files put back."""
+    user_id, account_id = manifest.data["user_id"], manifest.data["account_id"]
+    report: Dict[str, Any] = {"user_id": user_id, "reverted": {}, "links_reverted": [], "not_reverted": []}
+    tally = _Tally(report)
+    inverse = manifest.inverse_map()
+
+    for rec in reversed(manifest.data["inbox"]):
+        if await deps.inbox_refs.set_file_ref(user_id, rec["project"], rec["item_id"], rec["after"], rec["before"]):
+            tally.reverted("inbox")
+        elif rec.get("state") == "done":
+            tally.kept("inbox", rec["item_id"], "the item changed or left the inbox")
+    await _reverse_reminders(deps, user_id, manifest, inverse, tally)
+    await _reverse_skills(deps, user_id, account_id, manifest, inverse, tally)
+    await _reverse_files(deps, user_id, manifest, inverse, tally)
 
     back_moves: Dict[str, Dict[str, Any]] = manifest.data.setdefault("reverse_moves", {})
+    rewrite = _inverse_rewriter(inverse)
     for src, rec in reversed(list(manifest.moves.items())):
         if rec.get("state") != "moved":
-            kept("move", src, f"the move did not finish ({rec.get('state')})")
+            tally.kept("move", src, f"the move did not finish ({rec.get('state')})")
             continue
-        back = back_moves.setdefault(rec["dst"], {"dst": src})
+
+        def ours(blob: WorkspaceBlob, rec: Dict[str, Any] = rec) -> bool:
+            return blob.entry.generation == rec.get("dst_generation") or (
+                blob.entry.fire in (MOVE_FIRE, MOVE_REFS_FIRE) and sha(blob.data) == rec.get("dst_sha"))
+
+        back = back_moves.get(rec["dst"])
+        if back is None or not in_flight(back):
+            back = back_moves[rec["dst"]] = {"dst": src}
         state = await move_one(deps.store, user_id, rec["dst"], src, back, manifest.save,
-                               deleted_by=MOVE_BACK_ORIGIN, rewrite=None)
+                               deleted_by=MOVE_BACK_ORIGIN, accept=ours, rewrite=rewrite)
         if state == "moved":
-            reverted["moves"] = reverted.get("moves", 0) + 1
+            tally.reverted("moves")
         else:
-            kept("move", src, state)
+            tally.kept("move", src, "changed since the move: left at its new path" if state == "changed_since"
+                       else state)
+    for rec in manifest.data.get("superseded_moves", []):
+        tally.kept("move", rec["src"], f"superseded by a later move; still at {rec['dst']}")
 
     destinations = {rec["dst"] for rec in manifest.moves.values()}
     report["cases_files_not_in_manifest"] = sorted(

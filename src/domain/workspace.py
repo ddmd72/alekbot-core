@@ -1238,3 +1238,4 @@ class WorkspaceResult:
 MOVE_ORIGIN = "background:cases-move"
 MOVE_BACK_ORIGIN = "background:cases-move-back"
 MOVE_FIRE = "cases-move"
+MOVE_REFS_FIRE = "cases-move-refs"

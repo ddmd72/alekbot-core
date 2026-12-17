@@ -25,7 +25,7 @@ from src.adapters.firestore_skill_repository import FirestoreSkillRepository
 from src.config.environment import EnvironmentConfig
 from src.domain.agent_note import NoteCreate, NoteUpdate
 from src.domain.skill import Skill, SkillFile, sha256_text
-from src.domain.workspace import MOVE_BACK_ORIGIN, MOVE_FIRE, MOVE_ORIGIN
+from src.domain.workspace import MOVE_BACK_ORIGIN, MOVE_FIRE, MOVE_ORIGIN, MOVE_REFS_FIRE
 from tests.support.firestore_eval import EvalDb
 from tests.support.project_inbox_items import inbox_item
 from tests.unit.services.workspace_fakes import InMemoryWorkspaceStore
@@ -336,3 +336,171 @@ async def test_reverse_restores_current_bytes_reverts_matching_references_and_re
     report = world.report("reverse")
     assert report["cases_files_not_in_manifest"] == ["cases/lisbon-trip.md"]
     assert [r["note_id"] for r in report["reminders_after_cutover_naming_cases"]] == [later_id]
+
+
+# ------------------------------------------------------------------------------------------------ data-safety review
+
+async def test_a_rerun_never_overwrites_a_cases_file_the_bot_wrote_and_m4_rewrote(world):
+    world.store.seed(USER, WEEKEND, "old plan")
+    world.store.seed(USER, "projects/trip-ideas/porto.md", "Porto")
+    world.store.seed(USER, "cases/coimbra-weekend.md", "new plan; see workspace:projects/trip-ideas/porto.md",
+                     origin="chat")
+
+    assert await world.run() == EXIT_SKIPPED
+    assert world.live("cases/coimbra-weekend.md").fire == MOVE_REFS_FIRE
+    assert await world.run() == EXIT_SKIPPED
+    assert world.text("cases/coimbra-weekend.md") == "new plan; see workspace:cases/trip-ideas/porto.md"
+    assert world.text(WEEKEND) == "old plan"
+
+
+async def test_a_stamped_destination_without_an_in_flight_record_is_taken(world):
+    world.store.seed(USER, WEEKEND, "old plan")
+    world.store.seed(USER, "cases/coimbra-weekend.md", "someone's file", fire=MOVE_FIRE)
+    assert await world.run() == EXIT_SKIPPED
+    assert world.text("cases/coimbra-weekend.md") == "someone's file"
+    assert world.text(WEEKEND) == "old plan"
+
+
+async def test_links_to_a_file_that_did_not_move_stay(world):
+    world.store.seed(USER, WEEKEND, "old plan")
+    world.store.seed(USER, "cases/coimbra-weekend.md", "someone else's new case", origin="chat")
+    world.store.seed(USER, "references/where.md", "see workspace:projects/coimbra-weekend.md")
+    note_id = await world.note("Trip", "Read it", workspace_file=WEEKEND)
+
+    assert await world.run() == EXIT_SKIPPED
+    assert world.text("references/where.md") == "see workspace:projects/coimbra-weekend.md"
+    assert (await world.notes.get_note(USER, note_id)).workspace_file == WEEKEND
+    assert world.text(WEEKEND) == "old plan"
+
+
+async def test_an_f9_target_the_project_holds_sends_the_file_to_cases_and_the_reverse_restores_it(world):
+    world.store.seed(USER, "projects/notes.md", "top-level notes")
+    world.store.seed(USER, "projects/garden-shed/notes.md", "the project's own notes", origin="chat")
+    note_id = await world.note("Shed", "Read workspace:projects/notes.md", workspace_file="projects/notes.md",
+                               project_slug="garden-shed")
+
+    assert await world.run() == EXIT_OK
+    assert world.text("cases/notes.md") == "top-level notes"
+    assert world.text("projects/garden-shed/notes.md") == "the project's own notes"
+    note = await world.notes.get_note(USER, note_id)
+    assert (note.workspace_file, note.instruction) == ("cases/notes.md", "Read workspace:cases/notes.md")
+    assert await world.run() == EXIT_OK                                  # nothing left to move
+
+    assert await world.run("reverse", reverse=manifest_path(world.out_dir, USER)) == EXIT_OK
+    assert world.text("projects/notes.md") == "top-level notes"
+    assert world.text("projects/garden-shed/notes.md") == "the project's own notes"
+    assert world.text("cases/notes.md") is None
+    note = await world.notes.get_note(USER, note_id)
+    assert (note.workspace_file, note.instruction) == ("projects/notes.md", "Read workspace:projects/notes.md")
+
+
+async def test_a_move_in_flight_to_another_destination_is_a_hard_hit(world):
+    world.store.seed(USER, "projects/shed-check.md", "check the felt")
+    world.store.fail_next["delete"] = [RuntimeError("crash")]
+    with pytest.raises(RuntimeError):
+        await world.run()
+    await world.note("Shed", "Run it", workspace_file="projects/shed-check.md", project_slug="garden-shed")
+
+    assert await world.run() == EXIT_HARD
+    assert any("in flight" in line for line in world.lines)
+    assert world.text("projects/shed-check.md") == "check the felt"
+    assert world.text("projects/garden-shed/shed-check.md") is None
+
+
+async def test_the_reverse_leaves_a_file_changed_since_the_move_where_it_is(world):
+    world.store.seed(USER, WEEKEND, "plan")
+    assert await world.run() == EXIT_OK
+    world.store.seed(USER, "cases/coimbra-weekend.md", "plan, booked the hotel")
+
+    assert await world.run("reverse", reverse=manifest_path(world.out_dir, USER)) == EXIT_SKIPPED
+    assert world.text("cases/coimbra-weekend.md") == "plan, booked the hotel"
+    assert world.text(WEEKEND) is None
+    [kept] = world.report("reverse")["not_reverted"]
+    assert (kept["kind"], kept["what"]) == ("move", WEEKEND)
+
+
+async def test_the_reverse_survives_an_erased_old_version_and_puts_links_back(world):
+    world.store.seed(USER, WEEKEND, "plan")
+    world.store.seed(USER, "scratch/draft.md", "see workspace:projects/coimbra-weekend.md")
+    assert await world.run() == EXIT_OK
+    del world.store.objects[(USER, "scratch/draft.md")][0]         # the bucket's lifecycle erased the old version
+
+    assert await world.run("reverse", reverse=manifest_path(world.out_dir, USER)) == EXIT_OK
+    assert world.text("scratch/draft.md") == "see workspace:projects/coimbra-weekend.md"
+    assert world.text(WEEKEND) == "plan"
+    assert world.report("reverse")["links_reverted"][0]["why"] == "the old version is gone"
+
+
+async def test_the_reverse_puts_back_links_in_moved_files_and_in_references_changed_since(world):
+    world.store.seed(USER, WEEKEND, "Plan, see workspace:projects/trip-ideas/porto.md")
+    world.store.seed(USER, "projects/trip-ideas/porto.md", "Porto")
+    world.store.seed(USER, "references/where.md", "trip: workspace:projects/coimbra-weekend.md")
+    note_id = await world.note("Trip", "Read workspace:projects/coimbra-weekend.md")
+    assert await world.run() == EXIT_OK
+    world.store.seed(USER, "references/where.md", "trip: workspace:cases/coimbra-weekend.md, hotel booked")
+    await world.notes.update_note(NoteUpdate(note_id=note_id, user_id=USER,
+                                             instruction="Read workspace:cases/coimbra-weekend.md on Friday"))
+
+    assert await world.run("reverse", reverse=manifest_path(world.out_dir, USER)) == EXIT_OK
+    assert world.text(WEEKEND) == "Plan, see workspace:projects/trip-ideas/porto.md"
+    assert world.text("projects/trip-ideas/porto.md") == "Porto"
+    assert world.text("references/where.md") == "trip: workspace:projects/coimbra-weekend.md, hotel booked"
+    assert (await world.notes.get_note(USER, note_id)).instruction \
+        == "Read workspace:projects/coimbra-weekend.md on Friday"
+
+
+async def test_a_reminder_is_rewritten_from_its_value_at_the_write(world):
+    world.store.seed(USER, WEEKEND, "plan")
+    note_id = await world.note("Trip", "Read workspace:projects/coimbra-weekend.md")
+    docs = world.db.collection(world.env.orchestrator_notes_collection).docs
+
+    def owner_edits() -> None:
+        docs[note_id]["instruction"] = "Read workspace:projects/coimbra-weekend.md and pack"
+    world.store.before_put.append(owner_edits)                       # during the move, after the preflight read
+
+    assert await world.run() == EXIT_OK
+    assert (await world.notes.get_note(USER, note_id)).instruction \
+        == "Read workspace:cases/coimbra-weekend.md and pack"
+
+
+async def test_a_skill_saved_since_it_was_read_is_skipped(world, monkeypatch):
+    world.store.seed(USER, WEEKEND, "plan")
+    await world.skill("trip-keeper", "Keep workspace:projects/coimbra-weekend.md current.", {})
+    docs = world.db.collection(world.env.skills_collection).docs
+    listed = world.skills.list_current
+
+    async def list_then_owner_saves(user_id):
+        skills = await listed(user_id)
+        docs[f"{USER}:trip-keeper"]["current"] = 7
+        return skills
+    monkeypatch.setattr(world.skills, "list_current", list_then_owner_saves)
+
+    assert await world.run() == EXIT_SKIPPED
+    assert (await world.skills.get_current(USER, "trip-keeper")).body \
+        == "Keep workspace:projects/coimbra-weekend.md current."
+    assert world.manifest()["skills"][0]["state"] == "skipped_changed"
+
+
+async def test_a_reference_write_is_recorded_before_it_is_made(world, monkeypatch):
+    world.store.seed(USER, WEEKEND, "plan")
+    note_id = await world.note("Trip", "Read workspace:projects/coimbra-weekend.md")
+
+    async def crash(_update):
+        raise RuntimeError("crash")
+    monkeypatch.setattr(world.notes, "update_note", crash)
+    with pytest.raises(RuntimeError):
+        await world.run()
+    [rec] = world.manifest()["reminders"]
+    assert (rec["note_id"], rec["state"]) == (note_id, "intent")
+    assert rec["after"] == {"instruction": "Read workspace:cases/coimbra-weekend.md"}
+
+
+async def test_the_reverse_compares_a_file_by_its_bytes_not_its_generation(world):
+    world.store.seed(USER, WEEKEND, "plan")
+    world.store.seed(USER, "references/where.md", "see workspace:projects/coimbra-weekend.md")
+    assert await world.run() == EXIT_OK
+    world.store.seed(USER, "references/where.md", "see workspace:cases/coimbra-weekend.md")   # same bytes, new version
+
+    assert await world.run("reverse", reverse=manifest_path(world.out_dir, USER)) == EXIT_OK
+    assert world.text("references/where.md") == "see workspace:projects/coimbra-weekend.md"
+    assert world.report("reverse")["reverted"]["files"] == 1

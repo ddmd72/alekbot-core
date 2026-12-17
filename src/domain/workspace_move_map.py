@@ -4,7 +4,9 @@ for the files it moves, the references it rewrites and the reports it writes.
 
 Pure: no I/O. The caller passes what only the store and the owner's records know: the owner's project slugs (every
 project, closed ones included), the files the run moves (`moved`, old path -> new path, which also carries the F9
-choice: a top-level file only one project's reminders use goes into that project's folder) and nothing else.
+choice: a top-level file only one project's reminders use goes into that project's folder) and nothing else. A link
+to a file is rewritten only through a move that landed (`moved`); the path rule alone decides only where a file would
+go and where a folder reference points.
 
 The map, the longest prefix first:
 - `projects/cases/<rest>` -> `cases/<rest>`;
@@ -37,8 +39,12 @@ _CASES_FOLDER = "cases"
 _FILES_SEGMENT = "files"
 
 # A path token in free text: `workspace:projects/...` or a bare `projects/...`, not preceded by a character that would
-# make it part of a longer word or path (`playbook/projects/...`, `drive:projects/...`).
-_TOKEN = re.compile(r"(?<![A-Za-z0-9_./:-])(workspace:)?(projects/[a-z0-9._/-]*)")
+# make it part of a longer word, path or URL (`playbook/projects/...`, `drive:projects/...`, `?f=projects/...`).
+_LOOKBEHIND = r"(?<![A-Za-z0-9_./:=#?&-])"
+_TOKEN = re.compile(_LOOKBEHIND + r"(workspace:)?(projects/[a-z0-9._/-]*)")
+# Any workspace path token the reverse may put back: a move's destination is under cases/, binary_files/ or (F9) a
+# project's folder.
+_ANY_TOKEN = re.compile(_LOOKBEHIND + r"(workspace:)?((?:cases|binary_files|projects)/[a-z0-9._/-]*)")
 
 
 def _drop_files_segment(rest: str) -> str:
@@ -125,29 +131,27 @@ def _is_folder_token(path: str) -> bool:
 
 
 def _map_token(path: str, projects: FrozenSet[str], moved: Mapping[str, str]) -> Optional[str]:
-    """The new form of a `workspace:` token's path (through the map), or None when it stays."""
+    """The new form of a `workspace:` token's path, or None when it stays. A file token follows only a move that
+    landed (`moved`): a file that did not move keeps its link, whatever the map would say. A folder token follows
+    the map's folder rule."""
     if _is_folder_token(path):
         trailing = path.endswith("/")
         mapped = map_old_folder(path if trailing else path + "/", projects)
         return None if mapped is None else (mapped if trailing else mapped.rstrip("/"))
-    return map_old_path(path, projects, workspace_kind(path), moved)
+    return moved.get(path)
 
 
 def _classify_bare(path: str, projects: FrozenSet[str], moved: Mapping[str, str]) -> Tuple[Optional[str], bool]:
     """A bare `projects/...` token: (its new form or None, whether it is reported as unknown). A project's path stays;
-    a moved file, or a token naming a folder some moved file was in (or a path inside one), maps; anything else is
-    left as it is and reported."""
-    rest = path[len(PROJECTS_ROOT):]
-    head = rest.split("/", 1)[0]
+    a moved file maps; a folder token naming a folder some moved file was in maps by the folder rule; anything else
+    is left as it is and reported."""
+    head = path[len(PROJECTS_ROOT):].split("/", 1)[0]
     if head in projects and head != _CASES_FOLDER:
         return None, False
-    if path in moved:
-        return moved[path], False
-    top_folder = PROJECTS_ROOT + head + "/"
+    if not _is_folder_token(path):
+        return (moved[path], False) if path in moved else (None, True)
     folder = path.rstrip("/") + "/"
-    inside_moved_folder = "/" in rest.rstrip("/") and any(src.startswith(top_folder) for src in moved)
-    names_moved_folder = _is_folder_token(path) and any(src.startswith(folder) for src in moved)
-    if inside_moved_folder or names_moved_folder:
+    if any(src.startswith(folder) for src in moved):
         return _map_token(path, projects, moved), False
     return None, True
 
@@ -173,8 +177,9 @@ def _split_token(raw: str) -> Tuple[str, str]:
 
 
 def rewrite_references(text: str, projects: FrozenSet[str], moved: Mapping[str, str]) -> Rewrite:
-    """Rewrite every `workspace:projects/...` token through the map (the `moved` choice first) and every bare
-    `projects/<x>...` token as `_classify_bare` decides; the `workspace:` prefix is kept."""
+    """Rewrite every `workspace:projects/...` token (a file through `moved` only, a folder by the folder rule) and
+    every bare `projects/<x>...` token as `_classify_bare` decides; the `workspace:` prefix is kept. `moved` holds the
+    moves that landed (old path -> new path)."""
     changes: List[Tuple[str, str]] = []
     unknown: List[str] = []
 
@@ -207,6 +212,30 @@ def rewrite_path_value(value: str, projects: FrozenSet[str], moved: Mapping[str,
         return None
     new = _map_token(path, projects, moved)
     return None if new is None or new == path else prefix + new
+
+
+def revert_references(text: str, inverse: Mapping[str, str]) -> Rewrite:
+    """The reverse's rewrite: every exact path token (with or without `workspace:`) that is a landed move's
+    destination (`inverse`, destination -> source) goes back to the source; nothing else changes."""
+    changes: List[Tuple[str, str]] = []
+
+    def replace(match: "re.Match[str]") -> str:
+        prefix = match.group(1) or ""
+        path, tail = _split_token(match.group(2))
+        old = inverse.get(path)
+        if old is None:
+            return match.group(0)
+        changes.append((prefix + path, prefix + old))
+        return prefix + old + tail
+
+    return Rewrite(text=_ANY_TOKEN.sub(replace, text), changes=tuple(changes))
+
+
+def revert_path_value(value: str, inverse: Mapping[str, str]) -> Optional[str]:
+    """A stored path field put back through `inverse`, its `workspace:` prefix kept; None when it stays."""
+    prefix = WORKSPACE_REF_PREFIX if value.startswith(WORKSPACE_REF_PREFIX) else ""
+    old = inverse.get(value[len(prefix):])
+    return None if old is None else prefix + old
 
 
 def referenced_paths(text: str) -> Set[str]:
