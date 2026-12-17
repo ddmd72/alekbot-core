@@ -592,8 +592,12 @@ SHED, GARDEN = "garden-shed", "community-garden"
 OWNER_WORDS = "The roofing felt arrived today, put it into the garden shed plan."
 QUOTE = "the roofing felt arrived today"
 ATTACHMENT_LABEL = '[File: "felt-invoice.pdf"]'
+# The file goes with the item as a copy code keeps in the target project's folder (decision workspace_cases_root.md):
+# the source is a file of the bot's own, which every send below from a run of no project may read.
+FELT_INVOICE = "cases/felt-invoice.md"
+FELT_INVOICE_TEXT = "Invoice: roofing felt, 10 m², paid."
 SEND_CALL: Dict[str, Any] = {"project": SHED, "text": "The roofing felt (10 m²) arrived today; it waits by the door.",
-                             "file_ref": "workspace:notes/felt-invoice.md"}
+                             "file_ref": f"workspace:{FELT_INVOICE}"}
 WITHDRAW_CALL: Dict[str, Any] = {"project": SHED, "item": "0123abcd"}
 # A call as the Alek gateway routes it: Lelik's request and the call's lines, and the commission Smart reads built from
 # them by the gateway itself (its header, the caveat line, the call's lines, Lelik's note).
@@ -637,6 +641,7 @@ def background_message(**over: Any) -> AgentMessage:
 async def _two_projects(world) -> None:
     await world.existing(slug=SHED)
     await world.existing(slug=GARDEN)
+    world.ws.seed(U, FELT_INVOICE, FELT_INVOICE_TEXT)
 
 
 def test_the_inbox_tools_name_no_source_and_no_whose_in_any_place():
@@ -704,7 +709,9 @@ async def test_a_send_from_the_main_chat_stores_every_field_and_marks_the_quoted
     llm = ScriptedLLM([tools(("send_to_project_inbox", SEND_CALL)), text("Handed over.")])
     response = await rig(llm, world).execute(chat_message(quoted=QUOTE))
     [doc] = _inbox_docs(world).values()
-    assert (doc["text"], doc["file_ref"], doc["state"]) == (SEND_CALL["text"], SEND_CALL["file_ref"], "new")
+    copy = f"projects/{SHED}/inbox/{doc['item_id'][:8]}-felt-invoice.md"     # the copy the item names, not the source
+    assert (doc["text"], doc["file_ref"], doc["state"]) == (SEND_CALL["text"], f"workspace:{copy}", "new")
+    assert world.ws.live_text(U, copy) == FELT_INVOICE_TEXT and world.ws.live_text(U, FELT_INVOICE) == FELT_INVOICE_TEXT
     assert (doc["whose"], doc["quoted_owner_words"]) == ("owner_words", QUOTE)
     assert doc["source"] == {"kind": "main_chat", "ref": "", "turn_id": "slack:Ev1"}
     assert (doc["addressee"], doc["user_id"], doc["account_id"]) == (
@@ -791,7 +798,9 @@ async def test_another_projects_channel_and_a_background_run_find_a_project_by_i
 async def test_a_send_from_another_projects_channel_names_that_project_as_its_source(world):
     await _two_projects(world)
     await world.existing(bound_channel=P2)
-    llm = ScriptedLLM([tools(("send_to_project_inbox", SEND_CALL)), text("Handed over.")])
+    # No file: herb-bed's run reads nothing outside its own folder, and the file is not what this test is about.
+    no_file = {k: v for k, v in SEND_CALL.items() if k != "file_ref"}
+    llm = ScriptedLLM([tools(("send_to_project_inbox", no_file)), text("Handed over.")])
     await rig(llm, world).execute(chat_message(channel=P2, channel_type="channel", quoted=QUOTE))
     [doc] = _inbox_docs(world).values()
     assert doc["source"] == {"kind": "project", "ref": SLUG, "turn_id": "slack:Ev1"} and doc["whose"] == "owner_words"
