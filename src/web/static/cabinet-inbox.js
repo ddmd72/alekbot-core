@@ -8,8 +8,8 @@
    - One row per box that has something to say (a registered type, in the server's order; a box never used has none):
      its run as the server derives it (`run.state`: queued, running with "N of M" and a native <progress> when the
      type reports its progress, interrupted), else its new items or "all processed", its schedule (in the words of its
-     Settings row, from GET /api/user/inbox/schedules, read once on entering the tab; unread: a new item's next run's
-     time), and its last run's result (`last_result`; `last_run_at` when there is none). "Process now" on
+     Settings row, from GET /api/user/inbox/schedules, read on entering or unlocking the tab; unread: a new item's
+     next run's time), and its last run's result (`last_result`; `last_run_at` when there is none). "Process now" on
      the row while the box has a new item and no run is queued or going: POST /api/user/inbox/process {type}, the
      button saying "Starting…" until the POST answers; then the list is read again and the server's state takes over.
      Under the row, the box's failed items.
@@ -53,6 +53,12 @@
         if (_activeSection !== "inbox") return;
         if (factsPin.has_pin && !factsPin.unlocked) { showFactsGate(); return; }
         hideFactsGate();
+        openOwnerInbox();
+      }
+
+      // The tab's reads once it is open and unlocked: the list, then the boxes' schedules. Entering the tab and an
+      // unlock on it (`unlockFacts`, cabinet-memory.js) both call it.
+      function openOwnerInbox() {
         loadOwnerInbox();
         loadInboxSchedules();
       }

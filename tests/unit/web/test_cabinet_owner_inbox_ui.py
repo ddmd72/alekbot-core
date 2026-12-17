@@ -679,3 +679,20 @@ def test_entering_the_tab_reads_the_schedules_once_and_each_box_row_says_its_sch
     assert out["urls"] == ["/api/user/inbox", "/api/user/inbox/schedules"]
     assert "All processed · daily at 07:00" in money and "1 new · interval at 08:30" in voice
     assert "1 new · processed at 07:00" in out["fallback"] and "All processed</span>" in out["fallback"]
+
+
+@_node
+def test_an_unlock_on_the_inbox_tab_reads_the_schedules_too_and_each_box_row_says_its_schedule(tmp_path):
+    out = _tab(tmp_path, """globalThis.boxScheduleShort = (b) => `${b.schedule} at ${b.run_times[0]}`;  // Settings' wording
+      const schedules = { status: 200, body: { boxes: [
+        { box: "money_transaction", name: "Money transactions", schedule: "daily", run_times: ["07:00"] },
+        { box: "voice_note", name: "Voice notes", schedule: "interval", run_times: ["08:30"], interval_days: 3 }] } };
+      factsPin = { has_pin: true, unlocked: false }; els["section-inbox"].classList.add("pin-locked");
+      els["facts-pin-input"].value = "0001";
+      pinRequest = async () => ({ ok: true, status: 200, data: {} });
+      replies = [inbox(), schedules, inbox()]; await unlockFacts(); await settle(); await settle();
+      return { html: top(), urls: requests.map((r) => r.url) };""")
+    html = out["html"]
+    assert out["urls"] == ["/api/user/inbox", "/api/user/inbox/schedules"]
+    assert "All processed · daily at 07:00" in html[:html.index('data-box="voice_note"')]
+    assert "1 new · interval at 08:30" in html[html.index('data-box="voice_note"'):]
