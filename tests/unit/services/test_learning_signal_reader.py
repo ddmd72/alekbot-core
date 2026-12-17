@@ -58,3 +58,68 @@ async def test_a_leech_in_the_words_file_is_pending_and_offered_again_on_the_nex
 async def test_no_words_file_or_no_words_ledger_has_nothing_pending():
     assert await World().reader.pending(USER, SLUG, DAY) == ()
     assert await World(GOAL).reader.pending(USER, "shed", DAY) == ()
+
+
+# ------------------------------------------------------------------------------------------------ the lesson's state
+# The same read gives whether the latest lesson is open (owner 2026-12-17): open while journal.md holds no closing row
+# for it, the row code writes when the lesson's sheet is sent; a journal that cannot be read leaves it unknown.
+
+from src.domain.learner_record_write import lesson_row, send_sheet_result  # noqa: E402
+
+BLOCKS = TEMPLATE.ledgers_with_role(RegistryRole.BLOCKS)[0]
+JOURNAL = TEMPLATE.ledgers_with_role(RegistryRole.JOURNAL)[0]
+TOPICS = "B1 · Topic one · Block one · open\n"
+
+
+def _lesson(world: World) -> None:
+    """Three phrases of block B1 added in a chat lesson on DAY."""
+    for n in (1, 2, 3):
+        out = write_learner_record(TEMPLATE, WORDS, world.text, "", {"op": "add", "word": f"phrase {n}",
+                                                                     "meaning": f"meaning {n}", "block": "B1"},
+                                   today=DAY, blocks_text=TOPICS)
+        assert out.written, out.message
+        world.text = out.text
+    world.store.seed(USER, project_file_path(SLUG, WORDS.path), world.text)
+
+
+def _close(world: World) -> None:
+    """The lesson's sheet sent: code's journal row for it."""
+    _, sheet = send_sheet_result(WORDS, world.text, BLOCKS, TOPICS, {"op": "send_sheet", "scope": "lesson"}, DAY)
+    assert sheet is not None
+    row = lesson_row(TEMPLATE, JOURNAL, "", "", sheet, BLOCKS, TOPICS, DAY)
+    assert row is not None and row.written
+    world.store.seed(USER, project_file_path(SLUG, JOURNAL.path), row.text)
+
+
+async def test_a_lesson_is_open_until_its_sheet_is_sent():
+    world = World()
+    _lesson(world)
+    assert (await world.reader.run_start(USER, SLUG, DAY)).lesson_open is True        # no journal yet: open
+    _close(world)
+    assert (await world.reader.run_start(USER, SLUG, DAY)).lesson_open is False
+
+
+async def test_no_lesson_phrase_is_no_open_lesson_and_another_type_knows_none():
+    world = World()
+    world.leech("phrase one", date(2026, 12, 5))                                       # a word with no block
+    assert (await world.reader.run_start(USER, SLUG, DAY)).lesson_open is False
+    assert (await World().reader.run_start(USER, SLUG, DAY)).lesson_open is False      # no words file
+    assert (await World(GOAL).reader.run_start(USER, "shed", DAY)).lesson_open is None
+
+
+async def test_a_failed_journal_read_leaves_the_lesson_unknown_and_keeps_the_signals():
+    world = World()
+    leech = world.leech("phrase one", date(2026, 12, 5))
+    _lesson(world)
+    journal_path = project_file_path(SLUG, JOURNAL.path)
+    real = world.store.read
+
+    async def read(user_id, path, *args, **kwargs):
+        if path == journal_path:
+            raise OSError("the store is down")
+        return await real(user_id, path, *args, **kwargs)
+
+    world.store.read = read
+    start = await world.reader.run_start(USER, SLUG, DAY)
+    assert start.lesson_open is None
+    assert [(s.kind, s.subject) for s in start.signals] == [(SignalKind.WORD_LEECH, leech)]

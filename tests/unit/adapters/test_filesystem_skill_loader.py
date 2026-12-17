@@ -147,3 +147,13 @@ def test_the_call_review_gives_practised_words_no_result_and_records_a_standing_
     assert "an update replaces it, so write it whole" in review
     assert "A request about one moment stays in the journal entry" in review
     assert "- how_to_talk in the profile, when the call showed a standing wish." in review
+
+
+def test_the_lesson_skill_no_longer_carries_a_lesson_across_the_fold():
+    """Owner 2026-12-17: a lesson lives in one sitting. After the pause that condenses the conversation, or a fresh
+    start of it, the lesson lapsed and starts again with the same phrases; the lesson card says so. The skill must not
+    tell the bot that the lesson simply goes on after the session was condensed."""
+    body = " ".join({s.name: s.body for s in load_system_skills(SYSTEM_SKILLS_ROOT)}["lang-lesson"].split())
+    assert "the next message may come after the session was condensed" not in body
+    assert "the map still shows where the lesson stands" not in body
+    assert "the lesson has lapsed" in body and "with the same phrases and no new ones" in body

@@ -15,7 +15,12 @@ A turn under the pilot:
    run's pending code signals come in as `signals` (worked out at the run's start by `read_signals`, never carried by an
    event): they are recorded on the trace, every ranker call of the run reads them (`ChainRankingService`: the
    `CODE SIGNALS` section and one chain per pending kind's card in the ordinary table), and a signal card reaches the
-   run only when ranked over the cutoff, carrying its kind's facts under it (`place`, `result_guidance`).
+   run only when ranked over the cutoff, carrying its kind's facts under it (`place`, `result_guidance`). The same
+   read (`read_run_start`) tells whether the latest lesson is open; on a Learning owner turn of an open lesson `begin`
+   fires the lesson's event (`run_events`, owner 2026-12-17): the lapsed card when the lesson lapsed since the
+   previous owner turn (`lesson_pause.lesson_lapsed`, on what `pause_reader` reads from the session record), else
+   the open card; unranked, placed in full like the other events. Without the pause reader, or when it fails, the
+   lesson is open and does not lapse.
 2. `select` (the owner's turn only) runs ONE selector call over the groups, `common/` and the project's type folder,
    on the owner's message, the bot's last reply and the generation's earlier turns (`history_reader`); the chosen entries ride the keyed turn note.
 3. `place` renders each pointed entry the run has not placed yet, through the same handler a model's `view` reaches,
@@ -44,7 +49,9 @@ from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 from ..domain.chain_ranking_texts import ContourState
 from ..domain.chain_selection import ChainSelection, chain_identity
 from ..domain.exceptions import PlaybookError
+from ..domain.learning_run_start import LearningRunStart
 from ..domain.learning_signal import CodeSignal, card_kind
+from ..domain.lesson_pause import LessonPause
 from ..domain.llm import ToolCall
 from ..domain.playbook import (
     EVENT_POINTERS, PLAYBOOK_ROOT, Playbook, PlaybookEvent, PlaybookFile, PlaybookGeneration, PlaybookHistoryTurn, PlaybookPlacement,
@@ -92,6 +99,13 @@ ResultRanker = Callable[..., Awaitable[ChainSelection]]
 PlaybookSlicer = Callable[[Sequence[Contour]], Playbook]
 # (user_id, slug, the learner's day) -> the code signals pending in the project's files (`LearningSignalReader.pending`).
 SignalReader = Callable[[str, str, date], Awaitable[Sequence[CodeSignal]]]
+# (user_id, slug, the learner's day) -> the signals and the lesson's state read at the run's start
+# (`LearningSignalReader.run_start`); replaces `SignalReader` when given.
+StartReader = Callable[[str, str, date], Awaitable[LearningRunStart]]
+# (user_id, slug) -> what the session record says since the previous owner turn (its start mark, the idle fold's delay
+# after it by the scheduler's own rule, the owner's cut since it; composition's `project_lesson_pause_reader`), None
+# when the project is gone.
+PauseReader = Callable[[str, str], Awaitable[Optional[LessonPause]]]
 # (user_id, slug, now) -> a Learning project's silent learner days at the run's start, None when not known
 # (`LearningSilenceReader.quiet_days`).
 QuietReader = Callable[[str, str, datetime], Awaitable[Optional[int]]]
@@ -99,6 +113,13 @@ _COMMON_GROUP = PLAYBOOK_ROOT + "common/"
 # The event thresholds: optional knobs, read on each run (`_knob`); unset or not a positive integer: the default.
 OWNER_RETURN_GAP_DAYS_ENV = "OWNER_RETURN_GAP_DAYS"
 MANY_ITEMS_MIN_ENV = "MANY_ITEMS_MIN"
+
+
+def _signals_only(reader: SignalReader) -> StartReader:
+    """A signal reader read as a start reader that knows no lesson (`lesson_open` None)."""
+    async def read(user_id: str, slug: str, day: date) -> LearningRunStart:
+        return LearningRunStart(signals=tuple(await reader(user_id, slug, day)))
+    return read
 
 
 def _utc_now() -> datetime:
@@ -150,6 +171,7 @@ class PlaybookPilot:
                  result_natures: Optional[Mapping[str, ResultNature]] = None,
                  generation_reader: Optional[GenerationReader] = None,
                  signal_reader: Optional[SignalReader] = None, quiet_reader: Optional[QuietReader] = None,
+                 start_reader: Optional[StartReader] = None, pause_reader: Optional[PauseReader] = None,
                  _shared: Optional[_Shared] = None) -> None:
         named = [p for paths in event_pointers.values() for p in paths]
         named += [p for by_type in event_overrides.values() for paths in by_type.values() for p in paths]
@@ -161,7 +183,10 @@ class PlaybookPilot:
         self._event_pointers = {event: tuple(paths) for event, paths in event_pointers.items()}
         self._event_overrides = {event: {kind: tuple(paths) for kind, paths in by_type.items()}
                                  for event, by_type in event_overrides.items()}
-        self._signal_reader = signal_reader
+        # One run-start read: a signal reader alone (it knows no lesson) is read as a start reader without one.
+        self._start_reader = start_reader if start_reader is not None else (
+            _signals_only(signal_reader) if signal_reader is not None else None)
+        self._pause_reader = pause_reader
         self._quiet_reader = quiet_reader
         self._trace_sink = trace_sink
         self._pointer_filter = pointer_filter
@@ -191,35 +216,44 @@ class PlaybookPilot:
                              history_reader=self._history_reader,
                              ranker=self._ranker, slicer=self._slicer, result_ranker=self._result_ranker,
                              result_natures=self._result_natures,
-                             generation_reader=self._generation_reader, signal_reader=self._signal_reader,
-                             quiet_reader=self._quiet_reader, _shared=self._shared)
+                             generation_reader=self._generation_reader,
+                             quiet_reader=self._quiet_reader, start_reader=self._start_reader,
+                             pause_reader=self._pause_reader, _shared=self._shared)
 
     # -- the turn ------------------------------------------------------------------------------------------------
 
     async def read_signals(self, *, user_id: str, slug: str, project_type: str, timezone_name: str
                            ) -> Tuple[CodeSignal, ...]:
-        """The code signals pending at the start of a Learning project's run, whatever started it: the signal reader
-        over the project's files for the learner's day (in `timezone_name`; an unknown zone reads UTC). None for another
+        """The code signals of `read_run_start`."""
+        return (await self.read_run_start(user_id=user_id, slug=slug, project_type=project_type,
+                                          timezone_name=timezone_name)).signals
+
+    async def read_run_start(self, *, user_id: str, slug: str, project_type: str, timezone_name: str
+                             ) -> LearningRunStart:
+        """What a Learning project's files say at the start of its run, whatever started it: the code signals pending
+        and whether the latest lesson is open, read by the start reader (a signal reader alone knows no lesson) over
+        the project's files for the learner's day (in `timezone_name`; an unknown zone reads UTC). Nothing for another
         type, without a reader, or when the read fails (logged: the run goes on without them)."""
-        if self._signal_reader is None or project_type != ProjectType.LEARNING.value:
-            return ()
+        if project_type != ProjectType.LEARNING.value or self._start_reader is None:
+            return LearningRunStart()
         try:
             zone = ZoneInfo(timezone_name)
         except (ZoneInfoNotFoundError, ValueError):
             zone = ZoneInfo("UTC")
         day = self._clock().astimezone(zone).date()
         try:
-            return tuple(await self._signal_reader(user_id, slug, day))
+            return await self._start_reader(user_id, slug, day)
         except Exception as e:
             logger.warning("[PlaybookPilot] signal read failed project=%s; the run goes on without signals: %s: %s",
                            slug, type(e).__name__, e)
-            return ()
+            return LearningRunStart()
 
     async def begin(self, *, user_id: str, slug: str, project_type: str, generation: int, run_origin: str,
                     owner_turn: bool, title: Optional[str] = None,
                     description: Optional[str] = None, mode: Optional[str] = None,
                     context: Optional[Mapping[str, Any]] = None,
-                    subprojects: Sequence[Subproject] = (), signals: Sequence[CodeSignal] = ()) -> PlaybookTrace:
+                    subprojects: Sequence[Subproject] = (), signals: Sequence[CodeSignal] = (),
+                    lesson_open: Optional[bool] = None) -> PlaybookTrace:
         """The turn's trace, with the code events it sees and their pointers (U8); `title` and `description` are the
         project's owner-saved names, which name and describe its contour to the ranker; `mode` is the mode in force now
         (the record's current one), which the contour carries so `_for_<mode>` moments reach the run; `context` is the
@@ -228,7 +262,8 @@ class PlaybookPilot:
         the record: each is a contour of its own beside the project's. `signals` are the code signals pending at the run's
         start (`read_signals`): recorded on the trace for every ranker call of the run; none places anything here. A
         Learning run's return is measured by the learner's silent days alone (`_quiet_days`), never by the stored owner
-        turn's time."""
+        turn's time. `lesson_open` is whether the latest lesson is open (`read_run_start`; None: not known): on a
+        Learning owner turn of an open lesson the lesson's event fires, lapsed or open (`_lesson_pause`)."""
         trace = PlaybookTrace(at=self._clock(), user_id=user_id, slug=slug, project_type=project_type,
                               generation=generation, run_origin=run_origin, owner_turn=owner_turn,
                               title=title, description=description, mode=mode,
@@ -244,7 +279,9 @@ class PlaybookPilot:
             owner_turn_stored=read.owner_turn_stored if read is not None else None,
             last_owner_turn_at=read.last_owner_turn_at if read is not None and not learning else None,
             outside_items=outside_item_count(owner_turn=owner_turn, context=context or {}),
-            quiet_days=await self._quiet_days(user_id, slug, trace.at) if learning and owner_turn else None)
+            quiet_days=await self._quiet_days(user_id, slug, trace.at) if learning and owner_turn else None,
+            lesson_open=lesson_open if learning and owner_turn else None,
+            lesson_pause=await self._lesson_pause(user_id, slug) if learning and owner_turn and lesson_open else None)
         gap_days = owner_return_gap_days(project_type,
                                          _knob(OWNER_RETURN_GAP_DAYS_ENV, DEFAULT_OWNER_RETURN_GAP_DAYS))
         events = events_for_run(facts, owner_return_gap=timedelta(days=gap_days),
@@ -253,6 +290,18 @@ class PlaybookPilot:
         pointed = [p for event in events for p in self._event_entries(event, project_type)]
         trace.event_pointers.extend(self._kept(trace, list(dict.fromkeys(pointed))))
         return trace
+
+    async def _lesson_pause(self, user_id: str, slug: str) -> Optional[LessonPause]:
+        """What the session record says since the previous owner turn, read for an open lesson (`pause_reader`); None
+        without the reader or when the read fails (logged): the lesson is then open and does not lapse."""
+        if self._pause_reader is None:
+            return None
+        try:
+            return await self._pause_reader(user_id, slug)
+        except Exception as e:
+            logger.warning("[PlaybookPilot] lesson pause read failed project=%s; the lesson does not lapse this run: "
+                           "%s: %s", slug, type(e).__name__, e)
+            return None
 
     async def _quiet_days(self, user_id: str, slug: str, at: datetime) -> Optional[int]:
         """A Learning learner's silent days at the run's start (`quiet_reader`); None without the reader or when the

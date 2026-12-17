@@ -47,8 +47,10 @@ answered today or not. It counts the lesson closed when the lesson's sheet is se
 ## Close
 
 Close in the reply whose answers leave no phrase of the lesson untried. The conversation shows which are answered,
-and so does topic_map's latest lesson: the next message may come after the session was condensed, and the map still
-shows where the lesson stands.
+and so does topic_map's latest lesson. A lesson lives in one sitting: after a pause long enough for the conversation
+to be condensed, or a fresh start of the conversation, the lesson has lapsed, and it starts again from its opening
+recall with the same phrases and no new ones. Until the lesson is closed, code places a lesson card on each of the
+learner's messages, and that card says when the lesson has lapsed.
 - Record the last results and send the lesson's phrase sheet in one records call: the results first, then send_sheet
   with scope lesson as the last item, so the sheet holds what was just recorded. Code renders the sheet from words.md,
   each phrase with its meaning in the learner's own language under it, attaches it to your reply and writes the

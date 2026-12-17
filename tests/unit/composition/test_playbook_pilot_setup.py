@@ -501,3 +501,74 @@ class TestSignalReaderWiring:
         bare = install_playbook_pilot(self._container(), STUB, gemini_api_key="test-key", template_of=template_of)
         assert await bare.pilot.read_signals(user_id="usr-1", slug="vokabeln", project_type="learning",
                                              timezone_name="UTC") == ()
+
+
+# ------------------------------------------------------------------------------------------------ the lesson's pause
+# What an open lesson's lapse reads from the project record (`project_lesson_pause_reader`): the previous owner turn's
+# start mark, the owner's cut since it, and the idle fold's delay after it by the fold scheduler's own function over the
+# frame it was given (the stored frame when it is that turn's, else none).
+
+from datetime import datetime, timedelta, timezone  # noqa: E402
+
+from src.composition.playbook_pilot_setup import project_lesson_pause_reader  # noqa: E402
+from src.domain.project import Project, ProjectExecutionSetting, ProjectSessionState, RequestFrame  # noqa: E402
+from src.domain.project_fold_task_keys import FoldTrigger  # noqa: E402
+from src.domain.user import PerformanceTier  # noqa: E402
+from src.services.project_fold_scheduler import DEFAULT_IDLE_S, ProjectFoldScheduler  # noqa: E402
+
+_STARTED = datetime(2026, 12, 17, 16, 0, tzinfo=timezone.utc)
+
+
+class _LessonSessions:
+    def __init__(self, *, owner_seq=5, frame_seq=5, cut_by=None, active_from_seq=1, started=_STARTED) -> None:
+        state = ProjectSessionState(generation=1, active_from_seq=active_from_seq, next_seq=7, last_owner_seq=owner_seq,
+                                    last_finished_owner_turn_started_at=started, cut_by=cut_by)
+        self.project = Project(user_id="usr-1", slug="vokabeln", template="goal", created_at=_STARTED,
+                               execution=ProjectExecutionSetting(provider="claude", tier=PerformanceTier.BALANCED),
+                               provenance_key="amber-falcon-river", session=state)
+        self.frame = RequestFrame(owner_seq=frame_seq, provider="claude", model="claude-opus-5-5",
+                                  system_prompt="You are Alek.", saved_at=_STARTED, generation=1, keepalive_s=1500)
+        self.frame_reads = 0
+
+    async def get_project(self, user_id, slug):
+        return self.project
+
+    async def get_request_frame(self, user_id, slug):
+        self.frame_reads += 1
+        return self.frame
+
+
+def _scheduler(**kw) -> ProjectFoldScheduler:
+    return ProjectFoldScheduler(task_queue=None, store=None, **kw)   # idle_delay_s reads neither
+
+
+class TestLessonPauseReader:
+    async def test_the_idle_delay_is_the_fold_schedulers_own_for_the_previous_turns_frame(self):
+        sessions, scheduler = _LessonSessions(), _scheduler()
+        pause = await project_lesson_pause_reader(sessions, scheduler.idle_delay_s)("usr-1", "vokabeln")
+        assert pause.idle_delay == timedelta(seconds=scheduler.idle_delay_s(sessions.frame))
+        assert scheduler.idle_delay_s(sessions.frame) != DEFAULT_IDLE_S          # the frame, not the default, decided
+        assert pause.previous_owner_turn_at == _STARTED and pause.restarted is False
+        off = _scheduler(keepalive_enabled=lambda: False)                         # the scheduler's switch moves it too
+        assert (await project_lesson_pause_reader(sessions, off.idle_delay_s)("usr-1", "vokabeln")).idle_delay == \
+            timedelta(seconds=off.idle_delay_s(sessions.frame))
+
+    async def test_a_frame_of_another_turn_gives_what_the_scheduler_got_without_one(self):
+        sessions, scheduler = _LessonSessions(frame_seq=3), _scheduler()
+        pause = await project_lesson_pause_reader(sessions, scheduler.idle_delay_s)("usr-1", "vokabeln")
+        assert pause.idle_delay == timedelta(seconds=scheduler.idle_delay_s(None)) == timedelta(seconds=DEFAULT_IDLE_S)
+
+    @pytest.mark.parametrize("cut_by, restarted", [
+        (FoldTrigger.NEW, True), (FoldTrigger.UNBIND, True), (FoldTrigger.CEILING, False), (FoldTrigger.IDLE, False)])
+    async def test_the_owners_cut_since_the_previous_turn_is_read_from_the_record(self, cut_by, restarted):
+        sessions = _LessonSessions(cut_by=cut_by, active_from_seq=6)
+        pause = await project_lesson_pause_reader(sessions, _scheduler().idle_delay_s)("usr-1", "vokabeln")
+        assert pause.restarted is restarted
+
+    async def test_without_the_scheduler_or_a_previous_turn_no_delay_is_known_and_no_frame_is_read(self):
+        sessions = _LessonSessions()
+        assert (await project_lesson_pause_reader(sessions, None)("usr-1", "vokabeln")).idle_delay is None
+        first = _LessonSessions(owner_seq=None, started=None)
+        pause = await project_lesson_pause_reader(first, _scheduler().idle_delay_s)("usr-1", "vokabeln")
+        assert pause.idle_delay is None and pause.previous_owner_turn_at is None
+        assert sessions.frame_reads == first.frame_reads == 0

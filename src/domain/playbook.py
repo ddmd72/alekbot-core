@@ -156,13 +156,17 @@ class PlaybookEvent(str, Enum):
     """The code events of the pilot (owner: a worker's result, a delegated agent's result, the first run after a fold;
     owner 2026-12-07: a new project's first owner run, the owner's return after a long gap, many outside items at once).
     The run-start events are decided by `run_events.events_for_run`; the old tree's `EVENT_POINTERS` points only the
-    first three."""
+    first three. Owner 2026-12-17: a Learning owner turn of an unclosed lesson, on every such turn."""
     WORKER_RESULT = "worker_result"
     DELEGATED_RESULT = "delegated_result"
     FOLD = "fold"
     PROJECT_OPENED = "project_opened"
     OWNER_RETURNS = "owner_returns"
     MANY_ITEMS = "many_items"
+    # A Learning owner turn while the latest lesson is not closed (owner 2026-12-17): the lesson goes on, or it lapsed
+    # on this turn and starts again (`lesson_pause.lesson_lapsed`).
+    LESSON_OPEN = "lesson_open"
+    LESSON_LAPSED = "lesson_lapsed"
 
 
 # The event -> pointer table. The paths are the entries the texts lane wrote under `common/events/` (code-placed only,

@@ -108,6 +108,8 @@ covers:
   src/domain/tutor_lesson_opening.py
   src/services/learning_clock_service.py
   src/services/learning_signal_reader.py
+  src/domain/learning_run_start.py
+  src/domain/lesson_pause.py
   src/services/learning_silence_reader.py
   src/services/tutor_binding_service.py
   src/services/tutor_call_service.py
@@ -411,7 +413,10 @@ runner is `ProjectFoldTask`; its module docstring is the authoritative flow. In 
 5. The checked output is stored as the pending fold (`save_pending_fold`, first fold of a generation wins; on a closed
    project only an output marked `closing`, so a fold whose call began before the close stores nothing), then the
    writes: `state.md`, the registries, the notes, `log.md` last, then the archive, then `commit_cut` with the new
-   snapshot, the registry baseline and the fold's `thread` (§ 2; none on a closing fold), then the folded turns'
+   snapshot, the registry baseline and the fold's `thread` (§ 2; none on a closing fold), and the trigger of the fold
+   that cuts as the next generation's `session.cut_by` (`FoldTrigger`; None on a record from before it): the one way
+   code tells the owner's own cut (`$new`, `$project off`) from a cut by the prompt's size or the owner's quiet
+   (`ProjectSessionState.restarted_since_owner_turn`, read by the Learning lesson card, § 16). Then the folded turns'
    documents are deleted.
 
 The data-safety design (one answer per generation, recompute from the inputs read, log last, abandon only before
@@ -1146,6 +1151,8 @@ under it (no per-project switch). Off, every pilot object is `None` and every pa
   - `many_items` → `events/many-items.md`: the run takes in `MANY_ITEMS_MIN` (default 5) or more separate outside items
     at its start (`run_inputs.outside_item_count`: on the owner's turn the inbox items the turn shows, at most
     `SHOW_MAX` 8, plus each email of the `email_for_triage` batch; never the owner's message or a tool result).
+  - `lesson_open` / `lesson_lapsed` (Learning only, owner 2026-12-17): a Learning owner run while the latest lesson is
+    not closed; no general entry (§ 16, "The lesson card").
   Both knobs are optional `os.getenv` reads on each run (unset or not a positive integer: the default, an invalid value
   logged). Without the stored-session read (the selector mode, or a failed read) the first two never fire.
 - **Typed events.** An event may have a project type's own variant (`moment_index.MOMENT_EVENT_OVERRIDES`: an
@@ -1513,9 +1520,10 @@ duplicate the word clock. Everything else in this document applies to it unchang
     writes the return mode into the profile's `modes` on that turn, never on the Quiet run (the model lifts it after
     about two weeks of answers, P18).
 - **The code signals.** A code signal is a fact code counts in the learner's files (today the leech). It is worked out
-  at the start of every Learning run, never carried: Smart asks `PlaybookPilot.read_signals` (the
-  `LearningSignalReader` composition gives the ranked pilot: the words ledger read through the workspace store, the
-  finders run for the learner's local day) and hands the result to `PlaybookPilot.begin(signals=...)`. Nothing stores a
+  at the start of every Learning run, never carried: Smart asks `PlaybookPilot.read_run_start` (the
+  `LearningSignalReader.run_start` composition gives the ranked pilot: the words ledger read through the workspace store,
+  the finders run for the learner's local day; the same read gives the lesson's state, below) and hands the result to
+  `PlaybookPilot.begin(signals=..., lesson_open=...)`. Nothing stores a
   pending list and no TurnEvent carries a signal. In the run:
   - every ranker call (run start and in run) carries the `CODE SIGNALS` context section after PROJECT STATE, never as
     the input: what the facts are (counted by code when the run started, said by no one in the conversation,
@@ -1605,12 +1613,38 @@ duplicate the word clock. Everything else in this document applies to it unchang
   `lang-placement`: the start assessment, which keeps what has no record yet in journal rows, `lang-lesson`,
   `lang-comeback`). The type's owner-message cards include `topic-asked_by_owner-message_for_learning` (the learner asks
   for an area of life: its blocks go to `topics.md`, the map is shown, the first block's lesson starts).
+- **The lesson card** (owner 2026-12-17; `decisions/learning_lesson_mode.md`). While the latest lesson is not closed,
+  every Learning owner run (never the clock's, a reminder's, the call review's or another background run) carries one
+  unranked lesson event, placed in full like the other events: `lesson_lapsed` → `events/lesson-lapsed_for_learning.md`
+  (start the same lesson again from its opening recall with the same phrases, no new ones; or close it with what was
+  given), else `lesson_open` → `events/lesson-open_for_learning.md` (load `lang-lesson`, answer, bring back the next
+  step from the untried phrases, no second lesson, close with `send_sheet` scope lesson). Both are Learning's entries
+  of `MOMENT_EVENT_OVERRIDES` with no general entry; static, no facts line: the model reads the lesson with `topic_map`.
+  Nothing is stored for the lesson:
+  - **open**: `LearningSignalReader.run_start` reads `journal.md` beside `words.md` in the same run-start read
+    (`learning_run_start.lesson_open`: `topic_map.latest_lesson` exists and `learner_record_write.lesson_closed` finds
+    no row for it). A journal that cannot be read gives `lesson_open` None (logged, the signals still come), and a
+    failed run-start read gives nothing: no card on a guess;
+  - **lapsed** (`lesson_pause.lesson_lapsed`), read only for an open lesson by the pilot's `pause_reader`
+    (`project_lesson_pause_reader` over the project record): the owner cut the session since their previous owner turn
+    (`ProjectSessionState.restarted_since_owner_turn`: `cut_by` is `new` or `unbind` and `last_owner_seq` sits below
+    `active_from_seq`), or that turn's start mark (`last_finished_owner_turn_started_at`) is the idle fold's delay or
+    more before now. The delay is `ProjectFoldScheduler.idle_delay_s` itself (composition passes it) over the stored
+    request frame when its `owner_seq` is that turn's, else over None, exactly what the scheduler was given. A cut by
+    the prompt's size never lapses the lesson. Without the scheduler (no task queue) only a cut lapses it; a failed
+    record read leaves the lesson open, not lapsed. The turn after a lapse is ordinary, so the open card comes back
+    until the sheet is sent;
+  - the card is a turn-local part after the owner's words (`end_last_user_message(wrap_system(...))`), never stored
+    with the turn, so a card on every turn does not grow the session or bring the size fold sooner.
+  An unbind whose fold finds nothing to fold (the generation already cut since the previous owner turn, by size) makes
+  no cut and records no `cut_by`: that rebind does not lapse the lesson.
 - **Its own event texts** (§ 13, typed events). The project-manager texts of a new project, an owner's return and a
   fold push a Brief, dated waits, chase days and "the team"; a Learning run gets instead
   `events/project-opened_for_learning.md` (opens the start assessment, loads `lang-placement`),
   `moments/back-after-pause_by_owner-message_for_learning.md` for the owner's return, after 7 silent learner days
   (counted from the last owner turn or call, § 16 "The silence ladder") instead of 14 days since the last owner turn,
-  and `events/after-fold_for_learning.md` (continuity of the lessons from the state's Next step). The worker-result,
+  and `events/after-fold_for_learning.md` (continuity from the state's Next step; an unclosed lesson is left to the
+  lesson card). The worker-result,
   specialist-answer and many-items events keep the general text.
 - **The project block of a Learning project.** The generation-0 line names "the first session in project_skill" only
   when the skill text has a `## The first session` heading (`project_prompt._first_session_line`; Learning's has none).

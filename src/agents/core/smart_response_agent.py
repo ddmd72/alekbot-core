@@ -652,8 +652,9 @@ class SmartResponseAgent(BaseAgent):
             prompt_user_id = self.user_id or user_id
             if pilot is not None and project is not None:
                 # The project pilot's turn: its code events and their pointers (U8); the owner's turn also selects. A
-                # Learning run's code signals are worked out now, from the project's files, for every ranker call.
-                signals = await pilot.read_signals(user_id=prompt_user_id or "", slug=project.slug,
+                # Learning run's code signals are worked out now, from the project's files, for every ranker call, and
+                # with them whether the latest lesson is open (the lesson's event on an owner turn).
+                start = await pilot.read_run_start(user_id=prompt_user_id or "", slug=project.slug,
                                                    project_type=project.project_type,
                                                    timezone_name=self._user_timezone)
                 pilot_trace = await pilot.begin(
@@ -663,7 +664,7 @@ class SmartResponseAgent(BaseAgent):
                     run_origin=str(message.context.get("run_origin")
                                    or ("chat" if message.context.get("interactive_delivery") else "")),
                     owner_turn=bool(message.context.get("interactive_delivery")), context=message.context,
-                    signals=signals)
+                    signals=start.signals, lesson_open=start.lesson_open)
 
             # Biographical and skills are two independent reads — fetch concurrently.
             # Each keeps its own failure handling: biographical warns and degrades to [],

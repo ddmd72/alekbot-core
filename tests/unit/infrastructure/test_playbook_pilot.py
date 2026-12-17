@@ -1728,3 +1728,110 @@ class TestReadSignals:
         assert "signal read failed" in caplog.text
         assert await _ranked().read_signals(user_id=USER, slug="vokabeln", project_type="learning",
                                             timezone_name="UTC") == ()
+
+
+# ------------------------------------------------------------------------------------------------ the lesson's events
+# Owner 2026-12-17: on a Learning owner turn of an unclosed lesson the pilot fires the lesson's event, unranked, and
+# places its card in full: the lapsed card after the idle fold's pause or the owner's cut since the previous owner
+# turn (read from the session record by the pause reader), the open card otherwise.
+
+from src.domain.learning_run_start import LearningRunStart  # noqa: E402
+from src.domain.lesson_pause import LessonPause  # noqa: E402
+from src.domain.moment_index import MOMENT_EVENT_OVERRIDES  # noqa: E402
+
+LESSON_OPEN_CARD = "playbook/events/lesson-open_for_learning.md"
+LESSON_LAPSED_CARD = "playbook/events/lesson-lapsed_for_learning.md"
+_IDLE = timedelta(seconds=7500)
+
+
+class _PauseReader:
+    def __init__(self, answer=None) -> None:
+        self.answer, self.calls = answer, []
+
+    async def __call__(self, user_id, slug):
+        self.calls.append((user_id, slug))
+        if isinstance(self.answer, BaseException):
+            raise self.answer
+        return self.answer
+
+
+def _lesson_pilot(pause=None, **kw) -> PlaybookPilot:
+    return _ranked(Ranker(ChainSelection()), event_overrides=MOMENT_EVENT_OVERRIDES, pause_reader=pause, **kw)
+
+
+async def _begin_lesson(pilot, *, lesson_open=True, owner=True, origin="chat", project_type="learning"):
+    return await pilot.begin(user_id=USER, slug="vokabeln", project_type=project_type, generation=1,
+                             run_origin=origin, owner_turn=owner, title="Vokabeln", mode="learning-words",
+                             lesson_open=lesson_open)
+
+
+class TestLessonEvents:
+    async def test_an_open_lesson_places_the_open_card_in_full(self):
+        pause = _PauseReader(LessonPause(previous_owner_turn_at=NOW - timedelta(minutes=20), idle_delay=_IDLE))
+        pilot = _lesson_pilot(pause)
+        trace = await _begin_lesson(pilot)
+        assert trace.events == ["lesson_open"] and trace.event_pointers == [LESSON_OPEN_CARD]
+        assert pause.calls == [(USER, "vokabeln")]
+        placement = await pilot.place(_handler(MOMENT_TREE), [*trace.note_pointers, *trace.event_pointers], trace)
+        body = MOMENT_TREE.files[LESSON_OPEN_CARD].text.split("\n\n", 1)[1].strip()
+        assert body.split("\n")[0] in placement.text and "load the lang-lesson skill" in placement.text
+
+    @pytest.mark.parametrize("pause", [
+        LessonPause(previous_owner_turn_at=NOW - _IDLE, idle_delay=_IDLE),            # the idle fold's pause
+        LessonPause(previous_owner_turn_at=NOW - timedelta(minutes=5), idle_delay=_IDLE, restarted=True),   # $new
+    ])
+    async def test_a_lapse_places_the_lapsed_card_instead(self, pause):
+        trace = await _begin_lesson(_lesson_pilot(_PauseReader(pause)))
+        assert trace.events == ["lesson_lapsed"] and trace.event_pointers == [LESSON_LAPSED_CARD]
+
+    async def test_just_below_the_idle_delay_the_lesson_is_still_open(self):
+        pause = LessonPause(previous_owner_turn_at=NOW - _IDLE + timedelta(seconds=1), idle_delay=_IDLE)
+        assert (await _begin_lesson(_lesson_pilot(_PauseReader(pause)))).event_pointers == [LESSON_OPEN_CARD]
+
+    @pytest.mark.parametrize("kw", [
+        dict(lesson_open=False),                                  # the lesson's sheet was sent
+        dict(lesson_open=None),                                   # the lesson's state not read
+        dict(owner=False, origin=LEARNING_CLOCK_RUN_ORIGIN),      # the learning clock's run
+        dict(owner=False, origin="reminder"),                     # a reminder's run
+        dict(project_type="goal"),                                # not a Learning project
+    ])
+    async def test_no_lesson_card_and_no_session_read(self, kw):
+        pause = _PauseReader(LessonPause(restarted=True))
+        trace = await _begin_lesson(_lesson_pilot(pause), **kw)
+        assert not {"lesson_open", "lesson_lapsed"} & set(trace.events) and pause.calls == []
+
+    async def test_a_failed_pause_read_keeps_the_open_card(self, caplog):
+        trace = await _begin_lesson(_lesson_pilot(_PauseReader(RuntimeError("the record could not be read"))))
+        assert trace.event_pointers == [LESSON_OPEN_CARD] and "lesson pause read failed" in caplog.text
+        assert (await _begin_lesson(_lesson_pilot(None))).event_pointers == [LESSON_OPEN_CARD]    # no reader at all
+
+
+class TestReadRunStart:
+    class _StartReader:
+        def __init__(self, answer=None) -> None:
+            self.answer, self.calls = answer, []
+
+        async def __call__(self, user_id, slug, day):
+            self.calls.append((user_id, slug, day))
+            if isinstance(self.answer, BaseException):
+                raise self.answer
+            return self.answer
+
+    async def test_the_start_reader_gives_the_signals_and_the_lesson_in_one_read(self):
+        start = LearningRunStart(signals=(_leech_signal(),), lesson_open=True)
+        reader = self._StartReader(start)
+        pilot = _ranked(start_reader=reader)
+        read = await pilot.read_run_start(user_id=USER, slug="vokabeln", project_type="learning", timezone_name="UTC")
+        assert read == start and reader.calls == [(USER, "vokabeln", NOW.date())]
+        assert await pilot.read_signals(user_id=USER, slug="vokabeln", project_type="learning",
+                                        timezone_name="UTC") == start.signals
+
+    async def test_a_failed_read_knows_no_lesson_and_another_type_reads_nothing(self, caplog):
+        failing = _ranked(start_reader=self._StartReader(RuntimeError("the journal could not be read")))
+        assert await failing.read_run_start(user_id=USER, slug="vokabeln", project_type="learning",
+                                            timezone_name="UTC") == LearningRunStart()
+        assert "signal read failed" in caplog.text
+        reader = self._StartReader(LearningRunStart(lesson_open=True))
+        assert await _ranked(start_reader=reader).read_run_start(
+            user_id=USER, slug=SLUG, project_type="goal", timezone_name="UTC") == LearningRunStart()
+        assert reader.calls == []

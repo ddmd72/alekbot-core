@@ -230,6 +230,9 @@ same day unless the learner asked for more; each block's status on the map (not 
 is computed by code from the words, never written by the assistant. A lesson ends with a file of its phrases, each
 phrase with its meaning under it, that the learner keeps and rereads; code makes the file from the words themselves, so
 the assistant never retypes a phrase, and the same file of a whole block or topic comes when the learner asks for it.
+A lesson is meant for one sitting: until its file is sent, every message of the learner reminds the assistant to bring
+the lesson back to its next step, and after a pause of about two hours, or once the learner starts the conversation
+afresh, the lesson starts again with the same phrases instead of going on half-remembered.
 Once a day, at the learner's chosen time, the
 project starts a round of its own with the words due. A word that keeps failing is not pushed into a fixed slot: code
 counts it, and the assistant brings it up when the conversation makes that fitting. When the learner goes quiet (no

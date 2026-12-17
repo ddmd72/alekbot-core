@@ -113,3 +113,62 @@ def test_the_learning_gap_is_the_silence_ladders_week():
     from src.domain.moment_vocabulary import ContourType
     from src.domain.run_events import OWNER_RETURN_GAP_DAYS_BY_TYPE
     assert OWNER_RETURN_GAP_DAYS_BY_TYPE[ContourType.LEARNING] == QUIET_DAYS
+
+
+# ------------------------------------------------------------------------------------------------ the lesson
+# Owner 2026-12-17: while the latest lesson is not closed, every Learning owner turn carries one lesson event, unranked:
+# the lapsed one on the turn after the idle fold's pause or the owner's own cut, the open one otherwise; nothing on a
+# background run or when the lesson's state is not known.
+
+from src.domain.lesson_pause import LessonPause  # noqa: E402
+
+LESSON_NOW = datetime(2026, 12, 17, 18, 0, tzinfo=timezone.utc)
+LESSON_DELAY = timedelta(seconds=7500)   # the scheduler's default idle delay; the rule reads whatever delay it is given
+# The learner's message an hour after their previous one, the lesson still open: the open card.
+LESSON_PAUSE = LessonPause(previous_owner_turn_at=LESSON_NOW - timedelta(hours=1), idle_delay=LESSON_DELAY)
+LESSON_TURN = RunEventFacts(run_origin="chat", owner_turn=True, generation=3, after_fold=False, now=LESSON_NOW,
+                            owner_turn_stored=True, lesson_open=True, lesson_pause=LESSON_PAUSE)
+
+
+def _paused(**pause) -> RunEventFacts:
+    """The lesson turn with what the session says since the previous owner turn changed."""
+    return replace(LESSON_TURN, lesson_pause=replace(LESSON_PAUSE, **pause))
+
+
+def _lesson_events(facts: RunEventFacts) -> tuple:
+    return tuple(e for e in events_for_run(facts) if e in (E.LESSON_OPEN, E.LESSON_LAPSED))
+
+
+@pytest.mark.parametrize("facts, expected", [
+    (LESSON_TURN, (E.LESSON_OPEN,)),
+    # the lesson's sheet was sent: no lesson, no card
+    (replace(LESSON_TURN, lesson_open=False), ()),
+    # the lesson's state not known (another type, a failed read): no card on a guess
+    (replace(LESSON_TURN, lesson_open=None), ()),
+    # the pause reached the idle fold's delay: lapsed on this turn
+    (_paused(previous_owner_turn_at=LESSON_NOW - LESSON_DELAY), (E.LESSON_LAPSED,)),
+    (_paused(previous_owner_turn_at=LESSON_NOW - timedelta(days=2)), (E.LESSON_LAPSED,)),
+    # just below the delay: still open
+    (_paused(previous_owner_turn_at=LESSON_NOW - LESSON_DELAY + timedelta(seconds=1)), (E.LESSON_OPEN,)),
+    # the owner cut the session since the previous turn ($new, unbind and bind again): lapsed, however short the pause
+    (_paused(restarted=True), (E.LESSON_LAPSED,)),
+    # nothing read about the pause, or no delay known: the lesson is open and does not lapse
+    (replace(LESSON_TURN, lesson_pause=None), (E.LESSON_OPEN,)),
+    (_paused(idle_delay=None, previous_owner_turn_at=LESSON_NOW - timedelta(days=2)), (E.LESSON_OPEN,)),
+    # a background run (the learning clock, a reminder) carries no lesson card
+    (replace(LESSON_TURN, owner_turn=False, run_origin=REMINDER_RUN_ORIGIN), ()),
+])
+def test_the_lesson_event_of_a_run(facts, expected):
+    assert _lesson_events(facts) == expected
+
+
+def test_the_turn_after_a_lapse_is_open_again():
+    """The restart needs no detection: the turn right after the lapsed one is an ordinary turn of the open lesson."""
+    lapsed = _paused(previous_owner_turn_at=LESSON_NOW - timedelta(hours=3))
+    after = replace(LESSON_TURN, now=LESSON_NOW + timedelta(minutes=2),
+                    lesson_pause=LessonPause(previous_owner_turn_at=LESSON_NOW, idle_delay=LESSON_DELAY))
+    assert (_lesson_events(lapsed), _lesson_events(after)) == ((E.LESSON_LAPSED,), (E.LESSON_OPEN,))
+
+
+def test_the_lesson_event_rides_with_the_other_run_start_events():
+    assert events_for_run(replace(_paused(restarted=True), generation=4, after_fold=True)) == (E.FOLD, E.LESSON_LAPSED)

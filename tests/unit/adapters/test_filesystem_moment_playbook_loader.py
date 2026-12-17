@@ -198,3 +198,19 @@ def test_the_learning_event_texts_speak_of_no_team_lead_or_brief():
         text = files[path].lower()
         assert "the team" not in text and "the lead" not in text and "chase" not in text, path
         assert "brief or standard" not in text and "done when" not in text, path
+
+
+def test_the_lesson_cards_reach_a_learning_slice_only_and_follow_the_lesson_skill():
+    """The two lesson events (owner 2026-12-17) are Learning's own: no other slice holds them. Each loads the lesson
+    skill and closes with the lesson's sheet, the one close the skill knows."""
+    from src.domain.moment_cut import Contour
+    from src.domain.moment_vocabulary import ContourType
+    files, updated = load_moment_files(MOMENT_PLAYBOOK_PACKAGE_ROOT)
+    cards = {"playbook/events/lesson-open_for_learning.md", "playbook/events/lesson-lapsed_for_learning.md"}
+    learning = moment_tree(files, updated, [Contour(("Lessons",), ContourType.LEARNING, "learning-words")]).files
+    goal = moment_tree(files, updated, [Contour(("Garden shed",), ContourType.GOAL)]).files
+    assert cards <= learning.keys() and not cards & goal.keys()
+    for path in cards:
+        text = " ".join(learning[path].text.split())
+        assert "load the lang-lesson skill with use_skill" in text and "send_sheet scope lesson" in text, path
+    assert "with the same phrases" in " ".join(learning["playbook/events/lesson-lapsed_for_learning.md"].text.split())

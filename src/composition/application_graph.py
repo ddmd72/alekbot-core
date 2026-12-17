@@ -269,7 +269,7 @@ def build_application_graph(config: dict, db_client: Any) -> ApplicationGraph:
     projects = build_projects(db_client, env_config, session_store=container.session_store, users=identity.user_repo,
                               whitelist=identity.whitelist_repo, task_queue=ops.task_queue, basis=project_basis)
     container.history_reader, container.project_awaiting_answers, container.tutor_binding = projects.history_reader, build_project_awaiting_answers(projects, container.notes_adapter), projects.tutor_binding
-    pilot = install_playbook_pilot(container, sessions=projects.sessions, gemini_api_key=config["GEMINI_API_KEY"], fallback_llm=container.claude_service if config.get("ANTHROPIC_API_KEY") else None, template_of=project_basis.registry_guard.catalogues)   # PROJECT_PLAYBOOK_PILOT, read once; off (None): every path as without it
+    pilot = install_playbook_pilot(container, sessions=projects.sessions, gemini_api_key=config["GEMINI_API_KEY"], fallback_llm=container.claude_service if config.get("ANTHROPIC_API_KEY") else None, template_of=project_basis.registry_guard.catalogues, idle_delay=projects.fold_scheduler.idle_delay_s if projects.fold_scheduler is not None else None)   # PROJECT_PLAYBOOK_PILOT, read once; off (None): every path as without it
     if container.workspace_store is not None:   # a project's rules live in the workspace
         container.project_prompts = ProjectPromptService(projects.store, container.workspace_store,  # §5.3: keyed
             playbook_skill_source(pilot, projects.packages), nonce_key=boot.digest_key, prefixes=projects.prefixes, registries=project_registries_source(projects.packages))

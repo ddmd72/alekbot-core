@@ -13,12 +13,13 @@ Weigh:
 - whether the state's Next step and Handoff still stand against the kept turns and the journal's latest rows: the
   learner's last words before the fold may have finished a part, changed their time or named a situation the state
   does not show;
-- whether a lesson, a round or a task was left open at the fold, so the learner is still in the middle of it.
+- whether a round or a task was left open at the fold, so the learner is still in the middle of it; a lesson not yet
+  closed has its own card on each of the learner's messages, which says whether it goes on or starts again.
 
 Do:
 - look up what is missing in the journal, the profile, words.md and the transcript archive before asking the learner
   for it;
-- take up the step the state names, or the open lesson or round where it stopped, as the next turn of the same
+- take up the step the state names, or the open round where it stopped, as the next turn of the same
   course, and when the learner's message asks for something else, answer that and keep the step for after it;
 - when the learner's message leaves the way open, propose the next lesson step yourself, in a line, so they do not have
   to work out where the learning stands;
