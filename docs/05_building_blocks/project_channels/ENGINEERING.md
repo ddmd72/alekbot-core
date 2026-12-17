@@ -1476,7 +1476,7 @@ duplicate the word clock. Everything else in this document applies to it unchang
 - **Skills of the type.** A system skill carrying `project_types` in its frontmatter (`utils/skill_md`) is listed
   only in a run of a project of those types (`SkillService.list_skills(project_type=)`, the system skill loader keeps
   the field); the Learning method skills use it (`lang-word-review`, `lang-word-leech`, `lang-call-review`,
-  `lang-local-contacts`, `lang-writing-feedback`, `lang-speech-correction`). Every `lang-*` name a Learning card
+  `lang-local-contacts`, `lang-writing-feedback`). Every `lang-*` name a Learning card
   (an `only` mode list naming a Learning stage), a text of the type's package or a Learning skill gives must be a system
   skill scoped to `learning` (`test_every_skill_a_learning_text_names_is_a_system_skill_scoped_to_learning`).
 - **Cards raised by the learner's words.** Ranked owner-message cards of the type (`_by_owner-message_for_learning`):

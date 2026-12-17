@@ -180,7 +180,7 @@ def test_every_skill_a_learning_text_names_is_a_system_skill_scoped_to_learning(
     assert not missing, f"named but not a Learning system skill: {missing}"
 
 
-@pytest.mark.parametrize("name", ["lang-local-contacts", "lang-writing-feedback", "lang-speech-correction"])
+@pytest.mark.parametrize("name", ["lang-local-contacts", "lang-writing-feedback"])
 async def test_a_learning_method_skill_parses_and_is_listed_only_in_a_learning_run(name):
     repo = AsyncMock(spec=SkillRepository)
     repo.list_current.return_value = []
