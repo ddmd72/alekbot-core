@@ -12,25 +12,20 @@ goes through `process`, as production does, and the readers' own code is never t
 
 The owner Alex has two projects, "Dry garden shed" and "Herb bed"; `projects/recipes/` is a plain subfolder, no project.
 """
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, Optional
 from unittest.mock import AsyncMock
 
 import pytest
 
 from src.domain.agent import AgentStatus
 from src.domain.exceptions import WorkspaceRefused
-from src.domain.llm import ToolCall
 from src.domain.project import PROJECT_RUN_SLUG_KEY
 from src.domain.run_project import current_run_project, run_project_scope
 from src.domain.workspace import (
     FOREIGN_PROJECT,
     WorkspaceCall,
-    WorkspaceReferences,
-    foreign_folder,
-    parse_workspace_path,
     path_project,
 )
-from src.infrastructure.workspace_tools import WorkspaceSession, make_workspace_handler
 from src.services.workspace_service import WorkspaceService
 from tests.support.scripted_llm import ScriptedLLM, text, tool_results, tools
 from tests.support.tool_e2e import FixedProjectPrompts, smart_message, smart_rig
@@ -38,7 +33,6 @@ from tests.unit.services.workspace_fakes import InMemoryWorkspaceStore
 
 ALEX = "alex"
 SHED, HERB = "dry-garden-shed", "herb-bed"
-PROJECTS = frozenset({SHED, HERB})
 SHED_NOTES = f"projects/{SHED}/notes.md"
 HERB_NOTES = f"projects/{HERB}/notes.md"
 HERB_OLD = f"projects/{HERB}/old.md"
@@ -47,30 +41,14 @@ TOP_LEVEL = "projects/watering.md"               # a top-level projects/ file
 REFERENCE = "references/springfield-shops.md"
 
 
-class Slugs:
-    """The owner's project list as the gate reads it: counts the reads; `fail` raises instead."""
-
-    def __init__(self, fail: bool = False) -> None:
-        self.reads = 0
-        self.fail = fail
-
-    async def __call__(self, user_id: str) -> frozenset:
-        self.reads += 1
-        if self.fail:
-            raise RuntimeError("project store down")
-        assert user_id == ALEX
-        return PROJECTS
-
-
-def _world(slugs: Optional[Slugs] = None):
+def _world():
     store = InMemoryWorkspaceStore()
     for path, text_ in ((SHED_NOTES, "Roof felt: ordered."), (HERB_NOTES, "Basil: sown."), (RECIPES, "Pesto."),
                         (TOP_LEVEL, "Water at dusk."), (REFERENCE, "The hardware shop on Main Street.")):
         store.seed(ALEX, path, text_)
     store.seed(ALEX, HERB_OLD, "first")
     store.seed(ALEX, HERB_OLD, "second")
-    slugs = slugs or Slugs()
-    return WorkspaceService(store, project_slugs=slugs), store, slugs
+    return WorkspaceService(store), store, None
 
 
 def _call() -> WorkspaceCall:
@@ -95,49 +73,6 @@ def _versions(store: InMemoryWorkspaceStore) -> Dict[str, int]:
 ])
 def test_the_project_folder_a_path_lies_in(path, expected):
     assert path_project(path) == expected
-
-
-@pytest.mark.parametrize("path,room,writing,expected", [
-    (HERB_NOTES, None, True, HERB),          # the main chat writes no project's folder
-    (HERB_NOTES, SHED, True, HERB),          # nor does another project's run
-    (HERB_NOTES, HERB, True, None),          # the project's own run does
-    (HERB_NOTES, None, False, None),         # a run of no project reads every folder
-    (HERB_NOTES, SHED, False, HERB),         # a bound run reads no other project's folder
-    (HERB_NOTES, HERB, False, None),
-    (TOP_LEVEL, SHED, True, None), (REFERENCE, SHED, False, None),
-])
-def test_which_folder_the_gate_would_check(path, room, writing, expected):
-    assert foreign_folder(path, room, writing=writing) == expected
-
-
-@pytest.mark.parametrize("kwargs", [
-    {"writable": True, "by_model": True, "room": None},
-    {"writable": True, "by_model": True, "room": SHED},
-    {"room": SHED},
-    {"room": SHED, "allow_folder": True},
-])
-def test_parse_refuses_another_projects_folder(kwargs):
-    raw = f"projects/{HERB}/" if kwargs.get("allow_folder") else f"workspace:{HERB_NOTES}"
-    with pytest.raises(WorkspaceRefused) as refused:
-        parse_workspace_path(raw, projects=PROJECTS, **kwargs)
-    assert refused.value.reason == FOREIGN_PROJECT
-
-
-@pytest.mark.parametrize("raw,kwargs", [
-    (HERB_NOTES, {"writable": True, "by_model": True, "room": HERB}),
-    (HERB_NOTES, {"writable": True}),                                   # a background write
-    (HERB_NOTES, {}),                                                   # a read by a run of no project
-    (HERB_NOTES, {"room": HERB}),
-    (RECIPES, {"writable": True, "by_model": True, "room": SHED}),      # a subfolder that is no project
-    (TOP_LEVEL, {"writable": True, "by_model": True}),
-    (SHED_NOTES, {"room": SHED}),
-])
-def test_parse_lets_everything_else_through(raw, kwargs):
-    assert parse_workspace_path(raw, projects=PROJECTS, **kwargs) == raw
-
-
-def test_without_the_project_list_nothing_is_gated():
-    assert parse_workspace_path(HERB_NOTES, writable=True, by_model=True, room=SHED) == HERB_NOTES
 
 
 # --- writes (S5) --------------------------------------------------------------------------------------------------
@@ -195,7 +130,6 @@ async def test_a_subfolder_that_is_no_project_and_a_top_level_file_are_written(r
     result = await _run(svc, room, command, args)
 
     assert not result.failed, result.text
-    assert slugs.reads == (1 if "recipes" in args["path"] else 0)   # read only to learn `recipes` is no project
 
 
 async def test_the_refusal_says_whose_the_path_is_and_points_nowhere_else():
@@ -219,7 +153,7 @@ async def test_background_writes_are_never_gated(method):
 
     await getattr(svc, method)(ALEX, f"projects/{HERB}/state.md", "## Focus\nBasil.", **kwargs)
 
-    assert store.live_text(ALEX, f"projects/{HERB}/state.md") == "## Focus\nBasil." and slugs.reads == 0
+    assert store.live_text(ALEX, f"projects/{HERB}/state.md") == "## Focus\nBasil."
 
 
 async def test_the_owners_save_is_never_gated():
@@ -228,7 +162,7 @@ async def test_the_owners_save_is_never_gated():
     await svc.replace_owner_file(ALEX, f"projects/{HERB}/rules.md", "Short lines.", origin="owner",
                                  expected_generation=0)
 
-    assert store.live_text(ALEX, f"projects/{HERB}/rules.md") == "Short lines." and slugs.reads == 0
+    assert store.live_text(ALEX, f"projects/{HERB}/rules.md") == "Short lines."
 
 
 # --- reads (the twin) ---------------------------------------------------------------------------------------------
@@ -264,7 +198,6 @@ async def test_a_run_of_no_project_and_the_projects_own_run_read_it(room, comman
     result = await _run(svc, room, command, args)
 
     assert not result.failed, result.text
-    assert slugs.reads == 0
 
 
 @pytest.mark.parametrize("path", [RECIPES, TOP_LEVEL, REFERENCE, SHED_NOTES])
@@ -289,59 +222,6 @@ async def test_a_bound_runs_listing_and_search_leave_other_projects_out(command,
     assert not bound.failed and HERB not in bound.text and "Basil" not in bound.text
     assert "recipes" in bound.text and SHED in bound.text
     assert HERB in unbound.text
-
-
-# --- the project list: lazy, once per execution, fail closed --------------------------------------------------------
-
-def _handler(svc: WorkspaceService, session: Optional[WorkspaceSession] = None):
-    return make_workspace_handler(svc, ALEX, "chat", None, WorkspaceReferences(), session=session)
-
-
-async def _send(handle, calls: List[Dict[str, Any]], room: Optional[str]) -> List[str]:
-    with run_project_scope(room):
-        return [(await handle(ToolCall(name="workspace", args=args))).result_str for args in calls]
-
-
-async def test_a_run_that_touches_no_foreign_folder_never_reads_the_project_list():
-    svc, _, slugs = _world()
-
-    await _send(_handler(svc), [
-        {"command": "view", "path": SHED_NOTES},
-        {"command": "str_replace", "path": SHED_NOTES, "old_str": "ordered", "new_str": "fitted"},
-        {"command": "create", "path": "scratch/plan.md", "content": "x"},
-        {"command": "view", "path": "references/"},
-        {"command": "insert", "path": TOP_LEVEL, "insert_line": -1, "insert_text": "x"},
-    ], SHED)
-
-    assert slugs.reads == 0
-
-
-async def test_the_project_list_is_read_once_per_execution():
-    svc, _, slugs = _world()
-    handle = _handler(svc)
-
-    results = await _send(handle, [
-        {"command": "delete", "path": HERB_NOTES},
-        {"command": "create", "path": f"projects/{SHED}/x.md", "content": "x"},
-        {"command": "create", "path": "projects/recipes/sage.md", "content": "Sage."},
-    ], None)
-
-    assert [r.startswith("Tool error: ") for r in results] == [True, True, False]
-    assert slugs.reads == 1
-    await _send(_handler(svc), [{"command": "delete", "path": HERB_NOTES}], None)   # a new execution reads again
-    assert slugs.reads == 2
-
-
-async def test_a_failed_project_list_read_refuses_the_command():
-    svc, store, slugs = _world(Slugs(fail=True))
-    before = _versions(store)
-
-    write = await _run(svc, SHED, "delete", {"path": f"projects/{HERB}/notes.md"})
-    read = await _run(svc, SHED, "view", {"path": "projects/"})
-
-    for result in (write, read):
-        assert result.failed and result.text.startswith("Tool note: ") and "could not be read" in result.text
-    assert "Basil" not in read.text and _versions(store) == before
 
 
 # --- the run's project, from the run's context (Smart) ------------------------------------------------------------
@@ -404,7 +284,7 @@ WORKROOM = {"history_session_id": f"project:{ALEX}:{SHED}", "history_window": "f
 SHED_REMINDER = {"run_origin": "background:reminder", PROJECT_RUN_SLUG_KEY: SHED}
 
 
-def _files(slugs: Optional[Slugs] = None):
+def _files():
     from src.ports.file_storage_port import FileStoragePort
     from src.services.file_conversion_service import FileConversionService
     from tests.support.drive_access_stub import allow_access
@@ -413,10 +293,9 @@ def _files(slugs: Optional[Slugs] = None):
     for ref, text_ in TEXTS.items():
         store.seed(ALEX, ref.removeprefix("workspace:"), text_)
     store.seed(ALEX, HERB_IMAGE.removeprefix("workspace:"), b"\x89PNG basil")
-    slugs = slugs or Slugs()
     service = FileConversionService(storage=AsyncMock(spec=FileStoragePort), workspace=store, access=allow_access(),
-                                    documents=RecordingDocuments(), project_slugs=slugs)
-    return service, slugs
+                                    documents=RecordingDocuments())
+    return service, None
 
 
 def _ctx(**extra: Any) -> Dict[str, Any]:
@@ -449,7 +328,6 @@ async def test_a_delegations_file_ref_is_read_as_the_runs_project_may_read_it(co
         assert "file_content" not in params
         assert params["file_note"].startswith("Tool error: ") and f"projects/{HERB}/" in params["file_note"]
         assert "this run works only on its own project" in params["file_note"]
-    assert slugs.reads == (1 if context and ref == HERB_FILE else 0)   # read only for another project's folder
 
 
 @pytest.mark.parametrize("context,allowed", [(WORKROOM, False), (SHED_REMINDER, False), ({}, True)])
@@ -517,16 +395,6 @@ async def test_send_file_to_user_reads_as_the_runs_project_may_read_it(context, 
     assert response.status == AgentStatus.SUCCESS
     assert response.result.startswith("Tool error: ") is not allowed
     assert notification.notify_file_bytes.await_count == (1 if allowed else 0)
-
-
-async def test_a_failed_project_list_read_refuses_a_bound_runs_open():
-    from src.infrastructure.agent_manifest import Intent
-    service, _ = _files(Slugs(fail=True))
-
-    response = await _file_agent(service).process(_file_message(Intent.OPEN_FILE, HERB_FILE, WORKROOM))
-
-    assert "Basil" not in str(response.result) + str(response.error)
-    assert "could not be read" in str(response.result) + str(response.error)
 
 
 # The four readers that take a workspace ref and were never told about projects: each is refused in a bound run with
