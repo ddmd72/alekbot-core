@@ -52,8 +52,9 @@ writing, since code does not count them, and some of them point straight at a me
 
 ## Recording and telling the learner
 
-- Record the measure in this turn, with learner_record and its measure field: what you did and what called for it. A measure that changes what the word is or how it is learnt goes with update on the word; a part or a
-  combination split off is added as its own word.
+- Record the measure in this turn, with learner_record and its measure field: what you did and what called for it.
+  A measure that changes what the word is or how it is learnt goes with update on the word; a part or a combination
+  split off is added as its own word.
 - A measure that moves the word's schedule is one of learner_record's ops, since the schedule is code's: park takes the
   word out of the rounds until the day you give as until, drop takes it out for good, reset puts it back on the first
   step, due tomorrow. Each carries measure, and code refuses one without it.
