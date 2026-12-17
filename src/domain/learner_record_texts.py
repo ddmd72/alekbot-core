@@ -32,7 +32,7 @@ LEARNER_RECORD_DESCRIPTION: Final[str] = (
     "This project's records are what the learner's schedule and every later session stand on, and only you are there "
     "when the learner answers, so you write them here, at the moment you observe something. words.md holds each word "
     "or phrase being learned, with its schedule; journal.md holds one dated row per contact, measure or note; "
-    "profile.md holds the learner's own numbers the clock reads. Code keeps the schedule: when you record a word's "
+    "profile.md holds the learner's own numbers the clock reads and the modes in force for them. Code keeps the schedule: when you record a word's "
     "result, code computes when the word comes back, whether it needs a check the next day and which way it is asked, "
     "and it builds every line, its id and its dates. You give only what you observed and what you decided. A result is "
     "the learner's first answer to a word in a contact, recorded in the turn it came; code keeps one result per word a "
@@ -86,12 +86,14 @@ FIELD_MEANINGS: Final[Dict[str, str]] = {
     "minutes_per_day": "the minutes a day the learner gives to words, as they said them.",
     "window_start": ("the time of day the learner's daily round of words may start, in the learner's own time zone; "
                      "the clock starts the round then."),
-    "modes": ("the method's modes in force for this learner, kept as their history: each value you give is one entry, a "
-              "mode coming into force or being lifted, with its reason in a few words; code dates it and keeps it after "
-              "the earlier entries, so a later turn sees which modes hold now and since when, and an entry is never "
-              "rewritten. You pace the work by the modes in force. The return mode after a silence comes into force "
-              "when the learner has been quiet for a week, and you lift it with an entry of its own after about two "
-              "weeks of the learner answering again."),
+    "modes": ("the method's modes in force for this learner: the profile's own modes, which set the pace of the work "
+              "for a stretch. They are not the project's mode in the project block, the learner's stage, which only "
+              "the owner changes. They are kept as their history: each value you give is one entry, a mode coming "
+              "into force or being lifted, with its reason in a few words; code dates it and keeps it after the "
+              "earlier entries, so a later turn sees which modes hold now and since when, and an entry is never "
+              "rewritten. You pace the work by the modes in force. The return mode comes into force when the learner "
+              "comes back after a week or more of silence, on the turn they write again, and you lift it with an "
+              "entry of its own after about two weeks of the learner answering again."),
     "how_to_talk": ("how the learner wants to be talked to, in this chat and in calls with Lelik: which language "
                     "explains, the order of languages, the pace, how much new material one lesson may bring, "
                     "how long a question or a turn may be, in the learner's own terms. An update replaces the whole "
@@ -109,10 +111,11 @@ def field_description(name: str, kinds: Sequence[str], form: str) -> str:
 # --- results -----------------------------------------------------------------------------------------------------------
 
 def due_today_text(today: str, lines: Sequence[str], later: int) -> str:
-    """The round as code computed it now: the due words' lines, most overdue first, and how many wait for tomorrow."""
+    """The round as code computed it now: the due words' lines, most overdue first, and how many wait. No day is promised
+    for them: the round may be cut, or not sent at all, while the learner is quiet (`learning_silence`)."""
     if not lines:
         return f"Tool note: no word is due on {today}."
-    rest = f" {later} more are due and wait for tomorrow's round." if later else ""
+    rest = f" {later} more are due; they wait for a later day, and code brings them back." if later else ""
     return (f"Tool note: {len(lines)} words are due on {today}, the most overdue first.{rest}\n"
             + "\n".join(lines))
 

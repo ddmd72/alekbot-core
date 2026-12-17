@@ -1,6 +1,6 @@
 ---
 name: lang-comeback
-description: "Use in a Learning project when the learning clock's run carries a Quiet line, when the learner writes again after a week or more of silence, and while the profile's modes show the return mode in force."
+description: "Use in a Learning project when the learning clock's run carries a Quiet line, when the learner writes again after a week or more of silence, and while the profile's modes field shows the return mode in force."
 project_types: [learning]
 ---
 # Going quiet and coming back
@@ -13,16 +13,19 @@ return feel heavier. The aim is that a learner who goes silent is neither buried
 the way back always asks for little.
 
 Code holds the ladder and keeps no state for it. It counts the silence in days from the learner's last activity: their
-last message in this project, or their last call with the voice tutor sent to this project, whichever is later. After
-two full days without either, the clock's daily round takes only the most needed words and due_today lists the same
+last message in this project, or their last call with the voice tutor bound to this project, sent here or not,
+whichever is later. After
+two full days without either, the clock's daily round takes only the most overdue words and due_today lists the same
 ones; the rest wait for later days. On the day the silence reaches a week, the clock starts one run whose Quiet line,
 in place of the round, asks for the one message of the way back. After that day the clock sends nothing at all, no round
 and no reminder, until the learner is active again. When the learner writes after a week or more, code places the
 return card on that turn.
 
-The return mode is yours to keep. It is a line in the profile's modes field, written with learner_record: code dates
-each entry and keeps the earlier ones, so the field shows which modes hold and since when. You pace the work by it,
-and you lift it with an entry of its own.
+The return mode is yours to keep. It is one of the profile's modes: an entry in the modes field of profile.md, which
+sets the pace of the work for a stretch. It is not the project's mode in the project block, the learner's stage, which
+only the owner changes. You write it with learner_record when the learner comes back, never before: code dates each
+entry and keeps the earlier ones, so the field shows which modes hold and since when. You pace the work by it, and you
+lift it with an entry of its own.
 
 ## When the clock's run says Quiet
 
@@ -30,12 +33,12 @@ and you lift it with an entry of its own.
   sends nothing after this one. Write one short message, worded unlike the clock's messages before it, about what is
   realistic now, with one easy task the learner can finish today and answer in a minute, by typing or in a one-minute
   voice reply.
-- Link the task to a real need: what the learner said they want the language for, in the profile or the journal, or
-  something coming up in their life they mentioned. Without one, the most needed of the due words, as due_today gives
-  them.
+- Link the task to a real need: what the learner wants the language for, in the journal or in what the learner said,
+  or something coming up in their life they mentioned. Without one, the first of the due words, as
+  due_today gives them, the most overdue first.
 - Leave the silence unnamed: no count of days, no list of what was missed, no question about why.
-- Put the return mode in force in the profile's modes, with the reason in a few words, unless the field already shows
-  it in force.
+- Write no mode in this run. The learner has not come back yet, and the return mode is put in force on the turn they
+  write again.
 
 ## When the learner comes back
 
@@ -51,7 +54,7 @@ and you lift it with an entry of its own.
 - Ask for less than the plan: of the work the learner has, only the top item by priority, answered in short voice
   replies or a few typed words. Practice of the learner's spoken goals moves into a three-minute live check-in, in a
   call with the voice tutor or in the chat.
-- Of the words, take up only a few of those due_today gives, the most needed first; do not add words from memory or
+- Of the words, take up only a few of those due_today gives, the most overdue first; do not add words from memory or
   make up what was missed. The words left wait on their days, and code brings them back.
 - Bring the rest of the work back one task at a time as the learner answers, never as a list, first what serves the
   need closest to the learner's life.
