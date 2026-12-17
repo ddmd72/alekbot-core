@@ -44,3 +44,8 @@
 - **A model setting nobody reads is no setting:** a new reader of `agent_thinking` adds its agent type to
   `THINKING_AGENTS` in `built_in_config.py`, and an agent type resolved without a user's settings goes in
   `NOT_USER_RESOLVED` / `NOT_PINNABLE` (the member lists name what the wiring reads).
+- **Under the playbook pilot only a type in `OWN_CARDS_ONLY` keeps its type SKILL.md** (`playbook_skill_source` in
+  `playbook_pilot_setup.py`): any other type gets no skill text, so its SKILL.md is dead text. Joining the list also
+  restricts the type to its own moment cards (`moment_cut.py`).
+- **The drive transcriber reads `GeminiAdapter.MODEL_TIERS[BALANCED]`** (`drive_model_setup.py`): a BALANCED model switch
+  moves transcription with it.

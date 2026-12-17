@@ -27,3 +27,6 @@
   coordinates) leaves the call, with a kept call note to the memory inbox (`decisions/lelik_call_summary_keep.md`).
 - **`secret_digest.fingerprint` is for logs only:** 8 hex characters, never a lookup key and never applied to a guessable
   value.
+- **A model written as a whole document gets `extra="forbid"`** (`FactReviewQuestion`, `fact_review_question.py`): an unknown
+  stored field is then loud, never dropped by the next whole-document write. A list read skips a document that no longer
+  validates (`FirestoreFactReviewStore._readable`), so a write must never be driven from a list read's result.
