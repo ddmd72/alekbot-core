@@ -112,7 +112,8 @@ FIELD_MEANINGS: Final[Dict[str, str]] = {
                      "the clock starts the round then."),
     "how_to_talk": ("how the learner wants to be talked to, in this chat and in calls with Lelik: which language "
                     "explains, the order of languages, the pace, how much new material one lesson may bring, "
-                    "how long a question or a turn may be, in the learner's own terms. An update replaces the whole "
+                    "how long a question or a turn may be, how and when they want to be corrected, in the "
+                    "learner's own terms. An update replaces the whole "
                     "value, so write it whole, keeping what the learner has not changed. Lelik gets it at the start "
                     "of every call and holds to it over his defaults."),
 }

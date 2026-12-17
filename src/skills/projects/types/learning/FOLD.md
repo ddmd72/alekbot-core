@@ -37,10 +37,11 @@ established; a situation that has passed leaves Focus, since what came of it bel
 Next step is the next move agreed with the learner beyond the rounds of words: a call, a text to write, something to
 bring from their life. A round is never a next step, because code brings it back by itself.
 
-Decisions in force hold the learner's settled choices about how they learn - how and when they want to be corrected,
-what the work leaves out - each recorded on the learner's own word. What the profile holds - the language, the minutes a
-day, the window, how the learner wants to be talked to - is not also a decision: the profile is its one live copy, and code reads it there. When the learner
-changed one of these in the session and the agent's tool activity did not record it in the profile, say so in Handoff.
+Decisions in force hold the learner's settled choices about how they learn - what the work leaves out - each recorded on
+the learner's own word. What the profile holds - the language, the minutes a day, the window, how the learner wants to
+be talked to and how and when they want to be corrected - is not also a decision: the profile is its one live copy, and
+code reads it there. When the learner changed one of these in the session and the agent's tool activity did not record
+it in the profile, say so in Handoff.
 
 The stage is the project's mode. It changes only when the learner confirms a proposal, so the fold never changes it.
 When the session showed grounds for another stage that were not put to the learner, Handoff says what they were.
