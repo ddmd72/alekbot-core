@@ -6,6 +6,9 @@ On: the playbook tree is loaded (a broken tree fails startup), the container's w
 service serving the read-only `playbook/` root, the container hands the shared `PlaybookPilot` to the agent factory,
 the project block carries no template skill (`no_template_skill`: the playbook replaces it) except an own-cards-only type's own text, and each user's Smart gets
 the pilot with that user's selector (`user_playbook_pilot`). The selector reads the generation's earlier turns through `project_history_reader`.
+With the ranking on and a template source given, the ranked pilot gets the Learning signal reader
+(`LearningSignalReader` over the container's workspace store): a Learning run's code signals are worked out from the
+project's files at its start.
 """
 import functools
 from dataclasses import dataclass
@@ -35,6 +38,7 @@ from ..infrastructure.project_flags import playbook_pilot_enabled, playbook_rank
 from ..ports.llm_port import LLMPort
 from ..ports.prompt_builder_port import PromptBuilderPort
 from ..services.chain_ranking_service import ChainRankingService
+from ..services.learning_signal_reader import LearningSignalReader, TemplateOf
 from ..services.llm_ranker import LlmRanker
 from ..services.project_prompt_service import SkillSource, no_template_skill
 from ..utils.logger import logger
@@ -124,13 +128,16 @@ def project_generation_reader(sessions: Any) -> GenerationReader:
 def install_playbook_pilot(container: Any, root: Path = PLAYBOOK_PACKAGE_ROOT, sessions: Any = None, *,
                            moment_root: Path = MOMENT_PLAYBOOK_PACKAGE_ROOT,
                            gemini_api_key: str = "",
-                           fallback_llm: Optional[LLMPort] = None) -> Optional[PlaybookPilotBundle]:
+                           fallback_llm: Optional[LLMPort] = None,
+                           template_of: Optional[TemplateOf] = None) -> Optional[PlaybookPilotBundle]:
     """The pilot when `PROJECT_PLAYBOOK_PILOT` is on, installed on the container (its `workspace_service` and
     `playbook_pilot`, both read by everything built after it); None, and nothing touched, when it is off. With
     `PROJECT_PLAYBOOK_RANKING` also on, the pilot serves the moment tree and ranks the owner's turn through
     `ChainRankingService` (a missing Gemini key fails startup: never a silent selector); the workspace then serves the
     full moment tree, and each turn the project's slice of it. `fallback_llm` (the Claude adapter) becomes the
-    service's fallback engine for a piece the primary cannot rank; without it a failed ranking places nothing."""
+    service's fallback engine for a piece the primary cannot rank; without it a failed ranking places nothing.
+    `template_of` (the registry guard's template source) and the container's workspace store give the ranked pilot its
+    Learning signal reader; without either, a Learning run reads no code signal."""
     if not playbook_pilot_enabled():
         return None
     history_reader = project_history_reader(sessions) if sessions is not None else None
@@ -153,10 +160,13 @@ def install_playbook_pilot(container: Any, root: Path = PLAYBOOK_PACKAGE_ROOT, s
             service = ChainRankingService(primary, load_moment_playbook(files), _TURN_START_CUTOFF, _IN_RUN_CUTOFF,
                                           fallback=fallback, fallback_cutoff=_FALLBACK_CUTOFF,
                                           fallback_in_run_cutoff=_FALLBACK_IN_RUN_CUTOFF)
+        store = getattr(container, "workspace_store", None)
+        reader = LearningSignalReader(template_of, store) if template_of is not None and store is not None else None
         ranked = PlaybookPilot(tree, ranker=service.rank_run_start, result_ranker=service.rank_in_run,
                                result_natures=result_natures_by_intent(ALL_DESCRIPTORS), slicer=functools.partial(moment_tree, files, updated),
                                event_pointers=MOMENT_EVENT_POINTERS, history_reader=history_reader,
-                               generation_reader=generation_reader)
+                               generation_reader=generation_reader,
+                               signal_reader=reader.pending if reader is not None else None)
         if container.workspace_service is not None:
             container.workspace_service = container.workspace_service.with_playbook(tree)
         container.playbook_pilot = ranked

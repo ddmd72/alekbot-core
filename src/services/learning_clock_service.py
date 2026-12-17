@@ -1,15 +1,14 @@
-"""The learning clock: once per learner day, inside the profile's window, raise the review round and up to three code
-signals into a Learning project's own run (build plan §2.4; `domain.learning_signal`).
+"""The learning clock: once per learner day, inside the profile's window, raise the review round into a Learning
+project's own run (build plan §2.4). It wakes only for a task, never for a fact alone: the code signals are worked out
+at the start of every Learning run, this one among them (`services.learning_signal_reader`), never by the clock.
 
 A `/worker` task (`learning_clock`, hourly, no payload). Code keeps the rhythm in stored state, never in a task's name:
-`claim_clock_round` takes the learner's day in one transaction, and every signal is recorded (`record_signal_raise`)
-before the run is started, so a retry raises nothing twice. A claimed round whose delivery then fails is not raised again
-that day (one missed round beats a doubled one; the failure is logged).
+`claim_clock_round` takes the learner's day in one transaction, so a retry raises nothing twice. A claimed round whose
+delivery then fails is not raised again that day (one missed round beats a doubled one; the failure is logged).
 
 Per user: the stored user is read fresh and an inactive one is skipped. Per non-archived Learning project: no profile
 `window_start` -> skipped and logged; before the window -> skipped; today already claimed -> stopped. The round is
-`word_schedule.due_today` over `words.md`; the signals are `learning_signal_finders.find_signals` over the same words,
-each carrying its subject, cut by `take_signals` (the rest wait for a later day: only a taken signal is recorded).
+`word_schedule.due_today` over `words.md`; nothing due starts no run.
 
 Public interface:
     LearningClockService(...)                  an instance is a `WorkerTask`
@@ -21,10 +20,9 @@ from datetime import date, datetime, timezone
 from typing import TYPE_CHECKING, Any, Awaitable, Callable, Dict, List, Optional, Tuple
 
 from ..domain.learning_clock_round import round_day
-from ..domain.learning_clock_state import RaisedSignal
 from ..domain.learning_clock_texts import EVENT_HEADER, alert_frame, round_line
-from ..domain.learning_signal import LEARNING_CLOCK_ORIGIN, CodeSignal, take_signals
-from ..domain.learning_signal_finders import find_signals, known_words
+from ..domain.learning_signal import LEARNING_CLOCK_ORIGIN
+from ..domain.learning_signal_finders import known_words
 from ..domain.notification_kind import NotificationKind
 from ..domain.notify_result import is_retryable_failure
 from ..domain.project import Project
@@ -47,7 +45,7 @@ TemplateOf = Callable[[str, str], Awaitable[Optional[ProjectTemplate]]]
 
 
 class LearningClockService:
-    """Raises the daily round and the code signals into each Learning project's run; a `WorkerTask`."""
+    """Raises the daily round into each Learning project's run; a `WorkerTask`."""
 
     def __init__(self, *, users: UserRepository, projects: ProjectStorePort, workspace: WorkspaceStorePort,
                  template_of: TemplateOf, notifications: "UserNotificationService",
@@ -106,22 +104,18 @@ class LearningClockService:
         if not await self._projects.claim_clock_round(user.user_id, project.slug, day):
             logger.info("[LearningClock] %s: round of %s already raised", who, day.isoformat())
             return False
-        due, found = await self._compute(user.user_id, project, words, day)
-        taken, _rest = take_signals(found)
-        recorded = [s for s in taken if await self._projects.record_signal_raise(
-            user.user_id, project.slug, RaisedSignal(kind=s.kind.value, subject=s.subject, raised_on=day))]
-        if not due and not recorded:
-            logger.info("[LearningClock] %s: nothing due and no signal on %s", who, day.isoformat())
+        due = await self._due(user.user_id, project, words, day)
+        if not due:
+            logger.info("[LearningClock] %s: nothing due on %s", who, day.isoformat())
             return False
-        lines = [round_line(len(due))] if due else []
         await self._ensure_agents(user.user_id)
         result = await self._notifications.notify(
             user_id=user.user_id, account_id=user.account_id or "", system_alert=alert_frame(project.slug),
             kind=NotificationKind.REMINDER, agent_id_override=f"smart_response_agent_{user.user_id}",
             suppress_transient_retry=True, origin_detail=LEARNING_CLOCK_ORIGIN, project_slug=project.slug,
-            turn_event=TurnEvent(EVENT_HEADER, tuple(lines), signals=tuple(s.line() for s in recorded)))
-        logger.info("[LearningClock] %s: round %s words=%d signals=%d delivered=%s", who, day.isoformat(), len(due),
-                    len(recorded), result.delivered)
+            turn_event=TurnEvent(EVENT_HEADER, (round_line(len(due)),)))
+        logger.info("[LearningClock] %s: round %s words=%d delivered=%s", who, day.isoformat(), len(due),
+                    result.delivered)
         if is_retryable_failure(result):
             logger.error("[LearningClock] %s: the round of %s was claimed but not delivered (%s)", who,
                          day.isoformat(), result.error)
@@ -144,10 +138,8 @@ class LearningClockService:
         fields = next((r.fields for r in records if r.fields is not None), None)
         return (fields or {}).get(WINDOW_START_FIELD, "")
 
-    async def _compute(self, user_id: str, project: Project, words: LedgerFile, day: date
-                       ) -> Tuple[List[DueWord], List[CodeSignal]]:
-        """The words due on `day` (the round) and the signals found over every readable word, each carrying the
-        subject it is about."""
+    async def _due(self, user_id: str, project: Project, words: LedgerFile, day: date) -> List[DueWord]:
+        """The words due on `day`: the round."""
         known = known_words(read_registry(await self._text(user_id, project.slug, words), words))
         due, _later = due_today(known, day)
-        return list(due), find_signals(known, project.clock, day)
+        return list(due)

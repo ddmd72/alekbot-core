@@ -1,31 +1,34 @@
-"""What code counts in a learner's files to raise a Learning code signal (`learning_signal`;
+"""What code counts in a learner's files to find a Learning code signal (`learning_signal`;
 `decisions/learning_run_start_signals.md`). Pure: stdlib and domain.
 
-`find_signals` is the one seam: every signal code finds for a project on a learner's day, each carrying its subject, in
-the order a run reads them (`learning_signal.take_signals` cuts them by priority later). A new kind adds its finding
-here. Each kind owns its re-raise rule, read from the project's raises (`Project.clock`); the store then refuses a
-raise whose key it holds (`<kind>:<subject>:<day>`), so one fact is raised once a day whatever is found.
+`find_signals` is the one seam: every signal pending for a project on a learner's day, read from the learner's files
+alone, each carrying its subject, by the order of `learning_signal.SIGNAL_CARDS`, at most `MAX_FACTS_PER_KIND` of one
+kind (the first in file order; the rest are found once those close). A new kind adds one finder here, and the input it
+reads when it needs another file. Nothing is stored: a fact is pending while its cause is in the files and closes when
+the files show it handled, so a fact the run did not take up is simply found again on the next run.
 
-Today one kind: the leech (`word_leech.leech_finding`, its thresholds and its re-raise rule: two new fails after the
-last raise of the word). A parked or dropped word raises nothing: its measure is in force.
+Today one kind, the leech (`word_leech.leech_finding`, its thresholds): a word of `words.md` that keeps failing. It
+closes when the word is handled as the file shows it: parked or dropped (out of the rounds), or any measure recorded on
+the word (a reset, a reworded word or meaning, a part split off: each goes with a `measure`, which code dates,
+`learner_record_write.last_measure_on`); after a measure only two new fails find it again.
 
 Public interface:
     known_words(records) -> list[DueWord]                   the words whose clock reads (the round's input too)
-    find_signals(words, clock, day) -> list[CodeSignal]     every signal found, each with its subject
+    find_signals(records, day) -> list[CodeSignal]          every pending signal, each with its subject
 """
 from __future__ import annotations
 
 from datetime import date
-from typing import Final, List, Optional, Sequence
+from typing import Final, List, Sequence
 
-from .learning_clock_state import LearningClockState
+from .learner_record_write import MEASURE_FIELD, WORD_FIELD, last_measure_on
 from .learning_clock_texts import leech_fact
-from .learning_signal import CodeSignal, SignalKind
+from .learning_signal import MAX_FACTS_PER_KIND, CodeSignal, SignalKind, in_card_order
 from .project_registry import RegistryRecord
 from .word_leech import leech_finding
 from .word_schedule import DueWord, clock_from_fields, out_of_rounds
 
-_WORD_FIELD: Final[str] = "word"
+_WORD: Final[str] = WORD_FIELD
 
 
 def known_words(records: Sequence[RegistryRecord]) -> List[DueWord]:
@@ -34,24 +37,29 @@ def known_words(records: Sequence[RegistryRecord]) -> List[DueWord]:
     for record in records:
         clock = clock_from_fields(record.fields) if record.fields is not None else None
         if clock is not None and record.fields is not None:
-            known.append(DueWord(record.record_id, record.fields.get(_WORD_FIELD, ""), clock))
+            known.append(DueWord(record.record_id, record.fields.get(_WORD, ""), clock))
     return known
 
 
-def _leech_signals(words: Sequence[DueWord], clock: Optional[LearningClockState], day: date) -> List[CodeSignal]:
+def _leech_signals(records: Sequence[RegistryRecord], day: date) -> List[CodeSignal]:
     found: List[CodeSignal] = []
-    for word in words:
-        if out_of_rounds(word.clock, day):
+    for record in records:
+        fields = record.fields
+        clock = clock_from_fields(fields) if fields is not None else None
+        if fields is None or clock is None or out_of_rounds(clock, day):
             continue
-        last = clock.last_raise(SignalKind.WORD_LEECH.value, word.record_id) if clock is not None else None
-        finding = leech_finding(word.clock.added, word.clock.history, last_raised_on=last)
+        handled = last_measure_on(fields.get(MEASURE_FIELD, ""), day)
+        finding = leech_finding(clock.added, clock.history, last_measure_on=handled)
         if finding is not None:
             found.append(CodeSignal(SignalKind.WORD_LEECH,
-                                    leech_fact(word.record_id, word.word, finding.reason, finding.fails),
-                                    subject=word.record_id))
+                                    leech_fact(record.record_id, fields.get(_WORD, ""), finding.reason,
+                                               finding.fails),
+                                    subject=record.record_id))
+        if len(found) == MAX_FACTS_PER_KIND:
+            break
     return found
 
 
-def find_signals(words: Sequence[DueWord], clock: Optional[LearningClockState], day: date) -> List[CodeSignal]:
-    """Every signal code finds on `day` over the learner's words, given the project's raises so far (`clock`)."""
-    return _leech_signals(words, clock, day)
+def find_signals(records: Sequence[RegistryRecord], day: date) -> List[CodeSignal]:
+    """Every signal pending on the learner's `day` over the records of the words ledger (`records`)."""
+    return list(in_card_order(_leech_signals(records, day)))

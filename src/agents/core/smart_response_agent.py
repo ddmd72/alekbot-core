@@ -651,14 +651,19 @@ class SmartResponseAgent(BaseAgent):
             agent_notes = [] if project_mode else (message.context.get("agent_notes") or [])
             prompt_user_id = self.user_id or user_id
             if pilot is not None and project is not None:
-                # The project pilot's turn: its code events and their pointers (U8); the owner's turn also selects.
+                # The project pilot's turn: its code events and their pointers (U8); the owner's turn also selects. A
+                # Learning run's code signals are worked out now, from the project's files, for every ranker call.
+                signals = await pilot.read_signals(user_id=prompt_user_id or "", slug=project.slug,
+                                                   project_type=project.project_type,
+                                                   timezone_name=self._user_timezone)
                 pilot_trace = await pilot.begin(
                     user_id=prompt_user_id or "", slug=project.slug, project_type=project.project_type,
                     generation=project.generation, title=project.title, description=project.description, mode=project.mode,
                     subprojects=project.subprojects,
                     run_origin=str(message.context.get("run_origin")
                                    or ("chat" if message.context.get("interactive_delivery") else "")),
-                    owner_turn=bool(message.context.get("interactive_delivery")), context=message.context)
+                    owner_turn=bool(message.context.get("interactive_delivery")), context=message.context,
+                    signals=signals)
 
             # Biographical and skills are two independent reads — fetch concurrently.
             # Each keeps its own failure handling: biographical warns and degrades to [],
@@ -1290,8 +1295,7 @@ class SmartResponseAgent(BaseAgent):
     def _with_turn_event(history: List[Message], message: AgentMessage, turn_key: str, *,
                          turn_local: bool = False, pointers: str = "") -> List[Message]:
         """The event a code-started run reports (`TurnEvent`, set only by `notify`): one more part at the end of the
-        last user message, its header keyed with this attempt's key and its code signals then its lines outside the key
-        (the model reads the facts; only the pilot reads the signals as code facts). Turn-local: it
+        last user message, its header keyed with this attempt's key and its lines outside the key. Turn-local: it
         is added to the request in memory and never stored; in project mode (`turn_local`) the part is marked so, after
         the own words and outside the cached prefix (§5.3). No event, or no user message last: `history` as is.
 
@@ -1305,7 +1309,7 @@ class SmartResponseAgent(BaseAgent):
             text = keyed_header(pointers, [], turn_key)
         else:
             header = f"{event.header}\n{pointers}" if pointers else event.header
-            text = keyed_header(header, [*event.signals, *event.lines], turn_key)
+            text = keyed_header(header, list(event.lines), turn_key)
         part = MessagePart(text=text, turn_local=turn_local)
         return [*history[:-1], last.model_copy(update={"parts": [*last.parts, part]})]
 

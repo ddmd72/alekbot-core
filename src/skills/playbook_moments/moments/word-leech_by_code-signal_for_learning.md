@@ -1,15 +1,16 @@
-When: This turn's event carries a `signal word-leech` line: code names one word of the learner's list as a word that keeps failing.
+When: Code counted that a word of the learner's list keeps failing; the fact is shown under this card.
+Rank: `CODE SIGNALS` has a word-leech line, and this run's work makes room to act on that word now: it reviews or uses the learner's words, or leaves the learner free to talk about how they learn; a run held by something else the learner needs now is not the moment, since the fact waits for a later run.
 
 Why: a word that keeps failing eats review minutes every round and teaches the learner that the drill does not work;
 repeated unchanged, it rarely sticks. The cause usually lies outside the drill: the word is not needed, it is confused
 with another, it has nothing to hang on, or one part of it is what fails. Code has counted the failures, keeps the
-word's schedule and named the fact; the lang-word-leech skill holds the measures. Left to you: which measure fits this
-word now, and whether the learner's answer is needed for it.
+word's schedule and shows the fact under this card; the lang-word-leech skill holds the measures. Left to you: which
+measure fits this word now, and whether the learner's answer is needed for it.
 
 Weigh:
 - whether the word is still needed: its source, and whether one of the learner's coming situations uses it;
 - the word's line: what it was swapped with, which part failed, which measures were tried before;
-- the fact the signal names, since some facts point straight at a measure;
+- the fact shown under this card, since some facts point straight at a measure;
 - whether two measures have already failed, which leaves parking the word for a month or dropping it.
 
 Do:

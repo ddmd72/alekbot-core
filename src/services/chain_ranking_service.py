@@ -7,6 +7,12 @@ unavailable nothing is chosen and the selection says why (the caller decides wha
 A piece's ranking keeps the chains that pass the cutoff's mass bar; the rank cut over moment files (`Cutoff`,
 `cut_moments`) applies once per ranking: at run start on the merged chains of all pieces, in a run per call.
 
+Code signals (`learning_signal`). A Learning run's pending signals ride every ranker call of the run as the
+`CODE SIGNALS` context section (after PROJECT STATE, never the input), and each pending kind's card is one more chain of
+the same moments table on the project's own contour (its input part the code-signal phrase), judged and cut like any
+other chain; a kind with no pending signal has no chain, and a chain the run already pointed is left out (`exclude`).
+A call whose cut of the piece is empty is still made when a signal chain is there.
+
 An optional fallback engine takes over for one piece when the primary raises `RankingUnavailable` (or its answer fails
 `check_result`): the identical request goes to the fallback, whose answers are judged on its own cutoffs
 (`fallback_cutoff`, `fallback_in_run_cutoff`), because a different engine scores on a different scale. Only
@@ -15,8 +21,8 @@ An optional fallback engine takes over for one piece when the primary raises `Ra
 Public interface:
     ChainRankingService(ranker, playbook, cutoff, in_run_cutoff=None, *, fallback=None, fallback_cutoff=None,
                         fallback_in_run_cutoff=None)
-    rank_run_start(*, user_id, account_id, contours, purposes, history, pieces) -> ChainSelection
-    rank_in_run(*, user_id, account_id, contours, purposes, history, piece, open_turn, alongside, exclude)
+    rank_run_start(*, user_id, account_id, contours, purposes, history, pieces, signals=()) -> ChainSelection
+    rank_in_run(*, user_id, account_id, contours, purposes, history, piece, open_turn, alongside, exclude, signals=())
         -> ChainSelection
 """
 from __future__ import annotations
@@ -26,14 +32,16 @@ import time
 from typing import AbstractSet, Mapping, Optional, Sequence
 
 from ..domain.chain_ranking_texts import (
-    MOMENT_GRADES, MOMENTS_JUDGEMENT, PROJECT_STATE_TITLE, PROJECT_TREE_TITLE, ROLE_TITLE, ContourState, project_state,
-    project_tree, role_text,
+    CODE_SIGNALS_TITLE, MOMENT_GRADES, MOMENTS_JUDGEMENT, PROJECT_STATE_TITLE, PROJECT_TREE_TITLE, ROLE_TITLE,
+    ContourState, code_signals_text, project_state, project_tree, role_text,
 )
 from ..domain.chain_selection import (
     ChainSelection, Cutoff, RankedChain, chain_identity, merge_ranked,
 )
 from ..domain.exceptions import RankingUnavailable
-from ..domain.moment_cut import Contour, chain_item_with, cut
+from ..domain.learning_signal import SIGNAL_CARDS, CodeSignal, in_card_order
+from ..domain.moment_cut import Chain, Contour, chain_item_with, cut
+from ..domain.moment_vocabulary import INPUTS
 from ..domain.run_inputs import InputShape, RunInput
 from ..domain.moment_playbook import MOMENT_TABLES, MomentPlaybook
 from ..domain.ranking import (
@@ -43,6 +51,7 @@ from ..ports.ranker_port import RankerPort
 from ..utils.logger import logger
 
 _TABLE = "moments"
+_SIGNAL_INPUT = "code-signal"
 
 _Engine = tuple[str, RankerPort, Cutoff]
 
@@ -73,8 +82,9 @@ class ChainRankingService:
         self, *, user_id: str, account_id: str, contours: Sequence[Contour],
         purposes: Mapping[tuple[str, ...], str], history: Sequence[ConversationTurn], pieces: Sequence[RunInput],
         states: Optional[Mapping[tuple[str, ...], ContourState]] = None, kept_lead: bool = False,
+        signals: Sequence[CodeSignal] = (),
     ) -> ChainSelection:
-        """Rank each start piece whose cut is not empty, all calls at once, and merge the chains (one per contour
+        """Rank each start piece whose chains (its cut and the pending signals' chains) are not empty, all calls at once, and merge the chains (one per contour
         and moment, the best score) under one rank cut: the fallback's cutoff when every ranked piece was ranked by the
         fallback, else the primary's. The owner's text, when present, is the open turn of every other piece and is not
         among their alongside inputs. A failed call leaves the chains of the others and sets `unavailable`; any other
@@ -90,7 +100,7 @@ class ChainRankingService:
                 alongside = [p for p in others if p is not piece]
             calls.append(self._rank_piece(
                 user_id, account_id, contours, purposes, history, piece, open_turn, alongside, frozenset(),
-                self._engines(self._cutoff, self._fallback_cutoff), states or {}, kept_lead,
+                self._engines(self._cutoff, self._fallback_cutoff), states or {}, kept_lead, signals,
             ))
         results = await asyncio.gather(*calls)
         causes = [cause for _, cause, _, _ in results if cause is not None]
@@ -110,12 +120,13 @@ class ChainRankingService:
         purposes: Mapping[tuple[str, ...], str], history: Sequence[ConversationTurn], piece: RunInput,
         open_turn: str, alongside: Sequence[RunInput], exclude: AbstractSet[tuple[tuple[str, ...], str]],
         states: Optional[Mapping[tuple[str, ...], ContourState]] = None, kept_lead: bool = False,
+        signals: Sequence[CodeSignal] = (),
     ) -> ChainSelection:
         """Rank one tool result inside a run, leaving out the chains `exclude` names (already pointed in the run); the
         rank cut is the in-run cutoff of the engine that ranked it."""
         group, cause, _, engine = await self._rank_piece(
             user_id, account_id, contours, purposes, history, piece, open_turn, alongside, exclude,
-            self._engines(self._in_run_cutoff, self._fallback_in_run_cutoff), states or {}, kept_lead,
+            self._engines(self._in_run_cutoff, self._fallback_in_run_cutoff), states or {}, kept_lead, signals,
         )
         fallback = self._fallback_in_run_cutoff
         cutoff = fallback if engine == "fallback" and fallback else self._in_run_cutoff
@@ -126,12 +137,16 @@ class ChainRankingService:
         self, user_id: str, account_id: str, contours: Sequence[Contour], purposes: Mapping[tuple[str, ...], str],
         history: Sequence[ConversationTurn], piece: RunInput, open_turn: str, alongside: Sequence[RunInput],
         exclude: AbstractSet[tuple[tuple[str, ...], str]], engines: Sequence[_Engine],
-        states: Mapping[tuple[str, ...], ContourState], kept_lead: bool,
+        states: Mapping[tuple[str, ...], ContourState], kept_lead: bool, signals: Sequence[CodeSignal] = (),
     ) -> tuple[list[RankedChain], Optional[str], bool, Optional[str]]:
         """(the chains past the engine cutoff's mass bar, best first by mass; the failure cause or None; whether a
         rank call was made; the engine whose answer was judged, None when none was). The rank cut is the caller's."""
         label = f"{piece.shape.value}:{piece.value or '-'}"
-        chains = [c for c in cut(self._playbook, _TABLE, contours, piece.value) if chain_identity(c) not in exclude]
+        signals = in_card_order(signals)
+        own = [c for c in cut(self._playbook, _TABLE, contours, piece.value) if chain_identity(c) not in exclude]
+        signal_chains = [c for c in self._signal_chains(contours, signals)
+                         if chain_identity(c) not in exclude and c.key not in {o.key for o in own}]
+        chains = own + signal_chains
         if not chains:
             logger.info(f"[ChainRanking] no chains user={user_id[:8]} input={label}")
             return [], None, False, None
@@ -139,13 +154,16 @@ class ChainRankingService:
         role = role_text(piece.shape, open_turn=bool(open_turn), alongside=bool(alongside),
                          with_state=bool(state_text), kept_lead=kept_lead,
                          with_mode=any(c.mode is not None for c in contours),
-                         with_children=any(len(c.path) > 1 for c in contours))
+                         with_children=any(len(c.path) > 1 for c in contours), with_signals=bool(signals))
         context = [
             ContextSection(ROLE_TITLE, role),
             ContextSection(PROJECT_TREE_TITLE, project_tree(contours, purposes)),
         ]
         if state_text:
             context.append(ContextSection(PROJECT_STATE_TITLE, state_text))
+        if signals:
+            context.append(ContextSection(CODE_SIGNALS_TITLE, code_signals_text(signals)))
+        kinds = {c.key: piece.kind for c in own} | {c.key: INPUTS[_SIGNAL_INPUT].phrase for c in signal_chains}
         request = RankingRequest(
             context=tuple(context),
             history=tuple(history),
@@ -153,7 +171,7 @@ class ChainRankingService:
             input=RankingInput(kind=piece.kind, text=piece.text),
             tables=(RankingTable(
                 key=_TABLE, judgement=MOMENTS_JUDGEMENT, decision=MOMENT_TABLES[_TABLE], grades=MOMENT_GRADES,
-                items=tuple(chain_item_with(chain, piece.kind) for chain in chains),
+                items=tuple(chain_item_with(chain, kinds[chain.key]) for chain in chains),
             ),),
             alongside=tuple(RankingInput(p.kind, p.text) for p in alongside),
         )
@@ -184,14 +202,23 @@ class ChainRankingService:
             raise RuntimeError("no ranking engine configured")
         judged = result.judgements[_TABLE]
         judged_chains = [
-            RankedChain(chain, judged[chain.key].expected, piece.kind, judged[chain.key].at_least(cutoff.outcome))
+            RankedChain(chain, judged[chain.key].expected, kinds[chain.key], judged[chain.key].at_least(cutoff.outcome))
             for chain in chains
         ]
         passed = sorted((r for r in judged_chains if r.mass >= cutoff.min_mass), key=lambda r: (-r.mass, -r.expected))
         top = ", ".join(f"{r.chain.moment.tag}:{r.expected:.2f}/{r.mass:.2f}" for r in passed)
         logger.info(
             f"[ChainRanking] user={user_id[:8]} input={piece.shape.value} chains={len(chains)} passed={len(passed)} "
-            f"top={top} state_chars={len(state_text)} ms={int((time.monotonic() - started) * 1000)} "
+            f"top={top} state_chars={len(state_text)} signals={len(signals)} "
+            f"ms={int((time.monotonic() - started) * 1000)} "
             f"engine={engine}"
         )
         return passed, None, True, engine
+
+    def _signal_chains(self, contours: Sequence[Contour], signals: Sequence[CodeSignal]) -> list[Chain]:
+        """The chains of the pending kinds' cards on the project's own contour (the first): the cut of the code-signal
+        input, kept to the cards of the kinds `signals` holds. None without a signal or a contour."""
+        if not signals or not contours:
+            return []
+        cards = {SIGNAL_CARDS[s.kind] for s in signals if s.kind in SIGNAL_CARDS}
+        return [c for c in cut(self._playbook, _TABLE, contours[:1], _SIGNAL_INPUT) if c.moment.path in cards]

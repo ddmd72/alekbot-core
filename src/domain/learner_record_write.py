@@ -26,6 +26,7 @@ Public interface:
     learner_model_fields(ledger) -> tuple[FieldSpec, ...]
     write_learner_record(template, ledger, text, log_text, args, *, today) -> RecordOutcome
     due_today_result(ledger, text, today, *, independent=False) -> str
+    last_measure_on(measure, today) -> Optional[date]   the day of the last measure a word's `measure` field holds
 """
 from datetime import date
 from typing import Any, Dict, Mapping, Optional, Sequence, Tuple
@@ -215,6 +216,22 @@ def _with_measure(fields: Mapping[str, str], held: str, today: date, label: str)
         return out
     out[MEASURE_FIELD] = f"{held}{_MEASURE_JOIN}{entry}" if held else entry
     return out
+
+
+def last_measure_on(measure: str, today: date) -> Optional[date]:
+    """The latest day among the dated entries of a word's `measure` field as `_with_measure` writes them
+    (`<YYYY-MM-DD> <text>`, joined by `_MEASURE_JOIN`); None when no entry carries a day. A day after `today` is not
+    read: code dates an entry with the day it is written, so a later one is text, not a code date."""
+    days = []
+    for entry in measure.split(_MEASURE_JOIN):
+        head = entry.strip()[:10]
+        try:
+            day = date.fromisoformat(head)
+        except ValueError:
+            continue
+        if len(head) == 10 and day <= today:
+            days.append(day)
+    return max(days) if days else None
 
 
 def _measure_outcome(ledger: LedgerFile, text: str, records: Sequence[Any], args: Mapping[str, Any], op: str,
