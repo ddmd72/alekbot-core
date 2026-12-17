@@ -2,7 +2,7 @@
 row per box with its schedule and who puts records into it; opened, a four-option segmented control with only the
 chosen option's own fields, saved at once and put back when refused; the box's connections with Revoke and, for a box
 that takes keys, a new key shown once; a mint refused for the facts PIN points to the PIN; the voice-notes row moved
-here with its iPhone key line; the Inbox tab's link that opens a box's row. The markup is read as text; the logic runs
+here with its iPhone key line; the link in each box row of the Inbox tab that opens the box's row here. The markup is read as text; the logic runs
 under node on a stand-in DOM with the real `cabinet-memory.js` (`factsFetch`) and the Settings row helpers. The app
 "Desk assistant" and the key labels are invented; times are invented (07:00, 08:30, 19:30)."""
 import json
@@ -148,7 +148,7 @@ def test_the_script_is_an_asset_loaded_after_the_settings_and_inbox_scripts_and_
     order = [_SHELL.index(f'<script src="/cabinet/assets/{n}"></script>')
              for n in ("cabinet-settings.js", "cabinet-inbox.js", "cabinet-inbox-settings.js")]
     assert order == sorted(order)
-    assert 'id="owner-inbox-connections"' not in _SHELL and '<div id="owner-inbox-boxes"></div>' in _SHELL
+    assert 'id="owner-inbox-connections"' not in _SHELL and 'id="owner-inbox-boxes"' not in _SHELL
 
 
 def test_the_script_carries_no_inline_style_and_uses_no_memory_inbox_string():
@@ -377,27 +377,55 @@ def test_a_refused_mint_names_its_reason_in_the_form(tmp_path):
     assert '<p class="c-mem-error" role="alert">Could not create the key. Try again.</p>' in out[1]
 
 
+_INBOX_LISTING = r"""
+const idle = { state: "idle", requested_at: null, started_at: null, done: null, total: null };
+const voiceBox = { box: "voice_note", run: idle, last_result: null, last_run_at: "2026-12-15T08:30:00+00:00" };
+const moneyBox = { box: "money_transaction", run: idle, last_result: null, last_run_at: null };
+const moneyNote = { item_id: "m1", type_id: "money_transaction", status: "new", occurred_at: "2026-12-10T08:30:00+00:00",
+  received_at: "2026-12-10T08:31:00+00:00", status_at: "2026-12-10T08:31:00+00:00", lines: ["2026-12-10", "45 €"],
+  schedule: null, next_run_at: null, failed_step: null };
+const listing = (boxes, notes) => ({ status: 200, body: { boxes, notes } });
+"""
+
+
+def _box_rows(html: str) -> dict:
+    rows = html.split('<div class="c-row c-oi-box" data-box="')[1:]
+    return {row[:row.index('"')]: row for row in rows}
+
+
 @_node
-def test_the_inbox_tabs_link_opens_settings_with_the_boxs_row_open_and_in_view(tmp_path):
-    out = _run(tmp_path, """_activeSection = "inbox"; await enterInboxBoxes();
-      const links = els["owner-inbox-boxes"].innerHTML;
+def test_each_box_row_on_the_inbox_tab_links_to_its_row_in_settings_which_opens_in_view(tmp_path):
+    out = _run(tmp_path, _INBOX_LISTING + """_activeSection = "inbox";
+      routes["GET /api/user/inbox"] = listing([voiceBox, moneyBox], [moneyNote]); await loadOwnerInbox();
+      const html = els["owner-inbox-body"].innerHTML;
       openBoxSettings("money_transaction"); await new Promise((r) => setTimeout(r, 0));   // the rows are read, then drawn
-      return [links, navigated, _openSettingsRow, rowOpen("money_transaction"), els["srow-box-money_transaction"].scrolled];""")
-    links, navigated, open_row, opened, scrolled = out
-    assert links.count('onclick="openBoxSettings(this.dataset.box)">Inbox settings ›</button>') == 2
-    assert 'data-box="money_transaction"' in links and "Money transactions" in links and "on request" in links
+      return [html, navigated, _openSettingsRow, rowOpen("money_transaction"), els["srow-box-money_transaction"].scrolled];""")
+    html, navigated, open_row, opened, scrolled = out
+    rows = _box_rows(html)
+    assert sorted(rows) == ["money_transaction", "voice_note"]
+    for box, row in rows.items():
+        link = (f'<button type="button" class="c-lnk" data-box="{box}" onclick="openBoxSettings(this.dataset.box)">'
+                "Inbox settings ›</button>")
+        assert row.count("openBoxSettings") == 1 and link in row, box
+    assert "Inboxes" not in html and "c-glabel" not in html          # no group of links of its own
     assert navigated == ["settings"] and open_row == "box-money_transaction"
     assert opened == ["true", False] and scrolled is True
 
 
 @_node
-def test_the_inbox_tabs_links_are_not_drawn_while_the_tab_is_locked(tmp_path):
-    out = _run(tmp_path, """_activeSection = "inbox"; factsPin = { has_pin: true, unlocked: false };
-      await enterInboxBoxes(); const locked = els["owner-inbox-boxes"].innerHTML;
-      factsPin = { has_pin: true, unlocked: true }; renderInboxBoxes(); const open = els["owner-inbox-boxes"].innerHTML;
+def test_a_box_with_nothing_to_say_has_no_row_so_no_link_and_a_locked_tab_shows_none(tmp_path):
+    out = _run(tmp_path, _INBOX_LISTING + """_activeSection = "inbox";
+      routes["GET /api/user/inbox"] = listing([{ ...voiceBox, last_run_at: null }, moneyBox], []); await loadOwnerInbox();
+      const quiet = els["owner-inbox-body"].innerHTML;
+      els["owner-inbox-body"].innerHTML = ""; factsPin = { has_pin: true, unlocked: false };
+      routes["GET /api/user/inbox"] = listing([voiceBox, moneyBox], [moneyNote]); await loadOwnerInbox();
+      const locked = els["owner-inbox-body"].innerHTML;
+      factsPin = { has_pin: true, unlocked: true }; await loadOwnerInbox(); const open = els["owner-inbox-body"].innerHTML;
       forgetFacts();
-      return [locked, open.includes("openBoxSettings"), els["owner-inbox-boxes"].innerHTML];""")
-    assert out == ["", True, ""]
+      return [quiet, locked, open.includes("openBoxSettings"), els["owner-inbox-body"].innerHTML];""")
+    quiet, locked, open_has_link, forgotten = out
+    assert "openBoxSettings" not in quiet and "c-oi-box" not in quiet
+    assert locked == "" and open_has_link is True and forgotten == ""
 
 
 @_node

@@ -10,7 +10,7 @@
    /api/user/inbox/connections. Only the mint is behind the facts PIN (a session without the PIN must not make a
    lasting credential): a refused mint is announced by `factsFetch`'s toast and the form offers the PIN in a dialog,
    after which the mint runs again.
-   The Inbox tab shows one link per box (`renderInboxBoxes`): Settings opens with that box's row open (`openBoxSettings`).
+   Each box row on the Inbox tab links here (cabinet-inbox.js): Settings opens with that box's row open (`openBoxSettings`).
    Loaded after cabinet-settings.js and cabinet-inbox.js; the plain scripts share one global scope. Indented as the
    other scripts: the text tests find functions by it. */
       const BOX_VOICE = "voice_note";
@@ -95,7 +95,7 @@
         return new Date(iso).toLocaleDateString(_currentLang, { day: "numeric", month: "short", year: "numeric" });
       }
 
-      // The schedule in a few words: the row's value and the Inbox tab's line.
+      // The schedule in a few words: the start of the row's value.
       function boxScheduleShort(b) {
         if (b.schedule === "daily") {
           return b.run_times.length === 1 ? t("settings.boxes_value_daily").replace("{time}", b.run_times[0])
@@ -505,26 +505,7 @@
         return true;
       }
 
-      /* ── The Inbox tab: one link per box to its row here ── */
-
-      async function enterInboxBoxes() {
-        if (_boxes === null) await fetchBoxSchedules();
-        if (_activeSection === "inbox") renderInboxBoxes();
-      }
-
-      // Nothing while the tab is locked, as the rest of the tab.
-      function renderInboxBoxes() {
-        const holder = document.getElementById("owner-inbox-boxes");
-        if (ownerInboxLocked() || !_boxes || !_boxes.length) {
-          holder.innerHTML = "";
-          return;
-        }
-        const rows = _boxes.map((b) => `<div class="c-row">
-            <span class="c-row-title">${escapeHtml(b.name)}<span class="c-row-sub">${escapeHtml(boxScheduleShort(b))}</span></span>
-            <button type="button" class="c-lnk" data-box="${escapeHtml(b.box)}" onclick="openBoxSettings(this.dataset.box)">${escapeHtml(t("settings.boxes_link"))}</button>
-          </div>`).join("");
-        holder.innerHTML = `<h2 class="c-glabel">${escapeHtml(t("settings.boxes_tab_label"))}</h2><div class="c-group">${rows}</div>`;
-      }
+      /* ── The deep link from the Inbox tab, whose box rows carry it (cabinet-inbox.js) ── */
 
       // The deep link: Settings opens, and the box's row opens and scrolls into view once the rows are drawn.
       function openBoxSettings(box) {

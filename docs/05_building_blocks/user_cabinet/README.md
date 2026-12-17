@@ -126,7 +126,7 @@ to change them.
    shown once. The voice-notes row shows the iPhone capture key instead, with a link to the device rows where it is
    removed. These rows are settings, not the inbox's content, so they need no facts PIN, except creating a key: a
    session taken without the PIN must not make a lasting credential, so a refused create says so and offers the PIN.
-   The Inbox tab links each box to its row here.
+   Each box's status row on the Inbox tab links to the box's row here.
 10. **Security rows.** Devices, passkeys, the facts PIN and the duress code live in settings. Linking a new chat account
     needs a recent proof (see [account security](../account_security/README.md)). A person with a facts PIN sees the
     memory section only after unlocking it.
