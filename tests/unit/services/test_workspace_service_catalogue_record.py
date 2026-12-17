@@ -10,6 +10,7 @@ from src.adapters.filesystem_project_template_loader import PROJECT_PACKAGES_ROO
 from src.adapters.firestore_project_store import FirestoreProjectStore
 from src.domain.project import AttachedModule, ProjectExecutionSetting
 from src.domain.project_catalogue_texts import CATALOGUE_TOOL, LEARNING_TOOL
+from src.domain.run_project import run_project_scope
 from src.domain.user import PerformanceTier
 from src.domain.workspace import WorkspaceCall
 from src.services.project_registry_guard import ProjectRegistryGuard
@@ -50,7 +51,8 @@ class World:
         return await self.service.catalogue_record(self.call(origin), SLUG, tool, args, TODAY)
 
     async def run(self, command: str, args: dict, tools=frozenset({CATALOGUE_TOOL, LEARNING_TOOL})):
-        return await self.service.run(self.call(tools=tools), command, args)
+        with run_project_scope(SLUG):
+            return await self.service.run(self.call(tools=tools), command, args)
 
 
 @pytest.fixture
@@ -219,8 +221,9 @@ class TestTheLearnerRecord:
             "2026-12-08 pass · - · -" in learner.store.live_text(USER, WORDS_FILE)
         again = await self._record(learner, {"kind": "word", "op": "update", "id": "W1", "result": "fail"})
         assert again.failed and "already has today's result, pass" in again.text
-        written = await learner.service.run(learner.call(tools={LEARNER_RECORD_TOOL}), "create",
-                                            {"path": WORDS_FILE, "file_text": "W1 · x\n"})
+        with run_project_scope(LEARNING_SLUG):
+            written = await learner.service.run(learner.call(tools={LEARNER_RECORD_TOOL}), "create",
+                                                {"path": WORDS_FILE, "file_text": "W1 · x\n"})
         assert written.failed and "learner_record" in written.text
 
     async def test_due_today_answers_with_the_round_computed_now_and_writes_nothing(self, learner):

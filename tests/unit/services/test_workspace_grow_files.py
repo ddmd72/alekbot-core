@@ -6,7 +6,7 @@ from src.services.workspace_service import WorkspaceService
 from tests.unit.services.workspace_fakes import InMemoryWorkspaceStore
 
 USER = "u1"
-P = "projects/garden-shed.md"
+P = "cases/garden-shed.md"
 
 
 def _svc():
@@ -154,14 +154,14 @@ class TestInsertRefusals:
     async def test_same_folders_and_kinds_as_str_replace(self):
         svc, _ = _svc()
         r1 = await svc.run(_call(), "insert", {"path": "binary_files/a.pdf", "insert_line": -1, "insert_text": "x"})
-        r2 = await svc.run(_call(), "insert", {"path": "projects/a.pdf", "insert_line": -1, "insert_text": "x"})
+        r2 = await svc.run(_call(), "insert", {"path": "cases/a.pdf", "insert_line": -1, "insert_text": "x"})
         assert "binary_files/ holds binary files only" in r1.text and "insert writes text files only" in r2.text
 
     async def test_over_the_text_cap_names_the_fix(self):
         svc, store = _svc()
         store.seed(USER, P, "a" * (3 * 1024 * 1024 - 1))
         r = await svc.run(_call(), "insert", {"path": P, "insert_line": -1, "insert_text": "bb"})
-        assert r.failed and "rename it to an archive name (e.g. projects/garden-shed-archive-1.md)" in r.text
+        assert r.failed and "rename it to an archive name (e.g. cases/garden-shed-archive-1.md)" in r.text
 
 
 class TestLongFileView:

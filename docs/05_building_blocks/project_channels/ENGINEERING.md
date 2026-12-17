@@ -1020,13 +1020,21 @@ twin (item 9).
    name (near names listed in `PRIMARY` and `VOICE` only) and refuses a closed project, the room's own project (the
    slug of `history_session_id`, else `project_run_slug`), an empty or over-long text, a file ref that is not a
    workspace, drive or chat-file ref, and a project with `MAX_OPEN_ITEMS` waiting (`InboxSendRefused`, a `Tool note:`
-   result). The result names the item's label, how it is marked and why, where it waits and the items this turn sent
+   result). A workspace file outside the target's folder goes as a copy (decision `workspace_cases_root.md`): the
+   sender must be able to read it (the path gate for `sender.room`), a missing source refuses the send, and right
+   before the item is stored, after every other check, `InboxHandover.keep_copy`
+   (`WorkspaceService.keep_copy_background`, origin `background:inbox-handover:<item id>`, reused on a resend) copies
+   it to `projects/<target>/files/<id8>-<name>` (a binary), `projects/<target>/inbox/outside/<id8>-<name>` (outside
+   content, still read as such) or `projects/<target>/inbox/<id8>-<name>`; the item stores the copy's ref. A drive or
+   chat-file ref is stored as given. The result names the item's label, how it is marked and why, where it waits and the items this turn sent
    there; an id already stored and waiting answers "already sent", one withdrawn (or shown, or dropped at a close)
    earlier in the turn answers "not sent again" (`render_inbox_not_resent`); a call's result says the item is withdrawn
    by its label in the main chat. `withdraw_inbox_item` drops a `new` item by its label (`owner`). `match_projects` also
    takes a list line's `Title (slug)` head copied whole. `notify` puts `project_run_slug` on every run passed `project_slug`.
 8. **The board (S4).** Smart's prompt carries `open_projects` (`render_open_projects`,
-   `src/domain/project_management_texts.py`): a header saying what the list is for and when to delegate, then one
+   `src/domain/project_management_texts.py`): a header saying what the list is for and when to delegate (on the
+   owner's word or a skill, and on the orchestrator's own judgement when a project's work needs something, which the
+   item is marked as), then one
    `    - ` line per open project, oldest first, `render_board_line` (`model_name` and the description, or "no
    description yet": the head of the specialist's `list_projects` line, one format). It sits **after the cache marker,
    right after `active_reminders`** (`PromptAssemblyService._inject_runtime_context`, keyword `open_projects`), so the
@@ -1037,35 +1045,41 @@ twin (item 9).
    then one `ProjectManagementService.open_projects_board` (one `list_projects`). Never in a project turn, an unbound or another
    project's channel, a `notify` run or a Smart reached by other delegation; no open project, or a failed read
    (logged), is no block.
-9. **The project gate (S5) and its read twin.** One rule in `src/domain/workspace.py::parse_workspace_path`, given the
-   run's project (`room`) and the owner's project slugs (`projects`, closed ones included). Writes: a model command
-   (`create`, `str_replace`, `insert`, `delete`, `rename` source and destination, `copy` destination, `restore`) under
-   `projects/<x>/`, `<x>` a project, is refused unless `<x>` is the run's own project; the main chat, a call, another
-   project's run and an ordinary background run write no project's folder. Reads (owner decision 2026-12-14,
-   PROJECT_CHANNELS_RFC §5.9): a run bound to a project reads its own folder and everything that belongs to no project,
-   never another project's folder (`view`, `history`, `grep`, a `copy` source); a listing or a search over `""` or
-   `projects/` leaves the other projects' files out. A run of no project reads every folder. Top-level
-   `projects/<name>.md` files and subfolders that name no project pass; background writes (the fold, the module attach,
-   the create, an external-task delivery) and the owner's save are never gated. `room` is set by code from the run's
-   context alone (`project_inbox_sending.project_room`: the slug of `history_session_id` when it is a project session
-   of this user, else `project_run_slug`, which `notify` sets for a project's own reminder that fires in the main
-   chat). It is held for the execution (`src/domain/run_project.py`, a `ContextVar` like the billing ledger): set by
-   `BaseAgent.process` from the message context for every agent execution and by `AgentWorkerHandler.handle_task`
+9. **The path gate (S5, decision `workspace_cases_root.md`).** One rule, `src/domain/workspace.py::run_folder_refusal`,
+   applied in `parse_workspace_path` with the run's project (`room`) before the owner-only, fold-owned and code-owned
+   checks (so their notes are reached only by a project's own run inside its folder, where they are true). The path
+   decides: only code creates a folder under `projects/` (a project's create), so `projects/<x>/` is project x's
+   folder by construction, and the bot's own long-running work lives in `cases/`. No project list is read. A run of no
+   project (the main chat, a call, an ordinary reminder or background run) reads every folder; a model command there
+   writes no file under `projects/<x>/` (R1: what project x should get goes to its inbox through `manage_project`,
+   anything not a project's is written at `cases/<rest>`) and no file directly under `projects/` (R3: `cases/<name>`).
+   A run bound to project y reads and writes only `projects/y/`; any other path (`cases/`, `references/`, `scratch/`,
+   `binary_files/`, another project's folder, a top-level `projects/<name>`) is refused (RP), naming the inbox for a
+   read or a write to another project, and its own folder for any other write, and telling the run to tell the owner
+   when a skill or reminder names that path. A listing, history or search of `""` or `projects/` in a bound run shows
+   only its folder under a header that says so. Every refusal is a `Tool note:` (reason `FOREIGN_PROJECT`); the file
+   specialist and `open_file` answer it as a result. Background writes (the fold, the module attach, the create, an
+   external-task delivery, an inbox item's copy) and the owner's save are never gated. `room` is set by code from the
+   run's context alone (`project_inbox_sending.project_room`: the slug of `history_session_id` when it is a project
+   session of this user, else `project_run_slug`, which `notify` sets for a project's own reminder that fires in the
+   main chat). It is held for the execution (`src/domain/run_project.py`, a `ContextVar` like the billing ledger): set
+   by `BaseAgent.process` from the message context for every agent execution and by `AgentWorkerHandler.handle_task`
    around a queued task's prefetch and run, reset in a `finally`; an outer project is kept, so a specialist reached
-   from a project's run stays bound. It is read only where the rule applies: `WorkspaceService` and
-   `FileConversionService._read_workspace`; no caller passes it. `WorkspaceService` reads
-   the slugs (`project_slugs`, wired from composition as `ProjectRegistryGuard.slugs`, one `list_projects`) only for a
-   command whose path lies in a `projects/<x>/` subfolder the gate would refuse, or a bound run's listing that holds
-   such files, and at most once per execution (`WorkspaceSession.project_slugs`); a failed read refuses that command
-   with a `Tool note:` (fail closed). The refusal is a `Tool error:`: the path belongs to another project and this run
-   works only on its own project (or, in a run of no project, that a project's files are changed only by its own
-   runs); it points nowhere else (the board block, item 8, already says how to hand a project something). The record
-   tools (`catalogue`, `learning`) write only `project.slug` and are not gated. Every other read of a `workspace:`
-   ref passes `FileConversionService._read_workspace`, which applies the same rule for the execution's project: the
-   coordinator's `file_ref` prefetch (the refusal becomes the specialist's `file_note`), `open_file` and a video resend
-   (`DriveOperations`), `send_file_to_user`, a drive copy's source, the image and video generators' reference images,
-   `draft_skill`'s `from_file` and an external task's attached files; the file specialist answers the refusal as a
-   result, not a failure. `decisions/project_workspace_gate.md`.
+   from a project's run stays bound. It is read only where the rule applies: `WorkspaceService` (its first parse of
+   every command, and `_visible` for listings) and `FileConversionService._read_workspace`, which every other read of a
+   `workspace:` ref passes: the coordinator's `file_ref` prefetch (the refusal becomes the specialist's `file_note`),
+   `open_file` and a video resend (`DriveOperations`), `send_file_to_user`, a drive copy's source, the image and video
+   generators' reference images, `draft_skill`'s `from_file` and an external task's attached files. The record tools
+   (`catalogue`, `learning`) write only `project.slug` and are not gated. The project block tells a project's run its
+   folder (`// folder: projects/<slug>/ — this run's whole workspace…`), and a project's reminder alert and its
+   learning clock frame say the same where no project block is. A reminder's `workspace_file` follows the rule: never
+   directly under `projects/` (refused before any model call), a project's own reminder only in its folder, an ordinary
+   reminder never in a project's folder (`reminder_workspace_file_refusal`, at the write, where the reminder's project
+   is known; before any model call when no reminder the request may write could keep the file). The refusal reaches
+   the orchestrator word for word, in place of the generic "not applied" note, since only it can change the field.
+   An external task a project's run created (`TaskOrigin.project`) writes its result to
+   `projects/<slug>/external_tasks/`. `decisions/project_workspace_gate.md`, superseded in part by
+   `decisions/workspace_cases_root.md`.
 
 **As built, beside the RFC** (no behaviour of §4 changed): `take` names the turn (`turn_id`) and releases that turn's unshown holds (without it the items past the
 cap stayed held 30 minutes and "come with the next message" was false); the port has `list_open` (the export) and takes
@@ -1572,8 +1586,9 @@ duplicate the word clock. Everything else in this document applies to it unchang
 - **The project session belongs to the binding's creator**, never to the sender. A member turn is not owner activity.
 - **No consolidation from a project channel.** No window, no overflow, never the last-active channel;
   `propose_memory_facts` is not offered in project mode.
-- **Another project's folder** is gated in the same place (§ 12 item 9): written only by that project's own runs, read
-  by every run but one bound to another project. A run's project is code-set from its context, never a model's word.
+- **A project's folder** is gated in the same place (§ 12 item 9): written only by that project's own runs, read by
+  every run of no project; a project's run reads and writes nothing outside its own folder. A run's project is
+  code-set from its context, never a model's word.
 - **Owner-only and fold-owned files** are enforced in one place, `src/domain/workspace.py::parse_workspace_path`:
   `rules.md` is refused for every write (model and background) except the owner's save
   (`parse_workspace_path(by_owner=True)`, called only by `replace_owner_file`, called only by `ProjectTextService`;

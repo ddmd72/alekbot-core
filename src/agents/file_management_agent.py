@@ -197,7 +197,7 @@ class FileManagementAgent(BaseAgent):
             resolved = await self._conversion.resolve_file(ref, user_id, action=ACTION_SEND)
         except (FileNotResolved, DriveRefRefused, DriveAccessRefused) as e:
             return self._answer(message, e.line)
-        except WorkspaceRefused as e:   # the workspace's project gate, or its project list unread: an answer
+        except WorkspaceRefused as e:   # the workspace's path gate: an answer
             return self._answer(message, refusal_line(e))
         except (FileNotFoundError, PermissionError) as e:
             logger.warning("FileManagementAgent: send_file_to_user could not read '%s': %s", ref, type(e).__name__)

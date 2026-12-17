@@ -80,12 +80,12 @@ index does not come through `open`: it builds its own `ReadRequest` with `CALLER
    (`owner-inbox/<user>/<type>/<item>/<n>-<sha16>.<ext>`, `is_envelope_attachment_key`) is a delivered ref too: the inbox
    secretary's batches name the originals by it, and the bot opens them under the same check. A drive ref goes through `DriveConnectionService` and the access policy's READ
    check before any download or any text that prints its path (`_drive_item`). A workspace ref is read only through
-   `_read_workspace`, which applies the workspace's project gate for the execution's project
-   (`run_project.current_run_project()`, set once per execution; None reads every folder; no caller passes it):
-   another project's folder raises `WorkspaceRefused`
-   (`FOREIGN_PROJECT`) before any read, the owner's project list read only then (`project_slugs`, fail closed;
-   `decisions/project_workspace_gate.md`). Store errors propagate; the callers map them (`prefetch` turns the gate's
-   refusal into its `Tool error:` note, the file specialist into a result).
+   `_read_workspace`, which applies the workspace's path gate for the execution's project
+   (`run_project.current_run_project()`, set once per execution; None reads every folder; no caller passes it): in a
+   run bound to a project, any path outside that project's folder raises `WorkspaceRefused` (`FOREIGN_PROJECT`) before
+   any read, decided by the path alone, with no project list read (`decisions/workspace_cases_root.md`). Store errors
+   propagate; the callers map them (`prefetch` turns the gate's refusal into its `Tool note:` note, the file
+   specialist into a result).
 3. Size: a drive file, an email part and a workspace file are checked on metadata before download (a workspace text
    file against `OPEN_FILE_MAX_TEXT_BYTES`, a workspace binary file against the document service's `MAX_FILE_BYTES`);
    chat and delivered bytes are downloaded first and capped by the document service. A workspace text file is

@@ -14,7 +14,9 @@ from ..config.environment import EnvironmentConfig
 from ..domain.project import ProjectExecutionSetting
 from ..domain.project_draft import ProjectDraftKind
 from ..domain.provider_catalogue import ProviderCatalogue
+from ..domain.workspace import BackgroundWrite
 from ..ports.notification_state_port import NotificationStatePort
+from ..ports.project_inbox_port import InboxHandover
 from ..ports.security_port import SecurityPort
 from ..ports.workspace_store_port import WorkspaceStorePort
 from ..services.channel_binding_service import ChannelBindingService
@@ -67,6 +69,18 @@ class ProjectManagementDeps:
     close_reminders: Optional[ProjectCloseReminders] = None
 
 
+def _inbox_handover(projects: Projects, workspace: WorkspaceService) -> Optional[InboxHandover]:
+    """The inbox the specialist sends to, with the copy a handed-over workspace file takes into the target project's
+    folder (`WorkspaceService.keep_copy_background`); None without an inbox."""
+    if projects.inbox is None:
+        return None
+
+    async def keep_copy(user_id: str, src: str, dst: str, origin: str) -> BackgroundWrite:
+        return await workspace.keep_copy_background(user_id, src, dst, origin=origin)
+
+    return InboxHandover(port=projects.inbox, keep_copy=keep_copy)
+
+
 def build_project_drafts(db_client: Any, env_config: EnvironmentConfig, projects: Projects, *,
                          workspace: Optional[WorkspaceService], workspace_store: Optional[WorkspaceStorePort],
                          security: SecurityPort, management: Optional[ProjectManagementDeps] = None,
@@ -88,7 +102,7 @@ def build_project_drafts(db_client: Any, env_config: EnvironmentConfig, projects
             store=projects.store, packages=projects.packages, drafts=drafts, commands=management.commands,
             bindings=management.bindings, notification_state=management.notification_state, security=security,
             catalogue=management.catalogue, main_setting=management.main_setting,
-            close_reminders=management.close_reminders, inbox=projects.inbox)
+            close_reminders=management.close_reminders, inbox=_inbox_handover(projects, workspace))
         for kind in (ProjectDraftKind.CREATE, ProjectDraftKind.BIND, ProjectDraftKind.ATTACH, ProjectDraftKind.DETACH,
                      ProjectDraftKind.MODEL, ProjectDraftKind.UNBIND, ProjectDraftKind.ARCHIVE, ProjectDraftKind.RENAME,
                      ProjectDraftKind.MODE):

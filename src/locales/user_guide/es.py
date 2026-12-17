@@ -592,8 +592,8 @@ _PROJECTS_STORAGE = GuideSubsection(id="storage", title="Dónde se guarda cada c
     Paragraph(
         "Todo esto está en los archivos de trabajo del bot, en la carpeta `projects/NAME/`. El bot también puede "
         "abrir estos archivos desde el chat principal, si se lo pides: «abre el proyecto garden-shed, ¿cómo va el "
-        "siguiente paso?». Desde el canal de otro proyecto, no: el canal de un proyecto trabaja solo con sus propios "
-        "archivos y con lo que no pertenece a ningún proyecto."),
+        "siguiente paso?». El canal de un proyecto trabaja solo con sus propios archivos; todo lo demás que necesite, "
+        "se lo pasas tú (mira «Pasar algo a un proyecto desde otro chat»)."),
 ), more=(
     Paragraph(
         "Para añadir algo a un proyecto desde otro chat, mejor pásaselo: el proyecto lo retoma en su propio canal "
@@ -876,8 +876,10 @@ _PROJECTS_FROM_OTHER_CHATS = GuideSubsection(id="from-other-chats", title="Pasar
         "funciona desde el chat principal (también Telegram, si es tu chat principal), desde una llamada y desde el "
         "canal de otro proyecto, donde nombras el proyecto exactamente;",
         "tus propias palabras pasan como tu petición: el proyecto la cumple y dice qué se hizo. Lo que el bot añade "
-        "por su cuenta pasa como su sugerencia, y el proyecto te pregunta antes de actuar;",
-        "un archivo pasa solo por su enlace. Si para entonces el enlace ha caducado, el bot dice que el archivo ya no "
+        "por su cuenta, o pasa por iniciativa propia porque el trabajo del proyecto lo necesita, pasa como su "
+        "sugerencia, y el proyecto te pregunta antes de actuar;",
+        "un archivo de trabajo del bot pasa como una copia guardada en la carpeta del proyecto; un archivo del drive "
+        "o del chat pasa por su enlace, y si para entonces el enlace ha caducado, el bot dice que el archivo ya no "
         "está disponible;",
         "¿has cambiado de idea antes de llegar al proyecto? Di en el mismo chat: «al final no pases eso al proyecto "
         "garden-shed»;",
@@ -1281,11 +1283,13 @@ _WORKSPACE = GuideSection(id="workspace", emoji="📂", title="Workspace: los ar
         "quieres un archivo en tu Drive, pide «guárdalo en el Drive».",
         "**No se pierde nada.** Cada cambio conserva la versión anterior; un archivo borrado se puede restaurar. "
         "Puedes pedir «muestra el historial de este archivo» o «recupera la versión de ayer».",
+        "**Tus asuntos y tus proyectos.** El bot guarda tus propios asuntos en su carpeta de casos; los archivos de "
+        "un proyecto están en la carpeta del proyecto y cambian solo desde el canal del proyecto.",
     )),
     Paragraph("Cómo usarlo, con palabras sencillas:"),
     Bullets((
         "«crea un archivo para preparar los exámenes»",
-        "«anota en el archivo del proyecto que elegimos la opción B y por qué»",
+        "«anota en el archivo del viaje que elegimos la opción B y por qué»",
         "«¿cómo vamos con el viaje?»: el bot abrirá el archivo y responderá a partir de él",
         "«muestra mi workspace»: la lista de archivos",
     )),
@@ -1303,7 +1307,8 @@ _CASES = GuideSection(
     id="cases", emoji="🗂", title="La práctica de los casos: cómo llevar un asunto durante meses", summary=(
         "Un asunto que dura meses se apoya en tres cosas: un archivo del caso con sus reglas, su estado y su "
         "registro; una habilidad «cómo llevar los casos»; y, si quieres, un recordatorio. Después, simplemente "
-        "hablas del asunto en cualquier chat."), blocks=(
+        "hablas del asunto en el chat principal o en cualquier chat que no sea el canal de un proyecto (el canal "
+        "de un proyecto trabaja solo con sus propios archivos)."), blocks=(
         Paragraph(
             "Un caso es cualquier asunto que se alarga en el tiempo y tiene sus propias reglas: entrar en la "
             "universidad, reformar una habitación, prepararse para una competición, comprar un portátil. Esta "
@@ -1344,7 +1349,9 @@ _CASES = GuideSection(
             "Lee el borrador de la habilidad, corrígelo y guárdalo con el comando `$skill save CODE`.",
             "Empieza el primer caso: «nuevo caso: preparar el campamento de verano; reglas: el plazo de inscripción "
             "es el 1 de marzo, seguimos los documentos y el pago».",
-            "Después, simplemente habla del asunto en cualquier chat, y el bot actualizará el archivo por sí "
+            "Después, simplemente habla del asunto en el chat principal o en cualquier chat que no sea el canal de "
+            "un proyecto (el canal de un proyecto trabaja solo con sus propios archivos), y el bot actualizará el "
+            "archivo por sí "
             "mismo. Pregunta «¿qué pasa con el caso del campamento?», y responderá a partir del archivo.",
         )),
         Paragraph(

@@ -8,6 +8,7 @@ import pytest
 from src.domain.llm import ToolCall
 from src.domain.project import AttachedModule
 from src.domain.project_catalogue_texts import CATALOGUE_DESCRIPTION, CATALOGUE_TOOL, LEARNING_DESCRIPTION, LEARNING_TOOL
+from src.domain.run_project import run_project_scope
 from src.domain.workspace import WorkspaceReferences, WorkspaceResult
 from src.infrastructure.project_catalogue_tools import (
     build_catalogue_declaration,
@@ -85,7 +86,10 @@ async def world():
 
 
 async def test_a_copy_and_its_record_in_one_batch_land_in_the_order_written(world):
-    world.store.seed(USER, "scratch/felt-quote.md", "Felt: 10 m², black.")
+    # The project's own run copies a file that reached it through its inbox: a project's folder is written only by
+    # its own runs, which read nothing outside it.
+    inbox_copy = f"projects/{SLUG}/inbox/0a1b2c3d-felt-quote.md"
+    world.store.seed(USER, inbox_copy, "Felt: 10 m², black.")
     session = WorkspaceSession()
     session.record_tools = frozenset({CATALOGUE_TOOL})
     call = world.call()
@@ -95,10 +99,11 @@ async def test_a_copy_and_its_record_in_one_batch_land_in_the_order_written(worl
     workspace = make_workspace_handler(world.service, USER, "chat", None, WorkspaceReferences(), session=session)
     catalogue = make_record_handler(record, session)
     # The engine creates a batch's tasks in emission order: the copy first, then its record.
-    copy = asyncio.ensure_future(workspace(ToolCall(name="workspace", args={
-        "command": "copy", "source": "workspace:scratch/felt-quote.md", "path": FELT_FILE})))
-    add = asyncio.ensure_future(catalogue(ToolCall(name=CATALOGUE_TOOL, args={
-        "kind": "materials", "op": "add", "name": "Roofing felt quote", "ref": f"workspace:{FELT_FILE}"})))
+    with run_project_scope(SLUG):        # each task copies the run's context, as the engine's tasks do
+        copy = asyncio.ensure_future(workspace(ToolCall(name="workspace", args={
+            "command": "copy", "source": f"workspace:{inbox_copy}", "path": FELT_FILE})))
+        add = asyncio.ensure_future(catalogue(ToolCall(name=CATALOGUE_TOOL, args={
+            "kind": "materials", "op": "add", "name": "Roofing felt quote", "ref": f"workspace:{FELT_FILE}"})))
     copied, added = await asyncio.gather(copy, add)
     assert not copied.failed and not added.failed, (copied.result_str, added.result_str)
     assert f"MA1 · Roofing felt quote · - · workspace:{FELT_FILE} · " in world.store.live_text(USER, MATERIALS)

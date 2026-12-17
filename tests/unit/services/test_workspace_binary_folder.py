@@ -48,18 +48,18 @@ class TestCopyIntoBinaryFiles:
 
     async def test_a_binary_file_is_refused_outside_binary_files(self):
         svc, store = _svc(_conversion(PDF))
-        r = await svc.run(_call(), "copy", {"source": "lease.pdf", "path": "projects/lease.pdf"})
-        assert r.text == "Tool note: invalid workspace path 'projects/lease.pdf': binary files go only under binary_files/."
-        assert store.versions_of(USER, "projects/lease.pdf") == []
+        r = await svc.run(_call(), "copy", {"source": "lease.pdf", "path": "cases/lease.pdf"})
+        assert r.text == "Tool note: invalid workspace path 'cases/lease.pdf': binary files go only under binary_files/."
+        assert store.versions_of(USER, "cases/lease.pdf") == []
 
     async def test_a_text_file_is_refused_in_binary_files_with_the_fix(self):
         svc, store = _svc(_conversion(b"plain notes"))
         r = await svc.run(_call(), "copy", {"source": "a.md", "path": "binary_files/a.md"})
         assert r.text == ("Tool note: invalid workspace path 'binary_files/a.md': binary_files/ holds binary files only; "
-                          "copy a text file into projects/, references/ or scratch/.")
+                          "copy a text file into cases/, references/ or scratch/.")
         assert store.versions_of(USER, "binary_files/a.md") == []
 
-    @pytest.mark.parametrize("folder", ["projects", "references", "scratch"])
+    @pytest.mark.parametrize("folder", ["cases", "references", "scratch"])
     async def test_a_text_file_goes_into_every_text_folder(self, folder):
         svc, store = _svc(_conversion(b"plain notes"))
         r = await svc.run(_call(), "copy", {"source": "a.md", "path": f"{folder}/a.md"})
@@ -67,7 +67,7 @@ class TestCopyIntoBinaryFiles:
 
     async def test_a_non_utf8_text_extension_file_counts_as_binary(self):
         svc, store = _svc(_conversion(b"\xff\xfe\x00bad"))
-        r = await svc.run(_call(), "copy", {"source": "a.md", "path": "projects/a.md"})
+        r = await svc.run(_call(), "copy", {"source": "a.md", "path": "cases/a.md"})
         assert r.failed and "binary files go only under binary_files/" in r.text
         r = await svc.run(_call(), "copy", {"source": "a.md", "path": "binary_files/a.md"})
         assert not r.failed and store.versions_of(USER, "binary_files/a.md")
@@ -81,7 +81,7 @@ class TestCopyIntoBinaryFiles:
     async def test_the_old_folder_name_is_not_a_folder(self):
         svc, _ = _svc(_conversion(PDF))
         r = await svc.run(_call(), "copy", {"source": "lease.pdf", "path": "files/lease.pdf"})
-        assert r.failed and "start with projects/, references/, scratch/ or binary_files/" in r.text
+        assert r.failed and "start with cases/, projects/, references/, scratch/ or binary_files/" in r.text
 
 
 class TestRulesUnderBinaryFiles:
@@ -104,8 +104,8 @@ class TestRulesUnderBinaryFiles:
     async def test_a_binary_file_cannot_leave_binary_files(self):
         svc, store = _svc()
         store.seed(USER, "binary_files/a.pdf", PDF)
-        r = await svc.run(_call(), "rename", {"path": "binary_files/a.pdf", "new_path": "projects/a.pdf"})
-        assert r.text == ("Tool note: invalid workspace path 'projects/a.pdf': "
+        r = await svc.run(_call(), "rename", {"path": "binary_files/a.pdf", "new_path": "cases/a.pdf"})
+        assert r.text == ("Tool note: invalid workspace path 'cases/a.pdf': "
                           "a file in binary_files/ stays in binary_files/.")
 
     async def test_nothing_moves_into_binary_files(self):
@@ -117,7 +117,7 @@ class TestRulesUnderBinaryFiles:
 
     async def test_the_text_cap_still_applies_to_text_copies(self):
         svc, _ = _svc(_conversion(b"x" * (MAX_TEXT_FILE_BYTES + 1)))
-        r = await svc.run(_call(), "copy", {"source": "big.txt", "path": "projects/big.txt"})
+        r = await svc.run(_call(), "copy", {"source": "big.txt", "path": "cases/big.txt"})
         assert r.failed
 
 
@@ -132,10 +132,10 @@ class TestCopyFromDrive:
         conversion.resolve_bytes.assert_awaited_once_with(self.REF, USER)
         assert store.objects[(USER, "binary_files/scan.pdf")][-1][1] == PDF
 
-    async def test_a_tagged_drive_text_file_lands_in_projects(self):
+    async def test_a_tagged_drive_text_file_lands_in_cases(self):
         svc, store = _svc(_conversion("garden shed plan".encode()))
-        r = await svc.run(_call(), "copy", {"source": "drive:g1:01ABC", "path": "projects/garden-shed.md"})
-        assert not r.failed and store.live_text(USER, "projects/garden-shed.md") == "garden shed plan"
+        r = await svc.run(_call(), "copy", {"source": "drive:g1:01ABC", "path": "cases/garden-shed.md"})
+        assert not r.failed and store.live_text(USER, "cases/garden-shed.md") == "garden shed plan"
 
     async def test_a_drive_text_file_is_refused_in_binary_files(self):
         svc, _ = _svc(_conversion(b"notes"))
@@ -190,7 +190,7 @@ class TestCopyFromDrive:
     async def test_skill_sources_stay_refused(self):
         conversion = _conversion(b"x")
         svc, _ = _svc(conversion)
-        r = await svc.run(_call(), "copy", {"source": "skill:x/r.md", "path": "projects/r.md"})
+        r = await svc.run(_call(), "copy", {"source": "skill:x/r.md", "path": "cases/r.md"})
         assert r.failed and "open_file" in r.text
         conversion.resolve_bytes.assert_not_awaited()
 

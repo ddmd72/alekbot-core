@@ -69,6 +69,7 @@ from ..domain.external_worker import ExternalWorker
 from ..domain.llm import PROMPT_CACHE_BOUNDARY, LLMRequest, LLMResponse, Message, MessagePart, ToolCall
 from ..domain.retry_policy import NO_RETRY_POLICY
 from ..domain.run_deadline import CURRENT_RUN_DEADLINE
+from ..domain.run_project import current_run_project
 from ..domain.turn_clock import CURRENT_TURN_CLOCK
 from ..infrastructure.agent_config import EXTERNAL_TASKS as CONFIG
 from ..infrastructure.agent_coordinator import AgentCoordinator
@@ -140,10 +141,12 @@ def refusal_reason(context: Mapping[str, Any], has_service: bool) -> Optional[st
 
 
 def task_origin(context: Mapping[str, Any]) -> TaskOrigin:
-    """Where a created task's notice goes: the chat the orchestrator's turn came from."""
+    """Where a created task's notice goes: the chat the orchestrator's turn came from; and the project whose run this
+    is, whose folder keeps the result (a project's run reads only its own folder)."""
     return TaskOrigin(platform=str(context.get("origin_platform") or ""),
                       channel_id=str(context.get("origin_channel_id") or ""),
-                      session_id=str(context.get("session_id") or ""))
+                      session_id=str(context.get("session_id") or ""),
+                      project=current_run_project())
 
 
 def compose_answer(record: Record, note: str, *, cut: bool) -> str:

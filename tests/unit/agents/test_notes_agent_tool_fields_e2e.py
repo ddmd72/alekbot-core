@@ -40,7 +40,7 @@ from tests.support.tool_fields import unused
 
 USER = "u1"
 ACCOUNT = "a1"
-FILE = "projects/morning-briefing.md"
+FILE = "cases/morning-briefing.md"
 FAR_DUE = datetime(2030, 7, 1, 9, 0, tzinfo=timezone.utc)   # the seeds fire years from real now: listed as active
 
 # --- the scripted calls (module constants, read by the tests and by the last test) ---

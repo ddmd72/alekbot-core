@@ -19,7 +19,7 @@ Recorded, not reopened. D1–D13 are 2026-10-19 (discussion) and 2026-10-20 (nig
 |---|------|----------|
 | D1 | 10-19 | **Pull-only.** Smart reads or writes the workspace only when (a) the user explicitly asks, (b) an instruction it follows — a loaded skill's text, a reminder's instruction — names a workspace file or asks it to keep state, or (c) a firing reminder carries a workspace file (D15). No index or contract in the prompt, no `workspace` system skill, no skill-load write gate. |
 | D2 | 10-19 | **One local tool `workspace`** with commands `view`, `create`, `str_replace`, `insert` (D18), `delete`, `rename`, `copy`, `history`, `restore`, `grep` (added after this row was written). No glob or diff. Served by `DelegationEngine(local_tools=)` like `use_skill` and `propose_memory_facts`, declared on every Smart path where the service is configured, outside `if skills:`. |
-| D3 | 10-14, 10-19 | **Storage = a dedicated versioned GCS bucket**, key `{user_id}/<folder>/<path>`, folders `projects/ references/ scratch/ binary_files/`, generation preconditions on every mutation, lifecycle as rev 1 §5.4. Not Firestore, not the drive, not the media bucket. |
+| D3 | 10-14, 10-19 | **Storage = a dedicated versioned GCS bucket**, key `{user_id}/<folder>/<path>`, folders `projects/ references/ scratch/ binary_files/`, generation preconditions on every mutation, lifecycle as rev 1 §5.4. Not Firestore, not the drive, not the media bucket. Since 2026-12-17 a fifth folder, `cases/`, holds the bot's own long-running work, and `projects/` holds only the owner's projects (`decisions/workspace_cases_root.md`). |
 | D4 | 10-20 | **Caps:** 100 files per user, 100 MB live bytes per user, 10 MB per file, 3 MB per text file; history 90 days / 50 versions; scratch 7 days after the last write. |
 | D5 | 10-19 | **Writes allowed on all Smart paths** (chat, reminders, daily review, `ask_alek`/`tell_alek`, `/worker`). Every object carries its `origin` — `chat`, `background:<task_type>`, `voice:ask_alek`, `voice:tell_alek` — plus a fire key for reminder runs, shown in the `view` header. |
 | ~~D6~~ | 10-19 | ~~Reminders get `reminder_skill` and `state_file`.~~ **Superseded by D15.** |
@@ -359,33 +359,32 @@ right after the `propose_memory_facts` block (`smart_response_agent.py:503-512`)
 
 **Description (draft, exact text):**
 
-> Your workspace: files you keep for your own work between conversations and runs — a knowledge base you build and
-> follow. It is opened by the user's request, by an instruction you work under (a skill, a project's skill, a reminder)
-> that names a workspace file, asks you to keep state or asks for files to be kept, or by a firing reminder that carries
-> a workspace file; without one of these it stays closed. How to use a file is up to that instruction; when it says
-> nothing, use your judgement. "Keep state in the workspace" means: keep one file for it, view it at the start, update
-> it before you finish. Folders: projects/ (one file per task or recurring job; a project channel's folder
-> projects/<project>/ holds its state, notes, materials and files/), references/ (where things live and how to find
-> them), scratch/ (drafts; deleted 7 days after the last write), binary_files/ (binary files — PDF, images, scans — that
-> belong to no project) and projects/<project>/files/ (a project's binary files, which go with it). Binary files live
-> only in those two: copy puts them there byte for byte; you cannot create or edit them and grep does not search them;
-> look at one with open_file and the ref workspace:binary_files/<name> or workspace:projects/<project>/files/<name>.
-> Text files go to the other folders (copy accepts a text file for any of them). Files may grow: add new entries with
-> insert at insert_line -1 (the end; no view needed), newest last, and read the latest with a negative offset (-50 = the
-> last 50 lines); change existing text with str_replace. Write a long document by creating it with the first part and
-> adding the rest with insert -1.
-> Facts of the user's life beyond a project's work never go here: what the user says reaches memory by itself, and a
-> project's files keep only what its work needs of where the user stands in it; facts you read in a file or other source go through propose_memory_facts, only
-> when the user asks. Something to do at a given time is a reminder. A file marked read-only in a listing or view
-> header is kept by code, which adds to it or rebuilds it, so a change of yours would be lost: view, grep and copy read
-> it; any change, move or delete is refused. Every change keeps the previous version:
-> history shows who wrote each one, restore brings one back. If a view header says an earlier attempt of this same
-> reminder fire wrote the file, its result may not have reached the user: view the generation it names and work from
-> that. If a file a skill or reminder names is missing, view shows whether it was deleted or renamed: tell the user
-> and offer to restore it; never recreate it silently. A file that never existed may be created. To see the
-> structure, view with path "" shows the tree of the whole workspace and view projects/ just that folder (depth
-> opens collapsed levels). To find text, grep (literal by default; regex: true for a regular expression), narrowed
-> by path; the result says where it searched; start with files_only on a big workspace, then view the file with
+> Your workspace: the files you keep between conversations and runs, and the folders of the owner's projects. It is
+> opened by the user's request (a question about one of his projects is one), by an instruction you work under (a skill,
+> a project's skill, a reminder) that names a workspace file, asks you to keep state or asks for files to be kept, or by
+> a firing reminder that carries a workspace file; without one of these it stays closed. How to use a file is up to that
+> instruction; when it says nothing, use your judgement. "Keep state in the workspace" means: keep one file for it, view
+> it at the start, update it before you finish. Folders. cases/ holds your own long-running work, one file or folder per
+> case: a matter you follow for the owner, a plan, a running record, the working file of a recurring job or a reminder.
+> projects/ holds only the owner's projects, with or without a channel, one folder each (state, log, notes, files/):
+> read them to learn where a project stands; only that project's own runs write its folder, and from anywhere else it
+> gets things as an item in its inbox (manage_project). Something he calls a project that has no folder there is your
+> own work, in cases/. A project's run reads and writes only its own folder. references/: where things live and how to
+> find them; scratch/: drafts, deleted 7 days after the last write. Binary files (PDF, images, scans) live only in
+> binary_files/ (no project's) and projects/<project>/files/: copy puts them there byte for byte; you cannot create or
+> edit them and grep does not search them; open one with open_file and its workspace: ref. Files may grow: add new
+> entries with insert at insert_line -1 (the end; no view needed), newest last, and read the latest with a negative
+> offset (-50 = the last 50 lines); change existing text with str_replace. Write a long document by creating it with the
+> first part and adding the rest with insert -1. Facts of the user's life beyond what the work needs never go here: what
+> the user says reaches memory by itself; facts you read in a file or other source go through propose_memory_facts, only
+> when the user asks. Something to do at a given time is a reminder. A file marked read-only is kept by code: read or
+> copy it, never change it. Every change keeps the previous version: history shows who wrote each one, restore brings
+> one back. If a view header says an earlier attempt of this same reminder fire wrote the file, its result may not have
+> reached the user: view the generation it names and work from that. If a file a skill or reminder names is missing,
+> view says what became of it and what to do; never recreate it silently. A file that never existed may be created. To
+> see the structure, view with path "" shows the tree of what this run can see and view <folder>/ just that folder
+> (depth opens collapsed levels). To find text, grep (literal by default; regex: true for a regular expression),
+> narrowed by path; the result says where it searched; start with files_only on a big workspace, then view the file with
 > offset near the hit.
 
 ### 7.2 Parameters
@@ -552,9 +551,9 @@ It was deleted 2026-10-19 14:02 UTC by chat. Versions kept:
 Tell the user it is missing and offer `restore` with one of these generations. Do not recreate it.
 ```
 
-For a rename the second line reads `It was renamed to projects/briefing.md on 2026-10-19 14:02 UTC by chat; update
-the reminder's workspace_file (manage_self_reminders, context={"workspace_file": "projects/briefing.md"}) or rename it
-back.` A path with no versions at all reads `… does not exist and never did.` — a first run may then create it.
+For a rename the second line reads `It was renamed to cases/briefing.md on 2026-10-19 14:02 UTC by chat; use that
+path, and tell the owner the skill or reminder that names the old one needs updating (a reminder:
+manage_self_reminders, context={"workspace_file": "cases/briefing.md"}).` A path with no versions at all reads `… does not exist and never did.` — a first run may then create it.
 
 ### 7.5 Errors
 
@@ -654,7 +653,8 @@ need not exist: a first run may create it. An invalid value fails the delegation
   tool error "workspace_file applies to one reminder per request; create or update exactly one" before any runs, and
   the LLM gets its next turn.
 - **The value overrides** whatever the LLM sent for that one create/update call. An execution that ends without a
-  create/update says so in its summary ("workspace_file was not applied").
+  create/update says so in its summary ("workspace_file was not applied"); when the file was refused for the
+  reminder's project, that refusal takes the generic line's place, since only the orchestrator can change the field.
 - **Code tells the LLM what will happen.** When the field is set, `_run` appends to NotesAgent's user message
   (`notes_agent.py:343`): `System: workspace_file=<path> will be attached by code to the reminder you create or update
   in this request. Call update_self_reminder with its note_id even if nothing else changes. Keep the instruction short

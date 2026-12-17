@@ -110,9 +110,9 @@ async def test_a_given_prompt_builder_reaches_the_request_and_given_collaborator
 async def test_a_multi_turn_smart_run_records_each_turns_own_tool_result():
     """Smart's engine builds every turn over one shared message list: each request must read as it was sent."""
     llm = ScriptedLLM([
-        tools(("workspace", {"command": "create", "path": "projects/garden-shed.md",
+        tools(("workspace", {"command": "create", "path": "cases/garden-shed.md",
                              "content": "Planning permission for a garden shed: decision expected by 2026-10-30."})),
-        tools(("workspace", {"command": "view", "path": "projects/garden-shed.md"})),
+        tools(("workspace", {"command": "view", "path": "cases/garden-shed.md"})),
         text("done"),
     ])
     agent = smart_rig(llm, workspace_service=_workspace())

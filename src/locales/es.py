@@ -346,7 +346,7 @@ Envía tú mismo un comando, como mensaje aparte que empiece por `$`: se ejecuta
     UIMessage.PROJECT_TYPE_REQUIRED.value: 'Todavía no hay ningún proyecto `{slug}`. Para crearlo, añade su modo, que indica también su tipo: `$project {slug} MODE`, donde MODE es uno de los modos indicados tras cada tipo: {types}. `$help` los explica.',
     UIMessage.PROJECT_TYPE_UNKNOWN.value: '`{type}` no es un tipo de proyecto. Usa uno de {types}.',
     UIMessage.PROJECT_CREATE_REFUSED.value: 'El proyecto no se ha creado: {reason}',
-    UIMessage.PROJECT_FOLDER_TAKEN.value: 'El proyecto no se ha creado: tus archivos de trabajo ya tienen una carpeta `projects/{slug}/` que no pertenece a ningún proyecto. Elige otro nombre, o pídeme primero que mueva esos archivos.',
+    UIMessage.PROJECT_FOLDER_TAKEN.value: 'El proyecto no se ha creado: tus archivos de trabajo ya tienen una carpeta `projects/{slug}/`, y los archivos que contiene no son de ningún proyecto. Puedes elegir otro nombre.',
     UIMessage.PROJECT_CREATED.value: 'El proyecto {project} (`{template}`) está creado, y este canal es su espacio de trabajo a partir de ahora. Lo que se dice aquí se queda en el proyecto y no pasa a tu memoria; guardo los archivos del proyecto en `projects/{slug}/` de tus archivos de trabajo.',
     UIMessage.PROJECT_BOUND.value: 'Este canal es ahora el espacio de trabajo del proyecto {project} (`{template}`). La conversación sigue donde se quedó.',
     UIMessage.PROJECT_MOVED.value: 'El proyecto {project} (`{template}`) se ha movido aquí desde <#{old_channel}>, que vuelve a ser un chat normal. La conversación sigue donde se quedó.',

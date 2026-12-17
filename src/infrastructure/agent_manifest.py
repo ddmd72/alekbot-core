@@ -491,8 +491,10 @@ NOTES = AgentDescriptor(
     context_schemas={
         Intent.MANAGE_SELF_REMINDERS: {
             "workspace_file": (
-                "Optional: a workspace path (e.g. projects/morning-briefing.md) for the reminder's run to use as its "
-                "instruction says. Passed here, the path is kept exactly. \"remove\" takes it off the reminder."
+                "Optional: the workspace path of the file the reminder's run keeps and works from, as its "
+                "instruction says. A reminder's working file is your own work and lives in cases/; a project's own "
+                "reminder, created in its channel, keeps its file in that project's folder, because its runs work "
+                "only there. Passed here, the path is kept exactly. \"remove\" takes it off the reminder."
             ),
             # PROJECT_CHANNELS_RFC §5.8: read by code in NotesAgent on create only, never through its LLM.
             ABOUT_PROJECT_FIELD: {"type": "boolean", "description": ABOUT_PROJECT_DESCRIPTION},
@@ -647,7 +649,7 @@ FILE_MANAGEMENT = AgentDescriptor(
             "Also opens skill files listed under 'Files' in a loaded skill: pass the ref as "
             "shown, e.g. skill:<name>/<path>."
             " Also opens copies kept in the workspace: pass workspace:binary_files/<name> or "
-            "workspace:projects/<project>/files/<name>."
+            "workspace:projects/<project>/files/<name>. In a project's run, only that project's files/."
         ),
         Intent.DELETE_FILE: (
             "Delete a chat file ([File: ...] label) from storage. A drive file ([Drive: ...] label) "
@@ -824,7 +826,8 @@ PROJECTS = AgentDescriptor(
             "memory can lag behind and a search for its name can miss: for an exact count, list or record of a "
             "project's contents, ask this specialist for the project, whose view names each registry by its path, and "
             "read that file with the workspace tool; when it cannot be read, say so rather than give a precise figure."
-            " A project's files are written only from its own channel, so this specialist is also the way to put "
+            " A project's files are written only by the project's own runs (its channel, its reminders), so this "
+            "specialist is also the way to put "
             "something into a project from the owner's main chat, another project's channel, a call or a run code "
             "started: it hands information to that project's inbox, and the project takes it up when the owner next "
             "writes in its channel. For that, write which project, as he or the request names it, and what to hand "

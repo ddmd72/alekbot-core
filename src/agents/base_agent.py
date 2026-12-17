@@ -534,7 +534,7 @@ class BaseAgent(ABC):
         # the context's account. Only the account: get_effective_account_id() would fall back to a user id.
         # The project tag is outermost, so the flush inside the retry loop records under it; an execution inside a
         # project's work (a delegated specialist) keeps the tag already current (domain.project_spend).
-        # The run's project is the workspace's project gate's binding for every read and write this execution makes,
+        # The run's project is the workspace's path gate's binding for every read and write this execution makes,
         # whichever reader makes it; an execution inside a bound run stays bound (domain.run_project).
         with project_billing_scope(self._project_billing_tag(message)), \
                 run_project_scope(run_project_of(message.context)), \
