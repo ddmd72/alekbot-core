@@ -254,3 +254,52 @@ def test_cases_is_a_text_root_any_run_of_no_project_writes():
     assert "cases/" in TEXT_FOLDERS
     assert parse_workspace_path("workspace:cases/coimbra-weekend/plan.md", writable=True, by_model=True) == (
         "cases/coimbra-weekend/plan.md")
+
+
+# --- the path gate as a table (decision workspace_cases_root.md): path × the run's project × reading or writing ->
+# which refusal, or None. N = a run of no project; P = a run of project garden-shed.
+
+R1, R3, RP = "R1", "R3", "RP"
+
+
+@pytest.mark.parametrize("path,room,writing,expected", [
+    # N reads everything.
+    ("projects/garden-shed/state.md", None, False, None),
+    ("projects/notes.md", None, False, None),
+    ("cases/coimbra-weekend.md", None, False, None),
+    ("", None, False, None),
+    # N writes everything but a project's folder (R1) and a file directly under projects/ (R3).
+    ("projects/garden-shed/notes.md", None, True, R1),
+    ("projects/garden-shed/files/plan.pdf", None, True, R1),
+    ("projects/notes.md", None, True, R3),
+    ("cases/coimbra-weekend.md", None, True, None),
+    ("references/where.md", None, True, None),
+    ("scratch/draft.md", None, True, None),
+    ("binary_files/plan.pdf", None, True, None),
+    # P reads and writes only its own folder; "" and projects/ stay viewable, scoped by the caller.
+    ("projects/garden-shed/notes.md", "garden-shed", False, None),
+    ("projects/garden-shed/notes.md", "garden-shed", True, None),
+    ("projects/garden-shed/files/plan.pdf", "garden-shed", True, None),
+    ("", "garden-shed", False, None),
+    ("projects/", "garden-shed", False, None),
+    ("projects/kitchen-garden/state.md", "garden-shed", False, RP),
+    ("projects/kitchen-garden/state.md", "garden-shed", True, RP),
+    ("projects/notes.md", "garden-shed", False, RP),
+    ("cases/coimbra-weekend.md", "garden-shed", False, RP),
+    ("cases/coimbra-weekend.md", "garden-shed", True, RP),
+    ("scratch/draft.md", "garden-shed", True, RP),
+    ("binary_files/plan.pdf", "garden-shed", False, RP),
+    ("", "garden-shed", True, RP),
+])
+def test_the_path_gate_table(path, room, writing, expected):
+    from src.domain.workspace import FOREIGN_PROJECT, run_folder_refusal
+    refused = run_folder_refusal(path, room, writing=writing)
+    if expected is None:
+        assert refused is None
+        return
+    assert refused is not None and refused.reason == FOREIGN_PROJECT
+    text = str(refused)
+    shape = {R1: "nothing was written. projects/ holds only the folders", R3: "would sit directly under projects/",
+             RP: f"is outside projects/{room}/, and this run belongs to project {room}."}
+    assert text.startswith(path) and shape[expected] in text
+    assert sum(marker in text for marker in shape.values() if marker) == 1

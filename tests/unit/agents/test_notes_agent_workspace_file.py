@@ -315,3 +315,62 @@ class TestWhereTheFileLives:
 
         assert r.status == AgentStatus.SUCCESS
         assert port.create_note.call_args[0][0].workspace_file == "cases/coimbra-weekend.md"
+
+
+class TestTheOrchestratorReadsTheRefusal:
+    """Only the orchestrator can change the request's workspace_file (code binds it, never the notes model), so a
+    refusal of the file for the reminder's project reaches the orchestrator word for word: before any model call when
+    no reminder the request may write could keep the file, else as the code-appended `Tool note:` in place of the
+    generic one."""
+
+    @pytest.mark.parametrize("about_this_project", [True, None])
+    async def test_a_file_no_reminder_of_the_turn_could_keep_is_refused_before_any_model_call(self, about_this_project):
+        from src.domain.workspace import reminder_workspace_file_refusal
+        agent, port, _ = _agent()
+        agent._call_llm = AsyncMock()
+        path = "projects/kitchen-garden/notes.md"
+
+        r = await agent.execute(_project_message(about_this_project=about_this_project, workspace_file=path))
+
+        assert r.status == AgentStatus.FAILED
+        assert r.error == reminder_workspace_file_refusal(path, SHED if about_this_project else None, SHED)
+        agent._call_llm.assert_not_awaited()
+        port.create_note.assert_not_called()
+        port.update_note.assert_not_called()
+
+    async def test_a_refused_create_ends_with_the_refusal_in_place_of_the_generic_note(self):
+        from src.domain.workspace import BINDING_NOT_APPLIED, reminder_workspace_file_refusal
+        agent, port, _ = _agent()
+        agent._call_llm = AsyncMock(side_effect=[_tools(CREATE), _text()])
+        path = f"projects/{SHED}/notes.md"
+
+        r = await agent.execute(_message(workspace_file=path))
+
+        answer = r.error or r.result
+        assert answer.endswith(f"Tool note: {reminder_workspace_file_refusal(path, None, None)}")
+        assert BINDING_NOT_APPLIED not in answer
+        port.create_note.assert_not_called()
+
+    async def test_a_refused_update_ends_with_the_refusal_in_place_of_the_generic_note(self):
+        from src.domain.workspace import BINDING_NOT_APPLIED, reminder_workspace_file_refusal
+        agent, port, _ = _agent()
+        agent._call_llm = AsyncMock(side_effect=[_tools(UPDATE), _text()])
+        path = f"projects/{SHED}/notes.md"
+
+        r = await agent.execute(_message(workspace_file=path))
+
+        answer = r.error or r.result
+        assert answer.endswith(f"Tool note: {reminder_workspace_file_refusal(path, None, None)}")
+        assert BINDING_NOT_APPLIED not in answer
+        port.update_note.assert_not_called()
+
+    async def test_a_file_an_update_of_the_projects_own_reminder_keeps_reaches_the_model_and_is_stored(self):
+        agent, port, _ = _agent()
+        port.get_note.return_value = _note(project_slug=SHED)
+        agent._call_llm = AsyncMock(side_effect=[_tools(UPDATE), _text()])
+        path = f"projects/{SHED}/felt-check.md"
+
+        r = await agent.execute(_project_message(workspace_file=path))
+
+        assert r.status == AgentStatus.SUCCESS
+        assert port.update_note.call_args[0][0].workspace_file == path
