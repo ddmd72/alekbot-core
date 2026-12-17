@@ -86,8 +86,8 @@ INPUTS: Mapping[str, InputValue] = MappingProxyType({v.value: v for v in (
     InputValue("checkpoint-due", "reminder fallen due",
                "a reminder the leading model set for itself, now fallen due"),
     InputValue("code-signal", "fact code raised",
-               "a fact code computed from the project's records and raised on its own clock (a word that keeps "
-               "failing); code places its card by a table, it is never ranked"),
+               "a fact code computed from the project's records and raised at the start of a run or on the learning "
+               "clock; code places its card by a table, it is never ranked"),
 )})
 
 MODES: Mapping[str, ModeValue] = MappingProxyType({v.value: v for v in (

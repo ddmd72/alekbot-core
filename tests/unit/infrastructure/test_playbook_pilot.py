@@ -1602,3 +1602,62 @@ class TestCodeSignals:
                                   run_origin="background:execute_reminder", owner_turn=False, mode="learning-words",
                                   context=self._context("word W3"))
         assert trace.signals == [] and trace.event_pointers == []
+
+    async def test_a_learning_owner_turn_places_its_signal_card_by_the_table_and_ranks_only_the_owner_text(self):
+        ranker = Ranker()
+        pilot = PlaybookPilot(_LEARNING_TREE, ranker=ranker, clock=lambda: NOW, event_pointers=MOMENT_EVENT_POINTERS,
+                              slicer=functools.partial(moment_tree, {**_FILES, LEECH_CARD[len("playbook/"):]:
+                                                                     "When: a word keeps failing\n\nPick one."},
+                                                       _UPDATED))
+        context = self._context("word W3: the third fail after its first pass")
+        trace = await pilot.begin(user_id=USER, slug="vokabeln", project_type="learning", generation=1,
+                                  run_origin="chat", owner_turn=True, title="Vokabeln", mode="learning-words",
+                                  context=context)
+        assert trace.signals == ["word-leech"] and trace.event_pointers == [LEECH_CARD]
+        await pilot.rank_run_start(trace, "Shall we go on?", context, account_id="a")
+        assert [p.shape for p in trace.run_pieces] == [InputShape.OWNER_TEXT, InputShape.CODE_SIGNAL]
+        assert len(ranker.calls) == 1
+        assert [p.shape for p in ranker.calls[0]["pieces"]] == [InputShape.OWNER_TEXT]     # the signal is never ranked
+        placement = await pilot.place(_handler(_LEARNING_TREE), trace.event_pointers, trace)
+        assert placement.placed[0][0] == LEECH_CARD and "Pick one measure and record it." in placement.text
+
+    async def test_a_learning_reminder_run_carries_its_signals(self):
+        pilot = PlaybookPilot(_LEARNING_TREE, ranker=Ranker(), clock=lambda: NOW, event_pointers=MOMENT_EVENT_POINTERS)
+        trace = await pilot.begin(user_id=USER, slug="vokabeln", project_type="learning", generation=1,
+                                  run_origin="background:execute_reminder", owner_turn=False, mode="learning-words",
+                                  context=self._context("word W3"))
+        assert trace.signals == ["word-leech"] and trace.event_pointers == [LEECH_CARD]
+
+    @pytest.mark.parametrize("project_type", ["goal", "area"])
+    async def test_a_goal_or_area_run_reads_no_signal_line(self, project_type):
+        pilot = PlaybookPilot(_LEARNING_TREE, ranker=Ranker(), clock=lambda: NOW, event_pointers=MOMENT_EVENT_POINTERS)
+        for origin, owner in (("chat", True), ("background:execute_reminder", False)):
+            trace = await pilot.begin(user_id=USER, slug="shed", project_type=project_type, generation=1,
+                                      run_origin=origin, owner_turn=owner, context=self._context("word W3"))
+            assert trace.signals == [] and trace.event_pointers == []
+
+    async def test_a_run_start_fact_rides_outside_the_cap_so_three_raises_all_place_their_cards(self):
+        from enum import Enum
+
+        from src.domain.learning_signal import CodeSignal
+        from src.domain.turn_event import TURN_EVENT_KEY, TurnEvent
+
+        class Kind(str, Enum):      # test-only kinds, registered through the pilot's table only
+            NOW = "test-now"
+            RAISED_A = "test-raised-a"
+            RAISED_B = "test-raised-b"
+            RAISED_C = "test-raised-c"
+
+        cards = {kind: f"playbook/moments/{kind.value}_by_code-signal_for_learning.md" for kind in Kind}
+        tree = moment_tree({**_FILES, **{card[len("playbook/"):]: f"When: {kind.value}\n\nBody of {kind.value}."
+                                         for kind, card in cards.items()}}, _UPDATED)
+        pilot = PlaybookPilot(tree, ranker=Ranker(), clock=lambda: NOW, event_pointers=MOMENT_EVENT_POINTERS,
+                              signal_cards=cards, run_start_kinds={Kind.NOW})
+        lines = tuple(CodeSignal(kind, f"fact of {kind.value}").line()
+                      for kind in (Kind.RAISED_C, Kind.RAISED_B, Kind.NOW, Kind.RAISED_A))
+        trace = await pilot.begin(user_id=USER, slug="vokabeln", project_type="learning", generation=1,
+                                  run_origin="chat", owner_turn=True, mode="learning-words",
+                                  context={TURN_EVENT_KEY: TurnEvent(header="h", lines=lines).to_context()})
+        assert trace.signals == [k.value for k in Kind] and trace.event_pointers == list(cards.values())
+        placement = await pilot.place(_handler(tree), trace.event_pointers, trace)
+        assert [path for path, *_ in placement.placed] == list(cards.values())

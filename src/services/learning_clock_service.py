@@ -8,8 +8,8 @@ that day (one missed round beats a doubled one; the failure is logged).
 
 Per user: the stored user is read fresh and an inactive one is skipped. Per non-archived Learning project: no profile
 `window_start` -> skipped and logged; before the window -> skipped; today already claimed -> stopped. The round is
-`word_schedule.due_today` over `words.md`; the signals are `word_leech.leech_finding` over every readable word, cut by
-`take_signals` (the rest wait for a later day: only a taken signal is recorded).
+`word_schedule.due_today` over `words.md`; the signals are `learning_signal_finders.find_signals` over the same words,
+each carrying its subject, cut by `take_signals` (the rest wait for a later day: only a taken signal is recorded).
 
 Public interface:
     LearningClockService(...)                  an instance is a `WorkerTask`
@@ -22,8 +22,9 @@ from typing import TYPE_CHECKING, Any, Awaitable, Callable, Dict, List, Optional
 
 from ..domain.learning_clock_round import round_day
 from ..domain.learning_clock_state import RaisedSignal
-from ..domain.learning_clock_texts import ALERT_FRAME, EVENT_HEADER, leech_fact, round_line
-from ..domain.learning_signal import LEARNING_CLOCK_ORIGIN, CodeSignal, SignalKind, take_signals
+from ..domain.learning_clock_texts import ALERT_FRAME, EVENT_HEADER, round_line
+from ..domain.learning_signal import LEARNING_CLOCK_ORIGIN, CodeSignal, take_signals
+from ..domain.learning_signal_finders import find_signals, known_words
 from ..domain.notification_kind import NotificationKind
 from ..domain.notify_result import is_retryable_failure
 from ..domain.project import Project
@@ -33,8 +34,7 @@ from ..domain.project_template import (WINDOW_START_FIELD, LedgerFile, ProjectTe
                                        RegistryRole)
 from ..domain.turn_event import TurnEvent
 from ..domain.user import UserProfile
-from ..domain.word_leech import leech_finding
-from ..domain.word_schedule import DueWord, clock_from_fields, due_today, out_of_rounds
+from ..domain.word_schedule import DueWord, due_today
 from ..ports.project_store_port import ProjectStorePort
 from ..ports.user_repository import UserRepository
 from ..ports.workspace_store_port import WorkspaceStorePort
@@ -43,7 +43,6 @@ from ..utils.logger import logger
 if TYPE_CHECKING:
     from .user_notification_service import UserNotificationService
 
-_WORD_FIELD = "word"
 TemplateOf = Callable[[str, str], Awaitable[Optional[ProjectTemplate]]]
 
 
@@ -107,10 +106,10 @@ class LearningClockService:
         if not await self._projects.claim_clock_round(user.user_id, project.slug, day):
             logger.info("[LearningClock] %s: round of %s already raised", who, day.isoformat())
             return False
-        due, leeches = await self._compute(user.user_id, project, words, day)
-        taken, _rest = take_signals(list(leeches))
+        due, found = await self._compute(user.user_id, project, words, day)
+        taken, _rest = take_signals(found)
         recorded = [s for s in taken if await self._projects.record_signal_raise(
-            user.user_id, project.slug, RaisedSignal(kind=s.kind.value, subject=leeches[s], raised_on=day))]
+            user.user_id, project.slug, RaisedSignal(kind=s.kind.value, subject=s.subject, raised_on=day))]
         if not due and not recorded:
             logger.info("[LearningClock] %s: nothing due and no signal on %s", who, day.isoformat())
             return False
@@ -146,22 +145,9 @@ class LearningClockService:
         return (fields or {}).get(WINDOW_START_FIELD, "")
 
     async def _compute(self, user_id: str, project: Project, words: LedgerFile, day: date
-                       ) -> Tuple[List[DueWord], Dict[CodeSignal, str]]:
-        """The words due on `day` (the round) and the leech signals of every readable word, each with the record id
-        it is about."""
-        known: List[DueWord] = []
-        for record in read_registry(await self._text(user_id, project.slug, words), words):
-            clock = clock_from_fields(record.fields) if record.fields is not None else None
-            if clock is not None and record.fields is not None:
-                known.append(DueWord(record.record_id, record.fields.get(_WORD_FIELD, ""), clock))
+                       ) -> Tuple[List[DueWord], List[CodeSignal]]:
+        """The words due on `day` (the round) and the signals found over every readable word, each carrying the
+        subject it is about."""
+        known = known_words(read_registry(await self._text(user_id, project.slug, words), words))
         due, _later = due_today(known, day)
-        signals: Dict[CodeSignal, str] = {}
-        for word in known:
-            if out_of_rounds(word.clock, day):
-                continue  # a parked or dropped word: its measure is in force, no signal about it
-            last = project.clock.last_raise(SignalKind.WORD_LEECH.value, word.record_id) if project.clock else None
-            finding = leech_finding(word.clock.added, word.clock.history, last_raised_on=last)
-            if finding is not None:
-                signals[CodeSignal(SignalKind.WORD_LEECH,
-                                   leech_fact(word.record_id, word.word, finding.reason, finding.fails))] = word.record_id
-        return list(due), signals
+        return list(due), find_signals(known, project.clock, day)

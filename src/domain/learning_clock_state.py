@@ -23,8 +23,8 @@ from pydantic import BaseModel, ConfigDict, Field
 
 
 class RaisedSignal(BaseModel):
-    """One raise of a code signal: its kind (`learning_signal.SignalKind` value), what it is about (a word's record id)
-    and the learner's day it was raised."""
+    """One raise of a code signal: its kind (`learning_signal.SignalKind` value), what it is about (`CodeSignal.subject`,
+    a word's record id for a leech) and the learner's day it was raised."""
     model_config = ConfigDict(extra="forbid", frozen=True)
     kind: str
     subject: str

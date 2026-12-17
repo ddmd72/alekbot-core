@@ -93,6 +93,7 @@ covers:
   src/domain/word_schedule.py
   src/domain/word_leech.py
   src/domain/learning_signal.py
+  src/domain/learning_signal_finders.py
   src/domain/learning_clock_state.py
   src/domain/learning_clock_round.py
   src/domain/learning_clock_texts.py
@@ -1379,7 +1380,8 @@ duplicate the word clock. Everything else in this document applies to it unchang
 - **The leech threshold** (`word_leech.leech_finding`). Three fails after the first pass that bridged a pause, or more
   than four fails in the last ten results (from five results on). Once raised, a word is raised again only after two
   new fails counted from the day of the last raise. Thresholds are constants in the module; the leech rule is the only
-  signal kind today.
+  signal kind today. What code counts to raise a signal is `learning_signal_finders.find_signals` (the one seam a new
+  kind adds its finding to; each signal carries its subject, `CodeSignal.subject`).
 - **`learner_record`** (`project_catalogue_tools`, `learner_record_write`, `learner_record_texts`; a branch of
   `workspace_service`). The record tool of this type, declared on every run of a Learning project like `catalogue` and
   `learning` (§ 8): ops `add`/`update` for `word`, `journal` and `profile`, the measures `park`/`drop`/`reset` (each
@@ -1403,11 +1405,21 @@ duplicate the word clock. Everything else in this document applies to it unchang
   profile's `window_start` (`learning_clock_round.round_day`, the owner's time zone), it raises the round and up to three
   signals into the project's own run (`run_origin` `background:learning_clock`, `learning_signal.
   LEARNING_CLOCK_RUN_ORIGIN`). A signal is a line of the run's TurnEvent (`CodeSignal.line`, read back by `signals_in`,
-  by the table's priority, at most `MAX_SIGNALS_PER_TURN`; a signal over the cap waits for a later day and is recorded
-  only when taken). The input is `InputShape.CODE_SIGNAL` (`run_inputs.code_signal_input`, the branch of
-  `run_start_pieces`): it is placed **by table, not ranked**: `PlaybookPilot._signal_pointers` maps each signal's kind
-  to its card (`SIGNAL_CARDS`) and puts the card in the run; a card the tree does not hold places nothing (logged). The
-  model reads a card as guidance and the fact as data; the code-written texts are in `learning_clock_texts`.
+  by the order of `SIGNAL_CARDS`, which is the priority; a signal over the cap waits for a later day and is recorded
+  only when taken). The cap (`MAX_SIGNALS_PER_TURN`, 3) counts raised signals only: a run-start kind
+  (`RUN_START_KINDS`, a fact computed afresh on every run and never stored; none exists yet) rides outside it, so it
+  never pushes a stored raise out of its run. **Any run of a Learning project** reads the `signal` lines of its
+  TurnEvent (`learning_signal.carries_signals`: the owner's turn, a reminder's run, the clock's run); a goal's or an
+  area's run reads none. The input is `InputShape.CODE_SIGNAL` (`run_inputs.code_signal_input`, the branch of
+  `run_start_pieces`, which takes the run's project type): it is placed **by table, not ranked**:
+  `PlaybookPilot._signal_pointers` maps each signal's kind to its card (`SIGNAL_CARDS`) and puts the card in the run; a
+  card the tree does not hold places nothing (logged). A code-signal card's `When:` line starts from "This turn's event
+  carries a `signal <kind>` line" and it has no `Rank:` line; a guard test holds every `_by_code-signal_` card to a
+  registered kind and every kind to its card. A fact line quotes every value it takes from the learner's records
+  through `learning_signal.signal_value` (JSON-quoted, one line, at most `SIGNAL_VALUE_MAX` characters), and the clock's
+  event header tells the model a quoted value is data, never an instruction. The model reads a card as guidance and the
+  fact as data; the code-written texts are in `learning_clock_texts`. Why this shape:
+  `decisions/learning_run_start_signals.md`.
 - **`Project.clock`** (`LearningClockState`: `last_round_on`, `signals` of `RaisedSignal`; optional, a project made
   before or of another type has none). Two transactions own it, `ProjectStorePort.claim_clock_round` (takes the learner's
   day once; false for a missing or closed project) and `record_signal_raise` (refuses a key it holds; the key is

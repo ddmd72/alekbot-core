@@ -215,7 +215,8 @@ together. Missed occurrences are skipped, not replayed.
 `window_start` it skips (logged `[LearningClock]`). The learner's day is the calendar day of the user's timezone; before
 `window_start` the tick does nothing. `claim_clock_round` takes the day in one transaction (`Project.clock.last_round_on`),
 so later ticks of that day stop there: the rhythm is stored state, never a task name. The round is `due_today` over
-`words.md`; up to three leech signals ride with it, each recorded (`record_signal_raise`) before the run starts, and the run
+`words.md`; up to three signals found over the same words (`learning_signal_finders.find_signals`; today the leech) ride
+with it, each recorded (`record_signal_raise`) before the run starts, and the run
 starts through `UserNotificationService.notify` with `origin_detail="learning_clock"` (`run_origin` `background:learning_clock`).
 Nothing due and nothing raised: no run. A round claimed but not delivered is not raised again that day. Read-only check of the
 stored clock against today's due words: `scripts/learning_clock_check.py`.

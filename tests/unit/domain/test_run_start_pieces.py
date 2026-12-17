@@ -148,3 +148,32 @@ def test_a_learning_clock_run_carries_at_most_three_signals():
              for n in range(1, 6)]
     pieces = run_start_pieces(_clock_context(*lines), "[System: x]", LEARNING_CLOCK_RUN_ORIGIN, False)
     assert [p.text for p in pieces] == [f"word W{n}: the third fail after its first pass" for n in (1, 2, 3)]
+
+
+def _leech_lines(*words: str) -> list:
+    from src.domain.learning_signal import CodeSignal, SignalKind
+    return [CodeSignal(SignalKind.WORD_LEECH, f"word {w}: the third fail after its first pass").line() for w in words]
+
+
+def test_a_learning_owner_turn_carrying_a_signal_line_gets_its_code_signal_after_the_owner_text():
+    context = _clock_context(*_leech_lines("W3"))
+    pieces = run_start_pieces(context, "Shall we go on?", "chat", True, "learning")
+    assert [(p.shape, p.text) for p in pieces] == [(InputShape.OWNER_TEXT, "Shall we go on?"),
+                                                   (InputShape.CODE_SIGNAL, "word W3: the third fail after its first pass")]
+
+
+def test_a_learning_reminder_run_gets_its_checkpoint_and_its_code_signals_capped():
+    note = AgentNote(note_id="n3", user_id="u1", text="Ask about the lesson", instruction="Ask how it went.",
+                     created_at=NOW, due=NOW)
+    message = f"[System: {build_reminder_alert(note)}{REMINDER_FRAMING_SUFFIX}]"
+    pieces = run_start_pieces(_clock_context(*_leech_lines("W1", "W2", "W3", "W4")), message,
+                              "background:execute_reminder", False, "learning")
+    assert [p.shape for p in pieces] == [InputShape.CHECKPOINT] + [InputShape.CODE_SIGNAL] * 3
+
+
+@pytest.mark.parametrize("project_type", ["goal", "area", ""])
+def test_a_goal_or_area_run_reads_no_signal_line(project_type):
+    context = _clock_context(*_leech_lines("W3"))
+    assert [p.shape for p in run_start_pieces(context, "Shall we go on?", "chat", True, project_type)] == [
+        InputShape.OWNER_TEXT]
+    assert run_start_pieces(context, "[System: x]", "background:x", False, project_type) == ()

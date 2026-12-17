@@ -7,9 +7,10 @@ A turn under the pilot:
    session; else a higher generation than this process last saw for the project); with the stored session also a new
    project's first owner run and the owner's return after `OWNER_RETURN_GAP_DAYS`, and a run that takes in
    `MANY_ITEMS_MIN` outside items (`run_events.events_for_run` decides from the facts `begin` gathers). Each event
-   points to its entries (`EVENT_POINTERS`); they ride the TurnEvent header (Smart's `_with_turn_event`). A learning
-   clock run's code signals point to their cards by the table (`learning_signal.SIGNAL_CARDS`, owner decision R1 (b)):
-   placed like an event's, never ranked.
+   points to its entries (`EVENT_POINTERS`); they ride the TurnEvent header (Smart's `_with_turn_event`). The code
+   signals of any run of a Learning project (its TurnEvent's `signal` lines, `learning_signal.carries_signals`) point
+   to their cards by the table (`learning_signal.SIGNAL_CARDS`, owner decision R1 (b)): placed like an event's, never
+   ranked.
 2. `select` (the owner's turn only) runs ONE selector call over the groups, `common/` and the project's type folder,
    on the owner's message, the bot's last reply and the generation's earlier turns (`history_reader`); the chosen entries ride the keyed turn note.
 3. `place` renders each pointed entry the run has not placed yet, through the same handler a model's `view` reaches,
@@ -31,12 +32,12 @@ import asyncio
 import os
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta, timezone
-from typing import Any, Awaitable, Callable, Dict, List, Mapping, Optional, Sequence, Set, Tuple
+from typing import AbstractSet, Any, Awaitable, Callable, Dict, List, Mapping, Optional, Sequence, Set, Tuple
 
 from ..domain.chain_ranking_texts import ContourState
 from ..domain.chain_selection import ChainSelection, chain_identity
 from ..domain.exceptions import PlaybookError
-from ..domain.learning_signal import LEARNING_CLOCK_RUN_ORIGIN, SIGNAL_CARDS, SignalKind, signals_in
+from ..domain.learning_signal import RUN_START_KINDS, SIGNAL_CARDS, SignalKind, carries_signals, signals_in
 from ..domain.llm import ToolCall
 from ..domain.playbook import (
     EVENT_POINTERS, PLAYBOOK_ROOT, Playbook, PlaybookEvent, PlaybookFile, PlaybookGeneration, PlaybookHistoryTurn, PlaybookPlacement,
@@ -134,7 +135,8 @@ class PlaybookPilot:
                  slicer: Optional[PlaybookSlicer] = None, result_ranker: Optional[ResultRanker] = None,
                  result_natures: Optional[Mapping[str, ResultNature]] = None,
                  generation_reader: Optional[GenerationReader] = None,
-                 signal_cards: Mapping[SignalKind, str] = SIGNAL_CARDS, _shared: Optional[_Shared] = None) -> None:
+                 signal_cards: Mapping[SignalKind, str] = SIGNAL_CARDS,
+                 run_start_kinds: AbstractSet[SignalKind] = RUN_START_KINDS, _shared: Optional[_Shared] = None) -> None:
         missing = sorted(p for paths in event_pointers.values() for p in paths if playbook.get(p) is None)
         if missing:
             raise PlaybookError(f"the event pointers name entries the playbook does not hold: {', '.join(missing)}")
@@ -144,6 +146,7 @@ class PlaybookPilot:
         # Unlike an event's entry, a signal's card may be absent from a tree (the type's texts ship apart from the
         # mechanics): its signal then places nothing, logged on the run (`begin`), and the pilot still starts.
         self._signal_cards = dict(signal_cards)
+        self._run_start_kinds = frozenset(run_start_kinds)
         self._trace_sink = trace_sink
         self._pointer_filter = pointer_filter
         self._clock = clock
@@ -173,6 +176,7 @@ class PlaybookPilot:
                              ranker=self._ranker, slicer=self._slicer, result_ranker=self._result_ranker,
                              result_natures=self._result_natures,
                              generation_reader=self._generation_reader, signal_cards=self._signal_cards,
+                             run_start_kinds=self._run_start_kinds,
                              _shared=self._shared)
 
     # -- the turn ------------------------------------------------------------------------------------------------
@@ -211,14 +215,15 @@ class PlaybookPilot:
         return trace
 
     def _signal_pointers(self, trace: PlaybookTrace, context: Mapping[str, Any]) -> List[str]:
-        """A learning clock run's code signals (its turn event's `signal` lines, by the table's priority, at most
-        three): recorded on the trace, each pointing to its card by the table. A card the tree does not hold places
+        """The code signals of a Learning project's run, whatever started it (its turn event's `signal` lines, by the
+        table's priority; the raised ones at most three, a run-start fact outside that cap): recorded on the trace, each
+        pointing to its card by the table. A goal's or an area's run reads none. A card the tree does not hold places
         nothing (logged)."""
-        if trace.run_origin != LEARNING_CLOCK_RUN_ORIGIN:
+        if not carries_signals(trace.project_type, trace.run_origin):
             return []
         event = TurnEvent.from_context(context)
         paths: List[str] = []
-        for signal in signals_in(event.lines if event is not None else ()):
+        for signal in signals_in(event.lines if event is not None else (), self._signal_cards, self._run_start_kinds):
             trace.signals.append(signal.kind.value)
             path = self._signal_cards.get(signal.kind)
             if path is None or self._playbook.get(path) is None:
@@ -373,7 +378,8 @@ class PlaybookPilot:
         unavailable engine) is recorded once under "ranking"; the chains that did come back are still used. A code
         signal is never ranked: its card was placed by the table at `begin`."""
         ranker = self._ranker
-        trace.run_pieces = list(run_start_pieces(context, message_text, trace.run_origin, trace.owner_turn))
+        trace.run_pieces = list(run_start_pieces(context, message_text, trace.run_origin, trace.owner_turn,
+                                                  trace.project_type))
         pieces = [p for p in trace.run_pieces if p.shape is not InputShape.CODE_SIGNAL]
         contours = self._contours(trace)
         if ranker is None or not contours or not pieces:

@@ -1,5 +1,4 @@
-When: Code names one word of the learner's list as a word that keeps failing, or flags another counted problem with one word.
-Rank: a code signal names one word or phrase of the learner's list that keeps failing in review, or flags a counted word problem: the same swap with another studied word twice, right in review yet twice unused in a task that needed it, or the same wrong partner word, gender or form twice; one failed recall, a word the learner asks about, or a word the learner talks around is not this.
+When: This turn's event carries a `signal word-leech` line: code names one word of the learner's list as a word that keeps failing.
 
 Why: a word that keeps failing eats review minutes every round and teaches the learner that the drill does not work;
 repeated unchanged, it rarely sticks. The cause usually lies outside the drill: the word is not needed, it is confused
