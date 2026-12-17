@@ -260,7 +260,9 @@ either history key is set.
    query-specific facts and no active reminders, only the blueprint tail (none in `universal_agent_v1`); the time
    reaches the model as the stamp on the owner's own words (`_inject_timestamps`), since Smart builds its prompt
    without `include_datetime`. Smart renders them as a keyed turn note
-   (`project_turn_note_header` + `keyed_header`) appended to the last user message, in memory only. The anchor is not
+   (`project_turn_note_header` + `keyed_header`) appended to the last user message, in memory only; with the playbook
+   pilot the header names project_skill alone, without the clause on module procedures quoted since
+   (`type_text_only`: the pilot's block never composes a module's text). The anchor is not
    prepended to the owner's text in project mode: it is the first part after the owner's own words, and it, the turn
    note, a run's TurnEvent part, `email_for_triage` (a static block on an ordinary turn), the project inbox's items
    (the handler held them for this owner turn, `PROJECT_INBOX_KEY`; at most `SHOW_MAX`,

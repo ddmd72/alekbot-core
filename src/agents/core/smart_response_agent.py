@@ -943,7 +943,9 @@ class SmartResponseAgent(BaseAgent):
                 # The per-turn parts end the last user message, keyed: the system prompt and the history before
                 # stay the same between turns (PROJECT_CHANNELS_RFC §5.3). In memory only, never stored. The project
                 # pilot's selected pointers ride it (U5).
-                header = project_turn_note_header(project.slug, has_skill=project.has_skill, pointers=note_pointers)
+                # Under the pilot the block's procedure is a type text alone: no module text is ever composed in.
+                header = project_turn_note_header(project.slug, has_skill=project.has_skill,
+                                                  type_text_only=pilot is not None, pointers=note_pointers)
                 end_last_user_message(keyed_header(header, turn_parts, turn_key))
             if spoken_learning and clean_history and clean_history[-1].role == "user":
                 # Code's note on how the owner's words arrived: the system's, keyed, turn-local and never stored.

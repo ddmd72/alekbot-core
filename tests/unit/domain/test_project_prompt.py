@@ -312,3 +312,39 @@ def test_a_part_opened_since_the_last_fold_is_marked_as_having_no_file_yet():
     folded = render_project_block(OAK, "Skill text", "Rule one.", "State body", NONCE, generation=2,
                                   subprojects=[SHED, KITCHEN], structure=[opened], structure_logged=1)
     assert "no state file until the next fold" not in folded
+
+
+# --- a procedure that is a type text alone; the first-session section only where the text has one --------------------
+
+def test_a_type_text_alone_drops_the_module_procedure_clause():
+    assert project_turn_note_header(SLUG, has_skill=True, type_text_only=True) == (
+        "This turn's context (project demo-project). The procedure in force for this project is project_skill in your "
+        "instructions.")
+    assert project_turn_note_header(SLUG, has_skill=True, type_text_only=False) == project_turn_note_header(
+        SLUG, has_skill=True)
+    assert "module procedure" in project_turn_note_header(SLUG, has_skill=True)
+    assert project_turn_note_header(SLUG, has_skill=False, type_text_only=True) == (
+        "This turn's context (project demo-project).")
+
+
+@pytest.mark.parametrize("skill_text, names_the_section", [
+    ("Keep the log.\n\n## The first session\n\nSet up the frame.", True),
+    ("Keep the log.\n\n## The first session  \n", True),
+    ("Keep the log.", False),
+    ("Keep the log; the first session is a lesson.", False),
+    ("Keep the log.\n\n### The first session\n", False),
+])
+def test_the_first_session_line_names_the_section_only_when_the_skill_has_its_heading(skill_text, names_the_section):
+    (line,) = [l for l in _comment(render_project_block(SLUG, skill_text, "", "", NONCE, generation=0))
+               if l.startswith(FIRST_SESSION)]
+    assert line.endswith("; the first session in project_skill applies.") is names_the_section
+    assert line.endswith("what it was created with.") is not names_the_section
+
+
+def test_the_shipped_goal_and_area_skills_keep_the_first_session_line_and_learning_does_not_get_it():
+    from pathlib import Path
+    root = Path(__file__).resolve().parents[3] / "src/skills/projects/types"
+    for kind, names in (("goal", True), ("area", True), ("learning", False)):
+        block = render_project_block(SLUG, (root / kind / "SKILL.md").read_text(), "", "", NONCE, generation=0)
+        (line,) = [l for l in _comment(block) if l.startswith(FIRST_SESSION)]
+        assert line.endswith("; the first session in project_skill applies.") is names, kind

@@ -6,15 +6,24 @@ disagree. An index line says what a person or the main model needs to choose an 
 it is for, the input that brings it, and when it applies. The phrases below are model-facing: they are read in the
 index of the served tree, so each states its value in words instead of repeating the file name's code.
 
-`moment_tree` builds the `Playbook` (`domain/playbook.py`) a turn serves: every moment of an unranked table, and of a
-ranked table the moments whose mode restriction allows at least one contour of the project (the cut,
-`domain/moment_cut.py`); inputs are never cut here, the input is known only when the owner's message arrives. Every
-folder that holds a kept file gets a generated `index.md` with one line per child.
+`moment_tree` builds the `Playbook` (`domain/playbook.py`) a turn serves: of a ranked table the moments whose mode
+restriction allows at least one contour of the project (the cut, `domain/moment_cut.py`); of an unranked table (the
+events) every entry unrestricted in mode, unless each contour's type has its own variant of that event
+(`MOMENT_EVENT_OVERRIDES`), and an entry restricted in mode (`_for_<type>`) only where it applies, by the same cut;
+inputs are never cut here, the input is known only when the owner's message arrives. Every folder that holds a kept
+file gets a generated `index.md` with one line per child.
+
+Events are typed: an event points to its general entries (`MOMENT_EVENT_POINTERS`), and a project type may have its own
+variant of an event (`MOMENT_EVENT_OVERRIDES`: an `events/<event>_for_<type>.md` entry or a moment card). A run of that
+type gets its variant and never the general entries (`event_paths`): the general texts are written for a project
+manager and its team, and a type like Learning, whose bot is a tutor, would read them as its own job.
 
 Public interface:
     INDEX_INPUT_PHRASES, INDEX_MODE_PHRASES           value -> the phrase an index line prints
     TABLE_LINES                                       table folder -> its line in the root index
     MOMENT_EVENT_POINTERS                             PlaybookEvent -> the paths of the entries code places
+    MOMENT_EVENT_OVERRIDES                            PlaybookEvent -> project type -> the paths placed instead
+    event_paths(event, project_type, pointers=, overrides=) -> tuple[str, ...]
     index_line(moment) -> str                         one index line of a moment
     moment_tree(files, updated, contours=None) -> Playbook
 """
@@ -27,7 +36,7 @@ from typing import Mapping, Optional, Sequence
 from .moment_cut import Contour, mode_allows
 from .moment_name import Restriction, RestrictionKind
 from .moment_playbook import MOMENT_TABLES, Moment, bot_text, load_moment_playbook
-from .moment_vocabulary import INPUT_DIMENSION, MODE_DIMENSION, Dimension
+from .moment_vocabulary import INPUT_DIMENSION, MODE_DIMENSION, ContourType, Dimension
 from .playbook import INDEX_FILE, PLAYBOOK_ROOT, Playbook, PlaybookEvent, PlaybookFile
 from .skill import sha256_text
 
@@ -77,6 +86,30 @@ MOMENT_EVENT_POINTERS: Mapping[PlaybookEvent, tuple[str, ...]] = MappingProxyTyp
     PlaybookEvent.OWNER_RETURNS: (PLAYBOOK_ROOT + "events/owner-returns.md",),
     PlaybookEvent.MANY_ITEMS: (PLAYBOOK_ROOT + "events/many-items.md",),
 })
+# A project type's own variant of an event, placed instead of the general entries. Learning's bot is a tutor: the
+# general texts of a new project, an owner's return and a fold speak of a Brief, dated waits, chase days and the team.
+# Its return after a pause is the moment card of that return (seven days, `run_events.OWNER_RETURN_GAP_DAYS_BY_TYPE`).
+# The other events keep their general text for every type.
+MOMENT_EVENT_OVERRIDES: Mapping[PlaybookEvent, Mapping[ContourType, tuple[str, ...]]] = MappingProxyType({
+    PlaybookEvent.FOLD: MappingProxyType({
+        ContourType.LEARNING: (PLAYBOOK_ROOT + "events/after-fold_for_learning.md",)}),
+    PlaybookEvent.PROJECT_OPENED: MappingProxyType({
+        ContourType.LEARNING: (PLAYBOOK_ROOT + "events/project-opened_for_learning.md",)}),
+    PlaybookEvent.OWNER_RETURNS: MappingProxyType({
+        ContourType.LEARNING: (PLAYBOOK_ROOT + "moments/back-after-pause_by_owner-message_for_learning.md",)}),
+})
+
+
+def event_paths(event: PlaybookEvent, project_type: str,
+                pointers: Mapping[PlaybookEvent, Sequence[str]] = MOMENT_EVENT_POINTERS,
+                overrides: Mapping[PlaybookEvent, Mapping[ContourType, Sequence[str]]] = MOMENT_EVENT_OVERRIDES,
+                ) -> tuple[str, ...]:
+    """The entries an event points to in a run of `project_type`: the type's own variant when it has one, never
+    together with the general entries; else the general entries (none when the event has none)."""
+    for kind, paths in overrides.get(event, {}).items():
+        if kind.value == project_type:
+            return tuple(paths)
+    return tuple(pointers.get(event, ()))
 
 
 def index_line(moment: Moment) -> str:
@@ -106,7 +139,7 @@ def moment_tree(
     loaded = load_moment_playbook(files)
     kept = [
         moment for table, moments in loaded.tables.items() for moment in moments
-        if MOMENT_TABLES[table] is None or _applies(moment, contours)
+        if (_event_kept(moment, contours) if MOMENT_TABLES[table] is None else _applies(moment, contours))
     ]
     tree: dict[str, PlaybookFile] = {}
     for moment in kept:
@@ -135,6 +168,20 @@ def _add_to_folders(folders: dict[str, list[str]], moment: Moment) -> None:
         line = f"- `{segments[depth - 1]}/` — {_FOLDER_LINE}"
         if line not in folders.setdefault(parent, []):
             folders[parent].append(line)
+
+
+def _event_kept(moment: Moment, contours: Optional[Sequence[Contour]]) -> bool:
+    """An entry of an unranked table: one restricted in mode (a type's own variant) where it applies on a contour; one
+    unrestricted in every slice, except where each contour's type has its own variant of its event (no contour, or no
+    cut, keeps it)."""
+    if moment.name.mode.kind is not RestrictionKind.ANY:
+        return _applies(moment, contours)
+    if not contours:
+        return True
+    for event, paths in MOMENT_EVENT_POINTERS.items():
+        if moment.path in paths and all(c.type in MOMENT_EVENT_OVERRIDES.get(event, {}) for c in contours):
+            return False
+    return True
 
 
 def _applies(moment: Moment, contours: Optional[Sequence[Contour]]) -> bool:

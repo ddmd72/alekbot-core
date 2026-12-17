@@ -178,3 +178,72 @@ def test_the_served_tree_and_its_index_never_carry_the_rank_line():
     assert card.text == "When: the felt arrived\n\nCheck the felt.\n" and card.sha256 == sha256_text(card.text)
     assert tree.get("playbook/events/worker-result.md").text == files["events/worker-result.md"]
     assert all("Rank" not in f.text and "roofing felt" not in f.text for f in tree.files.values())
+
+
+# --- typed events: a project type's own variant of an event --------------------------------------------------------
+
+from src.domain.moment_index import MOMENT_EVENT_OVERRIDES, event_paths  # noqa: E402
+from src.domain.playbook import PlaybookEvent  # noqa: E402
+
+LEARNING = Contour(("Lessons",), ContourType.LEARNING)
+GENERAL_EVENT_PATHS = {
+    PlaybookEvent.WORKER_RESULT: ("playbook/events/worker-result.md",),
+    PlaybookEvent.DELEGATED_RESULT: ("playbook/events/specialist-answer.md",),
+    PlaybookEvent.FOLD: ("playbook/events/after-fold.md",),
+    PlaybookEvent.PROJECT_OPENED: ("playbook/events/project-opened.md",),
+    PlaybookEvent.OWNER_RETURNS: ("playbook/events/owner-returns.md",),
+    PlaybookEvent.MANY_ITEMS: ("playbook/events/many-items.md",),
+}
+LEARNING_VARIANTS = {
+    PlaybookEvent.FOLD: ("playbook/events/after-fold_for_learning.md",),
+    PlaybookEvent.PROJECT_OPENED: ("playbook/events/project-opened_for_learning.md",),
+    PlaybookEvent.OWNER_RETURNS: ("playbook/moments/back-after-pause_by_owner-message_for_learning.md",),
+}
+
+
+@pytest.mark.parametrize("project_type", ["goal", "area", "work", "case"])
+def test_the_manager_types_get_exactly_the_general_event_entries(project_type):
+    assert {event: event_paths(event, project_type) for event in PlaybookEvent} == GENERAL_EVENT_PATHS
+
+
+def test_learning_gets_its_own_variants_and_never_the_general_entries_of_those_events():
+    paths = {event: event_paths(event, "learning") for event in PlaybookEvent}
+    assert paths == {**GENERAL_EVENT_PATHS, **LEARNING_VARIANTS}
+    replaced = {p for event in LEARNING_VARIANTS for p in GENERAL_EVENT_PATHS[event]}
+    assert not replaced & {p for entries in paths.values() for p in entries}
+
+
+def test_a_type_without_a_variant_or_outside_the_types_gets_the_general_entries():
+    overrides = {PlaybookEvent.FOLD: {ContourType.AREA: ("playbook/events/after-fold_for_area.md",)}}
+    assert event_paths(PlaybookEvent.FOLD, "area", MOMENT_EVENT_POINTERS, overrides) == (
+        "playbook/events/after-fold_for_area.md",)
+    assert event_paths(PlaybookEvent.FOLD, "goal", MOMENT_EVENT_POINTERS, overrides) == GENERAL_EVENT_PATHS[
+        PlaybookEvent.FOLD]
+    assert event_paths(PlaybookEvent.FOLD, "unknown") == GENERAL_EVENT_PATHS[PlaybookEvent.FOLD]
+    assert event_paths(PlaybookEvent.FOLD, "goal", {}, {}) == ()
+
+
+def test_every_override_names_a_type_variant():
+    for event, by_type in MOMENT_EVENT_OVERRIDES.items():
+        for kind, paths in by_type.items():
+            assert paths and all(p.endswith(f"_for_{kind.value}.md") for p in paths), (event, kind)
+
+
+TYPED_FILES = {
+    **{k: v for k, v in FILES.items() if k.startswith("events/")},
+    "events/after-fold_for_learning.md": _file("when a fold happened in a learning project."),
+}
+
+
+@pytest.mark.parametrize("contours, kept", [
+    (None, {"worker-result", "specialist-answer", "after-fold", "after-fold_for_learning",
+            "odd_by_worker-result-or-web-search_for_area"}),
+    ((), {"worker-result", "specialist-answer", "after-fold"}),
+    ([GOAL], {"worker-result", "specialist-answer", "after-fold"}),
+    ([AREA], {"worker-result", "specialist-answer", "after-fold", "odd_by_worker-result-or-web-search_for_area"}),
+    ([LEARNING], {"worker-result", "specialist-answer", "after-fold_for_learning"}),
+    ([LEARNING, GOAL], {"worker-result", "specialist-answer", "after-fold", "after-fold_for_learning"}),
+])
+def test_a_types_event_is_kept_only_where_it_applies_and_replaces_the_general_one_where_every_part_has_it(
+        contours, kept):
+    assert _tags(moment_tree(TYPED_FILES, UPDATED, contours), "events") == kept
