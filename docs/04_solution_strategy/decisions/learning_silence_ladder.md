@@ -62,7 +62,7 @@ lifted after about two weeks of answers. The method keeps a mode as a dated line
   ends. A failed write is logged and the call goes on; that call then does not count as activity.
 - The `owner_returns` event of a Learning run no longer reads the stored owner turn's time; without the silence reader
   (a pilot built without it) or when its read fails, no Learning return fires.
-- The profile line gains a fifth field, `modes`. Open: a registry line must hold exactly the declared number of fields
-  (`project_template.read_fields`), so a profile line written before `modes` does not parse until it gains the column
-  (as data, the way the `how_to_talk` column was added) or the reader learns to read it; the choice is the owner's.
-  Until then the clock finds no `window_start` in such a profile and skips the project.
+- The profile line gains a fifth field, `modes`. A profile line written before it reads `modes` empty: every reader
+  of a registry takes the tolerant reader (`project_template.read_record_fields`, a trailing optional field a line lacks
+  reads as empty), so the clock still finds `window_start` and the tutor call and `learner_record` still read the
+  profile; the line's next write writes it whole, and no data is migrated.

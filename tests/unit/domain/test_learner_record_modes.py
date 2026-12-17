@@ -45,3 +45,15 @@ def test_an_update_of_another_field_keeps_the_modes_and_a_repeat_adds_nothing():
 def test_an_entry_over_the_cap_is_refused():
     refused = _write("", ENTERED, op="add", language="the language", modes="x" * (MAX_MEASURE_CHARS + 1))
     assert not refused.written and "modes takes one entry" in refused.message
+
+
+OLD_PROFILE = "PR1 · the language · 20 · 07:30 · slowly\n"    # four fields, written before `modes` existed
+
+
+def test_an_old_profile_line_without_modes_reads_with_modes_empty_and_its_next_write_is_whole():
+    [record] = read_registry(OLD_PROFILE, PROFILE)
+    assert record.fields is not None and record.fields["modes"] == ""
+    assert (record.fields["window_start"], record.fields["how_to_talk"]) == ("07:30", "slowly")
+    updated = _write(OLD_PROFILE, ENTERED, op="update", modes="return mode in force: a week of silence")
+    assert updated.written, updated.message
+    assert updated.line == "PR1 · the language · 20 · 07:30 · slowly · 2026-12-03 return mode in force: a week of silence"

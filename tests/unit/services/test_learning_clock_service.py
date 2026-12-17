@@ -232,3 +232,12 @@ async def test_a_pending_fact_alone_never_wakes_the_clock_and_its_run_carries_on
     await world.service.tick(NOON + timedelta(days=1))     # both due tomorrow
     [call] = world.notifier.calls
     assert call["turn_event"].lines == (round_line(2),)
+
+
+async def test_an_old_profile_line_without_modes_still_gives_the_clock_its_window(world):
+    # A profile written before the `modes` column: four fields after its id; the tolerant reader reads `modes` empty.
+    await world.project(window=None)
+    world.workspace.seed(USER, project_file_path(SLUG, PROFILE.path), "PR1 · de · 10 · 08:00 · -\n")
+    world.word("Haus")
+    counts = await world.service.tick(NOON)
+    assert counts["raised"] == 1 and (await world.store.get_project(USER, SLUG)).clock.last_round_on == TODAY
