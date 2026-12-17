@@ -1611,8 +1611,14 @@ duplicate the word clock. Everything else in this document applies to it unchang
   only in a run of a project of those types (`SkillService.list_skills(project_type=)`, the system skill loader keeps
   the field); the Learning method skills use it (`lang-word-review`, `lang-word-leech`, `lang-call-review`,
   `lang-placement`: the start assessment, which keeps what has no record yet in journal rows, `lang-lesson`,
-  `lang-comeback`). The type's owner-message cards include `topic-asked_by_owner-message_for_learning` (the learner asks
-  for an area of life: its blocks go to `topics.md`, the map is shown, the first block's lesson starts).
+  `lang-comeback`, `lang-local-contacts`, `lang-writing-feedback`). Every `lang-*` name a Learning card
+  (an `only` mode list naming a Learning stage), a text of the type's package or a Learning skill gives must be a system
+  skill scoped to `learning` (`test_every_skill_a_learning_text_names_is_a_system_skill_scoped_to_learning`).
+- **Cards raised by the learner's words.** Ranked owner-message cards of the type (`_by_owner-message_for_learning`):
+  `lesson-overload`, `language-switched`, `contact-avoided`, `method-change-asked`, `topic-asked` (the learner asks
+  for an area of life: its blocks go to `topics.md`, the map is shown, the first block's lesson starts). A change of
+  how the learner is corrected is recorded in the profile's `how_to_talk` and a journal row; the type keeps no separate
+  history of method changes.
 - **The lesson card** (owner 2026-12-17; `decisions/learning_lesson_mode.md`). While the latest lesson is not closed,
   every Learning owner run (never the clock's, a reminder's, the call review's or another background run) carries one
   unranked lesson event, placed in full like the other events: `lesson_lapsed` → `events/lesson-lapsed_for_learning.md`

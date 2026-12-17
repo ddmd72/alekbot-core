@@ -1,3 +1,4 @@
+import re
 from unittest.mock import AsyncMock
 
 import pytest
@@ -147,6 +148,49 @@ def test_the_call_review_gives_practised_words_no_result_and_records_a_standing_
     assert "an update replaces it, so write it whole" in review
     assert "A request about one moment stays in the journal entry" in review
     assert "- how_to_talk in the profile, when the call showed a standing wish." in review
+
+
+_SKILL_NAME = re.compile(r"(?<![\w-])lang-[a-z]+(?:-[a-z]+)*")
+
+
+def _learning_texts():
+    """Every text a Learning run reads that may send the model to a skill: the cards whose `only` mode list names a
+    Learning stage, the type's own texts, and every skill scoped to the type."""
+    from src.adapters.filesystem_moment_playbook_loader import MOMENT_PLAYBOOK_PACKAGE_ROOT, load_moment_files
+    from src.domain.moment_name import RestrictionKind, parse_moment_name
+    files, _ = load_moment_files(MOMENT_PLAYBOOK_PACKAGE_ROOT)
+    for path, text in files.items():
+        mode = parse_moment_name(path.rsplit("/", 1)[-1]).mode
+        if mode.kind is RestrictionKind.ONLY and any(v.startswith("learning-") for v in mode.values):
+            yield f"playbook_moments/{path}", text
+    for path in sorted(p for p in (PROJECT_PACKAGES_ROOT / "types" / "learning").iterdir() if p.suffix == ".md"):
+        yield f"types/learning/{path.name}", path.read_text(encoding="utf-8")
+    for skill in load_system_skills(SYSTEM_SKILLS_ROOT):
+        if "learning" in skill.project_types:
+            yield f"smart/{skill.name}", skill.body
+
+
+def test_every_skill_a_learning_text_names_is_a_system_skill_scoped_to_learning():
+    texts = dict(_learning_texts())
+    assert any(source.startswith("playbook_moments/") for source in texts) and "types/learning/SKILL.md" in texts
+    named = {name: source for source, text in texts.items() for name in _SKILL_NAME.findall(text)}
+    # The loader takes a skill only from `smart/<name>/SKILL.md` whose folder matches its name.
+    learning_skills = {s.name for s in load_system_skills(SYSTEM_SKILLS_ROOT) if "learning" in s.project_types}
+    missing = {name: source for name, source in named.items() if name not in learning_skills}
+    assert not missing, f"named but not a Learning system skill: {missing}"
+
+
+@pytest.mark.parametrize("name", ["lang-local-contacts", "lang-writing-feedback"])
+async def test_a_learning_method_skill_parses_and_is_listed_only_in_a_learning_run(name):
+    repo = AsyncMock(spec=SkillRepository)
+    repo.list_current.return_value = []
+    system = load_system_skills(SYSTEM_SKILLS_ROOT)
+    skill = {s.name: s for s in system}[name]
+    assert skill.project_types == ["learning"] and skill.description and skill.body.strip()
+    skills = SkillService(repo, AsyncMock(spec=SecurityPort), system_skills=system)
+    for project_type in (None, "goal"):
+        assert name not in {s.name for s in await skills.list_skills("u1", project_type=project_type)}
+    assert name in {s.name for s in await skills.list_skills("u1", project_type="learning")}
 
 
 def test_the_lesson_skill_no_longer_carries_a_lesson_across_the_fold():
