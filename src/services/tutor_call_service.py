@@ -5,9 +5,11 @@ and the call runs exactly as before.
 
 Two moments:
 - `call_context(user_id)`, at call start: the bound project's slug, the block the call's session config carries
-  (`domain/tutor_call_block`): the learner's profile, the project's mode and today's must-say words with their meanings,
-  read from the project's files and drawn by code, and those words themselves (the call's opening list). A failure is
-  logged and answers None: a call is never refused for a missing block.
+  (`domain/tutor_call_block`): the learner's profile, the project's mode, the must-say words with their meanings, the
+  latest lesson's phrases, the words already answered today and the open topics, read from the project's files and
+  drawn by code; the must-say words themselves (the call's opening list); and the learnt list the relay answers
+  `learnt_phrases` from (`domain/voice_learnt_phrases`). A failure is logged and answers None: a call is never refused
+  for a missing block.
 - `send_call(...)`, when the learner sends the call to the project (the call page's button after the call, or asking
   Lelik during it; `TutorCallHandoff`): the call's file (the whole call verbatim, rendered by the caller from the
   call's reported turns; no model summary) gets the call's opening must_say_today as its
@@ -42,10 +44,10 @@ from ..domain.project import Project
 from ..domain.project_awaiting_answers import local_today
 from ..domain.project_fold_inputs import project_file_path
 from ..domain.project_template import ProjectTemplate, RegistryRole
-from ..domain.tutor_call_block import (MustSayWord, learner_profile, must_say_words, practise_words,
-                                       render_tutor_block)
+from ..domain.tutor_call_block import MustSayWord, learner_profile, lesson_lists, render_tutor_block
 from ..domain.tutor_call_review_texts import TUTOR_CALL_ORIGIN, call_file_path, with_must_say
 from ..domain.tutor_lesson_opening import LessonOpening
+from ..domain.voice_learnt_phrases import LearntList, learnt_from_words
 from ..domain.workspace import BackgroundWrite
 from ..ports.alert_sink import AlertSinkPort
 from ..ports.project_store_port import ProjectStorePort
@@ -68,6 +70,7 @@ class TutorCallContext:
     slug: str
     block: str
     words: Tuple[MustSayWord, ...] = ()
+    learnt: Optional[LearntList] = None
 
     @property
     def opening(self) -> LessonOpening:
@@ -137,10 +140,13 @@ class TutorCallService:
             today = local_today(self._now(), user.config.timezone if user is not None else "UTC")
             fields = learner_profile(profile, await self._text(user_id, project.slug, profile.path))
             words_text = await self._text(user_id, project.slug, words.path)
-            due = must_say_words(words, words_text, today)
-            practise = practise_words(words, words_text, today)
+            blocks = next(iter(template.ledgers_with_role(RegistryRole.BLOCKS)), None) if template else None
+            blocks_text = await self._text(user_id, project.slug, blocks.path) if blocks is not None else ""
+            lists = lesson_lists(words, words_text, today, blocks, blocks_text)
+            learnt = LearntList(today, learnt_from_words(words, words_text, blocks, blocks_text))
             mode = project.modes[-1].mode if project.modes else ""
-            return TutorCallContext(project.slug, render_tutor_block(fields, mode, due, practise), due)
+            block = render_tutor_block(fields, mode, lists.must_say, lists.practise, lists.new, lists.topics)
+            return TutorCallContext(project.slug, block, lists.must_say, learnt)
         except Exception:
             logger.error("[TutorCall] %s: the project block could not be built; call runs without it", user_id[:8],
                          exc_info=True)

@@ -29,6 +29,7 @@ from src.domain.voice_live_text_pacer import LiveTextPacer
 from src.domain.voice_mode import VOICE_MODES_WITH_LIVE_TEXT, VoiceMode
 from src.domain.voice_call_buffer import FINISH_INTERRUPTED, VoiceCallBuffer, VoiceTurnSegment
 from src.domain.voice_call_to_project import SEND_CALL_TO_PROJECT, SEND_CALL_TO_PROJECT_OK
+from src.domain.voice_learnt_phrases import LEARNT_FIELD, LEARNT_PHRASES, LearntList, answer as learnt_answer
 from src.domain.voice_playback_tracker import PlaybackTracker
 from src.domain.voice_provider_profile import LEGACY_VOICE_SESSION
 from src.domain.voice_relay_call_options import VoiceRelayCallOptions
@@ -244,6 +245,11 @@ class _CallState:
     # The learner asked Lelik to send this call to their Learning project (`send_call_to_project`): reported with the
     # transcript, and the main service sends the call's turns there. Never unset once set.
     send_to_project: bool = False
+    # A tutor call bound to a Learning project: the learnt list its config carried (`learnt_phrases`, answered here at
+    # once, never delegated) and the phrases already given in this call, so asking again brings the next ones. None:
+    # the call has no such tool. Call-local, never logged as text.
+    learnt: Optional[LearntList] = None
+    learnt_given: Set[str] = field(default_factory=set)
     # A turn's recorded reply is what the caller was shown (`_cut_reply`, the one place a barge-in records a cut). The
     # call's buffer; `reply_cut`: the active response was cut, so its response_done records it as cut, with the item
     # its line is bound to (None: the latest reply line); `last_reply`: the last recorded turn that played audio, which
@@ -478,6 +484,11 @@ class VoiceSessionService:
         try:
             # Inside the try: a factory that raises must still reach submit_transcript (the revoke) below.
             session = self._session_factory(spec)
+            if config.get(LEARNT_FIELD) is not None:
+                state.learnt = LearntList.from_config(config[LEARNT_FIELD])
+                if state.learnt is None:
+                    logger.error(f"voice call {fingerprint(ticket)}: the learnt list is unreadable; learnt_phrases is "
+                                 f"not answered in this call")
             # An interpreter call always has the latch: every utterance it does not mark for Lelik gets the
             # translate note, button or not (the control channel may be off).
             interpreter = config.get("mode") == VoiceMode.INTERPRETER.value
@@ -1050,6 +1061,19 @@ class VoiceSessionService:
                     f"({call_id})")
         await self._reply_or_owe(session, state)
 
+    async def _answer_learnt(self, session: RealtimeSessionPort, state: _CallState, learnt: LearntList,
+                             payload: dict) -> None:
+        """A `learnt_phrases` call of a response the caller did not cut: answered at once from the call's learnt list
+        (`voice_learnt_phrases.answer`), records nothing, then a reply through the owed-reply path. Only counts are
+        logged, never a phrase."""
+        call_id = payload.get("call_id")
+        text, given = learnt_answer(learnt, payload.get("arguments"), state.learnt_given)
+        state.learnt_given.update(given)
+        await session.submit_tool_result(call_id, text)
+        self._debug(state, f"tool output {call_id}: {len(given)} learnt phrases")
+        logger.info(f"voice call {fingerprint(state.ticket)}: learnt phrases answered with {len(given)} ({call_id})")
+        await self._reply_or_owe(session, state)
+
     @staticmethod
     def _apply_ask(state: _CallState, step: AskStep) -> None:
         """Record a step's report for the page: the state a reconnecting page gets in `welcome`, and an `ask_state`
@@ -1246,6 +1270,9 @@ class VoiceSessionService:
                 elif event.payload.get("name") == SEND_CALL_TO_PROJECT:
                     # Call-local: answered at once and marked, never delegated; sent with the call's end report.
                     await self._mark_send_to_project(session, state, event.payload)
+                elif state.learnt is not None and event.payload.get("name") == LEARNT_PHRASES:
+                    # Call-local: answered at once from the list the call opened with, never delegated.
+                    await self._answer_learnt(session, state, state.learnt, event.payload)
                 elif state.ask is not None and event.payload.get("name") == SET_LANGUAGE_PAIR:
                     # Interpreter calls only: call-local state, never a delegation.
                     await self._handle_language_pair(session, state, event.payload)

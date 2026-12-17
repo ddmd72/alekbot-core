@@ -22,6 +22,7 @@ from src.domain.voice_mode import VoiceMode
 from src.domain.tutor_call_block import MustSayWord
 from src.domain.tutor_call_review_texts import MUST_SAY_HEADING, with_must_say
 from src.domain.tutor_lesson_opening import OPENING_FIELD, LessonOpening
+from src.domain.voice_learnt_phrases import LEARNT_FIELD, LEARNT_PHRASES, LearntList
 from src.services.tutor_call_service import CallDelivery, TutorCallService
 from src.services.voice_call_setup_service import VoiceCallSetupService
 from src.services.workspace_service import WorkspaceService
@@ -200,6 +201,72 @@ async def test_a_bound_tutor_call_is_a_lesson_and_an_unbound_one_is_not(bound, l
     await _lesson_setup(MemoryStore(), _service(bound=bound), agent).prepare("t1", "u1", "a1", "web", VoiceMode.TUTOR)
 
     assert agent.asked == [(VoiceMode.TUTOR, lesson)]
+
+
+# -- the lesson's lists and the learnt list at call start --------------------------------------------------------
+
+BLOCKS = TEMPLATE.ledgers_with_role(RegistryRole.BLOCKS)[0]
+
+
+def _lesson_files():
+    """topics.md with a Dentist block; words.md: two phrases of a lesson in that block, added and recalled on the call's
+    day, one failed; profile.md."""
+    day = date(2026, 3, 2)
+    topics = write_learner_record(TEMPLATE, BLOCKS, "", "", {"op": "add", "topic": "Dentist", "name": "Booking a check-up"},
+                                  today=day).text
+    words = ""
+    for word, meaning, result in (("der Termin", "the appointment", "pass"), ("die Praxis", "the practice", "fail")):
+        words = write_learner_record(TEMPLATE, WORDS, words, "", {"op": "add", "word": word, "meaning": meaning,
+                                                                  "use": "say", "block": "B1"},
+                                     today=day, blocks_text=topics).text
+        record_id = f"W{words.count(chr(10))}"
+        words = write_learner_record(TEMPLATE, WORDS, words, "", {"op": "update", "id": record_id, "result": result},
+                                     today=day).text
+    return {"projects/vokabeln/words.md": words.encode(), "projects/vokabeln/topics.md": topics.encode(),
+            "projects/vokabeln/profile.md": _file(PROFILE, op="add", language="German")}
+
+
+async def test_the_block_carries_the_latest_lessons_phrases_once_and_the_open_topics():
+    context = await _service(files=_lesson_files()).call_context("u1")
+
+    assert context is not None and context.words == ()
+    new_part = context.block.split("    new_phrases: [", 1)[1].split("    ]", 1)[0]
+    practise_part = context.block.split("    practise_today: [", 1)[1].split("    ]", 1)[0]
+    assert '{word: "der Termin", meaning: "the appointment"}' in new_part
+    assert '{word: "die Praxis", meaning: "the practice"}' in new_part
+    assert practise_part.strip() == ""                                   # in new_phrases, so not here too
+    assert '    topics: [\n        "Dentist"\n    ]' in context.block
+
+
+async def test_the_context_carries_the_learnt_list_weakest_first():
+    context = await _service(files=_lesson_files()).call_context("u1")
+
+    assert context is not None and context.learnt is not None
+    assert context.learnt.day == date(2026, 3, 2)
+    assert [(p.word, p.topic, p.last_fail) for p in context.learnt.phrases] == [("die Praxis", "Dentist", True),
+                                                                                 ("der Termin", "Dentist", False)]
+
+
+async def test_a_bound_call_declares_learnt_phrases_and_carries_its_list_together():
+    setup, store = _setup(_service(files=_lesson_files()))
+
+    await setup.prepare("t1", "u1", "a1", "web", VoiceMode.TUTOR)
+
+    ticket = store.data[ticket_key("t1")]
+    assert [tool["name"] for tool in ticket["tools"]] == [LEARNT_PHRASES]
+    learnt = LearntList.from_config(ticket[LEARNT_FIELD])
+    assert learnt is not None and [p.word for p in learnt.phrases] == ["die Praxis", "der Termin"]
+
+
+async def test_an_unbound_tutor_calls_ticket_is_exactly_what_it_was_before_the_lesson_lists():
+    setup, store = _setup(_service(bound=None))
+
+    await setup.prepare("t1", "u1", "a1", "web", VoiceMode.TUTOR)
+
+    # Byte for byte the session the agent built plus the call's identity: no block, no tool, no learnt list.
+    assert store.data[ticket_key("t1")] == {"instructions": "base", "tools": [], "user_id": "u1", "account_id": "a1",
+                                            "call_kind": "web", "mode": "tutor"}
+    assert store.data[call_kind_key("t1")] == {"call_kind": "web", "mode": "tutor"}
 
 
 # -- the call sent to its project ----------------------------------------------------------------------------------
