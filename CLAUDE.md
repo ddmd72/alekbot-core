@@ -336,11 +336,14 @@ Skip only when the task is unambiguous, isolated and trivial (typo / rename / si
    from an RFC qualify). No RFC → the existing production code is the spec; read it first.
 2. **Gap analysis.** State what the RFC/POC prescribes, what you are about to implement, and any difference (missing
    filter, different algorithm or data structure, altered flow). Any difference → step 4 before step 3.
-3. **Uncertainty check.** Stop and ask when the reading is ambiguous, when you found a "simpler" approach than the POC
-   (a red flag, not a win), when you are assuming a parameter, filter, threshold or flow, or when the change touches a
-   subsystem whose code you have not read.
-4. **Explicit delta declaration.** Before writing code, state each difference from the RFC/POC and why, and wait for the
-   user's confirmation. Never implement first and explain later; never silently simplify.
+3. **Uncertainty check.** Read the code of every subsystem the change touches before deciding anything about it. An
+   ambiguous reading of the spec goes to the owner, never a guess. A "simpler" approach than the POC is a red flag, not
+   a win: it is a delta (step 4).
+4. **Deltas: whose decision.** A difference from the RFC/POC, or an assumption, that touches what the user experiences,
+   stored data, cost, a product parameter (a timeout, a threshold, a limit, a filter) or a structure other code builds
+   on is the owner's: state it with its reason and wait for his word before writing code. Never implement first and
+   explain later; never simplify silently. Names, internals and defect fixes in the code you change are yours: decide
+   them and list them in the PR description.
 
 ## Project Documentation
 
@@ -353,7 +356,6 @@ decision records (50–150 lines: decision + alternatives + why) → `docs/04_so
 
 ## Language
 
-- Respond to the user in whatever language they write in.
 - All changes to documents (docs/, CLAUDE.md, code comments, docstrings, log messages) are written in English.
 
 ## ⛔ SECRETS RULE — READ BEFORE TOUCHING ANY FILE
