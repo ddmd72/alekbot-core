@@ -166,6 +166,8 @@ def test_every_string_the_group_uses_is_in_all_four_languages():
     for key in sorted(keys):
         for lang in LANGS:
             assert dicts[lang].get(key), (lang, key)
+    same = [(lang, key) for lang in LANGS[1:] for key in sorted(keys) if dicts[lang][key] == dicts["en"][key]]
+    assert same == []                                                      # translated, not copied from English
     for base in bases:
         for form in ("one", "few", "many", "other"):
             assert "{n}" in dicts["uk"][f"{base}_{form}"], (base, form)
@@ -375,6 +377,96 @@ def test_a_refused_mint_names_its_reason_in_the_form(tmp_path):
       return [label, group()];""")
     assert '<p class="c-mem-error" role="alert">Give the key a name, up to 60 characters.</p>' in out[0]
     assert '<p class="c-mem-error" role="alert">Could not create the key. Try again.</p>' in out[1]
+
+
+_ECHO = """(b) => ({ status: 200, body: { schedule: b.schedule, run_times: b.run_times || ["08:30"],
+  interval_days: b.interval_days ?? null, quiet_hours: b.quiet_hours || "23:00-08:00" } })"""
+
+
+@_node
+def test_a_time_is_added_up_to_four_and_removed_down_to_one_and_each_field_saves_its_whole_option(tmp_path):
+    out = _run(tmp_path, """await loadBoxSettings();
+      routes["PUT /api/user/inbox/schedules/voice_note"] = """ + _ECHO + """;
+      await removeBoxTime("voice_note", 0);                                  // the last time stays
+      await addBoxTime("voice_note"); await addBoxTime("voice_note"); await addBoxTime("voice_note");
+      const four = boxFields(boxOf("voice_note"));
+      await addBoxTime("voice_note");                                        // no fifth
+      await removeBoxTime("voice_note", 1); await setBoxTime("voice_note", "0", "07:00");
+      await setBoxSchedule("voice_note", "interval"); await setBoxDays("voice_note", "5"); await setBoxTime("voice_note", "0", "06:30");
+      await setBoxSchedule("voice_note", "immediate"); await setBoxSchedule("voice_note", "immediate");   // the same: not sent
+      await setBoxQuiet("voice_note", "1", "07:00"); await setBoxQuiet("voice_note", "0", "22:30");
+      return [sent("PUT").map((p) => p[1]), four, boxOf("voice_note").quiet_hours, toasts.filter((x) => x[1] === "error")];""")
+    puts, four, quiet, errors = out
+    assert puts == [{"schedule": "daily", "run_times": ["08:30", "09:30"]},
+                    {"schedule": "daily", "run_times": ["08:30", "09:30", "10:30"]},
+                    {"schedule": "daily", "run_times": ["08:30", "09:30", "10:30", "11:30"]},
+                    {"schedule": "daily", "run_times": ["08:30", "10:30", "11:30"]},
+                    {"schedule": "daily", "run_times": ["07:00", "10:30", "11:30"]},
+                    {"schedule": "interval", "interval_days": 3},
+                    {"schedule": "interval", "interval_days": 5, "run_times": ["08:30"]},
+                    {"schedule": "interval", "interval_days": 5, "run_times": ["06:30"]},
+                    {"schedule": "immediate"},
+                    {"schedule": "immediate", "quiet_hours": "23:00-07:00"},
+                    {"schedule": "immediate", "quiet_hours": "22:30-07:00"}]
+    assert four.count("<select ") == 4 and four.count("removeBoxTime(") == 4 and "addBoxTime(" not in four
+    assert quiet == "22:30-07:00" and errors == []
+
+
+@_node
+def test_a_failed_save_puts_the_previous_state_back_and_several_times_read_as_a_count_in_each_language(tmp_path):
+    out = _run(tmp_path, """await loadBoxSettings();
+      routes["PUT /api/user/inbox/schedules/voice_note"] = "throw";
+      await addBoxTime("voice_note"); const failed = { ...boxOf("voice_note") };
+      boxOf("voice_note").run_times = ["07:00", "13:00", "19:30"]; renderBoxSettings(); const en = group();
+      _currentLang = "uk"; renderBoxSettings();
+      return [failed, toasts, en, group()];""")
+    failed, toasts, en, uk = out
+    assert failed["run_times"] == ["08:30"] and toasts == [["Could not save. Try again.", "error"]]
+    value = lambda html: re.findall(r'<span class="c-row-value">([^<]*)</span>', html)[0]  # noqa: E731
+    assert value(en) == "daily, 3 times · iPhone app" and value(uk) == "щодня, 3 рази · застосунок на iPhone"
+
+
+@_node
+def test_a_failed_first_read_draws_nothing_and_a_failed_key_read_leaves_the_phone_line_out(tmp_path):
+    out = _run(tmp_path, """routes["GET /api/user/inbox/schedules"] = "throw"; await loadBoxSettings();
+      const none = [group(), boxSettingsRows(), toasts.slice()];
+      routes["GET /api/user/inbox/schedules"] = { status: 200, body: """ + json.dumps(SCHEDULES) + """ };
+      routes["GET /api/user/passkeys"] = { status: 500, body: {} }; await loadBoxSettings();
+      return [none, group()];""")
+    none, html = out
+    assert none == ["", [], [["Could not load the inbox settings.", "error"]]]   # the group's markup starts hidden
+    voice = html[html.index('id="srow-box-voice_note-body"'):html.index('id="srow-box-money_transaction"')]
+    assert "iPhone" not in voice.split('class="c-field-label">Connections')[1] and "openNotesDevices" not in voice
+
+
+@_node
+def test_a_box_says_when_it_has_no_connection_when_the_read_failed_and_when_an_app_was_never_active(tmp_path):
+    out = _run(tmp_path, """
+      const never = { ...""" + json.dumps(APP) + """, client_name: "<b>Desk</b>", last_active: null };
+      routes["GET /api/user/inbox/connections"] = { status: 200, body: { connections: [never], key_boxes: [] } };
+      await loadBoxSettings(); const one = group();
+      routes["GET /api/user/inbox/connections"] = { status: 200, body: { connections: [], key_boxes: [] } };
+      await loadBoxSettings(); const empty = group();
+      routes["GET /api/user/inbox/connections"] = { status: 500, body: {} }; await loadBoxSettings();
+      return [one, empty, group()];""")
+    one, empty, failed = (html[html.index('id="srow-box-money_transaction-body"'):] for html in out)
+    assert "connected Dec 1, 2026 · not active yet" in one
+    assert "<b>Desk</b>" not in one and "&#60;b&#62;Desk&#60;/b&#62;" in one
+    assert "No app and no key puts records into this inbox." in empty
+    assert "Could not load the connections." in failed and "revokeInboxConnection" not in failed
+
+
+@_node
+def test_revoking_a_key_asks_with_the_key_text_and_a_failed_revoke_says_so(tmp_path):
+    out = _run(tmp_path, """await loadBoxSettings();
+      routes["DELETE /api/user/inbox/connections/k1"] = { status: 500, body: {} };
+      await revokeInboxConnection("k1", "key");
+      return [confirms, toasts, requests.slice(-2).map((r) => [r.method, r.url]), group().includes('data-grant="k1"')];""")
+    confirms, toasts, last, still = out
+    assert confirms == ["Delete this key? The program that holds it is refused at once."]
+    assert toasts == [["Could not revoke. Try again.", "error"]]
+    assert last == [["DELETE", "/api/user/inbox/connections/k1"], ["GET", "/api/user/inbox/connections"]]
+    assert still is True
 
 
 _INBOX_LISTING = r"""

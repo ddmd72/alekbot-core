@@ -152,29 +152,38 @@ async def test_each_box_keeps_its_own_schedule(world):
     assert world.config()["inbox_interval_days"] == {MONEY: 3}
 
 
-async def test_switching_a_boxs_schedule_removes_only_that_boxs_values_of_the_one_left_behind(world):
+@pytest.mark.parametrize("switch_to", [{"schedule": "on_demand"}, {"schedule": "immediate"}, {"schedule": "daily"}])
+async def test_switching_a_boxs_schedule_removes_only_that_boxs_values_of_the_one_left_behind(world, switch_to):
     await world.call("PUT", VOICE, {"schedule": "daily", "run_times": ["09:00", "21:00"]})
+    await world.call("PUT", MONEY, {"schedule": "immediate", "quiet_hours": "22:30-07:00"})
     await world.call("PUT", MONEY, {"schedule": "interval", "interval_days": 5, "run_times": ["06:00"]})
 
-    resp = await world.call("PUT", MONEY, {"schedule": "on_demand"})
+    resp = await world.call("PUT", MONEY, switch_to)
 
-    assert resp.status_code == 200 and (await resp.get_json())["schedule"] == "on_demand"
+    assert resp.status_code == 200
+    assert await resp.get_json() == {**MONEY_DEFAULT, "schedule": switch_to["schedule"], "quiet_hours": "22:30-07:00"}
     stored = world.inbox()
-    assert stored["inbox_run_times"] == {VOICE: ["09:00", "21:00"]}
+    assert stored["inbox_schedule"] == {VOICE: "daily", MONEY: switch_to["schedule"]}
+    assert stored["inbox_run_times"] == {VOICE: ["09:00", "21:00"]}                 # the money box inherits again
     assert stored["inbox_interval_days"] == {}
+    assert stored["inbox_quiet_hours"] == "22:30-07:00"                              # inbox-wide: kept
 
 
 async def test_the_quiet_hours_are_one_value_for_every_box(world):
     resp = await world.call("PUT", MONEY, {"schedule": "immediate", "quiet_hours": "22:30-07:00"})
 
     assert resp.status_code == 200
+    assert await resp.get_json() == {**MONEY_DEFAULT, "schedule": "immediate", "quiet_hours": "22:30-07:00"}
     assert world.config()["inbox_quiet_hours"] == "22:30-07:00"
     assert [b["quiet_hours"] for b in await world.boxes()] == ["22:30-07:00", "22:30-07:00"]
 
 
 @pytest.mark.parametrize("body, error", [
     ({"schedule": "daily", "run_times": ["7:00"]}, "run_times"),
+    ({"schedule": "daily", "run_times": ["06:00", "08:30", "12:00", "18:00", "21:00"]}, "run_times"),
+    ({"schedule": "interval", "interval_days": 31, "run_times": ["07:00"]}, "interval_days"),
     ({"schedule": "interval", "run_times": ["07:00"]}, "interval_days"),
+    ({"schedule": "immediate", "quiet_hours": "late"}, "quiet_hours"),
     ({"schedule": "weekly"}, "schedule"),
     ({"schedule": "on_demand", "run_times": ["07:00"]}, "field"),
     ({"schedule": "daily", "inbox_expire_days": {MONEY: 7}}, "body"),
@@ -210,14 +219,23 @@ async def test_a_change_made_meanwhile_answers_409_and_is_kept(world):
 
     assert resp.status_code == 409 and await resp.get_json() == {"error": "stale"}
     assert world.config()["inbox_run_times"] == {MONEY: ["10:00"]}
+    assert world.config()["inbox_schedule"] == {}                                    # nothing of the refused edit
 
 
-async def test_only_the_signed_in_users_values_are_touched(world):
+async def test_only_the_signed_in_users_values_of_that_box_are_touched(world):
     await world.seed(CLARA, UserBotConfig(inbox_schedule={MONEY: "interval"}, inbox_interval_days={MONEY: 2}))
+    other = {"inbox_schedule": {"memory_submission": "interval"}, "inbox_run_times": {"memory_submission": ["20:00"]},
+             "inbox_interval_days": {"memory_submission": 2}, "inbox_expire_days": {MONEY: 30}}
+    world.db.collection(USERS).docs["usr-1"] = {**world.db.collection(USERS).docs["usr-1"],
+                                                "config": {**world.config(), **other}}
 
     await world.call("PUT", MONEY, {"schedule": "on_demand"})
 
-    assert world.inbox()["inbox_schedule"] == {MONEY: "on_demand"}
+    stored = world.inbox()
+    assert stored["inbox_schedule"] == {"memory_submission": "interval", MONEY: "on_demand"}
+    assert stored["inbox_run_times"] == {"memory_submission": ["20:00"]}
+    assert stored["inbox_interval_days"] == {"memory_submission": 2}
+    assert stored["inbox_expire_days"] == {MONEY: 30}
     assert world.inbox("usr-2")["inbox_schedule"] == {MONEY: "interval"}
     assert world.inbox("usr-2")["inbox_interval_days"] == {MONEY: 2}
 
