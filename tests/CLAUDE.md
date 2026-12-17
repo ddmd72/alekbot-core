@@ -396,6 +396,19 @@ scheduled cloud session), which writes the killing assertion or proposes an `equ
   input, not docs. A test that starts reading `docs/` must join `DOC_READING_TESTS` there
   (`tests/unit/scripts/test_docs_only.py` fails otherwise); a test that reads a root `*.md` or a `CLAUDE.md` is a known
   gap that meta-test cannot see.
+- **A bare `MagicMock()` as `execution_context` makes every `_call_llm` raise `ProviderBreakerOpenError`:** its
+  `resilience_port.is_provider_open(...)` answers a truthy mock (`base_agent.py`). Use a real `AgentExecutionContext`
+  with `InMemoryProviderResilience()`.
+- **A scripted LLM fake records `request.model_copy(deep=True)`:** `DelegationEngine` builds every request over one
+  growing `history` list (`delegation_engine.py`), so a stored request aliases the final transcript.
+- **A test whose only check is `pytest.raises(TypeError)` or `pytest.raises(Exception)` passes on an arity error:** after
+  a signature change, grep for these and pin the message or the exact type.
+- **Fact expiries in tests are relative to today:** the write path refuses an expiry at or before now + 1 day
+  (`resolves_too_soon`, `domain/fact_lifecycle.py`); a fixed date goes stale.
+- **A new skip-marked test changes an `x<count>` in `tests/skip_ledger.txt`:** only `tests/unit/test_skip_ledger.py`
+  catches it; regenerate with `UPDATE_PINS=1 pytest tests/unit/test_skip_ledger.py`.
+- **A constructor change needs `tests/unit/composition/test_worker_tasks_wiring.py` run by name with `RUN_SLOW_TESTS=1`:**
+  the module is `slow`, so a bare `pytest` skips the one test that checks the production graph's runner objects.
 
 ## Existing tests are not edited to pass
 

@@ -200,6 +200,9 @@ Things that break silently. The deploy-substitution and `config.get()` traps are
   fails on an unclassified route (`CABINET_DEVICE_SESSIONS_RFC.md` §7.8).
 - **Relay `--max-instances=1` is a pairing constraint** (both SFU legs must land on one process): scale calls with relay
   shards, never by raising it (`decisions/voice_web_transport_cloudflare_sfu.md`).
+- **Deploy never deletes:** `scripts/infrastructure/cloudbuild_scheduler_jobs.sh` runs on every deploy and updates or creates
+  each job, so a job deleted live returns unless its lines leave the script first. Removing an entry from
+  `config/firestore.indexes.json` never deletes the live index.
 
 ## Economics
 

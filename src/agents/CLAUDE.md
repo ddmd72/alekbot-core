@@ -268,3 +268,8 @@ Map: agent → where it is documented (intents: `src/infrastructure/agent_manife
 - **Large static payloads** (a triage batch, a corpus) go through `extra_static_blocks` on `build_for_agent()`, never into the
   user message (pollutes history, bypasses caching; `docs/05_building_blocks/prompts/README.md`).
 - **Drive notes:** Smart has no note tool; a note's words go in the `work_with_drive_files` query, never in `file_contents`.
+- **The voice allowlist is enforced in `LelikAgent.delegate_outcome`** (`permitted_intents(mode)`), not in `DelegationEngine`;
+  `/voice/delegate` treats a failed call-mode lookup as the Lelik call (`_call_mode`, `voice_control_plane_app.py`), so it
+  gets the Lelik allowlist.
+- **A new path that runs a model on a project session needs a row in `tests/unit/test_project_run_kinds.py`:** the test scans
+  `src/` for such paths and fails on an unclassified one.
