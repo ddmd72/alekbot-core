@@ -127,6 +127,11 @@ class ProjectPackages:
             headings.add(DUE_HEADING)
         return frozenset(headings)
 
+    def type_skill_text(self, project_type: Union[ProjectType, str]) -> str:
+        """The type's own skill text alone, without the common text or any module's agent text. TemplateError when the
+        type is unknown."""
+        return self.type_package(project_type).skill_text
+
     def skill_text(self, project_type: Union[ProjectType, str], module_names: Sequence[str] = ()) -> str:
         """The project block's procedure: the type's skill text (it opens the room, so it comes first), then the
         common text, then the agent text of each distinct module in the order it was first attached (a catalogue
