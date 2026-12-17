@@ -101,6 +101,7 @@ covers:
   src/domain/learner_record_write.py
   src/domain/learner_record_texts.py
   src/domain/topic_map.py
+  src/domain/phrase_sheet.py
   src/domain/tutor_binding.py
   src/domain/tutor_call_block.py
   src/domain/tutor_call_review_texts.py
@@ -1388,7 +1389,7 @@ duplicate the word clock. Everything else in this document applies to it unchang
 - **Registries and their roles.** `RegistryRole.WORDS`, `JOURNAL`, `PROFILE`, `BLOCKS` and the field kind `TIME`
   (`project_template`): `words.md` (the vocabulary; a phrase taught in a lesson carries its `block`), `topics.md` (the
   topic map: one line per block, `topic`, `name`, `plan` = `open|complete|dropped`), `journal.md` (append-only, dated by
-  code, the category field is `about`, `lesson` among its values) and `profile.md` (one record: `language`,
+  code, the category field is `about`, `lesson` among its values: a lesson's row is code's, below) and `profile.md` (one record: `language`,
   `minutes_per_day`, `window_start`, `how_to_talk`, the learner's standing wish on how to be talked to in chat and in
   calls, and `modes`, the method's modes in force: each value the model gives is one entry code dates and keeps after
   the earlier ones, like a word's `measure`, so the field is the modes' history; the return mode of the silence ladder
@@ -1408,7 +1409,27 @@ duplicate the word clock. Everything else in this document applies to it unchang
   non-dropped word naming the block, and it holds at step `HELD_STEP` (3) or more with no recheck pending (recalled
   on two later days after its lesson: the lesson day's pass puts a new word on step 1). A lesson has no record: it is the `lesson`-origin phrases of one block added on one learner
   day; the latest lesson is the group of the lesson phrase added last (by day, then by the highest id). A word the call
-  review adds (`origin` call) counts for its block's status but never opens, joins or counts toward a lesson.
+  review adds (`origin` call) counts for its block's status but never opens, joins or counts toward a lesson. A lesson
+  closes when its phrase sheet is sent (`send_sheet` scope `lesson`): code then writes the lesson's journal row,
+  `about` lesson, entry `lesson of <block id> <block name> on <lesson day> closed, its sheet sent: <id> <word>; …`
+  (`learner_record_texts.lesson_closed_entry`), once per such entry (the same sheet sent again writes none). That row
+  is the lesson's closed state; no signal raise records it. `topic_map` reads it (`learner_record_write.lesson_closed`:
+  a row about lesson whose entry starts with `lesson of <block id> ` and holds ` on <lesson day> closed, its sheet sent: `,
+  so a block renamed since still matches) and marks the latest lesson `(closed, its sheet
+  sent)`. Since code relies on the row, the tool refuses a model-written journal row about lesson
+  (`REASON_LESSON_ROW_IS_CODES`, pointing at a row about note for how the lesson went).
+- **Phrase sheets** (`phrase_sheet`, pure). The file of phrases the learner keeps, rendered by code from words.md and
+  never by the model, so it is byte-faithful to the lines the review asks from: a title line (`# <topic> · <block
+  name> · <day>` for a lesson, `# <topic> · <block name>` for a block, `# <topic>` for a topic, a set of words taking
+  the block or topic it shares, else `# Phrases · <day>`), then per phrase its `word` on one line and its `meaning`
+  under it, a blank line after each; a topic's sheet opens each block's group with `## <block name>`. A dropped word is
+  never on a sheet. Scopes: `lesson` (the latest lesson, or a named block's latest lesson), `block`, `topic`, `ids`.
+  The sheet leaves as a `rich_content` file delivery item (`sheet_delivery_item`: `filename`, `title`, `content`)
+  carried on the tool result (`WorkspaceResult.delivery_items` → `ToolResult.delivery_items`), which the delegation
+  engine folds into the turn's items and `ConversationHandler._deliver_item` uploads through the platform's media
+  adapter after the reply, on Slack and on Telegram alike. Only the owner's chat turn delivers a reply's items, so
+  `send_sheet` is refused on any run whose origin is not `chat` (`CHAT_ORIGIN`; a round, the call review, a voice
+  request) with a `Tool error:` (`SHEET_NOT_IN_CHAT`), before anything is read or written: no file, no lesson row.
 - **The word clock** (`word_schedule`, pure). Steps `STEP_DAYS` (1, 4, 10, 25, 60, 150 days; the last repeats, nothing
   leaves review). `apply_result` is run when the record tool writes a result, so "due today" is true between folds: a
   pass on a due word moves it one step up; a pass before it is due is recorded and moves nothing; a fail sets `recheck`
@@ -1432,7 +1453,10 @@ duplicate the word clock. Everything else in this document applies to it unchang
   with a `measure` text that code appends to the word as a dated entry, so the next signal shows what was tried),
   `due_today` and `topic_map` (both write nothing: `topic_map` lists each topic's blocks as
   `<id> <name> · <status> · <held>/<taught> hold · plan <plan>` and the latest lesson, each phrase answered today, due
-  today or not due) and `bind_tutor`. A word added twice returns the
+  today or not due), `send_sheet` (`scope` lesson, block, topic or ids, with `block`, `topic` or `ids` as the target:
+  the phrase sheet above, attached to the reply, on the owner's chat turn only; nothing to send is a `Tool note:`
+  with no file that says there is nothing to send again, answered as written, not as refused, so a `records` batch is
+  not sent again for it; a lesson's sheet goes out only once its journal row is written) and `bind_tutor`. A word added twice returns the
   existing record; a profile `add` updates its one record; the result of a word carries `result`, and code computes the
   next state at once. A journal entry identical (whitespace aside) to one written the same learner day is refused. A
   word's `block` must name a line of `topics.md` (kept as its canonical id; the service reads `topics.md` only for such
@@ -1443,7 +1467,8 @@ duplicate the word clock. Everything else in this document applies to it unchang
   `records` takes a turn's records in one call: each item carries the single call's parameters and goes, in order,
   through the same write and the same session lock as a call of its own; a refused item never stops the others, the
   result answers each item in order, and the call is failed when any item is (`due_today`, `topic_map` and
-  `bind_tutor` are refused as items). Sent beside the reply on Claude or Grok, a failed `records` call holds the reply back for one repair round
+  `bind_tutor` are refused as items; `send_sheet` is taken as an item and reads the files after the items before it, so
+  a lesson's last results and its sheet go in one call, and the call carries every item's delivery items). Sent beside the reply on Claude or Grok, a failed `records` call holds the reply back for one repair round
   (smart_orchestrator `ENGINEERING.md` § 3 step 5), and the round's calls reach the stored turn's tool activity.
 - **A voice-note turn is never judged as language.** The handler sets `SPOKEN_TURN_KEY` (`project_turn_keys`) on a chat
   turn whose owner message holds a voice note's transcript. In a Learning project's owner run Smart then ends the turn

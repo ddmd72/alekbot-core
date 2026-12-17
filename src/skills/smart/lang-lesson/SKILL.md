@@ -1,6 +1,6 @@
 ---
 name: lang-lesson
-description: "Use in a Learning project to run a lesson in chat: three new phrases of one block of a topic, from the recall of the last lesson to the close with its phrases kept."
+description: "Use in a Learning project to run a lesson in chat: three new phrases of one block of a topic, from the recall of the last lesson to the close with its phrase sheet."
 project_types: [learning]
 ---
 # A lesson in chat
@@ -10,12 +10,12 @@ project_types: [learning]
 A lesson moves the learner one small step into a situation of their life: three new phrases of one block of a topic,
 learnt well enough to come back tomorrow. Three is what an adult takes in at a sitting and still recalls the next
 day; more is read and lost, and it teaches the learner that the lessons are beyond them. The review of words, the
-calls with Lelik and the file of the lesson's phrases carry the phrases on after the lesson, the review and the calls
-from words.md, so a phrase counts as taught only once it is recorded there with its block.
+calls with Lelik and the phrase sheet carry the phrases on after the lesson, all from words.md, so a phrase counts as
+taught only once it is recorded there with its block.
 
 Code keeps the numbers: it refuses a fourth new phrase of the block today unless the learner asked for more, and
 learner_record's topic_map shows the topic's map, each block's status and the latest lesson, each of its phrases
-answered today or not. The teaching is yours.
+answered today or not. It counts the lesson closed when the lesson's sheet is sent. The teaching is yours.
 
 ## Opening
 
@@ -49,9 +49,11 @@ answered today or not. The teaching is yours.
 Close in the reply whose answers leave no phrase of the lesson untried. The conversation shows which are answered,
 and so does topic_map's latest lesson: the next message may come after the session was condensed, and the map still
 shows where the lesson stands.
-- Record the last results and the journal entry about the lesson in one records call.
-- Send the lesson's phrases as a short text file, each phrase with its meaning in the learner's own language under
-  it: the cheat sheet the type's rules describe.
+- Record the last results and send the lesson's phrase sheet in one records call: the results first, then send_sheet
+  with scope lesson as the last item, so the sheet holds what was just recorded. Code renders the sheet from words.md,
+  each phrase with its meaning in the learner's own language under it, attaches it to your reply and writes the
+  lesson's journal row, so you write no journal row for the lesson, retype no phrase into the reply and attach no
+  file of your own.
 - Say in one line that these phrases are now in review and come back by code's schedule, naming them, and that the
   learner can remove any they do not want.
 - Say which came at the first try and which come back tomorrow, without a score.
@@ -59,4 +61,4 @@ shows where the lesson stands.
   phrases tomorrow first. A fourth new phrase today comes only when the learner asks for more.
 
 When the learner says it is enough before the three are done, close with what was given: the phrases added stay, the
-file holds them, and the rest waits for the next lesson.
+sheet holds them, and the rest waits for the next lesson.

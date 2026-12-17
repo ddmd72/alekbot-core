@@ -139,7 +139,8 @@ def test_the_learner_tool_takes_the_kinds_meaning_fields_and_a_result_and_never_
     props = decls[0]["parameters"]["properties"]
     assert props["kind"]["enum"] == ["word", "block", "journal", "profile"]
     # the measures on a problem word are ops of their own (park, drop, reset); the model gives the measure, code moves the clock
-    assert props["op"]["enum"] == ["add", "update", "park", "drop", "reset", "due_today", "topic_map", "bind_tutor"]
+    assert props["op"]["enum"] == ["add", "update", "park", "drop", "reset", "due_today", "topic_map", "send_sheet",
+                                   "bind_tutor"]
     assert props["result"]["enum"] == ["pass", "fail"] and props["use"]["enum"] == ["say", "recognise"]
     assert {"word", "meaning", "measure", "about", "entry", "language", "minutes_per_day", "window_start"} <= set(props)
     # the topic map: a word's block, a block's topic, name and plan, and the lesson cap's asked_for_more
@@ -388,3 +389,62 @@ async def test_topic_map_is_a_call_of_its_own_never_an_item_of_records():
     batched = await handle(ToolCall(name=LEARNER_RECORD_TOOL, args={"records": [{"op": "topic_map"}]}))
     assert not alone.failed and seen == ["topic_map"]
     assert batched.failed and REASON_NOT_IN_RECORDS in batched.result_str
+
+
+# --- send_sheet: an item of records that reads the items before it, its file carried out on the tool result ----------
+
+def test_the_learner_tool_takes_send_sheet_with_its_scope_and_ids():
+    props = record_tool_declarations(_learning_registries())[0]["parameters"]["properties"]
+    assert "send_sheet" in props["op"]["enum"]
+    assert props["scope"]["enum"] == ["lesson", "block", "topic", "ids"]
+    assert props["ids"]["type"] == "array" and props["ids"]["items"] == {"type": "string"}
+    item = props["records"]["items"]["properties"]
+    assert item["scope"] == props["scope"] and item["ids"] == props["ids"]
+
+
+def test_without_a_words_file_the_learner_tool_offers_no_sheet_scope_since_a_sheet_is_drawn_from_the_words():
+    from src.domain.project_registry import RegistryRole
+    files = [f for f in _learning_registries() if f.role is not RegistryRole.WORDS]
+    props = record_tool_declarations(files)[0]["parameters"]["properties"]
+    assert "asked_for_more" in props
+    assert "scope" not in props and "ids" not in props
+
+
+async def test_a_sheet_sent_as_the_last_item_of_records_holds_the_phrases_the_earlier_items_added(learner_world):
+    handler = _learner_handler(learner_world, WorkspaceSession())
+    block = await handler(_learner_call(kind="block", op="add", topic="Topic one", name="Block one"))
+    assert not block.failed, block.result_str
+    result = await handler(_learner_call(records=[
+        {"kind": "word", "op": "add", "word": "phrase 1", "meaning": "meaning 1", "block": "B1"},
+        {"kind": "word", "op": "add", "word": "phrase 2", "meaning": "meaning 2", "block": "B1"},
+        {"op": "send_sheet", "scope": "lesson"},
+    ]))
+    lines = result.result_str.splitlines()
+    assert not result.failed and lines[3].startswith('3. written: the sheet "Topic one · Block one · ')
+    [item] = result.delivery_items
+    content = item.data["data"]["content"]
+    assert "phrase 1\nmeaning 1\n" in content and "phrase 2\nmeaning 2\n" in content
+    assert " · lesson · lesson of B1 Block one on " in _learner_text(learner_world, "journal.md")
+
+
+async def test_a_sheet_sent_alone_carries_its_file_and_one_with_nothing_to_send_carries_none(learner_world):
+    handler = _learner_handler(learner_world, WorkspaceSession())
+    await handler(_learner_call(kind="block", op="add", topic="Topic one", name="Block one"))
+    empty = await handler(_learner_call(op="send_sheet", scope="lesson"))
+    assert not empty.failed and empty.delivery_items == [] and "nothing to send again" in empty.result_str
+    await handler(_learner_call(kind="word", op="add", word="phrase 1", meaning="meaning 1", block="B1"))
+    sent = await handler(_learner_call(op="send_sheet", scope="block", block="B1"))
+    assert not sent.failed and [i.data["data"]["filename"] for i in sent.delivery_items] == ["phrases-B1.md"]
+
+
+async def test_an_empty_sheet_in_records_is_answered_as_written_so_the_batch_is_not_sent_again(learner_world):
+    from src.domain.learner_record_texts import RECORDS_RESEND_ONLY_REFUSED
+    handler = _learner_handler(learner_world, WorkspaceSession())
+    await handler(_learner_call(kind="block", op="add", topic="Topic one", name="Block one"))
+    result = await handler(_learner_call(records=[
+        {"kind": "journal", "op": "add", "about": "note", "entry": "a short contact"},
+        {"op": "send_sheet", "scope": "block", "block": "B1"},
+    ]))
+    lines = result.result_str.splitlines()
+    assert not result.failed and result.delivery_items == [] and RECORDS_RESEND_ONLY_REFUSED not in result.result_str
+    assert lines[2].startswith("2. written: no phrase matches") and "nothing to send again" in lines[2]

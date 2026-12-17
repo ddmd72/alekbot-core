@@ -227,7 +227,10 @@ word is kept by code, not by the assistant: the assistant says how the learner a
 comes back, which way it is asked, and when a word that keeps failing needs another approach (set aside for a while,
 dropped, or started over). A lesson in the chat brings three new phrases of one block, and code refuses a fourth the
 same day unless the learner asked for more; each block's status on the map (not started, in progress, held, dropped)
-is computed by code from the words, never written by the assistant. Once a day, at the learner's chosen time, the
+is computed by code from the words, never written by the assistant. A lesson ends with a file of its phrases, each
+phrase with its meaning under it, that the learner keeps and rereads; code makes the file from the words themselves, so
+the assistant never retypes a phrase, and the same file of a whole block or topic comes when the learner asks for it.
+Once a day, at the learner's chosen time, the
 project starts a round of its own with the words due. A word that keeps failing is not pushed into a fixed slot: code
 counts it, and the assistant brings it up when the conversation makes that fitting. When the learner goes quiet (no
 message in the project and no call with the tutor bound to it, sent to the project or not), the reminders get smaller,

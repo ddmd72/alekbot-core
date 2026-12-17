@@ -276,11 +276,6 @@ def test_a_block_is_added_open_updated_by_id_and_never_twice():
     assert not wrong.written
 
 
-def test_the_journal_takes_a_lesson_row():
-    out = _write(JOURNAL, "", op="add", about="lesson", entry="three phrases of block one")
-    assert out.written and out.line == f"J1 · {DAY.isoformat()} · lesson · three phrases of block one"
-
-
 def test_topic_map_shows_each_topic_its_blocks_with_computed_status_and_the_latest_lesson():
     from src.domain.learner_record_write import topic_map_result
     text = _three()
@@ -305,3 +300,85 @@ def test_topic_map_shows_each_topic_its_blocks_with_computed_status_and_the_late
     after = topic_map_result(WORDS, held, BLOCKS, TOPICS, DAY + timedelta(days=5)).splitlines()
     assert after[2] == "B1 Block one · in progress · 1/3 hold · plan open"
     assert topic_map_result(WORDS, "", BLOCKS, "", DAY) == "Tool note: 0 topics.\nlatest lesson: none yet"
+
+
+# --- send_sheet: the phrase sheet code renders, and the lesson's journal row code writes ------------------------------
+
+def _sheet(text: str, **args):
+    from src.domain.learner_record_write import send_sheet_result
+    return send_sheet_result(WORDS, text, BLOCKS, TOPICS, args, DAY)
+
+
+@pytest.mark.parametrize("args, note", [
+    ({"scope": "everything"}, "Tool note: no sheet was attached: send_sheet takes scope: lesson, block, topic or ids."),
+    ({"scope": "block"}, "Tool note: no sheet was attached: scope block names the block in block, by its id."),
+    ({"scope": "block", "block": "B9"},
+     "Tool note: no sheet was attached: B9 is not a block of topics.md; topic_map lists the blocks."),
+    ({"scope": "lesson", "block": "B9"},
+     "Tool note: no sheet was attached: B9 is not a block of topics.md; topic_map lists the blocks."),
+    ({"scope": "topic", "topic": "Topic nine"},
+     "Tool note: no sheet was attached: Topic nine is not a topic of topics.md; topic_map lists the topics."),
+    ({"scope": "ids"}, "Tool note: no sheet was attached: scope ids names the words in ids, by their ids."),
+    ({"scope": "ids", "ids": ["W1", "W9"]}, "Tool note: no sheet was attached: W9 is not a word of words.md."),
+    ({"scope": "block", "block": "B2"},
+     "Tool note: no phrase matches, so no sheet was attached; there is nothing to send again, so tell the learner there "
+     "are no phrases to send."),
+])
+def test_a_sheet_that_names_nothing_it_can_send_attaches_nothing_and_says_why(args, note):
+    assert _sheet(_three(), **args) == (note, None)
+
+
+def test_with_no_phrase_at_all_a_lesson_sheet_attaches_nothing():
+    from src.domain.learner_record_texts import SHEET_EMPTY
+    assert _sheet("", scope="lesson") == (SHEET_EMPTY, None)
+
+
+def test_a_sent_sheet_tells_the_model_it_is_attached_and_that_a_lesson_sheet_closed_the_lesson():
+    text = _three()
+    note, sheet = _sheet(text, scope="lesson")
+    assert sheet is not None and sheet.lesson is not None
+    assert note == ('Tool note: the sheet "Topic one · Block one · 2026-03-02" with 3 phrases is attached to your reply '
+                    "as a file. Do not list its phrases again in the reply. The lesson of B1 on 2026-03-02 is closed, "
+                    "and code wrote its journal row.")
+    block_note, block = _sheet(text, scope="block", block="b01")                       # the id as the model spells it
+    assert block is not None and block.lesson is None and block_note.endswith("Do not list its phrases again in the reply.")
+    by_topic = _sheet(text, scope="topic", topic=" topic  ONE ")[1]                    # case and spaces ignored
+    assert by_topic is not None and len(by_topic.phrases) == 3
+    by_ids = _sheet(text, scope="ids", ids="W1, w3")[1]                                # one text of ids reads too
+    assert by_ids is not None and [p.record_id for p in by_ids.phrases] == ["W1", "W3"]
+
+
+def test_the_lesson_row_is_code_written_about_lesson_naming_the_block_and_the_phrases_and_never_twice():
+    from src.domain.learner_record_write import lesson_row
+    _, sheet = _sheet(_three(), scope="lesson")
+    assert sheet is not None
+    row = lesson_row(TEMPLATE, JOURNAL, "", "", sheet, BLOCKS, TOPICS, DAY)
+    assert row is not None and row.written and row.line == (
+        f"J1 · {DAY.isoformat()} · lesson · lesson of B1 Block one on 2026-03-02 closed, its sheet sent: "
+        "W1 phrase 1; W2 phrase 2; W3 phrase 3")
+    assert lesson_row(TEMPLATE, JOURNAL, row.text, "", sheet, BLOCKS, TOPICS, DAY + timedelta(days=1)) is None
+    _, block = _sheet(_three(), scope="block", block="B1")
+    assert block is not None and lesson_row(TEMPLATE, JOURNAL, "", "", block, BLOCKS, TOPICS, DAY) is None
+
+
+def test_a_model_written_lesson_row_is_refused_and_the_code_row_shows_the_lesson_closed():
+    from src.domain.learner_record_texts import REASON_LESSON_ROW_IS_CODES
+    from src.domain.learner_record_write import lesson_closed, lesson_row
+    forged = _write(JOURNAL, "", op="add", about="lesson", entry="lesson of B1 on 2026-03-02 closed, its sheet sent")
+    assert not forged.written and forged.message == f"Tool note: nothing was written: {REASON_LESSON_ROW_IS_CODES}."
+    assert "row about note" in REASON_LESSON_ROW_IS_CODES
+    note = _write(JOURNAL, "", op="add", about="note", entry="lesson of B1 on 2026-03-02 closed, its sheet sent")
+    assert note.written and not lesson_closed(JOURNAL, note.text, "B1", DAY)          # only a row about lesson counts
+    _, sheet = _sheet(_three(), scope="lesson")
+    assert sheet is not None
+    row = lesson_row(TEMPLATE, JOURNAL, "", "", sheet, BLOCKS, TOPICS, DAY)
+    assert row is not None and row.written
+    assert lesson_closed(JOURNAL, row.text, "B1", DAY)
+    assert not lesson_closed(JOURNAL, row.text, "B1", DAY + timedelta(days=1))
+    assert not lesson_closed(JOURNAL, row.text, "B2", DAY) and not lesson_closed(None, row.text, "B1", DAY)
+
+
+def test_nothing_to_send_says_there_is_nothing_to_send_again():
+    from src.domain.learner_record_texts import SHEET_EMPTY
+    assert _sheet(_three(), scope="block", block="B2") == (SHEET_EMPTY, None)
+    assert "nothing to send again" in SHEET_EMPTY

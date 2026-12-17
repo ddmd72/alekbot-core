@@ -7,9 +7,11 @@ never in these texts: the model says what it observed, code writes the line and 
 
 Public interface:
     LEARNER_RECORD_TOOL, LEARNER_RECORD_DESCRIPTION, LEARNER_PARAMS, RECORDS_PARAM, field_description(name, kinds, form)
-    OP_ADD, OP_UPDATE, OP_PARK, OP_DROP, OP_RESET, OP_DUE_TODAY, OP_TOPIC_MAP, OP_BIND_TUTOR, LEARNER_OPS,
-    WORD_MEASURE_OPS, ASKED_FOR_MORE_PARAM
+    OP_ADD, OP_UPDATE, OP_PARK, OP_DROP, OP_RESET, OP_DUE_TODAY, OP_TOPIC_MAP, OP_SEND_SHEET, OP_BIND_TUTOR, LEARNER_OPS,
+    WORD_MEASURE_OPS, ASKED_FOR_MORE_PARAM, SCOPE_PARAM, IDS_PARAM
     due_today_text(...), topic_map_text(...), block_line(...), lesson_line(...), measure_taken(...), tutor_bound(...),
+    sheet_sent(...), sheet_refused(reason), SHEET_EMPTY, SHEET_NOT_IN_CHAT, lesson_closed_prefix(...),
+    lesson_closed_day(...), lesson_closed_entry(...),
     records_outcome(outcomes), the REASON_* texts and the reason builders
     SPOKEN_TURN_NOTE: the turn note of a run whose owner message came as a voice note
 """
@@ -23,13 +25,18 @@ OP_DROP: Final[str] = "drop"
 OP_RESET: Final[str] = "reset"
 OP_DUE_TODAY: Final[str] = "due_today"
 OP_TOPIC_MAP: Final[str] = "topic_map"
+OP_SEND_SHEET: Final[str] = "send_sheet"
 OP_BIND_TUTOR: Final[str] = "bind_tutor"
 WORD_MEASURE_OPS: Final[Tuple[str, ...]] = (OP_PARK, OP_DROP, OP_RESET)   # a measure on a problem word: code's schedule
-LEARNER_OPS: Final[Tuple[str, ...]] = (OP_ADD, OP_UPDATE, *WORD_MEASURE_OPS, OP_DUE_TODAY, OP_TOPIC_MAP, OP_BIND_TUTOR)
+LEARNER_OPS: Final[Tuple[str, ...]] = (OP_ADD, OP_UPDATE, *WORD_MEASURE_OPS, OP_DUE_TODAY, OP_TOPIC_MAP, OP_SEND_SHEET,
+                                       OP_BIND_TUTOR)
 MAX_MEASURE_CHARS: Final[int] = 240
 RECORDS_PARAM: Final[str] = "records"
 ASKED_FOR_MORE_PARAM: Final[str] = "asked_for_more"
-# The reads and the learner's own bind: calls of their own, never an item of records.
+SCOPE_PARAM: Final[str] = "scope"     # send_sheet: what the sheet holds (phrase_sheet.SHEET_SCOPES)
+IDS_PARAM: Final[str] = "ids"         # send_sheet with scope ids: the word ids
+# The reads and the learner's own bind: calls of their own, never an item of records. send_sheet may be an item: it reads
+# the files after the items before it, so a lesson's last records and its sheet go in one call.
 NOT_BATCHABLE_OPS: Final[Tuple[str, ...]] = (OP_DUE_TODAY, OP_TOPIC_MAP, OP_BIND_TUTOR)
 
 LEARNER_RECORD_DESCRIPTION: Final[str] = (
@@ -41,7 +48,11 @@ LEARNER_RECORD_DESCRIPTION: Final[str] = (
     "works through, one line per block, with the block's plan; code computes each block's status from words.md, and "
     "topic_map shows the map with the statuses and the latest lesson. A phrase taught in a lesson is added with its "
     "block, so code knows the lesson as the phrases of one block added on one day; it refuses a fourth new phrase of a "
-    "block on the same day unless asked_for_more says the learner asked. Code keeps the schedule: when you record a word's "
+    "block on the same day unless asked_for_more says the learner asked. send_sheet attaches to your reply a file code "
+    "makes from words.md: each phrase on its line and its meaning under it, exactly as words.md holds them. The file "
+    "goes out only with a reply in this chat to the learner's own message, so code refuses send_sheet in any other "
+    "run. With scope lesson code also writes the lesson's journal row, and topic_map reads that row to show the lesson "
+    "closed. Code keeps the schedule: when you record a word's "
     "result, code computes when the word comes back, whether it needs a check the next day and which way it is asked, "
     "and it builds every line, its id and its dates. You give only what you observed and what you decided. A result is "
     "the learner's first answer to a word in a contact, recorded in the turn it came; code keeps one result per word a "
@@ -54,8 +65,8 @@ LEARNER_RECORD_DESCRIPTION: Final[str] = (
 )
 
 LEARNER_PARAMS: Final[Dict[str, str]] = {
-    "kind": ("Which file the record belongs to: word, block, journal or profile. due_today, topic_map and bind_tutor "
-             "take none."),
+    "kind": ("Which file the record belongs to: word, block, journal or profile. due_today, topic_map, send_sheet and "
+             "bind_tutor take none."),
     "op": (
         "add for a word, a block or a journal row the file does not hold yet, and for the profile; update for a word "
         "named by id (its meaning, its use, its block, a measure, or with result the learner's first answer of the "
@@ -64,7 +75,8 @@ LEARNER_PARAMS: Final[Dict[str, str]] = {
         "park takes it out of the rounds until the day given as "
         "until, drop takes it out for good, reset puts it back on the first step, due tomorrow. due_today lists the "
         "words due now; topic_map shows the topics, their blocks with the status code computes, and the latest lesson; "
-        "bind_tutor connects the voice tutor's calls to this project."
+        "send_sheet attaches a phrase sheet of scope lesson, block, topic or ids; bind_tutor connects the voice tutor's "
+        "calls to this project."
     ),
     "until": "park only: the day the word comes back into the rounds, written YYYY-MM-DD, a day after today.",
     "id": ("update, park, drop or reset of a word, or update of a block: its id, as words.md, topics.md or an earlier "
@@ -74,13 +86,22 @@ LEARNER_PARAMS: Final[Dict[str, str]] = {
         "this block today. Code holds a lesson to three new phrases of one block, because more is not recalled the "
         "next day."
     ),
+    SCOPE_PARAM: (
+        "send_sheet only: what the sheet holds. lesson: the phrases of the latest lesson, or of the latest lesson of the "
+        "block named in block; block: every phrase of the block named in block; topic: every phrase of the blocks of the "
+        "topic named in topic; ids: the words named in ids. The lesson's sheet is the one sent without a request, when "
+        "the lesson closes; a block, a topic or a chosen set is sent only when the learner asked for it, because a sheet "
+        "in sight at the next lesson is read instead of recalled."
+    ),
+    IDS_PARAM: "send_sheet with scope ids only: the word ids, as words.md gives them.",
     RECORDS_PARAM: (
         "Every record of this turn in one call. Each model round is a full call the learner waits for, and a record "
         "written in a round of its own adds one such wait, so all the records one turn observed go together here, "
         "each item one record with the same fields a single call takes: kind, op, id and the file's own fields. Code "
         "writes them in the order given and answers each one, written or refused with its reason; a refused record "
         "never stops the others, and the ones written stay written. due_today, topic_map and bind_tutor are calls of "
-        "their own and are refused inside records. A call with records carries no other field."
+        "their own and are refused inside records; send_sheet may be an item, and it reads the files after the items "
+        "before it. A call with records carries no other field."
     ),
     "result": (
         "word, with update: the learner's first answer to the word in this contact: pass when they recalled it on "
@@ -97,7 +118,9 @@ FIELD_MEANINGS: Final[Dict[str, str]] = {
                 "and keeps it after the earlier ones, so the next signal shows what was tried."),
     "use": ("say when the learner needs to produce the word themselves, recognise when they only need to understand "
             "it; code always asks a word to say from its meaning to the word."),
-    "about": "what the row records: a round, a call, a live contact, a lesson, a measure taken, or a note.",
+    "about": ("what the row records: a round, a call, a live contact, a measure taken, or a note. A lesson's row is "
+              "code's: send_sheet with scope lesson writes it when the lesson closes, and the tool refuses one from "
+              "you; how a lesson went, when it is worth keeping, is a note."),
     "block": ("the id of the topics.md block the phrase was taught for, when it was taught in a lesson; leave it out "
               "for a word from the learner's life or a call."),
     "topic": ("the area of everyday life the block belongs to, as the learner would name it, in the language you "
@@ -159,10 +182,14 @@ LESSON_DUE_TODAY: Final[str] = "due today"
 LESSON_NOT_DUE: Final[str] = "not due"
 
 
-def lesson_line(block_id: str, day: str, phrases: Sequence[Tuple[str, str, str]]) -> str:
-    """The latest lesson: its block and day, then each phrase (id, word, where it stands today)."""
+LESSON_CLOSED_MARK: Final[str] = " (closed, its sheet sent)"
+
+
+def lesson_line(block_id: str, day: str, phrases: Sequence[Tuple[str, str, str]], closed: bool = False) -> str:
+    """The latest lesson: its block and day, marked closed once code's journal row for it exists, then each phrase (id,
+    word, where it stands today)."""
     listed = "; ".join(f"{record_id} {word} ({state})" for record_id, word, state in phrases)
-    return f"latest lesson: {block_id} on {day}: {listed}"
+    return f"latest lesson: {block_id} on {day}{LESSON_CLOSED_MARK if closed else ''}: {listed}"
 
 
 NO_LESSON_YET: Final[str] = "latest lesson: none yet"
@@ -183,6 +210,49 @@ def measure_taken(op: str, record_id: str, until: Optional[str], line: str) -> s
     done = {OP_PARK: f"parked {record_id} until {until}", OP_DROP: f"dropped {record_id} from the rounds",
             OP_RESET: f"put {record_id} back on the first step, due tomorrow"}[op]
     return f"Tool note: {done}, now: {line}"
+
+
+def sheet_sent(title: str, count: int, lesson: Optional[Tuple[str, str]]) -> str:
+    """A sheet attached: its title and how many phrases it holds; with a lesson (block id, day), that the lesson is
+    closed and its journal row written by code."""
+    closed = (f" The lesson of {lesson[0]} on {lesson[1]} is closed, and code wrote its journal row."
+              if lesson is not None else "")
+    return (f'Tool note: the sheet "{title}" with {count} phrases is attached to your reply as a file. Do not list its '
+            f"phrases again in the reply.{closed}")
+
+
+# Answered as written, never as refused: inside records a refused item is sent again, and an empty sheet sent again is
+# empty again.
+SHEET_EMPTY: Final[str] = ("Tool note: no phrase matches, so no sheet was attached; there is nothing to send again, so "
+                           "tell the learner there are no phrases to send.")
+SHEET_NOT_IN_CHAT: Final[str] = (
+    "Tool error: no sheet was attached and no lesson was closed. A sheet is a file that goes out with a reply in this "
+    "chat to the learner's own message, and this run's reply reaches the learner otherwise or not at all, so the file "
+    "would be lost while the lesson counted as closed. Send the sheet in a reply to the learner's next message in this "
+    "chat.")
+
+
+def sheet_refused(reason: str) -> str:
+    return f"Tool note: no sheet was attached: {reason}."
+
+
+def lesson_closed_prefix(block_id: str) -> str:
+    """The start of the journal entry code writes when a lesson of `block_id` closes."""
+    return f"lesson of {block_id} "
+
+
+def lesson_closed_day(day: str) -> str:
+    """The part of that entry after the block's name that names the lesson's day: with the prefix, what topic_map
+    matches to show the lesson closed."""
+    return f" on {day} closed, its sheet sent: "
+
+
+def lesson_closed_entry(block_id: str, name: str, day: str, phrases: Sequence[Tuple[str, str]]) -> str:
+    """The journal entry code writes when a lesson's sheet is sent: the block (id and name), the lesson's day and the
+    phrases sent (id and word)."""
+    listed = "; ".join(f"{record_id} {word}" for record_id, word in phrases)
+    named = f"{lesson_closed_prefix(block_id)}{name}".rstrip()
+    return f"{named}{lesson_closed_day(day)}{listed}"
 
 
 _NOTE_PREFIX: Final[str] = "Tool note: "
@@ -215,7 +285,7 @@ def tutor_bound(slug: str, previous: Optional[str]) -> str:
             "them, so its learner calls no longer reach it.")
 
 
-REASON_OP: Final[str] = "op is add, update, park, drop, reset, due_today, topic_map or bind_tutor"
+REASON_OP: Final[str] = "op is add, update, park, drop, reset, due_today, topic_map, send_sheet or bind_tutor"
 REASON_MEASURE_MISSING: Final[str] = ("park, drop and reset carry measure, what you did and the signal that called for it, "
                                       "so the next signal shows what was tried")
 REASON_UNTIL_MISSING: Final[str] = "park carries until, the day the word comes back into the rounds"
@@ -289,6 +359,28 @@ def reason_lesson_cap(block_id: str) -> str:
 def reason_unknown_block(value: str) -> str:
     return (f"{value} is not a block of topics.md; add the block first, or leave block out for a word that belongs to "
             "no lesson")
+
+
+REASON_SCOPE: Final[str] = "send_sheet takes scope: lesson, block, topic or ids"
+REASON_LESSON_ROW_IS_CODES: Final[str] = (
+    "a journal row about lesson is code's: send_sheet with scope lesson writes it when the lesson closes, and topic_map "
+    "reads it to show the lesson closed, so a row written here would close a lesson whose sheet was never sent; how the "
+    "lesson went, when it is worth keeping, goes in a row about note")
+REASON_SCOPE_BLOCK: Final[str] = "scope block names the block in block, by its id"
+REASON_SCOPE_TOPIC: Final[str] = "scope topic names the topic in topic, as topics.md writes it"
+REASON_SCOPE_IDS: Final[str] = "scope ids names the words in ids, by their ids"
+
+
+def reason_sheet_unknown_block(value: str) -> str:
+    return f"{value} is not a block of topics.md; topic_map lists the blocks"
+
+
+def reason_sheet_unknown_topic(value: str) -> str:
+    return f"{value} is not a topic of topics.md; topic_map lists the topics"
+
+
+def reason_sheet_unknown_ids(ids: Sequence[str]) -> str:
+    return f"{', '.join(ids)} {'is not a word' if len(ids) == 1 else 'are not words'} of words.md"
 
 
 def reason_duplicate_block(record_id: str, line: str) -> str:
