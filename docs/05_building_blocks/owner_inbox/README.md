@@ -101,13 +101,29 @@ same thing.
 - **Running.** While the run works, the box says so. The money box counts as it goes, "Processing: 3 of 12" with a bar;
   the voice notes hand everything over in one step, so their box only says it is running.
 - **Done.** The box then shows when the last run ended and what it did: how many items were handed over, how many could
-  not be read (counted once the secretary marks such letters), and how many still wait. The page also says it once in a
+  not be read in full (the letters the secretary marked), and how many still wait. The page also says it once in a
   short message, if it was open while the run ended. A run that found nothing to do leaves the last result in place.
 - **Interrupted.** If a run stopped without finishing (the server was restarted in the middle), the box says so and
   the owner can start it again.
 
 The page asks the server again every few seconds only while a run is queued or going, the inbox is the open tab and the
 page is visible; it stops as soon as the run ends, the owner leaves the tab or the PIN locks it.
+
+### The Inbox tab
+
+The tab is work, not settings. At the top, one row per box: its run as above, how many items are new, its last result,
+and a Process now button of its own while it has new items; a box's failed items sit right under its row. Below, the
+records: a search field, a switch between all boxes and each box, and the items grouped by when they arrived (today,
+yesterday, earlier this week, last week, earlier this month, then month by month), ten at a time with "Show more".
+The search runs in the page itself: every word typed must be found in an item's title, its text, a file's name, who
+sent it, or its date (a month's name in the page's language narrows to that month); accents do not matter.
+
+An item is one row: its title, when it came, its files or the step it stopped at, and a mark (new, being prepared,
+handed, not read, failed). It opens in place to its text, its files, who sent it (an app by name, a program by the name
+the owner gave its key, a voice note as recorded by the owner) and where it stands. A failed item's Retry is inside it.
+When the secretary could not read all of a letter (the model declined it, nothing in it could be read, or a file was
+password-protected, too large, gone, in a format it cannot read), the item is marked "not read" and says why; an item
+handed before the secretary kept these reasons simply shows as handed.
 
 ## The intake: one door for outside apps
 
@@ -155,7 +171,7 @@ envelopes, sometimes parcels, and it has a limit. So only the form of what is se
   notice, a statement, an invoice, a receipt, a screenshot. Once a day, at 07:00 by default, the inbox secretary reads
   what came and writes it down for the bot; the bot keeps the owner's money records from that, with a skill of its own.
   The box never wakes the bot and is not offered in the inbox command. The owner sees its items in the Cabinet's inbox
-  list (the first lines of the text and the names of the files), and can change the time in Admin, Inbox.
+  (the first lines of the text, the files, who sent it), and can change the time in Admin, Inbox.
 - **Not built yet.** The voice-note upload keeps its own route, and the memory inbox stays separate; moving either onto
   this door is a decision of its own.
 
@@ -180,7 +196,9 @@ all, and the bot meets only the secretary's written record, marked as outside co
 memory inbox never takes keys.
 
 The name the owner gives a key stays in the Cabinet. What arrives is marked as sent with an inbox key and that key's
-number, never with the name: a name such as a bank's would make a planted envelope look like it came from the bank.
+number, never with the name: a name such as a bank's would make a planted envelope look like it came from the bank. Only
+the Cabinet, which the owner alone sees, shows the key's name beside an item it sent; a deleted key's items say only
+that a key sent them.
 
 ## The inbox secretary
 
@@ -209,7 +227,8 @@ secretary wrote.
 
 When the model cannot be reached, the letter stays new and the error alerts the developer; after two such letters in a
 row the session stops and the next one tries again. A letter the model refuses, or one with nothing readable, is
-written down as not read, with the reason. A session also stops starting new letters before its time runs out, and
+written down as not read, with the reason. Each handed letter that was not read in full also keeps one short reason
+for the Cabinet (the letter's own, else its first unread file's); the bot never sees it. A session also stops starting new letters before its time runs out, and
 writes what it has. The secretary's files are deleted after 60 days, the same time the handed letters are kept for
 comparing a new file with an earlier one; a file the bot put in that folder is never touched.
 
