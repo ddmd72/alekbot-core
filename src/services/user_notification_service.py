@@ -35,6 +35,7 @@ from ..domain.messaging import MEDIA_CONTENT_TYPES, RichContent, SmartResponse, 
 from ..domain.notification_kind import NotificationKind
 from ..domain.notify_result import NotifyResult
 from ..domain.turn_event import TURN_EVENT_KEY, TurnEvent
+from ..domain.tutor_call_review_texts import RECORD_DAY_KEY
 from ..domain.project_draft_receipt import SAVE_BUTTON_PLATFORMS as PROJECT_SAVE_BUTTON_PLATFORMS
 from ..domain.project_draft_receipt import button_label as project_button_label
 from ..domain.project_draft_receipt import render as render_project_draft
@@ -704,6 +705,7 @@ class UserNotificationService:
         fire_key: Optional[str] = None,
         project_slug: Optional[str] = None,
         turn_event: Optional[TurnEvent] = None,
+        record_day: Optional[str] = None,
     ) -> NotifyResult:
         """
         Send a background notification to the user's channel.
@@ -746,6 +748,8 @@ class UserNotificationService:
                 nothing was sent.
             turn_event: what code tells the run about the event that started it, beyond the frame
                 (`domain.turn_event`): the orchestrator adds it to this turn's request, its header keyed; never stored.
+            record_day: the day (`YYYY-MM-DD`) the run's project record writes are dated by, in place of the run's
+                own day (context `RECORD_DAY_KEY`): a tutor call's review dates its results by the call's day.
             project_slug: the run is a project's own (a project reminder, PROJECT_CHANNELS_RFC §5.8): it fires in the
                 project's bound channel on the project session with the project's setting; with no channel it goes the
                 ordinary way (primary). A failed read of the project or its binding is not delivered and the turn never
@@ -863,6 +867,7 @@ class UserNotificationService:
                 # room read it (PROJECT_INBOX_RFC §4.2).
                 **({PROJECT_RUN_SLUG_KEY: project_slug} if project_slug else {}),
                 **({TURN_EVENT_KEY: turn_event.to_context()} if turn_event is not None else {}),
+                **({RECORD_DAY_KEY: record_day} if record_day else {}),
                 # A reminder may end with no reply (its framing says so); the agent then keeps text beside an empty
                 # answer from becoming the reply and logs the empty end at INFO. No other kind may end silent.
                 **({"silence_allowed": True} if kind is NotificationKind.REMINDER else {}),

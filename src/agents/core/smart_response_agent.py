@@ -40,6 +40,7 @@ from ...domain.native_format import NATIVE_FORMATS_KEY, to_plain
 from ...domain.memory_fact import PROPOSE_MEMORY_FACTS_TOOL
 from ...domain.workspace import WORKSPACE_TOOL, WorkspaceCall, WorkspaceReferences
 from ...domain.local_time import local_date
+from ...domain.tutor_call_review_texts import RECORD_DAY_KEY, record_day_of
 from ...domain.learner_record_texts import (
     LEARNER_RECORD_TOOL, REASON_TUTOR_UNAVAILABLE, SPOKEN_TURN_NOTE, tutor_bound,
 )
@@ -909,10 +910,12 @@ class SmartResponseAgent(BaseAgent):
                 records, record_slug, zone = self.workspace_service, project.slug, self._user_timezone
                 record_call = WorkspaceCall(user_id=prompt_user_id, origin=run_origin,
                                             fire_key=message.context.get("run_fire_key"))
+                # A run whose records belong to another day (a tutor call's review: the call's day) dates them by it.
+                record_day = record_day_of(message.context.get(RECORD_DAY_KEY))
 
                 async def write_record(name: str, args: Any) -> Any:
                     return await records.catalogue_record(record_call, record_slug, name, args,
-                                                          local_date(time.time(), zone))
+                                                          record_day or local_date(time.time(), zone))
                 for declaration in record_tool_declarations(project.registries):
                     tools.append(declaration)
                     local_tools = dict(local_tools or {})

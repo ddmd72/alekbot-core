@@ -81,3 +81,23 @@ async def test_a_spoken_turn_that_shows_a_tutor_calls_account_records_the_calls_
 async def test_a_spoken_turn_in_another_project_type_gets_no_note():
     llm = await _run("goal", _message(spoken=True))
     assert not any(SPOKEN_TURN_NOTE in t for t in _last_user_texts(llm))
+
+
+async def test_a_call_reviews_records_are_dated_by_the_calls_day_and_its_added_phrase_is_the_calls():
+    from src.domain.llm import MessagePart
+    from src.domain.tutor_call_review_texts import RECORD_DAY_KEY, TUTOR_CALL_RUN_ORIGIN
+
+    world = _World()
+    await world.sessions.create_project(USER, SLUG, "learning", SETTING)
+    message = smart_message("", interactive=False, user_id=USER, account_id=ACCOUNT, session_id=CHANNEL,
+                            current_message_parts=[MessagePart(text="[System: the learner sent a call]")],
+                            origin_platform="slack", origin_channel_id="C0SHED", run_origin=TUTOR_CALL_RUN_ORIGIN,
+                            **_history(True), **{RECORD_DAY_KEY: "2026-03-01"})
+    llm = ScriptedLLM([tools((LEARNER_RECORD_TOOL, ADD)), tools((LEARNER_RECORD_TOOL, RESULT)),
+                       tools(("deliver_response", {"response": "Noted."}))])
+
+    response = await smart_rig_for(world, llm).execute(message)
+
+    assert response.status == AgentStatus.SUCCESS and llm.pending() == 0 and llm.unanswered == 0
+    (line,) = [entry for entry in world.workspace.live_text(USER, f"projects/{SLUG}/words.md").splitlines() if entry]
+    assert " · 2026-03-01 · " in line and "2026-03-01 pass" in line and line.endswith(" · call")

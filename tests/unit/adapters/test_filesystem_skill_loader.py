@@ -201,3 +201,16 @@ def test_the_lesson_skill_no_longer_carries_a_lesson_across_the_fold():
     assert "the next message may come after the session was condensed" not in body
     assert "the map still shows where the lesson stands" not in body
     assert "the lesson has lapsed" in body and "with the same phrases and no new ones" in body
+
+
+def test_the_call_review_adds_at_most_three_lacked_phrases_by_its_own_rule_and_records_no_pronunciation_score():
+    review = " ".join({s.name: s.body for s in load_system_skills(SYSTEM_SKILLS_ROOT)}["lang-call-review"].split())
+
+    # Added by the tutor's rule, never by asking the learner (owner decision): a gap the learner met, at most three.
+    assert "add them only if the learner says so" not in review
+    assert "the learner tried to say something and lacked it, so Lelik gave it or corrected their attempt into it" in review
+    assert "A word Lelik only said, which the learner did not need to say, is not added" in review
+    assert "Add at most three from one call" in review
+    assert "names the phrases added in one line and says the learner can remove any" in review
+    # Pronunciation reaches the journal as what was heard, never as a score.
+    assert "Record no score or rating of pronunciation" in review

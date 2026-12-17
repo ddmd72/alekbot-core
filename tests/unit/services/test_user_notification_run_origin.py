@@ -91,3 +91,14 @@ async def test_a_projects_own_run_names_its_project_even_with_no_workroom_and_no
     assert context[PROJECT_RUN_SLUG_KEY] == "garden-shed" and HISTORY_SESSION_ID_KEY not in context
     await service.notify("u1", "a1", "alert", kind=NotificationKind.REMINDER, origin_detail="execute_reminder")
     assert PROJECT_RUN_SLUG_KEY not in _context(coordinator)
+
+
+async def test_a_record_day_reaches_the_run_context_and_is_absent_otherwise():
+    from src.domain.tutor_call_review_texts import RECORD_DAY_KEY
+
+    service, coordinator = _service()
+    await service.notify("u1", "a1", "alert", kind=NotificationKind.EXTERNAL_TASK, origin_detail="tutor_call",
+                         record_day="2026-03-01")
+    assert _context(coordinator)[RECORD_DAY_KEY] == "2026-03-01"
+    await service.notify("u1", "a1", "alert", kind=NotificationKind.EXTERNAL_TASK, origin_detail="tutor_call")
+    assert RECORD_DAY_KEY not in _context(coordinator)
