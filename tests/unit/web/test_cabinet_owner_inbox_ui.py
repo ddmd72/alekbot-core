@@ -464,3 +464,199 @@ def test_navigate_stops_the_inbox_poll_and_the_page_sets_no_inline_style():
     assert _INBOX_JS.count("setTimeout(") == 1                                   # one timer, the poll
     css = (STATIC / "cabinet.css").read_text(encoding="utf-8")
     assert ".c-progress {" in css and ".c-chip-run .c-dot {" in css
+
+
+# ---------------------------------------------------------------------------------------------- the tab, variant Б
+
+# Items drawn from their structured card; the page's clock is 16 Dec 2026, 09:00 in New York (the zone `_run` sets).
+_CARDS = r"""
+ownerInboxNow = () => new Date("2026-12-16T14:00:00Z");
+const DAY = 86400000, NOW = Date.parse("2026-12-16T14:00:00Z");
+const ago = (ms) => new Date(NOW - ms).toISOString();
+const IDLE = { state: "idle", requested_at: null, started_at: null, done: null, total: null };
+const BOXES = [{ box: "money_transaction", run: IDLE, last_result: null, last_run_at: null },
+               { box: "voice_note", run: IDLE, last_result: null, last_run_at: null }];
+function card(title, over = {}) {
+  return { title, text: [title], files: [], sender: "Claude", sender_kind: "app", duration_s: null, cut_short: false,
+           file: null, ...over };
+}
+function item(id, status, at, over = {}) {
+  return { item_id: id, type_id: "money_transaction", status, occurred_at: at, received_at: at, status_at: at,
+           card: card("Invoice FA-0137, Ferretería El Tornillo Feliz"), read_note: null, schedule: null,
+           next_run_at: null, failed_step: null, ...over };
+}
+const CAFE = item("m1", "handed", ago(2 * 3600e3), { card: card("Café Andorinha, receipt No. 0412",
+  { files: [{ name: "receipt-andorinha.jpg", kind: "jpeg", size: 421888 }], sender: "bank-sync", sender_kind: "key" }) });
+const INVOICE = item("m2", "handed", ago(DAY), { read_note: "encrypted",
+  card: card("Invoice FA-0137, Ferretería El Tornillo Feliz", { files: [{ name: "FA-0137.pdf", kind: "pdf", size: 188416 }] }) });
+const SHED = item("v1", "new", ago(3 * 3600e3), { type_id: "voice_note", schedule: "daily",
+  next_run_at: "2026-12-17T12:00:00Z", card: card("Dry garden shed: order the door", { sender: null, sender_kind: null,
+  duration_s: 12, cut_short: true, file: "references/voice-notes/2026-12-16-0600.md" }) });
+const BROKEN = item("v2", "failed", ago(40 * DAY), { type_id: "voice_note", failed_step: "prepare", card: null });
+const ITEMS = [CAFE, INVOICE, SHED, BROKEN];
+const inbox = (notes = ITEMS, boxes = BOXES) => ({ status: 200, body: { boxes, notes } });
+const top = () => els["owner-inbox-body"].innerHTML, records = () => els["oi-records"].innerHTML;
+"""
+
+
+def _tab(tmp_path: Path, body: str):
+    return _run(tmp_path, _CARDS + body)
+
+
+def _rows(html: str):
+    """The item rows' titles, in order."""
+    return re.findall(r'data-open="(?:top|list):[^"]*"[^>]*>\s*<span class="c-row-head"><span class="c-set-title">([^<]*)<',
+                      html)
+
+
+@_node
+def test_items_are_drawn_from_their_card_by_period_with_the_first_period_open_and_the_page_parses_no_text(tmp_path):
+    out = _tab(tmp_path, """replies = [inbox()]; await loadOwnerInbox();
+      return { top: top(), records: records(), body: els["owner-inbox-body"].innerHTML };""")
+    records = out["records"]
+    periods = re.findall(r'data-period="([\w-]+)"[^>]*>\s*<span class="c-row-title">([^<]*)</span>'
+                         r'<span class="c-row-value">([^<]*)<', records)
+    assert [(p[1], p[2]) for p in periods] == [("Today", "2 · 1 new"), ("Yesterday", "1"), ("November", "1")]
+    assert _rows(records) == ["Café Andorinha, receipt No. 0412", "Dry garden shed: order the door"]   # today only
+    assert 'aria-expanded="true" data-period="today"' in records and records.count('aria-expanded="true"') == 1
+    assert "receipt-andorinha.jpg" not in records                 # a closed item shows its row, not its body
+    assert "files: 1" in records and "Money transactions" in records and "Voice notes" in records
+    assert 'id="oi-q" type="search"' in out["body"] and "Records" in out["body"]
+    assert "style=" not in out["top"] + records + out["body"]
+
+
+@_node
+def test_an_opened_item_shows_its_text_files_sender_and_status_and_a_voice_notes_length_and_cut_mark(tmp_path):
+    out = _tab(tmp_path, """replies = [inbox()]; await loadOwnerInbox();
+      ownerInboxToggle("list:m1"); const cafe = records();
+      ownerInboxToggle("list:v1"); const shed = records();
+      return { cafe, shed };""")
+    cafe, shed = out["cafe"], out["shed"]
+    assert '<div class="c-oi-lines"><p>Café Andorinha, receipt No. 0412</p></div>' in cafe
+    assert '<div class="c-mini-t">receipt-andorinha.jpg</div><div class="c-mini-s">JPEG · 412' in cafe
+    assert "Sent with the key “bank-sync” · " in cafe and "Handed to the bot " in cafe
+    assert "receipt-andorinha.jpg" not in shed or "list:m1" not in shed.split('aria-expanded="true"')[0]
+    assert "12 sec · cut short" in shed and "Recorded by you · " in shed
+    assert "New · processed at 07:00" in shed                     # 12:00 UTC in New York
+
+
+@_node
+def test_a_read_note_shows_the_not_read_chip_and_its_reason_and_none_shows_no_chip(tmp_path):
+    out = _tab(tmp_path, """const unknown = item("m3", "handed", ago(DAY + 60e3), { read_note: "a_new_code" });
+      replies = [inbox([CAFE, INVOICE, unknown])]; await loadOwnerInbox();
+      ownerInboxTogglePeriod("yesterday"); const listed = records();
+      ownerInboxToggle("list:m2"); const opened = records();
+      ownerInboxToggle("list:m3"); const other = records();
+      return { listed, opened, other };""")
+    listed = out["listed"]
+    cafe_row = listed[listed.index("Café Andorinha"):listed.index("</button>", listed.index("Café Andorinha"))]
+    invoice_row = listed[listed.index("Invoice FA-0137"):listed.index("</button>", listed.index("Invoice FA-0137"))]
+    assert "Handed" in cafe_row and "Not read" not in cafe_row and "c-chip-warn" not in cafe_row
+    assert '<span class="c-chip c-chip-warn">Not read</span>' in invoice_row
+    assert "The secretary could not read all of it" in out["opened"]
+    assert "An attachment is password-protected." in out["opened"]
+    assert "Part of it could not be read." in out["other"]
+
+
+@_node
+def test_retry_sits_in_the_opened_failed_items_body_and_posts_then_reads_the_list(tmp_path):
+    out = _tab(tmp_path, """replies = [inbox()]; await loadOwnerInbox();
+      const closed = top();
+      ownerInboxToggle("top:v2"); const opened = top();
+      replies = [{ status: 200, body: { status: "retried" } }, inbox([CAFE, INVOICE, SHED])];
+      const pressing = ownerInboxRetry("v2"); const during = top(); await pressing;
+      return { closed, opened, during, after: top(), urls: requests.map((r) => [r.method, r.url]), toasts };""")
+    closed, opened = out["closed"], out["opened"]
+    assert "Voice notes" in closed and "stopped at “prepare”" in closed and "Retry" not in closed
+    assert '<span class="c-chip c-chip-bad">Failed</span>' in closed
+    body = opened[opened.index('<div class="c-row-body">'):]
+    assert re.search(r'<button[^>]*data-item="v2"[^>]*onclick="ownerInboxRetry\(this\.dataset\.item\)">Retry<', body)
+    assert "It stopped at the step “prepare”. Retry starts that step again." in body
+    assert re.search(r"<button[^>]* disabled>Retrying…<", out["during"])
+    assert out["urls"] == [["GET", "/api/user/inbox"], ["POST", "/api/user/inbox/v2/retry"], ["GET", "/api/user/inbox"]]
+    assert "Retry" not in out["after"] and out["toasts"] == []
+
+
+@_node
+def test_the_search_folds_accents_needs_every_word_and_finds_a_month_a_file_or_the_sender(tmp_path):
+    out = _tab(tmp_path, """replies = [inbox()]; await loadOwnerInbox();
+      const found = {};
+      for (const q of ["cafe", "CAFÉ receipt", "ferreteria", "andorinha.jpg", "bank-sync", "november", "december shed",
+                       "cafe door", "nothing-like-this"]) { ownerInboxSearch(q); found[q] = _rows(records()); }
+      _currentLang = "uk"; ownerInboxSearch("грудня кафе"); const uk = _rows(records());
+      ownerInboxSearch("листопад"); const ukMonth = _rows(records()); _currentLang = "en";
+      ownerInboxSearch("andorinha.jpg"); const note = records();
+      ownerInboxSearch("nothing-like-this"); const none = records();
+      return { found, uk, ukMonth, note, none };
+      function _rows(html) { return [...html.matchAll(/data-open="list:(\\w+)"/g)].map((m) => m[1]); }""")
+    found = out["found"]
+    assert found["cafe"] == ["m1"] and found["CAFÉ receipt"] == ["m1"] and found["ferreteria"] == ["m2"]
+    assert found["andorinha.jpg"] == ["m1"] and found["bank-sync"] == ["m1"]
+    assert found["november"] == ["v2"] and found["december shed"] == ["v1"]
+    assert found["cafe door"] == [] and found["nothing-like-this"] == []
+    assert out["uk"] == [] and out["ukMonth"] == ["v2"]          # "кафе" is not "Café": every word must match
+    assert "in attachment: receipt-andorinha.jpg" in out["note"]
+    assert "Nothing found." in out["none"]
+
+
+@_node
+def test_the_segmented_control_filters_by_box_and_marks_the_chosen_one(tmp_path):
+    out = _tab(tmp_path, """replies = [inbox()]; await loadOwnerInbox(); const all = records();
+      ownerInboxFilter("voice_note"); const voice = records();
+      return { all, voice, rows: [...voice.matchAll(/data-open="list:(\\w+)"/g)].map((m) => m[1]) };""")
+    seg = re.findall(r'<button type="button"( class="on")? aria-pressed="(\w+)" data-box="(\w+)"[^>]*>([^<]*)<', out["all"])
+    assert [(s[1], s[2], s[3]) for s in seg] == [("true", "all", "All"), ("false", "money_transaction", "Money transactions"),
+                                                  ("false", "voice_note", "Voice notes")]
+    assert seg[0][0] == ' class="on"' and 'class="c-seg" role="group" aria-label="Box"' in out["all"]
+    assert 'class="on" aria-pressed="true" data-box="voice_note"' in out["voice"]
+    assert out["rows"] == ["v1"] and "Money transactions" not in out["voice"].split("</div></div>", 1)[1]
+
+
+@_node
+def test_a_period_shows_ten_rows_then_ten_more_at_a_time(tmp_path):
+    out = _tab(tmp_path, """const many = Array.from({ length: 23 }, (_, k) => item("t" + k, "handed", ago((k + 1) * 60e3)));
+      replies = [inbox(many)]; await loadOwnerInbox(); const first = records();
+      ownerInboxMore("today"); const second = records();
+      ownerInboxMore("today"); const third = records();
+      const count = (html) => (html.match(/data-open="list:/g) || []).length;
+      return [count(first), first.includes("Show 10 more of 13"), count(second), second.includes("Show 3 more of 3"),
+              count(third), third.includes("Show ")];""")
+    assert out == [10, True, 20, True, 23, False]
+
+
+@_node
+def test_each_box_row_has_its_own_process_now_which_posts_its_type(tmp_path):
+    out = _tab(tmp_path, """replies = [inbox()]; await loadOwnerInbox(); const before = top();
+      replies = [{ status: 200, body: { status: "started" } }, inbox()];
+      const pressing = ownerInboxProcessNow("voice_note"); const during = top(); await pressing;
+      return { before, during, posted: requests.filter((r) => r.method === "POST") };""")
+    before = out["before"]
+    money = before[before.index('data-box="money_transaction"'):before.index('data-box="voice_note"')]
+    voice = before[before.index('data-box="voice_note"'):]
+    assert "All processed" in money and "Process now" not in money
+    assert "1 new · processed at 07:00" in voice
+    assert re.search(r'data-box="voice_note" onclick="ownerInboxProcessNow\(this\.dataset\.box\)">Process now<', voice)
+    assert re.search(r"<button[^>]* disabled>Starting…<", out["during"])
+    assert out["posted"] == [{"url": "/api/user/inbox/process", "method": "POST", "body": {"type": "voice_note"}}]
+
+
+@_node
+def test_a_cards_text_with_markup_is_escaped(tmp_path):
+    out = _tab(tmp_path, """const bad = item('m"><img', "new", ago(60e3), { card: card("<b>FA-0137</b><script>x()</script>",
+      { files: [{ name: "<i>a.pdf", kind: "pdf", size: 9 }], sender: "<u>app" }) });
+      replies = [inbox([bad])]; await loadOwnerInbox(); ownerInboxToggle('list:m"><img'); return records();""")
+    assert "<script" not in out and "<b>" not in out and "<i>" not in out and "<u>" not in out and "<img" not in out
+
+
+def test_every_read_note_code_the_secretary_writes_has_its_text_in_the_four_languages():
+    from src.domain.document_read import ReadStatus
+    from src.domain.inbox_secretary import (
+        CONVERSION_CODE, GONE_CODE, LETTER_REFUSED, NOT_OWNED_CODE, NOTHING_READABLE, unread_code)
+    codes = {LETTER_REFUSED, NOTHING_READABLE, GONE_CODE, NOT_OWNED_CODE, CONVERSION_CODE,
+             *(unread_code(status) for status in ReadStatus)}
+    keys = {f"inbox.read_note.{code}" for code in codes} | {"inbox.read_note.other", "inbox.read_note.title"}
+    keys |= {f"inbox.chip.{chip}" for chip in ("new", "processing", "handed", "not_read", "failed")}
+    keys |= {f"inbox.period.{p}" for p in ("today", "yesterday", "week", "last_week", "month")}
+    dicts = _dicts()
+    for lang in LANGS:
+        assert sorted(k for k in keys if not dicts[lang].get(k)) == [], lang
