@@ -298,6 +298,33 @@ async def test_a_locked_facts_pin_answers_facts_locked_on_mint_only_while_list_a
     assert page.world.stored_keys() == {}
 
 
+async def test_with_the_pin_locked_the_list_and_a_revoke_answer_by_their_own_logic():
+    page = KeyPage(facts_pin=LockedPin())
+    await page.world.grant(box=MONEY)
+    minted = await page.world.keys.mint("u1", "a1", MONEY, "bank-sync")
+
+    listed = await page.list()
+    body = await listed.get_json()
+    assert listed.status_code == 200
+    assert [c["kind"] for c in body["connections"]] == ["oauth", "key"]
+    assert body["key_boxes"] == [{"box": MONEY, "box_name": "Money transactions"}]
+
+    assert (await page.revoke("no-such-grant")).status_code == 404
+    revoked = await page.revoke(minted.record.connection_id)
+    assert revoked.status_code == 200 and await revoked.get_json() == {"revoked": True}
+    assert page.world.stored_keys() == {}
+
+
+async def test_with_the_pin_locked_the_list_and_revoke_still_refuse_an_anonymous_caller():
+    page = KeyPage(facts_pin=LockedPin())
+    minted = await page.world.keys.mint("u1", "a1", MONEY, "bank-sync")
+
+    assert (await page.client.get(BASE)).status_code == 401
+    resp = await page.client.delete(f"{BASE}/{minted.record.connection_id}")
+    assert resp.status_code == 401
+    assert len(page.world.stored_keys()) == 1
+
+
 async def test_without_the_key_service_a_mint_answers_501_and_no_key_boxes_are_offered():
     page = KeyPage(keys=False)
     resp = await page.mint({"box": MONEY, "label": "bank-sync"})
