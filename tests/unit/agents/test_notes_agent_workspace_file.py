@@ -301,10 +301,12 @@ class TestWhereTheFileLives:
         port.create_note.assert_not_called()
         answer = str(r.result) + str(r.error)
         assert f"is in project {SHED}'s folder, and this reminder is not project {SHED}'s own" in answer
-        assert "pass a path under cases/" in answer
-        if in_the_projects_channel:
-            assert "create it with context about_this_project: true." in answer
+        if in_the_projects_channel:      # the fix this run can use leads (amendment F7): the project's own reminder
+            assert ("Nothing was saved. If this reminder is the project's own work, create it with context "
+                    "about_this_project: true and keep this path; an ordinary reminder keeps its file under "
+                    "cases/") in answer
         else:
+            assert "Nothing was saved. A reminder's working file is your own work: pass a path under cases/" in answer
             assert f"belongs to a reminder created in project {SHED}'s channel as that project's own." in answer
 
     async def test_an_ordinary_reminders_file_in_cases_is_kept(self):
