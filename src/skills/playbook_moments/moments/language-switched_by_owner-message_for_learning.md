@@ -21,7 +21,8 @@ Do:
 - say in a line that a switch is normal and says nothing about their ability;
 - find with the learner what caused it, and rehearse the answer in this turn, the learner trying it before you give it:
   the polite request to go on in the language with a softener, or the repair phrase or way around the word that was
-  missing; add what was rehearsed to words.md as phrases to say, so the rounds and the calls with Lelik bring it back;
+  missing, and offer it for the next call with Lelik; add what was rehearsed to words.md as phrases to say, so the
+  rounds and the calls with Lelik bring it back;
 - set one easy contact on the first or second step of the ladder for the next few days;
 - record the contact in one journal row: where, with whom, who switched, whether the learner tried to go on in the
   language (yes or no), and the easy contact set for the coming days, so the journal shows over the weeks how often a

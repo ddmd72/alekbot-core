@@ -30,9 +30,8 @@ Do:
 - for a rule that holds, say in a line or two what it protects for the learner, then offer the nearest change the
   method allows;
 - for a change of the method itself, or a request this project cannot meet yet, say so plainly and what it would cost,
-  and record the request with its reason in a journal row, so a later review reads whether the rule still serves this
-  learner; the project keeps no separate history of method changes, so that row and how_to_talk are the record;
-- ask once, a few weeks on, whether the change is working, as the journal row notes.
+  and record the request with its reason in a journal row, so a later session reads whether the rule still serves this
+  learner; the project keeps no separate history of method changes, so that row and how_to_talk are the record.
 
 Good outcome: the learner's preference is in how_to_talk and in use from the next contact, and they know which rules
 stay and why.

@@ -21,9 +21,10 @@ Do:
   practice;
 - set the week's goal a ladder step lower, small and concrete in where, when and which phrase; on the first step, lower
   means the smallest goal on that same step: shorter, at a quieter time, with an extra rehearsal;
-- rehearse the case they fear: begin it in this turn, and offer it as the next call with Lelik; offer too that the
-  calls go gentler for a while, with only their own phrase said back with the fix and a wait of a few seconds before
-  any help. When the learner wants that, it is how they want to be talked to: write how_to_talk whole with it, keeping
+- rehearse the case they fear: begin it in this turn, and offer it as the next call with Lelik; when Lelik is not bound
+  to this project, say once that binding it makes this possible. Offer too that the calls go gentler until the learner
+  asks to change it, with only their own phrase said back with the fix and a wait of a few seconds before any help.
+  When the learner wants that, it is how they want to be talked to: write how_to_talk whole with it, keeping
   what it held, and name the change, since Lelik reads how_to_talk at every call and never the journal;
 - never ask for a performance in front of others;
 - record what they told in one journal row: what they fear, the step they are on and the week's goal set, so later
