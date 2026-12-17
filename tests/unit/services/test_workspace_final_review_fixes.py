@@ -60,49 +60,49 @@ class TestCopyGuards:
 
     async def test_text_upload_over_3mb_into_projects_is_refused(self):
         svc, store = _svc(_conversion(b"a" * (ws.MAX_TEXT_FILE_BYTES + 1)))
-        r = await svc.run(_call(), "copy", {"source": "big.txt", "path": "projects/big.md"})
+        r = await svc.run(_call(), "copy", {"source": "big.txt", "path": "cases/big.md"})
         assert r.failed and "text file over 3 MB" in r.text
-        assert store.live_text(USER, "projects/big.md") is None
+        assert store.live_text(USER, "cases/big.md") is None
 
     async def test_overwrite_with_a_stale_known_generation_is_a_conflict(self):
         svc, store = _svc(_conversion(b"new"))
-        stale = store.seed(USER, "projects/a.md", "old")
-        store.seed(USER, "projects/a.md", "theirs")
-        r = await svc.run(_call({"projects/a.md": stale.generation}), "copy",
-                          {"source": "a.txt", "path": "projects/a.md"})
+        stale = store.seed(USER, "cases/a.md", "old")
+        store.seed(USER, "cases/a.md", "theirs")
+        r = await svc.run(_call({"cases/a.md": stale.generation}), "copy",
+                          {"source": "a.txt", "path": "cases/a.md"})
         assert r.failed and "changed since you read it" in r.text
-        assert store.live_text(USER, "projects/a.md") == "theirs"
+        assert store.live_text(USER, "cases/a.md") == "theirs"
 
 
 class TestByteCapOnOverwrite:
     async def test_copy_overwrite_refused_when_it_would_pass_the_cap(self, monkeypatch):
         monkeypatch.setattr(ws, "MAX_BYTES_PER_USER", 100)
         svc, store = _svc(_conversion(b"x" * 60))
-        a = store.seed(USER, "projects/a.md", "a" * 50)
-        store.seed(USER, "projects/b.md", "b" * 45)
-        r = await svc.run(_call({"projects/a.md": a.generation}), "copy",
-                          {"source": "u.txt", "path": "projects/a.md"})
+        a = store.seed(USER, "cases/a.md", "a" * 50)
+        store.seed(USER, "cases/b.md", "b" * 45)
+        r = await svc.run(_call({"cases/a.md": a.generation}), "copy",
+                          {"source": "u.txt", "path": "cases/a.md"})
         assert r.failed and r.text.startswith("Tool note: workspace full (")
-        assert store.live_text(USER, "projects/a.md") == "a" * 50
+        assert store.live_text(USER, "cases/a.md") == "a" * 50
 
     async def test_copy_overwrite_within_the_cap_is_allowed(self, monkeypatch):
         monkeypatch.setattr(ws, "MAX_BYTES_PER_USER", 100)
         svc, store = _svc(_conversion(b"x" * 60))
-        a = store.seed(USER, "projects/a.md", "a" * 50)
-        store.seed(USER, "projects/b.md", "b" * 30)
-        r = await svc.run(_call({"projects/a.md": a.generation}), "copy",
-                          {"source": "u.txt", "path": "projects/a.md"})
+        a = store.seed(USER, "cases/a.md", "a" * 50)
+        store.seed(USER, "cases/b.md", "b" * 30)
+        r = await svc.run(_call({"cases/a.md": a.generation}), "copy",
+                          {"source": "u.txt", "path": "cases/a.md"})
         assert not r.failed
 
     async def test_restore_over_a_live_file_refused_when_it_would_pass_the_cap(self, monkeypatch):
         monkeypatch.setattr(ws, "MAX_BYTES_PER_USER", 100)
         svc, store = _svc()
-        old = store.seed(USER, "projects/a.md", "o" * 80)
-        store.seed(USER, "projects/a.md", "n" * 10)
-        store.seed(USER, "projects/b.md", "b" * 30)
-        r = await svc.run(_call(), "restore", {"path": "projects/a.md", "generation": str(old.generation)})
+        old = store.seed(USER, "cases/a.md", "o" * 80)
+        store.seed(USER, "cases/a.md", "n" * 10)
+        store.seed(USER, "cases/b.md", "b" * 30)
+        r = await svc.run(_call(), "restore", {"path": "cases/a.md", "generation": str(old.generation)})
         assert r.failed and r.text.startswith("Tool note: workspace full (")
-        assert store.live_text(USER, "projects/a.md") == "n" * 10
+        assert store.live_text(USER, "cases/a.md") == "n" * 10
 
 
 class TestAsciiDigits:
@@ -137,15 +137,15 @@ class TestRefusalLogLevel:
 class TestDryRunWorkspace:
     async def test_reads_pass_through_and_mutations_are_accepted_unwritten(self):
         svc, store = _svc()
-        store.seed(USER, "projects/a.md", "hello")
+        store.seed(USER, "cases/a.md", "hello")
         dry = DryRunWorkspace(svc)
-        assert "hello" in (await dry.run(_call(), "view", {"path": "projects/a.md"})).text
-        for command, args in [("create", {"path": "projects/n.md", "content": "x"}),
-                              ("delete", {"path": "projects/a.md"}),
-                              ("copy", {"source": "a.txt", "path": "projects/c.md"})]:
+        assert "hello" in (await dry.run(_call(), "view", {"path": "cases/a.md"})).text
+        for command, args in [("create", {"path": "cases/n.md", "content": "x"}),
+                              ("delete", {"path": "cases/a.md"}),
+                              ("copy", {"source": "a.txt", "path": "cases/c.md"})]:
             assert (await dry.run(_call(), command, args)).text == DRY_RUN_ACCEPTED
-        assert store.live_text(USER, "projects/n.md") is None
-        assert store.live_text(USER, "projects/a.md") == "hello"
+        assert store.live_text(USER, "cases/n.md") is None
+        assert store.live_text(USER, "cases/a.md") == "hello"
 
     def test_both_dry_run_scripts_install_the_wrapper(self):
         from pathlib import Path

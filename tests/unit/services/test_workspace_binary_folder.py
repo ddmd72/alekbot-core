@@ -48,9 +48,9 @@ class TestCopyIntoBinaryFiles:
 
     async def test_a_binary_file_is_refused_outside_binary_files(self):
         svc, store = _svc(_conversion(PDF))
-        r = await svc.run(_call(), "copy", {"source": "lease.pdf", "path": "projects/lease.pdf"})
-        assert r.text == "Tool note: invalid workspace path 'projects/lease.pdf': binary files go only under binary_files/."
-        assert store.versions_of(USER, "projects/lease.pdf") == []
+        r = await svc.run(_call(), "copy", {"source": "lease.pdf", "path": "cases/lease.pdf"})
+        assert r.text == "Tool note: invalid workspace path 'cases/lease.pdf': binary files go only under binary_files/."
+        assert store.versions_of(USER, "cases/lease.pdf") == []
 
     async def test_a_text_file_is_refused_in_binary_files_with_the_fix(self):
         svc, store = _svc(_conversion(b"plain notes"))
@@ -67,7 +67,7 @@ class TestCopyIntoBinaryFiles:
 
     async def test_a_non_utf8_text_extension_file_counts_as_binary(self):
         svc, store = _svc(_conversion(b"\xff\xfe\x00bad"))
-        r = await svc.run(_call(), "copy", {"source": "a.md", "path": "projects/a.md"})
+        r = await svc.run(_call(), "copy", {"source": "a.md", "path": "cases/a.md"})
         assert r.failed and "binary files go only under binary_files/" in r.text
         r = await svc.run(_call(), "copy", {"source": "a.md", "path": "binary_files/a.md"})
         assert not r.failed and store.versions_of(USER, "binary_files/a.md")
@@ -104,8 +104,8 @@ class TestRulesUnderBinaryFiles:
     async def test_a_binary_file_cannot_leave_binary_files(self):
         svc, store = _svc()
         store.seed(USER, "binary_files/a.pdf", PDF)
-        r = await svc.run(_call(), "rename", {"path": "binary_files/a.pdf", "new_path": "projects/a.pdf"})
-        assert r.text == ("Tool note: invalid workspace path 'projects/a.pdf': "
+        r = await svc.run(_call(), "rename", {"path": "binary_files/a.pdf", "new_path": "cases/a.pdf"})
+        assert r.text == ("Tool note: invalid workspace path 'cases/a.pdf': "
                           "a file in binary_files/ stays in binary_files/.")
 
     async def test_nothing_moves_into_binary_files(self):
@@ -117,7 +117,7 @@ class TestRulesUnderBinaryFiles:
 
     async def test_the_text_cap_still_applies_to_text_copies(self):
         svc, _ = _svc(_conversion(b"x" * (MAX_TEXT_FILE_BYTES + 1)))
-        r = await svc.run(_call(), "copy", {"source": "big.txt", "path": "projects/big.txt"})
+        r = await svc.run(_call(), "copy", {"source": "big.txt", "path": "cases/big.txt"})
         assert r.failed
 
 
@@ -190,7 +190,7 @@ class TestCopyFromDrive:
     async def test_skill_sources_stay_refused(self):
         conversion = _conversion(b"x")
         svc, _ = _svc(conversion)
-        r = await svc.run(_call(), "copy", {"source": "skill:x/r.md", "path": "projects/r.md"})
+        r = await svc.run(_call(), "copy", {"source": "skill:x/r.md", "path": "cases/r.md"})
         assert r.failed and "open_file" in r.text
         conversion.resolve_bytes.assert_not_awaited()
 

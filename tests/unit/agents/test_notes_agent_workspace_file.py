@@ -20,11 +20,11 @@ from src.ports.prompt_builder_port import PromptBuilderPort
 USER = "user-abc123"
 NOTE_ID = "1729401234567"
 DUE = datetime(2030, 3, 10, 9, 0, tzinfo=timezone.utc)
-FILE = "projects/morning-briefing.md"
+FILE = "cases/morning-briefing.md"
 UPDATE = ("update_self_reminder", {"note_id": NOTE_ID, "instruction": "Morning briefing: follow the workspace file."})
 CREATE = ("create_self_reminder", {"text": "Morning briefing", "instruction": "Follow the workspace file.",
                                    "due": "2030-03-10T09:00:00+00:00"})
-LINE = ("Tool note: workspace_file=projects/morning-briefing.md will be attached by code to the reminder you create or "
+LINE = ("Tool note: workspace_file=cases/morning-briefing.md will be attached by code to the reminder you create or "
         "update in this request. Call update_self_reminder with its note_id even if nothing else changes. Keep the "
         "instruction short and let it refer to the file.")
 
@@ -81,7 +81,7 @@ class TestBinding:
     async def test_bound_to_the_one_update(self):
         agent, port, _ = _agent()
         agent._call_llm = AsyncMock(side_effect=[_tools(UPDATE), _text()])
-        r = await agent.execute(_message(workspace_file="workspace:projects/morning-briefing.md"))
+        r = await agent.execute(_message(workspace_file="workspace:cases/morning-briefing.md"))
         assert r.status == AgentStatus.SUCCESS
         update = port.update_note.call_args[0][0]
         assert (update.workspace_file, update.clear_workspace_file) == (FILE, False)
@@ -94,7 +94,7 @@ class TestBinding:
 
     async def test_the_code_value_overrides_whatever_the_llm_sent(self):
         agent, port, _ = _agent()
-        smuggled = ("update_self_reminder", {"note_id": NOTE_ID, "workspace_file": "projects/other.md"})
+        smuggled = ("update_self_reminder", {"note_id": NOTE_ID, "workspace_file": "cases/other.md"})
         agent._call_llm = AsyncMock(side_effect=[_tools(smuggled), _text()])
         await agent.execute(_message(workspace_file=FILE))
         assert port.update_note.call_args[0][0].workspace_file == FILE

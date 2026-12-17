@@ -56,10 +56,10 @@ class TestCopyFromChat:
 
     async def test_a_binary_upload_goes_only_into_binary_files(self):
         svc, store = _svc(_conversion(b"%PDF-1.4 \xff\xfe"))
-        r = await svc.run(_call(), "copy", {"source": "lease.pdf", "path": "projects/lease.pdf"})
-        assert r.text == ("Tool note: invalid workspace path 'projects/lease.pdf': "
+        r = await svc.run(_call(), "copy", {"source": "lease.pdf", "path": "cases/lease.pdf"})
+        assert r.text == ("Tool note: invalid workspace path 'cases/lease.pdf': "
                           "binary files go only under binary_files/.")
-        assert store.versions_of(USER, "projects/lease.pdf") == []
+        assert store.versions_of(USER, "cases/lease.pdf") == []
 
     async def test_a_drive_source_is_read_and_a_skill_source_is_refused(self):
         conversion = _conversion()
@@ -105,18 +105,18 @@ class TestCopyWithinTheWorkspace:
     async def test_bare_workspace_path_source(self):
         svc, store = _svc()
         store.seed(USER, "scratch/sources.md", "a")
-        r = await svc.run(_call(), "copy", {"source": "scratch/sources.md", "path": "projects/sources.md"})
+        r = await svc.run(_call(), "copy", {"source": "scratch/sources.md", "path": "cases/sources.md"})
         assert not r.failed
 
     async def test_binary_cannot_go_to_a_text_folder(self):
         svc, store = _svc()
         store.seed(USER, "binary_files/a.png", b"\x89PNG\xff\xfe")  # not UTF-8: binary, whatever the new extension says
-        r = await svc.run(_call(), "copy", {"source": "binary_files/a.png", "path": "projects/a.md"})
+        r = await svc.run(_call(), "copy", {"source": "binary_files/a.png", "path": "cases/a.md"})
         assert r.failed and "binary files go only under binary_files/" in r.text
 
     async def test_missing_workspace_source(self):
         svc, _ = _svc()
-        r = await svc.run(_call(), "copy", {"source": "scratch/nope.md", "path": "projects/nope.md"})
+        r = await svc.run(_call(), "copy", {"source": "scratch/nope.md", "path": "cases/nope.md"})
         assert r.text == "Tool note: workspace:scratch/nope.md does not exist; view it to see its history."
 
 
