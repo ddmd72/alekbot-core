@@ -159,10 +159,10 @@ No declaration is text, never native.
 
 **A `workspace:` ref is read as the run's project may read it.** Every read of a stored ref (`open`, a video resend's
 `resolve_bytes`, a copy or replace source in `_source_bytes`, `FileManagementAgent._send`'s `resolve_file`) passes the
-conversion service, which applies the workspace's project gate for the execution's project (`src/domain/run_project.py`;
+conversion service, which applies the workspace's path gate for the execution's project (`src/domain/run_project.py`;
 nothing is passed). Its refusal
-(another project's folder, in a run bound to a project) is answered as a `Tool error:` result (`fetch_stored`: success,
-class `refused`), never a failure (`decisions/project_workspace_gate.md`).
+(any path outside the project's own folder, in a run bound to a project) is answered as a `Tool note:` result
+(`fetch_stored`: success, class `refused`), never a failure (`decisions/workspace_cases_root.md`).
 
 ### 1.1 Deep research copies and call text files
 

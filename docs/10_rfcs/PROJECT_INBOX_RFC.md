@@ -50,7 +50,9 @@ handle all of these matters", translated):
   sent as the bot's opinion is never written into the project until agreed with me in that project anyway").
 - **A5 Closing a project clears its inbox** ("a closed project is closed").
 - **A6 A file is handed over by its ref only**, which may expire; a project that takes an item whose file is gone says
-  the file is no longer available. No copying, no file inbox.
+  the file is no longer available. No copying, no file inbox. *Amended 2026-12-17 (`decisions/workspace_cases_root.md`):
+  a workspace file goes as a copy kept in the target project's folder, since a project's run reads only its own
+  folder; a drive or chat file still goes by its ref.*
 - **A7 The main chat sees a short board of open projects** (name and description) with one rule on when to delegate,
   in the primary chat only, never in a workroom or an unbound channel: the owner will teach routing with his own skills,
   and they fire only if the projects are in front of the bot ("if the block of projects isn't in front of him, he simply
