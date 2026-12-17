@@ -402,6 +402,14 @@ def test_the_learner_tool_takes_send_sheet_with_its_scope_and_ids():
     assert item["scope"] == props["scope"] and item["ids"] == props["ids"]
 
 
+def test_without_a_words_file_the_learner_tool_offers_no_sheet_scope_since_a_sheet_is_drawn_from_the_words():
+    from src.domain.project_registry import RegistryRole
+    files = [f for f in _learning_registries() if f.role is not RegistryRole.WORDS]
+    props = record_tool_declarations(files)[0]["parameters"]["properties"]
+    assert "asked_for_more" in props
+    assert "scope" not in props and "ids" not in props
+
+
 async def test_a_sheet_sent_as_the_last_item_of_records_holds_the_phrases_the_earlier_items_added(learner_world):
     handler = _learner_handler(learner_world, WorkspaceSession())
     block = await handler(_learner_call(kind="block", op="add", topic="Topic one", name="Block one"))
