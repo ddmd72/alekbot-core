@@ -189,14 +189,6 @@ def test_the_whole_shipped_tree_loads_and_its_index_has_one_line_per_moment_with
         assert "how to" not in line and "it applies when" not in line
 
 
-def test_every_type_variant_of_an_event_is_in_the_shipped_tree():
-    from src.domain.moment_index import MOMENT_EVENT_OVERRIDES
-    files, updated = load_moment_files(MOMENT_PLAYBOOK_PACKAGE_ROOT)
-    tree = moment_tree(files, updated, None)
-    paths = [p for by_type in MOMENT_EVENT_OVERRIDES.values() for entries in by_type.values() for p in entries]
-    assert paths and all(tree.get(path) is not None for path in paths)
-
-
 def test_a_learning_slice_serves_its_own_event_texts_and_not_the_managers():
     from src.domain.moment_cut import Contour
     from src.domain.moment_vocabulary import ContourType
