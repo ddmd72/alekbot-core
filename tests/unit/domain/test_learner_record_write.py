@@ -106,7 +106,7 @@ def test_due_today_lists_the_round_most_overdue_first_capped():
     answer = due_today_result(WORDS, text, DAY)
     lines = answer.splitlines()
     assert lines[0] == (f"Tool note: {ROUND_CAP} words are due on {DAY.isoformat()}, the most overdue first. 2 more "
-                        "are due and wait for tomorrow's round.")
+                        "are due; they wait for a later day, and code brings them back.")
     # each line names the direction the word is asked in; a new word is asked from the word to its meaning
     assert lines[1].startswith(f"W{ROUND_CAP + 2} · wort{ROUND_CAP + 1} · word to meaning · due since") \
         and len(lines) == ROUND_CAP + 1

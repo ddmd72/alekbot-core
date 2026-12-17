@@ -827,8 +827,16 @@ class TestTypedEvents:
         return await pilot.begin(user_id=USER, slug=SLUG, project_type=project_type, generation=generation,
                                  run_origin="chat", owner_turn=owner, title="Lessons", description=PURPOSE)
 
-    def _pilot(self, reader):
-        return _ranked(generation_reader=reader, event_overrides=self.OVERRIDES)
+    def _pilot(self, reader, quiet=None):
+        return _ranked(generation_reader=reader, event_overrides=self.OVERRIDES, quiet_reader=quiet)
+
+    @staticmethod
+    def _quiet(days):
+        """A scripted silence reader: the learner's silent days at the run's start (`LearningSilenceReader.quiet_days`),
+        the measure of a Learning return."""
+        async def read(user_id, slug, now):
+            return days
+        return read
 
     async def test_a_new_learning_project_places_its_own_opening_text(self):
         pilot = self._pilot(TestRunStartEvents._stored(False))
@@ -853,14 +861,17 @@ class TestTypedEvents:
         ("area", 14, ["playbook/events/owner-returns.md"]),
     ])
     async def test_the_owner_return_gap_and_entry_are_the_types(self, project_type, days, pointers):
-        pilot = self._pilot(TestRunStartEvents._stored(True, NOW - timedelta(days=days)))
+        # A Learning run's gap is counted in the learner's silent days (the silence reader); another type's in the time
+        # since the last stored owner turn.
+        quiet = self._quiet(days) if project_type == "learning" else None
+        pilot = self._pilot(TestRunStartEvents._stored(True, NOW - timedelta(days=days)), quiet)
         trace = await self._begin(pilot, project_type, generation=3)
         assert trace.events == ([PlaybookEvent.OWNER_RETURNS.value] if pointers else [])
         assert trace.event_pointers == pointers
 
     async def test_the_general_knob_does_not_move_the_learning_gap(self, monkeypatch):
         monkeypatch.setenv("OWNER_RETURN_GAP_DAYS", "3")
-        pilot = self._pilot(TestRunStartEvents._stored(True, NOW - timedelta(days=4)))
+        pilot = self._pilot(TestRunStartEvents._stored(True, NOW - timedelta(days=4)), self._quiet(4))
         assert (await self._begin(pilot, "goal", generation=3)).events == [PlaybookEvent.OWNER_RETURNS.value]
         assert (await self._begin(pilot, "learning", generation=3)).events == []
 
