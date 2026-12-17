@@ -109,12 +109,15 @@ class WorkerDestination(str, Enum):
 
 
 class TaskOrigin(BaseModel):
-    """The creating turn's session and channel; notices go there."""
+    """The creating turn's session and channel; notices go there. `project`: the project whose run created the task
+    (code-set from the run, `run_project.current_run_project()`), whose folder then keeps the result; None for a run of
+    no project and for a task stored before the field existed."""
     model_config = ConfigDict(frozen=True)
 
     platform: str
     channel_id: str
     session_id: str
+    project: Optional[str] = None
 
 
 class TaskHold(BaseModel):
