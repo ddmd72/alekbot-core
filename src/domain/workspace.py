@@ -1386,3 +1386,9 @@ class WorkspaceResult:
     failed: bool = False
     generations: Mapping[str, Optional[int]] = field(default_factory=dict)
     line_generations: Mapping[str, int] = field(default_factory=dict)
+
+
+MOVE_ORIGIN = "background:cases-move"
+MOVE_BACK_ORIGIN = "background:cases-move-back"
+MOVE_FIRE = "cases-move"
+MOVE_REFS_FIRE = "cases-move-refs"
