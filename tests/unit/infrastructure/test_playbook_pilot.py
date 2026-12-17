@@ -1574,7 +1574,8 @@ class TestCodeSignals:
         assert ranker.calls == [] and trace.inputs_ranked == [] and trace.relevance == {}
         assert [p.shape for p in trace.run_pieces] == [InputShape.CODE_SIGNAL]
         placement = await pilot.place(_handler(_LEARNING_TREE), trace.event_pointers, trace)
-        assert placement.text.startswith("---\n## Behaviour hints for the facts code raised that started this run")
+        assert placement.text.startswith(
+            "---\n## Behaviour hints for the facts code counted about this project's learning")
         assert "Pick one measure and record it." in placement.text and placement.placed[0][0] == LEECH_CARD
 
     async def test_several_signals_of_one_kind_place_its_card_once(self):
@@ -1596,10 +1597,16 @@ class TestCodeSignals:
         assert trace.signals == ["word-leech"] and trace.event_pointers == []
         assert "signal word-leech has no card in the tree" in caplog.text
 
-    async def test_another_runs_turn_event_brings_no_signal(self):
+    async def test_another_runs_turn_event_brings_no_signal_outside_a_learning_project(self):
+        # U3 drops the origin gate: a Learning project's run of any origin reads its signal lines; another origin's run
+        # of a project of another type still reads none.
         pilot = PlaybookPilot(_LEARNING_TREE, ranker=Ranker(), clock=lambda: NOW, event_pointers=MOMENT_EVENT_POINTERS)
         trace = await pilot.begin(user_id=USER, slug="vokabeln", project_type="learning", generation=1,
                                   run_origin="background:execute_reminder", owner_turn=False, mode="learning-words",
+                                  context=self._context("word W3"))
+        assert trace.signals == ["word-leech"] and trace.event_pointers == [LEECH_CARD]
+        trace = await pilot.begin(user_id=USER, slug="shed", project_type="work", generation=1,
+                                  run_origin="background:execute_reminder", owner_turn=False,
                                   context=self._context("word W3"))
         assert trace.signals == [] and trace.event_pointers == []
 
