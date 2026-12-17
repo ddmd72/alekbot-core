@@ -25,7 +25,7 @@ from src.adapters.firestore_skill_repository import FirestoreSkillRepository
 from src.config.environment import EnvironmentConfig
 from src.domain.agent_note import NoteCreate, NoteUpdate
 from src.domain.skill import Skill, SkillFile, sha256_text
-from src.domain.workspace import MOVE_BACK_ORIGIN, MOVE_FIRE, MOVE_ORIGIN, MOVE_REFS_FIRE
+from src.domain.workspace import MOVE_BACK_ORIGIN, MOVE_FIRE, MOVE_ORIGIN, MOVE_REFS_FIRE, WorkspaceDeleteMeta
 from tests.support.firestore_eval import EvalDb
 from tests.support.project_inbox_items import inbox_item
 from tests.unit.services.workspace_fakes import InMemoryWorkspaceStore
@@ -408,13 +408,15 @@ async def test_a_move_in_flight_to_another_destination_is_a_hard_hit(world):
     assert world.text("projects/garden-shed/shed-check.md") is None
 
 
-async def test_the_reverse_leaves_a_file_changed_since_the_move_where_it_is(world):
+async def test_the_reverse_leaves_a_destination_deleted_and_created_again_where_it_is(world):
     world.store.seed(USER, WEEKEND, "plan")
     assert await world.run() == EXIT_OK
-    world.store.seed(USER, "cases/coimbra-weekend.md", "plan, booked the hotel")
+    moved = world.live("cases/coimbra-weekend.md")
+    await world.store.delete(USER, "cases/coimbra-weekend.md", moved.generation, WorkspaceDeleteMeta(deleted_by="chat"))
+    world.store.seed(USER, "cases/coimbra-weekend.md", "another weekend, a new case")
 
     assert await world.run("reverse", reverse=manifest_path(world.out_dir, USER)) == EXIT_SKIPPED
-    assert world.text("cases/coimbra-weekend.md") == "plan, booked the hotel"
+    assert world.text("cases/coimbra-weekend.md") == "another weekend, a new case"
     assert world.text(WEEKEND) is None
     [kept] = world.report("reverse")["not_reverted"]
     assert (kept["kind"], kept["what"]) == ("move", WEEKEND)
