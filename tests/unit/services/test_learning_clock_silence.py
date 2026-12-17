@@ -134,3 +134,33 @@ async def test_a_paused_project_gets_nothing_and_its_day_is_not_taken():
         LEARNING_SKELETON_PASSPORT, paused.replace("status: paused", "status: active")))
     await active.service.tick(NOON)
     assert _lines_of(active) == [round_line(ROUND_CAP)]
+
+
+async def test_a_bound_call_never_sent_to_the_project_resets_the_count():
+    # The learner called the tutor bound to this project yesterday and never sent the call, so calls/ holds no file;
+    # the call's end recorded its day on the project's clock (TutorCallHandoff -> TutorCallService.record_call_day).
+    from src.services.tutor_call_handoff_service import TutorCallHandoff
+    from src.services.tutor_call_service import CallDelivery, TutorCallService
+    from src.domain.tutor_call_block import MustSayWord
+    from src.domain.tutor_lesson_opening import OPENING_FIELD, LessonOpening
+    from tests.support.voice_tickets import DIGEST_KEY
+    from tests.unit.web.test_voice_web_call_app import MemoryStore
+
+    async def nothing(*_):
+        return None
+    world = await _quiet_world(TODAY - timedelta(days=6))
+    tutor = TutorCallService(nothing, world.store, nothing, world.workspace, world.users,  # type: ignore[arg-type]
+                             delivery=CallDelivery(None, None, None, 0))  # type: ignore[arg-type]
+    handoff = TutorCallHandoff(MemoryStore(), None, digest_key=DIGEST_KEY,  # type: ignore[arg-type]
+                               call_day=tutor.record_call_day)
+    started = datetime(2026, 12, 9, 18, 30, tzinfo=timezone.utc)
+    turns = [{"request_text": "", "response_text": "Hello", "started_at": started.isoformat(),
+              "ended_at": (started + timedelta(minutes=9)).isoformat(), "finish_reason": "completed"}]
+    kind = {"call_kind": "web", "mode": "tutor",
+            OPENING_FIELD: LessonOpening(SLUG, (MustSayWord("W1", "W1"),)).to_record()}
+
+    await handoff.call_ended(USER, "a1", kind, turns, send_requested=False)
+
+    assert await world.workspace.list(USER, call_file_path(SLUG, "")) == []      # nothing was sent: no call file
+    await world.service.tick(NOON)
+    assert _lines_of(world) == [round_line(ROUND_CAP)]                     # one silent day: the full round

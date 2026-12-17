@@ -344,7 +344,7 @@ async def main():
                 # A tutor call's way to its Learning project: the end-of-call report keeps (or sends) the call, the call
                 # page's button sends the kept one. One instance over the voice tickets store, shared by both blueprints.
                 tutor_handoff = build_tutor_call_handoff(store=voice_ephemeral_store, digest_key=app.digest_key,
-                                                         call_text_files=app.call_text_files)
+                                                         call_text_files=app.call_text_files, tutor_calls=app.tutor_calls)
 
                 async def _voice_late_answer_sink(*, user_id, account_id, request, output, failed=False):
                     # An answer the relay stopped waiting for (300 s timeout, or the call ended):

@@ -1390,7 +1390,8 @@ duplicate the word clock. Everything else in this document applies to it unchang
   on how to be talked to in chat and in calls, and `modes`, the method's modes in force: each value the model gives is
   one entry code dates and keeps after the earlier ones, like a word's `measure`, so the field is the modes' history;
   the return mode of the silence ladder lives there). A registry line must hold exactly the declared number of fields, so a
-  profile written before `how_to_talk` existed is migrated once, as data, when the field is deployed. The fold core runs generic code
+  profile written before `how_to_talk` existed is migrated once, as data, when the field is deployed; one written before
+  `modes` does not parse until it gains that column (open, `decisions/learning_silence_ladder.md`). The fold core runs generic code
   on a role and the type brings none.
 - **Code-owned word fields.** A word's `added`, `step`, `due`, `recheck`, `lapses` and `history` are written by code
   only (`project_registry.set_code_fields`; `word_schedule.WORD_CODE_FIELDS`); the model has no parameter for them, and
@@ -1439,11 +1440,16 @@ duplicate the word clock. Everything else in this document applies to it unchang
   (`run_inputs.learning_task_input`, the clock's branch of `run_start_pieces`) over the ordinary table. A project whose
   Passport says `paused` (`project_fold.passport_status` over `state.md`) gets nothing and its day is not taken.
 - **The silence ladder** (`learning_silence`, pure; method P18; `decisions/learning_silence_ladder.md`). Computed when
-  asked from what is stored; code keeps no state for it. The learner's last active day L is the later of the last
-  stored owner turn (`session.last_finished_owner_turn_started_at`, in the learner's zone) and the last call with the
-  voice tutor sent to the project (a live file directly in `projects/<slug>/calls/` with the origin `tutor_call`, its
-  day read from the name `call_project_filename` gave it, `call_text_markdown.call_project_file_day`); a call never
-  sent to the project leaves no trace and does not count. No owner turn and no call: no ladder. On the claimed day D:
+  asked from what is stored; code keeps no ladder state. The learner's last active day L
+  (`learning_silence.project_last_active_day`, the one reading the clock, `due_today` and the return all take) is the
+  latest of the last stored owner turn (`session.last_finished_owner_turn_started_at`, in the learner's zone), the last
+  call with the voice tutor sent to the project (a live file directly in `projects/<slug>/calls/` with the origin
+  `tutor_call`, its day read from the name `call_project_filename` gave it, `call_text_markdown.call_project_file_day`)
+  and the day of the last call bound to the project, sent or not: `TutorCallHandoff.call_ended` hands a bound call's
+  start to `TutorCallService.record_call_day`, which writes the learner's day into the record's `clock.last_call_on`
+  (`ProjectStorePort.record_call_day`: one dotted field in a transaction, only a later day, so it never overwrites the
+  round's `clock.last_round_on` claim; a failed write is logged and holds nothing up). No owner turn and no call: no
+  ladder. On the claimed day D:
   - the round takes `CUT_ROUND_CAP` (15) words after `CUT_AFTER_FULL_DAYS` (2) full days with no activity
     (D - L - 1 >= 2), else `ROUND_CAP` (20); `learner_record`'s `due_today` takes the same cap through
     `LearningSilenceReader.round_cap` (the workspace service's `round_cap`, built by `build_workspace_service`), so the
@@ -1453,9 +1459,14 @@ duplicate the word clock. Everything else in this document applies to it unchang
     is no round; past it the clock sends nothing at all until the learner is active again. The exact day is the
     once-per-stretch rule: a clock that misses it gives that stretch no comeback line. The round is not a "task" of
     P18's "three tasks unanswered", so only the days count. Gone-quiet is no code signal and no card;
-  - the learner's return after seven days is the `owner_returns` event with Learning's own gap (§ 13, typed events),
-    measured from the last stored owner turn only; its card loads `lang-comeback`, which writes the return mode into
-    the profile's `modes` (the model lifts it after about two weeks of answers, P18).
+  - the learner's return is the `owner_returns` event with Learning's own gap, `QUIET_DAYS` (§ 13, typed events),
+    measured by the same activity: at a Learning owner run's start the pilot asks `LearningSilenceReader.quiet_days`
+    (the container's one reader, `learning_silence`, built with the workspace service) and `run_events` fires the
+    return when they are seven or more; the stored owner turn's time is not used for a Learning run, and without the
+    reader, or when its read fails, no Learning return fires. A learner who kept calling is not returning; once they
+    write, that turn is the last activity, so the return fires once per silence. Its card loads `lang-comeback`, which
+    writes the return mode into the profile's `modes` on that turn, never on the Quiet run (the model lifts it after
+    about two weeks of answers, P18).
 - **The code signals.** A code signal is a fact code counts in the learner's files (today the leech). It is worked out
   at the start of every Learning run, never carried: Smart asks `PlaybookPilot.read_signals` (the
   `LearningSignalReader` composition gives the ranked pilot: the words ledger read through the workspace store, the

@@ -11,8 +11,9 @@ whose Passport says `paused` (`state.md`, the status the folds write) -> skipped
 `window_start` -> skipped and logged; before the window -> skipped; today already claimed -> stopped.
 
 The silence ladder (`domain.learning_silence`, method P18), computed on the claimed day from what is stored, nothing
-kept for it: the learner's last active day is the later of the last owner turn stored in the project (in the learner's
-zone) and the last call with the voice tutor kept in its `calls/` folder. By the days since (`clock_step`): the round,
+kept for it: the learner's last active day is the latest of the last owner turn stored in the project (in the learner's
+zone), the last call with the voice tutor kept in its `calls/` folder and the day of the last call bound to it, sent or
+not, recorded on its clock (`learning_silence.project_last_active_day`). By the days since (`clock_step`): the round,
 `word_schedule.due_today` over `words.md` at `round_cap` (cut after two full silent days), nothing due starting no run;
 on the day the silence reaches a week, the comeback line instead of the round; past that day, nothing until the
 learner is active again.
@@ -30,7 +31,7 @@ from ..domain.learning_clock_round import round_day
 from ..domain.learning_clock_texts import EVENT_HEADER, alert_frame, comeback_line, round_line
 from ..domain.learning_signal import LEARNING_CLOCK_ORIGIN
 from ..domain.learning_signal_finders import known_words
-from ..domain.learning_silence import ClockStep, call_days, clock_step, last_active_day, quiet_days, round_cap
+from ..domain.learning_silence import ClockStep, clock_step, project_last_active_day, quiet_days, round_cap
 from ..domain.notification_kind import NotificationKind
 from ..domain.notify_result import is_retryable_failure
 from ..domain.project import Project
@@ -166,11 +167,10 @@ class LearningClockService:
         return (fields or {}).get(WINDOW_START_FIELD, "")
 
     async def _last_active_day(self, user: UserProfile, project: Project) -> Optional[date]:
-        """The learner's last active day (`learning_silence.last_active_day`): the stored owner turn and the calls kept
-        in the project's `calls/` folder."""
+        """The learner's last active day (`learning_silence.project_last_active_day`): the stored owner turn, the calls
+        kept in the project's `calls/` folder and the bound call day on its clock."""
         entries = await self._workspace.list(user.user_id, call_file_path(project.slug, ""))
-        return last_active_day(project.session.last_finished_owner_turn_started_at, user.config.timezone,
-                               call_days(project.slug, entries))
+        return project_last_active_day(project, user.config.timezone, entries)
 
     async def _due(self, user_id: str, project: Project, words: LedgerFile, day: date, cap: int) -> List[DueWord]:
         """The words due on `day`, at most `cap`: the round."""

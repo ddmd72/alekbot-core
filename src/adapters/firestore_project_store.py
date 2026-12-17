@@ -3,6 +3,7 @@
 Layout under the collection `{prefix}projects`:
 - the record `{user_id}:{slug}`: `Project` fields with the session state in the map `session`; no large text; a
   Learning project's clock in the map `clock` (`last_round_on` as ISO text, written only by `claim_clock_round`;
+  `last_call_on` as ISO text, written only by `record_call_day`; each by its own dotted field path, never the map whole;
   `signals`, a list of raises an earlier clock wrote, is read back and never written);
 - `turns/{seq:09d}`: the turn's metadata as fields (seq, kind, created_at, author, prompt_tokens, started_at, turn_id)
   and its content (text, full tool activity, answer, prompt text — kept apart) as one JSON string;
@@ -1138,6 +1139,25 @@ class FirestoreProjectStore(ProjectStorePort, ProjectSpendRecorder):
         logger.info("[ProjectStore] %s round of %s: %s", project_record_id(user_id, slug), day.isoformat(),
                     "claimed" if claimed else "not claimed")
         return claimed
+
+    async def record_call_day(self, user_id: str, slug: str, day: date) -> bool:
+        ref = self._ref(user_id, slug)
+
+        @firestore.async_transactional
+        async def _record(transaction: Any) -> bool:
+            snap = await self._read_record(ref, transaction)
+            if not snap.exists or snap.to_dict().get("archived"):
+                return False
+            clock = LearningClockState(**(snap.to_dict().get("clock") or {}))
+            if clock.last_call_on is not None and clock.last_call_on >= day:
+                return False
+            transaction.update(ref, {"clock.last_call_on": day.isoformat()})
+            return True
+
+        recorded: bool = await _record(self._db.transaction())
+        logger.info("[ProjectStore] %s bound call of %s: %s", project_record_id(user_id, slug), day.isoformat(),
+                    "recorded" if recorded else "not recorded")
+        return recorded
 
     # ------------------------------------------------------------------------------------------------ spend
 

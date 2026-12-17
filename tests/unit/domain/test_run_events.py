@@ -83,3 +83,33 @@ def test_a_learners_return_after_a_week_fires_once():
     after = replace(PLAIN, now=NOW + timedelta(minutes=5), last_owner_turn_at=NOW)
     assert events_for_run(after, owner_return_gap=gap) == ()
     assert events_for_run(replace(PLAIN, last_owner_turn_at=NOW - timedelta(days=6)), owner_return_gap=gap) == ()
+
+
+# A Learning run's return is measured by the learner's silent days (`quiet_days`, the silence ladder's count from the
+# last owner turn or call), never by the time since the last owner turn.
+LEARNER = replace(PLAIN, last_owner_turn_at=None, quiet_days=0)
+WEEK = timedelta(days=7)
+
+
+@pytest.mark.parametrize("quiet, fires", [(0, False), (1, False), (6, False), (7, True), (30, True)])
+def test_a_learners_return_counts_silent_learner_days(quiet, fires):
+    assert events_for_run(replace(LEARNER, quiet_days=quiet), owner_return_gap=WEEK) == (
+        (E.OWNER_RETURNS,) if fires else ())
+
+
+def test_a_learner_who_kept_calling_is_not_returning_however_long_since_they_wrote():
+    # The last owner turn was 30 days ago, but a call yesterday makes one silent day: the owner turn's time is not read.
+    kept_calling = replace(LEARNER, last_owner_turn_at=NOW - timedelta(days=30), quiet_days=1)
+    assert events_for_run(kept_calling, owner_return_gap=WEEK) == ()
+
+
+def test_a_learners_silence_is_no_return_on_a_run_the_learner_did_not_start():
+    clock = replace(LEARNER, owner_turn=False, run_origin="background:learning_clock", quiet_days=7)
+    assert events_for_run(clock, owner_return_gap=WEEK) == ()
+
+
+def test_the_learning_gap_is_the_silence_ladders_week():
+    from src.domain.learning_silence import QUIET_DAYS
+    from src.domain.moment_vocabulary import ContourType
+    from src.domain.run_events import OWNER_RETURN_GAP_DAYS_BY_TYPE
+    assert OWNER_RETURN_GAP_DAYS_BY_TYPE[ContourType.LEARNING] == QUIET_DAYS

@@ -8,7 +8,8 @@ the project block carries no template skill (`no_template_skill`: the playbook r
 the pilot with that user's selector (`user_playbook_pilot`). The selector reads the generation's earlier turns through `project_history_reader`.
 With the ranking on and a template source given, the ranked pilot gets the Learning signal reader
 (`LearningSignalReader` over the container's workspace store): a Learning run's code signals are worked out from the
-project's files at its start.
+project's files at its start. The ranked pilot also gets the container's one silence reader (`learning_silence`): a
+Learning run's return is measured by the learner's silent days, counted from their last owner turn or call.
 """
 import functools
 from dataclasses import dataclass
@@ -137,7 +138,8 @@ def install_playbook_pilot(container: Any, root: Path = PLAYBOOK_PACKAGE_ROOT, s
     full moment tree, and each turn the project's slice of it. `fallback_llm` (the Claude adapter) becomes the
     service's fallback engine for a piece the primary cannot rank; without it a failed ranking places nothing.
     `template_of` (the registry guard's template source) and the container's workspace store give the ranked pilot its
-    Learning signal reader; without either, a Learning run reads no code signal."""
+    Learning signal reader; without either, a Learning run reads no code signal. The container's `learning_silence`
+    gives it the Learning return's silent days; without it no Learning return fires."""
     if not playbook_pilot_enabled():
         return None
     history_reader = project_history_reader(sessions) if sessions is not None else None
@@ -162,12 +164,14 @@ def install_playbook_pilot(container: Any, root: Path = PLAYBOOK_PACKAGE_ROOT, s
                                           fallback_in_run_cutoff=_FALLBACK_IN_RUN_CUTOFF)
         store = getattr(container, "workspace_store", None)
         reader = LearningSignalReader(template_of, store) if template_of is not None and store is not None else None
+        silence = getattr(container, "learning_silence", None)
         ranked = PlaybookPilot(tree, ranker=service.rank_run_start, result_ranker=service.rank_in_run,
                                result_natures=result_natures_by_intent(ALL_DESCRIPTORS), slicer=functools.partial(moment_tree, files, updated),
                                event_pointers=MOMENT_EVENT_POINTERS, event_overrides=MOMENT_EVENT_OVERRIDES,
                                history_reader=history_reader,
                                generation_reader=generation_reader,
-                               signal_reader=reader.pending if reader is not None else None)
+                               signal_reader=reader.pending if reader is not None else None,
+                               quiet_reader=silence.quiet_days if silence is not None else None)
         if container.workspace_service is not None:
             container.workspace_service = container.workspace_service.with_playbook(tree)
         container.playbook_pilot = ranked

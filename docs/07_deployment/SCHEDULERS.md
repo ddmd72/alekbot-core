@@ -215,8 +215,8 @@ together. Missed occurrences are skipped, not replayed.
 Passport says `paused`, then reads `profile.md`; with no `window_start` it skips (logged `[LearningClock]`). The learner's day is the calendar day of the user's timezone; before
 `window_start` the tick does nothing. `claim_clock_round` takes the day in one transaction (`Project.clock.last_round_on`),
 so later ticks of that day stop there: the rhythm is stored state, never a task name. The silence ladder decides the
-day's task from the learner's last active day (the last stored owner turn or the last tutor call kept in the project,
-computed, nothing stored for it; project_channels `ENGINEERING.md` § 16, "The silence ladder"): the round is
+day's task from the learner's last active day (the last stored owner turn, the last tutor call kept in the project or
+the day of the last call bound to it, which code records on the project when the call ends; no ladder state is stored; project_channels `ENGINEERING.md` § 16, "The silence ladder"): the round is
 `due_today` over `words.md`, cut to 15 words after two full silent days; on the day the silence reaches seven days the
 run's one line is the comeback line instead of a round; past that day nothing is sent (logged) until the learner is
 active again. The run starts through `UserNotificationService.notify` with `origin_detail="learning_clock"` (`run_origin`

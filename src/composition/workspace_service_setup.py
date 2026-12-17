@@ -2,8 +2,9 @@
 conversion service and, when the projects are built, the registry guard (a registry line is checked when written, the
 record tools find their registries, `due_today` is told the project's stage) and the silence ladder's round cap of a
 Learning project (`LearningSilenceReader`, read the way the learning clock reads it, so `due_today` lists the words
-the clock's round counted). No workspace store: no service."""
-from typing import Optional
+the clock's round counted). The same reader is returned beside the service: the playbook pilot measures a Learning
+run's return with it (`playbook_pilot_setup`). No workspace store: no service and no reader."""
+from typing import Optional, Tuple
 
 from ..ports.user_repository import UserRepository
 from ..ports.workspace_store_port import WorkspaceStorePort
@@ -14,10 +15,10 @@ from ..services.workspace_service import WorkspaceService
 
 
 def build_workspace_service(*, store: Optional[WorkspaceStorePort], file_conversion: Optional[FileConversionService],
-                            registry_guard: Optional[ProjectRegistryGuard],
-                            users: Optional[UserRepository]) -> Optional[WorkspaceService]:
+                            registry_guard: Optional[ProjectRegistryGuard], users: Optional[UserRepository]
+                            ) -> Tuple[Optional[WorkspaceService], Optional[LearningSilenceReader]]:
     if store is None:
-        return None
+        return None, None
     silence = (LearningSilenceReader(projects=registry_guard.projects, workspace=store, users=users)
                if registry_guard is not None and users is not None else None)
     return WorkspaceService(
@@ -25,4 +26,4 @@ def build_workspace_service(*, store: Optional[WorkspaceStorePort], file_convers
         registry_ledger=registry_guard.ledger_for if registry_guard else None,
         registry_template=registry_guard.catalogues if registry_guard else None,
         project_mode=registry_guard.mode_of if registry_guard else None,
-        round_cap=silence.round_cap if silence is not None else None)
+        round_cap=silence.round_cap if silence is not None else None), silence

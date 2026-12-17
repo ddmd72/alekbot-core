@@ -7,7 +7,9 @@ A turn under the pilot:
    session; else a higher generation than this process last saw for the project); with the stored session also a new
    project's first owner run and the owner's return after `OWNER_RETURN_GAP_DAYS`, and a run that takes in
    `MANY_ITEMS_MIN` outside items (`run_events.events_for_run` decides from the facts `begin` gathers; the return gap
-   is the project type's own where it has one, `run_events.owner_return_gap_days`). Each event points to its entries
+   is the project type's own where it has one, `run_events.owner_return_gap_days`; a Learning run's return is measured
+   by the learner's silent days, which `quiet_reader` counts from their last owner turn or call, and without that
+   reader, or when its read fails, no Learning return is known and none fires). Each event points to its entries
    (`EVENT_POINTERS`), or to the project type's own variant of it when the type has one (`event_overrides`,
    `moment_index.event_paths`); they ride the TurnEvent header (Smart's `_with_turn_event`). A Learning
    run's pending code signals come in as `signals` (worked out at the run's start by `read_signals`, never carried by an
@@ -90,6 +92,9 @@ ResultRanker = Callable[..., Awaitable[ChainSelection]]
 PlaybookSlicer = Callable[[Sequence[Contour]], Playbook]
 # (user_id, slug, the learner's day) -> the code signals pending in the project's files (`LearningSignalReader.pending`).
 SignalReader = Callable[[str, str, date], Awaitable[Sequence[CodeSignal]]]
+# (user_id, slug, now) -> a Learning project's silent learner days at the run's start, None when not known
+# (`LearningSilenceReader.quiet_days`).
+QuietReader = Callable[[str, str, datetime], Awaitable[Optional[int]]]
 _COMMON_GROUP = PLAYBOOK_ROOT + "common/"
 # The event thresholds: optional knobs, read on each run (`_knob`); unset or not a positive integer: the default.
 OWNER_RETURN_GAP_DAYS_ENV = "OWNER_RETURN_GAP_DAYS"
@@ -144,7 +149,8 @@ class PlaybookPilot:
                  slicer: Optional[PlaybookSlicer] = None, result_ranker: Optional[ResultRanker] = None,
                  result_natures: Optional[Mapping[str, ResultNature]] = None,
                  generation_reader: Optional[GenerationReader] = None,
-                 signal_reader: Optional[SignalReader] = None, _shared: Optional[_Shared] = None) -> None:
+                 signal_reader: Optional[SignalReader] = None, quiet_reader: Optional[QuietReader] = None,
+                 _shared: Optional[_Shared] = None) -> None:
         named = [p for paths in event_pointers.values() for p in paths]
         named += [p for by_type in event_overrides.values() for paths in by_type.values() for p in paths]
         missing = sorted(p for p in named if playbook.get(p) is None)
@@ -156,6 +162,7 @@ class PlaybookPilot:
         self._event_overrides = {event: {kind: tuple(paths) for kind, paths in by_type.items()}
                                  for event, by_type in event_overrides.items()}
         self._signal_reader = signal_reader
+        self._quiet_reader = quiet_reader
         self._trace_sink = trace_sink
         self._pointer_filter = pointer_filter
         self._clock = clock
@@ -185,7 +192,7 @@ class PlaybookPilot:
                              ranker=self._ranker, slicer=self._slicer, result_ranker=self._result_ranker,
                              result_natures=self._result_natures,
                              generation_reader=self._generation_reader, signal_reader=self._signal_reader,
-                             _shared=self._shared)
+                             quiet_reader=self._quiet_reader, _shared=self._shared)
 
     # -- the turn ------------------------------------------------------------------------------------------------
 
@@ -219,7 +226,9 @@ class PlaybookPilot:
         run's context, whose outside items the many-items event counts. The events are decided by
         `run_events.events_for_run` from the facts gathered here. `subprojects` are the project's open children, fresh from
         the record: each is a contour of its own beside the project's. `signals` are the code signals pending at the run's
-        start (`read_signals`): recorded on the trace for every ranker call of the run; none places anything here."""
+        start (`read_signals`): recorded on the trace for every ranker call of the run; none places anything here. A
+        Learning run's return is measured by the learner's silent days alone (`_quiet_days`), never by the stored owner
+        turn's time."""
         trace = PlaybookTrace(at=self._clock(), user_id=user_id, slug=slug, project_type=project_type,
                               generation=generation, run_origin=run_origin, owner_turn=owner_turn,
                               title=title, description=description, mode=mode,
@@ -228,12 +237,14 @@ class PlaybookPilot:
         async with self._shared.lock:
             seen = self._shared.seen_generation.get((user_id, slug))
         read = await self._read_generation(trace)
+        learning = project_type == ProjectType.LEARNING.value
         facts = RunEventFacts(
             run_origin=run_origin, owner_turn=owner_turn, generation=generation, now=trace.at,
             after_fold=read.after_fold if read is not None else (seen is not None and generation > seen),
             owner_turn_stored=read.owner_turn_stored if read is not None else None,
-            last_owner_turn_at=read.last_owner_turn_at if read is not None else None,
-            outside_items=outside_item_count(owner_turn=owner_turn, context=context or {}))
+            last_owner_turn_at=read.last_owner_turn_at if read is not None and not learning else None,
+            outside_items=outside_item_count(owner_turn=owner_turn, context=context or {}),
+            quiet_days=await self._quiet_days(user_id, slug, trace.at) if learning and owner_turn else None)
         gap_days = owner_return_gap_days(project_type,
                                          _knob(OWNER_RETURN_GAP_DAYS_ENV, DEFAULT_OWNER_RETURN_GAP_DAYS))
         events = events_for_run(facts, owner_return_gap=timedelta(days=gap_days),
@@ -242,6 +253,18 @@ class PlaybookPilot:
         pointed = [p for event in events for p in self._event_entries(event, project_type)]
         trace.event_pointers.extend(self._kept(trace, list(dict.fromkeys(pointed))))
         return trace
+
+    async def _quiet_days(self, user_id: str, slug: str, at: datetime) -> Optional[int]:
+        """A Learning learner's silent days at the run's start (`quiet_reader`); None without the reader or when the
+        read fails (logged): no return is then known."""
+        if self._quiet_reader is None:
+            return None
+        try:
+            return await self._quiet_reader(user_id, slug, at)
+        except Exception as e:
+            logger.warning("[PlaybookPilot] silence read failed project=%s; no learner return known this run: %s: %s",
+                           slug, type(e).__name__, e)
+            return None
 
     async def select(self, trace: PlaybookTrace, owner_message: str, *, account_id: Optional[str]) -> List[str]:
         """The owner's turn: one selector call over all groups; the chosen paths ride the turn note. Nothing is

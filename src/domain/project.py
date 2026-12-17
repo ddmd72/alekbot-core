@@ -346,8 +346,9 @@ class Project(BaseModel):
     # append-only list of the family's confirmed structure changes, one event each. `[]`: a project without children.
     subprojects: List[Subproject] = Field(default_factory=list)
     structure: List[StructureEvent] = Field(default_factory=list)
-    # A Learning project's clock (`domain.learning_clock_state`): the day of the last round and every signal raised.
-    # None: never ticked (and any other type); written only by `claim_clock_round`.
+    # A Learning project's clock (`domain.learning_clock_state`): the day of the last round, the day of the latest bound
+    # tutor call and every signal raised. None: never ticked and no bound call ended (and any other type); written only
+    # by `claim_clock_round` and `record_call_day`, each one field.
     clock: Optional[LearningClockState] = None
 
     @model_validator(mode="before")

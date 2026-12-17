@@ -13,7 +13,11 @@ learns about the playbook: the code that starts a run never names an event.
 - owner returns: an owner run whose previous stored owner turn (across generations) started `owner_return_gap` or more
   before now. No stored owner turn, or none known, fires nothing. The gap is the project type's own where it has one
   (`owner_return_gap_days`): a Learning learner is met as returning after a week, the point where an adult's language
-  practice starts to slip, not after the two weeks a piece of work can rest;
+  practice starts to slip, not after the two weeks a piece of work can rest. A Learning run measures it as the silence
+  ladder counts silence (`learning_silence`): the run carries `quiet_days`, the learner days since the learner's last
+  activity (an owner turn or a call with the voice tutor, `project_last_active_day`), and the return fires when they are
+  the gap's days or more; a learner who kept calling is not returning, however long since they last wrote. Once the
+  learner writes, that turn is their last activity, so the return fires once per silence;
 - many items: the run takes in `many_items_min` or more separate outside items at its start
   (`run_inputs.outside_item_count`).
 
@@ -32,14 +36,15 @@ from datetime import datetime, timedelta, timezone
 from types import MappingProxyType
 from typing import Final, Mapping, Optional, Set
 
+from .learning_silence import QUIET_DAYS
 from .moment_vocabulary import ContourType
 from .playbook import WORKER_RESULT_RUN_ORIGIN, PlaybookEvent
 
 DEFAULT_OWNER_RETURN_GAP_DAYS: Final[int] = 14
 DEFAULT_MANY_ITEMS_MIN: Final[int] = 5
 # A project type's own owner-return gap, in days; it is not moved by the general knob (the pilot's
-# OWNER_RETURN_GAP_DAYS), which sets the default for the other types.
-OWNER_RETURN_GAP_DAYS_BY_TYPE: Final[Mapping[ContourType, int]] = MappingProxyType({ContourType.LEARNING: 7})
+# OWNER_RETURN_GAP_DAYS), which sets the default for the other types. Learning's is the silence ladder's week.
+OWNER_RETURN_GAP_DAYS_BY_TYPE: Final[Mapping[ContourType, int]] = MappingProxyType({ContourType.LEARNING: QUIET_DAYS})
 
 
 def owner_return_gap_days(project_type: str, default: int) -> int:
@@ -53,7 +58,9 @@ def owner_return_gap_days(project_type: str, default: int) -> int:
 @dataclass(frozen=True)
 class RunEventFacts:
     """What the run carries, as the event rules read it. `owner_turn_stored` / `last_owner_turn_at` come from the
-    stored session (None: not read); `outside_items` from the run's context; `now` is the run's clock."""
+    stored session (None: not read); `outside_items` from the run's context; `now` is the run's clock. `quiet_days`
+    is a Learning run's silent learner days at its start (`learning_silence.quiet_days`; None: another type, or not
+    known): given, the owner's return is measured by it alone (module docstring)."""
     run_origin: str
     owner_turn: bool
     generation: int
@@ -62,6 +69,7 @@ class RunEventFacts:
     owner_turn_stored: Optional[bool] = None
     last_owner_turn_at: Optional[datetime] = None
     outside_items: int = 0
+    quiet_days: Optional[int] = None
 
 
 def events_for_run(facts: RunEventFacts, *, owner_return_gap: timedelta = timedelta(days=DEFAULT_OWNER_RETURN_GAP_DAYS),
@@ -74,12 +82,19 @@ def events_for_run(facts: RunEventFacts, *, owner_return_gap: timedelta = timede
         fired.add(PlaybookEvent.FOLD)
     if facts.owner_turn and facts.generation == 0 and facts.owner_turn_stored is False:
         fired.add(PlaybookEvent.PROJECT_OPENED)
-    if facts.owner_turn and facts.last_owner_turn_at is not None and (
-            _utc(facts.now) - _utc(facts.last_owner_turn_at) >= owner_return_gap):
+    if facts.owner_turn and _owner_returns(facts, owner_return_gap):
         fired.add(PlaybookEvent.OWNER_RETURNS)
     if facts.outside_items >= many_items_min:
         fired.add(PlaybookEvent.MANY_ITEMS)
     return tuple(event for event in PlaybookEvent if event in fired)
+
+
+def _owner_returns(facts: RunEventFacts, gap: timedelta) -> bool:
+    """The return rule: a Learning run's silent learner days against the gap's whole days; another run's time since
+    the last stored owner turn against the gap. Nothing known fires nothing."""
+    if facts.quiet_days is not None:
+        return facts.quiet_days >= gap.days
+    return facts.last_owner_turn_at is not None and _utc(facts.now) - _utc(facts.last_owner_turn_at) >= gap
 
 
 def _utc(at: datetime) -> datetime:

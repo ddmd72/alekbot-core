@@ -16,10 +16,15 @@ lifted after about two weeks of answers. The method keeps a mode as a dated line
 
 ## Decision
 
-- **Activity** is the later of two stored facts: the learner's last owner turn stored in the project
-  (`session.last_finished_owner_turn_started_at`, read in the learner's zone) and the last call with the voice tutor
-  sent to the project (its file kept under `projects/<slug>/calls/` by code, origin `tutor_call`, named by the call's
-  start day). A call never sent to the project leaves no stored trace and does not count.
+- **Activity** is the latest of three stored facts (`learning_silence.project_last_active_day`, the one reading):
+  the learner's last owner turn stored in the project (`session.last_finished_owner_turn_started_at`, read in the
+  learner's zone), the last call with the voice tutor sent to the project (its file kept under
+  `projects/<slug>/calls/` by code, origin `tutor_call`, named by the call's start day) and the day of the last call
+  bound to the project, sent or not. A bound call that is never sent left no trace, so code records its day when it
+  ends: `TutorCallHandoff.call_ended` hands its start to `TutorCallService.record_call_day`, which writes the learner's
+  day into `Project.clock.last_call_on` (`ProjectStorePort.record_call_day`). It is a code-only field, written as one
+  dotted field inside a transaction and only when the day is later, so it never overwrites the clock's round claim.
+  It is the call's trace, not ladder state.
 - **Computed when asked, nothing stored** (`domain/learning_silence.py`). On the learner's day D with the last active
   day L: the round takes 15 words after two full silent days (D - L - 1 >= 2), else 20; `learner_record`'s
   `due_today` takes the same cap (`LearningSilenceReader`), so the tool and the clock agree. On D - L == 7 the clock's
@@ -27,8 +32,11 @@ lifted after about two weeks of answers. The method keeps a mode as a dated line
   D - L > 7 the clock sends nothing until the learner is active again. The exact day is the once-per-stretch rule: a
   clock that misses it gives that stretch no line (accepted). The daily round is not a "task" of P18's "three
   unanswered tasks", so only the day count applies.
-- **The return** is the `owner_returns` run-start event with Learning's own gap (7 days, `run_events`); its card loads
-  `lang-comeback`, which writes the return mode as an entry of the profile's `modes` field. Code dates each entry and
+- **The return** is the `owner_returns` run-start event with Learning's own gap (7 days, `run_events`), measured by
+  the same activity: the pilot asks `LearningSilenceReader.quiet_days` at a Learning owner run's start and the event
+  fires when the learner writes after seven or more silent learner days. A learner who kept calling is not returning;
+  once they write, that turn is the last activity, so it fires once per silence. Its card loads `lang-comeback`, which
+  writes the return mode as an entry of the profile's `modes` field on that turn; the Quiet run writes no mode. Code dates each entry and
   keeps the earlier ones (like a word's `measure`); the model paces by it and lifts it with an entry of its own after
   about two weeks of answers.
 - **A paused project** (its Passport's status) gets nothing from the clock.
@@ -49,9 +57,12 @@ lifted after about two weeks of answers. The method keeps a mode as a dated line
 
 ## Consequences
 
-- The clock and `due_today` read three stores on a Learning project's day (the project record, the user's zone, the
-  `calls/` listing); nothing new is written.
-- The `owner_returns` event measures its gap from the last stored owner turn only: a learner whose only activity in
-  the week was a sent call is still met as returning when they next write.
-- The profile line gains a fifth field, `modes`; older four-field lines read it empty (short registry lines read
-  padded).
+- The clock, `due_today` and the Learning return read three stores on a Learning project's day (the project record,
+  the user's zone, the `calls/` listing); the only write is a bound call's day on the project's clock when the call
+  ends. A failed write is logged and the call goes on; that call then does not count as activity.
+- The `owner_returns` event of a Learning run no longer reads the stored owner turn's time; without the silence reader
+  (a pilot built without it) or when its read fails, no Learning return fires.
+- The profile line gains a fifth field, `modes`. Open: a registry line must hold exactly the declared number of fields
+  (`project_template.read_fields`), so a profile line written before `modes` does not parse until it gains the column
+  (as data, the way the `how_to_talk` column was added) or the reader learns to read it; the choice is the owner's.
+  Until then the clock finds no `window_start` in such a profile and skips the project.

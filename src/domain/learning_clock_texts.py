@@ -56,8 +56,8 @@ def round_line(words_due: int) -> str:
 def comeback_line(last_active: date, quiet_days: int) -> str:
     """The event's line on the day the learner's silence reaches a week (`learning_silence.clock_step`): the days
     counted and the last active day, what this run is for, and the skill that holds the way back."""
-    return (f"Quiet: the learner has not written in this project and has sent it no call with the voice tutor for "
-            f"{quiet_days} days, since {last_active.isoformat()}. This run is the one message this silence gets: code "
+    return (f"Quiet: the learner has not written in this project and has had no call with the voice tutor bound to it "
+            f"for {quiet_days} days, since {last_active.isoformat()}. This run is the one message this silence gets: code "
             "sends no round today and nothing more until the learner is active again, so this message is what the way "
             f"back starts from. Load the {COMEBACK_SKILL} skill with use_skill and write it by it.")
 
