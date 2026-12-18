@@ -59,10 +59,15 @@ open items of a part, by what the learner is ready for and what their life needs
 In a project with a map, its state is yours to record, as the words' results are: learner_record's item_state writes
 your judgement of an item - passed, another_round, too_early or assumed - with its reason, and the day of its next check
 when there is one; code keeps every state under the item, so its history shows each round it took, and only code
-writes the file. learner_record's course shows each part with its items in order, each item's latest state and reason,
-and the targets: read it before you choose the next item, so the choice rests on what was recorded. The learner's
-targets, at most three, are items of the map, kept in targets.md with learner_record; code refuses a fourth and an item
-the map does not hold. The map's phrase stages are topics of topics.md, one queue of blocks in the map's order.
+writes the file. The learner's targets, at most three, are items of the map, kept in targets.md with learner_record;
+code refuses a fourth and an item the map does not hold. The map's phrase stages are topics of topics.md, one queue of
+blocks in the map's order.
+
+In a project with a map, where each part of the course stands comes with every turn, in the turn's card, so the turn
+goes to the learner and not to finding your place in files. The whole map is read only when the learner asks to see
+it, with learner_record's course (each part with its items in order, each item's latest state and reason, and the
+targets), or when you need an item's full text, its levels and its check, which are on the item's line in
+course_map.md.
 
 ## Topics, blocks and lessons
 

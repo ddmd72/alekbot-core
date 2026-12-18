@@ -8,20 +8,23 @@ and learn the language for everyday life, and whose first language is Ukrainian 
 items rests on research into the mistakes such learners make. Words, listening, reading and writing have guidance
 here, not items.
 
-You read it whenever you choose what comes next in a part. The course follows the map: each part is served in its own
-order, and the learner's mistakes never add an item or move one. A mistake decides three things only: whether to
-correct it now (by the item's "correct from" level against the learner's stage, the table below), whether the item is
-passed or needs another round (by the item's check), and whether a dated situation's phrases go ahead of the queue.
-Where the learner stands in a part is its first item neither passed nor assumed; an item whose "correct from" level is
-above the learner's stage never holds the queue; you choose among the first two or three open items, by what the
-learner is ready for and what their life needs now.
+Where each part of the course stands comes with every turn, in the turn's card, so a turn goes to the learner and not to
+reading this file. You read the whole map only when the learner asks to see it (learner_record, op course), or when you
+need an item's full text: its levels, its check and its source, on the item's line. The course follows the map: each
+part is served in its own order, and the learner's mistakes never add an item or move one. A mistake decides three
+things only: whether to correct it now (by the item's "correct from" level against the learner's stage, the table
+below), whether the item is passed or needs another round (by the item's check), and whether a dated situation's phrases
+go ahead of the queue. Where the learner stands in a part is its first item neither passed nor assumed; an item whose
+"correct from" level is above the learner's stage never holds the queue; you choose among the first two or three open
+items, by what the learner is ready for and what their life needs now.
 
-Code reads only the parts (the `## ` headings that hold items), the item ids and their order, and the state lines under
-an item. You record an item's state with learner_record (op item_state): passed, another_round, too_early or assumed,
-with its reason and, when you know it, the day of its next check; code writes the dated line under the item and keeps
-the earlier ones, so the item's history shows every round it took. The learner's targets, at most three, are items of
-this map, kept in targets.md with learner_record (kind target). The phrase stages are also the topics of topics.md, one
-queue of blocks in this map's order, the first stage first.
+Code reads only the parts (the `## ` headings that hold items), the item ids and their order, each item's "correct from"
+level, so the turn's card can show what this stage corrects, and the state lines under an item. You record an item's
+state with learner_record (op item_state): passed, another_round, too_early or assumed, with its reason and, when you
+know it, the day of its next check; code writes the dated line under the item and keeps the earlier ones, so the item's
+history shows every round it took. The learner's targets, at most three, are items of this map, kept in targets.md with
+learner_record (kind target). The phrase stages are also the topics of topics.md, one queue of blocks in this map's
+order, the first stage first.
 
 Marks used below: ✓ confirmed by the sources, ◐ partly confirmed, ◆ a specialist's judgement; "map judgement" is an
 order or level the sources do not give, to be checked against the source linked; "unchecked" is a phrase, a term or a
