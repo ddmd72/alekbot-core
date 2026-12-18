@@ -252,6 +252,18 @@ call then knows the learner's profile, the words to practise and how to train th
 call page sends the whole call, word for word with the tutor's own notes and no summary, to the project's channel as a
 file; the project then reviews it, records the results itself and answers the learner there.
 
+Some languages come with a course pack (Spanish as spoken in Spain is the first): the course of that language, part by
+part (grammar, sounds, phrases), each part's items in the order they are taught. When a Learning project's profile
+names such a language, code copies the pack's course map into the project as a file the assistant reads, adds the
+pack's phrase stages to the topic map (repairing a conversation first), and gives the learner a list of at most three
+targets, each an item of the map. The course follows the map: the learner's mistakes never add goals or reorder it;
+they decide only whether a mistake is corrected now (by the item's level against the learner's stage), whether an item
+is done or needs another round, and a real situation with a date may bring its phrases forward. The assistant records
+each item's state (passed, another round, too early, assumed after the start assessment) with its reason; code refuses
+a state or a target that is not an item of the project's map, and a fourth target. A language without a pack gets no
+map, and its project works as before. A project that named its language before the packs existed gets its map from a
+one-off script the owner runs.
+
 Two more types, Work (a body of created work kept consistent with its own canon) and Case (an open matter driven by
 outside events, with a chronology), are designed on the same parts and come next.
 
