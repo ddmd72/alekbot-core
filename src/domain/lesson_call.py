@@ -1,0 +1,152 @@
+"""A lesson call kept in the owner inbox (decisions/lesson_calls_in_owner_inbox.md): a tutor call bound to a Learning
+project, kept for a week whether or not it is sent, and sent to its project only on the owner's press (the call page's
+button, Lelik's `send_call_to_project`, or Send on its Cabinet card). Pure: stdlib and domain.
+
+The item's payload is the call as the relay reported it at its end: its `turns` (`VoiceTurnSegment` as
+`submit_transcript` sends them), the `opening` it began with (`LessonOpening.to_record`: the project's slug and the
+must-say words), when it `started` (ISO 8601 UTC) and how long it ran (`duration_s`), plus the `title` the type's
+prepare writes afterwards (the tutor summarizer's; absent until then, or when it failed). Only a bound call becomes an
+item: an unbound call has no project to go to.
+
+`lesson_call_payload` builds the payload a receipt stores and refuses a call above `MAX_LESSON_CALL_BYTES`
+(`LessonCallTooLarge`): the call page's own body cap, well under a Firestore document's 1 MiB, so an item is never a
+write the store refuses later. `LessonCall.from_payload` reads it back strictly. `call_span` is when a call started and
+how long it ran, from its reported turns.
+
+The policy (`LESSON_CALL_POLICY`): the owner's own words from his own call (`owner_device`), never a wake-up of the bot,
+handed on only by the owner's press (`press_only`, on demand), every open item dropped a week after the call
+(`pending_keep`, the owner's number), a sent one kept a day so its row shows "sent" until tomorrow.
+
+Public interface:
+    LESSON_CALL_TYPE_ID, LESSON_CALL_KEEP, LESSON_CALL_POLICY, MAX_LESSON_CALL_BYTES
+    LessonCallTooLarge
+    call_span(turns, now) -> (started, duration_s)
+    lesson_call_payload(turns, opening, started, duration_s) -> dict
+    payload_hash(payload) -> str
+    LessonCall.from_payload(payload) -> LessonCall
+    LessonCall.request() -> CallTextRequest;  LessonCall.lines() -> tuple of InboxCardLine
+"""
+import hashlib
+import json
+from dataclasses import dataclass
+from datetime import datetime, timedelta, timezone
+from typing import Any, Dict, List, Mapping, Optional, Sequence, Tuple
+
+from .call_text_file import MAX_CALL_TEXT_BODY_BYTES, TARGET_PROJECT, CallTextRequest, entries_from_turns
+from .owner_inbox_cabinet_view import InboxCardLine, Speaker
+from .owner_inbox_policy import InboxInvariants, InboxSchedule, InboxSettings, InboxTypePolicy, Provenance
+from .tutor_lesson_opening import LessonOpening
+from .voice_mode import VoiceMode
+
+LESSON_CALL_TYPE_ID = "lesson_call"
+LESSON_CALL_KEEP = timedelta(days=7)          # an unsent call is dropped a week after it happened (owner, 2026-12-18)
+MAX_LESSON_CALL_BYTES = MAX_CALL_TEXT_BODY_BYTES
+
+LESSON_CALL_POLICY = InboxTypePolicy(
+    settings=InboxSettings(schedule=InboxSchedule.ON_DEMAND, expire_days=LESSON_CALL_KEEP.days),
+    invariants=InboxInvariants(provenance=Provenance.OWNER_DEVICE, wakes_bot=False, press_only=True,
+                               pending_keep=LESSON_CALL_KEEP, purge_after_final=timedelta(days=1), run_max_items=1))
+
+_TURNS, _OPENING, _STARTED, _DURATION, _TITLE = "turns", "opening", "started", "duration_s", "title"
+
+
+class LessonCallTooLarge(ValueError):
+    """The call's payload is above `MAX_LESSON_CALL_BYTES`: it is not kept."""
+
+
+def _moment(raw: Any) -> Optional[datetime]:
+    """A reported turn time as an aware datetime (naive is UTC); None when absent or unreadable."""
+    if not isinstance(raw, str):
+        return None
+    try:
+        moment = datetime.fromisoformat(raw)
+    except ValueError:
+        return None
+    return moment if moment.tzinfo is not None else moment.replace(tzinfo=timezone.utc)
+
+
+def call_span(turns: Sequence[Any], now: datetime) -> Tuple[datetime, float]:
+    """When the call started and how long it ran: the first turn's start to the last turn's end, read from the report;
+    `now` (the report's arrival, the call's end) stands in for a time the report lacks."""
+    first = _moment(turns[0].get("started_at")) if turns and isinstance(turns[0], dict) else None
+    last = _moment(turns[-1].get("ended_at")) if turns and isinstance(turns[-1], dict) else None
+    started = first or now
+    ended = last or now
+    return started, max(0.0, (ended - started).total_seconds())
+
+
+def _size(payload: Mapping[str, Any]) -> int:
+    return len(json.dumps(payload, ensure_ascii=False, sort_keys=True, separators=(",", ":")).encode("utf-8"))
+
+
+def lesson_call_payload(turns: Sequence[Any], opening: LessonOpening, started: datetime,
+                        duration_s: float) -> Dict[str, Any]:
+    """The payload a receipt stores. `LessonCallTooLarge` above the cap; a malformed report raises `ValueError` (the
+    turns are read as `entries_from_turns` reads them)."""
+    entries_from_turns(turns)
+    payload = {_TURNS: list(turns), _OPENING: opening.to_record(),
+               _STARTED: started.astimezone(timezone.utc).isoformat(), _DURATION: float(duration_s)}
+    size = _size(payload)
+    if size > MAX_LESSON_CALL_BYTES:
+        raise LessonCallTooLarge(f"{size} bytes")
+    return payload
+
+
+def payload_hash(payload: Mapping[str, Any]) -> str:
+    """The receipt's body hash: the call as reported (the title the prepare adds is not part of it), so a repeated
+    report of one call is a duplicate."""
+    body = {k: v for k, v in payload.items() if k != _TITLE}
+    raw = json.dumps(body, ensure_ascii=False, sort_keys=True, separators=(",", ":")).encode("utf-8")
+    return hashlib.sha256(raw).hexdigest()
+
+
+def with_title(payload: Mapping[str, Any], title: str) -> Dict[str, Any]:
+    """The payload with the prepare's title (an empty one leaves no title)."""
+    out = {k: v for k, v in payload.items() if k != _TITLE}
+    if title.strip():
+        out[_TITLE] = title.strip()
+    return out
+
+
+@dataclass(frozen=True)
+class LessonCall:
+    turns: Tuple[Dict[str, Any], ...]
+    opening: LessonOpening
+    started: datetime
+    duration_s: float
+    title: Optional[str] = None
+
+    @staticmethod
+    def from_payload(payload: Mapping[str, Any]) -> "LessonCall":
+        """The stored call; `ValueError` for anything but the shape `lesson_call_payload` writes."""
+        turns = payload.get(_TURNS)
+        if not isinstance(turns, list) or not all(isinstance(t, dict) for t in turns):
+            raise ValueError("turns must be a list of objects")
+        entries_from_turns(turns)
+        opening = LessonOpening.from_record(payload.get(_OPENING))
+        if opening is None:
+            raise ValueError("a lesson call names its opening")
+        started = _moment(payload.get(_STARTED))
+        duration = payload.get(_DURATION)
+        if started is None or isinstance(duration, bool) or not isinstance(duration, (int, float)) or duration < 0:
+            raise ValueError("started and duration_s are required")
+        title = payload.get(_TITLE)
+        return LessonCall(tuple(turns), opening, started, float(duration),
+                          title.strip() if isinstance(title, str) and title.strip() else None)
+
+    def request(self) -> CallTextRequest:
+        """The project request this call is sent as: its turns verbatim, its opening, its start."""
+        return CallTextRequest(target=TARGET_PROJECT, mode=VoiceMode.TUTOR, duration_s=self.duration_s,
+                               entries=entries_from_turns(list(self.turns)), opening=self.opening,
+                               started=self.started)
+
+    def lines(self) -> Tuple[InboxCardLine, ...]:
+        """The call as the Cabinet card shows it, in order: what the owner said, then Lelik's reply, per turn; an empty
+        side is left out."""
+        out: List[InboxCardLine] = []
+        for entry in entries_from_turns(list(self.turns)):
+            if entry.source:
+                out.append(InboxCardLine(Speaker.OWNER, entry.source))
+            if entry.text:
+                out.append(InboxCardLine(Speaker.LELIK, entry.text))
+        return tuple(out)

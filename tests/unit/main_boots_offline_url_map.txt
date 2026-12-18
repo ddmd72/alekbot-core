@@ -143,6 +143,7 @@ POST /api/user/import/batch
 POST /api/user/import/decrypt/chunks
 POST /api/user/import/decrypt/open
 POST /api/user/inbox/<item_id>/retry
+POST /api/user/inbox/<item_id>/send
 POST /api/user/inbox/connections
 POST /api/user/inbox/process
 POST /api/user/invite-codes

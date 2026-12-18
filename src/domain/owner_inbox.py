@@ -4,8 +4,8 @@ Waived on purpose (one concept, several small types): `OwnerInboxItem` is one st
 (`OwnerInboxState`) and the step that failed it (`InboxStep`); `InboxTransition` is one precondition write; the pure
 transition functions below build them; `InboxScheduleState` is the stored `(user, type)` schedule state and
 `InboxRunSummary` the last run's result it keeps; `PrepareDiscard` and `HandOutcome` are what a type's `prepare` and
-`hand` answer; `ReceiveOutcome`, `RetryOutcome`, `InboxRunContext`, `InboxRunResult` and `InboxTickReport` are what a
-receipt, a retry, a run and a tick answer.
+`hand` answer; `ReceiveOutcome`, `RetryOutcome`, `SendOutcome`, `InboxRunContext`, `InboxRunResult` and
+`InboxTickReport` are what a receipt, a retry, a single send, a run and a tick answer.
 
 Named the owner inbox to keep it apart from the project inbox (`project_inbox.py`), a project's queue of things to read.
 
@@ -15,8 +15,10 @@ own policy (`InboxItemTypePort.hand`, §9.4); the core knows no type. `prepare` 
 (an empty recording). A failed step leaves the state and counts an attempt; at `MAX_ATTEMPTS` the item is `failed` with
 the step's name, and a retry puts it back where that step starts. A hand-over that did not start is not the items'
 failure: they stay `pending`, no attempt is counted, and the schedule's run is retried (`InboxScheduleState.failed_runs`).
-A `failed` item expires after the type's `expire_days`, counted from its failure. `done`, `discarded` and `expired` are
-final: a final item carries `purge_after` (then + the type's `purge_after_final`), an open item never does.
+A `failed` item expires after the type's `expire_days`, counted from its failure; any open item (received, pending,
+failed) of a type with a `pending_keep` expires that long after it happened (`occurred_at`). A type handed on only by the
+owner's press (`press_only`) has its items handed one at a time (`send_one`), never by a run. `done`, `discarded` and
+`expired` are final: a final item carries `purge_after` (then + the type's `purge_after_final`), an open item never does.
 
 Every transition is a precondition write on `(state, state_at)` (`InboxTransition`): the store writes the new item only
 while the stored one is still in the state it entered at the instant the transition was computed from, so a run, a
@@ -27,8 +29,8 @@ the first item, and after the item is purged its tombstone, which keeps the id a
 receipt (§7.3, §15). Logs use `label`, the id's first 8 characters, never a payload.
 
 Public interface:
-    MAX_ATTEMPTS, ID_KEEP, STUCK_AFTER, RUN_LOCK_FOR, RUN_MAX_ITEMS
-    OwnerInboxState, FINAL_STATES, InboxStep, STEP_STATE, ReceiveOutcome, RetryOutcome
+    MAX_ATTEMPTS, ID_KEEP, STUCK_AFTER, RUN_LOCK_FOR, SEND_LOCK_FOR, RUN_MAX_ITEMS
+    OwnerInboxState, FINAL_STATES, OPEN_STATES, InboxStep, STEP_STATE, ReceiveOutcome, RetryOutcome, SendOutcome
     OwnerInboxItem, InboxTransition, IllegalTransition, InboxScheduleState, InboxRunSummary, PrepareDiscard,
     HandOutcome, InboxRunContext, InboxRunResult, InboxTickReport
     item_id_for(user_id, type_id, source_id) -> str
@@ -49,6 +51,9 @@ STUCK_AFTER = timedelta(minutes=15)     # three ticks: a `received` item older i
 # A run lock expires after the Cloud Tasks dispatch deadline (a dead run frees it): a run holds its type's hand-over,
 # which may be a whole background turn, inside the run task's 30-minute deadline.
 RUN_LOCK_FOR = timedelta(minutes=30)
+# A single send (`send_one`, one item handed on while the owner waits for the answer) holds the same lock for less: a
+# send is one hand-over of one item, seconds; a process that died mid-send frees the type's next press this soon.
+SEND_LOCK_FOR = timedelta(minutes=5)
 RUN_MAX_ITEMS = 50                      # the default of a type's `run_max_items`: pending items one run hands on
 _LABEL_LENGTH = 8
 
@@ -64,6 +69,7 @@ class OwnerInboxState(str, Enum):
 
 FINAL_STATES: FrozenSet[OwnerInboxState] = frozenset(
     {OwnerInboxState.DONE, OwnerInboxState.DISCARDED, OwnerInboxState.EXPIRED})
+OPEN_STATES: FrozenSet[OwnerInboxState] = frozenset(set(OwnerInboxState) - FINAL_STATES)
 
 
 class InboxStep(str, Enum):
@@ -87,6 +93,17 @@ class RetryOutcome(str, Enum):
     STALE = "stale"             # not failed (any more): nothing done
     NOT_FOUND = "not_found"
     OTHER_USER = "other_user"
+
+
+class SendOutcome(str, Enum):
+    """The answer to the owner's press on one item (`OwnerInboxService.send_one`): what happened to that one item."""
+    SENT = "sent"                   # handed on by this press
+    ALREADY_SENT = "already_sent"   # handed on before (an earlier press, Lelik's flag): nothing done again
+    BUSY = "busy"                   # another send or run of the type holds its run lock: nothing done, press again
+    NOT_FOUND = "not_found"         # no such item of the owner's, or it is gone (expired, discarded, failed)
+    NO_PROJECT = "no_project"       # the type left it out: there is nowhere to hand it (it stays new)
+    FAILED = "failed"               # the hand-over failed or did not start (it stays new; press again)
+    LOCKED = "locked"               # the owner's account is locked: nothing done
 
 
 class OwnerInboxItem(BaseModel):
@@ -204,21 +221,26 @@ class PrepareDiscard:
 class HandOutcome:
     """What a type's `hand` answers. Started: `refs` maps each item handed on to a reference to what was made; those
     items become `done`, an item left out stays `pending` for the next run; `notes` maps a handed item that was not
-    (fully) read to its read-note code (`OwnerInboxItem.read_note`). Not started (`started` False, `refs` empty):
+    (fully) read to its read-note code (`OwnerInboxItem.read_note`); `left` maps an item left out to why, as a code the
+    owner's press answers with (`no_project`; anything else is a failure). Not started (`started` False, `refs` empty):
     nothing changes and the schedule's run is retried (§9.5)."""
     started: bool
     refs: Mapping[str, Optional[str]] = field(default_factory=dict)
     notes: Mapping[str, str] = field(default_factory=dict)
+    left: Mapping[str, str] = field(default_factory=dict)
 
     def __post_init__(self) -> None:
         if not self.started and self.refs:
             raise ValueError("a hand-over that did not start hands no item")
         if not set(self.notes) <= set(self.refs):
             raise ValueError("a read note belongs to an item handed on")
+        if set(self.left) & set(self.refs):
+            raise ValueError("an item is either handed on or left out")
 
     @classmethod
-    def handed(cls, refs: Mapping[str, Optional[str]], notes: Optional[Mapping[str, str]] = None) -> "HandOutcome":
-        return cls(True, dict(refs), dict(notes or {}))
+    def handed(cls, refs: Mapping[str, Optional[str]], notes: Optional[Mapping[str, str]] = None,
+               left: Optional[Mapping[str, str]] = None) -> "HandOutcome":
+        return cls(True, dict(refs), dict(notes or {}), dict(left or {}))
 
     @classmethod
     def not_started(cls) -> "HandOutcome":
@@ -245,7 +267,8 @@ class InboxRunContext:
 class InboxRunResult:
     """One run over one user's types. `handed`: items handed on in this run (now `done`); `not_started`: types whose
     hand-over did not start or raised (their items stay `pending`, the run is retried); `locked`: types whose run lock
-    another run held (nothing run); `errors`: types not registered."""
+    another run held (nothing run); `errors`: types not registered, or handed on only by the owner's press (nothing
+    run)."""
     user_id: str
     handed: Tuple[OwnerInboxItem, ...] = ()
     not_started: Tuple[str, ...] = ()
@@ -317,9 +340,10 @@ def handed(item: OwnerInboxItem, effect_ref: Optional[str], now: datetime, retai
 
 
 def expired(item: OwnerInboxItem, now: datetime, retain: timedelta) -> InboxTransition:
-    """`failed` -> `expired` after the type's `expire_days`, counted from when it failed (a note nobody retried does not
-    keep its blob and transcript forever, VOICE_NOTES_RFC §6.3)."""
-    _require(item, frozenset({OwnerInboxState.FAILED}), "expiry")
+    """An open item -> `expired`. The service decides when: a `failed` one after the type's `expire_days`, counted from
+    when it failed (a note nobody retried does not keep its blob and transcript forever, VOICE_NOTES_RFC §6.3); any
+    open one of a type with a `pending_keep` that long after it happened. A final item does not expire."""
+    _require(item, OPEN_STATES, "expiry")
     return _move(item, failed_step=None, **_final(OwnerInboxState.EXPIRED, now, retain))
 
 

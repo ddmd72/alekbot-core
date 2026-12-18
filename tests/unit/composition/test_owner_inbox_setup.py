@@ -15,6 +15,7 @@ from src.domain.owner_inbox import HandOutcome, InboxRunContext, OwnerInboxItem,
 from src.domain.owner_inbox_policy import (
     InboxInvariants, InboxSchedule, InboxSettings, InboxTypePolicy, Provenance,
 )
+from src.domain.lesson_call import LESSON_CALL_TYPE_ID
 from src.domain.money_transaction import MONEY_TRANSACTION_TYPE_ID
 from src.domain.voice_note import VOICE_NOTE_TYPE_ID
 from src.ports.owner_inbox_item_type_port import InboxItemTypePort
@@ -89,9 +90,11 @@ def test_the_registered_types_are_the_voice_note_and_the_money_transaction_and_w
     # reviewer edit, inbox secretary: the money box's type is now the envelope box, whose hand-over is the secretary
     # (design E.7: one builder for every registration with an intake and a secretary), so it needs the secretary's
     # dependencies as well as the media store; they are given here
+    # reviewer edit, lesson calls in the owner inbox: the lesson call is a third registered type; built only with the
+    # call-file service, which is not given here, so it is left out as the voice note is
     inbox, container, owner_zones = _build(media=InMemoryMediaStorage(), secretary=SECRETARY_DEPS)
 
-    assert [r.type_id for r in OWNER_INBOX_TYPES] == [VOICE_NOTE_TYPE_ID, MONEY_TRANSACTION_TYPE_ID]
+    assert [r.type_id for r in OWNER_INBOX_TYPES] == [VOICE_NOTE_TYPE_ID, MONEY_TRANSACTION_TYPE_ID, LESSON_CALL_TYPE_ID]
     assert inbox is not None and list(inbox.types) == [MONEY_TRANSACTION_TYPE_ID] and inbox.voice_notes is None
     assert inbox.settings is container.config_service and inbox.owner_zones is owner_zones
     assert inbox.chat is None and inbox.choices == () and inbox.ledger is None        # no notifications, no chat surface
@@ -133,10 +136,16 @@ def test_the_floors_inbox_members_are_the_voice_notes_built_ins_of_the_rfc_and_t
     # (money_transaction.py)
     # reviewer edit, inbox secretary (design A.3, E.7): the money transaction box runs daily at 07:00 (no interval),
     # its expiry unchanged
-    assert floor.family("inbox_schedule") == {VOICE_NOTE_TYPE_ID: "daily", MONEY_TRANSACTION_TYPE_ID: "daily"}
-    assert floor.family("inbox_run_times") == {VOICE_NOTE_TYPE_ID: ["08:30"], MONEY_TRANSACTION_TYPE_ID: ["07:00"]}
-    assert floor.family("inbox_interval_days") == {VOICE_NOTE_TYPE_ID: None, MONEY_TRANSACTION_TYPE_ID: None}
-    assert floor.family("inbox_expire_days") == {VOICE_NOTE_TYPE_ID: 90, MONEY_TRANSACTION_TYPE_ID: 30}
+    # reviewer edit, lesson calls in the owner inbox: the lesson call is on demand (press-only: never on a clock), no
+    # run times, no interval, and a week to expiry (the owner's week: no open item lingers past it)
+    assert floor.family("inbox_schedule") == {VOICE_NOTE_TYPE_ID: "daily", MONEY_TRANSACTION_TYPE_ID: "daily",
+                                              LESSON_CALL_TYPE_ID: "on_demand"}
+    assert floor.family("inbox_run_times") == {VOICE_NOTE_TYPE_ID: ["08:30"], MONEY_TRANSACTION_TYPE_ID: ["07:00"],
+                                               LESSON_CALL_TYPE_ID: []}
+    assert floor.family("inbox_interval_days") == {VOICE_NOTE_TYPE_ID: None, MONEY_TRANSACTION_TYPE_ID: None,
+                                                   LESSON_CALL_TYPE_ID: None}
+    assert floor.family("inbox_expire_days") == {VOICE_NOTE_TYPE_ID: 90, MONEY_TRANSACTION_TYPE_ID: 30,
+                                                 LESSON_CALL_TYPE_ID: 7}
     assert not hasattr(floor, "inbox_to_cabinet_days") and not hasattr(floor, "inbox_digest_max_items")    # §9.10
 
 

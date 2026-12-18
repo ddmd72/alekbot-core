@@ -6,16 +6,18 @@ or expired one never), newest first by when the thing happened (a note's recordi
 `due_at`, which `$inbox status` reads too). An item sent with an inbox key shows the key's label as its sender, read
 from the key store once per listing (a deleted key: no label; an unreadable store: no labels, logged). A handed item is listed until its purge (30 days after it was handed). `process_now` queues one run of a type
 through `OwnerInboxService.process_now` (the `owner_inbox_process` task, the run `$inbox` queues). `retry` puts a failed
-item back where its failed step starts (`OwnerInboxService.retry`). `boxes` is every registered type with its run as
-the tab shows it (`box_run`: idle, queued, running with its progress, interrupted) and its last run's result, read from
-the pair's schedule state. A bad item never fails the page: an unregistered type
+item back where its failed step starts (`OwnerInboxService.retry`). `send` hands one item of a press-only type on at
+once (`OwnerInboxService.send_one`: a lesson call's Send); `process_now` refuses such a type (its items go one per
+press). `boxes` is every registered type with its run as the tab shows it (`box_run`: idle, queued, running with its
+progress, interrupted), its last run's result, read from the pair's schedule state, and whether it is press-only. A bad
+item never fails the page: an unregistered type
 is skipped, a render that raises leaves the item with no card. The log names ids and kinds, never an item's text.
 """
 import dataclasses
 from datetime import datetime, timezone
 from typing import TYPE_CHECKING, Callable, Dict, List, Mapping, Optional, Tuple
 
-from ..domain.owner_inbox import OwnerInboxItem, OwnerInboxState, RetryOutcome
+from ..domain.owner_inbox import OwnerInboxItem, OwnerInboxState, RetryOutcome, SendOutcome
 from ..domain.owner_inbox_cabinet_view import (
     LISTED_STATES,
     CabinetBox,
@@ -56,12 +58,13 @@ class OwnerInboxCabinet:
         """Every registered type, in registration order, with its run now (`box_run`) and its last results."""
         now = self._clock()
         found: List[CabinetBox] = []
-        for type_id in self._types:
+        for type_id, type_ in self._types.items():
             schedule = await self._store.schedule(user_id, type_id)
             found.append(CabinetBox(
                 type_id=type_id, run=box_run(schedule, now),
                 last_result=schedule.last_result if schedule is not None else None,
-                last_run_at=schedule.last_run_at if schedule is not None else None))
+                last_run_at=schedule.last_run_at if schedule is not None else None,
+                press_only=type_.policy.invariants.press_only))
         return found
 
     async def notes(self, user_id: str) -> List[CabinetInboxEntry]:
@@ -101,6 +104,8 @@ class OwnerInboxCabinet:
         prepared) queues nothing."""
         if type_id not in self._types:
             result = CabinetProcessResult.UNKNOWN_TYPE
+        elif self._types[type_id].policy.invariants.press_only:
+            result = CabinetProcessResult.PRESS_ONLY
         elif not await self._store.list_items(user_id, {OwnerInboxState.PENDING}, type_id, limit=1):
             result = CabinetProcessResult.NOTHING
         elif await self._service.process_now(user_id, type_id):
@@ -114,6 +119,12 @@ class OwnerInboxCabinet:
         """Retry the owner's failed item."""
         outcome = await self._service.retry(item_id, user_id=user_id)
         logger.info(f"[OwnerInbox] Cabinet retry of {item_id[:8]} by user {user_id[:8]}: {outcome.value}")
+        return outcome
+
+    async def send(self, user_id: str, item_id: str) -> SendOutcome:
+        """Send the owner's item of a press-only type now (its card's Send)."""
+        outcome = await self._service.send_one(user_id, item_id)
+        logger.info(f"[OwnerInbox] Cabinet send of {item_id[:8]} by user {user_id[:8]}: {outcome.value}")
         return outcome
 
     async def _schedule(self, user_id: str, type_: InboxItemTypePort) -> Tuple[Optional[str], Optional[datetime]]:

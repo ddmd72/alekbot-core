@@ -781,3 +781,132 @@ def test_the_word_for_a_nameless_attachment_is_in_the_four_languages():
     assert dicts["uk"]["inbox.attachment"] == "вкладення"
     for lang in LANGS:
         assert dicts[lang].get("inbox.attachment"), lang
+
+
+# ---------------------------------------------------------------------------------------------- the lesson calls (press-only)
+# decisions/lesson_calls_in_owner_inbox.md: the box goes on only on the owner's press, one call at a time. The calls are
+# generic language samples ("Guten Morgen" and Lelik's replies).
+
+_CALLS = """
+const CALL_BOX = { box: "lesson_call", press_only: true, run: IDLE, last_result: null, last_run_at: null };
+function lines(said) {
+  return [{ who: "lelik", text: "Hallo Alex!" }, { who: "owner", text: said }, { who: "lelik", text: "Sehr gut." }];
+}
+function call(id, status, at, title, over = {}) {
+  return item(id, status, at, { type_id: "lesson_call", card: card(title, { text: [], sender: null, sender_kind: null,
+    duration_s: 361, lines: lines("Guten Morgen") }), ...over });
+}
+const UNTITLED = call("c1", "new", "2026-12-16T13:32:00Z", "");
+const TITLED = call("c2", "processing", ago(3 * 3600e3), "Greetings in the morning");
+const SENT = call("c3", "handed", ago(5 * 3600e3), "Numbers at the market");
+const CALLS = [UNTITLED, TITLED, SENT];
+const calls = (notes = CALLS) => inbox(notes, [...BOXES, CALL_BOX]);
+"""
+
+
+def _calls(tmp_path: Path, body: str):
+    return _tab(tmp_path, _CALLS + body)
+
+
+@_node
+def test_the_lesson_call_box_says_its_new_calls_and_only_on_your_press_with_nothing_to_start_or_set(tmp_path):
+    out = _calls(tmp_path, """replies = [calls()]; await loadOwnerInbox(); return top();""")
+    box = out[out.index('data-box="lesson_call"'):]
+    box = box[:box.index("</div></div>") + len("</div></div>")]
+    assert "Lesson calls" in box and "2 new · only on your press" in box
+    assert "Process now" not in box and "Settings" not in box and "onclick" not in box
+
+
+@_node
+def test_a_call_with_no_title_yet_shows_the_pages_own_line_and_a_titled_one_its_title(tmp_path):
+    out = _calls(tmp_path, """replies = [calls()]; await loadOwnerInbox(); return records();""")
+    assert _rows(out) == ["Lesson call · 08:32 · 6 min", "Greetings in the morning", "Numbers at the market"]
+
+
+@_node
+def test_an_opened_new_call_shows_who_said_what_in_order_and_send_to_project_and_a_sent_one_no_button(tmp_path):
+    out = _calls(tmp_path, """replies = [calls()]; await loadOwnerInbox();
+      ownerInboxToggle("list:c2"); const titled = records();
+      ownerInboxToggle("list:c3"); const sent = records();
+      _currentLang = "uk"; renderOwnerInbox(); ownerInboxToggle("list:c2"); const uk = records(); _currentLang = "en";
+      return { titled, sent, uk };""")
+    body = _body(out["titled"])
+    assert ('<div class="c-oi-lines"><p><strong>Lelik:</strong> Hallo Alex!</p><p><strong>You:</strong> Guten Morgen</p>'
+            '<p><strong>Lelik:</strong> Sehr gut.</p></div>') in body
+    assert re.search(r'<button type="button" class="c-btn c-pri" data-item="c2" '
+                     r'onclick="ownerInboxSend\(this\.dataset\.item\)">Send to project<', body)
+    assert "New · only on your press" in body and "6 min · " in body and "Recorded by" not in body
+    assert '<span class="c-chip c-chip-off">New</span>' in out["titled"]          # a call being titled is still new
+    sent = _body(out["sent"])
+    assert "Send to project" not in sent and "Sent to the project " in sent
+    assert '<span class="c-chip c-chip-ok">Sent</span>' in out["sent"]
+    assert "<strong>Лелик:</strong>" in out["uk"] and "<strong>Ти:</strong>" in out["uk"]
+    assert "style=" not in out["titled"] + out["sent"]
+
+
+@_node
+def test_send_posts_no_body_shows_sending_then_toasts_sent_and_reads_the_list_again_with_the_row_kept(tmp_path):
+    out = _calls(tmp_path, """replies = [calls()]; await loadOwnerInbox(); ownerInboxToggle("list:c2");
+      replies = [{ status: 200, body: { status: "sent" } }, calls([UNTITLED, { ...TITLED, status: "handed" }, SENT])];
+      const pressing = ownerInboxSend("c2"); const during = records(); const twice = ownerInboxSend("c2");
+      await pressing; await twice;
+      return { during, after: records(), toasts,
+               posted: requests.filter((r) => r.method === "POST").map((r) => [r.url, r.body]) };""")
+    assert re.search(r'<button type="button" class="c-btn c-pri" disabled>Sending…<', out["during"])
+    assert out["posted"] == [["/api/user/inbox/c2/send", None]]                    # a second press while on: no POST
+    assert out["toasts"] == [["Sent to the project", "success"]]
+    assert "Greetings in the morning" in out["after"] and "Send to project" not in _body(out["after"])
+
+
+@_node
+def test_an_already_sent_call_toasts_so_and_a_gone_one_toasts_that_it_is_gone_and_both_read_the_list(tmp_path):
+    out = _calls(tmp_path, """replies = [calls()]; await loadOwnerInbox(); ownerInboxToggle("list:c2");
+      replies = [{ status: 200, body: { status: "already_sent" } }, calls()]; await ownerInboxSend("c2");
+      replies = [{ status: 404, body: { error: "not_found" } }, calls()]; await ownerInboxSend("c2");
+      return { toasts, gets: requests.filter((r) => r.method === "GET").length };""")
+    assert out["toasts"] == [["Already sent to the project", "success"], ["This call is no longer in the inbox.", "error"]]
+    assert out["gets"] == 3
+
+
+@_node
+@pytest.mark.parametrize("status,error,line", [
+    (409, "busy", "Another call is being sent. Try again in a moment."),
+    (409, "no_project", "Its Learning project is closed or has no channel."),
+    (502, "failed", "Not sent. Try again."),
+    (403, "locked", "Not sent. Try again."),             # the account's lock, not the PIN's: the tab stays open
+    (500, None, "Not sent. Try again."),
+])
+def test_a_send_that_did_not_get_through_brings_the_button_back_with_one_line_and_reads_nothing(tmp_path, status,
+                                                                                                error, line):
+    reply = json.dumps({"status": status, "body": {"error": error} if error else {}})
+    out = _calls(tmp_path, f"""replies = [calls()]; await loadOwnerInbox(); ownerInboxToggle("list:c2");
+      replies = [{reply}]; await ownerInboxSend("c2");
+      return {{ body: records(), toasts, gets: requests.filter((r) => r.method === "GET").length }};""")
+    body = _body(out["body"])
+    assert re.search(r'data-item="c2" onclick="ownerInboxSend\(this\.dataset\.item\)">Send to project<', body)
+    assert f'<p class="c-msg c-msg-err" role="alert">{line}</p>' in body
+    assert out["toasts"] == [] and out["gets"] == 1
+
+
+@_node
+def test_a_send_cut_by_the_network_brings_the_button_back_and_a_locked_answer_relocks_the_tab(tmp_path):
+    out = _calls(tmp_path, """factsPin = { has_pin: true, unlocked: true }; replies = [calls()]; await loadOwnerInbox();
+      ownerInboxToggle("list:c2");
+      const realFetch = authFetch; authFetch = async () => { throw new TypeError("network"); };
+      await ownerInboxSend("c2"); const cut = records(); authFetch = realFetch;
+      replies = [{ status: 403, body: { error: "facts_locked" } }]; await ownerInboxSend("c2");
+      return { cut, locked: [els["section-inbox"].has("pin-locked"), els["owner-inbox-body"].innerHTML, toasts,
+                             requests.length] };""")
+    assert '<p class="c-msg c-msg-err" role="alert">Not sent. Try again.</p>' in _body(out["cut"])
+    assert out["locked"] == [True, "", [["Enter your PIN: the action was not done.", "error"]], 2]   # the list, the locked press
+
+
+@_node
+def test_the_search_finds_a_call_by_what_was_said_or_by_its_pages_own_line(tmp_path):
+    out = _calls(tmp_path, """replies = [calls()]; await loadOwnerInbox();
+      const found = {};
+      for (const q of ["guten morgen", "lesson call", "market", "nothing-like-this"]) {
+        ownerInboxSearch(q); found[q] = [...records().matchAll(/data-open="list:(\\w+)"/g)].map((m) => m[1]); }
+      return found;""")
+    assert out["guten morgen"] == ["c1", "c2", "c3"] and out["lesson call"] == ["c1"]
+    assert out["market"] == ["c3"] and out["nothing-like-this"] == []

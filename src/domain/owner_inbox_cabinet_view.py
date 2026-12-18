@@ -1,11 +1,13 @@
 """What the Cabinet's Inbox tab shows of the owner inbox (VOICE_NOTES_RFC §9.8): the list of notes with their status.
 
 Waived on purpose (one view concept, several small types): `CabinetStatus` is a note's status as the tab names it and
-`status_of` the one rule that maps an item's state to it; `InboxCard` (with `InboxCardFile`, `SenderKind` and
-`card_title`) is what a type renders of an item, structured, so the page reads fields and parses no text;
+`status_of` the one rule that maps an item's state to it; `InboxCard` (with `InboxCardFile`, `InboxCardLine`,
+`Speaker`, `SenderKind` and `card_title`) is what a type renders of an item, structured, so the page reads fields and
+parses no text;
 `CabinetInboxEntry` is one item as the tab reads it;
 `CabinetProcessResult` is what the tab's service answers to "Process now"; `BoxRunState`, `BoxRun` and `box_run` are a
-box's run as the tab shows it, derived from the stored schedule state; `CabinetBox` is one box (a registered type) with it.
+box's run as the tab shows it, derived from the stored schedule state; `CabinetBox` is one box (a registered type) with
+it, and whether its items go on only on the owner's press (`press_only`: no Process now, no schedule, one Send per item).
 
 Statuses (§9.8): **new** (`pending`: waiting for its run, with the type's next scheduled run, or none under a schedule on
 no clock), **processing** (`received`: being prepared), **handed** (`done`: handed to the bot, with when), **failed**
@@ -19,11 +21,13 @@ task that never starts stops showing after that); **interrupted** when a lock en
 An item's card (`InboxItemTypePort.render`): `title` (one line), `text` (the lines the page shows, in order), `files`
 (name, kind, size in bytes), who sent it (`sender` and `sender_kind`: an app connected by OAuth, or a program holding
 the owner's inbox key, whose `sender` is the key's label joined at view time; None: recorded by the owner, a voice
-note), and a voice note's `duration_s`, `cut_short` and verbatim `file`. All of it is the sender's or the type's text,
-shown escaped.
+note), a voice note's or a call's `duration_s`, a voice note's `cut_short` and verbatim `file`, and a call's `lines`
+(who spoke, `Speaker`, and what was said, in order; the page names the speaker in the UI language and never a language).
+An empty `title` is one the type has not made (yet): the page shows its own line for the type. All of it is the
+sender's or the type's text, shown escaped.
 
 Public interface:
-    SenderKind, InboxCardFile, InboxCard, card_title(line) -> str
+    SenderKind, InboxCardFile, Speaker, InboxCardLine, InboxCard, card_title(line) -> str
     CabinetStatus, status_of, CabinetInboxEntry, CabinetProcessResult
     QUEUED_FOR, BoxRunState, BoxRun, box_run(schedule, now) -> BoxRun, CabinetBox
 """
@@ -51,6 +55,18 @@ class InboxCardFile:
     size: Optional[int] = None
 
 
+class Speaker(str, Enum):
+    OWNER = "owner"                     # the owner (the learner on a lesson call)
+    LELIK = "lelik"                     # the voice companion
+
+
+@dataclass(frozen=True)
+class InboxCardLine:
+    """One line of a call: who said it and what was said."""
+    who: Speaker
+    text: str
+
+
 @dataclass(frozen=True)
 class InboxCard:
     """What a type renders of an item for the Cabinet (module docstring). `key_connection` is the inbox key's
@@ -64,6 +80,7 @@ class InboxCard:
     duration_s: Optional[float] = None
     cut_short: bool = False
     file: Optional[str] = None
+    lines: Tuple[InboxCardLine, ...] = ()
 
 
 def card_title(line: str) -> str:
@@ -124,6 +141,7 @@ class CabinetProcessResult(str, Enum):
     NOTHING = "nothing"             # no item of the type is new: nothing queued
     UNKNOWN_TYPE = "unknown_type"   # not a registered type
     NOT_STARTED = "not_started"     # the run could not be queued (logged)
+    PRESS_ONLY = "press_only"       # the type's items go on only one at a time, on the owner's press: nothing queued
 
 
 class BoxRunState(str, Enum):
@@ -165,8 +183,10 @@ def box_run(schedule: Optional[InboxScheduleState], now: datetime) -> BoxRun:
 class CabinetBox:
     """One box (a registered type, in registration order) as the tab shows it: its run now, the last run that had items
     (`last_result`, None before the first) and `last_run_at`, the last run that finished its work (the fallback for a
-    box whose runs predate `last_result`)."""
+    box whose runs predate `last_result`). `press_only`: the box's items go on only on the owner's press on one item
+    (`InboxInvariants.press_only`): it has no Process now and no schedule."""
     type_id: str
     run: BoxRun
     last_result: Optional[InboxRunSummary] = None
     last_run_at: Optional[datetime] = None
+    press_only: bool = False

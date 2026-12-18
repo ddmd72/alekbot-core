@@ -1,6 +1,7 @@
 """`POST /api/voice/call-text/file` and the start response's `file_to_drive` flag."""
 import asyncio
 import json
+from datetime import timedelta
 from unittest.mock import AsyncMock, MagicMock
 
 import pytest
@@ -14,10 +15,13 @@ from src.domain.call_text_file import (
 from src.domain.media_room_caller_leg import CallerLeg
 from src.domain.tutor_call_block import MustSayWord
 from src.domain.tutor_lesson_opening import LessonOpening
-from src.services.tutor_call_handoff_service import TutorCallHandoff
+from src.domain.lesson_call import LESSON_CALL_TYPE_ID
 from src.web.voice_web_call_app import create_voice_web_call_blueprint
 from tests.support.aes_gcm_cipher import AesGcmTestCipher
 from tests.support.cabinet_session_kit import cabinet_session_for
+from tests.support.lesson_call_world import ACCOUNT, BOUND, UNBOUND, USER, Files, LessonCallWorld
+from tests.support.lesson_call_world import OPENING as WORLD_OPENING
+from tests.support.voice_tickets import DIGEST_KEY, call_kind_key, open_ticket
 from tests.unit.web.test_voice_web_call_app import MemoryStore, _setup
 
 PAIR = {"source": "We have a booking under RM-55120.", "translation": "Abbiamo una prenotazione con il codice RM-55120."}
@@ -128,35 +132,6 @@ PROJECT_BODY = {"target": "project", "mode": "tutor", "duration_s": 30,
 OPENING = LessonOpening("vokabeln", (MustSayWord("W1", "das Haus"),))
 
 
-async def _handoff_with_a_kept_call(service, kind_record):
-    """The real handoff over a voice store, holding one tutor call the relay reported (`REPORTED_TURNS`)."""
-    handoff = TutorCallHandoff(MemoryStore(), service, digest_key=b"k" * 32, wait_s=0.0)
-    await handoff.call_ended("u1", "a1", kind_record, REPORTED_TURNS, send_requested=False)
-    return handoff
-
-
-@pytest.mark.parametrize("kind_record,outcome,reason,status", [
-    ({"mode": "tutor"}, CallTextFileOutcome(saved=True), "no_project", 409),        # the call opened unbound
-    ({"mode": "tutor", "tutor_opening": OPENING.to_record()}, CallTextFileOutcome(saved=False, reason="failed"),
-     "failed", 502),
-], ids=["no_project-409", "failed-502"])
-async def test_a_project_send_that_did_not_happen_answers_its_reason(kind_record, outcome, reason, status):
-    service = _service(outcome)
-    handoff = await _handoff_with_a_kept_call(service, kind_record)
-    resp, body = await _post(_app_with_handoff(handoff, service), PROJECT_BODY)
-    assert resp.status_code == status and body == {"ok": False, "reason": reason}
-
-
-async def test_a_list_in_the_body_is_never_the_calls():
-    service = _service(CallTextFileOutcome(saved=True))
-    handoff = await _handoff_with_a_kept_call(service, {"mode": "tutor", "tutor_opening": OPENING.to_record()})
-    other = LessonOpening("other", (MustSayWord("W9", "der Baum"),))
-
-    resp, _ = await _post(_app_with_handoff(handoff, service), {**PROJECT_BODY, "opening": other.to_record()})
-
-    assert resp.status_code == 200 and service.save.await_args.args[2].opening == OPENING   # the call's, never the body's
-
-
 def _app_with_handoff(handoff, service):
     """`_app` with the tutor call's handoff, as `main()` wires it."""
     cabinet_sessions, _bearer = cabinet_session_for("u1", "a1")
@@ -169,27 +144,7 @@ def _app_with_handoff(handoff, service):
     return app
 
 
-REPORTED_TURNS = [{"request_text": "Sí, vamos", "response_text": "Muy bien", "started_at": "2026-03-02T09:50:00+00:00",
-                   "ended_at": "2026-03-02T09:51:00+00:00", "finish_reason": "completed"}]
 APP_BODY = {"target": "project", "mode": "tutor", "duration_s": 30, "entries": [PAIR]}   # the iOS app's old body
-
-
-@pytest.mark.parametrize("body", [APP_BODY, {k: v for k, v in APP_BODY.items() if k != "entries"}],
-                         ids=["old-body-with-entries", "body-without-entries"])
-async def test_a_project_send_sends_the_reported_call_once_whatever_the_body_carries(body):
-    from src.services.tutor_call_handoff_service import TutorCallHandoff
-    service = _service(CallTextFileOutcome(saved=True))
-    handoff = TutorCallHandoff(MemoryStore(), service, digest_key=b"k" * 32, wait_s=0.0)
-    await handoff.call_ended("u1", "a1", {"mode": "tutor", "tutor_opening": OPENING.to_record()}, REPORTED_TURNS,
-                             send_requested=False)
-    app = _app_with_handoff(handoff, service)
-
-    first, _ = await _post(app, body)
-    second, again = await _post(app, body)
-
-    assert first.status_code == 200 and second.status_code == 200 and again["ok"] is True
-    (request,) = [call.args[2] for call in service.save.await_args_list]
-    assert [(e.source, e.text) for e in request.entries] == [("Sí, vamos", "Muy bien")] and request.opening == OPENING
 
 
 async def test_a_project_send_with_no_call_kept_is_409_no_call():
@@ -210,25 +165,146 @@ async def test_a_note_for_the_drive_is_400():
     service.save.assert_not_awaited()
 
 
-async def test_a_page_that_goes_away_does_not_cut_the_save():
+# ---------------------------------------------------------------------------------------------- the page's own call
+# decisions/lesson_calls_in_owner_inbox.md: a tutor call bound to a project is kept in the owner inbox from the relay's
+# report; the page's "To project" names its call by `call_id` (written down at its hangup, while the ticket is known) and
+# sends that call, never another one, through `OwnerInboxService.send_one`. The real handoff, inbox service and store of
+# the lesson call's world; the web call app's start and hangup over the same voice store.
+
+def _call_app(world: LessonCallWorld):
+    """The web call app as `main()` wires it, over the world's voice store and handoff."""
+    from tests.unit.web.test_voice_web_call_app import CIPHER, _room
+    cabinet_sessions, bearer = cabinet_session_for(USER, ACCOUNT)
+    AUTH.update(bearer)
+    app = Quart(__name__)
+    app.register_blueprint(create_voice_web_call_blueprint(
+        cabinet_sessions=cabinet_sessions, call_setup=_setup(world.voice), media_room=_room(),
+        ephemeral_store=world.voice, relay_base_url="wss://relay.example.com", cipher=CIPHER, digest_key=DIGEST_KEY,
+        call_text_files=_service(), tutor_handoff=world.handoff))
+    return app
+
+
+async def _a_call(world: LessonCallWorld, app, said: str, kind=None) -> str:
+    """One tutor call on the page: started, opened bound to its project, hung up, then reported by the relay with what
+    the learner `said`; its `call_id`."""
+    from tests.unit.web.test_voice_web_call_app import CIPHER
+    client = app.test_client()
+    started = await client.post("/api/voice/web-call", json={"sdp": "OFFER", "mid": "0", "mode": "tutor"},
+                                headers=AUTH)
+    call_id = (await started.get_json())["call_id"]
+    record_key = f"voice_web_call:{call_id}"
+    ticket = await open_ticket(CIPHER, record_key, world.voice.data[record_key])
+    world.voice.data[call_kind_key(ticket)] = BOUND if kind is None else kind
+    await client.post(f"/api/voice/web-call/{call_id}/hangup", headers=AUTH)
+    await world.ended(ticket, kind, said=said)
+    return call_id
+
+
+def _press(call_id) -> dict:
+    return {**PROJECT_BODY, "call_id": call_id}
+
+
+async def test_the_button_sends_its_pages_call_even_when_an_older_unsent_one_waits_and_a_second_press_sends_nothing():
+    # Red first: on main the button sent the user's last kept call, whichever page pressed it.
+    world = LessonCallWorld()
+    app = _call_app(world)
+    morning = await _a_call(world, app, "Guten Morgen")
+    evening = await _a_call(world, app, "Guten Abend")
+
+    first, body = await _post(app, _press(morning))
+    second, again = await _post(app, _press(morning))
+
+    assert (first.status_code, body["ok"]) == (200, True) and (second.status_code, again["ok"]) == (200, True)
+    assert world.sent_said() == ["Guten Morgen"]
+    later, _ = await _post(app, _press(evening))
+    assert later.status_code == 200 and world.sent_said() == ["Guten Morgen", "Guten Abend"]
+
+
+@pytest.mark.parametrize("body", [
+    {"target": "project", "mode": "tutor", "duration_s": 30},               # no call named
+    {"target": "project", "mode": "tutor", "duration_s": 30, "call_id": "a-call-of-no-page"},
+], ids=["no-call-id", "unknown-call-id"])
+async def test_a_press_that_names_no_call_of_the_users_is_409_no_call_and_sends_nothing(body):
+    world = LessonCallWorld()
+    app = _call_app(world)
+    await _a_call(world, app, "Guten Morgen")
+
+    resp, answer = await _post(app, body)
+
+    assert (resp.status_code, answer) == (409, {"ok": False, "reason": "no_call"}) and world.files.sent == []
+
+
+async def test_a_call_that_opened_unbound_is_409_no_project_at_once():
+    world = LessonCallWorld()
+    app = _call_app(world)
+    call_id = await _a_call(world, app, "Guten Morgen", kind=UNBOUND)
+
+    resp, answer = await _post(app, _press(call_id))
+
+    assert (resp.status_code, answer) == (409, {"ok": False, "reason": "no_project"}) and world.files.sent == []
+
+
+@pytest.mark.parametrize("outcome, status, reason", [
+    (CallTextFileOutcome(saved=False, reason="no_project"), 409, "no_project"),   # its project closed since
+    (CallTextFileOutcome(saved=False, reason="failed"), 502, "failed"),
+], ids=["project-closed", "failed"])
+async def test_a_send_that_did_not_get_through_answers_its_reason(outcome, status, reason):
+    world = LessonCallWorld(files=Files(outcome))
+    app = _call_app(world)
+    call_id = await _a_call(world, app, "Guten Morgen")
+
+    resp, answer = await _post(app, _press(call_id))
+
+    assert (resp.status_code, answer) == (status, {"ok": False, "reason": reason})
+
+
+async def test_a_press_while_another_send_goes_is_409_busy():
+    world = LessonCallWorld()
+    app = _call_app(world)
+    call_id = await _a_call(world, app, "Guten Morgen")
+    assert await world.inbox.repo.take_run_lock(USER, LESSON_CALL_TYPE_ID, "other", world.now,
+                                                world.now + timedelta(minutes=5))
+
+    resp, answer = await _post(app, _press(call_id))
+
+    assert (resp.status_code, answer) == (409, {"ok": False, "reason": "busy"}) and world.files.sent == []
+
+
+async def test_the_lines_and_list_in_the_body_are_never_the_calls():
+    world = LessonCallWorld()
+    app = _call_app(world)
+    call_id = await _a_call(world, app, "Guten Morgen")
+    other = LessonOpening("other", (MustSayWord("W9", "der Baum"),))
+
+    resp, _ = await _post(app, {**_press(call_id), "opening": other.to_record(),
+                                "entries": [{"source": "Gute Nacht", "translation": "Schlaf gut."}]})
+
+    assert resp.status_code == 200
+    (request,) = world.files.sent
+    assert request.opening == WORLD_OPENING and [e.source for e in request.entries] == ["", "Guten Morgen"]
+
+
+async def test_a_page_that_goes_away_does_not_cut_the_send():
     started, release, finished = asyncio.Event(), asyncio.Event(), asyncio.Event()
 
-    async def save(user_id, account_id, request):
-        started.set()
-        await release.wait()
-        finished.set()
-        return CallTextFileOutcome(saved=True)
-    service = _service()
-    service.save = save
-    app = _app_with_handoff(
-        await _handoff_with_a_kept_call(service, {"mode": "tutor", "tutor_opening": OPENING.to_record()}), service)
-    messages = [{"type": "http.request", "body": json.dumps(PROJECT_BODY).encode(), "more_body": False}]
+    class SlowFiles(Files):
+        async def save(self, user_id, account_id, request):
+            started.set()
+            await release.wait()
+            out = await super().save(user_id, account_id, request)
+            finished.set()
+            return out
+
+    world = LessonCallWorld(files=SlowFiles())
+    app = _call_app(world)
+    call_id = await _a_call(world, app, "Guten Morgen")
+    messages = [{"type": "http.request", "body": json.dumps(_press(call_id)).encode(), "more_body": False}]
 
     async def receive():
         if messages:
             return messages.pop(0)
         await started.wait()
-        return {"type": "http.disconnect"}          # the client goes away while the save runs
+        return {"type": "http.disconnect"}          # the client goes away while the send runs
 
     async def send(message):
         pass
@@ -240,8 +316,8 @@ async def test_a_page_that_goes_away_does_not_cut_the_save():
 
     await asyncio.wait_for(app(scope, receive, send), 5)    # Quart cancels the handler on the disconnect
     release.set()
-
     await asyncio.wait_for(finished.wait(), 5)
+    assert world.sent_said() == ["Guten Morgen"]
 
 
 async def _start(app, mode=None):

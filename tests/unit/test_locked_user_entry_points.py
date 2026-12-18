@@ -65,6 +65,9 @@ ENTRY_POINTS: Dict[str, str] = {
                       "submit_user_information call of a locked account before anything is stored",
     "mcp_inbox_intake": "build_inbox_intake_mcp_or_none (inactive_users): _IntakeCaller.run refuses every send "
                         "call of a locked account before anything is stored",
+    "lesson_call_send": "OwnerInboxService.send_one (inactive_users, read fresh): the one path of a lesson call to its "
+                        "project, from the Cabinet's Send, the call page's To project and Lelik's flag at the call's "
+                        "end; a locked account's call is not sent and stays in the inbox",
     "cabinet_sessions": "AccountLockService.lock step 2: every device session revoked (the gate then answers 401)",
 }
 
@@ -128,6 +131,7 @@ ROUTE_ROWS: Dict[Tuple[str, str], str] = {
     ("POST", "/voice/session-config"): "voice_session_config",
     ("POST", "/voice/delegate"): "voice_delegate",
     ("POST", "/voice-notes/v1/notes"): "voice_note_upload",
+    ("POST", "/api/user/inbox/<item_id>/send"): "lesson_call_send",
     ("GET", "/api/voice-notes/key"): "cabinet_sessions",
     ("POST", "/api/voice-notes/report"): "cabinet_sessions",
     **{(m, f"/external-tasks/v1{rule}"): "external_task_api" for m, rule in (
@@ -697,6 +701,26 @@ async def _mcp_inbox_intake(w: World) -> None:
         True, [texts.call_answer(Verdict.refused(RefusalReason.CONNECTION))])
     assert await w.app.owner_inbox.store.list_items(
         USER, {OwnerInboxState.RECEIVED, OwnerInboxState.PENDING}, MONEY_TRANSACTION_TYPE_ID) == []
+
+
+@probe("lesson_call_send")
+async def _lesson_call_send(w: World) -> None:
+    """A lesson call kept for its project (received as the relay's report is, decisions/lesson_calls_in_owner_inbox.md):
+    a press on it after the lock (any of the three, they share `send_one`) answers locked, sends nothing and leaves the
+    call in the inbox."""
+    from src.domain.lesson_call import LESSON_CALL_TYPE_ID, lesson_call_payload, payload_hash
+    from src.domain.owner_inbox import OwnerInboxState, SendOutcome, item_id_for
+    from tests.support.lesson_call_world import NOW, OPENING, turns
+    assert w.app.owner_inbox is not None
+    service = w.app.owner_inbox.service
+    payload = lesson_call_payload(turns("Guten Morgen"), OPENING, NOW, 360.0)
+    await service.receive(LESSON_CALL_TYPE_ID, USER, ACCOUNT, "lesson-call-1", payload, NOW, payload_hash(payload))
+    item_id = item_id_for(USER, LESSON_CALL_TYPE_ID, "lesson-call-1")
+    posts = len(w.slack_posts)
+
+    assert await service.send_one(USER, item_id) is SendOutcome.LOCKED
+    assert (await w.app.owner_inbox.store.get(item_id)).state is OwnerInboxState.RECEIVED
+    assert len(w.slack_posts) == posts
 
 
 @probe("cabinet_sessions")

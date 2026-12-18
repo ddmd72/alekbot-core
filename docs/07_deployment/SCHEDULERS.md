@@ -502,15 +502,18 @@ nothing. Deleting the live job, then, in a later change, the two retired task ty
   `failed` (the call failed: no retry, the chain ends), `missed` (the ping read no more than it wrote or sent uncached:
   the chain ends) or `pinged`. The call is `ProjectKeepaliveAgent` (agent type `project_keepalive`: its own billing
   and `prompt_content` row); its answer is discarded and nothing is stored or delivered.
-- **`tutor_call_review`** is enqueued by `TutorCallService.send_call` when the learner sends a tutor call to its
-  project (`TutorCallHandoff`: asking Lelik during the call, sent at the call's end report `/voice/submit-transcript`,
-  or the call page's button after it, `/api/voice/call-text/file` with `target: project`), after the call's file was
-  posted in the bound Learning project's channel and kept as `projects/<slug>/calls/<name>`: the route answers in
+- **`tutor_call_review`** is enqueued by `TutorCallService.send_call` when the learner sends a lesson call to its
+  project (`OwnerInboxService.send_one` on the call's owner inbox item, `decisions/lesson_calls_in_owner_inbox.md`:
+  asking Lelik during the call, sent at the call's end report `/voice/submit-transcript`, the call page's button after
+  it, `/api/voice/call-text/file` with `target: project` and the page's `call_id`, or the Cabinet's
+  `POST /api/user/inbox/<item_id>/send`), after the call's file was kept as `projects/<slug>/calls/<name>` and posted
+  in the channel of the Learning project the call opened with: the route answers in
   seconds and the review, which takes minutes, runs here (Cloud Run throttles the CPU once a response is sent). Body
   `{user_id, slug, path}`, never the account (the runner reads it from the fresh profile); dedup key
   `<user_id>:<path>`, where the name is the call's start minute and a digest of its entries
-  (`call_text_markdown.call_project_filename`); the handoff sends a call once, so the key only backs that up. A file
-  not kept, or a failed enqueue, after the post is logged at ERROR and ops-alerted; the send still counts as done. The runner answers 400 on
+  (`call_text_markdown.call_project_filename`); a call already kept is never posted or reviewed again, so the key only
+  backs that up. A file not kept, or a failed enqueue, after the post is logged at ERROR and ops-alerted; the send
+  still counts as done. The runner answers 400 on
   a body that names no file directly in the project's `calls/` folder; 200 `skipped` (no active profile with an
   account, the project gone or closed since the press), 200 `gone` (the kept file is not there, logged at ERROR), 503
   when the turn never started (Cloud Tasks retries), else 200 `reviewed`: once started, every outcome is final. The

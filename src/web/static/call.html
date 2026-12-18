@@ -2638,6 +2638,9 @@
       // row goes away on the next Call tap or on pagehide (the live-text reset calls clearSaveRow). Nothing is stored.
       let callLiveAt = 0; // ms timestamp of the call going live (startTimer); 0 before
       let callFileToDrive = false; // start response `file_to_drive`
+      // The `call_id` of the call the save row belongs to: "To project" names it, so the server sends this call and
+      // never another kept one. Set when a call starts; `callId` itself is cleared when the call ends.
+      let saveCallId = null;
       const saveFile = {
         row: null, buttons: [], result: null, busy: false, gen: 0, duration: 0,
         pressed: null, saved: { chat: false, drive: false, project: false }, sheet: null,
@@ -2765,6 +2768,7 @@
               mode: window.VOICE_MODE,
               duration_s: saveFile.duration,
               entries: callTextEntries(liveText.lines, target === "project"),
+              ...(target === "project" ? { call_id: saveCallId } : {}),
             }),
           });
           const body = await resp.json().catch(() => ({}));
@@ -3127,6 +3131,7 @@
             return;
           }
           callId = startedCallId;
+          saveCallId = startedCallId;
           callFileToDrive = startBody.file_to_drive === true;
           await pc.setRemoteDescription({ type: "answer", sdp: startBody.sdp });
           await waitForConnected(pc);

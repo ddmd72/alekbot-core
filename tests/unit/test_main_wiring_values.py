@@ -463,7 +463,7 @@ async def _wiring_g2_voice_builds(monkeypatch, caplog) -> tuple:
     summary_kwargs: List[Dict[str, Any]] = []
     handoffs: List[tuple] = []
     summary_real = __import__("src.composition.voice_call_summary", fromlist=["x"]).build_voice_summary_consumer
-    handoff_real = main.build_tutor_call_handoff
+    handoff_real = __import__("src.composition.tutor_call_setup", fromlist=["x"]).build_tutor_call_handoff
 
     def summary(**kwargs: Any) -> Any:
         summary_kwargs.append(kwargs)
@@ -475,7 +475,7 @@ async def _wiring_g2_voice_builds(monkeypatch, caplog) -> tuple:
         return built
 
     monkeypatch.setattr("src.composition.voice_call_summary.build_voice_summary_consumer", summary)
-    monkeypatch.setattr(main, "build_tutor_call_handoff", handoff)
+    monkeypatch.setattr("src.composition.tutor_call_setup.build_tutor_call_handoff", handoff)
     booted: Captured = await _instrumented_boot(monkeypatch, caplog)
     return booted, summary_kwargs, handoffs
 
@@ -496,7 +496,27 @@ async def test_the_tutor_handoff_gets_the_ticket_store_digest_key_and_call_text_
     assert kwargs["store"] is not None
     assert any(instance is built._store for _, _, instance in booted.stores)
     assert built._digest_key is booted.app.digest_key
-    assert built._files is booted.app.call_text_files
+    # reviewer edit, lesson calls in the owner inbox: the handoff holds the inbox service, and the call text files are
+    # reached through it, by the lesson call type its single send hands on
+    assert built._inbox is booted.app.owner_inbox.service
+    assert built._inbox._types["lesson_call"]._files is booted.app.call_text_files
+
+
+async def test_the_tutor_handoff_keeps_lesson_calls_in_the_graphs_owner_inbox(_wiring_g2_voice_builds):
+    # decisions/lesson_calls_in_owner_inbox.md: a bound tutor call is an owner inbox item; the handoff receives it and
+    # sends it through that inbox's service, never a service of its own.
+    booted, _, handoffs = _wiring_g2_voice_builds
+    [(kwargs, built)] = handoffs
+
+    assert booted.app.owner_inbox is not None
+    assert kwargs["inbox"] is booted.app.owner_inbox.service and built._inbox is booted.app.owner_inbox.service
+    assert built._digest_key is booted.app.digest_key
+    assert any(instance is built._store for _, _, instance in booted.stores)
+
+
+async def test_the_lesson_call_type_sends_through_the_graphs_call_text_files(booted):
+    assert booted.app.owner_inbox is not None and booted.app.call_text_files is not None
+    assert booted.app.owner_inbox.types["lesson_call"]._files is booted.app.call_text_files
 
 
 async def test_the_voice_call_setup_gets_the_tutor_call_service(booted):

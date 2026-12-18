@@ -1,92 +1,90 @@
 """
-TutorCallHandoff — the one server path a tutor call takes to the learner's Learning project, whichever way the learner
-sent it: by asking Lelik during the call (`send_call_to_project`, the relay's end-of-call report then carries
-`send_to_project`) or with the button on the call page after the call.
+TutorCallHandoff — the server path a tutor call takes to the learner's Learning project, whichever way the learner sent
+it: by asking Lelik during the call (`send_call_to_project`, the relay's end-of-call report then carries
+`send_to_project`), with the button on the call page after the call, or later with Send on the call's Cabinet card
+(decisions/lesson_calls_in_owner_inbox.md).
 
 The call's text is the server's own record: the turns the relay reported at the call's end
-(`/voice/submit-transcript`), never the page's lines, so a lesson reaches the project word for word either way and
-the app's body needs no change (its entries are not read, `parse_call_text_request`). One record per user,
-`tutor_call_key` in the voice tickets store, for a day (a call sent the evening after still goes):
+(`/voice/submit-transcript`), never the page's lines, so a lesson reaches the project word for word either way and the
+app's body needs no change (its entries are not read, `parse_call_text_request`). Every tutor call bound to a project
+(its opening names one) that said anything is kept as an owner inbox item of the `lesson_call` type for a week
+(`domain/lesson_call`), one item per call (its source id is digested from the call's ticket, `lesson_call_source`), so a
+second call never overwrites the first. Sending is the inbox's `send_one`, one call per press, whoever presses: it hands
+on only an item not sent yet, under the type's run lock, and the project file is kept first, so no call is posted twice.
 
-- `call_ended` runs at every tutor call's end report, bound or not. When the learner asked Lelik to send it (and the
-  call is bound), the record says `sent` first, then the call is saved, so a button pressed meanwhile answers ok and
-  sends nothing. Otherwise the record keeps `{turns, opening, started, duration_s}` for the button. A requested send
-  that did not go through keeps the call for the button instead.
-- `requested` is the button. The page's bye reaches the main service seconds before the relay's report, so it polls
-  for the record up to `wait_s`, then claims it atomically (`get_and_delete`): a kept call is saved and the record
-  then says `sent`; `sent` answers ok with no second send; nothing is `no_call`; a call that opened without a bound
-  project is `no_project`. A send that did not go through puts the call back, so pressing again tries again.
+- `call_ended` runs at every tutor call's end report. An unbound call or one with no text is not kept (there is no
+  project to send it to). A bound one is received into the inbox (a call above the size cap is refused: it raises, and
+  the route alerts); when the learner asked Lelik to send it, it is sent at once from the report, with no model call
+  (the card's title is written later by the type's prepare, and a send never needs it). A send that did not get through
+  leaves the call in the list.
+- `page_call_ended` runs at a web call's hang-up, which holds the call's ticket: for a tutor call it records which item
+  the page's `call_id` is (`lesson_call_page_key`, kept as long as the item), so the page's button sends its own call.
+  Never raises.
+- `requested` is the button: the page names its call (`call_id` in the body). Its record names the item; an unbound call
+  answers `no_project` at once, an unknown one `no_call`. The page's bye reaches the main service seconds before the
+  relay's report, so the press waits for the item up to `wait_s`, then sends it (`send_one`). Never raises.
 
-A call bound to a project (its opening names one) that said anything also counts as the learner's activity for the
-Learning silence ladder, whether or not it is ever sent: `call_ended` hands the call's start to `call_day`
-(`TutorCallService.record_call_day`, which records the learner's day on the project's clock), after the call is kept or
-sent; that write never raises here.
-
-Saving is `CallTextFileService.save` with a project request built from the turns (`entries_from_turns`), the opening
-the call began with and its start, which goes on to `TutorCallService.send_call`: one send per call.
+A call bound to a project that said anything also counts as the learner's activity for the Learning silence ladder,
+whether or not it is ever sent (or kept): `call_ended` hands the call's start to `call_day`
+(`TutorCallService.record_call_day`, which records the learner's day on the project's clock); that write never raises
+here.
 
 Public interface:
-    TutorCallHandoff(store, files, *, digest_key, call_day=None, wait_s=20.0, poll_s=0.5, now=..., sleep=asyncio.sleep)
-    call_ended(user_id, account_id, kind_record, turns, send_requested) -> None     raises on a malformed report or a
-                                                                                     store error (the route alerts)
-    requested(user_id, account_id) -> CallTextFileOutcome                           never raises
+    TutorCallHandoff(store, inbox, *, digest_key, call_day=None, wait_s=20.0, poll_s=0.5, now=..., sleep=asyncio.sleep)
+    call_ended(user_id, account_id, ticket, kind_record, turns, send_requested) -> None   raises on a malformed or
+                                                                                           oversized report or a store
+                                                                                           error (the route alerts)
+    page_call_ended(user_id, call_id, ticket) -> None                                     never raises
+    requested(user_id, account_id, call_id) -> CallTextFileOutcome                        never raises
 """
 from __future__ import annotations
 
 import asyncio
 from datetime import datetime, timezone
-from typing import TYPE_CHECKING, Any, Awaitable, Callable, Dict, Optional, Tuple
+from typing import TYPE_CHECKING, Any, Awaitable, Callable, Dict, Optional
 
-from ..domain.call_text_file import TARGET_PROJECT, CallTextFileOutcome, CallTextRequest, entries_from_turns
+from ..domain.call_text_file import CallTextFileOutcome, entries_from_turns
+from ..domain.lesson_call import (
+    LESSON_CALL_KEEP, LESSON_CALL_TYPE_ID, call_span, lesson_call_payload, payload_hash,
+)
+from ..domain.owner_inbox import ReceiveOutcome, SendOutcome, item_id_for
 from ..domain.tutor_lesson_opening import OPENING_FIELD, LessonOpening
 from ..domain.voice_mode import VoiceMode
-from ..domain.voice_ticket_keys import tutor_call_key
+from ..domain.voice_ticket_keys import call_kind_key, lesson_call_page_key, lesson_call_source
 from ..ports.ephemeral_store import EphemeralStore
 from ..utils.logger import logger
 
 if TYPE_CHECKING:
-    from .call_text_file_service import CallTextFileService
-
-# A day: the learner may send the call the evening after; past it the button answers `no_call`.
-TUTOR_CALL_TTL_S = 24 * 3600
-
-_TURNS, _OPENING, _STARTED, _DURATION, _SENT = "turns", "opening", "started", "duration_s", "sent"
+    from .owner_inbox_service import OwnerInboxService
 
 # (user_id, slug, the call's start) -> whether the day was written: a bound call's day on its project's clock
 # (`TutorCallService.record_call_day`, which never raises).
 CallDayRecorder = Callable[[str, str, datetime], Awaitable[bool]]
+
+_USER, _SOURCE, _BOUND = "user_id", "source_id", "bound"
+
+# What the call page's button answers for each answer of the press (the page's existing lines: `busy` and `no_call`
+# show its generic "not sent" line).
+_BUTTON: Dict[SendOutcome, CallTextFileOutcome] = {
+    SendOutcome.SENT: CallTextFileOutcome(saved=True),
+    SendOutcome.ALREADY_SENT: CallTextFileOutcome(saved=True),
+    SendOutcome.NO_PROJECT: CallTextFileOutcome(saved=False, reason="no_project"),
+    SendOutcome.NOT_FOUND: CallTextFileOutcome(saved=False, reason="no_call"),
+    SendOutcome.BUSY: CallTextFileOutcome(saved=False, reason="busy"),
+    SendOutcome.LOCKED: CallTextFileOutcome(saved=False, reason="failed"),
+    SendOutcome.FAILED: CallTextFileOutcome(saved=False, reason="failed"),
+}
 
 
 def _utcnow() -> datetime:
     return datetime.now(timezone.utc)
 
 
-def _moment(raw: Any) -> Optional[datetime]:
-    """A reported turn time as an aware datetime (naive is UTC); None when absent or unreadable."""
-    if not isinstance(raw, str):
-        return None
-    try:
-        moment = datetime.fromisoformat(raw)
-    except ValueError:
-        return None
-    return moment if moment.tzinfo is not None else moment.replace(tzinfo=timezone.utc)
-
-
-def _span(turns: Any, now: datetime) -> Tuple[datetime, float]:
-    """When the call started and how long it ran: the first turn's start to the last turn's end, read from the report;
-    `now` (the report's arrival, the call's end) stands in for a time the report lacks."""
-    first = _moment(turns[0].get("started_at")) if turns and isinstance(turns[0], dict) else None
-    last = _moment(turns[-1].get("ended_at")) if turns and isinstance(turns[-1], dict) else None
-    started = first or now
-    ended = last or now
-    return started, max(0.0, (ended - started).total_seconds())
-
-
 class TutorCallHandoff:
     def __init__(
         self,
         store: EphemeralStore,
-        files: "CallTextFileService",
+        inbox: Optional["OwnerInboxService"],
         *,
         digest_key: bytes,
         call_day: Optional[CallDayRecorder] = None,
@@ -96,7 +94,7 @@ class TutorCallHandoff:
         sleep: Callable[[float], Awaitable[None]] = asyncio.sleep,
     ) -> None:
         self._store = store
-        self._files = files
+        self._inbox = inbox
         self._digest_key = digest_key
         self._call_day = call_day
         self._wait_s = wait_s
@@ -104,90 +102,91 @@ class TutorCallHandoff:
         self._now = now
         self._sleep = sleep
 
-    def _key(self, user_id: str) -> str:
-        return tutor_call_key(self._digest_key, user_id)
+    def _item_id(self, user_id: str, source_id: str) -> str:
+        return item_id_for(user_id, LESSON_CALL_TYPE_ID, source_id)
 
-    async def call_ended(self, user_id: str, account_id: str, kind_record: Optional[Dict[str, Any]], turns: Any,
-                         send_requested: bool) -> None:
-        """Keep the tutor call that just ended for its project, or send it now when the learner asked Lelik to."""
+    async def call_ended(self, user_id: str, account_id: str, ticket: str, kind_record: Optional[Dict[str, Any]],
+                         turns: Any, send_requested: bool) -> None:
+        """Keep the bound tutor call that just ended for its project, and send it now when the learner asked Lelik to."""
         entries = entries_from_turns(turns)      # a malformed report raises here, before anything is written
-        key = self._key(user_id)
         if not entries:
-            # Nothing was said: there is no call to send, and the user's previous call is no longer the last one.
-            await self._store.delete(key)
             logger.info("[TutorCallHandoff] %s: the call has no text; nothing kept", user_id[:8])
             return
-        opening = kind_record.get(OPENING_FIELD) if isinstance(kind_record, dict) else None
-        started, duration = _span(turns, self._now())
-        record: Dict[str, Any] = {_TURNS: list(turns), _STARTED: started.isoformat(), _DURATION: duration}
-        bound = LessonOpening.from_record(opening)
-        if bound is not None:
-            record[_OPENING] = opening
-        if send_requested and _OPENING in record:
-            await self._store.set(key, {_SENT: True}, ttl_s=TUTOR_CALL_TTL_S)
-            outcome = await self._save(user_id, account_id, record)
-            if outcome.saved:
-                logger.info("[TutorCallHandoff] %s: sent to the project as asked during the call", user_id[:8])
-                await self._record_day(user_id, bound, started)
-                return
-            logger.error("[TutorCallHandoff] %s: the call asked for during the call was not sent (%s); kept for the "
-                         "button", user_id[:8], outcome.reason)
-        elif send_requested:
-            logger.warning("[TutorCallHandoff] %s: asked to send a call with no bound project; kept, nothing sent",
-                           user_id[:8])
-        await self._store.set(key, record, ttl_s=TUTOR_CALL_TTL_S)
-        logger.info("[TutorCallHandoff] %s: call kept for the project (turns=%d bound=%s)", user_id[:8], len(turns),
-                    _OPENING in record)
-        await self._record_day(user_id, bound, started)
-
-    async def _record_day(self, user_id: str, bound: Optional[LessonOpening], started: datetime) -> None:
-        """A bound call's day on its project's clock (module docstring); nothing for an unbound call or without a
-        recorder."""
-        if bound is None or self._call_day is None:
+        opening = LessonOpening.from_record(kind_record.get(OPENING_FIELD) if isinstance(kind_record, dict) else None)
+        if opening is None:
+            if send_requested:
+                logger.warning("[TutorCallHandoff] %s: asked to send a call with no bound project; nothing kept",
+                               user_id[:8])
+            logger.info("[TutorCallHandoff] %s: the call opened with no bound project; nothing kept", user_id[:8])
             return
-        await self._call_day(user_id, bound.slug, started)
+        started, duration = call_span(turns, self._now())
+        if self._call_day is not None:
+            await self._call_day(user_id, opening.slug, started)
+        payload = lesson_call_payload(turns, opening, started, duration)    # an oversized call raises: alerted
+        if self._inbox is None:
+            logger.error("[TutorCallHandoff] %s: no owner inbox in this process; the call is not kept", user_id[:8])
+            return
+        source = lesson_call_source(self._digest_key, ticket)
+        received = await self._inbox.receive(LESSON_CALL_TYPE_ID, user_id, account_id, source, payload, started,
+                                             payload_hash(payload))
+        logger.info("[TutorCallHandoff] %s: call kept for the project (turns=%d receive=%s)", user_id[:8],
+                    len(turns), received.value)
+        if received is ReceiveOutcome.CONFLICT:
+            logger.error("[TutorCallHandoff] %s: a second, different report of one call; the first is kept",
+                         user_id[:8])
+            return
+        if send_requested:
+            sent = await self._inbox.send_one(user_id, self._item_id(user_id, source))
+            log = logger.info if sent in (SendOutcome.SENT, SendOutcome.ALREADY_SENT) else logger.error
+            log("[TutorCallHandoff] %s: the call asked for during the call: %s", user_id[:8], sent.value)
 
-    async def requested(self, user_id: str, account_id: str) -> CallTextFileOutcome:
-        """The button: send the user's last tutor call to its project, once. Never raises."""
+    async def page_call_ended(self, user_id: str, call_id: str, ticket: str) -> None:
+        """Record which lesson call the page's `call_id` is (module docstring). Never raises."""
         try:
-            claimed = await self._claim(self._key(user_id))
-            if claimed is None:
-                logger.info("[TutorCallHandoff] %s: no call to send", user_id[:8])
+            kind = await self._store.get(call_kind_key(self._digest_key, ticket))
+            if not isinstance(kind, dict) or kind.get("mode") != VoiceMode.TUTOR.value:
+                return
+            bound = LessonOpening.from_record(kind.get(OPENING_FIELD)) is not None
+            await self._store.set(lesson_call_page_key(self._digest_key, call_id), {
+                _USER: user_id, _SOURCE: lesson_call_source(self._digest_key, ticket), _BOUND: bound,
+            }, ttl_s=int(LESSON_CALL_KEEP.total_seconds()))
+        except Exception:
+            logger.error("[TutorCallHandoff] %s: the page's call was not recorded; its button will not find it",
+                         user_id[:8], exc_info=True)
+
+    async def requested(self, user_id: str, account_id: str, call_id: Optional[str]) -> CallTextFileOutcome:
+        """The button: send the page's own call to its project, once. Never raises."""
+        try:
+            record = (await self._store.get(lesson_call_page_key(self._digest_key, call_id))
+                      if isinstance(call_id, str) and call_id else None)
+            if not isinstance(record, dict) or record.get(_USER) != user_id:
+                record = {}
+            source = record.get(_SOURCE)
+            if not isinstance(source, str) or not source:
+                logger.info("[TutorCallHandoff] %s: the page names no call of the user's", user_id[:8])
                 return CallTextFileOutcome(saved=False, reason="no_call")
-            if claimed.get(_SENT):
-                # Already sent (by Lelik's flag or an earlier press): put the mark back, so a later press answers the same.
-                await self._store.set(self._key(user_id), {_SENT: True}, ttl_s=TUTOR_CALL_TTL_S)
-                logger.info("[TutorCallHandoff] %s: the call was already sent; nothing sent again", user_id[:8])
-                return CallTextFileOutcome(saved=True)
-            if LessonOpening.from_record(claimed.get(_OPENING)) is None:
+            if not record.get(_BOUND):
                 logger.info("[TutorCallHandoff] %s: the call opened with no bound project", user_id[:8])
                 return CallTextFileOutcome(saved=False, reason="no_project")
-            outcome = await self._save(user_id, account_id, claimed)
-            # Sent: the mark answers a later press. Not sent: the call goes back, so pressing again tries again.
-            await self._store.set(self._key(user_id), {_SENT: True} if outcome.saved else claimed,
-                                  ttl_s=TUTOR_CALL_TTL_S)
-            return outcome
+            if self._inbox is None:
+                logger.error("[TutorCallHandoff] %s: no owner inbox in this process; nothing to send", user_id[:8])
+                return CallTextFileOutcome(saved=False, reason="failed")
+            outcome = await self._send_when_kept(user_id, self._item_id(user_id, source))
+            logger.info("[TutorCallHandoff] %s: the button: %s", user_id[:8], outcome.value)
+            return _BUTTON[outcome]
         except Exception:
             logger.error("[TutorCallHandoff] %s: sending the call failed", user_id[:8], exc_info=True)
             return CallTextFileOutcome(saved=False, reason="failed")
 
-    async def _claim(self, key: str) -> Optional[Dict[str, Any]]:
-        """The record, claimed atomically; polled for up to `wait_s` (the report lands seconds after the page's bye).
-        None when nothing came."""
+    async def _send_when_kept(self, user_id: str, item_id: str) -> SendOutcome:
+        """`send_one`, pressed again while the item is not there yet (the report lands seconds after the page's bye),
+        up to `wait_s`."""
+        if self._inbox is None:
+            return SendOutcome.FAILED
         loop = asyncio.get_running_loop()
         deadline = loop.time() + self._wait_s
         while True:
-            if await self._store.get(key) is not None:
-                claimed = await self._store.get_and_delete(key)
-                if claimed is not None:
-                    return claimed
-            if loop.time() >= deadline:
-                return None
+            outcome = await self._inbox.send_one(user_id, item_id)
+            if outcome is not SendOutcome.NOT_FOUND or loop.time() >= deadline:
+                return outcome
             await self._sleep(self._poll_s)
-
-    async def _save(self, user_id: str, account_id: str, record: Dict[str, Any]) -> CallTextFileOutcome:
-        request = CallTextRequest(
-            target=TARGET_PROJECT, mode=VoiceMode.TUTOR, duration_s=float(record[_DURATION]),
-            entries=entries_from_turns(record[_TURNS]), opening=LessonOpening.from_record(record.get(_OPENING)),
-            started=_moment(record[_STARTED]))
-        return await self._files.save(user_id, account_id, request)

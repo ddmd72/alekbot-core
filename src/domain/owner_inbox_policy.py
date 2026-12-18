@@ -6,8 +6,15 @@ Waived on purpose (one concept, several small types): `InboxTypePolicy` is the p
 Why two halves. Settings are taste: when a type's pending items are handed on, when a failed item expires, the night the
 owner is never disturbed in. They are data, resolved per user and per field by the configuration hierarchy (§9.10) and
 handed here already resolved. Invariants are safety and semantics: whose words the items hold (`provenance`, §17 F6),
-which gate the Cabinet puts in front of them, how long a final item is kept. No settings level can change them: they
-are declared by the type's code.
+which gate the Cabinet puts in front of them, how long a final item is kept, how long an open item is kept at most
+(`pending_keep`), and whether its items are handed on only by the owner's press on one item (`press_only`). No settings
+level can change them: they are declared by the type's code.
+
+`press_only` is "never automatic" made an invariant, not a setting (a lesson call: an off-topic call must never reach its
+project unasked): the type's built-in schedule must be `on_demand`, `effective` keeps it `on_demand` whatever a level
+says, and the service never runs such a type on a clock, a retry, `$inbox` or Process now; only `send_one` hands its
+items on, one per press. `pending_keep` drops an item that is still open (received, pending or failed) that long after
+the thing happened (`occurred_at`): the type's items are kept for a set time, sent or not.
 
 `provenance` is what lets a type's items reach the bot at all: only an `owner_device` type (the owner's own voice
 notes) is handed to the bot as the owner's words; an `outside` type's text is outside content and is never handed as
@@ -107,18 +114,26 @@ class InboxInvariants:
     """The type's code half: never a setting (§9.2). `provenance` and `wakes_bot` have no default: every type declares
     both. `wakes_bot`: the type's hand-over starts a turn of the bot, so `$inbox` offers it; a type that does not wake
     the bot is never offered there, and its runs (scheduled, or the Cabinet's Process now) hand its items on all the
-    same. `run_max_items`: the most pending items one run hands on (the rest wait for the next run)."""
+    same. `run_max_items`: the most pending items one run hands on (the rest wait for the next run). `pending_keep`:
+    an open item expires this long after its `occurred_at` (None: never by age; a failed one still by `expire_days`).
+    `press_only`: the items are handed on only by the owner's press on one of them (module docstring)."""
     provenance: Provenance
     wakes_bot: bool
     cabinet_gate: CabinetGate = CabinetGate.FACTS_PIN
     purge_after_final: timedelta = PURGE_AFTER_FINAL
     run_max_items: int = RUN_MAX_ITEMS
+    pending_keep: Optional[timedelta] = None
+    press_only: bool = False
 
     def __post_init__(self) -> None:
         if self.purge_after_final <= timedelta(0):
             raise ValueError("purge_after_final must be positive")
         if self.run_max_items < 1:
             raise ValueError("run_max_items must be at least 1")
+        if self.pending_keep is not None and self.pending_keep <= timedelta(0):
+            raise ValueError("pending_keep must be positive")
+        if self.press_only and self.wakes_bot:
+            raise ValueError("a press-only type never wakes the bot: `$inbox` would offer it")
 
 
 @dataclass(frozen=True)
@@ -131,9 +146,17 @@ class InboxTypePolicy:
         problem = self.settings.scheduling_problem()
         if problem is not None:
             raise ValueError(f"a type's built-in settings must hold together: {problem}")
+        if self.invariants.press_only and self.settings.schedule is not InboxSchedule.ON_DEMAND:
+            raise ValueError("a press-only type's built-in schedule must be on_demand")
 
     def effective(self, resolved: InboxSettings) -> InboxSettings:
-        """`resolved` with a broken scheduling group replaced by the built-in values of that group (§9.10)."""
+        """`resolved` with a broken scheduling group replaced by the built-in values of that group (§9.10). A press-only
+        type's scheduling group is always its built-in `on_demand` one: no level can put it on a clock."""
+        if self.invariants.press_only:
+            if (resolved.schedule, resolved.run_times, resolved.interval_days) == (
+                    InboxSchedule.ON_DEMAND, (), None):
+                return resolved
+            return replace(resolved, schedule=InboxSchedule.ON_DEMAND, run_times=(), interval_days=None)
         if resolved.scheduling_problem() is None:
             return resolved
         return replace(resolved, schedule=self.settings.schedule, run_times=self.settings.run_times,

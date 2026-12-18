@@ -61,6 +61,8 @@ HANDLERS = [
     # period opened in place, and a period's next ten rows
     "ownerInboxProcessNow", "ownerInboxSearch", "ownerInboxFilter", "ownerInboxToggle", "ownerInboxTogglePeriod",
     "ownerInboxMore",
+    # added with the lesson calls (decisions/lesson_calls_in_owner_inbox.md): an open new call's Send to project
+    "ownerInboxSend",
 ]
 
 SERVER_CALLS = [
@@ -156,6 +158,8 @@ SERVER_CALLS = [
     # moved by the Inbox redesign: /api/user/voice-notes/settings -> /api/user/inbox/schedules (every box's schedule)
     ("GET", "/api/user/inbox/schedules"),
     ("PUT", "/api/user/inbox/schedules/{}"),
+    # added with the lesson calls: one call sent to its project on the owner's press
+    ("POST", "/api/user/inbox/{}/send"),
 ]
 
 PAGE_TARGETS = ["/cabinet/call", "/cabinet/call/modes", "/auth/connect/{}", "/auth/login", "/auth/login/google"]

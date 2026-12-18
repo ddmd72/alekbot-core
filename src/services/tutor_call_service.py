@@ -10,14 +10,18 @@ Two moments:
   drawn by code; the must-say words themselves (the call's opening list); and the learnt list the relay answers
   `learnt_phrases` from (`domain/voice_learnt_phrases`). A failure is logged and answers None: a call is never refused
   for a missing block.
-- `send_call(...)`, when the learner sends the call to the project (the call page's button after the call, or asking
-  Lelik during it; `TutorCallHandoff`): the call's file (the whole call verbatim, rendered by the caller from the
-  call's reported turns; no model summary) gets the call's opening must_say_today as its
-  last part when the opening is known and names this project (`tutor_call_review_texts.with_must_say`), is posted in
-  the bound project's Slack channel, kept in the project's workspace under `calls/`, and one `tutor_call_review` worker
-  task is queued for the project's own run "call review" (`TutorCallReviewTask`, which reads the kept file). The route answers in seconds: the run takes
-  minutes, and Cloud Run throttles the CPU once a response is sent, so it never runs in the route. The run records the
-  results with `learner_record`; nothing here writes `words.md`.
+- `send_call(...)`, when the learner sends a kept lesson call to its project (the call page's button, asking Lelik
+  during the call, or Send on its Cabinet card; all through the owner inbox's `send_one`): the call goes to the project
+  it opened with (`opening.slug`), never to whatever the tutor is bound to now, and only while that project is open and
+  has its channel (else `no_project`). The call's file (the whole call verbatim, rendered by the caller from the call's
+  reported turns; no model summary) gets the opening's must_say_today as its last part
+  (`tutor_call_review_texts.with_must_say`), is kept in the project's workspace under `calls/` FIRST, then posted in the
+  project's Slack channel, and one `tutor_call_review` worker task is queued for the project's own run "call review"
+  (`TutorCallReviewTask`, which reads the kept file). Kept first, so a send is idempotent: a file this call already
+  kept (`REUSED`, the name is the call's own) means it was sent, and nothing is posted or reviewed again; a post that
+  failed takes the kept file back, so the next press posts it. The send answers in seconds: the run takes minutes, and
+  Cloud Run throttles the CPU once a response is sent, so it never runs in the request. The run records the results
+  with `learner_record`; nothing here writes `words.md`.
 - `record_call_day(user_id, slug, started)`, when a call bound to a project ends, sent or not (`TutorCallHandoff`): the
   learner's day the call started, in their zone, goes on the project's clock (`ProjectStorePort.record_call_day`), the
   call's trace the silence ladder reads as activity (`learning_silence.project_last_active_day`). A failure is logged
@@ -156,34 +160,39 @@ class TutorCallService:
 
     async def send_call(self, user_id: str, account_id: str, text: str, name: str, title: str,
                         opening: Optional[LessonOpening] = None) -> CallTextFileOutcome:
-        """Post the call's file in the bound project's channel, keep it in the project's workspace and queue the call
-        review task. `no_project` when the learner has no open bound project with a channel; `failed` when nothing
-        reached the channel. Once the file is posted the answer is saved: a later failure is logged and alerted.
-        `opening` (what the call began with) is written into the file only when it names this project: an opening of
-        another project, or none, leaves the file without a list, and the review then records no word results."""
+        """Send the call to the project it opened with (module docstring): kept, posted, its review queued. `no_project`
+        without an opening, or when that project is closed, missing or has no channel; `failed` when the project could
+        not be read or nothing reached the channel. A call already kept is answered saved with nothing done again. Once
+        the file is posted the answer is saved: a later failure is logged and alerted."""
+        if opening is None:
+            logger.info("[TutorCall] %s: the call names no project it opened with; call not sent", user_id[:8])
+            return CallTextFileOutcome(saved=False, reason="no_project")
         try:
-            project = await self._open_project(user_id, await self._bound_project(user_id))
+            project = await self._open_project(user_id, opening.slug)
         except Exception:
-            logger.error("[TutorCall] %s: the bound project could not be read; call not sent", user_id[:8],
+            logger.error("[TutorCall] %s: the call's project could not be read; call not sent", user_id[:8],
                          exc_info=True)
             return CallTextFileOutcome(saved=False, reason="failed")
         if project is None or not project.bound_channel:
-            logger.info("[TutorCall] %s: no open bound project with a channel; call not sent", user_id[:8])
+            logger.info("[TutorCall] %s: the call's project is not open with a channel; call not sent", user_id[:8])
             return CallTextFileOutcome(saved=False, reason="no_project")
-        if opening is not None and opening.slug == project.slug:
-            text = with_must_say(text, opening.words)
-        else:
-            logger.warning("[TutorCall] %s: the call's opening list is not known for project %s; sent without it",
-                           user_id[:8], project.slug)
+        text = with_must_say(text, opening.words)
+        path = call_file_path(project.slug, name)
+        kept, problem = await self._keep(user_id, path, text)
+        if kept is BackgroundWrite.REUSED:
+            logger.info("[TutorCall] %s: the call is already kept in project %s; it was sent, nothing sent again",
+                        user_id[:8], project.slug)
+            return CallTextFileOutcome(saved=True)
         data = text.encode("utf-8")
-        posted = await self._delivery.notifications.notify_file_bytes(
-            user_id, account_id, data, name, title, channel_id_override=project.bound_channel, platform_override="slack")
-        if not posted:
+        if not await self._post(user_id, account_id, data, name, title, project.bound_channel):
             logger.error("[TutorCall] %s: the call's file was not posted in project %s", user_id[:8], project.slug)
+            if kept is BackgroundWrite.WRITTEN:
+                await self._take_back(user_id, project.slug, path)
             return CallTextFileOutcome(saved=False, reason="failed")
         logger.info("[TutorCall] %s: call file posted in project %s bytes=%d", user_id[:8], project.slug, len(data))
-        path = await self._keep(user_id, project.slug, name, text)
-        if path:
+        if problem:
+            await self._failed(user_id, project.slug, problem[0], problem[1])
+        elif kept is BackgroundWrite.WRITTEN:
             await self._queue_review(user_id, project.slug, path)
         return CallTextFileOutcome(saved=True)
 
@@ -200,21 +209,38 @@ class TutorCallService:
                          "learner as quiet", user_id[:8], slug, exc_info=True)
             return False
 
-    async def _keep(self, user_id: str, slug: str, name: str, text: str) -> str:
-        """The workspace path the file is kept at; "" when it could not be (logged and alerted: no review then, the
-        review reads the kept file). A second press of the same call finds its own file (`REUSED`) and keeps it."""
-        path = call_file_path(slug, name)
+    async def _keep(self, user_id: str, path: str,
+                    text: str) -> Tuple[Optional[BackgroundWrite], Optional[Tuple[str, Optional[BaseException]]]]:
+        """Keep the file before it is posted: how the write went (None: it raised) and, when it was not kept, what to
+        alert once the post went through (no review then: the review reads the kept file). The call's own file
+        already there is `REUSED`: an earlier send of this call."""
         try:
             outcome = await self._delivery.files.write_background(user_id, path, text, origin=TUTOR_CALL_ORIGIN)
         except Exception as exc:
-            await self._failed(user_id, slug, f"the call's file was posted but not kept in the workspace, so it gets "
-                                              f"no review: {exc}", exc)
-            return ""
+            logger.error("[TutorCall] %s: the call's file could not be kept at %s", user_id[:8], path, exc_info=True)
+            return None, (f"the call's file was posted but not kept in the workspace, so it gets no review: {exc}", exc)
         if outcome is BackgroundWrite.TAKEN:
-            await self._failed(user_id, slug, f"the call's file was posted but {path} holds another file, so it gets "
-                                              "no review")
-            return ""
-        return path
+            return outcome, (f"the call's file was posted but {path} holds another file, so it gets no review", None)
+        return outcome, None
+
+    async def _post(self, user_id: str, account_id: str, data: bytes, name: str, title: str, channel: str) -> bool:
+        """The file posted in the project's channel; False when it was not (a raise counts as not posted: the kept
+        file is taken back, so the next press posts it)."""
+        try:
+            return bool(await self._delivery.notifications.notify_file_bytes(
+                user_id, account_id, data, name, title, channel_id_override=channel, platform_override="slack"))
+        except Exception:
+            logger.error("[TutorCall] %s: posting the call's file raised", user_id[:8], exc_info=True)
+            return False
+
+    async def _take_back(self, user_id: str, slug: str, path: str) -> None:
+        """The file kept for a post that failed, deleted: a file left there would make the next press answer "already
+        sent" for a call that never reached the channel (alerted when it cannot be taken back)."""
+        try:
+            await self._delivery.files.delete_background(user_id, path, origin=TUTOR_CALL_ORIGIN)
+        except Exception as exc:
+            await self._failed(user_id, slug, f"the call's file was kept at {path} but not posted, and could not be "
+                                              f"taken back: the next send counts it as sent", exc)
 
     async def _queue_review(self, user_id: str, slug: str, path: str) -> None:
         """One `tutor_call_review` worker task, named by the kept file: a second press of the same call is the same

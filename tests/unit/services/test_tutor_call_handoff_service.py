@@ -1,191 +1,263 @@
-"""`TutorCallHandoff`: a tutor call reaches its Learning project once, from the turns the relay reported, whether the
-learner asked Lelik during the call or pressed the button after it. The voice store is the in-memory store with the
-port's semantics (`get_and_delete` claims); the save is recorded at `CallTextFileService.save`, its answer scripted,
+"""`TutorCallHandoff`: every bound tutor call is kept in the owner inbox as its own `lesson_call` item and reaches its
+Learning project once, from the turns the relay reported, whether the learner asked Lelik during the call, pressed the
+button on the call page, or pressed Send in the Cabinet. The world (`tests/support/lesson_call_world.py`) is the real
+inbox service, store, type and handoff; the save is recorded at `CallTextFileService.save` with its answer scripted,
 and one case runs the real `CallTextFileService` and `TutorCallService` to the posted file."""
 import asyncio
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 
 import pytest
 
 from src.domain.call_text_file import CallTextEntry, CallTextFileOutcome
-from src.domain.tutor_call_block import MustSayWord
-from src.domain.tutor_lesson_opening import OPENING_FIELD, LessonOpening
+from src.domain.lesson_call import LessonCallTooLarge
+from src.domain.owner_inbox import OwnerInboxState
+from src.domain.tutor_lesson_opening import OPENING_FIELD
 from src.domain.voice_mode import VoiceMode
+from src.domain.voice_ticket_keys import call_kind_key
 from src.services.call_text_file_service import CallTextFileService
-from src.services.tutor_call_handoff_service import TutorCallHandoff
+from tests.support.lesson_call_world import (
+    ACCOUNT, BOUND, NOW, OPENING, UNBOUND, USER, Files, LessonCallWorld, turns,
+)
 from tests.support.voice_tickets import DIGEST_KEY
 from tests.unit.services.test_call_text_file_service import ProjectTitleLocalization, World
 from tests.unit.services.test_tutor_call_service import sending_world
-from tests.unit.web.test_voice_web_call_app import MemoryStore
 
-OPENING = LessonOpening("vokabeln", (MustSayWord("W1", "das Haus"),))
-BOUND = {"call_kind": "web", "mode": "tutor", OPENING_FIELD: OPENING.to_record()}
-UNBOUND = {"call_kind": "web", "mode": "tutor"}
-TURNS = [
-    {"request_text": "", "response_text": "Hola, ¿empezamos?", "started_at": "2026-03-02T09:50:00+00:00",
-     "ended_at": "2026-03-02T09:50:04+00:00", "finish_reason": "completed"},
-    {"request_text": "Sí, vamos", "response_text": "Muy bien, la primera", "started_at": "2026-03-02T09:50:10+00:00",
-     "ended_at": "2026-03-02T09:58:00+00:00", "finish_reason": "interrupted"},
-]
-ENTRIES = (CallTextEntry("", "Hola, ¿empezamos?"), CallTextEntry("Sí, vamos", "Muy bien, la primera", interrupted=True))
-NOW = datetime(2026, 3, 2, 10, 0, tzinfo=timezone.utc)
+START = NOW - timedelta(minutes=10)
 
 
-class Files:
-    """`CallTextFileService.save`, recorded, its answers scripted in order (the last one repeats)."""
-
-    def __init__(self, *outcomes: CallTextFileOutcome):
-        self.outcomes = list(outcomes) or [CallTextFileOutcome(saved=True)]
-        self.sent: list = []
-
-    async def save(self, user_id, account_id, request):
-        self.sent.append((user_id, account_id, request))
-        return self.outcomes.pop(0) if len(self.outcomes) > 1 else self.outcomes[0]
+async def _page_ended(world: LessonCallWorld, call_id: str, ticket: str, kind=None) -> None:
+    """The web call's hang-up of `call_id`: its call-kind record as `prepare` wrote it, then the page's record."""
+    await world.voice.set(call_kind_key(DIGEST_KEY, ticket), BOUND if kind is None else kind, ttl_s=3600)
+    await world.handoff.page_call_ended(USER, call_id, ticket)
 
 
-def _handoff(store, files, wait_s=0.0, sleep=None):
-    async def no_wait(_):
-        return None
-    return TutorCallHandoff(store, files, digest_key=DIGEST_KEY, wait_s=wait_s, poll_s=0.01, now=lambda: NOW,
-                            sleep=sleep or no_wait)
+# ---------------------------------------------------------------------------------------------- kept, one per call
+
+async def test_two_calls_in_a_row_are_two_items_and_neither_overwrites_the_other():
+    world = LessonCallWorld()
+
+    await world.ended("t-morning", said="Guten Morgen")
+    await world.ended("t-evening", said="Guten Abend")
+
+    morning, evening = await world.item("t-morning"), await world.item("t-evening")
+    assert morning is not None and evening is not None and morning.item_id != evening.item_id
+    assert [t["request_text"] for t in morning.payload["turns"]][-1] == "Guten Morgen"
+    assert [t["request_text"] for t in evening.payload["turns"]][-1] == "Guten Abend"
+    assert morning.payload["opening"] == OPENING.to_record() and morning.occurred_at == START
+    assert world.files.sent == []                                               # kept, never sent unasked
 
 
-async def test_a_kept_call_is_sent_by_the_button_once_from_its_turns_with_its_opening_and_start():
-    store, files = MemoryStore(), Files()
-    handoff = _handoff(store, files)
+async def test_a_repeated_report_of_one_call_is_one_item():
+    world = LessonCallWorld()
 
-    await handoff.call_ended("u1", "a1", BOUND, TURNS, send_requested=False)
-    assert files.sent == []                                          # kept, not sent
-    out = await handoff.requested("u1", "a1")
-    again = await handoff.requested("u1", "a1")
+    await world.ended("t1")
+    await world.ended("t1")
 
-    assert out.saved and again.saved
-    ((user_id, account_id, request),) = files.sent                   # one send for two presses
-    assert (user_id, account_id, request.target, request.mode) == ("u1", "a1", "project", VoiceMode.TUTOR)
-    assert request.entries == ENTRIES and request.opening == OPENING
-    assert request.started == datetime(2026, 3, 2, 9, 50, tzinfo=timezone.utc) and request.duration_s == 480.0
+    assert len(world.inbox.items) == 1
 
 
-async def test_lelik_asked_to_send_it_sends_at_the_report_and_the_button_answers_ok_without_a_second_send():
-    store, files = MemoryStore(), Files()
-    handoff = _handoff(store, files)
+# ---------------------------------------------------------------------------------------------- the call page's button
 
-    await handoff.call_ended("u1", "a1", BOUND, TURNS, send_requested=True)
-    assert len(files.sent) == 1 and files.sent[0][2].entries == ENTRIES
-
-    first, second = await handoff.requested("u1", "a1"), await handoff.requested("u1", "a1")
-
-    assert first.saved and second.saved and len(files.sent) == 1
-
-
-async def test_a_button_pressed_before_the_report_waits_for_it_then_sends():
-    store, files = MemoryStore(), Files()
-    reported: list = []
+async def test_the_button_sends_the_call_that_ended_on_its_page_even_when_an_older_unsent_one_waits_and_its_report_is_late():
+    # Red first (on main the button claimed whatever record was kept: yesterday's call): the page names its own call.
+    world = LessonCallWorld(wait_s=20.0)
+    await world.ended("t-yesterday", said="Guten Morgen")                       # an older call, never sent
+    await _page_ended(world, "page-tonight", "t-tonight")
+    reported = []
 
     async def report_arrives(_):
+        world.now += timedelta(seconds=1)
         if not reported:
             reported.append(True)
-            await handoff.call_ended("u1", "a1", BOUND, TURNS, send_requested=False)
-    handoff = _handoff(store, files, wait_s=20.0, sleep=report_arrives)
+            await world.ended("t-tonight", said="Guten Abend")
+    world.handoff._sleep = report_arrives
 
-    out = await handoff.requested("u1", "a1")
+    out = await world.handoff.requested(USER, ACCOUNT, "page-tonight")
 
-    assert out.saved and reported and [r.entries for _, _, r in files.sent] == [ENTRIES]
+    assert out.saved and reported and world.sent_said() == ["Guten Abend"]
+    assert (await world.item("t-yesterday")).state is OwnerInboxState.RECEIVED      # still waiting, untouched
+    assert (await world.item("t-tonight")).state is OwnerInboxState.DONE
+
+
+async def test_the_button_sends_from_the_report_once_and_a_second_press_answers_ok_without_a_second_send():
+    world = LessonCallWorld()
+    await _page_ended(world, "page-1", "t1")
+    await world.ended("t1")
+
+    first = await world.handoff.requested(USER, ACCOUNT, "page-1")
+    again = await world.handoff.requested(USER, ACCOUNT, "page-1")
+
+    assert first.saved and again.saved
+    (request,) = world.files.sent
+    assert (request.target, request.mode, request.opening) == ("project", VoiceMode.TUTOR, OPENING)
+    assert request.entries == (CallTextEntry("", "Hallo Alex!"), CallTextEntry("Guten Morgen", "Sehr gut."))
+    assert request.started == START and request.duration_s == 360.0
+    assert world.files.titled == []                                             # a send never asks for the title
 
 
 async def test_two_presses_at_once_send_the_call_once():
-    store, files = MemoryStore(), Files()
+    world = LessonCallWorld()
+    await _page_ended(world, "page-1", "t1")
+    await world.ended("t1")
 
-    async def tick(_):
-        await asyncio.sleep(0)
-    handoff = _handoff(store, files, wait_s=5.0, sleep=tick)
-    await handoff.call_ended("u1", "a1", BOUND, TURNS, send_requested=False)
+    outs = await asyncio.gather(world.handoff.requested(USER, ACCOUNT, "page-1"),
+                                world.handoff.requested(USER, ACCOUNT, "page-1"))
 
-    outs = await asyncio.gather(handoff.requested("u1", "a1"), handoff.requested("u1", "a1"))
+    assert len(world.files.sent) == 1
+    assert sorted((o.saved, o.reason) for o in outs) in ([(False, "busy"), (True, "")], [(True, ""), (True, "")])
 
-    assert all(o.saved for o in outs) and len(files.sent) == 1
+
+async def test_an_unbound_call_is_not_kept_and_its_button_answers_no_project_at_once():
+    world = LessonCallWorld(wait_s=20.0)
+    await _page_ended(world, "page-1", "t1", kind=UNBOUND)
+    await world.ended("t1", kind=UNBOUND, send=True)
+    before = world.now
+
+    out = await world.handoff.requested(USER, ACCOUNT, "page-1")
+
+    assert (out.saved, out.reason) == (False, "no_project") and world.now == before      # no wait
+    assert world.inbox.items == {} and world.files.sent == []
+
+
+@pytest.mark.parametrize("call_id, owner", [(None, USER), ("", USER), ("page-unknown", USER), ("page-1", "u2")],
+                         ids=["none", "empty", "unknown", "another-users"])
+async def test_a_page_that_names_no_call_of_the_users_is_no_call(call_id, owner):
+    world = LessonCallWorld()
+    await _page_ended(world, "page-1", "t1")
+    await world.ended("t1")
+
+    out = await world.handoff.requested(owner, ACCOUNT, call_id)
+
+    assert (out.saved, out.reason) == (False, "no_call") and world.files.sent == []
 
 
 async def test_no_report_in_time_is_no_call():
-    files = Files()
+    world = LessonCallWorld(wait_s=3.0)
+    await _page_ended(world, "page-1", "t1")
 
-    out = await _handoff(MemoryStore(), files).requested("u1", "a1")
+    out = await world.handoff.requested(USER, ACCOUNT, "page-1")
 
-    assert (out.saved, out.reason) == (False, "no_call") and files.sent == []
-
-
-@pytest.mark.parametrize("kind_record", [UNBOUND, None, {**UNBOUND, OPENING_FIELD: {"slug": ""}}],
-                         ids=["unbound", "no-record", "unreadable-opening"])
-async def test_a_call_without_a_bound_project_is_no_project_and_nothing_is_sent(kind_record):
-    store, files = MemoryStore(), Files()
-    handoff = _handoff(store, files)
-
-    await handoff.call_ended("u1", "a1", kind_record, TURNS, send_requested=True)
-    out = await handoff.requested("u1", "a1")
-
-    assert (out.saved, out.reason) == (False, "no_project") and files.sent == []
+    assert (out.saved, out.reason) == (False, "no_call") and world.files.sent == []
 
 
-async def test_a_send_that_did_not_go_through_is_kept_and_the_next_press_sends_it():
-    store, files = MemoryStore(), Files(CallTextFileOutcome(saved=False, reason="failed"), CallTextFileOutcome(saved=True))
-    handoff = _handoff(store, files)
-    await handoff.call_ended("u1", "a1", BOUND, TURNS, send_requested=False)
+async def test_a_press_while_another_send_holds_the_lock_is_busy_and_sends_nothing():
+    world = LessonCallWorld()
+    await _page_ended(world, "page-1", "t1")
+    await world.ended("t1")
+    assert await world.inbox.repo.take_run_lock(USER, "lesson_call", "other", NOW, NOW + timedelta(minutes=5))
 
-    first = await handoff.requested("u1", "a1")
-    second = await handoff.requested("u1", "a1")
+    out = await world.handoff.requested(USER, ACCOUNT, "page-1")
 
-    assert (first.saved, first.reason) == (False, "failed") and second.saved and len(files.sent) == 2
-
-
-async def test_a_send_asked_during_the_call_that_did_not_go_through_waits_for_the_button():
-    store, files = MemoryStore(), Files(CallTextFileOutcome(saved=False, reason="failed"), CallTextFileOutcome(saved=True))
-    handoff = _handoff(store, files)
-
-    await handoff.call_ended("u1", "a1", BOUND, TURNS, send_requested=True)
-    out = await handoff.requested("u1", "a1")
-
-    assert out.saved and len(files.sent) == 2
-
-
-async def test_a_call_with_no_text_is_not_kept_and_the_previous_call_is_no_longer_the_last():
-    store, files = MemoryStore(), Files()
-    handoff = _handoff(store, files)
-    await handoff.call_ended("u1", "a1", BOUND, TURNS, send_requested=False)
-
-    await handoff.call_ended("u1", "a1", BOUND, [{"request_text": "", "response_text": ""}], send_requested=True)
-    out = await handoff.requested("u1", "a1")
-
-    assert out.reason == "no_call" and files.sent == []
-
-
-async def test_a_malformed_report_raises_and_keeps_nothing():
-    store = MemoryStore()
-
-    with pytest.raises(ValueError):
-        await _handoff(store, Files()).call_ended("u1", "a1", BOUND, [{"request_text": 1}], send_requested=False)
-
-    assert store.data == {}
+    assert (out.saved, out.reason) == (False, "busy") and world.files.sent == []
 
 
 async def test_the_button_never_raises_on_a_store_failure():
-    store = MemoryStore()
+    world = LessonCallWorld()
 
     async def down(key):
         raise RuntimeError("store down")
-    store.get = down
+    world.voice.get = down
 
-    out = await _handoff(store, Files()).requested("u1", "a1")
+    out = await world.handoff.requested(USER, ACCOUNT, "page-1")
 
     assert (out.saved, out.reason) == (False, "failed")
 
+
+async def test_a_hang_up_of_another_mode_records_nothing_and_a_failing_store_never_raises():
+    world = LessonCallWorld()
+    await _page_ended(world, "page-1", "t1", kind={"call_kind": "web", "mode": "interpreter"})
+    assert world.voice.data == {call_kind_key(DIGEST_KEY, "t1"): {"call_kind": "web", "mode": "interpreter"}}
+
+    async def down(key):
+        raise RuntimeError("store down")
+    world.voice.get = down
+    await world.handoff.page_call_ended(USER, "page-2", "t2")                     # logged, never raised
+
+
+# ---------------------------------------------------------------------------------------------- Lelik's flag
+
+async def test_lelik_asked_to_send_it_sends_this_call_at_once_with_no_model_call_and_the_button_then_answers_ok():
+    world = LessonCallWorld()
+    await world.ended("t-yesterday", said="Guten Morgen")
+    await _page_ended(world, "page-1", "t1")
+
+    await world.ended("t1", said="Guten Abend", send=True)
+
+    assert world.sent_said() == ["Guten Abend"] and world.files.titled == []
+    assert (await world.item("t1")).state is OwnerInboxState.DONE
+    out = await world.handoff.requested(USER, ACCOUNT, "page-1")
+    assert out.saved and len(world.files.sent) == 1
+
+
+async def test_a_send_asked_during_the_call_that_did_not_go_through_leaves_the_call_new_for_a_later_press():
+    world = LessonCallWorld(files=Files(CallTextFileOutcome(saved=False, reason="failed"), CallTextFileOutcome(saved=True)))
+    await _page_ended(world, "page-1", "t1")
+
+    await world.ended("t1", send=True)
+    assert (await world.item("t1")).state is OwnerInboxState.PENDING
+    out = await world.handoff.requested(USER, ACCOUNT, "page-1")
+
+    assert out.saved and len(world.files.sent) == 2
+
+
+async def test_a_send_to_a_closed_project_is_no_project_and_the_call_stays_new():
+    world = LessonCallWorld(files=Files(CallTextFileOutcome(saved=False, reason="no_project")))
+    await _page_ended(world, "page-1", "t1")
+    await world.ended("t1")
+
+    out = await world.handoff.requested(USER, ACCOUNT, "page-1")
+
+    assert (out.saved, out.reason) == (False, "no_project")
+    assert (await world.item("t1")).state is OwnerInboxState.PENDING
+
+
+# ---------------------------------------------------------------------------------------------- refused reports
+
+async def test_a_call_with_no_text_is_not_kept():
+    world = LessonCallWorld()
+
+    await world.handoff.call_ended(USER, ACCOUNT, "t1", BOUND, [{"request_text": "", "response_text": ""}], True)
+
+    assert world.inbox.items == {} and world.files.sent == []
+
+
+async def test_a_malformed_report_raises_and_keeps_nothing():
+    world = LessonCallWorld()
+
+    with pytest.raises(ValueError):
+        await world.handoff.call_ended(USER, ACCOUNT, "t1", BOUND, [{"request_text": 1}], False)
+
+    assert world.inbox.items == {} and world.days == []
+
+
+async def test_an_oversized_call_is_refused_and_still_counts_as_the_learners_day():
+    world = LessonCallWorld()
+    long_turns = [{"request_text": "Wie geht es dir? " * 400, "response_text": "Gut, danke. " * 400,
+                   "started_at": START.isoformat(), "ended_at": NOW.isoformat()}] * 60
+
+    with pytest.raises(LessonCallTooLarge):
+        await world.handoff.call_ended(USER, ACCOUNT, "t1", BOUND, long_turns, True)
+
+    assert world.inbox.items == {} and world.files.sent == []
+    assert world.days == [(USER, "vokabeln", START)]
+
+
+# ---------------------------------------------------------------------------------------------- the real send
 
 async def test_the_call_reaches_the_project_as_the_file_of_its_turns_with_its_list_and_start():
     w, sent = World(), sending_world()
     files = CallTextFileService(w.extractor, w.drive, w.notifications, w.users, localization=ProjectTitleLocalization(),
                                 language=w.language, now=lambda: NOW, tutor_calls=sent.service)
-    handoff = _handoff(MemoryStore(), files)
+    world = LessonCallWorld(files=files)
+    reported = [
+        {"request_text": "", "response_text": "Hola, ¿empezamos?", "started_at": "2026-03-02T09:50:00+00:00",
+         "ended_at": "2026-03-02T09:50:04+00:00", "finish_reason": "completed"},
+        {"request_text": "Sí, vamos", "response_text": "Muy bien, la primera",
+         "started_at": "2026-03-02T09:50:10+00:00", "ended_at": "2026-03-02T09:58:00+00:00",
+         "finish_reason": "interrupted"},
+    ]
 
-    await handoff.call_ended("usr-1", "acc-1", BOUND, TURNS, send_requested=True)
+    await world.handoff.call_ended("usr-1", "acc-1", "t1", BOUND, reported, send_requested=True)
 
     (posted,) = sent.notes.files
     text = posted["data"].decode("utf-8")
@@ -194,51 +266,55 @@ async def test_the_call_reaches_the_project_as_the_file_of_its_turns_with_its_li
     assert len(sent.tasks.created_bodies()) == 1
 
 
-class CallDays:
-    """The bound call day recorder (`TutorCallService.record_call_day`), recorded."""
-
-    def __init__(self) -> None:
-        self.recorded: list = []
-
-    async def __call__(self, user_id, slug, started):
-        self.recorded.append((user_id, slug, started))
-        return True
-
-
-STARTED = datetime(2026, 3, 2, 9, 50, tzinfo=timezone.utc)
-
+# ---------------------------------------------------------------------------------------------- the learner's day
 
 @pytest.mark.parametrize("send_requested", [False, True], ids=["kept", "sent-by-lelik"])
 async def test_a_bound_calls_end_records_its_start_on_its_project_whether_or_not_it_is_sent(send_requested):
-    days = CallDays()
-    handoff = TutorCallHandoff(MemoryStore(), Files(), digest_key=DIGEST_KEY, call_day=days, now=lambda: NOW)
+    world = LessonCallWorld()
 
-    await handoff.call_ended("u1", "a1", BOUND, TURNS, send_requested=send_requested)
+    await world.ended("t1", send=send_requested)
 
-    assert days.recorded == [("u1", "vokabeln", STARTED)]
+    assert world.days == [(USER, "vokabeln", START)]
 
 
 async def test_a_send_that_failed_during_the_call_still_records_the_day_once():
-    days = CallDays()
-    handoff = TutorCallHandoff(MemoryStore(), Files(CallTextFileOutcome(saved=False, reason="failed")),
-                               digest_key=DIGEST_KEY, call_day=days, now=lambda: NOW)
+    world = LessonCallWorld(files=Files(CallTextFileOutcome(saved=False, reason="failed")))
 
-    await handoff.call_ended("u1", "a1", BOUND, TURNS, send_requested=True)
+    await world.ended("t1", send=True)
 
-    assert days.recorded == [("u1", "vokabeln", STARTED)]
+    assert world.days == [(USER, "vokabeln", START)]
 
 
-@pytest.mark.parametrize("kind_record, turns", [
-    (UNBOUND, TURNS),                                                    # no project bound
-    (BOUND, [{"request_text": "", "response_text": ""}]),                # nothing was said
-], ids=["unbound", "no-text"])
-async def test_an_unbound_or_empty_call_records_no_day(kind_record, turns):
-    days = CallDays()
-    handoff = TutorCallHandoff(MemoryStore(), Files(), digest_key=DIGEST_KEY, call_day=days, now=lambda: NOW)
+@pytest.mark.parametrize("kind_record, reported", [
+    (UNBOUND, turns()),                                                   # no project bound
+    (None, turns()),                                                      # no call-kind record
+    ({**UNBOUND, OPENING_FIELD: {"slug": ""}}, turns()),                  # an unreadable opening
+    (BOUND, [{"request_text": "", "response_text": ""}]),                 # nothing was said
+], ids=["unbound", "no-record", "unreadable-opening", "no-text"])
+async def test_an_unbound_or_empty_call_records_no_day_and_is_not_kept(kind_record, reported):
+    world = LessonCallWorld()
 
-    await handoff.call_ended("u1", "a1", kind_record, turns, send_requested=False)
+    await world.handoff.call_ended(USER, ACCOUNT, "t1", kind_record, reported, send_requested=True)
 
-    assert days.recorded == []
+    assert world.days == [] and world.inbox.items == {}
+
+
+async def test_without_an_owner_inbox_the_call_is_not_kept_the_day_still_counts_and_the_button_answers_failed():
+    from src.services.tutor_call_handoff_service import TutorCallHandoff
+    from tests.support.lesson_call_world import MemoryStore
+    days = []
+
+    async def call_day(user_id, slug, started):
+        days.append(slug)
+        return True
+    handoff = TutorCallHandoff(MemoryStore(), None, digest_key=DIGEST_KEY, call_day=call_day, now=lambda: NOW)
+    await handoff._store.set(call_kind_key(DIGEST_KEY, "t1"), BOUND, ttl_s=60)
+    await handoff.page_call_ended(USER, "page-1", "t1")
+
+    await handoff.call_ended(USER, ACCOUNT, "t1", BOUND, turns(), send_requested=True)
+    out = await handoff.requested(USER, ACCOUNT, "page-1")
+
+    assert days == ["vokabeln"] and (out.saved, out.reason) == (False, "failed")
 
 
 async def test_the_call_day_is_the_learners_and_a_failed_write_never_raises(caplog):
