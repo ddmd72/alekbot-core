@@ -463,7 +463,7 @@ async def _wiring_g2_voice_builds(monkeypatch, caplog) -> tuple:
     summary_kwargs: List[Dict[str, Any]] = []
     handoffs: List[tuple] = []
     summary_real = __import__("src.composition.voice_call_summary", fromlist=["x"]).build_voice_summary_consumer
-    handoff_real = main.build_tutor_call_handoff
+    handoff_real = __import__("src.composition.tutor_call_setup", fromlist=["x"]).build_tutor_call_handoff
 
     def summary(**kwargs: Any) -> Any:
         summary_kwargs.append(kwargs)
@@ -475,7 +475,7 @@ async def _wiring_g2_voice_builds(monkeypatch, caplog) -> tuple:
         return built
 
     monkeypatch.setattr("src.composition.voice_call_summary.build_voice_summary_consumer", summary)
-    monkeypatch.setattr(main, "build_tutor_call_handoff", handoff)
+    monkeypatch.setattr("src.composition.tutor_call_setup.build_tutor_call_handoff", handoff)
     booted: Captured = await _instrumented_boot(monkeypatch, caplog)
     return booted, summary_kwargs, handoffs
 
