@@ -337,17 +337,25 @@ def _project_request(entries=TUTOR_ENTRIES) -> CallTextRequest:
     return CallTextRequest(target="project", mode=VoiceMode.TUTOR, duration_s=600, entries=entries)
 
 
+# reviewer addition, lesson calls in the owner inbox: a call is sent only to the project it opened with
+# (`opening.slug`); the call these tests send to the project opened with nothing due, so its file ends "(none)"
+OPENED_HERE = LessonOpening("vokabeln", ())
+
+
 async def test_a_call_sent_to_its_project_is_the_call_verbatim_and_asks_no_model():
+    # reviewer edit, lesson calls in the owner inbox: the call names the project it opened with (OPENED_HERE), so its
+    # file ends with that opening's list, here nothing due; the call above it is still verbatim
     w, sent = World(), sending_world()
 
-    out = await _to_project(w, sent.service).save("usr-1", "acc-1", _project_request())
+    out = await _to_project(w, sent.service).save("usr-1", "acc-1", replace(_project_request(), opening=OPENED_HERE))
 
     assert out.saved and w.extractor.calls == []
     (posted,) = sent.notes.files
     text, name = posted["data"].decode("utf-8"), posted["filename"]
     assert name.startswith(PROJECT_NAME_START) and name.endswith(".md") and posted["title"] == "Lesson call with Lelik"
     assert text == ("# Lesson call with Lelik\n\n2025-08-10 14:00–14:10\n\n---\n\n> Hola\n\n¡Hola! ¿Qué tal?\n\n"
-                    "The learner answered without help.\n\n> Bien, gracias\n\nMuy bien.\n")   # a reply with nothing said before it
+                    "The learner answered without help.\n\n> Bien, gracias\n\nMuy bien.\n"   # a reply with nothing said before it
+                    f"\n---\n\n{MUST_SAY_HEADING}\n\n(none)\n")
     assert sent.store.live_text("usr-1", f"projects/vokabeln/calls/{name}") == text
     (body,) = sent.tasks.created_bodies()                               # the review reads the kept file
     assert body["path"] == f"projects/vokabeln/calls/{name}" and sent.notes.runs == []
@@ -355,23 +363,25 @@ async def test_a_call_sent_to_its_project_is_the_call_verbatim_and_asks_no_model
 
 
 async def test_a_second_press_of_the_same_call_moments_later_is_the_same_file_and_one_review():
+    # reviewer edit, lesson calls in the owner inbox: the call names the project it opened with (OPENED_HERE)
     w, sent = World(), sending_world()
     first = _to_project(w, sent.service)
     later = CallTextFileService(w.extractor, w.drive, w.notifications, w.users, localization=ProjectTitleLocalization(),
                                 language=w.language, now=lambda: NOW + timedelta(seconds=20), tutor_calls=sent.service)
 
-    await first.save("usr-1", "acc-1", _project_request())
-    await later.save("usr-1", "acc-1", _project_request())
+    await first.save("usr-1", "acc-1", replace(_project_request(), opening=OPENED_HERE))
+    await later.save("usr-1", "acc-1", replace(_project_request(), opening=OPENED_HERE))
 
     names = {f["filename"] for f in sent.notes.files}
     assert len(names) == 1 and len(sent.tasks.created_bodies()) == 1
 
 
 async def test_the_project_files_title_follows_the_owners_ui_language():
+    # reviewer edit, lesson calls in the owner inbox: the call names the project it opened with (OPENED_HERE)
     w, sent = World(), sending_world()
     w.language.lang = LanguageCode.UK
 
-    await _to_project(w, sent.service).save("usr-1", "acc-1", _project_request())
+    await _to_project(w, sent.service).save("usr-1", "acc-1", replace(_project_request(), opening=OPENED_HERE))
 
     assert sent.notes.files[0]["title"] == "Урок-дзвінок з Леліком"
     assert sent.notes.files[0]["data"].decode("utf-8").startswith("# Урок-дзвінок з Леліком\n")

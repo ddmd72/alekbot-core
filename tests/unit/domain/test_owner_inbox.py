@@ -117,8 +117,11 @@ def test_only_a_failed_item_expires_and_it_loses_its_failed_step():
     ("hand over a received item", lambda: handed(received(), None, LATER, RETAIN)),
     ("hand over a done item", lambda: handed(handed(pending(), None, AT, RETAIN).item, None, LATER, RETAIN)),
     ("discard a pending item at prepare", lambda: prepare_discarded(pending(), LATER, RETAIN)),
-    ("expire a pending item", lambda: expired(pending(), LATER, RETAIN)),
-    ("expire a received item", lambda: expired(received(), LATER, RETAIN)),
+    # reviewer edit, lesson calls in the owner inbox (critics' synthesis: `expired` reused with a widened precondition):
+    # any open item may now expire (test_any_open_item_expires_and_becomes_final); what expiry still refuses is a final
+    # item, so the pending/received cases are replaced by the final states a done item does not already cover
+    ("expire a discarded item", lambda: expired(prepare_discarded(received(), AT, RETAIN).item, LATER, RETAIN)),
+    ("expire an expired item", lambda: expired(expired(received(), AT, RETAIN).item, LATER, RETAIN)),
 ])
 def test_a_hand_over_discard_or_expiry_its_state_does_not_take_is_refused(name, attempt):
     with pytest.raises(IllegalTransition):

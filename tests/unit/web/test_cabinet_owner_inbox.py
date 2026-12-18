@@ -18,8 +18,10 @@ from tests.support.owner_inbox_chat_world import MEMORY, OTHER, OWNER, VOICE, Ch
 
 LIST = "/api/user/inbox"
 PROCESS = "/api/user/inbox/process"
+# reviewer edit, lesson calls in the owner inbox: a card carries a call's `lines` (empty for any other item) and a box
+# whether it is `press_only` (False for both boxes here); the cards and boxes below gain these fields at those values
 CALL_DAD_CARD = {"title": "call dad", "text": ["call dad"], "files": [], "sender": None, "sender_kind": None,
-                 "duration_s": None, "cut_short": False, "file": None}       # CodeType's card of the note "call dad"
+                 "duration_s": None, "cut_short": False, "file": None, "lines": []}  # CodeType's card of "call dad"
 
 
 class LockedPin:
@@ -249,8 +251,8 @@ async def test_the_list_is_the_session_users_notes_with_their_status_as_json():
     idle = {"state": "idle", "requested_at": None, "started_at": None, "done": None, "total": None}
     assert resp.status_code == 200
     assert await resp.get_json() == {
-        "boxes": [{"box": VOICE, "run": idle, "last_result": None, "last_run_at": None},
-                  {"box": MEMORY, "run": idle, "last_result": None, "last_run_at": None}],
+        "boxes": [{"box": VOICE, "run": idle, "last_result": None, "last_run_at": None, "press_only": False},
+                  {"box": MEMORY, "run": idle, "last_result": None, "last_run_at": None, "press_only": False}],
         "notes": [{
             "item_id": new.item_id, "type_id": "voice_note", "status": "new",
             "occurred_at": new.occurred_at.isoformat(), "received_at": new.received_at.isoformat(),
@@ -332,9 +334,10 @@ async def test_the_list_gives_every_box_its_run_with_progress_and_its_last_resul
     assert body["boxes"] == [
         {"box": VOICE, "run": {"state": "running", "requested_at": None, "started_at": started.isoformat(),
                                "done": 3, "total": 12},
-         "last_result": {"finished_at": ran, "handed": 1, "not_read": 0, "left": 0}, "last_run_at": ran},
+         "last_result": {"finished_at": ran, "handed": 1, "not_read": 0, "left": 0}, "last_run_at": ran,
+         "press_only": False},
         {"box": MEMORY, "run": {"state": "idle", "requested_at": None, "started_at": None, "done": None, "total": None},
-         "last_result": None, "last_run_at": None}]
+         "last_result": None, "last_run_at": None, "press_only": False}]
 
 
 async def test_process_now_shows_the_box_queued_in_the_next_list():
@@ -374,9 +377,9 @@ async def test_an_entry_carries_its_card_and_read_note_as_json_and_a_keys_connec
     assert notes[0]["card"] == {
         "title": "Invoice FA-0137", "text": ["Invoice FA-0137", "249,00 EUR"],
         "files": [{"name": "FA-0137.pdf", "kind": "pdf", "size": 188416}], "sender": "bank-sync", "sender_kind": "key",
-        "duration_s": None, "cut_short": False, "file": None}
+        "duration_s": None, "cut_short": False, "file": None, "lines": []}
     assert notes[0]["read_note"] == "encrypted" and "lines" not in notes[0] and "c0ffee12" not in str(notes)
     assert notes[1]["card"] == {"title": "call dad", "text": ["call dad"], "files": [], "sender": None,
                                 "sender_kind": None, "duration_s": 3.0, "cut_short": True,
-                                "file": "references/voice-notes/2026-12-16-0930.md"}
+                                "file": "references/voice-notes/2026-12-16-0930.md", "lines": []}
     assert notes[1]["read_note"] is None and (notes[2]["card"], notes[2]["failed_step"]) == (None, "prepare")

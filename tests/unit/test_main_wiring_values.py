@@ -496,7 +496,10 @@ async def test_the_tutor_handoff_gets_the_ticket_store_digest_key_and_call_text_
     assert kwargs["store"] is not None
     assert any(instance is built._store for _, _, instance in booted.stores)
     assert built._digest_key is booted.app.digest_key
-    assert built._files is booted.app.call_text_files
+    # reviewer edit, lesson calls in the owner inbox: the handoff holds the inbox service, and the call text files are
+    # reached through it, by the lesson call type its single send hands on
+    assert built._inbox is booted.app.owner_inbox.service
+    assert built._inbox._types["lesson_call"]._files is booted.app.call_text_files
 
 
 async def test_the_tutor_handoff_keeps_lesson_calls_in_the_graphs_owner_inbox(_wiring_g2_voice_builds):

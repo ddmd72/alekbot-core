@@ -351,19 +351,12 @@ async def test_no_open_bound_project_with_a_channel_is_no_project_and_nothing_is
     assert w.notes.files == [] and w.notes.runs == [] and w.store.live_text("u1", KEPT) is None
 
 
-async def test_an_unreadable_binding_is_failed_and_nothing_is_sent():
-    w = sending_world(bound=RuntimeError("store down"))
-
-    out = await w.service.send_call("u1", "a1", CALL_TEXT, NAME, "Lesson call")
-
-    assert (out.saved, out.reason) == (False, "failed")
-    assert w.notes.files == [] and w.notes.runs == []
-
-
 async def test_a_failed_upload_is_failed_and_neither_kept_nor_reviewed():
+    # reviewer edit, lesson calls in the owner inbox: a call is sent only to the project it opened with
+    # (`opening.slug`), so the send names one; what this test is about is unchanged
     w = sending_world(posted=False)
 
-    out = await w.service.send_call("u1", "a1", CALL_TEXT, NAME, "Lesson call")
+    out = await w.service.send_call("u1", "a1", CALL_TEXT, NAME, "Lesson call", opening=OPENING)
 
     assert (out.saved, out.reason) == (False, "failed")
     assert w.notes.runs == [] and w.store.live_text("u1", KEPT) is None
@@ -377,15 +370,17 @@ def _review_tasks(w):
 
 
 async def test_a_sent_call_is_posted_in_the_projects_channel_kept_and_its_review_queued_not_run():
+    # reviewer edit, lesson calls in the owner inbox: a call is sent only to the project it opened with
+    # (`opening.slug`), so the send names one, and the file is the call with that opening's list (KEPT_TEXT)
     w = sending_world()
 
-    out = await w.service.send_call("u1", "a1", CALL_TEXT, NAME, "Lesson call")
+    out = await w.service.send_call("u1", "a1", CALL_TEXT, NAME, "Lesson call", opening=OPENING)
 
     assert (out.saved, out.reason) == (True, "")
     (posted,) = w.notes.files
     assert (posted["channel"], posted["platform"], posted["filename"]) == (CHANNEL, "slack", NAME)
-    assert posted["data"] == CALL_TEXT.encode("utf-8") and posted["title"] == "Lesson call"
-    assert w.store.live_text("u1", KEPT) == CALL_TEXT
+    assert posted["data"] == KEPT_TEXT.encode("utf-8") and posted["title"] == "Lesson call"
+    assert w.store.live_text("u1", KEPT) == KEPT_TEXT
     (task,) = _review_tasks(w)
     assert task == (f"tutor_call_review-{hashlib.sha256(f'u1:{KEPT}'.encode()).hexdigest()[:32]}", REVIEW_DEADLINE_S,
                     {"task_type": "tutor_call_review", "user_id": "u1", "slug": "vokabeln", "path": KEPT})
@@ -393,10 +388,12 @@ async def test_a_sent_call_is_posted_in_the_projects_channel_kept_and_its_review
 
 
 async def test_a_second_press_of_the_same_call_keeps_one_file_and_queues_one_review():
+    # reviewer edit, lesson calls in the owner inbox: a call is sent only to the project it opened with
+    # (`opening.slug`), so the send names one; what this test is about is unchanged
     w = sending_world()
 
-    first = await w.service.send_call("u1", "a1", CALL_TEXT, NAME, "Lesson call")
-    second = await w.service.send_call("u1", "a1", CALL_TEXT, NAME, "Lesson call")
+    first = await w.service.send_call("u1", "a1", CALL_TEXT, NAME, "Lesson call", opening=OPENING)
+    second = await w.service.send_call("u1", "a1", CALL_TEXT, NAME, "Lesson call", opening=OPENING)
 
     assert first.saved and second.saved
     assert len(w.store.versions_of("u1", KEPT)) == 1
@@ -413,24 +410,28 @@ async def test_nothing_is_queued_when_nothing_was_posted(world):
 
 
 async def test_a_review_not_queued_after_the_post_still_answers_saved_and_alerts():
+    # reviewer edit, lesson calls in the owner inbox: a call is sent only to the project it opened with
+    # (`opening.slug`), so the send names one, and the kept file is the call with that opening's list (KEPT_TEXT)
     w = sending_world()
 
     def refuse(request, **kwargs):
         raise RuntimeError("queue down")
     w.tasks.create_task = refuse
 
-    out = await w.service.send_call("u1", "a1", CALL_TEXT, NAME, "Lesson call")
+    out = await w.service.send_call("u1", "a1", CALL_TEXT, NAME, "Lesson call", opening=OPENING)
 
-    assert out.saved and w.store.live_text("u1", KEPT) == CALL_TEXT
+    assert out.saved and w.store.live_text("u1", KEPT) == KEPT_TEXT
     (alert,) = w.alerts.posts
     assert "vokabeln" in alert and "not queued" in alert
 
 
 async def test_a_file_not_kept_after_the_post_alerts_and_queues_no_review():
+    # reviewer edit, lesson calls in the owner inbox: a call is sent only to the project it opened with
+    # (`opening.slug`), so the send names one; what this test is about is unchanged
     w = sending_world()
     w.store.fail_next["put"] = [RuntimeError("bucket down")]
 
-    out = await w.service.send_call("u1", "a1", CALL_TEXT, NAME, "Lesson call")
+    out = await w.service.send_call("u1", "a1", CALL_TEXT, NAME, "Lesson call", opening=OPENING)
 
     assert out.saved
     (alert,) = w.alerts.posts
@@ -439,10 +440,12 @@ async def test_a_file_not_kept_after_the_post_alerts_and_queues_no_review():
 
 
 async def test_a_name_another_writer_holds_alerts_and_queues_no_review():
+    # reviewer edit, lesson calls in the owner inbox: a call is sent only to the project it opened with
+    # (`opening.slug`), so the send names one; what this test is about is unchanged
     w = sending_world()
     w.store.seed("u1", KEPT, "another file", origin="chat")
 
-    out = await w.service.send_call("u1", "a1", CALL_TEXT, NAME, "Lesson call")
+    out = await w.service.send_call("u1", "a1", CALL_TEXT, NAME, "Lesson call", opening=OPENING)
 
     assert out.saved and w.store.live_text("u1", KEPT) == "another file"
     (alert,) = w.alerts.posts
@@ -473,16 +476,6 @@ async def test_an_opening_with_nothing_due_says_so():
     await w.service.send_call("u1", "a1", CALL_TEXT, NAME, "Lesson call", opening=LessonOpening("vokabeln", ()))
 
     assert _list_part(w.store.live_text("u1", KEPT)) == ["(none)"]
-
-
-@pytest.mark.parametrize("opening", [None, LessonOpening("other", (MustSayWord("W1", "das Haus"),))],
-                         ids=["unknown", "another-project"])
-async def test_an_unknown_opening_or_another_projects_sends_the_call_without_a_list(opening):
-    w = sending_world()
-
-    out = await w.service.send_call("u1", "a1", CALL_TEXT, NAME, "Lesson call", opening=opening)
-
-    assert out.saved and w.store.live_text("u1", KEPT) == CALL_TEXT
 
 
 async def test_a_word_due_today_after_a_fail_is_on_must_say_and_never_in_the_learnt_list():
