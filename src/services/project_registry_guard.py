@@ -9,6 +9,11 @@ the tool refuses the write and says which line and which shape. A catalogue's an
 the record tools, which build the line in code (decision `project_catalogue_tool.md`); the line check still guards a
 registry the workspace tool writes.
 
+A Learning project's course map is held at the write the same way (invariant 1, `course_record_write`): the workspace
+tool checks a write to the targets registry `ledger_for` names (at most three slots, each an item of the project's map,
+`targets_write_problems`), and refuses any command on `course_map.md` of a project whose template (`catalogues`) keeps
+a targets registry, since only code writes the map (`WorkspaceService._refuse_course_map`).
+
 A path is a registry when it is `projects/<slug>/<file>` of a project the user has and `<file>` is one of the registries
 of that project's composed template. Anything else (no such project, a template that does not compose, any other file)
 is not judged: None, and the write goes through as before. A template that does not compose is logged, since the fold

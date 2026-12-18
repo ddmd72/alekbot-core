@@ -79,3 +79,87 @@ def test_a_fourth_slot_a_held_item_an_item_off_the_map_and_any_target_without_a_
         assert not out.written and out.text == text, args
         assert out.message.startswith("Tool error: nothing was written: ") and reason in out.message, out.message
     assert not _target("", {"op": "add"}).written
+
+
+# --- review round: the reason's own limit, the full slots named, the workspace write check, the read ------------------
+
+def test_a_reason_over_the_limit_is_refused_with_a_message_naming_the_limit():
+    from src.domain.learner_record_texts import MAX_MEASURE_CHARS
+    out = write_item_state(MAP, {"op": "item_state", "item": "G01", "state": "another_round",
+                                 "reason": "x" * (MAX_MEASURE_CHARS + 1)}, DAY)
+    assert not out.written and out.text == MAP
+    assert out.message.startswith("Tool error: nothing was written: ")
+    assert f"at most {MAX_MEASURE_CHARS} characters" in out.message and "carries reason" not in out.message
+    fits = write_item_state(MAP, {"op": "item_state", "item": "G01", "state": "another_round",
+                                  "reason": "x" * MAX_MEASURE_CHARS}, DAY)
+    assert fits.written
+
+
+def test_the_full_slots_refusal_names_the_item_each_slot_holds():
+    text = ""
+    for item in ("G01", "G09a", "S01"):
+        text = _target(text, {"op": "add", "item": item}).text
+    out = _target(text, {"op": "add", "item": "G02"})
+    assert not out.written
+    assert "T1 holds G01, T2 holds G09a, T3 holds S01" in out.message
+
+
+@pytest.mark.parametrize("old, new, map_text, expected", [
+    ("", "T1 · G01 · the first form\n", MAP, []),
+    ("", "T1 · G77 · off the map\n", MAP, ["G77 is not an item of this project's course map"]),
+    ("", "T1 · g09A · spelled otherwise\n", MAP, ["g09A is written G09a in course_map.md"]),
+    ("", "T1 · G01 · no map here\n", None, ["holds no course map"]),
+    ("", "T1 · G01 · a\n", "## Grammar\nno items\n", ["no longer reads as a course map"]),
+    ("T1 · G01 · a\nT2 · G09a · b\nT3 · G02 · c\n", "T1 · G01 · a\nT2 · G09a · b\nT3 · G02 · c\nT4 · S01 · d\n", MAP,
+     ["would hold 4 targets"]),
+    ("T1 · G01 · a\nT2 · G09a · b\nT3 · G02 · c\n", "T1 · S01 · a\nT2 · G09a · b\nT3 · G02 · c\n", MAP, []),
+    ("T1 · G77 · written before\n", "T1 · G77 · written before\nT2 · G01 · new\n", MAP, []),
+])
+def test_a_workspace_write_to_targets_is_held_to_the_slots_and_the_map(old, new, map_text, expected):
+    from src.domain.course_record_write import targets_write_problems
+    problems = targets_write_problems(old, new, TARGETS, map_text)
+    assert len(problems) == len(expected), problems
+    for problem, part in zip(problems, expected):
+        assert part in problem, problem
+
+
+def test_course_shows_each_part_in_order_with_the_latest_state_and_the_targets():
+    from src.domain.course_record_write import course_result
+    text = write_item_state(MAP, {"op": "item_state", "item": "G01", "state": "another_round",
+                                  "reason": "the copula dropped twice"}, DAY).text
+    text = write_item_state(text, {"op": "item_state", "item": "G01", "state": "passed", "reason": "a call showed it",
+                                   "next_check": "2026-04-13"}, date(2026, 3, 9))
+    shown = course_result(text.text, TARGETS, "# T<n> · item · why\nT1 · G02 · the next form\n")
+    lines = shown.splitlines()
+    assert lines[0].startswith("Tool note: the course map as course_map.md holds it now, 2 parts")
+    assert lines[1:] == [
+        "Grammar:",
+        "- G01 · ser and estar · passed on 2026-03-09: a call showed it · next check 2026-04-13",
+        "- G09a · the article · no state recorded",
+        "- G02 · the near future · no state recorded",
+        "Sounds:",
+        "- S01 · vowels · no state recorded",
+        "targets.md: 1 of 3 slots taken:",
+        "- T1 · G02 · the next form",
+    ]
+
+
+@pytest.mark.parametrize("targets_text, head", [
+    ("", "targets.md: no target yet; the learner keeps up to 3."),
+    ("T1 · G01 · a\nT2 · S01 · b\n", "targets.md: 2 of 3 slots taken:"),
+    ("T1 · G01 · a\nT2 · S01 · b\nT3 · G02 · c\n", "targets.md: all 3 slots taken:"),
+])
+def test_course_says_how_many_slots_are_taken(targets_text, head):
+    from src.domain.course_record_write import course_result
+    lines = course_result(MAP, TARGETS, targets_text).splitlines()
+    assert head in lines and all("no state recorded" in line for line in lines if line.startswith("- G"))
+
+
+@pytest.mark.parametrize("map_text, note", [
+    (None, "Tool note: this project holds no course map (course_map.md), so there are no item states and no targets"),
+    ("", "Tool note: this project holds no course map (course_map.md), so there are no item states and no targets"),
+    ("## Grammar\nno items\n", "Tool note: course_map.md no longer reads as a course map"),
+])
+def test_course_without_a_readable_map_says_so(map_text, note):
+    from src.domain.course_record_write import course_result
+    assert course_result(map_text, TARGETS, "T1 · G01 · a\n").startswith(note)

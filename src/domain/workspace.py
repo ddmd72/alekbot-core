@@ -294,8 +294,9 @@ def read_only_note(path: str) -> str:
 
 
 def refusal_line(refused: WorkspaceRefused) -> str:
-    """The line a model reads for a workspace refusal: a `Tool note:` naming what happened and the fix."""
-    return f"Tool note: {refused}."
+    """The line a model reads for a workspace refusal: a `Tool note:` naming what happened and the fix, or a
+    `Tool error:` when the refusal says so (`WorkspaceRefused.error`)."""
+    return f"Tool {'error' if refused.error else 'note'}: {refused}."
 
 
 def parse_workspace_path(raw: object, *, allow_folder: bool = False, writable: bool = False,

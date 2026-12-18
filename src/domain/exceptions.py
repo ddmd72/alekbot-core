@@ -322,11 +322,14 @@ class AccountLockedError(AccessDeniedError):
 
 class WorkspaceRefused(Exception):
     """A workspace command broke a rule (path, folder, kind, caps, a missing source). The message is the fix the
-    model reads after `Tool note: `; `reason` is the short code in the `[Workspace]` log line."""
+    model reads after `Tool note: `, or after `Tool error: ` when `error` is set (a command that would break an
+    invariant code holds, such as a Learning project's course map); `reason` is the short code in the `[Workspace]` log
+    line."""
 
-    def __init__(self, message: str, reason: str = "refused") -> None:
+    def __init__(self, message: str, reason: str = "refused", *, error: bool = False) -> None:
         super().__init__(message)
         self.reason = reason
+        self.error = error
 
 
 class WorkspaceFileTooLarge(WorkspaceRefused):

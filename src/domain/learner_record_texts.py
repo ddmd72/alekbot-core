@@ -13,6 +13,9 @@ Public interface:
     sheet_sent(...), sheet_refused(reason), SHEET_EMPTY, SHEET_NOT_IN_CHAT, lesson_closed_prefix(...),
     lesson_closed_day(...), lesson_closed_entry(...),
     records_outcome(outcomes), the REASON_* texts and the reason builders
+    the course map: OP_ITEM_STATE, OP_COURSE, course_refused(reason), item_state_written(...), course_seeded(...),
+    course_seed_conflict(language), course_text(...), course_item_line(...), NO_COURSE_MAP, course_map_write_refused(path),
+    targets_write_refused(path, problems)
     SPOKEN_TURN_NOTE: the turn note of a run whose owner message came as a voice note
 """
 from typing import Dict, Final, Optional, Sequence, Tuple
@@ -28,9 +31,10 @@ OP_TOPIC_MAP: Final[str] = "topic_map"
 OP_SEND_SHEET: Final[str] = "send_sheet"
 OP_BIND_TUTOR: Final[str] = "bind_tutor"
 OP_ITEM_STATE: Final[str] = "item_state"   # the state of an item of the project's course map (`course_map`)
+OP_COURSE: Final[str] = "course"           # the course map's items with their latest states, and the targets: a read
 WORD_MEASURE_OPS: Final[Tuple[str, ...]] = (OP_PARK, OP_DROP, OP_RESET)   # a measure on a problem word: code's schedule
 LEARNER_OPS: Final[Tuple[str, ...]] = (OP_ADD, OP_UPDATE, *WORD_MEASURE_OPS, OP_DUE_TODAY, OP_TOPIC_MAP, OP_SEND_SHEET,
-                                       OP_BIND_TUTOR, OP_ITEM_STATE)
+                                       OP_BIND_TUTOR, OP_ITEM_STATE, OP_COURSE)
 MAX_MEASURE_CHARS: Final[int] = 240
 RECORDS_PARAM: Final[str] = "records"
 ASKED_FOR_MORE_PARAM: Final[str] = "asked_for_more"
@@ -43,7 +47,7 @@ NEXT_CHECK_PARAM: Final[str] = "next_check"   # item_state: the day of the item'
 MAX_TARGETS: Final[int] = 3           # the learner's target slots
 # The reads and the learner's own bind: calls of their own, never an item of records. send_sheet may be an item: it reads
 # the files after the items before it, so a lesson's last records and its sheet go in one call.
-NOT_BATCHABLE_OPS: Final[Tuple[str, ...]] = (OP_DUE_TODAY, OP_TOPIC_MAP, OP_BIND_TUTOR)
+NOT_BATCHABLE_OPS: Final[Tuple[str, ...]] = (OP_DUE_TODAY, OP_TOPIC_MAP, OP_BIND_TUTOR, OP_COURSE)
 
 LEARNER_RECORD_DESCRIPTION: Final[str] = (
     "This project's records are what the learner's schedule and every later session stand on, and only you are there "
@@ -52,7 +56,7 @@ LEARNER_RECORD_DESCRIPTION: Final[str] = (
     "profile.md holds the learner's own numbers the clock reads and the modes in force for them. topics.md holds the "
     "map of each topic the learner "
     "works through, one line per block, with the block's plan; code computes each block's status from words.md, and "
-    "topic_map shows the map with the statuses and the latest lesson. A phrase taught in a lesson is added with its "
+    "topic_map shows the topics and their blocks with the statuses and the latest lesson. A phrase taught in a lesson is added with its "
     "block, so code knows the lesson as the phrases of one block added on one day; it refuses a fourth new phrase of a "
     "block on the same day unless asked_for_more says the learner asked. send_sheet attaches to your reply a file code "
     "makes from words.md: each phrase on its line and its meaning under it, exactly as words.md holds them. The file "
@@ -71,14 +75,17 @@ LEARNER_RECORD_DESCRIPTION: Final[str] = (
     "the order they are served, so the learner's mistakes never rebuild the course. item_state records your judgement "
     "of one item of that map - passed, another_round, too_early or assumed - with its reason, and code writes it as a "
     "dated line under the item, after the earlier ones; targets.md holds the learner's targets, at most three slots, "
-    "each one item of the map. Code refuses a state or a target whose item is not in the project's map, a fourth slot, "
-    "and both in a project with no map. Records are never deleted, and a journal row is never changed: a correction is "
+    "each one item of the map. course shows where the course stands, so you choose an item's next step from the states "
+    "recorded rather than from memory: each part of the map with its items in order, each with its latest state and "
+    "reason, and the learner's targets; it writes nothing, and in a project with no map it says so. Code refuses a "
+    "state or a target whose item is not in the project's map, a fourth slot, and both in a project with no map; "
+    "you change course_map.md only through item_state, never with the workspace tool. Records are never deleted, and a journal row is never changed: a correction is "
     "a new row."
 )
 
 LEARNER_PARAMS: Final[Dict[str, str]] = {
     "kind": ("Which file the record belongs to: word, block, journal, profile or target. due_today, topic_map, "
-             "send_sheet, bind_tutor and item_state take none."),
+             "send_sheet, bind_tutor, item_state and course take none."),
     "op": (
         "add for a word, a block or a journal row the file does not hold yet, and for the profile; update for a word "
         "named by id (its meaning, its use, its block, a measure, or with result the learner's first answer of the "
@@ -86,7 +93,8 @@ LEARNER_PARAMS: Final[Dict[str, str]] = {
         "named by id - one that keeps failing, and drop also one the learner no longer wants - each with its measure: "
         "park takes it out of the rounds until the day given as "
         "until, drop takes it out for good, reset puts it back on the first step, due tomorrow. due_today lists the "
-        "words due now; topic_map shows the topics, their blocks with the status code computes, and the latest lesson; "
+        "words due now; topic_map shows the topics and their blocks only, each block with the status code computes, and "
+        "the latest lesson; course shows the course map's parts, each item with its latest state, and the targets; "
         "send_sheet attaches a phrase sheet of scope lesson, block, topic or ids; bind_tutor connects the voice tutor's "
         "calls to this project; item_state records the state of an item of the course map. A target is added with add "
         "while a slot is free, and changed with update of its slot by id."
@@ -112,8 +120,8 @@ LEARNER_PARAMS: Final[Dict[str, str]] = {
         "written in a round of its own adds one such wait, so all the records one turn observed go together here, "
         "each item one record with the same fields a single call takes: kind, op, id and the file's own fields. Code "
         "writes them in the order given and answers each one, written or refused with its reason; a refused record "
-        "never stops the others, and the ones written stay written. due_today, topic_map and bind_tutor are calls of "
-        "their own and are refused inside records; send_sheet may be an item, and it reads the files after the items "
+        "never stops the others, and the ones written stay written. due_today, topic_map, course and bind_tutor are "
+        "calls of their own and are refused inside records; send_sheet may be an item, and it reads the files after the items "
         "before it. A call with records carries no other field."
     ),
     ITEM_PARAM: (
@@ -162,7 +170,9 @@ FIELD_MEANINGS: Final[Dict[str, str]] = {
              "is your decision."),
     "entry": ("what happened, in a line or two that a session weeks later can read without this conversation. "
               "Required by add."),
-    "language": "the language being learned.",
+    "language": ("the language being learned, by its name alone, with nothing beside it: code reads the whole field as "
+                 "the language's name and gives the project that language's course map when one exists for it; the "
+                 "learner's own language or any note about it belongs in the journal."),
     "minutes_per_day": "the minutes a day the learner gives to words, as they said them.",
     "window_start": ("the time of day the learner's daily round of words may start, in the learner's own time zone; "
                      "the clock starts the round then."),
@@ -317,7 +327,8 @@ def tutor_bound(slug: str, previous: Optional[str]) -> str:
             "them, so its learner calls no longer reach it.")
 
 
-REASON_OP: Final[str] = "op is add, update, park, drop, reset, due_today, topic_map, send_sheet or bind_tutor"
+REASON_OP: Final[str] = ("op is add, update, park, drop, reset, due_today, topic_map, send_sheet, bind_tutor, "
+                          "item_state or course")
 REASON_MEASURE_MISSING: Final[str] = ("park, drop and reset carry measure, what you did and the signal that called for it, "
                                       "so the next signal shows what was tried")
 REASON_UNTIL_MISSING: Final[str] = "park carries until, the day the word comes back into the rounds"
@@ -335,8 +346,8 @@ REASON_RESULT_ON_ADD: Final[str] = "a result is recorded with update, on the wor
 REASON_RESULT_ON_MEASURE: Final[str] = "a result is recorded with update; park, drop and reset take none"
 REASON_RESULT_NOT_WORD: Final[str] = "result belongs to a word"
 REASON_NO_WORDS: Final[str] = "this project keeps no words file"
-REASON_NOT_IN_RECORDS: Final[str] = ("due_today, topic_map and bind_tutor are calls of their own, never an item of "
-                                     "records")
+REASON_NOT_IN_RECORDS: Final[str] = ("due_today, topic_map, course and bind_tutor are calls of their own, never an "
+                                     "item of records")
 REASON_ASKED_FOR_MORE_ADD_ONLY: Final[str] = ("asked_for_more belongs to the add of a word taught in a lesson; leave it "
                                               "out of every other op")
 REASON_BLOCK_NEEDS: Final[str] = "add of a block needs its topic and its name"
@@ -436,13 +447,15 @@ def course_refused(reason: str) -> str:
 
 
 REASON_NO_MAP: Final[str] = (
-    "this project holds no course map (course_map.md): a map comes from the course pack of the language its profile "
-    "names, and its language has none, so it keeps no item states and no targets; plan the work from topics.md and the "
+    "this project holds no course map (course_map.md), so it keeps no item states and no targets: a map comes from the "
+    "course pack of the language its profile names, when that language has one; plan the work from topics.md and the "
     "learner's situations")
 REASON_ITEM_MISSING: Final[str] = "name the map's item in item, by its id as course_map.md writes it"
 REASON_STATE: Final[str] = "state is one of passed, another_round, too_early, assumed"
 REASON_REASON_MISSING: Final[str] = ("item_state carries reason, why the item stands so, in one line without ' · ', so a "
                                      "later session knows what the state rests on")
+REASON_REASON_TOO_LONG: Final[str] = (f"reason is one line of at most {MAX_MEASURE_CHARS} characters: what the check "
+                                      "showed, or what the learner is missing, shortened to that")
 REASON_NEXT_CHECK_INVALID: Final[str] = "next_check is a day after today, written YYYY-MM-DD"
 REASON_ITEM_STATE_ALONE: Final[str] = ("item_state takes item, state, reason and next_check only; a word, a block or a "
                                        "target is a record of its own")
@@ -455,9 +468,12 @@ def reason_not_map_item(value: str) -> str:
             "writes it at the start of the item's line")
 
 
-def reason_targets_full(slots: Sequence[str]) -> str:
-    return (f"the learner already has {MAX_TARGETS} targets ({', '.join(slots)}), the most they keep at once; change one "
-            "of them with update of its slot instead")
+def reason_targets_full(slots: Sequence[Tuple[str, str]]) -> str:
+    """Every slot taken: each slot by id with the item it holds (`slots`: (slot id, item id)), so the model can choose
+    which one to change without reading targets.md."""
+    held = ", ".join(f"{slot} holds {item}" if item else f"{slot} holds no item" for slot, item in slots)
+    return (f"the learner already has {MAX_TARGETS} targets ({', '.join(slot for slot, _ in slots)}), the most they "
+            f"keep at once: {held}; change one of them with update of its slot instead")
 
 
 def reason_target_held(record_id: str, item_id: str) -> str:
@@ -473,6 +489,13 @@ ITEM_STATE_UNCHANGED: Final[str] = ("Tool note: this state, with the same reason
                                     "under the item, so nothing was written again.")
 
 
+def course_seed_conflict(language: str) -> str:
+    """The profile is written and its language has a course pack, but the seed met a write of another run twice."""
+    return (f"Tool note: the profile is written, and its language has a course pack ({language}), but code could not "
+            "add the course map to this project now: another write changed the project's files at the same moment. "
+            "Code adds it at the next write of the profile.")
+
+
 def course_seeded(language: str, blocks_added: int) -> str:
     """The profile's language has a course pack, and code seeded the project from it with this write."""
     stages = (f" and its phrase stages as {blocks_added} blocks at the end of topics.md" if blocks_added
@@ -480,3 +503,76 @@ def course_seeded(language: str, blocks_added: int) -> str:
     return (f"Tool note: the profile's language has a course pack ({language}), so code added its course map to this "
             f"project as course_map.md, with targets.md for the learner's targets{stages}. Read course_map.md before "
             "you choose the next step in a part: its first section says how the map is used.")
+
+
+# --- the course map: the read (`course`) and the workspace tool -----------------------------------------------------------
+
+NO_COURSE_MAP: Final[str] = (
+    "Tool note: this project holds no course map (course_map.md), so there are no item states and no targets to show. "
+    "A map comes from the course pack of the language the profile names, when that language has one. topic_map shows "
+    "the project's topics and blocks.")
+COURSE_MAP_UNREADABLE: Final[str] = (
+    "Tool note: course_map.md no longer reads as a course map (its parts, or an id written twice), so code cannot show "
+    "its items and states; tell the learner, and leave the file to be repaired.")
+
+
+def course_item_line(item_id: str, name: str, state: Optional[Tuple[str, str, str, Optional[str]]]) -> str:
+    """One item of `course`: its id, its name (its line up to the first ' · ') and its latest state, given as (day,
+    state, reason, next check or None), or that none is recorded."""
+    if state is None:
+        return f"- {item_id} · {name} · no state recorded"
+    day, value, reason, next_check = state
+    return (f"- {item_id} · {name} · {value} on {day}: {reason}"
+            + (f" · next check {next_check}" if next_check else ""))
+
+
+def course_text(parts: Sequence[Tuple[str, Sequence[str]]], targets: Optional[Sequence[str]]) -> str:
+    """`course`: the map's parts, each with its item lines in the map's order, then the target slots' lines (None when
+    the project keeps no targets file)."""
+    lines = [f"Tool note: the course map as course_map.md holds it now, {len(parts)} parts, each item in the order it is "
+             "served with its latest state. An item's levels and its check are on its line in course_map.md."]
+    for name, items in parts:
+        lines.append(f"{name}:")
+        lines.extend(items)
+    if targets is not None:
+        if not targets:
+            lines.append(f"targets.md: no target yet; the learner keeps up to {MAX_TARGETS}.")
+        elif len(targets) >= MAX_TARGETS:
+            lines.append(f"targets.md: all {MAX_TARGETS} slots taken:")
+        else:
+            lines.append(f"targets.md: {len(targets)} of {MAX_TARGETS} slots taken:")
+        lines.extend(f"- {line}" for line in targets)
+    return "\n".join(lines)
+
+
+# [review: model text]
+def course_map_write_refused(path: str) -> str:
+    """The workspace tool's refusal of any command that would create, change, move, delete or restore a Learning
+    project's course map: only code writes it (the seed, and item_state's lines), so no state it holds is lost."""
+    return (f"nothing was changed: {path} is the place of this project's course map, which only code writes: it copies "
+            "the map there when the language the profile names has a course pack, and writes each item's state into it "
+            "from learner_record's item_state, keeping the earlier ones. No workspace command creates, changes, moves, "
+            "deletes or restores it. Record an item's state with learner_record op item_state; learner_record op course "
+            "shows the map with each item's latest state, or says the project holds none")
+
+
+# [review: model text]
+def targets_write_refused(path: str, problems: Sequence[str]) -> str:
+    """The workspace tool's refusal of a write to the targets registry that breaks invariant 1 (a slot names an item of
+    the map, at most `MAX_TARGETS` slots), naming each problem."""
+    return (f"nothing was written: {path} holds the learner's targets, and code keeps two rules on it: a target is an "
+            f"item of the project's course map, and the learner keeps at most {MAX_TARGETS}. This write breaks them:\n"
+            + "\n".join(f"- {problem}" for problem in problems))
+
+
+def reason_targets_over_cap(count: int) -> str:
+    return (f"the file would hold {count} targets; the learner keeps at most {MAX_TARGETS}, so a new target takes the "
+            "place of one: change that slot's line instead of adding a line")
+
+
+def reason_target_line(line: str, reason: str) -> str:
+    return f"line {line!r}: {reason}"
+
+
+def reason_target_spelling(value: str, item_id: str) -> str:
+    return f"{value} is written {item_id} in course_map.md; write the item exactly so"

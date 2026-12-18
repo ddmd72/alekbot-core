@@ -1,6 +1,6 @@
 """Smart's record tools in a project run (decision `project_catalogue_tool.md`): `catalogue` writes the project's
 catalogues, `learning` Learning's review and mistakes files, `learner_record` a Learning project's words, topic blocks,
-journal, profile and targets, and the states of its course map's items (`item_state`) (its reads `due_today` and `topic_map` write nothing; `send_sheet` returns the phrase sheet code
+journal, profile and targets, and the states of its course map's items (`item_state`) (its reads `due_today`, `topic_map` and `course` write nothing; `send_sheet` returns the phrase sheet code
 renders as a delivery item the reply carries out; `bind_tutor` is answered by Smart's handler). The model gives what the record is about; code builds the
 line (`domain/project_catalogue_write.py`) and `WorkspaceService.catalogue_record` writes it.
 
@@ -214,8 +214,8 @@ def make_learner_record_handler(records: LocalToolHandler, bind: Optional[TutorB
                                 spoken: bool = False) -> LocalToolHandler:
     """`learner_record`: `bind_tutor` binds the voice tutor through `bind` (None: refused, a run without the learner or
     without the binding service); every other operation goes to `records` (`make_record_handler`). A call with
-    `records` sends each item, in order, through the same path as a call of its own (`due_today` and `bind_tutor` are
-    refused there; `send_sheet` is not, and reads the files after the items before it), and answers every item in one
+    `records` sends each item, in order, through the same path as a call of its own (the reads `due_today`, `topic_map`
+    and `course`, and `bind_tutor`, are refused there; `send_sheet` is not, and reads the files after the items before it), and answers every item in one
     result, failed when any item is, carrying every item's delivery items (a sheet) in order. `item_state` goes to
     `records` like a record (it writes the project's course map, `course_record_write`) and may be an item. `spoken`: the run's owner message
     came as a voice note and no voice tutor call's account is shown with it, so an update carrying a word's result is
