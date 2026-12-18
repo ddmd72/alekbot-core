@@ -8,9 +8,8 @@ and learn the language for everyday life, and whose first language is Ukrainian 
 items rests on research into the mistakes such learners make. Words, listening, reading and writing have guidance
 here, not items.
 
-Where each part of the course stands comes with every turn, in the turn's card, so a turn goes to the learner and not to
-reading this file. You read the whole map only when the learner asks to see it (learner_record, op course), or when you
-need an item's full text: its levels, its check and its source, on the item's line. The course follows the map: each
+Read where each part of the course stands with learner_record, op course, before you choose the next item, and when
+the learner asks to see the map; an item's full text (its levels, its check and its source) is on the item's line. The course follows the map: each
 part is served in its own order, and the learner's mistakes never add an item or move one. A mistake decides three
 things only: whether to correct it now (by the item's "correct from" level against the learner's stage, the table
 below), whether the item is passed or needs another round (by the item's check), and whether a dated situation's phrases
