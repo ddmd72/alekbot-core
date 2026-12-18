@@ -20,6 +20,9 @@ The model says what it observed; code writes the line:
   (`asked_for_more`, a word add only). A word's `origin` is code's, set on the add from the run that adds it
   (`word_origin_for`): a word the voice tutor's call review adds is a call's, any other a lesson's; a call's word is
   never capped and never joins a lesson.
+- `target`: one of the learner's target slots in targets.md (at most three), each naming an item of the project's course
+  map; the map checks are `course_record_write.checked_target`, refused with a `Tool error:`. `item_state` is not a
+  registry write: `course_record_write.write_item_state` writes it into course_map.md;
 - the measures on a problem word (`park`, `drop`, `reset`; method P5): each names the word by id and the `measure` taken
   with the signal that called for it, and code does the schedule part (`word_schedule.park` / `drop` / `reset`): the
   model gives only the day a park ends (`until`), never a step or a due. Every `measure` the model gives, on these or on
@@ -38,8 +41,8 @@ Public interface:
     LEARNER_ROLES, learner_kind(ledger) -> str, learner_registries(registries) -> tuple
     learner_model_fields(ledger) -> tuple[FieldSpec, ...]
     word_origin_for(run_origin) -> str
-    write_learner_record(template, ledger, text, log_text, args, *, today, blocks_text=None, origin=ORIGIN_LESSON)
-        -> RecordOutcome
+    write_learner_record(template, ledger, text, log_text, args, *, today, blocks_text=None, origin=ORIGIN_LESSON,
+                         map_text=None) -> RecordOutcome
     due_today_result(ledger, text, today, *, independent=False, cap=ROUND_CAP) -> str
     topic_map_result(words, words_text, blocks, blocks_text, today, journal=None, journal_text="") -> str
     last_measure_on(measure, today) -> Optional[date]   the day of the last measure a word's `measure` field holds
@@ -52,6 +55,7 @@ from typing import Any, Dict, List, Mapping, Optional, Sequence, Tuple
 
 from . import learner_record_texts as texts
 from . import project_catalogue_texts as record_texts
+from .course_record_write import CourseRefusal, checked_target
 from .project_catalogue_write import ID_PARAM, KIND_PARAM, OP_PARAM, RecordOutcome, clean_value, field_form
 from .phrase_sheet import (
     SHEET_SCOPES,
@@ -118,7 +122,7 @@ from .word_schedule import (
 
 LEARNER_ROLES: Mapping[RegistryRole, str] = {
     RegistryRole.WORDS: "word", RegistryRole.JOURNAL: "journal", RegistryRole.PROFILE: "profile",
-    RegistryRole.BLOCKS: "block",
+    RegistryRole.BLOCKS: "block", RegistryRole.TARGETS: "target",
 }
 RESULT_PARAM = "result"
 UNTIL_PARAM = "until"
@@ -209,18 +213,22 @@ def _result(args: Mapping[str, Any]) -> Optional[WordResult]:
 
 def write_learner_record(template: ProjectTemplate, ledger: LedgerFile, text: str, log_text: str,
                          args: Mapping[str, Any], *, today: date, blocks_text: Optional[str] = None,
-                         origin: str = ORIGIN_LESSON) -> RecordOutcome:
+                         origin: str = ORIGIN_LESSON, map_text: Optional[str] = None) -> RecordOutcome:
     """One add or update of a record of `ledger` (a registry of `template`; `text` its current text, `log_text` the
     project's `log.md`, for the quarantined ids) from the tool's arguments. `blocks_text`: topics.md's text, read by
     the caller when a word names a block (None reads as an empty file); `origin`: a new word's origin
     (`word_origin_for` of the run). A journal row about lesson is refused: it is code's (`lesson_row`), and topic_map
-    reads it as the lesson closed. Never raises for the model's input: a refusal is an outcome with nothing written."""
-    return _write(template, ledger, text, log_text, args, today=today, blocks_text=blocks_text, origin=origin)
+    reads it as the lesson closed. `map_text`: the project's course_map.md, read by the caller for a target (None when
+    the project has none); a target naming no item of it, a fourth slot, and any target without a map are refused with
+    a `Tool error:` (`course_record_write.checked_target`). Never raises for the model's input: a refusal is an outcome
+    with nothing written."""
+    return _write(template, ledger, text, log_text, args, today=today, blocks_text=blocks_text, origin=origin,
+                  map_text=map_text)
 
 
 def _write(template: ProjectTemplate, ledger: LedgerFile, text: str, log_text: str, args: Mapping[str, Any], *,
            today: date, blocks_text: Optional[str] = None, origin: str = ORIGIN_LESSON,
-           code_row: bool = False) -> RecordOutcome:
+           code_row: bool = False, map_text: Optional[str] = None) -> RecordOutcome:
     """`write_learner_record`; `code_row`: the row is code's own (`lesson_row`), so a journal row about lesson is
     written, never refused."""
     try:
@@ -237,6 +245,9 @@ def _write(template: ProjectTemplate, ledger: LedgerFile, text: str, log_text: s
             fields[BLOCK_FIELD] = _known_block(fields[BLOCK_FIELD], template, blocks_text)
         result = _result(args)
         records = read_registry(text, ledger)
+        if ledger.role is RegistryRole.TARGETS and op in (texts.OP_ADD, texts.OP_UPDATE):
+            own = canonical_id(clean_value(args.get(ID_PARAM) or "").upper()) if op == texts.OP_UPDATE else ""
+            fields = checked_target(fields, op, own, records, map_text)
         until = _until(args, today)
         if op in texts.WORD_MEASURE_OPS:
             return _measure_outcome(ledger, text, records, args, op, fields, result, until, today)
@@ -266,6 +277,8 @@ def _write(template: ProjectTemplate, ledger: LedgerFile, text: str, log_text: s
             new_text = _record_result(ledger, new_text, record_id, result, today)
         elif op == texts.OP_UPDATE and not fields:
             raise _Refused(record_texts.REASON_NOTHING_GIVEN)
+    except CourseRefusal as refusal:
+        return RecordOutcome(text=text, message=texts.course_refused(str(refusal)))
     except _Refused as refusal:
         return RecordOutcome(text=text, message=record_texts.refused(str(refusal)))
     problems = check_written_lines(text, new_text, ledger)

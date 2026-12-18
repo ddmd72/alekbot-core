@@ -101,6 +101,10 @@ covers:
   src/domain/learning_silence.py
   src/domain/learner_record_write.py
   src/domain/learner_record_texts.py
+  src/domain/course_map.py
+  src/domain/course_pack.py
+  src/domain/course_record_write.py
+  scripts/learning_course_map_seed.py
   src/domain/topic_map.py
   src/domain/phrase_sheet.py
   src/domain/tutor_binding.py
@@ -1383,7 +1387,7 @@ for `subprojects/*.md`).
 ### 16. The Learning type (`ProjectType.LEARNING`)
 
 A project type for learning a language, with the bot as the tutor. Its package is `src/skills/projects/types/learning/`
-(`template.yaml`, `skeleton/`, `SKILL.md`, `FOLD.md`). It is the one type that brings its own registries, so the
+(`template.yaml`, `skeleton/`, `SKILL.md`, `FOLD.md`, and `packs/<code>/`, the language course packs below). It is the one type that brings its own registries, so the
 `learning` module is refused on it (`project_composition.REFUSED_MODULES`, `module_refused`): its review boxes would
 duplicate the word clock. Everything else in this document applies to it unchanged.
 
@@ -1395,14 +1399,15 @@ duplicate the word clock. Everything else in this document applies to it unchang
   card reach its contour only through an `only` list that names the type's modes (`for_learning-words`, `for_learning`
   and the like). A general card and a `not` list never reach it, so no card written for another type's method leads a
   lesson.
-- **Registries and their roles.** `RegistryRole.WORDS`, `JOURNAL`, `PROFILE`, `BLOCKS` and the field kind `TIME`
+- **Registries and their roles.** `RegistryRole.WORDS`, `JOURNAL`, `PROFILE`, `BLOCKS`, `TARGETS` and the field kind `TIME`
   (`project_template`): `words.md` (the vocabulary; a phrase taught in a lesson carries its `block`), `topics.md` (the
   topic map: one line per block, `topic`, `name`, `plan` = `open|complete|dropped`), `journal.md` (append-only, dated by
   code, the category field is `about`, `lesson` among its values: a lesson's row is code's, below) and `profile.md` (one record: `language`,
   `minutes_per_day`, `window_start`, `how_to_talk`, the learner's standing wish on how to be talked to in chat and in
   calls, and `modes`, the method's modes in force: each value the model gives is one entry code dates and keeps after
   the earlier ones, like a word's `measure`, so the field is the modes' history; the return mode of the silence ladder
-  lives there). A line written now holds every declared field (`check_written_lines` stays exact); a line written before
+  lives there), and `targets.md` (`T`, `item!` and `why`: the learner's target slots, at most three, each an item of
+  the project's course map, below). A line written now holds every declared field (`check_written_lines` stays exact); a line written before
   its registry grew optional fields at the end reads them as empty (`project_template.read_record_fields`, used by every
   reader of `project_registry`), and its next write writes it whole, so a template that grows at the end needs no data
   migration: a profile line written before `modes` reads it empty, and the clock still finds its `window_start`. The
@@ -1458,9 +1463,10 @@ duplicate the word clock. Everything else in this document applies to it unchang
   `CodeSignal.subject`; at most `MAX_FACTS_PER_KIND`, 3, of one kind, the first in file order).
 - **`learner_record`** (`project_catalogue_tools`, `learner_record_write`, `learner_record_texts`; a branch of
   `workspace_service`). The record tool of this type, declared on every run of a Learning project like `catalogue` and
-  `learning` (§ 8): ops `add`/`update` for `word`, `block`, `journal` and `profile`, the measures `park`/`drop`/`reset` (each
+  `learning` (§ 8): ops `add`/`update` for `word`, `block`, `journal`, `profile` and `target`, `item_state` (an item
+  of the course map, above; batchable as an item of `records`), the measures `park`/`drop`/`reset` (each
   with a `measure` text that code appends to the word as a dated entry, so the next signal shows what was tried),
-  `due_today` and `topic_map` (both write nothing: `topic_map` lists each topic's blocks as
+  `due_today`, `course` (the course map's read, below) and `topic_map` (all write nothing: `topic_map` lists each topic's blocks as
   `<id> <name> · <status> · <held>/<taught> hold · plan <plan>` and the latest lesson, each phrase answered today, due
   today or not due), `send_sheet` (`scope` lesson, block, topic or ids, with `block`, `topic` or `ids` as the target:
   the phrase sheet above, attached to the reply, on the owner's chat turn only; nothing to send is a `Tool note:`
@@ -1475,10 +1481,47 @@ duplicate the word clock. Everything else in this document applies to it unchang
   parameter is refused on any other op); a call-origin add is never capped.
   `records` takes a turn's records in one call: each item carries the single call's parameters and goes, in order,
   through the same write and the same session lock as a call of its own; a refused item never stops the others, the
-  result answers each item in order, and the call is failed when any item is (`due_today`, `topic_map` and
+  result answers each item in order, and the call is failed when any item is (`due_today`, `topic_map`, `course` and
   `bind_tutor` are refused as items; `send_sheet` is taken as an item and reads the files after the items before it, so
   a lesson's last results and its sheet go in one call, and the call carries every item's delivery items). Sent beside the reply on Claude or Grok, a failed `records` call holds the reply back for one repair round
   (smart_orchestrator `ENGINEERING.md` § 3 step 5), and the round's calls reach the stored turn's tool activity.
+- **The course map** (`course_map`, `course_pack`, `course_record_write`, pure; alek-ops
+  `designs/learning_cycle_plan.md` Ю1). A language course pack is `packs/<code>/` of the type package: `pack.yaml`
+  (`language`, `names` - one-word names a profile may give the language, case folded, no name in two packs - and
+  `stages`, the phrase stages, each a `topic` and its `blocks`, the first stage first) and `course_map.md`. The loader
+  parses both at startup (`parse_course_pack`; a stray file or a map with no part holding an item fails startup) into
+  `TypePackage.course_packs`; `ProjectPackages.course_pack(type, language)` picks the pack one of whose names is the
+  profile's whole `language` field, case and surrounding spaces ignored (`pack_for_language`): a seed cannot be undone,
+  so a longer text that merely contains a name ("Portuguese (close to Spanish)") selects nothing, and the profile's
+  `language` meaning asks for the name alone. The map is a project file, `course_map.md`, the model reads;
+  code parses only its parts (`## ` headings holding items), the item ids (`- <id> · <text>`, the map's own spelling,
+  once each) in file order, and the dated state lines code writes under an item (`  - <day> · <state> · <reason>[ ·
+  next check <day>]`, the last the item's state now, the earlier ones its history). No position, rank or next item is
+  computed: the model reads the map (its first section says how) and judges. **The seed:** the language is not known at
+  creation, so a project is seeded when a `learner_record` profile write leaves the profile naming a language a pack
+  serves and the project holds no `course_map.md` (`WorkspaceService._seed_course`, the guard's `course_pack`): the
+  pack's stages are added as blocks at the end of `topics.md` (open; a block already there by topic and name is
+  skipped), `targets.md` gets its `#` heading line when absent, and `course_map.md` is written last, so a seed cut
+  short is completed by the next profile write; each file is written under the generation read. A conflict with
+  another write re-reads every file and seeds once more (the seed adds only what is missing); a conflict that persists
+  is a WARNING and a `Tool note:` in the profile's result (`course_seed_conflict`: the next profile write adds the map);
+  any other failure is an ERROR. None fails the profile write. The profile's result then carries `course_seeded`. A project that named
+  its language before the packs existed is seeded by the one-off `scripts/learning_course_map_seed.py` (dry run by
+  default, `--write` to write, `--pack` when the language selects none). Blocks are read in id order
+  (`topic_map.read_blocks`), so in such a project the stages' blocks come after the learner's own in `next_block`.
+  **Invariant 1** (a state or a target names a map item) is code's: `item_state` and a target are refused with a
+  `Tool error:` (`learner_record_texts.course_refused`) when the project holds no map, the item is not one of the
+  map's (matched without case, kept in the map's spelling), the state is not one of `ITEM_STATES` (passed,
+  another_round, too_early, assumed), the reason is missing, `next_check` is not after today, an add finds the three
+  slots taken (`MAX_TARGETS`; the refusal names the item each slot holds), or another slot holds the item. A slot
+  changes by `update`; a record is never deleted. The workspace tool cannot route around it: any command that would
+  create, change, move, delete or restore `course_map.md` of a project whose template keeps a targets registry is
+  refused with a `Tool error:` naming `item_state` and `course` (`WorkspaceService._refuse_course_map`, in the path gate
+  every changing command passes; a deleted map would otherwise be seeded blank by the next profile write, losing every
+  state), and a workspace write to `targets.md` is held to at most three slots, each an item of the map in its own
+  spelling (`course_record_write.targets_write_problems`, a `Tool error:`). **The read:** `course` answers each part
+  with its items in the map's order, each with its name (its line up to the first ` · `) and its latest state and
+  reason, then the target slots (`course_result`); a project with no map gets a `Tool note:` saying so.
 - **A voice-note turn is never judged as language.** The handler sets `SPOKEN_TURN_KEY` (`project_turn_keys`) on a chat
   turn whose owner message holds a voice note's transcript. In a Learning project's owner run Smart then ends the turn
   with the keyed note `SPOKEN_TURN_NOTE` (turn-local, never stored), and `learner_record` refuses an `update` carrying a

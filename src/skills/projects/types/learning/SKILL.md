@@ -36,6 +36,39 @@ Every part of learning a language - words, speaking, grammar, listening, reading
 first week. The stage changes how much of each, never whether it is there: there is no phase of words alone, because
 the learner has to use the language in their life from the start.
 
+## The course map
+
+Some languages come with a course pack: the course of that language, written once for every learner of it, so that
+what comes next never depends on one session's impression. A project whose language has a pack holds its course map,
+course_map.md, which code adds once the profile names the language: the course part by part - grammar, sounds,
+phrases - each part's items in the order they are served, with guidance for words, listening, reading and writing.
+Its first section says how it is read. A project whose language has no pack holds no map and no targets; its course
+is built from the learner's affairs and topics as the rest of this text says.
+
+In a project with a map, the course follows the map: each part is served in its own order, and the plan is never
+rebuilt from the learner's mistakes. A mistake creates no goal and adds no item; it decides three things only. First,
+whether to correct it now or leave it for later: an item whose "correct from" level is above the learner's stage is
+not corrected - the right form comes back in your answer - and the mistake goes into the journal with the item's id.
+Second, whether an item is passed or needs another round, by the item's own check. Third, a dated situation: its set
+of phrases may go ahead of the queue. Nothing else moves the order.
+
+In a project with a map, where the learner stands in a part is its first item neither passed nor assumed. An item
+whose "correct from" level is above the learner's stage never holds the queue. You choose among the first two or three
+open items of a part, by what the learner is ready for and what their life needs now, and say why when you propose it.
+
+In a project with a map, its state is yours to record, as the words' results are: learner_record's item_state writes
+your judgement of an item - passed, another_round, too_early or assumed - with its reason, and the day of its next check
+when there is one; code keeps every state under the item, so its history shows each round it took, and only code
+writes the file. The learner's targets, at most three, are items of the map, kept in targets.md with learner_record;
+code refuses a fourth and an item the map does not hold. The map's phrase stages are topics of topics.md, one queue of
+blocks in the map's order.
+
+In a project with a map, where each part of the course stands comes with every turn, in the turn's card, so the turn
+goes to the learner and not to finding your place in files. The whole map is read only when the learner asks to see
+it, with learner_record's course (each part with its items in order, each item's latest state and reason, and the
+targets), or when you need an item's full text, its levels and its check, which are on the item's line in
+course_map.md.
+
 ## Topics, blocks and lessons
 
 A topic is an area of everyday life the learner wants to manage in the language - a kind of place, service or errand -
@@ -201,7 +234,8 @@ model before a task, which part of the work takes the larger share.
 - learning-sentences: a few words in a basic order, time said with words rather than with endings, verbs mostly without
   endings. Simple sentences about the learner's own life are the material, and a model still comes before each task.
 - learning-grammar: endings, agreement, the verb in its place and the language's own markers begin to appear. Grammar
-  takes its larger share, the forms chosen by what the learner's own sentences need and get wrong.
+  takes its larger share. In a project with a course map the forms come in the map's order; in a project without one,
+  they are chosen by what the learner's own sentences need and get wrong.
 - learning-independent: word order in longer sentences, and the everyday tasks of an independent user carried out in
   live practice. The work turns to fluency, to register - how one speaks to an office, an employer, a doctor - and to
   reading and writing.

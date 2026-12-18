@@ -343,12 +343,12 @@ def test_the_learning_module_is_refused_on_a_learning_project_and_still_attaches
     assert {r.role for r in goal.registries()} >= {RegistryRole.REVIEW, RegistryRole.MISTAKES}
 
 
-def test_a_learning_project_holds_its_words_topics_journal_and_profile_and_no_due():
+def test_a_learning_project_holds_its_words_topics_journal_profile_and_targets_and_no_due():
     template = _shipped().compose("vokabeln", ProjectType.LEARNING, [])
     assert [(r.path, r.role) for r in template.registries()] == [
         ("words.md", RegistryRole.WORDS), ("topics.md", RegistryRole.BLOCKS), ("journal.md", RegistryRole.JOURNAL),
-        ("profile.md", RegistryRole.PROFILE)]
-    words, topics, journal, _ = template.registries()
+        ("profile.md", RegistryRole.PROFILE), ("targets.md", RegistryRole.TARGETS)]
+    words, topics, journal, _, _ = template.registries()
     # code owns the clock and the measures' effect (parked_until, dropped); the model sets only `measure` itself;
     # a word's origin (lesson or call) is code's too, set from the run that adds it
     assert words.code_fields == ("added", "step", "due", "recheck", "lapses", "history", "parked_until", "dropped",

@@ -3,7 +3,8 @@
 
 Layout::
 
-    types/<type>/      template.yaml (required), SKILL.md, FOLD.md, skeleton/ (holding state.md, required)
+    types/<type>/      template.yaml (required), SKILL.md, FOLD.md, skeleton/ (holding state.md, required),
+                       packs/<code>/ (Learning's language course packs: pack.yaml and course_map.md, both required)
     modules/<module>/  module.yaml (required), AGENT.md, FOLD.md, skeleton/
     common/            SKILL.md: the procedure every type carries after its own SKILL.md
 
@@ -11,7 +12,8 @@ A package that cannot be used fails startup, naming the file and the reason (`Te
 not parse (a key written twice included) or does not describe a pack or module, a folder whose name differs from the
 `type` or `name` it declares, an unknown file at a package's top, a symlink, a file that is not UTF-8 text, a type
 without `skeleton/state.md` or whose skeleton `state.md` does not pass the structural check under its own template,
-and any composition that does not compose. Every type is composed bare, with each module alone, with every module at
+a course pack that does not parse (`course_pack.parse_course_pack`) or claims a language name another pack claims, and
+any composition that does not compose. Every type is composed bare, with each module alone, with every module at
 once and with the modules it starts a new project with; a module is attached with its required parameters filled with
 their own names (a list parameter with one value, its name), and a module taking a `kind` also once per catalogue kind
 the type suggests or keeps the prefix of. The real parameters are
@@ -23,6 +25,8 @@ from typing import Any, Callable, Dict, List, Mapping, Sequence, Tuple
 
 import yaml
 
+from ..domain.course_map import COURSE_MAP_FILE
+from ..domain.course_pack import PACK_FILE, CoursePack, check_pack_names, parse_course_pack
 from ..domain.project_composition import ModuleSpec, ParamValue, module_refused, parse_module_spec, parse_type_pack
 from ..domain.project_fold import check_state
 from ..domain.project_packages import ModulePackage, ProjectPackages, TypePackage
@@ -38,6 +42,7 @@ SKILL_FILE = "SKILL.md"
 FOLD_FILE = "FOLD.md"
 AGENT_FILE = "AGENT.md"
 SKELETON_FOLDER = "skeleton"
+PACKS_FOLDER = "packs"
 _KIND_PARAM = "kind"
 
 
@@ -64,7 +69,7 @@ def load_project_packages(root: Path) -> ProjectPackages:
     type_files: Dict[Any, Path] = {}
     for folder in _package_folders(root / TYPES_FOLDER):
         template_file = folder / TEMPLATE_FILE
-        _only_known(folder, (TEMPLATE_FILE, SKILL_FILE, FOLD_FILE, SKELETON_FOLDER))
+        _only_known(folder, (TEMPLATE_FILE, SKILL_FILE, FOLD_FILE, SKELETON_FOLDER, PACKS_FOLDER))
         pack = _parsed(template_file, parse_type_pack)
         if pack.project_type.value != folder.name:
             raise TemplateError(f"{template_file}: type {pack.project_type.value!r} must equal its folder "
@@ -73,7 +78,8 @@ def load_project_packages(root: Path) -> ProjectPackages:
         if STATE_FILE not in skeleton:
             raise TemplateError(f"{folder / SKELETON_FOLDER / STATE_FILE}: a type's skeleton needs its {STATE_FILE}")
         types[pack.project_type] = TypePackage(pack=pack, skill_text=_text(folder / SKILL_FILE),
-                                               fold_text=_text(folder / FOLD_FILE), skeleton=skeleton)
+                                               fold_text=_text(folder / FOLD_FILE), skeleton=skeleton,
+                                               course_packs=_course_packs(folder / PACKS_FOLDER))
         type_files[pack.project_type] = template_file
     modules: Dict[str, ModulePackage] = {}
     module_files: Dict[str, Path] = {}
@@ -124,6 +130,24 @@ def _validate_type(packages: ProjectPackages, project_type: Any, template_file: 
                 state_file = template_file.parent / SKELETON_FOLDER / STATE_FILE
                 raise TemplateError(f"{state_file}: does not pass under its template: "
                                     + "; ".join(v.detail for v in violations))
+
+
+def _course_packs(folder: Path) -> Tuple[CoursePack, ...]:
+    """The language course packs under `folder` (`packs/<code>/`, each with its pack.yaml and course_map.md), by code;
+    none when the type ships no packs folder."""
+    if not folder.is_dir():
+        return ()
+    _only_known(folder, tuple(p.name for p in folder.iterdir() if p.is_dir()))
+    packs = []
+    for pack_folder in _package_folders(folder):
+        _only_known(pack_folder, (PACK_FILE, COURSE_MAP_FILE))
+        map_file = pack_folder / COURSE_MAP_FILE
+        if not map_file.is_file():
+            raise TemplateError(f"{map_file}: missing")
+        map_text, code = _read(map_file), pack_folder.name
+        packs.append(_parsed(pack_folder / PACK_FILE, lambda raw: parse_course_pack(code, raw, map_text)))
+    check_pack_names(packs)
+    return tuple(packs)
 
 
 def _samples(spec: ModuleSpec, catalogues: Mapping[str, str]) -> List[Mapping[str, ParamValue]]:
