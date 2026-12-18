@@ -458,8 +458,8 @@ async def main():
                         relay_base_url=f"{relay_parts.scheme}://{relay_parts.netloc}",
                         cipher=app.cipher,
                         digest_key=app.digest_key,
-                        call_text_files=app.call_text_files,
-                        language_service=app.language_service,
+                        call_text_files=app.call_text_files, language_service=app.language_service,
+                        relay_warmup=_relay_warmup if _relay_http_url else None,
                         passkeys=app.passkeys, user_repo=app.user_repo, tutor_handoff=call_end.tutor_handoff,
                     ))
                     logger.info(

@@ -538,6 +538,10 @@ URL, empty body), which GETs the relay and waits for it. The relay's cold start 
 handshake, and Scheduler cannot call the relay directly: its request carries a `Content-Length`, which the relay's
 `websockets` parser rejects. The attempt deadline must outlast the warm-up's own wait.
 
+The ping is best effort: Cloud Run reclaims idle instances anyway. So a web call also wakes the relay when it starts
+(`src/web/voice_web_call_app.py`, the same warm-up), and `/connect` waits for it, at most 12 s, before asking the SFU to
+dial; past the bound it dials anyway.
+
 ### Why
 
 The main service deploys with `--min-instances=0` (`cloudbuild-dev.yaml`, step `deploy-main`), so an idle instance is
