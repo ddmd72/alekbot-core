@@ -1394,7 +1394,10 @@ duplicate the word clock. Everything else in this document applies to it unchang
 - **Modes.** Four, `learning-words`, `learning-sentences`, `learning-grammar`, `learning-independent`
   (`moment_vocabulary.MODES`, contour `ContourType.LEARNING`): the learner's stage, by what they can join together in
   speech. The mode history, the change by proposal and the `[mode]` log line are the ones of § 5 and
-  `decisions/project_mode_history.md`.
+  `decisions/project_mode_history.md`. What each stage corrects is one type-level table, `stage_corrects` in the type's
+  `template.yaml` (`TypePack.stage_corrects`: each mode to the highest course-map "correct from" level it corrects,
+  `A1` to `C2`); `parse_type_pack` requires it on a Learning pack with every Learning mode, and refuses it on any other
+  type, so a package without it fails startup.
 - **Own cards only.** The type is in `OWN_CARDS_ONLY` (`moment_vocabulary`): `moment_cut.mode_allows` lets a moment
   card reach its contour only through an `only` list that names the type's modes (`for_learning-words`, `for_learning`
   and the like). A general card and a `not` list never reach it, so no card written for another type's method leads a
@@ -1615,6 +1618,18 @@ duplicate the word clock. Everything else in this document applies to it unchang
   delivered is not raised again that day. The rhythm is stored state, never a Cloud Tasks name. The `signals` list of
   `RaisedSignal` an earlier clock wrote stays readable on stored records; nothing writes or reads it any more (the
   store has no method for it): a signal's closure is read from the files.
+- **`Project.learning_note` and `Project.learning_session`** (the Learning state layer's record, alek-ops
+  `designs/learning_state_layer.md` §3.5, §4; stored and written, not yet read by a run). The latest note
+  (`learning_note.LearningNote`: the three parts of the tutor's latest reply, `NOTE_KEYS`, with `run_started_at`,
+  `turn_seq` and `missed_at`) is written only in the reply's own append transaction (`append_turn(..., note,
+  run_started_at)`, `note_after_reply`): a later-started run's note or miss is never replaced by an earlier run's, a
+  reply without a note marks the stored one missed, and a learner turn's note moves the open session's `last_note_at`
+  forward. The open session (`learning_session.LearningSession`: `kind`, `item`, `why`, `plan`, `last_note_at`) is
+  written by `open_learning_session` (only when none is open), `update_learning_session` and
+  `close_learning_session` (only when the stored session equals the one the run read), each answering
+  `LearningSessionChange`; the pure rules (one open, the same item replans, the tutor never opens `lesson`, the text
+  caps, `SESSION_EXPIRY` of seven days from the last step, the lapse) are `learning_session`'s. The renderer's input is
+  `learning_state_inputs.LearningStateInputs`; the ranker's section is `LEARNING STATE` (`chain_ranking_texts`).
 - **The tutor binding.** The voice tutor (Lelik, `VoiceMode.TUTOR`) is bound to one Learning project at a time: the
   pointer is one field on the user's record (`UserProfile.tutor_project`, `TutorBinding`), so two bindings are
   impossible by construction. `TutorBindingService.bind` (called through `learner_record`'s `bind_tutor`, which Smart
