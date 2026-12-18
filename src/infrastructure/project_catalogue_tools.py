@@ -1,6 +1,6 @@
 """Smart's record tools in a project run (decision `project_catalogue_tool.md`): `catalogue` writes the project's
 catalogues, `learning` Learning's review and mistakes files, `learner_record` a Learning project's words, topic blocks,
-journal and profile (its reads `due_today` and `topic_map` write nothing; `send_sheet` returns the phrase sheet code
+journal, profile and targets, and the states of its course map's items (`item_state`) (its reads `due_today` and `topic_map` write nothing; `send_sheet` returns the phrase sheet code
 renders as a delivery item the reply carries out; `bind_tutor` is answered by Smart's handler). The model gives what the record is about; code builds the
 line (`domain/project_catalogue_write.py`) and `WorkspaceService.catalogue_record` writes it.
 
@@ -41,17 +41,21 @@ from ..domain.project_catalogue_texts import (
     kind_field_description,
     refused,
 )
+from ..domain.course_map import ITEM_STATES
 from ..domain.learner_record_texts import (
     ASKED_FOR_MORE_PARAM,
     IDS_PARAM,
+    ITEM_PARAM,
     LEARNER_OPS,
     LEARNER_PARAMS,
     LEARNER_RECORD_DESCRIPTION,
     LEARNER_RECORD_TOOL,
+    NEXT_CHECK_PARAM,
     NOT_BATCHABLE_OPS,
     OP_BIND_TUTOR,
     OP_UPDATE,
     REASON_NOT_IN_RECORDS,
+    REASON_PARAM,
     REASON_RECORD_NOT_OBJECT,
     REASON_RECORDS_ALONE,
     REASON_RECORDS_NOT_LIST,
@@ -60,6 +64,7 @@ from ..domain.learner_record_texts import (
     REASON_TUTOR_UNAVAILABLE,
     RECORDS_PARAM,
     SCOPE_PARAM,
+    STATE_PARAM,
     field_description,
     records_outcome,
 )
@@ -148,8 +153,9 @@ def build_learning_declaration(registries: Sequence[LedgerFile]) -> Optional[Dic
 def build_learner_record_declaration(registries: Sequence[LedgerFile]) -> Optional[Dict[str, Any]]:
     """The `learner_record` tool for a Learning project's words, topic blocks, journal and profile; None when it has
     none. Its parameters are the union of the files' own fields (each saying which kinds use it), with a words file the
-    result and until, and with a blocks file asked_for_more (the cap of a lesson's phrases) and send_sheet's scope and
-    ids; never a field code owns. `records` takes a turn's records at once, each item with those same parameters;
+    result and until, with a blocks file asked_for_more (the cap of a lesson's phrases) and send_sheet's scope and
+    ids, and with a targets file item_state's item, state, reason and next_check (a target's item and item_state's are
+    one parameter); never a field code owns. `records` takes a turn's records at once, each item with those same parameters;
     so a call needs either `op` or `records`, and the schema requires neither."""
     files = learner_registries(registries)
     if not files:
@@ -177,6 +183,12 @@ def build_learner_record_declaration(registries: Sequence[LedgerFile]) -> Option
         if any(f.role is RegistryRole.WORDS for f in files):
             props[SCOPE_PARAM] = _string(LEARNER_PARAMS[SCOPE_PARAM], SHEET_SCOPES)
             props[IDS_PARAM] = {"type": "array", "items": {"type": "string"}, "description": LEARNER_PARAMS[IDS_PARAM]}
+    if any(f.role is RegistryRole.TARGETS for f in files):
+        # The course map's writes: a target's item and item_state's item are one parameter, an item of course_map.md.
+        props[ITEM_PARAM] = _string(LEARNER_PARAMS[ITEM_PARAM])
+        props[STATE_PARAM] = _string(LEARNER_PARAMS[STATE_PARAM], ITEM_STATES)
+        props[REASON_PARAM] = _string(LEARNER_PARAMS[REASON_PARAM])
+        props[NEXT_CHECK_PARAM] = _string(LEARNER_PARAMS[NEXT_CHECK_PARAM])
     item = {"type": "object", "properties": dict(props), "required": ["op"]}
     props[RECORDS_PARAM] = {"type": "array", "description": LEARNER_PARAMS[RECORDS_PARAM], "items": item}
     return {"name": LEARNER_RECORD_TOOL, "description": LEARNER_RECORD_DESCRIPTION,
@@ -204,7 +216,8 @@ def make_learner_record_handler(records: LocalToolHandler, bind: Optional[TutorB
     without the binding service); every other operation goes to `records` (`make_record_handler`). A call with
     `records` sends each item, in order, through the same path as a call of its own (`due_today` and `bind_tutor` are
     refused there; `send_sheet` is not, and reads the files after the items before it), and answers every item in one
-    result, failed when any item is, carrying every item's delivery items (a sheet) in order. `spoken`: the run's owner message
+    result, failed when any item is, carrying every item's delivery items (a sheet) in order. `item_state` goes to
+    `records` like a record (it writes the project's course map, `course_record_write`) and may be an item. `spoken`: the run's owner message
     came as a voice note and no voice tutor call's account is shown with it, so an update carrying a word's result is
     refused, alone or as an item: the transcript is no evidence of recall. Never raises."""
 

@@ -103,7 +103,7 @@ _TOOL_ROLES: Mapping[str, FrozenSet[RegistryRole]] = {
     LEARNING_TOOL: frozenset({RegistryRole.REVIEW, RegistryRole.MISTAKES}),
     # The Learning type's own tool (its lines are built by `learner_record_write`).
     LEARNER_RECORD_TOOL: frozenset({RegistryRole.WORDS, RegistryRole.JOURNAL, RegistryRole.PROFILE,
-                                    RegistryRole.BLOCKS}),
+                                    RegistryRole.BLOCKS, RegistryRole.TARGETS}),
 }
 # The fields code writes, by role; the model never gives them.
 _CODE_FIELDS: Mapping[RegistryRole, FrozenSet[str]] = {

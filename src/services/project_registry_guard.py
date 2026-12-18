@@ -1,6 +1,7 @@
 """ProjectRegistryGuard — which registry of a project a workspace path is (PROJECT_CHANNELS_RFC §5.7), so the workspace
 tool checks the lines a write brings to it with the fold's own reader (`project_registry.check_written_lines`), and the
-project's composed template, so the record tools find the registries they write (`catalogues`).
+project's composed template, so the record tools find the registries they write (`catalogues`), and the course pack a
+Learning profile's language selects (`course_pack`).
 
 Why at the write. A registry line the fold cannot read used to surface only at the next fold, as a check the fold's
 answer had to repair, long after the turn that wrote it. The agent that writes the line is the one that can fix it, so
@@ -15,6 +16,7 @@ refuses that project too.
 """
 from typing import Optional
 
+from ..domain.course_pack import CoursePack
 from ..domain.project_packages import ProjectPackages
 from ..domain.project_template import LedgerFile, ProjectTemplate, TemplateError
 from ..ports.project_store_port import ProjectStorePort
@@ -40,6 +42,11 @@ class ProjectRegistryGuard:
         """The project's current mode (the last entry of its mode history), None when it has none or no such project."""
         project = await self._store.get_project(user_id, slug)
         return project.mode if project is not None else None
+
+    def course_pack(self, project_type: str, language: str) -> Optional[CoursePack]:
+        """The course pack of `project_type` serving a profile's `language` (`ProjectPackages.course_pack`), for the
+        seed a Learning profile write triggers (`WorkspaceService`); None when none serves it."""
+        return self._packages.course_pack(project_type, language)
 
     async def ledger_for(self, user_id: str, path: str) -> Optional[LedgerFile]:
         """The registry `path` (a workspace path, no `workspace:` prefix) is, in the user's project; None otherwise."""
