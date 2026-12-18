@@ -159,7 +159,7 @@ async def test_a_bound_call_never_sent_to_the_project_resets_the_count():
     kind = {"call_kind": "web", "mode": "tutor",
             OPENING_FIELD: LessonOpening(SLUG, (MustSayWord("W1", "W1"),)).to_record()}
 
-    await handoff.call_ended(USER, "a1", kind, turns, send_requested=False)
+    await handoff.call_ended(USER, "a1", "t1", kind, turns, send_requested=False)
 
     assert await world.workspace.list(USER, call_file_path(SLUG, "")) == []      # nothing was sent: no call file
     await world.service.tick(NOON)
