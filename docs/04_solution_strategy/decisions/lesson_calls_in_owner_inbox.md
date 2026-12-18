@@ -73,3 +73,10 @@ Open: the native call app's "To project" posts the same route without a `call_id
 answers `409 no_call`. The app will send, for `target: project`, the `call_id` its call started with in the request
 body; by the owner's decision the server has no fallback for a body that names no call (it never picks a call for the
 press). Lelik's flag and the Cabinet's Send work for the app's calls meanwhile.
+
+Open, a written deferral (found by the pre-merge review): the send keeps the project file before posting it, and an
+existing file means "already sent". Three rare sequences break that: the instance stops between the keep and the post
+(a deploy mid-send); a send outlives the five-minute run lock and a second press finds the file; a post that Slack
+delivered but answered with a timeout takes the file back, so the next press posts again. The first two mark a call
+sent with nothing in the channel; the third posts it twice. Each needs a mid-send crash or a stalled post; revisit if
+a call is ever reported missing or doubled.
