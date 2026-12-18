@@ -9,6 +9,15 @@ has_due: false                   # the words due are the clock's, computed when 
 status_values: [active, paused, stopped]
 close_statuses: [stopped]        # what the owner's close of a Learning project records
 log_tags: [round, measure, call]
+# The learner's stage is the project's mode. Each stage corrects the course map's items whose "correct from" level is at
+# most this level (course_map.md: an item above it is not corrected and never holds a part's queue). One table for every
+# language: the Learning state reads it at every run to say what this stage corrects (alek-ops
+# designs/learning_state_layer.md §2.1). Every Learning mode is listed; startup fails otherwise.
+stage_corrects:
+  learning-words: A1
+  learning-sentences: A2
+  learning-grammar: B1
+  learning-independent: B2
 ledgers:
   # The words: code owns added, step, due, recheck, lapses, history, parked_until and dropped (src/domain/word_schedule.py);
   # the model gives the word, its meaning, whether the learner must say it or only recognise it, the measures taken
