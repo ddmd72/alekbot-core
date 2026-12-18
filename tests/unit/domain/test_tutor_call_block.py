@@ -182,14 +182,16 @@ def test_the_latest_lesson_fills_new_phrases_less_what_must_say_holds_and_the_re
     topics = _topics(("Dentist", "Booking a check-up"))
     text = _say("", "der Termin", DAY - timedelta(days=10))
     text = _pass(text, "W1", DAY - timedelta(days=10))                               # due again since DAY - 9
-    for word in ("der Zahnarzt", "die Praxis", "die Zahnbürste"):                    # the lesson of the day before
-        text = _say(text, word, DAY - timedelta(days=1), topics, "B1")
-    for record_id in ("W2", "W3", "W4"):
-        text = _pass(text, record_id, DAY - timedelta(days=1))                        # all due again today
+    for word in ("der Zahnarzt", "die Zahnbürste", "die Praxis"):                    # the lesson of two days before
+        text = _say(text, word, DAY - timedelta(days=2), topics, "B1")
+    text = _pass(text, "W2", DAY - timedelta(days=1))                                 # due again today
+    for record_id in ("W3", "W4"):                                                    # answered twice: not due today
+        text = _pass(_pass(text, record_id, DAY - timedelta(days=2)), record_id, DAY - timedelta(days=1))
 
     lists = lesson_lists(WORDS, text, DAY, BLOCKS, topics)
 
-    assert [w.record_id for w in lists.must_say] == ["W1", "W2", "W3"]                # three, the longest due first
+    assert [w.record_id for w in lists.must_say] == ["W1", "W2"]                      # the longest due first
+    # W2 is the lesson's but must say, so not new; the call's cap leaves room for one: W3, not W4
     assert [(w.word, w.meaning) for w in lists.new] == [("die Zahnbürste", "m die Zahnbürste")]
     assert lists.practise == () and lists.topics == ("Dentist",)
 
