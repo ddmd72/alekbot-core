@@ -9,6 +9,8 @@ drawing function is injected
 from datetime import datetime, timezone
 from typing import Awaitable, Callable, Optional, Sequence
 
+from ..domain.learning_note import ReplyNote
+from ..domain.learning_session import LearningSession, LearningSessionChange
 from ..domain.llm import NativeItems
 from ..domain.project import (
     AttachedModule,
@@ -115,7 +117,9 @@ class ProjectSessionService:
                                 message_at: Optional[datetime] = None,
                                 text_parts: Sequence[str] = (),
                                 history_mark: Optional[int] = None,
-                                native: Optional[NativeItems] = None) -> Optional[ProjectTurn]:
+                                native: Optional[NativeItems] = None,
+                                note: Optional[ReplyNote] = None,
+                                run_started_at: Optional[datetime] = None) -> Optional[ProjectTurn]:
         """Store an owner turn once per `turn_id` (the chat turn's id). Its `prompt_text` is the tool activity
         followed by the answer; `native` the turn's native items when its run kept them (NATIVE_TURN_HISTORY_RFC
         §4.2: the store keeps the text alone when they do not fit); `message_at` is the instant the turn's live user message was stamped with (None:
@@ -123,21 +127,25 @@ class ProjectSessionService:
         the live message's parts when there were several, `text` being them joined (`owner_words`); `history_mark` is
         the next seq its request's history was read at (`history_order` places the turn by it). A turn one store
         commit cannot hold raises `ProjectContentTooLarge` (the turn path trims tool results and stores again — later
-        slice)."""
+        slice). A Learning run passes `run_started_at` and the reply's `note` (None: it carried none): the store updates
+        the latest note in the same transaction (`ProjectStorePort.append_turn`)."""
         return await self._append(user_id, slug, turn_id, ProjectTurnDraft(
             kind=TurnKind.OWNER, created_at=_now(), started_at=started_at, text=text, tool_activity=tool_activity,
             answer=answer, prompt_tokens=prompt_tokens, message_at=message_at, text_parts=list(text_parts),
-            history_mark=history_mark, prompt_text=build_turn_prompt_text(tool_activity, answer), native=native))
+            history_mark=history_mark, prompt_text=build_turn_prompt_text(tool_activity, answer), native=native),
+            note, run_started_at)
 
     async def append_unanswered_owner_turn(self, user_id: str, slug: str, *, turn_id: str, started_at: datetime,
                                            text: str, reason: str,
-                                           text_parts: Sequence[str] = ()) -> Optional[ProjectTurn]:
+                                           text_parts: Sequence[str] = (),
+                                           run_started_at: Optional[datetime] = None) -> Optional[ProjectTurn]:
         """Store an owner turn that has no assistant part (its reply was the fallback's, `reason` one of
         `UNANSWERED_REASONS`) once per `turn_id`. It is an owner turn like any other: it ends the start mark it carries and
-        the history shows the owner's message alone (`text_parts` as in `append_owner_turn`)."""
+        the history shows the owner's message alone (`text_parts` as in `append_owner_turn`). A Learning run passes
+        `run_started_at`: its reply carried no note, so the stored note is marked missed."""
         return await self._append(user_id, slug, turn_id, ProjectTurnDraft(
             kind=TurnKind.OWNER, created_at=_now(), started_at=started_at, text=text, unanswered=reason,
-            text_parts=list(text_parts)))
+            text_parts=list(text_parts)), None, run_started_at)
 
     async def append_member_turn(self, user_id: str, slug: str, *, turn_id: str, author_user_id: str,
                                  author_display_name: str, text: str, prompt_text: str) -> Optional[ProjectTurn]:
@@ -154,15 +162,17 @@ class ProjectSessionService:
 
     async def append_background_turn(self, user_id: str, slug: str, *, turn_id: str, text: str, tool_activity: str,
                                      answer: str, prompt_tokens: Optional[int], sent_text: str = "",
-                                     message_at: Optional[datetime] = None) -> Optional[ProjectTurn]:
+                                     message_at: Optional[datetime] = None, note: Optional[ReplyNote] = None,
+                                     run_started_at: Optional[datetime] = None) -> Optional[ProjectTurn]:
         """Store a background run into the project session (a reminder) once per `turn_id` (the run's fire key);
         not owner activity. `sent_text` is the user message exactly as the run sent it and `message_at` the instant it
         was stamped with: the history re-sends both, so the next owner turn's prefix holds through this turn (§5.3);
-        "" / None: the bare `text`, stamped with the turn's `created_at`."""
+        "" / None: the bare `text`, stamped with the turn's `created_at`. `note` and `run_started_at` as in
+        `append_owner_turn` (a background run never moves the session's last step)."""
         return await self._append(user_id, slug, turn_id, ProjectTurnDraft(
             kind=TurnKind.BACKGROUND, created_at=_now(), text=text, tool_activity=tool_activity, answer=answer,
             prompt_tokens=prompt_tokens, sent_text=sent_text, message_at=message_at,
-            prompt_text=build_turn_prompt_text(tool_activity, answer)))
+            prompt_text=build_turn_prompt_text(tool_activity, answer)), note, run_started_at)
 
     async def save_request_frame(self, user_id: str, slug: str, frame: RequestFrame) -> bool:
         """Keep the request frame of an owner turn (§5.5); `frame.owner_seq` is the stored turn's seq. A frame of an
@@ -173,8 +183,24 @@ class ProjectSessionService:
         """The request frame of the project's last owner turn, or None."""
         return await self._store.get_request_frame(user_id, slug)
 
-    async def _append(self, user_id: str, slug: str, turn_id: str, draft: ProjectTurnDraft) -> Optional[ProjectTurn]:
-        turn = await self._store.append_turn(user_id, slug, draft, turn_id)
+    async def open_learning_session(self, user_id: str, slug: str, session: LearningSession) -> LearningSessionChange:
+        """Open `session` on a Learning project when none is open (`ProjectStorePort.open_learning_session`)."""
+        return await self._store.open_learning_session(user_id, slug, session)
+
+    async def update_learning_session(self, user_id: str, slug: str, session: LearningSession, *,
+                                      expected: LearningSession) -> LearningSessionChange:
+        """Replace the open session when it is still `expected` (`ProjectStorePort.update_learning_session`)."""
+        return await self._store.update_learning_session(user_id, slug, session, expected=expected)
+
+    async def close_learning_session(self, user_id: str, slug: str, *,
+                                     expected: LearningSession) -> LearningSessionChange:
+        """Clear the open session when it is still `expected` (`ProjectStorePort.close_learning_session`)."""
+        return await self._store.close_learning_session(user_id, slug, expected=expected)
+
+    async def _append(self, user_id: str, slug: str, turn_id: str, draft: ProjectTurnDraft,
+                      note: Optional[ReplyNote] = None,
+                      run_started_at: Optional[datetime] = None) -> Optional[ProjectTurn]:
+        turn = await self._store.append_turn(user_id, slug, draft, turn_id, note=note, run_started_at=run_started_at)
         if turn is None:
             logger.error("[ProjectSession] %s turn for missing project %s:%s not stored", draft.kind.value, user_id,
                          slug)

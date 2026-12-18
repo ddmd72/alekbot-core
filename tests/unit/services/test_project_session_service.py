@@ -189,3 +189,41 @@ class TestMemberTurnOwnerGate:
                                                   author_display_name="Member", text="hi", prompt_text="Member: hi")
         assert stored is None and calls == ["u1"]
         assert (await service.load_session("u1", "demo-project")).turns == []
+
+
+async def test_a_learning_runs_reply_reaches_the_store_with_its_note_and_its_runs_start(world):
+    # The Learning state layer (alek-ops designs/learning_state_layer.md §3.5): every append path passes the reply's
+    # note and its run's start mark, and the session writes pass through, so the store's conditional writes see them.
+    from src.domain.learning_note import ReplyNote
+    from src.domain.learning_session import LearningSessionChange, new_session
+    note = ReplyNote(reply_purpose="step 2 of 4: the price question", expected_answer="a question with how much",
+                     next_step="the change question")
+    await world.service.create_project("u1", "demo-project", "demo-template", SETTING)
+    session = new_session("a check", "the garden shed plan needs numbers", ["ask", "answer"], "G01", T0)
+    assert await world.service.open_learning_session("u1", "demo-project", session) is LearningSessionChange.APPLIED
+
+    started = T0 + timedelta(minutes=1)
+    await world.service.append_owner_turn("u1", "demo-project", turn_id="t-1", started_at=started,
+                                          text="a market question", tool_activity="", answer="Ask me the price.",
+                                          prompt_tokens=None,
+                                          note=note, run_started_at=started)
+    project = await world.service.get_project("u1", "demo-project")
+    assert project.learning_note.next_step == "the change question" and project.learning_note.turn_seq == 1
+    assert project.learning_session.last_note_at == started
+
+    await world.service.append_background_turn("u1", "demo-project", turn_id="clock-1", text="the round",
+                                               tool_activity="", answer="Today's words.", prompt_tokens=None,
+                                               run_started_at=T0 + timedelta(minutes=2))
+    missed = T0 + timedelta(minutes=3)
+    await world.service.append_unanswered_owner_turn("u1", "demo-project", turn_id="t-2", started_at=missed,
+                                                      text="and the change?", reason="fallback",
+                                                      run_started_at=missed)
+    project = await world.service.get_project("u1", "demo-project")
+    assert project.learning_note.turn_seq == 1 and project.learning_note.missed_at == missed
+
+    replanned = project.learning_session.model_copy(update={"plan": ["ask", "answer", "count"]})
+    assert await world.service.update_learning_session(
+        "u1", "demo-project", replanned, expected=project.learning_session) is LearningSessionChange.APPLIED
+    assert await world.service.close_learning_session(
+        "u1", "demo-project", expected=replanned) is LearningSessionChange.APPLIED
+    assert (await world.service.get_project("u1", "demo-project")).learning_session is None

@@ -1837,3 +1837,170 @@ async def test_each_cut_records_what_raised_it_and_the_next_cut_replaces_it(kit)
     assert await kit.store.commit_cut("u1", "demo-project", SessionCut(
         fold_id="u1:demo-project:1", expected_generation=1, active_from_seq=4)) is True
     assert (await kit.store.get_project("u1", "demo-project")).session.cut_by is None
+
+
+# ------------------------------------------------------------------------------------------------ the learning state
+# The latest note and the open session of a Learning project (alek-ops designs/learning_state_layer.md §3.5, §4.4):
+# every write is conditional on the record the transaction read.
+
+def _reply_note(step: str):
+    from src.domain.learning_note import ReplyNote
+    return ReplyNote(reply_purpose=f"{step}: two counter questions, pick the one that asks where",
+                     expected_answer="the second; a wrong pick means the question word reads as a statement",
+                     next_step="two more items like it, then mixed ones")
+
+
+def _session(last_note_at: datetime = T0):
+    from src.domain.learning_session import new_session
+    return new_session("first meeting with a grammar form", "the garden group meeting on Monday needs questions",
+                       ["task", "explain", "noticing", "practice", "free task"], "G09c", last_note_at)
+
+
+async def _learner_turn(kit: Kit, turn_id: str, started: datetime, note=None, **over):
+    return await kit.store.append_turn("u1", "demo-project", _owner(started_at=started, **over), turn_id,
+                                       note=note, run_started_at=started)
+
+
+async def test_the_latest_note_and_the_open_session_round_trip(kit):
+    from src.domain.learning_note import LearningNote
+    project = _project(learning_note=LearningNote(**_reply_note("step 3").model_dump(), run_started_at=T0, turn_seq=4,
+                                                  missed_at=T0 + timedelta(minutes=2)),
+                       learning_session=_session())
+    assert await kit.store.create_project(project) is True
+    assert await kit.store.get_project("u1", "demo-project") == project
+
+
+async def test_a_learning_reply_stores_its_note_with_its_turns_seq_and_other_appends_leave_it(kit):
+    await _seed(kit)
+    await kit.store.append_turn("u1", "demo-project", _member(), "turn-m")        # not a Learning reply: no note field
+    assert "learning_note" not in kit.records[REC] or kit.records[REC]["learning_note"] is None
+    turn = await _learner_turn(kit, "turn-1", T0, note=_reply_note("step 1"))
+    stored = (await kit.store.get_project("u1", "demo-project")).learning_note
+    assert stored is not None and stored.turn_seq == turn.seq == 2 and stored.run_started_at == T0
+    assert stored.reply_purpose.startswith("step 1") and stored.missed_at is None
+    await kit.store.append_turn("u1", "demo-project", _background(), "turn-b")    # no run_started_at: untouched
+    assert (await kit.store.get_project("u1", "demo-project")).learning_note == stored
+
+
+async def test_a_note_needs_its_runs_start_and_a_member_turn_carries_none(kit):
+    await _seed(kit)
+    with pytest.raises(ValueError):
+        await kit.store.append_turn("u1", "demo-project", _owner(), "turn-1", note=_reply_note("step 1"))
+    with pytest.raises(ValueError):
+        await kit.store.append_turn("u1", "demo-project", _member(), "turn-2", run_started_at=T0)
+    assert kit.turns() == {} and kit.records[REC]["session"]["next_seq"] == 1
+
+
+async def test_the_run_that_started_later_keeps_the_latest_note_and_a_later_miss_marks_it(kit):
+    await _seed(kit)
+    later, earlier = T0 + timedelta(minutes=5), T0 + timedelta(minutes=1)
+    await _learner_turn(kit, "turn-late", later, note=_reply_note("step 4"))
+    await _learner_turn(kit, "turn-early", earlier, note=_reply_note("step 3"))      # stored after, started before
+    await _learner_turn(kit, "turn-early-miss", earlier)                            # an older run's miss
+    stored = (await kit.store.get_project("u1", "demo-project")).learning_note
+    assert stored.reply_purpose.startswith("step 4") and stored.turn_seq == 1 and stored.missed_at is None
+
+    missed_at = T0 + timedelta(minutes=9)
+    await kit.store.append_turn("u1", "demo-project", _background(), "turn-clock", run_started_at=missed_at)
+    stored = (await kit.store.get_project("u1", "demo-project")).learning_note
+    assert stored.reply_purpose.startswith("step 4") and stored.missed_at == missed_at   # the note stays, marked
+
+    await _learner_turn(kit, "turn-next", T0 + timedelta(minutes=12), note=_reply_note("step 5"))
+    stored = (await kit.store.get_project("u1", "demo-project")).learning_note
+    assert stored.reply_purpose.startswith("step 5") and stored.missed_at is None and stored.turn_seq == 5
+
+
+async def test_two_replies_racing_keep_the_later_started_runs_note(kit):
+    # Both appends read the record before either commits: the loser re-runs on the winner's record and its note,
+    # older or newer, is judged against what the winner wrote.
+    await _seed(kit)
+    rv = Rendezvous(parties=2)
+    rv.wrap(kit.store, "_read_record")
+
+    async def run(coro):
+        try:
+            return await coro
+        finally:
+            rv.done()
+
+    later = T0 + timedelta(minutes=2)
+    await asyncio.gather(run(_learner_turn(kit, "turn-a", T0, note=_reply_note("step 1"))),
+                         run(_learner_turn(kit, "turn-b", later, note=_reply_note("step 2"))))
+    require(rv.met and not rv.stalled, "both appends read the record before either committed")
+    stored = (await kit.store.get_project("u1", "demo-project")).learning_note
+    assert stored.run_started_at == later and stored.reply_purpose.startswith("step 2")
+    assert kit.records[REC]["session"]["next_seq"] == 3
+
+
+async def test_a_learner_turns_note_moves_the_open_sessions_last_step_and_nothing_else_does(kit):
+    from src.domain.learning_session import LearningSessionChange
+    await _seed(kit)
+    await _learner_turn(kit, "turn-0", T0 + timedelta(minutes=1), note=_reply_note("step 0"))
+    assert (await kit.store.get_project("u1", "demo-project")).learning_session is None     # no session is opened
+    assert await kit.store.open_learning_session("u1", "demo-project", _session()) is LearningSessionChange.APPLIED
+
+    await kit.store.append_turn("u1", "demo-project", _background(), "turn-clock", note=_reply_note("clock"),
+                                run_started_at=T0 + timedelta(hours=1))                      # the clock's reply
+    await _learner_turn(kit, "turn-miss", T0 + timedelta(hours=2))                           # no note
+    assert (await kit.store.get_project("u1", "demo-project")).learning_session.last_note_at == T0
+
+    step = T0 + timedelta(hours=3)
+    await _learner_turn(kit, "turn-1", step, note=_reply_note("step 1"))
+    session = (await kit.store.get_project("u1", "demo-project")).learning_session
+    assert session == _session(last_note_at=step)                                          # only the mark moved
+    await _learner_turn(kit, "turn-old", T0 + timedelta(hours=2, minutes=30), note=_reply_note("old"))
+    assert (await kit.store.get_project("u1", "demo-project")).learning_session.last_note_at == step   # never back
+
+
+async def test_session_writes_are_conditional_on_the_session_the_run_read(kit):
+    from src.domain.learning_session import LearningSessionChange as Change
+    await _seed(kit)
+    opened = _session()
+    assert await kit.store.open_learning_session("u1", "demo-project", opened) is Change.APPLIED
+    other = opened.model_copy(update={"kind": "a check", "item": "G01"})
+    assert await kit.store.open_learning_session("u1", "demo-project", other) is Change.CHANGED   # one open at most
+    assert (await kit.store.get_project("u1", "demo-project")).learning_session == opened
+
+    replanned = opened.model_copy(update={"why": "the garden group meeting moved to Friday", "plan": ["practice", "task"]})
+    assert await kit.store.update_learning_session("u1", "demo-project", replanned, expected=opened) is Change.APPLIED
+    assert await kit.store.update_learning_session("u1", "demo-project", other, expected=opened) is Change.CHANGED
+    assert await kit.store.close_learning_session("u1", "demo-project", expected=opened) is Change.CHANGED   # stale
+    assert (await kit.store.get_project("u1", "demo-project")).learning_session == replanned
+
+    assert await kit.store.close_learning_session("u1", "demo-project", expected=replanned) is Change.APPLIED
+    assert (await kit.store.get_project("u1", "demo-project")).learning_session is None
+    assert await kit.store.close_learning_session("u1", "demo-project", expected=replanned) is Change.CHANGED
+    assert await kit.store.update_learning_session("u1", "demo-project", other, expected=replanned) is Change.CHANGED
+    assert await kit.store.open_learning_session("u1", "missing", opened) is Change.NO_PROJECT
+
+    await kit.store.archive_project("u1", "demo-project", ProjectArchive(outcome="dropped", archived_at=CLOSED_AT))
+    assert await kit.store.open_learning_session("u1", "demo-project", opened) is Change.ARCHIVED
+    assert (await kit.store.get_project("u1", "demo-project")).learning_session is None
+
+
+async def test_a_code_close_racing_a_learner_step_never_clears_a_session_that_moved(kit):
+    # The 7-day close judged the session as read; a learner turn's note moves its last step meanwhile. Both read the
+    # record before either commits: either the close lands first and the turn finds no session, or the turn lands
+    # first and the close finds the session changed. Never a cleared session after the step, never a lost step.
+    from src.domain.learning_session import LearningSessionChange as Change
+    await _seed(kit)
+    judged = _session()
+    require(await kit.store.open_learning_session("u1", "demo-project", judged) is Change.APPLIED, "a session is open")
+    rv = Rendezvous(parties=2)
+    rv.wrap(kit.store, "_read_record")
+
+    async def run(coro):
+        try:
+            return await coro
+        finally:
+            rv.done()
+
+    step = T0 + timedelta(days=7, minutes=1)
+    closed, _ = await asyncio.gather(run(kit.store.close_learning_session("u1", "demo-project", expected=judged)),
+                                     run(_learner_turn(kit, "turn-1", step, note=_reply_note("step 2"))))
+    require(rv.met and not rv.stalled, "the close and the append read the record before either committed")
+    session = (await kit.store.get_project("u1", "demo-project")).learning_session
+    if closed is Change.APPLIED:
+        assert session is None
+    else:
+        assert closed is Change.CHANGED and session == _session(last_note_at=step)
