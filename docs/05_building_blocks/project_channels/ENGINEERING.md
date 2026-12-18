@@ -1584,7 +1584,9 @@ duplicate the word clock. Everything else in this document applies to it unchang
   `new_phrases`, the latest chat lesson's phrases (`topic_map.latest_lesson`, at most three); `practise_today`, the say
   words whose result for today is already recorded (`practise_words`: today's fails first, then by id, at most a
   round); and `topics`, the names of the topics with a block neither held nor dropped (at most eight). A phrase is in
-  one list only, must_say_today before new_phrases before practise_today (`lesson_lists`); the practice lists carry
+  one list only, must_say_today before new_phrases before practise_today (`lesson_lists`), and the three lists
+  together hold at most three phrases (`CALL_PHRASES_CAP`), filled in that order, so a call works on one small set
+  and the lesson role keeps it to one scene; the practice lists carry
   no id, since the call's review never scores them); a failure is logged and the call goes on without it. A tutor
   call with the block is a lesson: `VoiceCallSetupService.prepare` asks `LelikAgent.session_config(lesson=True)`, which
   builds the provider's `lesson_profile` (`VoiceProviderProfile`; on xAI `lelik_xai_lesson`, `lelik_xai_tutor` with

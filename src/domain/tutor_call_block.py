@@ -7,8 +7,9 @@ mode, the words the learner must say in this call (`word_schedule.due_today` ove
 lesson's phrases (`topic_map.latest_lesson`, at most `NEW_PHRASES_CAP`), the say words already answered today and the
 names of the topics still open (`topic_map.block_states`: a block neither held nor dropped; at most `TOPICS_CAP`), each
 word with its meaning from `words.md`. A phrase is in one list only: must_say_today, then new_phrases, then
-practise_today (`lesson_lists`). The review scores only must_say_today (`tutor_lesson_opening`); the other lists are
-practice. The framing sentence above the data is model text; the data below it are values, each written as a JSON
+practise_today (`lesson_lists`), and the three lists together hold at most `CALL_PHRASES_CAP` phrases, filled in that
+order, so a later list is short or empty when the earlier ones took the room. The review scores only must_say_today
+(`tutor_lesson_opening`); the other lists are practice. The framing sentence above the data is model text; the data below it are values, each written as a JSON
 string so a word cannot close the block or pose as a line of it. How to run the lesson is not here: a call with this
 block runs Lelik's lesson role (`VOICE_PERSONA_LESSON_ES`, profile `lelik_xai_lesson`), which states it.
 
@@ -16,7 +17,7 @@ The module holds the word and the call's lists on purpose (one concept), waiving
 
 Public interface:
     TUTOR_BLOCK_FRAMING                                         model text: what the data are, for the call's model
-    MUST_SAY_CAP, NEW_PHRASES_CAP, TOPICS_CAP
+    MUST_SAY_CAP, NEW_PHRASES_CAP, CALL_PHRASES_CAP, TOPICS_CAP
     MustSayWord(record_id, word, meaning)
     LessonLists(must_say, new, practise, topics)
     must_say_words(ledger, text, today) -> Tuple[MustSayWord, ...]
@@ -51,14 +52,17 @@ TUTOR_BLOCK_FRAMING = (
     "empty must_say_today is not a missing value: it means nothing is due today. A call is where such words are said "
     "aloud, so the conversation is the place to bring each of them in where the learner has to produce it, with the "
     "word given only when they cannot find it after a nudge. practise_today lists the words the learner must say "
-    "whose result for today is already recorded, from a round in chat or an earlier call, each with its meaning: the "
-    "project records no result for them from this call, so they are for practice, and an empty practise_today means "
-    "none. new_phrases lists the phrases of the learner's latest lesson in their project's chat, at most three, each "
-    "with its meaning, the newest material they have: no result is recorded for them from this call, so they are for "
-    "practice, and an empty new_phrases means the latest lesson's phrases are already in must_say_today or there was "
-    "no lesson. topics names the areas of everyday life the learner is working through in the project, the ones not "
-    "yet mastered; an empty topics means none is open. A phrase appears in one list only: must_say_today first, then "
-    "new_phrases, then practise_today. learnt_phrases returns, on the learner's request, phrases they have learnt and "
+    "whose result for today is already recorded, from a round in chat or an earlier call, as many as the other two "
+    "lists leave room for, each with its meaning: the project records no result for them from this call, so they are "
+    "for practice, and an empty practise_today means no other word is answered today or the other two lists already "
+    "hold three phrases. new_phrases lists the phrases of the learner's latest lesson in their project's chat, at "
+    "most three and no more than must_say_today leaves room for, each with its meaning, the newest material they "
+    "have: no result is recorded for them from this call, so they are for practice, and an empty new_phrases means "
+    "the latest lesson's phrases are already in must_say_today or there was no lesson, or must_say_today already "
+    "holds three phrases. topics names the areas of everyday life the learner is working through in the project, the "
+    "ones not yet mastered; an empty topics means none is open. A phrase appears in one list only: must_say_today "
+    "first, then new_phrases, then practise_today, and the three lists together hold at most three phrases, filled in "
+    "that order, because a call works on a few phrases, each used many times in one scene. learnt_phrases returns, on the learner's request, phrases they have learnt and "
     "answered at least once, the weakest first, none of them in must_say_today; they too are for practice and get no "
     "result from this call. "
     "The learner may send the whole conversation to the project as text, with the button after the call or by "
@@ -72,6 +76,8 @@ _HOW_TO_TALK_MAX = 400
 # A call works on a few phrases, each used many times in a scene (owner decision): the review scores at most this many.
 MUST_SAY_CAP: Final[int] = 3
 NEW_PHRASES_CAP: Final[int] = 3
+# The same reason across the call's three phrase lists together: more phrases at once overload the learner.
+CALL_PHRASES_CAP: Final[int] = 3
 TOPICS_CAP: Final[int] = 8
 _OPEN_STATUSES = (BlockStatus.NOT_STARTED, BlockStatus.IN_PROGRESS)
 
@@ -174,13 +180,15 @@ def open_topics(blocks: LedgerFile, blocks_text: str, words: LedgerFile, words_t
 
 def lesson_lists(words: LedgerFile, words_text: str, today: date, blocks: Optional[LedgerFile] = None,
                  blocks_text: str = "") -> LessonLists:
-    """The call's lists as `today` stands, a phrase in one list only: must_say first, then new, then practise. No
-    blocks ledger: no topics."""
-    must_say = must_say_words(words, words_text, today)
+    """The call's lists as `today` stands, a phrase in one list only: must_say first, then new, then practise, the
+    three together at most `CALL_PHRASES_CAP` phrases, taken in that order. No blocks ledger: no topics."""
+    must_say = must_say_words(words, words_text, today)[:CALL_PHRASES_CAP]
     taken = {w.record_id for w in must_say}
-    new = tuple(w for w in new_phrases(words, words_text) if w.record_id not in taken)[:NEW_PHRASES_CAP]
+    room = CALL_PHRASES_CAP - len(must_say)
+    new = tuple(w for w in new_phrases(words, words_text) if w.record_id not in taken)[:min(NEW_PHRASES_CAP, room)]
     taken |= {w.record_id for w in new}
-    practise = tuple(w for w in practise_words(words, words_text, today) if w.record_id not in taken)
+    room -= len(new)
+    practise = tuple(w for w in practise_words(words, words_text, today) if w.record_id not in taken)[:room]
     topics = open_topics(blocks, blocks_text, words, words_text) if blocks is not None else ()
     return LessonLists(must_say, new, practise, topics)
 

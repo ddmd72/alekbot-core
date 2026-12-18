@@ -182,14 +182,16 @@ def test_the_latest_lesson_fills_new_phrases_less_what_must_say_holds_and_the_re
     topics = _topics(("Dentist", "Booking a check-up"))
     text = _say("", "der Termin", DAY - timedelta(days=10))
     text = _pass(text, "W1", DAY - timedelta(days=10))                               # due again since DAY - 9
-    for word in ("der Zahnarzt", "die Praxis", "die Zahnbürste"):                    # the lesson of the day before
-        text = _say(text, word, DAY - timedelta(days=1), topics, "B1")
-    for record_id in ("W2", "W3", "W4"):
-        text = _pass(text, record_id, DAY - timedelta(days=1))                        # all due again today
+    for word in ("der Zahnarzt", "die Zahnbürste", "die Praxis"):                    # the lesson of two days before
+        text = _say(text, word, DAY - timedelta(days=2), topics, "B1")
+    text = _pass(text, "W2", DAY - timedelta(days=1))                                 # due again today
+    for record_id in ("W3", "W4"):                                                    # answered twice: not due today
+        text = _pass(_pass(text, record_id, DAY - timedelta(days=2)), record_id, DAY - timedelta(days=1))
 
     lists = lesson_lists(WORDS, text, DAY, BLOCKS, topics)
 
-    assert [w.record_id for w in lists.must_say] == ["W1", "W2", "W3"]                # three, the longest due first
+    assert [w.record_id for w in lists.must_say] == ["W1", "W2"]                      # the longest due first
+    # W2 is the lesson's but must say, so not new; the call's cap leaves room for one: W3, not W4
     assert [(w.word, w.meaning) for w in lists.new] == [("die Zahnbürste", "m die Zahnbürste")]
     assert lists.practise == () and lists.topics == ("Dentist",)
 
@@ -265,3 +267,81 @@ def test_the_framing_reads_the_new_lists_and_the_tool_under_every_value():
                      "learnt_phrases returns, on the learner's request, phrases they have learnt and answered at least "
                      "once, the weakest first"):
         assert sentence in TUTOR_BLOCK_FRAMING
+
+
+# --- the call's three phrase lists together hold at most CALL_PHRASES_CAP phrases ----------------------------------
+
+def _shop(*, due=(), lesson=(), answered=(), failed_lesson=False):
+    """A words file: `due` say words due today (no block), then `lesson` phrases of today's lesson answered today (the
+    first failed when `failed_lesson`), then `answered` say words answered today (no block). Ids follow that order."""
+    topics = _topics(("Shopping", "Paying at the till"))
+    text, number = "", 0
+    for word in due:
+        number += 1
+        text = _pass(_say(text, word, DAY - timedelta(days=10)), f"W{number}", DAY - timedelta(days=10))
+    for index, word in enumerate(lesson):                                             # due again since DAY - 9 above
+        number += 1
+        result = "fail" if failed_lesson and index == 0 else "pass"
+        text = _pass(_say(text, word, DAY, topics, "B1"), f"W{number}", DAY, result)
+    for word in answered:
+        number += 1
+        text = _pass(_say(text, word, DAY), f"W{number}", DAY)
+    return text, topics
+
+
+def _ids(words):
+    return [w.record_id for w in words]
+
+
+def test_the_three_lists_together_hold_at_most_three_phrases_when_all_three_are_full():
+    from src.domain.tutor_call_block import CALL_PHRASES_CAP
+
+    text, topics = _shop(due=("¿Cuánto cuesta?",), lesson=("Con tarjeta, por favor", "La cuenta, por favor",
+                                                         "¿Tiene bolsa?"), answered=("Nada más, gracias", "Hola"))
+    assert len(must_say_words(WORDS, text, DAY)) == 1 and len(new_phrases(WORDS, text)) == 3
+    assert len(practise_words(WORDS, text, DAY)) == 5                                  # its own behaviour, untrimmed
+
+    lists = lesson_lists(WORDS, text, DAY, BLOCKS, topics)
+
+    assert CALL_PHRASES_CAP == 3
+    assert len(lists.must_say) + len(lists.new) + len(lists.practise) == 3
+    assert lists.topics == ("Shopping",)                                              # topics are names, not phrases
+
+
+def test_the_cap_takes_must_say_first_then_new_phrases_then_practise_today():
+    text, topics = _shop(due=("¿Cuánto cuesta?",), lesson=("Con tarjeta, por favor", "La cuenta, por favor",
+                                                         "¿Tiene bolsa?"), answered=("Nada más, gracias",))
+    lists = lesson_lists(WORDS, text, DAY, BLOCKS, topics)
+    assert (_ids(lists.must_say), _ids(lists.new), _ids(lists.practise)) == (["W1"], ["W2", "W3"], [])
+
+    text, topics = _shop(lesson=("Con tarjeta, por favor",), answered=("Nada más, gracias", "Hola", "Adiós"))
+    lists = lesson_lists(WORDS, text, DAY, BLOCKS, topics)
+    assert (_ids(lists.must_say), _ids(lists.new), _ids(lists.practise)) == ([], ["W1"], ["W2", "W3"])
+
+    text, topics = _shop(due=("¿Cuánto cuesta?", "Con tarjeta, por favor", "La cuenta, por favor"),
+                         lesson=("¿Tiene bolsa?",), answered=("Hola",))
+    lists = lesson_lists(WORDS, text, DAY, BLOCKS, topics)
+    assert (_ids(lists.must_say), lists.new, lists.practise) == (["W1", "W2", "W3"], (), ())
+
+
+def test_under_the_cap_a_phrase_is_still_in_one_list_only():
+    # The lesson phrase failed today, so practise_words ranks it first; it stays in new_phrases only.
+    text, topics = _shop(lesson=("Con tarjeta, por favor",), answered=("Nada más, gracias", "Hola"),
+                         failed_lesson=True)
+    assert _ids(practise_words(WORDS, text, DAY))[0] == "W1"
+
+    lists = lesson_lists(WORDS, text, DAY, BLOCKS, topics)
+
+    assert (_ids(lists.new), _ids(lists.practise)) == (["W1"], ["W2", "W3"])
+    every = _ids((*lists.must_say, *lists.new, *lists.practise))
+    assert len(every) == len(set(every))
+
+
+def test_fewer_than_three_phrases_available_are_all_kept():
+    text, topics = _shop(due=("¿Cuánto cuesta?",), answered=("Con tarjeta, por favor",))
+    lists = lesson_lists(WORDS, text, DAY, BLOCKS, topics)
+    assert (_ids(lists.must_say), lists.new, _ids(lists.practise)) == (["W1"], (), ["W2"])
+
+
+def test_the_framing_says_the_three_lists_together_hold_at_most_three_phrases():
+    assert "the three lists together hold at most three phrases, filled in that order" in TUTOR_BLOCK_FRAMING
