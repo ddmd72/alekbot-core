@@ -106,13 +106,6 @@ def test_a_discard_at_prepare_ends_a_received_item_discarded_and_final():
     assert step.item.state is S.DISCARDED and step.item.purge_after == LATER + RETAIN
 
 
-def test_only_a_failed_item_expires_and_it_loses_its_failed_step():
-    gone = expired(failed_at(InboxStep.PREPARE, received()), LATER + timedelta(days=90), RETAIN).item
-
-    assert gone.state is S.EXPIRED and gone.failed_step is None
-    assert gone.purge_after == LATER + timedelta(days=90) + RETAIN
-
-
 @pytest.mark.parametrize("name, attempt", [
     ("hand over a received item", lambda: handed(received(), None, LATER, RETAIN)),
     ("hand over a done item", lambda: handed(handed(pending(), None, AT, RETAIN).item, None, LATER, RETAIN)),

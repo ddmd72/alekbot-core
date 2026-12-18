@@ -395,12 +395,15 @@ async def test_no_tutor_call_service_is_no_project():
     assert (out.saved, out.reason) == (False, "no_project") and w.extractor.calls == []
 
 
-async def test_the_project_answer_is_the_tutor_call_services():
-    w, sent = World(), sending_world(bound=None)
+async def test_the_project_answer_is_the_tutor_call_services_for_the_project_the_call_opened_with():
+    # The call's project was closed since it opened: `no_project` here can only come from the tutor call service (the
+    # save answers it by itself only when it has no such service), and nothing reaches the channel.
+    w, sent = World(), sending_world(archived=MagicMock(outcome="stopped"))
+    opening = LessonOpening("vokabeln", (MustSayWord("W1", "das Haus"),))
 
-    out = await _to_project(w, sent.service).save("usr-1", "acc-1", _project_request())
+    out = await _to_project(w, sent.service).save("usr-1", "acc-1", replace(_project_request(), opening=opening))
 
-    assert (out.saved, out.reason) == (False, "no_project")
+    assert (out.saved, out.reason) == (False, "no_project") and sent.notes.files == []
 
 
 async def test_the_list_the_route_put_on_the_request_ends_the_kept_call_file():

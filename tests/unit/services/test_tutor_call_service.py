@@ -336,21 +336,6 @@ def sending_world(bound="vokabeln", archived=None, channel: Optional[str] = CHAN
     return SimpleNamespace(service=service, notes=notes, store=store, alerts=alerts, tasks=tasks)
 
 
-@pytest.mark.parametrize("world", [
-    dict(bound=None),                                            # no binding
-    dict(archived=SimpleNamespace(outcome="stopped")),           # the bound project was closed
-    dict(bound="gone"),                                          # the pointer names no project
-    dict(channel=None),                                          # a project with no channel to post in
-], ids=["unbound", "closed", "missing", "no-channel"])
-async def test_no_open_bound_project_with_a_channel_is_no_project_and_nothing_is_sent(world):
-    w = sending_world(**world)
-
-    out = await w.service.send_call("u1", "a1", CALL_TEXT, NAME, "Lesson call")
-
-    assert (out.saved, out.reason) == (False, "no_project")
-    assert w.notes.files == [] and w.notes.runs == [] and w.store.live_text("u1", KEPT) is None
-
-
 async def test_a_failed_upload_is_failed_and_neither_kept_nor_reviewed():
     # reviewer edit, lesson calls in the owner inbox: a call is sent only to the project it opened with
     # (`opening.slug`), so the send names one; what this test is about is unchanged
@@ -398,15 +383,6 @@ async def test_a_second_press_of_the_same_call_keeps_one_file_and_queues_one_rev
     assert first.saved and second.saved
     assert len(w.store.versions_of("u1", KEPT)) == 1
     assert len(_review_tasks(w)) == 1 and w.alerts.posts == []
-
-
-@pytest.mark.parametrize("world", [dict(bound=None), dict(posted=False)], ids=["no-project", "upload-failed"])
-async def test_nothing_is_queued_when_nothing_was_posted(world):
-    w = sending_world(**world)
-
-    out = await w.service.send_call("u1", "a1", CALL_TEXT, NAME, "Lesson call")
-
-    assert not out.saved and _review_tasks(w) == []
 
 
 async def test_a_review_not_queued_after_the_post_still_answers_saved_and_alerts():
@@ -533,6 +509,7 @@ async def test_a_call_whose_project_is_not_open_with_a_channel_is_no_project_and
 
     assert (out.saved, out.reason) == (False, "no_project")
     assert w.notes.files == [] and w.store.live_text("u1", KEPT) is None and _review_tasks(w) == []
+    assert w.notes.runs == []
 
 
 async def test_an_unreadable_project_is_failed_and_nothing_is_kept_or_sent():
