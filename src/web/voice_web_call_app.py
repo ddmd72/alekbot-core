@@ -341,12 +341,13 @@ def create_voice_web_call_blueprint(cabinet_sessions, call_setup, media_room, ep
     @auth_required
     async def call_text_file():
         """Keep the call's text as a file in the chat or the drive Inbox (VOICE_CALL_LIVE_TEXT_RFC §4.11), or send the
-        user's last tutor call to its bound Learning project (`target: project`, `TutorCallHandoff.requested`: the
-        call the relay reported, never the body's lines; 409 `no_call` when no call is kept, `no_project` when it opened
-        unbound). The owner is always the JWT user. The save runs shielded from the handler: Quart cancels a handler
-        whose client disconnects, and a save cut halfway leaves a half-done side effect (a project's call posted in its
-        channel but not kept, or kept with no review queued). The save takes seconds (a project send may first wait up
-        to 20 s for the call's end report): the project's review runs later, in a worker task."""
+        page's own tutor call to its Learning project (`target: project` with the page's `call_id`,
+        `TutorCallHandoff.requested`: the call the relay reported, never the body's lines; 409 `no_call` when the page
+        names no kept call, `no_project` when it opened unbound, `busy` when another send of the user's calls is
+        going). The owner is always the JWT user. The save runs shielded from the handler: Quart cancels a handler
+        whose client disconnects, and a save cut halfway leaves a half-done side effect (a project's call kept but not
+        posted, or posted with no review queued). The save takes seconds (a project send may first wait up to 20 s for
+        the call's end report): the project's review runs later, in a worker task."""
         if call_text_files is None:
             return jsonify({"error": "unavailable"}), 503
         if (request.content_length or 0) > MAX_CALL_TEXT_BODY_BYTES:
@@ -367,7 +368,7 @@ def create_voice_web_call_blueprint(cabinet_sessions, call_setup, media_room, ep
         if parsed.target == TARGET_PROJECT:
             if tutor_handoff is None:
                 return jsonify({"error": "unavailable"}), 503
-            saving = tutor_handoff.requested(g.user_id, g.account_id)
+            saving = tutor_handoff.requested(g.user_id, g.account_id, body.get("call_id"))
         else:
             saving = call_text_files.save(g.user_id, g.account_id, parsed)
         task = asyncio.ensure_future(saving)
@@ -438,6 +439,10 @@ def create_voice_web_call_blueprint(cabinet_sessions, call_setup, media_room, ep
             trigger = "unknown"
         logger.info(f"web call {call_id}: hangup trigger={trigger}")
         ticket = await _ticket_of(call_id, record)
+        if tutor_handoff is not None:
+            # The page's button names its call by `call_id` after the record below is gone: which kept call it is goes
+            # on its own record now, while the ticket is known (never raises).
+            await tutor_handoff.page_call_ended(g.user_id, call_id, ticket)
         if trigger == "button":
             # Written before the legs close: the relay's end-of-call report follows and must find it. A call ended by
             # the button is never resumed (VOICE_CALL_CONTROL_CHANNEL_RFC §6.2).

@@ -9,8 +9,9 @@ types answer as unavailable, as the memory inbox's do.
 
 The chat surface (VOICE_NOTES_RFC §9.7) is built here too: the delivery ledger of the `$inbox` pickers, the `$inbox` /
 reply service and the picker's click handler; and the Cabinet tab's service (§9.8: the note list, Process now, Retry).
-The boxes' schedule rows of Cabinet Settings (`InboxScheduleSettingsService`, one row per built type) are built here
-too, over the users, the configuration service and the built types' policies; so are the intake's keys (`InboxKeyService`, the Cabinet mints them and `/inbox-mcp`
+The boxes' schedule rows of Cabinet Settings (`InboxScheduleSettingsService`, one row per built type that has a schedule:
+a press-only type, the lesson call, has none and no row) are built here too, over the users, the configuration service
+and the built types' policies; so are the intake's keys (`InboxKeyService`, the Cabinet mints them and `/inbox-mcp`
 resolves them), over the verify-only `digest_key`, for the built boxes whose intake spec admits keys. The envelope
 boxes' hand-over, the inbox secretary (`InboxSecretaryService` over `InboxSecretaryRunner`), is built here too, over the
 container's context builder, prompt assembly, file opener, quota and prompt-content store and the languages' resolver;
@@ -75,12 +76,13 @@ def build_owner_inbox(db_client: Any, env_config: EnvironmentConfig, *, containe
                       key_version: Optional[str] = None, notifications: Optional[Any] = None,
                       ensure_agents: Optional[Callable[[str], Awaitable[Any]]] = None,
                       skills: Any = None, digest_key: Optional[bytes] = None,
-                      language_service: Any = None) -> Optional[OwnerInbox]:
+                      language_service: Any = None, call_text_files: Any = None) -> Optional[OwnerInbox]:
     """The inbox over the main Firestore client; None without a task queue. The voice note's dependencies (`passkeys`,
     `inactive`, `media`, `transcriber`, `users`, `workspace_service`, the KMS `key_version`, and for its wake-up
     `notifications`, `ensure_agents` and `skills`) and the envelope boxes' secretary (`workspace_service`, the
     container's file opener, `language_service`) are built here with the types: its opener must exist before the type,
-    and its upload intake after the service. `notifications` is the built notifications (its `service` starts the
+    and its upload intake after the service. The lesson call is built with `call_text_files`. `inactive` is also the
+    service's account-lock check of a single send. `notifications` is the built notifications (its `service` starts the
     wake-up turn and reads the owner's UI strings, its `interactive` posts the picker). Without `notifications` there is
     no chat surface: the bundle has no chat or click handler (and the voice note has no wake-up, so no type). Without
     `digest_key` there are no inbox keys."""
@@ -93,14 +95,16 @@ def build_owner_inbox(db_client: Any, env_config: EnvironmentConfig, *, containe
                          voice_languages=voice_languages_of(users), users=users,
                          notifications=notifications.service if notifications is not None else None,
                          ensure_agents=ensure_agents, skills=skills, store=store, seed=skill_seed(skills, store),
-                         secretary=_build_secretary(container, store, workspace_service, users, language_service))
+                         secretary=_build_secretary(container, store, workspace_service, users, language_service),
+                         call_text_files=call_text_files)
     types: Mapping[str, InboxItemTypePort] = {
         r.type_id: built for r in OWNER_INBOX_TYPES if (built := r.build(deps)) is not None}
     settings = container.config_service
     schedules = None if users is None else InboxScheduleSettingsService(
-        users=users, configuration=settings, policies={type_id: built.policy for type_id, built in types.items()})
+        users=users, configuration=settings, policies={type_id: built.policy for type_id, built in types.items()
+                                                       if not built.policy.invariants.press_only})
     service = OwnerInboxService(store=store, types=types, task_queue=ops.task_queue, settings=settings,
-                                owner_zones=owner_zones)
+                                owner_zones=owner_zones, inactive_users=inactive)
     key_store = None if digest_key is None else FirestoreInboxKeyStore(db_client, env_config)
     cabinet = OwnerInboxCabinet(store, types, service, settings, keys=key_store)
     voice_notes = build_voice_notes(opener=opener, media=media, inbox=service if VOICE_NOTE_TYPE_ID in types else None,

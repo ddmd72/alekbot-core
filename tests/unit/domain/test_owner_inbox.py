@@ -140,3 +140,25 @@ def test_a_hand_over_keeps_the_types_read_note_on_the_handed_item_and_a_note_nam
     assert outcome.notes == {"i2": "letter_refused"} and HandOutcome.handed({"i1": "b"}).notes == {}
     with pytest.raises(ValueError):
         HandOutcome.handed({"i1": "b"}, {"i2": "letter_refused"})
+
+
+@pytest.mark.parametrize("make", [received, pending, lambda: failed_at(InboxStep.PREPARE, received())],
+                         ids=["received", "pending", "failed"])
+def test_any_open_item_expires_and_becomes_final(make):
+    gone = expired(make(), LATER + timedelta(days=7), timedelta(days=1)).item
+
+    assert gone.state is S.EXPIRED and gone.failed_step is None and gone.is_final
+    assert gone.purge_after == LATER + timedelta(days=8)
+
+
+def test_a_final_item_never_expires():
+    with pytest.raises(IllegalTransition):
+        expired(handed(pending(), None, AT, RETAIN).item, LATER, RETAIN)
+
+
+def test_an_item_a_hand_over_left_out_names_why_and_is_never_also_handed():
+    outcome = HandOutcome.handed({"i1": "ref"}, left={"i2": "no_project"})
+
+    assert outcome.left == {"i2": "no_project"} and outcome.refs == {"i1": "ref"}
+    with pytest.raises(ValueError):
+        HandOutcome.handed({"i1": "ref"}, left={"i1": "failed"})

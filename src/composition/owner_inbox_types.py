@@ -7,7 +7,8 @@ moment; the instance is built later, from `build`. Second, the late-wiring ratch
 `set_*` calls in composition. One place holds both halves, so a type cannot have settings without an instance definition
 or the reverse.
 
-`OWNER_INBOX_TYPES` holds one entry per type: the voice note and the money transaction. A type that takes envelopes
+`OWNER_INBOX_TYPES` holds one entry per type: the voice note, the money transaction and the lesson call (a tutor call
+bound to a Learning project, kept a week and sent to its project only on the owner's press). A type that takes envelopes
 through the owner inbox's intake door (`/inbox-mcp`) declares its `intake` spec in its entry, next to its policy: it is
 then a box a connection can be bound to (`intake_specs`, `intake_boxes`). A box holds outside data: its policy must
 declare `Provenance.OUTSIDE` (checked here, when the registry is read). A box read by the inbox secretary also names its
@@ -21,6 +22,7 @@ from typing import TYPE_CHECKING, Any, Awaitable, Callable, Dict, Optional, Tupl
 
 from ..config.environment import EnvironmentConfig
 from ..domain.inbox_secretary import SecretaryBox
+from ..domain.lesson_call import LESSON_CALL_POLICY, LESSON_CALL_TYPE_ID
 from ..domain.money_inbox_skill_texts import default_money_inbox_skill
 from ..domain.money_transaction import MONEY_TRANSACTION_INTAKE, MONEY_TRANSACTION_POLICY, MONEY_TRANSACTION_TYPE_ID
 from ..domain.owner_inbox_intake import IntakeBox, InboxIntakeSpec
@@ -32,12 +34,14 @@ from ..ports.media_storage_port import MediaStoragePort
 from ..ports.owner_inbox_item_type_port import InboxItemTypePort
 from ..ports.sealed_note_opener_port import SealedNoteOpenerPort
 from ..services.envelope_box_item_type import EnvelopeBoxItemType
+from ..services.lesson_call_item_type import LessonCallItemType
 from ..services.owner_inbox_skill_seed import OwnerInboxSkillSeed
 from ..services.voice_note_item_type import VoiceLanguages
 from ..services.voice_note_wake import SkillPresent, VoiceNoteWake
 from .voice_notes_setup import build_voice_note_type
 
 if TYPE_CHECKING:
+    from ..services.call_text_file_service import CallTextFileService
     from ..services.inbox_secretary_service import InboxSecretaryService
     from ..services.skill_service import SkillService
     from ..services.user_notification_service import UserNotificationService
@@ -49,7 +53,8 @@ class InboxTypeDeps:
     """What a type's `build` may take; a later slice adds the fields its type needs. The voice note type's: the sealed
     note opener, the media store, the transcriber, the workspace service (the verbatim files), the reader of an owner's
     voice languages, and for its wake-up the users, the notification service, the agents' builder and the skill service
-    (each None when absent in this process, which leaves the type out). The money transaction's: the media store."""
+    (each None when absent in this process, which leaves the type out). The money transaction's: the media store. The
+    lesson call's: the call-file service (its title and its send to the project)."""
     db_client: Any
     env_config: EnvironmentConfig
     opener: Optional[SealedNoteOpenerPort] = None
@@ -64,6 +69,7 @@ class InboxTypeDeps:
     store: Optional[OwnerInboxRepository] = None     # the inbox store: a type keeps its skill-seed marker there
     secretary: Optional["InboxSecretaryService"] = None     # the envelope boxes' hand-over
     seed: Optional[OwnerInboxSkillSeed] = None       # the one default-skill seeder every type shares (skills + store)
+    call_text_files: Optional["CallTextFileService"] = None     # the lesson call's title and send
 
 
 @dataclass(frozen=True)
@@ -107,6 +113,10 @@ def _build_voice_note(deps: InboxTypeDeps) -> Optional[InboxItemTypePort]:
                                  seed=deps.seed)
 
 
+def _build_lesson_call(deps: InboxTypeDeps) -> Optional[InboxItemTypePort]:
+    return LessonCallItemType(files=deps.call_text_files) if deps.call_text_files is not None else None
+
+
 def envelope_box(type_id: str, policy: InboxTypePolicy, intake: InboxIntakeSpec,
                  secretary: SecretaryBox) -> InboxTypeRegistration:
     """The registration of an envelope box read by the inbox secretary: its type is the generic `EnvelopeBoxItemType`,
@@ -124,6 +134,7 @@ OWNER_INBOX_TYPES: Tuple[InboxTypeRegistration, ...] = (
     InboxTypeRegistration(type_id=VOICE_NOTE_TYPE_ID, policy=VOICE_NOTE_POLICY, build=_build_voice_note),
     envelope_box(MONEY_TRANSACTION_TYPE_ID, MONEY_TRANSACTION_POLICY, MONEY_TRANSACTION_INTAKE,
                  SecretaryBox(profile="inbox_secretary_money_transaction", skill=default_money_inbox_skill)),
+    InboxTypeRegistration(type_id=LESSON_CALL_TYPE_ID, policy=LESSON_CALL_POLICY, build=_build_lesson_call),
 )
 
 

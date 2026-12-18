@@ -22,6 +22,14 @@
      item's box with Retry (POST /api/user/inbox/<id>/retry; a 409 says it moved, so the list is read again), the read
      note when the secretary could not read all of it (no note, or an unknown one: no mark), its text, files, sender
      and status.
+   - A press-only box (`press_only`: the lesson calls) goes on one item at a time, only on the owner's press: its row
+     says how many are new and "only on your press", with no Process now, no last run and no Settings link. Its item
+     is a call: the title the server wrote, or until then the page's own line (the box's item name, the time, the
+     length); opened, the whole call (who spoke, in the UI language, and what was said; it scrolls as a voice note's
+     text does) and, while it is new, "Send to project" (POST /api/user/inbox/<id>/send). The press shows that it
+     started ("Sending…", the button disabled, so it cannot be pressed twice) and ends visibly: sent (a toast, the
+     list read again: the row stays with its "sent" chip until its purge), or the button back with one line under it
+     (busy, no project, not sent); a call that is gone says so in a toast and the list is read again.
 
    One poll timer, `_inboxPollTimer`: while a box is queued or running, the Inbox is the active section, the tab is
    unlocked and the page is visible, the list is read again every `ownerInboxReloadMs` and the page re-renders only when
@@ -43,7 +51,8 @@
       const OWNER_INBOX_PAGE = 10;      // rows shown per opened period, and per "Show more"
       // What the owner chose on the page: the search, the box filter, the opened item (`top:<id>` or `list:<id>`), the
       // opened periods (null: the first non-empty one), the rows shown per period, the presses in flight.
-      const ownerInboxView = { q: "", box: "all", open: null, periods: null, shown: {}, starting: {}, retrying: {} };
+      const ownerInboxView = { q: "", box: "all", open: null, periods: null, shown: {}, starting: {}, retrying: {},
+        sending: {}, sendError: {} };
       const OWNER_INBOX_CHEV = '<svg class="c-chev" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="9 6 15 12 9 18"/></svg>';
 
       // The tab opens through the same gate as Memory.
@@ -191,8 +200,11 @@
         return `<span class="c-chip c-chip-run"><span class="c-dot"></span>${escapeHtml(label)}</span>`;
       }
 
+      // A box's new items; a press-only box's items being titled count too (they show as new and can be sent).
       function ownerInboxNewCount(box) {
-        return ownerInboxNotes.filter((e) => e.type_id === box && e.status === "new").length;
+        const pressOnly = ownerInboxPressOnly(box);
+        return ownerInboxNotes.filter((e) => e.type_id === box
+          && (e.status === "new" || (pressOnly && e.status === "processing"))).length;
       }
 
       // The box's schedule in its Settings row's words; "" when the schedules were not read.
@@ -211,7 +223,23 @@
 
       // ---- a box's row: its run (chip, status line, bar), its new items, its last result, Process now ----------------
 
+      // Whether the item's box goes on only on the owner's press (the server's `press_only` of its box).
+      function ownerInboxPressOnly(typeId) {
+        return ownerInboxBoxes.some((b) => b.box === typeId && b.press_only);
+      }
+
+      // A press-only box's row: its new items and "only on your press"; nothing to start, nothing to set.
+      function ownerInboxPressOnlyBoxHtml(b) {
+        const n = ownerInboxNewCount(b.box);
+        const sub = `${n ? t("inbox.new_count").replace("{n}", n) : t("inbox.all_done")} · ${t("inbox.press_only")}`;
+        return `<div class="c-row c-oi-box" data-box="${escapeHtml(b.box)}"><div class="c-row-head">
+          <span class="c-set-title">${escapeHtml(ownerInboxBoxName(b.box))}</span>
+          <span class="c-row-sub">${escapeHtml(sub)}</span>
+        </div></div>`;
+      }
+
       function ownerInboxBoxHtml(b) {
+        if (b.press_only) return ownerInboxPressOnlyBoxHtml(b);
         const run = b.run || { state: "idle" };
         const n = ownerInboxNewCount(b.box);
         const subs = [];
@@ -272,15 +300,37 @@
 
       // ---- an item: its row, and opened in place its body --------------------------------------------------------
 
+      // A call's length in whole minutes (at least 1), in the UI language; "" without one.
+      function ownerInboxMinutes(card) {
+        if (!card || typeof card.duration_s !== "number") return "";
+        const n = Math.max(1, Math.round(card.duration_s / 60));
+        try {
+          return new Intl.NumberFormat(ownerInboxLocale(), { style: "unit", unit: "minute", unitDisplay: "short" }).format(n);
+        } catch {
+          return String(n);
+        }
+      }
+
+      // The title the server sent; for a call with none yet, the page's own line: "Lesson call · 09:32 · 6 min".
       function ownerInboxTitle(e) {
-        return (e.card && e.card.title) || ownerInboxBoxName(e.type_id);
+        if (e.card && e.card.title) return e.card.title;
+        if (e.type_id === "lesson_call") {
+          return [t("inbox.lesson_call.title"), ownerInboxAt(e.occurred_at), ownerInboxMinutes(e.card)]
+            .filter(Boolean).join(" · ");
+        }
+        return ownerInboxBoxName(e.type_id);
       }
 
       function ownerInboxChip(e) {
         if (e.status === "new") return `<span class="c-chip c-chip-off">${escapeHtml(t("inbox.chip.new"))}</span>`;
-        if (e.status === "processing") return ownerInboxRunChip(t("inbox.chip.processing"));
+        if (e.status === "processing") {
+          // A press-only item is sendable while it is prepared (its title is being written): it shows as new.
+          if (ownerInboxPressOnly(e.type_id)) return `<span class="c-chip c-chip-off">${escapeHtml(t("inbox.chip.new"))}</span>`;
+          return ownerInboxRunChip(t("inbox.chip.processing"));
+        }
         if (e.status === "failed") return `<span class="c-chip c-chip-bad">${escapeHtml(t("inbox.chip.failed"))}</span>`;
         if (e.read_note) return `<span class="c-chip c-chip-warn">${escapeHtml(t("inbox.chip.not_read"))}</span>`;
+        if (ownerInboxPressOnly(e.type_id)) return `<span class="c-chip c-chip-ok">${escapeHtml(t("inbox.chip.sent"))}</span>`;
         return `<span class="c-chip c-chip-ok">${escapeHtml(t("inbox.chip.handed"))}</span>`;
       }
 
@@ -293,6 +343,7 @@
         if (ctx.box) sub.push(ownerInboxBoxName(e.type_id));
         if (e.status === "failed") sub.push(t("inbox.failed_step").replace("{step}", e.failed_step || ""));
         else if (files.length) sub.push(t("inbox.files").replace("{n}", files.length));
+        else if (e.card && e.card.lines && e.card.lines.length && ownerInboxMinutes(e.card)) sub.push(ownerInboxMinutes(e.card));
         const match = ownerInboxMatchNote(e);
         if (match) sub.push(match);
         const row = `<button type="button" class="c-row${open ? " open" : ""}" aria-expanded="${open}" data-open="${escapeHtml(key)}" onclick="ownerInboxToggle(this.dataset.open)">
@@ -335,7 +386,13 @@
       }
 
       function ownerInboxStatusText(e) {
-        if (e.status === "handed") return t("inbox.handed_at").replace("{when}", ownerInboxWhen(e.status_at));
+        const pressOnly = ownerInboxPressOnly(e.type_id);
+        if (e.status === "handed") {
+          return t(pressOnly ? "inbox.sent_at" : "inbox.handed_at").replace("{when}", ownerInboxWhen(e.status_at));
+        }
+        if (pressOnly && (e.status === "new" || e.status === "processing")) {
+          return `${t("inbox.status.new")} · ${t("inbox.press_only")}`;
+        }
         if (e.status === "processing") return t("inbox.preparing");
         if (e.status !== "new") return "";
         const word = t("inbox.status.new");
@@ -362,13 +419,26 @@
         if (card && card.text && card.text.length) {
           html += `<div class="c-oi-lines">${card.text.map((line) => `<p>${escapeHtml(line)}</p>`).join("")}</div>`;
         }
+        // A call's lines: who spoke (named in the UI language, never a language) and what was said, in order.
+        if (card && card.lines && card.lines.length) {
+          html += `<div class="c-oi-lines">${card.lines.map((line) => {
+            const who = t(line.who === "lelik" ? "lelik.name" : "inbox.speaker.owner");
+            return `<p><strong>${escapeHtml(who)}:</strong> ${escapeHtml(line.text)}</p>`;
+          }).join("")}</div>`;
+        }
+        if (ownerInboxPressOnly(e.type_id) && (e.status === "new" || e.status === "processing")) {
+          html += ownerInboxSendHtml(e);
+        }
         if (card && card.files && card.files.length) {
           html += `<div class="c-stack">${card.files.map((f) => {
             const about = [String(f.kind || "").toUpperCase(), ownerInboxSize(f.size)].filter(Boolean).join(" · ");
             return `<div class="c-mini"><div class="c-mini-main"><div class="c-mini-t">${escapeHtml(f.name || t("inbox.attachment"))}</div><div class="c-mini-s">${escapeHtml(about)}</div></div></div>`;
           }).join("")}</div>`;
         }
-        if (card) {
+        if (card && card.lines && card.lines.length) {
+          // A call: its length and when it was, no sender line (the owner's own call with Lelik).
+          html += `<p class="c-hint">${escapeHtml([ownerInboxMinutes(card), ownerInboxWhen(e.occurred_at)].filter(Boolean).join(" · "))}</p>`;
+        } else if (card) {
           const voice = [];
           if (typeof card.duration_s === "number") voice.push(ownerInboxSeconds(card.duration_s));
           if (card.cut_short) voice.push(t("inbox.cut_short"));
@@ -380,6 +450,17 @@
         const status = ownerInboxStatusText(e);
         if (status) html += `<p class="c-hint">${escapeHtml(status)}</p>`;
         return html + "</div>";
+      }
+
+      // "Send to project" under an open new call: "Sending…" and disabled while the press is on, then back with one
+      // line under it when the press did not get through.
+      function ownerInboxSendHtml(e) {
+        const sending = ownerInboxView.sending[e.item_id];
+        const button = sending
+          ? `<button type="button" class="c-btn c-pri" disabled>${escapeHtml(t("inbox.sending"))}</button>`
+          : `<button type="button" class="c-btn c-pri" data-item="${escapeHtml(e.item_id)}" onclick="ownerInboxSend(this.dataset.item)">${escapeHtml(t("inbox.send"))}</button>`;
+        const error = !sending && ownerInboxView.sendError[e.item_id];
+        return `<div class="c-btns">${button}</div>${error ? `<p class="c-msg c-msg-err" role="alert">${escapeHtml(t(error))}</p>` : ""}`;
       }
 
       // ---- search: every word in the title, the text, a file's name, the sender or the date ----------------------
@@ -408,8 +489,8 @@
 
       function ownerInboxHay(e) {
         const card = e.card || {};
-        return ownerInboxFold([card.title, ...(card.text || []), ...(card.files || []).map((f) => f.name), card.sender,
-          ownerInboxDateWords(e.occurred_at)].join("\n"));
+        return ownerInboxFold([ownerInboxTitle(e), ...(card.text || []), ...(card.lines || []).map((l) => l.text),
+          ...(card.files || []).map((f) => f.name), card.sender, ownerInboxDateWords(e.occurred_at)].join("\n"));
       }
 
       function ownerInboxMatches(e) {
@@ -426,7 +507,8 @@
         if (!rest.length) return "";
         const file = (card.files || []).find((f) => rest.some((w) => ownerInboxFold(f.name).includes(w)));
         if (file) return t("inbox.in_file").replace("{name}", file.name);
-        if ((card.text || []).some((line) => rest.some((w) => ownerInboxFold(line).includes(w)))) return t("inbox.in_text");
+        const lines = [...(card.text || []), ...(card.lines || []).map((l) => l.text)];
+        if (lines.some((line) => rest.some((w) => ownerInboxFold(line).includes(w)))) return t("inbox.in_text");
         return "";
       }
 
@@ -603,6 +685,41 @@
         }
         delete ownerInboxView.retrying[itemId];
         if (!ownerInboxLocked()) await loadOwnerInbox();
+      }
+
+      // "Send to project" on an open new call: one call per press. The answer decides what the owner sees: sent (or sent
+      // before) is a toast and the list read again; busy, no project or not sent bring the button back with one line
+      // under it; a call that is gone is a toast and the list read again. A 403 is the PIN gate's (factsFetch).
+      const OWNER_INBOX_SEND_ERRORS = { busy: "inbox.send_busy", no_project: "inbox.send_no_project" };
+
+      async function ownerInboxSend(itemId) {
+        if (ownerInboxView.sending[itemId]) return;
+        ownerInboxView.sending[itemId] = true;
+        delete ownerInboxView.sendError[itemId];
+        renderOwnerInbox();
+        let reload = false;
+        try {
+          const res = await factsFetch(`${API}/api/user/inbox/${encodeURIComponent(itemId)}/send`, {
+            method: "POST",
+            credentials: "include",
+          });
+          const body = await res.json().catch(() => ({}));
+          if (res.ok) {
+            showToast(t(body.status === "already_sent" ? "inbox.already_sent" : "inbox.sent"), "success");
+            reload = true;
+          } else if (res.status === 404) {
+            showToast(t("inbox.send_gone"), "error");
+            reload = true;
+          } else if (res.status !== 403 || !ownerInboxLocked()) {
+            ownerInboxView.sendError[itemId] = OWNER_INBOX_SEND_ERRORS[body.error] || "inbox.send_failed";
+          }
+        } catch {
+          ownerInboxView.sendError[itemId] = "inbox.send_failed";
+        }
+        delete ownerInboxView.sending[itemId];
+        if (ownerInboxLocked()) return;
+        if (reload) await loadOwnerInbox();
+        else renderOwnerInbox();
       }
 
       // "Process now" on a box's row: one run of that box; the button says "Starting…" while the POST is on, then the

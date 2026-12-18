@@ -499,6 +499,23 @@ async def test_the_tutor_handoff_gets_the_ticket_store_digest_key_and_call_text_
     assert built._files is booted.app.call_text_files
 
 
+async def test_the_tutor_handoff_keeps_lesson_calls_in_the_graphs_owner_inbox(_wiring_g2_voice_builds):
+    # decisions/lesson_calls_in_owner_inbox.md: a bound tutor call is an owner inbox item; the handoff receives it and
+    # sends it through that inbox's service, never a service of its own.
+    booted, _, handoffs = _wiring_g2_voice_builds
+    [(kwargs, built)] = handoffs
+
+    assert booted.app.owner_inbox is not None
+    assert kwargs["inbox"] is booted.app.owner_inbox.service and built._inbox is booted.app.owner_inbox.service
+    assert built._digest_key is booted.app.digest_key
+    assert any(instance is built._store for _, _, instance in booted.stores)
+
+
+async def test_the_lesson_call_type_sends_through_the_graphs_call_text_files(booted):
+    assert booted.app.owner_inbox is not None and booted.app.call_text_files is not None
+    assert booted.app.owner_inbox.types["lesson_call"]._files is booted.app.call_text_files
+
+
 async def test_the_voice_call_setup_gets_the_tutor_call_service(booted):
     [(_, kwargs, setup)] = booted.setups
 

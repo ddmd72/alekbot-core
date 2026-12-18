@@ -23,8 +23,9 @@ Three Quart routes consumed by the relay side (`CallControlPlanePort` /
   raises, since a stuck marker would permanently lock the user out of ever
   calling again. Released only while it still names this call: a phone dial
   may have taken it over from a replaced web call (`release_one_call_marker`). A tutor call's report then goes to
-  `TutorCallHandoff.call_ended` (kept for its project, or sent there when the learner asked Lelik to:
-  `send_to_project`); a failure there is alerted and never holds the marker.
+  `TutorCallHandoff.call_ended` (a bound call kept in the owner inbox for its project, or sent there when the learner
+  asked Lelik to: `send_to_project`), shielded from the handler (a send cut halfway leaves a half-done side effect); a
+  failure there is alerted and never holds the marker.
 - `POST /voice/delegate` — relay forwards one `delegate_to_specialist` tool
   call raised inside the live realtime session (RFC §4.7). Runs it through
   `LelikAgent.delegate` (the same `DelegationEngine` path a text orchestrator
@@ -91,6 +92,8 @@ _LATE_ANSWER_TTL_S = 900
 # Strong references to shielded delegations whose handler may already be gone (asyncio keeps
 # only weak ones; RUF006).
 _IN_FLIGHT_DELEGATIONS: Set[asyncio.Task] = set()
+# The same for shielded tutor call handoffs (`_hand_off_tutor_call`).
+_IN_FLIGHT_HANDOFFS: Set["asyncio.Future[None]"] = set()
 
 
 class _LelikNotConfigured(Exception):
@@ -473,10 +476,19 @@ def create_voice_control_plane_blueprint(
 
     async def _hand_off_tutor_call(call_id: str, user_id: str, account_id: str, kind_record: Optional[dict],
                                    body: dict) -> None:
-        """The tutor call's turns to its handoff; a failure is alerted (the learner's call would otherwise never reach
-        the project, with nothing said) and never raised."""
+        """The tutor call's turns to its handoff (the relay's call_id is the ticket), shielded from the handler: the
+        handoff and its alert run to their end even when the relay disconnects. Never raises."""
+        task = asyncio.ensure_future(_tutor_call_ended(call_id, user_id, account_id, kind_record, body))
+        _IN_FLIGHT_HANDOFFS.add(task)
+        task.add_done_callback(_IN_FLIGHT_HANDOFFS.discard)
+        await asyncio.shield(task)
+
+    async def _tutor_call_ended(call_id: str, user_id: str, account_id: str, kind_record: Optional[dict],
+                                body: dict) -> None:
+        """`call_ended`; a failure is alerted (the learner's call would otherwise never reach the project, with nothing
+        said) and never raised."""
         try:
-            await tutor_handoff.call_ended(user_id, account_id, kind_record, body.get("turns", []),
+            await tutor_handoff.call_ended(user_id, account_id, call_id, kind_record, body.get("turns", []),
                                            body.get("send_to_project") is True)
         except Exception as exc:
             logger.error(f"voice call {fingerprint(call_id)}: the tutor call's handoff failed", exc_info=True)

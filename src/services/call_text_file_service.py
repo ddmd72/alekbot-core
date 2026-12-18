@@ -11,11 +11,14 @@ nor `drive_available` raises: the route answers from the outcome. Logs carry cou
 never the call's text or the title.
 
 `project` (a tutor call sent to its Learning project, alek-ops `designs/learning_type_build_plan.md` §2.7) asks no
-model: the owner wants the call itself, not a cheap model's conclusions. Its request comes from `TutorCallHandoff`,
-built from the call's reported turns, with the call's opening must_say_today and its start (the learner may send it
-hours later, so the start is never "now minus the duration"). The title is the fixed UI-language string, the name is the
-call's start minute and a digest of its entries (`call_project_filename`), and `TutorCallService.send_call` delivers
-it; without that service the learner has no project to send to (`no_project`).
+model: the owner wants the call itself, not a cheap model's conclusions. Its request comes from the lesson call's owner
+inbox item (`LessonCallItemType`), built from the call's reported turns, with the call's opening must_say_today and its
+start (the learner may send it days later, so the start is never "now minus the duration"). The title is the fixed
+UI-language string, the name is the call's start minute and a digest of its entries (`call_project_filename`, the same
+for every send of one call), and `TutorCallService.send_call` delivers it; without that service the learner has no
+project to send to (`no_project`).
+
+`call_title` is the summarizer's title alone, for the Cabinet card of a kept lesson call (never part of the file).
 """
 from __future__ import annotations
 
@@ -109,6 +112,16 @@ class CallTextFileService:
         except Exception:
             logger.error("[CallTextFile] save failed for user=%s", user_id[:8], exc_info=True)
             return CallTextFileOutcome(saved=False, reason="failed")
+
+    async def call_title(self, user_id: str, account_id: str, request: CallTextRequest) -> str:
+        """The summarizer's title of the call (the mode's profile, bounded as for a file); "" when it fails or runs past
+        its budget. Never raises."""
+        try:
+            title, _ = await self._summarize(user_id, account_id, request)
+        except Exception:
+            logger.error("[CallTextFile] title failed for user=%s", user_id[:8], exc_info=True)
+            return ""
+        return title
 
     async def _timezone(self, user_id: str) -> str:
         try:

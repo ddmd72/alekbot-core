@@ -104,20 +104,111 @@ async def _submit_tutor(app, turns, **extra):
         "turns": turns, **extra})
 
 
+# decisions/lesson_calls_in_owner_inbox.md: a bound tutor call's report is kept in the owner inbox (the relay's call_id
+# is the ticket), and sent to its project at once when the learner asked Lelik to. The real handoff, inbox service and
+# store of the lesson call's world; the voice store is the world's.
+
+def _world_app(world, mode="tutor", alerts=None):
+    from tests.support.lesson_call_world import BOUND
+    world.voice.data[call_kind_key("t1")] = {**BOUND, "mode": mode}
+    world.voice.data["voice_one_call:u1"] = {"in_flight": True}
+    return _tutor_app(world.voice, world.handoff, alerts or AsyncMock())
+
+
 @pytest.mark.asyncio
-@pytest.mark.parametrize("mode,flag,sent", [("tutor", True, 1), ("tutor", False, 0), ("interpreter", True, 0)],
-                         ids=["asked-lelik", "kept-for-the-button", "not-a-tutor-call"])
-async def test_a_tutor_calls_report_reaches_its_handoff_and_a_send_asked_during_the_call_goes_at_once(mode, flag, sent):
-    from src.services.tutor_call_handoff_service import TutorCallHandoff
-    store, files = _Store({"call_kind": "web", "mode": mode, "tutor_opening": _OPENING}), _Files()
-    handoff = TutorCallHandoff(store, files, digest_key=DIGEST_KEY, wait_s=0.0)
+async def test_a_call_lelik_was_asked_to_send_goes_to_its_project_at_once_and_once():
+    from src.domain.owner_inbox import OwnerInboxState
+    from tests.support.lesson_call_world import LessonCallWorld, turns
+    world = LessonCallWorld()
+    app = _world_app(world)
 
-    response = await _submit_tutor(_tutor_app(store, handoff, AsyncMock()), [_TURN],
-                                   **({"send_to_project": True} if flag else {}))
+    first = await _submit_tutor(app, turns("Guten Morgen"), send_to_project=True)
+    again = await _submit_tutor(app, turns("Guten Morgen"), send_to_project=True)        # a redelivered report
 
-    assert response.status_code == 200 and len(files.sent) == sent
-    kept = await handoff.requested("u1", "a1")                       # the button after the call
-    assert (kept.saved, len(files.sent)) == ((True, 1) if mode == "tutor" else (False, 0))
+    assert first.status_code == 200 and again.status_code == 200
+    assert world.sent_said() == ["Guten Morgen"] and world.files.titled == []           # no model call on the way
+    assert (await world.item("t1")).state is OwnerInboxState.DONE
+    assert "voice_one_call:u1" not in world.voice.data
+
+
+@pytest.mark.asyncio
+async def test_a_call_not_asked_for_is_kept_new_in_the_inbox_and_sends_nothing():
+    from src.domain.owner_inbox import OwnerInboxState
+    from tests.support.lesson_call_world import LessonCallWorld, turns
+    world = LessonCallWorld()
+
+    response = await _submit_tutor(_world_app(world), turns("Guten Morgen"))
+
+    assert response.status_code == 200 and world.files.sent == []
+    assert (await world.item("t1")).state is OwnerInboxState.RECEIVED
+
+
+@pytest.mark.asyncio
+async def test_an_interpreter_calls_report_is_not_kept_even_when_a_send_is_asked():
+    from tests.support.lesson_call_world import LessonCallWorld, turns
+    world = LessonCallWorld()
+
+    response = await _submit_tutor(_world_app(world, mode="interpreter"), turns("Guten Morgen"), send_to_project=True)
+
+    assert response.status_code == 200 and world.files.sent == [] and await world.item("t1") is None
+
+
+@pytest.mark.asyncio
+async def test_an_oversized_call_is_refused_alerted_by_its_class_and_the_marker_is_still_released():
+    from src.domain.call_text_file import MAX_CALL_TEXT_BODY_BYTES
+    from tests.support.lesson_call_world import LessonCallWorld, turns
+    world, alerts = LessonCallWorld(), AsyncMock()
+    long = turns("Guten Morgen")
+    long[1]["response_text"] = "Sehr gut. " * (MAX_CALL_TEXT_BODY_BYTES // 10 + 1)
+
+    response = await _submit_tutor(_world_app(world, alerts=alerts), long, send_to_project=True)
+
+    assert response.status_code == 200 and "voice_one_call:u1" not in world.voice.data
+    assert await world.item("t1") is None and world.files.sent == []
+    assert "LessonCallTooLarge" in alerts.post.await_args.args[0]
+    assert "Sehr gut" not in alerts.post.await_args.args[0]
+
+
+@pytest.mark.asyncio
+async def test_a_send_asked_during_the_call_is_not_cut_when_the_relay_goes_away():
+    import asyncio
+    import json
+
+    from tests.support.lesson_call_world import Files, LessonCallWorld, turns
+    started, release, finished = asyncio.Event(), asyncio.Event(), asyncio.Event()
+
+    class SlowFiles(Files):
+        async def save(self, user_id, account_id, request):
+            started.set()
+            await release.wait()
+            out = await super().save(user_id, account_id, request)
+            finished.set()
+            return out
+
+    world = LessonCallWorld(files=SlowFiles())
+    app = _world_app(world)
+    body = {"call_id": "t1", "user_id": "u1", "account_id": "a1", "transcript_text": "hello", "usage_by_model": {},
+            "turns": turns("Guten Morgen"), "send_to_project": True}
+    messages = [{"type": "http.request", "body": json.dumps(body).encode(), "more_body": False}]
+
+    async def receive():
+        if messages:
+            return messages.pop(0)
+        await started.wait()
+        return {"type": "http.disconnect"}          # the relay goes away while the send runs
+
+    async def send(message):
+        pass
+    scope = {"type": "http", "http_version": "1.1", "asgi": {"spec_version": "2.1"}, "method": "POST",
+             "scheme": "https", "path": "/voice/submit-transcript", "raw_path": b"/voice/submit-transcript",
+             "query_string": b"", "root_path": "", "client": ("127.0.0.1", 1), "server": ("localhost", 443),
+             "headers": [(b"content-type", b"application/json"), (b"authorization", b"Bearer oidc")],
+             "extensions": {}}
+
+    await asyncio.wait_for(app(scope, receive, send), 5)    # Quart cancels the handler on the disconnect
+    release.set()
+    await asyncio.wait_for(finished.wait(), 5)
+    assert world.sent_said() == ["Guten Morgen"]
 
 
 @pytest.mark.asyncio

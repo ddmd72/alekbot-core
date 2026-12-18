@@ -499,3 +499,98 @@ async def test_a_word_due_today_after_a_fail_is_on_must_say_and_never_in_the_lea
 
     assert context is not None and [w.record_id for w in context.words] == ["W1"]
     assert context.learnt is not None and context.learnt.phrases == ()
+
+
+# ---------------------------------------------------------------------------------------------- sent from the owner inbox
+# decisions/lesson_calls_in_owner_inbox.md: a lesson call kept in the owner inbox is sent, on the owner's press, to the
+# project it opened with (never the binding of the moment), kept first; a call already kept there was sent, so nothing is
+# posted or reviewed again; a file kept for a post that failed is taken back, so the next press sends it.
+
+OPENING = LessonOpening("vokabeln", (MustSayWord("W1", "das Haus"),))
+KEPT_TEXT = with_must_say(CALL_TEXT, OPENING.words)
+
+
+async def _send(w, opening=OPENING):
+    return await w.service.send_call("u1", "a1", CALL_TEXT, NAME, "Lesson call", opening=opening)
+
+
+@pytest.mark.parametrize("bound", [None, "another-project"], ids=["unbound-now", "rebound"])
+async def test_a_call_goes_to_the_project_it_opened_with_whatever_the_binding_is_now(bound):
+    w = sending_world(bound=bound)
+
+    out = await _send(w)
+
+    assert (out.saved, out.reason) == (True, "")
+    (posted,) = w.notes.files
+    assert posted["channel"] == CHANNEL and posted["data"].decode("utf-8") == KEPT_TEXT
+    assert w.store.live_text("u1", KEPT) == KEPT_TEXT and len(_review_tasks(w)) == 1
+
+
+@pytest.mark.parametrize("world, opening", [
+    (dict(), None),                                                                   # the call names no project
+    (dict(archived=SimpleNamespace(outcome="stopped")), OPENING),                    # its project was closed since
+    (dict(), LessonOpening("gone", ())),                                              # its project is not there
+    (dict(channel=None), OPENING),                                                    # its project has no channel
+], ids=["no-opening", "closed", "missing", "no-channel"])
+async def test_a_call_whose_project_is_not_open_with_a_channel_is_no_project_and_nothing_is_kept_or_sent(world,
+                                                                                                        opening):
+    w = sending_world(**world)
+
+    out = await _send(w, opening)
+
+    assert (out.saved, out.reason) == (False, "no_project")
+    assert w.notes.files == [] and w.store.live_text("u1", KEPT) is None and _review_tasks(w) == []
+
+
+async def test_an_unreadable_project_is_failed_and_nothing_is_kept_or_sent():
+    w = sending_world()
+
+    async def down(user_id, slug):
+        raise RuntimeError("store down")
+    w.service._projects.get_project = down
+
+    out = await _send(w)
+
+    assert (out.saved, out.reason) == (False, "failed")
+    assert w.notes.files == [] and w.store.live_text("u1", KEPT) is None
+
+
+async def test_a_call_already_kept_in_its_project_was_sent_and_a_second_send_posts_and_reviews_nothing():
+    w = sending_world()
+
+    first, second = await _send(w), await _send(w)
+
+    assert first.saved and second.saved
+    assert len(w.notes.files) == 1 and len(_review_tasks(w)) == 1 and w.alerts.posts == []
+    assert len(w.store.versions_of("u1", KEPT)) == 1
+
+
+@pytest.mark.parametrize("post", ["refused", "raised"])
+async def test_a_post_that_failed_takes_the_kept_file_back_so_the_next_send_posts_it(post):
+    w = sending_world(posted=False)
+    if post == "raised":
+        async def boom(*args, **kwargs):
+            raise RuntimeError("slack down")
+        w.notes.notify_file_bytes = boom
+
+    out = await _send(w)
+
+    assert (out.saved, out.reason) == (False, "failed")
+    assert w.store.live_text("u1", KEPT) is None and _review_tasks(w) == [] and w.alerts.posts == []
+    w.notes.posted = True
+    if post == "raised":
+        del w.notes.notify_file_bytes
+    again = await _send(w)
+    assert again.saved and w.store.live_text("u1", KEPT) == KEPT_TEXT
+    assert len(w.notes.files) == (2 if post == "refused" else 1) and len(_review_tasks(w)) == 1
+
+
+async def test_a_kept_file_that_cannot_be_taken_back_after_a_failed_post_is_alerted():
+    w = sending_world(posted=False)
+    w.store.fail_next["delete"] = [RuntimeError("bucket down")]
+
+    out = await _send(w)
+
+    assert (out.saved, out.reason) == (False, "failed")
+    (alert,) = w.alerts.posts
+    assert "vokabeln" in alert and "could not be taken back" in alert

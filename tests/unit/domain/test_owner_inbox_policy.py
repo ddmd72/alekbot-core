@@ -195,3 +195,40 @@ def test_a_built_in_that_breaks_its_own_group_is_refused():
     with pytest.raises(ValueError, match="built-in"):
         InboxTypePolicy(settings=InboxSettings(schedule=InboxSchedule.INTERVAL, run_times=(MORNING,)),
                         invariants=INVARIANTS)
+
+
+# ------------------------------------------------------------------------------------------------ press-only (never automatic)
+
+PRESS_ONLY = InboxTypePolicy(settings=InboxSettings(schedule=InboxSchedule.ON_DEMAND, expire_days=7),
+                             invariants=InboxInvariants(provenance=Provenance.OWNER_DEVICE, wakes_bot=False,
+                                                        press_only=True, pending_keep=timedelta(days=7)))
+
+
+@pytest.mark.parametrize("resolved", [
+    InboxSettings(schedule=InboxSchedule.DAILY, run_times=(MORNING,), expire_days=3),
+    InboxSettings(schedule=InboxSchedule.IMMEDIATE, expire_days=3),
+    InboxSettings(schedule=InboxSchedule.INTERVAL, run_times=(EVENING,), interval_days=2, expire_days=3),
+    InboxSettings(schedule=InboxSchedule.ON_DEMAND, run_times=(MORNING,), expire_days=3),
+])
+def test_no_level_puts_a_press_only_type_on_a_clock(resolved):
+    effective = PRESS_ONLY.effective(resolved)
+
+    assert (effective.schedule, effective.run_times, effective.interval_days) == (InboxSchedule.ON_DEMAND, (), None)
+    assert effective.expire_days == 3                                           # the fields outside the group stay
+
+
+def test_a_press_only_types_on_demand_settings_are_kept_as_resolved():
+    resolved = InboxSettings(schedule=InboxSchedule.ON_DEMAND, expire_days=7)
+
+    assert PRESS_ONLY.effective(resolved) is resolved
+
+
+def test_a_press_only_type_that_is_on_a_clock_wakes_the_bot_or_keeps_nothing_is_refused():
+    on_demand = InboxSettings(schedule=InboxSchedule.ON_DEMAND)
+    with pytest.raises(ValueError, match="on_demand"):
+        InboxTypePolicy(settings=DAILY, invariants=PRESS_ONLY.invariants)
+    with pytest.raises(ValueError, match="wakes"):
+        InboxInvariants(provenance=Provenance.OWNER_DEVICE, wakes_bot=True, press_only=True)
+    with pytest.raises(ValueError, match="pending_keep"):
+        InboxInvariants(provenance=Provenance.OWNER_DEVICE, wakes_bot=False, pending_keep=timedelta(0))
+    assert InboxTypePolicy(settings=on_demand, invariants=PRESS_ONLY.invariants).settings is on_demand

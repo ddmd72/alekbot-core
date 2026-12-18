@@ -1280,6 +1280,23 @@ class WorkspaceService:
             raise WorkspaceRefused(f"live_paths needs a folder, got '{folder}'", reason="path")
         return frozenset(entry.path for entry in await self._store.list(user_id, folder))
 
+    async def delete_background(self, user_id: str, path: str, *, origin: str) -> bool:
+        """Delete the live file at `path` when code wrote it with `origin`, for code that takes back its own write (a
+        lesson call kept for a post that failed). A file of another origin is never touched. The delete is conditional
+        on the generation listed, so a file written again meanwhile stays. True when it was deleted; False when there is
+        no such file, it has another origin, or it changed meanwhile. The deleted version stays in history; a store
+        failure propagates."""
+        path = parse_workspace_path(path, writable=True)
+        entry = next((e for e in await self._store.list(user_id, path) if e.path == path), None)
+        if entry is None or entry.origin != origin:
+            return False
+        try:
+            await self._store.delete(user_id, path, entry.generation, WorkspaceDeleteMeta(deleted_by=origin))
+        except (WorkspaceConflict, FileNotFoundError):
+            logger.info("[Workspace] delete skipped %s: written or deleted meanwhile", path)
+            return False
+        return True
+
     async def prune_background(self, user_id: str, folder: str, *, origin: str, older_than: datetime) -> int:
         """Delete the live files in `folder` (a folder path ending in "/") that code wrote with `origin` and whose last
         write is before `older_than`, for code that keeps its own records for a set time (the inbox secretary's

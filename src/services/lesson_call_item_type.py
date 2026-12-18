@@ -1,0 +1,78 @@
+"""LessonCallItemType — the owner inbox's lesson call (decisions/lesson_calls_in_owner_inbox.md, `domain/lesson_call`): a
+tutor call bound to a Learning project, kept a week, sent to its project only on the owner's press.
+
+- `prepare`: the card's title, written by the existing tutor summarizer (`CallTextFileService.call_title`, the
+  `lelik_summarizer_tutor` profile) after receipt. A failed or slow summary leaves no title and the item is prepared all
+  the same: the card then shows its code line ("Lesson call · 09:32 · 6 min", made by the page in the UI language). The
+  title is the Cabinet's only: it never enters the file sent to the project, and a send never waits for it. An item that
+  already has one keeps it (a redelivered task asks no second model call).
+- `hand`: each item sent exactly as the call page's button always sent a call: its `CallTextRequest` (the turns verbatim,
+  the opening, the start) through `CallTextFileService.save` to `TutorCallService.send_call` (kept first, then posted,
+  to the project the call opened with). A call that went is handed (`done`); one that did not is left out with the
+  save's reason (`no_project`, `failed`), and stays new. The hand-over always says it started: a press that tried is
+  answered, never retried later (the type is press-only, `send_one`).
+- `render`: the title (empty until it is written), the call's lines (who spoke and what was said) and its length.
+- `on_final`: nothing (the payload goes with the item's purge).
+
+Logs carry ids and counts, never the call's text or title.
+"""
+from typing import TYPE_CHECKING, Any, Dict, Mapping, Optional, Sequence, Union
+
+from ..domain.lesson_call import LESSON_CALL_POLICY, LESSON_CALL_TYPE_ID, LessonCall, with_title
+from ..domain.owner_inbox import HandOutcome, InboxRunContext, OwnerInboxItem, PrepareDiscard
+from ..domain.owner_inbox_cabinet_view import InboxCard, card_title
+from ..domain.owner_inbox_policy import InboxTypePolicy
+from ..ports.owner_inbox_item_type_port import InboxItemTypePort
+from ..utils.logger import logger
+
+if TYPE_CHECKING:
+    from .call_text_file_service import CallTextFileService
+
+
+class LessonCallItemType(InboxItemTypePort):
+
+    def __init__(self, *, files: "CallTextFileService") -> None:
+        self._files = files
+
+    @property
+    def type_id(self) -> str:
+        return LESSON_CALL_TYPE_ID
+
+    @property
+    def policy(self) -> InboxTypePolicy:
+        return LESSON_CALL_POLICY
+
+    async def prepare(self, item: OwnerInboxItem) -> Union[Mapping[str, Any], PrepareDiscard]:
+        call = LessonCall.from_payload(item.payload)
+        if call.title is not None:
+            return dict(item.payload)
+        title = await self._files.call_title(item.user_id, item.account_id, call.request())
+        logger.info(f"[LessonCall] id={item.label} title={'written' if title else 'none'}")
+        return with_title(item.payload, title)
+
+    async def hand(self, items: Sequence[OwnerInboxItem], context: InboxRunContext) -> HandOutcome:
+        refs: Dict[str, Optional[str]] = {}
+        left: Dict[str, str] = {}
+        for item in items:
+            try:
+                call = LessonCall.from_payload(item.payload)
+            except ValueError:
+                logger.error(f"❌ [LessonCall] id={item.label} the stored call is unreadable; not sent")
+                left[item.item_id] = "failed"
+                continue
+            outcome = await self._files.save(item.user_id, item.account_id, call.request())
+            if outcome.saved:
+                refs[item.item_id] = outcome.path or None
+            else:
+                left[item.item_id] = outcome.reason or "failed"
+            logger.info(f"[LessonCall] id={item.label} send: {'sent' if outcome.saved else outcome.reason}")
+        return HandOutcome.handed(refs, left=left)
+
+    async def render(self, item: OwnerInboxItem) -> InboxCard:
+        call = LessonCall.from_payload(item.payload)
+        return InboxCard(title=card_title(call.title) if call.title else "", lines=call.lines(),
+                         duration_s=call.duration_s)
+
+    async def on_final(self, item: OwnerInboxItem) -> None:
+        return None
+

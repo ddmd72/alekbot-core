@@ -403,3 +403,25 @@ async def test_the_list_the_route_put_on_the_request_ends_the_kept_call_file():
     text = posted["data"].decode("utf-8")
     assert out.saved and text.endswith(f'{MUST_SAY_HEADING}\n\n- W1: "das Haus"\n')
     assert sent.store.live_text("usr-1", f"projects/vokabeln/calls/{posted['filename']}") == text
+
+
+# ---------------------------------------------------------------------------------------------- a lesson call's title
+# decisions/lesson_calls_in_owner_inbox.md: the owner inbox's card title of a lesson call, written by the tutor's
+# summarizer after receipt; "" whenever it cannot be had, so the Cabinet shows its own line and nothing waits on it.
+
+async def test_a_calls_title_is_the_tutor_summarizers_from_the_calls_turns_and_nothing_is_saved():
+    w = World()
+    title = await w.service.call_title("usr-1", "acc-1", _project_request())
+    assert title == "Check-in at Albergo Immaginario"
+    assert [c[0] for c in w.extractor.calls] == ["voice_tutor"] and w.files() == {}
+    w.prompt_content.flush.assert_awaited_once()
+
+
+@pytest.mark.parametrize("extractor, timeout", [
+    (ScriptedExtractor(error=RuntimeError("llm down")), 5.0),
+    (ScriptedExtractor(delay=5), 0.05),
+    (ScriptedExtractor(result={"records": [], "title": 3, "summary": None}), 5.0),
+], ids=["fails", "past-its-budget", "malformed"])
+async def test_a_calls_title_that_cannot_be_had_is_empty_and_never_raises(extractor, timeout):
+    w = World(extractor=extractor, summary_timeout_s=timeout)
+    assert await w.service.call_title("usr-1", "acc-1", _project_request()) == ""
