@@ -38,3 +38,11 @@ ledgers:
     id_prefix: PR
     role: profile
     fields: ["language!", "minutes_per_day:int", "window_start:time", how_to_talk, modes]
+  # The learner's targets: at most three slots, each holding one item of the project's course map (course_map.md, which
+  # a project gets from its language's pack, `src/domain/course_pack.py`) and why it is a target now. Code refuses a
+  # fourth slot and an item the map does not hold; a slot changes by update, since a record is never deleted. A project
+  # whose language has no pack has no map, and the tool refuses every target there.
+  - path: targets.md
+    id_prefix: T
+    role: targets
+    fields: ["item!", why]
