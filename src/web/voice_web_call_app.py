@@ -20,7 +20,7 @@ import json
 import os
 import secrets
 import uuid
-from typing import Any, Optional, Set, Tuple
+from typing import Any, Awaitable, Callable, Optional, Set, Tuple
 
 from quart import Blueprint, Response, g, jsonify, request, send_file
 
@@ -75,6 +75,11 @@ _CLIENT_REPORT_UA_MAX = 120
 _REPLACE_WAIT_S = 30.0
 _REPLACE_POLL_S = 0.25
 
+# The most `/connect` waits for the relay to wake before asking the SFU to dial it. A relay cold start can outlast the
+# SFU's WebSocket handshake, so the wait comes first. The iOS app's request timeout is 20 s and the attach itself needs
+# a few seconds, so 12 s is the most the wait may add; past it the attach goes ahead anyway.
+_RELAY_WARMUP_WAIT_S = 12.0
+
 # Strong references to shielded call-file saves whose handler may already be gone (asyncio keeps only weak ones).
 _IN_FLIGHT_SAVES: Set["asyncio.Future[Any]"] = set()
 
@@ -90,8 +95,19 @@ def create_voice_web_call_blueprint(cabinet_sessions, call_setup, media_room, ep
                                     digest_key: bytes, replace_wait_s: float = _REPLACE_WAIT_S,
                                     replace_poll_s: float = _REPLACE_POLL_S, call_text_files=None,
                                     language_service=None, passkeys=None,
-                                    user_repo: Optional[UserRepository] = None, tutor_handoff=None) -> Blueprint:
+                                    user_repo: Optional[UserRepository] = None, tutor_handoff=None,
+                                    relay_warmup: Optional[Callable[[], Awaitable[int]]] = None) -> Blueprint:
     bp = Blueprint("voice_web_call", __name__)
+    # Strong references to the start's background warm-ups (asyncio keeps only weak ones).
+    warmups: Set["asyncio.Task[Any]"] = set()
+
+    def _log_warmup_outcome(task: "asyncio.Task[Any]") -> None:
+        warmups.discard(task)
+        if task.cancelled():
+            return
+        exc = task.exception()
+        if exc is not None:
+            logger.info(f"web call: the start's relay warm-up failed: {exc!r}")
     auth_required = make_auth_required(cabinet_sessions)
     web_calls = WebCallMedia(media_room, ephemeral_store, call_setup, cipher, digest_key)
 
@@ -302,6 +318,14 @@ def create_voice_web_call_blueprint(cabinet_sessions, call_setup, media_room, ep
         # (not just a MediaRoomError) or a store failure on the write must both release the
         # marker and ticket rather than escape as a bare 500 and hold them for the ticket's
         # full 300s TTL.
+        if relay_warmup is not None:
+            # Fired, not awaited: the phone does its own setup before `/connect`, which hides much of a relay cold
+            # start, and `/connect` waits for the rest. Cloud Run throttles CPU once this response is
+            # sent, so the task may stall; that is enough, because the request only has to reach the relay's front
+            # end, which starts the instance.
+            warmup = asyncio.ensure_future(relay_warmup())
+            warmups.add(warmup)
+            warmup.add_done_callback(_log_warmup_outcome)
         try:
             leg, file_to_drive = await asyncio.gather(
                 media_room.open_caller(body["sdp"], str(body["mid"])), _drive_flag(mode, g.user_id))
@@ -387,6 +411,15 @@ def create_voice_web_call_blueprint(cabinet_sessions, call_setup, media_room, ep
         if record is None:
             return jsonify({"error": "not found"}), 404
         ticket = await _ticket_of(call_id, record)
+        if relay_warmup is not None:
+            # A warm relay answers in milliseconds. A cold one is awaited, bounded, before the SFU dials it.
+            try:
+                await asyncio.wait_for(relay_warmup(), timeout=_RELAY_WARMUP_WAIT_S)
+            except asyncio.TimeoutError:
+                logger.warning(f"web call {call_id}: relay warm-up did not finish in {_RELAY_WARMUP_WAIT_S:g}s, "
+                               f"attaching anyway")
+            except Exception as exc:
+                logger.warning(f"web call {call_id}: relay warm-up failed ({exc!r}), attaching anyway")
         try:
             leg = await media_room.attach_agent(
                 record["session_id"],
