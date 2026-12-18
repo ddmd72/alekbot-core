@@ -610,9 +610,11 @@ WORD_NOW = ("W1 · das Haus · the house · say · - · 2026-10-01 · 1 · 2026-
 
 
 def _learning_run(words: str, seen: str, edits: Optional[List[Dict[str, Any]]] = None) -> RegistryResult:
-    # every registry of the template gets an input (the runner passes an absent file as ""): topics.md is empty here
+    # every registry of the template gets an input (the runner passes an absent file as ""): topics.md and targets.md
+    # are empty here
     inputs = {"words.md": RegistryInput(words, seen=seen), "topics.md": RegistryInput("", seen=""),
-              "journal.md": RegistryInput("", seen=""), "profile.md": RegistryInput("", seen="")}
+              "journal.md": RegistryInput("", seen=""), "profile.md": RegistryInput("", seen=""),
+              "targets.md": RegistryInput("", seen="")}
     return _apply(edits or [], inputs, template=_learning_template())
 
 

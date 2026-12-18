@@ -35,9 +35,9 @@ def _clock(text: str, record_id: str) -> WordClock:
     return clock
 
 
-def test_the_tool_names_its_four_files_by_kind():
+def test_the_tool_names_its_five_files_by_kind():
     assert [learner_kind(r) for r in learner_registries(TEMPLATE.registries())] == [
-        "word", "block", "journal", "profile"]
+        "word", "block", "journal", "profile", "target"]
 
 
 def test_an_added_word_starts_its_clock_today_and_reads_back():
