@@ -110,14 +110,17 @@ the call goes when it ends, and the call goes on. A lesson never reaches the pro
 project's review judges who said a phrase first, which only the call's own text shows. An unbound tutor call keeps
 the errand to the chat.
 
-**How a lesson reaches its project.** The learner sends it either by asking Lelik during the call or with the "To
-project" button after it, and both take one path on the main service. When a tutor call ends, the relay's end report
-carries the call's turns, and the main service keeps them for a day, with the list of phrases the lesson began with
-and the call's start time. If the learner asked Lelik, the call is sent right then; otherwise the button sends the
-kept call, waiting a few seconds when it is pressed before the report has arrived. Either way the project receives
-the call once: a second press, or the button after asking Lelik, is answered as done and sends nothing again. The text
-sent is the server's own record of the call, never the lines the page or the app holds, so a reply the caller cut
-off shows only what was heard up to the cut.
+**How a lesson reaches its project.** A tutor call bound to a Learning project is kept in the owner inbox, in its
+Lesson calls box, for a week, and goes to the project only when the owner sends it: by asking Lelik during the call,
+with the "To project" button on the call page after it, or with Send on the call in the Cabinet's Inbox tab. All three
+take one path on the main service. When a tutor call ends, the relay's end report carries the call's turns, and the
+main service keeps them with the list of phrases the lesson began with and the call's start time. If the learner asked
+Lelik, the call is sent right then. The page's button sends the call that page made, never another one, waiting a few
+seconds when it is pressed before the report has arrived. The call goes to the project it opened with, even if
+another project is bound by the time it is sent. Either way the project receives the call once: a second press, or the
+button after asking Lelik, is answered as done and sends nothing again. A call never sent is dropped after the week,
+silently. The text sent is the server's own record of the call, never the lines the page or the app holds, so a reply
+the caller cut off shows only what was heard up to the cut.
 
 **The tutor's lesson notes — switched off.** The owner switched the notebook off: the notes Lelik wrote were few and
 terse and added nothing to the project's review, so a tutor call no longer offers the tool. The path below stays in place
@@ -143,7 +146,7 @@ to the owner's memory inbox together with the place the call was made from (the 
 the last one the caller shared, in words only), headed by a line saying it is an AI-written summary of the owner's call. A failure
 there is logged and never touches the chat. If the summary fails, operators are alerted, because otherwise the failure would be silent. A short-lived handle lets a quick
 re-dial resume the provider's conversation, unless the caller ended the call with the hang-up button. Interpreter and
-tutor web pages can also keep the call's text as a file. A tutor call bound to a Learning project is kept for a day so
+tutor web pages can also keep the call's text as a file. A tutor call bound to a Learning project is kept for a week so
 the learner can send it to that project (see "How a lesson reaches its project" above): the whole call, word for word
 and with no summary, and the list of phrases the lesson began with, which the project then reviews, scoring only those
 phrases (the project channels page tells the rest).

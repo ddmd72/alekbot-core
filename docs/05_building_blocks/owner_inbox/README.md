@@ -33,6 +33,8 @@ about:
   src/web/cabinet_inbox_schedules.py
   src/services/inbox_schedule_settings_service.py
   src/web/voice_notes_api.py
+  src/domain/lesson_call.py
+  src/services/lesson_call_item_type.py
 -->
 # Owner inbox, its intake and voice notes
 
@@ -46,6 +48,9 @@ through the notes is a conversation with the bot in his usual chat, not a form t
 Outside apps can also send envelopes into it, through one standard door (see "The intake" below); the first such box
 takes anything about money movements. What arrives in such a box is read once a day by the inbox secretary, which writes
 it down for the bot (see "The inbox secretary" below).
+
+The calls with Lelik as a language tutor are kept here too, in the Lesson calls box: each call bound to a Learning
+project waits a week for the owner to send it to that project, one call at a time (see "Lesson calls" below).
 
 What it is not: it is not the memory inbox, which takes in what outside assistants have learned about him, and it is not
 a place where the bot decides things alone.
@@ -128,6 +133,26 @@ the owner gave its key, a voice note as recorded by the owner) and where it stan
 When the secretary could not read all of a letter (the model declined it, nothing in it could be read, or a file was
 password-protected, too large, gone, in a format it cannot read), the item is marked "not read" and says why; an item
 handed before the secretary kept these reasons simply shows as handed.
+
+### Lesson calls
+
+A call with Lelik as the tutor, bound to a Learning project, becomes an item of the Lesson calls box when it ends. Its
+project learns from it only if the owner sends it there, so the box is different from the others: nothing in it is
+ever handed on by a schedule, a run, Process now or a retry. Each call goes on its own, when the owner presses for it:
+by asking Lelik during the call, with the call page's "To project" button, or with Send on the opened call in the
+Inbox tab. All three take the same path, so a call is sent once whatever is pressed twice.
+
+- **The row.** A call shows a short title the tutor's summarizer writes after the call ends; until then, or if it
+  fails, the row says "Lesson call", its time and its length. The title is only for the list: the project receives
+  the call word for word.
+- **Opened,** the call shows who said what, in order, and, while it is new, "Send to project". While the press is on
+  the button says "Sending…" and cannot be pressed again. Sent, a short message says so and the call stays in the list
+  marked "Sent" for a day. If it did not go, the button comes back with one line under it: another call is being sent
+  (try again in a moment), the project is closed or has no channel, or it was not sent (try again).
+- **The box's row** says how many calls are new and that they go only on the owner's press; it has no Process now and
+  no schedule to set.
+- **A week.** A call never sent is dropped a week after it happened, silently, whatever state it is in. The project
+  it goes to is the one the call opened with; if that project has been closed since, the call cannot be sent.
 
 ## The intake: one door for outside apps
 
@@ -260,6 +285,8 @@ comparing a new file with an earlier one; a file the bot put in that folder is n
   marked as outside content. The secretary's files are read-only to every model command.
 - **A letter is never lost to an outage:** it stays new until a reading succeeds or its files are gone.
 - **Nothing is handed on without the owner's schedule or request,** and an inactive account gets nothing.
+- **A lesson call goes to its project only on the owner's press,** one call per press: no schedule, run or retry
+  ever sends one, and a press that failed sends nothing later by itself.
 
 ## Decisions behind it
 
@@ -268,6 +295,8 @@ comparing a new file with an earlier one; a file the bot put in that folder is n
 - [VOICE_NOTES_RFC](../../10_rfcs/VOICE_NOTES_RFC.md): the whole design, the owner's decisions and the phases.
 - [inbox_secretary](../../04_solution_strategy/decisions/inbox_secretary.md): the secretary, why a tool-less reader,
   and why what a program sent may reach the bot this way.
+- [lesson_calls_in_owner_inbox](../../04_solution_strategy/decisions/lesson_calls_in_owner_inbox.md): why lesson calls
+  wait here for the owner's press, and why one at a time.
 
 ## Where to start reading
 
@@ -290,3 +319,5 @@ comparing a new file with an earlier one; a file the bot put in that folder is n
 - `src/web/cabinet_inbox_schedules.py` and `src/services/inbox_schedule_settings_service.py`: each box's schedule as
   the owner sets it.
 - `src/domain/inbox_key.py` and `src/services/inbox_key_service.py`: an inbox key, its shape, mint, lookup and delete.
+- `src/domain/lesson_call.py` and `src/services/lesson_call_item_type.py`: the lesson call, its week and its send;
+  `src/services/tutor_call_handoff_service.py`: how a call reaches the box and how the call page names its call.
