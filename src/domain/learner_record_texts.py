@@ -75,10 +75,10 @@ LEARNER_RECORD_DESCRIPTION: Final[str] = (
     "the order they are served, so the learner's mistakes never rebuild the course. item_state records your judgement "
     "of one item of that map - passed, another_round, too_early or assumed - with its reason, and code writes it as a "
     "dated line under the item, after the earlier ones; targets.md holds the learner's targets, at most three slots, "
-    "each one item of the map. In a project with a map, where each part of the course stands comes with every turn, in "
-    "the turn's card, so course is read when the learner asks to see the whole map: each part of the map with its "
-    "items in order, each with its latest state and reason, and the learner's targets; it writes nothing, and in a "
-    "project with no map it says so. Code refuses a "
+    "each one item of the map. In a project with a map, course is read before you choose the next item of the course "
+    "and when the learner asks to see the whole map: each part of the map with its items in order, each with its "
+    "latest state and reason, and the learner's targets; it writes nothing, and in a project with no map it says so. "
+    "Code refuses a "
     "state or a target whose item is not in the project's map, a fourth slot, and both in a project with no map; "
     "you change course_map.md only through item_state, never with the workspace tool. Records are never deleted, and a journal row is never changed: a correction is "
     "a new row."
@@ -502,8 +502,8 @@ def course_seeded(language: str, blocks_added: int) -> str:
     stages = (f" and its phrase stages as {blocks_added} blocks at the end of topics.md" if blocks_added
               else ", its phrase stages already in topics.md")
     return (f"Tool note: the profile's language has a course pack ({language}), so code added its course map to this "
-            f"project as course_map.md, with targets.md for the learner's targets{stages}. Where each part of the "
-            "course stands comes with every turn, in the turn's card; the map's first section says how it is used.")
+            f"project as course_map.md, with targets.md for the learner's targets{stages}. Read it with course before "
+            "you choose the next item of the course; the map's first section says how it is used.")
 
 
 # --- the course map: the read (`course`) and the workspace tool -----------------------------------------------------------

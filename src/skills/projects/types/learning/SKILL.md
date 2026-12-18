@@ -63,11 +63,9 @@ writes the file. The learner's targets, at most three, are items of the map, kep
 code refuses a fourth and an item the map does not hold. The map's phrase stages are topics of topics.md, one queue of
 blocks in the map's order.
 
-In a project with a map, where each part of the course stands comes with every turn, in the turn's card, so the turn
-goes to the learner and not to finding your place in files. The whole map is read only when the learner asks to see
-it, with learner_record's course (each part with its items in order, each item's latest state and reason, and the
-targets), or when you need an item's full text, its levels and its check, which are on the item's line in
-course_map.md.
+In a project with a map, read it with learner_record's course before you choose the next item of the course, and
+when the learner asks to see it: each part with its items in order, each item's latest state and reason, and the
+targets. An item's full text, its levels and its check are on the item's line in course_map.md.
 
 ## Topics, blocks and lessons
 
