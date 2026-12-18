@@ -135,3 +135,12 @@ def test_the_loader_refuses_a_pack_folder_with_a_stray_file(tmp_path):
     (root / "types" / "learning" / "packs" / "es" / "notes.txt").write_text("x", encoding="utf-8")
     with pytest.raises(TemplateError, match="unknown file in a project package"):
         load_project_packages(root)
+
+
+@pytest.mark.parametrize("language, selected", [
+    ("Spanish", True), ("  SPANISH ", True), ("castellano", True), ("Іспанська", True),
+    ("Portuguese (close to Spanish)", False), ("Spanish (Spain)", False), ("испанский язык", False),
+    ("German", False), ("", False),
+])
+def test_only_the_whole_language_field_naming_a_pack_selects_it(language, selected):
+    assert (PACKAGES.course_pack("learning", language) is SPANISH) is selected, language

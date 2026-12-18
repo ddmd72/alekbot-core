@@ -5,10 +5,11 @@ A pack is `src/skills/projects/types/learning/packs/<code>/`: `pack.yaml` (the l
 profile may give that language, and the phrase stages) and `course_map.md` (the course map, `course_map`). A Learning
 project gets the pack of its language, so a language with no pack gets no map and its project works as before.
 
-Which pack: the profile's `language` is the learner's own words, so the pack lists the names that language goes by
-(case folded); a pack serves a project when one word of the profile's language is one of its names
-(`pack_for_language`). No pack matches a language of several names' packs at once: two packs claiming one name are
-refused at load.
+Which pack: the pack lists the names its language goes by (case folded), and a pack serves a project when the
+profile's whole `language` field, case and surrounding spaces ignored, is one of them (`pack_for_language`). A field
+that says more ("Portuguese (close to Spanish)") selects nothing: a seed cannot be undone, so a word of a longer
+text never picks a pack; the one-off script's `--pack` names a pack explicitly. Two packs claiming one name are refused
+at load.
 
 What a pack seeds (`seed_course`), into a project that holds no `course_map.md` yet: the map as `course_map.md`, the
 targets registry's file (its heading line naming the fields, as a module skeleton's registry file does) when it is
@@ -149,10 +150,10 @@ def check_pack_names(packs: Sequence[CoursePack]) -> None:
 
 
 def pack_for_language(packs: Sequence[CoursePack], language: str) -> Optional[CoursePack]:
-    """The pack serving a profile's `language` (the learner's words): the first pack one of whose names is a word of
-    it, case folded; None when no pack serves it."""
-    words = {w.casefold() for w in _WORD.findall(language or "")}
-    return next((p for p in packs if words & set(p.names)), None)
+    """The pack serving a profile's `language`: the pack one of whose names is the whole field, case folded and its
+    spaces normalised; None when no pack serves it (a field that says more than the name included)."""
+    wanted = " ".join((language or "").split()).casefold()
+    return next((p for p in packs if wanted in p.names), None) if wanted else None
 
 
 def targets_heading(targets: LedgerFile) -> str:
