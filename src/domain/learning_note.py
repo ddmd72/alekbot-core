@@ -1,0 +1,124 @@
+"""The tutor's note on its own reply in a Learning project (alek-ops `designs/learning_state_layer.md` v0.2 §3). Pure:
+stdlib and pydantic only.
+
+Every reply of a Learning run carries three required, never-empty strings in its answer object, beside
+`full_response`: why the reply was sent, what answer it expects and what that will show, and what the tutor does next
+(`NOTE_KEYS`, described to the model by `NOTE_DESCRIPTIONS`, the probed text word for word; the Learning answer token
+holds the same text and a guard test keeps the copies equal). Code keeps only the latest note, on the project's record
+(`Project.learning_note`), and shows it to the tutor at its next run, so a procedure that spans several of the
+learner's messages keeps its reason and its next step across turns and folds. The note never enters the stored
+history.
+
+- `ReplyNote`: the three strings as one reply carried them; `note_from_answer` reads them from a parsed answer object
+  (None when any is missing, not a string or blank after trimming: the reply carried no note).
+- `LearningNote`: the stored latest note: the reply's three strings, the start mark of the run that wrote it
+  (`run_started_at`), the seq of the turn the reply was stored as (`turn_seq`), and `missed_at`, the start mark of a
+  later run whose reply was stored with no note (None once a newer note is stored).
+- `note_after_reply`: what a stored reply does to the stored note, decided in the store's append transaction on the
+  record it read (the run that started later keeps the latest note: two quick messages, or a clock run racing a
+  learner turn, never let an older run's note replace a newer one).
+
+The module holds the note's keys, the note as a reply carried it and as stored on purpose (one concept), waiving the
+one-public-class rule.
+
+Public interface:
+    NOTE_KEYS, NOTE_DESCRIPTIONS
+    ReplyNote(reply_purpose, expected_answer, next_step)
+    LearningNote(ReplyNote + run_started_at, turn_seq, missed_at)
+    note_from_answer(answer) -> Optional[ReplyNote]
+    note_after_reply(stored, note, run_started_at, turn_seq) -> Optional[LearningNote]
+"""
+from __future__ import annotations
+
+from datetime import datetime, timezone
+from typing import Any, Final, Mapping, Optional, Tuple
+
+from pydantic import BaseModel, ConfigDict, field_validator
+
+REPLY_PURPOSE: Final[str] = "reply_purpose"
+EXPECTED_ANSWER: Final[str] = "expected_answer"
+NEXT_STEP: Final[str] = "next_step"
+NOTE_KEYS: Final[Tuple[str, str, str]] = (REPLY_PURPOSE, EXPECTED_ANSWER, NEXT_STEP)
+
+# What the model reads for each key: the text the note probe ran with (alek-ops `designs/learning_state_layer.md` §3.1),
+# word for word. The Learning answer token (`OUTPUT_FORMAT_JSON_LEARNING`) carries the same three lines; a guard test
+# holds the copies equal, so a change here is a change of the model's contract and goes to the token too.
+_NOTE_LEAD: Final[str] = (
+    "Your own note, one of three parts. Code keeps the three parts of your latest answer and shows them to you at your "
+    "next turn in this project, ahead of the learner's new message, so you never lose why you sent a message or which "
+    "step of a lesson you are on: the history before it may have been condensed, or the learner may have written about "
+    "something else in between. Nobody but you reads the note. ")
+NOTE_DESCRIPTIONS: Final[Mapping[str, str]] = {
+    REPLY_PURPOSE: _NOTE_LEAD + (
+        "This part says what this reply does and why: the step it takes and, while a lesson runs, which step of the "
+        "lesson and which phrase it is on; on a turn about something outside the lesson, what you answered and where "
+        "the lesson stands. Write it from what the reply actually does, not from what you meant to do. Required on "
+        "every turn and never empty."),
+    EXPECTED_ANSWER: _NOTE_LEAD + (
+        "This part says what answer you expect from the learner to this reply and what that answer will show you. When "
+        "the reply asks for nothing, say so and what you expect the learner to do instead. Required on every turn and "
+        "never empty."),
+    NEXT_STEP: _NOTE_LEAD + (
+        "This part says what you do next once the learner answers: the next step of the lesson in progress and which "
+        "phrase or step it is, or, when no lesson runs, what you will propose. On a turn outside the lesson it still "
+        "names the lesson's next step, so the lesson is taken up again. Required on every turn and never empty."),
+}
+
+
+class ReplyNote(BaseModel):
+    """The three parts of the note one reply carried, each a non-blank string (`note_from_answer` is the check)."""
+    model_config = ConfigDict(extra="forbid", frozen=True)
+    reply_purpose: str
+    expected_answer: str
+    next_step: str
+
+    @field_validator(REPLY_PURPOSE, EXPECTED_ANSWER, NEXT_STEP)
+    @classmethod
+    def _not_blank(cls, value: str) -> str:
+        if not value.strip():
+            raise ValueError("a note part is never blank")
+        return value
+
+
+class LearningNote(ReplyNote):
+    """The latest note kept on a Learning project's record (module docstring). Written only by the store's append
+    transaction (`ProjectStorePort.append_turn`), as one map."""
+    run_started_at: datetime
+    turn_seq: int
+    missed_at: Optional[datetime] = None
+
+    @property
+    def latest_reply_at(self) -> datetime:
+        """The start mark of the latest run whose reply this record speaks of: the run that missed its note when one
+        did since, else the run that wrote the note."""
+        return self.missed_at if self.missed_at is not None and _utc(self.missed_at) > _utc(self.run_started_at) \
+            else self.run_started_at
+
+
+def note_from_answer(answer: Mapping[str, Any]) -> Optional[ReplyNote]:
+    """The note a parsed answer object carries, or None when it carries none: a key missing, not a string, or blank
+    after trimming. The strings are kept as written."""
+    values = [answer.get(key) for key in NOTE_KEYS]
+    if not all(isinstance(value, str) and value.strip() for value in values):
+        return None
+    return ReplyNote(reply_purpose=values[0], expected_answer=values[1], next_step=values[2])
+
+
+def note_after_reply(stored: Optional[LearningNote], note: Optional[ReplyNote], run_started_at: datetime,
+                     turn_seq: int) -> Optional[LearningNote]:
+    """The stored note after a Learning run's reply was stored as turn `turn_seq`, or None when the record keeps what
+    it holds. Only a run that started no earlier than the latest reply the record speaks of (`latest_reply_at`) changes
+    it: a reply with a note replaces the record (no miss); a reply without one marks the stored note missed from this
+    run (`missed_at`). With no stored note, a reply without one leaves nothing to mark."""
+    if stored is not None and _utc(run_started_at) < _utc(stored.latest_reply_at):
+        return None
+    if note is not None:
+        return LearningNote(**note.model_dump(), run_started_at=run_started_at, turn_seq=turn_seq)
+    if stored is None:
+        return None
+    return stored.model_copy(update={"missed_at": run_started_at})
+
+
+def _utc(at: datetime) -> datetime:
+    """A naive instant read as UTC (a stored mark is UTC), so an aware and a naive one compare."""
+    return at.replace(tzinfo=timezone.utc) if at.tzinfo is None else at

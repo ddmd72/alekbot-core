@@ -1,0 +1,91 @@
+"""The tutor's note on its own reply (`domain/learning_note.py`, alek-ops `designs/learning_state_layer.md` §3): the
+three keys the model writes, the check that reads them from an answer, and the rule that keeps only the latest run's
+note (two quick messages, or a clock run racing a learner turn: the run that started later keeps the latest note)."""
+from datetime import datetime, timedelta, timezone
+
+import pytest
+
+from src.domain.learning_note import (
+    NOTE_DESCRIPTIONS,
+    NOTE_KEYS,
+    LearningNote,
+    ReplyNote,
+    note_after_reply,
+    note_from_answer,
+)
+
+T0 = datetime(2026, 12, 18, 19, 21, tzinfo=timezone.utc)
+NOTE = ReplyNote(reply_purpose="step 3 of 5: two counter questions, pick the one that asks where",
+                 expected_answer="the second; a wrong pick means the question word is still read as a statement",
+                 next_step="two more items like it, then mixed ones")
+LATER = ReplyNote(reply_purpose="step 4 of 5: practice with four questions",
+                  expected_answer="four questions with a question word", next_step="the free task")
+STORED = LearningNote(**NOTE.model_dump(), run_started_at=T0, turn_seq=12)
+
+
+def test_the_keys_are_the_models_contract_and_each_has_its_description():
+    # The answer object's keys are a contract with the model and with the Learning answer token: pinned here, once.
+    assert NOTE_KEYS == ("reply_purpose", "expected_answer", "next_step")
+    assert set(NOTE_DESCRIPTIONS) == set(NOTE_KEYS)
+    for key in NOTE_KEYS:
+        assert NOTE_DESCRIPTIONS[key].startswith("Your own note, one of three parts.")
+        assert NOTE_DESCRIPTIONS[key].endswith("Required on every turn and never empty.")
+
+
+@pytest.mark.parametrize("answer, note", [
+    ({"full_response": "...", **NOTE.model_dump()}, NOTE),
+    ({**NOTE.model_dump(), "next_step": "  "}, None),                    # blank after trimming
+    ({**NOTE.model_dump(), "expected_answer": ""}, None),
+    ({k: v for k, v in NOTE.model_dump().items() if k != "reply_purpose"}, None),   # a key missing
+    ({**NOTE.model_dump(), "next_step": ["two more items"]}, None),       # not a string
+    ({**NOTE.model_dump(), "reply_purpose": None}, None),
+    ({"full_response": "prose only"}, None),
+], ids=["present", "blank", "empty", "missing", "not-a-string", "null", "none-at-all"])
+def test_an_answer_carries_a_note_only_with_all_three_parts_non_blank(answer, note):
+    assert note_from_answer(answer) == note
+
+
+def test_the_parts_are_kept_as_written():
+    padded = note_from_answer({**NOTE.model_dump(), "next_step": "  then mixed ones\n"})
+    assert padded is not None and padded.next_step == "  then mixed ones\n"
+
+
+def test_a_note_replaces_the_stored_one_and_clears_a_miss():
+    after = note_after_reply(STORED, LATER, T0 + timedelta(minutes=3), turn_seq=14)
+    assert after == LearningNote(**LATER.model_dump(), run_started_at=T0 + timedelta(minutes=3), turn_seq=14)
+    missed = STORED.model_copy(update={"missed_at": T0 + timedelta(minutes=1)})
+    cleared = note_after_reply(missed, LATER, T0 + timedelta(minutes=3), turn_seq=14)
+    assert cleared is not None and cleared.missed_at is None and cleared.turn_seq == 14
+
+
+def test_the_first_note_is_stored_and_a_first_reply_without_one_marks_nothing():
+    first = note_after_reply(None, NOTE, T0, turn_seq=3)
+    assert first == STORED.model_copy(update={"turn_seq": 3})
+    assert note_after_reply(None, None, T0, turn_seq=3) is None
+
+
+def test_a_reply_without_a_note_marks_the_stored_note_missed_from_its_run():
+    after = note_after_reply(STORED, None, T0 + timedelta(minutes=2), turn_seq=13)
+    assert after == STORED.model_copy(update={"missed_at": T0 + timedelta(minutes=2)})
+    assert after.latest_reply_at == T0 + timedelta(minutes=2)
+
+
+@pytest.mark.parametrize("stored, note, started", [
+    (STORED, LATER, T0 - timedelta(seconds=1)),                                      # an older run's note
+    (STORED, None, T0 - timedelta(seconds=1)),                                       # an older run's miss
+    # A run that started after the note but before a later run's miss: the latest reply carried no note, and stays so.
+    (STORED.model_copy(update={"missed_at": T0 + timedelta(minutes=5)}), LATER, T0 + timedelta(minutes=4)),
+], ids=["older-note", "older-miss", "older-than-a-miss"])
+def test_a_run_that_started_before_the_latest_reply_changes_nothing(stored, note, started):
+    assert note_after_reply(stored, note, started, turn_seq=20) is None
+
+
+def test_a_naive_stored_mark_reads_as_utc():
+    naive = STORED.model_copy(update={"run_started_at": T0.replace(tzinfo=None)})
+    assert note_after_reply(naive, LATER, T0 - timedelta(seconds=1), turn_seq=20) is None
+    assert note_after_reply(naive, LATER, T0, turn_seq=20) is not None      # the same instant: the later store wins
+
+
+def test_a_blank_part_is_never_a_note():
+    with pytest.raises(ValueError):
+        ReplyNote(reply_purpose=" ", expected_answer="x", next_step="y")

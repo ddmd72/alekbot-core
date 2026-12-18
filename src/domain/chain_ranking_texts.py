@@ -11,7 +11,8 @@ that wrote the fact (`learning_signal.signal_value`); the section is context, ne
 Public interface:
     role_text(shape, open_turn=, alongside=, with_state=False, kept_lead=False, with_mode=False, with_children=False,
               with_signals=False) -> str
-    ROLE_TITLE, ROLE_TEXT, PROJECT_TREE_TITLE, PROJECT_STATE_TITLE, CODE_SIGNALS_TITLE, MOMENTS_JUDGEMENT, MOMENT_GRADES
+    ROLE_TITLE, ROLE_TEXT, PROJECT_TREE_TITLE, PROJECT_STATE_TITLE, CODE_SIGNALS_TITLE, LEARNING_STATE_TITLE,
+    MOMENTS_JUDGEMENT, MOMENT_GRADES
     code_signals_text(signals) -> str              the CODE SIGNALS section text
     ContourState(text, folded_on)
     project_tree(contours, purposes) -> str
@@ -35,6 +36,10 @@ ROLE_TITLE = "ROLE"
 PROJECT_TREE_TITLE = "PROJECT TREE"
 PROJECT_STATE_TITLE = "PROJECT STATE"
 CODE_SIGNALS_TITLE = "CODE SIGNALS"
+# The section every ranker call of a Learning run carries: the Learning state at the run's start, the same lines the
+# turn's state part renders (alek-ops `designs/learning_state_layer.md` §2.3; its text and ROLE sentence come with the
+# renderer).
+LEARNING_STATE_TITLE = "LEARNING STATE"
 
 _CHAINS_EXPLAINED = (
     "You rank chains for another model that leads the owner's project. A chain is written "

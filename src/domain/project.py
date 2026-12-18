@@ -29,6 +29,8 @@ from typing import Any, Dict, List, Optional, Sequence, Tuple, Union
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 from .learning_clock_state import LearningClockState
+from .learning_note import LearningNote
+from .learning_session import LearningSession
 from .llm import Message, MessagePart, NativeItems
 from .project_fold_task_keys import FoldTrigger
 from .project_mode import ProjectModeEntry, modes_problem
@@ -363,6 +365,16 @@ class Project(BaseModel):
     # ended (and any other type); written only by `claim_clock_round`, `record_call_day` and `record_clock_sent`, each
     # one field.
     clock: Optional[LearningClockState] = None
+    # A Learning project's latest note: the three parts the tutor's latest reply carried, with the run that wrote it,
+    # the turn it was stored as and the run whose later reply came without one (`domain.learning_note`). None: no reply
+    # carried a note yet (and any other type). Written only in the append transaction of the reply's turn
+    # (`ProjectStorePort.append_turn`); code-only, never a workspace file, never rendered into the stored history.
+    learning_note: Optional[LearningNote] = None
+    # A Learning project's open session: the piece of work the tutor named and planned, and when its last learner step
+    # was (`domain.learning_session`). None: none open. Written only by the conditional session writes
+    # (`open_learning_session`, `update_learning_session`, `close_learning_session`) and, for `last_note_at`, by the
+    # append transaction of a learner turn whose reply carried a note.
+    learning_session: Optional[LearningSession] = None
 
     @model_validator(mode="before")
     @classmethod
