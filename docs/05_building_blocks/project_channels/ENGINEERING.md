@@ -153,6 +153,13 @@ under the record, `usage/summary` (§ 11), what other places handed to the proje
 `project_inbox` subcollection (§ 12), and what the bot asked and waits on is the record's `project_awaiting_answers`
 subcollection (§ 14).
 
+**The turn note** (`Project.turn_note`, `src/domain/turn_note.py`; alek-ops `designs/learning_state_layer.md` §3.5,
+widened to every project; stored and written, not yet read by a run). The latest note on the bot's own reply
+(`TurnNote`: the three parts of the latest reply's answer object, `NOTE_KEYS`, with `run_started_at`, `turn_seq` and
+`missed_at`) is written only in the reply's own append transaction (`append_turn(..., note, run_started_at)`,
+`note_after_reply`): a later-started run's note or miss is never replaced by an earlier run's, and a reply without a
+note marks the stored one missed. It never enters the stored history.
+
 **The mode** (`Project.modes`, `src/domain/project_mode.py`; decision `decisions/project_mode_history.md`). Every goal
 or area project has a mode (`goal-dispatcher`, `goal-engineer`, `goal-shaping`, `goal-mapping`, `area-standard`,
 `area-topic`: the values of `MODES` in `moment_vocabulary.py`, each starting with its type's name). The record keeps the
@@ -1618,14 +1625,11 @@ duplicate the word clock. Everything else in this document applies to it unchang
   delivered is not raised again that day. The rhythm is stored state, never a Cloud Tasks name. The `signals` list of
   `RaisedSignal` an earlier clock wrote stays readable on stored records; nothing writes or reads it any more (the
   store has no method for it): a signal's closure is read from the files.
-- **`Project.learning_note` and `Project.learning_session`** (the Learning state layer's record, alek-ops
-  `designs/learning_state_layer.md` §3.5, §4; stored and written, not yet read by a run). The latest note
-  (`learning_note.LearningNote`: the three parts of the tutor's latest reply, `NOTE_KEYS`, with `run_started_at`,
-  `turn_seq` and `missed_at`) is written only in the reply's own append transaction (`append_turn(..., note,
-  run_started_at)`, `note_after_reply`): a later-started run's note or miss is never replaced by an earlier run's, a
-  reply without a note marks the stored one missed, and every learner turn, with a note or without, moves the open
-  session's `last_learner_turn_at` forward. The open session (`learning_session.LearningSession`: `kind`, `item`, `why`, `plan`, `last_learner_turn_at`) is
-  written by `open_learning_session` (only when none is open), `update_learning_session` and
+- **`Project.learning_session`** (the Learning state layer's record, alek-ops `designs/learning_state_layer.md` §4;
+  stored and written, not yet read by a run). Every learner turn appended with its run's start mark, with a note or
+  without (the turn note, Owned data), moves the open session's `last_learner_turn_at` forward in the same
+  transaction. The open session (`learning_session.LearningSession`: `kind`, `item`, `why`, `plan`,
+  `last_learner_turn_at`) is written by `open_learning_session` (only when none is open), `update_learning_session` and
   `close_learning_session` (only when the stored session equals the one the run read), each answering
   `LearningSessionChange`; the pure rules (one open, the same item replans, the tutor never opens `lesson`, the text
   caps, `SESSION_EXPIRY` of seven days from the last learner turn, the lapse) are `learning_session`'s. The renderer's input is

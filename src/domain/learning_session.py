@@ -4,7 +4,7 @@ v0.2 §4). Pure: stdlib, pydantic and domain only.
 
 No list of procedures in code and no step graph: what the work is (`kind`), the map item or topic block it is on
 (`item`), why the tutor does it (`why`) and its own plan (`plan`, step titles) are the tutor's words; where it stands in
-its plan is said by its note on its last reply (`learning_note`). Code keeps one field of its own,
+its plan is said by its note on its last reply (`turn_note`). Code keeps one field of its own,
 `last_learner_turn_at`: the start mark of the latest learner turn stored while the session was open, whether or not its
 reply carried a note (the opening run's start mark until then), from which the state shows "last step N days ago" and
 the session closes itself after `SESSION_EXPIRY`. Any learner turn counts: a learner active once a week whose one reply

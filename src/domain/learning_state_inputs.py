@@ -22,7 +22,7 @@ from enum import Enum
 from typing import FrozenSet, Optional, Tuple
 
 from .course_map import CourseMap
-from .learning_note import LearningNote
+from .turn_note import TurnNote
 from .learning_session import LearningSession
 from .lesson_pause import LessonPause
 from .project_registry import RegistryRecord
@@ -70,5 +70,5 @@ class LearningStateInputs:
     round_sent_today: bool = False
     session: Optional[LearningSession] = None
     pause: LessonPause = LessonPause()
-    note: Optional[LearningNote] = None
+    note: Optional[TurnNote] = None
     unread: FrozenSet[LearningStateSource] = frozenset()

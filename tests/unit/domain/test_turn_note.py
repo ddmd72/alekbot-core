@@ -1,14 +1,15 @@
-"""The tutor's note on its own reply (`domain/learning_note.py`, alek-ops `designs/learning_state_layer.md` §3): the
-three keys the model writes, the check that reads them from an answer, and the rule that keeps only the latest run's
-note (two quick messages, or a clock run racing a learner turn: the run that started later keeps the latest note)."""
+"""The bot's note on its own reply in any project (`domain/turn_note.py`, alek-ops `designs/learning_state_layer.md`
+§3): the three keys the model writes, the check that reads them from an answer, and the rule that keeps only the latest
+run's note (two quick messages, or a background run racing an owner turn: the run that started later keeps the latest
+note)."""
 from datetime import datetime, timedelta, timezone
 
 import pytest
 
-from src.domain.learning_note import (
+from src.domain.turn_note import (
     NOTE_DESCRIPTIONS,
     NOTE_KEYS,
-    LearningNote,
+    TurnNote,
     ReplyNote,
     note_after_reply,
     note_from_answer,
@@ -20,7 +21,7 @@ NOTE = ReplyNote(reply_purpose="step 3 of 5: two counter questions, pick the one
                  next_step="two more items like it, then mixed ones")
 LATER = ReplyNote(reply_purpose="step 4 of 5: practice with four questions",
                   expected_answer="four questions with a question word", next_step="the free task")
-STORED = LearningNote(**NOTE.model_dump(), run_started_at=T0, turn_seq=12)
+STORED = TurnNote(**NOTE.model_dump(), run_started_at=T0, turn_seq=12)
 
 
 def test_the_keys_are_the_models_contract_and_each_has_its_description():
@@ -30,6 +31,8 @@ def test_the_keys_are_the_models_contract_and_each_has_its_description():
     for key in NOTE_KEYS:
         assert NOTE_DESCRIPTIONS[key].startswith("Your own note, one of three parts.")
         assert NOTE_DESCRIPTIONS[key].endswith("Required on every turn and never empty.")
+        # Generic for every project: the Learning type's own text adds what the note means in a lesson.
+        assert not any(word in NOTE_DESCRIPTIONS[key].lower() for word in ("learner", "lesson", "tutor", "phrase"))
 
 
 @pytest.mark.parametrize("answer, note", [
@@ -52,7 +55,7 @@ def test_the_parts_are_kept_as_written():
 
 def test_a_note_replaces_the_stored_one_and_clears_a_miss():
     after = note_after_reply(STORED, LATER, T0 + timedelta(minutes=3), turn_seq=14)
-    assert after == LearningNote(**LATER.model_dump(), run_started_at=T0 + timedelta(minutes=3), turn_seq=14)
+    assert after == TurnNote(**LATER.model_dump(), run_started_at=T0 + timedelta(minutes=3), turn_seq=14)
     missed = STORED.model_copy(update={"missed_at": T0 + timedelta(minutes=1)})
     cleared = note_after_reply(missed, LATER, T0 + timedelta(minutes=3), turn_seq=14)
     assert cleared is not None and cleared.missed_at is None and cleared.turn_seq == 14

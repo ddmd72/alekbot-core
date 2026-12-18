@@ -1840,11 +1840,11 @@ async def test_each_cut_records_what_raised_it_and_the_next_cut_replaces_it(kit)
 
 
 # ------------------------------------------------------------------------------------------------ the learning state
-# The latest note and the open session of a Learning project (alek-ops designs/learning_state_layer.md §3.5, §4.4):
-# every write is conditional on the record the transaction read.
+# The latest turn note of any project and the open session of a Learning project (alek-ops
+# designs/learning_state_layer.md §3.5, §4.4): every write is conditional on the record the transaction read.
 
 def _reply_note(step: str):
-    from src.domain.learning_note import ReplyNote
+    from src.domain.turn_note import ReplyNote
     return ReplyNote(reply_purpose=f"{step}: two counter questions, pick the one that asks where",
                      expected_answer="the second; a wrong pick means the question word reads as a statement",
                      next_step="two more items like it, then mixed ones")
@@ -1862,24 +1862,24 @@ async def _learner_turn(kit: Kit, turn_id: str, started: datetime, note=None, **
 
 
 async def test_the_latest_note_and_the_open_session_round_trip(kit):
-    from src.domain.learning_note import LearningNote
-    project = _project(learning_note=LearningNote(**_reply_note("step 3").model_dump(), run_started_at=T0, turn_seq=4,
+    from src.domain.turn_note import TurnNote
+    project = _project(turn_note=TurnNote(**_reply_note("step 3").model_dump(), run_started_at=T0, turn_seq=4,
                                                   missed_at=T0 + timedelta(minutes=2)),
                        learning_session=_session())
     assert await kit.store.create_project(project) is True
     assert await kit.store.get_project("u1", "demo-project") == project
 
 
-async def test_a_learning_reply_stores_its_note_with_its_turns_seq_and_other_appends_leave_it(kit):
+async def test_a_reply_stores_its_note_with_its_turns_seq_and_other_appends_leave_it(kit):
     await _seed(kit)
-    await kit.store.append_turn("u1", "demo-project", _member(), "turn-m")        # not a Learning reply: no note field
-    assert "learning_note" not in kit.records[REC] or kit.records[REC]["learning_note"] is None
+    await kit.store.append_turn("u1", "demo-project", _member(), "turn-m")        # a member's message: no note field
+    assert "turn_note" not in kit.records[REC] or kit.records[REC]["turn_note"] is None
     turn = await _learner_turn(kit, "turn-1", T0, note=_reply_note("step 1"))
-    stored = (await kit.store.get_project("u1", "demo-project")).learning_note
+    stored = (await kit.store.get_project("u1", "demo-project")).turn_note
     assert stored is not None and stored.turn_seq == turn.seq == 2 and stored.run_started_at == T0
     assert stored.reply_purpose.startswith("step 1") and stored.missed_at is None
     await kit.store.append_turn("u1", "demo-project", _background(), "turn-b")    # no run_started_at: untouched
-    assert (await kit.store.get_project("u1", "demo-project")).learning_note == stored
+    assert (await kit.store.get_project("u1", "demo-project")).turn_note == stored
 
 
 async def test_a_note_needs_its_runs_start_and_a_member_turn_carries_none(kit):
@@ -1897,16 +1897,16 @@ async def test_the_run_that_started_later_keeps_the_latest_note_and_a_later_miss
     await _learner_turn(kit, "turn-late", later, note=_reply_note("step 4"))
     await _learner_turn(kit, "turn-early", earlier, note=_reply_note("step 3"))      # stored after, started before
     await _learner_turn(kit, "turn-early-miss", earlier)                            # an older run's miss
-    stored = (await kit.store.get_project("u1", "demo-project")).learning_note
+    stored = (await kit.store.get_project("u1", "demo-project")).turn_note
     assert stored.reply_purpose.startswith("step 4") and stored.turn_seq == 1 and stored.missed_at is None
 
     missed_at = T0 + timedelta(minutes=9)
     await kit.store.append_turn("u1", "demo-project", _background(), "turn-clock", run_started_at=missed_at)
-    stored = (await kit.store.get_project("u1", "demo-project")).learning_note
+    stored = (await kit.store.get_project("u1", "demo-project")).turn_note
     assert stored.reply_purpose.startswith("step 4") and stored.missed_at == missed_at   # the note stays, marked
 
     await _learner_turn(kit, "turn-next", T0 + timedelta(minutes=12), note=_reply_note("step 5"))
-    stored = (await kit.store.get_project("u1", "demo-project")).learning_note
+    stored = (await kit.store.get_project("u1", "demo-project")).turn_note
     assert stored.reply_purpose.startswith("step 5") and stored.missed_at is None and stored.turn_seq == 5
 
 
@@ -1927,7 +1927,7 @@ async def test_two_replies_racing_keep_the_later_started_runs_note(kit):
     await asyncio.gather(run(_learner_turn(kit, "turn-a", T0, note=_reply_note("step 1"))),
                          run(_learner_turn(kit, "turn-b", later, note=_reply_note("step 2"))))
     require(rv.met and not rv.stalled, "both appends read the record before either committed")
-    stored = (await kit.store.get_project("u1", "demo-project")).learning_note
+    stored = (await kit.store.get_project("u1", "demo-project")).turn_note
     assert stored.run_started_at == later and stored.reply_purpose.startswith("step 2")
     assert kit.records[REC]["session"]["next_seq"] == 3
 

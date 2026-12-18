@@ -9,7 +9,7 @@ drawing function is injected
 from datetime import datetime, timezone
 from typing import Awaitable, Callable, Optional, Sequence
 
-from ..domain.learning_note import ReplyNote
+from ..domain.turn_note import ReplyNote
 from ..domain.learning_session import LearningSession, LearningSessionChange
 from ..domain.llm import NativeItems
 from ..domain.project import (
@@ -127,8 +127,8 @@ class ProjectSessionService:
         the live message's parts when there were several, `text` being them joined (`owner_words`); `history_mark` is
         the next seq its request's history was read at (`history_order` places the turn by it). A turn one store
         commit cannot hold raises `ProjectContentTooLarge` (the turn path trims tool results and stores again — later
-        slice). A Learning run passes `run_started_at` and the reply's `note` (None: it carried none): the store updates
-        the latest note in the same transaction (`ProjectStorePort.append_turn`)."""
+        slice). A run that keeps the turn note passes `run_started_at` and the reply's `note` (None: it carried none):
+        the store updates the latest note in the same transaction (`ProjectStorePort.append_turn`)."""
         return await self._append(user_id, slug, turn_id, ProjectTurnDraft(
             kind=TurnKind.OWNER, created_at=_now(), started_at=started_at, text=text, tool_activity=tool_activity,
             answer=answer, prompt_tokens=prompt_tokens, message_at=message_at, text_parts=list(text_parts),
@@ -141,8 +141,8 @@ class ProjectSessionService:
                                            run_started_at: Optional[datetime] = None) -> Optional[ProjectTurn]:
         """Store an owner turn that has no assistant part (its reply was the fallback's, `reason` one of
         `UNANSWERED_REASONS`) once per `turn_id`. It is an owner turn like any other: it ends the start mark it carries and
-        the history shows the owner's message alone (`text_parts` as in `append_owner_turn`). A Learning run passes
-        `run_started_at`: its reply carried no note, so the stored note is marked missed."""
+        the history shows the owner's message alone (`text_parts` as in `append_owner_turn`). A run that keeps the turn
+        note passes `run_started_at`: its reply carried no note, so the stored note is marked missed."""
         return await self._append(user_id, slug, turn_id, ProjectTurnDraft(
             kind=TurnKind.OWNER, created_at=_now(), started_at=started_at, text=text, unanswered=reason,
             text_parts=list(text_parts)), None, run_started_at)

@@ -22,7 +22,7 @@ from ..domain.project import (
     SessionCut,
     SnapshotReplace,
 )
-from ..domain.learning_note import ReplyNote
+from ..domain.turn_note import ReplyNote
 from ..domain.learning_session import LearningSession, LearningSessionChange
 from ..domain.project_mode import ProjectModeEntry
 from ..domain.project_spend import DaySpend
@@ -165,14 +165,15 @@ class ProjectStorePort(ABC):
         generation a fold cut since) is stored as None, so the turn keeps its seq's place after the kept turns.
         Raises `ProjectContentTooLarge` for a turn one commit cannot hold.
 
-        A Learning run's reply (`run_started_at` given: the start mark of the run that wrote the reply; `note`: the note
-        its answer carried, None when it carried none) also updates the latest note in the same transaction, on the
-        record it read (`learning_note.note_after_reply`): only when no run that started later has a reply stored
-        (its note, or its miss); a note replaces the stored one with `turn_seq` the turn's seq, a reply without one
-        sets the stored note's `missed_at`. An owner turn, with a note or without one, also moves the open session's
-        `last_learner_turn_at` forward to `run_started_at` (`learning_session.session_after_learner_turn`). With
-        `run_started_at` None nothing of the note or the session is touched; a `note` without `run_started_at`, or either on a member turn, raises
-        ValueError before anything is written. A retried append that finds its turn stored writes neither."""
+        A run's reply in any project (`run_started_at` given: the start mark of the run that wrote the reply; `note`: the
+        note its answer carried, None when it carried none) also updates the latest note in the same transaction, on
+        the record it read (`turn_note.note_after_reply`): only when no run that started later has a reply stored (its
+        note, or its miss); a note replaces the stored one with `turn_seq` the turn's seq, a reply without one sets the
+        stored note's `missed_at`. An owner turn, with a note or without one, also moves a Learning project's open
+        session's `last_learner_turn_at` forward to `run_started_at` (`learning_session.session_after_learner_turn`).
+        With `run_started_at` None nothing of the note or the session is touched; a `note` without `run_started_at`, or
+        either on a member turn, raises ValueError before anything is written. A retried append that finds its turn
+        stored writes neither."""
 
     @abstractmethod
     async def load_turns(self, user_id: str, slug: str, seqs: Sequence[int]) -> List[ProjectTurn]:
