@@ -7,7 +7,8 @@ Layout under the collection `{prefix}projects`:
   `record_clock_sent`; each by its own dotted field path, never the map whole;
   `signals`, a list of raises an earlier clock wrote, is read back and never written); a Learning project's latest
   note in the map `learning_note` (written whole, only by `append_turn`) and its open session in the map
-  `learning_session` (written whole by the three session writes; its `last_note_at` alone by `append_turn`);
+  `learning_session` (written whole by the three session writes; its `last_learner_turn_at` alone by
+  `append_turn`);
 - `turns/{seq:09d}`: the turn's metadata as fields (seq, kind, created_at, author, prompt_tokens, started_at, turn_id)
   and its content (text, full tool activity, answer, prompt text — kept apart) as one JSON string;
 - `turn_ids/{sha256(turn_id)}`: create-only marker of a stored turn (`turn_id`, `seq`), so a retried append is not
@@ -47,7 +48,7 @@ from google.cloud.firestore import FieldFilter
 from ..domain.exceptions import ProjectContentTooLarge, ProjectSessionOvertaken
 from ..domain.learning_clock_state import LearningClockState
 from ..domain.learning_note import LearningNote, ReplyNote, note_after_reply
-from ..domain.learning_session import LearningSession, LearningSessionChange, session_after_note
+from ..domain.learning_session import LearningSession, LearningSessionChange, session_after_learner_turn
 from ..domain.moment_vocabulary import MODES
 from ..domain.project_mode import ProjectModeEntry
 from ..domain.project import (
@@ -1266,18 +1267,18 @@ class FirestoreProjectStore(ProjectStorePort, ProjectSpendRecorder):
 def _note_changes(record: Dict[str, Any], turn: ProjectTurn, note: Optional[ReplyNote],
                   run_started_at: datetime) -> Dict[str, Any]:
     """The record fields a Learning run's stored reply changes (`ProjectStorePort.append_turn`), from the record read
-    in the append's transaction: the latest note written whole, and an owner turn's note moving the open session's
-    `last_note_at` by its own field path."""
+    in the append's transaction: the latest note written whole, and an owner turn (with or without a note) moving the
+    open session's `last_learner_turn_at` by its own field path."""
     changes: Dict[str, Any] = {}
     raw_note = record.get("learning_note")
     stored = note_after_reply(LearningNote(**raw_note) if raw_note else None, note, run_started_at, turn.seq)
     if stored is not None:
         changes["learning_note"] = stored.model_dump()
     raw_session = record.get("learning_session")
-    if note is not None and turn.kind is TurnKind.OWNER and raw_session:
-        moved = session_after_note(LearningSession(**raw_session), run_started_at)
+    if turn.kind is TurnKind.OWNER and raw_session:
+        moved = session_after_learner_turn(LearningSession(**raw_session), run_started_at)
         if moved is not None:
-            changes["learning_session.last_note_at"] = moved.last_note_at
+            changes["learning_session.last_learner_turn_at"] = moved.last_learner_turn_at
     return changes
 
 

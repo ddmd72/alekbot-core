@@ -4,10 +4,12 @@ v0.2 §4). Pure: stdlib, pydantic and domain only.
 
 No list of procedures in code and no step graph: what the work is (`kind`), the map item or topic block it is on
 (`item`), why the tutor does it (`why`) and its own plan (`plan`, step titles) are the tutor's words; where it stands in
-its plan is said by its note on its last reply (`learning_note`). Code keeps one field of its own, `last_note_at`: the
-start mark of the latest learner turn whose reply carried a note while the session was open (the opening run's start
-mark until then), from which the state shows "last step N days ago" and the session closes itself after
-`SESSION_EXPIRY`. Learner turns only: the clock replies every day and would keep a session open for ever.
+its plan is said by its note on its last reply (`learning_note`). Code keeps one field of its own,
+`last_learner_turn_at`: the start mark of the latest learner turn stored while the session was open, whether or not its
+reply carried a note (the opening run's start mark until then), from which the state shows "last step N days ago" and
+the session closes itself after `SESSION_EXPIRY`. Any learner turn counts: a learner active once a week whose one reply
+missed its note is still active (the miss is the note's `missed_at`). Learner turns only: the clock replies every day
+and would keep a session open for ever.
 
 The rules code enforces, and nothing else (§4.4):
 - at most one session is open (`open_decision`): a new one opens only when none is; on the open session with the same
@@ -16,7 +18,7 @@ The rules code enforces, and nothing else (§4.4):
 - the text caps (`session_text_problem`); values are rendered quoted;
 - every write is conditional on what the run read (`ProjectStorePort.open_learning_session`, `update_learning_session`,
   `close_learning_session`);
-- an open session whose last step is `SESSION_EXPIRY` or more old is closed by code at the start of a run
+- an open session whose last learner turn is `SESSION_EXPIRY` or more old is closed by code at the start of a run
   (`session_expired`);
 - the lapse is computed each turn, nothing stored (`session_lapsed`, the lesson's rule over `lesson_pause`).
 
@@ -25,14 +27,14 @@ one-public-class rule.
 
 Public interface:
     LESSON_KIND, KIND_MAX_CHARS, WHY_MAX_CHARS, PLAN_MAX_STEPS, STEP_MAX_CHARS, SESSION_EXPIRY
-    LearningSession(kind, item, why, plan, last_note_at)
+    LearningSession(kind, item, why, plan, last_learner_turn_at)
     LearningSessionChange (APPLIED, NO_PROJECT, ARCHIVED, CHANGED)
     OpenDecision (OPEN, REPLACE, REFUSED_ANOTHER_OPEN, REFUSED_LESSON_KIND)
     new_session(kind, why, plan, item, run_started_at) -> LearningSession
     open_decision(current, kind, item, by_code=False) -> OpenDecision
     session_text_problem(kind, why, plan) -> Optional[str]
-    session_after_note(session, run_started_at) -> Optional[LearningSession]
-    days_since_last_step(session, now) -> int
+    session_after_learner_turn(session, run_started_at) -> Optional[LearningSession]
+    days_since_last_learner_turn(session, now) -> int
     session_expired(session, now) -> bool
     session_lapsed(session, pause, now) -> bool
 """
@@ -51,7 +53,7 @@ KIND_MAX_CHARS: Final[int] = 60
 WHY_MAX_CHARS: Final[int] = 200
 PLAN_MAX_STEPS: Final[int] = 8
 STEP_MAX_CHARS: Final[int] = 60
-SESSION_EXPIRY: Final[timedelta] = timedelta(days=7)   # owner Q3: closed after a week with no learner step
+SESSION_EXPIRY: Final[timedelta] = timedelta(days=7)   # owner Q3: closed after a week with no learner turn
 
 
 class LearningSession(BaseModel):
@@ -62,7 +64,7 @@ class LearningSession(BaseModel):
     item: Optional[str] = None
     why: str
     plan: List[str] = Field(default_factory=list)
-    last_note_at: datetime
+    last_learner_turn_at: datetime
 
 
 class LearningSessionChange(str, Enum):
@@ -84,9 +86,9 @@ class OpenDecision(str, Enum):
 
 def new_session(kind: str, why: str, plan: Sequence[str], item: Optional[str],
                 run_started_at: datetime) -> LearningSession:
-    """A session opened by the run that started at `run_started_at`: its start mark is the session's first step, so a
-    session whose opening reply carried no note still closes after `SESSION_EXPIRY`."""
-    return LearningSession(kind=kind, item=item, why=why, plan=list(plan), last_note_at=run_started_at)
+    """A session opened by the run that started at `run_started_at`: its start mark is the session's first learner
+    turn until a later one is stored."""
+    return LearningSession(kind=kind, item=item, why=why, plan=list(plan), last_learner_turn_at=run_started_at)
 
 
 def open_decision(current: Optional[LearningSession], kind: str, item: Optional[str],
@@ -119,22 +121,25 @@ def session_text_problem(kind: str, why: str, plan: Sequence[str]) -> Optional[s
     return None
 
 
-def session_after_note(session: Optional[LearningSession], run_started_at: datetime) -> Optional[LearningSession]:
-    """The session after a learner turn that started at `run_started_at` stored a reply with a note, or None when the
-    record keeps what it holds (no session open, or its last step is that late or later: the mark never moves back)."""
-    if session is None or _utc(run_started_at) <= _utc(session.last_note_at):
+def session_after_learner_turn(session: Optional[LearningSession],
+                               run_started_at: datetime) -> Optional[LearningSession]:
+    """The session after a learner turn that started at `run_started_at` was stored (its reply with or without a
+    note), or None when the record keeps what it holds (no session open, or its last learner turn is that late or later:
+    the mark never moves back)."""
+    if session is None or _utc(run_started_at) <= _utc(session.last_learner_turn_at):
         return None
-    return session.model_copy(update={"last_note_at": run_started_at})
+    return session.model_copy(update={"last_learner_turn_at": run_started_at})
 
 
-def days_since_last_step(session: LearningSession, now: datetime) -> int:
-    """Whole days from the session's last step to `now` (0 within the first day; never negative)."""
-    return max(0, (_utc(now) - _utc(session.last_note_at)).days)
+def days_since_last_learner_turn(session: LearningSession, now: datetime) -> int:
+    """Whole days from the session's last learner turn to `now` (0 within the first day; never negative)."""
+    return max(0, (_utc(now) - _utc(session.last_learner_turn_at)).days)
 
 
 def session_expired(session: LearningSession, now: datetime) -> bool:
-    """Whether the session's last step is `SESSION_EXPIRY` or more before `now`: code closes it at the run's start."""
-    return _utc(now) - _utc(session.last_note_at) >= SESSION_EXPIRY
+    """Whether the session's last learner turn is `SESSION_EXPIRY` or more before `now`: code closes it at the run's
+    start."""
+    return _utc(now) - _utc(session.last_learner_turn_at) >= SESSION_EXPIRY
 
 
 def session_lapsed(session: Optional[LearningSession], pause: LessonPause, now: datetime) -> bool:

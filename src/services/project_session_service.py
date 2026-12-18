@@ -168,7 +168,7 @@ class ProjectSessionService:
         not owner activity. `sent_text` is the user message exactly as the run sent it and `message_at` the instant it
         was stamped with: the history re-sends both, so the next owner turn's prefix holds through this turn (§5.3);
         "" / None: the bare `text`, stamped with the turn's `created_at`. `note` and `run_started_at` as in
-        `append_owner_turn` (a background run never moves the session's last step)."""
+        `append_owner_turn` (a background run never moves the session's last learner turn)."""
         return await self._append(user_id, slug, turn_id, ProjectTurnDraft(
             kind=TurnKind.BACKGROUND, created_at=_now(), text=text, tool_activity=tool_activity, answer=answer,
             prompt_tokens=prompt_tokens, sent_text=sent_text, message_at=message_at,

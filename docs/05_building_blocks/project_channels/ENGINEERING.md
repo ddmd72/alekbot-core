@@ -1623,12 +1623,12 @@ duplicate the word clock. Everything else in this document applies to it unchang
   (`learning_note.LearningNote`: the three parts of the tutor's latest reply, `NOTE_KEYS`, with `run_started_at`,
   `turn_seq` and `missed_at`) is written only in the reply's own append transaction (`append_turn(..., note,
   run_started_at)`, `note_after_reply`): a later-started run's note or miss is never replaced by an earlier run's, a
-  reply without a note marks the stored one missed, and a learner turn's note moves the open session's `last_note_at`
-  forward. The open session (`learning_session.LearningSession`: `kind`, `item`, `why`, `plan`, `last_note_at`) is
+  reply without a note marks the stored one missed, and every learner turn, with a note or without, moves the open
+  session's `last_learner_turn_at` forward. The open session (`learning_session.LearningSession`: `kind`, `item`, `why`, `plan`, `last_learner_turn_at`) is
   written by `open_learning_session` (only when none is open), `update_learning_session` and
   `close_learning_session` (only when the stored session equals the one the run read), each answering
   `LearningSessionChange`; the pure rules (one open, the same item replans, the tutor never opens `lesson`, the text
-  caps, `SESSION_EXPIRY` of seven days from the last step, the lapse) are `learning_session`'s. The renderer's input is
+  caps, `SESSION_EXPIRY` of seven days from the last learner turn, the lapse) are `learning_session`'s. The renderer's input is
   `learning_state_inputs.LearningStateInputs`; the ranker's section is `LEARNING STATE` (`chain_ranking_texts`).
 - **The tutor binding.** The voice tutor (Lelik, `VoiceMode.TUTOR`) is bound to one Learning project at a time: the
   pointer is one field on the user's record (`UserProfile.tutor_project`, `TutorBinding`), so two bindings are

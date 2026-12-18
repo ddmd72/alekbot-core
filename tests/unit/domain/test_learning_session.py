@@ -1,6 +1,6 @@
 """A Learning project's session (`domain/learning_session.py`, alek-ops `designs/learning_state_layer.md` §4): at most
 one open, an open on the same item replaces its why and plan, the tutor never opens a lesson, the text caps, the last
-step moves forward only on a learner turn's note, the 7-day close and the lapse."""
+learner turn moves forward only, the 7-day close and the lapse."""
 from datetime import datetime, timedelta, timezone
 
 import pytest
@@ -10,10 +10,10 @@ from src.domain.learning_session import (
     PLAN_MAX_STEPS,
     SESSION_EXPIRY,
     OpenDecision,
-    days_since_last_step,
+    days_since_last_learner_turn,
     new_session,
     open_decision,
-    session_after_note,
+    session_after_learner_turn,
     session_expired,
     session_lapsed,
     session_text_problem,
@@ -28,7 +28,7 @@ LESSON = new_session(LESSON_KIND, "", [], "B06", T0)
 
 
 def test_a_new_session_counts_its_first_step_from_the_run_that_opened_it():
-    assert SESSION.last_note_at == T0 and SESSION.item == "G09c" and SESSION.plan == PLAN
+    assert SESSION.last_learner_turn_at == T0 and SESSION.item == "G09c" and SESSION.plan == PLAN
 
 
 @pytest.mark.parametrize("current, kind, item, by_code, decision", [
@@ -65,12 +65,12 @@ def test_the_tutors_words_are_capped(kind, why, plan, problem):
     assert (found is None) if problem is None else (found is not None and found.startswith(problem))
 
 
-def test_the_last_step_moves_forward_only():
+def test_the_last_learner_turn_moves_forward_only():
     later = T0 + timedelta(hours=2)
-    assert session_after_note(SESSION, later) == SESSION.model_copy(update={"last_note_at": later})
-    assert session_after_note(SESSION, T0) is None                       # the same mark: nothing to write
-    assert session_after_note(SESSION, T0 - timedelta(minutes=1)) is None
-    assert session_after_note(None, later) is None                       # no session open
+    assert session_after_learner_turn(SESSION, later) == SESSION.model_copy(update={"last_learner_turn_at": later})
+    assert session_after_learner_turn(SESSION, T0) is None                       # the same mark: nothing to write
+    assert session_after_learner_turn(SESSION, T0 - timedelta(minutes=1)) is None
+    assert session_after_learner_turn(None, later) is None                       # no session open
 
 
 @pytest.mark.parametrize("age, expired, days", [
@@ -81,15 +81,15 @@ def test_the_last_step_moves_forward_only():
     (SESSION_EXPIRY, True, 7),
     (timedelta(days=9), True, 9),
 ], ids=["now", "within-a-day", "six-days", "just-under-seven", "seven-days", "nine-days"])
-def test_a_session_closes_after_seven_days_without_a_step(age, expired, days):
+def test_a_session_closes_after_seven_days_without_a_learner_turn(age, expired, days):
     assert session_expired(SESSION, T0 + age) is expired
-    assert days_since_last_step(SESSION, T0 + age) == days
+    assert days_since_last_learner_turn(SESSION, T0 + age) == days
 
 
 def test_a_naive_stored_mark_reads_as_utc_and_the_age_is_never_negative():
-    naive = SESSION.model_copy(update={"last_note_at": T0.replace(tzinfo=None)})
+    naive = SESSION.model_copy(update={"last_learner_turn_at": T0.replace(tzinfo=None)})
     assert session_expired(naive, T0 + SESSION_EXPIRY) is True
-    assert days_since_last_step(naive, T0 - timedelta(hours=1)) == 0
+    assert days_since_last_learner_turn(naive, T0 - timedelta(hours=1)) == 0
 
 
 def test_the_lapse_is_the_lessons_rule_applied_to_any_open_session():

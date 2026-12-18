@@ -370,10 +370,10 @@ class Project(BaseModel):
     # carried a note yet (and any other type). Written only in the append transaction of the reply's turn
     # (`ProjectStorePort.append_turn`); code-only, never a workspace file, never rendered into the stored history.
     learning_note: Optional[LearningNote] = None
-    # A Learning project's open session: the piece of work the tutor named and planned, and when its last learner step
-    # was (`domain.learning_session`). None: none open. Written only by the conditional session writes
-    # (`open_learning_session`, `update_learning_session`, `close_learning_session`) and, for `last_note_at`, by the
-    # append transaction of a learner turn whose reply carried a note.
+    # A Learning project's open session: the piece of work the tutor named and planned, and when the learner's latest
+    # turn was (`domain.learning_session`). None: none open. Written only by the conditional session writes
+    # (`open_learning_session`, `update_learning_session`, `close_learning_session`) and, for `last_learner_turn_at`,
+    # by the append transaction of a learner turn of a Learning run.
     learning_session: Optional[LearningSession] = None
 
     @model_validator(mode="before")

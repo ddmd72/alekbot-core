@@ -169,9 +169,9 @@ class ProjectStorePort(ABC):
         its answer carried, None when it carried none) also updates the latest note in the same transaction, on the
         record it read (`learning_note.note_after_reply`): only when no run that started later has a reply stored
         (its note, or its miss); a note replaces the stored one with `turn_seq` the turn's seq, a reply without one
-        sets the stored note's `missed_at`. An owner turn with a note also moves the open session's `last_note_at`
-        forward to `run_started_at` (`learning_session.session_after_note`). With `run_started_at` None nothing of the
-        note or the session is touched; a `note` without `run_started_at`, or either on a member turn, raises
+        sets the stored note's `missed_at`. An owner turn, with a note or without one, also moves the open session's
+        `last_learner_turn_at` forward to `run_started_at` (`learning_session.session_after_learner_turn`). With
+        `run_started_at` None nothing of the note or the session is touched; a `note` without `run_started_at`, or either on a member turn, raises
         ValueError before anything is written. A retried append that finds its turn stored writes neither."""
 
     @abstractmethod
@@ -339,16 +339,16 @@ class ProjectStorePort(ABC):
                                       expected: LearningSession) -> LearningSessionChange:
         """In one transaction with the record read: the open session is replaced by `session` when it still equals
         `expected` (the session the run read, field by field; `APPLIED`). `NO_PROJECT`, `ARCHIVED`, or `CHANGED` when
-        none is open or it differs from `expected` (another write, a learner turn's `last_note_at` included, landed
-        since). Nothing is written on any other outcome."""
+        none is open or it differs from `expected` (another write, a learner turn's `last_learner_turn_at` included,
+        landed since). Nothing is written on any other outcome."""
 
     @abstractmethod
     async def close_learning_session(self, user_id: str, slug: str, *,
                                      expected: LearningSession) -> LearningSessionChange:
         """In one transaction with the record read: the open session is cleared when it still equals `expected`
         (`APPLIED`); `NO_PROJECT`, `ARCHIVED`, or `CHANGED` when none is open or it differs from `expected` (so a
-        code close judged on a `last_note_at` that a learner turn moved since writes nothing). Nothing is written on
-        any other outcome; the journal row of a close is the caller's."""
+        code close judged on a `last_learner_turn_at` that a learner turn moved since writes nothing). Nothing is
+        written on any other outcome; the journal row of a close is the caller's."""
 
     @abstractmethod
     async def get_spend(self, user_id: str, slug: str) -> Dict[date, DaySpend]:

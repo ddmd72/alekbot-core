@@ -1850,10 +1850,10 @@ def _reply_note(step: str):
                      next_step="two more items like it, then mixed ones")
 
 
-def _session(last_note_at: datetime = T0):
+def _session(last_learner_turn_at: datetime = T0):
     from src.domain.learning_session import new_session
     return new_session("first meeting with a grammar form", "the garden group meeting on Monday needs questions",
-                       ["task", "explain", "noticing", "practice", "free task"], "G09c", last_note_at)
+                       ["task", "explain", "noticing", "practice", "free task"], "G09c", last_learner_turn_at)
 
 
 async def _learner_turn(kit: Kit, turn_id: str, started: datetime, note=None, **over):
@@ -1932,7 +1932,9 @@ async def test_two_replies_racing_keep_the_later_started_runs_note(kit):
     assert kit.records[REC]["session"]["next_seq"] == 3
 
 
-async def test_a_learner_turns_note_moves_the_open_sessions_last_step_and_nothing_else_does(kit):
+async def test_every_learner_turn_moves_the_open_sessions_last_learner_turn_and_nothing_else_does(kit):
+    # With a note or without one: a learner who answers once a week and whose one reply missed its note is still
+    # active (the miss is the note's `missed_at`). The clock's reply never moves it.
     from src.domain.learning_session import LearningSessionChange
     await _seed(kit)
     await _learner_turn(kit, "turn-0", T0 + timedelta(minutes=1), note=_reply_note("step 0"))
@@ -1941,15 +1943,20 @@ async def test_a_learner_turns_note_moves_the_open_sessions_last_step_and_nothin
 
     await kit.store.append_turn("u1", "demo-project", _background(), "turn-clock", note=_reply_note("clock"),
                                 run_started_at=T0 + timedelta(hours=1))                      # the clock's reply
-    await _learner_turn(kit, "turn-miss", T0 + timedelta(hours=2))                           # no note
-    assert (await kit.store.get_project("u1", "demo-project")).learning_session.last_note_at == T0
+    assert (await kit.store.get_project("u1", "demo-project")).learning_session.last_learner_turn_at == T0
+    await kit.store.append_turn("u1", "demo-project", _owner(started_at=T0 + timedelta(minutes=30)), "turn-other")
+    assert (await kit.store.get_project("u1", "demo-project")).learning_session.last_learner_turn_at == T0  # no run start
+
+    missed = T0 + timedelta(hours=2)
+    await _learner_turn(kit, "turn-miss", missed)                                            # no note: it still counts
+    assert (await kit.store.get_project("u1", "demo-project")).learning_session == _session(last_learner_turn_at=missed)
 
     step = T0 + timedelta(hours=3)
     await _learner_turn(kit, "turn-1", step, note=_reply_note("step 1"))
     session = (await kit.store.get_project("u1", "demo-project")).learning_session
-    assert session == _session(last_note_at=step)                                          # only the mark moved
+    assert session == _session(last_learner_turn_at=step)                                    # only the mark moved
     await _learner_turn(kit, "turn-old", T0 + timedelta(hours=2, minutes=30), note=_reply_note("old"))
-    assert (await kit.store.get_project("u1", "demo-project")).learning_session.last_note_at == step   # never back
+    assert (await kit.store.get_project("u1", "demo-project")).learning_session.last_learner_turn_at == step   # never back
 
 
 async def test_session_writes_are_conditional_on_the_session_the_run_read(kit):
@@ -2003,4 +2010,4 @@ async def test_a_code_close_racing_a_learner_step_never_clears_a_session_that_mo
     if closed is Change.APPLIED:
         assert session is None
     else:
-        assert closed is Change.CHANGED and session == _session(last_note_at=step)
+        assert closed is Change.CHANGED and session == _session(last_learner_turn_at=step)

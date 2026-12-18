@@ -194,6 +194,7 @@ class TestMemberTurnOwnerGate:
 async def test_a_learning_runs_reply_reaches_the_store_with_its_note_and_its_runs_start(world):
     # The Learning state layer (alek-ops designs/learning_state_layer.md §3.5): every append path passes the reply's
     # note and its run's start mark, and the session writes pass through, so the store's conditional writes see them.
+    # The unanswered learner turn still moves the session's last learner turn: the learner was there.
     from src.domain.learning_note import ReplyNote
     from src.domain.learning_session import LearningSessionChange, new_session
     note = ReplyNote(reply_purpose="step 2 of 4: the price question", expected_answer="a question with how much",
@@ -209,7 +210,7 @@ async def test_a_learning_runs_reply_reaches_the_store_with_its_note_and_its_run
                                           note=note, run_started_at=started)
     project = await world.service.get_project("u1", "demo-project")
     assert project.learning_note.next_step == "the change question" and project.learning_note.turn_seq == 1
-    assert project.learning_session.last_note_at == started
+    assert project.learning_session.last_learner_turn_at == started
 
     await world.service.append_background_turn("u1", "demo-project", turn_id="clock-1", text="the round",
                                                tool_activity="", answer="Today's words.", prompt_tokens=None,
@@ -220,6 +221,7 @@ async def test_a_learning_runs_reply_reaches_the_store_with_its_note_and_its_run
                                                       run_started_at=missed)
     project = await world.service.get_project("u1", "demo-project")
     assert project.learning_note.turn_seq == 1 and project.learning_note.missed_at == missed
+    assert project.learning_session.last_learner_turn_at == missed
 
     replanned = project.learning_session.model_copy(update={"plan": ["ask", "answer", "count"]})
     assert await world.service.update_learning_session(
