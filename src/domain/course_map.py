@@ -12,7 +12,10 @@ text for the model, except what this module reads:
   lower-case letter (`G01`, `G09a`, `S02c`, `F13`); an id is the map's own spelling and appears once in the file;
 - an item's states are the lines under it that code writes, one per state recorded, in the order written:
   `  - <YYYY-MM-DD> · <state> · <reason>`, and ` · next check <YYYY-MM-DD>` when a day was given. The last one is the
-  item's state now; the earlier ones stay as its history, so a later session sees each round an item took.
+  item's state now; the earlier ones stay as its history, so a later session sees each round an item took;
+- an item's "correct from" level, when its line writes one in a ` · ` segment `correct from <level>` (`A2`, `B1-B2`):
+  the first level written, for a card to render which items this stage corrects. It is read for rendering only: a line
+  without one (`never corrected`, `correct from: the PCIC level`) is still an item, with no level.
 
 The states (the model's judgement, with its reason): `passed` (the item's check showed it), `another_round` (practised,
 not yet shown), `too_early` (not ready, or its "correct from" level is above the learner's stage) and `assumed` (before
@@ -25,6 +28,7 @@ rule.
 Public interface:
     COURSE_MAP_FILE, ITEM_STATES, ItemState, MapItem, MapPart, CourseMap
     parse_course_map(text) -> CourseMap
+    correct_from_of(item_text) -> Optional[str]         an item's "correct from" level, for rendering only
     item_id_of(value, course_map) -> Optional[str]      the map's own spelling of an id, matched without case
     with_item_state(text, item_id, state, reason, next_check, today) -> str
     CourseMapError
@@ -43,6 +47,7 @@ NEXT_CHECK_LABEL: Final[str] = "next check "
 
 _PART = re.compile(r"##\s+(?P<name>\S.*?)\s*")
 _ITEM = re.compile(r"-\s+(?P<id>[A-Z]{1,3}\d{2,3}[a-z]?)\s+·\s+(?P<text>\S.*?)\s*")
+_CORRECT_FROM = re.compile(r"(?:^|·\s+)correct from\s+(?P<level>[ABC][12](?:-[ABC][12])?)(?![\w-])")
 _STATE = re.compile(r"(?P<indent>[ \t]+)-\s+(?P<day>\d{4}-\d{2}-\d{2})\s+·\s+(?P<state>[a-z_]+)\s+·\s+(?P<rest>\S.*?)\s*")
 
 
@@ -62,11 +67,13 @@ class ItemState:
 
 @dataclass(frozen=True)
 class MapItem:
-    """One item of a part: its id, its text (the rest of its line) and its states in the order written."""
+    """One item of a part: its id, its text (the rest of its line), its states in the order written, and its "correct
+    from" level as the line writes it (None when the line writes none), for rendering only."""
 
     item_id: str
     text: str
     states: Tuple[ItemState, ...] = ()
+    correct_from: Optional[str] = None
 
     @property
     def state(self) -> Optional[ItemState]:
@@ -116,6 +123,13 @@ def _state_of(found: "re.Match[str]") -> Optional[ItemState]:
     return ItemState(day, found.group("state"), reason.strip(), next_check)
 
 
+def correct_from_of(item_text: str) -> Optional[str]:
+    """The first "correct from" level an item's text writes (`A1`, `B1-B2`), None when it writes none. Read for a card to
+    render; never a check: a missing or odd level refuses nothing."""
+    found = _CORRECT_FROM.search(item_text)
+    return found.group("level") if found is not None else None
+
+
 def parse_course_map(text: str) -> CourseMap:
     """The map's parts, items and states. A part without items (guidance text) is left out; a line under an item that
     is not a state line ends the item's states. CourseMapError when no part holds an item or an id is written twice."""
@@ -126,7 +140,7 @@ def parse_course_map(text: str) -> CourseMap:
     def close_item() -> None:
         nonlocal current
         if current is not None and parts:
-            parts[-1][1].append(MapItem(current[0], current[1], tuple(current[2])))
+            parts[-1][1].append(MapItem(current[0], current[1], tuple(current[2]), correct_from_of(current[1])))
         current = None
 
     for number, line in enumerate(text.splitlines(), 1):
