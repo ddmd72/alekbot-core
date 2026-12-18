@@ -56,9 +56,10 @@ def test_a_pack_that_cannot_serve_is_refused_naming_the_field(code, raw, map_tex
         parse_course_pack(code, raw, map_text)
 
 
-def test_a_profiles_language_selects_the_pack_by_one_of_its_words():
+def test_a_profiles_language_selects_the_pack_only_when_the_whole_field_is_its_name():
     packs = [_pack()]
-    assert pack_for_language(packs, "TESTISH (the coast)") is packs[0]
+    assert pack_for_language(packs, "TESTISH") is packs[0] and pack_for_language(packs, "  testish ") is packs[0]
+    assert pack_for_language(packs, "TESTISH (the coast)") is None
     assert pack_for_language(packs, "Other") is None and pack_for_language(packs, "") is None
     with pytest.raises(TemplateError, match="already a name of the tt pack"):
         check_pack_names([_pack(), _pack("uu")])
@@ -96,8 +97,10 @@ SPANISH = next(p for p in PACKAGES.type_package(ProjectType.LEARNING).course_pac
 
 
 def test_the_spanish_pack_is_selected_by_the_names_a_profile_may_give_it():
-    for language in ("Spanish", "español (España)", "castellano", "испанский язык", "Іспанська"):
+    for language in ("Spanish", "español", "castellano", "испанский", "Іспанська"):
         assert PACKAGES.course_pack("learning", language) is SPANISH, language
+    for language in ("español (España)", "испанский язык"):
+        assert PACKAGES.course_pack("learning", language) is None, language
     assert PACKAGES.course_pack("learning", "German") is None
     assert PACKAGES.course_pack("goal", "Spanish") is None
 

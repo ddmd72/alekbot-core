@@ -140,7 +140,7 @@ def test_the_learner_tool_takes_the_kinds_meaning_fields_and_a_result_and_never_
     assert props["kind"]["enum"] == ["word", "block", "journal", "profile", "target"]
     # the measures on a problem word are ops of their own (park, drop, reset); the model gives the measure, code moves the clock
     assert props["op"]["enum"] == ["add", "update", "park", "drop", "reset", "due_today", "topic_map", "send_sheet",
-                                   "bind_tutor", "item_state"]
+                                   "bind_tutor", "item_state", "course"]
     assert props["result"]["enum"] == ["pass", "fail"] and props["use"]["enum"] == ["say", "recognise"]
     assert {"word", "meaning", "measure", "about", "entry", "language", "minutes_per_day", "window_start"} <= set(props)
     # the topic map: a word's block, a block's topic, name and plan, and the lesson cap's asked_for_more
