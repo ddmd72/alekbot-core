@@ -69,6 +69,7 @@ Deploy at a moment when no call kept the old way waits to be sent: the old one-d
 (no migration, by the owner's choice). The existing composite indexes on the owner inbox serve the type's queries; no
 token changes.
 
-Open: the native call app's "To project" posts the same route without a `call_id`, so after this change its press
-answers `409 no_call`; the app needs to send the `call_id` its call started with. Lelik's flag and the Cabinet's Send
-work for its calls meanwhile.
+Open: the native call app's "To project" posts the same route without a `call_id`, so until the app changes its press
+answers `409 no_call`. The app will send, for `target: project`, the `call_id` its call started with in the request
+body; by the owner's decision the server has no fallback for a body that names no call (it never picks a call for the
+press). Lelik's flag and the Cabinet's Send work for the app's calls meanwhile.
