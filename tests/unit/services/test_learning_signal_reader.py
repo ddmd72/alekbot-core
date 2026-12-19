@@ -1,7 +1,7 @@
 """The code signals pending at the start of a Learning run (`services/learning_signal_reader.py`): worked out from the
 project's words file on the learner's day, nothing stored, so a fact not taken up is found again on the next run and
 one handled in the file is not. Words are written by the record tool's own code (`write_learner_record`)."""
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta, timezone
 
 from src.adapters.filesystem_project_template_loader import load_project_packages
 from src.composition.project_setup import PROJECT_PACKAGES_ROOT
@@ -10,11 +10,13 @@ from src.domain.learning_signal import SignalKind
 from src.domain.project_fold_inputs import project_file_path
 from src.domain.project_template import ProjectType, RegistryRole
 from src.services.learning_signal_reader import LearningSignalReader
+from tests.support.fake_session_records import FakeSessionRecords
 from tests.unit.services.workspace_fakes import InMemoryWorkspaceStore
 
 SLUG = "vokabeln"
 USER = "u1"
 DAY = date(2026, 12, 10)
+NOW = datetime(2026, 12, 10, 18, 0, tzinfo=timezone.utc)
 TEMPLATE = load_project_packages(PROJECT_PACKAGES_ROOT).compose(SLUG, ProjectType.LEARNING, [])
 GOAL = load_project_packages(PROJECT_PACKAGES_ROOT).compose("shed", ProjectType.GOAL, [])
 WORDS = TEMPLATE.ledgers_with_role(RegistryRole.WORDS)[0]
@@ -23,12 +25,13 @@ WORDS = TEMPLATE.ledgers_with_role(RegistryRole.WORDS)[0]
 class World:
     def __init__(self, template=TEMPLATE) -> None:
         self.store = InMemoryWorkspaceStore()
+        self.sessions = FakeSessionRecords()
         self.text = ""
 
         async def template_of(user_id: str, slug: str):
             return template
 
-        self.reader = LearningSignalReader(template_of, self.store)
+        self.reader = LearningSignalReader(template_of, self.store, self.sessions)
 
     def write(self, day: date, **args) -> str:
         out = write_learner_record(TEMPLATE, WORDS, self.text, "", args, today=day)
@@ -48,16 +51,16 @@ class World:
 async def test_a_leech_in_the_words_file_is_pending_and_offered_again_on_the_next_run_until_handled():
     world = World()
     tisch = world.leech("Tisch", date(2026, 12, 5))
-    first = await world.reader.pending(USER, SLUG, DAY)
+    first = await world.reader.pending(USER, SLUG, DAY, NOW)
     assert [(s.kind, s.subject) for s in first] == [(SignalKind.WORD_LEECH, tisch)]
-    assert await world.reader.pending(USER, SLUG, DAY + timedelta(days=1)) == first    # not taken up: offered again
+    assert await world.reader.pending(USER, SLUG, DAY + timedelta(days=1), NOW) == first    # not taken up: offered again
     world.write(DAY + timedelta(days=1), op="reset", id=tisch, measure="back to the first step")
-    assert await world.reader.pending(USER, SLUG, DAY + timedelta(days=2)) == ()        # handled in the file: closed
+    assert await world.reader.pending(USER, SLUG, DAY + timedelta(days=2), NOW) == ()        # handled in the file: closed
 
 
 async def test_no_words_file_or_no_words_ledger_has_nothing_pending():
-    assert await World().reader.pending(USER, SLUG, DAY) == ()
-    assert await World(GOAL).reader.pending(USER, "shed", DAY) == ()
+    assert await World().reader.pending(USER, SLUG, DAY, NOW) == ()
+    assert await World(GOAL).reader.pending(USER, "shed", DAY, NOW) == ()
 
 
 # ------------------------------------------------------------------------------------------------ the lesson's state
