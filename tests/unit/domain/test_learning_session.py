@@ -101,3 +101,22 @@ def test_the_lapse_is_the_lessons_rule_applied_to_any_open_session():
     assert session_lapsed(SESSION, pause, T0 + timedelta(hours=1)) is False
     assert session_lapsed(SESSION, LessonPause(restarted=True), T0) is True       # the owner's own cut
     assert session_lapsed(None, LessonPause(restarted=True), T0) is False         # nothing open, nothing lapses
+
+
+@pytest.mark.parametrize("kind", ["", LESSON_KIND, "a check"], ids=["no-kind", "kind-lesson", "another-kind"])
+def test_an_open_on_the_open_sessions_item_replaces_whatever_kind_it_sent(kind):
+    assert open_decision(LESSON, kind, "B06") is OpenDecision.REPLACE
+    assert open_decision(SESSION, kind, "G09c") is OpenDecision.REPLACE
+
+
+def test_kind_lesson_on_another_item_is_still_refused_to_the_tutor():
+    assert open_decision(None, LESSON_KIND, "B06") is OpenDecision.REFUSED_LESSON_KIND
+    assert open_decision(LESSON, LESSON_KIND, "B05") is OpenDecision.REFUSED_LESSON_KIND
+
+
+def test_a_replace_needs_no_kind_but_keeps_the_caps_of_why_and_plan():
+    assert session_text_problem("", "why", ["step"], replace=True) is None
+    assert session_text_problem("k" * 100, "why", ["step"], replace=True) is None
+    assert session_text_problem("", "w" * 201, ["step"], replace=True).startswith("why:")
+    assert session_text_problem("", "why", [], replace=True).startswith("plan:")
+    assert session_text_problem("", "why", ["step"]).startswith("kind:")
