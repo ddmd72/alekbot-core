@@ -33,12 +33,12 @@ from ..domain.moment_playbook import load_moment_playbook
 from ..domain.playbook import Playbook, PlaybookGeneration, PlaybookHistoryTurn
 from ..domain.project import Project, RequestFrame, TurnKind, history_order
 from ..domain.project_packages import ProjectPackages
-from ..domain.project_template import TemplateError
+from ..domain.project_template import ProjectType, TemplateError
 from ..domain.user import PerformanceTier
 from ..infrastructure.agent_config import PLAYBOOK_SELECTOR
 from ..infrastructure.agent_manifest import ALL_DESCRIPTORS
 from ..domain.lesson_pause import LessonPause
-from ..infrastructure.playbook_pilot import GenerationReader, HistoryReader, PauseReader, PlaybookPilot
+from ..infrastructure.playbook_pilot import GenerationReader, HistoryReader, PauseReader, PlaybookPilot, StageLevel
 from ..infrastructure.playbook_tool_inputs import result_natures_by_intent
 from ..infrastructure.project_flags import playbook_pilot_enabled, playbook_ranking_enabled
 from ..ports.llm_port import LLMPort
@@ -158,12 +158,20 @@ def project_lesson_pause_reader(sessions: Any, idle_delay: Optional[IdleDelay]) 
     return read
 
 
+def stage_level_reader(packages: ProjectPackages) -> StageLevel:
+    """The level a Learning project's mode corrects up to: the Learning type's `stage_corrects` table
+    (`ProjectPackages.type_package("learning").pack`), None for a mode it does not list."""
+    table = packages.type_package(ProjectType.LEARNING.value).pack.stage_corrects
+    return lambda mode: table.get(mode)
+
+
 def install_playbook_pilot(container: Any, root: Path = PLAYBOOK_PACKAGE_ROOT, sessions: Any = None, *,
                            moment_root: Path = MOMENT_PLAYBOOK_PACKAGE_ROOT,
                            gemini_api_key: str = "",
                            fallback_llm: Optional[LLMPort] = None,
                            template_of: Optional[TemplateOf] = None,
-                           idle_delay: Optional[IdleDelay] = None) -> Optional[PlaybookPilotBundle]:
+                           idle_delay: Optional[IdleDelay] = None,
+                           stage_level: Optional[StageLevel] = None) -> Optional[PlaybookPilotBundle]:
     """The pilot when `PROJECT_PLAYBOOK_PILOT` is on, installed on the container (its `workspace_service` and
     `playbook_pilot`, both read by everything built after it); None, and nothing touched, when it is off. With
     `PROJECT_PLAYBOOK_RANKING` also on, the pilot serves the moment tree and ranks the owner's turn through
@@ -174,7 +182,8 @@ def install_playbook_pilot(container: Any, root: Path = PLAYBOOK_PACKAGE_ROOT, s
     Learning signal reader; without either, a Learning run reads no code signal. The container's `learning_silence`
     gives it the Learning return's silent days; without it no Learning return fires. With `sessions` an open lesson
     lapses by the owner's cut, and with `idle_delay` (the fold scheduler's `idle_delay_s`) also after the idle fold's
-    pause; without `sessions` it never lapses."""
+    pause; without `sessions` it never lapses. `stage_level` (`stage_level_reader`) gives the Learning state the level a mode
+    corrects up to."""
     if not playbook_pilot_enabled():
         return None
     history_reader = project_history_reader(sessions) if sessions is not None else None
@@ -209,7 +218,8 @@ def install_playbook_pilot(container: Any, root: Path = PLAYBOOK_PACKAGE_ROOT, s
                                start_reader=reader.run_start if reader is not None else None,
                                quiet_reader=silence.quiet_days if silence is not None else None,
                                pause_reader=(project_lesson_pause_reader(sessions, idle_delay)
-                                             if sessions is not None else None))
+                                             if sessions is not None else None),
+                               stage_level=stage_level)
         if container.workspace_service is not None:
             container.workspace_service = container.workspace_service.with_playbook(tree)
         container.playbook_pilot = ranked

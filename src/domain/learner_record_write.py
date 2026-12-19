@@ -47,12 +47,14 @@ Public interface:
                          map_text=None) -> RecordOutcome
     due_today_result(ledger, text, today, *, independent=False, cap=ROUND_CAP) -> str
     topic_map_result(words, words_text, blocks, blocks_text, today, open_session=None) -> str
+    dated_entries(value) -> tuple[str, ...]   the entries of a dated field as written
     last_measure_on(measure, today) -> Optional[date]   the day of the last measure a word's `measure` field holds
     send_sheet_result(words, words_text, blocks, blocks_text, args, today) -> (str, Optional[PhraseSheet])
     lesson_row(template, journal, text, log_text, sheet, blocks, blocks_text, today) -> Optional[RecordOutcome]
     code_journal_row(template, journal, text, log_text, about, entry, today) -> RecordOutcome
     lesson_block_added(ledger, args, origin) -> str
 """
+import re
 from datetime import date
 from typing import Any, Dict, List, Mapping, Optional, Sequence, Tuple
 
@@ -134,6 +136,16 @@ WORD_FIELD, ENTRY_FIELD, MEASURE_FIELD, USE_FIELD, MODES_FIELD = "word", "entry"
 JOURNAL_ABOUT_FIELD, LESSON_ABOUT = "about", "lesson"   # the journal row code writes when a lesson's sheet is sent
 _RESERVED = frozenset({KIND_PARAM, OP_PARAM, ID_PARAM})
 _MEASURE_JOIN = "; "   # between the dated entries of a word's measure field and of the profile's modes
+
+
+_ENTRY_START = re.compile(re.escape(_MEASURE_JOIN) + r"(?=\d{4}-\d{2}-\d{2} )")   # the join before a day: an entry starts
+
+
+def dated_entries(value: str) -> Tuple[str, ...]:
+    """The entries of a dated field (a profile's `modes`, a word's `measure`) as written, in order: `value` split on the
+    field's own join where a day follows it (so a "; " inside an entry's words does not split it), blank pieces left
+    out. Nothing is judged about them."""
+    return tuple(piece.strip() for piece in _ENTRY_START.split(value) if piece.strip())
 
 
 class _Refused(Exception):

@@ -238,8 +238,18 @@ is computed by code from the words, never written by the assistant. A lesson end
 phrase with its meaning under it, that the learner keeps and rereads; code makes the file from the words themselves, so
 the assistant never retypes a phrase, and the same file of a whole block or topic comes when the learner asks for it.
 A lesson is meant for one sitting: until its file is sent, every message of the learner reminds the assistant to bring
-the lesson back to its next step, and after a pause of about two hours, or once the learner starts the conversation
-afresh, the lesson starts again with the same phrases instead of going on half-remembered.
+the lesson back to its next step. After a pause of about two hours, or once the learner starts the conversation afresh,
+the assistant follows the same rule as for any piece of work that took several messages: it answers what the learner
+just wrote, asks one question that recalls what the work was on, and goes on from there. A lesson, a first meeting
+with a form of the language or a check of an item is such a piece of work, a session: the assistant names it, plans it
+in a few steps, and closes it when it is done, and code closes one that has had no step from the learner for a week.
+Every run of a Learning project starts with a short state of the learning that code reads from the learner's files
+at that moment, so the assistant never has to go and read files to find out where it stands: the level the current
+stage corrects, where the learner stands in each part of the course, the checks that fall due in the next two days,
+the targets, the topic block that comes next and the latest lesson, today's words, the open session with its plan, and
+the assistant's own note on its last reply (why it sent it, what answer it expects, what comes next). The state lists
+what is there and ranks nothing; choosing is the assistant's. A file code could not read is named as unread, never
+shown as empty, and the state is fresher than the condensed summary of earlier sessions, so it wins where they differ.
 Once a day, at the learner's chosen time, the
 project starts a round of its own with the words due, and names the lesson it proposes next. On a day with no words
 due, a learner who was active in the last three days and had no lesson that day gets one line offering the next lesson

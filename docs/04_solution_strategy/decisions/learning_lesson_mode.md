@@ -56,3 +56,22 @@ How code holds them:
   the binding itself to leave a mark.
 - `events/after-fold_for_learning.md` no longer tells the bot to resume an open lesson where it stopped: the lesson
   card decides whether it goes on or starts again.
+
+## Update 2026-12-19: the lesson is a session, and the state carries it
+
+Decided by the owner with the Learning state layer (alek-ops `designs/learning_state_layer.md` v0.3, §4 and §2):
+
+- **One source of "is a lesson open":** the project record's learning session (`Project.learning_session`), opened by
+  code on the first lesson phrase of a block (on any run, a clock run included) and closed by the lesson's sheet or by
+  code after seven days with no step of the learner. The journal row and `lesson_closed` no longer decide anything, and
+  `lesson_open` is read from the session.
+- **The lapse rule changed.** There is no lapsed card and no "start the same lesson again" path: after the pause that
+  folds the session, after `$new` or a rebind, the bot follows one general rule for every session, a lesson included:
+  answer the learner's message, ask one recall question on what the session was on, continue. The lapse is computed at
+  the run's start from the same pause facts as before and shown in the state block only on the learner's own turns; a
+  clock, reminder or call-review run shows none.
+- **The state carries the lesson.** Every Learning run shows the open session, its plan, how many days since the last
+  step and the item's own line in the turn's learning state (`ENGINEERING.md` § 16, "The Learning state block"), so the
+  bot no longer calls `topic_map` to find where the lesson stands. The lesson card stays, unranked, on the learner's
+  turns of an open lesson.
+- Alternatives and their reasons: the design's §8 (D12 to D17).

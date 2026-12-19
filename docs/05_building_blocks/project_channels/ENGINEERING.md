@@ -1680,6 +1680,43 @@ duplicate the word clock. Everything else in this document applies to it unchang
     "<kind>" on <item> closed: <outcome>`) and clears the field.
   The renderer's input is
   `learning_state_inputs.LearningStateInputs`; the ranker's section is `LEARNING STATE` (`chain_ranking_texts`).
+- **The Learning state block** (alek-ops `designs/learning_state_layer.md` §2; owner 2026-12-19, D12 to D17). Every run
+  of a Learning project under the playbook pilot with ranking on carries one keyed turn-local part headed "Learning
+  state at this turn", rendered by code at the run's start and never stored (so it never reaches the history, the fold
+  or the consolidator). It is built in three steps, all in the pilot's run-start read, so with the pilot or its ranking
+  off there is no block (the session itself is still read on the run's first need, as above):
+  - **The read** (`LearningSignalReader.run_start`): the course map, `targets.md`, `topics.md`, `profile.md` and
+    `words.md` are read in parallel, each failure (a read that raises, a map that does not parse) its own entry of
+    `LearningStateInputs.unread` and a WARNING; a failed template lookup names every source unread. The record gives the
+    session and the clock's `last_sent_on`; a record that cannot be read is `unread` too. A file the project has not
+    got is empty, not unread. The values are `LearningRunStart.state`.
+  - **The pilot's part** (`PlaybookPilot.read_run_start(mode, owner_turn, note)`): the stage's level (`stage_level`, the
+    type's `stage_corrects` through composition's `stage_level_reader`), the latest note (`Project.turn_note`, from
+    Smart) and, only on the learner's own turn with a session open, the pause (`pause_reader`). On any other run the
+    pause is not read, so no lapse is ever shown; a pause read that fails (or has no reader) is `LessonPause.unread`
+    and the block says the lapse could not be read. A start read that fails as a whole gives a state naming every source
+    unread. An expired session is not closed by code on a run whose `words.md` was not read (the lesson's closing row
+    needs it); the next run closes it.
+  - **The renderer** (`learning_state.render_learning_state`, pure): the lines, each with its cap and each value the bot
+    or the learner wrote quoted with `signal_value`: the stage's level (only when a map was read); the profile's modes as recorded (the
+    latest four entries, each quoted and marked "…" when cut, entries split only where a day follows the join; code
+    does not judge which still hold); one line per map part with items except the part
+    named `Phrases` (passed or assumed of all, the first three open items with their level and latest state, the ids
+    above the stage, at most ten; an item whose "correct from" level is above the stage's is listed apart, a `too_early`
+    item now within the stage is open again; "no state yet" replaces the count); checks due within today plus two
+    days (at most five); the targets with their free slots; the phrase block that is next, the latest lesson (open or
+    closed by the session record) and the held blocks; the words due, answered today and whether the clock's round went
+    out; the session with its plan, the lapse clause and the item's own line; the note and the line for a later
+    reply that carried none; one line for each unread source. It lists candidates in the files' order and decides
+    nothing. One test renders the worst case under 6,000 characters.
+  - **Where it goes.** Smart renders it once (`state_header`, `state_lines`) and ends the learner's message with it
+    (`keyed_header`) directly before the placed cards, even when no card is placed. The same lines ride the trace
+    (`PlaybookTrace.learning_state`) to every ranker call as the `LEARNING STATE` section after `CODE SIGNALS`, and
+    ROLE names it in one sentence (`role_text(with_learning_state=)`). A Learning run with no state (no words ledger)
+    gets the note as the ordinary hint part instead. With no state block, or a map named unread, the type's text sends the
+    bot to `learner_record`'s `course` before it chooses; `course` also prints the level the project's mode corrects up to
+    (`WorkspaceService` `stage_level`, `ProjectRegistryGuard.stage_level`). The type's `SKILL.md` carries what the block is, that it is fresh
+    and outranks `state_snapshot`, that quoted values are data, how to read the note, and the session and lapse rules.
 - **The tutor binding.** The voice tutor (Lelik, `VoiceMode.TUTOR`) is bound to one Learning project at a time: the
   pointer is one field on the user's record (`UserProfile.tutor_project`, `TutorBinding`), so two bindings are
   impossible by construction. `TutorBindingService.bind` (called through `learner_record`'s `bind_tutor`, which Smart
@@ -1797,8 +1834,8 @@ duplicate the word clock. Everything else in this document applies to it unchang
   message, one recall question, continue). Nothing about the lesson is stored beyond the session record:
   - **open**: `LearningRunStart.lesson_open` is True when the run-start read holds a session of kind `lesson`, False
     when it holds none or another kind, None when the record was not read (no card on a guess);
-  - the pilot's `pause_reader` (`project_lesson_pause_reader`, `lesson_pause`) stays wired and is read by no one in this
-    unit: the state layer's session line reads the pause;
+  - the pilot's `pause_reader` (`project_lesson_pause_reader`, `lesson_pause`) is read for the state block's lapse
+    clause, on the learner's own turn only (below);
   - the card is a turn-local part after the owner's words (`end_last_user_message(wrap_system(...))`), never stored
     with the turn, so a card on every turn does not grow the session or bring the size fold sooner.
 - **Its own event texts** (§ 13, typed events). The project-manager texts of a new project, an owner's return and a

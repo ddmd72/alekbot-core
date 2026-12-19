@@ -5,12 +5,13 @@ engine's input carries by interpolating the constants of `ranking_texts.py`, so 
 grades and the judgement line are the refined criteria the probe settled on.
 
 A Learning run with a pending code signal (`learning_signal`) adds the `CODE SIGNALS` section to every ranker call of the
-run (`code_signals_text`), and ROLE then says what it is (`with_signals`). The section's values are quoted by the finder
+run (`code_signals_text`), and ROLE then says what it is (`with_signals`). A Learning run's state lines ride every call
+as the `LEARNING STATE` section after it, and ROLE says what that is in one sentence (`with_learning_state`). The section's values are quoted by the finder
 that wrote the fact (`learning_signal.signal_value`); the section is context, never the input.
 
 Public interface:
     role_text(shape, open_turn=, alongside=, with_state=False, kept_lead=False, with_mode=False, with_children=False,
-              with_signals=False) -> str
+              with_signals=False, with_learning_state=False) -> str
     ROLE_TITLE, ROLE_TEXT, PROJECT_TREE_TITLE, PROJECT_STATE_TITLE, CODE_SIGNALS_TITLE, LEARNING_STATE_TITLE,
     MOMENTS_JUDGEMENT, MOMENT_GRADES
     code_signals_text(signals) -> str              the CODE SIGNALS section text
@@ -37,8 +38,7 @@ PROJECT_TREE_TITLE = "PROJECT TREE"
 PROJECT_STATE_TITLE = "PROJECT STATE"
 CODE_SIGNALS_TITLE = "CODE SIGNALS"
 # The section every ranker call of a Learning run carries: the Learning state at the run's start, the same lines the
-# turn's state part renders (alek-ops `designs/learning_state_layer.md` §2.3; its text and ROLE sentence come with the
-# renderer).
+# turn's state part renders (alek-ops `designs/learning_state_layer.md` §2.3), one ROLE sentence beside it.
 LEARNING_STATE_TITLE = "LEARNING STATE"
 
 _CHAINS_EXPLAINED = (
@@ -108,6 +108,15 @@ _STATE_SENTENCE_KEPT = (
 # whether the input makes now the moment to act on it, and the same grades are read as how well the moment fits (one
 # table, one scale, one cutoff: owner, 2026-12-17).
 _SIGNAL_INPUT_PHRASE = INPUTS["code-signal"].phrase
+_LEARNING_STATE_SENTENCE = (
+    f" `{LEARNING_STATE_TITLE}` is where the learning stands at this run's start, read by code, with the tutor's own "
+    "note on its last reply, when one is stored; background, like the history."
+)
+# The same sentence for a request that carries `PROJECT STATE` too: it also says which of the two is newer.
+_LEARNING_STATE_SENTENCE_WITH_STATE = (
+    f" `{LEARNING_STATE_TITLE}` is where the learning stands at this run's start, read by code, with the tutor's own "
+    f"note on its last reply, when one is stored; newer than `{PROJECT_STATE_TITLE}`; background, like the history."
+)
 _SIGNALS_SENTENCE = (
     f" `{CODE_SIGNALS_TITLE}` lists facts code counted in the project's records when this run started, background for "
     f"every chain as the conversation is. A chain whose input part is `{_SIGNAL_INPUT_PHRASE}` names a line of that "
@@ -144,14 +153,15 @@ _ALONG = f"`{ALONGSIDE_HEADING}`"
 
 def role_text(shape: InputShape, *, open_turn: bool, alongside: bool, with_state: bool = False,
               kept_lead: bool = False, with_mode: bool = False, with_children: bool = False,
-              with_signals: bool = False) -> str:
+              with_signals: bool = False, with_learning_state: bool = False) -> str:
     """The ROLE text for an input of `shape`: what a chain is, then how this shape of input is read. `open_turn`:
     the request carries the owner's message of the turn; `alongside`: it carries other new inputs of the run;
     `with_state`: it carries the PROJECT STATE section, which the text then names and explains (`kept_lead`: the
     history opens with turns the fold kept); `with_mode`: some part of the request has a mode, which the text then
     explains (without one the text is the S1 text, byte for byte); `with_children`: some part is a subproject, which
     the text then explains (without one the text is unchanged); `with_signals`: the request carries the CODE SIGNALS
-    section, which the text then explains last (without it the text is unchanged). A paragraph names a heading only
+    section, which the text then explains; `with_learning_state`: it carries the LEARNING STATE section, which the text then
+    names last in one sentence (without it the text is unchanged). A paragraph names a heading only
     when the request has that section."""
     chains = _CHAINS_EXPLAINED_MODED if with_mode else _CHAINS_EXPLAINED
     if with_children:
@@ -159,7 +169,10 @@ def role_text(shape: InputShape, *, open_turn: bool, alongside: bool, with_state
     text = _shape_text(shape, open_turn=open_turn, alongside=alongside, with_state=with_state, chains=chains)
     if with_state:
         text += _STATE_SENTENCE_KEPT if kept_lead else _STATE_SENTENCE
-    return text + _SIGNALS_SENTENCE if with_signals else text
+    text = text + _SIGNALS_SENTENCE if with_signals else text
+    if not with_learning_state:
+        return text
+    return text + (_LEARNING_STATE_SENTENCE_WITH_STATE if with_state else _LEARNING_STATE_SENTENCE)
 
 
 def _shape_text(shape: InputShape, *, open_turn: bool, alongside: bool, with_state: bool, chains: str) -> str:

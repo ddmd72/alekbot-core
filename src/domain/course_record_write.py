@@ -158,9 +158,11 @@ def targets_write_problems(old_text: str, new_text: str, ledger: LedgerFile, map
     return problems
 
 
-def course_result(map_text: Optional[str], targets: Optional[LedgerFile], targets_text: str) -> str:
+def course_result(map_text: Optional[str], targets: Optional[LedgerFile], targets_text: str,
+                  stage_level: Optional[str] = None) -> str:
     """`course`: each part of the map with its items in the map's order, each with its name (its line up to the first
-    ' · ') and its latest state, then the target slots' lines (none when `targets` is None). A project with no map, or a
+    ' · ') and its latest state, then the target slots' lines (none when `targets` is None); a line gives the level the project's
+    stage corrects up to when `stage_level` is known. A project with no map, or a
     map that no longer reads, gets a note saying so."""
     if not map_text or not map_text.strip():
         return texts.NO_COURSE_MAP
@@ -178,4 +180,4 @@ def course_result(map_text: Optional[str], targets: Optional[LedgerFile], target
             lines.append(texts.course_item_line(item.item_id, item.text.split(STATE_SEPARATOR, 1)[0].strip(), shown))
         parts.append((part.name, lines))
     slots = [r.line.strip() for r in _slots(targets_text, targets)] if targets is not None else None
-    return texts.course_text(parts, slots)
+    return texts.course_text(parts, slots, stage_level)

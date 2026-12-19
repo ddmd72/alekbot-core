@@ -326,6 +326,10 @@ composition, off by default). Smart then holds a `PlaybookPilot` and a project t
   specialist's result and returns the notes of bodies not yet placed in the run; the engine appends them as text parts to the user message that carries the batch's tool results (`_append_user_note`), so they ride this run only. Ranked, the same hook also ranks a tool
   result that is a decision input, and points the cards it picks (When line and path) without placing them; the engine runs the hooks of one batch concurrently and under the turn clock (past
   only the hooks still running are cut and their results go back unguided; a hook that finished keeps its guidance).
+- A Learning run under the pilot also ends the learner's message with the Learning state part (`render_learning_state`,
+  rendered once from the pilot's run-start read, keyed, turn-local, never stored), directly before the placed cards and
+  also when none is placed; it carries the latest turn note inside it, and its lines ride the trace to every ranker call
+  (project channels ENGINEERING § 16, "The Learning state block").
 - The turn note carries the pointers (the anchor, turn-local, never stored); the workspace tool is declared with the
   read-only `playbook/` root. A success calls `pilot.commit`, any other end `pilot.end`.
 

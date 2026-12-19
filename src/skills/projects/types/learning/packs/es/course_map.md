@@ -8,17 +8,17 @@ and learn the language for everyday life, and whose first language is Ukrainian 
 items rests on research into the mistakes such learners make. Words, listening, reading and writing have guidance
 here, not items.
 
-Read where each part of the course stands with learner_record, op course, before you choose the next item, and when
-the learner asks to see the map; an item's full text (its levels, its check and its source) is on the item's line. The course follows the map: each
+Where each part of the course stands is in the turn's learning state; learner_record, op course, shows the whole map when
+the learner asks to see it. An item's full text (its levels, its check and its source) is on the item's line. The course follows the map: each
 part is served in its own order, and the learner's mistakes never add an item or move one. A mistake decides three
-things only: whether to correct it now (by the item's "correct from" level against the learner's stage, the table
-below), whether the item is passed or needs another round (by the item's check), and whether a dated situation's phrases
+things only: whether to correct it now (by the item's "correct from" level against the learner's stage, the level
+the turn's learning state gives), whether the item is passed or needs another round (by the item's check), and whether a dated situation's phrases
 go ahead of the queue. Where the learner stands in a part is its first item neither passed nor assumed; an item whose
 "correct from" level is above the learner's stage never holds the queue; you choose among the first two or three open
 items, by what the learner is ready for and what their life needs now.
 
 Code reads only the parts (the `## ` headings that hold items), the item ids and their order, each item's "correct from"
-level, so the turn's card can show what this stage corrects, and the state lines under an item. You record an item's
+level, so the turn's learning state can show what this stage corrects, and the state lines under an item. You record an item's
 state with learner_record (op item_state): passed, another_round, too_early or assumed, with its reason and, when you
 know it, the day of its next check; code writes the dated line under the item and keeps the earlier ones, so the item's
 history shows every round it took. The learner's targets, at most three, are items of this map, kept in targets.md with
@@ -34,14 +34,7 @@ this map names items in its own words and links the lists.
 ## Stages and what is corrected
 
 The learner's stage is the project's mode. An item is corrected only when its "correct from" level is at or below the
-level the learner's stage corrects:
-
-| Stage (mode) | CEFR band | Corrects items whose "correct from" is at most |
-|---|---|---|
-| learning-words | A0-A1 | A1 |
-| learning-sentences | A1-A2 | A2 |
-| learning-grammar | A2-B1 | B1 |
-| learning-independent | B1+ | B2 |
+level the learner's stage corrects, and the stage's level is in the turn's learning state.
 
 A mistake on an item whose "correct from" is above the stage is not corrected and not pointed out: the right form comes
 back in your answer, or the learner's sentence is repeated correctly, without comment. It is still evidence: write it

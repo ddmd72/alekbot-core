@@ -208,6 +208,8 @@ ProjectMode = Callable[[str, str], Awaitable[Optional[str]]]
 RoundCapOf = Callable[[str, str, date], Awaitable[int]]
 # The course pack of a project type serving a profile's language (project type, language); None when none serves it.
 CoursePackOf = Callable[[str, str], Optional[CoursePack]]
+# (project type, mode) -> the level the mode corrects up to (`ProjectRegistryGuard.stage_level`); None: not known.
+StageLevelOf = Callable[[str, str], Optional[str]]
 _LANGUAGE_FIELD = "language"                 # the Learning profile's language, which picks the course pack
 _INDEPENDENT_MODE = "learning-independent"   # the last stage of a Learning project; due_today is told whether the project is in it
 _PROJECTS = "projects"
@@ -278,6 +280,7 @@ class WorkspaceService:
         course_pack: Optional[CoursePackOf] = None,
         learning_sessions: Optional[ProjectStorePort] = None,
         journal_writer: Optional["LearningJournalWriter"] = None,
+        stage_level: Optional[StageLevelOf] = None,
     ) -> None:
         self._store = store
         # The pilot's read-only `playbook/` root (module docstring). None → no playbook path is served.
@@ -295,6 +298,8 @@ class WorkspaceService:
         self._round_cap = round_cap
         # The course pack serving a Learning profile's language, seeded on a profile write. None → no project is seeded.
         self._course_pack = course_pack
+        # The level a Learning project's mode corrects up to, printed by `course`. None → `course` prints no stage.
+        self._stage_level = stage_level
         # The project record a Learning project's session lives on (`learning_session`). None → no session is read or
         # written: the tutor's session operations are refused, a lesson phrase opens nothing, topic_map shows every
         # lesson closed.
@@ -309,7 +314,7 @@ class WorkspaceService:
                                 playbook=playbook, registry_template=self._registry_template,
                                 project_mode=self._project_mode, round_cap=self._round_cap,
                                 course_pack=self._course_pack, learning_sessions=self._learning_sessions,
-                                journal_writer=self._journal_writer)
+                                journal_writer=self._journal_writer, stage_level=self._stage_level)
 
     async def run(self, call: WorkspaceCall, command: str, args: Mapping[str, Any]) -> WorkspaceResult:
         started = time.monotonic()
@@ -1121,7 +1126,7 @@ class WorkspaceService:
         if learner and str(args.get("op") or "").strip().lower() == OP_ITEM_STATE:
             return await self._item_state(call, slug, args, today, log)
         if learner and str(args.get("op") or "").strip().lower() == OP_COURSE:
-            return await self._course(call, slug, registries, log)
+            return await self._course(call, slug, template, registries, log)
         if learner and str(args.get("op") or "").strip().lower() in SESSION_OPS:
             return await self._session_op(call, slug, template, registries, args, today, log)
         kinds = [name_of(ledger) for ledger in registries]
@@ -1199,18 +1204,21 @@ class WorkspaceService:
             return WorkspaceResult(text=outcome.message, generations={path: entry.generation})
         raise WorkspaceConflict(path)  # unreachable: the second attempt returns or raises
 
-    async def _course(self, call: WorkspaceCall, slug: str, registries: Tuple[LedgerFile, ...],
-                      log: _LogFields) -> WorkspaceResult:
+    async def _course(self, call: WorkspaceCall, slug: str, template: ProjectTemplate,
+                      registries: Tuple[LedgerFile, ...], log: _LogFields) -> WorkspaceResult:
         """`learner_record`'s `course`: the project's course map, each part's items in order with their latest state,
-        and the target slots (`course_record_write.course_result`); a note when the project holds no map. Writes
-        nothing."""
+        the target slots and the level the project's mode corrects up to (`course_record_write.course_result`); a note
+        when the project holds no map. Writes nothing."""
         path = project_file_path(slug, COURSE_MAP_FILE)
         log.path = path
         map_text, _ = await self._registry_text(call.user_id, path)
         targets = next((r for r in registries if r.role is RegistryRole.TARGETS), None)
         targets_text = ((await self._registry_text(call.user_id, project_file_path(slug, targets.path)))[0]
                         if targets is not None and map_text.strip() else "")
-        return WorkspaceResult(text=course_result(map_text, targets, targets_text))
+        mode = await self._project_mode(call.user_id, slug) if self._project_mode is not None else None
+        stage = (self._stage_level(template.project_type, mode)
+                 if self._stage_level is not None and mode and template.project_type else None)
+        return WorkspaceResult(text=course_result(map_text, targets, targets_text, stage))
 
     async def _seed_course(self, call: WorkspaceCall, slug: str, template: ProjectTemplate, profile: LedgerFile,
                            profile_text: str, today: date) -> Tuple[Optional[str], Dict[str, Optional[int]]]:

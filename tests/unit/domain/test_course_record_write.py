@@ -163,3 +163,10 @@ def test_course_says_how_many_slots_are_taken(targets_text, head):
 def test_course_without_a_readable_map_says_so(map_text, note):
     from src.domain.course_record_write import course_result
     assert course_result(map_text, TARGETS, "T1 · G01 · a\n").startswith(note)
+
+
+def test_course_prints_the_level_the_stage_corrects_up_to_when_it_is_known():
+    from src.domain.course_record_write import course_result
+    shown = course_result(MAP, TARGETS, "", "A2").splitlines()
+    assert shown[1] == "Stage corrects up to: A2." and shown[2] == "Grammar:"
+    assert not [line for line in course_result(MAP, TARGETS, "").splitlines() if line.startswith("Stage")]

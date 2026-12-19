@@ -232,3 +232,15 @@ async def test_a_workspace_target_in_a_project_with_no_map_is_refused(world):
     await world.record({"kind": "profile", "op": "add", "language": "German"})
     out = await _run(world, "create", {"path": TARGETS, "content": "T1 · G01 · why\n"})
     assert out.failed and "holds no course map" in out.text and world.store.live_text(USER, TARGETS) is None
+
+
+async def test_course_prints_the_level_the_projects_mode_corrects_up_to(world):
+    await world.record({"kind": "profile", "op": "add", "language": "Spanish", "minutes_per_day": "15"})
+    async def mode_of(user_id, slug):
+        return "learning-grammar"
+
+    world.service = WorkspaceService(world.store, registry_ledger=world.guard.ledger_for,
+                                     registry_template=world.guard.catalogues, course_pack=world.guard.course_pack,
+                                     project_mode=mode_of, stage_level=world.guard.stage_level)
+    shown = await world.record({"op": "course"})
+    assert "Stage corrects up to: B1." in shown.text.splitlines()
