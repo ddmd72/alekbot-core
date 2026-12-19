@@ -2,7 +2,7 @@
 category: output_format
 class: output_format
 metadata:
-  created_at: '2026-02-02'
+  created_at: '2026-12-19'
   description: Strict JSON output of a project run - the shared envelope plus the turn note's three keys
   override_by:
   - AGENT
@@ -16,7 +16,7 @@ metadata:
     risk_score: 0.0
     zone: trusted
 token_id: OUTPUT_FORMAT_JSON_PROJECT
-uploaded_by: lelik_voice_summary_2026-10-21
+uploaded_by: project_turn_note_2026-12-19
 ---
     output_schema {
         contract: "RAW JSON only — first char '{', last char '}'. No prose, no code blocks, no XML/<parameter> tags. Output MUST validate against json_schema below. Emit every field as a real JSON key — NEVER serialise a field as text inside another field; never write </parameter> or <invoke>."
