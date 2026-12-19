@@ -1359,7 +1359,7 @@ class TestTerminalToolResponseBuilding:
             },
         )
 
-        response, summary = smart_agent._build_smart_response(result)
+        response, summary, _ = smart_agent._build_smart_response(result)
 
         assert response.text == "Пересунув нагадування на 15:20."
         assert summary == "Reminder moved to 15:20."
@@ -1381,6 +1381,6 @@ class TestTerminalToolResponseBuilding:
             },
         )
 
-        response, _ = smart_agent._build_smart_response(result)
+        response, _, _ = smart_agent._build_smart_response(result)
 
         assert [link["anchor"] for link in response.link_list] == ["1"]
