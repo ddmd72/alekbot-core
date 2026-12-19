@@ -12,7 +12,7 @@ from src.domain.agent import AgentStatus
 from src.domain.project import HISTORY_SESSION_ID_KEY, HISTORY_WINDOW_FULL, HISTORY_WINDOW_KEY, project_session_id
 from src.domain.project_turn_keys import TURN_NOTE_METADATA_KEY
 from src.domain.system_fingerprint import wrap_system
-from src.domain.turn_note import NOTE_KEYS, ReplyNote, TurnNote
+from src.domain.turn_note import NOTE_KEYS, ReplyNote
 from src.domain.turn_note_render import render_turn_note
 from tests.support.scripted_llm import ScriptedLLM, tools
 from tests.support.tool_e2e import smart_message, smart_rig
