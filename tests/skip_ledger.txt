@@ -189,6 +189,7 @@ tests/unit/handlers/test_worker_handler.py :: marker :: slow  # ci-slow: skipped
 tests/unit/handlers/test_worker_redelivery_email_indexing.py :: marker :: slow  # ci-slow: skipped unless RUN_SLOW_TESTS=1, which `make ci` sets
 tests/unit/handlers/test_worker_redelivery_scheduler.py :: marker :: slow  # ci-slow: skipped unless RUN_SLOW_TESTS=1, which `make ci` sets
 tests/unit/handlers/test_worker_redelivery_todo.py :: marker :: slow  # ci-slow: skipped unless RUN_SLOW_TESTS=1, which `make ci` sets
+tests/unit/scripts/test_contracts_models_in_use.py :: marker :: slow  # ci-slow: skipped unless RUN_SLOW_TESTS=1, which `make ci` sets
 tests/unit/scripts/test_drive_chunk_knn_cost.py :: marker :: slow  # ci-slow: skipped unless RUN_SLOW_TESTS=1, which `make ci` sets
 tests/unit/scripts/test_drive_eval_content_wiring_indexer_registry.py :: marker :: slow  # ci-slow: skipped unless RUN_SLOW_TESTS=1, which `make ci` sets
 tests/unit/scripts/test_drive_eval_scale.py :: marker :: slow  # ci-slow: skipped unless RUN_SLOW_TESTS=1, which `make ci` sets
