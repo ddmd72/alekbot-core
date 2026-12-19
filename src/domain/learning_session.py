@@ -128,7 +128,7 @@ def session_after_learner_turn(session: Optional[LearningSession],
     the mark never moves back)."""
     if session is None or _utc(run_started_at) <= _utc(session.last_learner_turn_at):
         return None
-    return session.model_copy(update={"last_learner_turn_at": run_started_at})
+    return LearningSession(**{**session.model_dump(), "last_learner_turn_at": run_started_at})
 
 
 def days_since_last_learner_turn(session: LearningSession, now: datetime) -> int:

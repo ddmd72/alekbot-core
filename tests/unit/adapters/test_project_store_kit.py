@@ -1863,32 +1863,57 @@ async def _learner_turn(kit: Kit, turn_id: str, started: datetime, note=None, **
 
 async def test_the_latest_note_and_the_open_session_round_trip(kit):
     from src.domain.turn_note import TurnNote
-    project = _project(turn_note=TurnNote(**_reply_note("step 3").model_dump(), run_started_at=T0, turn_seq=4,
-                                                  missed_at=T0 + timedelta(minutes=2)),
+    project = _project(turn_note=TurnNote(**_reply_note("step 3").model_dump(), run_started_at=T0,
+                                          missed_at=T0 + timedelta(minutes=2)),
                        learning_session=_session())
     assert await kit.store.create_project(project) is True
     assert await kit.store.get_project("u1", "demo-project") == project
 
 
-async def test_a_reply_stores_its_note_with_its_turns_seq_and_other_appends_leave_it(kit):
+async def test_a_reply_stores_its_note_and_other_appends_leave_it(kit):
     await _seed(kit)
     await kit.store.append_turn("u1", "demo-project", _member(), "turn-m")        # a member's message: no note field
     assert "turn_note" not in kit.records[REC] or kit.records[REC]["turn_note"] is None
     turn = await _learner_turn(kit, "turn-1", T0, note=_reply_note("step 1"))
     stored = (await kit.store.get_project("u1", "demo-project")).turn_note
-    assert stored is not None and stored.turn_seq == turn.seq == 2 and stored.run_started_at == T0
+    assert turn.seq == 2 and stored is not None and stored.run_started_at == T0
     assert stored.reply_purpose.startswith("step 1") and stored.missed_at is None
     await kit.store.append_turn("u1", "demo-project", _background(), "turn-b")    # no run_started_at: untouched
     assert (await kit.store.get_project("u1", "demo-project")).turn_note == stored
 
 
-async def test_a_note_needs_its_runs_start_and_a_member_turn_carries_none(kit):
+async def test_a_note_without_its_runs_start_or_on_a_member_turn_never_fails_the_turn(kit):
+    # The note is never a reason to fail a turn: the turn is stored and the note left as it is.
     await _seed(kit)
-    with pytest.raises(ValueError):
-        await kit.store.append_turn("u1", "demo-project", _owner(), "turn-1", note=_reply_note("step 1"))
-    with pytest.raises(ValueError):
-        await kit.store.append_turn("u1", "demo-project", _member(), "turn-2", run_started_at=T0)
-    assert kit.turns() == {} and kit.records[REC]["session"]["next_seq"] == 1
+    owner = await kit.store.append_turn("u1", "demo-project", _owner(), "turn-1", note=_reply_note("step 1"))
+    member = await kit.store.append_turn("u1", "demo-project", _member(), "turn-2", note=_reply_note("step 2"),
+                                         run_started_at=T0)
+    assert (owner.seq, member.seq) == (1, 2) and set(kit.turns()) == {"000000001", "000000002"}
+    assert (await kit.store.get_project("u1", "demo-project")).turn_note is None
+
+
+async def test_a_note_with_a_blank_part_stores_the_reply_and_marks_the_note_missed(kit):
+    from src.domain.turn_note import ReplyNote
+    await _seed(kit)
+    await _learner_turn(kit, "turn-1", T0, note=_reply_note("step 1"))
+    blank = ReplyNote.model_construct(reply_purpose=" ", expected_answer="the price question",
+                                      next_step="the change question")
+    later = T0 + timedelta(minutes=3)
+    turn = await _learner_turn(kit, "turn-2", later, note=blank, answer="How much is it?")
+    assert turn.seq == 2 and (await kit.store.load_turns("u1", "demo-project", [2]))[0].answer == "How much is it?"
+    stored = (await kit.store.get_project("u1", "demo-project")).turn_note
+    assert stored.reply_purpose.startswith("step 1") and stored.missed_at == later
+
+
+async def test_a_note_part_over_the_cap_is_cut_to_it_and_the_reply_is_stored(kit):
+    from src.domain.turn_note import NOTE_PART_MAX_CHARS
+    await _seed(kit)
+    long_note = _reply_note("step 1").model_copy(update={"expected_answer": "x" * (NOTE_PART_MAX_CHARS + 120)})
+    turn = await _learner_turn(kit, "turn-1", T0, note=long_note, answer="Ask me the price.")
+    assert (await kit.store.load_turns("u1", "demo-project", [turn.seq]))[0].answer == "Ask me the price."
+    stored = (await kit.store.get_project("u1", "demo-project")).turn_note
+    assert stored.expected_answer == "x" * NOTE_PART_MAX_CHARS and stored.reply_purpose.startswith("step 1")
+    assert len(kit.records[REC]["turn_note"]["expected_answer"]) == NOTE_PART_MAX_CHARS
 
 
 async def test_the_run_that_started_later_keeps_the_latest_note_and_a_later_miss_marks_it(kit):
@@ -1898,7 +1923,7 @@ async def test_the_run_that_started_later_keeps_the_latest_note_and_a_later_miss
     await _learner_turn(kit, "turn-early", earlier, note=_reply_note("step 3"))      # stored after, started before
     await _learner_turn(kit, "turn-early-miss", earlier)                            # an older run's miss
     stored = (await kit.store.get_project("u1", "demo-project")).turn_note
-    assert stored.reply_purpose.startswith("step 4") and stored.turn_seq == 1 and stored.missed_at is None
+    assert stored.reply_purpose.startswith("step 4") and stored.run_started_at == later and stored.missed_at is None
 
     missed_at = T0 + timedelta(minutes=9)
     await kit.store.append_turn("u1", "demo-project", _background(), "turn-clock", run_started_at=missed_at)
@@ -1907,7 +1932,7 @@ async def test_the_run_that_started_later_keeps_the_latest_note_and_a_later_miss
 
     await _learner_turn(kit, "turn-next", T0 + timedelta(minutes=12), note=_reply_note("step 5"))
     stored = (await kit.store.get_project("u1", "demo-project")).turn_note
-    assert stored.reply_purpose.startswith("step 5") and stored.missed_at is None and stored.turn_seq == 5
+    assert stored.reply_purpose.startswith("step 5") and stored.missed_at is None
 
 
 async def test_two_replies_racing_keep_the_later_started_runs_note(kit):

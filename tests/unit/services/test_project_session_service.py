@@ -209,7 +209,7 @@ async def test_a_learning_runs_reply_reaches_the_store_with_its_note_and_its_run
                                           prompt_tokens=None,
                                           note=note, run_started_at=started)
     project = await world.service.get_project("u1", "demo-project")
-    assert project.turn_note.next_step == "the change question" and project.turn_note.turn_seq == 1
+    assert project.turn_note.next_step == "the change question" and project.turn_note.run_started_at == started
     assert project.learning_session.last_learner_turn_at == started
 
     await world.service.append_background_turn("u1", "demo-project", turn_id="clock-1", text="the round",
@@ -220,7 +220,7 @@ async def test_a_learning_runs_reply_reaches_the_store_with_its_note_and_its_run
                                                       text="and the change?", reason="fallback",
                                                       run_started_at=missed)
     project = await world.service.get_project("u1", "demo-project")
-    assert project.turn_note.turn_seq == 1 and project.turn_note.missed_at == missed
+    assert project.turn_note.run_started_at == started and project.turn_note.missed_at == missed
     assert project.learning_session.last_learner_turn_at == missed
 
     replanned = project.learning_session.model_copy(update={"plan": ["ask", "answer", "count"]})

@@ -44,6 +44,7 @@ from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple
 from google.cloud import firestore
 from google.api_core.exceptions import NotFound
 from google.cloud.firestore import FieldFilter
+from pydantic import ValidationError
 
 from ..domain.exceptions import ProjectContentTooLarge, ProjectSessionOvertaken
 from ..domain.learning_clock_state import LearningClockState
@@ -564,10 +565,13 @@ class FirestoreProjectStore(ProjectStorePort, ProjectSpendRecorder):
                           run_started_at: Optional[datetime] = None) -> Optional[ProjectTurn]:
         if not turn_id or not turn_id.strip():
             raise ValueError("a project turn needs the caller's turn id (an empty id would merge every later append)")
-        if note is not None and run_started_at is None:
-            raise ValueError("a reply's note needs the start mark of the run that wrote it")
-        if run_started_at is not None and draft.kind is TurnKind.MEMBER:
-            raise ValueError("a member's message carries no reply and no note")
+        if (note is not None and run_started_at is None) or (run_started_at is not None
+                                                             and draft.kind is TurnKind.MEMBER):
+            # The note is never a reason to fail the turn: a caller's slip stores the turn and leaves the note alone.
+            logger.warning("[ProjectStore] turn %s: note %s, run start %s on a %s turn; the turn note is left as it is",
+                           _digest(turn_id)[:8], "given" if note is not None else "none",
+                           "given" if run_started_at is not None else "none", draft.kind.value)
+            note, run_started_at = None, None
         content = self._turn_content(draft)
         if draft.native is not None and len(content.encode("utf-8")) > MAX_CONTENT_BYTES:
             # The native items are a cache optimisation, never a reason to refuse the turn: it is stored as text, and the
@@ -1270,13 +1274,19 @@ def _note_changes(record: Dict[str, Any], turn: ProjectTurn, note: Optional[Repl
     append's transaction: the latest note written whole, and an owner turn (with or without a note) moving a Learning
     project's open session's `last_learner_turn_at` by its own field path."""
     changes: Dict[str, Any] = {}
-    raw_note = record.get("turn_note")
-    stored = note_after_reply(TurnNote(**raw_note) if raw_note else None, note, run_started_at, turn.seq)
-    if stored is not None:
-        changes["turn_note"] = stored.model_dump()
-    raw_session = record.get("learning_session")
-    if turn.kind is TurnKind.OWNER and raw_session:
-        moved = session_after_learner_turn(LearningSession(**raw_session), run_started_at)
+    try:
+        stored_note = TurnNote(**record["turn_note"]) if record.get("turn_note") else None
+        session = LearningSession(**record["learning_session"]) if record.get("learning_session") else None
+    except (ValidationError, TypeError) as e:
+        # The note is never a reason to fail the turn: a stored value that does not read is left as it is.
+        logger.warning("[ProjectStore] turn %d: the stored turn note or session does not read; left as it is: %s",
+                       turn.seq, e)
+        return changes
+    updated = note_after_reply(stored_note, note, run_started_at)
+    if updated is not None:
+        changes["turn_note"] = updated.model_dump()
+    if turn.kind is TurnKind.OWNER and session is not None:
+        moved = session_after_learner_turn(session, run_started_at)
         if moved is not None:
             changes["learning_session.last_learner_turn_at"] = moved.last_learner_turn_at
     return changes

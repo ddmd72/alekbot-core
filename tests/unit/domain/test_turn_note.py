@@ -9,6 +9,7 @@ import pytest
 from src.domain.turn_note import (
     NOTE_DESCRIPTIONS,
     NOTE_KEYS,
+    NOTE_PART_MAX_CHARS,
     TurnNote,
     ReplyNote,
     note_after_reply,
@@ -21,7 +22,7 @@ NOTE = ReplyNote(reply_purpose="step 3 of 5: two counter questions, pick the one
                  next_step="two more items like it, then mixed ones")
 LATER = ReplyNote(reply_purpose="step 4 of 5: practice with four questions",
                   expected_answer="four questions with a question word", next_step="the free task")
-STORED = TurnNote(**NOTE.model_dump(), run_started_at=T0, turn_seq=12)
+STORED = TurnNote(**NOTE.model_dump(), run_started_at=T0)
 
 
 def test_the_keys_are_the_models_contract_and_each_has_its_description():
@@ -54,21 +55,21 @@ def test_the_parts_are_kept_as_written():
 
 
 def test_a_note_replaces_the_stored_one_and_clears_a_miss():
-    after = note_after_reply(STORED, LATER, T0 + timedelta(minutes=3), turn_seq=14)
-    assert after == TurnNote(**LATER.model_dump(), run_started_at=T0 + timedelta(minutes=3), turn_seq=14)
+    after = note_after_reply(STORED, LATER, T0 + timedelta(minutes=3))
+    assert after == TurnNote(**LATER.model_dump(), run_started_at=T0 + timedelta(minutes=3))
     missed = STORED.model_copy(update={"missed_at": T0 + timedelta(minutes=1)})
-    cleared = note_after_reply(missed, LATER, T0 + timedelta(minutes=3), turn_seq=14)
-    assert cleared is not None and cleared.missed_at is None and cleared.turn_seq == 14
+    cleared = note_after_reply(missed, LATER, T0 + timedelta(minutes=3))
+    assert cleared is not None and cleared.missed_at is None and cleared.reply_purpose == LATER.reply_purpose
 
 
 def test_the_first_note_is_stored_and_a_first_reply_without_one_marks_nothing():
-    first = note_after_reply(None, NOTE, T0, turn_seq=3)
-    assert first == STORED.model_copy(update={"turn_seq": 3})
-    assert note_after_reply(None, None, T0, turn_seq=3) is None
+    first = note_after_reply(None, NOTE, T0)
+    assert first == STORED
+    assert note_after_reply(None, None, T0) is None
 
 
 def test_a_reply_without_a_note_marks_the_stored_note_missed_from_its_run():
-    after = note_after_reply(STORED, None, T0 + timedelta(minutes=2), turn_seq=13)
+    after = note_after_reply(STORED, None, T0 + timedelta(minutes=2))
     assert after == STORED.model_copy(update={"missed_at": T0 + timedelta(minutes=2)})
     assert after.latest_reply_at == T0 + timedelta(minutes=2)
 
@@ -80,15 +81,32 @@ def test_a_reply_without_a_note_marks_the_stored_note_missed_from_its_run():
     (STORED.model_copy(update={"missed_at": T0 + timedelta(minutes=5)}), LATER, T0 + timedelta(minutes=4)),
 ], ids=["older-note", "older-miss", "older-than-a-miss"])
 def test_a_run_that_started_before_the_latest_reply_changes_nothing(stored, note, started):
-    assert note_after_reply(stored, note, started, turn_seq=20) is None
+    assert note_after_reply(stored, note, started) is None
 
 
 def test_a_naive_stored_mark_reads_as_utc():
     naive = STORED.model_copy(update={"run_started_at": T0.replace(tzinfo=None)})
-    assert note_after_reply(naive, LATER, T0 - timedelta(seconds=1), turn_seq=20) is None
-    assert note_after_reply(naive, LATER, T0, turn_seq=20) is not None      # the same instant: the later store wins
+    assert note_after_reply(naive, LATER, T0 - timedelta(seconds=1)) is None
+    assert note_after_reply(naive, LATER, T0) is not None      # the same instant: the later store wins
 
 
 def test_a_blank_part_is_never_a_note():
     with pytest.raises(ValueError):
         ReplyNote(reply_purpose=" ", expected_answer="x", next_step="y")
+
+
+def test_a_note_that_does_not_validate_counts_as_no_note_and_nothing_raises():
+    # The store boundary never fails a turn because of the note: a blank part reaching it is a missed note.
+    blank = ReplyNote.model_construct(reply_purpose="  ", expected_answer="x", next_step="y")
+    assert note_after_reply(STORED, blank, T0 + timedelta(minutes=2)) == TurnNote(
+        **NOTE.model_dump(), run_started_at=T0, missed_at=T0 + timedelta(minutes=2))
+    assert note_after_reply(None, blank, T0) is None
+    not_text = ReplyNote.model_construct(reply_purpose=None, expected_answer="x", next_step="y")
+    assert note_after_reply(None, not_text, T0) is None
+
+
+def test_a_part_over_the_cap_is_cut_to_it_never_refused():
+    long_part = "a" * (NOTE_PART_MAX_CHARS + 50)
+    after = note_after_reply(None, NOTE.model_copy(update={"next_step": long_part}), T0)
+    assert after is not None and after.next_step == "a" * NOTE_PART_MAX_CHARS
+    assert after.reply_purpose == NOTE.reply_purpose

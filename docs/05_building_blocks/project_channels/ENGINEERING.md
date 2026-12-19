@@ -155,10 +155,11 @@ subcollection (§ 14).
 
 **The turn note** (`Project.turn_note`, `src/domain/turn_note.py`; alek-ops `designs/learning_state_layer.md` §3.5,
 widened to every project; stored and written, not yet read by a run). The latest note on the bot's own reply
-(`TurnNote`: the three parts of the latest reply's answer object, `NOTE_KEYS`, with `run_started_at`, `turn_seq` and
-`missed_at`) is written only in the reply's own append transaction (`append_turn(..., note, run_started_at)`,
-`note_after_reply`): a later-started run's note or miss is never replaced by an earlier run's, and a reply without a
-note marks the stored one missed. It never enters the stored history.
+(`TurnNote`: the three parts of the latest reply's answer object, `NOTE_KEYS`, each cut to `NOTE_PART_MAX_CHARS`, with
+`run_started_at` and `missed_at`) is written only in the reply's own append transaction (`append_turn(..., note,
+run_started_at)`, `note_after_reply`): a later-started run's note or miss is never replaced by an earlier run's, and a
+reply without a note, or with one that does not validate, marks the stored one missed. The note never fails a turn and
+never enters the stored history; it names no turn, so which turns a fold keeps stays the fold model's choice.
 
 **The mode** (`Project.modes`, `src/domain/project_mode.py`; decision `decisions/project_mode_history.md`). Every goal
 or area project has a mode (`goal-dispatcher`, `goal-engineer`, `goal-shaping`, `goal-mapping`, `area-standard`,
