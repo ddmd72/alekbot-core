@@ -2,8 +2,8 @@
 project by the owner). Pure: stdlib and pydantic only.
 
 Every reply of a project run carries three required, never-empty strings in its answer object, beside
-`full_response`: what the reply does and why, what answer it expects from the owner and what that will show, and what
-the bot does next (`NOTE_KEYS`, described to the model by `NOTE_DESCRIPTIONS`; the answer token that carries the keys
+`full_response`: what this reply did and why, what answer it expects from the owner and what that will show, and what
+comes next from it (`NOTE_KEYS`, described to the model by `NOTE_DESCRIPTIONS`; the answer token that carries the keys
 holds the same text and a guard test keeps the copies equal). The descriptions are generic: a type's own text (the
 Learning type's) adds what the note means in its work. Code keeps only the latest note, on the project's record
 (`Project.turn_note`), and shows it to the bot at its next run, so a piece of work that spans several of the owner's
@@ -46,29 +46,27 @@ NOTE_KEYS: Final[Tuple[str, str, str]] = (REPLY_PURPOSE, EXPECTED_ANSWER, NEXT_S
 # each part on one line of at most this many). A longer part is cut to it where the note is stored, never refused.
 NOTE_PART_MAX_CHARS: Final[int] = 400
 
-# What the model reads for each key, for any project: the probed Learning text (alek-ops
-# `designs/learning_state_layer.md` §3.1) with the learner and the lesson made the owner and the work in progress. The
-# answer token that carries the keys holds the same three lines; a guard test holds the copies equal, so a change here
-# is a change of the model's contract and goes to the token too.
+# What the model reads for each key, for any project (owner 2026-12-19): each part speaks only of this reply, what it
+# did and why, what answer it expects and what that will show, what comes next from it; never a list of the project's
+# work in progress. Built from the probed Learning text (alek-ops `designs/learning_state_layer.md` §3.1). The answer
+# token that carries the keys holds the same three lines; a guard test holds the copies equal, so a change here is a
+# change of the model's contract and goes to the token too.
 _NOTE_LEAD: Final[str] = (
-    "Your own note, one of three parts. Code keeps the three parts of your latest answer and shows them to you at your "
-    "next turn in this project, ahead of the owner's new message, so you never lose why you sent a message or which "
-    "step of a piece of work you are on: the history before it may have been condensed, or the owner may have written "
-    "about something else in between. Nobody but you reads the note. ")
+    "Your own note on this reply, one of three parts. Code keeps the three parts of your latest answer and shows them "
+    "to you at your next turn in this project, ahead of the owner's new message, so you know why you sent this reply and "
+    "what you meant to do next: the history before it may have been condensed, or the owner may have written about "
+    "something else in between. Nobody but you reads the note. ")
 NOTE_DESCRIPTIONS: Final[Mapping[str, str]] = {
     REPLY_PURPOSE: _NOTE_LEAD + (
-        "This part says what this reply does and why: the step it takes and, while a piece of work spans several "
-        "messages, which step of it this reply is; on a turn about something else, what you answered and where that "
-        "work stands. Write it from what the reply actually does, not from what you meant to do. Required on every turn "
-        "and never empty."),
+        "This part says what this reply did and why. Write it from what the reply actually does, not from what you "
+        "meant to do. Required on every turn and never empty."),
     EXPECTED_ANSWER: _NOTE_LEAD + (
         "This part says what answer you expect from the owner to this reply and what that answer will show you. When "
         "the reply asks for nothing, say so and what you expect the owner to do instead. Required on every turn and "
         "never empty."),
     NEXT_STEP: _NOTE_LEAD + (
-        "This part says what you do next once the owner answers: the next step of the work in progress, or, when no "
-        "such work runs, what you will propose. On a turn about something else it still names the next step of the "
-        "work in progress, so the work is taken up again. Required on every turn and never empty."),
+        "This part says what comes next from this reply: what you will do once the owner answers it. Required on every "
+        "turn and never empty."),
 }
 
 

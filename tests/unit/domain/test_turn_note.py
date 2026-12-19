@@ -30,10 +30,12 @@ def test_the_keys_are_the_models_contract_and_each_has_its_description():
     assert NOTE_KEYS == ("reply_purpose", "expected_answer", "next_step")
     assert set(NOTE_DESCRIPTIONS) == set(NOTE_KEYS)
     for key in NOTE_KEYS:
-        assert NOTE_DESCRIPTIONS[key].startswith("Your own note, one of three parts.")
+        assert NOTE_DESCRIPTIONS[key].startswith("Your own note on this reply, one of three parts.")
         assert NOTE_DESCRIPTIONS[key].endswith("Required on every turn and never empty.")
         # Generic for every project: the Learning type's own text adds what the note means in a lesson.
         assert not any(word in NOTE_DESCRIPTIONS[key].lower() for word in ("learner", "lesson", "tutor", "phrase"))
+        # Each part speaks of this reply only, never of the project's work in progress (owner 2026-12-19).
+        assert "in progress" not in NOTE_DESCRIPTIONS[key] and "this reply" in NOTE_DESCRIPTIONS[key]
 
 
 @pytest.mark.parametrize("answer, note", [
