@@ -313,6 +313,9 @@ composition, off by default). Smart then holds a `PlaybookPilot` and a project t
   In a Learning project's run Smart first asks `pilot.read_signals` (the code signals pending in the project's files on
   the learner's day, in the user's time zone) and hands them to `begin` as `signals`; every ranker call of the run then
   reads them (`project_channels/ENGINEERING.md` § 16, "The code signals").
+  The same start read gives the run its copy of the Learning session record (`RunSession.of(start, at)`), passed to the
+  record tools on `WorkspaceCall.run_session`; a run without that read starts with an empty copy, which the first
+  session need fills from the record (§ 16, "Run-start read").
   With `PROJECT_PLAYBOOK_RANKING` on, the same step is the chain ranking instead, and it runs at the start of every
   deciding run, not only an owner turn (`PlaybookPilot.rank_run_start`: the run's new pieces derived from its context,
   each ranked by its own parallel call, no selector agent; `project_channels/ENGINEERING.md` § 13, ranked mode); a

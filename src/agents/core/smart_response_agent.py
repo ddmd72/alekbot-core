@@ -650,8 +650,8 @@ class SmartResponseAgent(BaseAgent):
 
         pilot = self._playbook_pilot
         pilot_trace: Optional[PlaybookTrace] = None
-        # What this run knows of the project's session record: the run-start read when the pilot makes one, else none
-        # (the tutor's session operations are then refused). Filled in the pilot branch below.
+        # What this run knows of the project's session record: the run-start read when the pilot makes one, else empty
+        # (the run's first session need then reads the record into it). Filled in the pilot branch below.
         run_session = RunSession()
         # The Learning state block (header, lines): empty without the pilot's run-start read of a Learning project.
         state_header, state_lines = "", []
