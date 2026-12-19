@@ -1,16 +1,16 @@
-When: The learner writes while the latest lesson in this chat is not yet closed.
+When: The learner writes while a lesson is open on this project's record.
 
 Why: a lesson works in one sitting: its three phrases are given, recalled once and used in a scene, and the sheet that
 closes it carries them into review. Between the steps the learner asks about other things, and the lesson drifts away
-under the side remarks until its phrases are neither tried nor closed. Code knows the lesson is still open: its sheet
-has not been sent, so this card comes on every message of the learner until it is. A phrase is tried when the learner
-answered it since the lesson last started, which the conversation shows; topic_map lists the lesson's phrases, but
-its "answered today" can come from before a restart of the lesson. The lang-lesson skill holds the lesson's steps.
+under the side remarks until its phrases are neither tried nor closed. Code knows the lesson is still open: its
+session is open on the project's record, so this card comes on every message of the learner until the lesson closes,
+with its sheet or after seven days with no step. A phrase is tried when the learner answered it in this lesson, which
+the conversation shows; topic_map lists the lesson's phrases, but its "answered today" can come from earlier in the
+day. The lang-lesson skill holds the lesson's steps.
 
 Do:
 - load the lang-lesson skill with use_skill if this conversation has not loaded it yet;
-- answer what the learner asked, then bring back the lesson's next step, from the phrases not yet tried since the
-  lesson last started;
+- answer what the learner asked, then bring back the lesson's next step, from the phrases not yet tried in this lesson;
 - start no new block and no second lesson while this one is open;
 - close the lesson in the reply whose answers leave no phrase of it untried, with send_sheet scope lesson, as the
   skill's Close says;

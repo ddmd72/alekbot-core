@@ -163,10 +163,9 @@ class PlaybookEvent(str, Enum):
     PROJECT_OPENED = "project_opened"
     OWNER_RETURNS = "owner_returns"
     MANY_ITEMS = "many_items"
-    # A Learning owner turn while the latest lesson is not closed (owner 2026-12-17): the lesson goes on, or it lapsed
-    # on this turn and starts again (`lesson_pause.lesson_lapsed`).
+    # A Learning owner turn while the project's open session is a lesson (owner 2026-12-17; the session record,
+    # `learning_session`): the lesson goes on.
     LESSON_OPEN = "lesson_open"
-    LESSON_LAPSED = "lesson_lapsed"
 
 
 # The event -> pointer table. The paths are the entries the texts lane wrote under `common/events/` (code-placed only,

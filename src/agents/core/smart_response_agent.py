@@ -47,6 +47,7 @@ from ...domain.learner_record_texts import (
     LEARNER_RECORD_TOOL, REASON_TUTOR_UNAVAILABLE, SPOKEN_TURN_NOTE, tutor_bound,
 )
 from ...domain.project_catalogue_texts import CATALOGUE_TOOL, LEARNING_TOOL, refused as record_refused
+from ...domain.learning_run_start import RunSession
 from ...infrastructure.workspace_tools import WorkspaceSession, build_workspace_tool_declaration, make_workspace_handler
 from ...infrastructure.project_catalogue_tools import (
     make_learner_record_handler,
@@ -648,6 +649,9 @@ class SmartResponseAgent(BaseAgent):
 
         pilot = self._playbook_pilot
         pilot_trace: Optional[PlaybookTrace] = None
+        # What this run knows of the project's session record: the run-start read when the pilot makes one, else none
+        # (the tutor's session operations are then refused). Filled in the pilot branch below.
+        run_session = RunSession()
         try:
             project = await self._project_context(history_session_id)
             # A project's key is drawn once and stored on its record (PROJECT_CHANNELS_RFC §5.3): a key per turn would
@@ -673,6 +677,7 @@ class SmartResponseAgent(BaseAgent):
                                    or ("chat" if message.context.get("interactive_delivery") else "")),
                     owner_turn=bool(message.context.get("interactive_delivery")), context=message.context,
                     signals=start.signals, lesson_open=start.lesson_open)
+                run_session = RunSession.of(start, pilot_trace.at)
 
             # Biographical and skills are two independent reads — fetch concurrently.
             # Each keeps its own failure handling: biographical warns and degrades to [],
@@ -916,7 +921,7 @@ class SmartResponseAgent(BaseAgent):
             if project is not None and self.workspace_service and prompt_user_id and project.registries:
                 records, record_slug, zone = self.workspace_service, project.slug, self._user_timezone
                 record_call = WorkspaceCall(user_id=prompt_user_id, origin=run_origin,
-                                            fire_key=message.context.get("run_fire_key"))
+                                            fire_key=message.context.get("run_fire_key"), run_session=run_session)
                 # A run whose records belong to another day (a tutor call's review: the call's day) dates them by it.
                 record_day = record_day_of(message.context.get(RECORD_DAY_KEY))
 

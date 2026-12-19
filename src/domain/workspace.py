@@ -24,6 +24,7 @@ from .project_template import LOG_FILE as PROJECT_LOG_FILE
 from .skill import SKILL_FILE_EXTENSIONS
 
 if TYPE_CHECKING:
+    from .learning_run_start import RunSession
     from .playbook import Playbook
 
 # The projects folder's name, as `project_fold_inputs.PROJECTS_FOLDER` spells it (not imported: that module pulls in
@@ -1382,6 +1383,10 @@ class WorkspaceCall:
     # writes is refused to create, str_replace and insert, which point to the tool. Empty: every registry write is
     # checked line by line as before (the main chat, a generation whose prefix predates the tools).
     record_tools: FrozenSet[str] = frozenset()
+    # The run's own knowledge of a Learning project's session record (`learning_run_start.RunSession`): the run-start
+    # read, moved by each session write the run applied. A mutable holder on purpose, shared by every call of the run.
+    # None: the run holds none, and the tutor's session operations are refused.
+    run_session: Optional["RunSession"] = None
 
 
 @dataclass(frozen=True)

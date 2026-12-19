@@ -27,4 +27,5 @@ def build_workspace_service(*, store: Optional[WorkspaceStorePort], file_convers
         registry_template=registry_guard.catalogues if registry_guard else None,
         project_mode=registry_guard.mode_of if registry_guard else None,
         round_cap=silence.round_cap if silence is not None else None,
-        course_pack=registry_guard.course_pack if registry_guard else None), silence
+        course_pack=registry_guard.course_pack if registry_guard else None,
+        learning_sessions=registry_guard.projects if registry_guard else None), silence

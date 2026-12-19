@@ -32,9 +32,13 @@ OP_SEND_SHEET: Final[str] = "send_sheet"
 OP_BIND_TUTOR: Final[str] = "bind_tutor"
 OP_ITEM_STATE: Final[str] = "item_state"   # the state of an item of the project's course map (`course_map`)
 OP_COURSE: Final[str] = "course"           # the course map's items with their latest states, and the targets: a read
+OP_OPEN: Final[str] = "open"               # kind session: the tutor opens a session (`learning_session`)
+OP_CLOSE: Final[str] = "close"             # kind session: the tutor closes the open session
+SESSION_KIND: Final[str] = "session"       # the record kind of the learning session
+SESSION_OPS: Final[Tuple[str, ...]] = (OP_OPEN, OP_CLOSE)
 WORD_MEASURE_OPS: Final[Tuple[str, ...]] = (OP_PARK, OP_DROP, OP_RESET)   # a measure on a problem word: code's schedule
 LEARNER_OPS: Final[Tuple[str, ...]] = (OP_ADD, OP_UPDATE, *WORD_MEASURE_OPS, OP_DUE_TODAY, OP_TOPIC_MAP, OP_SEND_SHEET,
-                                       OP_BIND_TUTOR, OP_ITEM_STATE, OP_COURSE)
+                                       OP_BIND_TUTOR, OP_ITEM_STATE, OP_COURSE, *SESSION_OPS)
 MAX_MEASURE_CHARS: Final[int] = 240
 RECORDS_PARAM: Final[str] = "records"
 ASKED_FOR_MORE_PARAM: Final[str] = "asked_for_more"
@@ -44,6 +48,10 @@ ITEM_PARAM: Final[str] = "item"       # item_state's item, and a target's (the t
 STATE_PARAM: Final[str] = "state"     # item_state: one of course_map.ITEM_STATES
 REASON_PARAM: Final[str] = "reason"   # item_state: why, in a line
 NEXT_CHECK_PARAM: Final[str] = "next_check"   # item_state: the day of the item's next check, optional
+SESSION_KIND_PARAM: Final[str] = "session_kind"   # open: what the work is (the item's own `kind` key is the record kind)
+SESSION_PLAN_PARAM: Final[str] = "session_plan"   # open: the step titles of the tutor's plan (`plan` is a block's field)
+OUTCOME_PARAM: Final[str] = "outcome"             # close: how the session ended
+OUTCOME_MAX_CHARS: Final[int] = 200
 MAX_TARGETS: Final[int] = 3           # the learner's target slots
 # The reads and the learner's own bind: calls of their own, never an item of records. send_sheet may be an item: it reads
 # the files after the items before it, so a lesson's last records and its sheet go in one call.
@@ -80,13 +88,20 @@ LEARNER_RECORD_DESCRIPTION: Final[str] = (
     "latest state and reason, and the learner's targets; it writes nothing, and in a project with no map it says so. "
     "Code refuses a "
     "state or a target whose item is not in the project's map, a fourth slot, and both in a project with no map; "
-    "you change course_map.md only through item_state, never with the workspace tool. Records are never deleted, and a journal row is never changed: a correction is "
-    "a new row."
+    "you change course_map.md only through item_state, never with the workspace tool. "
+    "A session is a piece of work over several of the learner's messages that you name and plan yourself, with kind "
+    "session: open writes it on the project's record (its kind, why, a plan of step titles, and the item it is on), "
+    "and close ends it with its outcome. Only one is open at a time, so close the open one before another opens. A "
+    "lesson opens itself when its first phrase is added with its block, and its sheet, sent with scope lesson, "
+    "closes it; to give the open lesson its why and plan, open on the lesson's item, where the kind is not needed. "
+    "Both operations work only on a reply to the learner's own message in this chat. Code closes a session by itself "
+    "after seven days with no step of the learner's. Records are never deleted, and a journal row is never changed: "
+    "a correction is a new row."
 )
 
 LEARNER_PARAMS: Final[Dict[str, str]] = {
-    "kind": ("Which file the record belongs to: word, block, journal, profile or target. due_today, topic_map, "
-             "send_sheet, bind_tutor, item_state and course take none."),
+    "kind": ("Which file the record belongs to: word, block, journal, profile or target; session for open and "
+             "close. due_today, topic_map, send_sheet, bind_tutor, item_state and course take none."),
     "op": (
         "add for a word, a block or a journal row the file does not hold yet, and for the profile; update for a word "
         "named by id (its meaning, its use, its block, a measure, or with result the learner's first answer of the "
@@ -97,8 +112,9 @@ LEARNER_PARAMS: Final[Dict[str, str]] = {
         "words due now; topic_map shows the topics and their blocks only, each block with the status code computes, and "
         "the latest lesson; course shows the course map's parts, each item with its latest state, and the targets; "
         "send_sheet attaches a phrase sheet of scope lesson, block, topic or ids; bind_tutor connects the voice tutor's "
-        "calls to this project; item_state records the state of an item of the course map. A target is added with add "
-        "while a slot is free, and changed with update of its slot by id."
+        "calls to this project; item_state records the state of an item of the course map; open starts a session and "
+        "close ends the open one (kind session). A target is added with add while a slot is free, and changed with "
+        "update of its slot by id."
     ),
     "until": "park only: the day the word comes back into the rounds, written YYYY-MM-DD, a day after today.",
     "id": ("update, park, drop or reset of a word, or update of a block or a target: its id, as words.md, topics.md, "
@@ -126,8 +142,21 @@ LEARNER_PARAMS: Final[Dict[str, str]] = {
         "before it. A call with records carries no other field."
     ),
     ITEM_PARAM: (
-        "target and item_state: the id of an item of course_map.md, as the map writes it: for a target, the item the "
-        "slot holds; for item_state, the item whose state you record."
+        "target, item_state and session open: the id of an item of course_map.md, as the map writes it: for a target, "
+        "the item the slot holds; for item_state, the item whose state you record; for open, the item or topic block "
+        "the session is on, which is also how open finds the open session to give its why and plan."
+    ),
+    SESSION_KIND_PARAM: (
+        "session open only: what the work is, in a few words (a first meeting with a grammar form, a check). It is not "
+        "needed, and is ignored, when item is the one the open session is on: that open only replaces the open "
+        "session's why and plan, and the stored kind stays."
+    ),
+    SESSION_PLAN_PARAM: (
+        "session open only: the step titles of your plan, in order, one to eight short titles."
+    ),
+    OUTCOME_PARAM: (
+        f"session close only: how the session ended, in one line of at most {OUTCOME_MAX_CHARS} characters, that a "
+        "session weeks later can read without this conversation. Required."
     ),
     STATE_PARAM: (
         "item_state only: your judgement of the item now. passed when its check showed it; another_round when it was "
@@ -185,8 +214,8 @@ FIELD_MEANINGS: Final[Dict[str, str]] = {
               "rewritten. You pace the work by the modes in force. The return mode comes into force when the learner "
               "comes back after a week or more of silence, on the turn they write again, and you lift it with an "
               "entry of its own after about two weeks of the learner answering again."),
-    "why": ("why the item is the learner's target now, in a few words: the situation, the check or the stage that "
-            "calls for it."),
+    "why": ("target: why the item is the learner's target now, in a few words: the situation, the check or the stage "
+            "that calls for it. session open: why you do this work now, in a line a later session can read."),
     "how_to_talk": ("how the learner wants to be talked to, in this chat and in calls with Lelik: which language "
                     "explains, the order of languages, the pace, how much new material one lesson may bring, "
                     "how long a question or a turn may be, how and when they want to be corrected, in the "
@@ -200,6 +229,75 @@ def field_description(name: str, kinds: Sequence[str], form: str) -> str:
     """A record field: which kinds use it, what it holds (its meaning, else the value's form)."""
     meaning = FIELD_MEANINGS.get(name)
     return f"{', '.join(kinds)}: {meaning}" if meaning else f"{', '.join(kinds)}: the record's {name.replace('_', ' ')}, {form}."
+
+
+# --- the session ---------------------------------------------------------------------------------------------------------
+
+REASON_SESSION_NOT_LEARNER_RUN: Final[str] = (
+    "not on a run the learner started: a session is opened and closed only on a reply to the learner's own message in "
+    "this chat, so nothing was opened or closed")
+REASON_SESSION_NOT_READ: Final[str] = (
+    "the session record could not be read at this run's start, so nothing was opened or closed; the session may be "
+    "open or not, and it is not known which")
+REASON_SESSION_NOT_OPEN: Final[str] = "no session is open, so there is nothing to close"
+REASON_SESSION_LESSON_KIND: Final[str] = (
+    "a lesson opens itself when its first phrase is added with its block, so kind lesson is not opened here; to give "
+    "the open lesson its why and plan, open on the lesson's item")
+REASON_SESSION_CHANGED: Final[str] = (
+    "the session changed since this run began (another write landed), so nothing was written")
+REASON_SESSION_KIND_ONLY: Final[str] = "open and close are for kind session"
+REASON_OUTCOME: Final[str] = f"outcome: 1 to {OUTCOME_MAX_CHARS} characters"
+REASON_SESSION_UNAVAILABLE: Final[str] = "the session record is not available now, so nothing was written"
+
+
+def reason_another_session_open(kind: str, item: Optional[str]) -> str:
+    """An open refused because another session is open: it is named, and closing it comes first."""
+    return (f"another session is open ({_session_words(kind, item)}); close it first, then open the new one, so nothing "
+            "was opened")
+
+
+def _session_words(kind: str, item: Optional[str]) -> str:
+    return f'"{kind}" on {item}' if item else f'"{kind}"'
+
+
+def session_opened(kind: str, item: Optional[str]) -> str:
+    return f"Tool note: the session {_session_words(kind, item)} is open."
+
+
+def session_replaced(kind: str, item: Optional[str]) -> str:
+    return f"Tool note: the open session {_session_words(kind, item)} now has the why and plan you gave; its kind stays."
+
+
+def session_closed(kind: str, item: Optional[str], row_written: bool) -> str:
+    """A close done: the session cleared, and whether code wrote its journal row."""
+    row = " and its journal row written" if row_written else "; its journal row could not be written, so write a note row about it"
+    return f"Tool note: the session {_session_words(kind, item)} is closed{row}."
+
+
+def session_closed_entry(kind: str, item: Optional[str], outcome: str) -> str:
+    """The journal entry code writes when the tutor closes a session."""
+    return f"session {_session_words(kind, item)} closed: {outcome}"
+
+
+def session_closed_by_code_entry(kind: str, item: Optional[str], days: int) -> str:
+    """The journal entry code writes when it closes a session that had no learner step for `days` days."""
+    return (f"session {_session_words(kind, item)} closed by code: no step for {days} days; the work recorded stays")
+
+
+def lesson_closed_by_code_entry(block_id: str, name: str, day: str, days: int) -> str:
+    """The lesson's own row when code closes a lesson session: no sheet was sent, so it is not the sheet-sent form."""
+    named = f"{lesson_closed_prefix(block_id)}{name}".rstrip()
+    return f"{named} on {day} closed by code: no step for {days} days"
+
+
+def lesson_opened_by_code(block_id: str) -> str:
+    return f"The lesson of {block_id} is now open; its sheet, sent with scope lesson, closes it."
+
+
+def lesson_not_opened(block_id: str, other_kind: str, other_item: Optional[str]) -> str:
+    """The phrase is recorded; no lesson opened, because another session is open."""
+    return (f"The phrase is recorded, and no lesson of {block_id} was opened because another session is open "
+            f"({_session_words(other_kind, other_item)}).")
 
 
 # --- results -----------------------------------------------------------------------------------------------------------
