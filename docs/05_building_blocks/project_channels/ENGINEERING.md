@@ -1684,7 +1684,7 @@ duplicate the word clock. Everything else in this document applies to it unchang
   of a Learning project under the playbook pilot with ranking on carries one keyed turn-local part headed "Learning
   state at this turn", rendered by code at the run's start and never stored (so it never reaches the history, the fold
   or the consolidator). It is built in three steps, all in the pilot's run-start read, so with the pilot or its ranking
-  off there is no block and the tutor's session operations are refused:
+  off there is no block (the session itself is still read on the run's first need, as above):
   - **The read** (`LearningSignalReader.run_start`): the course map, `targets.md`, `topics.md`, `profile.md` and
     `words.md` are read in parallel, each failure (a read that raises, a map that does not parse) its own entry of
     `LearningStateInputs.unread` and a WARNING; a failed template lookup names every source unread. The record gives the
