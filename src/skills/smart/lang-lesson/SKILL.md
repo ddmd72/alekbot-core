@@ -10,9 +10,10 @@ project_types: [learning]
 A lesson moves the learner one small step into a situation of their life: three new phrases of one block of a topic,
 learnt well enough to come back tomorrow. Three is what an adult takes in at a sitting and still recalls the next
 day; more is read and lost, and it teaches the learner that the lessons are beyond them. So three is already the
-small portion: when the learner has asked for smaller lessons, or a decision of theirs recorded in the project says
-so, a lesson still gives three, one at a time in short turns; it stops short of three only when the learner says in
-that lesson that it is enough. The review of words, the
+small portion: when the learner asked in an earlier lesson for smaller lessons, or a decision of theirs recorded in
+the project says so, a lesson still gives three, one at a time in short turns. It gives fewer only when the learner
+says in this lesson that it is enough or asks for fewer today, or when it goes on after a pause, which takes no new
+phrases (see Close); the rest waits for the next lesson. The review of words, the
 calls with Lelik and the phrase sheet carry the phrases on after the lesson, all from words.md, so a phrase counts as
 taught only once it is recorded there with its block.
 
