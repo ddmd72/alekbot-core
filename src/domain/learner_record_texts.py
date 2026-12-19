@@ -69,8 +69,9 @@ LEARNER_RECORD_DESCRIPTION: Final[str] = (
     "block on the same day unless asked_for_more says the learner asked. send_sheet attaches to your reply a file code "
     "makes from words.md: each phrase on its line and its meaning under it, exactly as words.md holds them. The file "
     "goes out only with a reply in this chat to the learner's own message, so code refuses send_sheet in any other "
-    "run. With scope lesson code also writes the lesson's journal row, and topic_map reads that row to show the lesson "
-    "closed. Code keeps the schedule: when you record a word's "
+    "run. With scope lesson code also writes the lesson's journal row and closes the open session when it is that lesson; "
+    "topic_map shows the latest lesson open while the open session is that block's lesson, closed otherwise, and "
+    "says it is not known when the session record could not be read. Code keeps the schedule: when you record a word's "
     "result, code computes when the word comes back, whether it needs a check the next day and which way it is asked, "
     "and it builds every line, its id and its dates. You give only what you observed and what you decided. A result is "
     "the learner's first answer to a word in a contact, recorded in the turn it came; code keeps one result per word a "
@@ -550,8 +551,8 @@ def reason_unknown_block(value: str) -> str:
 
 REASON_SCOPE: Final[str] = "send_sheet takes scope: lesson, block, topic or ids"
 REASON_LESSON_ROW_IS_CODES: Final[str] = (
-    "a journal row about lesson is code's: send_sheet with scope lesson writes it when the lesson closes, and topic_map "
-    "reads it to show the lesson closed, so a row written here would close a lesson whose sheet was never sent; how the "
+    "a journal row about lesson is code's: send_sheet with scope lesson writes it when the lesson's sheet is sent, so "
+    "a row written here would say a sheet was sent that never was; how the "
     "lesson went, when it is worth keeping, goes in a row about note")
 REASON_SCOPE_BLOCK: Final[str] = "scope block names the block in block, by its id"
 REASON_SCOPE_TOPIC: Final[str] = "scope topic names the topic in topic, as topics.md writes it"
