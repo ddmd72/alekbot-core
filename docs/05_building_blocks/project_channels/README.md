@@ -258,7 +258,10 @@ learner answers, and after a message the learner has not answered no lesson is p
 round, until they are back. Topics
 left untouched for a week or more are named beside the offer, and the assistant may propose one of them instead, never
 both. A word that keeps failing is not pushed into a fixed slot: code
-counts it, and the assistant brings it up when the conversation makes that fitting. When the learner goes quiet (no
+counts it, and the assistant brings it up when the conversation makes that fitting. The same holds for a grammar form
+or a sound of the course map that comes out not yet learnt round after round (two rounds of a form, four of a sound):
+code notices it, and the assistant decides whether an earlier step is missing or another kind of practice is needed,
+rather than running the same round again. When the learner goes quiet (no
 message in the project and no call with the tutor bound to it, sent to the project or not), the reminders get smaller,
 not more: after two silent days the daily round brings only the fifteen most overdue words; a week into the silence
 the project sends one short message about what is realistic now instead of a round, and then nothing at all until the
