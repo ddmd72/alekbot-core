@@ -92,8 +92,9 @@ LEARNER_RECORD_DESCRIPTION: Final[str] = (
     "A session is a piece of work over several of the learner's messages that you name and plan yourself, with kind "
     "session: open writes it on the project's record (its kind, why, a plan of step titles, and the item it is on), "
     "and close ends it with its outcome. Only one is open at a time, so close the open one before another opens. A "
-    "lesson opens itself when its first phrase is added with its block, and its sheet, sent with scope lesson, "
-    "closes it; to give the open lesson its why and plan, open on the lesson's item, where the kind is not needed. "
+    "lesson opens itself when its first phrase is added with its block, unless another session is open, and its "
+    "sheet, sent with scope lesson, closes it; a lesson the sheet does not close is closed with op close; to give the "
+    "open lesson its why and plan, open on the lesson's item, where the kind is not needed. "
     "Both operations work only on a reply to the learner's own message in this chat. Code closes a session by itself "
     "after seven days with no step of the learner's. Records are never deleted, and a journal row is never changed: "
     "a correction is a new row."
@@ -214,8 +215,9 @@ FIELD_MEANINGS: Final[Dict[str, str]] = {
               "rewritten. You pace the work by the modes in force. The return mode comes into force when the learner "
               "comes back after a week or more of silence, on the turn they write again, and you lift it with an "
               "entry of its own after about two weeks of the learner answering again."),
-    "why": ("target: why the item is the learner's target now, in a few words: the situation, the check or the stage "
-            "that calls for it. session open: why you do this work now, in a line a later session can read."),
+    "why": ("why, in a few words. For a target: why the item is the learner's target now, the situation, the check or "
+            "the stage that calls for it. For a session open: why you do this work now, in a line a later session can "
+            "read."),
     "how_to_talk": ("how the learner wants to be talked to, in this chat and in calls with Lelik: which language "
                     "explains, the order of languages, the pace, how much new material one lesson may bring, "
                     "how long a question or a turn may be, how and when they want to be corrected, in the "
@@ -237,17 +239,31 @@ REASON_SESSION_NOT_LEARNER_RUN: Final[str] = (
     "not on a run the learner started: a session is opened and closed only on a reply to the learner's own message in "
     "this chat, so nothing was opened or closed")
 REASON_SESSION_NOT_READ: Final[str] = (
-    "the session record could not be read at this run's start, so nothing was opened or closed; the session may be "
-    "open or not, and it is not known which")
+    "the session record could not be read, so nothing was opened or closed; the session may be open or not, and it is "
+    "not known which")
 REASON_SESSION_NOT_OPEN: Final[str] = "no session is open, so there is nothing to close"
-REASON_SESSION_LESSON_KIND: Final[str] = (
-    "a lesson opens itself when its first phrase is added with its block, so kind lesson is not opened here; to give "
-    "the open lesson its why and plan, open on the lesson's item")
-REASON_SESSION_CHANGED: Final[str] = (
-    "the session changed since this run began (another write landed), so nothing was written")
+REASON_SESSION_LESSON_KIND_NONE_OPEN: Final[str] = (
+    "a lesson opens itself with its first phrase, added with its block, so kind lesson is not opened here and nothing "
+    "was opened")
 REASON_SESSION_KIND_ONLY: Final[str] = "open and close are for kind session"
 REASON_OUTCOME: Final[str] = f"outcome: 1 to {OUTCOME_MAX_CHARS} characters"
 REASON_SESSION_UNAVAILABLE: Final[str] = "the session record is not available now, so nothing was written"
+
+
+def reason_session_lesson_kind_open(item: Optional[str]) -> str:
+    """Kind lesson asked while a lesson is open on another item than the one named: the open lesson is named, and an
+    open on its item gives it its why and plan."""
+    where = f" on {item}" if item else ""
+    return (f"a lesson is open{where}; a lesson opens itself with its first phrase, so kind lesson is not opened here "
+            f"and nothing was opened; to give that lesson its why and plan, open on its own item{where}")
+
+
+def reason_session_changed(kind: Optional[str], item: Optional[str]) -> str:
+    """A conditional session write refused because the record moved since this run's read: what is open now."""
+    now = (f"the session open now is {_session_words(kind, item)}" if kind is not None
+           else "no session is open now")
+    return (f"the session changed since this run began (another write landed), so nothing was written; {now}, so "
+            "ask again against it")
 
 
 def reason_another_session_open(kind: str, item: Optional[str]) -> str:
@@ -268,10 +284,15 @@ def session_replaced(kind: str, item: Optional[str]) -> str:
     return f"Tool note: the open session {_session_words(kind, item)} now has the why and plan you gave; its kind stays."
 
 
-def session_closed(kind: str, item: Optional[str], row_written: bool) -> str:
-    """A close done: the session cleared, and whether code wrote its journal row."""
-    row = " and its journal row written" if row_written else "; its journal row could not be written, so write a note row about it"
-    return f"Tool note: the session {_session_words(kind, item)} is closed{row}."
+def session_closed(kind: str, item: Optional[str], row: Optional[bool]) -> str:
+    """A close done: the session cleared, and whether code wrote its journal row (None: the project has no journal)."""
+    if row is None:
+        tail = "; the project has no journal, so no row was written"
+    elif row:
+        tail = " and its journal row written"
+    else:
+        tail = "; its journal row could not be written"
+    return f"Tool note: the session {_session_words(kind, item)} is closed{tail}."
 
 
 def session_closed_entry(kind: str, item: Optional[str], outcome: str) -> str:
@@ -323,14 +344,19 @@ LESSON_DUE_TODAY: Final[str] = "due today"
 LESSON_NOT_DUE: Final[str] = "not due"
 
 
-LESSON_CLOSED_MARK: Final[str] = " (closed, its sheet sent)"
+LESSON_CLOSED_MARK: Final[str] = " (closed)"
+LESSON_UNKNOWN_MARK: Final[str] = " (whether it is open is not known: the session record could not be read)"
 
 
-def lesson_line(block_id: str, day: str, phrases: Sequence[Tuple[str, str, str]], closed: bool = False) -> str:
-    """The latest lesson: its block and day, marked closed once code's journal row for it exists, then each phrase (id,
-    word, where it stands today)."""
+def lesson_line(block_id: str, day: str, phrases: Sequence[Tuple[str, str, str]], closed: bool = False,
+                known: bool = True) -> str:
+    """The latest lesson: its block and day, marked closed when the session record holds no lesson open on its block,
+    marked not known when the record could not be read, then each phrase (id, word, where it stands today)."""
     listed = "; ".join(f"{record_id} {word} ({state})" for record_id, word, state in phrases)
-    return f"latest lesson: {block_id} on {day}{LESSON_CLOSED_MARK if closed else ''}: {listed}"
+    mark = LESSON_CLOSED_MARK if closed else ""
+    if not known:
+        mark = LESSON_UNKNOWN_MARK
+    return f"latest lesson: {block_id} on {day}{mark}: {listed}"
 
 
 NO_LESSON_YET: Final[str] = "latest lesson: none yet"
@@ -353,13 +379,33 @@ def measure_taken(op: str, record_id: str, until: Optional[str], line: str) -> s
     return f"Tool note: {done}, now: {line}"
 
 
-def sheet_sent(title: str, count: int, lesson: Optional[Tuple[str, str]]) -> str:
-    """A sheet attached: its title and how many phrases it holds; with a lesson (block id, day), that the lesson is
-    closed and its journal row written by code."""
-    closed = (f" The lesson of {lesson[0]} on {lesson[1]} is closed, and code wrote its journal row."
-              if lesson is not None else "")
+def sheet_sent(title: str, count: int, closing: str = "") -> str:
+    """A sheet attached: its title and how many phrases it holds; `closing`, a lesson's sheet, says what the sheet did to
+    the lesson (`lesson_sheet_closed`, `lesson_sheet_left_open`, ...), built after the close was tried."""
+    tail = f" {closing}" if closing else ""
     return (f'Tool note: the sheet "{title}" with {count} phrases is attached to your reply as a file. Do not list its '
-            f"phrases again in the reply.{closed}")
+            f"phrases again in the reply.{tail}")
+
+
+def lesson_sheet_closed(block_id: str, day: str) -> str:
+    return f"The lesson of {block_id} on {day} is closed, and code wrote its journal row."
+
+
+def lesson_sheet_no_session(block_id: str, day: str) -> str:
+    return (f"Code wrote the journal row of the lesson of {block_id} on {day}; no lesson session was open on it, so "
+            "none was closed.")
+
+
+def lesson_sheet_left_open(block_id: str, day: str, kind: str, item: Optional[str]) -> str:
+    """The sheet is a lesson's, and the open session is something else: it stays open, and op close closes it."""
+    return (f"Code wrote the journal row of the lesson of {block_id} on {day}, but the open session "
+            f"{_session_words(kind, item)} is not that lesson, so it stays open; op close of kind session closes it.")
+
+
+def lesson_sheet_not_closed(block_id: str, day: str) -> str:
+    return (f"Code wrote the journal row of the lesson of {block_id} on {day}, but its session could not be closed now "
+            "(the record changed or could not be read); op close of kind session closes it, and code closes it after "
+            "seven days with no step.")
 
 
 # Answered as written, never as refused: inside records a refused item is sent again, and an empty sheet sent again is
@@ -383,8 +429,7 @@ def lesson_closed_prefix(block_id: str) -> str:
 
 
 def lesson_closed_day(day: str) -> str:
-    """The part of that entry after the block's name that names the lesson's day: with the prefix, what topic_map
-    matches to show the lesson closed."""
+    """The part of the sheet-sent entry after the block's name that names the lesson's day."""
     return f" on {day} closed, its sheet sent: "
 
 

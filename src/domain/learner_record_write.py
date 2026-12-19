@@ -497,10 +497,11 @@ def _lesson_state(clock: WordClock, today: date) -> str:
 
 
 def topic_map_result(words: LedgerFile, words_text: str, blocks: LedgerFile, blocks_text: str, today: date,
-                     open_session: Optional[LearningSession] = None) -> str:
+                     open_session: Optional[LearningSession] = None, session_known: bool = True) -> str:
     """The tool's answer to `topic_map`: each topic of topics.md with its blocks, each block's status computed now from
     words.md (`topic_map.block_states`), and the latest lesson with where each of its phrases stands today, marked
-    closed unless `open_session` (the project's open session) is a lesson on that lesson's block."""
+    closed unless `open_session` (the project's open session) is a lesson on that lesson's block; with
+    `session_known` False (the record could not be read) its state is said not to be known."""
     phrases = read_phrases(words, words_text)
     topics: Dict[str, List[str]] = {}
     for state in block_states(read_blocks(blocks, blocks_text), phrases):
@@ -511,7 +512,8 @@ def topic_map_result(words: LedgerFile, words_text: str, blocks: LedgerFile, blo
     lesson_text = (texts.lesson_line(lesson.block_id, lesson.day.isoformat(),
                                      [(p.record_id, p.word, _lesson_state(p.clock, today)) for p in lesson.phrases],
                                      closed=not (open_session is not None and open_session.kind == LESSON_KIND
-                                                 and open_session.item == lesson.block_id))
+                                                 and open_session.item == lesson.block_id),
+                                     known=session_known)
                    if lesson is not None else texts.NO_LESSON_YET)
     return texts.topic_map_text(list(topics.items()), lesson_text)
 
@@ -568,15 +570,19 @@ def send_sheet_result(words: LedgerFile, words_text: str, blocks: Optional[Ledge
         sheet = ids_sheet(ids, phrases, known_blocks, today)
     if sheet is None:
         return texts.SHEET_EMPTY, None
-    lesson = (sheet.lesson.block_id, sheet.lesson.day.isoformat()) if sheet.lesson is not None else None
-    return texts.sheet_sent(sheet.title, len(sheet.phrases), lesson), sheet
+    # A lesson's sheet reads as closing the lesson here; the caller that closes the session says what it did instead
+    # (`WorkspaceService._close_lesson_session`), built after the close was tried.
+    closing = (texts.lesson_sheet_closed(sheet.lesson.block_id, sheet.lesson.day.isoformat())
+               if sheet.lesson is not None else "")
+    return texts.sheet_sent(sheet.title, len(sheet.phrases), closing), sheet
 
 
 def lesson_row(template: ProjectTemplate, journal: LedgerFile, text: str, log_text: str, sheet: PhraseSheet,
                blocks: Optional[LedgerFile], blocks_text: str, today: date) -> Optional[RecordOutcome]:
     """The journal row of a lesson whose sheet is sent (`about` lesson, dated today), naming the block, the lesson's day
     and the phrases sent; None when the journal already holds that very row (the sheet sent again writes no second
-    one). Only code writes this row: it is how code knows the lesson closed."""
+    one). Only code writes this row (a model's journal row about lesson is refused); it records that the lesson's sheet
+    was sent, and nothing reads it: whether a lesson is open is the session record's."""
     lesson = sheet.lesson
     if lesson is None:
         return None

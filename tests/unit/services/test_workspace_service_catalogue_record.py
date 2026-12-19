@@ -13,6 +13,7 @@ from src.domain.project_catalogue_texts import CATALOGUE_TOOL, LEARNING_TOOL
 from src.domain.run_project import run_project_scope
 from src.domain.user import PerformanceTier
 from src.domain.workspace import WorkspaceCall
+from src.services.learning_journal_writer import LearningJournalWriter
 from src.services.project_registry_guard import ProjectRegistryGuard
 from src.services.project_session_service import ProjectSessionService
 from src.services.workspace_service import WorkspaceService
@@ -42,7 +43,8 @@ class World:
         self.store = InMemoryWorkspaceStore()
         self.guard = ProjectRegistryGuard(self.projects, load_project_packages(PROJECT_PACKAGES_ROOT))
         self.service = WorkspaceService(self.store, registry_ledger=self.guard.ledger_for,
-                                        registry_template=self.guard.catalogues, learning_sessions=self.projects)
+                                        registry_template=self.guard.catalogues, learning_sessions=self.projects,
+                                        journal_writer=LearningJournalWriter(self.store))
 
     def call(self, origin: str = "chat", tools=frozenset({CATALOGUE_TOOL, LEARNING_TOOL})) -> WorkspaceCall:
         return WorkspaceCall(user_id=USER, origin=origin, fire_key=None, record_tools=frozenset(tools))
@@ -481,17 +483,30 @@ class TestTheSession:
         assert refused.failed and "not on a run the learner started" in refused.text
         assert await self._stored(learner) is None
 
-    @pytest.mark.parametrize("read", [False, None])
-    async def test_a_run_with_no_session_read_says_the_record_could_not_be_read(self, learner, read):
+    @pytest.mark.parametrize("holder", [False, None], ids=["holder-not-read", "no-holder"])
+    async def test_a_run_with_no_run_start_read_reads_the_record_once_and_its_ops_work(self, learner, holder):
         from src.domain.learner_record_texts import LEARNER_RECORD_TOOL
-        call, _ = self._run(learner, read=bool(read))
-        if read is None:
+        call, run = self._run(learner, read=False)
+        if holder is None:
             call = WorkspaceCall(user_id=USER, origin="chat", record_tools=frozenset({LEARNER_RECORD_TOOL}))
+        opened = await self._record(learner, call, self.GROUP)
+        assert not opened.failed, opened.text
+        if holder is not None:
+            assert run.read and run.session == await self._stored(learner)      # the first read filled the run's copy
+        closed = await self._record(learner, call, {"op": "close", "kind": "session", "outcome": "done"})
+        assert not closed.failed and await self._stored(learner) is None
+
+    async def test_a_record_that_cannot_be_read_says_so_and_is_never_none_open(self, learner):
+        call, _ = self._run(learner, read=False)
+
+        class Down:
+            async def get_project(self, user_id, slug):
+                raise OSError("the record is down")
+
+        learner.service._learning_sessions = Down()
         for args in (self.GROUP, {"op": "close", "kind": "session", "outcome": "done"}):
             refused = await self._record(learner, call, args)
-            assert refused.failed and "could not be read at this run's start" in refused.text
-            assert "no session is open" not in refused.text
-        assert await self._stored(learner) is None
+            assert refused.failed and "could not be read" in refused.text and "no session is open" not in refused.text
 
     async def test_a_close_writes_its_row_and_clears_the_field(self, learner):
         call, run = self._run(learner)
@@ -564,7 +579,7 @@ class TestTheSession:
         assert "(closed" not in (await self._record(course, call, {"op": "topic_map"})).text
         sent = await self._record(course, call, {"op": "send_sheet", "scope": "lesson"})
         assert not sent.failed and await self._stored(course) is None and run.session is None
-        assert "(closed, its sheet sent)" in (await self._record(course, call, {"op": "topic_map"})).text
+        assert "(closed)" in (await self._record(course, call, {"op": "topic_map"})).text
 
     async def test_a_sheet_does_not_close_another_kind_of_session(self, course):
         call, _ = self._run(course)
@@ -573,3 +588,53 @@ class TestTheSession:
         await self._record(course, call, {**self.GROUP, "item": "B1"})
         assert not (await self._record(course, call, {"op": "send_sheet", "scope": "lesson"})).failed
         assert (await self._stored(course)).item == "B1"
+
+    async def test_a_session_write_after_the_runs_read_refreshes_the_copy_and_the_sheet_still_closes(self, course):
+        call, run = self._run(course)
+        await self._lesson_phrase(course, call)
+        moved = (await self._stored(course)).model_copy(update={"why": "a write landed after this run's read"})
+        await course.projects.update_learning_session(USER, LEARNING_SLUG, moved, expected=await self._stored(course))
+        sent = await self._record(course, call, {"op": "send_sheet", "scope": "lesson"})
+        assert not sent.failed and "is closed, and code wrote its journal row" in sent.text, sent.text
+        assert await self._stored(course) is None and run.session is None
+
+    async def test_a_tutors_refusal_after_a_moved_record_names_what_is_open_now(self, course):
+        call, run = self._run(course)
+        await self._lesson_phrase(course, call)
+        moved = (await self._stored(course)).model_copy(update={"why": "changed by another write"})
+        await course.projects.update_learning_session(USER, LEARNING_SLUG, moved, expected=await self._stored(course))
+        refused = await self._record(course, call, {"op": "close", "kind": "session", "outcome": "done"})
+        assert refused.failed and "changed since this run began" in refused.text and '"lesson" on B1' in refused.text
+        assert run.session == await self._stored(course)                   # the copy is fresh: a retry can work
+        retried = await self._record(course, call, {"op": "close", "kind": "session", "outcome": "done"})
+        assert not retried.failed and await self._stored(course) is None
+
+    async def test_a_lesson_sheet_leaves_another_open_session_open_and_says_how_to_close_it(self, course):
+        call, _ = self._run(course)
+        await self._lesson_phrase(course, call)
+        await self._record(course, call, {"op": "close", "kind": "session", "outcome": "paused"})
+        await self._record(course, call, {**self.GROUP, "item": "G01", "session_kind": "a check"})
+        sent = await self._record(course, call, {"op": "send_sheet", "scope": "lesson"})
+        assert not sent.failed and '"a check" on G01' in sent.text and "stays open" in sent.text
+        assert "op close" in sent.text and (await self._stored(course)).item == "G01"
+
+    async def test_a_lessons_topic_map_line_says_closed_open_or_not_known(self, course):
+        call, _ = self._run(course)
+        await self._lesson_phrase(course, call)
+        assert "(closed" not in (await self._record(course, call, {"op": "topic_map"})).text
+        course.service._learning_sessions = type("Down", (), {"get_project": _raise_os_error})()
+        unknown_call, _ = self._run(course, read=False)
+        assert "not known" in (await self._record(course, unknown_call, {"op": "topic_map"})).text
+
+    async def test_kind_lesson_with_any_capitals_is_refused_and_the_refusal_names_the_open_lesson(self, course):
+        call, _ = self._run(course)
+        await self._lesson_phrase(course, call)
+        refused = await self._record(course, call, {**self.GROUP, "session_kind": " Lesson ", "item": "B2"})
+        assert refused.failed and "a lesson is open on B1" in refused.text
+        await self._record(course, call, {"op": "close", "kind": "session", "outcome": "done"})
+        refused = await self._record(course, call, {**self.GROUP, "session_kind": "LESSON", "item": "B2"})
+        assert refused.failed and "opens itself with its first phrase" in refused.text and "is open on" not in refused.text
+
+
+async def _raise_os_error(self, user_id, slug):
+    raise OSError("the record is down")

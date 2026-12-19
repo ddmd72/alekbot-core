@@ -1459,7 +1459,9 @@ duplicate the word clock. Everything else in this document applies to it unchang
   `lesson of <block id> <block name> on <lesson day> closed, its sheet sent: <id> <word>; …`
   (`learner_record_texts.lesson_closed_entry`), once per such entry (the same sheet sent again writes none), and clears
   the lesson session conditionally on the one the run knows. The row is a journal record only: nothing reads it. `topic_map`
-  marks the latest lesson `(closed, its sheet sent)` unless the open session is a lesson on its block. The tool refuses
+  marks the latest lesson `(closed)` unless the open session is a lesson on its block, and says its state is not known
+  when the record could not be read. A lesson sheet leaves an open session that is not that lesson open, and its tool
+  note names it and says that op `close` closes it. The tool refuses
   a model-written journal row about lesson (`REASON_LESSON_ROW_IS_CODES`, pointing at a row about note for how the
   lesson went).
 - **Phrase sheets** (`phrase_sheet`, pure). The file of phrases the learner keeps, rendered by code from words.md and
@@ -1659,18 +1661,22 @@ duplicate the word clock. Everything else in this document applies to it unchang
     `PROJECT_PLAYBOOK_PILOT` and the ranking on) reads the project record and returns the open session
     (`LearningRunStart.session`) with `session_read` True; a project without a record, a failed read or no record
     source is `session_read` False, never "none open". The run keeps its own copy (`RunSession`, on
-    `WorkspaceCall.run_session`: the read, replaced by each session write the run applied).
+    `WorkspaceCall.run_session`: the read, replaced by each session write the run applied). A run with no run-start read
+    (the pilot or its ranking off, or the read failed) reads the record on its first session need and that read fills
+    the copy (`read` True), so auto-open, the sheet close, `topic_map` and the tutor's ops see one session; a record that
+    cannot be read stays "not known" everywhere. A conditional write the record moved under (`CHANGED`) re-reads the
+    record into the copy; the sheet close then tries once more on what is open now.
   - **7-day close.** In that read a session with `session_expired` is closed by code (`close_learning_session(expected)`);
     only on `APPLIED` the journal rows are written in one put under the generation read with one conflict retry
-    (`utils.learning_journal_rows.append_code_rows`): a note row (`session "<kind>" on <item> closed by code: no step
+    (`LearningJournalWriter.append_rows`, built in composition and injected into the signal reader and the workspace service): a note row (`session "<kind>" on <item> closed by code: no step
     for N days; the work recorded stays`) and, for a lesson, a row about lesson (`lesson of <block> <name> on <day>
     closed by code: no step for N days`, never the sheet-sent form). A failed row write is logged at ERROR and never
     raised; `CHANGED` (a learner turn moved it since the read) writes nothing and re-reads the record.
   - **The tutor's `open` and `close`** (`learner_record`, kind `session`; the session's own parameter names are
     `session_kind`, `session_plan`, `outcome`, with the shared `why` and `item`; `WorkspaceService._session_op`): only on
-    a reply to the learner's own message (`CHAT_ORIGIN`), and only on a run holding the read (otherwise a tool note says
-    the record could not be read at this run's start, never "no session is open"); every write is conditional on the run's
-    own copy, and `CHANGED` is refused as "changed since this run began". `close` writes one note row (`session
+    a reply to the learner's own message (`CHAT_ORIGIN`), and only when the session is known (otherwise a tool note says
+    the record could not be read, never "no session is open"); every write is conditional on the run's own copy, and
+    `CHANGED` is refused as "changed since this run began", naming the session open now. `close` writes one note row (`session
     "<kind>" on <item> closed: <outcome>`) and clears the field.
   The renderer's input is
   `learning_state_inputs.LearningStateInputs`; the ranker's section is `LEARNING STATE` (`chain_ranking_texts`).

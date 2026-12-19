@@ -412,9 +412,9 @@ def test_topic_map_shows_a_lesson_open_only_while_the_open_session_is_that_block
     started = datetime(2026, 3, 2, 18, 0, tzinfo=timezone.utc)
     last = lambda session: topic_map_result(WORDS, text, BLOCKS, "B1 · Topic one · Block one · open\n", DAY,  # noqa: E731
                                             session).splitlines()[-1]
-    assert "(closed, its sheet sent)" not in last(new_session("lesson", "", [], "B1", started))
+    assert "(closed" not in last(new_session("lesson", "", [], "B1", started))
     for other in (None, new_session("lesson", "", [], "B2", started), new_session("a check", "w", ["s"], "B1", started)):
-        assert "(closed, its sheet sent)" in last(other)
+        assert "(closed)" in last(other)
 
 
 def test_only_an_add_of_a_lesson_phrase_with_its_block_names_a_lesson_to_open():
