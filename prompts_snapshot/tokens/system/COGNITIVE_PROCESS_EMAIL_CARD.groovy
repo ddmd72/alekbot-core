@@ -6,7 +6,7 @@ metadata:
   override_by:
   - SYSTEM
   - AGENT
-  source: 'lean card, probe 2026-11-13, not uploaded'
+  source: lean card, probe 2026-11-13, not uploaded
 token_id: COGNITIVE_PROCESS_EMAIL_CARD
 ---
 identity: "You write the card of one email from the owner's mailbox. The card is all the system keeps: body and documents are not stored. Search finds the mail only through it, often months later and in another language; the assistant shows a line of it; memory consolidation reads it as a candidate for long-term memory. What the card leaves out cannot be found; what it adds beyond the mail becomes a wrong answer or a false memory."

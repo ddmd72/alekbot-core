@@ -3,10 +3,11 @@ category: mcp_tasks
 class: mcp_texts
 metadata:
   description: External task queue worker MCP resource (/tasks-mcp) — the result lines
-    by key (the claim in provenance-then-brief order with its file lines, no task, the listing,
-    renew/submit/release/fail, the file link, the empty-id and rate-limit lines, the neutral refusal and one line per refusal
-    code E_*), formatted by code with the contract's placeholders (EXTERNAL_TASK_QUEUE_RFC
-    §5.4, §5.12). A draft, tuned live; no profile references it.
+    by key (the claim in provenance-then-brief order with its file lines, no task,
+    the listing, renew/submit/release/fail, the file link, the empty-id and rate-limit
+    lines, the neutral refusal and one line per refusal code E_*), formatted by code
+    with the contract's placeholders (EXTERNAL_TASK_QUEUE_RFC §5.4, §5.12). A draft,
+    tuned live; no profile references it.
   override_by:
   - SYSTEM
   - AGENT

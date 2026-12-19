@@ -6,9 +6,9 @@ metadata:
     the description of submit_user_information, of its items parameter and of each
     item field (key tool.items.field), served per tools/list; written for an outside
     assistant: what the memory it feeds is, what happens to an item (a daily filter,
-    the user checks each record, a final pass decides), the no-retell loop guard, then
-    the shape (MCP_MEMORY_SUBMISSIONS_RFC §5.3). A draft, tuned live; no profile references
-    it.'
+    the user checks each record, a final pass decides), the no-retell loop guard,
+    then the shape (MCP_MEMORY_SUBMISSIONS_RFC §5.3). A draft, tuned live; no profile
+    references it.'
   override_by:
   - SYSTEM
   - AGENT

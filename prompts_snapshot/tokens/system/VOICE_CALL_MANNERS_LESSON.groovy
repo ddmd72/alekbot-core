@@ -2,11 +2,11 @@
 category: voice_call_manners
 class: properties
 metadata:
-  description: 'The lesson profile''s copy of VOICE_CALL_MANNERS, differing only in allowing
-    a repeated drill question (the last sentence drops "phrase or"). VOICE_MULTI_PROVIDER_RFC
+  description: 'The lesson profile''s copy of VOICE_CALL_MANNERS, differing only in
+    allowing a repeated drill question (the last sentence drops "phrase or"). VOICE_MULTI_PROVIDER_RFC
     §4.5: Call mechanics that stopped a familiar address becoming a refrain (UAT 2026-09-30).
-    It is a spoken_delivery block, which makes the persona anchor reach Lelik on xAI. Not
-    overridable.'
+    It is a spoken_delivery block, which makes the persona anchor reach Lelik on xAI.
+    Not overridable.'
   override_by:
   - SYSTEM
   - AGENT

@@ -2,7 +2,9 @@
 category: protocol
 class: protocols
 metadata:
-  description: 'The lesson profile''s copy of PROTOCOL_LELIK_DELEGATION_BARE, without send_to_chat, which a lesson call does not declare: a lesson reaches the project only through send_call_to_project.'
+  description: 'The lesson profile''s copy of PROTOCOL_LELIK_DELEGATION_BARE, without
+    send_to_chat, which a lesson call does not declare: a lesson reaches the project
+    only through send_call_to_project.'
   override_by:
   - SYSTEM
   - AGENT

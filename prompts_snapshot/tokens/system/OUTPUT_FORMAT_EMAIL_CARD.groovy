@@ -6,7 +6,7 @@ metadata:
   override_by:
   - SYSTEM
   - AGENT
-  source: 'lean card, probe 2026-11-13, not uploaded'
+  source: lean card, probe 2026-11-13, not uploaded
 token_id: OUTPUT_FORMAT_EMAIL_CARD
 ---
 format: "One JSON object and nothing else: no markdown fences, no text before or after it."

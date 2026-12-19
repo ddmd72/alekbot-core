@@ -3,8 +3,8 @@ category: protocol
 class: protocols
 metadata:
   description: 'Smart in a project channel (profile smart_project): the project block''s
-    procedure makes Smart the lead and asks it to explain the method; the voice''s brevity
-    is aimed at padding and wit, so it does not cut those explanations (PROJECT_CHANNELS_RFC
+    procedure makes Smart the lead and asks it to explain the method; the voice''s
+    brevity is aimed at padding and wit, so it does not cut those explanations (PROJECT_CHANNELS_RFC
     §5.3, the project-mode profile).'
   override_by:
   - SYSTEM

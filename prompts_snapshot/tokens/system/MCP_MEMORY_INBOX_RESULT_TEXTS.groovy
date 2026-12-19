@@ -4,8 +4,9 @@ class: mcp_texts
 metadata:
   description: Memory inbox MCP resource (/memory-inbox-mcp) — the result lines of
     submit_user_information by key (received, cut, over the day's cap, nothing usable,
-    store failed, the neutral refusal of a grant no longer allowed), formatted by code with counts only and never the submitted text
-    (MCP_MEMORY_SUBMISSIONS_RFC §5.3). A draft, tuned live; no profile references it.
+    store failed, the neutral refusal of a grant no longer allowed), formatted by
+    code with counts only and never the submitted text (MCP_MEMORY_SUBMISSIONS_RFC
+    §5.3). A draft, tuned live; no profile references it.
   override_by:
   - SYSTEM
   - AGENT

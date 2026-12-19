@@ -3,7 +3,8 @@ category: cognitive_process
 class: cognitive_process
 metadata:
   description: ProjectsAgent — the projects specialist's role, input and procedure
-    (alek-ops design project_conversational_management.md, slices S1-S5, the close, the names and the mode)
+    (alek-ops design project_conversational_management.md, slices S1-S5, the close,
+    the names and the mode)
   override_by:
   - SYSTEM
   - AGENT
