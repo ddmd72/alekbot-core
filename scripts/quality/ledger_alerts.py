@@ -5,7 +5,8 @@ Usage: python -m scripts.quality.ledger_alerts --kpi friction_kpi.md --ledger de
 
 Inputs are the two pipe-separated journals: the friction journal (one line per week, header `# week | ... | drag | ...`)
 and the defect ledger (header `# W | date | PR | defect layer | layers | found_by | cause | ...`). Columns are found by
-header name, never by position; text after the friction columns (the defect summary) is ignored. The week is a Monday.
+header name, never by position; text after the friction columns (the defect summary) is ignored. The week is a Monday (anything else exits 2). A drag or defect layer of `-` is no value: the line still
+counts as present, `-` is never above 0.5 and never a layer.
 The four exceptions, for week W:
 - `drag`: drag above 0.5 in W and in the line before it (both lines must exist; exactly 0.5 does not fire);
 - `technique`: two or more defects in W with cause `technique` found by `prod` or `owner`;
@@ -28,6 +29,7 @@ DRAG_LIMIT = 0.5
 TECHNIQUE_MIN = 2
 TECHNIQUE_FOUND_BY = ("prod", "owner")
 UNTESTED_MIN = 3
+NO_VALUE = "-"  # what the friction tool and the ledger write for a value that does not exist
 
 
 class JournalError(Exception):
@@ -75,9 +77,12 @@ def _table(text: str, first: str, needed: Sequence[str], name: str) -> list[dict
 
 
 def read_drag(text: str) -> dict[str, float]:
-    """Week label -> drag, from the friction journal."""
-    drags: dict[str, float] = {}
+    """Week label -> drag, from the friction journal. `-` (a week with no src change) is None: the line exists."""
+    drags: dict[str, float | None] = {}
     for row in _table(text, "week", ("drag",), "friction journal"):
+        if row["drag"] == NO_VALUE:
+            drags[row["week"]] = None
+            continue
         try:
             drags[row["week"]] = float(row["drag"])
         except ValueError:
@@ -89,22 +94,24 @@ def read_defects(text: str) -> list[dict[str, str]]:
     return _table(text, "W", ("defect layer", "found_by", "cause", "PR"), "defect ledger")
 
 
-def ledger_alerts(drags: dict[str, float], defects: list[dict[str, str]], week: date) -> dict[str, Any]:
+def ledger_alerts(drags: dict[str, float | None], defects: list[dict[str, str]], week: date) -> dict[str, Any]:
     label = week.isoformat()
     before = (week - timedelta(days=7)).isoformat()
     in_week = [d for d in defects if d["W"] == label]
     alerts: list[dict[str, Any]] = []
 
-    if label in drags and before in drags and drags[label] > DRAG_LIMIT and drags[before] > DRAG_LIMIT:
-        alerts.append({"rule": "drag", "detail": {"drag": drags[label], "previous_week": before,
-                                                  "previous_drag": drags[before], "limit": DRAG_LIMIT}})
+    now, prev = drags.get(label), drags.get(before)
+    if now is not None and prev is not None and now > DRAG_LIMIT and prev > DRAG_LIMIT:
+        alerts.append({"rule": "drag", "detail": {"drag": now, "previous_week": before,
+                                                  "previous_drag": prev, "limit": DRAG_LIMIT}})
 
     technique = [d for d in in_week if d["cause"] == "technique" and d["found_by"] in TECHNIQUE_FOUND_BY]
     if len(technique) >= TECHNIQUE_MIN:
         alerts.append({"rule": "technique", "detail": {"count": len(technique),
                                                        "prs": [d["PR"] for d in technique]}})
 
-    untested = Counter(d["defect layer"] for d in in_week if d["cause"] == "untested")
+    untested = Counter(d["defect layer"] for d in in_week
+                       if d["cause"] == "untested" and d["defect layer"] != NO_VALUE)
     for layer, count in sorted(untested.items()):
         if count >= UNTESTED_MIN:
             alerts.append({"rule": "untested_layer", "detail": {"layer": layer, "count": count}})
@@ -152,6 +159,8 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
     try:
         week = _parse_date(args.week, "--week")
+        if week.weekday() != 0:
+            raise JournalError(f"--week: {args.week} is not a Monday")
         report = ledger_alerts(read_drag(_read(args.kpi)), read_defects(_read(args.ledger)), week)
     except JournalError as exc:
         print(f"ledger_alerts: {exc}", file=sys.stderr)

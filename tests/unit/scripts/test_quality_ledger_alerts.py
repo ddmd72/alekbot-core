@@ -132,3 +132,38 @@ def test_unreadable_file_exits_two(tmp_path, capsys):
 def test_empty_journal_is_a_journal_error():
     with pytest.raises(JournalError):
         read_drag("")
+
+
+def test_drag_dash_is_a_present_line_that_never_fires():
+    drags = read_drag(kpi({PREV: 0.9}) + f"{W} | 0 | - | 0.0\n")
+    assert drags == {PREV: 0.9, W: None}
+    report = ledger_alerts(drags, [], date.fromisoformat(W))
+    assert rules(report) == []  # not drag, and not no_line
+    only_dash = read_drag(KPI_HEAD + f"{PREV} | 0 | - | 0.0\n")
+    assert rules(ledger_alerts(only_dash, [], date.fromisoformat(W))) == []  # the line before exists
+
+
+def test_dash_defect_layer_is_not_a_layer():
+    lines = [defect(n, layer="-") for n in (1, 2, 3)]
+    report = run({PREV: 0.1, W: 0.1}, *lines)
+    assert rules(report) == [] and report["counts"]["untested_by_layer"] == {}
+
+
+def test_technique_filters_on_cause():
+    lines = [defect(1, cause="untested", found_by="prod"), defect(2, cause="untested", found_by="owner")]
+    assert rules(run({PREV: 0.1, W: 0.1}, *lines)) == []
+
+
+def test_week_column_decides_not_the_date_column():
+    row = f"{W} | 2026-01-14 | #101 | web | web | ci | untested | 1.0–1.0 | y | a fixed delay was pinned | 0000000a\n"
+    report = run({PREV: 0.1, W: 0.1}, row * 3)
+    assert report["alerts"][0]["detail"] == {"layer": "web", "count": 3}
+
+
+def test_week_must_be_a_monday(tmp_path, capsys):
+    k, led = tmp_path / "k.md", tmp_path / "l.md"
+    k.write_text(kpi({PREV: 0.1, W: 0.1}))
+    led.write_text(ledger())
+    assert main(["--kpi", str(k), "--ledger", str(led), "--week", "2026-01-13"]) == 2
+    assert "not a Monday" in capsys.readouterr().err
+    assert main(["--kpi", str(k), "--ledger", str(led), "--week", W]) == 0
