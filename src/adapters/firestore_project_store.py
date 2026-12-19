@@ -6,7 +6,7 @@ Layout under the collection `{prefix}projects`:
   `last_call_on` as ISO text, written only by `record_call_day`; `last_sent_on` as ISO text, written only by
   `record_clock_sent`; each by its own dotted field path, never the map whole;
   `signals`, a list of raises an earlier clock wrote, is read back and never written); the project's latest turn
-  note in the map `turn_note` (written whole, only by `append_turn`), and a Learning project's open session in the
+  note in the map `turn_note` (written whole by `append_turn`, removed only by `clear_turn_note`, the owner's `$new`), and a Learning project's open session in the
   map `learning_session` (written whole by the three session writes; its `last_learner_turn_at` alone by
   `append_turn`);
 - `turns/{seq:09d}`: the turn's metadata as fields (seq, kind, created_at, author, prompt_tokens, started_at, turn_id)

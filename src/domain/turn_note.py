@@ -54,7 +54,7 @@ NOTE_PART_MAX_CHARS: Final[int] = 400
 _NOTE_LEAD: Final[str] = (
     "Your own note on this reply, one of three parts. Code keeps the three parts of your latest answer and shows them "
     "to you at your next turn in this project, so you know why you sent this reply and what you meant to do next: the "
-    "history before it may have been condensed. The owner does not see the note. ")
+    "history before it may have been condensed. When you end the turn with no reply, the note says why. The owner does not see the note. ")
 NOTE_DESCRIPTIONS: Final[Mapping[str, str]] = {
     REPLY_PURPOSE: _NOTE_LEAD + (
         "This part says what this reply did and why. Write it from what the reply actually does, not from what you "
@@ -85,8 +85,8 @@ class ReplyNote(BaseModel):
 
 
 class TurnNote(ReplyNote):
-    """The latest note kept on a project's record (module docstring). Written only by the store's append transaction
-    (`ProjectStorePort.append_turn`), as one map."""
+    """The latest note kept on a project's record (module docstring). Written by the store's append transaction
+    (`ProjectStorePort.append_turn`), as one map; removed only by the owner's `$new` (`clear_turn_note`)."""
     run_started_at: datetime
     missed_at: Optional[datetime] = None
 

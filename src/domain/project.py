@@ -371,7 +371,7 @@ class Project(BaseModel):
     clock: Optional[LearningClockState] = None
     # The project's latest turn note: the three parts the bot's latest reply carried, with the run that wrote it and the
     # latest later run whose reply came without one (`domain.turn_note`). None: no reply carried a note yet. Written only in the append transaction of the reply's turn
-    # (`ProjectStorePort.append_turn`); code-only, never a workspace file, never rendered into the stored history.
+    # (`ProjectStorePort.append_turn`) and removed only by the owner's `$new` (`ProjectStorePort.clear_turn_note`); code-only, never a workspace file, never rendered into the stored history.
     turn_note: Optional[TurnNote] = None
     # A Learning project's open session: the piece of work the tutor named and planned, and when the learner's latest
     # turn was (`domain.learning_session`). None: none open. Written only by the conditional session writes

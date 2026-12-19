@@ -341,3 +341,9 @@ def test_a_note_read_beside_text_comes_from_the_object_that_supplied_the_reply(c
 
 def test_extract_structured_response_is_unchanged_for_the_other_readers():
     assert extract_structured_response({"response": json.dumps(_envelope())}, "") == ("Options compared.", "Compared 📋", None, [])
+
+
+def test_prose_beside_the_call_supplies_the_reply_and_no_note_though_the_terminal_object_carried_one():
+    args = {"response": json.dumps(_envelope(full_response=""))}
+    (reply, summary, _r, _l), note = extract_note(args, "Options compared, go ahead?")
+    assert reply == "Options compared, go ahead?" and summary == "Compared 📋" and note is None

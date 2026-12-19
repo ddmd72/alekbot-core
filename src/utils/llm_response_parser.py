@@ -306,8 +306,7 @@ def extract_note(
         # `or ""`: the beside-text may be an envelope without full_response (None).
         beside_parsed, beside_envelope = _parse_with_envelope(text)
         beside = beside_parsed[0] or ""
-        if beside_envelope is not None:
-            envelope = beside_envelope   # the reply comes from this object, so does its note
+        envelope = beside_envelope   # the reply comes from this object, so does its note: prose beside it, no note
         logger.info(
             "[LlmResponseParse] terminal answer empty, using text beside the call",
             extra={"event": "terminal_text_used"},
