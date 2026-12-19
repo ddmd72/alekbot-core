@@ -1702,7 +1702,7 @@ class TestReadSignals:
         def __init__(self, answer=(), fail=False):
             self.answer, self.fail, self.calls = answer, fail, []
 
-        async def __call__(self, user_id, slug, day, now):
+        async def __call__(self, user_id, slug, day):
             self.calls.append((user_id, slug, day))
             if self.fail:
                 raise RuntimeError("the words file could not be read")
@@ -1811,7 +1811,7 @@ class TestReadRunStart:
         def __init__(self, answer=None) -> None:
             self.answer, self.calls = answer, []
 
-        async def __call__(self, user_id, slug, day):
+        async def __call__(self, user_id, slug, day, now):
             self.calls.append((user_id, slug, day))
             if isinstance(self.answer, BaseException):
                 raise self.answer
