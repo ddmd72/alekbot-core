@@ -1809,9 +1809,13 @@ class TestReadRunStart:
                                         timezone_name="UTC") == start.signals
 
     async def test_a_failed_read_knows_no_lesson_and_another_type_reads_nothing(self, caplog):
+        from src.domain.learning_state_inputs import LearningStateInputs, LearningStateSource
         failing = _ranked(start_reader=self._StartReader(RuntimeError("the journal could not be read")))
-        assert await failing.read_run_start(user_id=USER, slug="vokabeln", project_type="learning",
-                                            timezone_name="UTC") == LearningRunStart()
+        failed = await failing.read_run_start(user_id=USER, slug="vokabeln", project_type="learning",
+                                              timezone_name="UTC")
+        assert failed == LearningRunStart(state=LearningStateInputs(now=NOW, today=NOW.date(),
+                                                                    unread=frozenset(LearningStateSource)))
+        assert failed.signals == () and failed.session_read is False and failed.lesson_open is None
         assert "signal read failed" in caplog.text
         reader = self._StartReader(LearningRunStart(session_read=True))
         assert await _ranked(start_reader=reader).read_run_start(
