@@ -7,14 +7,20 @@ What is collected:
 - model ids: string literals shaped like a provider's model id (`gemini-`, `models/gemini-`, `claude-`, `gpt-`,
   `o3`/`o4`, `grok-`, `text-embedding-`, `deep-research-`) in `src/adapters`, `src/composition`, `src/infrastructure`,
   `src/agents`, each with file:line. A bare prefix used for a prefix test (ends with `-`, or just the family word) is not a model.
-- billing models: the keys of every module-level dict in `src/domain/billing.py` whose keys look like model ids, and the
-  members of `EMBEDDING_MODELS`.
+- billing models: every model-shaped string literal anywhere in `src/domain/billing.py` (dict keys, constants such as
+  `IMAGE_GENERATE_MODEL`, sets, tuple keys) counts as priced.
+- family prefixes: a literal used only for a prefix test (an argument of `.startswith(`, a tuple/set/list that is a
+  `startswith` argument or is iterated by a comprehension that calls it or tests `m in model_name`, or one assigned to a name with PREFIX or FAMIL
+  in it) is listed under `family_prefixes`, never as a model or as unpriced.
+- rollback targets: model values the Makefile levers set (`*_MODEL=...`, `OPENAI_TIER_OVERRIDES=...`) with
+  `Makefile:line`; they count as used, so they never appear in `priced_unused`.
 - env knobs: `os.getenv` / `os.environ.get` / `config.get` calls anywhere in `src` whose first argument contains
   `MODEL` or `TIER_OVERRIDES`, with the literal default when there is one.
 - providers: model ids grouped by provider (the Decisions API ranker is its own provider), the adapter modules of each,
-  and `external_services`: every other adapter module with an `https://` host literal or a third-party import
-  (internal storage adapters `firestore_*`, `in_memory_*`, `filesystem_*`, `gcs_*` are skipped). A few false positives are
-  expected; a miss is not.
+  and `external_services`: every other module of `src/adapters`, `src/composition` and `src/utils` with an
+  `http(s)://` or `wss://` host literal or a third-party import (internal storage modules `firestore_*`, `in_memory_*`,
+  `filesystem_*`, `gcs_*` are skipped). A few false positives are expected; a miss is not.
+- out of reach: live service env values and per-user Firestore model pins (`src/domain/user.py`) are not in the code.
 - cross-checks: `unpriced` (in code, not in billing) and `priced_unused` (in billing, nowhere in code: dead-row candidates).
 
 Usage:
@@ -33,17 +39,22 @@ from pathlib import Path
 from typing import Any, Iterable
 
 MODEL_DIRS = ("src/adapters", "src/composition", "src/infrastructure", "src/agents")
+SERVICE_DIRS = ("src/adapters", "src/composition", "src/utils")
 BILLING = "src/domain/billing.py"
-SKIP_ADAPTER_PREFIXES = ("firestore_", "in_memory_", "filesystem_", "gcs_")
+SKIP_MODULE_PREFIXES = ("firestore_", "in_memory_", "filesystem_", "gcs_")
 # Third-party packages that are not an external service on their own.
 NOT_A_SERVICE = {"pydantic", "typing_extensions", "yaml", "dateutil", "pytest", "attr", "attrs"}
 IGNORED_HOSTS = {"localhost", "127.0.0.1", "0.0.0.0", "example.com", "www.w3.org"}
 
-_ID_RE = re.compile(
-    r"^(?:models/)?(?:gemini-|claude-|gpt-|grok-|text-embedding-|deep-research-)[A-Za-z0-9._/-]*[A-Za-z0-9]$"
-    r"|^o[34](?:-[A-Za-z0-9._-]*[A-Za-z0-9])?$")
-_HOST_RE = re.compile(r"https?://([A-Za-z0-9][A-Za-z0-9.-]*\.[A-Za-z]{2,}|localhost)")
+_ID_BODY = r"(?:gemini-|claude-|gpt-|grok-|text-embedding-|deep-research-)[A-Za-z0-9._/-]*[A-Za-z0-9]"
+_ID_RE = re.compile(rf"^(?:models/)?{_ID_BODY}$|^o[34](?:-[A-Za-z0-9._-]*[A-Za-z0-9])?$")
+_LEVER_ID_RE = re.compile(rf"(?<![A-Za-z0-9_./-])(?:models/)?{_ID_BODY}")
+_LEVER_LINE_RE = re.compile(r"\b[A-Z0-9_]*(?:MODEL|TIER_OVERRIDES)[A-Z0-9_]*=")
+_HOST_RE = re.compile(r"(?:https?|wss)://([A-Za-z0-9][A-Za-z0-9.-]*\.[A-Za-z]{2,}|localhost)")
+_PREFIX_NAME_RE = re.compile(r"PREFIX|FAMIL")
 DECISIONS = "Google Gemini - Decisions API"
+
+Trees = dict[str, ast.AST]
 
 
 def is_model_id(value: str) -> bool:
@@ -76,20 +87,26 @@ def provider_of_module(name: str) -> str | None:
     return None
 
 
-def _parse(path: Path) -> ast.AST | None:
-    try:
-        return ast.parse(path.read_text(encoding="utf-8"), filename=str(path))
-    except (SyntaxError, UnicodeDecodeError):
-        return None
+def load_trees(root: Path) -> Trees:
+    """Parse every `.py` file under `src/` once: relative posix path -> AST."""
+    trees: Trees = {}
+    base = root / "src"
+    for path in sorted(base.rglob("*.py")) if base.is_dir() else []:
+        try:
+            trees[path.relative_to(root).as_posix()] = ast.parse(path.read_text(encoding="utf-8"), filename=str(path))
+        except (SyntaxError, UnicodeDecodeError):
+            continue
+    return trees
 
 
-def _py_files(root: Path, rel: str) -> list[Path]:
-    base = root / rel
-    return sorted(base.rglob("*.py")) if base.is_dir() else []
+def _under(trees: Trees, dirs: Iterable[str]) -> Iterable[tuple[str, ast.AST]]:
+    prefixes = tuple(d.rstrip("/") + "/" for d in dirs)
+    return ((rel, tree) for rel, tree in trees.items() if rel.startswith(prefixes))
 
 
-def _rel(root: Path, path: Path) -> str:
-    return path.relative_to(root).as_posix()
+def _site_key(site: str) -> tuple[str, int]:
+    file, _, line = site.rpartition(":")
+    return file, int(line)
 
 
 def _docstring_nodes(tree: ast.AST) -> set[int]:
@@ -102,61 +119,127 @@ def _docstring_nodes(tree: ast.AST) -> set[int]:
     return ids
 
 
-def collect_model_literals(root: Path) -> dict[str, list[str]]:
-    """Model id -> sorted `file:line` list, from the string literals of MODEL_DIRS."""
-    found: dict[str, set[str]] = {}
-    for rel in MODEL_DIRS:
-        for path in _py_files(root, rel):
-            tree = _parse(path)
-            if tree is None:
-                continue
-            doc = _docstring_nodes(tree)
-            for node in ast.walk(tree):
-                if (isinstance(node, ast.Constant) and isinstance(node.value, str) and id(node) not in doc
-                        and is_model_id(node.value)):
-                    found.setdefault(node.value, set()).add(f"{_rel(root, path)}:{node.lineno}")
-    return {k: sorted(v) for k, v in sorted(found.items())}
+def _name_of(node: ast.AST) -> str | None:
+    if isinstance(node, ast.Name):
+        return node.id
+    if isinstance(node, ast.Attribute):
+        return node.attr
+    return None
 
 
-def collect_billing_models(root: Path) -> list[str]:
-    """Model ids priced in billing: keys of module-level dicts shaped by model ids, plus EMBEDDING_MODELS members."""
-    tree = _parse(root / BILLING)
-    if tree is None:
-        return []
-    consts: dict[str, str] = {}
-    for node in tree.body:  # type: ignore[attr-defined]
-        target, value = _assign(node)
-        if target and isinstance(value, ast.Constant) and isinstance(value.value, str):
-            consts[target] = value.value
-    ids: set[str] = set()
-    for node in tree.body:  # type: ignore[attr-defined]
-        target, value = _assign(node)
+def _is_startswith(node: ast.AST) -> bool:
+    return isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute) and node.func.attr == "startswith"
+
+
+def _is_substring_test(node: ast.AST) -> bool:
+    """`m in model_name`: a family word tested as a substring of a model name."""
+    return (isinstance(node, ast.Compare) and isinstance(node.left, ast.Name)
+            and any(isinstance(op, ast.In) for op in node.ops))
+
+
+def _str_constants(node: ast.AST) -> list[ast.Constant]:
+    return [n for n in ast.walk(node) if isinstance(n, ast.Constant) and isinstance(n.value, str)]
+
+
+def _prefix_use_nodes(tree: ast.AST) -> set[int]:
+    """ids of the string constants of `tree` that are only used as a prefix (see the module docstring)."""
+    startswith_names: set[str] = set()
+    out: set[int] = set()
+    for node in ast.walk(tree):
+        if _is_startswith(node):
+            for arg in node.args:  # type: ignore[attr-defined]
+                out.update(id(c) for c in _str_constants(arg))
+                for sub in ast.walk(arg):
+                    name = _name_of(sub)
+                    if name:
+                        startswith_names.add(name)
+        elif isinstance(node, (ast.GeneratorExp, ast.ListComp, ast.SetComp)):
+            if any(_is_startswith(n) or _is_substring_test(n) for n in ast.walk(node.elt)):
+                for gen in node.generators:
+                    for sub in ast.walk(gen.iter):
+                        name = _name_of(sub)
+                        if name:
+                            startswith_names.add(name)
+                        if isinstance(sub, ast.Constant) and isinstance(sub.value, str):
+                            out.add(id(sub))
+    for node in ast.walk(tree):
+        targets: list[ast.expr] = []
+        value: ast.expr | None = None
+        if isinstance(node, ast.Assign):
+            targets, value = list(node.targets), node.value
+        elif isinstance(node, ast.AnnAssign) and node.value is not None:
+            targets, value = [node.target], node.value
         if value is None:
             continue
-        if isinstance(value, ast.Dict):
-            keys = [_key_str(k, consts) for k in value.keys]
-            ids.update(k for k in keys if k and is_model_id(k))
-        elif target == "EMBEDDING_MODELS":
-            for sub in ast.walk(value):
-                if isinstance(sub, ast.Constant) and isinstance(sub.value, str) and is_model_id(sub.value):
-                    ids.add(sub.value)
-    return sorted(ids)
+        names = {n for n in (_name_of(t) for t in targets) if n}
+        if names & startswith_names or any(_PREFIX_NAME_RE.search(n) for n in names):
+            out.update(id(c) for c in _str_constants(value))
+    return out
 
 
-def _assign(node: ast.stmt) -> tuple[str | None, ast.expr | None]:
-    if isinstance(node, ast.AnnAssign) and isinstance(node.target, ast.Name):
-        return node.target.id, node.value
-    if isinstance(node, ast.Assign) and len(node.targets) == 1 and isinstance(node.targets[0], ast.Name):
-        return node.targets[0].id, node.value
-    return None, None
+def collect_model_literals(trees: Trees) -> tuple[dict[str, list[str]], dict[str, list[str]]]:
+    """(models, family_prefixes): id -> `file:line` sites; a prefix-only site goes to the second map."""
+    models: dict[str, set[str]] = {}
+    prefixes: dict[str, set[str]] = {}
+    for rel, tree in _under(trees, MODEL_DIRS):
+        doc = _docstring_nodes(tree)
+        prefix_use = _prefix_use_nodes(tree)
+        for node in ast.walk(tree):
+            if (isinstance(node, ast.Constant) and isinstance(node.value, str) and id(node) not in doc
+                    and is_model_id(node.value)):
+                bucket = prefixes if id(node) in prefix_use else models
+                bucket.setdefault(node.value, set()).add(f"{rel}:{node.lineno}")
+    def fin(m: dict[str, set[str]]) -> dict[str, list[str]]:
+        return {k: sorted(v, key=_site_key) for k, v in sorted(m.items())}
+    return fin(models), fin(prefixes)
 
 
-def _key_str(key: ast.expr | None, consts: dict[str, str]) -> str | None:
-    if isinstance(key, ast.Constant) and isinstance(key.value, str):
-        return key.value
-    if isinstance(key, ast.Name):
-        return consts.get(key.id)
-    return None
+def collect_billing_models(trees: Trees) -> list[str]:
+    """Priced model ids: every model-shaped string literal anywhere in billing.py (docstrings aside)."""
+    tree = trees.get(BILLING)
+    if tree is None:
+        return []
+    doc = _docstring_nodes(tree)
+    return sorted({n.value for n in ast.walk(tree)
+                   if isinstance(n, ast.Constant) and isinstance(n.value, str) and id(n) not in doc
+                   and is_model_id(n.value)})
+
+
+def billing_constants_in_use(trees: Trees) -> set[str]:
+    """Model ids held by a billing.py constant (`IMAGE_EDIT_MODEL = "..."`) that other `src` code refers to by name."""
+    tree = trees.get(BILLING)
+    if tree is None:
+        return set()
+    consts = {}
+    for node in tree.body:  # type: ignore[attr-defined]
+        if (isinstance(node, ast.Assign) and len(node.targets) == 1 and isinstance(node.targets[0], ast.Name)
+                and isinstance(node.value, ast.Constant) and isinstance(node.value.value, str)
+                and is_model_id(node.value.value)):
+            consts[node.targets[0].id] = node.value.value
+    used: set[str] = set()
+    for rel, other in trees.items():
+        if rel == BILLING:
+            continue
+        for node in ast.walk(other):
+            for name in ((node.id,) if isinstance(node, ast.Name) else (node.attr,) if isinstance(node, ast.Attribute)
+                         else tuple(a.name for a in node.names) if isinstance(node, ast.ImportFrom) else ()):
+                if name in consts:
+                    used.add(consts[name])
+    return used
+
+
+def collect_rollback_targets(root: Path) -> list[dict[str, str]]:
+    """Model ids the Makefile levers set (`*_MODEL=...`, `OPENAI_TIER_OVERRIDES=...`), with `Makefile:line`."""
+    path = root / "Makefile"
+    if not path.is_file():
+        return []
+    found: dict[str, set[str]] = {}
+    for n, line in enumerate(path.read_text(encoding="utf-8", errors="replace").splitlines(), 1):
+        if line.lstrip().startswith("#") or not _LEVER_LINE_RE.search(line):
+            continue
+        for m in _LEVER_ID_RE.finditer(line[_LEVER_LINE_RE.search(line).start():]):  # type: ignore[union-attr]
+            found.setdefault(m.group(0), set()).add(f"Makefile:{n}")
+    return [{"id": i, "where": sorted(w, key=_site_key)} for i, w in sorted(found.items())]  # type: ignore[misc]
 
 
 def _call_name(func: ast.expr) -> str:
@@ -169,13 +252,10 @@ def _call_name(func: ast.expr) -> str:
     return ".".join(reversed(parts))
 
 
-def collect_env_knobs(root: Path) -> list[dict[str, Any]]:
+def collect_env_knobs(trees: Trees) -> list[dict[str, Any]]:
     """Every env/config read in `src` whose name mentions MODEL or TIER_OVERRIDES."""
     knobs: list[dict[str, Any]] = []
-    for path in _py_files(root, "src"):
-        tree = _parse(path)
-        if tree is None:
-            continue
+    for rel, tree in trees.items():
         for node in ast.walk(tree):
             if not (isinstance(node, ast.Call) and node.args):
                 continue
@@ -190,9 +270,8 @@ def collect_env_knobs(root: Path) -> list[dict[str, Any]]:
             default = None
             if len(node.args) > 1 and isinstance(node.args[1], ast.Constant):
                 default = node.args[1].value
-            knobs.append({"name": first.value, "where": f"{_rel(root, path)}:{node.lineno}",
-                          "via": name, "default": default})
-    return sorted(knobs, key=lambda k: (k["name"], k["where"]))
+            knobs.append({"name": first.value, "where": f"{rel}:{node.lineno}", "via": name, "default": default})
+    return sorted(knobs, key=lambda k: (k["name"], *_site_key(k["where"])))
 
 
 def _third_party_imports(tree: ast.AST) -> set[str]:
@@ -202,19 +281,16 @@ def _third_party_imports(tree: ast.AST) -> set[str]:
             mods.update(a.name for a in node.names)
         elif isinstance(node, ast.ImportFrom) and node.level == 0 and node.module:
             mods.add(node.module)
-    tops = {m.split(".")[0] for m in mods}
-    return {m for m in mods if m.split(".")[0] in tops - set(sys.stdlib_module_names) - {"src", "scripts", "tests"}
-            and m.split(".")[0] not in NOT_A_SERVICE}
+    own = set(sys.stdlib_module_names) | {"src", "scripts", "tests"} | NOT_A_SERVICE
+    return {m for m in mods if m.split(".")[0] not in own}
 
 
-def collect_adapter_services(root: Path) -> list[dict[str, Any]]:
-    """Adapter modules (recursive) that hold an https host literal or a third-party import."""
+def collect_external_services(trees: Trees) -> list[dict[str, Any]]:
+    """Modules of SERVICE_DIRS (recursive) that hold a host literal or a third-party import."""
     out: list[dict[str, Any]] = []
-    for path in _py_files(root, "src/adapters"):
-        if path.name.startswith(SKIP_ADAPTER_PREFIXES) or path.name == "__init__.py":
-            continue
-        tree = _parse(path)
-        if tree is None:
+    for rel, tree in _under(trees, SERVICE_DIRS):
+        name = rel.rsplit("/", 1)[-1]
+        if name.startswith(SKIP_MODULE_PREFIXES) or name == "__init__.py":
             continue
         doc = _docstring_nodes(tree)
         hosts: set[str] = set()
@@ -223,16 +299,18 @@ def collect_adapter_services(root: Path) -> list[dict[str, Any]]:
                 hosts.update(h for h in _HOST_RE.findall(node.value) if h not in IGNORED_HOSTS)
         sdks = _third_party_imports(tree)
         if hosts or sdks:
-            out.append({"module": _rel(root, path), "hosts": sorted(hosts), "sdks": sorted(sdks)})
+            out.append({"module": rel, "hosts": sorted(hosts), "sdks": sorted(sdks)})
     return out
 
 
 def build_report(root: Path) -> dict[str, Any]:
     """The whole report for the repo at `root`."""
-    literals = collect_model_literals(root)
-    billing = collect_billing_models(root)
-    knobs = collect_env_knobs(root)
-    services = collect_adapter_services(root)
+    trees = load_trees(root)
+    literals, family_prefixes = collect_model_literals(trees)
+    billing = collect_billing_models(trees)
+    rollback = collect_rollback_targets(root)
+    knobs = collect_env_knobs(trees)
+    services = collect_external_services(trees)
 
     providers: dict[str, dict[str, Any]] = {}
 
@@ -241,29 +319,33 @@ def build_report(root: Path) -> dict[str, Any]:
 
     for model_id, where in literals.items():
         for site in where:
-            file = site.rsplit(":", 1)[0]
+            file = site.rpartition(":")[0]
             p = slot(provider_of(model_id, file))
             p["models"].setdefault(model_id, []).append(site)
             if file.startswith("src/adapters/"):
                 p["modules"].add(file)
     for svc in services:
-        provider = provider_of_module(Path(svc["module"]).name)
-        if provider:
-            slot(provider)["modules"].add(svc["module"])
+        if svc["module"].startswith("src/adapters/"):
+            provider = provider_of_module(svc["module"].rsplit("/", 1)[-1])
+            if provider:
+                slot(provider)["modules"].add(svc["module"])
     for model_id in billing:  # a priced provider with no model literal in code still shows up
         slot(provider_of(model_id, ""))
     provider_list = [
         {"name": p["name"], "modules": sorted(p["modules"]),
-         "models": [{"id": i, "where": sorted(w)} for i, w in sorted(p["models"].items())]}
+         "models": [{"id": i, "where": sorted(w, key=_site_key)} for i, w in sorted(p["models"].items())]}
         for _, p in sorted(providers.items())]
     in_providers = {m for p in provider_list for m in p["modules"]}
+    used = set(literals) | set(family_prefixes) | {r["id"] for r in rollback} | billing_constants_in_use(trees)
     return {
         "providers": provider_list,
         "external_services": [s for s in services if s["module"] not in in_providers],
         "env_knobs": knobs,
+        "rollback_targets": rollback,
+        "family_prefixes": [{"id": i, "where": w} for i, w in family_prefixes.items()],
         "billing_models": billing,
-        "unpriced": sorted(set(literals) - set(billing)),
-        "priced_unused": sorted(set(billing) - set(literals)),
+        "unpriced": sorted((set(literals) | {r["id"] for r in rollback}) - set(billing)),
+        "priced_unused": sorted(set(billing) - used),
     }
 
 
@@ -275,12 +357,18 @@ def render_md(report: dict[str, Any]) -> str:
         for m in p["models"]:
             lines.append(f"- `{m['id']}`: " + ", ".join(m["where"]))
         lines.append("")
-    lines += ["## Other external services (adapters)", ""]
+    lines += ["## Other external services", ""]
     for s in report["external_services"]:
         lines.append(f"- `{s['module']}`: hosts {', '.join(s['hosts']) or '-'}; sdks {', '.join(s['sdks']) or '-'}")
     lines += ["", "## Model env knobs", ""]
     for k in report["env_knobs"]:
         lines.append(f"- `{k['name']}` ({k['where']}, default {k['default']!r})")
+    lines += ["", "## Rollback targets (Makefile levers)", ""]
+    for r in report["rollback_targets"]:
+        lines.append(f"- `{r['id']}`: " + ", ".join(r["where"]))
+    lines += ["", "## Family prefixes (prefix tests, not models)", ""]
+    for f in report["family_prefixes"]:
+        lines.append(f"- `{f['id']}`: " + ", ".join(f["where"]))
     lines += ["", "## Cross-checks", "",
               f"Billing models: {len(report['billing_models'])}", "",
               "Unpriced (in code, not in billing): " + (", ".join(f"`{m}`" for m in report["unpriced"]) or "none"), "",
