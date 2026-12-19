@@ -3,8 +3,8 @@ category: cognitive_process
 class: cognitive_process
 metadata:
   description: 'Lelik end-of-call note: kept only when the caller brought something
-    worth remembering into the call (a fact about their life, a decision or plan, a
-    request left open), written to the user in the shared character''s voice; language
+    worth remembering into the call (a fact about their life, a decision or plan,
+    a request left open), written to the user in the shared character''s voice; language
     from the LANG slot.'
   override_by:
   - SYSTEM

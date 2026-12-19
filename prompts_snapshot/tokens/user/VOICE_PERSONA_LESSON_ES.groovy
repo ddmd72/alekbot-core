@@ -3,8 +3,8 @@ category: voice_persona
 class: properties
 metadata:
   description: 'Lelik lesson mode: the voice_persona of the lelik_xai_lesson profile
-    (order 20, non_overridable), the tutor call bound to an open Learning project; paired
-    with LANG_ROLE_FIRST.'
+    (order 20, non_overridable), the tutor call bound to an open Learning project;
+    paired with LANG_ROLE_FIRST.'
   override_by:
   - SYSTEM
   - AGENT

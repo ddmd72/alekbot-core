@@ -4,8 +4,8 @@ class: output_format
 metadata:
   description: 'Playbook selector (playbook pilot): the JSON the selector returns
     in its one call over every group, {"entries": [<path>, ...]}, paths relative to
-    playbook/ as <group folder>/<file>, read by code with json.loads
-    (project_pm_concept.md, section Pilot).'
+    playbook/ as <group folder>/<file>, read by code with json.loads (project_pm_concept.md,
+    section Pilot).'
   override_by:
   - SYSTEM
 token_id: OUTPUT_FORMAT_PLAYBOOK_SELECTOR

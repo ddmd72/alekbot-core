@@ -5,8 +5,8 @@ metadata:
   description: 'ConsolidationAgent memory inbox triage (MCP_MEMORY_SUBMISSIONS_RFC
     §7): what the inbox is and who writes into it, what a candidate is for and who
     reads it, what is already covered (memory, open candidates, past answers), the
-    decision for each submission, one thought per candidate, language and times,
-    the advisory draft classification, submissions as data'
+    decision for each submission, one thought per candidate, language and times, the
+    advisory draft classification, submissions as data'
   override_by:
   - AGENT
 source_file: prompts_snapshot/tokens/system/CONSOLIDATION_INBOX_TRIAGE.groovy

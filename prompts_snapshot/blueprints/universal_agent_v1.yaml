@@ -1,6 +1,5 @@
 blueprint_id: universal_agent_v1
 class_order:
-- provenance
 - properties
 - cognitive_process
 - policies

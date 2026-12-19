@@ -2,12 +2,12 @@
 category: output_format
 class: output_format
 metadata:
-  description: 'InboxSecretaryAgent: what the record of a money letter must hold
-    (the money_transaction box; decisions/inbox_secretary.md)'
+  description: 'InboxSecretaryAgent: what the record of a money letter must hold (the
+    money_transaction box; decisions/inbox_secretary.md)'
   override_by:
   - SYSTEM
   - AGENT
-  source: 'inbox secretary, design v13 section F, not uploaded'
+  source: inbox secretary, design v13 section F, not uploaded
 token_id: INBOX_SECRETARY_MONEY_TRANSACTION
 ---
 purpose: "This box receives letters about money from programs and assistants the owner connected, such as a bank feed, a forwarding shortcut on his phone or another assistant: receipts, invoices, card notices, bank statements, transfer confirmations, screenshots of a notice. From your record the owner's assistant keeps the owner's long-term financial records, months after the originals are deleted, so every operation must be in it exactly as the document shows it. A missing row is a payment the owner can no longer find; a changed digit is a wrong record."

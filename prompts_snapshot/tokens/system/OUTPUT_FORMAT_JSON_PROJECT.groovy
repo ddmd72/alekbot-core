@@ -3,10 +3,12 @@ category: output_format
 class: output_format
 metadata:
   created_at: '2026-12-19'
-  description: Strict JSON output of a project run - the shared envelope plus the turn note's three keys
+  description: Strict JSON output of a project run - the shared envelope plus the
+    turn note's three keys
   override_by:
   - AGENT
-  use_case: Smart in a project (profiles smart_project, smart_project_pilot) - structured output with the turn note
+  use_case: Smart in a project (profiles smart_project, smart_project_pilot) - structured
+    output with the turn note
   validation:
     action_taken: passed
     adapter: noop

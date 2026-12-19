@@ -1,6 +1,5 @@
 blueprint_id: lelik_agent_v1
 class_order:
-- provenance
 - properties
 - cognitive_process
 - policies

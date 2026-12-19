@@ -3,9 +3,10 @@ category: consolidation_email
 class: email_candidates
 metadata:
   description: 'ConsolidationAgent Stage 3 on email cards (email index v2 §6.7, §4):
-    what an email candidate is (a card a model wrote from mail other people sent, or
-    the headers of a mail with no readable card), which keys the mail prints and which
-    a model wrote, the date rule, whose fact it is, and how many facts a mail yields'
+    what an email candidate is (a card a model wrote from mail other people sent,
+    or the headers of a mail with no readable card), which keys the mail prints and
+    which a model wrote, the date rule, whose fact it is, and how many facts a mail
+    yields'
   override_by:
   - AGENT
 source_file: prompts_snapshot/tokens/system/CONSOLIDATION_EMAIL_CANDIDATES.groovy
