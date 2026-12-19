@@ -2054,3 +2054,40 @@ async def test_a_code_close_racing_a_learner_step_never_clears_a_session_that_mo
         assert session is None
     else:
         assert closed is Change.CHANGED and session == _session(last_learner_turn_at=step)
+
+
+# ------------------------------------------------------------------------------------------------ the owner's `$new`
+# Only the owner's `$new` command clears the turn note (decisions/project_turn_note.md): every fold keeps it, a model
+# switch's `new` fold included, and a run that started before the clear writes no note after it.
+
+async def test_the_owners_new_clears_the_note_and_a_run_that_started_before_it_writes_none_after(kit):
+    await _seed(kit)
+    await _learner_turn(kit, "turn-1", T0, note=_reply_note("step 1"))
+    cleared_at = T0 + timedelta(minutes=10)
+    assert await kit.store.clear_turn_note("u1", "demo-project", cleared_at) is True
+    project = await kit.store.get_project("u1", "demo-project")
+    assert project.turn_note is None and project.session.note_cleared_at == cleared_at
+
+    straggler = await _learner_turn(kit, "turn-2", T0 + timedelta(minutes=5), note=_reply_note("step 2"))
+    assert straggler.seq == 2                                       # the reply is stored, only its note is refused
+    assert (await kit.store.get_project("u1", "demo-project")).turn_note is None
+    await _learner_turn(kit, "turn-3", T0 + timedelta(minutes=11), note=_reply_note("step 3"))
+    stored = (await kit.store.get_project("u1", "demo-project")).turn_note
+    assert stored.reply_purpose.startswith("step 3")                # a run that started after the clear writes its note
+
+
+async def test_a_clear_for_a_missing_project_is_refused(kit):
+    assert await kit.store.clear_turn_note("u1", "missing", T0) is False
+
+
+async def test_a_fold_keeps_the_note_and_so_does_a_model_switchs_new_fold(kit):
+    from src.domain.project_fold_task_keys import FoldTrigger
+    await _seed(kit)
+    await _learner_turn(kit, "turn-1", T0, note=_reply_note("step 1"))
+    kept = (await kit.store.get_project("u1", "demo-project")).turn_note
+    assert await _cut(kit, "u1:demo-project:0", 0, cut_by=FoldTrigger.IDLE) is True
+    eco = ProjectExecutionSetting(provider="openai", tier=PerformanceTier.ECO, thinking_effort="low")
+    await kit.store.set_pending_execution("u1", "demo-project", eco)
+    assert await _cut(kit, "u1:demo-project:1", 1, cut_by=FoldTrigger.NEW) is True
+    project = await kit.store.get_project("u1", "demo-project")
+    assert project.execution == eco and project.turn_note == kept and project.session.note_cleared_at is None

@@ -141,6 +141,10 @@ class ProjectSessionState(BaseModel):
     # quiet, the prompt size, the close. None: generation 0, or a record from before the field. Code-only: the lesson
     # card reads it (`restarted_since_owner_turn`), since a cut the owner asked for ends a lesson and a size cut does not.
     cut_by: Optional[FoldTrigger] = None
+    # When the owner's `$new` command last cleared the project's turn note (`ProjectStorePort.clear_turn_note`). A run
+    # that started before it writes no note after it (`ProjectStorePort.append_turn`). None: never cleared. A fold and
+    # a model switch never set it.
+    note_cleared_at: Optional[datetime] = None
     # How many entries of `Project.modes` the folds have written a `[mode]` line for (set only by a cut).
     modes_logged: int = 0
     # How many entries of `Project.structure` the folds have written a `[subproject]` line for (set only by a cut).
@@ -367,7 +371,7 @@ class Project(BaseModel):
     clock: Optional[LearningClockState] = None
     # The project's latest turn note: the three parts the bot's latest reply carried, with the run that wrote it and the
     # latest later run whose reply came without one (`domain.turn_note`). None: no reply carried a note yet. Written only in the append transaction of the reply's turn
-    # (`ProjectStorePort.append_turn`); code-only, never a workspace file, never rendered into the stored history.
+    # (`ProjectStorePort.append_turn`) and removed only by the owner's `$new` (`ProjectStorePort.clear_turn_note`); code-only, never a workspace file, never rendered into the stored history.
     turn_note: Optional[TurnNote] = None
     # A Learning project's open session: the piece of work the tutor named and planned, and when the learner's latest
     # turn was (`domain.learning_session`). None: none open. Written only by the conditional session writes

@@ -14,6 +14,7 @@ import logging
 import re
 from typing import Any, Tuple, Optional
 from ..domain.messaging import RichContent
+from ..domain.turn_note import ReplyNote, note_from_answer
 from .logger import logger
 
 
@@ -154,6 +155,11 @@ def _envelope_fields(data: dict) -> _ParsedTuple:
 
 
 def parse_llm_response(raw_text: str, *, source: str = "text") -> _ParsedTuple:
+    """The parsed tuple of `_parse_with_envelope` (the envelope object is for `extract_note`)."""
+    return _parse_with_envelope(raw_text, source=source)[0]
+
+
+def _parse_with_envelope(raw_text: str, *, source: str = "text") -> Tuple[_ParsedTuple, Optional[dict]]:
     """
     Parse raw LLM output into user message, history summary, rich content, and link list.
 
@@ -168,12 +174,12 @@ def parse_llm_response(raw_text: str, *, source: str = "text") -> _ParsedTuple:
     `source` labels the single log line this call writes ("text" or "deliver").
 
     Returns:
-        Tuple of (user_text, history_summary, rich_content, link_list).
-        Falls back to (raw_text, None, None, []) when no JSON envelope is found.
+        The tuple (user_text, history_summary, rich_content, link_list) and the envelope object it was read from
+        (None when no envelope was found: the tuple is then (raw_text, None, None, [])).
     """
     if not raw_text:
         _log_parse(source, "unparseable", None, 0)
-        return "", None, None, []
+        return ("", None, None, []), None
 
     cleaned_text = raw_text.strip()
     length = len(raw_text)
@@ -216,7 +222,7 @@ def parse_llm_response(raw_text: str, *, source: str = "text") -> _ParsedTuple:
         data, path = _load_json_traced(candidate)
         if isinstance(data, dict) and any(k in data for k in _ENVELOPE_KEYS):
             _log_parse(source, "repaired" if path == "repaired" else "parsed", via, length)
-            return _envelope_fields(data)
+            return _envelope_fields(data), data
 
     # Last step, only after the chain above produced nothing usable: the first
     # complete JSON object, ignoring whatever follows it.
@@ -229,15 +235,22 @@ def parse_llm_response(raw_text: str, *, source: str = "text") -> _ParsedTuple:
             obj, end = None, 0
         if isinstance(obj, dict) and any(k in obj for k in _ENVELOPE_KEYS):
             _log_parse(source, "first_object", None, length, tail_len=len(base) - end)
-            return _envelope_fields(obj)
+            return _envelope_fields(obj), obj
 
     _log_parse(source, "unparseable", None, length)
-    return cleaned_text, None, None, []
+    return (cleaned_text, None, None, []), None
 
 
 def extract_structured_response(
     terminal_tool_args: Optional[dict], text: str, *, silence_allowed: bool = False,
 ) -> _ParsedTuple:
+    """The parsed tuple of `extract_note` (Quick and the fold read no note)."""
+    return extract_note(terminal_tool_args, text, silence_allowed=silence_allowed)[0]
+
+
+def extract_note(
+    terminal_tool_args: Optional[dict], text: str, *, silence_allowed: bool = False,
+) -> Tuple[_ParsedTuple, Optional[ReplyNote]]:
     """
     Extract (user_text, history_summary, rich_content, link_list) from a delegation
     result, handling both terminal-tool shapes and schema-enforced JSON text:
@@ -245,26 +258,30 @@ def extract_structured_response(
       by parse_llm_response, source="deliver");
     - Grok's deliver_response: the args ARE the response schema;
     - every other provider: JSON text, parsed by parse_llm_response(text).
+    The answer is parsed once; the reply and the note (`note_from_answer`, None when the answer carries none) are read
+    from that one envelope object. Keys beside `response` in Claude's args are never read.
     Never raises. If the terminal answer yields no user text but the model wrote text
     beside the call, that text becomes the user text (summary/rich/links stay) — unless
     ``silence_allowed``: a reminder turn that may end with no reply (the framing tells the model so) must not have its
     narration beside the call ("condition not met") sent to the user as the answer.
     """
     if not terminal_tool_args:
-        return parse_llm_response(text)
+        parsed, envelope = _parse_with_envelope(text)
+        return parsed, _note_of(envelope)
 
     args = terminal_tool_args
     if "response" in args and not any(k in args for k in _GROK_SHAPE_KEYS):
         raw = args["response"]
         if isinstance(raw, str):
-            result = parse_llm_response(raw, source="deliver")
+            result, envelope = _parse_with_envelope(raw, source="deliver")
         elif isinstance(raw, dict) and any(k in raw for k in _ENVELOPE_KEYS):
             _log_parse("deliver", "parsed", "object", len(json.dumps(raw, default=str)))
-            result = _envelope_fields(raw)
+            result, envelope = _envelope_fields(raw), raw
         else:
             _log_parse("deliver", "unparseable", None, 0)
-            result = ("", None, None, [])
+            result, envelope = ("", None, None, []), None
     else:
+        envelope = args
         user_text = args.get("full_response", "")
         summary = args.get("response_summary") or args.get("history_summary")
         rich_data = args.get("rich_content")
@@ -287,11 +304,18 @@ def extract_structured_response(
     empty = user_text is None or (isinstance(user_text, str) and not user_text.strip())
     if empty and text and text.strip() and not silence_allowed:
         # `or ""`: the beside-text may be an envelope without full_response (None).
-        beside = parse_llm_response(text)[0] or ""
+        beside_parsed, beside_envelope = _parse_with_envelope(text)
+        beside = beside_parsed[0] or ""
+        envelope = beside_envelope   # the reply comes from this object, so does its note: prose beside it, no note
         logger.info(
             "[LlmResponseParse] terminal answer empty, using text beside the call",
             extra={"event": "terminal_text_used"},
         )
-        return beside, summary, rich_content, link_list
-    return result
+        return (beside, summary, rich_content, link_list), _note_of(envelope)
+    return result, _note_of(envelope)
+
+
+def _note_of(envelope: Optional[dict]) -> Optional[ReplyNote]:
+    """The note an envelope object carries (None for no envelope or no note)."""
+    return note_from_answer(envelope) if envelope is not None else None
 

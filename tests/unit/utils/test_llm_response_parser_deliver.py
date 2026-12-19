@@ -284,3 +284,66 @@ class TestTextBesideUnusableDeliver:
             {"full_response": ""}, '{"response_summary": "s"}'
         )
         assert text == "" and summary is None
+
+
+# ---------------------------------------------------------------------------------------------------------------- note
+# The turn note read out of the one parsed envelope object (`extract_note`): the same object the reply is read from.
+
+from src.domain.turn_note import ReplyNote  # noqa: E402
+from src.utils.llm_response_parser import extract_note  # noqa: E402
+
+_NOTE = {
+    "reply_purpose": "compared the two options and recommended the first",
+    "expected_answer": "a yes to go ahead; a no means the first option does not fit",
+    "next_step": "go ahead with the first option and log it",
+}
+_WANT = ReplyNote(**_NOTE)
+
+
+def _envelope(**over):
+    return {"full_response": "Options compared.", "response_summary": "Compared 📋", **_NOTE, **over}
+
+
+_BLANK = {**_envelope(), "next_step": "  "}
+_NOTE_CASES = [
+    pytest.param({"response": json.dumps(_envelope())}, "", _WANT, id="claude string strict"),
+    pytest.param({"response": "Here it is:\n" + json.dumps(_envelope()) + "\ntrailing words"}, "", _WANT,
+                 id="claude string first object"),
+    pytest.param({"response": json.dumps(_envelope(full_response='She said "no" and left'))
+                  .replace('\\"no\\"', '"no"')}, "", _WANT, id="claude string repaired"),
+    pytest.param({"response": _envelope()}, "", _WANT, id="claude dict"),
+    pytest.param(_envelope(), "", _WANT, id="grok args"),
+    pytest.param(None, json.dumps(_envelope()), _WANT, id="json text"),
+    pytest.param({"response": "Options compared, go ahead?"}, "", None, id="claude prose"),
+    pytest.param(None, "Options compared, go ahead?", None, id="text prose"),
+    pytest.param({"response": json.dumps(_BLANK)}, "", None, id="a blank key"),
+    pytest.param({"response": json.dumps({"full_response": "Hi", "response_summary": "s"})}, "", None,
+                 id="a missing key"),
+    pytest.param({"response": json.dumps({"full_response": "Hi", "response_summary": "s"}), **_NOTE}, "", None,
+                 id="a key beside response is ignored"),
+]
+
+
+@pytest.mark.parametrize("args,text,want", _NOTE_CASES)
+def test_the_note_is_read_from_the_same_object_as_the_reply(args, text, want, caplog):
+    (reply, _summary, _rich, _links), note = extract_note(args, text)
+    assert note == want
+    assert reply  # a reply came out of the same call, note or not
+    grok_args = args is not None and "response" not in args   # the args are the answer: no parse, no line (as before)
+    assert len(_records(caplog)) == (0 if grok_args else 1)    # never more than one parse line per answer
+
+
+def test_a_note_read_beside_text_comes_from_the_object_that_supplied_the_reply(caplog):
+    args = {"response": json.dumps({"full_response": "", "response_summary": "s"})}
+    (reply, summary, _r, _l), note = extract_note(args, json.dumps(_envelope()))
+    assert reply == "Options compared." and summary == "s" and note == _WANT
+
+
+def test_extract_structured_response_is_unchanged_for_the_other_readers():
+    assert extract_structured_response({"response": json.dumps(_envelope())}, "") == ("Options compared.", "Compared 📋", None, [])
+
+
+def test_prose_beside_the_call_supplies_the_reply_and_no_note_though_the_terminal_object_carried_one():
+    args = {"response": json.dumps(_envelope(full_response=""))}
+    (reply, summary, _r, _l), note = extract_note(args, "Options compared, go ahead?")
+    assert reply == "Options compared, go ahead?" and summary == "Compared 📋" and note is None

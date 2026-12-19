@@ -347,7 +347,8 @@ retry) lives with each agent (see `src/agents/CLAUDE.md`).
   (Gemini responseJsonSchema, Claude output_config.format without tools, OpenAI json_schema, Grok's
   `deliver_response` parameters). The OUTPUT_FORMAT_JSON token also carries the schema
   (`prompts_snapshot/tokens/system/OUTPUT_FORMAT_JSON.groovy`), and on Claude with tools it is the only
-  carrier (Smart/Quick: OUTPUT_FORMAT_JSON).
+  carrier (Quick and Smart's main chat: OUTPUT_FORMAT_JSON; Smart project runs: OUTPUT_FORMAT_JSON_PROJECT, the
+  same schema plus the three turn-note keys).
 
 - **`rich_content.data.rows` format: `[{"cells": [...]}, ...]`.** Each table row is an object with
   a `cells` key (array of strings). Never use `[[...], [...]]` (Gemini hangs on

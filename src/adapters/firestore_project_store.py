@@ -6,7 +6,7 @@ Layout under the collection `{prefix}projects`:
   `last_call_on` as ISO text, written only by `record_call_day`; `last_sent_on` as ISO text, written only by
   `record_clock_sent`; each by its own dotted field path, never the map whole;
   `signals`, a list of raises an earlier clock wrote, is read back and never written); the project's latest turn
-  note in the map `turn_note` (written whole, only by `append_turn`), and a Learning project's open session in the
+  note in the map `turn_note` (written whole by `append_turn`, removed only by `clear_turn_note`, the owner's `$new`), and a Learning project's open session in the
   map `learning_session` (written whole by the three session writes; its `last_learner_turn_at` alone by
   `append_turn`);
 - `turns/{seq:09d}`: the turn's metadata as fields (seq, kind, created_at, author, prompt_tokens, started_at, turn_id)
@@ -38,7 +38,7 @@ loser re-runs on the new `next_seq`. One commit holds at most 10 MiB: a text ove
 import hashlib
 import json
 import secrets
-from datetime import date, datetime
+from datetime import date, datetime, timezone
 from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple
 
 from google.cloud import firestore
@@ -541,6 +541,20 @@ class FirestoreProjectStore(ProjectStorePort, ProjectSpendRecorder):
 
         taken: Optional[ProjectExecutionSetting] = await _take(self._db.transaction())
         return taken
+
+    async def clear_turn_note(self, user_id: str, slug: str, cleared_at: datetime) -> bool:
+        ref = self._ref(user_id, slug)
+
+        @firestore.async_transactional
+        async def _clear(transaction: Any) -> bool:
+            snap = await self._read_record(ref, transaction)
+            if not snap.exists:
+                return False
+            transaction.update(ref, {"turn_note": None, "session.note_cleared_at": cleared_at})
+            return True
+
+        cleared: bool = await _clear(self._db.transaction())
+        return cleared
 
     async def mark_owner_turn_started(self, user_id: str, slug: str, started_at: datetime) -> bool:
         ref = self._ref(user_id, slug)
@@ -1283,7 +1297,9 @@ def _note_changes(record: Dict[str, Any], turn: ProjectTurn, note: Optional[Repl
         logger.warning("[ProjectStore] turn %d: the stored turn note or session does not read; left as it is: %s",
                        turn.seq, e)
         return changes
-    if turn.unanswered is None:
+    cleared_at = (record.get("session") or {}).get("note_cleared_at")
+    overtaken = isinstance(cleared_at, datetime) and _aware(run_started_at) < _aware(cleared_at)
+    if turn.unanswered is None and not overtaken:     # a run that started before `$new` cleared the note writes none
         updated = note_after_reply(stored_note, note, run_started_at)
         if updated is not None:
             changes["turn_note"] = updated.model_dump()
@@ -1292,6 +1308,11 @@ def _note_changes(record: Dict[str, Any], turn: ProjectTurn, note: Optional[Repl
         if moved is not None:
             changes["learning_session.last_learner_turn_at"] = moved.last_learner_turn_at
     return changes
+
+
+def _aware(at: datetime) -> datetime:
+    """A naive instant read as UTC (a stored mark is UTC)."""
+    return at.replace(tzinfo=timezone.utc) if at.tzinfo is None else at
 
 
 def _path_record(data: Dict[str, Any]) -> FoldPathRecord:

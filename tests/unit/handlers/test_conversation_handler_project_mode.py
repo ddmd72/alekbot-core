@@ -1189,3 +1189,87 @@ class TestInbox:
         assert turn.prompt_text.startswith("Inbox note: item x\n\n")
         assert await self._states(world) == {first.item_id: ("taken", "ev-1", turn.seq),
                                              second.item_id: ("new", None, None)}
+
+
+# --- the turn note: stored with the run's start mark; only the owner's `$new` clears it --------------------------------
+
+def _reply_note():
+    from src.domain.turn_note import ReplyNote
+    return ReplyNote(reply_purpose="compared the two options and recommended the first",
+                     expected_answer="a yes to go ahead; a no means the first option does not fit",
+                     next_step="go ahead with the first option and log it")
+
+
+class TestTurnNote:
+    async def _note(self, world):
+        project = await world.projects.get_project(OWNER, SLUG)
+        assert project is not None
+        return project.turn_note
+
+    async def test_an_owner_turns_note_is_on_the_stored_record_with_a_start_mark_taken_before_the_run(self, world):
+        from src.domain.project_turn_keys import TURN_NOTE_METADATA_KEY
+
+        await world.bind()
+        world.response.metadata[TURN_NOTE_METADATA_KEY] = _reply_note()
+        before = datetime.now(timezone.utc)
+        await world.handler.handle_message(turn_context("plan the week"), Channel())
+        note = await self._note(world)
+        assert note is not None and note.reply_purpose == _reply_note().reply_purpose
+        [turn] = await world.turns()
+        assert before <= note.run_started_at <= turn.created_at and note.missed_at is None
+
+    async def test_a_turn_with_no_note_marks_the_stored_one_missed(self, world):
+        from src.domain.project_turn_keys import TURN_NOTE_METADATA_KEY
+
+        await world.bind()
+        world.response.metadata[TURN_NOTE_METADATA_KEY] = _reply_note()
+        await world.handler.handle_message(turn_context("plan the week"), Channel())
+        del world.response.metadata[TURN_NOTE_METADATA_KEY]
+        await world.handler.handle_message(turn_context("and the next one?", turn_id="slack:E2"), Channel())
+        note = await self._note(world)
+        assert note.reply_purpose == _reply_note().reply_purpose and note.missed_at is not None
+
+    async def test_the_late_long_turn_answers_note_is_stored(self, world):
+        from src.domain.project_turn_keys import TURN_NOTE_METADATA_KEY
+
+        await world.bind()
+        world.response.metadata[TURN_NOTE_METADATA_KEY] = _reply_note()
+        TestLongTurnLateAnswer._long_turns(world, world.response)
+        await world.handler.handle_message(turn_context(OWN, turn_id="slack:E1", event_time=100.1), _LateChannel())
+        note = await self._note(world)
+        assert note is not None and note.next_step == _reply_note().next_step
+
+    async def test_a_fallback_turn_leaves_the_note_and_moves_nothing_else_of_it(self, world):
+        from src.domain.project_turn_keys import TURN_NOTE_METADATA_KEY
+
+        await world.bind()
+        world.response.metadata[TURN_NOTE_METADATA_KEY] = _reply_note()
+        await world.handler.handle_message(turn_context("plan the week"), Channel())
+        before = await self._note(world)
+        TestFallbackAnswer()._with_fallback(world)
+        world.response = AgentResponse.failure(task_id="t1", agent_id="smart", error="provider down")
+        await world.handler.handle_message(turn_context("and the next one?", turn_id="slack:E2"), Channel())
+        assert await self._note(world) == before and before.missed_at is None
+
+    @pytest.mark.parametrize("command", ["new", "reset"])
+    async def test_the_owners_new_clears_the_note_before_its_fold_is_queued(self, world, command):
+        from src.domain.project_turn_keys import TURN_NOTE_METADATA_KEY
+
+        await world.bind()
+        TestFoldTriggers._folds(world)
+        world.response.metadata[TURN_NOTE_METADATA_KEY] = _reply_note()
+        await world.handler.handle_message(turn_context("plan the week"), Channel())
+        assert await self._note(world) is not None
+        await world.handler.handle_command(command, turn_context(f"${command}"), Channel())
+        project = await world.projects.get_project(OWNER, SLUG)
+        assert project.turn_note is None and project.session.note_cleared_at is not None
+
+    async def test_a_members_new_clears_nothing(self, world):
+        from src.domain.project_turn_keys import TURN_NOTE_METADATA_KEY
+
+        await world.bind()
+        TestFoldTriggers._folds(world)
+        world.response.metadata[TURN_NOTE_METADATA_KEY] = _reply_note()
+        await world.handler.handle_message(turn_context("plan the week"), Channel())
+        await world.handler.handle_command("new", turn_context("$new", user_id=MEMBER), Channel())
+        assert await self._note(world) is not None

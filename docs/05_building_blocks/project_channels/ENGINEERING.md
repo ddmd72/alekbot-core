@@ -154,13 +154,26 @@ under the record, `usage/summary` (§ 11), what other places handed to the proje
 subcollection (§ 14).
 
 **The turn note** (`Project.turn_note`, `src/domain/turn_note.py`; alek-ops `designs/learning_state_layer.md` §3.5,
-widened to every project; stored and written, not yet read by a run). The latest note on the bot's own reply
+widened to every project). The latest note on the bot's own reply
 (`TurnNote`: the three parts of the latest reply's answer object, `NOTE_KEYS`, each cut to `NOTE_PART_MAX_CHARS`, with
 `run_started_at` and `missed_at`) is written only in the reply's own append transaction (`append_turn(..., note,
 run_started_at)`, `note_after_reply`): a later-started run's note or miss is never replaced by an earlier run's, and a
 reply without a note, or with one that does not validate, marks the stored one missed (`missed_at`: the latest miss);
 an unanswered owner turn stored no reply and leaves the note as it is. The note never fails a turn and
 never enters the stored history; it names no turn, so which turns a fold keeps stays the fold model's choice.
+Every Smart project run asks for the three keys (`_PROJECT_RESPONSE_SCHEMA`; Claude gets them only from the token
+`OUTPUT_FORMAT_JSON_PROJECT`, which both project profiles list in place of `OUTPUT_FORMAT_JSON`) and reads them out of
+the one parsed answer object (`extract_note`). Smart scrubs each part with the turn's key and returns the `ReplyNote`
+under `TURN_NOTE_METADATA_KEY` (absent when the reply held none; a project reply without a note logs one INFO line,
+`[SmartResponseAgent] turn_note missed project=<slug> origin=<origin> provider=<p> model=<m>`). The handler (owner
+turn, late long-turn answer, unanswered turn) and `UserNotificationService` (background run) pass the note and the run's
+start mark, taken before the run, to `ProjectSessionService`. At the next run of any project, except a Learning run with
+the pilot on (its state block carries the note), the stored note is one keyed turn-local hint part after the turn note
+(`turn_note_render.render_turn_note`: the three parts quoted with `signal_value`, each line within
+`NOTE_PART_MAX_CHARS`, a fourth line when a later reply carried none), never stored. Only the owner's `$new` command
+clears the note (`ProjectSessionService.clear_turn_note`, called by `_request_project_fold` before the fold is queued;
+it also sets `session.note_cleared_at`, and a run that started before it writes no note after it); a fold keeps it,
+a model switch's `new` fold included. Decision: `decisions/project_turn_note.md`.
 
 **The mode** (`Project.modes`, `src/domain/project_mode.py`; decision `decisions/project_mode_history.md`). Every goal
 or area project has a mode (`goal-dispatcher`, `goal-engineer`, `goal-shaping`, `goal-mapping`, `area-standard`,
