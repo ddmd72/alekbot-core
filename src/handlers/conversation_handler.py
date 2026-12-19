@@ -117,9 +117,11 @@ from ..domain.project_fold_task_keys import FoldTrigger
 from ..domain.bound_channel_history_turn import plain_label
 from ..domain.project_member_turn import cap_member_text, member_prompt_text
 from ..domain.project_inbox import OWNER_TEXT_KEY, PROJECT_INBOX_KEY, InboxShown, items_to_context, shown_from_metadata
+from ..domain.turn_note import ReplyNote
 from ..domain.project_turn_keys import (
     FALLBACK_ANSWER_METADATA_KEY, HISTORY_MARK_METADATA_KEY, LAST_PROMPT_TOKENS_METADATA_KEY, NATIVE_ITEMS_METADATA_KEY,
     PROJECT_EXECUTION_KEY, REQUEST_FRAME_METADATA_KEY, SPOKEN_TURN_KEY, TOOL_ACTIVITY_METADATA_KEY,
+    TURN_NOTE_METADATA_KEY,
     USER_MESSAGE_AT_METADATA_KEY,
 )
 from ..utils.telemetry import get_trace_ids
@@ -1109,6 +1111,7 @@ class ConversationHandler(ConversationHandlerPort):
                     # Chat speech-to-text smooths grammar and words: a Learning project's run judges no answer from it.
                     agent_context[SPOKEN_TURN_KEY] = True
                 owner_turn_started_at: Optional[datetime] = None
+                owner_run_started_at: Optional[datetime] = None
                 if mode.is_project:
                     # The project's history is read and written under its own id; `session_id` stays the channel's.
                     agent_context[HISTORY_SESSION_ID_KEY] = mode.history_session_id
@@ -1123,6 +1126,9 @@ class ConversationHandler(ConversationHandlerPort):
                         agent_context[PROJECT_EXECUTION_KEY] = None
                         agent_context[_PROJECT_RECORD_UNREADABLE_KEY] = True
                     owner_turn_started_at = await self._mark_project_owner_turn(mode)
+                    # The run's start mark for the turn note (which of two runs wrote the later note): the owner mark
+                    # when it was written, else an instant taken here, before the run and never after it.
+                    owner_run_started_at = owner_turn_started_at or datetime.now(timezone.utc)
                 if history_messages:
                     agent_context["history"] = [m.model_dump() for m in history_messages]
 
@@ -1179,7 +1185,8 @@ class ConversationHandler(ConversationHandlerPort):
                 # any error it died with), so the late path does not stop it again.
                 await self._finish_long_turn(long_turn, response, context, response_channel,
                                              long_turns, mode=mode, user_parts=message_parts,
-                                             owner_started_at=owner_turn_started_at)
+                                             owner_started_at=owner_turn_started_at,
+                                             owner_run_started_at=owner_run_started_at)
                 return
 
             await stop_status_updates()
@@ -1273,7 +1280,7 @@ class ConversationHandler(ConversationHandlerPort):
             if mode.is_project:
                 await self._save_project_owner_turn(
                     mode, context, response, clean_message_parts, response_text, owner_turn_started_at,
-                    agent_context[TURN_ID_CONTEXT_KEY])
+                    agent_context[TURN_ID_CONTEXT_KEY], run_started_at=owner_run_started_at)
             elif mode.write_session:
                 try:
                     await self._save_history_with_retry(
@@ -1398,7 +1405,8 @@ class ConversationHandler(ConversationHandlerPort):
             logger.error("[ProjectTurn] member turn not stored for %s", slug, exc_info=True)
 
     async def _save_project_owner_turn(self, mode: SessionMode, context: MessageContext, response, user_parts: list,
-                                       answer: str, started_at: Optional[datetime], turn_id: str) -> None:
+                                       answer: str, started_at: Optional[datetime], turn_id: str,
+                                       run_started_at: Optional[datetime] = None) -> None:
         """Store the owner's turn in the project session: the user's text, this turn's tool activity and the full
         answer, once per turn id. The answer is already delivered, so a failed write is logged, never an error reply."""
         if self._projects is None or mode.project_owner_id is None or mode.project_slug is None:
@@ -1407,7 +1415,8 @@ class ConversationHandler(ConversationHandlerPort):
         # The own words as the live message sent them: its text parts, with their boundaries (PROJECT_CHANNELS_RFC §5.3).
         text, text_parts = owner_words([p.text for p in user_parts if p.text])
         if meta.get(FALLBACK_ANSWER_METADATA_KEY):
-            await self._save_unanswered_owner_message(mode, text, text_parts, started_at, turn_id)
+            await self._save_unanswered_owner_message(mode, text, text_parts, started_at, turn_id,
+                                                      run_started_at=run_started_at)
             return
         tokens = meta.get(LAST_PROMPT_TOKENS_METADATA_KEY)
         # The stamp Smart put on the live user message: stored, so the next turn's history renders the same bytes.
@@ -1420,6 +1429,7 @@ class ConversationHandler(ConversationHandlerPort):
         # The turn's native items, when its run kept them (NATIVE_TURN_HISTORY_RFC §4.2): stored next to the text.
         native = meta.get(NATIVE_ITEMS_METADATA_KEY)
         native = native if isinstance(native, NativeItems) else None
+        note = meta.get(TURN_NOTE_METADATA_KEY)
         try:
             turn = await retry_store_write(
                 lambda: self._projects.append_owner_turn(   # type: ignore[union-attr]
@@ -1427,7 +1437,8 @@ class ConversationHandler(ConversationHandlerPort):
                     started_at=started_at or datetime.now(timezone.utc), text=text,
                     tool_activity=meta.get(TOOL_ACTIVITY_METADATA_KEY) or "", answer=answer,
                     prompt_tokens=tokens if isinstance(tokens, int) else None, message_at=message_at, text_parts=text_parts, history_mark=history_mark,
-                    native=native),
+                    native=native, note=note if isinstance(note, ReplyNote) else None,
+                    run_started_at=run_started_at),
                 label="Project turn save", max_attempts=3)
             self._log_project_turn("owner", mode.project_slug)
         except Exception as e:
@@ -1509,7 +1520,8 @@ class ConversationHandler(ConversationHandlerPort):
             return False
 
     async def _save_unanswered_long_turn(self, mode: Optional[SessionMode], parts: List[str],
-                                         started_at: Optional[datetime], turn_id: str) -> None:
+                                         started_at: Optional[datetime], turn_id: str,
+                                         run_started_at: Optional[datetime] = None) -> None:
         """A project owner's long turn that ended with no answer (failed, cancelled or lost): his words are stored as his
         own turn, unanswered (`UNANSWERED_LONG_TURN`), never quoted inside a system note, so the session, the fold and
         a decision's basis read them as the owner's. The failure line he was shown is the system's and is not stored."""
@@ -1517,11 +1529,12 @@ class ConversationHandler(ConversationHandlerPort):
             return
         text, text_parts = owner_words(parts)
         await self._save_unanswered_owner_message(mode, text, text_parts, started_at, turn_id,
-                                                  reason=UNANSWERED_LONG_TURN)
+                                                  reason=UNANSWERED_LONG_TURN, run_started_at=run_started_at)
 
     async def _save_unanswered_owner_message(self, mode: SessionMode, text: str, text_parts: List[str],
                                              started_at: Optional[datetime], turn_id: str,
-                                             reason: str = UNANSWERED_FALLBACK) -> None:
+                                             reason: str = UNANSWERED_FALLBACK,
+                                             run_started_at: Optional[datetime] = None) -> None:
         """The owner's message of a turn with no model answer (`reason`: the reply was the fallback's, or a long turn
         ended without one): an owner turn with no assistant part, so nothing the owner wrote is lost, no fallback or
         failure line becomes the assistant's answer, and the owner keeps the authority of his own message."""
@@ -1531,7 +1544,7 @@ class ConversationHandler(ConversationHandlerPort):
             turn = await self._projects.append_unanswered_owner_turn(
                 mode.project_owner_id, mode.project_slug, turn_id=turn_id,
                 started_at=started_at or datetime.now(timezone.utc), text=text, reason=reason,
-                text_parts=text_parts)
+                text_parts=text_parts, run_started_at=run_started_at)
             self._log_project_turn("owner_unanswered", mode.project_slug)
         except Exception:
             logger.error("[ProjectTurn] unanswered owner message not stored for %s", mode.project_slug, exc_info=True)
@@ -1746,7 +1759,8 @@ class ConversationHandler(ConversationHandlerPort):
 
     async def _finish_long_turn(self, lt, response, context, response_channel, long_turns, *,
                                 mode: Optional[SessionMode] = None, user_parts: Optional[list] = None,
-                                owner_started_at: Optional[datetime] = None):
+                                owner_started_at: Optional[datetime] = None,
+                                owner_run_started_at: Optional[datetime] = None):
         """Deliver a marked turn's outcome as a late answer and close its record (RFC §5.6).
 
         Every outcome also closes the question in the session (a late-answer pair), and the
@@ -1769,7 +1783,7 @@ class ConversationHandler(ConversationHandlerPort):
                 if project_owner_turn:
                     await self._save_unanswered_long_turn(
                         mode, [p.text for p in self._clean_user_parts(user_parts or []) if p.text], owner_started_at,
-                        lt.turn_id)
+                        lt.turn_id, run_started_at=owner_run_started_at)
                 else:
                     await self._close_long_turn_in_session(context, long_turns, link, line,
                                                            session_id=lt.history_session_id)
@@ -1783,7 +1797,7 @@ class ConversationHandler(ConversationHandlerPort):
                 if project_owner_turn:
                     await self._save_unanswered_long_turn(
                         mode, [p.text for p in self._clean_user_parts(user_parts or []) if p.text], owner_started_at,
-                        lt.turn_id)
+                        lt.turn_id, run_started_at=owner_run_started_at)
                 else:
                     await self._close_long_turn_in_session(context, long_turns, link, line,
                                                            session_id=lt.history_session_id)
@@ -1809,7 +1823,7 @@ class ConversationHandler(ConversationHandlerPort):
                 # it there) and the items it showed are taken by its seq (`_save_project_owner_turn`).
                 await self._save_project_owner_turn(
                     mode, context, response, self._clean_user_parts(user_parts or []), full_text,
-                    owner_started_at, lt.turn_id)
+                    owner_started_at, lt.turn_id, run_started_at=owner_run_started_at)
             else:
                 await self._close_long_turn_in_session(
                     context, long_turns, link, history_text,
@@ -2354,10 +2368,21 @@ class ConversationHandler(ConversationHandlerPort):
         if project is None:
             return False
         slug = project[1]
+        await self._clear_turn_note(context.user_id, slug)     # only the owner's `$new` clears it, never a fold
         await self._project_folds.request(context.user_id, slug, FoldTrigger.NEW)
         await response_channel.send_message(
             self._ui_string(context, UIMessage.PROJECT_FOLD_REQUESTED, slug=slug), thread_id=context.thread_id)
         return True
+
+    async def _clear_turn_note(self, user_id: str, slug: str) -> None:
+        """The project's turn note goes with the owner's `$new`, before its fold is queued. A failed write is logged:
+        the note stays and the fold goes on (the next reply's note replaces it)."""
+        if self._projects is None:
+            return
+        try:
+            await self._projects.clear_turn_note(user_id, slug)
+        except Exception:
+            logger.error("[ProjectTurn] turn note not cleared for %s", slug, exc_info=True)
 
     async def _new_topic_takes_effect(self, context: MessageContext) -> bool:
         """True only where a `$new`/`$reset` marker bounds history: a Slack channel bound to a non-companion agent."""

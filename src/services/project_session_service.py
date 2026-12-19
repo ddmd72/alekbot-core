@@ -148,6 +148,11 @@ class ProjectSessionService:
             kind=TurnKind.OWNER, created_at=_now(), started_at=started_at, text=text, unanswered=reason,
             text_parts=list(text_parts)), None, run_started_at)
 
+    async def clear_turn_note(self, user_id: str, slug: str) -> bool:
+        """The owner's `$new`: the project's turn note is removed now, and a run that started before this instant
+        writes none after it (`ProjectStorePort.clear_turn_note`). False when there is no such project."""
+        return await self._store.clear_turn_note(user_id, slug, _now())
+
     async def append_member_turn(self, user_id: str, slug: str, *, turn_id: str, author_user_id: str,
                                  author_display_name: str, text: str, prompt_text: str) -> Optional[ProjectTurn]:
         """Store another member's message (never answered) once per `turn_id` (the platform message's id).

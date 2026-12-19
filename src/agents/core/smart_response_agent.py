@@ -17,6 +17,8 @@ from dataclasses import dataclass, replace
 from datetime import datetime, timezone
 from typing import TYPE_CHECKING, Any, Awaitable, Callable, Dict, List, Optional, Tuple
 
+from pydantic import ValidationError
+
 from ..base_agent import BaseAgent
 from ...infrastructure.agent_config import SMART
 from ...infrastructure.agent_manifest import SMART_RESPONSE, VOICE_CALL_CHAIN, Intent
@@ -91,15 +93,17 @@ from ...domain.playbook import PlaybookTrace, with_guidance_sentence
 from ...domain.project_turn_keys import (
     HISTORY_MARK_METADATA_KEY, HISTORY_NEXT_SEQ_KEY, LAST_PROMPT_TOKENS_METADATA_KEY, NATIVE_ITEMS_METADATA_KEY,
     PROJECT_EXECUTION_KEY, REQUEST_FRAME_METADATA_KEY, SPOKEN_TURN_KEY, USER_MESSAGE_AT_METADATA_KEY,
-    TOOL_ACTIVITY_METADATA_KEY,
+    TOOL_ACTIVITY_METADATA_KEY, TURN_NOTE_METADATA_KEY,
 )
 from ...domain.system_fingerprint import wrap_system
+from ...domain.turn_note import NOTE_DESCRIPTIONS, NOTE_KEYS, ReplyNote
+from ...domain.turn_note_render import render_turn_note
 from ...domain.tool_history import sanitize_tool_history
 from ...domain.project_tool_activity import render_tool_activity
 from ...infrastructure.turn_key import TurnKeySource, draw_turn_key
-from ...infrastructure.turn_fingerprint import keyed_header, neutralize_history, scrub_reply
+from ...infrastructure.turn_fingerprint import keyed_header, neutralize_history, scrub_reply, scrub_value
 from ...utils.logger import logger
-from ...utils.llm_response_parser import extract_structured_response
+from ...utils.llm_response_parser import extract_note
 from ...infrastructure.skill_tools import (
     build_draft_skill_tool_declaration,
     build_use_skill_tool_declaration,
@@ -321,7 +325,10 @@ class SmartResponseAgent(BaseAgent):
                 **_RESPONSE_SCHEMA["properties"]["response_summary"],
                 "description": _PROJECT_RESPONSE_SUMMARY_DESCRIPTION,
             },
+            # The turn note (every project run): three required strings, described by the domain's own text.
+            **{key: {"type": "string", "minLength": 1, "description": NOTE_DESCRIPTIONS[key]} for key in NOTE_KEYS},
         },
+        "required": [*_RESPONSE_SCHEMA["required"], *NOTE_KEYS],
     }
     TIMEOUT_MS = SMART.timeout_ms
 
@@ -956,6 +963,13 @@ class SmartResponseAgent(BaseAgent):
                 header = project_turn_note_header(project.slug, has_skill=project.has_skill,
                                                   type_text_only=pilot is not None, pointers=note_pointers)
                 end_last_user_message(keyed_header(header, turn_parts, turn_key))
+            if (project is not None and project.turn_note is not None and clean_history
+                    and clean_history[-1].role == "user"
+                    and not (project.project_type == ProjectType.LEARNING.value and pilot_trace is not None)):
+                # The bot's own note on its latest reply: a hint from then, turn-local, never stored. A Learning run
+                # with the playbook pilot on gets it inside its state block instead.
+                note_header, note_lines = render_turn_note(project.turn_note, self._user_timezone)
+                end_last_user_message(keyed_header(note_header, note_lines, turn_key))
             if spoken_learning and clean_history and clean_history[-1].role == "user":
                 # Code's note on how the owner's words arrived: the system's, keyed, turn-local and never stored.
                 end_last_user_message(wrap_system(SPOKEN_TURN_NOTE, turn_key))
@@ -1011,7 +1025,7 @@ class SmartResponseAgent(BaseAgent):
                 clean_history, message, turn_key, turn_local=project_mode,
                 pointers=pilot.event_pointer_block(pilot_trace) if pilot and pilot_trace is not None else "")
 
-            response_schema = self._response_schema_for(project_full=history_window == HISTORY_WINDOW_FULL)
+            response_schema = self._response_schema_for(project_full=project is not None)
             prefix: Optional["ProjectPrefix"] = None
             if project is not None and project.prefixes is not None:
                 # One prefix per generation, whoever runs the request (§5.3; decisions/
@@ -1126,9 +1140,11 @@ class SmartResponseAgent(BaseAgent):
                 )
 
             silence_allowed = bool(message.context.get("silence_allowed"))
-            smart_response, history_summary = self._build_smart_response(
+            smart_response, history_summary, reply_note = self._build_smart_response(
                 delegation_result, silence_allowed=silence_allowed)
             smart_response, history_summary, scrubbed = scrub_reply(smart_response, history_summary, turn_key)
+            reply_note, note_scrubbed = self._scrubbed_note(reply_note, turn_key)
+            scrubbed += note_scrubbed
             if scrubbed:
                 logger.warning("[SmartResponseAgent] scrubbed %d key/tag spellings from the reply", scrubbed)
             if (not smart_response.text.strip() and delegation_result.async_dispatches):
@@ -1154,6 +1170,14 @@ class SmartResponseAgent(BaseAgent):
                 return AgentResponse.failure(
                     task_id=message.task_id, agent_id=self.agent_id, error=EMPTY_ANSWER_ERROR,
                 )
+            if project is not None and reply_note is None:
+                served = responses[-1] if responses else None
+                fell_back = bool(served is not None and served.served_by_fallback)
+                logger.info(
+                    "[SmartResponseAgent] turn_note missed project=%s origin=%s provider=%s model=%s",
+                    project.slug, self._run_origin(message),
+                    (eff.ctx.fallback_provider_name if fell_back else eff.ctx.provider_name),
+                    (eff.ctx.fallback_model_name if fell_back else eff.ctx.model_name))
             total_tokens = delegation_result.total_tokens
             delivery_items = delegation_result.delivery_items
 
@@ -1173,6 +1197,8 @@ class SmartResponseAgent(BaseAgent):
                 "tokens": total_tokens,
                 "response_length": len(smart_response.text),
             }
+            if project is not None and reply_note is not None:
+                metadata[TURN_NOTE_METADATA_KEY] = reply_note
             if project_mode:
                 # This turn's tool calls and results as text, for the project session's stored turn (§5.2), the calls
                 # sent beside the reply included (they are not in `messages`, which the native items are built from).
@@ -1398,19 +1424,35 @@ class SmartResponseAgent(BaseAgent):
 
     def _build_smart_response(
         self, result: DelegationResult, *, silence_allowed: bool = False,
-    ) -> tuple[SmartResponse, Optional[str]]:
-        """Convert DelegationResult into SmartResponse + optional history_summary.
+    ) -> tuple[SmartResponse, Optional[str], Optional[ReplyNote]]:
+        """Convert DelegationResult into SmartResponse + optional history_summary + the reply's turn note.
 
         Extraction itself (terminal_tool_args vs schema-enforced text) lives in
         extract_structured_response — shared helper. What stays local to
         Smart is the structured_data fallback below, specific to Smart's own
         delivery-item side channel.
         """
-        user_text, summary, rich, link_list = extract_structured_response(
+        (user_text, summary, rich, link_list), note = extract_note(
             result.terminal_tool_args, result.text, silence_allowed=silence_allowed,
         )
         final_rich = rich if rich else result.structured_data
-        return SmartResponse(text=user_text or "", structured_data=final_rich, link_list=link_list), summary
+        return SmartResponse(text=user_text or "", structured_data=final_rich, link_list=link_list), summary, note
+
+    @staticmethod
+    def _scrubbed_note(note: Optional[ReplyNote], turn_key: str) -> Tuple[Optional[ReplyNote], int]:
+        """The note with the turn's key and tag spellings scrubbed from each part, and the count; None when a part is
+        blank after the scrub (no note)."""
+        if note is None:
+            return None, 0
+        parts: Dict[str, str] = {}
+        total = 0
+        for key in NOTE_KEYS:
+            parts[key], count = scrub_value(getattr(note, key), turn_key)
+            total += count
+        try:
+            return ReplyNote(**parts), total
+        except ValidationError:
+            return None, total
 
     @classmethod
     def _response_schema_for(cls, project_full: bool = False) -> dict:

@@ -47,6 +47,7 @@ from ..domain.project_prompt import project_log_path, project_rules_path, recent
 from ..domain.project_template import LedgerFile
 from ..domain.secret_digest import keyed_digest
 from ..domain.subproject import Subproject
+from ..domain.turn_note import TurnNote
 from ..ports.project_store_port import ProjectStorePort
 from ..ports.workspace_store_port import WorkspaceStorePort
 from ..utils.logger import logger
@@ -117,6 +118,9 @@ class ProjectPromptContext:
     # The registries the project's record tools write (`catalogue`, `learning`), read with the block and held with it:
     # Smart declares the tools from them. Empty: no record tool.
     registries: Tuple[LedgerFile, ...] = ()
+    # The project's latest turn note, read from the record on every load (both paths) and never part of the stamp: a
+    # note stored after the block was built shows at the next run (`domain/turn_note.py`).
+    turn_note: Optional[TurnNote] = None
 
 
 class ProjectPromptService:
@@ -159,7 +163,7 @@ class ProjectPromptService:
                                             project.session.generation, project.template, _stamp_text(stamp),
                                             self._prefixes, title=project.title, description=project.description,
                                             mode=project.mode, subprojects=tuple(project.open_subprojects),
-                                            registries=held[3])
+                                            registries=held[3], turn_note=project.turn_note)
             rules_path = project_rules_path(slug)
             entries = await self._workspace.list(user_id, rules_path)
             rules_generation = max((e.generation for e in entries if e.live), default=0)
@@ -183,7 +187,7 @@ class ProjectPromptService:
                                     project.session.generation, project.template, _stamp_text(stamp), self._prefixes,
                                     title=project.title, description=project.description, mode=project.mode,
                                     subprojects=tuple(project.open_subprojects),
-                                    registries=registries or ())
+                                    registries=registries or (), turn_note=project.turn_note)
 
     async def _read_rules(self, user_id: str, path: str) -> str:
         return await self._read_text(user_id, path)

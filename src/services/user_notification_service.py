@@ -42,8 +42,10 @@ from ..domain.project_draft_receipt import render as render_project_draft
 from ..domain.project_draft_receipt import save_button_message as project_save_button
 from ..domain.project_close_reminders import CloseReminder, close_reminders_frame, render_close_reminders
 from ..domain.project import HISTORY_SESSION_ID_KEY, HISTORY_WINDOW_FULL, HISTORY_WINDOW_KEY, PROJECT_RUN_SLUG_KEY
+from ..domain.turn_note import ReplyNote
 from ..domain.project_turn_keys import (
-    LAST_PROMPT_TOKENS_METADATA_KEY, PROJECT_EXECUTION_KEY, TOOL_ACTIVITY_METADATA_KEY, USER_MESSAGE_AT_METADATA_KEY,
+    LAST_PROMPT_TOKENS_METADATA_KEY, PROJECT_EXECUTION_KEY, TOOL_ACTIVITY_METADATA_KEY, TURN_NOTE_METADATA_KEY,
+    USER_MESSAGE_AT_METADATA_KEY,
 )
 from ..domain.fact_review_task import SYSTEM_FRAME_PREFIX
 from ..domain.project import message_instant
@@ -877,6 +879,7 @@ class UserNotificationService:
 
         sent = False
         turn_started = False
+        run_started_at = datetime.now(timezone.utc)   # the run's start mark, before it runs (the turn note's order)
         try:
             async with RequestContext(user_id=user_id, account_id=account_id):
                 turn_started = True
@@ -930,13 +933,15 @@ class UserNotificationService:
                         meta = getattr(response, "metadata", None) or {}
                         stored_alert = system_alert if system_alert_history is None else system_alert_history
                         said = meta.get(USER_MESSAGE_AT_METADATA_KEY)
+                        note = meta.get(TURN_NOTE_METADATA_KEY)
                         await self._project_target.append_background(
                             project, turn_id=fire_key or f"notify:{uuid.uuid4().hex}", text=stored_alert, answer=text,
                             sent_text=sent_text,
                             message_at=message_instant(said) if isinstance(said, (int, float))
                             and not isinstance(said, bool) else None,
                             tool_activity=meta.get(TOOL_ACTIVITY_METADATA_KEY) or "",
-                            prompt_tokens=meta.get(LAST_PROMPT_TOKENS_METADATA_KEY))
+                            prompt_tokens=meta.get(LAST_PROMPT_TOKENS_METADATA_KEY),
+                            note=note if isinstance(note, ReplyNote) else None, run_started_at=run_started_at)
                         if workroom is not None:
                             logger.info("[ProjectTurn] background turn stored for %s (%s)", workroom.slug,
                                         origin_detail or kind.value)

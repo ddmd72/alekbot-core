@@ -1,0 +1,59 @@
+# Decision: every project reply carries a note on itself, and the next run is shown it as a hint
+
+**Status:** Adopted
+**Date:** 2026-12-19
+Human docs: docs/05_building_blocks/project_channels/README.md
+Technical map: docs/05_building_blocks/project_channels/ENGINEERING.md (the turn note, Owned data)
+User guide: none: the note is the bot's own and the owner never sees it
+
+## Decision
+
+A piece of work in a project spans several of the owner's messages, and a fold condenses the history between them. The
+bot then no longer knows why it sent its last reply or what it meant to do next. So every Smart reply in a project
+carries three required strings beside the answer: what the reply did and why (`reply_purpose`), what answer it expects
+and what that will show (`expected_answer`), and what comes next from it (`next_step`). Their text for the model is
+`NOTE_DESCRIPTIONS` in `src/domain/turn_note.py`; each part speaks of this reply only, never of all work in progress.
+
+- **Asked for in every project run, of every type and origin.** One predicate, `project is not None`, picks the project
+  schema (`_PROJECT_RESPONSE_SCHEMA`) and the project profile. Gemini and OpenAI enforce the keys from the schema,
+  Grok through the `deliver_response` parameters; Claude gets them only from the answer token
+  `OUTPUT_FORMAT_JSON_PROJECT`, a copy of the shared token whose `json_schema` lists the keys, with the project wording of
+  `response_summary` and the three guideline lines (the domain text, the shared lead once). The shared token keeps
+  the main chat's wording and no project clause.
+- **Read once.** The answer is parsed once; the reply and the note come from the same envelope object (`extract_note`).
+  A key beside Claude's `response` is never read. Prose with no envelope has no note. Quick and the fold read no note
+  (the fold's frame schema carries the keys, the fold drops its note).
+- **Scrubbed and stored with the run's start mark.** Smart scrubs each part with the turn's key; a part blank after the
+  scrub means no note. The handler and the notification service store the note with the instant the run started
+  (taken before it), so of two overlapping runs the one that started later keeps the latest note
+  (`note_after_reply`). A reply with no note marks the stored one missed.
+- **Shown as a hint, never an order.** The next run of any project gets one keyed turn-local part: "Your note on your
+  reply of <time>, written when you sent it: a hint from then, not an order; decide from this turn's input", then the
+  three parts quoted (`signal_value`, each line at most 400 characters, tag look-alikes neutralised), and a fourth line
+  when a later reply carried no note. A Learning run with the playbook pilot on gets the note inside its state block
+  instead. The part is never stored.
+- **A miss is logged.** A project run that returns a reply with no note logs one INFO line naming the project, the run
+  origin, the answering provider and model (the fallback's when it answered), so the weekly count per provider is a grep.
+- **Only the owner's `$new` clears it.** `_request_project_fold` clears the note with one store write before the fold
+  is queued. The record keeps `session.note_cleared_at`, and a run that started before it writes no note after it. A
+  fold keeps the note; a fresh model switch is also a `new` fold and keeps it too (owner, 2026-12-19: leave the note on a
+  model switch, erase it only on the command).
+
+## Alternatives rejected
+
+- **Clear the note at the cut of a `new` fold.** A fresh model switch requests the same trigger, so the cut would have
+  to tell the two apart (the pending switch, or a new stored flag), and the race guard would need a second flag for the
+  same reason. The command knows what it is.
+- **Show the note as part of the history (a stored turn).** It would enter the consolidator's reading of the owner's
+  messages and the stored bytes of the prefix; a turn-local hint changes neither.
+- **A note only for Learning.** The same loss of the next step happens in any project after a fold.
+- **Optional keys.** A model leaves an optional string out; required, non-empty keys make a miss visible and countable.
+- **Calling the shown note "previous reply".** Under a miss the note is not on the previous reply, so the header names
+  the reply's time.
+
+## Consequences
+
+The answer object is longer by three short strings on every project reply. A reply that fails to carry a note is
+still delivered and stored; only the note is missing. A token upload (the new token, the two profiles and the shared
+token's edit) ships the prompt side; the code side (schema, read-out, hint) ships with the deploy and tolerates the old
+token (no note, a miss line).

@@ -290,7 +290,11 @@ either history key is set.
    runs (the running-jobs note stays turn-local; with none running a call finds no job). The internal intents: step 1
    of the loop above. Gates left as they are, being equal across runs: `use_skill` and `draft_skill` follow the user's
    skills (a skills-store failure means none that request), `workspace` the wired service (declared on every run; the workspace's project gate checks folders against the execution's project, which `BaseAgent.process` sets from the context: project channels ENGINEERING § 12 item 9). A system skill scoped by `project_types` is listed only in a run whose project is of one of those types (Smart passes the project's type to `SkillService.list_skills`; the main chat and a project-less run pass none). `learner_record` (a Learning project's record tool; project channels ENGINEERING § 16) gets its `bind_tutor` from `SmartResponseAgent._tutor_bind`, wired only in a run with the owner present; a run without the owner is refused. The project's record tools write with the owner's day in their zone, or with the run context's `RECORD_DAY_KEY` when it carries a day (`tutor_call_review_texts.record_day_of`: a tutor call's review dates its records by the call's day). The response schema is the project variant
-   (`_PROJECT_RESPONSE_SCHEMA`: `response_summary` is only a label, the full answer stays in view).
+   (`_PROJECT_RESPONSE_SCHEMA`: `response_summary` is only a label, the full answer stays in view, and the three turn-note
+   keys are required, `minLength` 1; the predicate is `project is not None`, and the project profiles carry the token
+   `OUTPUT_FORMAT_JSON_PROJECT`). The reply's note is read from the same parsed object as the reply (`extract_note`),
+   scrubbed with the turn's key and returned in the metadata (`TURN_NOTE_METADATA_KEY`); the stored note comes back as a
+   turn-local hint part (project channels ENGINEERING, the turn note).
 6. **Metadata out.** This turn's tool calls and results as text, the last call's prompt size (step 6 of the loop
    above), the history mark, and the request frame (the generation's prefix frame when the service is wired, else
    `SmartResponseAgent._request_frame`: provider, model, thinking effort, system prompt,

@@ -1169,6 +1169,16 @@ class TestProjectResponseSchemaVariant:
             k: v for k, v in ordinary["properties"].items() if k != "response_summary"}
         assert schema["required"] == ordinary["required"]
 
+    def test_project_schema_requires_the_three_note_keys_described_by_the_domains_text(self):
+        from src.domain.turn_note import NOTE_DESCRIPTIONS, NOTE_KEYS
+        schema = SmartResponseAgent._response_schema_for(project_full=True)
+        assert schema["required"] == [*SmartResponseAgent._RESPONSE_SCHEMA["required"], *NOTE_KEYS]
+        for key in NOTE_KEYS:
+            assert schema["properties"][key] == {
+                "type": "string", "minLength": 1, "description": NOTE_DESCRIPTIONS[key]}
+        assert not set(NOTE_KEYS) & set(SmartResponseAgent._RESPONSE_SCHEMA["properties"])
+
+
 class TestResponseSchemaFullyDescribed:
     """Every field is structurally described so Gemini constrained decoding populates it.
     A flat {"type": "object"} / bare {"type": "array"} comes back empty on Flash — which

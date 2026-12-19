@@ -38,7 +38,7 @@ loser re-runs on the new `next_seq`. One commit holds at most 10 MiB: a text ove
 import hashlib
 import json
 import secrets
-from datetime import date, datetime
+from datetime import date, datetime, timezone
 from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple
 
 from google.cloud import firestore
@@ -541,6 +541,20 @@ class FirestoreProjectStore(ProjectStorePort, ProjectSpendRecorder):
 
         taken: Optional[ProjectExecutionSetting] = await _take(self._db.transaction())
         return taken
+
+    async def clear_turn_note(self, user_id: str, slug: str, cleared_at: datetime) -> bool:
+        ref = self._ref(user_id, slug)
+
+        @firestore.async_transactional
+        async def _clear(transaction: Any) -> bool:
+            snap = await self._read_record(ref, transaction)
+            if not snap.exists:
+                return False
+            transaction.update(ref, {"turn_note": None, "session.note_cleared_at": cleared_at})
+            return True
+
+        cleared: bool = await _clear(self._db.transaction())
+        return cleared
 
     async def mark_owner_turn_started(self, user_id: str, slug: str, started_at: datetime) -> bool:
         ref = self._ref(user_id, slug)
@@ -1283,7 +1297,9 @@ def _note_changes(record: Dict[str, Any], turn: ProjectTurn, note: Optional[Repl
         logger.warning("[ProjectStore] turn %d: the stored turn note or session does not read; left as it is: %s",
                        turn.seq, e)
         return changes
-    if turn.unanswered is None:
+    cleared_at = (record.get("session") or {}).get("note_cleared_at")
+    overtaken = isinstance(cleared_at, datetime) and _aware(run_started_at) < _aware(cleared_at)
+    if turn.unanswered is None and not overtaken:     # a run that started before `$new` cleared the note writes none
         updated = note_after_reply(stored_note, note, run_started_at)
         if updated is not None:
             changes["turn_note"] = updated.model_dump()
@@ -1292,6 +1308,11 @@ def _note_changes(record: Dict[str, Any], turn: ProjectTurn, note: Optional[Repl
         if moved is not None:
             changes["learning_session.last_learner_turn_at"] = moved.last_learner_turn_at
     return changes
+
+
+def _aware(at: datetime) -> datetime:
+    """A naive instant read as UTC (a stored mark is UTC)."""
+    return at.replace(tzinfo=timezone.utc) if at.tzinfo is None else at
 
 
 def _path_record(data: Dict[str, Any]) -> FoldPathRecord:

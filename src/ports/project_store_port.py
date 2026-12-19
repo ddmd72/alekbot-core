@@ -143,6 +143,12 @@ class ProjectStorePort(ABC):
         returns it, or None when there was none (or no such project)."""
 
     @abstractmethod
+    async def clear_turn_note(self, user_id: str, slug: str, cleared_at: datetime) -> bool:
+        """The owner's `$new` command: in one transaction the project's turn note is removed and
+        `session.note_cleared_at` is set to `cleared_at`, so a run that started before it writes no note after it. A
+        fold, a model switch's included, never touches the note. False when there is no such project."""
+
+    @abstractmethod
     async def drop_pending_execution(self, user_id: str, slug: str) -> Optional[ProjectExecutionSetting]:
         """In one transaction: clear the pending execution and return it; None when there was none."""
 

@@ -1116,6 +1116,58 @@ class TestProjectChannelTarget:
             TurnKind.BACKGROUND, "the venue changed", "Reminder: topic alpha", "fire-1")
         rig.store.append_messages_batch.assert_not_awaited()
 
+    async def test_a_project_runs_note_and_its_pre_run_start_mark_reach_the_stored_record(self, rig, coordinator):
+        from datetime import datetime, timezone
+
+        from src.domain.project_turn_keys import TURN_NOTE_METADATA_KEY
+        from src.domain.turn_note import ReplyNote
+
+        await rig.sessions.create_project(_USER_ID, "demo-project", "demo-template", rig.setting)
+        note = ReplyNote(reply_purpose="compared the two options and recommended the first",
+                         expected_answer="a yes to go ahead; a no means the first option does not fit",
+                         next_step="go ahead with the first option and log it")
+        response = _make_success_response(SmartResponse(text="Options compared."))
+        response.metadata = {TURN_NOTE_METADATA_KEY: note}
+        inside_the_run: list = []
+
+        async def route(_message):
+            inside_the_run.append(datetime.now(timezone.utc))
+            return response
+
+        coordinator.route_message.side_effect = route
+        before = datetime.now(timezone.utc)
+
+        result = await rig.service.notify(_USER_ID, _ACCOUNT_ID, "the options are compared", kind=NotificationKind.INTERACTIVE,
+                                          fire_key="fire-note", **self._ORIGIN)
+
+        assert result.delivered is True
+        stored = (await rig.sessions._store.get_project(_USER_ID, "demo-project")).turn_note
+        assert stored is not None and stored.reply_purpose == note.reply_purpose
+        assert (stored.expected_answer, stored.next_step) == (note.expected_answer, note.next_step)
+        assert before <= stored.run_started_at <= inside_the_run[0]     # taken before the run began, never after it
+        assert stored.missed_at is None
+
+    async def test_a_background_reply_with_no_note_marks_the_stored_note_missed(self, rig, coordinator):
+        from datetime import datetime
+
+        from src.domain.project_turn_keys import TURN_NOTE_METADATA_KEY
+        from src.domain.turn_note import ReplyNote
+
+        await rig.sessions.create_project(_USER_ID, "demo-project", "demo-template", rig.setting)
+        note = ReplyNote(reply_purpose="summed up the options", expected_answer="a yes",
+                         next_step="record the choice")
+        first = _make_success_response(SmartResponse(text="Summary drafted."))
+        first.metadata = {TURN_NOTE_METADATA_KEY: note}
+        second = _make_success_response(SmartResponse(text="Nothing new."))
+        second.metadata = {}
+        coordinator.route_message.side_effect = [first, second]
+        for key in ("fire-1", "fire-2"):
+            await rig.service.notify(_USER_ID, _ACCOUNT_ID, "tick", kind=NotificationKind.INTERACTIVE,
+                                     fire_key=key, **self._ORIGIN)
+        stored = (await rig.sessions._store.get_project(_USER_ID, "demo-project")).turn_note
+        assert stored.reply_purpose == "summed up the options"
+        assert isinstance(stored.missed_at, datetime) and stored.missed_at >= stored.run_started_at
+
     @pytest.mark.parametrize("kind", [NotificationKind.DEEP_RESEARCH, NotificationKind.EXTERNAL_TASK])
     async def test_a_background_delivery_into_a_project_channel_runs_on_the_projects_execution(
             self, rig, coordinator, kind):
