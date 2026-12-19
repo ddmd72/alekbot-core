@@ -20,7 +20,7 @@ of `LearningRunStart.state` and a WARNING, never "none"; the record gives the se
 A file the project simply has not got is empty, not unread. The stage's level, the pause and the note are the pilot's.
 
 Public interface:
-    LearningSignalReader(template_of, workspace, sessions=None)
+    LearningSignalReader(template_of, workspace, sessions=None, journal_writer=None)
     run_start(user_id, slug, day, now) -> LearningRunStart
     pending(user_id, slug, day, now) -> tuple[CodeSignal, ...]
 """
@@ -28,7 +28,7 @@ from __future__ import annotations
 
 import asyncio
 from datetime import date, datetime
-from typing import Any, Awaitable, Callable, Dict, List, Optional, Protocol, Tuple
+from typing import TYPE_CHECKING, Any, Awaitable, Callable, Dict, List, Optional, Protocol, Tuple
 
 from ..domain import learner_record_texts as texts
 from ..domain.course_map import COURSE_MAP_FILE, CourseMap, parse_course_map
@@ -50,8 +50,10 @@ from ..domain.project_registry import RegistryRecord, read_registry
 from ..domain.project_template import LedgerFile, ProjectTemplate, RegistryRole
 from ..domain.topic_map import latest_lesson, read_blocks, read_phrases
 from ..ports.workspace_store_port import WorkspaceStorePort
-from ..utils.learning_journal_rows import append_code_rows
 from ..utils.logger import logger
+
+if TYPE_CHECKING:
+    from .learning_journal_writer import LearningJournalWriter
 
 CLOSE_ORIGIN = "code:session_close"      # the origin stamped on the journal rows code writes when it closes a session
 NOTE_ABOUT = "note"
@@ -74,10 +76,12 @@ class LearningSignalReader:
     """Works out a Learning project's pending code signals and its open session at a run's start (module docstring)."""
 
     def __init__(self, template_of: TemplateOf, workspace: WorkspaceStorePort,
-                 sessions: Optional[SessionRecords] = None) -> None:
+                 sessions: Optional[SessionRecords] = None,
+                 journal_writer: Optional["LearningJournalWriter"] = None) -> None:
         self._template_of = template_of
         self._workspace = workspace
         self._sessions = sessions
+        self._journal_writer = journal_writer
 
     async def run_start(self, user_id: str, slug: str, day: date, now: datetime) -> LearningRunStart:
         """Every signal pending in project `slug`'s files on the learner's `day`, the open session at `now` (an
@@ -218,7 +222,9 @@ class LearningSignalReader:
         """The rows of a close by code, after it applied: a note row about the session, and for a lesson its own row.
         Never raises: a failed write is logged at ERROR (the session is closed, its rows are missing)."""
         journal = self._ledger(template, RegistryRole.JOURNAL)
-        if journal is None:
+        if journal is None or self._journal_writer is None:
+            logger.warning("[LearningSignalReader] session closed by code with no journal row project=%s: %s", slug,
+                           "the template has no journal" if journal is None else "no journal writer is wired")
             return
         days = days_since_last_learner_turn(session, now)
         rows = [(NOTE_ABOUT, texts.session_closed_by_code_entry(session.kind, session.item, days))]
@@ -227,7 +233,7 @@ class LearningSignalReader:
                 lesson_row = await self._lesson_row(user_id, slug, template, words, words_text, session, days)
                 if lesson_row is not None:
                     rows.append(lesson_row)
-            await append_code_rows(self._workspace, user_id, slug, template, journal, rows, day, CLOSE_ORIGIN)
+            await self._journal_writer.append_rows(user_id, slug, template, journal, rows, day, CLOSE_ORIGIN)
         except Exception as e:
             logger.error("[LearningSignalReader] session closed by code but its journal rows were not written "
                          "project=%s: %s: %s", slug, type(e).__name__, e, exc_info=True)

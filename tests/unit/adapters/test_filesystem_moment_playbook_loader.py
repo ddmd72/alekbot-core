@@ -92,8 +92,8 @@ SHIPPED_EVENTS = (
     "events/project-opened.md", "events/owner-returns.md", "events/many-items.md",
     # the learning type's own variants of two events (moment_index.MOMENT_EVENT_OVERRIDES)
     "events/project-opened_for_learning.md", "events/after-fold_for_learning.md",
-    # the learning lesson's own events, with no general entry (owner 2026-12-17)
-    "events/lesson-open_for_learning.md", "events/lesson-lapsed_for_learning.md",
+    # the learning lesson's own event, with no general entry (owner 2026-12-17; the lapsed card removed 2026-12-19)
+    "events/lesson-open_for_learning.md",
 )
 
 
@@ -173,8 +173,7 @@ def test_every_type_variant_of_an_event_is_in_the_shipped_tree_and_in_its_types_
     tree = moment_tree(files, updated, None)
     named = {(kind, path) for by_type in MOMENT_EVENT_OVERRIDES.values() for kind, paths in by_type.items()
              for path in paths}
-    assert {"playbook/events/lesson-open_for_learning.md", "playbook/events/lesson-lapsed_for_learning.md"} <= {
-        path for _, path in named}
+    assert {"playbook/events/lesson-open_for_learning.md"} <= {path for _, path in named}
     for kind, path in sorted(named):
         assert tree.get(path) is not None, path
         mode = next(iter(MODE_DIMENSION.groups.get(kind.value, ())), None)
@@ -216,16 +215,16 @@ def test_the_learning_event_texts_speak_of_no_team_lead_or_brief():
 
 
 def test_the_lesson_cards_reach_a_learning_slice_only_and_follow_the_lesson_skill():
-    """The two lesson events (owner 2026-12-17) are Learning's own: no other slice holds them. Each loads the lesson
-    skill and closes with the lesson's sheet, the one close the skill knows."""
+    """The lesson event (owner 2026-12-17) is Learning's own: no other slice holds it. Its card loads the lesson skill
+    and closes with the lesson's sheet, the one close the tutor makes. (The lapsed card is gone, 2026-12-19: a lesson
+    follows the general lapse rule of the skill, design learning_state_layer §5.)"""
     from src.domain.moment_cut import Contour
     from src.domain.moment_vocabulary import ContourType
     files, updated = load_moment_files(MOMENT_PLAYBOOK_PACKAGE_ROOT)
-    cards = {"playbook/events/lesson-open_for_learning.md", "playbook/events/lesson-lapsed_for_learning.md"}
+    cards = {"playbook/events/lesson-open_for_learning.md"}
     learning = moment_tree(files, updated, [Contour(("Lessons",), ContourType.LEARNING, "learning-words")]).files
     goal = moment_tree(files, updated, [Contour(("Garden shed",), ContourType.GOAL)]).files
     assert cards <= learning.keys() and not cards & goal.keys()
     for path in cards:
         text = " ".join(learning[path].text.split())
         assert "load the lang-lesson skill with use_skill" in text and "send_sheet scope lesson" in text, path
-    assert "with the same phrases" in " ".join(learning["playbook/events/lesson-lapsed_for_learning.md"].text.split())

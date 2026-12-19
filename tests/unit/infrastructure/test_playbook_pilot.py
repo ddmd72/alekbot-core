@@ -1731,16 +1731,15 @@ class TestReadSignals:
 
 
 # ------------------------------------------------------------------------------------------------ the lesson's events
-# Owner 2026-12-17: on a Learning owner turn of an unclosed lesson the pilot fires the lesson's event, unranked, and
-# places its card in full: the lapsed card after the idle fold's pause or the owner's cut since the previous owner
-# turn (read from the session record by the pause reader), the open card otherwise.
+# Owner 2026-12-17, narrowed 2026-12-19 (design learning_state_layer §4.3, D12-D13): on a Learning owner turn while the
+# project's open session is a lesson the pilot fires the lesson's event, unranked, and places the open card in full;
+# there is no lapsed card, and the pilot reads no pause.
 
 from src.domain.learning_run_start import LearningRunStart  # noqa: E402
 from src.domain.lesson_pause import LessonPause  # noqa: E402
 from src.domain.moment_index import MOMENT_EVENT_OVERRIDES  # noqa: E402
 
 LESSON_OPEN_CARD = "playbook/events/lesson-open_for_learning.md"
-LESSON_LAPSED_CARD = "playbook/events/lesson-lapsed_for_learning.md"
 _IDLE = timedelta(seconds=7500)
 
 
@@ -1771,7 +1770,7 @@ class TestLessonEvents:
         pilot = _lesson_pilot(pause)
         trace = await _begin_lesson(pilot)
         assert trace.events == ["lesson_open"] and trace.event_pointers == [LESSON_OPEN_CARD]
-        assert pause.calls == [(USER, "vokabeln")]
+        assert pause.calls == []        # the pause is not the pilot's to read: a lapse is the skill's general rule
         placement = await pilot.place(_handler(MOMENT_TREE), [*trace.note_pointers, *trace.event_pointers], trace)
         body = MOMENT_TREE.files[LESSON_OPEN_CARD].text.split("\n\n", 1)[1].strip()
         assert body.split("\n")[0] in placement.text and "load the lang-lesson skill" in placement.text

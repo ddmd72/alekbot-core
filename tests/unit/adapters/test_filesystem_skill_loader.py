@@ -194,13 +194,14 @@ async def test_a_learning_method_skill_parses_and_is_listed_only_in_a_learning_r
 
 
 def test_the_lesson_skill_no_longer_carries_a_lesson_across_the_fold():
-    """Owner 2026-12-17: a lesson lives in one sitting. After the pause that condenses the conversation, or a fresh
-    start of it, the lesson lapsed and starts again with the same phrases; the lesson card says so. The skill must not
-    tell the bot that the lesson simply goes on after the session was condensed."""
+    """Owner 2026-12-17: a lesson lives in one sitting. The skill must not tell the bot that the lesson simply goes on
+    after the session was condensed. Since 2026-12-19 a lesson follows the general lapse rule (design
+    learning_state_layer §4.4, §5): after a pause the bot answers the learner's message and asks one recall question
+    before it goes on; no card announces the lapse any more."""
     body = " ".join({s.name: s.body for s in load_system_skills(SYSTEM_SKILLS_ROOT)}["lang-lesson"].split())
     assert "the next message may come after the session was condensed" not in body
     assert "the map still shows where the lesson stands" not in body
-    assert "the lesson has lapsed" in body and "with the same phrases and no new ones" in body
+    assert "one recall question" in body and "card says when the lesson has lapsed" not in body
 
 
 def test_the_call_review_adds_at_most_three_lacked_phrases_by_its_own_rule_and_records_no_pronunciation_score():

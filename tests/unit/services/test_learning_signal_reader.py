@@ -10,6 +10,7 @@ from src.domain.learning_signal import SignalKind
 from src.domain.project_fold_inputs import project_file_path
 from src.domain.project_registry import read_registry
 from src.domain.project_template import ProjectType, RegistryRole
+from src.services.learning_journal_writer import LearningJournalWriter
 from src.services.learning_signal_reader import LearningSignalReader
 from tests.support.fake_session_records import FakeSessionRecords
 from tests.unit.services.workspace_fakes import InMemoryWorkspaceStore
@@ -32,7 +33,7 @@ class World:
         async def template_of(user_id: str, slug: str):
             return template
 
-        self.reader = LearningSignalReader(template_of, self.store, self.sessions)
+        self.reader = LearningSignalReader(template_of, self.store, self.sessions, LearningJournalWriter(self.store))
 
     def write(self, day: date, **args) -> str:
         out = write_learner_record(TEMPLATE, WORDS, self.text, "", args, today=day)
@@ -283,3 +284,12 @@ async def test_a_failed_template_read_names_every_source_unread(caplog):
 
 async def test_a_project_without_a_words_ledger_has_no_state():
     assert (await World(GOAL).reader.run_start(USER, "shed", DAY, NOW)).state is None
+
+
+async def test_a_close_with_no_journal_writer_is_logged_and_the_session_is_still_closed(caplog):
+    world = World()
+    world.reader._journal_writer = None
+    world.sessions.session = new_session(GROUP.kind, GROUP.why, GROUP.plan, GROUP.item, NOW - timedelta(days=8))
+    start = await world.reader.run_start(USER, SLUG, DAY, NOW)
+    assert start.session is None and start.session_read and _journal(world) == ""
+    assert any("closed by code with no journal row" in r.message for r in caplog.records)

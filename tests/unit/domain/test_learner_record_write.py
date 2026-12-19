@@ -277,11 +277,16 @@ def test_a_block_is_added_open_updated_by_id_and_never_twice():
 
 
 def test_topic_map_shows_each_topic_its_blocks_with_computed_status_and_the_latest_lesson():
+    from datetime import datetime, timezone
+
     from src.domain.learner_record_write import topic_map_result
+    from src.domain.learning_session import new_session
     text = _three()
     text = _write(WORDS, text, op="update", id="W1", result="pass").text
     topics = TOPICS + "B3 · Topic two · Block three · dropped\n"
-    assert topic_map_result(WORDS, text, BLOCKS, topics, DAY) == "\n".join([
+    # the lesson of B1 is open: its session is open on the record (the session record is the one source, design §4.3)
+    lesson = new_session("lesson", "", [], "B1", datetime(2026, 3, 2, 18, 0, tzinfo=timezone.utc))
+    assert topic_map_result(WORDS, text, BLOCKS, topics, DAY, lesson) == "\n".join([
         "Tool note: 2 topics.",
         "Topic one:",
         "B1 Block one · in progress · 0/3 hold · plan open",
@@ -367,6 +372,8 @@ def test_a_model_written_lesson_row_is_refused_and_the_code_row_is_written():
     forged = _write(JOURNAL, "", op="add", about="lesson", entry="lesson of B1 on 2026-03-02 closed, its sheet sent")
     assert not forged.written and forged.message == f"Tool note: nothing was written: {REASON_LESSON_ROW_IS_CODES}."
     assert "row about note" in REASON_LESSON_ROW_IS_CODES
+    note = _write(JOURNAL, "", op="add", about="note", entry="lesson of B1 on 2026-03-02 closed, its sheet sent")
+    assert note.written                                                                 # the refusal's way is open
     _, sheet = _sheet(_three(), scope="lesson")
     assert sheet is not None
     row = lesson_row(TEMPLATE, JOURNAL, "", "", sheet, BLOCKS, TOPICS, DAY)
@@ -405,9 +412,9 @@ def test_topic_map_shows_a_lesson_open_only_while_the_open_session_is_that_block
     started = datetime(2026, 3, 2, 18, 0, tzinfo=timezone.utc)
     last = lambda session: topic_map_result(WORDS, text, BLOCKS, "B1 · Topic one · Block one · open\n", DAY,  # noqa: E731
                                             session).splitlines()[-1]
-    assert "(closed, its sheet sent)" not in last(new_session("lesson", "", [], "B1", started))
+    assert "(closed" not in last(new_session("lesson", "", [], "B1", started))
     for other in (None, new_session("lesson", "", [], "B2", started), new_session("a check", "w", ["s"], "B1", started)):
-        assert "(closed, its sheet sent)" in last(other)
+        assert "(closed)" in last(other)
 
 
 def test_only_an_add_of_a_lesson_phrase_with_its_block_names_a_lesson_to_open():

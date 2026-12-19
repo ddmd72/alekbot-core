@@ -5,8 +5,7 @@ closes it carries them into review. Between the steps the learner asks about oth
 under the side remarks until its phrases are neither tried nor closed. Code knows the lesson is still open: its
 session is open on the project's record, so this card comes on every message of the learner until the lesson closes,
 with its sheet or after seven days with no step. A phrase is tried when the learner answered it in this lesson, which
-the conversation shows; topic_map lists the lesson's phrases, but its "answered today" can come from earlier in the
-day. The lang-lesson skill holds the lesson's steps.
+the conversation shows; after a fold topic_map is the evidence. The lang-lesson skill holds the lesson's steps.
 
 Do:
 - load the lang-lesson skill with use_skill if this conversation has not loaded it yet;
@@ -15,6 +14,8 @@ Do:
 - close the lesson in the reply whose answers leave no phrase of it untried, with send_sheet scope lesson, as the
   skill's Close says;
 - when the learner says it is enough, or does not want the lesson now, close it with what was given, with send_sheet
-  scope lesson.
+  scope lesson;
+- when the sheet does not close the open lesson (the tool note says the open session is another), close it with op
+  close of kind session and an outcome.
 
 Good outcome: the learner's question is answered, the lesson goes on from its next step, and it ends with its sheet.
