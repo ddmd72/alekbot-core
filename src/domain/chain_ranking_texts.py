@@ -81,8 +81,7 @@ def _context_of(with_state: bool, joiner: str) -> str:
 def _owner_judged(with_state: bool) -> str:
     return (
         f"Read `{INPUT_HEADING}` in the context of {_context_of(with_state, ', and ')}, and judge each chain strictly "
-        f"by what the input does on that specific target scope at this turn. Casual chat, thanks, or a direct answer "
-        f"to `{LAST_REPLY_HEADING}` that changes neither planned work nor tracked state calls for no chain."
+        f"by what the input does on that specific target scope at this turn."
     )
 
 
