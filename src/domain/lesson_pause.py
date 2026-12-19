@@ -11,7 +11,7 @@ A cut by the prompt's size never lapses it. Nothing about the lesson is stored: 
 session record each turn.
 
 Public interface:
-    LessonPause(previous_owner_turn_at=None, idle_delay=None, restarted=False)
+    LessonPause(previous_owner_turn_at=None, idle_delay=None, restarted=False, unread=False)
     lesson_lapsed(pause, now) -> bool
 """
 from __future__ import annotations
@@ -24,10 +24,12 @@ from typing import Optional
 @dataclass(frozen=True)
 class LessonPause:
     """What the session record says since the previous owner turn: its start mark (None: none stored), the idle fold's
-    delay after it (None: not known), and whether the owner cut the session since it."""
+    delay after it (None: not known), whether the owner cut the session since it, and `unread`: the pause could not be
+    read this run (a failed or missing read), which the Learning state says instead of staying silent about the lapse."""
     previous_owner_turn_at: Optional[datetime] = None
     idle_delay: Optional[timedelta] = None
     restarted: bool = False
+    unread: bool = False
 
 
 def lesson_lapsed(pause: LessonPause, now: datetime) -> bool:

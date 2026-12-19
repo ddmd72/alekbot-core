@@ -100,7 +100,7 @@ class LearningSignalReader:
         files, unread = await self._files(user_id, slug, template, words)
         text = files.get(LearningStateSource.WORDS, "")
         signals = tuple(find_signals(read_registry(text, words), day)) if text.strip() else ()
-        session, read, last_sent_on = await self._session(user_id, slug, template, words, text, day, now)
+        session, read, last_sent_on = await self._session(user_id, slug, template, words, files, unread, day, now)
         if not read:
             unread.add(LearningStateSource.RECORD)
         state = self._state(template, files, unread, day, now, session, last_sent_on)
@@ -110,11 +110,13 @@ class LearningSignalReader:
         """The signals of `run_start` alone."""
         return (await self.run_start(user_id, slug, day, now)).signals
 
-    async def _session(self, user_id: str, slug: str, template: ProjectTemplate, words: LedgerFile, words_text: str,
-                       day: date, now: datetime) -> Tuple[Optional[LearningSession], bool, Optional[date]]:
+    async def _session(self, user_id: str, slug: str, template: ProjectTemplate, words: LedgerFile,
+                       files: Dict[LearningStateSource, str], unread: set, day: date, now: datetime
+                       ) -> Tuple[Optional[LearningSession], bool, Optional[date]]:
         """(the open session, whether the record was read, the day the clock's message last went out). An expired
-        session is closed by code; a record that cannot be read, or a project that is gone or closed, is not read: never
-        "none open"."""
+        session is closed by code, except on a run whose words.md was not read: the lesson's closing row needs it, so
+        the session stays open and the next run closes it with its rows. A record that cannot be read, or a project
+        that is gone or closed, is not read: never "none open"."""
         if self._sessions is None:           # no project record given: the session is never read
             return None, False, None
         try:
@@ -124,6 +126,10 @@ class LearningSignalReader:
             sent = project.clock.last_sent_on if project.clock is not None else None
             session = project.learning_session
             if session is None or not session_expired(session, now):
+                return session, True, sent
+            if LearningStateSource.WORDS in unread:
+                logger.warning("[LearningSignalReader] expired session not closed project=%s: words.md was not read, "
+                               "the next run closes it", slug)
                 return session, True, sent
             change = await self._sessions.close_learning_session(user_id, slug, expected=session)
             if change is LearningSessionChange.CHANGED:       # moved since the read (a learner turn, a tutor's write)
@@ -135,7 +141,7 @@ class LearningSignalReader:
             logger.warning("[LearningSignalReader] session record not read project=%s; session operations are refused "
                            "on this run: %s: %s", slug, type(e).__name__, e)
             return None, False, None
-        await self._journal_close(user_id, slug, template, words, words_text, session, day, now)
+        await self._journal_close(user_id, slug, template, words, files, unread, session, day, now)
         return None, True, sent
 
     async def _files(self, user_id: str, slug: str, template: ProjectTemplate, words: LedgerFile
@@ -218,7 +224,8 @@ class LearningSignalReader:
             round_sent_today=last_sent_on == day, session=session, unread=frozenset(unread))
 
     async def _journal_close(self, user_id: str, slug: str, template: ProjectTemplate, words: LedgerFile,
-                             words_text: str, session: LearningSession, day: date, now: datetime) -> None:
+                             files: Dict[LearningStateSource, str], unread: set, session: LearningSession, day: date,
+                             now: datetime) -> None:
         """The rows of a close by code, after it applied: a note row about the session, and for a lesson its own row.
         Never raises: a failed write is logged at ERROR (the session is closed, its rows are missing)."""
         journal = self._ledger(template, RegistryRole.JOURNAL)
@@ -230,7 +237,7 @@ class LearningSignalReader:
         rows = [(NOTE_ABOUT, texts.session_closed_by_code_entry(session.kind, session.item, days))]
         try:
             if session.kind == LESSON_KIND:
-                lesson_row = await self._lesson_row(user_id, slug, template, words, words_text, session, days)
+                lesson_row = self._lesson_row(slug, template, words, files, unread, session, days)
                 if lesson_row is not None:
                     rows.append(lesson_row)
             await self._journal_writer.append_rows(user_id, slug, template, journal, rows, day, CLOSE_ORIGIN)
@@ -238,17 +245,18 @@ class LearningSignalReader:
             logger.error("[LearningSignalReader] session closed by code but its journal rows were not written "
                          "project=%s: %s: %s", slug, type(e).__name__, e, exc_info=True)
 
-    async def _lesson_row(self, user_id: str, slug: str, template: ProjectTemplate, words: LedgerFile, words_text: str,
-                          session: LearningSession, days: int) -> Optional[Tuple[str, str]]:
-        """The lesson's own closing row: its block's name from topics.md and the day of the block's latest lesson;
-        None (logged) when either is not found."""
-        lesson = latest_lesson(read_phrases(words, words_text))
+    def _lesson_row(self, slug: str, template: ProjectTemplate, words: LedgerFile, files: Dict[LearningStateSource, str],
+                    unread: set, session: LearningSession, days: int) -> Optional[Tuple[str, str]]:
+        """The lesson's own closing row: its block's name from topics.md and the day of the block's latest lesson, both
+        from the texts this run already read; None (logged) when either is not found or topics.md was not read."""
+        lesson = latest_lesson(read_phrases(words, files.get(LearningStateSource.WORDS, "")))
         blocks = self._ledger(template, RegistryRole.BLOCKS)
-        if lesson is None or lesson.block_id != session.item or blocks is None:
+        if (lesson is None or lesson.block_id != session.item or blocks is None
+                or LearningStateSource.TOPICS in unread):
             logger.warning("[LearningSignalReader] lesson session closed by code has no lesson row project=%s: its "
                            "block's latest lesson was not found", slug)
             return None
-        blocks_text = await self._text(user_id, slug, blocks)
+        blocks_text = files.get(LearningStateSource.TOPICS, "")
         name = next((b.name for b in read_blocks(blocks, blocks_text) if b.record_id == lesson.block_id), "")
         return (LESSON_ABOUT, texts.lesson_closed_by_code_entry(lesson.block_id, name, lesson.day.isoformat(), days))
 
@@ -256,10 +264,3 @@ class LearningSignalReader:
     def _ledger(template: ProjectTemplate, role: RegistryRole) -> Optional[LedgerFile]:
         found = template.ledgers_with_role(role)
         return found[0] if found else None
-
-    async def _text(self, user_id: str, slug: str, ledger: LedgerFile) -> str:
-        try:
-            blob = await self._workspace.read(user_id, project_file_path(slug, ledger.path))
-        except FileNotFoundError:
-            return ""
-        return blob.data.decode("utf-8", errors="replace")

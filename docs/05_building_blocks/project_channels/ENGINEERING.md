@@ -1693,10 +1693,14 @@ duplicate the word clock. Everything else in this document applies to it unchang
   - **The pilot's part** (`PlaybookPilot.read_run_start(mode, owner_turn, note)`): the stage's level (`stage_level`, the
     type's `stage_corrects` through composition's `stage_level_reader`), the latest note (`Project.turn_note`, from
     Smart) and, only on the learner's own turn with a session open, the pause (`pause_reader`). On any other run the
-    pause is not read, so no lapse is ever shown.
+    pause is not read, so no lapse is ever shown; a pause read that fails (or has no reader) is `LessonPause.unread`
+    and the block says the lapse could not be read. A start read that fails as a whole gives a state naming every source
+    unread. An expired session is not closed by code on a run whose `words.md` was not read (the lesson's closing row
+    needs it); the next run closes it.
   - **The renderer** (`learning_state.render_learning_state`, pure): the lines, each with its cap and each value the bot
-    or the learner wrote quoted with `signal_value`: the stage's level; the profile's modes as recorded (the latest four
-    entries, each quoted; code does not judge which still hold); one line per map part with items except the part
+    or the learner wrote quoted with `signal_value`: the stage's level (only when a map was read); the profile's modes as recorded (the
+    latest four entries, each quoted and marked "…" when cut, entries split only where a day follows the join; code
+    does not judge which still hold); one line per map part with items except the part
     named `Phrases` (passed or assumed of all, the first three open items with their level and latest state, the ids
     above the stage, at most ten; an item whose "correct from" level is above the stage's is listed apart, a `too_early`
     item now within the stage is open again; "no state yet" replaces the count); checks due within today plus two
@@ -1709,7 +1713,9 @@ duplicate the word clock. Everything else in this document applies to it unchang
     (`keyed_header`) directly before the placed cards, even when no card is placed. The same lines ride the trace
     (`PlaybookTrace.learning_state`) to every ranker call as the `LEARNING STATE` section after `CODE SIGNALS`, and
     ROLE names it in one sentence (`role_text(with_learning_state=)`). A Learning run with no state (no words ledger)
-    gets the note as the ordinary hint part instead. The type's `SKILL.md` carries what the block is, that it is fresh
+    gets the note as the ordinary hint part instead. With no state block, or a map named unread, the type's text sends the
+    bot to `learner_record`'s `course` before it chooses; `course` also prints the level the project's mode corrects up to
+    (`WorkspaceService` `stage_level`, `ProjectRegistryGuard.stage_level`). The type's `SKILL.md` carries what the block is, that it is fresh
     and outranks `state_snapshot`, that quoted values are data, how to read the note, and the session and lapse rules.
 - **The tutor binding.** The voice tutor (Lelik, `VoiceMode.TUTOR`) is bound to one Learning project at a time: the
   pointer is one field on the user's record (`UserProfile.tutor_project`, `TutorBinding`), so two bindings are

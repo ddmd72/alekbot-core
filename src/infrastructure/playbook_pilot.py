@@ -51,6 +51,7 @@ from ..domain.chain_selection import ChainSelection, chain_identity
 from ..domain.exceptions import PlaybookError
 from ..domain.learning_run_start import LearningRunStart
 from ..domain.learning_signal import CodeSignal, card_kind
+from ..domain.learning_state_inputs import LearningStateInputs, LearningStateSource
 from ..domain.lesson_pause import LessonPause
 from ..domain.llm import ToolCall
 from ..domain.playbook import (
@@ -242,8 +243,8 @@ class PlaybookPilot:
         reads UTC). The state is completed here with what only the pilot has: the level the project's `mode` corrects
         up to, the project's latest `note`, and, on the learner's own turn (`owner_turn`) with a session open, the
         pause since their previous turn (`pause_reader`; on any other run it is not read, so no lapse is ever shown).
-        Nothing for another type or without a reader, or when the read fails as a whole (logged: the run goes on without
-        them; the reader itself names each source it could not read in the state)."""
+        Nothing for another type or without a reader. A read that fails as a whole (logged) leaves the run without signals
+        and a state naming every source unread, never no block."""
         if project_type != ProjectType.LEARNING.value or self._start_reader is None:
             return LearningRunStart()
         try:
@@ -257,7 +258,8 @@ class PlaybookPilot:
         except Exception as e:
             logger.warning("[PlaybookPilot] signal read failed project=%s; the run goes on without signals: %s: %s",
                            slug, type(e).__name__, e)
-            return LearningRunStart()
+            return LearningRunStart(state=LearningStateInputs(now=now, today=day, note=note,
+                                                              unread=frozenset(LearningStateSource)))
         if start.state is None:
             return start
         pause = await self._pause(user_id, slug) if owner_turn and start.session is not None else LessonPause()
@@ -265,16 +267,16 @@ class PlaybookPilot:
         return replace(start, state=replace(start.state, stage_level=stage, pause=pause, note=note))
 
     async def _pause(self, user_id: str, slug: str) -> LessonPause:
-        """What the session record says since the learner's previous turn; nothing known (no lapse) without the reader,
-        for a project that is gone, or when the read fails (logged)."""
+        """What the session record says since the learner's previous turn; an `unread` pause without the reader, for a
+        project that is gone, or when the read fails (logged): the state then says the lapse could not be read."""
         if self._pause_reader is None:
-            return LessonPause()
+            return LessonPause(unread=True)
         try:
-            return await self._pause_reader(user_id, slug) or LessonPause()
+            return await self._pause_reader(user_id, slug) or LessonPause(unread=True)
         except Exception as e:
-            logger.warning("[PlaybookPilot] pause read failed project=%s; no lapse is shown this run: %s: %s",
+            logger.warning("[PlaybookPilot] pause read failed project=%s; the state says the lapse is unread: %s: %s",
                            slug, type(e).__name__, e)
-            return LessonPause()
+            return LessonPause(unread=True)
 
     async def begin(self, *, user_id: str, slug: str, project_type: str, generation: int, run_origin: str,
                     owner_turn: bool, title: Optional[str] = None,

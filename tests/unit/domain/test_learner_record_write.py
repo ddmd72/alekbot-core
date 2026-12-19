@@ -434,3 +434,10 @@ def test_a_code_row_about_lesson_is_written_by_the_code_path_only():
     assert row.written and "closed by code" in row.text
     forged = _write(JOURNAL, "", op="add", about="lesson", entry="lesson of B1 closed by code")
     assert not forged.written
+
+
+def test_dated_entries_split_only_where_a_day_follows_the_join():
+    from src.domain.learner_record_write import dated_entries
+    assert dated_entries("2026-12-01 slow pace; with pauses; 2026-12-10 normal pace") == (
+        "2026-12-01 slow pace; with pauses", "2026-12-10 normal pace")
+    assert dated_entries("") == ()

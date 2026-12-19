@@ -63,6 +63,16 @@ def test_the_stage_and_a_part_with_passed_assumed_open_and_above_the_stage_liste
         '2026-12-14. Above this stage: G07, G18.')
 
 
+def test_an_item_with_a_range_level_is_above_the_stage_only_by_its_first_level():
+    map_text = "## Grammar\n- G05 · a form · correct from B1-B2\n- G06 · a later form · correct from B2-C1\n"
+    at_b1 = render_learning_state(
+        LearningStateInputs(now=NOW, today=TODAY, stage_level="B1", course_map=parse_course_map(map_text)), ZONE)[1]
+    assert at_b1[1] == 'Grammar: 2 items, no state yet. Open: G05 "a form" (B1-B2) — no state. Above this stage: G06.'
+    at_a2 = render_learning_state(
+        LearningStateInputs(now=NOW, today=TODAY, stage_level="A2", course_map=parse_course_map(map_text)), ZONE)[1]
+    assert at_a2[1].endswith("Open: none. Above this stage: G05, G06.")
+
+
 def test_a_part_with_no_state_says_so_instead_of_the_count_and_lists_the_first_open_ones():
     assert _line("Sounds") == 'Sounds: 2 items, no state yet. Open: S01 "full unstressed vowels" (A1) — no state; ' \
                               'S02a "the stressed syllable" (A1) — no state.'
@@ -120,8 +130,8 @@ def test_targets_name_each_slot_with_its_why_and_the_items_latest_state_and_coun
 
 def test_no_map_replaces_the_part_checks_and_targets_lines():
     lines = render_learning_state(LearningStateInputs(now=NOW, today=TODAY, stage_level="A1"), ZONE)[1]
-    assert lines[1] == "No course map in this project."
-    assert not [line for line in lines if line.startswith(("Grammar", "Checks due", "Targets"))]
+    assert lines[0] == "No course map in this project."
+    assert not [line for line in lines if line.startswith(("Stage", "Grammar", "Checks due", "Targets"))]
 
 
 def _phrase(record_id: str, block: str, added: date, step: int = 1) -> Phrase:
@@ -194,6 +204,18 @@ def test_the_lapse_clause_shows_only_when_the_pause_read_on_the_learners_turn_sa
     assert not [line for line in _lines(pause=lapsed) if "Lapsed" in line]       # no session: nothing lapses
 
 
+def test_a_pause_that_could_not_be_read_is_said_never_left_silent():
+    session = new_session("a check", "why", ["one"], None, NOW - timedelta(days=1))
+    lines = _lines(session=session, pause=LessonPause(unread=True))
+    assert "Whether the session lapsed could not be read this turn." in lines
+    assert not [line for line in lines if line.startswith("Lapsed")]
+
+
+def test_the_stage_line_is_shown_only_when_a_map_was_read():
+    no_map = render_learning_state(LearningStateInputs(now=NOW, today=TODAY, stage_level="A2"), ZONE)[1]
+    assert not [line for line in no_map if line.startswith("Stage")]
+
+
 def test_modes_are_shown_as_recorded_each_quoted_and_omitted_when_none():
     entries = ("2026-12-01 slow pace", "2026-12-10 slow pace ended; explanations in the first language")
     line = _line("Modes (as recorded)", modes_in_force=entries)
@@ -205,7 +227,22 @@ def test_modes_are_shown_as_recorded_each_quoted_and_omitted_when_none():
 def test_modes_show_the_latest_four_entries_and_count_the_earlier_ones():
     entries = tuple(f"2026-12-0{n} entry {n}" for n in range(1, 7))
     line = _line("Modes (as recorded)", modes_in_force=entries)
-    assert "entry 1" not in line and "entry 6" in line and line.endswith("(2 earlier not shown)")
+    assert "entry 1" not in line and "entry 6" in line and line.endswith("(2 earlier in profile.md)")
+
+
+def test_a_modes_entry_cut_at_its_cap_ends_in_an_ellipsis():
+    line = _line("Modes (as recorded)", modes_in_force=("2026-12-01 " + "x" * 300,))
+    assert line.count("…") == 1 and line.endswith('…".')
+
+
+def test_every_shipped_course_pack_has_exactly_one_part_named_as_the_phrase_part():
+    from pathlib import Path
+    from src.domain.learning_state import PHRASE_PART_NAME
+    packs = sorted(Path("src/skills/projects/types/learning/packs").glob("*/course_map.md"))
+    assert packs
+    for pack in packs:
+        names = [part.name.casefold() for part in parse_course_map(pack.read_text(encoding="utf-8")).parts]
+        assert names.count(PHRASE_PART_NAME) == 1, pack
 
 
 def test_a_value_that_looks_like_the_systems_voice_stays_quoted_data():

@@ -110,7 +110,12 @@ _STATE_SENTENCE_KEPT = (
 _SIGNAL_INPUT_PHRASE = INPUTS["code-signal"].phrase
 _LEARNING_STATE_SENTENCE = (
     f" `{LEARNING_STATE_TITLE}` is where the learning stands at this run's start, read by code, with the tutor's own "
-    f"note on its last reply; newer than `{PROJECT_STATE_TITLE}`; background, like the history."
+    "note on its last reply, when one is stored; background, like the history."
+)
+# The same sentence for a request that carries `PROJECT STATE` too: it also says which of the two is newer.
+_LEARNING_STATE_SENTENCE_WITH_STATE = (
+    f" `{LEARNING_STATE_TITLE}` is where the learning stands at this run's start, read by code, with the tutor's own "
+    f"note on its last reply, when one is stored; newer than `{PROJECT_STATE_TITLE}`; background, like the history."
 )
 _SIGNALS_SENTENCE = (
     f" `{CODE_SIGNALS_TITLE}` lists facts code counted in the project's records when this run started, background for "
@@ -165,7 +170,9 @@ def role_text(shape: InputShape, *, open_turn: bool, alongside: bool, with_state
     if with_state:
         text += _STATE_SENTENCE_KEPT if kept_lead else _STATE_SENTENCE
     text = text + _SIGNALS_SENTENCE if with_signals else text
-    return text + _LEARNING_STATE_SENTENCE if with_learning_state else text
+    if not with_learning_state:
+        return text
+    return text + (_LEARNING_STATE_SENTENCE_WITH_STATE if with_state else _LEARNING_STATE_SENTENCE)
 
 
 def _shape_text(shape: InputShape, *, open_turn: bool, alongside: bool, with_state: bool, chains: str) -> str:

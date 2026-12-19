@@ -251,7 +251,7 @@ async def test_the_state_lines_are_the_section_after_the_signals_and_role_names_
     assert [s.title for s in request.context][-3:] == [PROJECT_STATE_TITLE, CODE_SIGNALS_TITLE, LEARNING_STATE_TITLE]
     assert _sections(request)[LEARNING_STATE_TITLE] == "\n".join(_STATE_LINES)
     assert request.context[0].text.count(f"`{LEARNING_STATE_TITLE}` is where the learning stands at this run's start, "
-                                         "read by code, with the tutor's own note on its last reply; newer than "
+                                         "read by code, with the tutor's own note on its last reply, when one is stored; newer than "
                                          f"`{PROJECT_STATE_TITLE}`; background, like the history.") == 1
 
 
@@ -274,3 +274,13 @@ async def test_the_state_rides_the_in_run_call_too():
         signals=[_leech()], learning_state=_STATE_LINES)
     [(_, _, request)] = ranker.calls
     assert _sections(request)[LEARNING_STATE_TITLE] == "\n".join(_STATE_LINES)
+
+
+async def test_the_role_sentence_without_a_project_state_does_not_name_the_state_it_lacks():
+    ranker = FakeRanker()
+    await _service(ranker).rank_run_start(
+        user_id="user-12345678", account_id="acc", contours=(_LEARNING,), purposes={}, history=(),
+        pieces=[owner_text_input("Shall we go on?")], learning_state=_STATE_LINES)
+    role = ranker.calls[0][2].context[0].text
+    assert f"`{LEARNING_STATE_TITLE}` is where the learning stands" in role
+    assert "when one is stored; background, like the history." in role and f"newer than `{PROJECT_STATE_TITLE}`" not in role

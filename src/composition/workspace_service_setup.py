@@ -31,4 +31,4 @@ def build_workspace_service(*, store: Optional[WorkspaceStorePort], file_convers
         round_cap=silence.round_cap if silence is not None else None,
         course_pack=registry_guard.course_pack if registry_guard else None,
         learning_sessions=registry_guard.projects if registry_guard else None,
-        journal_writer=journal_writer), silence, journal_writer
+        journal_writer=journal_writer, stage_level=registry_guard.stage_level if registry_guard else None), silence, journal_writer

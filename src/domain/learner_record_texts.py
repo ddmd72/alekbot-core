@@ -85,8 +85,9 @@ LEARNER_RECORD_DESCRIPTION: Final[str] = (
     "of one item of that map - passed, another_round, too_early or assumed - with its reason, and code writes it as a "
     "dated line under the item, after the earlier ones; targets.md holds the learner's targets, at most three slots, "
     "each one item of the map. In a project with a map, where each part stands is in the turn's learning state; course "
-    "shows the whole map when the learner asks to see it: each part of the map with its items in order, each with its "
-    "latest state and reason, and the learner's targets; it writes nothing, and in a project with no map it says so. "
+    "shows the whole map when the learner asks to see it, and when the turn carries no learning state or names "
+    "course_map.md as not read, before you choose the next item: each part of the map with its items in order, each "
+    "with its latest state and reason, the learner's targets and the level the stage corrects up to; it writes nothing, and in a project with no map it says so. "
     "Code refuses a "
     "state or a target whose item is not in the project's map, a fourth slot, and both in a project with no map; "
     "you change course_map.md only through item_state, never with the workspace tool. "
@@ -671,11 +672,14 @@ def course_item_line(item_id: str, name: str, state: Optional[Tuple[str, str, st
             + (f" · next check {next_check}" if next_check else ""))
 
 
-def course_text(parts: Sequence[Tuple[str, Sequence[str]]], targets: Optional[Sequence[str]]) -> str:
+def course_text(parts: Sequence[Tuple[str, Sequence[str]]], targets: Optional[Sequence[str]],
+                stage_level: Optional[str] = None) -> str:
     """`course`: the map's parts, each with its item lines in the map's order, then the target slots' lines (None when
     the project keeps no targets file)."""
     lines = [f"Tool note: the course map as course_map.md holds it now, {len(parts)} parts, each item in the order it is "
              "served with its latest state. An item's levels and its check are on its line in course_map.md."]
+    if stage_level:
+        lines.append(f"Stage corrects up to: {stage_level}.")
     for name, items in parts:
         lines.append(f"{name}:")
         lines.extend(items)

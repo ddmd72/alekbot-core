@@ -15,7 +15,8 @@ Weigh:
   learner's last words before the fold may have finished a part, changed their time or named a situation the state
   does not show;
 - whether a round or a task was left open at the fold, so the learner is still in the middle of it; an open session or
-  lesson is in the turn's learning state, which also says whether it lapsed.
+  lesson is in the turn's learning state; on the learner's own message the state also says whether it lapsed, and on
+  any other run it says nothing about a lapse.
 
 Do:
 - look up what the learning state does not show - the journal, the profile and the transcript archive - before asking

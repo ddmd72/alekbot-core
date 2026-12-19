@@ -62,7 +62,7 @@ def render_learning_state(inputs: LearningStateInputs, zone: str) -> Tuple[str, 
     unread = inputs.unread
     lines: List[str] = []
     course = inputs.course_map
-    if inputs.stage_level and LearningStateSource.COURSE_MAP not in unread:
+    if inputs.stage_level and course is not None and LearningStateSource.COURSE_MAP not in unread:
         lines.append(f"Stage corrects up to: {inputs.stage_level}.")
     if inputs.modes_in_force:
         lines.append(_modes_line(inputs.modes_in_force))
@@ -90,15 +90,23 @@ def _flat(text: str, cap: int) -> str:
     return " ".join(text.split())[:cap]
 
 
+def _marked_cut(text: str, cap: int) -> str:
+    """`text` on one line, within `cap` characters; a longer one ends in "…" so a cut entry shows it was cut."""
+    flat = " ".join(text.split())
+    return flat if len(flat) <= cap else flat[:cap - 1] + "…"
+
+
 def _modes_line(entries: Sequence[str]) -> str:
     shown = entries[-MODES_SHOWN:]
     earlier = len(entries) - len(shown)
-    tail = f" ({earlier} earlier not shown)" if earlier else ""
-    return "Modes (as recorded): " + "; ".join(signal_value(e, cap=_MODE_CAP) for e in shown) + "." + tail
+    tail = f" ({earlier} earlier in profile.md)" if earlier else ""
+    return ("Modes (as recorded): " + "; ".join(signal_value(_marked_cut(e, _MODE_CAP), cap=_MODE_CAP) for e in shown)
+            + "." + tail)
 
 
 def _is_above(item: MapItem, stage_level: Optional[str]) -> bool:
-    return bool(stage_level and item.correct_from and item.correct_from > stage_level)
+    """Whether the item's level is above the stage's; a range ("B1-B2") counts by its first level."""
+    return bool(stage_level and item.correct_from and item.correct_from.split("-", 1)[0] > stage_level)
 
 
 def _item_state(item: MapItem) -> str:
@@ -212,7 +220,9 @@ def _session_lines(inputs: LearningStateInputs) -> List[str]:
     if session.plan:
         lines.append("Session plan: " + ", ".join(
             f"{n} {signal_value(step, cap=60)}" for n, step in enumerate(session.plan, start=1)) + ".")
-    if session_lapsed(session, inputs.pause, inputs.now):
+    if inputs.pause.unread:
+        lines.append("Whether the session lapsed could not be read this turn.")
+    elif session_lapsed(session, inputs.pause, inputs.now):
         lines.append("Lapsed since the learner's previous message (a pause long enough to condense the conversation, "
                      "or the owner's own cut).")
     item_line = _session_item_line(inputs, session)

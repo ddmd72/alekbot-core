@@ -54,6 +54,7 @@ Public interface:
     code_journal_row(template, journal, text, log_text, about, entry, today) -> RecordOutcome
     lesson_block_added(ledger, args, origin) -> str
 """
+import re
 from datetime import date
 from typing import Any, Dict, List, Mapping, Optional, Sequence, Tuple
 
@@ -137,10 +138,14 @@ _RESERVED = frozenset({KIND_PARAM, OP_PARAM, ID_PARAM})
 _MEASURE_JOIN = "; "   # between the dated entries of a word's measure field and of the profile's modes
 
 
+_ENTRY_START = re.compile(re.escape(_MEASURE_JOIN) + r"(?=\d{4}-\d{2}-\d{2} )")   # the join before a day: an entry starts
+
+
 def dated_entries(value: str) -> Tuple[str, ...]:
     """The entries of a dated field (a profile's `modes`, a word's `measure`) as written, in order: `value` split on the
-    field's own join, blank pieces left out. Nothing is judged about them."""
-    return tuple(piece.strip() for piece in value.split(_MEASURE_JOIN) if piece.strip())
+    field's own join where a day follows it (so a "; " inside an entry's words does not split it), blank pieces left
+    out. Nothing is judged about them."""
+    return tuple(piece.strip() for piece in _ENTRY_START.split(value) if piece.strip())
 
 
 class _Refused(Exception):

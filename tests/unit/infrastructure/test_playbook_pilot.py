@@ -1859,11 +1859,15 @@ class TestLearningStateRead:
         quiet = _ranked(start_reader=TestReadRunStart._StartReader(none_open), pause_reader=reader)
         assert (await self._read(quiet, owner_turn=True)).state.pause == LessonPause() and reader.calls == []
 
-    async def test_a_failed_pause_read_shows_no_lapse_and_is_logged(self, caplog):
+    async def test_a_failed_or_missing_pause_read_is_an_unread_pause_and_is_logged(self, caplog):
         pilot = _ranked(start_reader=TestReadRunStart._StartReader(_state_start()),
                         pause_reader=_PauseReader(RuntimeError("down")))
-        assert (await self._read(pilot, owner_turn=True)).state.pause == LessonPause()
+        assert (await self._read(pilot, owner_turn=True)).state.pause == LessonPause(unread=True)
         assert "pause read failed" in caplog.text
+        gone = _ranked(start_reader=TestReadRunStart._StartReader(_state_start()), pause_reader=_PauseReader(None))
+        assert (await self._read(gone, owner_turn=True)).state.pause == LessonPause(unread=True)
+        unwired = _ranked(start_reader=TestReadRunStart._StartReader(_state_start()))
+        assert (await self._read(unwired, owner_turn=True)).state.pause == LessonPause(unread=True)
 
     async def test_a_start_without_a_state_stays_without_one(self):
         pilot = _ranked(start_reader=TestReadRunStart._StartReader(LearningRunStart(session_read=True)),
@@ -1880,3 +1884,11 @@ class TestLearningStateRead:
         await pilot.rank_run_start(trace, "Shall we go on?", {}, account_id="a")
         await pilot.result_guidance(trace, _handler(MOMENT_TREE), _delegate_call(), _delegate_result())
         assert [c["learning_state"] for c in start.calls + result.calls] == [("Words: 1 due today.",)] * 2
+
+
+    async def test_a_start_read_that_fails_as_a_whole_still_gives_a_state_naming_every_source_unread(self, caplog):
+        from src.domain.learning_state_inputs import LearningStateSource
+        pilot = _ranked(start_reader=TestReadRunStart._StartReader(RuntimeError("down")))
+        start = await self._read(pilot, note=_STATE_NOTE)
+        assert start.signals == () and start.state.unread == frozenset(LearningStateSource)
+        assert start.state.note == _STATE_NOTE and "signal read failed" in caplog.text

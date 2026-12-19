@@ -48,6 +48,14 @@ class ProjectRegistryGuard:
         project = await self._store.get_project(user_id, slug)
         return project.mode if project is not None else None
 
+    def stage_level(self, project_type: str, mode: str) -> Optional[str]:
+        """The level a project's mode corrects up to (the type's `stage_corrects`); None for a type with no table or a
+        mode it does not list."""
+        try:
+            return self._packages.type_package(project_type).pack.stage_corrects.get(mode)
+        except Exception:
+            return None
+
     def course_pack(self, project_type: str, language: str) -> Optional[CoursePack]:
         """The course pack of `project_type` serving a profile's `language` (`ProjectPackages.course_pack`), for the
         seed a Learning profile write triggers (`WorkspaceService`); None when none serves it."""

@@ -293,3 +293,18 @@ async def test_a_close_with_no_journal_writer_is_logged_and_the_session_is_still
     start = await world.reader.run_start(USER, SLUG, DAY, NOW)
     assert start.session is None and start.session_read and _journal(world) == ""
     assert any("closed by code with no journal row" in r.message for r in caplog.records)
+
+
+async def test_an_expired_session_is_not_closed_when_words_md_was_not_read_and_the_next_run_closes_it_with_its_rows():
+    world = World()
+    _lesson(world)
+    world.sessions.session = new_session(LESSON_KIND, "", [], "B1", NOW - timedelta(days=9))
+    real = world.store.read
+    world.store.read = _raise_on(real, project_file_path(SLUG, WORDS.path))
+    start = await world.reader.run_start(USER, SLUG, DAY, NOW)
+    assert start.session is not None and start.session_read and world.sessions.writes == [] and _journal(world) == ""
+    assert start.state.unread == {LearningStateSource.WORDS}
+    world.store.read = real
+    again = await world.reader.run_start(USER, SLUG, DAY, NOW)
+    assert again.session is None and world.sessions.session is None
+    assert [r.fields["about"] for r in read_registry(_journal(world), JOURNAL) if r.fields] == ["note", "lesson"]
