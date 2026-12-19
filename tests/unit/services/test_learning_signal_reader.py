@@ -308,3 +308,27 @@ async def test_an_expired_session_is_not_closed_when_words_md_was_not_read_and_t
     again = await world.reader.run_start(USER, SLUG, DAY, NOW)
     assert again.session is None and world.sessions.session is None
     assert [r.fields["about"] for r in read_registry(_journal(world), JOURNAL) if r.fields] == ["note", "lesson"]
+
+
+# ------------------------------------------------------------------------------------- the map feeds the finders too
+# A grammar form with two rounds that ended another_round a fortnight apart is a target-stuck fact; a map that does
+# not parse gives none and is named unread.
+
+STUCK_MAP = ("## Grammar\n- G01 · a test form · correct from A1\n"
+             "  - 2026-11-02 · another_round · a test reason\n  - 2026-11-16 · another_round · a test reason\n")
+
+
+async def test_a_stuck_item_in_the_course_map_is_a_pending_target_stuck_fact():
+    world = World()
+    _seed(world, COURSE_MAP_FILE, STUCK_MAP)
+    start = await world.reader.run_start(USER, SLUG, DAY, NOW)      # no words file at all: the map still counts
+    assert [(s.kind, s.subject) for s in start.signals] == [(SignalKind.TARGET_STUCK, "G01")]
+    assert start.signals[0].fact.startswith('item G01 "a test form" (a grammar form): 2 rounds in a row')
+
+
+async def test_a_map_that_does_not_parse_gives_no_target_stuck_fact_and_is_unread():
+    world = World()
+    _lesson(world)
+    _seed(world, COURSE_MAP_FILE, "no part holds an item here\n")
+    start = await world.reader.run_start(USER, SLUG, DAY, NOW)
+    assert start.signals == () and LearningStateSource.COURSE_MAP in start.state.unread

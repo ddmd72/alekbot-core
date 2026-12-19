@@ -1618,7 +1618,7 @@ duplicate the word clock. Everything else in this document applies to it unchang
     write, that turn is the last activity, so the return fires once per silence. Its card loads `lang-comeback`, which
     writes the return mode into the profile's `modes` on that turn, never on the Quiet run (the model lifts it after
     about two weeks of answers, P18).
-- **The code signals.** A code signal is a fact code counts in the learner's files (today the leech). It is worked out
+- **The code signals.** A code signal is a fact code counts in the learner's files (two kinds: the leech and the stuck target). It is worked out
   at the start of every Learning run, never carried: Smart asks `PlaybookPilot.read_run_start` (the
   `LearningSignalReader.run_start` composition gives the ranked pilot: the words ledger read through the workspace store,
   the finders run for the learner's local day; the same read gives the lesson's state, below) and hands the result to
@@ -1641,6 +1641,16 @@ duplicate the word clock. Everything else in this document applies to it unchang
   `learning_signal.signal_value` (JSON-quoted, one line, at most `SIGNAL_VALUE_MAX` characters). A guard test holds
   every `_by_code-signal_` card to a registered kind, every kind to its card and every such card to a `Rank:` line. Why
   this shape: `decisions/learning_run_start_signals.md`.
+  - **The second kind, `target-stuck`** (`domain/target_stuck.stuck_finding`, fact `learning_signal_texts.target_stuck_fact`,
+    card `target-stuck_by_code-signal_for_learning.md`). Input: the course map the run-start state already parses
+    (`LearningSignalReader` builds the state first and passes `state.course_map` to `find_signals(course_map=...)`; no
+    map, or one that is unread or does not parse, gives no such fact). Rule, per item in file order, at most
+    `MAX_FACTS_PER_KIND`: only `G` items (forms, threshold 2) and `S` items (sounds, threshold 4), by the id letters;
+    the run is the item's states after its last state that is not `another_round`; a round is the run's first state, then
+    each state written `ROUND_GAP_DAYS` (14) or more days after the last round, a state inside the gap being an amendment
+    of the round before it; the item is stuck when its latest state is a counted round's own and the round count n is N
+    or N + k*N. Closure: any state written on the item after the counting round (an amendment, `too_early`, `passed`);
+    it comes back after N further rounds. Why this shape: `decisions/learning_target_stuck_signal.md`.
 - **`Project.clock`** (`LearningClockState`: `last_round_on`; optional, a project made before or of another type has
   none). `ProjectStorePort.claim_clock_round` owns it (takes the learner's day once, in one transaction; false for a
   missing or closed project), before the run starts, so a retried tick raises nothing twice and a round claimed but not
