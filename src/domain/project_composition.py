@@ -46,6 +46,8 @@ Pack shape (unknown keys refused)::
     start_modules: [{name: <module>, params: {<parameter>: <value or list>}}, ...]
                                        # optional: the modules every new project of the type is created with
     notes_folder: <slug>               # optional: the append-only notes (Goal: notes, Area: topics)
+    stage_corrects: {<mode>: <level>}  # Learning only, required there: every mode of the type (its stage) mapped to
+                                       # the highest course-map "correct from" level that stage corrects (`A1`..`C2`)
 
 Module shape::
 
@@ -64,6 +66,7 @@ from dataclasses import dataclass
 from dataclasses import field as dataclass_field
 from typing import Any, Dict, FrozenSet, List, Mapping, Optional, Sequence, Set, Tuple, Union
 
+from .moment_vocabulary import MODES
 from .subproject import SUBPROJECT_STATE_MAX_CHARS
 from .project_template import (
     RETIRED_TAG,
@@ -106,6 +109,11 @@ _PLACEHOLDER = re.compile(r"\{([a-z][a-z0-9_]*)\}")
 _PREFIX_PARAM = "prefix"
 _KIND_PARAM = "kind"
 _KIND = re.compile(r"[a-z][a-z0-9-]*")
+# The types whose pack carries the stage table (`TypePack.stage_corrects`): the Learning state reads, at every run, the
+# level the project's current mode corrects up to (alek-ops `designs/learning_state_layer.md` §2.1), and the course map
+# applies its read rule with it.
+STAGE_TABLE_TYPES: FrozenSet[ProjectType] = frozenset({ProjectType.LEARNING})
+_STAGE_LEVEL = re.compile(r"[ABC][12]")
 # The modules a type never takes (module docstring), by type.
 REFUSED_MODULES: Mapping[ProjectType, FrozenSet[str]] = {ProjectType.LEARNING: frozenset({"learning"})}
 
@@ -120,7 +128,9 @@ class TypePack:
     """A project type: its sections inside the core, its status values (`close_statuses`: those the owner's close of a
     project records; a type without them cannot be closed), log tags, own registries, the catalogue kinds it suggests
     (kind -> fixed prefix), the retired kinds whose prefix still holds, the modules a new project of it starts with
-    (module name and parameters, in attach order) and its notes folder."""
+    (module name and parameters, in attach order) and its notes folder. `stage_corrects` (a type of
+    `STAGE_TABLE_TYPES` only): each of the type's modes mapped to the highest course-map "correct from" level that
+    stage corrects."""
 
     project_type: ProjectType
     max_chars: int
@@ -135,6 +145,7 @@ class TypePack:
     retired_catalogues: Mapping[str, str] = dataclass_field(default_factory=dict)
     start_modules: Tuple[Tuple[str, Mapping[str, ParamValue]], ...] = ()
     close_statuses: Tuple[str, ...] = ()
+    stage_corrects: Mapping[str, str] = dataclass_field(default_factory=dict)
 
     def fixed_prefix(self, kind: str) -> Optional[str]:
         """The fixed prefix of a catalogue kind, suggested or retired; None for any other kind."""
@@ -196,7 +207,7 @@ def parse_type_pack(raw: Any) -> TypePack:
     top = _mapping(raw, "pack")
     _known(top, "pack", required=("type", "max_chars", "status_values"),
            optional=("brief_heading", "has_due", "sections", "log_tags", "ledgers", "catalogues", "notes_folder",
-                     "retired_catalogues", "start_modules", "close_statuses"))
+                     "retired_catalogues", "start_modules", "close_statuses", "stage_corrects"))
     try:
         project_type = ProjectType(top["type"])
     except ValueError:
@@ -229,7 +240,33 @@ def parse_type_pack(raw: Any) -> TypePack:
         ledgers=tuple(parse_ledger(entry, f"pack.ledgers[{i}]")
                       for i, entry in enumerate(_list(top.get("ledgers", []), "pack.ledgers"))),
         catalogues=catalogues, notes_folder=notes, retired_catalogues=retired,
-        start_modules=_start_modules(top.get("start_modules", []), "pack.start_modules"))
+        start_modules=_start_modules(top.get("start_modules", []), "pack.start_modules"),
+        stage_corrects=_stage_corrects(top, project_type))
+
+
+def _stage_corrects(top: Mapping[str, Any], project_type: ProjectType) -> Dict[str, str]:
+    """The pack's stage table: required on a type of `STAGE_TABLE_TYPES`, refused on any other; every mode of the
+    type once, nothing else, each mapped to one level (`A1`..`C2`)."""
+    where = "pack.stage_corrects"
+    if project_type not in STAGE_TABLE_TYPES:
+        if "stage_corrects" in top:
+            raise TemplateError(f"{where}: only a {', '.join(sorted(t.value for t in STAGE_TABLE_TYPES))} pack "
+                                "carries it")
+        return {}
+    if "stage_corrects" not in top:
+        raise TemplateError(f"{where}: required for a {project_type.value} pack (each mode's level)")
+    modes = [value for value, mode in MODES.items() if mode.type.value == project_type.value]
+    table: Dict[str, str] = {}
+    for mode, level in _mapping(top["stage_corrects"], where).items():
+        if mode not in modes:
+            raise TemplateError(f"{where}.{mode}: not a mode of the {project_type.value} type; its modes: {modes}")
+        if not isinstance(level, str) or not _STAGE_LEVEL.fullmatch(level):
+            raise TemplateError(f"{where}.{mode}: must be one level, A1 to C2")
+        table[str(mode)] = level
+    missing = [mode for mode in modes if mode not in table]
+    if missing:
+        raise TemplateError(f"{where}: every mode of the type needs its level; missing: {missing}")
+    return table
 
 
 def _catalogue_prefixes(raw: Any, where: str) -> Dict[str, str]:

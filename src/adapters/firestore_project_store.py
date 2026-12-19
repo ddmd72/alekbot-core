@@ -5,7 +5,10 @@ Layout under the collection `{prefix}projects`:
   Learning project's clock in the map `clock` (`last_round_on` as ISO text, written only by `claim_clock_round`;
   `last_call_on` as ISO text, written only by `record_call_day`; `last_sent_on` as ISO text, written only by
   `record_clock_sent`; each by its own dotted field path, never the map whole;
-  `signals`, a list of raises an earlier clock wrote, is read back and never written);
+  `signals`, a list of raises an earlier clock wrote, is read back and never written); the project's latest turn
+  note in the map `turn_note` (written whole, only by `append_turn`), and a Learning project's open session in the
+  map `learning_session` (written whole by the three session writes; its `last_learner_turn_at` alone by
+  `append_turn`);
 - `turns/{seq:09d}`: the turn's metadata as fields (seq, kind, created_at, author, prompt_tokens, started_at, turn_id)
   and its content (text, full tool activity, answer, prompt text — kept apart) as one JSON string;
 - `turn_ids/{sha256(turn_id)}`: create-only marker of a stored turn (`turn_id`, `seq`), so a retried append is not
@@ -41,9 +44,12 @@ from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple
 from google.cloud import firestore
 from google.api_core.exceptions import NotFound
 from google.cloud.firestore import FieldFilter
+from pydantic import ValidationError
 
 from ..domain.exceptions import ProjectContentTooLarge, ProjectSessionOvertaken
 from ..domain.learning_clock_state import LearningClockState
+from ..domain.turn_note import TurnNote, ReplyNote, note_after_reply
+from ..domain.learning_session import LearningSession, LearningSessionChange, session_after_learner_turn
 from ..domain.moment_vocabulary import MODES
 from ..domain.project_mode import ProjectModeEntry
 from ..domain.project import (
@@ -555,9 +561,17 @@ class FirestoreProjectStore(ProjectStorePort, ProjectSpendRecorder):
     # ------------------------------------------------------------------------------------------------ turns
 
     async def append_turn(self, user_id: str, slug: str, draft: ProjectTurnDraft,
-                          turn_id: str) -> Optional[ProjectTurn]:
+                          turn_id: str, note: Optional[ReplyNote] = None,
+                          run_started_at: Optional[datetime] = None) -> Optional[ProjectTurn]:
         if not turn_id or not turn_id.strip():
             raise ValueError("a project turn needs the caller's turn id (an empty id would merge every later append)")
+        if (note is not None and run_started_at is None) or (run_started_at is not None
+                                                             and draft.kind is TurnKind.MEMBER):
+            # The note is never a reason to fail the turn: a caller's slip stores the turn and leaves the note alone.
+            logger.warning("[ProjectStore] turn %s: note %s, run start %s on a %s turn; the turn note is left as it is",
+                           _digest(turn_id)[:8], "given" if note is not None else "none",
+                           "given" if run_started_at is not None else "none", draft.kind.value)
+            note, run_started_at = None, None
         content = self._turn_content(draft)
         if draft.native is not None and len(content.encode("utf-8")) > MAX_CONTENT_BYTES:
             # The native items are a cache optimisation, never a reason to refuse the turn: it is stored as text, and the
@@ -591,6 +605,8 @@ class FirestoreProjectStore(ProjectStorePort, ProjectSpendRecorder):
                     finished is None or turn.started_at > finished):
                 changes["session.last_finished_owner_turn_started_at"] = turn.started_at
                 changes["session.last_owner_seq"] = turn.seq
+            if run_started_at is not None:
+                changes.update(_note_changes(snap.to_dict(), turn, note, run_started_at))
             transaction.update(ref, changes)
             transaction.create(marker, {"turn_id": turn_id, "seq": turn.seq})
             self._put_text(transaction, self._turn_ref(ref, turn.seq), _turn_meta(turn), content, _TURN_VERSION,
@@ -1183,6 +1199,43 @@ class FirestoreProjectStore(ProjectStorePort, ProjectSpendRecorder):
                     "recorded" if recorded else "not recorded")
         return recorded
 
+    # ------------------------------------------------------------------------------------------------ learning session
+
+    async def open_learning_session(self, user_id: str, slug: str, session: LearningSession) -> LearningSessionChange:
+        return await self._write_session(user_id, slug, "open", None, session)
+
+    async def update_learning_session(self, user_id: str, slug: str, session: LearningSession, *,
+                                      expected: LearningSession) -> LearningSessionChange:
+        return await self._write_session(user_id, slug, "update", expected, session)
+
+    async def close_learning_session(self, user_id: str, slug: str, *,
+                                     expected: LearningSession) -> LearningSessionChange:
+        return await self._write_session(user_id, slug, "close", expected, None)
+
+    async def _write_session(self, user_id: str, slug: str, what: str, expected: Optional[LearningSession],
+                             session: Optional[LearningSession]) -> LearningSessionChange:
+        """The one conditional write of `learning_session`: `session` (None: cleared) replaces the stored session when
+        the record holds `expected` (None: none open), in one transaction with the record read."""
+        ref = self._ref(user_id, slug)
+
+        @firestore.async_transactional
+        async def _write(transaction: Any) -> LearningSessionChange:
+            snap = await self._read_record(ref, transaction)
+            if not snap.exists:
+                return LearningSessionChange.NO_PROJECT
+            data = snap.to_dict()
+            if data.get("archived"):
+                return LearningSessionChange.ARCHIVED
+            raw = data.get("learning_session")
+            if (LearningSession(**raw) if raw else None) != expected:
+                return LearningSessionChange.CHANGED
+            transaction.update(ref, {"learning_session": session.model_dump() if session is not None else None})
+            return LearningSessionChange.APPLIED
+
+        outcome: LearningSessionChange = await _write(self._db.transaction())
+        logger.info("[ProjectStore] %s learning session %s: %s", project_record_id(user_id, slug), what, outcome.value)
+        return outcome
+
     # ------------------------------------------------------------------------------------------------ spend
 
     async def record(self, tag: ProjectBillingTag, cost_usd: float, day: date) -> None:
@@ -1213,6 +1266,32 @@ class FirestoreProjectStore(ProjectStorePort, ProjectSpendRecorder):
             days[day] = DaySpend(total=float(bucket.get("total") or 0.0),
                                  by_kind={known[k]: float(v or 0.0) for k, v in bucket.items() if k in known})
         return days
+
+
+def _note_changes(record: Dict[str, Any], turn: ProjectTurn, note: Optional[ReplyNote],
+                  run_started_at: datetime) -> Dict[str, Any]:
+    """The record fields a run's stored turn changes (`ProjectStorePort.append_turn`), from the record read in the
+    append's transaction: the latest note written whole (never for an unanswered owner turn: no reply was stored, so
+    nothing was missed), and an owner turn (answered or not, with or without a note) moving a Learning project's open
+    session's `last_learner_turn_at` by its own field path."""
+    changes: Dict[str, Any] = {}
+    try:
+        stored_note = TurnNote(**record["turn_note"]) if record.get("turn_note") else None
+        session = LearningSession(**record["learning_session"]) if record.get("learning_session") else None
+    except (ValidationError, TypeError) as e:
+        # The note is never a reason to fail the turn: a stored value that does not read is left as it is.
+        logger.warning("[ProjectStore] turn %d: the stored turn note or session does not read; left as it is: %s",
+                       turn.seq, e)
+        return changes
+    if turn.unanswered is None:
+        updated = note_after_reply(stored_note, note, run_started_at)
+        if updated is not None:
+            changes["turn_note"] = updated.model_dump()
+    if turn.kind is TurnKind.OWNER and session is not None:
+        moved = session_after_learner_turn(session, run_started_at)
+        if moved is not None:
+            changes["learning_session.last_learner_turn_at"] = moved.last_learner_turn_at
+    return changes
 
 
 def _path_record(data: Dict[str, Any]) -> FoldPathRecord:

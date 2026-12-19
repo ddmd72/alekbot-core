@@ -22,6 +22,8 @@ from ..domain.project import (
     SessionCut,
     SnapshotReplace,
 )
+from ..domain.turn_note import ReplyNote
+from ..domain.learning_session import LearningSession, LearningSessionChange
 from ..domain.project_mode import ProjectModeEntry
 from ..domain.project_spend import DaySpend
 from ..domain.subproject import StructureChange, StructureOutcome
@@ -151,7 +153,8 @@ class ProjectStorePort(ABC):
 
     @abstractmethod
     async def append_turn(self, user_id: str, slug: str, draft: ProjectTurnDraft,
-                          turn_id: str) -> Optional[ProjectTurn]:
+                          turn_id: str, note: Optional[ReplyNote] = None,
+                          run_started_at: Optional[datetime] = None) -> Optional[ProjectTurn]:
         """Store the turn under the next seq and return it with that seq; None (nothing written) when there is no
         such project. `turn_id` is the caller's id of the turn (the chat turn id, a background run's fire key; an empty
         id raises ValueError): when a
@@ -160,7 +163,19 @@ class ProjectStorePort(ABC):
         `last_finished_owner_turn_started_at` forward to its `started_at` and, when it did, sets `last_owner_seq`.
         An owner turn's `history_mark` below the generation's `active_from_seq` (its request read the history of a
         generation a fold cut since) is stored as None, so the turn keeps its seq's place after the kept turns.
-        Raises `ProjectContentTooLarge` for a turn one commit cannot hold."""
+        Raises `ProjectContentTooLarge` for a turn one commit cannot hold.
+
+        A run's reply in any project (`run_started_at` given: the start mark of the run that wrote the reply; `note`: the
+        note its answer carried, None when it carried none) also updates the latest note in the same transaction, on
+        the record it read (`turn_note.note_after_reply`): only when no run that started later has a reply stored (its
+        note, or its miss); a note replaces the stored one, each part cut to `NOTE_PART_MAX_CHARS`, and a reply without
+        one, or with one that does not validate (a blank part), sets the stored note's `missed_at`. An unanswered owner
+        turn (`unanswered` set: no reply was stored) leaves the note as it is. An owner turn, answered or not, with a
+        note or without one, also moves a Learning project's open session's `last_learner_turn_at` forward to
+        `run_started_at` (`learning_session.session_after_learner_turn`). The note never fails the turn: with
+        `run_started_at` None (a `note` given without it included) or on a member turn nothing of the note or the
+        session is touched (logged), and a stored note or session that does not read is left as it is (logged). A
+        retried append that finds its turn stored writes neither."""
 
     @abstractmethod
     async def load_turns(self, user_id: str, slug: str, seqs: Sequence[int]) -> List[ProjectTurn]:
@@ -315,6 +330,28 @@ class ProjectStorePort(ABC):
         offer of the clock went out) when it holds an earlier day or none, written as that one field so it never
         overwrites the round's claim or the call day (`domain.learning_clock_state`). False, nothing written, when the
         project is missing or closed, or it already holds `day` or a later one."""
+
+    @abstractmethod
+    async def open_learning_session(self, user_id: str, slug: str, session: LearningSession) -> LearningSessionChange:
+        """In one transaction with the record read: `session` becomes the open session when none is open (`APPLIED`).
+        `NO_PROJECT` when there is no such project, `ARCHIVED` when it is closed, `CHANGED` when a session is open
+        (whatever it is: the run decided on a record without one). Nothing is written on any other outcome."""
+
+    @abstractmethod
+    async def update_learning_session(self, user_id: str, slug: str, session: LearningSession, *,
+                                      expected: LearningSession) -> LearningSessionChange:
+        """In one transaction with the record read: the open session is replaced by `session` when it still equals
+        `expected` (the session the run read, field by field; `APPLIED`). `NO_PROJECT`, `ARCHIVED`, or `CHANGED` when
+        none is open or it differs from `expected` (another write, a learner turn's `last_learner_turn_at` included,
+        landed since). Nothing is written on any other outcome."""
+
+    @abstractmethod
+    async def close_learning_session(self, user_id: str, slug: str, *,
+                                     expected: LearningSession) -> LearningSessionChange:
+        """In one transaction with the record read: the open session is cleared when it still equals `expected`
+        (`APPLIED`); `NO_PROJECT`, `ARCHIVED`, or `CHANGED` when none is open or it differs from `expected` (so a
+        code close judged on a `last_learner_turn_at` that a learner turn moved since writes nothing). Nothing is
+        written on any other outcome; the journal row of a close is the caller's."""
 
     @abstractmethod
     async def get_spend(self, user_id: str, slug: str) -> Dict[date, DaySpend]:
