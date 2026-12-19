@@ -2,7 +2,7 @@
 line in code and writes the registry under the generation it read, re-reading once on a conflict; a run that declares a
 record tool has its workspace writes to that registry refused; a delete of a project file takes the file's catalogue
 records with it. Over the real `ProjectRegistryGuard`, the shipped packages and an in-memory workspace store."""
-from datetime import date
+from datetime import date, datetime, timezone
 
 import pytest
 
@@ -396,3 +396,180 @@ class TestTheRoundsDirectionFollowsTheProjectsMode:
     async def test_a_word_to_say_is_asked_meaning_to_word_in_every_stage(self, mode, use, direction):
         answer = await self._round(mode, use)
         assert not answer.failed and f"W1 · das Haus · {direction}" in answer.text
+
+
+class TestTheSession:
+    """`learner_record`'s session (`learning_session`): the tutor's `open` and `close` on a reply to the learner's own
+    message and a run holding the run-start read, a lesson that opens with its first phrase and closes with its sheet.
+    Over the real project store on the fake database, so the conditional writes are the store's own."""
+
+    JOURNAL_FILE = f"projects/{LEARNING_SLUG}/journal.md"
+    STARTED = datetime(2026, 12, 8, 18, 0, tzinfo=timezone.utc)
+    GROUP = {"op": "open", "kind": "session", "session_kind": "first meeting with a grammar form",
+             "why": "the garden group meeting needs questions", "item": "G09c",
+             "session_plan": ["task with four question places", "explain", "noticing", "practice", "free task"]}
+
+    def _run(self, world, origin="chat", *, read=True, session=None):
+        from src.domain.learner_record_texts import LEARNER_RECORD_TOOL
+        from src.domain.learning_run_start import RunSession
+        run = RunSession(read=read, session=session, started_at=self.STARTED)
+        return world.call(origin=origin, tools={LEARNER_RECORD_TOOL}).__class__(
+            user_id=USER, origin=origin, record_tools=frozenset({LEARNER_RECORD_TOOL}), run_session=run), run
+
+    async def _record(self, world, call, args: dict):
+        from src.domain.learner_record_texts import LEARNER_RECORD_TOOL
+        return await world.service.catalogue_record(call, LEARNING_SLUG, LEARNER_RECORD_TOOL, args, TODAY)
+
+    async def _stored(self, world):
+        return (await world.projects.get_project(USER, LEARNING_SLUG)).learning_session
+
+    async def _journal(self, world) -> str:
+        return world.store.live_text(USER, self.JOURNAL_FILE) if world.store.versions_of(USER, self.JOURNAL_FILE) else ""
+
+    async def _lesson_phrase(self, world, call, n: int = 1):
+        return await self._record(world, call, {"kind": "word", "op": "add", "word": f"phrase {n}",
+                                                "meaning": f"meaning {n}", "block": "B1"})
+
+    @pytest.fixture
+    async def course(self, learner):
+        call, _ = self._run(learner)
+        assert not (await self._record(learner, call, {"kind": "block", "op": "add", "topic": "Topic one",
+                                                       "name": "Block one"})).failed
+        return learner
+
+    async def test_the_tutor_opens_a_session_that_starts_counting_from_the_runs_start(self, learner):
+        call, run = self._run(learner)
+        opened = await self._record(learner, call, self.GROUP)
+        assert not opened.failed and "is open" in opened.text, opened.text
+        stored = await self._stored(learner)
+        assert (stored.kind, stored.item, stored.last_learner_turn_at) == (
+            "first meeting with a grammar form", "G09c", self.STARTED)
+        assert stored.plan[:2] == ["task with four question places", "explain"] and run.session == stored
+
+    async def test_a_second_session_is_refused_until_the_first_closes(self, learner):
+        call, _ = self._run(learner)
+        await self._record(learner, call, self.GROUP)
+        refused = await self._record(learner, call, {**self.GROUP, "item": "G01", "session_kind": "a check"})
+        assert refused.failed and "close it first" in refused.text
+        assert (await self._stored(learner)).item == "G09c"
+
+    async def test_kind_lesson_is_refused_on_an_item_the_open_session_is_not_on(self, learner):
+        call, _ = self._run(learner)
+        refused = await self._record(learner, call, {**self.GROUP, "session_kind": "lesson", "item": "B1"})
+        assert refused.failed and "opens itself" in refused.text and await self._stored(learner) is None
+
+    @pytest.mark.parametrize("kind", [None, "lesson", "a check"], ids=["no-kind", "kind-lesson", "another-kind"])
+    async def test_an_open_on_the_open_sessions_item_replaces_its_why_and_plan_and_keeps_the_stored_kind(
+            self, course, kind):
+        call, run = self._run(course)
+        assert "is now open" in (await self._lesson_phrase(course, call)).text
+        args = {"op": "open", "kind": "session", "item": "B1", "why": "the garden shed plan needs numbers",
+                "session_plan": ["recall", "three phrases", "scene"]}
+        if kind:
+            args["session_kind"] = kind
+        replaced = await self._record(course, call, args)
+        assert not replaced.failed and "its kind stays" in replaced.text, replaced.text
+        stored = await self._stored(course)
+        assert (stored.kind, stored.why, stored.plan) == ("lesson", "the garden shed plan needs numbers",
+                                                          ["recall", "three phrases", "scene"])
+        assert stored.last_learner_turn_at == self.STARTED and run.session == stored
+
+    @pytest.mark.parametrize("origin", ["background:learning_clock", "background:tutor_call", "voice:send_to_chat"])
+    async def test_a_run_the_learner_did_not_start_opens_and_closes_nothing(self, learner, origin):
+        call, _ = self._run(learner, origin)
+        refused = await self._record(learner, call, self.GROUP)
+        assert refused.failed and "not on a run the learner started" in refused.text
+        assert await self._stored(learner) is None
+
+    @pytest.mark.parametrize("read", [False, None])
+    async def test_a_run_with_no_session_read_says_the_record_could_not_be_read(self, learner, read):
+        from src.domain.learner_record_texts import LEARNER_RECORD_TOOL
+        call, _ = self._run(learner, read=bool(read))
+        if read is None:
+            call = WorkspaceCall(user_id=USER, origin="chat", record_tools=frozenset({LEARNER_RECORD_TOOL}))
+        for args in (self.GROUP, {"op": "close", "kind": "session", "outcome": "done"}):
+            refused = await self._record(learner, call, args)
+            assert refused.failed and "could not be read at this run's start" in refused.text
+            assert "no session is open" not in refused.text
+        assert await self._stored(learner) is None
+
+    async def test_a_close_writes_its_row_and_clears_the_field(self, learner):
+        call, run = self._run(learner)
+        await self._record(learner, call, self.GROUP)
+        closed = await self._record(learner, call, {"op": "close", "kind": "session",
+                                                    "outcome": "four question places answered"})
+        assert not closed.failed and "journal row written" in closed.text, closed.text
+        assert await self._stored(learner) is None and run.session is None
+        assert ('session "first meeting with a grammar form" on G09c closed: four question places answered'
+                in await self._journal(learner))
+        again = await self._record(learner, call, {"op": "close", "kind": "session", "outcome": "x"})
+        assert again.failed and "nothing to close" in again.text
+
+    async def test_a_close_needs_an_outcome_of_a_line(self, learner):
+        call, _ = self._run(learner)
+        await self._record(learner, call, self.GROUP)
+        for outcome in ("", "x" * 201):
+            refused = await self._record(learner, call, {"op": "close", "kind": "session", "outcome": outcome})
+            assert refused.failed and "outcome" in refused.text
+        assert await self._stored(learner) is not None
+
+    async def test_a_session_that_changed_since_the_run_began_is_refused_and_nothing_is_written(self, learner):
+        other_call, _ = self._run(learner)
+        await self._record(learner, other_call, self.GROUP)          # another write landed after this run's read
+        call, _ = self._run(learner)                                  # the run read "none open"
+        opened = await self._record(learner, call, {**self.GROUP, "item": "G01"})
+        assert opened.failed and "changed since this run began" in opened.text
+        stale_call, _ = self._run(learner, session=(await self._stored(learner)).model_copy(update={"why": "old"}))
+        closed = await self._record(learner, stale_call, {"op": "close", "kind": "session", "outcome": "done"})
+        assert closed.failed and "changed since this run began" in closed.text
+        assert (await self._stored(learner)).item == "G09c" and await self._journal(learner) == ""
+
+    async def test_one_run_may_open_and_then_close(self, learner):
+        call, _ = self._run(learner)
+        assert not (await self._record(learner, call, self.GROUP)).failed
+        assert not (await self._record(learner, call, {"op": "close", "kind": "session", "outcome": "done"})).failed
+        assert not (await self._record(learner, call, {**self.GROUP, "item": "G01"})).failed
+        assert (await self._stored(learner)).item == "G01"
+
+    @pytest.mark.parametrize("origin", ["chat", "background:learning_clock"])
+    async def test_the_first_lesson_phrase_opens_the_lesson_on_any_run_and_the_next_changes_nothing(
+            self, course, origin):
+        call, run = self._run(course, origin)
+        first = await self._lesson_phrase(course, call, 1)
+        assert not first.failed and "The lesson of B1 is now open" in first.text and "\n" not in first.text
+        stored = await self._stored(course)
+        assert (stored.kind, stored.item, stored.why, stored.plan) == ("lesson", "B1", "", [])
+        assert stored.last_learner_turn_at == self.STARTED and run.session == stored
+        second = await self._lesson_phrase(course, call, 2)
+        assert not second.failed and "is now open" not in second.text and await self._stored(course) == stored
+
+    async def test_a_call_reviews_phrase_opens_no_lesson(self, course):
+        call, _ = self._run(course, "background:tutor_call")
+        assert not (await self._lesson_phrase(course, call)).failed
+        assert await self._stored(course) is None
+
+    async def test_with_another_session_open_the_phrase_is_stored_and_the_note_says_no_lesson_opened(self, course):
+        call, _ = self._run(course)
+        await self._record(course, call, self.GROUP)
+        phrase = await self._lesson_phrase(course, call)
+        assert not phrase.failed and "no lesson of B1 was opened because another session is open" in phrase.text
+        assert "phrase 1" in course.store.live_text(USER, f"projects/{LEARNING_SLUG}/words.md")
+        assert (await self._stored(course)).item == "G09c"
+
+    async def test_the_lessons_sheet_closes_the_lesson_session_and_a_block_sheet_does_not(self, course):
+        call, run = self._run(course)
+        await self._lesson_phrase(course, call)
+        assert not (await self._record(course, call, {"op": "send_sheet", "scope": "block", "block": "B1"})).failed
+        assert (await self._stored(course)).kind == "lesson"
+        assert "(closed" not in (await self._record(course, call, {"op": "topic_map"})).text
+        sent = await self._record(course, call, {"op": "send_sheet", "scope": "lesson"})
+        assert not sent.failed and await self._stored(course) is None and run.session is None
+        assert "(closed, its sheet sent)" in (await self._record(course, call, {"op": "topic_map"})).text
+
+    async def test_a_sheet_does_not_close_another_kind_of_session(self, course):
+        call, _ = self._run(course)
+        await self._lesson_phrase(course, call)
+        await self._record(course, call, {"op": "close", "kind": "session", "outcome": "not needed"})
+        await self._record(course, call, {**self.GROUP, "item": "B1"})
+        assert not (await self._record(course, call, {"op": "send_sheet", "scope": "lesson"})).failed
+        assert (await self._stored(course)).item == "B1"

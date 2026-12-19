@@ -387,3 +387,43 @@ def test_only_the_call_review_run_adds_a_calls_word():
     assert word_origin_for(TUTOR_CALL_RUN_ORIGIN) == "call"
     for origin in ("chat", "background:execute_reminder", "background:unknown", ""):
         assert word_origin_for(origin) == "lesson"
+
+
+# --- the session record is the one source of "a lesson is open" ----------------------------------------------------------
+
+def test_topic_map_shows_a_lesson_open_only_while_the_open_session_is_that_blocks_lesson():
+    from datetime import datetime, timezone
+
+    from src.domain.learning_session import new_session
+    from src.domain.learner_record_write import topic_map_result
+    text = ""
+    for n in (1, 2):
+        out = write_learner_record(TEMPLATE, WORDS, text, "", {"op": "add", "word": f"phrase {n}", "block": "B1"},
+                                   today=DAY, blocks_text="B1 · Topic one · Block one · open\n")
+        assert out.written, out.message
+        text = out.text
+    started = datetime(2026, 3, 2, 18, 0, tzinfo=timezone.utc)
+    last = lambda session: topic_map_result(WORDS, text, BLOCKS, "B1 · Topic one · Block one · open\n", DAY,  # noqa: E731
+                                            session).splitlines()[-1]
+    assert "(closed, its sheet sent)" not in last(new_session("lesson", "", [], "B1", started))
+    for other in (None, new_session("lesson", "", [], "B2", started), new_session("a check", "w", ["s"], "B1", started)):
+        assert "(closed, its sheet sent)" in last(other)
+
+
+def test_only_an_add_of_a_lesson_phrase_with_its_block_names_a_lesson_to_open():
+    from src.domain.learner_record_write import lesson_block_added
+    add = {"op": "add", "word": "phrase", "block": "b1"}
+    assert lesson_block_added(WORDS, add, "lesson") == "B1"
+    assert lesson_block_added(WORDS, add, "call") == ""                       # a call review's phrase joins no lesson
+    assert lesson_block_added(WORDS, {**add, "block": ""}, "lesson") == ""    # a word from the learner's life
+    assert lesson_block_added(WORDS, {**add, "op": "update"}, "lesson") == ""
+    assert lesson_block_added(JOURNAL, add, "lesson") == ""
+
+
+def test_a_code_row_about_lesson_is_written_by_the_code_path_only():
+    from src.domain.learner_record_write import code_journal_row
+    row = code_journal_row(TEMPLATE, JOURNAL, "", "", "lesson", "lesson of B1 Block one on 2026-03-02 closed by code: "
+                           "no step for 7 days", DAY)
+    assert row.written and "closed by code" in row.text
+    forged = _write(JOURNAL, "", op="add", about="lesson", entry="lesson of B1 closed by code")
+    assert not forged.written

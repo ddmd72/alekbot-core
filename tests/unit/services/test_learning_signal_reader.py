@@ -180,3 +180,12 @@ def _raise_on(real, path):
             raise OSError("the store is down")
         return await real(user_id, p, *args, **kwargs)
     return read
+
+
+async def test_an_open_lesson_session_is_the_one_source_of_an_open_lesson():
+    world = World()
+    world.sessions.session = new_session(LESSON_KIND, "", [], "B1", NOW - timedelta(days=1))
+    start = await world.reader.run_start(USER, SLUG, DAY, NOW)
+    assert start.lesson_open is True and start.at == NOW
+    world.sessions.session = None
+    assert (await world.reader.run_start(USER, SLUG, DAY, NOW)).lesson_open is False

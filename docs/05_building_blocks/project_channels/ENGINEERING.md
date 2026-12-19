@@ -1179,8 +1179,8 @@ under it (no per-project switch). Off, every pilot object is `None` and every pa
   - `many_items` → `events/many-items.md`: the run takes in `MANY_ITEMS_MIN` (default 5) or more separate outside items
     at its start (`run_inputs.outside_item_count`: on the owner's turn the inbox items the turn shows, at most
     `SHOW_MAX` 8, plus each email of the `email_for_triage` batch; never the owner's message or a tool result).
-  - `lesson_open` / `lesson_lapsed` (Learning only, owner 2026-12-17): a Learning owner run while the latest lesson is
-    not closed; no general entry (§ 16, "The lesson card").
+  - `lesson_open` (Learning only, owner 2026-12-17): a Learning owner run while the project's open session is a
+    lesson; no general entry (§ 16, "The lesson card").
   Both knobs are optional `os.getenv` reads on each run (unset or not a positive integer: the default, an invalid value
   logged). Without the stored-session read (the selector mode, or a failed read) the first two never fire.
 - **Typed events.** An event may have a project type's own variant (`moment_index.MOMENT_EVENT_OVERRIDES`: an
@@ -1446,17 +1446,22 @@ duplicate the word clock. Everything else in this document applies to it unchang
 - **Topics, blocks and lessons** (`topic_map`, pure). A block's status is computed, never stored: `dropped` when its
   plan says so, else `not started` with no phrase, `held` when every phrase holds, else `in progress`; a phrase is a
   non-dropped word naming the block, and it holds at step `HELD_STEP` (3) or more with no recheck pending (recalled
-  on two later days after its lesson: the lesson day's pass puts a new word on step 1). A lesson has no record: it is the `lesson`-origin phrases of one block added on one learner
+  on two later days after its lesson: the lesson day's pass puts a new word on step 1). A lesson is the `lesson`-origin phrases of one block added on one learner
   day; the latest lesson is the group of the lesson phrase added last (by day, then by the highest id). A word the call
-  review adds (`origin` call) counts for its block's status but never opens, joins or counts toward a lesson. A lesson
-  closes when its phrase sheet is sent (`send_sheet` scope `lesson`): code then writes the lesson's journal row,
-  `about` lesson, entry `lesson of <block id> <block name> on <lesson day> closed, its sheet sent: <id> <word>; …`
-  (`learner_record_texts.lesson_closed_entry`), once per such entry (the same sheet sent again writes none). That row
-  is the lesson's closed state; no signal raise records it. `topic_map` reads it (`learner_record_write.lesson_closed`:
-  a row about lesson whose entry starts with `lesson of <block id> ` and holds ` on <lesson day> closed, its sheet sent: `,
-  so a block renamed since still matches) and marks the latest lesson `(closed, its sheet
-  sent)`. Since code relies on the row, the tool refuses a model-written journal row about lesson
-  (`REASON_LESSON_ROW_IS_CODES`, pointing at a row about note for how the lesson went).
+  review adds (`origin` call) counts for its block's status but never opens, joins or counts toward a lesson. Whether
+  a lesson is open is the session record's (`Project.learning_session`, below): the first lesson phrase added with its
+  block opens it (`open_decision` by code: none open, a session of kind `lesson` on that block with no why and no plan,
+  its first learner turn the run's start mark; the next phrase of the block is `ALREADY_OPEN`, nothing written; with
+  another session open the phrase is stored and the tool note says no lesson opened). It opens on any run that adds a
+  lesson phrase (chat, the clock, a reminder, a draft event, a delivered result, `voice:*`), keyed on the phrase's
+  origin being `lesson`; a call review's phrases (origin call) open nothing. It closes when its phrase sheet is sent
+  (`send_sheet` scope `lesson`, chat only): code writes the lesson's journal row, `about` lesson, entry
+  `lesson of <block id> <block name> on <lesson day> closed, its sheet sent: <id> <word>; …`
+  (`learner_record_texts.lesson_closed_entry`), once per such entry (the same sheet sent again writes none), and clears
+  the lesson session conditionally on the one the run knows. The row is a journal record only: nothing reads it. `topic_map`
+  marks the latest lesson `(closed, its sheet sent)` unless the open session is a lesson on its block. The tool refuses
+  a model-written journal row about lesson (`REASON_LESSON_ROW_IS_CODES`, pointing at a row about note for how the
+  lesson went).
 - **Phrase sheets** (`phrase_sheet`, pure). The file of phrases the learner keeps, rendered by code from words.md and
   never by the model, so it is byte-faithful to the lines the review asks from: a title line (`# <topic> · <block
   name> · <day>` for a lesson, `# <topic> · <block name>` for a block, `# <topic>` for a topic, a set of words taking
@@ -1641,13 +1646,33 @@ duplicate the word clock. Everything else in this document applies to it unchang
   `RaisedSignal` an earlier clock wrote stays readable on stored records; nothing writes or reads it any more (the
   store has no method for it): a signal's closure is read from the files.
 - **`Project.learning_session`** (the Learning state layer's record, alek-ops `designs/learning_state_layer.md` §4;
-  stored and written, not yet read by a run). Every learner turn appended with its run's start mark, answered or not, with a note or
+  read at every Learning run's start by the pilot's start reader and written by the tutor and by code, below). Every learner turn appended with its run's start mark, answered or not, with a note or
   without (the turn note, Owned data), moves the open session's `last_learner_turn_at` forward in the same
   transaction. The open session (`learning_session.LearningSession`: `kind`, `item`, `why`, `plan`,
   `last_learner_turn_at`) is written by `open_learning_session` (only when none is open), `update_learning_session` and
   `close_learning_session` (only when the stored session equals the one the run read), each answering
   `LearningSessionChange`; the pure rules (one open, the same item replans, the tutor never opens `lesson`, the text
-  caps, `SESSION_EXPIRY` of seven days from the last learner turn, the lapse) are `learning_session`'s. The renderer's input is
+  caps, `SESSION_EXPIRY` of seven days from the last learner turn, the lapse) are `learning_session`'s. An open on the
+  open session's item replaces its why and plan whatever kind it sent: the kind is ignored there and the stored kind
+  stays (so a code-opened lesson gets its plan), and kind `lesson` on any other item is refused. The session in use:
+  - **Run-start read.** `LearningSignalReader.run_start(user_id, slug, day, now)` (the pilot's start reader, so only with
+    `PROJECT_PLAYBOOK_PILOT` and the ranking on) reads the project record and returns the open session
+    (`LearningRunStart.session`) with `session_read` True; a project without a record, a failed read or no record
+    source is `session_read` False, never "none open". The run keeps its own copy (`RunSession`, on
+    `WorkspaceCall.run_session`: the read, replaced by each session write the run applied).
+  - **7-day close.** In that read a session with `session_expired` is closed by code (`close_learning_session(expected)`);
+    only on `APPLIED` the journal rows are written in one put under the generation read with one conflict retry
+    (`utils.learning_journal_rows.append_code_rows`): a note row (`session "<kind>" on <item> closed by code: no step
+    for N days; the work recorded stays`) and, for a lesson, a row about lesson (`lesson of <block> <name> on <day>
+    closed by code: no step for N days`, never the sheet-sent form). A failed row write is logged at ERROR and never
+    raised; `CHANGED` (a learner turn moved it since the read) writes nothing and re-reads the record.
+  - **The tutor's `open` and `close`** (`learner_record`, kind `session`; the session's own parameter names are
+    `session_kind`, `session_plan`, `outcome`, with the shared `why` and `item`; `WorkspaceService._session_op`): only on
+    a reply to the learner's own message (`CHAT_ORIGIN`), and only on a run holding the read (otherwise a tool note says
+    the record could not be read at this run's start, never "no session is open"); every write is conditional on the run's
+    own copy, and `CHANGED` is refused as "changed since this run began". `close` writes one note row (`session
+    "<kind>" on <item> closed: <outcome>`) and clears the field.
+  The renderer's input is
   `learning_state_inputs.LearningStateInputs`; the ranker's section is `LEARNING STATE` (`chain_ranking_texts`).
 - **The tutor binding.** The voice tutor (Lelik, `VoiceMode.TUTOR`) is bound to one Learning project at a time: the
   pointer is one field on the user's record (`UserProfile.tutor_project`, `TutorBinding`), so two bindings are
@@ -1756,40 +1781,26 @@ duplicate the word clock. Everything else in this document applies to it unchang
   for an area of life: its blocks go to `topics.md`, the map is shown, the first block's lesson starts). A change of
   how the learner is corrected is recorded in the profile's `how_to_talk` and a journal row; the type keeps no separate
   history of method changes.
-- **The lesson card** (owner 2026-12-17; `decisions/learning_lesson_mode.md`). While the latest lesson is not closed,
-  every Learning owner run (never the clock's, a reminder's, the call review's or another background run) carries one
-  unranked lesson event, placed in full like the other events: `lesson_lapsed` → `events/lesson-lapsed_for_learning.md`
-  (start the same lesson again by `lang-lesson`'s restart path: the opening recall of its own phrases, the first
-  recall and the scene, no new phrase, since the cap stops only a fourth; a phrase answered today keeps that result,
-  as code refuses a second one a day; or close it with what was given), else `lesson_open` →
-  `events/lesson-open_for_learning.md` (load `lang-lesson`, answer, bring back the next step from the phrases not
-  tried since the lesson last started, which the conversation shows, as topic_map's "answered today" can predate a
-  restart; no second lesson; close with `send_sheet` scope lesson). Both are Learning's entries
-  of `MOMENT_EVENT_OVERRIDES` with no general entry; static, no facts line: the model reads the lesson with `topic_map`.
-  Nothing is stored for the lesson:
-  - **open**: `LearningSignalReader.run_start` reads `journal.md` beside `words.md` in the same run-start read
-    (`learning_run_start.lesson_open`: `topic_map.latest_lesson` exists and `learner_record_write.lesson_closed` finds
-    no row for it). A journal that cannot be read gives `lesson_open` None (logged, the signals still come), and a
-    failed run-start read gives nothing: no card on a guess;
-  - **lapsed** (`lesson_pause.lesson_lapsed`), read only for an open lesson by the pilot's `pause_reader`
-    (`project_lesson_pause_reader` over the project record): the owner cut the session since their previous owner turn
-    (`ProjectSessionState.restarted_since_owner_turn`: `cut_by` is `new` or `unbind` and `last_owner_seq` sits below
-    `active_from_seq`), or that turn's start mark (`last_finished_owner_turn_started_at`) is the idle fold's delay or
-    more before now. The delay is `ProjectFoldScheduler.idle_delay_s` itself (composition passes it) over the stored
-    request frame when its `owner_seq` is that turn's, else over None, exactly what the scheduler was given. A cut by
-    the prompt's size never lapses the lesson. Without the scheduler (no task queue) only a cut lapses it; a failed
-    record read leaves the lesson open, not lapsed. The turn after a lapse is ordinary, so the open card comes back
-    until the sheet is sent;
+- **The lesson card** (owner 2026-12-17; `decisions/learning_lesson_mode.md`). While the project's open session is a
+  lesson, every Learning owner run (never the clock's, a reminder's, the call review's or another background run)
+  carries one unranked `lesson_open` event, placed in full like the other events: `events/lesson-open_for_learning.md`
+  (load `lang-lesson`, answer, bring back the next step from the phrases not tried in this lesson, which the
+  conversation shows; no second lesson; close with `send_sheet` scope lesson). It is Learning's entry of
+  `MOMENT_EVENT_OVERRIDES` with no general entry; static, no facts line: the model reads the lesson with `topic_map`.
+  There is no lapsed card: a lapse after a pause is the general lapse rule of `lang-lesson` (answer the learner's
+  message, one recall question, continue). Nothing about the lesson is stored beyond the session record:
+  - **open**: `LearningRunStart.lesson_open` is True when the run-start read holds a session of kind `lesson`, False
+    when it holds none or another kind, None when the record was not read (no card on a guess);
+  - the pilot's `pause_reader` (`project_lesson_pause_reader`, `lesson_pause`) stays wired and is read by no one in this
+    unit: the state layer's session line reads the pause;
   - the card is a turn-local part after the owner's words (`end_last_user_message(wrap_system(...))`), never stored
     with the turn, so a card on every turn does not grow the session or bring the size fold sooner.
-  An unbind whose fold finds nothing to fold (the generation already cut since the previous owner turn, by size) makes
-  no cut and records no `cut_by`: that rebind does not lapse the lesson.
 - **Its own event texts** (§ 13, typed events). The project-manager texts of a new project, an owner's return and a
   fold push a Brief, dated waits, chase days and "the team"; a Learning run gets instead
   `events/project-opened_for_learning.md` (opens the start assessment, loads `lang-placement`),
   `moments/back-after-pause_by_owner-message_for_learning.md` for the owner's return, after 7 silent learner days
   (counted from the last owner turn or call, § 16 "The silence ladder") instead of 14 days since the last owner turn,
-  and `events/after-fold_for_learning.md` (continuity from the state's Next step; an unclosed lesson is left to the
+  and `events/after-fold_for_learning.md` (continuity from the state's Next step; an open lesson is left to the
   lesson card). The worker-result,
   specialist-answer and many-items events keep the general text.
 - **The project block of a Learning project.** The generation-0 line names "the first session in project_skill" only
