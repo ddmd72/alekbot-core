@@ -134,6 +134,11 @@ def test_cli_formats_and_exit_codes(tmp_path: Path, capsys: pytest.CaptureFixtur
 def test_real_repo_lists_decisions_ranker_and_claude_knob() -> None:
     report = miu.build_report(REPO_ROOT)
     prov = _providers(report)
+    services = {s["module"]: s for s in report["external_services"]}
+    assert "mapstools.googleapis.com" in services["src/composition/user_agent_factory.py"]["hosts"]
+    assert "logfire" in services["src/utils/telemetry.py"]["sdks"]
+    assert "src/utils/safe_regex.py" not in services and "src/utils/age_stream.py" not in services
+    assert any(r["where"][0].startswith("Makefile:") for r in report["rollback_targets"])
     assert "gemini-decision-1" in {m["id"] for m in prov[miu.DECISIONS]["models"]}
     assert "CLAUDE_SMALL_MODEL" in {k["name"] for k in report["env_knobs"]}
 
@@ -183,16 +188,18 @@ def test_prefix_only_literals_are_family_prefixes_not_models(tmp_path: Path) -> 
     _write(root, "src/adapters/p.py", (
         "FAMILIES = ('claude-fam-a', 'claude-fam-b')\n"
         "SUBSTR = ('claude-sub',)\n"
-        "def f(m):\n"
+        "def f(m: str):\n"
         "    a = m.startswith('gpt-direct')\n"
         "    b = m.startswith(('gpt-tuple-1', 'gpt-tuple-2'))\n"
-        "    c = any(m in s for s in SUBSTR)\n"
+        "    c = any(w in m for w in SUBSTR)\n"
         "    return a, b, c, m.startswith(FAMILIES)\n"))
     models, prefixes = miu.collect_model_literals(miu.load_trees(root))
     fam = {"claude-fam-a", "claude-fam-b", "claude-sub", "gpt-direct", "gpt-tuple-1", "gpt-tuple-2"}
     assert fam <= set(prefixes) and not fam & set(models)
     report = miu.build_report(root)
-    assert fam <= {f["id"] for f in report["family_prefixes"]} and not fam & set(report["unpriced"])
+    assert fam <= {f["id"] for f in report["family_prefixes"]}
+    # a bare family word is never unpriced; a versioned id seen only as a prefix still is (fail safe)
+    assert set(report["unpriced"]) & fam == {"gpt-tuple-1", "gpt-tuple-2"}
 
 
 def test_a_billing_constant_counts_as_priced_and_is_used_by_name(tmp_path: Path) -> None:
@@ -200,10 +207,10 @@ def test_a_billing_constant_counts_as_priced_and_is_used_by_name(tmp_path: Path)
     billing = root / "src/domain/billing.py"
     billing.write_text(BILLING + 'IMAGE_MODEL = "grok-img-1"\nUNUSED_MODEL = "grok-old-1"\n_SET = {"gpt-set-1"}\n'
                        '_TUPLE = {("gpt-tuple-key-1", "x"): 1}\n', encoding="utf-8")
-    _write(root, "src/adapters/g.py", "from src.domain.billing import IMAGE_MODEL\nM = IMAGE_MODEL\nN = 'grok-img-1'\n")
+    _write(root, "src/adapters/g.py", "from src.domain.billing import IMAGE_MODEL\nM = IMAGE_MODEL\n")
     report = miu.build_report(root)
     assert {"grok-img-1", "grok-old-1", "gpt-set-1", "gpt-tuple-key-1"} <= set(report["billing_models"])
-    assert "grok-img-1" not in report["unpriced"]
+    assert "grok-img-1" not in report["unpriced"] and "grok-img-1" not in miu.collect_model_literals(miu.load_trees(root))[0]
     assert "grok-old-1" in report["priced_unused"] and "grok-img-1" not in report["priced_unused"]
 
 
@@ -219,3 +226,59 @@ def test_sites_are_sorted_by_file_then_numeric_line(tmp_path: Path) -> None:
     _write(root, "src/adapters/b.py", "\n" * 99 + "A = 'gemini-sort-1'\n")
     sites = miu.collect_model_literals(miu.load_trees(root))[0]["gemini-sort-1"]
     assert sites == ["src/adapters/b.py:100", "src/adapters/z.py:9", "src/adapters/z.py:10"]
+
+
+def test_a_tier_map_checked_with_in_collection_keeps_its_ids_under_models(tmp_path: Path) -> None:
+    root = _tree(tmp_path)
+    _write(root, "src/adapters/t.py", (
+        "SUPPORTED = ('gemini-t-1', 'gemini-t-2')\n"
+        "MODEL_TIERS = {'eco': 'gemini-t-1', 'pro': 'gemini-t-2'}\n"
+        "def check():\n"
+        "    return all(m in SUPPORTED for m in MODEL_TIERS.values())\n"))
+    models, prefixes = miu.collect_model_literals(miu.load_trees(root))
+    assert {"gemini-t-1", "gemini-t-2"} <= set(models) and not {"gemini-t-1", "gemini-t-2"} & set(prefixes)
+
+
+def test_a_substring_test_on_a_str_parameter_makes_a_prefix(tmp_path: Path) -> None:
+    root = _tree(tmp_path)
+    _write(root, "src/adapters/s.py", (
+        "FAMILY_WORDS = ('claude-word',)\nTHINKING = ('claude-think',)\nOTHER = ('claude-other',)\n"
+        "def f(model_name: str, names: list[str]):\n"
+        "    a = any(m in model_name for m in THINKING)\n"
+        "    b = any(m in names for m in OTHER)\n"
+        "    return a, b\n"))
+    models, prefixes = miu.collect_model_literals(miu.load_trees(root))
+    assert {"claude-word", "claude-think"} <= set(prefixes) and "claude-other" in models
+
+
+def test_names_match_per_assignment_not_across_the_file(tmp_path: Path) -> None:
+    root = _tree(tmp_path)
+    _write(root, "src/adapters/n.py", (
+        "def a(m):\n    ids = ('gpt-local-a',)\n    return m.startswith(ids)\n"
+        "def b():\n    ids = ('gpt-local-b',)\n    return ids\n"))
+    models, prefixes = miu.collect_model_literals(miu.load_trees(root))
+    assert "gpt-local-a" in prefixes and "gpt-local-b" in models
+
+
+def test_a_full_id_used_only_as_prefix_stays_unpriced_and_is_not_a_dead_row(tmp_path: Path) -> None:
+    root = _tree(tmp_path)
+    _write(root, "src/adapters/q.py", '_MODEL = "gpt-fake-1"\n_BARE = "claude-bare"\n'
+                                      "def f(m):\n    return m.startswith(_MODEL), m.startswith(_BARE)\n")
+    report = miu.build_report(root)
+    assert "gpt-fake-1" in {f["id"] for f in report["family_prefixes"]}
+    assert "gpt-fake-1" in report["unpriced"] and "claude-bare" not in report["unpriced"]
+    # a priced id seen only as a family prefix is still in use
+    (root / "src/domain/billing.py").write_text('_P = {"gpt-fake-1": {"input": 1.0}}\n', encoding="utf-8")
+    again = miu.build_report(root)
+    assert "gpt-fake-1" not in again["unpriced"] and "gpt-fake-1" not in again["priced_unused"]
+
+
+def test_external_services_skip_quiet_imports_scope_urls_and_server_mcp(tmp_path: Path) -> None:
+    root = _tree(tmp_path)
+    _write(root, "src/utils/c.py", "import cryptography\nimport re2\nfrom google.cloud import logging\nimport logging\n")
+    _write(root, "src/composition/scopes.py", 'S = "https://www.example.net/auth/drive.readonly"\n')
+    _write(root, "src/composition/a_mcp_setup.py", "from mcp.server.fastmcp import FastMCP\n")
+    _write(root, "src/adapters/mcp_client.py", "from mcp import ClientSession\n")
+    modules = all_services_of(root)
+    assert not modules & {"src/utils/c.py", "src/composition/scopes.py", "src/composition/a_mcp_setup.py"}
+    assert "src/adapters/mcp_client.py" in modules

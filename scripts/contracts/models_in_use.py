@@ -50,7 +50,11 @@ _ID_BODY = r"(?:gemini-|claude-|gpt-|grok-|text-embedding-|deep-research-)[A-Za-
 _ID_RE = re.compile(rf"^(?:models/)?{_ID_BODY}$|^o[34](?:-[A-Za-z0-9._-]*[A-Za-z0-9])?$")
 _LEVER_ID_RE = re.compile(rf"(?<![A-Za-z0-9_./-])(?:models/)?{_ID_BODY}")
 _LEVER_LINE_RE = re.compile(r"\b[A-Z0-9_]*(?:MODEL|TIER_OVERRIDES)[A-Z0-9_]*=")
-_HOST_RE = re.compile(r"(?:https?|wss)://([A-Za-z0-9][A-Za-z0-9.-]*\.[A-Za-z]{2,}|localhost)")
+_HOST_RE = re.compile(r"(?:https?|wss)://([A-Za-z0-9][A-Za-z0-9.-]*\.[A-Za-z]{2,}|localhost)(/[^\s\"']*)?")
+# Imports that make no network call by themselves: crypto and regex libraries, logging and tracing wrappers (the
+# exporters, `opentelemetry.exporter.*`, and `logfire` are kept).
+NO_NETWORK_IMPORTS = ("cryptography", "re2", "google.cloud.logging", "opentelemetry.sdk", "opentelemetry.trace",
+                      "opentelemetry.propagate", "opentelemetry.instrumentation")
 _PREFIX_NAME_RE = re.compile(r"PREFIX|FAMIL")
 DECISIONS = "Google Gemini - Decisions API"
 
@@ -60,6 +64,11 @@ Trees = dict[str, ast.AST]
 def is_model_id(value: str) -> bool:
     """True for a full model id; a bare prefix (`gpt-`, `claude`) is not one."""
     return bool(_ID_RE.match(value))
+
+
+def is_full_id(value: str) -> bool:
+    """A full, versioned id (ends in a digit or a version-like suffix), not a bare family word such as `claude-opus`."""
+    return bool(re.search(r"\d$|-(?:latest|preview|pro|edit)$", value))
 
 
 def provider_of(model_id: str, file: str) -> str:
@@ -131,48 +140,98 @@ def _is_startswith(node: ast.AST) -> bool:
     return isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute) and node.func.attr == "startswith"
 
 
-def _is_substring_test(node: ast.AST) -> bool:
-    """`m in model_name`: a family word tested as a substring of a model name."""
-    return (isinstance(node, ast.Compare) and isinstance(node.left, ast.Name)
-            and any(isinstance(op, ast.In) for op in node.ops))
-
-
 def _str_constants(node: ast.AST) -> list[ast.Constant]:
     return [n for n in ast.walk(node) if isinstance(n, ast.Constant) and isinstance(n.value, str)]
 
 
+_NOT_A_STR = re.compile(r"list|tuple|set|dict|Iterable|Sequence|Mapping|Collection|Iterator")
+
+
+def _str_names(func: ast.AST) -> set[str]:
+    """String-typed names of `func`: parameters annotated as a string (never a collection), and locals assigned from
+    a `.model_name` / `.model` attribute, a string literal or a `str(...)` / `.lower()` call."""
+    if not isinstance(func, (ast.FunctionDef, ast.AsyncFunctionDef)):
+        return set()
+    out: set[str] = set()
+    for arg in (*func.args.posonlyargs, *func.args.args, *func.args.kwonlyargs):
+        text = ast.unparse(arg.annotation) if arg.annotation is not None else ""
+        if "str" in text and not _NOT_A_STR.search(text):
+            out.add(arg.arg)
+    for node in ast.walk(func):
+        if isinstance(node, ast.Assign) and len(node.targets) == 1 and isinstance(node.targets[0], ast.Name):
+            v = node.value
+            if ((isinstance(v, ast.Attribute) and v.attr in ("model_name", "model"))
+                    or (isinstance(v, ast.Constant) and isinstance(v.value, str)) or isinstance(v, ast.JoinedStr)
+                    or (isinstance(v, ast.Call) and _name_of(v.func) in ("str", "lower"))):
+                out.add(node.targets[0].id)
+    return out
+
+
+def _is_substring_test(node: ast.AST, str_names: set[str]) -> bool:
+    """`m in model_name`: a family word tested as a substring of a string-typed name (never `m in <collection>`)."""
+    if not (isinstance(node, ast.Compare) and isinstance(node.left, ast.Name)
+            and any(isinstance(op, ast.In) for op in node.ops)):
+        return False
+    right = node.comparators[0]
+    if isinstance(right, ast.BoolOp):  # `m in (model_name or "")`
+        right = next((v for v in right.values if isinstance(v, ast.Name)), right)
+    return isinstance(right, ast.Name) and right.id in str_names
+
+
 def _prefix_use_nodes(tree: ast.AST) -> set[int]:
-    """ids of the string constants of `tree` that are only used as a prefix (see the module docstring)."""
-    startswith_names: set[str] = set()
+    """ids of the string constants of `tree` that are only used as a prefix (see the module docstring).
+
+    A name is matched per scope: a module-level assignment to a function's `startswith` argument anywhere in the
+    file; a class-body or `self.X` assignment to an attribute use; a function-local assignment only inside that function.
+    """
     out: set[int] = set()
-    for node in ast.walk(tree):
-        if _is_startswith(node):
+    used_names: set[tuple[str, int]] = set()  # (name, id of the function using it; 0 = module level)
+    used_attrs: set[str] = set()
+    assigns: list[tuple[str, str, int, ast.expr]] = []  # (kind "name"|"attr", name, id of the function (0 module), value)
+
+    def note_use(node: ast.AST, func_id: int) -> None:
+        for sub in ast.walk(node):
+            if isinstance(sub, ast.Name):
+                used_names.add((sub.id, func_id))
+            elif isinstance(sub, ast.Attribute):
+                used_attrs.add(sub.attr)
+            elif isinstance(sub, ast.Constant) and isinstance(sub.value, str):
+                out.add(id(sub))
+
+    def visit(node: ast.AST, func_id: int, in_class: bool, str_names: set[str]) -> None:
+        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
+            func_id, in_class, str_names = id(node), False, _str_names(node)
+        elif isinstance(node, ast.ClassDef):
+            in_class = True
+        elif _is_startswith(node):
             for arg in node.args:  # type: ignore[attr-defined]
-                out.update(id(c) for c in _str_constants(arg))
-                for sub in ast.walk(arg):
-                    name = _name_of(sub)
-                    if name:
-                        startswith_names.add(name)
+                note_use(arg, func_id)
         elif isinstance(node, (ast.GeneratorExp, ast.ListComp, ast.SetComp)):
-            if any(_is_startswith(n) or _is_substring_test(n) for n in ast.walk(node.elt)):
+            if any(_is_startswith(n) or _is_substring_test(n, str_names)
+                   for n in ast.walk(node.elt)):
                 for gen in node.generators:
-                    for sub in ast.walk(gen.iter):
-                        name = _name_of(sub)
-                        if name:
-                            startswith_names.add(name)
-                        if isinstance(sub, ast.Constant) and isinstance(sub.value, str):
-                            out.add(id(sub))
-    for node in ast.walk(tree):
-        targets: list[ast.expr] = []
-        value: ast.expr | None = None
-        if isinstance(node, ast.Assign):
-            targets, value = list(node.targets), node.value
-        elif isinstance(node, ast.AnnAssign) and node.value is not None:
-            targets, value = [node.target], node.value
-        if value is None:
-            continue
-        names = {n for n in (_name_of(t) for t in targets) if n}
-        if names & startswith_names or any(_PREFIX_NAME_RE.search(n) for n in names):
+                    note_use(gen.iter, func_id)
+        elif isinstance(node, (ast.Assign, ast.AnnAssign)):
+            value = node.value
+            targets = node.targets if isinstance(node, ast.Assign) else [node.target]
+            if value is not None:
+                for t in targets:
+                    if isinstance(t, ast.Attribute):
+                        assigns.append(("attr", t.attr, func_id, value))
+                    elif isinstance(t, ast.Name):
+                        assigns.append(("attr" if in_class else "name", t.id, func_id, value))
+        for child in ast.iter_child_nodes(node):
+            visit(child, func_id, in_class, str_names)
+
+    visit(tree, 0, False, set())
+    for kind, name, func_id, value in assigns:
+        if _PREFIX_NAME_RE.search(name):
+            hit = True
+        elif kind == "attr":
+            hit = name in used_attrs or (name, func_id) in used_names or (name, 0) in used_names
+        else:
+            hit = (name, func_id) in used_names or (func_id == 0 and any(n == name for n, _ in used_names))
+        if hit:
             out.update(id(c) for c in _str_constants(value))
     return out
 
@@ -274,15 +333,23 @@ def collect_env_knobs(trees: Trees) -> list[dict[str, Any]]:
     return sorted(knobs, key=lambda k: (k["name"], *_site_key(k["where"])))
 
 
-def _third_party_imports(tree: ast.AST) -> set[str]:
+def _third_party_imports(tree: ast.AST, rel: str = "") -> set[str]:
     mods: set[str] = set()
     for node in ast.walk(tree):
         if isinstance(node, ast.Import):
             mods.update(a.name for a in node.names)
         elif isinstance(node, ast.ImportFrom) and node.level == 0 and node.module:
-            mods.add(node.module)
+            # `from google.cloud import logging` is the module google.cloud.logging
+            mods.update(f"{node.module}.{a.name}" if _no_network(f"{node.module}.{a.name}") else node.module
+                        for a in node.names)
     own = set(sys.stdlib_module_names) | {"src", "scripts", "tests"} | NOT_A_SERVICE
-    return {m for m in mods if m.split(".")[0] not in own}
+    return {m for m in mods if m.split(".")[0] not in own and not _no_network(m)
+            # composition only SERVES over the `mcp` package (the MCP servers); the MCP clients are adapters
+            and not (rel.startswith("src/composition/") and m.split(".")[0] == "mcp")}
+
+
+def _no_network(module: str) -> bool:
+    return any(module == n or module.startswith(n + ".") for n in NO_NETWORK_IMPORTS)
 
 
 def collect_external_services(trees: Trees) -> list[dict[str, Any]]:
@@ -296,8 +363,10 @@ def collect_external_services(trees: Trees) -> list[dict[str, Any]]:
         hosts: set[str] = set()
         for node in ast.walk(tree):
             if isinstance(node, ast.Constant) and isinstance(node.value, str) and id(node) not in doc:
-                hosts.update(h for h in _HOST_RE.findall(node.value) if h not in IGNORED_HOSTS)
-        sdks = _third_party_imports(tree)
+                # an OAuth scope URL (a path under /auth/) names a permission, not a service we call
+                hosts.update(h for h, path in _HOST_RE.findall(node.value)
+                             if h not in IGNORED_HOSTS and not path.startswith("/auth/"))
+        sdks = _third_party_imports(tree, rel)
         if hosts or sdks:
             out.append({"module": rel, "hosts": sorted(hosts), "sdks": sorted(sdks)})
     return out
@@ -344,7 +413,8 @@ def build_report(root: Path) -> dict[str, Any]:
         "rollback_targets": rollback,
         "family_prefixes": [{"id": i, "where": w} for i, w in family_prefixes.items()],
         "billing_models": billing,
-        "unpriced": sorted((set(literals) | {r["id"] for r in rollback}) - set(billing)),
+        "unpriced": sorted((set(literals) | {r["id"] for r in rollback}
+                            | {i for i in family_prefixes if is_full_id(i)}) - set(billing)),
         "priced_unused": sorted(set(billing) - used),
     }
 
