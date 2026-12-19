@@ -42,7 +42,7 @@ class World:
         self.store = InMemoryWorkspaceStore()
         self.guard = ProjectRegistryGuard(self.projects, load_project_packages(PROJECT_PACKAGES_ROOT))
         self.service = WorkspaceService(self.store, registry_ledger=self.guard.ledger_for,
-                                        registry_template=self.guard.catalogues)
+                                        registry_template=self.guard.catalogues, learning_sessions=self.projects)
 
     def call(self, origin: str = "chat", tools=frozenset({CATALOGUE_TOOL, LEARNING_TOOL})) -> WorkspaceCall:
         return WorkspaceCall(user_id=USER, origin=origin, fire_key=None, record_tools=frozenset(tools))
