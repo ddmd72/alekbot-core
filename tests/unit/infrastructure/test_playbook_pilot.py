@@ -1638,6 +1638,12 @@ def _learning_chains(value: str):
     return cut(MOMENTS, "moments", [_VOKABELN], value)
 
 
+def _signal_chain(path: str):
+    """The one code-signal chain whose card is `path` (the table holds a card per signal kind)."""
+    [chain] = [c for c in _learning_chains("code-signal") if c.moment.path == path]
+    return chain
+
+
 async def _begin_learning(pilot, signals=(), *, owner=True, origin="chat", context=None) -> PlaybookTrace:
     return await pilot.begin(user_id=USER, slug="vokabeln", project_type="learning", generation=1, run_origin=origin,
                              owner_turn=owner, title="Vokabeln", mode="learning-words", context=context,
@@ -1657,7 +1663,7 @@ class TestCodeSignalsRanked:
         assert [p.shape for p in start.calls[0]["pieces"]] == [InputShape.OWNER_TEXT]      # never a piece of its own
 
     async def test_a_ranked_signal_card_is_placed_with_its_facts_under_its_heading_and_no_other_card_has_them(self):
-        leech = _learning_chains("code-signal")[0]
+        leech = _signal_chain(_LEECH)
         overload = _learning_chains("owner-message")[0]
         pilot = _result_pilot(Ranker(ChainSelection(chains=(leech, overload))))
         signals = [_leech_signal("W3"), _leech_signal("W5", "phrase two")]
@@ -1679,7 +1685,7 @@ class TestCodeSignalsRanked:
         assert _LEECH not in trace.placed and signal.fact not in placement.text and FACTS_PREAMBLE not in placement.text
 
     async def test_an_in_run_ranked_signal_card_carries_its_facts_under_its_line(self):
-        leech = _learning_chains("code-signal")[0]
+        leech = _signal_chain(_LEECH)
         pilot = _result_pilot(result=Ranker(ChainSelection(chains=(leech,))))
         signal = _leech_signal()
         trace = await _begin_learning(pilot, [signal])
