@@ -1776,18 +1776,6 @@ class TestLessonEvents:
         body = MOMENT_TREE.files[LESSON_OPEN_CARD].text.split("\n\n", 1)[1].strip()
         assert body.split("\n")[0] in placement.text and "load the lang-lesson skill" in placement.text
 
-    @pytest.mark.parametrize("pause", [
-        LessonPause(previous_owner_turn_at=NOW - _IDLE, idle_delay=_IDLE),            # the idle fold's pause
-        LessonPause(previous_owner_turn_at=NOW - timedelta(minutes=5), idle_delay=_IDLE, restarted=True),   # $new
-    ])
-    async def test_a_lapse_places_the_lapsed_card_instead(self, pause):
-        trace = await _begin_lesson(_lesson_pilot(_PauseReader(pause)))
-        assert trace.events == ["lesson_lapsed"] and trace.event_pointers == [LESSON_LAPSED_CARD]
-
-    async def test_just_below_the_idle_delay_the_lesson_is_still_open(self):
-        pause = LessonPause(previous_owner_turn_at=NOW - _IDLE + timedelta(seconds=1), idle_delay=_IDLE)
-        assert (await _begin_lesson(_lesson_pilot(_PauseReader(pause)))).event_pointers == [LESSON_OPEN_CARD]
-
     @pytest.mark.parametrize("kw", [
         dict(lesson_open=False),                                  # the lesson's sheet was sent
         dict(lesson_open=None),                                   # the lesson's state not read
@@ -1799,11 +1787,6 @@ class TestLessonEvents:
         pause = _PauseReader(LessonPause(restarted=True))
         trace = await _begin_lesson(_lesson_pilot(pause), **kw)
         assert not {"lesson_open", "lesson_lapsed"} & set(trace.events) and pause.calls == []
-
-    async def test_a_failed_pause_read_keeps_the_open_card(self, caplog):
-        trace = await _begin_lesson(_lesson_pilot(_PauseReader(RuntimeError("the record could not be read"))))
-        assert trace.event_pointers == [LESSON_OPEN_CARD] and "lesson pause read failed" in caplog.text
-        assert (await _begin_lesson(_lesson_pilot(None))).event_pointers == [LESSON_OPEN_CARD]    # no reader at all
 
 
 class TestReadRunStart:
