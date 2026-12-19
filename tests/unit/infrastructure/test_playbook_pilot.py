@@ -1702,7 +1702,7 @@ class TestReadSignals:
         def __init__(self, answer=(), fail=False):
             self.answer, self.fail, self.calls = answer, fail, []
 
-        async def __call__(self, user_id, slug, day):
+        async def __call__(self, user_id, slug, day, now):
             self.calls.append((user_id, slug, day))
             if self.fail:
                 raise RuntimeError("the words file could not be read")
@@ -1818,7 +1818,7 @@ class TestReadRunStart:
             return self.answer
 
     async def test_the_start_reader_gives_the_signals_and_the_lesson_in_one_read(self):
-        start = LearningRunStart(signals=(_leech_signal(),), lesson_open=True)
+        start = LearningRunStart(signals=(_leech_signal(),), session_read=True)
         reader = self._StartReader(start)
         pilot = _ranked(start_reader=reader)
         read = await pilot.read_run_start(user_id=USER, slug="vokabeln", project_type="learning", timezone_name="UTC")
@@ -1831,7 +1831,7 @@ class TestReadRunStart:
         assert await failing.read_run_start(user_id=USER, slug="vokabeln", project_type="learning",
                                             timezone_name="UTC") == LearningRunStart()
         assert "signal read failed" in caplog.text
-        reader = self._StartReader(LearningRunStart(lesson_open=True))
+        reader = self._StartReader(LearningRunStart(session_read=True))
         assert await _ranked(start_reader=reader).read_run_start(
             user_id=USER, slug=SLUG, project_type="goal", timezone_name="UTC") == LearningRunStart()
         assert reader.calls == []
