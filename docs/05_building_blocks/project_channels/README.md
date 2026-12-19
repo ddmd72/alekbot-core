@@ -185,7 +185,7 @@ Besides those notes, every reply in a project carries a short note of the assist
 reply did and why, what answer it expects, and what it means to do next. You never see it. Only the latest one is kept,
 and the next run shows it to the assistant as a hint from then, not an order, so a reply stays tied to the one before
 it when a fold has condensed the conversation or a reminder, not you, started the run. A reply sent without its note
-is marked, and the next run knows the hint it sees is older. Starting the project afresh with `$new` erases the note;
+is marked, and the next run knows the hint it sees is older. Starting the project afresh erases the note;
 switching the model keeps it.
 
 ## Handing something to a project from elsewhere
