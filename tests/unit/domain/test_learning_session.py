@@ -41,8 +41,11 @@ def test_a_new_session_counts_its_first_step_from_the_run_that_opened_it():
     (None, LESSON_KIND, "B06", False, OpenDecision.REFUSED_LESSON_KIND),
     (None, LESSON_KIND, "B06", True, OpenDecision.OPEN),                    # a lesson phrase opens the lesson
     (SESSION, LESSON_KIND, "B06", True, OpenDecision.REFUSED_ANOTHER_OPEN),  # another session open: no lesson opens
+    (LESSON, LESSON_KIND, "B06", True, OpenDecision.ALREADY_OPEN),          # the next phrase of the open lesson
+    (SESSION.model_copy(update={"item": "B06"}), LESSON_KIND, "B06", True, OpenDecision.ALREADY_OPEN),  # its block
 ], ids=["none-open", "none-open-no-item", "same-item", "plans-the-lesson", "another-item", "no-item-never-matches",
-        "tutor-lesson", "code-lesson", "code-lesson-over-another"])
+        "tutor-lesson", "code-lesson", "code-lesson-over-another", "next-phrase-of-the-lesson",
+        "phrase-on-the-sessions-block"])
 def test_at_most_one_session_is_open(current, kind, item, by_code, decision):
     assert open_decision(current, kind, item, by_code=by_code) is decision
 

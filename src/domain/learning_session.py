@@ -1,6 +1,6 @@
 """A Learning project's session: a piece of work over several of the learner's messages (a phrase lesson, a first
 meeting with a grammar form, a check) that the tutor names and plans itself (alek-ops `designs/learning_state_layer.md`
-v0.2 §4). Pure: stdlib, pydantic and domain only.
+v0.3 §4). Pure: stdlib, pydantic and domain only.
 
 No list of procedures in code and no step graph: what the work is (`kind`), the map item or topic block it is on
 (`item`), why the tutor does it (`why`) and its own plan (`plan`, step titles) are the tutor's words; where it stands in
@@ -29,7 +29,7 @@ Public interface:
     LESSON_KIND, KIND_MAX_CHARS, WHY_MAX_CHARS, PLAN_MAX_STEPS, STEP_MAX_CHARS, SESSION_EXPIRY
     LearningSession(kind, item, why, plan, last_learner_turn_at)
     LearningSessionChange (APPLIED, NO_PROJECT, ARCHIVED, CHANGED)
-    OpenDecision (OPEN, REPLACE, REFUSED_ANOTHER_OPEN, REFUSED_LESSON_KIND)
+    OpenDecision (OPEN, REPLACE, ALREADY_OPEN, REFUSED_ANOTHER_OPEN, REFUSED_LESSON_KIND)
     new_session(kind, why, plan, item, run_started_at) -> LearningSession
     open_decision(current, kind, item, by_code=False) -> OpenDecision
     session_text_problem(kind, why, plan) -> Optional[str]
@@ -82,6 +82,7 @@ class OpenDecision(str, Enum):
     REPLACE = "replace"                            # the open one has this item: its why and plan are replaced
     REFUSED_ANOTHER_OPEN = "refused_another_open"  # another session is open: close it first
     REFUSED_LESSON_KIND = "refused_lesson_kind"    # the tutor asked for kind `lesson`, which only code opens
+    ALREADY_OPEN = "already_open"                  # code's lesson on the item the open session is on: nothing to do
 
 
 def new_session(kind: str, why: str, plan: Sequence[str], item: Optional[str],
@@ -94,14 +95,15 @@ def new_session(kind: str, why: str, plan: Sequence[str], item: Optional[str],
 def open_decision(current: Optional[LearningSession], kind: str, item: Optional[str],
                   by_code: bool = False) -> OpenDecision:
     """Whether an open of `kind` on `item` may be written over `current` (the session the run read; None: none open).
-    `by_code`: code opens a lesson (a lesson phrase added with no session open). Same item means both name one item; a
-    session without an item never matches another."""
+    `by_code`: code opens a lesson (a lesson phrase added); on the item the open session is already on (every lesson
+    phrase after the first) that is `ALREADY_OPEN`, nothing to write. Same item means both name one item; a session
+    without an item never matches another."""
     if kind == LESSON_KIND and not by_code:
         return OpenDecision.REFUSED_LESSON_KIND
     if current is None:
         return OpenDecision.OPEN
-    if item is not None and current.item == item and not by_code:
-        return OpenDecision.REPLACE
+    if item is not None and current.item == item:
+        return OpenDecision.ALREADY_OPEN if by_code else OpenDecision.REPLACE
     return OpenDecision.REFUSED_ANOTHER_OPEN
 
 

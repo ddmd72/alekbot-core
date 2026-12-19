@@ -365,9 +365,8 @@ class Project(BaseModel):
     # ended (and any other type); written only by `claim_clock_round`, `record_call_day` and `record_clock_sent`, each
     # one field.
     clock: Optional[LearningClockState] = None
-    # The project's latest turn note: the three parts the bot's latest reply carried, with the run that wrote it, the
-    # turn it was stored as and the run whose later reply came without one (`domain.turn_note`). None: no reply carried
-    # a note yet. Written only in the append transaction of the reply's turn
+    # The project's latest turn note: the three parts the bot's latest reply carried, with the run that wrote it and the
+    # latest later run whose reply came without one (`domain.turn_note`). None: no reply carried a note yet. Written only in the append transaction of the reply's turn
     # (`ProjectStorePort.append_turn`); code-only, never a workspace file, never rendered into the stored history.
     turn_note: Optional[TurnNote] = None
     # A Learning project's open session: the piece of work the tutor named and planned, and when the learner's latest

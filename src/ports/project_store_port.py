@@ -169,8 +169,9 @@ class ProjectStorePort(ABC):
         note its answer carried, None when it carried none) also updates the latest note in the same transaction, on
         the record it read (`turn_note.note_after_reply`): only when no run that started later has a reply stored (its
         note, or its miss); a note replaces the stored one, each part cut to `NOTE_PART_MAX_CHARS`, and a reply without
-        one, or with one that does not validate (a blank part), sets the stored note's `missed_at`. An owner turn, with
-        a note or without one, also moves a Learning project's open session's `last_learner_turn_at` forward to
+        one, or with one that does not validate (a blank part), sets the stored note's `missed_at`. An unanswered owner
+        turn (`unanswered` set: no reply was stored) leaves the note as it is. An owner turn, answered or not, with a
+        note or without one, also moves a Learning project's open session's `last_learner_turn_at` forward to
         `run_started_at` (`learning_session.session_after_learner_turn`). The note never fails the turn: with
         `run_started_at` None (a `note` given without it included) or on a member turn nothing of the note or the
         session is touched (logged), and a stored note or session that does not read is left as it is (logged). A

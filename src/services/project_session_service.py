@@ -141,8 +141,9 @@ class ProjectSessionService:
                                            run_started_at: Optional[datetime] = None) -> Optional[ProjectTurn]:
         """Store an owner turn that has no assistant part (its reply was the fallback's, `reason` one of
         `UNANSWERED_REASONS`) once per `turn_id`. It is an owner turn like any other: it ends the start mark it carries and
-        the history shows the owner's message alone (`text_parts` as in `append_owner_turn`). A run that keeps the turn
-        note passes `run_started_at`: its reply carried no note, so the stored note is marked missed."""
+        the history shows the owner's message alone (`text_parts` as in `append_owner_turn`). `run_started_at` (the
+        turn's run start, as in `append_owner_turn`) leaves the turn note as it is, since no reply was stored and none
+        missed its note, and moves a Learning project's open session's last learner turn: the learner was there."""
         return await self._append(user_id, slug, turn_id, ProjectTurnDraft(
             kind=TurnKind.OWNER, created_at=_now(), started_at=started_at, text=text, unanswered=reason,
             text_parts=list(text_parts)), None, run_started_at)

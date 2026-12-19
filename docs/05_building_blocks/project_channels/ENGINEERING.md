@@ -158,7 +158,8 @@ widened to every project; stored and written, not yet read by a run). The latest
 (`TurnNote`: the three parts of the latest reply's answer object, `NOTE_KEYS`, each cut to `NOTE_PART_MAX_CHARS`, with
 `run_started_at` and `missed_at`) is written only in the reply's own append transaction (`append_turn(..., note,
 run_started_at)`, `note_after_reply`): a later-started run's note or miss is never replaced by an earlier run's, and a
-reply without a note, or with one that does not validate, marks the stored one missed. The note never fails a turn and
+reply without a note, or with one that does not validate, marks the stored one missed (`missed_at`: the latest miss);
+an unanswered owner turn stored no reply and leaves the note as it is. The note never fails a turn and
 never enters the stored history; it names no turn, so which turns a fold keeps stays the fold model's choice.
 
 **The mode** (`Project.modes`, `src/domain/project_mode.py`; decision `decisions/project_mode_history.md`). Every goal
@@ -1627,7 +1628,7 @@ duplicate the word clock. Everything else in this document applies to it unchang
   `RaisedSignal` an earlier clock wrote stays readable on stored records; nothing writes or reads it any more (the
   store has no method for it): a signal's closure is read from the files.
 - **`Project.learning_session`** (the Learning state layer's record, alek-ops `designs/learning_state_layer.md` §4;
-  stored and written, not yet read by a run). Every learner turn appended with its run's start mark, with a note or
+  stored and written, not yet read by a run). Every learner turn appended with its run's start mark, answered or not, with a note or
   without (the turn note, Owned data), moves the open session's `last_learner_turn_at` forward in the same
   transaction. The open session (`learning_session.LearningSession`: `kind`, `item`, `why`, `plan`,
   `last_learner_turn_at`) is written by `open_learning_session` (only when none is open), `update_learning_session` and

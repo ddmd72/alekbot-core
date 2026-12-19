@@ -1892,6 +1892,24 @@ async def test_a_note_without_its_runs_start_or_on_a_member_turn_never_fails_the
     assert (await kit.store.get_project("u1", "demo-project")).turn_note is None
 
 
+async def test_an_unanswered_learner_turn_misses_no_note_and_still_moves_the_sessions_last_learner_turn(kit):
+    # No reply was stored (the fallback answered), so no note was missed; the learner was there all the same.
+    from src.domain.learning_session import LearningSessionChange
+    await _seed(kit)
+    await _learner_turn(kit, "turn-1", T0, note=_reply_note("step 1"))
+    require(await kit.store.open_learning_session("u1", "demo-project", _session()) is LearningSessionChange.APPLIED,
+            "a session is open")
+    before = (await kit.store.get_project("u1", "demo-project")).turn_note
+    later = T0 + timedelta(minutes=4)
+    turn = await kit.store.append_turn("u1", "demo-project", ProjectTurnDraft(
+        kind=TurnKind.OWNER, created_at=later, started_at=later, text="and the change?", unanswered="fallback"),
+        "turn-2", run_started_at=later)
+    assert turn.seq == 2
+    project = await kit.store.get_project("u1", "demo-project")
+    assert project.turn_note == before and project.turn_note.missed_at is None
+    assert project.learning_session.last_learner_turn_at == later
+
+
 async def test_a_note_with_a_blank_part_stores_the_reply_and_marks_the_note_missed(kit):
     from src.domain.turn_note import ReplyNote
     await _seed(kit)

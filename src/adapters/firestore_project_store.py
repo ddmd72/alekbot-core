@@ -1270,9 +1270,10 @@ class FirestoreProjectStore(ProjectStorePort, ProjectSpendRecorder):
 
 def _note_changes(record: Dict[str, Any], turn: ProjectTurn, note: Optional[ReplyNote],
                   run_started_at: datetime) -> Dict[str, Any]:
-    """The record fields a run's stored reply changes (`ProjectStorePort.append_turn`), from the record read in the
-    append's transaction: the latest note written whole, and an owner turn (with or without a note) moving a Learning
-    project's open session's `last_learner_turn_at` by its own field path."""
+    """The record fields a run's stored turn changes (`ProjectStorePort.append_turn`), from the record read in the
+    append's transaction: the latest note written whole (never for an unanswered owner turn: no reply was stored, so
+    nothing was missed), and an owner turn (answered or not, with or without a note) moving a Learning project's open
+    session's `last_learner_turn_at` by its own field path."""
     changes: Dict[str, Any] = {}
     try:
         stored_note = TurnNote(**record["turn_note"]) if record.get("turn_note") else None
@@ -1282,9 +1283,10 @@ def _note_changes(record: Dict[str, Any], turn: ProjectTurn, note: Optional[Repl
         logger.warning("[ProjectStore] turn %d: the stored turn note or session does not read; left as it is: %s",
                        turn.seq, e)
         return changes
-    updated = note_after_reply(stored_note, note, run_started_at)
-    if updated is not None:
-        changes["turn_note"] = updated.model_dump()
+    if turn.unanswered is None:
+        updated = note_after_reply(stored_note, note, run_started_at)
+        if updated is not None:
+            changes["turn_note"] = updated.model_dump()
     if turn.kind is TurnKind.OWNER and session is not None:
         moved = session_after_learner_turn(session, run_started_at)
         if moved is not None:

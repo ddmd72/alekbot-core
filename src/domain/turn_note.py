@@ -1,10 +1,10 @@
-"""The bot's note on its own reply in a project (alek-ops `designs/learning_state_layer.md` v0.2 §3, widened to every
+"""The bot's note on its own reply in a project (alek-ops `designs/learning_state_layer.md` v0.3 §3, widened to every
 project by the owner). Pure: stdlib and pydantic only.
 
 Every reply of a project run carries three required, never-empty strings in its answer object, beside
 `full_response`: what this reply did and why, what answer it expects from the owner and what that will show, and what
 comes next from it (`NOTE_KEYS`, described to the model by `NOTE_DESCRIPTIONS`; the answer token that carries the keys
-holds the same text and a guard test keeps the copies equal). The descriptions are generic: a type's own text (the
+holds the same text, and a guard test checks that the token names the three keys and keeps its structure). The descriptions are generic: a type's own text (the
 Learning type's) adds what the note means in its work. Code keeps only the latest note, on the project's record
 (`Project.turn_note`), and shows it to the bot at its next run, so a piece of work that spans several of the owner's
 messages keeps its reason and its next step across turns and folds. The note never enters the stored history.
@@ -12,8 +12,8 @@ messages keeps its reason and its next step across turns and folds. The note nev
 - `ReplyNote`: the three strings as one reply carried them; `note_from_answer` reads them from a parsed answer object
   (None when any is missing, not a string or blank after trimming: the reply carried no note).
 - `TurnNote`: the stored latest note: the reply's three strings, the start mark of the run that wrote it
-  (`run_started_at`), and `missed_at`, the start mark of a later run whose reply was stored with no note (None once a
-  newer note is stored). No turn seq: which turns a fold keeps verbatim is the fold model's choice, never forced by the
+  (`run_started_at`), and `missed_at`, the start mark of the latest later run whose reply was stored with no note (None
+  once a newer note is stored). No turn seq: which turns a fold keeps verbatim is the fold model's choice, never forced by the
   note.
 - `note_after_reply`: what a stored reply does to the stored note, decided in the store's append transaction on the
   record it read (the run that started later keeps the latest note: two quick messages, or a background run racing an
@@ -49,13 +49,12 @@ NOTE_PART_MAX_CHARS: Final[int] = 400
 # What the model reads for each key, for any project (owner 2026-12-19): each part speaks only of this reply, what it
 # did and why, what answer it expects and what that will show, what comes next from it; never a list of the project's
 # work in progress. Built from the probed Learning text (alek-ops `designs/learning_state_layer.md` §3.1). The answer
-# token that carries the keys holds the same three lines; a guard test holds the copies equal, so a change here is a
-# change of the model's contract and goes to the token too.
+# token that carries the keys holds the same three lines, and a guard test checks that the token names the three keys
+# and keeps its structure; a change here is a change of the model's contract and goes to the token too.
 _NOTE_LEAD: Final[str] = (
     "Your own note on this reply, one of three parts. Code keeps the three parts of your latest answer and shows them "
-    "to you at your next turn in this project, ahead of the owner's new message, so you know why you sent this reply and "
-    "what you meant to do next: the history before it may have been condensed, or the owner may have written about "
-    "something else in between. Nobody but you reads the note. ")
+    "to you at your next turn in this project, so you know why you sent this reply and what you meant to do next: the "
+    "history before it may have been condensed. The owner does not see the note. ")
 NOTE_DESCRIPTIONS: Final[Mapping[str, str]] = {
     REPLY_PURPOSE: _NOTE_LEAD + (
         "This part says what this reply did and why. Write it from what the reply actually does, not from what you "
@@ -65,8 +64,8 @@ NOTE_DESCRIPTIONS: Final[Mapping[str, str]] = {
         "the reply asks for nothing, say so and what you expect the owner to do instead. Required on every turn and "
         "never empty."),
     NEXT_STEP: _NOTE_LEAD + (
-        "This part says what comes next from this reply: what you will do once the owner answers it. Required on every "
-        "turn and never empty."),
+        "This part says what comes next from this reply: what you will do once the owner answers it. When nothing comes "
+        "next from it, say so. Required on every turn and never empty."),
 }
 
 

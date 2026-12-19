@@ -1,4 +1,4 @@
-"""What the Learning state renderer reads (alek-ops `designs/learning_state_layer.md` v0.2 §2.1, §9.1). Pure: stdlib and
+"""What the Learning state renderer reads (alek-ops `designs/learning_state_layer.md` v0.3 §2.1, §9.1). Pure: stdlib and
 domain only.
 
 At the start of every Learning run code reads the project's record and files and renders one data-only block, the
