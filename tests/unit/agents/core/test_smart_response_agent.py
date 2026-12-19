@@ -1156,7 +1156,8 @@ class TestProjectResponseSchemaVariant:
         assert SmartResponseAgent._response_schema_for(project_full=False) is SmartResponseAgent._RESPONSE_SCHEMA
         assert "only through this summary" in SmartResponseAgent._RESPONSE_SCHEMA["properties"]["response_summary"]["description"]
 
-    def test_project_turn_changes_only_the_summary_description(self):
+    def test_project_turn_changes_only_the_summary_description_and_adds_the_note_keys(self):
+        from src.domain.turn_note import NOTE_KEYS
         schema = SmartResponseAgent._response_schema_for(project_full=True)
         ordinary = SmartResponseAgent._RESPONSE_SCHEMA
         summary = schema["properties"]["response_summary"]
@@ -1165,9 +1166,11 @@ class TestProjectResponseSchemaVariant:
         assert "word for word" not in summary["description"]   # tool results may be kept as short forms
         assert {k: v for k, v in summary.items() if k != "description"} == {
             k: v for k, v in ordinary["properties"]["response_summary"].items() if k != "description"}
-        assert {k: v for k, v in schema["properties"].items() if k != "response_summary"} == {
+        assert set(schema["properties"]) - set(ordinary["properties"]) == set(NOTE_KEYS)
+        assert {k: v for k, v in schema["properties"].items() if k != "response_summary" and k not in NOTE_KEYS} == {
             k: v for k, v in ordinary["properties"].items() if k != "response_summary"}
-        assert schema["required"] == ordinary["required"]
+        assert [k for k in schema["required"] if k not in NOTE_KEYS] == ordinary["required"]
+        assert set(schema["required"]) - set(ordinary["required"]) == set(NOTE_KEYS)
 
     def test_project_schema_requires_the_three_note_keys_described_by_the_domains_text(self):
         from src.domain.turn_note import NOTE_DESCRIPTIONS, NOTE_KEYS
