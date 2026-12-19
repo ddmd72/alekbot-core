@@ -1675,6 +1675,33 @@ class TestCodeSignalsRanked:
         assert lines[head + 1:head + 4] == [FACTS_PREAMBLE, *(f"- {s.line()}" for s in signals)]
         assert placement.text.count(FACTS_PREAMBLE) == 1 and placement.text.count(signals[0].line()) == 1
 
+    async def test_both_kinds_pending_each_placed_card_carries_only_its_own_facts(self):
+        from src.domain.learning_signal_texts import target_stuck_fact
+        from src.domain.target_stuck import ItemKind, StuckFinding
+        stuck_path = "playbook/moments/target-stuck_by_code-signal_for_learning.md"
+        finding = StuckFinding(ItemKind.FORM, 2, date(2026, 11, 2), date(2026, 11, 16))
+        leech = _leech_signal("W3")
+        stuck = CodeSignal(SignalKind.TARGET_STUCK, target_stuck_fact("G01", "a test form", finding), subject="G01")
+        pilot = _result_pilot(Ranker(ChainSelection(chains=(_signal_chain(_LEECH), _signal_chain(stuck_path)))))
+        trace = await _begin_learning(pilot, [leech, stuck])
+        await pilot.select(trace, "Shall we go on?", account_id="a")
+        placement = await pilot.place(_handler(MOMENT_TREE), trace.note_pointers, trace)
+        sections = {}
+        current = None
+        for line in placement.text.split("\n"):
+            if line.startswith("### "):
+                current = line
+                sections[current] = []
+            elif current is not None:
+                sections[current].append(line)
+        by_path = {next(p for p in (_LEECH, stuck_path) if p in heading): "\n".join(body)
+                   for heading, body in sections.items() if _LEECH in heading or stuck_path in heading}
+        assert set(by_path) == {_LEECH, stuck_path}
+        assert f"- {leech.line()}" in by_path[_LEECH] and f"- {stuck.line()}" not in by_path[_LEECH]
+        assert f"- {stuck.line()}" in by_path[stuck_path] and f"- {leech.line()}" not in by_path[stuck_path]
+        assert by_path[_LEECH].count(FACTS_PREAMBLE) == by_path[stuck_path].count(FACTS_PREAMBLE) == 1
+        assert placement.text.count(leech.line()) == placement.text.count(stuck.line()) == 1
+
     async def test_an_unranked_signal_card_is_not_placed_and_its_facts_reach_nothing(self):
         overload = _learning_chains("owner-message")[0]
         pilot = _result_pilot(Ranker(ChainSelection(chains=(overload,))))
