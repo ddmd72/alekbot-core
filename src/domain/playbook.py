@@ -350,4 +350,7 @@ class PlaybookTrace:
     # The code signals pending when the run started (`learning_signal`; `begin(signals=...)`): every ranker call of the
     # run reads them, and a placed signal card carries its kind's facts. `signals` lists their kinds for the trace.
     code_signals: Tuple["CodeSignal", ...] = field(default=(), repr=False)
+    # A Learning run's state lines (`learning_state.render_learning_state`), rendered at the run's start: every ranker call
+    # of the run reads them as the `LEARNING STATE` section. Empty: no state block this run.
+    learning_state: Tuple[str, ...] = field(default=(), repr=False)
     signals: List[str] = field(default_factory=list)

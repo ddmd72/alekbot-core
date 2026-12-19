@@ -572,3 +572,11 @@ class TestLessonPauseReader:
         pause = await project_lesson_pause_reader(first, _scheduler().idle_delay_s)("usr-1", "vokabeln")
         assert pause.idle_delay is None and pause.previous_owner_turn_at is None
         assert sessions.frame_reads == first.frame_reads == 0
+
+
+def test_the_stage_level_reader_gives_the_learning_types_table_and_none_for_an_unlisted_mode():
+    from src.composition.playbook_pilot_setup import stage_level_reader
+    level = stage_level_reader(load_project_packages(PROJECT_PACKAGES_ROOT))
+    assert [level(m) for m in ("learning-words", "learning-sentences", "learning-grammar", "learning-independent")] == \
+        ["A1", "A2", "B1", "B2"]
+    assert level("no-such-mode") is None

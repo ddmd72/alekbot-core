@@ -1818,3 +1818,66 @@ class TestReadRunStart:
         assert await _ranked(start_reader=reader).read_run_start(
             user_id=USER, slug=SLUG, project_type="goal", timezone_name="UTC") == LearningRunStart()
         assert reader.calls == []
+
+
+# ------------------------------------------------------------------------------------------- the Learning state block
+# The run-start read gives the state's inputs; the pilot completes them with the stage's level, the learner's own turn's
+# pause and the note, and the rendered lines ride the trace to every ranker call (`LEARNING STATE`).
+from src.domain.learning_session import new_session  # noqa: E402
+from src.domain.learning_state_inputs import LearningStateInputs  # noqa: E402
+from src.domain.turn_note import TurnNote  # noqa: E402
+
+_STAGES = {"learning-words": "A1", "learning-grammar": "B1"}
+_STATE_NOTE = TurnNote(reply_purpose="a", expected_answer="b", next_step="c", run_started_at=NOW - timedelta(hours=3))
+
+
+def _state_start() -> LearningRunStart:
+    session = new_session("a check", "why", ["one"], None, NOW - timedelta(days=1))
+    return LearningRunStart(session=session, session_read=True, at=NOW,
+                            state=LearningStateInputs(now=NOW, today=NOW.date(), session=session))
+
+
+class TestLearningStateRead:
+    async def _read(self, pilot, **kw):
+        return await pilot.read_run_start(user_id=USER, slug="vokabeln", project_type="learning", timezone_name="UTC",
+                                          **kw)
+
+    async def test_the_state_gets_the_stage_level_of_the_mode_and_the_latest_note(self):
+        pilot = _ranked(start_reader=TestReadRunStart._StartReader(_state_start()), stage_level=_STAGES.get)
+        state = (await self._read(pilot, mode="learning-grammar", note=_STATE_NOTE)).state
+        assert (state.stage_level, state.note) == ("B1", _STATE_NOTE)
+        assert (await self._read(pilot, mode="no-such-mode")).state.stage_level is None
+        assert (await self._read(pilot)).state.stage_level is None and (await self._read(pilot)).state.note is None
+
+    async def test_the_pause_is_read_on_the_learners_own_turn_with_a_session_open_and_on_no_other_run(self):
+        pause = LessonPause(previous_owner_turn_at=NOW - timedelta(hours=5), idle_delay=_IDLE)
+        reader = _PauseReader(pause)
+        pilot = _ranked(start_reader=TestReadRunStart._StartReader(_state_start()), pause_reader=reader)
+        assert (await self._read(pilot, owner_turn=True)).state.pause == pause and reader.calls == [(USER, "vokabeln")]
+        reader.calls.clear()
+        assert (await self._read(pilot, owner_turn=False)).state.pause == LessonPause() and reader.calls == []
+        none_open = LearningRunStart(session_read=True, at=NOW, state=LearningStateInputs(now=NOW, today=NOW.date()))
+        quiet = _ranked(start_reader=TestReadRunStart._StartReader(none_open), pause_reader=reader)
+        assert (await self._read(quiet, owner_turn=True)).state.pause == LessonPause() and reader.calls == []
+
+    async def test_a_failed_pause_read_shows_no_lapse_and_is_logged(self, caplog):
+        pilot = _ranked(start_reader=TestReadRunStart._StartReader(_state_start()),
+                        pause_reader=_PauseReader(RuntimeError("down")))
+        assert (await self._read(pilot, owner_turn=True)).state.pause == LessonPause()
+        assert "pause read failed" in caplog.text
+
+    async def test_a_start_without_a_state_stays_without_one(self):
+        pilot = _ranked(start_reader=TestReadRunStart._StartReader(LearningRunStart(session_read=True)),
+                        stage_level=_STAGES.get)
+        assert (await self._read(pilot, mode="learning-words")).state is None
+
+    async def test_the_rendered_lines_are_kept_on_the_trace_and_reach_every_ranker_call(self):
+        start, result = Ranker(ChainSelection()), Ranker(ChainSelection())
+        pilot = _result_pilot(start, result)
+        trace = await pilot.begin(user_id=USER, slug="vokabeln", project_type="learning", generation=1,
+                                  run_origin="chat", owner_turn=True, title="Vokabeln", mode="learning-words",
+                                  learning_state=["Words: 1 due today."])
+        assert trace.learning_state == ("Words: 1 due today.",)
+        await pilot.rank_run_start(trace, "Shall we go on?", {}, account_id="a")
+        await pilot.result_guidance(trace, _handler(MOMENT_TREE), _delegate_call(), _delegate_result())
+        assert [c["learning_state"] for c in start.calls + result.calls] == [("Words: 1 due today.",)] * 2

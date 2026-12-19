@@ -48,6 +48,9 @@ When the session showed grounds for another stage that were not put to the learn
 
 Status moves only on the learner's own word, never on a gap in their answers.
 
+The open session and the latest note on the bot's reply are code's: they survive the fold and are shown at the next
+run, so Handoff does not restate them.
+
 When the pause came in the middle of a round, Handoff says which words were asked and still wait for an answer, so the
 next session takes the answers in rather than asking the words again.
 

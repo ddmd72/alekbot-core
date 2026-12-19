@@ -189,3 +189,97 @@ async def test_an_open_lesson_session_is_the_one_source_of_an_open_lesson():
     assert start.lesson_open is True and start.at == NOW
     world.sessions.session = None
     assert (await world.reader.run_start(USER, SLUG, DAY, NOW)).lesson_open is False
+
+
+# ------------------------------------------------------------------------------------------ the state's inputs
+# The same read gathers what the Learning state block shows: the map, targets, topics, profile and words files in
+# parallel, the session and the clock from the record. A source that fails is its own `unread` entry, never "none".
+
+from src.domain.course_map import COURSE_MAP_FILE  # noqa: E402
+from src.domain.learning_clock_state import LearningClockState  # noqa: E402
+from src.domain.learning_state_inputs import LearningStateSource  # noqa: E402
+
+TARGETS = TEMPLATE.ledgers_with_role(RegistryRole.TARGETS)[0]
+PROFILE = TEMPLATE.ledgers_with_role(RegistryRole.PROFILE)[0]
+MAP = "## Grammar\n- G01 · greeting forms · correct from A1\n  - 2026-12-01 · passed · shown\n"
+
+
+def _seed(world: World, path: str, text: str) -> None:
+    world.store.seed(USER, project_file_path(SLUG, path), text)
+
+
+async def test_the_state_inputs_hold_the_map_targets_topics_profile_words_and_the_session():
+    world = World()
+    _lesson(world)
+    _seed(world, COURSE_MAP_FILE, MAP)
+    _seed(world, TARGETS.path, "T1 · G01 · why: the group meeting\n")
+    profile = ""
+    for day, modes in ((date(2026, 12, 1), "slow pace"), (date(2026, 12, 10), "normal pace")):
+        out = write_learner_record(TEMPLATE, PROFILE, profile, "", {"op": "add", "language": "Spanish", "modes": modes},
+                                   today=day)
+        assert out.written, out.message
+        profile = out.text
+    _seed(world, PROFILE.path, profile)
+    world.sessions.session = GROUP
+    state = (await world.reader.run_start(USER, SLUG, DAY, NOW)).state
+    assert state.today == DAY and state.now == NOW and state.unread == frozenset()
+    assert state.course_map.item_ids == ("G01",) and [r.record_id for r in state.targets] == ["T1"]
+    assert [b.record_id for b in state.blocks] == ["B1"] and len(state.phrases) == 3 and len(state.words) == 3
+    assert state.modes_in_force == ("2026-12-01 slow pace", "2026-12-10 normal pace")
+    assert state.session == GROUP and state.round_sent_today is False
+
+
+async def test_a_project_without_files_has_an_empty_state_and_nothing_unread():
+    state = (await World().reader.run_start(USER, SLUG, DAY, NOW)).state
+    assert state.course_map is None and state.targets == () and state.words == () and state.modes_in_force == ()
+    assert state.unread == frozenset()
+
+
+async def test_the_clocks_last_sent_day_says_whether_todays_round_went_out():
+    world = World()
+    real = world.sessions.get_project
+
+    async def with_clock(user_id, slug):
+        project = await real(user_id, slug)
+        return project.model_copy(update={"clock": LearningClockState(last_sent_on=DAY)})
+
+    world.sessions.get_project = with_clock
+    assert (await world.reader.run_start(USER, SLUG, DAY, NOW)).state.round_sent_today is True
+
+
+async def test_each_failed_read_is_its_own_unread_source_and_a_warning(caplog):
+    for source, path in ((LearningStateSource.COURSE_MAP, COURSE_MAP_FILE), (LearningStateSource.TARGETS, TARGETS.path),
+                         (LearningStateSource.TOPICS, BLOCKS.path), (LearningStateSource.PROFILE, PROFILE.path),
+                         (LearningStateSource.WORDS, WORDS.path)):
+        world = World()
+        world.store.read = _raise_on(world.store.read, project_file_path(SLUG, path))
+        caplog.clear()
+        state = (await world.reader.run_start(USER, SLUG, DAY, NOW)).state
+        assert state.unread == frozenset({source}), source
+        assert any(r.levelname == "WARNING" and path in r.message for r in caplog.records)
+
+
+async def test_a_map_that_does_not_parse_is_unread_and_a_failed_record_read_is_the_record_unread():
+    world = World()
+    _seed(world, COURSE_MAP_FILE, "## Grammar\nno items here\n")
+    assert (await world.reader.run_start(USER, SLUG, DAY, NOW)).state.unread == {LearningStateSource.COURSE_MAP}
+    world = World()
+    world.sessions.fail_reads = True
+    state = (await world.reader.run_start(USER, SLUG, DAY, NOW)).state
+    assert state.unread == {LearningStateSource.RECORD} and state.session is None
+
+
+async def test_a_failed_template_read_names_every_source_unread(caplog):
+    world = World()
+
+    async def broken(user_id, slug):
+        raise OSError("the template source is down")
+
+    world.reader._template_of = broken
+    start = await world.reader.run_start(USER, SLUG, DAY, NOW)
+    assert start.state.unread == frozenset(LearningStateSource) and start.signals == ()
+    assert "template was not read" in caplog.text
+
+
+async def test_a_project_without_a_words_ledger_has_no_state():
+    assert (await World(GOAL).reader.run_start(USER, "shed", DAY, NOW)).state is None

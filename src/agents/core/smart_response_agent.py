@@ -48,6 +48,7 @@ from ...domain.learner_record_texts import (
 )
 from ...domain.project_catalogue_texts import CATALOGUE_TOOL, LEARNING_TOOL, refused as record_refused
 from ...domain.learning_run_start import RunSession
+from ...domain.learning_state import render_learning_state
 from ...infrastructure.workspace_tools import WorkspaceSession, build_workspace_tool_declaration, make_workspace_handler
 from ...infrastructure.project_catalogue_tools import (
     make_learner_record_handler,
@@ -652,6 +653,8 @@ class SmartResponseAgent(BaseAgent):
         # What this run knows of the project's session record: the run-start read when the pilot makes one, else none
         # (the tutor's session operations are then refused). Filled in the pilot branch below.
         run_session = RunSession()
+        # The Learning state block (header, lines): empty without the pilot's run-start read of a Learning project.
+        state_header, state_lines = "", []
         try:
             project = await self._project_context(history_session_id)
             # A project's key is drawn once and stored on its record (PROJECT_CHANNELS_RFC §5.3): a key per turn would
@@ -668,7 +671,12 @@ class SmartResponseAgent(BaseAgent):
                 # with them whether the latest lesson is open (the lesson's event on an owner turn).
                 start = await pilot.read_run_start(user_id=prompt_user_id or "", slug=project.slug,
                                                    project_type=project.project_type,
-                                                   timezone_name=self._user_timezone)
+                                                   timezone_name=self._user_timezone, mode=project.mode,
+                                                   owner_turn=bool(message.context.get("interactive_delivery")),
+                                                   note=project.turn_note)
+                # The Learning state block's lines, rendered once: the turn's state part and every ranker call read them.
+                if start.state is not None:
+                    state_header, state_lines = render_learning_state(start.state, self._user_timezone)
                 pilot_trace = await pilot.begin(
                     user_id=prompt_user_id or "", slug=project.slug, project_type=project.project_type,
                     generation=project.generation, title=project.title, description=project.description, mode=project.mode,
@@ -676,7 +684,7 @@ class SmartResponseAgent(BaseAgent):
                     run_origin=str(message.context.get("run_origin")
                                    or ("chat" if message.context.get("interactive_delivery") else "")),
                     owner_turn=bool(message.context.get("interactive_delivery")), context=message.context,
-                    signals=start.signals, lesson_open=start.lesson_open)
+                    signals=start.signals, lesson_open=start.lesson_open, learning_state=state_lines)
                 run_session = RunSession.of(start, pilot_trace.at)
 
             # Biographical and skills are two independent reads — fetch concurrently.
@@ -970,9 +978,9 @@ class SmartResponseAgent(BaseAgent):
                 end_last_user_message(keyed_header(header, turn_parts, turn_key))
             if (project is not None and project.turn_note is not None and clean_history
                     and clean_history[-1].role == "user"
-                    and not (project.project_type == ProjectType.LEARNING.value and pilot_trace is not None)):
+                    and not state_header):
                 # The bot's own note on its latest reply: a hint from then, turn-local, never stored. A Learning run
-                # with the playbook pilot on gets it inside its state block instead.
+                # whose state block is rendered gets it inside that block instead.
                 note_header, note_lines = render_turn_note(project.turn_note, self._user_timezone)
                 end_last_user_message(keyed_header(note_header, note_lines, turn_key))
             if spoken_learning and clean_history and clean_history[-1].role == "user":
@@ -1065,6 +1073,10 @@ class SmartResponseAgent(BaseAgent):
                 workspace_handler = (local_tools or {}).get(WORKSPACE_TOOL)
                 pointed = [*pilot_trace.note_pointers, *pilot_trace.event_pointers]
                 if clean_history and clean_history[-1].role == "user":
+                    if state_header:
+                        # The Learning state (`render_learning_state`): code's read at this run's start, keyed,
+                        # turn-local, never stored; it sits directly before the placed cards, whether or not any is.
+                        end_last_user_message(keyed_header(state_header, state_lines, turn_key))
                     placement = await pilot.place(workspace_handler, pointed, pilot_trace)
                     if placement.text:
                         end_last_user_message(wrap_system(placement.text, turn_key))

@@ -20,7 +20,7 @@ days with no step of the learner's. The teaching is yours.
 
 ## Opening
 
-- Call topic_map to see the block in progress and the latest lesson; words.md holds each phrase's meaning.
+- The block in progress and the latest lesson are in the turn's state; words.md holds each phrase's meaning.
 - When the latest lesson's phrases have no result today, or the learner comes back to the lesson after a pause, start
   with them: answer the learner's message, then ask one recall question on a phrase of the lesson, and continue from
   what the answer shows. Give each phrase's meaning or its moment, and let the learner produce the phrase without

@@ -11,7 +11,7 @@ as "no session is open". Nothing is stored here.
 the run applied, so the tutor's `session` operations compare against it and one `records` batch may open and then close.
 
 Public interface:
-    LearningRunStart(signals=(), session=None, session_read=False, at=None)
+    LearningRunStart(signals=(), session=None, session_read=False, at=None, state=None)
     RunSession(read, session, started_at); RunSession.of(start, now)
 """
 from __future__ import annotations
@@ -22,16 +22,20 @@ from typing import Optional, Tuple
 
 from .learning_session import LESSON_KIND, LearningSession
 from .learning_signal import CodeSignal
+from .learning_state_inputs import LearningStateInputs
 
 
 @dataclass(frozen=True)
 class LearningRunStart:
     """The run-start read of a Learning project: its pending code signals, the open session once the 7-day close was
-    applied (`session`, meaningful only when `session_read`), and the run's start mark `at`."""
+    applied (`session`, meaningful only when `session_read`), the run's start mark `at`, and `state`: everything the state
+    renderer reads that the reader found (the pilot adds the stage's level, the pause and the note; None when the
+    project holds no words ledger, so no state is read)."""
     signals: Tuple[CodeSignal, ...] = ()
     session: Optional[LearningSession] = None
     session_read: bool = False
     at: Optional[datetime] = None
+    state: Optional[LearningStateInputs] = None
 
     @property
     def lesson_open(self) -> Optional[bool]:

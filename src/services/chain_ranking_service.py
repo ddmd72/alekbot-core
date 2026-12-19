@@ -13,6 +13,9 @@ the same moments table on the project's own contour (its input part the code-sig
 other chain; a kind with no pending signal has no chain, and a chain the run already pointed is left out (`exclude`).
 A call whose cut of the piece is empty is still made when a signal chain is there.
 
+The Learning state (`learning_state`). A Learning run's state lines, rendered once at the run's start for the turn's own
+state part, ride every call as the `LEARNING STATE` section after `CODE SIGNALS`, and ROLE names it in one sentence.
+
 An optional fallback engine takes over for one piece when the primary raises `RankingUnavailable` (or its answer fails
 `check_result`): the identical request goes to the fallback, whose answers are judged on its own cutoffs
 (`fallback_cutoff`, `fallback_in_run_cutoff`), because a different engine scores on a different scale. Only
@@ -21,9 +24,10 @@ An optional fallback engine takes over for one piece when the primary raises `Ra
 Public interface:
     ChainRankingService(ranker, playbook, cutoff, in_run_cutoff=None, *, fallback=None, fallback_cutoff=None,
                         fallback_in_run_cutoff=None)
-    rank_run_start(*, user_id, account_id, contours, purposes, history, pieces, signals=()) -> ChainSelection
-    rank_in_run(*, user_id, account_id, contours, purposes, history, piece, open_turn, alongside, exclude, signals=())
-        -> ChainSelection
+    rank_run_start(*, user_id, account_id, contours, purposes, history, pieces, signals=(),
+                   learning_state=()) -> ChainSelection
+    rank_in_run(*, user_id, account_id, contours, purposes, history, piece, open_turn, alongside, exclude, signals=(),
+                learning_state=()) -> ChainSelection
 """
 from __future__ import annotations
 
@@ -32,8 +36,8 @@ import time
 from typing import AbstractSet, Mapping, Optional, Sequence
 
 from ..domain.chain_ranking_texts import (
-    CODE_SIGNALS_TITLE, MOMENT_GRADES, MOMENTS_JUDGEMENT, PROJECT_STATE_TITLE, PROJECT_TREE_TITLE, ROLE_TITLE,
-    ContourState, code_signals_text, project_state, project_tree, role_text,
+    CODE_SIGNALS_TITLE, LEARNING_STATE_TITLE, MOMENT_GRADES, MOMENTS_JUDGEMENT, PROJECT_STATE_TITLE,
+    PROJECT_TREE_TITLE, ROLE_TITLE, ContourState, code_signals_text, project_state, project_tree, role_text,
 )
 from ..domain.chain_selection import (
     ChainSelection, Cutoff, RankedChain, chain_identity, merge_ranked,
@@ -82,7 +86,7 @@ class ChainRankingService:
         self, *, user_id: str, account_id: str, contours: Sequence[Contour],
         purposes: Mapping[tuple[str, ...], str], history: Sequence[ConversationTurn], pieces: Sequence[RunInput],
         states: Optional[Mapping[tuple[str, ...], ContourState]] = None, kept_lead: bool = False,
-        signals: Sequence[CodeSignal] = (),
+        signals: Sequence[CodeSignal] = (), learning_state: Sequence[str] = (),
     ) -> ChainSelection:
         """Rank each start piece whose chains (its cut and the pending signals' chains) are not empty, all calls at once, and merge the chains (one per contour
         and moment, the best score) under one rank cut: the fallback's cutoff when every ranked piece was ranked by the
@@ -101,6 +105,7 @@ class ChainRankingService:
             calls.append(self._rank_piece(
                 user_id, account_id, contours, purposes, history, piece, open_turn, alongside, frozenset(),
                 self._engines(self._cutoff, self._fallback_cutoff), states or {}, kept_lead, signals,
+                learning_state,
             ))
         results = await asyncio.gather(*calls)
         causes = [cause for _, cause, _, _ in results if cause is not None]
@@ -120,13 +125,14 @@ class ChainRankingService:
         purposes: Mapping[tuple[str, ...], str], history: Sequence[ConversationTurn], piece: RunInput,
         open_turn: str, alongside: Sequence[RunInput], exclude: AbstractSet[tuple[tuple[str, ...], str]],
         states: Optional[Mapping[tuple[str, ...], ContourState]] = None, kept_lead: bool = False,
-        signals: Sequence[CodeSignal] = (),
+        signals: Sequence[CodeSignal] = (), learning_state: Sequence[str] = (),
     ) -> ChainSelection:
         """Rank one tool result inside a run, leaving out the chains `exclude` names (already pointed in the run); the
         rank cut is the in-run cutoff of the engine that ranked it."""
         group, cause, _, engine = await self._rank_piece(
             user_id, account_id, contours, purposes, history, piece, open_turn, alongside, exclude,
             self._engines(self._in_run_cutoff, self._fallback_in_run_cutoff), states or {}, kept_lead, signals,
+            learning_state,
         )
         fallback = self._fallback_in_run_cutoff
         cutoff = fallback if engine == "fallback" and fallback else self._in_run_cutoff
@@ -138,6 +144,7 @@ class ChainRankingService:
         history: Sequence[ConversationTurn], piece: RunInput, open_turn: str, alongside: Sequence[RunInput],
         exclude: AbstractSet[tuple[tuple[str, ...], str]], engines: Sequence[_Engine],
         states: Mapping[tuple[str, ...], ContourState], kept_lead: bool, signals: Sequence[CodeSignal] = (),
+        learning_state: Sequence[str] = (),
     ) -> tuple[list[RankedChain], Optional[str], bool, Optional[str]]:
         """(the chains past the engine cutoff's mass bar, best first by mass; the failure cause or None; whether a
         rank call was made; the engine whose answer was judged, None when none was). The rank cut is the caller's."""
@@ -154,7 +161,8 @@ class ChainRankingService:
         role = role_text(piece.shape, open_turn=bool(open_turn), alongside=bool(alongside),
                          with_state=bool(state_text), kept_lead=kept_lead,
                          with_mode=any(c.mode is not None for c in contours),
-                         with_children=any(len(c.path) > 1 for c in contours), with_signals=bool(signals))
+                         with_children=any(len(c.path) > 1 for c in contours), with_signals=bool(signals),
+                         with_learning_state=bool(learning_state))
         context = [
             ContextSection(ROLE_TITLE, role),
             ContextSection(PROJECT_TREE_TITLE, project_tree(contours, purposes)),
@@ -163,6 +171,8 @@ class ChainRankingService:
             context.append(ContextSection(PROJECT_STATE_TITLE, state_text))
         if signals:
             context.append(ContextSection(CODE_SIGNALS_TITLE, code_signals_text(signals)))
+        if learning_state:
+            context.append(ContextSection(LEARNING_STATE_TITLE, "\n".join(learning_state)))
         kinds = {c.key: piece.kind for c in own} | {c.key: INPUTS[_SIGNAL_INPUT].phrase for c in signal_chains}
         request = RankingRequest(
             context=tuple(context),
