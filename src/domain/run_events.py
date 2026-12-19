@@ -20,12 +20,10 @@ learns about the playbook: the code that starts a run never names an event.
   learner writes, that turn is their last activity, so the return fires once per silence;
 - many items: the run takes in `many_items_min` or more separate outside items at its start
   (`run_inputs.outside_item_count`);
-- the lesson (owner 2026-12-17): a Learning owner turn while the latest lesson is not closed (`lesson_open`: the
-  lesson's sheet not yet sent, `learner_record_write.lesson_closed`) fires one of two events, unranked, on every such
-  turn. The lesson lapsed on this turn (`lesson_pause.lesson_lapsed`) after the idle fold's pause or the owner's cut
-  since their previous turn; a cut by the prompt's size never lapses it. A lapse fires `LESSON_LAPSED` (start the
-  same lesson again), any other turn `LESSON_OPEN`; the turn after a lapse is an ordinary one, so the open card comes back until the lesson closes. No
-  lesson state, or none known: neither fires.
+- the lesson (owner 2026-12-17): a Learning owner turn while the project's open session is a lesson (`lesson_open`: the
+  session record's, `learning_session`; a lesson opens when its first phrase is added and closes with its sheet or
+  after seven days with no step) fires `LESSON_OPEN`, unranked, on every such turn. No session, or the record not
+  read: it does not fire. A lapse after a pause is the general lapse rule of the tutor's skill, not an event.
 
 Each event fires at most once per run: the answer is a set, returned in the enum's order so the pointers render stably.
 
@@ -43,7 +41,6 @@ from types import MappingProxyType
 from typing import Final, Mapping, Optional, Set
 
 from .learning_silence import QUIET_DAYS
-from .lesson_pause import LessonPause, lesson_lapsed
 from .moment_vocabulary import ContourType
 from .playbook import WORKER_RESULT_RUN_ORIGIN, PlaybookEvent
 
@@ -67,10 +64,9 @@ class RunEventFacts:
     """What the run carries, as the event rules read it. `owner_turn_stored` / `last_owner_turn_at` come from the
     stored session (None: not read); `outside_items` from the run's context; `now` is the run's clock. `quiet_days`
     is a Learning run's silent learner days at its start (`learning_silence.quiet_days`; None: another type, or not
-    known): given, the owner's return is measured by it alone (module docstring). The lesson's facts are a Learning
-    owner run's: `lesson_open` whether the latest lesson is not closed (None: another run, or not known), and, read only
-    for an open lesson, `lesson_pause`, what the session says since the previous owner turn (None: not known, so the
-    lesson does not lapse)."""
+    known): given, the owner's return is measured by it alone (module docstring). The lesson's fact is a Learning
+    owner run's: `lesson_open` whether the project's open session is a lesson (None: another run, or the record not
+    read)."""
     run_origin: str
     owner_turn: bool
     generation: int
@@ -81,7 +77,6 @@ class RunEventFacts:
     outside_items: int = 0
     quiet_days: Optional[int] = None
     lesson_open: Optional[bool] = None
-    lesson_pause: Optional[LessonPause] = None
 
 
 def events_for_run(facts: RunEventFacts, *, owner_return_gap: timedelta = timedelta(days=DEFAULT_OWNER_RETURN_GAP_DAYS),
@@ -99,8 +94,7 @@ def events_for_run(facts: RunEventFacts, *, owner_return_gap: timedelta = timede
     if facts.outside_items >= many_items_min:
         fired.add(PlaybookEvent.MANY_ITEMS)
     if facts.owner_turn and facts.lesson_open:
-        lapsed = facts.lesson_pause is not None and lesson_lapsed(facts.lesson_pause, facts.now)
-        fired.add(PlaybookEvent.LESSON_LAPSED if lapsed else PlaybookEvent.LESSON_OPEN)
+        fired.add(PlaybookEvent.LESSON_OPEN)
     return tuple(event for event in PlaybookEvent if event in fired)
 
 

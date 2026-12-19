@@ -137,10 +137,10 @@ def test_the_learner_tool_takes_the_kinds_meaning_fields_and_a_result_and_never_
     decls = record_tool_declarations(_learning_registries())
     assert [d["name"] for d in decls] == [LEARNER_RECORD_TOOL]
     props = decls[0]["parameters"]["properties"]
-    assert props["kind"]["enum"] == ["word", "block", "journal", "profile", "target"]
+    assert props["kind"]["enum"] == ["word", "block", "journal", "profile", "target", "session"]
     # the measures on a problem word are ops of their own (park, drop, reset); the model gives the measure, code moves the clock
     assert props["op"]["enum"] == ["add", "update", "park", "drop", "reset", "due_today", "topic_map", "send_sheet",
-                                   "bind_tutor", "item_state", "course"]
+                                   "bind_tutor", "item_state", "course", "open", "close"]
     assert props["result"]["enum"] == ["pass", "fail"] and props["use"]["enum"] == ["say", "recognise"]
     assert {"word", "meaning", "measure", "about", "entry", "language", "minutes_per_day", "window_start"} <= set(props)
     # the topic map: a word's block, a block's topic, name and plan, and the lesson cap's asked_for_more
@@ -448,3 +448,14 @@ async def test_an_empty_sheet_in_records_is_answered_as_written_so_the_batch_is_
     lines = result.result_str.splitlines()
     assert not result.failed and result.delivery_items == [] and RECORDS_RESEND_ONLY_REFUSED not in result.result_str
     assert lines[2].startswith("2. written: no phrase matches") and "nothing to send again" in lines[2]
+
+
+def test_the_learner_tool_declares_the_session_ops_and_their_own_parameter_names():
+    props = record_tool_declarations(_learning_registries())[0]["parameters"]["properties"]
+    assert "session" in props["kind"]["enum"] and {"open", "close"} <= set(props["op"]["enum"])
+    assert props["session_plan"]["type"] == "array" and props["session_plan"]["items"] == {"type": "string"}
+    assert {"session_kind", "outcome", "why", "item"} <= set(props)
+    # a block's plan is its own string field: the session's plan did not take its name
+    assert props["plan"]["enum"] == ["open", "complete", "dropped"]
+    # the open meaning says the kind is not needed on the item the open session is on
+    assert "not needed" in props["session_kind"]["description"]

@@ -32,7 +32,7 @@ Public interface:
     OpenDecision (OPEN, REPLACE, ALREADY_OPEN, REFUSED_ANOTHER_OPEN, REFUSED_LESSON_KIND)
     new_session(kind, why, plan, item, run_started_at) -> LearningSession
     open_decision(current, kind, item, by_code=False) -> OpenDecision
-    session_text_problem(kind, why, plan) -> Optional[str]
+    session_text_problem(kind, why, plan, *, replace=False) -> Optional[str]
     session_after_learner_turn(session, run_started_at) -> Optional[LearningSession]
     days_since_last_learner_turn(session, now) -> int
     session_expired(session, now) -> bool
@@ -97,21 +97,26 @@ def open_decision(current: Optional[LearningSession], kind: str, item: Optional[
     """Whether an open of `kind` on `item` may be written over `current` (the session the run read; None: none open).
     `by_code`: code opens a lesson (a lesson phrase added); on the item the open session is already on (every lesson
     phrase after the first) that is `ALREADY_OPEN`, nothing to write. Same item means both name one item; a session
-    without an item never matches another."""
+    without an item never matches another. The tutor's open on the open session's item is `REPLACE` whatever kind it
+    sent (the kind is ignored, the stored one stays); kind `lesson` on any other item is refused."""
+    on_open_item = current is not None and item is not None and current.item == item
+    if on_open_item and not by_code:
+        return OpenDecision.REPLACE       # whatever kind the tutor sent: the stored kind stays, a lesson's included
     if kind == LESSON_KIND and not by_code:
         return OpenDecision.REFUSED_LESSON_KIND
     if current is None:
         return OpenDecision.OPEN
-    if item is not None and current.item == item:
-        return OpenDecision.ALREADY_OPEN if by_code else OpenDecision.REPLACE
+    if on_open_item:
+        return OpenDecision.ALREADY_OPEN
     return OpenDecision.REFUSED_ANOTHER_OPEN
 
 
-def session_text_problem(kind: str, why: str, plan: Sequence[str]) -> Optional[str]:
+def session_text_problem(kind: str, why: str, plan: Sequence[str], *, replace: bool = False) -> Optional[str]:
     """The one-line reason the tutor's words cannot open a session, or None: a non-blank kind of at most
     `KIND_MAX_CHARS`, a non-blank why of at most `WHY_MAX_CHARS`, and one to `PLAN_MAX_STEPS` non-blank step titles of
-    at most `STEP_MAX_CHARS` each."""
-    if not kind.strip() or len(kind) > KIND_MAX_CHARS:
+    at most `STEP_MAX_CHARS` each. `replace` (an open that replaces the open session's why and plan): the kind is
+    ignored, so none is required or checked."""
+    if not replace and (not kind.strip() or len(kind) > KIND_MAX_CHARS):
         return f"kind: one line of 1 to {KIND_MAX_CHARS} characters"
     if not why.strip() or len(why) > WHY_MAX_CHARS:
         return f"why: 1 to {WHY_MAX_CHARS} characters"

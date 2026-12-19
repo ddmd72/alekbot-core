@@ -54,13 +54,14 @@ import asyncio
 import secrets
 import time
 from dataclasses import dataclass
-from datetime import date, datetime
+from datetime import date, datetime, timezone
 from typing import TYPE_CHECKING, Any, Awaitable, Callable, Dict, FrozenSet, List, Mapping, Optional, Tuple
 
 from ..domain import drive_ref
 from ..domain.exceptions import EmailFileNotTransferable, WorkspaceConflict, WorkspaceFileTooLarge, WorkspaceRefused
 from ..domain.playbook import Playbook, PlaybookFile, is_playbook_path, playbook_path
 from ..domain.run_project import current_run_project
+from ..domain import learner_record_texts as texts
 from ..domain import project_catalogue_texts as record_texts
 from ..domain.course_map import COURSE_MAP_FILE
 from ..domain.course_pack import CoursePack, CourseSeed, seed_course
@@ -70,8 +71,15 @@ from ..domain.learner_record_texts import (
     OP_COURSE,
     OP_DUE_TODAY,
     OP_ITEM_STATE,
+    OP_OPEN,
     OP_SEND_SHEET,
     OP_TOPIC_MAP,
+    OUTCOME_MAX_CHARS,
+    OUTCOME_PARAM,
+    SESSION_KIND,
+    SESSION_KIND_PARAM,
+    SESSION_OPS,
+    SESSION_PLAN_PARAM,
     SHEET_EMPTY,
     SHEET_NOT_IN_CHAT,
     course_map_write_refused,
@@ -82,17 +90,28 @@ from ..domain.learner_record_texts import (
 from ..domain.learner_record_write import (
     due_today_result,
     learner_kind,
+    lesson_block_added,
     lesson_row,
     send_sheet_result,
     topic_map_result,
     word_origin_for,
     write_learner_record,
 )
+from ..domain.learning_session import (
+    LESSON_KIND,
+    LearningSession,
+    LearningSessionChange,
+    OpenDecision,
+    new_session,
+    open_decision,
+    session_text_problem,
+)
 from ..domain.phrase_sheet import sheet_delivery_item
 from ..domain.topic_map import BLOCK_FIELD
 from ..domain.word_schedule import ROUND_CAP
 from ..domain.project_catalogue_write import (
     CHAT_ORIGIN,
+    clean_value,
     drop_records_of,
     kind_of,
     provenance_for,
@@ -161,11 +180,13 @@ from ..domain.workspace import (
     window_note,
     workspace_kind,
 )
+from ..ports.project_store_port import ProjectStorePort
 from ..ports.workspace_store_port import WorkspaceStorePort
 from ..utils.logger import logger
 from ..utils.safe_regex import InvalidPattern, compile_line_matcher
 
 if TYPE_CHECKING:
+    from .learning_journal_writer import LearningJournalWriter
     from .file_conversion_service import FileConversionService
 
 _GREP_READ_CONCURRENCY = 8
@@ -255,6 +276,8 @@ class WorkspaceService:
         project_mode: Optional[ProjectMode] = None,
         round_cap: Optional[RoundCapOf] = None,
         course_pack: Optional[CoursePackOf] = None,
+        learning_sessions: Optional[ProjectStorePort] = None,
+        journal_writer: Optional["LearningJournalWriter"] = None,
     ) -> None:
         self._store = store
         # The pilot's read-only `playbook/` root (module docstring). None → no playbook path is served.
@@ -272,6 +295,12 @@ class WorkspaceService:
         self._round_cap = round_cap
         # The course pack serving a Learning profile's language, seeded on a profile write. None → no project is seeded.
         self._course_pack = course_pack
+        # The project record a Learning project's session lives on (`learning_session`). None → no session is read or
+        # written: the tutor's session operations are refused, a lesson phrase opens nothing, topic_map shows every
+        # lesson closed.
+        self._learning_sessions = learning_sessions
+        # Writes the journal rows code writes itself (a session the tutor closed). None → no such row is written.
+        self._journal_writer = journal_writer
 
     def with_playbook(self, playbook: Playbook) -> "WorkspaceService":
         """The same service (store, copy sources, nonce, registry ledger) that also serves `playbook` (composition, when
@@ -279,7 +308,8 @@ class WorkspaceService:
         return WorkspaceService(self._store, self._file_conversion, self._nonce, self._registry_ledger,
                                 playbook=playbook, registry_template=self._registry_template,
                                 project_mode=self._project_mode, round_cap=self._round_cap,
-                                course_pack=self._course_pack)
+                                course_pack=self._course_pack, learning_sessions=self._learning_sessions,
+                                journal_writer=self._journal_writer)
 
     async def run(self, call: WorkspaceCall, command: str, args: Mapping[str, Any]) -> WorkspaceResult:
         started = time.monotonic()
@@ -1092,6 +1122,8 @@ class WorkspaceService:
             return await self._item_state(call, slug, args, today, log)
         if learner and str(args.get("op") or "").strip().lower() == OP_COURSE:
             return await self._course(call, slug, registries, log)
+        if learner and str(args.get("op") or "").strip().lower() in SESSION_OPS:
+            return await self._session_op(call, slug, template, registries, args, today, log)
         kinds = [name_of(ledger) for ledger in registries]
         kind = str(args.get("kind") or "").strip().lower()
         ledger = next((r for r in registries if name_of(r) == kind), None)
@@ -1132,6 +1164,11 @@ class WorkspaceService:
                 generations.update(seeded)
                 if note:
                     message = f"{message}\n{note}"
+            block = lesson_block_added(ledger, args, word_origin_for(call.origin)) if learner else ""
+            if block:
+                note = await self._open_lesson(call, slug, block)
+                if note:
+                    message = f"{message} {note}"      # one line: a records call answers one line per item
             return WorkspaceResult(text=message, generations=generations)
         raise WorkspaceConflict(path)  # unreachable: the second attempt returns or raises
 
@@ -1261,10 +1298,9 @@ class WorkspaceService:
     async def _topic_map(self, call: WorkspaceCall, slug: str, registries: Tuple[LedgerFile, ...], today: date,
                          log: _LogFields) -> WorkspaceResult:
         """`learner_record`'s `topic_map`: the topics, each block's status computed now from the words, and the
-        latest lesson, closed when the journal holds code's row for it; nothing is written."""
+        latest lesson, open while the project's open session is that block's lesson; nothing is written."""
         words = next((r for r in registries if r.role is RegistryRole.WORDS), None)
         blocks = next((r for r in registries if r.role is RegistryRole.BLOCKS), None)
-        journal = next((r for r in registries if r.role is RegistryRole.JOURNAL), None)
         if words is None or blocks is None:
             log.result = "refused:no_registry"
             return WorkspaceResult(text=record_texts.refused(record_texts.REASON_NO_REGISTRY), failed=True)
@@ -1272,10 +1308,8 @@ class WorkspaceService:
         log.path = path
         words_text, _ = await self._registry_text(call.user_id, project_file_path(slug, words.path))
         blocks_text, _ = await self._registry_text(call.user_id, path)
-        journal_text = ((await self._registry_text(call.user_id, project_file_path(slug, journal.path)))[0]
-                        if journal is not None else "")
-        return WorkspaceResult(text=topic_map_result(words, words_text, blocks, blocks_text, today, journal,
-                                                     journal_text))
+        session, known = await self._session_now(call, slug)
+        return WorkspaceResult(text=topic_map_result(words, words_text, blocks, blocks_text, today, session, known))
 
     async def _send_sheet(self, call: WorkspaceCall, slug: str, template: ProjectTemplate,
                           registries: Tuple[LedgerFile, ...], args: Mapping[str, Any], today: date,
@@ -1327,7 +1361,203 @@ class WorkspaceService:
                 generations[path] = entry.generation
                 log.gen, log.nbytes = str(entry.generation), len(data)
                 break
+        if sheet.lesson is not None:
+            closing = await self._close_lesson_session(call, slug, sheet.lesson.block_id,
+                                                       sheet.lesson.day.isoformat())
+            text = texts.sheet_sent(sheet.title, len(sheet.phrases), closing)
         return WorkspaceResult(text=text, generations=generations, delivery_items=(sheet_delivery_item(sheet),))
+
+    # --- the session record (`learning_session`) -------------------------------------------------------------------
+
+    async def _fresh_session(self, call: WorkspaceCall, slug: str) -> Tuple[Optional[LearningSession], bool]:
+        """The open session as the record holds it now, and whether it could be read; the run's own copy takes it
+        (`read` True), so every later session read of this run sees the same one. (None, False): no record source, a
+        failed read or no such project: not known, never "none open"."""
+        if self._learning_sessions is None:
+            return None, False
+        try:
+            project = await self._learning_sessions.get_project(call.user_id, slug)
+        except Exception as e:
+            logger.warning("[Workspace] session record not read project=%s: %s: %s", slug, type(e).__name__, e)
+            return None, False
+        if project is None:
+            return None, False
+        if call.run_session is not None:
+            call.run_session.read, call.run_session.session = True, project.learning_session
+        return project.learning_session, True
+
+    async def _session_now(self, call: WorkspaceCall, slug: str) -> Tuple[Optional[LearningSession], bool]:
+        """The open session this run knows and whether it is known: the run's copy (the run-start read as the run's
+        own writes moved it), else the record read now, which then fills the copy (a run with no run-start read)."""
+        known = call.run_session
+        if known is not None and known.read:
+            return known.session, True
+        return await self._fresh_session(call, slug)
+
+    @staticmethod
+    def _session_applied(call: WorkspaceCall, session: Optional[LearningSession]) -> None:
+        """After a session write this run applied: the run's own copy now holds `session` (None: closed)."""
+        if call.run_session is not None and call.run_session.read:
+            call.run_session.session = session
+
+    async def _open_lesson(self, call: WorkspaceCall, slug: str, block: str) -> str:
+        """The lesson phrase just recorded for `block` opens its lesson (`open_decision` by code); the note to append to
+        the record's answer (a sentence, on the same line), "" when nothing is to be said. Never raises: the phrase is
+        written whatever comes."""
+        try:
+            current, known = await self._session_now(call, slug)
+            if not known or self._learning_sessions is None:
+                return ""
+            decision = open_decision(current, LESSON_KIND, block, by_code=True)
+            if decision is OpenDecision.REFUSED_ANOTHER_OPEN and current is not None:
+                return texts.lesson_not_opened(block, current.kind, current.item)
+            if decision is not OpenDecision.OPEN:
+                return ""
+            started = call.run_session.started_at if call.run_session is not None else None
+            opened = new_session(LESSON_KIND, "", [], block, started or datetime.now(timezone.utc))
+            change = await self._learning_sessions.open_learning_session(call.user_id, slug, opened)
+            if change is LearningSessionChange.APPLIED:
+                self._session_applied(call, opened)
+                return texts.lesson_opened_by_code(block)
+            logger.warning("[Workspace] lesson not opened project=%s: the record answered %s", slug, change.value)
+            await self._fresh_session(call, slug)
+        except Exception as e:
+            logger.error("[Workspace] lesson not opened project=%s: %s: %s", slug, type(e).__name__, e, exc_info=True)
+        return ""
+
+    async def _close_lesson_session(self, call: WorkspaceCall, slug: str, block: str, day: str) -> str:
+        """The lesson's sheet was sent: the open session, when it is that block's lesson, closes, conditional on the
+        session this run knows; when the record moved since, it is read again and the close tried once more on what is
+        open now. Returns the sentence for the sheet's tool note, built after the close was tried ("" with no record
+        source). Never raises: the sheet goes out whatever comes."""
+        if self._learning_sessions is None:
+            return ""
+        try:
+            current, known = await self._session_now(call, slug)
+            for attempt in (1, 2):
+                if not known:
+                    break
+                if current is None:
+                    return texts.lesson_sheet_no_session(block, day)
+                if current.kind != LESSON_KIND or current.item != block:
+                    return texts.lesson_sheet_left_open(block, day, current.kind, current.item)
+                change = await self._learning_sessions.close_learning_session(call.user_id, slug, expected=current)
+                if change is LearningSessionChange.APPLIED:
+                    self._session_applied(call, None)
+                    return texts.lesson_sheet_closed(block, day)
+                logger.warning("[Workspace] lesson session not closed project=%s: the record answered %s", slug,
+                               change.value)
+                if change is not LearningSessionChange.CHANGED or attempt == 2:
+                    break
+                current, known = await self._fresh_session(call, slug)
+        except Exception as e:
+            logger.error("[Workspace] lesson session not closed project=%s: %s: %s", slug, type(e).__name__, e,
+                         exc_info=True)
+        return texts.lesson_sheet_not_closed(block, day)
+
+    async def _session_op(self, call: WorkspaceCall, slug: str, template: ProjectTemplate,
+                          registries: Tuple[LedgerFile, ...], args: Mapping[str, Any], today: date,
+                          log: _LogFields) -> WorkspaceResult:
+        """`learner_record`'s `open` and `close` (kind session): the tutor's own session operations. Learner-run only
+        (the `send_sheet` rule: `CHAT_ORIGIN`), and only when the session is known: the run's copy of the record (the
+        run-start read, or the record read now by a run with none), against which every write is conditional
+        (`expected`). A write the record moved under is refused with what is open now. Every refusal writes nothing and
+        names its cause."""
+        op = str(args.get("op") or "").strip().lower()
+        kind_arg = str(args.get("kind") or "").strip().lower()
+
+        def refuse(reason: str, result: str) -> WorkspaceResult:
+            log.result = result
+            return WorkspaceResult(text=record_texts.refused(reason), failed=True)
+
+        if kind_arg not in ("", SESSION_KIND):
+            return refuse(texts.REASON_SESSION_KIND_ONLY, "refused:session_kind")
+        if call.origin != CHAT_ORIGIN:
+            return refuse(texts.REASON_SESSION_NOT_LEARNER_RUN, "refused:not_chat")
+        current, known = await self._session_now(call, slug)
+        store = self._learning_sessions
+        if not known or store is None:
+            return refuse(texts.REASON_SESSION_NOT_READ, "refused:session_not_read")
+
+        async def changed() -> WorkspaceResult:
+            fresh, ok = await self._fresh_session(call, slug)
+            if not ok:
+                return refuse(texts.REASON_SESSION_NOT_READ, "refused:session_not_read")
+            return refuse(texts.reason_session_changed(fresh.kind if fresh else None, fresh.item if fresh else None),
+                          "refused:session_changed")
+
+        if op == OP_OPEN:
+            return await self._session_open(call, slug, current, store, args, refuse, changed)
+        if current is None:
+            return refuse(texts.REASON_SESSION_NOT_OPEN, "refused:no_session")
+        outcome = clean_value(args.get(OUTCOME_PARAM) or "")
+        if not outcome or len(outcome) > OUTCOME_MAX_CHARS:
+            return refuse(texts.REASON_OUTCOME, "refused:outcome")
+        change = await store.close_learning_session(call.user_id, slug, expected=current)
+        if change is LearningSessionChange.CHANGED:
+            return await changed()
+        if change is not LearningSessionChange.APPLIED:
+            return refuse(texts.REASON_SESSION_UNAVAILABLE, "refused:session_unavailable")
+        self._session_applied(call, None)
+        row = await self._session_close_row(call, slug, template, registries, current, outcome, today)
+        return WorkspaceResult(text=texts.session_closed(current.kind, current.item, row))
+
+    async def _session_open(self, call: WorkspaceCall, slug: str, current: Optional[LearningSession],
+                            store: ProjectStorePort, args: Mapping[str, Any],
+                            refuse: Callable[[str, str], WorkspaceResult],
+                            changed: Callable[[], Awaitable[WorkspaceResult]]) -> WorkspaceResult:
+        kind = clean_value(args.get(SESSION_KIND_PARAM) or "")
+        item = clean_value(args.get("item") or "") or None
+        why = clean_value(args.get("why") or "")
+        raw_plan = args.get(SESSION_PLAN_PARAM)
+        plan = [clean_value(step) for step in raw_plan] if isinstance(raw_plan, list) else []
+        decision = open_decision(current, LESSON_KIND if kind.strip().lower() == LESSON_KIND else kind, item)
+        if decision is OpenDecision.REFUSED_LESSON_KIND:
+            if current is not None and current.kind == LESSON_KIND:
+                return refuse(texts.reason_session_lesson_kind_open(current.item), "refused:lesson_kind")
+            return refuse(texts.REASON_SESSION_LESSON_KIND_NONE_OPEN, "refused:lesson_kind")
+        if decision is OpenDecision.REFUSED_ANOTHER_OPEN and current is not None:
+            return refuse(texts.reason_another_session_open(current.kind, current.item), "refused:another_open")
+        replace = decision is OpenDecision.REPLACE
+        problem = session_text_problem(kind, why, plan, replace=replace)
+        if problem is not None:
+            return refuse(problem, "refused:session_text")
+        if replace and current is not None:
+            done = current.model_copy(update={"why": why, "plan": plan})
+            change = await store.update_learning_session(call.user_id, slug, done, expected=current)
+            text = texts.session_replaced(done.kind, done.item)
+        else:
+            started = call.run_session.started_at if call.run_session is not None else None
+            done = new_session(kind, why, plan, item, started or datetime.now(timezone.utc))
+            change = await store.open_learning_session(call.user_id, slug, done)
+            text = texts.session_opened(kind, item)
+        if change is LearningSessionChange.CHANGED:
+            return await changed()
+        if change is not LearningSessionChange.APPLIED:
+            return refuse(texts.REASON_SESSION_UNAVAILABLE, "refused:session_unavailable")
+        self._session_applied(call, done)
+        return WorkspaceResult(text=text)
+
+    async def _session_close_row(self, call: WorkspaceCall, slug: str, template: ProjectTemplate,
+                                 registries: Tuple[LedgerFile, ...], closed: LearningSession,
+                                 outcome: str, today: date) -> Optional[bool]:
+        """The journal row of a close by the tutor (about note): True written; False, logged at ERROR, when it was not
+        (the session is closed whatever comes); None, logged, when the project has no journal. Never raises."""
+        journal = next((r for r in registries if r.role is RegistryRole.JOURNAL), None)
+        if journal is None:
+            logger.warning("[Workspace] session closed with no journal row project=%s: the template has no journal", slug)
+            return None
+        try:
+            if self._journal_writer is None:
+                raise RuntimeError("no journal writer is wired")
+            await self._journal_writer.append_rows(
+                call.user_id, slug, template, journal,
+                [("note", texts.session_closed_entry(closed.kind, closed.item, outcome))], today, call.origin)
+            return True
+        except Exception as e:
+            logger.error("[Workspace] session closed but its journal row was not written project=%s: %s: %s", slug,
+                         type(e).__name__, e, exc_info=True)
+            return False
 
     async def _registry_text(self, user_id: str, path: str) -> Tuple[str, int]:
         """A project file's text and generation; ("", 0) when it does not exist (a write then creates it)."""

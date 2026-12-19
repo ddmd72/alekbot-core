@@ -1731,16 +1731,15 @@ class TestReadSignals:
 
 
 # ------------------------------------------------------------------------------------------------ the lesson's events
-# Owner 2026-12-17: on a Learning owner turn of an unclosed lesson the pilot fires the lesson's event, unranked, and
-# places its card in full: the lapsed card after the idle fold's pause or the owner's cut since the previous owner
-# turn (read from the session record by the pause reader), the open card otherwise.
+# Owner 2026-12-17, narrowed 2026-12-19 (design learning_state_layer §4.3, D12-D13): on a Learning owner turn while the
+# project's open session is a lesson the pilot fires the lesson's event, unranked, and places the open card in full;
+# there is no lapsed card, and the pilot reads no pause.
 
 from src.domain.learning_run_start import LearningRunStart  # noqa: E402
 from src.domain.lesson_pause import LessonPause  # noqa: E402
 from src.domain.moment_index import MOMENT_EVENT_OVERRIDES  # noqa: E402
 
 LESSON_OPEN_CARD = "playbook/events/lesson-open_for_learning.md"
-LESSON_LAPSED_CARD = "playbook/events/lesson-lapsed_for_learning.md"
 _IDLE = timedelta(seconds=7500)
 
 
@@ -1771,22 +1770,10 @@ class TestLessonEvents:
         pilot = _lesson_pilot(pause)
         trace = await _begin_lesson(pilot)
         assert trace.events == ["lesson_open"] and trace.event_pointers == [LESSON_OPEN_CARD]
-        assert pause.calls == [(USER, "vokabeln")]
+        assert pause.calls == []        # the pause is not the pilot's to read: a lapse is the skill's general rule
         placement = await pilot.place(_handler(MOMENT_TREE), [*trace.note_pointers, *trace.event_pointers], trace)
         body = MOMENT_TREE.files[LESSON_OPEN_CARD].text.split("\n\n", 1)[1].strip()
         assert body.split("\n")[0] in placement.text and "load the lang-lesson skill" in placement.text
-
-    @pytest.mark.parametrize("pause", [
-        LessonPause(previous_owner_turn_at=NOW - _IDLE, idle_delay=_IDLE),            # the idle fold's pause
-        LessonPause(previous_owner_turn_at=NOW - timedelta(minutes=5), idle_delay=_IDLE, restarted=True),   # $new
-    ])
-    async def test_a_lapse_places_the_lapsed_card_instead(self, pause):
-        trace = await _begin_lesson(_lesson_pilot(_PauseReader(pause)))
-        assert trace.events == ["lesson_lapsed"] and trace.event_pointers == [LESSON_LAPSED_CARD]
-
-    async def test_just_below_the_idle_delay_the_lesson_is_still_open(self):
-        pause = LessonPause(previous_owner_turn_at=NOW - _IDLE + timedelta(seconds=1), idle_delay=_IDLE)
-        assert (await _begin_lesson(_lesson_pilot(_PauseReader(pause)))).event_pointers == [LESSON_OPEN_CARD]
 
     @pytest.mark.parametrize("kw", [
         dict(lesson_open=False),                                  # the lesson's sheet was sent
@@ -1800,25 +1787,20 @@ class TestLessonEvents:
         trace = await _begin_lesson(_lesson_pilot(pause), **kw)
         assert not {"lesson_open", "lesson_lapsed"} & set(trace.events) and pause.calls == []
 
-    async def test_a_failed_pause_read_keeps_the_open_card(self, caplog):
-        trace = await _begin_lesson(_lesson_pilot(_PauseReader(RuntimeError("the record could not be read"))))
-        assert trace.event_pointers == [LESSON_OPEN_CARD] and "lesson pause read failed" in caplog.text
-        assert (await _begin_lesson(_lesson_pilot(None))).event_pointers == [LESSON_OPEN_CARD]    # no reader at all
-
 
 class TestReadRunStart:
     class _StartReader:
         def __init__(self, answer=None) -> None:
             self.answer, self.calls = answer, []
 
-        async def __call__(self, user_id, slug, day):
+        async def __call__(self, user_id, slug, day, now):
             self.calls.append((user_id, slug, day))
             if isinstance(self.answer, BaseException):
                 raise self.answer
             return self.answer
 
     async def test_the_start_reader_gives_the_signals_and_the_lesson_in_one_read(self):
-        start = LearningRunStart(signals=(_leech_signal(),), lesson_open=True)
+        start = LearningRunStart(signals=(_leech_signal(),), session_read=True)
         reader = self._StartReader(start)
         pilot = _ranked(start_reader=reader)
         read = await pilot.read_run_start(user_id=USER, slug="vokabeln", project_type="learning", timezone_name="UTC")
@@ -1831,7 +1813,7 @@ class TestReadRunStart:
         assert await failing.read_run_start(user_id=USER, slug="vokabeln", project_type="learning",
                                             timezone_name="UTC") == LearningRunStart()
         assert "signal read failed" in caplog.text
-        reader = self._StartReader(LearningRunStart(lesson_open=True))
+        reader = self._StartReader(LearningRunStart(session_read=True))
         assert await _ranked(start_reader=reader).read_run_start(
             user_id=USER, slug=SLUG, project_type="goal", timezone_name="UTC") == LearningRunStart()
         assert reader.calls == []

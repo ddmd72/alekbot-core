@@ -198,7 +198,8 @@ def install_playbook_pilot(container: Any, root: Path = PLAYBOOK_PACKAGE_ROOT, s
                                           fallback=fallback, fallback_cutoff=_FALLBACK_CUTOFF,
                                           fallback_in_run_cutoff=_FALLBACK_IN_RUN_CUTOFF)
         store = getattr(container, "workspace_store", None)
-        reader = LearningSignalReader(template_of, store) if template_of is not None and store is not None else None
+        reader = (LearningSignalReader(template_of, store, sessions, getattr(container, "learning_journal_writer", None))
+                  if template_of is not None and store is not None else None)
         silence = getattr(container, "learning_silence", None)
         ranked = PlaybookPilot(tree, ranker=service.rank_run_start, result_ranker=service.rank_in_run,
                                result_natures=result_natures_by_intent(ALL_DESCRIPTORS), slicer=functools.partial(moment_tree, files, updated),

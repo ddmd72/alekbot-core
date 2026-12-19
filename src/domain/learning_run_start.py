@@ -1,38 +1,55 @@
-"""What a Learning project's files say at the start of a run (`services.learning_signal_reader`). Pure: stdlib and domain.
+"""What a Learning project's record and files say at the start of a run (`services.learning_signal_reader`). Pure:
+stdlib and domain.
 
-The reader reads the learner's files once per run and hands the playbook pilot this one value: the code signals pending
-(`learning_signal_finders`) and whether the latest lesson is still open (owner 2026-12-17: the lesson card reaches the
-bot on every owner turn of an unclosed lesson). There is no lesson record: the latest lesson is the group of phrases
-words.md holds (`topic_map.latest_lesson`), and it is closed once journal.md holds the row code wrote when its sheet was
-sent (`learner_record_write.lesson_closed`). Nothing is stored here.
+The reader reads the learner's files and the project's session record once per run and hands the playbook pilot this one
+value: the code signals pending (`learning_signal_finders`) and the open session (`domain.learning_session`), after the
+7-day close has been applied. The session record is the one source of "is a lesson open" (alek-ops
+`designs/learning_state_layer.md` §4). A read that failed or was not made says so (`session_read` False): it never reads
+as "no session is open". Nothing is stored here.
+
+`RunSession` is the run's own copy of what it knows about the session: the run-start read, replaced by each session write
+the run applied, so the tutor's `session` operations compare against it and one `records` batch may open and then close.
 
 Public interface:
-    LearningRunStart(signals=(), lesson_open=None)
-    lesson_open(words, words_text, journal, journal_text) -> bool
+    LearningRunStart(signals=(), session=None, session_read=False, at=None)
+    RunSession(read, session, started_at); RunSession.of(start, now)
 """
 from __future__ import annotations
 
 from dataclasses import dataclass
+from datetime import datetime
 from typing import Optional, Tuple
 
-from .learner_record_write import lesson_closed
+from .learning_session import LESSON_KIND, LearningSession
 from .learning_signal import CodeSignal
-from .project_template import LedgerFile
-from .topic_map import latest_lesson, read_phrases
 
 
 @dataclass(frozen=True)
 class LearningRunStart:
-    """The run-start read of a Learning project: its pending code signals, and whether its latest lesson is open (None:
-    not known, a failed read included, which places no lesson card)."""
+    """The run-start read of a Learning project: its pending code signals, the open session once the 7-day close was
+    applied (`session`, meaningful only when `session_read`), and the run's start mark `at`."""
     signals: Tuple[CodeSignal, ...] = ()
-    lesson_open: Optional[bool] = None
+    session: Optional[LearningSession] = None
+    session_read: bool = False
+    at: Optional[datetime] = None
+
+    @property
+    def lesson_open(self) -> Optional[bool]:
+        """Whether an open lesson session was read (None: the record was not read, which places no lesson card)."""
+        if not self.session_read:
+            return None
+        return self.session is not None and self.session.kind == LESSON_KIND
 
 
-def lesson_open(words: LedgerFile, words_text: str, journal: Optional[LedgerFile], journal_text: str) -> bool:
-    """Whether the latest lesson of `words_text` (words.md) is open: there is one and `journal_text` (journal.md) holds
-    no closing row for it. No lesson phrase: False."""
-    lesson = latest_lesson(read_phrases(words, words_text))
-    if lesson is None:
-        return False
-    return not lesson_closed(journal, journal_text, lesson.block_id, lesson.day)
+@dataclass
+class RunSession:
+    """One run's knowledge of the session record (module docstring). `read` False: the run holds no session read (the
+    pilot or its ranking is off, or the record read failed), and session operations are refused. `started_at` is the
+    run's start mark, the first learner turn of a session the run opens."""
+    read: bool = False
+    session: Optional[LearningSession] = None
+    started_at: Optional[datetime] = None
+
+    @classmethod
+    def of(cls, start: LearningRunStart, now: datetime) -> "RunSession":
+        return cls(read=start.session_read, session=start.session, started_at=start.at or now)

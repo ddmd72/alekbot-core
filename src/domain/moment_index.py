@@ -90,7 +90,7 @@ MOMENT_EVENT_POINTERS: Mapping[PlaybookEvent, tuple[str, ...]] = MappingProxyTyp
 # A project type's own variant of an event, placed instead of the general entries. Learning's bot is a tutor: the
 # general texts of a new project, an owner's return and a fold speak of a Brief, dated waits, chase days and the team.
 # Its return after a pause is the moment card of that return (seven days, `run_events.OWNER_RETURN_GAP_DAYS_BY_TYPE`).
-# The other events keep their general text for every type; the lesson's two events have Learning's entry alone.
+# The other events keep their general text for every type; the lesson's event has Learning's entry alone.
 MOMENT_EVENT_OVERRIDES: Mapping[PlaybookEvent, Mapping[ContourType, tuple[str, ...]]] = MappingProxyType({
     PlaybookEvent.FOLD: MappingProxyType({
         ContourType.LEARNING: (PLAYBOOK_ROOT + "events/after-fold_for_learning.md",)}),
@@ -98,12 +98,10 @@ MOMENT_EVENT_OVERRIDES: Mapping[PlaybookEvent, Mapping[ContourType, tuple[str, .
         ContourType.LEARNING: (PLAYBOOK_ROOT + "events/project-opened_for_learning.md",)}),
     PlaybookEvent.OWNER_RETURNS: MappingProxyType({
         ContourType.LEARNING: (PLAYBOOK_ROOT + "moments/back-after-pause_by_owner-message_for_learning.md",)}),
-    # Learning's own events, with no general entry (only a Learning owner run fires them, `run_events`): an unclosed
-    # lesson on every owner turn, and the turn it lapsed on.
+    # Learning's own event, with no general entry (only a Learning owner run fires it, `run_events`): an open lesson
+    # session on every owner turn.
     PlaybookEvent.LESSON_OPEN: MappingProxyType({
         ContourType.LEARNING: (PLAYBOOK_ROOT + "events/lesson-open_for_learning.md",)}),
-    PlaybookEvent.LESSON_LAPSED: MappingProxyType({
-        ContourType.LEARNING: (PLAYBOOK_ROOT + "events/lesson-lapsed_for_learning.md",)}),
 })
 
 

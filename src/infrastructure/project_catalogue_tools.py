@@ -54,6 +54,7 @@ from ..domain.learner_record_texts import (
     NOT_BATCHABLE_OPS,
     OP_BIND_TUTOR,
     OP_UPDATE,
+    OUTCOME_PARAM,
     REASON_NOT_IN_RECORDS,
     REASON_PARAM,
     REASON_RECORD_NOT_OBJECT,
@@ -64,6 +65,9 @@ from ..domain.learner_record_texts import (
     REASON_TUTOR_UNAVAILABLE,
     RECORDS_PARAM,
     SCOPE_PARAM,
+    SESSION_KIND,
+    SESSION_KIND_PARAM,
+    SESSION_PLAN_PARAM,
     STATE_PARAM,
     field_description,
     records_outcome,
@@ -161,7 +165,7 @@ def build_learner_record_declaration(registries: Sequence[LedgerFile]) -> Option
     if not files:
         return None
     props: Dict[str, Any] = {
-        "kind": _string(LEARNER_PARAMS["kind"], [learner_kind(f) for f in files]),
+        "kind": _string(LEARNER_PARAMS["kind"], [*(learner_kind(f) for f in files), SESSION_KIND]),
         "op": _string(LEARNER_PARAMS["op"], list(LEARNER_OPS)),
         "id": _string(LEARNER_PARAMS["id"]),
     }
@@ -175,6 +179,14 @@ def build_learner_record_declaration(registries: Sequence[LedgerFile]) -> Option
         spec = specs[name]
         choices = [c for c in spec.choices] if spec.choices else None
         props[name] = _string(field_description(name, kinds, field_form(spec)), choices)
+    # The session's parameters (op open and close): `why` and `item` are shared with a target's, the other three are the
+    # session's own (the item's `kind` key is the record kind, and `plan` is a block's own field).
+    props.setdefault("why", _string(field_description("why", [SESSION_KIND], "one line")))
+    props.setdefault(ITEM_PARAM, _string(LEARNER_PARAMS[ITEM_PARAM]))
+    props[SESSION_KIND_PARAM] = _string(LEARNER_PARAMS[SESSION_KIND_PARAM])
+    props[SESSION_PLAN_PARAM] = {"type": "array", "items": {"type": "string"},
+                                 "description": LEARNER_PARAMS[SESSION_PLAN_PARAM]}
+    props[OUTCOME_PARAM] = _string(LEARNER_PARAMS[OUTCOME_PARAM])
     if any(f.role is RegistryRole.WORDS for f in files):
         props["result"] = _string(LEARNER_PARAMS["result"], ["pass", "fail"])
         props["until"] = _string(LEARNER_PARAMS["until"])
