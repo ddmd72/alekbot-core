@@ -3,8 +3,9 @@
 
 At the start of every Learning run (the owner's turn, the learning clock's run, a reminder's, a draft press), the
 playbook pilot asks this reader (`PlaybookPilot.read_run_start`), and the result reaches the pilot as a typed value, never
-as text. The reader reads the learner's files the finders need (today the words ledger, `words.md`) and runs the finders
-(`learning_signal_finders.find_signals`) for the learner's day. Nothing is stored for the signals: a fact is pending
+as text. The reader reads the learner's files the finders need (the words ledger, `words.md`, and the course map the state
+parses, `course_map.md`: a map not read or not parsing gives no target-stuck fact, it is named unread in the state) and
+runs the finders (`learning_signal_finders.find_signals`) for the learner's day. Nothing is stored for the signals: a fact is pending
 while its cause is in the files. A kind whose finder needs another file adds that read here.
 
 The same read gives the session (alek-ops `designs/learning_state_layer.md` §4.3): the project record's open session is
@@ -99,11 +100,12 @@ class LearningSignalReader:
             return LearningRunStart(at=now)
         files, unread = await self._files(user_id, slug, template, words)
         text = files.get(LearningStateSource.WORDS, "")
-        signals = tuple(find_signals(read_registry(text, words), day)) if text.strip() else ()
         session, read, last_sent_on = await self._session(user_id, slug, template, words, files, unread, day, now)
         if not read:
             unread.add(LearningStateSource.RECORD)
         state = self._state(template, files, unread, day, now, session, last_sent_on)
+        signals = tuple(find_signals(read_registry(text, words) if text.strip() else [], day,
+                                     course_map=state.course_map))
         return LearningRunStart(signals=signals, session=session, session_read=read, at=now, state=state)
 
     async def pending(self, user_id: str, slug: str, day: date, now: datetime) -> Tuple[CodeSignal, ...]:

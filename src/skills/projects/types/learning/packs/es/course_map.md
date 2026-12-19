@@ -72,8 +72,10 @@ probed in a call, a grammar state is advisory: write "before the probe" in its r
   of 6 in unprepared speech on two checks at least four weeks apart.
 - The state: appeared is passed, next check in 4-6 weeks; stable goes into the reason, next check in 6-8 weeks; right in
   writing and wrong in speech is another_round; not appeared after two rounds: check the earlier rungs of its ladder
-  (missing: too_early, and teach them; there: another_round with another kind of practice). Code counts no rounds: the
-  item's history shows them.
+  (missing: too_early, and teach them; there: another_round with another kind of practice). Code counts the rounds from
+  the item's history, so that a stuck item does not wait for someone to notice it: when two rounds of a form, or four of
+  a sound, end another_round in a row, code brings the item back to you as a fact. A state written within two weeks of
+  a round belongs to that round, not to a new one; an item with fewer rounds is not brought back.
 - "check" below is a sample task that gives at least four required places, and its slot swap.
 
 ### A1 (stages learning-words and learning-sentences)

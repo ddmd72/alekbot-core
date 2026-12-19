@@ -53,12 +53,14 @@ class SignalKind(str, Enum):
     """A fact code counts. Its value is the card's moment word (`<kind>_by_code-signal_for_learning.md`)."""
 
     WORD_LEECH = "word-leech"
+    TARGET_STUCK = "target-stuck"
 
 
 # Signal kind -> its card, an ordinary chain of the moments table while the kind is pending. The order is the order of
 # the lines in the `CODE SIGNALS` block.
 SIGNAL_CARDS: Mapping[SignalKind, str] = MappingProxyType({
     SignalKind.WORD_LEECH: PLAYBOOK_ROOT + "moments/word-leech_by_code-signal_for_learning.md",
+    SignalKind.TARGET_STUCK: PLAYBOOK_ROOT + "moments/target-stuck_by_code-signal_for_learning.md",
 })
 
 
