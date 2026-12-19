@@ -363,8 +363,9 @@ class TestTheSheetOnlyOnAChatTurn:
         sent = await self._record(learner, {"op": "send_sheet", "scope": "lesson"})
         assert not sent.failed and len(sent.delivery_items) == 1
         after = await self._record(learner, {"op": "topic_map"})
+        # topic_map reads only the session record, which cannot tell a sheet's close from code's 7-day close (D13)
         assert after.text.splitlines()[-1] == (
-            "latest lesson: B1 on 2026-12-08 (closed, its sheet sent): W1 phrase 1 (due today); W2 phrase 2 (due today)")
+            "latest lesson: B1 on 2026-12-08 (closed): W1 phrase 1 (due today); W2 phrase 2 (due today)")
 
     async def test_a_block_sheet_does_not_close_the_lesson(self, learner):
         await self._lesson(learner)
