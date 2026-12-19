@@ -181,6 +181,13 @@ then closes it and cancels its reminder. Until then a note can show something yo
 reads the conversation before it asks again. A project holds at most twenty open notes. Closed notes stay stored and
 come with the export of your data.
 
+Besides those notes, every reply in a project carries a short note of the assistant on that reply alone: what the
+reply did and why, what answer it expects, and what it means to do next. You never see it. Only the latest one is kept,
+and the next run shows it to the assistant as a hint from then, not an order, so a reply stays tied to the one before
+it when a fold has condensed the conversation or a reminder, not you, started the run. A reply sent without its note
+is marked, and the next run knows the hint it sees is older. Starting the project afresh with `$new` erases the note;
+switching the model keeps it.
+
 ## Handing something to a project from elsewhere
 
 Something for a project often comes up outside its channel: in the main chat, on a call. The owner hands it over ("pass

@@ -4,7 +4,7 @@
 **Date:** 2026-12-19
 Human docs: docs/05_building_blocks/project_channels/README.md
 Technical map: docs/05_building_blocks/project_channels/ENGINEERING.md (the turn note, Owned data)
-User guide: none: the note is the bot's own and the owner never sees it
+User guide: none — the note is the bot's own and the owner never sees it
 
 ## Decision
 
