@@ -1,4 +1,4 @@
-"""The coaching import wall (COACHING_PLATFORM_RFC §7.1, rules 1, 2, 4, 5 and 6; rule 3 lands in P8, rule 7 in P5b2).
+"""The coaching import wall (COACHING_PLATFORM_RFC §7.1, rules 1, 2, 4, 5, 6 and 7; rule 3 lands in P8).
 
 1. The kernel never imports `coaching_types` or a module on the Learning list.
 2. A type package imports from the kernel only `src.domain.coaching.api`, and never another type package (the gap
@@ -10,6 +10,12 @@
 5. Every kernel name a type package imports is in `api.py`'s `__all__`; `api.py` imports nothing outside the kernel.
 6. Outside `src/composition/`, the kernel, the types and `tests/`, a file imports from the kernel only
    `src.domain.coaching_hooks`. Scanned: `src/` and the root entry points (the host); `scripts/` are tools, not host.
+7. One plug-in import. A computed import is invisible to the walk, so outside `src/composition/` and the types the host
+   holds exactly one `importlib.import_module` / `__import__` whose argument is not a literal: the template loader's
+   `importlib.import_module(f"src.domain.coaching_types.{code}.ledger_rules")` (the loader's own tests pin that `code`
+   is a bare package name that is a folder under `src/domain/coaching_types/`); and every type's `ledger_rules` module
+   imports only stdlib and `src.domain.project_template`, so a type plugs its ledger format in by data and the host
+   still depends on no type's code.
 
 Where the kernel and the types live, and the Learning list: `tests/support/coaching_wall.py`. Imports are read with the
 shared collector (`tests/support/arch_imports.py`): `TYPE_CHECKING` imports are excluded, as REQ-ARCH excludes them;
@@ -18,9 +24,10 @@ in the coaching files (`src/*/coaching*` and the kernel's single files) a litera
 each rule on a small synthetic tree and prove it fails when broken.
 """
 import ast
+import sys
 from functools import lru_cache
 from pathlib import Path
-from typing import Dict, List, Optional, Set
+from typing import Dict, Iterator, List, Optional, Set, Tuple
 
 import pytest
 
@@ -182,7 +189,59 @@ def rule6(root: Path) -> List[str]:
     return found
 
 
-RULES = {"rule 1": rule1, "rule 2": rule2, "rule 4": rule4, "rule 5": rule5, "rule 6": rule6}
+# Rule 7: the host's one computed import, and what a type's ledger rules may import.
+PLUG_IN_FILE = "src/adapters/filesystem_project_template_loader.py"
+PLUG_IN_CALL = 'importlib.import_module(f"src.domain.coaching_types.{code}.ledger_rules")'
+RULES_FILE_NAME = "ledger_rules.py"
+RULES_MAY_IMPORT = "src.domain.project_template"
+
+
+def _import_call_argument(node: ast.Call) -> Optional[ast.expr]:
+    """The module-name argument of an `import_module(...)` (any receiver) or `__import__(...)` call; None otherwise."""
+    func = node.func
+    name = func.attr if isinstance(func, ast.Attribute) else func.id if isinstance(func, ast.Name) else ""
+    if name not in ("import_module", "__import__"):
+        return None
+    if node.args:
+        return node.args[0]
+    return next((k.value for k in node.keywords if k.arg == "name"), None)
+
+
+def computed_imports(root: Path, rel: str) -> Iterator[Tuple[ast.Call, ast.expr]]:
+    """Every import call of one file whose module name is not a string literal."""
+    for node in ast.walk(ast.parse((root / rel).read_text(), filename=rel)):
+        if isinstance(node, ast.Call):
+            arg = _import_call_argument(node)
+            if arg is not None and not (isinstance(arg, ast.Constant) and isinstance(arg.value, str)):
+                yield node, arg
+
+
+def _is_plug_in(rel: str, call: ast.Call) -> bool:
+    return rel == PLUG_IN_FILE and ast.dump(call) == ast.dump(ast.parse(PLUG_IN_CALL, mode="eval").body)
+
+
+def rule7(root: Path) -> List[str]:
+    found = []
+    for rel in _host_files(root):
+        if rel.startswith("src/composition/") or type_package_of_file(rel) is not None:
+            continue
+        for call, arg in computed_imports(root, rel):
+            if not _is_plug_in(rel, call):
+                found.append(f"  {rel}:{call.lineno} imports a computed name ({ast.unparse(arg)}); the host's one "
+                             f"computed import is {PLUG_IN_CALL} in {PLUG_IN_FILE}")
+    for rel in py_files(root, "src/domain/coaching_types"):
+        if Path(rel).name != RULES_FILE_NAME:
+            continue
+        for ref in runtime_imports(root, rel, dynamic=True):
+            if ref.module != RULES_MAY_IMPORT and ref.module.split(".")[0] not in sys.stdlib_module_names:
+                found.append(_say(ref, f"a ledger_rules module imports only stdlib and {RULES_MAY_IMPORT}"))
+        for call, arg in computed_imports(root, rel):
+            found.append(f"  {rel}:{call.lineno} imports a computed name ({ast.unparse(arg)}); a ledger_rules "
+                         "module imports only stdlib and " + RULES_MAY_IMPORT)
+    return found
+
+
+RULES = {"rule 1": rule1, "rule 2": rule2, "rule 4": rule4, "rule 5": rule5, "rule 6": rule6, "rule 7": rule7}
 
 
 # ----------------------------------------------------------------------------- the checks on the tree
@@ -400,3 +459,53 @@ def test_rule6_lets_composition_the_kernel_the_types_and_tests_import_the_kernel
         "scripts/coaching_rehearsal.py": "from src.services.coaching import write_service\n",
     })
     assert rule6(root) == []
+
+
+def test_the_template_loader_holds_the_hosts_one_plug_in_import():
+    # Rule 7 lets the loader's call through; this pins that it is there, once, in that shape.
+    plug_ins = [call for call, _ in computed_imports(ROOT, PLUG_IN_FILE) if _is_plug_in(PLUG_IN_FILE, call)]
+    assert len(plug_ins) == 1
+
+
+PLUG_IN_LOADER = ("import importlib\n\n\ndef rules_of(code):\n"
+                  "    return importlib.import_module(f\"src.domain.coaching_types.{code}.ledger_rules\")\n")
+TOY_RULES = ("from __future__ import annotations\nfrom datetime import date\n"
+             "from ...project_template import FieldKind\nfrom src.domain import project_template\n")
+
+
+@pytest.mark.parametrize("rel,text", [
+    ("src/services/project_command_service.py", "import importlib\nM = importlib.import_module(NAME)\n"),
+    ("src/services/project_command_service.py", "from importlib import import_module\nM = import_module(f'src.{x}')\n"),
+    ("src/agents/core/smart_response_agent.py", "M = __import__('src.' + name)\n"),
+    ("src/infrastructure/tools.py", "import importlib as il\nM = il.import_module(name=NAME)\n"),
+    ("main.py", "import importlib\nM = importlib.import_module(NAME)\n"),
+    (PLUG_IN_FILE, PLUG_IN_LOADER.replace(".ledger_rules", ".views")),
+    (PLUG_IN_FILE, PLUG_IN_LOADER + "M = importlib.import_module(NAME)\n"),
+    ("src/adapters/other_loader.py", PLUG_IN_LOADER),
+    ("src/domain/coaching_types/toy/ledger_rules.py", TOY_RULES + "from src.domain import word_schedule\n"),
+    ("src/domain/coaching_types/toy/ledger_rules.py", TOY_RULES + "import yaml\n"),
+    ("src/domain/coaching_types/toy/ledger_rules.py", TOY_RULES + "from src.domain.coaching.api import Record\n"),
+    ("src/domain/coaching_types/toy/ledger_rules.py", TOY_RULES + "import importlib\nM = importlib.import_module(N)\n"),
+])
+def test_rule7_fails_on_a_second_computed_import_or_a_rules_module_that_imports_more(tmp_path, rel, text):
+    root = _with(tmp_path, {PLUG_IN_FILE: PLUG_IN_LOADER, "src/domain/coaching_types/toy/ledger_rules.py": TOY_RULES,
+                            "src/domain/project_template.py": ""})
+    assert rule7(root) == []
+    found = rule7(_tree(root, {rel: text}))
+    assert len(found) == 1 and found[0].startswith(f"  {rel}:")
+
+
+def test_rule7_lets_composition_the_types_tests_and_literal_imports_compute_or_name_modules(tmp_path):
+    computed = "import importlib\nM = importlib.import_module(NAME)\n"
+    root = _with(tmp_path, {
+        PLUG_IN_FILE: PLUG_IN_LOADER,
+        "src/composition/coaching_setup.py": computed,
+        "src/domain/coaching_types/toy/steps.py": computed,
+        "src/services/coaching_types/toy/svc.py": computed,
+        "tests/unit/test_loader.py": computed,
+        "scripts/rehearsal.py": computed,
+        "src/services/project_command_service.py": "import importlib\nM = importlib.import_module('src.domain.x')\n",
+        "src/domain/coaching_types/toy/ledger_rules.py": TOY_RULES,
+        "src/domain/project_template.py": "",
+    })
+    assert rule7(root) == []

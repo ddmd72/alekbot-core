@@ -308,6 +308,12 @@ BROKEN: Dict[str, Callable[[Path], List[str]]] = {
     "start module unknown": _edit("types/goal/template.yaml", "  - name: catalogue", "  - name: catalog"),
     "start module parameter unknown": _edit("types/area/template.yaml", "params: {kind: materials,",
                                             "params: {genre: x, kind: materials,"),
+    # A ledger's rules are resolved from the type's code (COACHING_PLATFORM_RFC §7.1 rule 7): a name the type's rules
+    # module does not hold, a code naming no type package, and rules with no code refuse startup.
+    "ledger rules unknown": _edit("types/learning/template.yaml", "    rules: words\n", "    rules: sentences\n"),
+    "type code unknown": _edit("types/learning/template.yaml", "code: learning\n", "code: nosuch\n"),
+    "type code not a package name": _edit("types/learning/template.yaml", "code: learning\n", "code: ../learning\n"),
+    "ledger rules without a code": _edit("types/learning/template.yaml", "code: learning\n", ""),
     # A module whose prefix collides with a pack's: both files are named.
     "composition refused": lambda root: [*_edit("modules/learning/module.yaml", "id_prefix: M\n",
                                                 "id_prefix: MS\n")(root), "types/goal/template.yaml"],
@@ -383,3 +389,68 @@ def test_the_learning_type_ships_its_text_files():
 def test_the_learning_skeleton_state_passes_under_its_bare_template():
     template = SHIPPED.compose("demo-project", ProjectType.LEARNING)
     assert check_state(SHIPPED.types[ProjectType.LEARNING].skeleton["state.md"], template) == []
+
+
+# --- a type's ledger rules are found from its code (COACHING_PLATFORM_RFC §6.2 row 11, §7.1 rule 7) -----------------
+
+TOY_RULES_MODULE = "src.domain.coaching_types.toy.ledger_rules"
+TOY_RAW = {"type": "goal", "code": "toy", "ledgers": [{"path": "items.md", "id_prefix": "IT", "rules": "items"},
+                                                       {"path": "notes.md", "id_prefix": "NT"}]}
+
+
+def _toy_types(tmp_path: Path, monkeypatch, **module_attrs) -> Path:
+    """A types root holding one invented type package, `toy`, whose `ledger_rules` module is `module_attrs`."""
+    import sys
+    import types
+    (tmp_path / "toy").mkdir()
+    module = types.ModuleType(TOY_RULES_MODULE)
+    for name, value in module_attrs.items():
+        setattr(module, name, value)
+    monkeypatch.setitem(sys.modules, TOY_RULES_MODULE, module)
+    return tmp_path
+
+
+def test_a_types_ledger_rules_are_taken_from_its_own_rules_module_by_name(tmp_path, monkeypatch):
+    from src.adapters.filesystem_project_template_loader import with_ledger_rules
+    rules = object()
+    resolved = with_ledger_rules(TOY_RAW, _toy_types(tmp_path, monkeypatch, LEDGER_RULES={"items": rules}))
+    assert "code" not in resolved and resolved["type"] == "goal"
+    assert resolved["ledgers"][0] == {"path": "items.md", "id_prefix": "IT", "rules": rules}
+    assert resolved["ledgers"][1] == TOY_RAW["ledgers"][1]
+    assert TOY_RAW["ledgers"][0]["rules"] == "items"            # the loaded mapping is not changed in place
+
+
+def test_a_pack_with_neither_code_nor_rules_comes_back_as_it_is():
+    from src.adapters.filesystem_project_template_loader import with_ledger_rules
+    raw = {"type": "goal", "ledgers": [{"path": "notes.md", "id_prefix": "NT"}]}
+    assert with_ledger_rules(raw) is raw
+
+
+@pytest.mark.parametrize("raw, module_attrs, message", [
+    (TOY_RAW, {}, "holds no LEDGER_RULES mapping"),
+    (TOY_RAW, {"LEDGER_RULES": ("items",)}, "holds no LEDGER_RULES mapping"),
+    (TOY_RAW, {"LEDGER_RULES": {"other": object()}}, "'items' is not one of the rules of 'toy'"),
+    ({**TOY_RAW, "code": "Toy"}, {"LEDGER_RULES": {}}, "'Toy' is not a type package"),
+    ({**TOY_RAW, "code": "toy.x"}, {"LEDGER_RULES": {}}, "'toy.x' is not a type package"),
+    ({**TOY_RAW, "code": "absent"}, {"LEDGER_RULES": {}}, "'absent' is not a type package"),
+    ({**TOY_RAW, "code": 3}, {"LEDGER_RULES": {}}, "3 is not a type package"),
+])
+def test_rules_the_loader_cannot_find_refuse_startup_naming_the_field(tmp_path, monkeypatch, raw, module_attrs,
+                                                                      message):
+    from src.adapters.filesystem_project_template_loader import with_ledger_rules
+    with pytest.raises(TemplateError, match=message):
+        with_ledger_rules(raw, _toy_types(tmp_path, monkeypatch, **module_attrs))
+
+
+def test_a_type_package_folder_without_a_rules_module_refuses_startup(tmp_path):
+    from src.adapters.filesystem_project_template_loader import with_ledger_rules
+    (tmp_path / "toy").mkdir()                                   # a folder, and no module of that name anywhere
+    with pytest.raises(TemplateError, match="ledger_rules module does not import"):
+        with_ledger_rules(TOY_RAW, tmp_path)
+
+
+def test_rules_with_no_code_to_find_them_in_refuse_startup():
+    from src.adapters.filesystem_project_template_loader import with_ledger_rules
+    raw = {key: value for key, value in TOY_RAW.items() if key != "code"}
+    with pytest.raises(TemplateError, match=r"pack.ledgers\[0\].rules: names rules, and the pack names no code"):
+        with_ledger_rules(raw)

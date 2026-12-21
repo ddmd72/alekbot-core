@@ -145,3 +145,30 @@ class TestARegistryOnlyAToolWrites:
     async def test_a_file_of_the_project_that_is_no_registry_is_still_written(self, tool_only):
         r = await tool_only.run("create", {"path": f"projects/{SLUG}/plan.md", "content": "Order the timber.\n"})
         assert not r.failed, r.text
+
+
+class TestTheShippedWordsLedger:
+    """Learning's shipped template says `writer: tool` on its words ledger (COACHING_PLATFORM_RFC §6.3 P5b2): every
+    text write of the workspace tool to words.md is refused, a well-formed line included; the fold's word edits keep
+    their own rules (§5.6.2)."""
+
+    WORDS = "projects/vokabeln/words.md"
+    LINE = "W1 · das Haus · the house · say · - · 2026-11-02 · 0 · 2026-11-02 · - · 0 · - · - · - · - · -"
+
+    @pytest.fixture
+    async def learner(self):
+        w = World()
+        await w.sessions.create_project(USER, "vokabeln", "learning", SETTING)
+        return w
+
+    @pytest.mark.parametrize("command, args", [
+        ("create", {"path": WORDS, "content": f"{LINE}\n"}),
+        ("insert", {"path": WORDS, "insert_line": -1, "insert_text": LINE}),
+    ])
+    async def test_a_text_write_to_the_words_file_is_refused_and_nothing_is_written(self, learner, command, args):
+        with run_project_scope("vokabeln"):
+            r = await learner.service.run(WorkspaceCall(user_id=USER, origin="chat", fire_key=None, known={}),
+                                          command, args)
+        assert r.failed and r.text.startswith(f"Tool note: nothing was written: {self.WORDS} is a project registry "
+                                              "whose records only its project's own tool writes"), r.text
+        assert not learner.store.versions_of(USER, self.WORDS)
