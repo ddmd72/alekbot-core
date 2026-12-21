@@ -7,6 +7,7 @@ from pathlib import Path
 import pytest
 
 from src.adapters.filesystem_playbook_loader import load_playbook
+from src.domain.coaching_hooks import ReadRoot
 from src.domain.playbook import Playbook, PlaybookFile
 from src.domain.skill import sha256_text
 from src.domain.workspace import GREP_MAX_PATTERN_CHARS, WorkspaceCall
@@ -169,3 +170,42 @@ class TestCallTree:
     async def test_without_the_flag_the_path_rule_applies_as_before(self):
         result = await self._go("view", playbook=False, path=self.FILE)
         assert result.failed and "<step-reported>" not in result.text
+
+
+class TestReadRoots:
+    """The playbook is one of the service's read roots (COACHING_PLATFORM_RFC §5.7 hook 3): a service given the
+    `playbook/` root by `read_roots` serves it exactly as one built `with_playbook`, and `with_playbook` keeps the
+    service's other roots."""
+
+    @staticmethod
+    def _rooted(*roots):
+        return WorkspaceService(InMemoryWorkspaceStore(), read_roots=lambda: roots)
+
+    @pytest.mark.parametrize("command, args", [
+        ("view", {"path": GOAL}),
+        ("view", {"path": "playbook/"}),
+        ("grep", {"path": "playbook/", "pattern": "stub"}),
+        ("history", {"path": GOAL}),
+        ("create", {"path": "playbook/goal/x.md", "file_text": "x"}),
+        ("view", {"path": "playbook/goal/missing.md"}),
+    ])
+    async def test_a_playbook_root_answers_every_command_as_with_playbook(self, command, args):
+        rooted = self._rooted(ReadRoot("playbook/", PLAYBOOK))
+        assert await rooted.run(_call(), command, args) == await _service()[0].run(_call(), command, args)
+
+    async def test_a_service_built_without_roots_serves_no_playbook_path(self):
+        bare = WorkspaceService(InMemoryWorkspaceStore())
+        assert await bare.run(_call(), "view", {"path": GOAL}) == await _run("view", service=_service(None)[0],
+                                                                             path=GOAL)
+        assert (await bare.run(_call(), "view", {"path": GOAL})).failed
+
+    async def test_a_root_under_another_folder_serves_no_playbook_path(self):
+        other = self._rooted(ReadRoot("client/", PLAYBOOK))
+        result = await other.run(_call(), "view", {"path": GOAL})
+        assert result.failed and "<stub-goal>" not in result.text
+
+    async def test_with_playbook_keeps_the_other_roots_and_replaces_the_playbook_root(self):
+        client = ReadRoot("client/", TestCallTree._slice())
+        served = self._rooted(client, ReadRoot("playbook/", TestCallTree._slice())).with_playbook(PLAYBOOK)
+        assert served._read_roots() == (ReadRoot("playbook/", PLAYBOOK), client)
+        assert (await served.run(_call(), "view", {"path": GOAL})).text.startswith("<stub-goal>")

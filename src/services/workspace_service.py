@@ -6,10 +6,12 @@ result reports. `run` never raises for a rule, a conflict, a missing file or a s
 `Tool note:` result (§7.5). Every command writes exactly one `[Workspace]` line (§16) — a failed mutation at WARNING, a
 store error at ERROR, everything else at INFO. Content is never logged.
 
-The project pilot's playbook (`domain/playbook.py`) is served as a read-only `playbook/` root when composition gives a
-tree (`playbook`) and the call opts in (`WorkspaceCall.playbook`, the pilot's project turns): `view` of a file shows the
-entry, `view` of a folder its listing and its `index.md`, `grep` searches it; any other command naming a `playbook/`
-path is refused (`read_only`). Served before the path rule, which stays as it is (`FOLDERS` holds no `playbook/`).
+The project pilot's playbook (`domain/playbook.py`) is served as a read-only `playbook/` root when the service's read
+roots (`read_roots`, the coaching seam's hook 3, `domain/coaching_hooks.py`; `with_playbook` adds the pilot's tree)
+hold one and the call opts in (`WorkspaceCall.playbook`, the pilot's project turns): `view` of a file shows the entry,
+`view` of a folder its listing and its `index.md`, `grep` searches it; any other command naming a `playbook/` path is
+refused (`read_only`). Served before the path rule, which stays as it is (`FOLDERS` holds no `playbook/`). A root
+under another folder is not served yet (the coaching kernel's `client/` root comes with its pages).
 
 A project's registry (PROJECT_CHANNELS_RFC §5.7) is checked when create, str_replace or insert writes it: every line the
 write brings must read as a record by the fold's own reader (`project_registry.check_written_lines`), or the write is
@@ -59,7 +61,8 @@ from typing import TYPE_CHECKING, Any, Awaitable, Callable, Dict, FrozenSet, Lis
 
 from ..domain import drive_ref
 from ..domain.exceptions import EmailFileNotTransferable, WorkspaceConflict, WorkspaceFileTooLarge, WorkspaceRefused
-from ..domain.playbook import Playbook, PlaybookFile, is_playbook_path, playbook_path
+from ..domain.coaching_hooks import ReadRoot, ReadRootsHook, no_read_roots, with_read_root
+from ..domain.playbook import PLAYBOOK_ROOT, Playbook, PlaybookFile, is_playbook_path, playbook_path
 from ..domain.run_project import current_run_project
 from ..domain import learner_record_texts as texts
 from ..domain import project_catalogue_texts as record_texts
@@ -273,7 +276,7 @@ class WorkspaceService:
         file_conversion: Optional["FileConversionService"] = None,
         nonce: Callable[[], str] = _nonce,
         registry_ledger: Optional[RegistryLedger] = None,
-        playbook: Optional[Playbook] = None,
+        read_roots: ReadRootsHook = no_read_roots,
         registry_template: Optional[RegistryTemplate] = None,
         project_mode: Optional[ProjectMode] = None,
         round_cap: Optional[RoundCapOf] = None,
@@ -283,8 +286,8 @@ class WorkspaceService:
         stage_level: Optional[StageLevelOf] = None,
     ) -> None:
         self._store = store
-        # The pilot's read-only `playbook/` root (module docstring). None → no playbook path is served.
-        self._playbook = playbook
+        # The read-only roots (module docstring): the pilot's `playbook/` root among them, or none.
+        self._read_roots = read_roots
         self._nonce = nonce
         # Copy sources from chat uploads and delivered documents (§7.3 copy). None → such copies are refused.
         self._file_conversion = file_conversion
@@ -308,10 +311,11 @@ class WorkspaceService:
         self._journal_writer = journal_writer
 
     def with_playbook(self, playbook: Playbook) -> "WorkspaceService":
-        """The same service (store, copy sources, nonce, registry ledger) that also serves `playbook` (composition, when
-        the project pilot is on)."""
+        """The same service (store, copy sources, nonce, registry ledger, its other read roots) that also serves
+        `playbook` as its `playbook/` root (composition, when the project pilot is on)."""
         return WorkspaceService(self._store, self._file_conversion, self._nonce, self._registry_ledger,
-                                playbook=playbook, registry_template=self._registry_template,
+                                read_roots=with_read_root(self._read_roots, ReadRoot(PLAYBOOK_ROOT, playbook)),
+                                registry_template=self._registry_template,
                                 project_mode=self._project_mode, round_cap=self._round_cap,
                                 course_pack=self._course_pack, learning_sessions=self._learning_sessions,
                                 journal_writer=self._journal_writer, stage_level=self._stage_level)
@@ -343,7 +347,7 @@ class WorkspaceService:
     async def _dispatch(
         self, call: WorkspaceCall, command: str, args: Mapping[str, Any], log: _LogFields,
     ) -> WorkspaceResult:
-        tree = call.playbook_tree or self._playbook
+        tree = call.playbook_tree or self._playbook_tree()
         if call.playbook and tree is not None:
             served = self._playbook_command(tree, command, args, log)
             if served is not None:
@@ -369,6 +373,10 @@ class WorkspaceService:
         if command == "copy":
             return await self._copy(call, args, log)
         raise WorkspaceRefused(f"unknown command '{command}'; use one of: {', '.join(COMMANDS)}", reason="command")
+
+    def _playbook_tree(self) -> Optional[Playbook]:
+        """The tree of the service's `playbook/` read root; None when it has none."""
+        return next((root.tree for root in self._read_roots() if root.folder == PLAYBOOK_ROOT), None)
 
     @staticmethod
     def _log(command: str, call: WorkspaceCall, f: _LogFields, started: float) -> None:
