@@ -1,6 +1,6 @@
 # Decision: Learning code signals are ranker context; only a ranked card carries its facts
 
-**Status:** Adopted
+**Status:** Adopted; amended 2026-12-21: the run-start reader that worked the signals out (`LearningSignalReader`) was deleted with the Learning state block (COACHING_PLATFORM_RFC §6.3 P5b1), so no run carries a signal until the coaching kernel's run-start hook; the ranker section and the card rule stand.
 **Date:** 2026-12-17
 Human docs: docs/05_building_blocks/project_channels/README.md
 Technical map: docs/05_building_blocks/project_channels/ENGINEERING.md (§ 16, "The clock", "The code signals")
