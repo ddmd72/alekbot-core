@@ -73,7 +73,8 @@ async def test_the_relay_answers_at_once_from_the_calls_list_and_owes_the_reply(
     first, _ = answer(LEARNT, "{}", set())
     assert order == ["create", f"result l1={first}", "create"]          # answered, then the owed reply
     control.delegate.assert_not_awaited()
-    assert state.serve_lists[LEARNT_PHRASES].items == learnt_phrases_tool(LEARNT).items
+    listed = state.serve_lists[LEARNT_PHRASES]
+    assert (listed.day, listed.items) == (LEARNT.day, learnt_phrases_tool(LEARNT).items)
 
 
 async def test_asking_again_in_the_call_brings_the_next_phrases_and_records_nothing():
@@ -90,7 +91,8 @@ async def test_asking_again_in_the_call_brings_the_next_phrases_and_records_noth
     report = control.submit_transcript.await_args.kwargs
     assert "send_to_project" not in report and not any("learnt" in key for key in report)
     # the list itself is never changed
-    assert state.serve_lists[LEARNT_PHRASES].items == learnt_phrases_tool(LEARNT).items
+    listed = state.serve_lists[LEARNT_PHRASES]
+    assert (listed.day, listed.items) == (LEARNT.day, learnt_phrases_tool(LEARNT).items)
 
 
 async def test_a_call_without_the_list_delegates_the_name_like_any_other_tool():
