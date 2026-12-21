@@ -384,6 +384,22 @@ class TestFallbackAnswer:
         await world.handler.handle_message(turn_context("  "), Channel())
         assert await world.turns() == []
 
+    async def test_an_unanswered_owner_turn_moves_the_open_learning_sessions_last_learner_turn(self, world):
+        from src.domain.learning_session import LearningSessionChange, new_session
+
+        await world.bind()
+        long_ago = datetime(2020, 1, 1, tzinfo=timezone.utc)
+        opened = new_session("a check", "the garden shed plan needs numbers", ["ask", "answer"], "G01", long_ago)
+        assert await world.projects.open_learning_session(OWNER, SLUG, opened) is LearningSessionChange.APPLIED
+        self._with_fallback(world)
+        world.response = AgentResponse.failure(task_id="t1", agent_id="smart", error="provider down")
+        before = datetime.now(timezone.utc)
+
+        await world.handler.handle_message(turn_context("plan the week"), Channel())
+
+        project = await world.projects.get_project(OWNER, SLUG)
+        assert project.learning_session.last_learner_turn_at >= before
+
     async def test_a_store_failure_for_the_unanswered_message_is_logged_not_raised(self, world, monkeypatch):
         await world.bind()
         self._with_fallback(world)
@@ -746,6 +762,15 @@ class TestFoldTriggers:
         channel = Channel()
         await world.handler.handle_command(command, turn_context(f"${command}"), channel)
         assert self._triggers(client) == [("idle", 1), ("new", 1)]
+        assert channel.sent == [en.UI_STRINGS[UIMessage.PROJECT_FOLD_REQUESTED.value].format(slug=SLUG)]
+
+    async def test_a_failed_turn_note_clear_does_not_stop_the_fold(self, world, monkeypatch):
+        await world.bind()
+        client = self._folds(world)
+        monkeypatch.setattr(world.projects, "clear_turn_note", AsyncMock(side_effect=RuntimeError("boom")))
+        channel = Channel()
+        await world.handler.handle_command("new", turn_context("$new"), channel)
+        assert [trigger for trigger, _ in self._triggers(client)] == ["new"]
         assert channel.sent == [en.UI_STRINGS[UIMessage.PROJECT_FOLD_REQUESTED.value].format(slug=SLUG)]
 
     async def test_a_members_new_enqueues_nothing(self, world):
