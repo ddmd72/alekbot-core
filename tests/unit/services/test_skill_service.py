@@ -195,3 +195,25 @@ class TestSeed:
 
         assert result.outcome is SkillSeedOutcome.REFUSED and "SkillNameReserved" in result.reason
         assert await self._current(service, "skill-creator") is None
+
+
+# --- the coaching class (COACHING_PLATFORM_RFC §5.7): a skill reaches every coaching type without naming one ---------
+
+_COACHING = Skill(name="intake-check", description="Use in any coaching programme.", body="b",
+                  project_types=["coaching"])
+
+
+async def test_a_skill_of_the_coaching_class_is_listed_only_in_a_run_of_a_coaching_type(repo, security):
+    service = SkillService(repo, security, system_skills=[_COACHING, _SCOPED, SKILL], coaching_types={"area"})
+
+    assert [s.name for s in await service.list_skills("u1", project_type="area")] == ["flight-status", "intake-check"]
+    for project_type in (None, "goal", "learning"):
+        assert "intake-check" not in [s.name for s in await service.list_skills("u1", project_type=project_type)]
+    # A type named by the skill is listed by its name whether or not it is a coaching type.
+    assert "lang-round" in [s.name for s in await service.list_skills("u1", project_type="learning")]
+
+
+async def test_without_coaching_types_a_coaching_skill_is_listed_nowhere(repo, security):
+    service = SkillService(repo, security, system_skills=[_COACHING])
+    for project_type in (None, "goal", "area", "learning"):
+        assert await service.list_skills("u1", project_type=project_type) == []

@@ -427,6 +427,7 @@ Envoie toi-même une commande, comme message à part commençant par `$` : elle 
     UIMessage.PROJECT_REOPEN_DRAFT.value: "Proposition : rouvrir ton projet fermé {project}, avec ce canal comme salle de travail. Pourquoi : {reason} Rien ne change tant que tu n'appuies pas sur « Rouvrir ici » ou ne colles pas la commande qui suit.",
     UIMessage.PROJECT_REOPEN_BUTTON.value: "Rouvrir ici",
     UIMessage.PROJECT_REOPENED.value: "Le projet {project} est de nouveau ouvert ; son statut dans ses fichiers suit ce que tu dis ici, à partir de sa prochaine synthèse.",
+    UIMessage.PROJECT_REOPEN_REFUSED.value: "Le projet `{slug}` n'a pas été rouvert : {reason}",
     UIMessage.PROJECT_RENAME_DRAFT.value: "Proposition : renommer le projet {project}. Son titre devient « {title} » ; les autres noms auxquels il répond : {aliases}. Pourquoi : {reason}\nSon identifiant `{slug}`, ses fichiers sous `projects/{slug}/` et son canal restent tels quels. Rien ne change tant que tu n'appuies pas sur « Renommer » ou ne colles pas la commande qui suit.",
     UIMessage.PROJECT_RENAME_BUTTON.value: "Renommer",
     UIMessage.PROJECT_RENAMED.value: "Le projet `{slug}` s'appelle désormais « {title} » ; les autres noms auxquels il répond : {aliases}. Ses fichiers et son canal restent tels qu'ils étaient.",

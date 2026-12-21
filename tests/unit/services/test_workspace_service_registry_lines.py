@@ -110,3 +110,38 @@ class TestAWriteToARegistry:
     async def test_a_file_that_is_not_a_registry_is_not_checked(self, world):
         r = await world.run("create", {"path": f"projects/{SLUG}/notes/review.md", "content": BROKEN})
         assert not r.failed, r.text
+
+
+class TestARegistryOnlyAToolWrites:
+    """A registry whose template says `writer: tool` (COACHING_PLATFORM_RFC §5.7) refuses every text write of the
+    workspace tool, in a run that declares no record tool too; the learning module's registries are marked so here (no
+    shipped template sets the flag yet)."""
+
+    @pytest.fixture
+    async def tool_only(self):
+        from dataclasses import replace
+        w = World()
+        packages = load_project_packages(PROJECT_PACKAGES_ROOT)
+        learning = packages.modules["learning"]
+        marked = replace(learning, spec=replace(learning.spec, ledgers=tuple(
+            {**entry, "writer": "tool"} for entry in learning.spec.ledgers)))
+        w.guard = ProjectRegistryGuard(w.projects, replace(packages, modules={**packages.modules, "learning": marked}))
+        w.service = WorkspaceService(w.store, registry_ledger=w.guard.ledger_for)
+        await w.create()
+        return w
+
+    @pytest.mark.parametrize("command, args", [
+        ("create", {"path": REVIEW, "content": f"# Review\n\n{GOOD}\n"}),
+        ("str_replace", {"path": REVIEW, "old_str": GOOD, "new_str": f"{GOOD}\n{SECOND}"}),
+        ("insert", {"path": REVIEW, "insert_line": -1, "insert_text": SECOND}),
+    ])
+    async def test_a_text_write_is_refused_and_nothing_is_written(self, tool_only, command, args):
+        tool_only.store.seed(USER, REVIEW, f"{GOOD}\n")
+        r = await tool_only.run(command, args, known={REVIEW: 1})
+        assert r.failed and r.text.startswith(f"Tool note: nothing was written: {REVIEW} is a project registry whose "
+                                              "records only its project's own tool writes"), r.text
+        assert tool_only.store.live_text(USER, REVIEW) == f"{GOOD}\n"
+
+    async def test_a_file_of_the_project_that_is_no_registry_is_still_written(self, tool_only):
+        r = await tool_only.run("create", {"path": f"projects/{SLUG}/plan.md", "content": "Order the timber.\n"})
+        assert not r.failed, r.text

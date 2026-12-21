@@ -1531,3 +1531,33 @@ async def test_a_send_refused_for_a_full_inbox_leaves_no_copy(handover):
         await _send(handover, "workspace:cases/coimbra-weekend.md")
 
     assert not [p for (_, p) in handover.ws.objects if p.startswith("projects/garden-shed/")]
+
+
+# ------------------------------------------------------------------------------------------------ a mode kept by a programme
+
+def _goal_mode_kept(world):
+    """The service's packages with the goal pack marked a coaching type whose programme keeps the mode
+    (COACHING_PLATFORM_RFC §5.7; no shipped template sets the flags yet)."""
+    from dataclasses import replace
+    from src.domain.project_template import ProjectType
+    packages = world.service._packages
+    goal = packages.types[ProjectType.GOAL]
+    kept = replace(goal, pack=replace(goal.pack, coaching=True, mode_owner="coaching"))
+    world.service._packages = replace(packages, types={**packages.types, ProjectType.GOAL: kept})
+
+
+async def test_a_mode_proposal_is_refused_where_the_programme_keeps_the_mode_and_stores_nothing(moded):
+    _goal_mode_kept(moded)
+    with pytest.raises(ProjectDraftRejected) as refused:
+        await moded.service.propose_mode(U, in_project(channel=P2), mode="goal-dispatcher", reason="Checkable now.")
+    assert "kept by its coaching programme" in str(refused.value)
+    assert moded.stored_drafts() == {}
+
+
+async def test_a_mode_save_is_refused_once_the_programme_keeps_the_mode_and_writes_nothing(moded):
+    stored = await moded.service.propose_mode(U, in_project(channel=P2), mode="goal-dispatcher", reason="Checkable now.")
+    _goal_mode_kept(moded)
+    with pytest.raises(ProjectDraftRefused) as refused:
+        await moded.saves.save(U, stored.code)
+    assert refused.value.reason is SaveRefusal.STALE
+    assert (await moded.store.get_project(U, SLUG)).mode == "goal-shaping"

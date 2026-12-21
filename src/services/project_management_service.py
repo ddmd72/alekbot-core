@@ -703,7 +703,8 @@ class ProjectManagementService:
                            subproject: Optional[str] = None) -> ProjectDraftStored:
         """Check and store the proposal to run the project of this channel in `mode` (module docstring). Only in the
         project's own channel; a mode change touches no file, so a running fold does not block it. `mode` must be a
-        mode of the project's type and not the one it already runs in; `ProjectDraftRejected` with the one-line
+        mode of the project's type and not the one it already runs in, and the type's programme must not keep the
+        mode (`ProjectPackages.mode_refusal`, checked again at the save); `ProjectDraftRejected` with the one-line
         reason otherwise. With `subproject` (an id) the mode is that open part's own, one of its type's modes and not the
         one it runs in."""
         project = await self.here(user_id, place, reason, check_fold=False)
@@ -719,7 +720,7 @@ class ProjectManagementService:
                                   subproject=child.id)
             return await self.store_change(project, ProjectDraftKind.MODE, reason, payload, place,
                                            {"slug": project.slug, "mode": mode, "subproject": child.id})
-        problem = mode_problem(project.template, mode)
+        problem = mode_problem(project.template, mode) or self._packages.mode_refusal(project.template)
         if problem is not None:
             raise ProjectDraftRejected(problem)
         if mode == project.mode:
@@ -1137,7 +1138,7 @@ class ProjectManagementService:
                                       ProjectReply.of(UIMessage.PROJECT_PROPOSAL_NO_PROJECT, slug=slug))
         if payload.subproject:
             return await self._set_child_mode(draft, payload, code, project)
-        problem = mode_problem(project.template, payload.mode)
+        problem = mode_problem(project.template, payload.mode) or self._packages.mode_refusal(project.template)
         if problem is not None:
             raise ProjectDraftRefused(SaveRefusal.STALE, draft,
                                       ProjectReply.of(UIMessage.PROJECT_PROPOSAL_CHANGED, reason=problem))

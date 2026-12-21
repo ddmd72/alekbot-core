@@ -22,6 +22,12 @@ project's template is built from it (by the project's type and its attached modu
 `skill_text` the procedure the project block carries (the type's `SKILL.md`, then the common `SKILL.md`, then each
 module's `AGENT.md`, §5.7 "Composition").
 
+A coaching type (its pack's `coaching: true`, COACHING_PLATFORM_RFC §5.7) runs only once its programme is registered:
+`registered_coaching_types` is the set composition puts here (empty until the first type registers), and
+`coaching_refusal` is the reason a project of a coaching type outside it is refused at creation and at reopen, decided
+here with no store read. `mode_refusal` is the reason a type whose programme keeps the mode (`mode_owner`) refuses a
+mode change by command or proposal.
+
 The module holds several small types of one concept (the loaded packages) on purpose, waiving the one-public-class
 rule.
 """
@@ -77,6 +83,35 @@ class ProjectPackages:
     types: Mapping[ProjectType, TypePackage]
     modules: Mapping[str, ModulePackage]
     common_text: str = ""
+    registered_coaching_types: FrozenSet[ProjectType] = frozenset()   # module docstring; composition sets it
+
+    def coaching_types(self) -> FrozenSet[str]:
+        """The loaded types whose pack says `coaching: true`, by value."""
+        return frozenset(t.value for t, package in self.types.items() if package.pack.coaching)
+
+    def coaching_refusal(self, project_type: Union[ProjectType, str]) -> Optional[str]:
+        """Why a project of `project_type` may be neither created nor reopened now: a coaching type whose programme is
+        not registered. None for any other type, a registered one, or an unknown one (refused elsewhere)."""
+        pack = self._pack(project_type)
+        if pack is None or not pack.coaching or pack.project_type in self.registered_coaching_types:
+            return None
+        return (f"{pack.project_type.value} is a coaching type whose programme is not registered in this build, so no "
+                f"{pack.project_type.value} project is created or reopened")
+
+    def mode_refusal(self, project_type: Union[ProjectType, str]) -> Optional[str]:
+        """Why the mode of a project of `project_type` is never changed by a command or a proposal: its programme keeps
+        it (`mode_owner`). None when the type has no mode owner, or is unknown."""
+        pack = self._pack(project_type)
+        if pack is None or pack.mode_owner is None:
+            return None
+        return f"this project's mode is kept by its {pack.mode_owner} programme, never set by a command or a proposal"
+
+    def _pack(self, project_type: Union[ProjectType, str]) -> Optional[TypePack]:
+        try:
+            package = self.types.get(ProjectType(project_type))
+        except ValueError:
+            package = None
+        return package.pack if package is not None else None
 
     def type_package(self, project_type: Union[ProjectType, str]) -> TypePackage:
         """The package of a type; TemplateError naming the known types when there is none."""

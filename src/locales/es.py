@@ -427,6 +427,7 @@ Envía tú mismo un comando, como mensaje aparte que empiece por `$`: se ejecuta
     UIMessage.PROJECT_REOPEN_DRAFT.value: "Propuesta: volver a abrir tu proyecto cerrado {project}, con este canal como su sala de trabajo. Por qué: {reason} No cambia nada hasta que pulses «Abrir aquí» o pegues el comando que sigue.",
     UIMessage.PROJECT_REOPEN_BUTTON.value: "Abrir aquí",
     UIMessage.PROJECT_REOPENED.value: "El proyecto {project} vuelve a estar abierto; su estado en sus archivos sigue lo que digas aquí, a partir de su próximo resumen.",
+    UIMessage.PROJECT_REOPEN_REFUSED.value: 'El proyecto `{slug}` no se ha vuelto a abrir: {reason}',
     UIMessage.PROJECT_RENAME_DRAFT.value: "Propuesta: renombrar el proyecto {project}. Su título pasa a ser «{title}»; los otros nombres a los que responde: {aliases}. Por qué: {reason}\nSu identificador `{slug}`, sus archivos en `projects/{slug}/` y su canal se quedan como están. No cambia nada hasta que pulses «Renombrar» o pegues el comando que sigue.",
     UIMessage.PROJECT_RENAME_BUTTON.value: "Renombrar",
     UIMessage.PROJECT_RENAMED.value: "El proyecto `{slug}` ahora se llama «{title}»; los otros nombres a los que responde: {aliases}. Sus archivos y su canal se quedan como estaban.",

@@ -39,6 +39,8 @@ Shape of the mapping (unknown keys are refused, so a typo never passes silently)
                                                                                               # which generic checks
                                                                                               # and views apply
         fields: [<field spec>, ...]                        # optional: the record's fields after the id
+        writer: tool                                       # optional, with fields: only a tool writes its records;
+                                                           # the workspace tool's text writes to it are refused
 
 A field spec is `name` (text), `name:date` (ISO date), `name:int`, `name:cadence` (`<n>d`, `<n>w` or `<n>m`),
 `name:time` (`HH:MM`, 24 hours) or `name:a|b|c` (one of the words). A record or item line is its id followed by its fields, each led by ` · `
@@ -81,6 +83,11 @@ EMPTY_FIELD = "-"
 MERGED_STATUS = "merged"
 MERGED_MARK = "→"
 STATUS_FIELD = "status"
+# The class every coaching type is in (a type pack's `coaching: true`, `project_composition`): what a system skill's
+# `project_types` names to reach every coaching type without naming one, and the owner a pack's `mode_owner` names
+# (COACHING_PLATFORM_RFC §5.7). No `ProjectType` has this value.
+COACHING_CLASS = "coaching"
+TOOL_WRITER = "tool"      # a registry's `writer: tool`: only a tool writes its records, never a text write
 # The numbers a module may set on a template, with the floor each must meet.
 TEMPLATE_SETTINGS: Mapping[str, int] = {"review_window_days": 0, "leech_lapses": 1}
 
@@ -359,6 +366,12 @@ class LedgerFile:
     id_prefix: str
     role: Optional[RegistryRole] = None
     fields: Tuple[FieldSpec, ...] = ()
+    writer: Optional[str] = None     # `TOOL_WRITER`: only a tool writes its records (the workspace tool is refused)
+
+    @property
+    def tool_written(self) -> bool:
+        """Only a tool writes this registry's records: a text write of the workspace tool to it is refused."""
+        return self.writer == TOOL_WRITER
 
     @property
     def append_only(self) -> bool:
@@ -768,7 +781,7 @@ def _ledgers(raw: Any) -> Tuple[LedgerFile, ...]:
 def parse_ledger(raw: Any, field_path: str) -> LedgerFile:
     """One registry entry (`ledgers[i]`, also a type pack's); raises TemplateError naming the field."""
     entry = _mapping(raw, field_path)
-    _known_keys(entry, field_path, required=("path", "id_prefix"), optional=("role", "fields"))
+    _known_keys(entry, field_path, required=("path", "id_prefix"), optional=("role", "fields", "writer"))
     path = _text(entry["path"], f"{field_path}.path")
     if not _LEDGER_PATH.fullmatch(path) or path in (STATE_FILE, LOG_FILE, RULES_FILE):
         raise TemplateError(f"{field_path}.path: must be a file name like 'records.md', not state.md, log.md or "
@@ -780,7 +793,12 @@ def parse_ledger(raw: Any, field_path: str) -> LedgerFile:
         raise TemplateError(f"{field_path}.fields: required with a role")
     if role is RegistryRole.CATALOGUE and len(prefix) < 2:
         raise TemplateError(f"{field_path}.id_prefix: a catalogue's prefix is at least two letters")
-    ledger = LedgerFile(path=path, id_prefix=prefix, role=role, fields=fields)
+    writer = entry.get("writer")
+    if writer is not None and writer != TOOL_WRITER:
+        raise TemplateError(f"{field_path}.writer: must be {TOOL_WRITER!r} (only a tool writes the records)")
+    if writer is not None and not fields:
+        raise TemplateError(f"{field_path}.writer: only a registry with fields has records a tool writes")
+    ledger = LedgerFile(path=path, id_prefix=prefix, role=role, fields=fields, writer=writer)
     status = ledger.field(STATUS_FIELD)
     if status is not None and status.kind is not FieldKind.CHOICE:
         raise TemplateError(f"{field_path}.fields: 'status' must be a choice of words (status:a|b)")
