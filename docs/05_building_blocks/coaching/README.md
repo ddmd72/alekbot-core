@@ -1,10 +1,15 @@
 <!-- human-doc
-about: none
+about:
+  src/domain/coaching_hooks.py
+  src/services/coaching/
 -->
 # Coaching platform
 
 **Status: designed, not built yet.** The design is accepted and the work is planned as a sequence of pull requests;
 this page says what the platform is for and why its boundary is where it is. Until the kernel lands, nothing here runs.
+The first piece in the code is the seam the bot reaches the kernel through: a few hooks (what a run starts with, the
+read-only pages, whether a reminder may fire, what happens when a project is created or closed, what a call is given),
+each answering today exactly as the bot did before.
 
 ## What it is for
 
