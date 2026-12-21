@@ -225,7 +225,11 @@ as one of a few types, each a preset over one shared core of sections:
 - an **Area** holds an ongoing zone with no end: topics with their own notes, recurring checks, ideas, and goals it
   spawned. It may also be a topic of interest with no standard to keep.
 
-A third type, **Learning**, is for learning a language with the assistant as the tutor. It keeps the learner's words,
+A third type, **Learning**, is for learning a language with the assistant as the tutor. It is being rebuilt as the
+first type of the coaching platform ([coaching](../coaching/README.md)): until the new type is switched on, no Learning
+project can be created and a closed one cannot be reopened, and the daily messages described below (the round, the
+lesson offer, the message a week into a silence) are no longer sent. The rest of this section describes the proof of
+concept as it ran. It keeps the learner's words,
 a map of the topics the learner works through (each area of life split into blocks, one moment of it each), a journal
 of the work and a profile (the language, the minutes a day, the time of day the practice starts), and it runs
 in four modes by what the learner can already say: separate words, simple sentences, grammar, and independent speech.
@@ -260,9 +264,9 @@ left untouched for a week or more are named beside the offer, and the assistant 
 both. A word that keeps failing is not pushed into a fixed slot: code
 counts it, and the assistant brings it up when the conversation makes that fitting. The same holds for a grammar form
 or a sound of the course map that comes out not yet learnt round after round (two rounds of a form, four of a sound):
-code notices it, and the assistant decides whether an earlier step is missing or another kind of practice is needed,
-rather than running the same round again. When the learner goes quiet (no
-message in the project and no call with the tutor bound to it, sent to the project or not), the reminders get smaller,
+code noticed it (this check went with the daily messages), and the assistant decided whether an earlier step was
+missing or another kind of practice was needed, rather than running the same round again. When the learner goes quiet (no
+message in the project and no call with the tutor sent to the project), the reminders get smaller,
 not more: after two silent days the daily round brings only the fifteen most overdue words; a week into the silence
 the project sends one short message about what is realistic now instead of a round, and then nothing at all until the
 learner is back. A learner who returns after a week or more is welcomed without comment on the gap and starts again
@@ -281,8 +285,7 @@ they decide only whether a mistake is corrected now (by the item's level against
 is done or needs another round, and a real situation with a date may bring its phrases forward. The assistant records
 each item's state (passed, another round, too early, assumed after the start assessment) with its reason; code refuses
 a state or a target that is not an item of the project's map, and a fourth target. A language without a pack gets no
-map, and its project works as before. A project that named its language before the packs existed gets its map from a
-one-off script the owner runs.
+map, and its project works as before.
 
 Two more types, Work (a body of created work kept consistent with its own canon) and Case (an open matter driven by
 outside events, with a chronology), are designed on the same parts and come next.

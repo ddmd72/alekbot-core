@@ -1,6 +1,6 @@
 # Decision: the Learning silence ladder is computed at read time; the return mode is the model's profile entry
 
-**Status:** Adopted
+**Status:** Adopted; amended 2026-12-21: the learning clock that sent the round, the comeback line and recorded the bound call day was deleted (COACHING_PLATFORM_RFC §6.3 P5a), so activity is the owner turn and the kept calls, and the ladder now sets only `due_today`'s cap and the learner's return.
 **Date:** 2026-12-17
 Human docs: docs/05_building_blocks/project_channels/README.md
 Technical map: docs/05_building_blocks/project_channels/ENGINEERING.md (§ 16, "The clock", "The silence ladder")
