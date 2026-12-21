@@ -1,5 +1,5 @@
 <!-- living-doc
-audited: 2026-12-14
+audited: 2026-12-21
 covers:
   src/handlers/worker_handler.py
   src/composition/worker_setup.py
@@ -414,7 +414,8 @@ nothing. Deleting the live job, then, in a later change, the two retired task ty
   delivery's is `deliver:<task_id>`. The timer answers 200 `{"changed": bool}` (a stale timer is a no-op) and 400 on a
   malformed body. The delivery answers 400 on a malformed body, 200 `gone` (no such final task), `already` (delivered
   before), `no_notice` (a cancelled task) or `delivered`. It writes a done task's result, or a worker's failure reason,
-  as a workspace file under `references/external_tasks/`, then sends Smart a system alert through `notify` (kind
+  as a workspace file (in the folder of the project whose run created the task, else under `references/external_tasks/`:
+  `src/domain/external_task_delivery.py::result_path`), then sends Smart a system alert through `notify` (kind
   `EXTERNAL_TASK`, the task's origin channel, run origin `background:external_task_deliver`), as `execute_reminder`
   does (`docs/05_building_blocks/external_task_queue/README.md`). A refused file (caps) or no workspace changes the
   alert, not the outcome. Every outcome of the alert turn is final and recorded: no channel is logged at error level, an
@@ -456,7 +457,7 @@ nothing. Deleting the live job, then, in a later change, the two retired task ty
   and the "Unbind" click on the projects specialist's proposal, which runs the same OFF; `close` is enqueued by the
   owner's "Close project" click (the project's last fold, the only trigger a closed project folds on: its status is
   the close's outcome). The fold's cut also stores the day the fold's output was stored as the session's `folded_at`
-  (the ranker's PROJECT STATE date). With the awaiting-answers list wired, the fold is also shown the project's open list entries and its stored output may carry `awaiting_answers_outcomes`; after the files landed and before the cut the applier settles the entries it was shown (best effort: a failure there is logged and never holds the cut back; `docs/05_building_blocks/project_channels/ENGINEERING.md` § 14). The applier also appends one code-written `[mode]` line to `log.md` for each mode-history entry no earlier fold logged (a mode set at creation or confirmed since), counted through the pending fold so a redelivery writes the same lines once. Likewise one `[subproject]` line for each `Project.structure` event no earlier fold applied (a subproject opened, closed, renamed, re-moded or an item moved; a move made, or kept with its reason, by this fold before the model's inputs), bounded by the pending fold's `structure_through` (`docs/05_building_blocks/project_channels/ENGINEERING.md` § 15). A fold drops the `state.md`
+  (the ranker's PROJECT STATE date) and the fold's trigger as `cut_by`. With the awaiting-answers list wired, the fold is also shown the project's open list entries and its stored output may carry `awaiting_answers_outcomes`; after the files landed and before the cut the applier settles the entries it was shown (best effort: a failure there is logged and never holds the cut back; `docs/05_building_blocks/project_channels/ENGINEERING.md` § 14). The applier also appends one code-written `[mode]` line to `log.md` for each mode-history entry no earlier fold logged (a mode set at creation or confirmed since), counted through the pending fold so a redelivery writes the same lines once. Likewise one `[subproject]` line for each `Project.structure` event no earlier fold applied (a subproject opened, closed, renamed, re-moded or an item moved; a move made, or kept with its reason, by this fold before the model's inputs), bounded by the pending fold's `structure_through` (`docs/05_building_blocks/project_channels/ENGINEERING.md` § 15). A fold drops the `state.md`
   sections of a module detached since the last cut (`dropped_headings`). A `new` fold settles a fresh model switch
   waiting for it (`pending_execution`): its cut applies it, `empty` applies it at once, a final `failed` or
   `stale_frame` drops it with an owner notice in the project's channel (`PROJECT_MODEL_NOT_SWITCHED`). Body `{user_id, slug, generation, trigger, seq}`;
