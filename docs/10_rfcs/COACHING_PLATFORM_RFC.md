@@ -1,11 +1,13 @@
 # RFC: The coaching platform — a kernel, and Learning as its first type
 
-**Status:** Accepted (owner, 2026-12-21); not built. Draft d4.1. d2 applied the rulings of
+**Status:** Accepted (owner, 2026-12-21); not built. Draft d4.3. d2 applied the rulings of
 `synthesis_critics_rfc_d1.md` (1–26 and O1) on the three critiques of d1; d3 applied `rulings_rfc_d3.md`: the owner's
 D7, the independent verification of the cleanup (`verify_rfc_d2_cleanup.md`) and the pack session's nine points
 (`pack_es/open.md` §1); d4 applies that verification's d3 re-check (N1–N6 and the P2 detail) with the coordinator's
 ruling on N4, splits P5b in two and adds the build-time check of §6.7; d4.1 applies the coordinator's ruling on d4's
-open point: the words line's format stays on the type's side (§6.2 row 11). d4 is the last paper round: from here an
+open point: the words line's format stays on the type's side (§6.2 row 11); d4.2 answered the owner's question of how
+a step's text and state reach the model between turns, and d4.3 applies the three critiques of it: the step named on
+every write, exit writes, the progress section and the anchor line (§5.3.7). d4 is the last paper round: from here an
 import-level miss is caught by the build (§6.7), not by another review. §15 maps every ruling and finding to its
 section.
 **Living doc:** none yet. Nothing here is built; the `living-doc` header (its `covers:` list is §1's module
@@ -46,7 +48,9 @@ and phrase is invented. Code paths are alekbot-core at `0483c37`.
    **24 pull requests**: 20 before the first programme (10 of them the cleanup), 2 before day 14 of a programme, 2 later.
 7. **What the client sees after the switch.** The client creates a Learning project; the tutor takes the client in, gives a trial lesson,
    agrees goals and a plan, has it checked, and teaches on the plan's lines. Every lesson leaves a record of what it
-   taught. One daily message comes on each of the client's days, with practice and, on agreed days, a lesson offer. A pause
+   taught. During a step that takes several messages (the intake, a check, a review) the tutor sees on every message
+   which step it is in, what is done and what is left, and the name of the step's instructions to reread when they
+   are no longer in front of it: nothing rests on its memory. One daily message comes on each of the client's days, with practice and, on agreed days, a lesson offer. A pause
    works from day one; the client's own reminders still fire, the course's go quiet. The limit on course messages holds
    across all the client's coaching projects. Anything the client answers, by practice or a plain message, counts as being there.
 8. **What stays open** is short (§14): the checker's model is a cost choice; the rest are build details.
@@ -288,7 +292,7 @@ every code kind, written by code:
 | `form_version` | int | the shape's version |
 | `on` | date | the client day (§5.4.1; the call's day for a call review) |
 | `at` | instant | when code wrote it; orders records of one day |
-| `by` | string | a step id, a type step id, or `engine` |
+| `by` | string | a step id, a type step id, or `engine`; for a coach write, the call's required `step` field (§5.3.7) |
 | `actor` | string | `coach_turn` · `code` · `role_agent:<role>` (the write entry takes it explicitly) |
 | `turn` | map, optional | `id`, `generation`, `seq`, `attempt` |
 | `why` | string | the reason; **required** on every coach write (I10, ruling 24) |
@@ -432,7 +436,8 @@ The kernel's attributes (stored keys): `patterns`, `engagement`; `rhythm`, `avai
 
 #### 5.3.1 The one write tool: `coaching`
 
-One tool, five ops, always `records: [ … ]`, sent beside the reply.
+One tool, five ops, always `records: [ … ]` and a required `step` (the step every item of the call is written by,
+§5.3.7), sent beside the reply.
 
 | Op | Arguments | Code adds |
 |---|---|---|
@@ -524,11 +529,11 @@ changing command, and is not searched by a grep of the project folder; the kerne
 The summary is the run-start hook's answer (hook 1), called by Smart directly on every run of a coaching project,
 whatever the playbook pilot's setting. It sits where the Learning state block sits today, a keyed turn-local part at
 the end of the last user message, never stored (`src/agents/core/smart_response_agent.py:1075-1079`). Its worst case
-is under 6,000 characters (a test on a fixture with every kind due).
+is under 6,000 characters (a test on a fixture with every kind due and an intake at work).
 
 | Run kind | Kernel sections | Type sections (Learning) |
 |---|---|---|
-| chat | the agenda whole (or "dues not computed"), position (phase, bound for, unit, attempt), the next line whole on every day a unit is in progress, the open sitting's section, with-client lines (open wishes, directions, engagement), coming up, today, ids, **policies in force** (the current values of the switches the texts read, §5.5.6), "n records this version cannot show" | stage, words due today, `return_pace` when on, the voice-note note when the turn is spoken |
+| chat | the agenda whole (or "dues not computed"), position (phase, bound for, unit, attempt), the next line whole on every day a unit is in progress, the open sitting's section, **the anchor lines and the step at work's progress section** (§5.3.7; the anchor lines first), the per-reply thread note never hidden, with-client lines (open wishes, directions, engagement), coming up, today, ids, **policies in force** (the current values of the switches the texts read, §5.5.6), "n records this version cannot show" | stage, words due today, `return_pace` when on, the voice-note note when the turn is spoken |
 | day message | no agenda; the day plan's row and lines; engagement | words due; the words of the last two lessons |
 | call review | status; today's sittings | stage, words due, open teaching wishes (the call's task comes from the kept file) |
 | reminder run | status; the next line's `what` through `signal_value` (no ids) | — |
@@ -560,6 +565,82 @@ code reads, never a gate's evidence, never the only home of a wish, date, goal o
    only past its check, or on the coach's write marked unchecked when the checker failed; the check is retried at the
    next run. The switch's rehearsal runs this case (P18).
 6. A unit plan put in force opens the unit (lineage from the outline, attempt counted by code) and sets the pointer.
+
+#### 5.3.7 The step at work: what reaches the model on every turn (d4.3)
+
+**The gap.** A step that runs over several turns (an intake over a week of evenings, a check, a review, a return)
+needs three things on every turn, and the model keeps none of them by itself: which step is at work, the step's text,
+and how far the step has come. A project session keeps a loaded skill's body whole, as a `Tool result:` line, only
+until the **fold**: the idle fold after a quiet spell, the ceiling fold, or `$new` (`project_channels/ENGINEERING.md`,
+the fold; the main chat's stub logic does not run there). So a text loaded on an evening lasts that evening; the next
+evening's generation starts with neither the text nor any answer the coach kept only in a reply. And d4.1 never said
+how code learns the step of a coach write, though `by` (§5.2.3), the concluder rule (§5.3.1) and I2 read it.
+
+**The rule: a step's state lives in records only; on every chat turn code shows the step at work, its progress and
+whether its text is in front of the model; the model never has to remember any of it.**
+
+1. **The step of a write is named on every call.** The `coaching` tool takes a required `step` field per call,
+   applied to every item of the batch, and `by` is that step (§5.2.3). A call without it is refused, like a write
+   without `why`, with the steps the programme may name and its `bound_for`; one repair round. A step the type does
+   not run is refused. So a batch never changes step midway, a check written inside a lesson names its check, and
+   start → intake → goals in one turn is three calls with three steps (I2 keys on step and client day, unchanged). A
+   type's own tool names the step of the kernel records it writes the same way (the lesson's writes are `sitting`).
+2. **Conclusions are exit writes.** `names.py` lists each kernel step's **exit write**, the write its contract names
+   (intake: `bound_for` written by intake; `plan_check`: every finding answered; `return_entry`: its `last_return`
+   entry; `return_end`: its conclusion; and so on); a type step declares its own in `steps`. Anchors, the re-intake's
+   end and a type step's due end read the exit write, never "the latest write by that step", so an interim write
+   never takes a due off the agenda.
+3. **The step at work is computed**, purely, from records: the step of the coach's latest `coaching` call unless that
+   step's exit write came after it, and the step `bound_for` names; at most two, the latest call's first. Code reads
+   what the coach wrote; it decides no next step (concept §2 rule 1).
+4. **The anchor line names a skill and states the fact.** Step texts are system skills scoped to the type
+   (`project_types: [learning]`, as `lang-placement` is today), never `resources/` files, which `use_skill` cannot
+   load; several steps may share one skill, and a step run on the common text alone has no line. Smart finds which
+   skill bodies the outgoing history holds in this generation and passes their names to hook 1 (§5.7). The summary's
+   first line is then, for each step at work with a skill: "step at work: `intake`. Its text, `coach-intake`, is shown
+   above: act by it." or "… `coach-intake` is NOT in this conversation: call `use_skill coach-intake` before you
+   answer." An open sitting of a box declared `held` (Learning's lesson) gets the same line for its box skill, first.
+   Only the chat run kind carries these lines. A write by a step whose skill is not in this generation is answered
+   with a `Tool note:` naming the skill.
+   *Host fix in the same PR:* `visible_skill_names` (`src/domain/skill.py`) matches the skill marker only at a line's
+   start, and a project's stored line starts with `Tool result: `, so in a project `use_skill` never answers "already
+   in your context" and every reload stores another copy; the match is fixed and tested.
+5. **The progress section**, a kernel section of the chat summary computed from records and written by no one, for
+   the step at work: its exit row (for intake: every placed belief has a value or `not_shown`, and the type's
+   intake-complete fact, each yes or no) and, **only where the type declares one**, its checklist (Learning: `start`
+   and `intake`; a check reads its gate pages, §5.3.3). Each item is one line in words from typed fields, no id lists:
+   `done` (value, standing), `not shown`, or `open` with what was gathered. **One window:** records after this step's
+   last exit write, and for intake within the current epoch, so a re-intake never starts out "done". Items count only
+   the sources the vocabulary allows them (a speaking sample comes from a call). The section is at most 800
+   characters; the summary's worst case stays under 6,000.
+6. **What a reply knows that records do not.** The question just asked and the next probe live in the bot's per-reply
+   thread note, which the host already keeps across folds; Smart hides that note today whenever a state block shows,
+   and the coaching summary must never hide it (a test). Learning's `FOLD.md` asks the fold to carry an answer given
+   but not yet written into that note. The kernel's common text states the one rule the section depends on: **write
+   each answer, sample or estimate in the turn it arrives, beside the reply.** Code refuses intake's exit write while a
+   placed belief has neither a value nor `not_shown`: a stored-fact check of the contract's own exit condition, as I7
+   is, not a judgement.
+7. **What is measured.** The run line records the anchor lines placed and whether the named skill was then loaded.
+   The P18 rehearsal measures write recall offline (answers given against records written) over an intake that crosses
+   a fold, and reports it; the owner sets the bar on that number.
+
+**Declared by the type.** In `steps` (§5.5.3): per kernel step it runs and per step of its own, its `skill` (or
+`common`), its exit write (a type step's), and an optional `checklist`. In `boxes` (§5.5.5): `held` per box. Startup
+validation (§5.5.10) refuses a skill that is not in the catalog for the type, and a checklist item naming an undeclared
+attribute, key, evidence kind or type fact.
+
+**Learning declares** (P16; the skills written in P17, each standing alone, since the anchor may send the coach to read
+it fresh mid-step): a skill for each step it runs beyond `client_message` and `pause`, nine skills for sixteen steps
+(the step texts of §5.6.3); checklists for `start` and for `intake` (`learning:level` for each of the four skills,
+`learning:first_language`, a sample for each skill from the sources the vocabulary allows, the intake-complete fact);
+the lesson box held; the sent-call, daily-practice and comeback boxes not held (each is one run).
+
+**Next, not in the launch: code delivers the text.** The same need covers every procedure at unit level and above,
+and it is the system part of the moment cards. Delivery comes from hook 1, not the playbook pilot (which is behind a
+switch); its cheapest reliable form is the text stored once per generation as code-written tool activity (one cache
+write, cheap reads after), which needs a host rule for code-written tool activity (never in a user-role message) and a
+guard against a second load. It replaces the anchor line with no change to the `step` field, the exit writes, the
+progress section or any stored shape (§14 item 7).
 
 ### 5.4 The engine
 
@@ -755,7 +836,10 @@ text, a resource of the type; what it concludes; its role label; whether it take
 `when(facts)`, what is checked: the programme plan or a named unit plan, and the **checker input**: the type attributes
 by key the checker gets beside the kernel's fixed input); a checker input for each kernel milestone it keeps;
 `client_waits` (step, the evidence kind whose arrival ends it); the intake-complete fact. Validated at startup as the
-one step list: no step, milestone or wait names an unknown attribute, kind or text.
+one step list: no step, milestone or wait names an unknown attribute, kind or text. **Per step** (each kernel step
+it runs and each of its own, d4.3): its `skill` (a system skill scoped to the type, or `common`), a type step's exit
+write, and an optional `checklist` (attributes and keys, evidence kinds and keys with target counts, type facts),
+§5.3.7.
 
 #### 5.5.4 `dues` (3)
 
@@ -765,7 +849,8 @@ one step list: no step, milestone or wait names an unknown attribute, kind or te
 
 #### 5.5.5 `boxes` (4) and `views` (5)
 
-`Box(id, texts, slice, evidence_kinds, makes_sittings, activity, presence, origins, rule, compose)`. The sitting rule:
+`Box(id, texts, held, slice, evidence_kinds, makes_sittings, activity, presence, origins, rule, compose)`; `held`:
+an open sitting of the box carries an anchor line naming its text (§5.3.7). The sitting rule:
 `opens_on` (the openers the type's services raise, each with its origin), `outcome(line, records)`, `record(line,
 records)`, `advance(pointer, outcome, record)`, `unit_complete(unit, records)`. `compose(facts, row) -> lines` writes
 the content of the practice rows (the ladder's "smaller" and a span's practice included).
@@ -830,7 +915,8 @@ code-made reminders. Each returns additively, with no stored shape changed.
 #### 5.5.10 Startup validation
 
 `validation.py` returns every problem; composition refuses to start on any (the pattern of `load_project_packages`):
-every attribute's page exists; every `ends_with` names a known attribute or kind; every step's and box's text exists;
+every attribute's page exists; every `ends_with` names a known attribute or kind; every step's and box's text exists; every step's skill is in the catalog for the type; every checklist item names a
+declared attribute, key, evidence kind or type fact;
 every stored kind carries the package id; every client wait and milestone names known kinds and attributes; every type
 fact the provider may return is declared; every named predicate has a function; every box origin is registered; no
 type name collides with a kernel name in its namespace; a type's own break kinds carry its prefix (the kernel's two are
@@ -844,7 +930,7 @@ taken by default and never re-declared, HR L2). An unknown policy override fails
 |---|---|---|
 | `src/domain/coaching_types/learning/descriptor.py` | `descriptor()`: the eight points; `POLICY_OVERRIDES`; Learning's own switches (`learning.cell_met_share` 0.6, `learning.assume_below_placed` on) | new |
 | `…/vocabulary.py` | levels per skill (`learning:level`, keyed by skill; standing `provisional` · `confirmed` · `measured`; D10's override), `learning:level_certified` (a CEFR level plus `done` · `not_done`; not the frame), `learning:stage`, `learning:item_label` (`keyed: open`), `learning:can_do`, `learning:homework` (parts `load` `no_replan`, `rules`), `learning:return_pace`, `learning:language`, `learning:first_language` (set at intake); the four skills (no mediation skill); evidence kinds `learning:sample`, `learning:verdict`, `learning:can_do_attempt` (`help`, `prompt`), `learning:task_step`, `learning:check_task` (numeric scores), each naming a pack id with a code-filled `pack_version`, `learning:error`, `learning:homework`, `learning:call_result`; writing and placement evidence allow `turn` sources of modality `typed` only; origin `learning:sent_call` (presence no); the kernel's two break kinds by default; type facts; `page_by: skill` | new |
-| `…/steps.py` | `learning:early_check` (EC, maps to `not_counted`), `learning:skill_check` (S9, concluding the current and the next half-level's can-dos), `learning:level_check` (LC, `not_counted`), `learning:level_change` (D10, four routes; a cell met by `learning.cell_met_share`), `learning:homework_load` (a sub-step of `unit_plan`); milestones (b) and (e) with their checker inputs; client waits (`intake`, `learning:sample`) and (`learning:level_change`, `learning:call_result`) | new |
+| `…/steps.py` | `learning:early_check` (EC, maps to `not_counted`), `learning:skill_check` (S9, concluding the current and the next half-level's can-dos), `learning:level_check` (LC, `not_counted`), `learning:level_change` (D10, four routes; a cell met by `learning.cell_met_share`), `learning:homework_load` (a sub-step of `unit_plan`); milestones (b) and (e) with their checker inputs; client waits (`intake`, `learning:sample`) and (`learning:level_change`, `learning:call_result`); each step's skill and exit write, the checklists of `start` and `intake` (§5.3.7) | new |
 | `…/dues.py` | EC due (placement + 14 days, time exit + 28), skill check (40 h `conv`, 12-week cap), level check, level change pending, homework load (PP-30); the leech card; `return_sign` (an item not yet due at the return failed since the mark) | new; the leech from `word_leech.py`, `learning_signal_finders.py` |
 | `…/boxes.py` | the lesson box (start slip; phrase add and sheet as fallback openers, origin `fallback`; the call review as an opener with origin `learning:sent_call` when a call is the day's lesson; line ran yes · cut short · unknown → `done` · `partial` · `unknown`, with the floor: a tutor's yes counts only if every item of the line has evidence from the sitting; closed at the day's end; `advance` takes the line the record names, else the next); the sent-call box (activity yes, presence no); the daily practice box (activity yes, presence no; `compose` over words due, PP-8's practice, the ladder's "smaller" = 15 most overdue) | new; the three-phrase shape from `lang-lesson` |
 | `…/views.py` | pages `levels.md`, `words.md`, `programme-items/<part>.md`, `check-<skill>.md`, `can-dos.md`; summary sections; the call config feed; the phrase sheet | `phrase_sheet.py`, `tutor_call_block.py` |
@@ -902,7 +988,7 @@ taken by default and never re-declared, HR L2). An unknown policy override fails
 | sent call | `lang-call-review/SKILL.md`, token `VOICE_PERSONA_LESSON_<LANG>` | verdicts, samples and errors with quotes; Lelik's conduct as a note; wishes as `how_coached` entries; the task part; PP-21 as amended; the persona keyed by the pack's language |
 | daily practice | `lang-word-review/SKILL.md` | the row kinds (`Practice, no words due` with PP-50, `Pause practice`, `Sitting offer`, `Scheduling question`); no writes but word results; voice answers give no results |
 | comeback | `lang-comeback/SKILL.md` | the summary instead of the journal; `availability:window`; `learning:return_pace`; the welcome as ladder day 0 |
-| step texts | `resources/{control,intake,unit-map,unit-plan,unit-end,plan-check,review,block-check,pause-return}.md` | written from the concept's contracts at the build, the PoC's drafts as input, the concept winning; policies named by id, values from the summary |
+| step texts | `resources/{control,intake,unit-map,unit-plan,unit-end,plan-check,review,block-check,pause-return}.md` | written from the concept's contracts at the build, the PoC's drafts as input, the concept winning; policies named by id, values from the summary; **shipped as system skills scoped to the type** (`project_types: [learning]`), each written to stand alone, since the anchor line may send the coach to read it fresh mid-step (§5.3.7) |
 | moment cards | `playbook_moments/*_for_learning.md` (the contour is in the file name, `src/domain/moment_index.py:10-18`) | kept where they name nothing that dies (journal, profile fields, sessions); `project-opened`, `lesson-open`, `after-fold`, `back-after-pause`, `target-stuck` are rewritten or deleted (§6.3) |
 
 #### 5.6.4 The pack: its records, its ids, and the pack session's nine points
@@ -970,7 +1056,7 @@ tasks are not a hook: composition registers `coaching_day_tick` and `coaching_da
 
 | # | Hook | Host call site | Carrier | Kernel answer |
 |---|---|---|---|---|
-| 1 | `run_start(project, run)` | Smart, before the prompt is built (`src/agents/core/smart_response_agent.py:657-668`), outside the pilot | Smart's `tutor_binding` parameter is replaced one for one by a `ProjectRunHooks(run_start, project_tools)` pair (`UserAgentFactory` does not grow) | `RunStart(summary, cards, return_gap_days, handlers)`: the summary part, the ranked cards for the code-signal seam, the return gap for `owner_returns`, the type's handlers bound to this run; it writes `contact_in` and runs `settle` first |
+| 1 | `run_start(project, run)` | Smart, before the prompt is built (`src/agents/core/smart_response_agent.py:657-668`), outside the pilot | Smart's `tutor_binding` parameter is replaced one for one by a `ProjectRunHooks(run_start, project_tools)` pair (`UserAgentFactory` does not grow) | `RunStart(summary, cards, return_gap_days, handlers)` from `run_start(project, run)`, where `run` carries the skill names visible in this generation: the summary part (with the anchor lines and the progress section, §5.3.7), the ranked cards for the code-signal seam, the return gap for `owner_returns`, the type's handlers bound to this run; it writes `contact_in` and runs `settle` first |
 | 2 | `project_tools(project)` | Smart, where the project's tool list is assembled for the generation's prefix (`src/services/project_prefix_service.py`, the candidate Smart hands in) | the same pair | the coaching tool's and the type's declarations, from the type and template only: identical for every run kind of a generation (a test sends two run kinds and compares) |
 | 3 | `read_roots()` | `WorkspaceService._dispatch` (`src/services/workspace_service.py:346-350`) | replaces the `playbook` parameter one for one | the `playbook/` root and, with the kernel, the `client/` root |
 | 4 | `reminder_fire(note, now)` | `ExecuteReminderTask` before `notify` (`src/services/execute_reminder_task.py:136`) | a new optional parameter (the class is under the cap) | `GateAnswer` (`run` · `hold`) |
@@ -1422,6 +1508,14 @@ and is not in the file.
   payload and filters inactive users itself (a test).
 - **Generation tools** (P12): two run kinds of one generation send identical tools.
 - **Awaited side effects** (P11): `after_write` is awaited inside the tool call.
+- **The step field** (P11): a call without `step` is refused; every item of a batch gets its `by`; intake's exit
+  write is refused while a placed belief has neither a value nor `not_shown`; conclusions are read from exit writes
+  only.
+- **Anchors and progress** (P12): the same records give the same section; the anchor line says "shown above" or "NOT
+  in this conversation" from the visible skill names, on chat runs only, never in stored history; across a fold (a
+  fake generation change) every turn still carries the anchor and the progress; a re-intake's window starts after the
+  last exit write; the thread note stays shown under the coaching summary; `visible_skill_names` finds a project's
+  `Tool result:` line.
 - **Spoken turns** (P7, P16): a spoken turn's word result is refused; a kept call's account is not.
 - **Arity:** `WorkspaceService` never passes 12 (P3 swaps, P5b1, P5b2 and P7 remove); `ProjectCommandService`, Smart's
   `UserAgentFactory` and `VoiceSessionService` gain no parameter; the cap test needs no change.
@@ -1476,6 +1570,9 @@ no longer exists. Two doors are one-way:
 | The reminders gate's read | the fire runs (a held reminder is worse than one extra) | §5.4.7 |
 | A crash between the root and the record at creation | a root under no record; the same command repeated completes it | §5.7 |
 | The client-day count's transaction | the daily message is not sent, logged; the next day is unaffected | §5.4.1 |
+| A call without `step` | refused with the steps the programme may name and its `bound_for`; one repair round | §5.3.7 |
+| The coach does not reload a text the fold took | the anchor line says it is NOT in the conversation, on every turn; a write by that step gets a `Tool note:`; the run line counts lines without a load; code delivery (§14) closes it | §5.3.7 |
+| The coach does not write as it goes | the answer is lost at the next fold unless the thread note carries it; intake cannot exit with a belief unplaced; the rehearsal measures recall | §5.3.7 |
 
 ## 10. Alternatives rejected
 
@@ -1499,6 +1596,20 @@ no longer exists. Two doors are one-way:
 - **A dynamic mode vocabulary and contour by package id** (d1 §6.2). A widening the launch does not need, and a risk to
   reading archived records outside the main process (§6.4).
 - **A placeholder pass for text switches** (d1). Texts name the policy; the summary carries its value (§5.5.6).
+- **The model loads a step's text when it thinks of it, with nothing on the turn** (d4.1's reading). It works for
+  the evening it is loaded and fails after the fold; nothing tells code it failed (§5.3.7).
+- **A step slip, a record the coach opens and code closes** (d4.2). It mirrored what `bound_for` and the agenda
+  already say, added a protocol the model must remember, could disagree with the agenda and lose a conclusion
+  mid-batch, and was a stored kind frozen at P18 (`rulings_rfc_d42.md` R2). The required `step` field gives `by`
+  without it.
+- **`phase` as the step at work.** A step writes `phase` at its exit with `bound_for` (concept §3) and a check may not
+  take the phase; one value would mean both "concluded" and "at work".
+- **Step texts as `resources/` files.** `use_skill` loads only catalog skills, and a file opened with `open_file` gets
+  no visibility check; the texts are system skills scoped to the type.
+- **A per-type checklist for every step.** Only `start` and `intake` gather over turns without a gate page; checks
+  read their gate pages.
+- **Code delivers the step's text in this RFC's launch.** The owner's ruling: the anchor line first; delivery is one
+  mechanism with the moment cards' system part, designed on its own before the lesson level (§14).
 - **A plugin loader that finds type packages by scanning folders.** Composition lists each type in one line; a scan
   would hide the wiring.
 
@@ -1629,7 +1740,8 @@ each here: listed and justified, or removed (ruling 25).
 - The client day's cutoff at 04:00 by default (§5.4.1).
 - The return entry keys (§5.4.6).
 - `coaching_client_days` and the lowest limit among their programmes (§5.4.1).
-- The write tool's name `coaching` and its five ops (§5.3.1); re-run keys for `plan` and `observe` (§5.3.1).
+- The write tool's name `coaching` and its five ops (§5.3.1); the required `step` field and `by` from it, the exit
+  writes, the computed step at work, the progress section, the anchor line with the visible skill names (§5.3.7); re-run keys for `plan` and `observe` (§5.3.1).
 - The page folder `client/`, its page names, gate pages in windows of 100 KB by `page_by` (§5.3.3).
 - A sitting record's `amendments` for a late report (§5.3.2).
 - The plan in force as a value record; `under_check` for the first unit plan (§5.3.6).
@@ -1680,18 +1792,18 @@ the order shown.
 
 | PR | Contents | Depends | Size | Before deploy | Live after | Docs |
 |---|---|---|---|---|---|---|
-| P9 Kernel domain | names, records, envelope, descriptor, registry, validation, merge, anchors, status, breaks, ladder, sittings, client day, day plan, facts, due kinds, switches; the toy type; the golden file filled | P4 | 820 + 950 | — | dark | `coaching/ENGINEERING.md`; `about:` lines in the README |
+| P9 Kernel domain | names, records, envelope, the exit-write list, descriptor (per-step `skill`, exit write, `checklist`; a box's `held`), registry, validation, merge, anchors, status, breaks, ladder, sittings, client day, day plan, facts, due kinds, switches; the toy type; the golden file filled | P4 | 850 + 990 | — | dark | `coaching/ENGINEERING.md`; `about:` lines in the README |
 | P10 Store | the port, the Firestore adapter, the sharded projection with anchors, the small documents and counters, `contact_in`, `coaching_client_days`, the store kit with the read count; the export's twelfth source | P9 | 1,220 + 1,540 | **the index deployed and READY** (`make deploy-indexes`) | dark | `docs/08_concepts/DATABASE_SCHEMA.md` |
-| P11 Write tool and sittings | the `coaching` tool's five ops with I10 and I2, the re-run keys, the sitting interface with sequence numbers, `settle`, awaited `after_write` | P10 | 710 + 870 | — | dark | ENGINEERING |
-| P12 Pages and summary | `client/` pages, gate pages in windows, `history`, the summary with policies in force, hooks 1 and 2's kernel parts, the run line | P11 | 660 + 840 | — | dark | `docs/07_deployment/LOGGING.md` (the run line) |
+| P11 Write tool and sittings | the `coaching` tool's five ops with I10 and I2, the required `step` field and `by` from it, intake's exit-row refusal, the re-run keys, the sitting interface with sequence numbers, `settle`, awaited `after_write` | P10 | 770 + 960 | — | dark | ENGINEERING |
+| P12 Pages and summary | `client/` pages, gate pages in windows, `history`, the summary with policies in force, the computed step at work, the anchor lines with the visible skill names, the progress section, the thread note kept, the `visible_skill_names` fix, hooks 1 and 2's kernel parts, the run line | P11 | 760 + 1,000 | — | dark | `docs/07_deployment/LOGGING.md` (the run line) |
 | P13 Engine | the tick, claim states, day task, client-day count, fixed reader, inbound contact, day plan, sitting day, ladder from the welcome, status mirror, break kinds, the gate | P12 | 565 + 780 | the job's lines added (the deploy creates the job) | dark (no coaching project) | `docs/07_deployment/SCHEDULERS.md` |
 | P14 Plans and I7 | plan versions, `plan_check` pending, findings, I7, `under_check` | P11 | 310 + 480 | — | dark | ENGINEERING |
 | P15 Plan checker and unit end | the checker agent (`src/agents/coaching_plan_checker_agent.py`, per `docs/how_to/NEW_AGENT_PLAYBOOK.md`), its queue, the failed line, the unit end | P14 | 300 + 320 | **its prompt and output-format tokens uploaded**; model knob `COACHING_PLAN_CHECKER_MODEL` (`os.getenv`) set as a standing lever in cloudbuild, never through `.env` | dark | `docs/07_deployment/README.md` (knob list); `about:` line |
-| P16 Learning type | descriptor, fact provider, stage mirror, boxes, the pack's records and parse (§5.6.4) with the nine points (cell met, both half-levels at S9, prompt kind, pack version, first language, `assumed` at a copy, the listening text, four skills), item clock, the call review's sitting, Learning's handlers and declarations; Learning's own suite with the id-collision test; **not registered** | P8, P12, P13, P14 | 1,350 + 1,560 | — | dark | Learning's map |
+| P16 Learning type | descriptor, fact provider, stage mirror, boxes, the pack's records and parse (§5.6.4) with the nine points (cell met, both half-levels at S9, prompt kind, pack version, first language, `assumed` at a copy, the listening text, four skills), item clock, the call review's sitting, Learning's handlers and declarations, its step skills, exit writes and checklists; Learning's own suite with the id-collision test; **not registered** | P8, P12, P13, P14 | 1,380 + 1,600 | — | dark | Learning's map |
 | P17 Texts | the common coaching `SKILL.md`, step texts, box skills, rewritten cards, PP-50 and PP-21 amended, the persona per language (~1,200 lines of text) | P16 | 150 + 250 | **tokens `VOICE_PERSONA_LESSON_<LANG>` uploaded**; the pack's can-do lists written (the pack session) | dark | — |
-| P18 Switch | Learning registered in composition; `PREFIX_VERSION` bumped (`:52`); the golden file frozen; a rehearsal script over the in-memory store (the `under_check` case included) and a smoke on the test database; §3 and §6 of the RFC rewritten as history so `test_rfc_status_matches_tree.py` passes | P15, P17 | 50 + 410 | **the rehearsal passes** | **Learning projects can be created; the day run runs; the gap ends** | the RFC's status; `CLAUDE.md` row |
+| P18 Switch | Learning registered in composition; `PREFIX_VERSION` bumped (`:52`); the golden file frozen; a rehearsal script over the in-memory store (the `under_check` case included, and an intake over two evenings with a fold between, the anchor and the progress checked on every turn and write recall measured) and a smoke on the test database; §3 and §6 of the RFC rewritten as history so `test_rfc_status_matches_tree.py` passes | P15, P17 | 50 + 410 | **the rehearsal passes** | **Learning projects can be created; the day run runs; the gap ends** | the RFC's status; `CLAUDE.md` row |
 
-Launch: **≈ 7,625 code + 10,740 tests** (the cleanup 1,490 + 2,740), plus ≈ 5,400 code and ≈ 7,500 test lines moved
+Launch: **≈ 7,835 code + 11,050 tests** (the cleanup 1,490 + 2,740), plus ≈ 5,400 code and ≈ 7,500 test lines moved
 (≈ 4,200 more host test lines re-point one import) and ≈ 3,200 code and ≈ 5,200 test lines deleted (≈ 2,300 in whole
 files, ≈ 2,900 as cases inside kept files).
 
@@ -1713,9 +1825,10 @@ Before day 14 of a programme: **≈ 700 + 1,050**.
 
 Later: **≈ 770 + 1,190**. Erase is designed and built only on the owner's word (§5.2.7), outside this plan.
 
-**All 24: ≈ 9,095 code + 12,980 tests.** By part: kernel ≈ 5,450 (above the concept's 4,550–5,050 by the anchors
+**All 24: ≈ 9,305 code + 13,290 tests** (d4.3 added ≈ 210 + 310 for the step field, the exit writes, the progress
+section and the anchor). By part: kernel ≈ 5,640 (above the concept's 4,550–5,050 by the anchors
 projection, inbound contact, the client-day limit, the claim's states, gate-page windows and re-run keys, all from the
-critics' rulings); Learning ≈ 2,100 (d2 + ≈ 170 for the pack's records and the nine points); the cleanup and seam
+critics' rulings); Learning ≈ 2,130 (d2 + ≈ 170 for the pack's records and the nine points, + ≈ 20 for its step skills and checklists); the cleanup and seam
 ≈ 1,490 (d3 + ≈ 110: the leech move and the two clock readers, the ledger rules with the loader's plug-in import,
 `serve_list`'s detail, P5b's split, `service_container`); the switch 50. Against d3 (23 PRs, 8,985 + 12,770): one PR
 more, ≈ 110 code and ≈ 210 test lines more, most of them the five test files fixed in P5a and the rules' tests. The deletions do not change (≈ 3,200 code, ≈ 5,200 tests).
@@ -1731,6 +1844,15 @@ more, ≈ 110 code and ≈ 210 test lines more, most of them the five test files
 5. **Under a limit across two programmes**, the first daily message to commit wins; a priority (a sitting day first)
    is a build detail until a second type exists.
 6. **The cutoff hour** defaults to 04:00, and `learning.cell_met_share` to 0.6; the owner may want others.
+7. **Code delivery of step texts and system cards** (owner, 2026-12-21). The anchor line (§5.3.7) is a stopgap: the
+   coach reloads a text itself. Delivery by code, together with the system part of the moment cards, is needed by every
+   procedure at unit level and above; it is designed as its own piece before the lesson level is, from hook 1 (not the
+   pilot, which is behind a switch). The cheapest reliable form is the text stored once per generation as code-written
+   tool activity, which needs a host rule for code-written tool activity and a guard against a second load. It
+   replaces the anchor line with no change to the `step` field, the exit writes, the progress section or any stored
+   shape.
+8. **Write recall's bar** is the owner's, set on the number the P18 rehearsal reports (§5.3.7 item 7).
+9. **`plateau` has no due kind**, so an interrupted plateau is not brought back by the agenda; a note for P22.
 
 ## 15. Where each ruling and finding went
 
@@ -1831,3 +1953,19 @@ forward-only claim (ruling 19). Not ruled, kept as d1: per-section summary budge
 | N6 P5b over 1,500: split into P5b1 (session and state block, ≈ 1,400) and P5b2 (ledgers and template, ≈ 860) | §6.3, §13.1, X66 |
 | §2 P2: `serve_list`'s relative-date filter, folded match and six answer texts; kept tests change only mechanically | §6.6, X67 |
 | Build-time verification: a fresh AST graph per cleanup PR; CI's collection and boot tests are the gate | §6.7, §13.1, X68 |
+
+**d4.2 and d4.3, the step at work** (the owner's question of 2026-12-21: how a step's instruction reaches the model on
+each turn and how its state passes between turns; the owner's ruling: an anchor line now, code delivery with the
+moment cards' system part later; d4.3 applies `rulings_rfc_d42.md` R1–R9):
+
+| Ruling | Section |
+|---|---|
+| R1 projects fold, they do not tier | §5.3.7 (the gap), §7.7, §9 |
+| R2 the step slip dropped | §10 |
+| R3 the required `step` field gives `by` | §5.2.3, §5.3.1, §5.3.7 item 1 |
+| R4 conclusions are exit writes | §5.3.7 item 2, §5.5.3 |
+| R5 the step at work computed | §5.3.7 item 3 |
+| R6 the anchor names a skill and states the fact; `visible_skill_names` fixed | §5.3.7 item 4, §5.6.3, §5.7, §7.7 |
+| R7 progress small and windowed; the thread note kept | §5.3.4, §5.3.7 items 5–6 |
+| R8 one rule, intake's exit refusal, recall measured | §5.3.7 items 6–7, §14 item 8 |
+| R9 code delivery from hook 1, stored once per generation | §5.3.7, §14 item 7 |
