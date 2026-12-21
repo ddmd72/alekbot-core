@@ -19,7 +19,18 @@ their own names (a list parameter with one value, its name), and a module taking
 the type suggests or keeps the prefix of. The real parameters are
 checked again when a project is created or a module attached. A text file a package does not ship reads as empty:
 there is no fallback text.
+
+A type's ledger rules (COACHING_PLATFORM_RFC §6.2 row 11, §7.1 wall rule 7). A type whose `template.yaml` names its
+code (`code: <package>`, a folder under `src/domain/coaching_types/`) may give a ledger `rules: <name>`: the loader
+imports that type's `ledger_rules` module, takes `LEDGER_RULES[<name>]` and puts the rules on the ledger before the pack
+is parsed (`project_template.LedgerRules`, checked there). The module's name is computed from the package's data, so
+the host names no type and imports none: this is the one computed import outside composition, and wall rule 7 pins its
+shape. A `code` that is not a bare package name or names no such folder, a module that does not import or holds no
+`LEDGER_RULES`, a name it does not hold, `rules` without `code`, and rules that do not follow the protocol refuse
+startup, so no reader runs on a ledger whose rules were lost.
 """
+import importlib
+import re
 from pathlib import Path
 from typing import Any, Callable, Dict, List, Mapping, Sequence, Tuple
 
@@ -33,6 +44,11 @@ from ..domain.project_packages import ModulePackage, ProjectPackages, TypePackag
 from ..domain.project_template import STATE_FILE, TemplateError
 
 PROJECT_PACKAGES_ROOT = Path(__file__).resolve().parent.parent / "skills" / "projects"
+# Where a type's own domain code lives (`code:` of its template.yaml names a folder here).
+COACHING_TYPES_ROOT = Path(__file__).resolve().parent.parent / "domain" / "coaching_types"
+CODE_KEY = "code"
+RULES_KEY = "rules"
+_CODE = re.compile(r"[a-z_]+")
 TYPES_FOLDER = "types"
 MODULES_FOLDER = "modules"
 COMMON_FOLDER = "common"
@@ -70,7 +86,7 @@ def load_project_packages(root: Path) -> ProjectPackages:
     for folder in _package_folders(root / TYPES_FOLDER):
         template_file = folder / TEMPLATE_FILE
         _only_known(folder, (TEMPLATE_FILE, SKILL_FILE, FOLD_FILE, SKELETON_FOLDER, PACKS_FOLDER))
-        pack = _parsed(template_file, parse_type_pack)
+        pack = _parsed(template_file, lambda raw: parse_type_pack(with_ledger_rules(raw)))
         if pack.project_type.value != folder.name:
             raise TemplateError(f"{template_file}: type {pack.project_type.value!r} must equal its folder "
                                 f"{folder.name!r}")
@@ -130,6 +146,51 @@ def _validate_type(packages: ProjectPackages, project_type: Any, template_file: 
                 state_file = template_file.parent / SKELETON_FOLDER / STATE_FILE
                 raise TemplateError(f"{state_file}: does not pass under its template: "
                                     + "; ".join(v.detail for v in violations))
+
+
+def with_ledger_rules(raw: Any, types_root: Path = COACHING_TYPES_ROOT) -> Any:
+    """A type's loaded `template.yaml` with its `code` taken off and each ledger's `rules` name replaced by the rules
+    the type's `ledger_rules` module holds under it (module docstring); a mapping without `code` or `rules` comes back
+    as it is (the parser refuses anything else). Raises TemplateError naming the field."""
+    if not isinstance(raw, Mapping):
+        return raw
+    ledgers = raw.get("ledgers")
+    named = [i for i, entry in enumerate(ledgers) if isinstance(entry, Mapping) and RULES_KEY in entry] \
+        if isinstance(ledgers, list) else []
+    if CODE_KEY not in raw:
+        if named:
+            raise TemplateError(f"pack.ledgers[{named[0]}].{RULES_KEY}: names rules, and the pack names no {CODE_KEY} "
+                                "to find them in")
+        return raw
+    table = _ledger_rules_of(raw[CODE_KEY], types_root)
+    out = {key: value for key, value in raw.items() if key != CODE_KEY}
+    if named:
+        resolved = list(ledgers)
+        for index in named:
+            name = ledgers[index][RULES_KEY]
+            if not isinstance(name, str) or name not in table:
+                raise TemplateError(f"pack.ledgers[{index}].{RULES_KEY}: {name!r} is not one of the rules of "
+                                    f"{raw[CODE_KEY]!r}: {sorted(table)}")
+            resolved[index] = {**ledgers[index], RULES_KEY: table[name]}
+        out["ledgers"] = resolved
+    return out
+
+
+def _ledger_rules_of(code: Any, types_root: Path) -> Mapping[str, Any]:
+    """`LEDGER_RULES` of the type package `code`: a bare package name (`[a-z_]+`) that is a folder under
+    `types_root`; TemplateError otherwise."""
+    where = f"pack.{CODE_KEY}"
+    if not isinstance(code, str) or not _CODE.fullmatch(code) or not (types_root / code).is_dir():
+        raise TemplateError(f"{where}: {code!r} is not a type package (a folder under {types_root.name}/ named in "
+                            "lower-case letters and '_')")
+    try:
+        module = importlib.import_module(f"src.domain.coaching_types.{code}.ledger_rules")
+    except ImportError as e:
+        raise TemplateError(f"{where}: the type's ledger_rules module does not import: {e}") from e
+    table = getattr(module, "LEDGER_RULES", None)
+    if not isinstance(table, Mapping):
+        raise TemplateError(f"{where}: the type's ledger_rules module holds no LEDGER_RULES mapping")
+    return table
 
 
 def _course_packs(folder: Path) -> Tuple[CoursePack, ...]:

@@ -14,8 +14,8 @@ line naming the record's fields in order (the registry code reads a `#` line as 
 from the file. A skeleton path or text may hold a module's placeholders (`{kind}.md`; `{prefix}` and `{fields}` in
 the catalogue's heading line), filled from the attach parameters by whoever copies it (`{fields}` joined with ` · `,
 dropped with its separator when no own field is given). A Learning type package also ships its language course
-packs (`packs/<code>/`, `course_pack`): a project is seeded from the pack of its language once its profile names the
-language, never at creation, when the language is not known yet.
+packs (`packs/<code>/`, `course_pack`), parsed at load; nothing seeds a project from them (the seed went with the
+Learning PoC's profile, COACHING_PLATFORM_RFC §6.3 P5b2).
 
 The loader (`src/adapters/filesystem_project_template_loader.py`) builds a `ProjectPackages`; `compose` is how a
 project's template is built from it (by the project's type and its attached modules with their parameters), and
@@ -36,7 +36,7 @@ from dataclasses import dataclass
 from dataclasses import field as dataclass_field
 from typing import FrozenSet, List, Mapping, Optional, Sequence, Tuple, Union
 
-from .course_pack import CoursePack, pack_for_language
+from .course_pack import CoursePack
 from .project_composition import (
     DUE_HEADING,
     ModuleAttachment,
@@ -171,15 +171,6 @@ class ProjectPackages:
         if any(package.spec.brings_due for package in self.modules.values()):
             headings.add(DUE_HEADING)
         return frozenset(headings)
-
-    def course_pack(self, project_type: Union[ProjectType, str], language: str) -> Optional[CoursePack]:
-        """The course pack of the type that serves a profile's `language` (`course_pack.pack_for_language`); None when
-        the type ships none for it, or the type is unknown."""
-        try:
-            package = self.types.get(ProjectType(project_type))
-        except ValueError:
-            package = None
-        return pack_for_language(package.course_packs, language) if package is not None else None
 
     def type_skill_text(self, project_type: Union[ProjectType, str]) -> str:
         """The type's own skill text alone, without the common text or any module's agent text, and without the leading

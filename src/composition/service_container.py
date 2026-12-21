@@ -143,13 +143,6 @@ class ServiceContainer:
     project_structure: Any = None
     # The project pilot's shared playbook engine (`playbook_pilot_setup.install_playbook_pilot`); None: the pilot is off.
     playbook_pilot: Any = None
-    # The one reader of a Learning project's silence (`LearningSilenceReader`), built with the workspace service and read
-    # by due_today; None without the projects or the user store. No reader of this attribute is left (COACHING_PLATFORM_RFC
-    # §6.3 P5b1); P5b2 deletes it.
-    learning_silence: Any = None
-    # The writer of the journal rows code writes itself on a Learning project (`LearningJournalWriter`); None without
-    # the workspace store. No reader of this attribute is left (§6.3 P5b1); P5b2 deletes it.
-    learning_journal_writer: Any = None
 
     def __init__(
         self,
@@ -542,8 +535,8 @@ class ServiceContainer:
         self.fact_review_store: FactReviewStore = FirestoreFactReviewStore(db_client, env_config)
 
         # Built after FileConversionService: copy sources (uploads, delivered documents) go through it (§12).
-        self.workspace_service, self.learning_silence, self.learning_journal_writer = build_workspace_service(
-            store=self.workspace_store, file_conversion=self.file_conversion_service, registry_guard=registry_guard, users=user_repo)
+        self.workspace_service = build_workspace_service(
+            store=self.workspace_store, file_conversion=self.file_conversion_service, registry_guard=registry_guard)
 
     # ------------------------------------------------------------------
     # Public API

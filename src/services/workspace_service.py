@@ -27,22 +27,9 @@ a project's folder also removes every catalogue record whose ref is `workspace:<
 (`project_registry.gone_file_ids`). The project's composed template comes from `registry_template`
 (`ProjectRegistryGuard.catalogues`); None, no record is written and none is dropped. A Learning project's
 `learner_record` goes the same way, its lines built by `learner_record_write`; its `due_today` reads the words file and
-answers with the round code computes now, at the silence ladder's cap for the day (`round_cap`, the one the learning
-clock's round took), writing nothing. Its `item_state` writes a state line into the project's `course_map.md`
-(`course_record_write`), a target is checked against that map, and `course` reads the map's items with their latest
-states and the targets, writing nothing. A profile write whose language has a course pack (`course_pack`,
-`ProjectPackages.course_pack`) seeds the project from it once, when it holds no `course_map.md` yet: the phrase stages
-into `topics.md`, then `targets.md`, then the map last, so a seed cut short is completed by the next profile write
-(`course_pack.seed_course` adds only the blocks still missing). A seed that meets another write re-reads and tries once
-more; a conflict that persists is a WARNING and a `Tool note:` in the profile's result, any other failure an ERROR.
-Neither fails the profile write.
-
-A Learning project's course map is code's alone (invariant 1, `course_record_write`): any model command that would
-create, change, move, delete or restore `projects/<slug>/course_map.md` of a project whose template keeps a targets
-registry is refused with a `Tool error:` naming learner_record's ops (`_refuse_course_map`, in the path gate every
-changing command passes), so a delete can never let the next profile write seed a blank map over the states. A write
-the workspace tool makes to the targets registry is held to the same invariant as the record tool's (at most
-`MAX_TARGETS` slots, each an item of the map: `course_record_write.targets_write_problems`).
+answers with the round code computes now (the full round, `word_schedule.ROUND_CAP`), writing nothing. Its journal,
+profile, targets and course map went with the Learning PoC's old ledgers (COACHING_PLATFORM_RFC §6.3 P5b2): a lesson's
+sheet writes no journal row, and nothing seeds a project from a course pack.
 
 The path gate (`workspace.run_folder_refusal`, applied in `parse_workspace_path`; decision `workspace_cases_root.md`):
 `cases/` holds the bot's own work, and `projects/` only the owner's projects, one folder each, created by code. A run of
@@ -66,27 +53,17 @@ from ..domain.coaching_hooks import ReadRoot, ReadRootsHook, no_read_roots, with
 from ..domain.playbook import PLAYBOOK_ROOT, Playbook, PlaybookFile, is_playbook_path, playbook_path
 from ..domain.run_project import current_run_project
 from ..domain import project_catalogue_texts as record_texts
-from ..domain.course_map import COURSE_MAP_FILE
-from ..domain.course_pack import CoursePack, CourseSeed, seed_course
-from ..domain.course_record_write import course_result, targets_write_problems, write_item_state
 from ..domain.learner_record_texts import (
     LEARNER_RECORD_TOOL,
-    OP_COURSE,
     OP_DUE_TODAY,
-    OP_ITEM_STATE,
     OP_SEND_SHEET,
     OP_TOPIC_MAP,
     SHEET_EMPTY,
     SHEET_NOT_IN_CHAT,
-    course_map_write_refused,
-    course_seed_conflict,
-    course_seeded,
-    targets_write_refused,
 )
 from ..domain.learner_record_write import (
     due_today_result,
     learner_kind,
-    lesson_row,
     send_sheet_result,
     topic_map_result,
     word_origin_for,
@@ -94,7 +71,6 @@ from ..domain.learner_record_write import (
 )
 from ..domain.phrase_sheet import sheet_delivery_item
 from ..domain.topic_map import BLOCK_FIELD
-from ..domain.word_schedule import ROUND_CAP
 from ..domain.project_catalogue_write import (
     CHAT_ORIGIN,
     drop_records_of,
@@ -105,8 +81,8 @@ from ..domain.project_catalogue_write import (
     write_record,
 )
 from ..domain.project_fold_inputs import project_file_path
-from ..domain.project_registry import REF_FIELD, check_written_lines, read_registry
-from ..domain.project_template import LOG_FILE, LedgerFile, ProjectTemplate, RegistryRole, TemplateOf
+from ..domain.project_registry import REF_FIELD, check_written_lines
+from ..domain.project_template import LOG_FILE, LedgerFile, RegistryRole, TemplateOf
 from ..domain.untrusted_text import EXTERNAL_REMINDER, EXTERNAL_TAG, wrap_untrusted
 from ..domain.user_drive import DriveFileTooLargeError, DriveNotConnectedError, DrivePathError, DriveRefRefused
 from ..domain.workspace import (
@@ -184,14 +160,6 @@ _CONFLICT = (
 RegistryLedger = Callable[[str, str], Awaitable[Optional[LedgerFile]]]
 # A project's current mode, for the user (user_id, slug); None when it has none or there is no such project.
 ProjectMode = Callable[[str, str], Awaitable[Optional[str]]]
-# A Learning project's round cap on the learner's day (user_id, slug, today): the silence ladder's cut
-# (`LearningSilenceReader.round_cap`), so due_today lists the words the clock's round counted.
-RoundCapOf = Callable[[str, str, date], Awaitable[int]]
-# The course pack of a project type serving a profile's language (project type, language); None when none serves it.
-CoursePackOf = Callable[[str, str], Optional[CoursePack]]
-# (project type, mode) -> the level the mode corrects up to (`ProjectRegistryGuard.stage_level`); None: not known.
-StageLevelOf = Callable[[str, str], Optional[str]]
-_LANGUAGE_FIELD = "language"                 # the Learning profile's language, which picks the course pack
 _INDEPENDENT_MODE = "learning-independent"   # the last stage of a Learning project; due_today is told whether the project is in it
 _PROJECTS = "projects"
 
@@ -257,9 +225,6 @@ class WorkspaceService:
         read_roots: ReadRootsHook = no_read_roots,
         registry_template: Optional[TemplateOf] = None,
         project_mode: Optional[ProjectMode] = None,
-        round_cap: Optional[RoundCapOf] = None,
-        course_pack: Optional[CoursePackOf] = None,
-        stage_level: Optional[StageLevelOf] = None,
     ) -> None:
         self._store = store
         # The read-only roots (module docstring): the pilot's `playbook/` root among them, or none.
@@ -273,21 +238,13 @@ class WorkspaceService:
         self._registry_template = registry_template
         # A project's current mode, read for a learning round's direction of asking. None → the default direction.
         self._project_mode = project_mode
-        # A Learning project's round cap for due_today (the silence ladder's cut). None → the full round.
-        self._round_cap = round_cap
-        # The course pack serving a Learning profile's language, seeded on a profile write. None → no project is seeded.
-        self._course_pack = course_pack
-        # The level a Learning project's mode corrects up to, printed by `course`. None → `course` prints no stage.
-        self._stage_level = stage_level
 
     def with_playbook(self, playbook: Playbook) -> "WorkspaceService":
         """The same service (store, copy sources, nonce, registry ledger, its other read roots) that also serves
         `playbook` as its `playbook/` root (composition, when the project pilot is on)."""
         return WorkspaceService(self._store, self._file_conversion, self._nonce, self._registry_ledger,
                                 read_roots=with_read_root(self._read_roots, ReadRoot(PLAYBOOK_ROOT, playbook)),
-                                registry_template=self._registry_template,
-                                project_mode=self._project_mode, round_cap=self._round_cap,
-                                course_pack=self._course_pack, stage_level=self._stage_level)
+                                registry_template=self._registry_template, project_mode=self._project_mode)
 
     async def run(self, call: WorkspaceCall, command: str, args: Mapping[str, Any]) -> WorkspaceResult:
         started = time.monotonic()
@@ -383,19 +340,7 @@ class WorkspaceService:
                                     room=current_run_project())
         if writable and not (allow_folder and path.endswith("/")):
             await self._refuse_read_only(call, path)
-            await self._refuse_course_map(call, path)
         return path
-
-    async def _refuse_course_map(self, call: WorkspaceCall, path: str) -> None:
-        """Raise the course map's refusal (a `Tool error:`) when `path` is `projects/<slug>/course_map.md` of a project
-        whose composed template keeps a targets registry: only code writes that file (module docstring). Any other path,
-        and a service with no project templates, passes."""
-        parts = path.split("/")
-        if self._registry_template is None or len(parts) != 3 or parts[0] != _PROJECTS or parts[2] != COURSE_MAP_FILE:
-            return
-        template = await self._registry_template(call.user_id, parts[1])
-        if template is not None and template.ledgers_with_role(RegistryRole.TARGETS):
-            raise WorkspaceRefused(course_map_write_refused(path), reason="course_map", error=True)
 
     async def _refuse_read_only(self, call: WorkspaceCall, path: str) -> None:
         """Raise the read-only refusal when the live file at `path` carries the mark."""
@@ -700,18 +645,6 @@ class WorkspaceService:
                 reason="registry",
             )
 
-    async def _check_targets(self, call: WorkspaceCall, path: str, ledger: Optional[LedgerFile], old_text: str,
-                             new_text: str) -> None:
-        """Refuse (a `Tool error:`) a write to a Learning project's targets registry that breaks invariant 1: more than
-        `MAX_TARGETS` slots, or a slot line naming no item of the project's course map in its own spelling
-        (`course_record_write.targets_write_problems`, the project's `course_map.md` read now)."""
-        if ledger is None or ledger.role is not RegistryRole.TARGETS:
-            return
-        map_text, _ = await self._registry_text(call.user_id, project_file_path(path.split("/")[1], COURSE_MAP_FILE))
-        problems = targets_write_problems(old_text, new_text, ledger, map_text or None)
-        if problems:
-            raise WorkspaceRefused(targets_write_refused(path, problems), reason="targets", error=True)
-
     async def _create(self, call: WorkspaceCall, args: Mapping[str, Any], log: _LogFields) -> WorkspaceResult:
         path = await self._text_path(call, args.get("path"), "create")
         log.path = path
@@ -727,7 +660,6 @@ class WorkspaceService:
             # An overwrite is judged against the file it replaces, so a line written before is never refused here.
             old = _decode((await self._store.read(call.user_id, path)).data) if known is not None else ""
             self._check_registry(path, ledger, old or "", text)
-            await self._check_targets(call, path, ledger, old or "", text)
         if known is not None:
             # This execution viewed the current version: overwrite it, guarded by that generation.
             entry = await self._store.put(call.user_id, path, data, self._meta(call), known)
@@ -770,7 +702,6 @@ class WorkspaceService:
                 raise WorkspaceRefused(f"{path} is not UTF-8 text; str_replace cannot edit it", reason="kind")
             replaced = apply_str_replace(path, text, old, new)
             self._check_registry(path, ledger, text, replaced.text)
-            await self._check_targets(call, path, ledger, text, replaced.text)
             data = replaced.text.encode("utf-8")
             check_file_size(path, data)
             try:
@@ -815,7 +746,6 @@ class WorkspaceService:
                 raise stale
             inserted = apply_insert(path, text, insert_line, insert_text)
             self._check_registry(path, ledger, text, inserted.text)
-            await self._check_targets(call, path, ledger, text, inserted.text)
             data = inserted.text.encode("utf-8")
             check_file_size(path, data)
             try:
@@ -1102,11 +1032,7 @@ class WorkspaceService:
         if learner and str(args.get("op") or "").strip().lower() == OP_TOPIC_MAP:
             return await self._topic_map(call, slug, registries, today, log)
         if learner and str(args.get("op") or "").strip().lower() == OP_SEND_SHEET:
-            return await self._send_sheet(call, slug, template, registries, args, today, log)
-        if learner and str(args.get("op") or "").strip().lower() == OP_ITEM_STATE:
-            return await self._item_state(call, slug, args, today, log)
-        if learner and str(args.get("op") or "").strip().lower() == OP_COURSE:
-            return await self._course(call, slug, template, registries, log)
+            return await self._send_sheet(call, slug, registries, args, today, log)
         kinds = [name_of(ledger) for ledger in registries]
         kind = str(args.get("kind") or "").strip().lower()
         ledger = next((r for r in registries if name_of(r) == kind), None)
@@ -1121,11 +1047,8 @@ class WorkspaceService:
             log_text, _ = await self._registry_text(call.user_id, project_file_path(slug, LOG_FILE))
             live = await self._project_files(call.user_id, slug) if ledger.field(REF_FIELD) is not None else None
             blocks_text = await self._blocks_text(call.user_id, slug, registries, ledger, args) if learner else None
-            map_text = ((await self._registry_text(call.user_id, project_file_path(slug, COURSE_MAP_FILE)))[0]
-                        if learner and ledger.role is RegistryRole.TARGETS else None)
             outcome = (write_learner_record(template, ledger, text, log_text, args, today=today,
-                                            blocks_text=blocks_text, origin=word_origin_for(call.origin),
-                                            map_text=map_text) if learner
+                                            blocks_text=blocks_text, origin=word_origin_for(call.origin)) if learner
                        else write_record(template, ledger, text, log_text, args, today=today,
                                          provenance=provenance_for(call.origin), live_paths=live))
             if not outcome.written:
@@ -1140,115 +1063,8 @@ class WorkspaceService:
                     raise
                 continue
             log.gen, log.nbytes = str(entry.generation), len(data)
-            generations: Dict[str, Optional[int]] = {path: entry.generation}
-            message = outcome.message
-            if learner and ledger.role is RegistryRole.PROFILE:
-                note, seeded = await self._seed_course(call, slug, template, ledger, outcome.text, today)
-                generations.update(seeded)
-                if note:
-                    message = f"{message}\n{note}"
-            return WorkspaceResult(text=message, generations=generations)
-        raise WorkspaceConflict(path)  # unreachable: the second attempt returns or raises
-
-    async def _item_state(self, call: WorkspaceCall, slug: str, args: Mapping[str, Any], today: date,
-                          log: _LogFields) -> WorkspaceResult:
-        """`learner_record`'s `item_state`: one state line written into the project's `course_map.md`
-        (`course_record_write.write_item_state`) under the generation it read, re-read once on a conflict. A project
-        with no map is refused with a `Tool error:`; the same line again on the same day writes nothing."""
-        path = project_file_path(slug, COURSE_MAP_FILE)
-        log.path = path
-        for attempt in (1, 2):
-            text, generation = await self._registry_text(call.user_id, path)
-            outcome = write_item_state(text or None, args, today)
-            if not outcome.written:
-                log.result = "refused:record"
-                return WorkspaceResult(text=outcome.message, failed=True)
-            if outcome.text == text:
-                return WorkspaceResult(text=outcome.message)
-            data = outcome.text.encode("utf-8")
-            check_file_size(path, data)
-            try:
-                entry = await self._store.put(call.user_id, path, data, self._meta(call), generation)
-            except WorkspaceConflict:
-                if attempt == 2:
-                    raise
-                continue
-            log.gen, log.nbytes = str(entry.generation), len(data)
             return WorkspaceResult(text=outcome.message, generations={path: entry.generation})
         raise WorkspaceConflict(path)  # unreachable: the second attempt returns or raises
-
-    async def _course(self, call: WorkspaceCall, slug: str, template: ProjectTemplate,
-                      registries: Tuple[LedgerFile, ...], log: _LogFields) -> WorkspaceResult:
-        """`learner_record`'s `course`: the project's course map, each part's items in order with their latest state,
-        the target slots and the level the project's mode corrects up to (`course_record_write.course_result`); a note
-        when the project holds no map. Writes nothing."""
-        path = project_file_path(slug, COURSE_MAP_FILE)
-        log.path = path
-        map_text, _ = await self._registry_text(call.user_id, path)
-        targets = next((r for r in registries if r.role is RegistryRole.TARGETS), None)
-        targets_text = ((await self._registry_text(call.user_id, project_file_path(slug, targets.path)))[0]
-                        if targets is not None and map_text.strip() else "")
-        mode = await self._project_mode(call.user_id, slug) if self._project_mode is not None else None
-        stage = (self._stage_level(template.project_type, mode)
-                 if self._stage_level is not None and mode and template.project_type else None)
-        return WorkspaceResult(text=course_result(map_text, targets, targets_text, stage))
-
-    async def _seed_course(self, call: WorkspaceCall, slug: str, template: ProjectTemplate, profile: LedgerFile,
-                           profile_text: str, today: date) -> Tuple[Optional[str], Dict[str, Optional[int]]]:
-        """After a profile write: when the profile's language has a course pack and the project holds no course map,
-        the seed's files written (`course_pack.seed_course`), each under the generation it read, the map last. Returns
-        the tool's note (None when nothing is said) and the generations written. A conflict with another write re-reads
-        every file and seeds again once (`seed_course` adds only what is still missing); a conflict that persists is a
-        WARNING and a note saying the next profile write adds the map; any other failure is an ERROR. Never raises."""
-        generations: Dict[str, Optional[int]] = {}
-        if self._course_pack is None or template.project_type is None:
-            return None, generations
-        record = next((r for r in read_registry(profile_text, profile) if r.fields is not None), None)
-        language = (record.fields or {}).get(_LANGUAGE_FIELD, "") if record is not None else ""
-        pack = self._course_pack(template.project_type.value, language) if language else None
-        if pack is None:
-            return None, generations
-        for attempt in (1, 2):
-            try:
-                seed = await self._seed_once(call, slug, template, pack, today, generations)
-            except WorkspaceConflict as e:
-                if attempt == 1:
-                    continue
-                logger.warning("[Workspace] course map not seeded project=%s user=%s: %s changed twice under the "
-                               "seed; the next profile write seeds it", slug, call.user_id[:8], e)
-                return course_seed_conflict(pack.language), generations
-            except Exception as e:
-                logger.error("❌ [Workspace] course map not seeded project=%s user=%s: %s: %s", slug, call.user_id[:8],
-                             type(e).__name__, e, exc_info=True)
-                return None, generations
-            if seed is None:
-                return None, generations
-            logger.info("[Workspace] course map seeded project=%s user=%s pack=%s blocks=%d attempt=%d", slug,
-                        call.user_id[:8], pack.code, seed.blocks_added, attempt)
-            return course_seeded(pack.language, seed.blocks_added), generations
-        return None, generations  # unreachable: the second attempt returns
-
-    async def _seed_once(self, call: WorkspaceCall, slug: str, template: ProjectTemplate, pack: CoursePack, today: date,
-                         generations: Dict[str, Optional[int]]) -> Optional[CourseSeed]:
-        """One pass of the seed: every file it touches read with its generation, then written under it, the map last;
-        each write's generation is added to `generations`. None when the project already holds a map. Raises
-        WorkspaceConflict when a file changed since it was read."""
-        texts: Dict[str, str] = {}
-        held: Dict[str, int] = {}
-        for relative in (COURSE_MAP_FILE, *(r.path for r in template.ledgers_with_role(RegistryRole.BLOCKS)),
-                         *(r.path for r in template.ledgers_with_role(RegistryRole.TARGETS))):
-            texts[relative], held[relative] = await self._registry_text(call.user_id, project_file_path(slug, relative))
-        if texts[COURSE_MAP_FILE].strip():
-            return None
-        log_text, _ = await self._registry_text(call.user_id, project_file_path(slug, LOG_FILE))
-        seed = seed_course(pack, template, texts, log_text, today)
-        for relative in sorted(seed.files, key=lambda r: r == COURSE_MAP_FILE):   # the map last
-            path = project_file_path(slug, relative)
-            data = seed.files[relative].encode("utf-8")
-            check_file_size(path, data)
-            entry = await self._store.put(call.user_id, path, data, self._meta(call), held[relative])
-            generations[path] = entry.generation
-        return seed
 
     async def _due_today(self, call: WorkspaceCall, slug: str, registries: Tuple[LedgerFile, ...], today: date,
                          log: _LogFields) -> WorkspaceResult:
@@ -1262,9 +1078,7 @@ class WorkspaceService:
         log.path = path
         text, _ = await self._registry_text(call.user_id, path)
         mode = await self._project_mode(call.user_id, slug) if self._project_mode else None
-        cap = await self._round_cap(call.user_id, slug, today) if self._round_cap else ROUND_CAP
-        return WorkspaceResult(text=due_today_result(words, text, today, independent=mode == _INDEPENDENT_MODE,
-                                                     cap=cap))
+        return WorkspaceResult(text=due_today_result(words, text, today, independent=mode == _INDEPENDENT_MODE))
 
     async def _blocks_text(self, user_id: str, slug: str, registries: Tuple[LedgerFile, ...], ledger: LedgerFile,
                            args: Mapping[str, Any]) -> Optional[str]:
@@ -1291,21 +1105,17 @@ class WorkspaceService:
         blocks_text, _ = await self._registry_text(call.user_id, path)
         return WorkspaceResult(text=topic_map_result(words, words_text, blocks, blocks_text, today))
 
-    async def _send_sheet(self, call: WorkspaceCall, slug: str, template: ProjectTemplate,
-                          registries: Tuple[LedgerFile, ...], args: Mapping[str, Any], today: date,
-                          log: _LogFields) -> WorkspaceResult:
+    async def _send_sheet(self, call: WorkspaceCall, slug: str, registries: Tuple[LedgerFile, ...],
+                          args: Mapping[str, Any], today: date, log: _LogFields) -> WorkspaceResult:
         """`learner_record`'s `send_sheet`: the phrase sheet code renders from words.md as stored now (so an earlier item
-        of the same records call is on it), returned as a delivery item the reply carries out. A lesson's sheet first
-        writes the lesson's journal row (`lesson_row`), under the generation it read and re-read once on a conflict: the
-        sheet goes out only once the row is written, since the row is how code knows the lesson closed. Only the owner's
-        chat turn (`CHAT_ORIGIN`) sends a sheet: the chat handler delivers the reply's items there and nowhere else, so
-        on any other run the file would be lost while the lesson counted as closed."""
+        of the same records call is on it), returned as a delivery item the reply carries out; nothing is written. Only
+        the owner's chat turn (`CHAT_ORIGIN`) sends a sheet: the chat handler delivers the reply's items there and
+        nowhere else, so on any other run the file would be lost while the lesson counted as closed."""
         if call.origin != CHAT_ORIGIN:
             log.result = "refused:not_chat"
             return WorkspaceResult(text=SHEET_NOT_IN_CHAT, failed=True)
         words = next((r for r in registries if r.role is RegistryRole.WORDS), None)
         blocks = next((r for r in registries if r.role is RegistryRole.BLOCKS), None)
-        journal = next((r for r in registries if r.role is RegistryRole.JOURNAL), None)
         if words is None:
             log.result = "refused:no_registry"
             return WorkspaceResult(text=record_texts.refused(record_texts.REASON_NO_REGISTRY), failed=True)
@@ -1318,30 +1128,7 @@ class WorkspaceService:
             # again.
             log.result = "empty" if text == SHEET_EMPTY else "refused:sheet"
             return WorkspaceResult(text=text, failed=text != SHEET_EMPTY)
-        generations: Dict[str, Optional[int]] = {}
-        if sheet.lesson is not None and journal is not None:
-            path = project_file_path(slug, journal.path)
-            for attempt in (1, 2):
-                journal_text, generation = await self._registry_text(call.user_id, path)
-                log_text, _ = await self._registry_text(call.user_id, project_file_path(slug, LOG_FILE))
-                row = lesson_row(template, journal, journal_text, log_text, sheet, blocks, blocks_text, today)
-                if row is None:          # the row is already there: the sheet sent again
-                    break
-                if not row.written:
-                    log.result = "refused:record"
-                    return WorkspaceResult(text=row.message, failed=True)
-                data = row.text.encode("utf-8")
-                check_file_size(path, data)
-                try:
-                    entry = await self._store.put(call.user_id, path, data, self._meta(call), generation)
-                except WorkspaceConflict:
-                    if attempt == 2:
-                        raise
-                    continue
-                generations[path] = entry.generation
-                log.gen, log.nbytes = str(entry.generation), len(data)
-                break
-        return WorkspaceResult(text=text, generations=generations, delivery_items=(sheet_delivery_item(sheet),))
+        return WorkspaceResult(text=text, delivery_items=(sheet_delivery_item(sheet),))
 
     async def _registry_text(self, user_id: str, path: str) -> Tuple[str, int]:
         """A project file's text and generation; ("", 0) when it does not exist (a write then creates it)."""

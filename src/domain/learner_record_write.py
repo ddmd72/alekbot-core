@@ -8,11 +8,6 @@ The model says what it observed; code writes the line:
   of the day, from which code computes the word's next state at once (`word_schedule.apply_result`). A second result of
   the same word on the same day is refused with a `Tool note:`: "one first answer per contact" is held by code, not by
   the prompt. An add of a word the file already holds (case and spaces ignored) writes nothing and returns that record;
-- `journal`: add only (the journal is append-only), dated today by code; an entry identical, whitespace aside, to one
-  already written on the same day is refused (a turn repaired after a refused sibling may send its records again);
-- `profile`: one record; add and update both write it (code creates it when the file holds none). Its `modes` (the
-  method's modes in force, § 5 "active modes") is dated by code like a word's `measure`: each value given is kept as a
-  dated entry after the earlier ones, so the field is the modes' history and no entry is rewritten.
 - `block`: one line of topics.md, a block of a topic (its topic, its name, its plan; an add without a plan is open); an
   add of a block whose topic and name the file already holds (case and spaces ignored) is refused. A word's `block`
   must name a block of topics.md (code keeps its canonical id). A lesson is the phrases of one block added on one day
@@ -20,9 +15,6 @@ The model says what it observed; code writes the line:
   (`asked_for_more`, a word add only). A word's `origin` is code's, set on the add from the run that adds it
   (`word_origin_for`): a word the voice tutor's call review adds is a call's, any other a lesson's; a call's word is
   never capped and never joins a lesson.
-- `target`: one of the learner's target slots in targets.md (at most three), each naming an item of the project's course
-  map; the map checks are `course_record_write.checked_target`, refused with a `Tool error:`. `item_state` is not a
-  registry write: `course_record_write.write_item_state` writes it into course_map.md;
 - the measures on a problem word (`park`, `drop`, `reset`; method P5): each names the word by id and the `measure` taken
   with the signal that called for it, and code does the schedule part (`word_schedule.park` / `drop` / `reset`): the
   model gives only the day a park ends (`until`), never a step or a due. Every `measure` the model gives, on these or on
@@ -30,10 +22,10 @@ The model says what it observed; code writes the line:
 The model never gives a code field: the tool takes no such parameter. `due_today` reads the words and lists the round
 code composes now (`word_schedule.due_today`); `topic_map` reads the blocks and the words and shows each block's status
 and the latest lesson as code computes them now (`topic_map`); neither writes anything. `send_sheet` renders a phrase
-sheet from words.md (`phrase_sheet`, scope lesson, block, topic or ids), which the caller attaches to the reply; a lesson's
-sheet also gets the lesson's journal row (`lesson_row`, about lesson), written by code and never by the model (a row
-about lesson from the model is refused). No lesson is held open: the session record that did was deleted with the
-Learning PoC's session (COACHING_PLATFORM_RFC §6.3 P5b1), so `topic_map` shows the latest lesson closed.
+sheet from words.md (`phrase_sheet`, scope lesson, block, topic or ids), which the caller attaches to the reply. No
+lesson is held open: the session record that did was deleted with the Learning PoC's session (COACHING_PLATFORM_RFC
+§6.3 P5b1), so `topic_map` shows the latest lesson closed. The journal, the profile, the targets and the course map's
+item states went with the Learning PoC's old ledgers (§6.3 P5b2).
 
 Every write runs the fold's own edit code (`project_registry.apply_record_edit`, `set_code_fields`) and ends with the
 write-time check (`check_written_lines`), so a line the tool writes is one the fold reads.
@@ -42,15 +34,13 @@ Public interface:
     LEARNER_ROLES, learner_kind(ledger) -> str, learner_registries(registries) -> tuple
     learner_model_fields(ledger) -> tuple[FieldSpec, ...]
     word_origin_for(run_origin) -> str
-    write_learner_record(template, ledger, text, log_text, args, *, today, blocks_text=None, origin=ORIGIN_LESSON,
-                         map_text=None) -> RecordOutcome
+    write_learner_record(template, ledger, text, log_text, args, *, today, blocks_text=None, origin=ORIGIN_LESSON)
+        -> RecordOutcome
     due_today_result(ledger, text, today, *, independent=False, cap=ROUND_CAP) -> str
     topic_map_result(words, words_text, blocks, blocks_text, today) -> str
     dated_entries(value) -> tuple[str, ...]   the entries of a dated field as written
     last_measure_on(measure, today) -> Optional[date]   the day of the last measure a word's `measure` field holds
     send_sheet_result(words, words_text, blocks, blocks_text, args, today) -> (str, Optional[PhraseSheet])
-    lesson_row(template, journal, text, log_text, sheet, blocks, blocks_text, today) -> Optional[RecordOutcome]
-    code_journal_row(template, journal, text, log_text, about, entry, today) -> RecordOutcome
 """
 import re
 from datetime import date
@@ -58,7 +48,6 @@ from typing import Any, Dict, List, Mapping, Optional, Sequence, Tuple
 
 from . import learner_record_texts as texts
 from . import project_catalogue_texts as record_texts
-from .course_record_write import CourseRefusal, checked_target
 from .project_catalogue_write import ID_PARAM, KIND_PARAM, OP_PARAM, RecordOutcome, clean_value, field_form
 from .phrase_sheet import (
     SHEET_SCOPES,
@@ -83,7 +72,6 @@ from .project_template import (
     BLOCK_NAME_FIELD,
     BLOCK_PLAN_FIELD,
     BLOCK_TOPIC_FIELD,
-    JOURNAL_DATE_FIELD,
     FieldKind,
     FieldSpec,
     LedgerFile,
@@ -123,23 +111,19 @@ from .word_schedule import (
     reset,
 )
 
-LEARNER_ROLES: Mapping[RegistryRole, str] = {
-    RegistryRole.WORDS: "word", RegistryRole.JOURNAL: "journal", RegistryRole.PROFILE: "profile",
-    RegistryRole.BLOCKS: "block", RegistryRole.TARGETS: "target",
-}
+LEARNER_ROLES: Mapping[RegistryRole, str] = {RegistryRole.WORDS: "word", RegistryRole.BLOCKS: "block"}
 RESULT_PARAM = "result"
 UNTIL_PARAM = "until"
-WORD_FIELD, ENTRY_FIELD, MEASURE_FIELD, USE_FIELD, MODES_FIELD = "word", "entry", "measure", "use", "modes"
-JOURNAL_ABOUT_FIELD, LESSON_ABOUT = "about", "lesson"   # the journal row code writes when a lesson's sheet is sent
+WORD_FIELD, MEASURE_FIELD, USE_FIELD = "word", "measure", "use"
 _RESERVED = frozenset({KIND_PARAM, OP_PARAM, ID_PARAM})
-_MEASURE_JOIN = "; "   # between the dated entries of a word's measure field and of the profile's modes
+_MEASURE_JOIN = "; "   # between the dated entries of a word's measure field
 
 
 _ENTRY_START = re.compile(re.escape(_MEASURE_JOIN) + r"(?=\d{4}-\d{2}-\d{2} )")   # the join before a day: an entry starts
 
 
 def dated_entries(value: str) -> Tuple[str, ...]:
-    """The entries of a dated field (a profile's `modes`, a word's `measure`) as written, in order: `value` split on the
+    """The entries of a dated field (a word's `measure`) as written, in order: `value` split on the
     field's own join where a day follows it (so a "; " inside an entry's words does not split it), blank pieces left
     out. Nothing is judged about them."""
     return tuple(piece.strip() for piece in _ENTRY_START.split(value) if piece.strip())
@@ -150,7 +134,7 @@ class _Refused(Exception):
 
 
 def learner_kind(ledger: LedgerFile) -> str:
-    """The kind the tool names a registry by: word, journal, profile or block."""
+    """The kind the tool names a registry by: word or block."""
     role = ledger.role
     return LEARNER_ROLES[role] if role is not None and role in LEARNER_ROLES else ledger.path.removesuffix(".md")
 
@@ -226,24 +210,12 @@ def _result(args: Mapping[str, Any]) -> Optional[WordResult]:
 
 def write_learner_record(template: ProjectTemplate, ledger: LedgerFile, text: str, log_text: str,
                          args: Mapping[str, Any], *, today: date, blocks_text: Optional[str] = None,
-                         origin: str = ORIGIN_LESSON, map_text: Optional[str] = None) -> RecordOutcome:
+                         origin: str = ORIGIN_LESSON) -> RecordOutcome:
     """One add or update of a record of `ledger` (a registry of `template`; `text` its current text, `log_text` the
     project's `log.md`, for the quarantined ids) from the tool's arguments. `blocks_text`: topics.md's text, read by
     the caller when a word names a block (None reads as an empty file); `origin`: a new word's origin
-    (`word_origin_for` of the run). A journal row about lesson is refused: it is code's (`lesson_row`), and topic_map
-    reads it as the lesson closed. `map_text`: the project's course_map.md, read by the caller for a target (None when
-    the project has none); a target naming no item of it, a fourth slot, and any target without a map are refused with
-    a `Tool error:` (`course_record_write.checked_target`). Never raises for the model's input: a refusal is an outcome
-    with nothing written."""
-    return _write(template, ledger, text, log_text, args, today=today, blocks_text=blocks_text, origin=origin,
-                  map_text=map_text)
-
-
-def _write(template: ProjectTemplate, ledger: LedgerFile, text: str, log_text: str, args: Mapping[str, Any], *,
-           today: date, blocks_text: Optional[str] = None, origin: str = ORIGIN_LESSON,
-           code_row: bool = False, map_text: Optional[str] = None) -> RecordOutcome:
-    """`write_learner_record`; `code_row`: the row is code's own (`lesson_row`), so a journal row about lesson is
-    written, never refused."""
+    (`word_origin_for` of the run). Never raises for the model's input: a refusal is an outcome with nothing
+    written."""
     try:
         op = clean_value(args.get(OP_PARAM) or "").lower()
         if op not in (texts.OP_ADD, texts.OP_UPDATE, *texts.WORD_MEASURE_OPS):
@@ -252,37 +224,24 @@ def _write(template: ProjectTemplate, ledger: LedgerFile, text: str, log_text: s
         asked_for_more = _asked_for_more(args)
         if asked_for_more and op != texts.OP_ADD:
             raise _Refused(texts.REASON_ASKED_FOR_MORE_ADD_ONLY)
-        if not code_row and ledger.role is RegistryRole.JOURNAL and fields.get(JOURNAL_ABOUT_FIELD) == LESSON_ABOUT:
-            raise _Refused(texts.REASON_LESSON_ROW_IS_CODES)
         if fields.get(BLOCK_FIELD) and ledger.role is RegistryRole.WORDS:
             fields[BLOCK_FIELD] = _known_block(fields[BLOCK_FIELD], template, blocks_text)
         result = _result(args)
         records = read_registry(text, ledger)
-        if ledger.role is RegistryRole.TARGETS and op in (texts.OP_ADD, texts.OP_UPDATE):
-            own = canonical_id(clean_value(args.get(ID_PARAM) or "").upper()) if op == texts.OP_UPDATE else ""
-            fields = checked_target(fields, op, own, records, map_text)
         until = _until(args, today)
         if op in texts.WORD_MEASURE_OPS:
             return _measure_outcome(ledger, text, records, args, op, fields, result, until, today)
         if until is not None:
             raise _Refused(texts.REASON_UNTIL_NOT_PARK)
-        if ledger.role is RegistryRole.PROFILE:
-            existing = next((r for r in records), None)
-            op = texts.OP_UPDATE if existing is not None else texts.OP_ADD
-            record_id = existing.record_id if existing is not None else next_free_id(template, ledger, text, log_text)
-        elif op == texts.OP_ADD:
+        if op == texts.OP_ADD:
             record_id = next_free_id(template, ledger, text, log_text)
             _check_add(ledger, fields, result, records, today, text=text,
                        asked_for_more=asked_for_more or origin == ORIGIN_CALL)
             if ledger.role is RegistryRole.BLOCKS and not fields.get(BLOCK_PLAN_FIELD):
                 fields = {**fields, BLOCK_PLAN_FIELD: OPEN_PLAN}
         else:
-            if ledger.role is RegistryRole.JOURNAL:
-                raise _Refused(texts.REASON_JOURNAL_APPEND_ONLY)
             record_id = _record_id(args, ledger, records)
         fields = _with_measure(fields, _held_measure(records, record_id), today, "")
-        fields = _with_dated(fields, MODES_FIELD, _held(records, record_id, MODES_FIELD), today, "",
-                             texts.REASON_MODES_TOO_LONG)
         new_text = _apply(ledger, text, op, record_id, fields, today)
         if op == texts.OP_ADD and ledger.role is RegistryRole.WORDS and ledger.field(ORIGIN) is not None:
             new_text = set_code_fields(new_text, ledger, record_id, {ORIGIN: origin})
@@ -290,8 +249,6 @@ def _write(template: ProjectTemplate, ledger: LedgerFile, text: str, log_text: s
             new_text = _record_result(ledger, new_text, record_id, result, today)
         elif op == texts.OP_UPDATE and not fields:
             raise _Refused(record_texts.REASON_NOTHING_GIVEN)
-    except CourseRefusal as refusal:
-        return RecordOutcome(text=text, message=texts.course_refused(str(refusal)))
     except _Refused as refusal:
         return RecordOutcome(text=text, message=record_texts.refused(str(refusal)))
     problems = check_written_lines(text, new_text, ledger)
@@ -430,15 +387,6 @@ def _check_add(ledger: LedgerFile, fields: Mapping[str, str], result: Optional[W
             if (record.fields is not None and name_key(held.get(BLOCK_TOPIC_FIELD, "")) == name_key(fields[BLOCK_TOPIC_FIELD])
                     and name_key(held.get(BLOCK_NAME_FIELD, "")) == name_key(fields[BLOCK_NAME_FIELD])):
                 raise _Refused(texts.reason_duplicate_block(record.record_id, record.line.strip()))
-    if ledger.role is RegistryRole.JOURNAL:
-        if not fields.get(ENTRY_FIELD):
-            raise _Refused(texts.REASON_ENTRY_MISSING)
-        entry = " ".join(fields[ENTRY_FIELD].split())
-        for record in records:
-            held = record.fields or {}
-            if (held.get(JOURNAL_DATE_FIELD) == today.isoformat()
-                    and " ".join(held.get(ENTRY_FIELD, "").split()) == entry):
-                raise _Refused(texts.reason_duplicate_entry(record.record_id))
 
 
 def _record_id(args: Mapping[str, Any], ledger: LedgerFile, records: Sequence[Any]) -> str:
@@ -487,7 +435,7 @@ def _record_result(ledger: LedgerFile, text: str, record_id: str, result: WordRe
 def due_today_result(ledger: LedgerFile, text: str, today: date, *, independent: bool = False,
                      cap: int = ROUND_CAP) -> str:
     """The tool's answer to `due_today`: the round code composes now from `text` (words.md), at most `cap` words (the
-    silence ladder's cut, `learning_silence.round_cap`), one line per word with the direction it is asked in
+    full round, `ROUND_CAP`, unless a caller cuts it), one line per word with the direction it is asked in
     (`word_schedule.direction_for`; `independent`: the learner is at the independent stage)."""
     words = [DueWord(r.record_id, r.fields.get(WORD_FIELD, ""), clock,
                      direction_for(clock, r.fields.get(USE_FIELD, ""), independent))
@@ -579,33 +527,3 @@ def send_sheet_result(words: LedgerFile, words_text: str, blocks: Optional[Ledge
     closing = (texts.lesson_sheet_closed(sheet.lesson.block_id, sheet.lesson.day.isoformat())
                if sheet.lesson is not None else "")
     return texts.sheet_sent(sheet.title, len(sheet.phrases), closing), sheet
-
-
-def lesson_row(template: ProjectTemplate, journal: LedgerFile, text: str, log_text: str, sheet: PhraseSheet,
-               blocks: Optional[LedgerFile], blocks_text: str, today: date) -> Optional[RecordOutcome]:
-    """The journal row of a lesson whose sheet is sent (`about` lesson, dated today), naming the block, the lesson's day
-    and the phrases sent; None when the journal already holds that very row (the sheet sent again writes no second
-    one). Only code writes this row (a model's journal row about lesson is refused); it records that the lesson's sheet
-    was sent, and nothing reads it."""
-    lesson = sheet.lesson
-    if lesson is None:
-        return None
-    known = read_blocks(blocks, blocks_text) if blocks is not None else ()
-    name = next((b.name for b in known if b.record_id == lesson.block_id), "")
-    entry = clean_value(texts.lesson_closed_entry(lesson.block_id, name, lesson.day.isoformat(),
-                                                  [(p.record_id, p.word) for p in sheet.phrases]))
-    for record in read_registry(text, journal):
-        if record.fields is not None and name_key(record.fields.get(ENTRY_FIELD, "")) == name_key(entry):
-            return None
-    return _write(template, journal, text, log_text,
-                  {OP_PARAM: texts.OP_ADD, JOURNAL_ABOUT_FIELD: LESSON_ABOUT, ENTRY_FIELD: entry}, today=today,
-                  code_row=True)
-
-
-def code_journal_row(template: ProjectTemplate, journal: LedgerFile, text: str, log_text: str, about: str, entry: str,
-                     today: date) -> RecordOutcome:
-    """One journal row code writes itself (`about`, `entry`, dated today). A row about lesson is allowed here, as in
-    `lesson_row`; the outcome says whether it was written."""
-    return _write(template, journal, text, log_text,
-                  {OP_PARAM: texts.OP_ADD, JOURNAL_ABOUT_FIELD: about, ENTRY_FIELD: clean_value(entry)}, today=today,
-                  code_row=True)

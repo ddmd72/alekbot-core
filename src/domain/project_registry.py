@@ -6,7 +6,8 @@ one record per line led by its id (`project_template.LedgerFile`), edited in pla
 writes it while working (a catalogue and Learning's files through its record tools, one edit at a time with
 `apply_record_edit`); the fold adds what the agent missed and repairs what a check flagged, through `records` edits:
 - `add` a record with its fields (code fills the fields it owns: a review item starts in box 1, due on the fold day,
-  with no lapses; a status left out starts at its first choice; any other field left out is empty);
+  with no lapses, and a ledger with a type's rules starts them as its rules say, `LedgerRules.initial`: a word its
+  clock; a status left out starts at its first choice; any other field left out is empty);
 - `update` some fields of a record (one line replaces every line of that id, which also repairs a repeated id);
 - `deactivate` a record (status `inactive`);
 - `merge` a duplicate into an older live record (lower number, not inactive, not merged): the duplicate's status
@@ -77,7 +78,6 @@ from .project_template import (
 )
 from .project_views import LEITNER_INTERVALS_DAYS, Record, leitner_step
 from .ui_messages import UIMessage
-from .word_schedule import clock_problem, new_word
 
 ALIAS_SEPARATOR = "; "
 REF_FIELD = "ref"
@@ -182,11 +182,12 @@ def read_registry(text: str, ledger: LedgerFile) -> List[RegistryRecord]:
 
 
 def _record_fields(rest: str, ledger: LedgerFile) -> Optional[Mapping[str, str]]:
-    """A record line's fields, or None when it does not parse. A word whose code fields are no clock state
-    (`word_schedule.clock_problem`) does not parse either: the fold validates the clock and never recomputes it, so such
-    a line stays as written, out of the views, and the owner is told once (a kept unparsed line)."""
+    """A record line's fields, or None when it does not parse. A line its ledger's rules find a problem in
+    (`LedgerRules.problem`: a word whose code fields are no clock state) does not parse either: the fold validates the
+    rules' fields and never recomputes them, so such a line stays as written, out of the views, and the owner is told
+    once (a kept unparsed line)."""
     fields = read_record_fields(rest, ledger.fields)
-    if fields is not None and ledger.role is RegistryRole.WORDS and clock_problem(fields) is not None:
+    if fields is not None and ledger.rules is not None and ledger.rules.problem(fields) is not None:
         return None
     return fields
 
@@ -692,13 +693,10 @@ def _flagged(lines: Sequence[str], ledger: LedgerFile, fold_date: date) -> Set[s
 
 
 def _initial(spec: FieldSpec, fold_date: date, ledger: Optional[LedgerFile] = None) -> str:
-    """The value code gives a code-owned field of a new record: a review item in box 1, due on the fold day, 0 lapses;
-    a word as `word_schedule.new_word` starts it; a journal row dated the day it is written."""
-    role = ledger.role if ledger is not None else None
-    if role is RegistryRole.WORDS:
-        return new_word(fold_date).fields().get(spec.name, "")   # `origin` is set by the record tool after the add
-    if role is RegistryRole.JOURNAL:
-        return fold_date.isoformat()
+    """The value code gives a code-owned field of a new record: its ledger's rules' (`LedgerRules.initial`: a word
+    just added) when it has them; else a review item in box 1, due on the fold day, 0 lapses."""
+    if ledger is not None and ledger.rules is not None:
+        return ledger.rules.initial(spec.name, fold_date)
     return {"box": "1", "due": fold_date.isoformat()}.get(spec.name, "0")
 
 

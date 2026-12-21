@@ -1,7 +1,8 @@
 """The block a tutor call's session config carries when the tutor is bound to a Learning project (alek-ops
 `designs/learning_type_build_plan.md` §4). Pure: stdlib and domain.
 
-Code draws it from the project's files and gives it to the call as data: the learner's profile, the project's current
+Code draws it from the project's files and gives it to the call as data: the learner's fields (`profile`, empty until
+the call config's feed fills them from the store's facts, COACHING_PLATFORM_RFC §6.3 P5b2), the project's current
 mode, the words the learner must say in this call (`word_schedule.due_today` over the words of `words.md` whose `use` is
 `say`, at most `MUST_SAY_CAP`, the most overdue first: the rest stay due for the round in chat), the latest chat
 lesson's phrases (`topic_map.latest_lesson`, at most `NEW_PHRASES_CAP`), the say words already answered today and the
@@ -21,7 +22,6 @@ Public interface:
     MustSayWord(record_id, word, meaning)
     LessonLists(must_say, new, practise, topics)
     must_say_words(ledger, text, today) -> Tuple[MustSayWord, ...]
-    learner_profile(ledger, text) -> Mapping[str, str]          the one profile record's fields, {} when none
     practise_words(ledger, text, today) -> Tuple[MustSayWord, ...]   say words whose result for today is recorded
     new_phrases(ledger, text) -> Tuple[MustSayWord, ...]        the latest lesson's phrases, each with its meaning
     open_topics(blocks, blocks_text, words, words_text) -> Tuple[str, ...]
@@ -107,14 +107,6 @@ def _value(text: str, cap: int = _VALUE_MAX) -> str:
 def _id_number(record_id: str) -> int:
     digits = "".join(c for c in record_id if c.isdigit())
     return int(digits) if digits else 0
-
-
-def learner_profile(ledger: LedgerFile, text: str) -> Mapping[str, str]:
-    """The fields of the profile's one record; {} when the file holds none."""
-    for record in read_registry(text, ledger):
-        if record.fields is not None:
-            return record.fields
-    return {}
 
 
 def must_say_words(ledger: LedgerFile, text: str, today: date) -> Tuple[MustSayWord, ...]:

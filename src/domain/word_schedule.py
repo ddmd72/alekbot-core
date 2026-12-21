@@ -29,8 +29,13 @@ to its meaning; a word the learner must say is asked from its meaning (or a situ
 because recognising a word is not yet being able to say it; a word the learner only recognises stays from the word to its
 meaning.
 
-The module holds a result word, a history entry and the clock state on purpose (one concept), waiving the
-one-public-class rule.
+The words line's format (its fields, its code fields, the history format, the step bound, a new line's values and the
+clock check) is Learning's ledger rules (`coaching_types/learning/ledger_rules.py`, COACHING_PLATFORM_RFC §6.2 row 11),
+which the host's registry code reads through the words ledger; this module reads the format from there and re-exports
+its names, so the clock's callers import them from one place.
+
+The module holds the clock state, a direction and a round's word on purpose (one concept), waiving the one-public-class
+rule.
 
 Public interface:
     STEP_DAYS, NEW_STEP, LAST_STEP, ROUND_CAP, WORD_CODE_FIELDS, ORIGIN, ORIGIN_LESSON, ORIGIN_CALL
@@ -49,25 +54,46 @@ from __future__ import annotations
 from dataclasses import dataclass, replace
 from datetime import date, timedelta
 from enum import Enum
-from typing import Dict, Final, List, Mapping, Optional, Sequence, Tuple
+from typing import Dict, Final, Mapping, Optional, Sequence, Tuple
+
+from .coaching_types.learning.ledger_rules import (
+    ADDED,
+    DROPPED,
+    DUE,
+    HISTORY,
+    LAPSES,
+    NEW_STEP,
+    ORIGIN,
+    PARKED_UNTIL,
+    RECHECK,
+    STEP,
+    WORD_CODE_FIELDS,
+    HistoryEntry,
+    WordResult,
+    clock_problem,
+    parse_history,
+    render_history,
+)
+
+__all__ = [
+    "STEP_DAYS", "NEW_STEP", "FIRST_STEP", "LAST_STEP", "STEPS_DOWN_ON_FAIL", "ROUND_CAP",
+    "ADDED", "STEP", "DUE", "RECHECK", "LAPSES", "HISTORY", "PARKED_UNTIL", "DROPPED", "ORIGIN", "ORIGIN_LESSON",
+    "ORIGIN_CALL", "WORD_CODE_FIELDS", "USE_SAY",
+    "Direction", "WordResult", "HistoryEntry", "WordClock", "DueWord",
+    "parse_history", "render_history", "step_days", "new_word", "apply_result", "park", "drop", "reset",
+    "out_of_rounds", "direction_for", "clock_problem", "clock_from_fields", "due_today",
+]
 
 STEP_DAYS: Final[Tuple[int, ...]] = (1, 4, 10, 25, 60, 150)
-NEW_STEP: Final[int] = 0
 FIRST_STEP: Final[int] = 1
 LAST_STEP: Final[int] = len(STEP_DAYS)
 STEPS_DOWN_ON_FAIL: Final[int] = 2
 ROUND_CAP: Final[int] = 20
 
-# The fields of a word record code owns, by name (the record tool writes them; the fold never does). `origin` is not
-# the schedule's: the record tool sets it once, on the add, from the run that added the word (`ORIGIN_LESSON` for a
-# chat turn, `ORIGIN_CALL` for the voice tutor's call review); a line without it reads as a lesson's.
-ADDED, STEP, DUE, RECHECK, LAPSES, HISTORY = "added", "step", "due", "recheck", "lapses", "history"
-PARKED_UNTIL, DROPPED, ORIGIN = "parked_until", "dropped", "origin"
+# A word's origin (the words line's `origin`, set once by the record tool on the add): `ORIGIN_LESSON` for a chat turn,
+# `ORIGIN_CALL` for the voice tutor's call review; a line without it reads as a lesson's.
 ORIGIN_LESSON, ORIGIN_CALL = "lesson", "call"
-WORD_CODE_FIELDS: Final[Tuple[str, ...]] = (ADDED, STEP, DUE, RECHECK, LAPSES, HISTORY, PARKED_UNTIL, DROPPED, ORIGIN)
 USE_SAY: Final[str] = "say"
-
-_ENTRY_JOIN: Final[str] = ", "
 
 
 class Direction(str, Enum):
@@ -76,46 +102,6 @@ class Direction(str, Enum):
 
     WORD_TO_MEANING = "word to meaning"
     MEANING_TO_WORD = "meaning to word"
-
-
-class WordResult(str, Enum):
-    """The learner's first answer on a word in one contact."""
-
-    PASS = "pass"
-    FAIL = "fail"
-
-
-@dataclass(frozen=True)
-class HistoryEntry:
-    """One recorded result: the day and the result (`YYYY-MM-DD pass`)."""
-
-    day: date
-    result: WordResult
-
-    def text(self) -> str:
-        return f"{self.day.isoformat()} {self.result.value}"
-
-
-def parse_history(text: str) -> Optional[Tuple[HistoryEntry, ...]]:
-    """The entries of a `history` field ("" -> none), oldest first; None when an entry does not parse or two entries
-    are not in strictly increasing days (one result per day)."""
-    if not text.strip():
-        return ()
-    entries: List[HistoryEntry] = []
-    for part in text.split(_ENTRY_JOIN.strip()):
-        day_text, _, result_text = part.strip().partition(" ")
-        try:
-            entry = HistoryEntry(date.fromisoformat(day_text), WordResult(result_text.strip()))
-        except ValueError:
-            return None
-        if len(day_text) != 10 or (entries and entry.day <= entries[-1].day):
-            return None
-        entries.append(entry)
-    return tuple(entries)
-
-
-def render_history(entries: Sequence[HistoryEntry]) -> str:
-    return _ENTRY_JOIN.join(entry.text() for entry in entries)
 
 
 def step_days(step: int) -> int:
@@ -219,42 +205,6 @@ def direction_for(clock: WordClock, use: str, independent: bool = False) -> Dire
     trains only recognising it; every other word - to recognise, or with no use given - is asked from the word to its
     meaning. `clock` and `independent` do not change the direction; they stay in the signature for the callers."""
     return Direction.MEANING_TO_WORD if use.strip().lower() == USE_SAY else Direction.WORD_TO_MEANING
-
-
-def _date(text: str) -> Optional[date]:
-    if len(text) != 10:
-        return None
-    try:
-        return date.fromisoformat(text)
-    except ValueError:
-        return None
-
-
-def clock_problem(fields: Mapping[str, str]) -> Optional[str]:
-    """What makes a word record's code fields no clock state (None when they are one): `added` and `due` dates, `step`
-    0..6, `recheck` empty or the due day, `history` one result per day after `added`, `lapses` its count of fails. The
-    fold validates with this and never recomputes."""
-    added, due = _date(fields.get(ADDED, "")), _date(fields.get(DUE, ""))
-    if added is None or due is None:
-        return "added and due are dates"
-    step_text, lapses_text = fields.get(STEP, ""), fields.get(LAPSES, "")
-    if not step_text.isdigit() or not NEW_STEP <= int(step_text) <= LAST_STEP:
-        return f"step is a whole number from {NEW_STEP} to {LAST_STEP}"
-    recheck_text = fields.get(RECHECK, "")
-    if recheck_text and _date(recheck_text) != due:
-        return "recheck is empty or the due day"
-    for name in (PARKED_UNTIL, DROPPED):
-        if fields.get(name, "") and _date(fields[name]) is None:
-            return f"{name} is empty or a date"
-    history = parse_history(fields.get(HISTORY, ""))
-    if history is None:
-        return "history is one result per day, oldest first"
-    if history and history[0].day < added:
-        return "history starts on or after the day the word was added"
-    fails = sum(1 for entry in history if entry.result is WordResult.FAIL)
-    if not lapses_text.isdigit() or int(lapses_text) != fails:
-        return "lapses counts the fails of history"
-    return None
 
 
 def clock_from_fields(fields: Mapping[str, str]) -> Optional[WordClock]:

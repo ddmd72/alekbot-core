@@ -5,11 +5,13 @@ and the call runs exactly as before.
 
 Two moments:
 - `call_context(user_id)`, at call start: the bound project's slug, the block the call's session config carries
-  (`domain/tutor_call_block`): the learner's profile, the project's mode, the must-say words with their meanings, the
+  (`domain/tutor_call_block`): the project's mode, the must-say words with their meanings, the
   latest lesson's phrases, the words already answered today and the open topics, read from the project's files and
   drawn by code; the must-say words themselves (the call's opening list); and the learnt list the relay answers
-  `learnt_phrases` from (`domain/voice_learnt_phrases`). A failure is logged and answers None: a call is never refused
-  for a missing block.
+  `learnt_phrases` from (`domain/voice_learnt_phrases`). The block's learner fields (language, minutes, how to talk)
+  are empty: the profile they were read from went with the Learning PoC's old ledgers (COACHING_PLATFORM_RFC §6.3
+  P5b2), and the call config's feed fills them from the store's facts from P16. A failure is logged and answers None:
+  a call is never refused for a missing block.
 - `send_call(...)`, when the learner sends a kept lesson call to its project (the call page's button, asking Lelik
   during the call, or Send on its Cabinet card; all through the owner inbox's `send_one`): the call goes to the project
   it opened with (`opening.slug`), never to whatever the tutor is bound to now, and only while that project is open and
@@ -43,7 +45,7 @@ from ..domain.project import Project
 from ..domain.project_awaiting_answers import local_today
 from ..domain.project_fold_inputs import project_file_path
 from ..domain.project_template import ProjectTemplate, RegistryRole
-from ..domain.tutor_call_block import MustSayWord, learner_profile, lesson_lists, render_tutor_block
+from ..domain.tutor_call_block import MustSayWord, lesson_lists, render_tutor_block
 from ..domain.tutor_call_review_texts import TUTOR_CALL_ORIGIN, call_file_path, with_must_say
 from ..domain.tutor_lesson_opening import LessonOpening
 from ..domain.voice_learnt_phrases import LearntList, learnt_from_words
@@ -130,14 +132,12 @@ class TutorCallService:
                 return None
             template = await self._template_of(user_id, project.slug)
             words = next(iter(template.ledgers_with_role(RegistryRole.WORDS)), None) if template else None
-            profile = next(iter(template.ledgers_with_role(RegistryRole.PROFILE)), None) if template else None
-            if words is None or profile is None:
-                logger.warning("[TutorCall] %s: project %s has no words or profile registry; call runs without it",
+            if words is None:
+                logger.warning("[TutorCall] %s: project %s has no words registry; call runs without it",
                                user_id[:8], project.slug)
                 return None
             user = await self._users.get_user(user_id)
             today = local_today(self._now(), user.config.timezone if user is not None else "UTC")
-            fields = learner_profile(profile, await self._text(user_id, project.slug, profile.path))
             words_text = await self._text(user_id, project.slug, words.path)
             blocks = next(iter(template.ledgers_with_role(RegistryRole.BLOCKS)), None) if template else None
             blocks_text = await self._text(user_id, project.slug, blocks.path) if blocks is not None else ""
@@ -146,7 +146,7 @@ class TutorCallService:
             learnt = LearntList(today, learnt_from_words(words, words_text, blocks, blocks_text,
                                                          exclude={w.record_id for w in lists.must_say}))
             mode = project.modes[-1].mode if project.modes else ""
-            block = render_tutor_block(fields, mode, lists.must_say, lists.practise, lists.new, lists.topics)
+            block = render_tutor_block({}, mode, lists.must_say, lists.practise, lists.new, lists.topics)
             return TutorCallContext(project.slug, block, lists.must_say, learnt)
         except Exception:
             logger.error("[TutorCall] %s: the project block could not be built; call runs without it", user_id[:8],
