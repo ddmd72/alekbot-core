@@ -15,7 +15,6 @@ ENTRY = "When: when a step is reported.\n\nRead the report against the plan.\n"
 SHIPPED_MOMENTS = (
     "advice-missed_by_owner-message",
     "asked-to-choose_by_owner-message",
-    "back-after-pause_by_owner-message_for_learning",   # the learning type's return card, also its owner-returns event
     "bot-statement-wrong",
     "check-due_by_checkpoint-due_for_area-standard",
     "check-missed_by_checkpoint-due_for_area-standard",
@@ -90,10 +89,6 @@ SHIPPED_EVENTS = (
     "events/worker-result.md", "events/specialist-answer.md", "events/after-fold.md",
     # the run-start event cards (owner 2026-12-07)
     "events/project-opened.md", "events/owner-returns.md", "events/many-items.md",
-    # the learning type's own variants of two events (moment_index.MOMENT_EVENT_OVERRIDES)
-    "events/project-opened_for_learning.md", "events/after-fold_for_learning.md",
-    # the learning lesson's own event, with no general entry (owner 2026-12-17; the lapsed card removed 2026-12-19)
-    "events/lesson-open_for_learning.md",
 )
 
 
@@ -164,8 +159,8 @@ def test_every_event_pointer_is_in_the_shipped_tree():
 
 
 def test_every_type_variant_of_an_event_is_in_the_shipped_tree_and_in_its_types_slice():
-    """`MOMENT_EVENT_OVERRIDES` names each type's own entries of an event (the Learning lesson cards among them): a
-    missing file would fail the pilot at startup, and one the type's slice drops would never reach its runs."""
+    """`MOMENT_EVENT_OVERRIDES` names each type's own entries of an event (none since P5b1): a missing file would fail
+    the pilot at startup, and one the type's slice drops would never reach its runs."""
     from src.domain.moment_cut import Contour
     from src.domain.moment_index import MOMENT_EVENT_OVERRIDES
     from src.domain.moment_vocabulary import MODE_DIMENSION
@@ -173,7 +168,6 @@ def test_every_type_variant_of_an_event_is_in_the_shipped_tree_and_in_its_types_
     tree = moment_tree(files, updated, None)
     named = {(kind, path) for by_type in MOMENT_EVENT_OVERRIDES.values() for kind, paths in by_type.items()
              for path in paths}
-    assert {"playbook/events/lesson-open_for_learning.md"} <= {path for _, path in named}
     for kind, path in sorted(named):
         assert tree.get(path) is not None, path
         mode = next(iter(MODE_DIMENSION.groups.get(kind.value, ())), None)
@@ -191,40 +185,15 @@ def test_the_whole_shipped_tree_loads_and_its_index_has_one_line_per_moment_with
         assert "how to" not in line and "it applies when" not in line
 
 
-def test_a_learning_slice_serves_its_own_event_texts_and_not_the_managers():
+def test_a_learning_slice_serves_the_general_event_texts_like_any_type():
+    # Learning's own variants of the events left with the Learning PoC (COACHING_PLATFORM_RFC §6.3 P5b1): its slice
+    # serves the general texts, as a goal's does, and no type variant of an event is shipped.
     from src.domain.moment_cut import Contour
     from src.domain.moment_vocabulary import ContourType
     files, updated = load_moment_files(MOMENT_PLAYBOOK_PACKAGE_ROOT)
     learning = moment_tree(files, updated, [Contour(("Lessons",), ContourType.LEARNING, "learning-words")]).files
     goal = moment_tree(files, updated, [Contour(("Garden shed",), ContourType.GOAL)]).files
-    own = {"playbook/events/project-opened_for_learning.md", "playbook/events/after-fold_for_learning.md",
-           "playbook/moments/back-after-pause_by_owner-message_for_learning.md"}
     general = {"playbook/events/project-opened.md", "playbook/events/after-fold.md", "playbook/events/owner-returns.md"}
-    assert own <= learning.keys() and not general & learning.keys()
+    assert general <= learning.keys() and general <= goal.keys()
     assert "playbook/events/worker-result.md" in learning and "playbook/events/specialist-answer.md" in learning
-    assert general <= goal.keys() and not own & goal.keys()
-
-
-def test_the_learning_event_texts_speak_of_no_team_lead_or_brief():
-    files, _ = load_moment_files(MOMENT_PLAYBOOK_PACKAGE_ROOT)
-    for path in ("events/project-opened_for_learning.md", "events/after-fold_for_learning.md",
-                 "moments/back-after-pause_by_owner-message_for_learning.md"):
-        text = files[path].lower()
-        assert "the team" not in text and "the lead" not in text and "chase" not in text, path
-        assert "brief or standard" not in text and "done when" not in text, path
-
-
-def test_the_lesson_cards_reach_a_learning_slice_only_and_follow_the_lesson_skill():
-    """The lesson event (owner 2026-12-17) is Learning's own: no other slice holds it. Its card loads the lesson skill
-    and closes with the lesson's sheet, the one close the tutor makes. (The lapsed card is gone, 2026-12-19: a lesson
-    follows the general lapse rule of the skill, design learning_state_layer §5.)"""
-    from src.domain.moment_cut import Contour
-    from src.domain.moment_vocabulary import ContourType
-    files, updated = load_moment_files(MOMENT_PLAYBOOK_PACKAGE_ROOT)
-    cards = {"playbook/events/lesson-open_for_learning.md"}
-    learning = moment_tree(files, updated, [Contour(("Lessons",), ContourType.LEARNING, "learning-words")]).files
-    goal = moment_tree(files, updated, [Contour(("Garden shed",), ContourType.GOAL)]).files
-    assert cards <= learning.keys() and not cards & goal.keys()
-    for path in cards:
-        text = " ".join(learning[path].text.split())
-        assert "load the lang-lesson skill with use_skill" in text and "send_sheet scope lesson" in text, path
+    assert not [p for p in learning if p.startswith("playbook/events/") and "_for_" in p]

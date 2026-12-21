@@ -817,8 +817,8 @@ class TestRunStartEvents:
 
 
 class TestTypedEvents:
-    """A project type's own variant of an event (`moment_index.event_paths`) and its own owner-return gap: a Learning
-    run gets its tutor texts, never the manager's, and is met as returning after seven days."""
+    """A project type's own variant of an event (`moment_index.event_paths`) and the owner-return gap each type
+    meets (no type has a variant or a gap of its own in the shipped tables since P5b1)."""
     from src.domain.moment_index import MOMENT_EVENT_OVERRIDES as OVERRIDES
 
     @staticmethod
@@ -836,8 +836,7 @@ class TestTypedEvents:
         ("area", 14, ["playbook/events/owner-returns.md"]),
     ])
     async def test_the_owner_return_gap_and_entry_are_the_types(self, project_type, days, pointers):
-        # A Learning run's gap is counted in the learner's silent days (the silence reader); another type's in the time
-        # since the last stored owner turn.
+        # The gap is counted in the time since the last stored owner turn.
         pilot = self._pilot(TestRunStartEvents._stored(True, NOW - timedelta(days=days)))
         trace = await self._begin(pilot, project_type, generation=3)
         assert trace.events == ([PlaybookEvent.OWNER_RETURNS.value] if pointers else [])
@@ -849,9 +848,13 @@ class TestTypedEvents:
         assert trace.event_pointers == ["playbook/events/project-opened.md"]
 
     async def test_with_selector_carries_the_overrides(self):
-        pilot = self._pilot(TestRunStartEvents._stored(False)).with_selector(None)
-        assert (await self._begin(pilot, "learning")).event_pointers == [
-            "playbook/events/project-opened_for_learning.md"]
+        # The shipped table is empty since P5b1 (COACHING_PLATFORM_RFC §6.3), so the copy is checked with a table of its
+        # own, naming a card the shipped tree holds.
+        variant = "playbook/moments/topic-asked_by_owner-message_for_learning.md"
+        overrides = {PlaybookEvent.PROJECT_OPENED: {ContourType.LEARNING: (variant,)}}
+        pilot = _ranked(generation_reader=TestRunStartEvents._stored(False),
+                        event_overrides=overrides).with_selector(None)
+        assert (await self._begin(pilot, "learning")).event_pointers == [variant]
 
     def test_an_override_the_tree_does_not_hold_fails_the_start(self):
         overrides = {PlaybookEvent.FOLD: {ContourType.LEARNING: ("playbook/events/absent_for_learning.md",)}}

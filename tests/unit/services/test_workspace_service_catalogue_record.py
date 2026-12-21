@@ -2,7 +2,7 @@
 line in code and writes the registry under the generation it read, re-reading once on a conflict; a run that declares a
 record tool has its workspace writes to that registry refused; a delete of a project file takes the file's catalogue
 records with it. Over the real `ProjectRegistryGuard`, the shipped packages and an in-memory workspace store."""
-from datetime import date, datetime, timezone
+from datetime import date
 
 import pytest
 
@@ -270,7 +270,8 @@ class TestTheTopicMap:
         answer = await self._record(learner, {"op": "topic_map"})
         assert not answer.failed and answer.text.splitlines() == [
             "Tool note: 1 topics.", "Topic one:", "B1 Block one · in progress · 0/4 hold · plan open",
-            "latest lesson: B1 on 2026-12-08: W1 phrase 1 (due today); W2 phrase 2 (due today); W3 phrase 3 (due today)"]
+            "latest lesson: B1 on 2026-12-08 (closed): W1 phrase 1 (due today); W2 phrase 2 (due today); "
+            "W3 phrase 3 (due today)"]
         assert len(learner.store.versions_of(USER, WORDS_FILE)) == versions
 
 
@@ -355,21 +356,15 @@ class TestTheSheetOnlyOnAChatTurn:
 
     async def test_on_a_chat_turn_the_sheet_goes_out_and_topic_map_shows_the_lesson_closed(self, learner):
         await self._lesson(learner)
+        # no lesson is held open since the session record left (COACHING_PLATFORM_RFC §6.3 P5b1): closed before too
         before = await self._record(learner, {"op": "topic_map"})
         assert before.text.splitlines()[-1] == (
-            "latest lesson: B1 on 2026-12-08: W1 phrase 1 (due today); W2 phrase 2 (due today)")
+            "latest lesson: B1 on 2026-12-08 (closed): W1 phrase 1 (due today); W2 phrase 2 (due today)")
         sent = await self._record(learner, {"op": "send_sheet", "scope": "lesson"})
         assert not sent.failed and len(sent.delivery_items) == 1
         after = await self._record(learner, {"op": "topic_map"})
-        # topic_map reads only the session record, which cannot tell a sheet's close from code's 7-day close (D13)
         assert after.text.splitlines()[-1] == (
             "latest lesson: B1 on 2026-12-08 (closed): W1 phrase 1 (due today); W2 phrase 2 (due today)")
-
-    async def test_a_block_sheet_does_not_close_the_lesson(self, learner):
-        await self._lesson(learner)
-        assert not (await self._record(learner, {"op": "send_sheet", "scope": "block", "block": "B1"})).failed
-        shown = await self._record(learner, {"op": "topic_map"})
-        assert "(closed" not in shown.text
 
 
 class TestTheRoundsDirectionFollowsTheProjectsMode:
