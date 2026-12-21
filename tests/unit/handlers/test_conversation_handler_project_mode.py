@@ -776,6 +776,16 @@ class TestFoldTriggers:
         assert self._triggers(client) == [("idle", 1), ("new", 1)]
         assert channel.sent == [en.UI_STRINGS[UIMessage.PROJECT_FOLD_REQUESTED.value].format(slug=SLUG)]
 
+    async def test_a_failed_turn_note_clear_is_logged_and_the_fold_still_goes(self, world, monkeypatch, caplog):
+        await world.bind()
+        client = self._folds(world)
+        monkeypatch.setattr(world.projects, "clear_turn_note", AsyncMock(side_effect=RuntimeError("boom")))
+        channel = Channel()
+        await world.handler.handle_command("new", turn_context("$new"), channel)
+        assert "turn note not cleared" in caplog.text
+        assert [trigger for trigger, _ in self._triggers(client)] == ["new"]
+        assert channel.sent == [en.UI_STRINGS[UIMessage.PROJECT_FOLD_REQUESTED.value].format(slug=SLUG)]
+
     async def test_a_members_new_enqueues_nothing(self, world):
         await world.bind()
         client = self._folds(world)

@@ -114,3 +114,20 @@ async def test_the_lifespan_runs_the_inbox_session_manager():
     asgi = build_shared_asgi(quart, facts_mcp=Managed("facts"), drive_mcp=None, inbox_mcp=Managed("inbox"))
     await asgi({"type": "lifespan"}, receive, _noop)
     assert events == ["facts up", "inbox up", "inbox down", "facts down"]
+
+
+# ----------------------------------------------------------------------------- the owner inbox's intake app (fifth resource)
+
+async def test_with_an_intake_app_its_paths_reach_it():
+    from src.domain.mcp_resource import INBOX_PATH
+    events: list = []
+
+    async def quart(scope, receive, send):
+        events.append(f"quart served {scope['path']}")
+
+    asgi = build_shared_asgi(quart, facts_mcp=_FakeMcp("facts", events), drive_mcp=None,
+                             intake_mcp=_FakeMcp("intake", events))
+    for path in (INBOX_PATH, "/.well-known/oauth-protected-resource" + INBOX_PATH, "/mcp"):
+        await asgi(_scope(path), _noop, _noop)
+    assert events == [f"intake served {INBOX_PATH}",
+                      f"intake served /.well-known/oauth-protected-resource{INBOX_PATH}", "facts served /mcp"]
