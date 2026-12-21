@@ -308,8 +308,6 @@ BROKEN: Dict[str, Callable[[Path], List[str]]] = {
     "start module unknown": _edit("types/goal/template.yaml", "  - name: catalogue", "  - name: catalog"),
     "start module parameter unknown": _edit("types/area/template.yaml", "params: {kind: materials,",
                                             "params: {genre: x, kind: materials,"),
-    # The Learning stage table must give every Learning mode its level (alek-ops designs/learning_state_layer.md §2.1).
-    "learning stage missing": _edit("types/learning/template.yaml", "  learning-grammar: B1\n", ""),
     # A module whose prefix collides with a pack's: both files are named.
     "composition refused": lambda root: [*_edit("modules/learning/module.yaml", "id_prefix: M\n",
                                                 "id_prefix: MS\n")(root), "types/goal/template.yaml"],

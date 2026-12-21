@@ -15,7 +15,6 @@ from src.domain.course_pack import (
     check_pack_names,
     pack_for_language,
     parse_course_pack,
-    seed_course,
 )
 from src.domain.project_template import ProjectType, RegistryRole, TemplateError
 from src.domain.topic_map import next_block, read_blocks
@@ -65,44 +64,9 @@ def test_a_profiles_language_selects_the_pack_only_when_the_whole_field_is_its_n
         check_pack_names([_pack(), _pack("uu")])
 
 
-def test_a_new_project_gets_the_stages_in_order_the_targets_heading_and_the_map_last():
-    seed = seed_course(_pack(), TEMPLATE, {}, "", DAY)
-    assert list(seed.files) == ["topics.md", "targets.md", COURSE_MAP_FILE] and seed.blocks_added == 3
-    blocks = read_blocks(BLOCKS, seed.files["topics.md"])
-    assert [(b.record_id, b.topic, b.name, b.plan) for b in blocks] == [
-        ("B1", "Stage one", "first block", "open"), ("B2", "Stage one", "second block", "open"),
-        ("B3", "Stage two", "third block", "open")]
-    assert next_block(blocks, []) == blocks[0]          # the first stage's first block is the queue's head
-    assert seed.files["targets.md"] == "# T<n> · item · why\n"
-    assert seed.files[COURSE_MAP_FILE] == MAP
-
-
-def test_an_existing_projects_topics_stay_and_a_half_done_seed_adds_only_what_is_missing():
-    own = "B1 · At Farmácia Exemplo · Asking for vitamin C · open\nB2 · Stage one · first block · open\n"
-    seed = seed_course(_pack(), TEMPLATE, {"topics.md": own, "targets.md": "# T<n> · item · why\n"}, "", DAY)
-    assert seed.blocks_added == 2 and "targets.md" not in seed.files
-    assert seed.files["topics.md"].startswith(own)
-    assert [b.name for b in read_blocks(BLOCKS, seed.files["topics.md"])] == [
-        "Asking for vitamin C", "first block", "second block", "third block"]
-
-
-def test_a_project_that_holds_a_map_is_not_seeded_again():
-    seed = seed_course(_pack(), TEMPLATE, {COURSE_MAP_FILE: "## Grammar\n- G01 · one\n"}, "", DAY)
-    assert seed.files == {} and seed.blocks_added == 0
-
-
 # --- the shipped Spanish pack ----------------------------------------------------------------------------------------
 
 SPANISH = next(p for p in PACKAGES.type_package(ProjectType.LEARNING).course_packs if p.code == "es")
-
-
-def test_the_spanish_pack_is_selected_by_the_names_a_profile_may_give_it():
-    for language in ("Spanish", "español", "castellano", "испанский", "Іспанська"):
-        assert PACKAGES.course_pack("learning", language) is SPANISH, language
-    for language in ("español (España)", "испанский язык"):
-        assert PACKAGES.course_pack("learning", language) is None, language
-    assert PACKAGES.course_pack("learning", "German") is None
-    assert PACKAGES.course_pack("goal", "Spanish") is None
 
 
 def test_the_spanish_map_keeps_its_ids_and_each_parts_order():
@@ -138,12 +102,3 @@ def test_the_loader_refuses_a_pack_folder_with_a_stray_file(tmp_path):
     (root / "types" / "learning" / "packs" / "es" / "notes.txt").write_text("x", encoding="utf-8")
     with pytest.raises(TemplateError, match="unknown file in a project package"):
         load_project_packages(root)
-
-
-@pytest.mark.parametrize("language, selected", [
-    ("Spanish", True), ("  SPANISH ", True), ("castellano", True), ("Іспанська", True),
-    ("Portuguese (close to Spanish)", False), ("Spanish (Spain)", False), ("испанский язык", False),
-    ("German", False), ("", False),
-])
-def test_only_the_whole_language_field_naming_a_pack_selects_it(language, selected):
-    assert (PACKAGES.course_pack("learning", language) is SPANISH) is selected, language

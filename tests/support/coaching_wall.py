@@ -87,10 +87,6 @@ def is_coaching_types_module(module: str) -> bool:
 # is gone. The PR that deletes a module (P5a, P5b1, P5b2) or moves it under `src/*/coaching_types/` (P6, P7) deletes
 # its line here; a moved module is covered from then on by the wall's ban on `coaching_types`.
 LEARNING_MODULES: Tuple[str, ...] = (
-    # deleted in P5b2 (the old ledgers)
-    "src.domain.course_record_write",
-    "src.services.learning_journal_writer",
-    "src.services.learning_silence_reader",
     # kept, moved in P6 (domain)
     "src.domain.course_map",
     "src.domain.course_pack",
