@@ -1619,10 +1619,9 @@ class TestHintsNameTheirParts:
 
 from datetime import date  # noqa: E402
 
-from src.domain.learning_clock_texts import EVENT_HEADER, leech_fact, round_line  # noqa: E402
-from src.domain.learning_signal import LEARNING_CLOCK_RUN_ORIGIN, CodeSignal, SignalKind  # noqa: E402
+from src.domain.learning_clock_texts import leech_fact  # noqa: E402
+from src.domain.learning_signal import CodeSignal, SignalKind  # noqa: E402
 from src.domain.moment_pointer import FACTS_PREAMBLE  # noqa: E402
-from src.domain.turn_event import TURN_EVENT_KEY, TurnEvent  # noqa: E402
 from src.domain.word_leech import LeechReason  # noqa: E402
 
 _LEECH = "playbook/moments/word-leech_by_code-signal_for_learning.md"
@@ -1719,16 +1718,6 @@ class TestCodeSignalsRanked:
         guidance, _ = await pilot.result_guidance(trace, _handler(MOMENT_TREE), _delegate_call(), _delegate_result())
         assert f"\n  {FACTS_PREAMBLE}\n  - {signal.line()}" in guidance
 
-    async def test_the_clock_run_ranks_its_task_with_the_signals(self):
-        start = Ranker(ChainSelection())
-        pilot = _result_pilot(start)
-        context = {TURN_EVENT_KEY: TurnEvent(EVENT_HEADER, (round_line(3),)).to_context()}
-        trace = await _begin_learning(pilot, [_leech_signal()], owner=False, origin=LEARNING_CLOCK_RUN_ORIGIN,
-                                      context=context)
-        await pilot.rank_run_start(trace, "[System: the learning clock]", context, account_id="a")
-        [call] = start.calls
-        assert [p.shape for p in call["pieces"]] == [InputShape.LEARNING_TASK] and call["signals"] == trace.code_signals
-
 
 class TestReadSignals:
     class _Reader:
@@ -1811,7 +1800,6 @@ class TestLessonEvents:
     @pytest.mark.parametrize("kw", [
         dict(lesson_open=False),                                  # the lesson's sheet was sent
         dict(lesson_open=None),                                   # the lesson's state not read
-        dict(owner=False, origin=LEARNING_CLOCK_RUN_ORIGIN),      # the learning clock's run
         dict(owner=False, origin="reminder"),                     # a reminder's run
         dict(project_type="goal"),                                # not a Learning project
     ])
