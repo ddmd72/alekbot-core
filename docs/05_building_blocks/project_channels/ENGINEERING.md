@@ -91,6 +91,7 @@ covers:
   src/domain/moment_vocabulary.py
   src/domain/run_inputs.py
   src/domain/word_schedule.py
+  src/domain/coaching_types/
   src/domain/word_leech.py
   src/domain/code_signal.py
   src/domain/learning_signal.py
@@ -100,7 +101,6 @@ covers:
   src/domain/learner_record_texts.py
   src/domain/course_map.py
   src/domain/course_pack.py
-  src/domain/course_record_write.py
   src/domain/topic_map.py
   src/domain/phrase_sheet.py
   src/domain/tutor_binding.py
@@ -112,7 +112,6 @@ covers:
   src/domain/tutor_call_review_texts.py
   src/domain/tutor_lesson_opening.py
   src/domain/voice_learnt_phrases.py
-  src/services/learning_silence_reader.py
   src/services/tutor_binding_service.py
   src/services/tutor_call_service.py
   src/services/tutor_call_review_task.py
@@ -1413,38 +1412,55 @@ for `subprojects/*.md`).
 A project type for learning a language, with the bot as the tutor. Its package is `src/skills/projects/types/learning/`
 (`template.yaml`, `skeleton/`, `SKILL.md`, `FOLD.md`, and `packs/<code>/`, the language course packs below). It is the one type that brings its own registries, so the
 `learning` module is refused on it (`project_composition.REFUSED_MODULES`, `module_refused`): its review boxes would
-duplicate the word clock. Everything else in this document applies to it unchanged.
+duplicate the word clock. Its template says `coaching: true`, `mode_owner: coaching` and `code: learning`, and its
+words ledger `writer: tool` and `rules: words` (§ 17, and the ledger rules below), so while no coaching programme is
+registered a Learning project is refused at creation and at reopen. Everything else in this document applies to it
+unchanged.
 
 - **Modes.** Four, `learning-words`, `learning-sentences`, `learning-grammar`, `learning-independent`
   (`moment_vocabulary.MODES`, contour `ContourType.LEARNING`): the learner's stage, by what they can join together in
   speech. The mode history, the change by proposal and the `[mode]` log line are the ones of § 5 and
-  `decisions/project_mode_history.md`. What each stage corrects is one type-level table, `stage_corrects` in the type's
-  `template.yaml` (`TypePack.stage_corrects`: each mode to the highest course-map "correct from" level it corrects,
-  `A1` to `C2`); `parse_type_pack` requires it on a Learning pack with every Learning mode, and refuses it on any other
-  type, so a package without it fails startup.
+  `decisions/project_mode_history.md`; with `mode_owner: coaching` the programme keeps the mode, so `$project mode`
+  and the specialist's proposal refuse to change it (§ 17). The stage table that said what each mode corrects
+  (`stage_corrects`, `TypePack.stage_corrects`, `STAGE_TABLE_TYPES`) was deleted with the course read that printed it
+  (COACHING_PLATFORM_RFC §6.3 P5b2).
 - **Own cards only.** The type is in `OWN_CARDS_ONLY` (`moment_vocabulary`): `moment_cut.mode_allows` lets a moment
   card reach its contour only through an `only` list that names the type's modes (`for_learning-words`, `for_learning`
   and the like). A general card and a `not` list never reach it, so no card written for another type's method leads a
   lesson.
-- **Registries and their roles.** `RegistryRole.WORDS`, `JOURNAL`, `PROFILE`, `BLOCKS`, `TARGETS` and the field kind `TIME`
-  (`project_template`): `words.md` (the vocabulary; a phrase taught in a lesson carries its `block`), `topics.md` (the
-  topic map: one line per block, `topic`, `name`, `plan` = `open|complete|dropped`), `journal.md` (append-only, dated by
-  code, the category field is `about`, `lesson` among its values: a lesson's row is code's, below) and `profile.md` (one record: `language`,
-  `minutes_per_day`, `window_start`, `how_to_talk`, the learner's standing wish on how to be talked to in chat and in
-  calls, and `modes`, the method's modes in force: each value the model gives is one entry code dates and keeps after
-  the earlier ones, like a word's `measure`, so the field is the modes' history; the return mode of the silence ladder
-  lives there), and `targets.md` (`T`, `item!` and `why`: the learner's target slots, at most three, each an item of
-  the project's course map, below). A line written now holds every declared field (`check_written_lines` stays exact); a line written before
-  its registry grew optional fields at the end reads them as empty (`project_template.read_record_fields`, used by every
-  reader of `project_registry`), and its next write writes it whole, so a template that grows at the end needs no data
-  migration: a profile line written before `modes` reads it empty, and the clock still finds its `window_start`. The
-  fold core runs generic code on a role and the type brings none.
+- **Registries and their roles.** `RegistryRole.WORDS` and `BLOCKS` (`project_template`; `_TYPE_ROLES` requires both
+  on a Learning template): `words.md` (the vocabulary; a phrase taught in a lesson carries its `block`) and `topics.md`
+  (the topic map: one line per block, `topic`, `name`, `plan` = `open|complete|dropped`). A line written now holds every
+  declared field (`check_written_lines` stays exact); a line written before its registry grew optional fields at the
+  end reads them as empty (`project_template.read_record_fields`, used by every reader of `project_registry`), and its
+  next write writes it whole, so a template that grows at the end needs no data migration. The fold core runs generic
+  code on a role, and on a ledger's rules where the ledger has them (below). `journal.md`, `profile.md` and
+  `targets.md`, their roles (`JOURNAL`, `PROFILE`, `TARGETS`) and the course map's writes were deleted
+  (COACHING_PLATFORM_RFC §6.3 P5b2): a stored project's files of those names, and its `course_map.md`, are plain
+  workspace files now, judged by no registry check and read by no code.
+- **The ledger rules** (COACHING_PLATFORM_RFC §6.2 row 11). The words line's format is Learning's, and the host reads it
+  through one generic protocol: `project_template.LedgerRules` (`fields`, the ledger fields the rules read with their
+  kinds; `code_fields`; `initial(name, today)`, a new line's value of a code field; `problem(fields)`, why a row is no
+  readable record, or None) on `LedgerFile.rules`. `project_registry._initial`, the row check (`_record_fields`) and
+  `LedgerFile.code_fields` read the rules when the ledger has them, the generic defaults otherwise, whoever calls (the
+  fold, `learner_record`, every reader of `words.md`), and `parse_ledger` refuses rules whose fields the ledger does not
+  declare with those kinds. Learning's rules are `src/domain/coaching_types/learning/ledger_rules.py`
+  (`LEDGER_RULES = {"words": WordsRules()}`: the line's fields, `WORD_CODE_FIELDS`, the history format `HistoryEntry`
+  and `WordResult`, the step bound `MAX_STEP`, a new word's values and `clock_problem`); it imports only stdlib and
+  `project_template`, and `word_schedule` imports the format from it and re-exports it. The template names the rules by
+  data (`code: learning`, `rules: words`); the loader resolves them before the pack is parsed
+  (`filesystem_project_template_loader.with_ledger_rules`: `importlib.import_module(f"src.domain.coaching_types.{code}.ledger_rules")`
+  with `code` a bare package name that is a folder under `src/domain/coaching_types/`, then `LEDGER_RULES[<name>]`),
+  and a name it cannot resolve, a bad code, rules with no code and rules that fail the protocol fail startup, so no
+  reader runs without the check. This is the host's one computed import (wall rule 7,
+  `tests/unit/architecture/test_arch_coaching_wall.py`), so the host names no type.
 - **Code-owned word fields.** A word's `added`, `step`, `due`, `recheck`, `lapses`, `history`, `parked_until`,
-  `dropped` and `origin` are written by code only (`project_registry.set_code_fields`; `word_schedule.WORD_CODE_FIELDS`);
-  the model has no parameter for them, and the fold validates the clock (`word_schedule.clock_problem`) and never
-  recomputes it. `origin` is set once, on the add, from the run that adds the word (`learner_record_write.word_origin_for`):
-  `call` in the voice tutor's call review run (`TUTOR_CALL_RUN_ORIGIN`), `lesson` in any other; a line without it reads
-  as `lesson`. The journal's `date` is code's too.
+  `dropped` and `origin` are written by code only (`project_registry.set_code_fields`; the rules' `code_fields`,
+  `WORD_CODE_FIELDS`); the model has no parameter for them, the workspace tool cannot write `words.md` at all
+  (`writer: tool`), and the fold validates the clock (`LedgerRules.problem`, `clock_problem`) and never recomputes it.
+  `origin` is set once, on the add, from the run that adds the word (`learner_record_write.word_origin_for`): `call` in
+  the voice tutor's call review run (`TUTOR_CALL_RUN_ORIGIN`), `lesson` in any other; a line without it reads as
+  `lesson`.
 - **Topics, blocks and lessons** (`topic_map`, pure). A block's status is computed, never stored: `dropped` when its
   plan says so, else `not started` with no phrase, `held` when every phrase holds, else `in progress`; a phrase is a
   non-dropped word naming the block, and it holds at step `HELD_STEP` (3) or more with no recheck pending (recalled
@@ -1452,13 +1468,8 @@ duplicate the word clock. Everything else in this document applies to it unchang
   day; the latest lesson is the group of the lesson phrase added last (by day, then by the highest id). A word the call
   review adds (`origin` call) counts for its block's status but never joins or counts toward a lesson. No lesson is
   held open: the session record that held one (`Project.learning_session`) was deleted with the Learning PoC's session
-  (COACHING_PLATFORM_RFC §6.3 P5b1), so `topic_map` marks the latest lesson `(closed)`. When a lesson's phrase sheet is
-  sent (`send_sheet` scope `lesson`, chat only) code writes the lesson's journal row, `about` lesson, entry
-  `lesson of <block id> <block name> on <lesson day> closed, its sheet sent: <id> <word>; …`
-  (`learner_record_texts.lesson_closed_entry`), once per such entry (the same sheet sent again writes none); the row is
-  a journal record only: nothing reads it. The tool refuses
-  a model-written journal row about lesson (`REASON_LESSON_ROW_IS_CODES`, pointing at a row about note for how the
-  lesson went).
+  (COACHING_PLATFORM_RFC §6.3 P5b1), so `topic_map` marks the latest lesson `(closed)`. Sending a lesson's phrase
+  sheet writes nothing: the journal row it wrote went with the journal (§6.3 P5b2).
 - **Phrase sheets** (`phrase_sheet`, pure). The file of phrases the learner keeps, rendered by code from words.md and
   never by the model, so it is byte-faithful to the lines the review asks from: a title line (`# <topic> · <block
   name> · <day>` for a lesson, `# <topic> · <block name>` for a block, `# <topic>` for a topic, a set of words taking
@@ -1470,7 +1481,7 @@ duplicate the word clock. Everything else in this document applies to it unchang
   engine folds into the turn's items and `ConversationHandler._deliver_item` uploads through the platform's media
   adapter after the reply, on Slack and on Telegram alike. Only the owner's chat turn delivers a reply's items, so
   `send_sheet` is refused on any run whose origin is not `chat` (`CHAT_ORIGIN`; a round, the call review, a voice
-  request) with a `Tool error:` (`SHEET_NOT_IN_CHAT`), before anything is read or written: no file, no lesson row.
+  request) with a `Tool error:` (`SHEET_NOT_IN_CHAT`), before anything is read: no file.
 - **The word clock** (`word_schedule`, pure). Steps `STEP_DAYS` (1, 4, 10, 25, 60, 150 days; the last repeats, nothing
   leaves review). `apply_result` is run when the record tool writes a result, so "due today" is true between folds: a
   pass on a due word moves it one step up; a pass before it is due is recorded and moves nothing; a fail sets `recheck`
@@ -1490,65 +1501,33 @@ duplicate the word clock. Everything else in this document applies to it unchang
   `CodeSignal.subject`; at most `MAX_FACTS_PER_KIND`, 3, of one kind, the first in file order).
 - **`learner_record`** (`project_catalogue_tools`, `learner_record_write`, `learner_record_texts`; a branch of
   `workspace_service`). The record tool of this type, declared on every run of a Learning project like `catalogue` and
-  `learning` (§ 8): ops `add`/`update` for `word`, `block`, `journal`, `profile` and `target`, `item_state` (an item
-  of the course map, above; batchable as an item of `records`), the measures `park`/`drop`/`reset` (each
+  `learning` (§ 8): ops `add`/`update` for `word` and `block`, the measures `park`/`drop`/`reset` (each
   with a `measure` text that code appends to the word as a dated entry, so the next signal shows what was tried),
-  `due_today`, `course` (the course map's read, below) and `topic_map` (all write nothing: `topic_map` lists each topic's blocks as
+  `due_today` (the full round, `ROUND_CAP`) and `topic_map` (both write nothing: `topic_map` lists each topic's blocks as
   `<id> <name> · <status> · <held>/<taught> hold · plan <plan>` and the latest lesson, each phrase answered today, due
   today or not due), `send_sheet` (`scope` lesson, block, topic or ids, with `block`, `topic` or `ids` as the target:
   the phrase sheet above, attached to the reply, on the owner's chat turn only; nothing to send is a `Tool note:`
   with no file that says there is nothing to send again, answered as written, not as refused, so a `records` batch is
-  not sent again for it; a lesson's sheet goes out only once its journal row is written) and `bind_tutor`. A word added twice returns the
-  existing record; a profile `add` updates its one record; the result of a word carries `result`, and code computes the
-  next state at once. A journal entry identical (whitespace aside) to one written the same learner day is refused. A
-  word's `block` must name a line of `topics.md` (kept as its canonical id; the service reads `topics.md` only for such
+  not sent again for it) and `bind_tutor`. A word added twice returns the existing record; the result of a word carries
+  `result`, and code computes the next state at once. A word's `block` must name a line of `topics.md` (kept as its canonical id; the service reads `topics.md` only for such
   a word); a block `add` needs `topic` and `name`, starts `open`, and is refused when its topic and name are already a
   line. **The lesson cap:** an `add` of a fourth non-dropped `lesson`-origin word of one block on the same learner day is
   refused with a `Tool note:` naming the rule, unless the item carries `asked_for_more: true` (a word add only; the
   parameter is refused on any other op); a call-origin add is never capped.
   `records` takes a turn's records in one call: each item carries the single call's parameters and goes, in order,
   through the same write and the same session lock as a call of its own; a refused item never stops the others, the
-  result answers each item in order, and the call is failed when any item is (`due_today`, `topic_map`, `course` and
+  result answers each item in order, and the call is failed when any item is (`due_today`, `topic_map` and
   `bind_tutor` are refused as items; `send_sheet` is taken as an item and reads the files after the items before it, so
   a lesson's last results and its sheet go in one call, and the call carries every item's delivery items). Sent beside the reply on Claude or Grok, a failed `records` call holds the reply back for one repair round
   (smart_orchestrator `ENGINEERING.md` § 3 step 5), and the round's calls reach the stored turn's tool activity.
-- **The course map** (`course_map`, `course_pack`, `course_record_write`, pure; alek-ops
-  `designs/learning_cycle_plan.md` Ю1). A language course pack is `packs/<code>/` of the type package: `pack.yaml`
-  (`language`, `names` - one-word names a profile may give the language, case folded, no name in two packs - and
-  `stages`, the phrase stages, each a `topic` and its `blocks`, the first stage first) and `course_map.md`. The loader
-  parses both at startup (`parse_course_pack`; a stray file or a map with no part holding an item fails startup) into
-  `TypePackage.course_packs`; `ProjectPackages.course_pack(type, language)` picks the pack one of whose names is the
-  profile's whole `language` field, case and surrounding spaces ignored (`pack_for_language`): a seed cannot be undone,
-  so a longer text that merely contains a name ("Portuguese (close to Spanish)") selects nothing, and the profile's
-  `language` meaning asks for the name alone. The map is a project file, `course_map.md`, the model reads;
-  code parses only its parts (`## ` headings holding items), the item ids (`- <id> · <text>`, the map's own spelling,
-  once each) in file order, and the dated state lines code writes under an item (`  - <day> · <state> · <reason>[ ·
-  next check <day>]`, the last the item's state now, the earlier ones its history). No position, rank or next item is
-  computed: the model reads the map (its first section says how) and judges. **The seed:** the language is not known at
-  creation, so a project is seeded when a `learner_record` profile write leaves the profile naming a language a pack
-  serves and the project holds no `course_map.md` (`WorkspaceService._seed_course`, the guard's `course_pack`): the
-  pack's stages are added as blocks at the end of `topics.md` (open; a block already there by topic and name is
-  skipped), `targets.md` gets its `#` heading line when absent, and `course_map.md` is written last, so a seed cut
-  short is completed by the next profile write; each file is written under the generation read. A conflict with
-  another write re-reads every file and seeds once more (the seed adds only what is missing); a conflict that persists
-  is a WARNING and a `Tool note:` in the profile's result (`course_seed_conflict`: the next profile write adds the map);
-  any other failure is an ERROR. None fails the profile write. The profile's result then carries `course_seeded`. (The
-  one-off seed script for projects that named their language before the packs existed is deleted with the clock,
-  COACHING_PLATFORM_RFC §6.3 P5a.) Blocks are read in id order
-  (`topic_map.read_blocks`), so in such a project the stages' blocks come after the learner's own in `next_block`.
-  **Invariant 1** (a state or a target names a map item) is code's: `item_state` and a target are refused with a
-  `Tool error:` (`learner_record_texts.course_refused`) when the project holds no map, the item is not one of the
-  map's (matched without case, kept in the map's spelling), the state is not one of `ITEM_STATES` (passed,
-  another_round, too_early, assumed), the reason is missing, `next_check` is not after today, an add finds the three
-  slots taken (`MAX_TARGETS`; the refusal names the item each slot holds), or another slot holds the item. A slot
-  changes by `update`; a record is never deleted. The workspace tool cannot route around it: any command that would
-  create, change, move, delete or restore `course_map.md` of a project whose template keeps a targets registry is
-  refused with a `Tool error:` naming `item_state` and `course` (`WorkspaceService._refuse_course_map`, in the path gate
-  every changing command passes; a deleted map would otherwise be seeded blank by the next profile write, losing every
-  state), and a workspace write to `targets.md` is held to at most three slots, each an item of the map in its own
-  spelling (`course_record_write.targets_write_problems`, a `Tool error:`). **The read:** `course` answers each part
-  with its items in the map's order, each with its name (its line up to the first ` · `) and its latest state and
-  reason, then the target slots (`course_result`); a project with no map gets a `Tool note:` saying so.
+- **The course packs** (`course_map`, `course_pack`, pure; alek-ops `designs/learning_cycle_plan.md` Ю1). A language
+  course pack is `packs/<code>/` of the type package: `pack.yaml` (`language`, `names` - one-word names the language
+  goes by, case folded, no name in two packs - and `stages`, the phrase stages, each a `topic` and its `blocks`, the
+  first stage first) and `course_map.md`. The loader parses both at startup (`parse_course_pack`, `parse_course_map`;
+  a stray file or a map with no part holding an item fails startup) into `TypePackage.course_packs`. Nothing seeds a
+  project from a pack, selects one by the learner's language or writes a map's item states: the seed on a profile
+  write, the map guard, the item states, the targets and the `course` read were deleted with the old ledgers
+  (COACHING_PLATFORM_RFC §6.3 P5b2); Learning's pack code (P8) reads the packs.
 - **A voice-note turn is never judged as language.** The handler sets `SPOKEN_TURN_KEY` (`project_turn_keys`) on a chat
   turn whose owner message holds a voice note's transcript. In a Learning project's owner run Smart then ends the turn
   with the keyed note `SPOKEN_TURN_NOTE` (turn-local, never stored), and `learner_record` refuses an `update` carrying a
@@ -1572,16 +1551,15 @@ duplicate the word clock. Everything else in this document applies to it unchang
   its day read from the name `call_project_filename` gave it, `call_text_markdown.call_project_file_day`); a bound call
   that was never sent leaves no trace since the call-day write went with the clock. No owner turn and no call: no
   ladder. On the learner's day D:
-  - the round takes `CUT_ROUND_CAP` (15) words after `CUT_AFTER_FULL_DAYS` (2) full days with no activity
-    (D - L - 1 >= 2), else `ROUND_CAP` (20); `learner_record`'s `due_today` takes the same cap through
-    `LearningSilenceReader.round_cap` (the workspace service's `round_cap`, built by `build_workspace_service`), so the
-    tool's cut follows the silence;
+  - `round_cap` gives `CUT_ROUND_CAP` (15) words after `CUT_AFTER_FULL_DAYS` (2) full days with no activity
+    (D - L - 1 >= 2), else `ROUND_CAP` (20); it has no caller since its reader (`LearningSilenceReader`, the
+    workspace service's `round_cap`) was deleted (COACHING_PLATFORM_RFC §6.3 P5b2): `due_today` takes the full round;
   - `clock_step` (the round, the comeback day at D - L == `QUIET_DAYS` (7), nothing past it) has no caller since the
     clock that sent its lines is gone; it moves with the module (P6). Gone-quiet is no code signal and no card;
   - the learner's return by these silent days (Learning's own `owner_returns` gap, `QUIET_DAYS`, asked of
     `LearningSilenceReader.quiet_days` at the run's start, and its `back-after-pause` card, which loaded
     `lang-comeback`) was deleted with the pilot's Learning branch (COACHING_PLATFORM_RFC §6.3 P5b1): a Learning run's
-    return is the general one of § 13, and `quiet_days` has no caller (the reader leaves in P5b2).
+    return is the general one of § 13. The module has no production importer left; it moves with Learning (P6).
 - **The code signals.** A code signal is a fact code counts in the learner's files (one kind: the leech; the stuck target went with the clock, COACHING_PLATFORM_RFC §6.3 P5a). The reader that
   worked them out at a Learning run's start (`LearningSignalReader`, through `PlaybookPilot.read_run_start`) was
   deleted with the state block (§6.3 P5b1), so today no run carries one; `PlaybookPilot.begin(signals=)` and what follows
@@ -1618,8 +1596,8 @@ duplicate the word clock. Everything else in this document applies to it unchang
   read (`LearningSignalReader`, `LearningRunStart`, `RunSession` on `WorkspaceCall`), the 7-day close, the tutor's
   `open` and `close` (`learner_record` kind `session`: declared still, refused as an unknown kind), the lesson's pause,
   the pilot's stage level and the turn-local "Learning state at this turn" part Smart ended the learner's message with
-  are deleted (`course` still prints the level the project's mode corrects up to: `WorkspaceService` `stage_level`,
-  `ProjectRegistryGuard.stage_level`, until P5b2). The field joined `Project._drop_retired_fields`, so a record that holds the map still validates; the map
+  are deleted (the level the `course` read printed, `WorkspaceService` `stage_level` and
+  `ProjectRegistryGuard.stage_level`, went in P5b2). The field joined `Project._drop_retired_fields`, so a record that holds the map still validates; the map
   stays on the stored record, read by nothing, and no field update or append rewrites it. The pilot's
   `begin(learning_state=)`, `PlaybookTrace.learning_state` and the rankers' `LEARNING STATE` section are kept with no
   producer, for the kernel's hook. The type's `SKILL.md` ("The turn's learning state", "Sessions") and `lang-lesson`
@@ -1632,7 +1610,9 @@ duplicate the word clock. Everything else in this document applies to it unchang
   wires only in a run with the owner present: `SmartResponseAgent._tutor_bind`) replaces a previous binding in one
   transaction and the tool answers which project lost it; closing the bound project clears the pointer
   (`ProjectCommandService`). `TutorCallService.call_context` adds to a call's session config the block drawn by code
-  (`tutor_call_block`: the profile with `how_to_talk` (capped at 400 characters), the project's mode;
+  (`tutor_call_block`: the learner fields `language`, `minutes_per_day` and `how_to_talk` (capped at 400 characters),
+  empty since the profile they were read from was deleted (COACHING_PLATFORM_RFC §6.3 P5b2; from P16 the call
+  config's feed fills them from the store's facts), the project's mode;
   `must_say_today`, the say words due today, at most three (`MUST_SAY_CAP`), the longest due first, each with its id
   and its `meaning` from `words.md` (the rest stay due for the round in chat; an empty list means nothing is due);
   `new_phrases`, the latest chat lesson's phrases (`topic_map.latest_lesson`, at most three); `practise_today`, the say
@@ -1726,7 +1706,8 @@ duplicate the word clock. Everything else in this document applies to it unchang
   rule and without asking, at most three phrases not in `words.md` that the learner reached for and lacked in the call
   (Lelik gave them or recast their attempt into them) and that fit a topic block or a coming situation; such a word gets
   `origin` `call` from the run (`word_origin_for`), so it never opens, joins or caps a chat lesson. Where Lelik asked for
-  a word again or corrected a sound, the journal entry names the word and the sound, with no score. The run records the
+  a word again or corrected a sound, the skill asks for a journal entry naming the word and the sound, with no score
+(the journal is deleted, so that part of the skill has no file to write today). The run records the
   call's results in one `learner_record` `records` batch, dated by the call's day: the task reads it from the kept
   file's name (`call_project_file_day`, the learner's zone) and hands it to `notify(record_day=)`, which puts it in
   the run context (`project_turn_keys.RECORD_DAY_KEY`, general; `tutor_call_review_texts` re-exports it), and Smart dates the run's record writes by it; a name without a day leaves the
@@ -1734,14 +1715,18 @@ duplicate the word clock. Everything else in this document applies to it unchang
 - **Skills of the type.** A system skill carrying `project_types` in its frontmatter (`utils/skill_md`) is listed
   only in a run of a project of those types (`SkillService.list_skills(project_type=)`, the system skill loader keeps
   the field); the Learning method skills use it (`lang-word-review`, `lang-word-leech`, `lang-call-review`,
-  `lang-placement`: the start assessment, which keeps what has no record yet in journal rows, `lang-lesson`,
-  `lang-comeback`, `lang-local-contacts`, `lang-writing-feedback`). Every `lang-*` name a Learning card
+  `lang-lesson`, `lang-comeback`, `lang-local-contacts`, `lang-writing-feedback`; the start assessment
+  `lang-placement` was deleted with the journal it wrote to, COACHING_PLATFORM_RFC §6.3 P5b2). The type's `SKILL.md`
+  and `FOLD.md`, these skills and the Learning cards still name the journal, the profile, the targets and the course
+  map; they ship by code deploy, no Learning run reads them in the gap, and they are rewritten with the kernel
+  (§5.6.3). Every `lang-*` name a Learning card
   (an `only` mode list naming a Learning stage), a text of the type's package or a Learning skill gives must be a system
   skill scoped to `learning` (`test_every_skill_a_learning_text_names_is_a_system_skill_scoped_to_learning`).
 - **Cards raised by the learner's words.** Ranked owner-message cards of the type (`_by_owner-message_for_learning`):
   `lesson-overload`, `language-switched`, `contact-avoided`, `method-change-asked`, `topic-asked` (the learner asks
   for an area of life: its blocks go to `topics.md`, the map is shown, the first block's lesson starts). A change of
-  how the learner is corrected is recorded in the profile's `how_to_talk` and a journal row; the type keeps no separate
+  how the learner is corrected was recorded in the profile's `how_to_talk` and a journal row, both deleted (P5b2), so
+  the card's text names files the project no longer keeps until the kernel's rewrite; the type keeps no separate
   history of method changes.
 - **The lesson card and Learning's own event texts are deleted** (COACHING_PLATFORM_RFC §6.3 P5b1, with the session
   they read): `PlaybookEvent.LESSON_OPEN`, its card `events/lesson-open_for_learning.md`, and the type's variants
@@ -1771,8 +1756,9 @@ No composition passes a kernel answer yet: both hosts take the domain default, s
 behaves as before. Hooks 1 and 2 (Smart), 5 (project lifecycle) and 6 (the voice call setup) join the module with the
 PR that gives each its call site.
 
-**The template flags and the host's refusals** (generic: no type is named in the host). No shipped template sets any of
-them yet, so nothing changes for a live project; each flag is read on the path below.
+**The template flags and the host's refusals** (generic: no type is named in the host). Learning's template sets
+`coaching: true` (P5a), `mode_owner: coaching` and `writer: tool` on its words ledger (P5b2); no other shipped template
+sets any of them. Each flag is read on the path below.
 
 | Flag (in `template.yaml`) | Parsed onto | Read by |
 |---|---|---|
@@ -1933,5 +1919,6 @@ levers.
   awaiting-answers list.
 - `src/domain/project_spend.py` and `src/agents/base_agent.py::BaseAgent._flush_billing` — what a project costs.
 - `src/domain/project_composition.py::compose_template` — types and modules into a template.
-- `src/domain/word_schedule.py`, `src/domain/learning_silence.py` and `src/services/tutor_call_service.py` — the
-  Learning type's word clock, silence ladder and tutor call.
+- `src/domain/word_schedule.py`, `src/domain/coaching_types/learning/ledger_rules.py`, `src/domain/learning_silence.py`
+  and `src/services/tutor_call_service.py` — the Learning type's word clock, its words line's rules, the silence ladder
+  and the tutor call.

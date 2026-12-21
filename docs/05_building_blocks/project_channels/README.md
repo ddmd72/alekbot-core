@@ -230,7 +230,9 @@ first type of the coaching platform ([coaching](../coaching/README.md)): until t
 project can be created and a closed one cannot be reopened, and the daily messages described below (the round, the
 lesson offer, the message a week into a silence) are no longer sent; nor are the reminders that brought a lesson back
 on every message, the sessions the assistant named and closed, the state read at the start of every run, or the
-welcome after a week's silence, all described below. The rest of this section describes the proof of concept as it ran. It keeps the learner's words,
+welcome after a week's silence, all described below; the journal, the profile, the targets, the course map's item
+states and the copy of the map into a project, and the start assessment, are gone too, and the tutor call no longer
+knows the learner's profile. The rest of this section describes the proof of concept as it ran. It keeps the learner's words,
 a map of the topics the learner works through (each area of life split into blocks, one moment of it each), a journal
 of the work and a profile (the language, the minutes a day, the time of day the practice starts), and it runs
 in four modes by what the learner can already say: separate words, simple sentences, grammar, and independent speech.
