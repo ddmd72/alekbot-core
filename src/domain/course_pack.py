@@ -1,58 +1,31 @@
-"""A language's course pack (alek-ops `designs/learning_cycle_plan.md` unit Ю1) and what it seeds into a Learning project.
-Pure: stdlib and domain, no I/O (the loader reads the files, a service or a script writes the project's).
+"""A language's course pack (alek-ops `designs/learning_cycle_plan.md` unit Ю1). Pure: stdlib and domain, no I/O (the
+loader reads the files).
 
 A pack is `src/skills/projects/types/learning/packs/<code>/`: `pack.yaml` (the language it serves, the names a learner's
 profile may give that language, and the phrase stages) and `course_map.md` (the course map, `course_map`). A Learning
-project gets the pack of its language, so a language with no pack gets no map and its project works as before.
+pack lists the names its language goes by (case folded); two packs claiming one name are refused at load. Nothing
+seeds a project from a pack any more: the seed, run by a Learning profile's write, went with the profile
+(COACHING_PLATFORM_RFC §6.3 P5b2); the packs are parsed at startup, and Learning's pack code (P8) reads them.
 
-Which pack: the pack lists the names its language goes by (case folded), and a pack serves a project when the
-profile's whole `language` field, case and surrounding spaces ignored, is one of them (`pack_for_language`). A field
-that says more ("Portuguese (close to Spanish)") selects nothing: a seed cannot be undone, so a word of a longer
-text never picks a pack; the one-off script's `--pack` names a pack explicitly. Two packs claiming one name are refused
-at load.
-
-What a pack seeds (`seed_course`), into a project that holds no `course_map.md` yet: the map as `course_map.md`, the
-targets registry's file (its heading line naming the fields, as a module skeleton's registry file does) when it is
-absent, and the pack's phrase stages as topics of `topics.md`, each stage a topic and its blocks in the pack's order,
-the first stage first: a block already held (its topic and name, case and spaces ignored) is not added again, so a seed
-that stopped half way and runs again adds only what is missing. A project's own topics stay as they are.
-
-The module holds the pack, its stage and the seed on purpose (one concept), waiving the one-public-class rule.
+The module holds the pack and its stage on purpose (one concept), waiving the one-public-class rule.
 
 Public interface:
-    PACK_FILE, PackStage, CoursePack, CourseSeed
+    PACK_FILE, PackStage, CoursePack
     parse_course_pack(code, raw, map_text) -> CoursePack     TemplateError naming the field at fault
-    pack_for_language(packs, language) -> Optional[CoursePack]
     check_pack_names(packs)                                  TemplateError when two packs claim one name
-    targets_heading(targets) -> str
-    seed_course(pack, template, files, log_text, today) -> CourseSeed
 """
 import re
 from dataclasses import dataclass
-from datetime import date
-from typing import Any, Dict, Final, List, Mapping, Optional, Sequence, Tuple
+from typing import Any, Dict, Final, List, Mapping, Sequence, Tuple
 
 from .course_map import COURSE_MAP_FILE, CourseMapError, parse_course_map
-from .project_fold_inputs import next_free_id
-from .project_registry import RecordEdit, RecordOp, apply_record_edit, read_registry
-from .project_template import (
-    BLOCK_NAME_FIELD,
-    BLOCK_PLAN_FIELD,
-    BLOCK_TOPIC_FIELD,
-    FIELD_SEPARATOR,
-    LedgerFile,
-    ProjectTemplate,
-    RegistryRole,
-    TemplateError,
-    breaks_fields,
-)
+from .project_template import FIELD_SEPARATOR, TemplateError, breaks_fields
 
 PACK_FILE: Final[str] = "pack.yaml"
 _CODE = re.compile(r"[a-z]{2,3}(?:-[a-z]{2,4})?")
 _WORD = re.compile(r"\w+")
 _PACK_KEYS = frozenset({"language", "names", "stages"})
 _STAGE_KEYS = frozenset({"topic", "blocks"})
-_OPEN_PLAN = "open"
 
 
 @dataclass(frozen=True)
@@ -73,15 +46,6 @@ class CoursePack:
     names: Tuple[str, ...]
     map_text: str
     stages: Tuple[PackStage, ...]
-
-
-@dataclass(frozen=True)
-class CourseSeed:
-    """What a seed writes, by path relative to the project's folder (only the files it changes or creates), and how many
-    blocks it added to topics.md."""
-
-    files: Mapping[str, str]
-    blocks_added: int
 
 
 def _text(value: Any, where: str) -> str:
@@ -147,56 +111,3 @@ def check_pack_names(packs: Sequence[CoursePack]) -> None:
                 raise TemplateError(f"packs/{pack.code}/{PACK_FILE}.names: {name!r} is already a name of the "
                                     f"{owner[name]} pack")
             owner[name] = pack.code
-
-
-def pack_for_language(packs: Sequence[CoursePack], language: str) -> Optional[CoursePack]:
-    """The pack serving a profile's `language`: the pack one of whose names is the whole field, case folded and its
-    spaces normalised; None when no pack serves it (a field that says more than the name included)."""
-    wanted = " ".join((language or "").split()).casefold()
-    return next((p for p in packs if wanted in p.names), None) if wanted else None
-
-
-def targets_heading(targets: LedgerFile) -> str:
-    """The first line of a new targets file: a `#` heading naming the record's fields in order (the registry reader
-    reads a `#` line as no record), so the model learns the line's shape from the file."""
-    return f"# {targets.id_prefix}<n>{FIELD_SEPARATOR}" + FIELD_SEPARATOR.join(f.name for f in targets.fields) + "\n"
-
-
-def _name_key(text: str) -> str:
-    return " ".join(text.split()).casefold()
-
-
-def seed_course(pack: CoursePack, template: ProjectTemplate, files: Mapping[str, str], log_text: str,
-                today: date) -> CourseSeed:
-    """What seeding `pack` into a Learning project writes (module docstring); `files` are the project's current texts
-    by relative path, an absent file read as missing. Nothing at all when the project already holds a course map.
-    TemplateError when the template holds no topics registry or a block line does not write."""
-    if files.get(COURSE_MAP_FILE):
-        return CourseSeed({}, 0)
-    blocks = next(iter(template.ledgers_with_role(RegistryRole.BLOCKS)), None)
-    if blocks is None:
-        raise TemplateError("the project keeps no topics registry to seed the phrase stages into")
-    out: Dict[str, str] = {}
-    topics_text = files.get(blocks.path, "")
-    held = {(_name_key(r.fields.get(BLOCK_TOPIC_FIELD, "")), _name_key(r.fields.get(BLOCK_NAME_FIELD, "")))
-            for r in read_registry(topics_text, blocks) if r.fields is not None}
-    added = 0
-    for stage in pack.stages:
-        for name in stage.blocks:
-            if (_name_key(stage.topic), _name_key(name)) in held:
-                continue
-            record_id = next_free_id(template, blocks, topics_text, log_text)
-            edit = RecordEdit(RecordOp.ADD, record_id, {BLOCK_TOPIC_FIELD: stage.topic, BLOCK_NAME_FIELD: name,
-                                                        BLOCK_PLAN_FIELD: _OPEN_PLAN})
-            topics_text, violations = apply_record_edit(topics_text, blocks, edit, today)
-            if violations:
-                raise TemplateError(f"{blocks.path}: the block {name!r} does not write: {violations[0].detail}")
-            held.add((_name_key(stage.topic), _name_key(name)))
-            added += 1
-    if added:
-        out[blocks.path] = topics_text
-    targets = next(iter(template.ledgers_with_role(RegistryRole.TARGETS)), None)
-    if targets is not None and not files.get(targets.path):
-        out[targets.path] = targets_heading(targets)
-    out[COURSE_MAP_FILE] = pack.map_text
-    return CourseSeed(out, added)

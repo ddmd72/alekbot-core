@@ -343,12 +343,11 @@ def test_the_learning_module_is_refused_on_a_learning_project_and_still_attaches
     assert {r.role for r in goal.registries()} >= {RegistryRole.REVIEW, RegistryRole.MISTAKES}
 
 
-def test_a_learning_project_holds_its_words_topics_journal_profile_and_targets_and_no_due():
+def test_a_learning_project_holds_its_words_and_topics_and_no_due():
     template = _shipped().compose("vokabeln", ProjectType.LEARNING, [])
     assert [(r.path, r.role) for r in template.registries()] == [
-        ("words.md", RegistryRole.WORDS), ("topics.md", RegistryRole.BLOCKS), ("journal.md", RegistryRole.JOURNAL),
-        ("profile.md", RegistryRole.PROFILE), ("targets.md", RegistryRole.TARGETS)]
-    words, topics, journal, _, _ = template.registries()
+        ("words.md", RegistryRole.WORDS), ("topics.md", RegistryRole.BLOCKS)]
+    words, topics = template.registries()
     # code owns the clock and the measures' effect (parked_until, dropped); the model sets only `measure` itself;
     # a word's origin (lesson or call) is code's too, set from the run that adds it
     assert words.code_fields == ("added", "step", "due", "recheck", "lapses", "history", "parked_until", "dropped",
@@ -356,44 +355,7 @@ def test_a_learning_project_holds_its_words_topics_journal_profile_and_targets_a
         and not words.append_only
     # a block's status is computed from the words, never stored: the model writes topic, name and plan only
     assert topics.code_fields == () and not topics.append_only
-    assert journal.code_fields == ("date",) and journal.append_only
     assert "Due" not in template.headings()
-
-
-# --- the stage table (alek-ops designs/learning_state_layer.md §2.1: what each Learning stage corrects) ----------------
-
-_STAGES = {"learning-words": "A1", "learning-sentences": "A2", "learning-grammar": "B1", "learning-independent": "B2"}
-
-
-def _learning_pack(**changes: Any) -> Dict[str, Any]:
-    raw: Dict[str, Any] = {"type": "learning", "max_chars": 12000, "has_due": False,
-                           "status_values": ["active", "paused", "stopped"], "stage_corrects": dict(_STAGES)}
-    raw.update(changes)
-    return {k: v for k, v in raw.items() if v is not None}
-
-
-def test_a_learning_pack_maps_every_mode_to_the_level_it_corrects_and_other_types_carry_none():
-    assert dict(parse_type_pack(_learning_pack()).stage_corrects) == _STAGES
-    assert dict(parse_type_pack(GOAL).stage_corrects) == {}
-
-
-@pytest.mark.parametrize("raw, message", [
-    (_learning_pack(stage_corrects=None), "pack.stage_corrects: required for a learning pack"),
-    (_learning_pack(stage_corrects={k: v for k, v in _STAGES.items() if k != "learning-grammar"}),
-     "pack.stage_corrects: every mode of the type needs its level; missing: ['learning-grammar']"),
-    (_learning_pack(stage_corrects={**_STAGES, "goal-engineer": "A1"}),
-     "pack.stage_corrects.goal-engineer: not a mode of the learning type"),
-    (_learning_pack(stage_corrects={**_STAGES, "learning-words": "A1-A2"}),
-     "pack.stage_corrects.learning-words: must be one level, A1 to C2"),
-    (_learning_pack(stage_corrects={**_STAGES, "learning-words": 1}),
-     "pack.stage_corrects.learning-words: must be one level, A1 to C2"),
-    (_learning_pack(stage_corrects=["A1"]), "pack.stage_corrects: must be a mapping"),
-    (_pack(stage_corrects={"goal-engineer": "A1"}), "pack.stage_corrects: only a learning pack carries it"),
-], ids=["missing", "a-mode-missing", "another-types-mode", "a-range", "not-text", "not-a-mapping", "on-a-goal"])
-def test_a_stage_table_that_is_missing_incomplete_or_malformed_is_refused(raw, message):
-    with pytest.raises(TemplateError) as caught:
-        parse_type_pack(raw)
-    assert str(caught.value).startswith(message), str(caught.value)
 
 
 # --- the coaching flags (COACHING_PLATFORM_RFC §5.7) ------------------------------------------------------------------

@@ -35,12 +35,14 @@ Shape of the mapping (unknown keys are refused, so a typo never passes silently)
     ledgers:                          # optional: the registries (§5.7)
       - path: <file>.md
         id_prefix: <A-Z, 1-3 letters>
-        role: catalogue | review | mistakes | chronology | words | journal | profile | blocks | targets   # optional:
-                                                                                              # which generic checks
-                                                                                              # and views apply
+        role: catalogue | review | mistakes | chronology | words | blocks   # optional: which generic checks and
+                                                                            # views apply
         fields: [<field spec>, ...]                        # optional: the record's fields after the id
         writer: tool                                       # optional, with fields: only a tool writes its records;
                                                            # the workspace tool's text writes to it are refused
+        rules: <a LedgerRules object>                      # optional, with fields: a type's rules for the line
+                                                           # (`LedgerRules`); the template loader puts them here from
+                                                           # the name the type's `template.yaml` gives
 
 A field spec is `name` (text), `name:date` (ISO date), `name:int`, `name:cadence` (`<n>d`, `<n>w` or `<n>m`),
 `name:time` (`HH:MM`, 24 hours) or `name:a|b|c` (one of the words). A record or item line is its id followed by its fields, each led by ` · `
@@ -50,11 +52,15 @@ A field spec is `name` (text), `name:date` (ISO date), `name:int`, `name:cadence
 A registry is a keyed file outside `state.md` (§5.7): one record per line led by its id, edited in place by id, never
 deleted. Its role picks the generic code that runs on it: a catalogue's duplicate-name check, review's Leitner step
 (code owns its `box`, `due` and `lapses`), the mistakes and review lines of the Recurring mistakes view, and the
-chronology's append-only rows and Gaps view; Learning's word clock (code owns a word's `added`, `step`, `due`,
-`recheck`, `lapses` and `history`, computed when its result is written, `word_schedule`), its append-only journal, the
-learner's profile, whose typed fields the clock reads, the blocks of its topics, whose status code computes from the
-words (`topic_map`), and its target slots, each naming an item of the project's course map (`course_map`). A ledger
-with no fields is a reserved prefix only (the B1 shape).
+chronology's append-only rows and Gaps view; Learning's words, and the blocks of its topics, whose status code
+computes from the words (`topic_map`). A ledger with no fields is a reserved prefix only (the B1 shape).
+
+A ledger may carry a type's rules for its line (`LedgerRules`, COACHING_PLATFORM_RFC §6.2 row 11): the fields it must
+declare with their kinds, the fields only code writes, the value code gives such a field on a new line, and what keeps
+a line whose fields parse from being a record. The registry code reads them whoever calls (the fold, a record tool, a
+reader), and the generic defaults hold for a ledger without them. The format stays on the type's side: Learning's
+words line is `coaching_types/learning/ledger_rules.py`, which its `template.yaml` names and the template loader
+resolves, so this module names no type's format.
 
 A registry may grow optional fields at the end of its declaration: a line written before reads the fields it lacks as
 empty (`read_record_fields`), so a template that grows does not turn the lines already written into unparsed ones; the
@@ -65,9 +71,7 @@ from dataclasses import dataclass
 from dataclasses import field as dataclass_field
 from datetime import date
 from enum import Enum
-from typing import Any, Awaitable, Callable, Dict, List, Mapping, Optional, Tuple
-
-from .word_schedule import ADDED, DUE, HISTORY, LAPSES, RECHECK, STEP, WORD_CODE_FIELDS
+from typing import Any, Awaitable, Callable, Dict, List, Mapping, Optional, Protocol, Tuple, runtime_checkable
 
 STATE_FILE = "state.md"
 LOG_FILE = "log.md"
@@ -144,11 +148,8 @@ class RegistryRole(str, Enum):
     REVIEW = "review"
     MISTAKES = "mistakes"
     CHRONOLOGY = "chronology"
-    WORDS = "words"            # Learning's words: the word clock (`word_schedule`)
-    JOURNAL = "journal"        # Learning's journal: append-only rows, dated by code
-    PROFILE = "profile"        # the learner's profile: one record of the typed fields the clock reads
+    WORDS = "words"            # Learning's words: its line's format is the ledger's rules (`LedgerFile.rules`)
     BLOCKS = "blocks"          # Learning's topic map: one record per block of a topic; its status is code's (`topic_map`)
-    TARGETS = "targets"        # Learning's target slots: at most three records, each naming an item of the course map
 
 
 class FieldKind(str, Enum):
@@ -319,28 +320,16 @@ class StateSection:
         return re.compile(rf"\s*(?:[-*]\s+)?({re.escape(self.id_prefix)}\d+)(?:\s+(.*?))?\s*")
 
 
-JOURNAL_DATE_FIELD = "date"                     # a journal row's day: code's, the day it is written
-MINUTES_PER_DAY_FIELD = "minutes_per_day"       # the profile's minutes a day for words (the clock reads it)
-WINDOW_START_FIELD = "window_start"             # the profile's daily round window start, HH:MM (the clock reads it)
-HOW_TO_TALK_FIELD = "how_to_talk"               # the profile's standing wish on how to talk with the learner (chat and calls)
 BLOCK_TOPIC_FIELD, BLOCK_NAME_FIELD, BLOCK_PLAN_FIELD = "topic", "name", "plan"   # a topic block's fields
 BLOCK_PLANS: Tuple[str, ...] = ("open", "complete", "dropped")                    # a block's plan, the model's word
-TARGET_ITEM_FIELD = "item"                      # a target slot's course map item (`course_map`), checked by the record tool
 _ROLE_FIELDS: Mapping[RegistryRole, Tuple[Tuple[str, FieldKind], ...]] = {
     RegistryRole.CATALOGUE: (("name", FieldKind.TEXT), ("aliases", FieldKind.TEXT), (STATUS_FIELD, FieldKind.CHOICE)),
     RegistryRole.REVIEW: (("box", FieldKind.INT), ("due", FieldKind.DATE), ("last_reviewed", FieldKind.DATE),
                           ("last_result", FieldKind.CHOICE), ("lapses", FieldKind.INT)),
     RegistryRole.MISTAKES: (("what", FieldKind.TEXT), ("times_seen", FieldKind.INT), (STATUS_FIELD, FieldKind.CHOICE)),
     RegistryRole.CHRONOLOGY: (("event_date", FieldKind.DATE),),
-    RegistryRole.WORDS: (("word", FieldKind.TEXT), (ADDED, FieldKind.DATE), (STEP, FieldKind.INT),
-                         (DUE, FieldKind.DATE), (RECHECK, FieldKind.DATE), (LAPSES, FieldKind.INT),
-                         (HISTORY, FieldKind.TEXT)),
-    RegistryRole.JOURNAL: ((JOURNAL_DATE_FIELD, FieldKind.DATE), ("entry", FieldKind.TEXT)),
-    RegistryRole.PROFILE: (("language", FieldKind.TEXT), (MINUTES_PER_DAY_FIELD, FieldKind.INT),
-                           (WINDOW_START_FIELD, FieldKind.TIME), (HOW_TO_TALK_FIELD, FieldKind.TEXT)),
     RegistryRole.BLOCKS: ((BLOCK_TOPIC_FIELD, FieldKind.TEXT), (BLOCK_NAME_FIELD, FieldKind.TEXT),
                           (BLOCK_PLAN_FIELD, FieldKind.CHOICE)),
-    RegistryRole.TARGETS: ((TARGET_ITEM_FIELD, FieldKind.TEXT),),
 }
 _ROLE_CHOICES: Mapping[Tuple[RegistryRole, str], Tuple[str, ...]] = {
     (RegistryRole.CATALOGUE, STATUS_FIELD): ("active", "inactive", MERGED_STATUS),
@@ -349,24 +338,46 @@ _ROLE_CHOICES: Mapping[Tuple[RegistryRole, str], Tuple[str, ...]] = {
     (RegistryRole.BLOCKS, BLOCK_PLAN_FIELD): BLOCK_PLANS,
 }
 REVIEW_CODE_FIELDS = ("box", "due", "lapses")
-# The fields only code writes, by role (the fold never writes one; the record tool computes them).
+# The fields only code writes, by role (the fold never writes one; the record tool computes them). A ledger with rules
+# takes its code fields from them (`LedgerRules.code_fields`).
 _CODE_FIELDS: Mapping[RegistryRole, Tuple[str, ...]] = {
     RegistryRole.REVIEW: REVIEW_CODE_FIELDS,
-    RegistryRole.WORDS: WORD_CODE_FIELDS,
-    RegistryRole.JOURNAL: (JOURNAL_DATE_FIELD,),
 }
+
+
+@runtime_checkable
+class LedgerRules(Protocol):
+    """A type's rules for the line of one of its ledgers (module docstring; COACHING_PLATFORM_RFC §6.2 row 11). The
+    registry code reads them whoever calls; a ledger without rules gets the generic defaults."""
+
+    @property
+    def fields(self) -> Tuple[Tuple[str, FieldKind], ...]:
+        """The fields the ledger must declare, each with its kind (checked when the template is parsed)."""
+
+    @property
+    def code_fields(self) -> Tuple[str, ...]:
+        """The fields only code writes: the fold never writes one, and the model never gives one."""
+
+    def initial(self, name: str, today: date) -> str:
+        """The value code gives the code field `name` of a new line written on `today`."""
+
+    def problem(self, fields: Mapping[str, str]) -> Optional[str]:
+        """What keeps a line whose fields parse from being a record (it stays as written, out of the views); None
+        when nothing does."""
 
 
 @dataclass(frozen=True)
 class LedgerFile:
     """A registry the agent writes while working: one record per line with a leading id of `id_prefix`, then the
-    `fields`. With no fields it only reserves its prefix (no record is read or checked)."""
+    `fields`. With no fields it only reserves its prefix (no record is read or checked). `rules`: the type's rules for
+    its line (`LedgerRules`), None for the generic defaults."""
 
     path: str
     id_prefix: str
     role: Optional[RegistryRole] = None
     fields: Tuple[FieldSpec, ...] = ()
     writer: Optional[str] = None     # `TOOL_WRITER`: only a tool writes its records (the workspace tool is refused)
+    rules: Optional[LedgerRules] = None
 
     @property
     def tool_written(self) -> bool:
@@ -375,13 +386,15 @@ class LedgerFile:
 
     @property
     def append_only(self) -> bool:
-        """Rows are never edited once written (the chronology, Learning's journal): the fold may only add."""
-        return self.role in (RegistryRole.CHRONOLOGY, RegistryRole.JOURNAL)
+        """Rows are never edited once written (the chronology): the fold may only add."""
+        return self.role is RegistryRole.CHRONOLOGY
 
     @property
     def code_fields(self) -> Tuple[str, ...]:
-        """Fields only code writes (review's box, due and lapses: the effect of a review result is code's; a word's
-        clock; a journal row's date)."""
+        """Fields only code writes: the rules' when the ledger has them (a word's clock), else the role's (review's
+        box, due and lapses: the effect of a review result is code's)."""
+        if self.rules is not None:
+            return self.rules.code_fields
         return _CODE_FIELDS.get(self.role, ()) if self.role is not None else ()
 
     @property
@@ -514,9 +527,9 @@ _TYPE_SECTIONS: Mapping[ProjectType, Tuple[Tuple[str, Tuple[Tuple[str, FieldKind
     ProjectType.CASE: (("DL", (("date", FieldKind.DATE), (STATUS_FIELD, FieldKind.TEXT))),),
     ProjectType.LEARNING: (),
 }
-# The registries each type's code reads (Learning's clock reads the words and the profile; its tool writes the journal).
+# The registries each type's code reads (Learning's reads its words).
 _TYPE_ROLES: Mapping[ProjectType, Tuple[RegistryRole, ...]] = {
-    ProjectType.LEARNING: (RegistryRole.WORDS, RegistryRole.JOURNAL, RegistryRole.PROFILE),
+    ProjectType.LEARNING: (RegistryRole.WORDS,),
 }
 
 
@@ -786,7 +799,7 @@ def _ledgers(raw: Any) -> Tuple[LedgerFile, ...]:
 def parse_ledger(raw: Any, field_path: str) -> LedgerFile:
     """One registry entry (`ledgers[i]`, also a type pack's); raises TemplateError naming the field."""
     entry = _mapping(raw, field_path)
-    _known_keys(entry, field_path, required=("path", "id_prefix"), optional=("role", "fields", "writer"))
+    _known_keys(entry, field_path, required=("path", "id_prefix"), optional=("role", "fields", "writer", "rules"))
     path = _text(entry["path"], f"{field_path}.path")
     if not _LEDGER_PATH.fullmatch(path) or path in (STATE_FILE, LOG_FILE, RULES_FILE):
         raise TemplateError(f"{field_path}.path: must be a file name like 'records.md', not state.md, log.md or "
@@ -803,18 +816,44 @@ def parse_ledger(raw: Any, field_path: str) -> LedgerFile:
         raise TemplateError(f"{field_path}.writer: must be {TOOL_WRITER!r} (only a tool writes the records)")
     if writer is not None and not fields:
         raise TemplateError(f"{field_path}.writer: only a registry with fields has records a tool writes")
-    ledger = LedgerFile(path=path, id_prefix=prefix, role=role, fields=fields, writer=writer)
+    rules = _rules(entry.get("rules"), f"{field_path}.rules") if "rules" in entry else None
+    if rules is not None and not fields:
+        raise TemplateError(f"{field_path}.rules: only a registry with fields has lines its rules read")
+    ledger = LedgerFile(path=path, id_prefix=prefix, role=role, fields=fields, writer=writer, rules=rules)
     status = ledger.field(STATUS_FIELD)
     if status is not None and status.kind is not FieldKind.CHOICE:
         raise TemplateError(f"{field_path}.fields: 'status' must be a choice of words (status:a|b)")
     if role is not None:
         _check_role_fields(ledger, role, field_path)
+    if rules is not None:
+        _check_rules_fields(ledger, rules, field_path)
     return ledger
+
+
+def _rules(value: Any, field_path: str) -> LedgerRules:
+    """A ledger's `rules`: an object that follows `LedgerRules`, put there by the template loader from the name the
+    type's `template.yaml` gives. A name that reaches the parser unresolved, or an object that does not follow the
+    protocol, is refused, so no reader ever runs on a ledger whose rules were lost."""
+    if isinstance(value, str):
+        raise TemplateError(f"{field_path}: {value!r} is a name only the template loader resolves (from the "
+                            "package's code); load the package through it")
+    if not isinstance(value, LedgerRules):
+        raise TemplateError(f"{field_path}: {type(value).__name__} does not follow LedgerRules (fields, code_fields, "
+                            "initial, problem)")
+    fields = value.fields
+    if not isinstance(fields, tuple) or not all(
+            isinstance(f, tuple) and len(f) == 2 and isinstance(f[0], str) and isinstance(f[1], FieldKind)
+            for f in fields):
+        raise TemplateError(f"{field_path}: its fields are (name, FieldKind) pairs")
+    code_fields = value.code_fields
+    if not isinstance(code_fields, tuple) or not all(isinstance(name, str) for name in code_fields):
+        raise TemplateError(f"{field_path}: its code_fields are field names")
+    return value
 
 
 def _check_role_fields(ledger: LedgerFile, role: RegistryRole, field_path: str) -> None:
     """A role's code reads named fields of a known kind; the template must declare them so."""
-    for name, kind in _ROLE_FIELDS[role]:
+    for name, kind in _ROLE_FIELDS.get(role, ()):
         spec = ledger.field(name)
         if spec is None or spec.kind is not kind:
             raise TemplateError(f"{field_path}.fields: a {role.value} registry needs '{name}' of kind {kind.value}")
@@ -822,6 +861,14 @@ def _check_role_fields(ledger: LedgerFile, role: RegistryRole, field_path: str) 
         if any(choice not in spec.choices for choice in needed):
             raise TemplateError(f"{field_path}.fields: '{name}' of a {role.value} registry needs the choices "
                                 f"{list(needed)}")
+
+
+def _check_rules_fields(ledger: LedgerFile, rules: LedgerRules, field_path: str) -> None:
+    """The ledger's rules read named fields of a known kind; the template must declare them so."""
+    for name, kind in rules.fields:
+        spec = ledger.field(name)
+        if spec is None or spec.kind is not kind:
+            raise TemplateError(f"{field_path}.fields: its rules need '{name}' of kind {kind.value}")
 
 
 def _unique_prefixes(sections: Tuple[StateSection, ...], ledgers: Tuple[LedgerFile, ...]) -> None:

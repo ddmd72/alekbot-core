@@ -4,33 +4,34 @@
 # force, Open questions, Next step, Handoff); code composes it (src/domain/project_composition.py) and refuses a
 # composition that does not parse, or that attaches the learning module (owner decision R7).
 type: learning
+# The type's own code (COACHING_PLATFORM_RFC §6.2 row 11): `src/domain/coaching_types/learning/`, where the template
+# loader finds the rules a ledger names (`rules:`).
+code: learning
 # A coaching type (COACHING_PLATFORM_RFC §5.7): with its programme not registered in this build
 # (`ProjectPackages.registered_coaching_types`), a Learning project is refused at creation and at reopen.
 coaching: true
+# The programme keeps the project's mode (its stage): `$project mode` and the specialist's mode proposal refuse to
+# change it.
+mode_owner: coaching
 max_chars: 12000                 # the state.md size cap
 has_due: false                   # the words due are the clock's, computed when asked (learner_record due_today)
 status_values: [active, paused, stopped]
 close_statuses: [stopped]        # what the owner's close of a Learning project records
 log_tags: [round, measure, call]
-# The learner's stage is the project's mode. Each stage corrects the course map's items whose "correct from" level is at
-# most this level (course_map.md: an item above it is not corrected and never holds a part's queue). One table for every
-# language: the Learning state reads it at every run to say what this stage corrects (alek-ops
-# designs/learning_state_layer.md §2.1). Every Learning mode is listed; startup fails otherwise.
-stage_corrects:
-  learning-words: A1
-  learning-sentences: A2
-  learning-grammar: B1
-  learning-independent: B2
 ledgers:
-  # The words: code owns added, step, due, recheck, lapses, history, parked_until and dropped (src/domain/word_schedule.py);
+  # The words: code owns added, step, due, recheck, lapses, history, parked_until and dropped (the words line's rules,
+  # `rules: words`: src/domain/coaching_types/learning/ledger_rules.py; the clock, src/domain/word_schedule.py);
   # the model gives the word, its meaning, whether the learner must say it or only recognise it, the measures taken
   # on it (code dates each entry of `measure`) and, for a phrase taught in a lesson, its block (a B id of topics.md, which
   # code checks). `origin` is code's too: set on the add from the run that added the word (lesson: a chat turn; call:
   # the voice tutor's call review). `block` and `origin` are last: a line written before they existed reads them as
-  # empty, and a word without an origin counts as a lesson's.
+  # empty, and a word without an origin counts as a lesson's. Only the record tool writes it (`writer: tool`): a text
+  # write of the workspace tool is refused.
   - path: words.md
     id_prefix: W
     role: words
+    writer: tool
+    rules: words
     fields: ["word!", meaning, "use:say|recognise", measure, "added:date", "step:int", "due:date", "recheck:date",
              "lapses:int", history, "parked_until:date", "dropped:date", block, "origin:lesson|call"]
   # The topic map: one line per block of a topic, in the order the blocks are worked. The model gives the topic, the
@@ -39,22 +40,3 @@ ledgers:
     id_prefix: B
     role: blocks
     fields: ["topic!", "name!", "plan:open|complete|dropped"]
-  # The journal: one append-only row per contact, measure or note, dated by code.
-  - path: journal.md
-    id_prefix: J
-    role: journal
-    fields: ["date:date", "about:round|call|contact|lesson|measure|note", "entry!"]
-  # The learner's profile: one record of the numbers the clock reads, written from the learner's own words, and the
-  # modes in force (`modes`: dated entries code keeps after one another, src/domain/learner_record_write.py).
-  - path: profile.md
-    id_prefix: PR
-    role: profile
-    fields: ["language!", "minutes_per_day:int", "window_start:time", how_to_talk, modes]
-  # The learner's targets: at most three slots, each holding one item of the project's course map (course_map.md, which
-  # a project gets from its language's pack, `src/domain/course_pack.py`) and why it is a target now. Code refuses a
-  # fourth slot and an item the map does not hold; a slot changes by update, since a record is never deleted. A project
-  # whose language has no pack has no map, and the tool refuses every target there.
-  - path: targets.md
-    id_prefix: T
-    role: targets
-    fields: ["item!", why]

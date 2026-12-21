@@ -33,7 +33,7 @@ from tests.unit.web.test_voice_web_call_app import MemoryStore
 
 NOW = datetime(2026, 3, 2, 10, 0, tzinfo=timezone.utc)
 TEMPLATE = load_project_packages(PROJECT_PACKAGES_ROOT).compose("vokabeln", ProjectType.LEARNING, [])
-WORDS, PROFILE = (TEMPLATE.ledgers_with_role(role)[0] for role in (RegistryRole.WORDS, RegistryRole.PROFILE))
+WORDS = TEMPLATE.ledgers_with_role(RegistryRole.WORDS)[0]
 
 
 def _file(ledger, **args):
@@ -71,8 +71,7 @@ def _service(bound="vokabeln", archived=None, files=None):
 
     async def template_of(user_id, slug):
         return TEMPLATE
-    files = files if files is not None else {"projects/vokabeln/words.md": _file(WORDS, op="add", word="das Haus", use="say"),
-                                             "projects/vokabeln/profile.md": _file(PROFILE, op="add", language="German")}
+    files = files if files is not None else {"projects/vokabeln/words.md": _file(WORDS, op="add", word="das Haus", use="say")}
     delivery = CallDelivery(notifications=None, files=None, queue=None, review_deadline_s=0)  # type: ignore[arg-type]  # unused by call_context
     return TutorCallService(bound_project, Projects(archived), template_of, Files(files), Users(), delivery=delivery,
                             now=lambda: NOW)
@@ -89,8 +88,7 @@ async def test_a_closed_bound_project_has_no_context():
 
 
 def _files_with_meaning():
-    return {"projects/vokabeln/words.md": _file(WORDS, op="add", word="das Haus", meaning="the house", use="say"),
-            "projects/vokabeln/profile.md": _file(PROFILE, op="add", language="German")}
+    return {"projects/vokabeln/words.md": _file(WORDS, op="add", word="das Haus", meaning="the house", use="say")}
 
 
 async def test_a_bound_open_project_gives_its_block():
@@ -99,21 +97,21 @@ async def test_a_bound_open_project_gives_its_block():
     context = await service.call_context("u1")
 
     assert context is not None and context.slug == "vokabeln"
-    assert 'language: "German"' in context.block
+    # the learner fields are empty: the profile went with the old ledgers (COACHING_PLATFORM_RFC §6.3 P5b2) until P16
+    assert 'language: ""' in context.block
     assert '{id: "W1", word: "das Haus", meaning: "the house"}' in context.block
 
 
-async def test_the_block_carries_how_to_talk_and_the_words_already_answered_today():
+async def test_the_block_carries_an_empty_how_to_talk_and_the_words_already_answered_today():
     words = _file(WORDS, op="add", word="das Haus", meaning="the house", use="say")
     words = write_learner_record(TEMPLATE, WORDS, words.decode(), "", {"op": "update", "id": "W1", "result": "pass"},
                                  today=date(2026, 3, 2)).text.encode()
-    profile = _file(PROFILE, op="add", language="German", how_to_talk="explain in English")
-    service = _service(files={"projects/vokabeln/words.md": words, "projects/vokabeln/profile.md": profile})
+    service = _service(files={"projects/vokabeln/words.md": words})
 
     context = await service.call_context("u1")
 
     assert context is not None and context.words == ()
-    assert 'how_to_talk: "explain in English"' in context.block
+    assert 'how_to_talk: ""' in context.block
     assert '{word: "das Haus", meaning: "the house"}' in context.block
 
 
@@ -210,7 +208,7 @@ BLOCKS = TEMPLATE.ledgers_with_role(RegistryRole.BLOCKS)[0]
 
 def _lesson_files():
     """topics.md with a Dentist block; words.md: two phrases of a lesson in that block, added and recalled on the call's
-    day, one failed; profile.md."""
+    day, one failed."""
     day = date(2026, 3, 2)
     topics = write_learner_record(TEMPLATE, BLOCKS, "", "", {"op": "add", "topic": "Dentist", "name": "Booking a check-up"},
                                   today=day).text
@@ -222,8 +220,7 @@ def _lesson_files():
         record_id = f"W{words.count(chr(10))}"
         words = write_learner_record(TEMPLATE, WORDS, words, "", {"op": "update", "id": record_id, "result": result},
                                      today=day).text
-    return {"projects/vokabeln/words.md": words.encode(), "projects/vokabeln/topics.md": topics.encode(),
-            "projects/vokabeln/profile.md": _file(PROFILE, op="add", language="German")}
+    return {"projects/vokabeln/words.md": words.encode(), "projects/vokabeln/topics.md": topics.encode()}
 
 
 async def test_the_block_carries_the_latest_lessons_phrases_once_and_the_open_topics():
@@ -461,8 +458,7 @@ async def test_a_word_due_today_after_a_fail_is_on_must_say_and_never_in_the_lea
                                  today=day).text
     words = write_learner_record(TEMPLATE, WORDS, words, "", {"op": "update", "id": "W1", "result": "fail"},
                                  today=day).text
-    files = {"projects/vokabeln/words.md": words.encode(),
-             "projects/vokabeln/profile.md": _file(PROFILE, op="add", language="German")}
+    files = {"projects/vokabeln/words.md": words.encode()}
 
     context = await _service(files=files).call_context("u1")
 

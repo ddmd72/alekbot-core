@@ -49,3 +49,11 @@ def test_the_shipped_learning_type_is_a_coaching_type_and_no_programme_is_regist
     reason = built.coaching_refusal(ProjectType.LEARNING)
     assert reason is not None and "learning is a coaching type whose programme is not registered" in reason
     assert built.coaching_refusal("goal") is None and built.coaching_refusal("area") is None
+
+
+def test_the_shipped_learning_type_keeps_its_mode_in_its_programme():
+    # COACHING_PLATFORM_RFC §6.3 P5b2: Learning's template says `mode_owner: coaching`, so no command or proposal sets
+    # a Learning project's mode; goal and area keep theirs as before.
+    reason = SHIPPED.mode_refusal(ProjectType.LEARNING)
+    assert reason is not None and "kept by its coaching programme" in reason
+    assert SHIPPED.mode_refusal(ProjectType.GOAL) is None and SHIPPED.mode_refusal(ProjectType.AREA) is None

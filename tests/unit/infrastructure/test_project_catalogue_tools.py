@@ -138,15 +138,16 @@ def test_the_learner_tool_takes_the_kinds_meaning_fields_and_a_result_and_never_
     assert [d["name"] for d in decls] == [LEARNER_RECORD_TOOL]
     props = decls[0]["parameters"]["properties"]
     # no session kind and no open or close: the session record left (COACHING_PLATFORM_RFC §6.3 P5b1)
-    assert props["kind"]["enum"] == ["word", "block", "journal", "profile", "target"]
+    # nor a journal, profile or target kind, nor the course map's ops: the old ledgers left (§6.3 P5b2)
+    assert props["kind"]["enum"] == ["word", "block"]
     # the measures on a problem word are ops of their own (park, drop, reset); the model gives the measure, code moves the clock
     assert props["op"]["enum"] == ["add", "update", "park", "drop", "reset", "due_today", "topic_map", "send_sheet",
-                                   "bind_tutor", "item_state", "course"]
+                                   "bind_tutor"]
     assert props["result"]["enum"] == ["pass", "fail"] and props["use"]["enum"] == ["say", "recognise"]
-    assert {"word", "meaning", "measure", "about", "entry", "language", "minutes_per_day", "window_start"} <= set(props)
+    assert {"word", "meaning", "measure"} <= set(props)
     # the topic map: a word's block, a block's topic, name and plan, and the lesson cap's asked_for_more
     assert {"block", "topic", "name", "plan", "asked_for_more"} <= set(props)
-    assert props["plan"]["enum"] == ["open", "complete", "dropped"] and "lesson" in props["about"]["enum"]
+    assert props["plan"]["enum"] == ["open", "complete", "dropped"]
     # a word's origin is code's (set from the run), never the model's
     assert "origin" in WORD_CODE_FIELDS and "origin" not in props
     assert not set(WORD_CODE_FIELDS) & set(props) and "date" not in props
@@ -245,15 +246,15 @@ async def test_a_turns_records_in_one_call_are_all_written_in_order_and_answered
     result = await _learner_handler(learner_world, session)(_learner_call(records=[
         {"kind": "word", "op": "add", "word": "das Haus", "meaning": "the house"},
         {"kind": "word", "op": "add", "word": "die Tür"},
-        {"kind": "journal", "op": "add", "about": "call", "entry": "ten minutes of free talk"},
+        {"kind": "block", "op": "add", "topic": "Topic one", "name": "Block one"},
     ]))
     lines = result.result_str.splitlines()
     assert not result.failed and lines[0] == "Tool note: 3 records, answered in the order given: 3 written, 0 refused."
     assert lines[1].startswith("1. written: added W1 to words.md") and lines[2].startswith("2. written: added W2")
-    assert lines[3].startswith("3. written: added J1 to journal.md") and len(lines) == 4
+    assert lines[3].startswith("3. written: added B1 to topics.md") and len(lines) == 4
     words = _learner_text(learner_world, "words.md")
     assert "W1 · das Haus · the house" in words and "W2 · die Tür" in words
-    assert f"J1 · {TODAY.isoformat()} · call · ten minutes of free talk" in _learner_text(learner_world, "journal.md")
+    assert "B1 · Topic one · Block one · open" in _learner_text(learner_world, "topics.md")
     assert not session.lock.locked()
 
 
@@ -425,7 +426,6 @@ async def test_a_sheet_sent_as_the_last_item_of_records_holds_the_phrases_the_ea
     [item] = result.delivery_items
     content = item.data["data"]["content"]
     assert "phrase 1\nmeaning 1\n" in content and "phrase 2\nmeaning 2\n" in content
-    assert " · lesson · lesson of B1 Block one on " in _learner_text(learner_world, "journal.md")
 
 
 async def test_a_sheet_sent_alone_carries_its_file_and_one_with_nothing_to_send_carries_none(learner_world):
@@ -443,7 +443,7 @@ async def test_an_empty_sheet_in_records_is_answered_as_written_so_the_batch_is_
     handler = _learner_handler(learner_world, WorkspaceSession())
     await handler(_learner_call(kind="block", op="add", topic="Topic one", name="Block one"))
     result = await handler(_learner_call(records=[
-        {"kind": "journal", "op": "add", "about": "note", "entry": "a short contact"},
+        {"kind": "word", "op": "add", "word": "das Haus"},                   # no block: not on B1's sheet
         {"op": "send_sheet", "scope": "block", "block": "B1"},
     ]))
     lines = result.result_str.splitlines()

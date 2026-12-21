@@ -40,8 +40,6 @@ Record, in one `learner_record` call with `records`:
   lessons. Record no score or rating of pronunciation.
 - how_to_talk in the profile, when the call showed a standing wish.
 
-When the learner says this call was the start assessment's live session, or the journal names it as the planned second contact, load lang-placement with use_skill and rate the call there too.
-
 New phrases from the call. A call shows what the learner reached for in live speech and could not say: those gaps
 are the most useful material the call yields, because the learner met them in a real exchange. A phrase not in
 words.md goes into review when both hold: the learner tried to say something and lacked it, so Lelik gave it or
