@@ -1253,6 +1253,25 @@ async def test_a_record_stored_with_the_retired_clock_still_loads_and_a_field_up
     assert kit.records[REC]["clock"] == stored
 
 
+async def test_a_record_stored_with_the_retired_learning_session_still_loads_and_an_append_leaves_the_map_alone(kit):
+    # COACHING_PLATFORM_RFC §6.3 P5b1: the Learning PoC's open session left the model; a record it wrote keeps the map,
+    # which loads as nothing and is never rewritten by a field update or by an owner turn's append (whose note path
+    # once moved its last learner turn).
+    await _seed(kit)
+    stored = {"kind": "lesson", "why": "the garden group meeting needs questions", "plan": ["task", "practice"],
+              "item": "B1", "opened_at": "2026-12-08T18:00:00+00:00", "last_learner_turn_at": "2026-12-08T18:00:00+00:00"}
+    kit.records[REC]["learning_session"] = stored
+    project = await kit.store.get_project("u1", "demo-project")
+    assert project is not None and project.execution == SETTING and "learning_session" not in project.model_dump()
+    assert [p.slug for p in await kit.store.list_projects("u1")] == ["demo-project"]
+    eco = ProjectExecutionSetting(provider="openai", tier=PerformanceTier.ECO, thinking_effort="low")
+    assert await kit.store.set_execution("u1", "demo-project", eco) is True
+    later = T0 + timedelta(days=9)
+    turn = await kit.store.append_turn("u1", "demo-project", _owner(started_at=later), "turn-1", run_started_at=later)
+    assert turn.seq == 1 and (await kit.store.get_project("u1", "demo-project")).execution == eco
+    assert kit.records[REC]["learning_session"] == stored
+
+
 async def test_a_pending_execution_is_applied_or_dropped_once_and_a_plain_set_replaces_it(kit):
     await kit.store.create_project(_project(), state_snapshot="")
     eco = ProjectExecutionSetting(provider="openai", tier=PerformanceTier.ECO, thinking_effort="low")
