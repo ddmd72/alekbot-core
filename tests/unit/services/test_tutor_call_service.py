@@ -564,3 +564,44 @@ async def test_a_kept_file_that_cannot_be_taken_back_after_a_failed_post_is_aler
     assert (out.saved, out.reason) == (False, "failed")
     (alert,) = w.alerts.posts
     assert "vokabeln" in alert and "could not be taken back" in alert
+
+
+# -- the neutral shapes (COACHING_PLATFORM_RFC §6.2 row 21, §6.6) ---------------------------------------------------------
+
+from src.domain.call_local_tool import CALL_LOCAL_TOOLS_FIELD, tool_from_config  # noqa: E402
+from src.domain.voice_learnt_phrases import learnt_phrases_tool  # noqa: E402
+
+
+async def test_an_opening_of_another_type_is_no_project_and_nothing_is_kept_or_sent():
+    # The host carries the opening as a `CallOpening`; Learning's source sends only its own lesson opening.
+    w = sending_world()
+
+    out = await _send(w, SimpleNamespace(slug="vokabeln", words=(), to_record=lambda: {"slug": "vokabeln"}))
+
+    assert (out.saved, out.reason) == (False, "no_project")
+    assert w.notes.files == [] and w.store.live_text("u1", KEPT) is None and _review_tasks(w) == []
+
+
+async def test_a_bound_call_carries_its_list_in_both_config_shapes():
+    # The older keys for a relay a release behind, the call-local tool for this release's relay: the same list.
+    service = _service(files=_lesson_files())
+    setup, store = _setup(service)
+
+    await setup.prepare("t1", "u1", "a1", "web", VoiceMode.TUTOR)
+
+    ticket = store.data[ticket_key("t1")]
+    learnt = LearntList.from_config(ticket[LEARNT_FIELD])
+    context = await service.call_context("u1")
+    assert learnt is not None and context is not None and context.learnt is not None
+    (local,) = ticket[CALL_LOCAL_TOOLS_FIELD]
+    assert local == learnt_phrases_tool(context.learnt).to_config()
+    assert tool_from_config(local) == learnt_phrases_tool(learnt)
+    assert [tool["name"] for tool in ticket["tools"]] == [LEARNT_PHRASES]
+
+
+async def test_an_unbound_tutor_call_carries_no_call_local_tools():
+    setup, store = _setup(_service(bound=None))
+
+    await setup.prepare("t1", "u1", "a1", "web", VoiceMode.TUTOR)
+
+    assert CALL_LOCAL_TOOLS_FIELD not in store.data[ticket_key("t1")]
