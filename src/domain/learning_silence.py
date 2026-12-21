@@ -24,9 +24,9 @@ On the learner's day D, with the last active day L (`quiet_days` = D - L):
   layer reminders). The exact day is the once-per-stretch rule, with nothing stored: a clock that misses that day gives
   that stretch no comeback line.
 
-The learner's return after the silence is the run-start event `owner_returns`: a Learning run fires it when the
-learner writes after `QUIET_DAYS` or more silent days counted here (`run_events.OWNER_RETURN_GAP_DAYS_BY_TYPE` is this
-number), so a learner who kept calling is never met as returning.
+The learner's return after the silence was the run-start event `owner_returns`, fired after `QUIET_DAYS` or more
+silent days counted here; the pilot's Learning return and its gap table left with the Learning PoC's session
+(COACHING_PLATFORM_RFC §6.3 P5b1), and the kernel hands the gap in through its run-start hook (§5.7 hook 1).
 
 Public interface:
     CUT_AFTER_FULL_DAYS, CUT_ROUND_CAP, QUIET_DAYS

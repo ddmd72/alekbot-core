@@ -2,8 +2,10 @@
 conversion service and, when the projects are built, the registry guard (a registry line is checked when written, the
 record tools find their registries, `due_today` is told the project's stage) and the silence ladder's round cap of a
 Learning project (`LearningSilenceReader`, read the way the learning clock reads it, so `due_today` lists the words
-the clock's round counted), and the course pack a Learning profile's language selects (the guard's `course_pack`). The Learning journal writer (the rows code writes itself) is built here and returned too, for the pilot's signal reader. The same reader is returned beside the service: the playbook pilot measures a Learning
-run's return with it (`playbook_pilot_setup`). No workspace store: no service and no reader."""
+the clock's round counted), and the course pack a Learning profile's language selects (the guard's `course_pack`).
+The silence reader and the Learning journal writer (the rows code writes itself) are returned beside the service; since
+the pilot's Learning readers were deleted (COACHING_PLATFORM_RFC §6.3 P5b1) the container reads neither, and P5b2
+deletes both. No workspace store: no service and no reader."""
 from typing import Optional, Tuple
 
 from ..ports.user_repository import UserRepository
@@ -30,5 +32,4 @@ def build_workspace_service(*, store: Optional[WorkspaceStorePort], file_convers
         project_mode=registry_guard.mode_of if registry_guard else None,
         round_cap=silence.round_cap if silence is not None else None,
         course_pack=registry_guard.course_pack if registry_guard else None,
-        learning_sessions=registry_guard.projects if registry_guard else None,
-        journal_writer=journal_writer, stage_level=registry_guard.stage_level if registry_guard else None), silence, journal_writer
+        stage_level=registry_guard.stage_level if registry_guard else None), silence, journal_writer

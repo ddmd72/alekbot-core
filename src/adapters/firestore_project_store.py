@@ -3,9 +3,7 @@
 Layout under the collection `{prefix}projects`:
 - the record `{user_id}:{slug}`: `Project` fields with the session state in the map `session`; no large text (a record
   stored before a field was retired keeps it, unread: `Project._drop_retired_fields`); the project's latest turn
-  note in the map `turn_note` (written whole by `append_turn`, removed only by `clear_turn_note`, the owner's `$new`), and a Learning project's open session in the
-  map `learning_session` (written whole by the three session writes; its `last_learner_turn_at` alone by
-  `append_turn`);
+  note in the map `turn_note` (written whole by `append_turn`, removed only by `clear_turn_note`, the owner's `$new`);
 - `turns/{seq:09d}`: the turn's metadata as fields (seq, kind, created_at, author, prompt_tokens, started_at, turn_id)
   and its content (text, full tool activity, answer, prompt text — kept apart) as one JSON string;
 - `turn_ids/{sha256(turn_id)}`: create-only marker of a stored turn (`turn_id`, `seq`), so a retried append is not
@@ -45,7 +43,6 @@ from pydantic import ValidationError
 
 from ..domain.exceptions import ProjectContentTooLarge, ProjectSessionOvertaken
 from ..domain.turn_note import TurnNote, ReplyNote, note_after_reply
-from ..domain.learning_session import LearningSession, LearningSessionChange, session_after_learner_turn
 from ..domain.moment_vocabulary import MODES
 from ..domain.project_mode import ProjectModeEntry
 from ..domain.project import (
@@ -1148,43 +1145,6 @@ class FirestoreProjectStore(ProjectStorePort, ProjectSpendRecorder):
             return None
         return RequestFrame(**{k: data[k] for k in _FRAME_META}, **json.loads(text))
 
-    # ------------------------------------------------------------------------------------------------ learning session
-
-    async def open_learning_session(self, user_id: str, slug: str, session: LearningSession) -> LearningSessionChange:
-        return await self._write_session(user_id, slug, "open", None, session)
-
-    async def update_learning_session(self, user_id: str, slug: str, session: LearningSession, *,
-                                      expected: LearningSession) -> LearningSessionChange:
-        return await self._write_session(user_id, slug, "update", expected, session)
-
-    async def close_learning_session(self, user_id: str, slug: str, *,
-                                     expected: LearningSession) -> LearningSessionChange:
-        return await self._write_session(user_id, slug, "close", expected, None)
-
-    async def _write_session(self, user_id: str, slug: str, what: str, expected: Optional[LearningSession],
-                             session: Optional[LearningSession]) -> LearningSessionChange:
-        """The one conditional write of `learning_session`: `session` (None: cleared) replaces the stored session when
-        the record holds `expected` (None: none open), in one transaction with the record read."""
-        ref = self._ref(user_id, slug)
-
-        @firestore.async_transactional
-        async def _write(transaction: Any) -> LearningSessionChange:
-            snap = await self._read_record(ref, transaction)
-            if not snap.exists:
-                return LearningSessionChange.NO_PROJECT
-            data = snap.to_dict()
-            if data.get("archived"):
-                return LearningSessionChange.ARCHIVED
-            raw = data.get("learning_session")
-            if (LearningSession(**raw) if raw else None) != expected:
-                return LearningSessionChange.CHANGED
-            transaction.update(ref, {"learning_session": session.model_dump() if session is not None else None})
-            return LearningSessionChange.APPLIED
-
-        outcome: LearningSessionChange = await _write(self._db.transaction())
-        logger.info("[ProjectStore] %s learning session %s: %s", project_record_id(user_id, slug), what, outcome.value)
-        return outcome
-
     # ------------------------------------------------------------------------------------------------ spend
 
     async def record(self, tag: ProjectBillingTag, cost_usd: float, day: date) -> None:
@@ -1221,16 +1181,13 @@ def _note_changes(record: Dict[str, Any], turn: ProjectTurn, note: Optional[Repl
                   run_started_at: datetime) -> Dict[str, Any]:
     """The record fields a run's stored turn changes (`ProjectStorePort.append_turn`), from the record read in the
     append's transaction: the latest note written whole (never for an unanswered owner turn: no reply was stored, so
-    nothing was missed), and an owner turn (answered or not, with or without a note) moving a Learning project's open
-    session's `last_learner_turn_at` by its own field path."""
+    nothing was missed)."""
     changes: Dict[str, Any] = {}
     try:
         stored_note = TurnNote(**record["turn_note"]) if record.get("turn_note") else None
-        session = LearningSession(**record["learning_session"]) if record.get("learning_session") else None
     except (ValidationError, TypeError) as e:
         # The note is never a reason to fail the turn: a stored value that does not read is left as it is.
-        logger.warning("[ProjectStore] turn %d: the stored turn note or session does not read; left as it is: %s",
-                       turn.seq, e)
+        logger.warning("[ProjectStore] turn %d: the stored turn note does not read; left as it is: %s", turn.seq, e)
         return changes
     cleared_at = (record.get("session") or {}).get("note_cleared_at")
     overtaken = isinstance(cleared_at, datetime) and _aware(run_started_at) < _aware(cleared_at)
@@ -1238,10 +1195,6 @@ def _note_changes(record: Dict[str, Any], turn: ProjectTurn, note: Optional[Repl
         updated = note_after_reply(stored_note, note, run_started_at)
         if updated is not None:
             changes["turn_note"] = updated.model_dump()
-    if turn.kind is TurnKind.OWNER and session is not None:
-        moved = session_after_learner_turn(session, run_started_at)
-        if moved is not None:
-            changes["learning_session.last_learner_turn_at"] = moved.last_learner_turn_at
     return changes
 
 

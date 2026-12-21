@@ -32,9 +32,8 @@ code composes now (`word_schedule.due_today`); `topic_map` reads the blocks and 
 and the latest lesson as code computes them now (`topic_map`); neither writes anything. `send_sheet` renders a phrase
 sheet from words.md (`phrase_sheet`, scope lesson, block, topic or ids), which the caller attaches to the reply; a lesson's
 sheet also gets the lesson's journal row (`lesson_row`, about lesson), written by code and never by the model (a row
-about lesson from the model is refused). Whether a lesson is open is the session record's (`learning_session`), never read
-from a journal row: a lesson phrase added opens the lesson, the sheet closes it, and `topic_map` shows the lesson closed
-unless the open session is that block's lesson.
+about lesson from the model is refused). No lesson is held open: the session record that did was deleted with the
+Learning PoC's session (COACHING_PLATFORM_RFC §6.3 P5b1), so `topic_map` shows the latest lesson closed.
 
 Every write runs the fold's own edit code (`project_registry.apply_record_edit`, `set_code_fields`) and ends with the
 write-time check (`check_written_lines`), so a line the tool writes is one the fold reads.
@@ -46,13 +45,12 @@ Public interface:
     write_learner_record(template, ledger, text, log_text, args, *, today, blocks_text=None, origin=ORIGIN_LESSON,
                          map_text=None) -> RecordOutcome
     due_today_result(ledger, text, today, *, independent=False, cap=ROUND_CAP) -> str
-    topic_map_result(words, words_text, blocks, blocks_text, today, open_session=None) -> str
+    topic_map_result(words, words_text, blocks, blocks_text, today) -> str
     dated_entries(value) -> tuple[str, ...]   the entries of a dated field as written
     last_measure_on(measure, today) -> Optional[date]   the day of the last measure a word's `measure` field holds
     send_sheet_result(words, words_text, blocks, blocks_text, args, today) -> (str, Optional[PhraseSheet])
     lesson_row(template, journal, text, log_text, sheet, blocks, blocks_text, today) -> Optional[RecordOutcome]
     code_journal_row(template, journal, text, log_text, about, entry, today) -> RecordOutcome
-    lesson_block_added(ledger, args, origin) -> str
 """
 import re
 from datetime import date
@@ -62,7 +60,6 @@ from . import learner_record_texts as texts
 from . import project_catalogue_texts as record_texts
 from .course_record_write import CourseRefusal, checked_target
 from .project_catalogue_write import ID_PARAM, KIND_PARAM, OP_PARAM, RecordOutcome, clean_value, field_form
-from .learning_session import LESSON_KIND, LearningSession
 from .phrase_sheet import (
     SHEET_SCOPES,
     PhraseSheet,
@@ -508,12 +505,10 @@ def _lesson_state(clock: WordClock, today: date) -> str:
     return texts.LESSON_DUE_TODAY if clock.in_rounds(today) and clock.due <= today else texts.LESSON_NOT_DUE
 
 
-def topic_map_result(words: LedgerFile, words_text: str, blocks: LedgerFile, blocks_text: str, today: date,
-                     open_session: Optional[LearningSession] = None, session_known: bool = True) -> str:
+def topic_map_result(words: LedgerFile, words_text: str, blocks: LedgerFile, blocks_text: str, today: date) -> str:
     """The tool's answer to `topic_map`: each topic of topics.md with its blocks, each block's status computed now from
     words.md (`topic_map.block_states`), and the latest lesson with where each of its phrases stands today, marked
-    closed unless `open_session` (the project's open session) is a lesson on that lesson's block; with
-    `session_known` False (the record could not be read) its state is said not to be known."""
+    closed (no lesson is held open, module docstring)."""
     phrases = read_phrases(words, words_text)
     topics: Dict[str, List[str]] = {}
     for state in block_states(read_blocks(blocks, blocks_text), phrases):
@@ -523,9 +518,7 @@ def topic_map_result(words: LedgerFile, words_text: str, blocks: LedgerFile, blo
     lesson = latest_lesson(phrases)
     lesson_text = (texts.lesson_line(lesson.block_id, lesson.day.isoformat(),
                                      [(p.record_id, p.word, _lesson_state(p.clock, today)) for p in lesson.phrases],
-                                     closed=not (open_session is not None and open_session.kind == LESSON_KIND
-                                                 and open_session.item == lesson.block_id),
-                                     known=session_known)
+                                     closed=True)
                    if lesson is not None else texts.NO_LESSON_YET)
     return texts.topic_map_text(list(topics.items()), lesson_text)
 
@@ -582,8 +575,7 @@ def send_sheet_result(words: LedgerFile, words_text: str, blocks: Optional[Ledge
         sheet = ids_sheet(ids, phrases, known_blocks, today)
     if sheet is None:
         return texts.SHEET_EMPTY, None
-    # A lesson's sheet reads as closing the lesson here; the caller that closes the session says what it did instead
-    # (`WorkspaceService._close_lesson_session`), built after the close was tried.
+    # A lesson's sheet reads as closing the lesson.
     closing = (texts.lesson_sheet_closed(sheet.lesson.block_id, sheet.lesson.day.isoformat())
                if sheet.lesson is not None else "")
     return texts.sheet_sent(sheet.title, len(sheet.phrases), closing), sheet
@@ -594,7 +586,7 @@ def lesson_row(template: ProjectTemplate, journal: LedgerFile, text: str, log_te
     """The journal row of a lesson whose sheet is sent (`about` lesson, dated today), naming the block, the lesson's day
     and the phrases sent; None when the journal already holds that very row (the sheet sent again writes no second
     one). Only code writes this row (a model's journal row about lesson is refused); it records that the lesson's sheet
-    was sent, and nothing reads it: whether a lesson is open is the session record's."""
+    was sent, and nothing reads it."""
     lesson = sheet.lesson
     if lesson is None:
         return None
@@ -612,18 +604,8 @@ def lesson_row(template: ProjectTemplate, journal: LedgerFile, text: str, log_te
 
 def code_journal_row(template: ProjectTemplate, journal: LedgerFile, text: str, log_text: str, about: str, entry: str,
                      today: date) -> RecordOutcome:
-    """One journal row code writes itself (`about`, `entry`, dated today): a session closed by the tutor or by code. A
-    row about lesson is allowed here, as in `lesson_row`; the outcome says whether it was written."""
+    """One journal row code writes itself (`about`, `entry`, dated today). A row about lesson is allowed here, as in
+    `lesson_row`; the outcome says whether it was written."""
     return _write(template, journal, text, log_text,
                   {OP_PARAM: texts.OP_ADD, JOURNAL_ABOUT_FIELD: about, ENTRY_FIELD: clean_value(entry)}, today=today,
                   code_row=True)
-
-
-def lesson_block_added(ledger: LedgerFile, args: Mapping[str, Any], origin: str) -> str:
-    """The block id of a lesson phrase an add just wrote (a word added with its block in a run whose words are a
-    lesson's), else "": the phrase that opens its lesson. A call review's phrases (origin call) open nothing."""
-    if (ledger.role is not RegistryRole.WORDS or origin != ORIGIN_LESSON
-            or clean_value(args.get(OP_PARAM) or "").lower() != texts.OP_ADD
-            or not _given(args.get(BLOCK_FIELD))):
-        return ""
-    return block_id_of(clean_value(args[BLOCK_FIELD]))

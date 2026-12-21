@@ -156,16 +156,13 @@ class PlaybookEvent(str, Enum):
     """The code events of the pilot (owner: a worker's result, a delegated agent's result, the first run after a fold;
     owner 2026-12-07: a new project's first owner run, the owner's return after a long gap, many outside items at once).
     The run-start events are decided by `run_events.events_for_run`; the old tree's `EVENT_POINTERS` points only the
-    first three. Owner 2026-12-17: a Learning owner turn of an unclosed lesson, on every such turn."""
+    first three."""
     WORKER_RESULT = "worker_result"
     DELEGATED_RESULT = "delegated_result"
     FOLD = "fold"
     PROJECT_OPENED = "project_opened"
     OWNER_RETURNS = "owner_returns"
     MANY_ITEMS = "many_items"
-    # A Learning owner turn while the project's open session is a lesson (owner 2026-12-17; the session record,
-    # `learning_session`): the lesson goes on.
-    LESSON_OPEN = "lesson_open"
 
 
 # The event -> pointer table. The paths are the entries the texts lane wrote under `common/events/` (code-placed only,
@@ -350,7 +347,8 @@ class PlaybookTrace:
     # The code signals pending when the run started (`code_signal`; `begin(signals=...)`): every ranker call of the
     # run reads them, and a placed signal card carries its kind's facts. `signals` lists their kinds for the trace.
     code_signals: Tuple["CodeSignal", ...] = field(default=(), repr=False)
-    # A Learning run's state lines (`learning_state.render_learning_state`), rendered at the run's start: every ranker call
-    # of the run reads them as the `LEARNING STATE` section. Empty: no state block this run.
+    # The state lines handed in at the run's start (`begin(learning_state=...)`): every ranker call of the run reads them
+    # as the `LEARNING STATE` section. Empty: no state block this run; no caller renders one since the Learning state
+    # block was deleted (COACHING_PLATFORM_RFC §6.3 P5b1).
     learning_state: Tuple[str, ...] = field(default=(), repr=False)
     signals: List[str] = field(default_factory=list)

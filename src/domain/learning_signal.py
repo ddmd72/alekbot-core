@@ -1,9 +1,10 @@
 """The facts code counts in a Learning project's records, and the card each kind of fact has
 (`decisions/learning_run_start_signals.md`). Pure: stdlib and domain.
 
-A signal is worked out at the start of every Learning run, never carried: a reader (`services.learning_signal_reader`)
-runs the finders (`learning_signal_finders.find_signals`) over the learner's files and hands the pending signals to the
-playbook pilot as a typed argument (`PlaybookPilot.begin(signals=...)`). Nothing stores a pending list and no event
+A signal is worked out at the start of a run, never carried: a reader runs the finders
+(`learning_signal_finders.find_signals`) over the learner's files and hands the pending signals to the playbook pilot as
+a typed argument (`PlaybookPilot.begin(signals=...)`). The Learning PoC's reader was deleted (COACHING_PLATFORM_RFC
+§6.3 P5b1); the kernel's run-start hook hands them in (§5.7 hook 1). Nothing stores a pending list and no event
 carries a signal line. What the signals do in the run:
 - every ranker call of the run reads them as one `CODE SIGNALS` context section, one line per fact (`CodeSignal.line`:
   `<kind>: <fact>`), background like the conversation history (`chain_ranking_texts.code_signals_text`);

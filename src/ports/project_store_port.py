@@ -23,7 +23,6 @@ from ..domain.project import (
     SnapshotReplace,
 )
 from ..domain.turn_note import ReplyNote
-from ..domain.learning_session import LearningSession, LearningSessionChange
 from ..domain.project_mode import ProjectModeEntry
 from ..domain.project_spend import DaySpend
 from ..domain.subproject import StructureChange, StructureOutcome
@@ -176,12 +175,10 @@ class ProjectStorePort(ABC):
         the record it read (`turn_note.note_after_reply`): only when no run that started later has a reply stored (its
         note, or its miss); a note replaces the stored one, each part cut to `NOTE_PART_MAX_CHARS`, and a reply without
         one, or with one that does not validate (a blank part), sets the stored note's `missed_at`. An unanswered owner
-        turn (`unanswered` set: no reply was stored) leaves the note as it is. An owner turn, answered or not, with a
-        note or without one, also moves a Learning project's open session's `last_learner_turn_at` forward to
-        `run_started_at` (`learning_session.session_after_learner_turn`). The note never fails the turn: with
-        `run_started_at` None (a `note` given without it included) or on a member turn nothing of the note or the
-        session is touched (logged), and a stored note or session that does not read is left as it is (logged). A
-        retried append that finds its turn stored writes neither."""
+        turn (`unanswered` set: no reply was stored) leaves the note as it is. The note never fails the turn: with
+        `run_started_at` None (a `note` given without it included) or on a member turn nothing of the note is touched
+        (logged), and a stored note that does not read is left as it is (logged). A retried append that finds its turn
+        stored writes no note."""
 
     @abstractmethod
     async def load_turns(self, user_id: str, slug: str, seqs: Sequence[int]) -> List[ProjectTurn]:
@@ -316,28 +313,6 @@ class ProjectStorePort(ABC):
     @abstractmethod
     async def get_prefix_frame(self, user_id: str, slug: str) -> Optional[RequestFrame]:
         """The stored prefix frame, or None."""
-
-    @abstractmethod
-    async def open_learning_session(self, user_id: str, slug: str, session: LearningSession) -> LearningSessionChange:
-        """In one transaction with the record read: `session` becomes the open session when none is open (`APPLIED`).
-        `NO_PROJECT` when there is no such project, `ARCHIVED` when it is closed, `CHANGED` when a session is open
-        (whatever it is: the run decided on a record without one). Nothing is written on any other outcome."""
-
-    @abstractmethod
-    async def update_learning_session(self, user_id: str, slug: str, session: LearningSession, *,
-                                      expected: LearningSession) -> LearningSessionChange:
-        """In one transaction with the record read: the open session is replaced by `session` when it still equals
-        `expected` (the session the run read, field by field; `APPLIED`). `NO_PROJECT`, `ARCHIVED`, or `CHANGED` when
-        none is open or it differs from `expected` (another write, a learner turn's `last_learner_turn_at` included,
-        landed since). Nothing is written on any other outcome."""
-
-    @abstractmethod
-    async def close_learning_session(self, user_id: str, slug: str, *,
-                                     expected: LearningSession) -> LearningSessionChange:
-        """In one transaction with the record read: the open session is cleared when it still equals `expected`
-        (`APPLIED`); `NO_PROJECT`, `ARCHIVED`, or `CHANGED` when none is open or it differs from `expected` (so a
-        code close judged on a `last_learner_turn_at` that a learner turn moved since writes nothing). Nothing is
-        written on any other outcome; the journal row of a close is the caller's."""
 
     @abstractmethod
     async def get_spend(self, user_id: str, slug: str) -> Dict[date, DaySpend]:
