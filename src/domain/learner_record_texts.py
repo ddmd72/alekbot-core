@@ -32,13 +32,9 @@ OP_SEND_SHEET: Final[str] = "send_sheet"
 OP_BIND_TUTOR: Final[str] = "bind_tutor"
 OP_ITEM_STATE: Final[str] = "item_state"   # the state of an item of the project's course map (`course_map`)
 OP_COURSE: Final[str] = "course"           # the course map's items with their latest states, and the targets: a read
-OP_OPEN: Final[str] = "open"               # kind session: declared, refused since COACHING_PLATFORM_RFC §6.3 P5b1
-OP_CLOSE: Final[str] = "close"             # kind session: declared, refused since §6.3 P5b1
-SESSION_KIND: Final[str] = "session"       # the record kind of the learning session
-SESSION_OPS: Final[Tuple[str, ...]] = (OP_OPEN, OP_CLOSE)
 WORD_MEASURE_OPS: Final[Tuple[str, ...]] = (OP_PARK, OP_DROP, OP_RESET)   # a measure on a problem word: code's schedule
 LEARNER_OPS: Final[Tuple[str, ...]] = (OP_ADD, OP_UPDATE, *WORD_MEASURE_OPS, OP_DUE_TODAY, OP_TOPIC_MAP, OP_SEND_SHEET,
-                                       OP_BIND_TUTOR, OP_ITEM_STATE, OP_COURSE, *SESSION_OPS)
+                                       OP_BIND_TUTOR, OP_ITEM_STATE, OP_COURSE)
 MAX_MEASURE_CHARS: Final[int] = 240
 RECORDS_PARAM: Final[str] = "records"
 ASKED_FOR_MORE_PARAM: Final[str] = "asked_for_more"
@@ -48,10 +44,6 @@ ITEM_PARAM: Final[str] = "item"       # item_state's item, and a target's (the t
 STATE_PARAM: Final[str] = "state"     # item_state: one of course_map.ITEM_STATES
 REASON_PARAM: Final[str] = "reason"   # item_state: why, in a line
 NEXT_CHECK_PARAM: Final[str] = "next_check"   # item_state: the day of the item's next check, optional
-SESSION_KIND_PARAM: Final[str] = "session_kind"   # open: what the work is (the item's own `kind` key is the record kind)
-SESSION_PLAN_PARAM: Final[str] = "session_plan"   # open: the step titles of the tutor's plan (`plan` is a block's field)
-OUTCOME_PARAM: Final[str] = "outcome"             # close: how the session ended
-OUTCOME_MAX_CHARS: Final[int] = 200
 MAX_TARGETS: Final[int] = 3           # the learner's target slots
 # The reads and the learner's own bind: calls of their own, never an item of records. send_sheet may be an item: it reads
 # the files after the items before it, so a lesson's last records and its sheet go in one call.
@@ -69,9 +61,7 @@ LEARNER_RECORD_DESCRIPTION: Final[str] = (
     "block on the same day unless asked_for_more says the learner asked. send_sheet attaches to your reply a file code "
     "makes from words.md: each phrase on its line and its meaning under it, exactly as words.md holds them. The file "
     "goes out only with a reply in this chat to the learner's own message, so code refuses send_sheet in any other "
-    "run. With scope lesson code also writes the lesson's journal row and closes the open session when it is that lesson; "
-    "topic_map shows the latest lesson open while the open session is that block's lesson, closed otherwise, and "
-    "says it is not known when the session record could not be read. Code keeps the schedule: when you record a word's "
+    "run. With scope lesson code also writes the lesson's journal row. Code keeps the schedule: when you record a word's "
     "result, code computes when the word comes back, whether it needs a check the next day and which way it is asked, "
     "and it builds every line, its id and its dates. You give only what you observed and what you decided. A result is "
     "the learner's first answer to a word in a contact, recorded in the turn it came; code keeps one result per word a "
@@ -84,27 +74,19 @@ LEARNER_RECORD_DESCRIPTION: Final[str] = (
     "the order they are served, so the learner's mistakes never rebuild the course. item_state records your judgement "
     "of one item of that map - passed, another_round, too_early or assumed - with its reason, and code writes it as a "
     "dated line under the item, after the earlier ones; targets.md holds the learner's targets, at most three slots, "
-    "each one item of the map. In a project with a map, where each part stands is in the turn's learning state; course "
-    "shows the whole map when the learner asks to see it, and when the turn carries no learning state or names "
-    "course_map.md as not read, before you choose the next item: each part of the map with its items in order, each "
+    "each one item of the map. course shows where each part of the map stands, when the learner asks to see it and "
+    "before you choose the next item: each part of the map with its items in order, each "
     "with its latest state and reason, the learner's targets and the level the stage corrects up to; it writes nothing, and in a project with no map it says so. "
     "Code refuses a "
     "state or a target whose item is not in the project's map, a fourth slot, and both in a project with no map; "
     "you change course_map.md only through item_state, never with the workspace tool. "
-    "A session is a piece of work over several of the learner's messages that you name and plan yourself, with kind "
-    "session: open writes it on the project's record (its kind, why, a plan of step titles, and the item it is on), "
-    "and close ends it with its outcome. Only one is open at a time, so close the open one before another opens. A "
-    "lesson opens itself when its first phrase is added with its block, unless another session is open, and its "
-    "sheet, sent with scope lesson, closes it; a lesson the sheet does not close is closed with op close; to give the "
-    "open lesson its why and plan, open on the lesson's item, where the kind is not needed. "
-    "Both operations work only on a reply to the learner's own message in this chat. Code closes a session by itself "
-    "after seven days with no step of the learner's. Records are never deleted, and a journal row is never changed: "
+    "Records are never deleted, and a journal row is never changed: "
     "a correction is a new row."
 )
 
 LEARNER_PARAMS: Final[Dict[str, str]] = {
-    "kind": ("Which file the record belongs to: word, block, journal, profile or target; session for open and "
-             "close. due_today, topic_map, send_sheet, bind_tutor, item_state and course take none."),
+    "kind": ("Which file the record belongs to: word, block, journal, profile or target. due_today, topic_map, "
+             "send_sheet, bind_tutor, item_state and course take none."),
     "op": (
         "add for a word, a block or a journal row the file does not hold yet, and for the profile; update for a word "
         "named by id (its meaning, its use, its block, a measure, or with result the learner's first answer of the "
@@ -115,9 +97,8 @@ LEARNER_PARAMS: Final[Dict[str, str]] = {
         "words due now; topic_map shows the topics and their blocks only, each block with the status code computes, and "
         "the latest lesson; course shows the course map's parts, each item with its latest state, and the targets; "
         "send_sheet attaches a phrase sheet of scope lesson, block, topic or ids; bind_tutor connects the voice tutor's "
-        "calls to this project; item_state records the state of an item of the course map; open starts a session and "
-        "close ends the open one (kind session). A target is added with add while a slot is free, and changed with "
-        "update of its slot by id."
+        "calls to this project; item_state records the state of an item of the course map. A target is added with add "
+        "while a slot is free, and changed with update of its slot by id."
     ),
     "until": "park only: the day the word comes back into the rounds, written YYYY-MM-DD, a day after today.",
     "id": ("update, park, drop or reset of a word, or update of a block or a target: its id, as words.md, topics.md, "
@@ -145,21 +126,8 @@ LEARNER_PARAMS: Final[Dict[str, str]] = {
         "before it. A call with records carries no other field."
     ),
     ITEM_PARAM: (
-        "target, item_state and session open: the id of an item of course_map.md, as the map writes it: for a target, "
-        "the item the slot holds; for item_state, the item whose state you record; for open, the item or topic block "
-        "the session is on, which is also how open finds the open session to give its why and plan."
-    ),
-    SESSION_KIND_PARAM: (
-        "session open only: what the work is, in a few words (a first meeting with a grammar form, a check). It is not "
-        "needed, and is ignored, when item is the one the open session is on: that open only replaces the open "
-        "session's why and plan, and the stored kind stays."
-    ),
-    SESSION_PLAN_PARAM: (
-        "session open only: the step titles of your plan, in order, one to eight short titles."
-    ),
-    OUTCOME_PARAM: (
-        f"session close only: how the session ended, in one line of at most {OUTCOME_MAX_CHARS} characters, that a "
-        "session weeks later can read without this conversation. Required."
+        "target and item_state: the id of an item of course_map.md, as the map writes it: for a target, the item the "
+        "slot holds; for item_state, the item whose state you record."
     ),
     STATE_PARAM: (
         "item_state only: your judgement of the item now. passed when its check showed it; another_round when it was "
@@ -218,8 +186,7 @@ FIELD_MEANINGS: Final[Dict[str, str]] = {
               "comes back after a week or more of silence, on the turn they write again, and you lift it with an "
               "entry of its own after about two weeks of the learner answering again."),
     "why": ("why, in a few words. For a target: why the item is the learner's target now, the situation, the check or "
-            "the stage that calls for it. For a session open: why you do this work now, in a line a later session can "
-            "read."),
+            "the stage that calls for it."),
     "how_to_talk": ("how the learner wants to be talked to, in this chat and in calls with Lelik: which language "
                     "explains, the order of languages, the pace, how much new material one lesson may bring, "
                     "how long a question or a turn may be, how and when they want to be corrected, in the "
@@ -538,8 +505,8 @@ def course_seeded(language: str, blocks_added: int) -> str:
     stages = (f" and its phrase stages as {blocks_added} blocks at the end of topics.md" if blocks_added
               else ", its phrase stages already in topics.md")
     return (f"Tool note: the profile's language has a course pack ({language}), so code added its course map to this "
-            f"project as course_map.md, with targets.md for the learner's targets{stages}. Where each part stands "
-            "is in the turn's learning state from the next turn on; the map's first section says how it is used.")
+            f"project as course_map.md, with targets.md for the learner's targets{stages}. course shows where "
+            "each part stands; the map's first section says how it is used.")
 
 
 # --- the course map: the read (`course`) and the workspace tool -----------------------------------------------------------
