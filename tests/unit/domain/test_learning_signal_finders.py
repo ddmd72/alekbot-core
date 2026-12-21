@@ -8,7 +8,7 @@ import pytest
 from src.adapters.filesystem_project_template_loader import load_project_packages
 from src.composition.project_setup import PROJECT_PACKAGES_ROOT
 from src.domain.learner_record_write import write_learner_record
-from src.domain.learning_clock_texts import leech_fact
+from src.domain.learning_signal_texts import leech_fact
 from src.domain.learning_signal import SIGNAL_VALUE_MAX, CodeSignal, SignalKind
 from src.domain.learning_signal_finders import find_signals, known_words
 from src.domain.project_registry import read_registry

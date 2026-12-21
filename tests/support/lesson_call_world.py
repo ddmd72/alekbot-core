@@ -148,7 +148,7 @@ class LessonCallWorld:
 
         async def no_wait(_: float) -> None:
             self.now += timedelta(seconds=1)
-        self.handoff = TutorCallHandoff(self.voice, self.service, digest_key=DIGEST_KEY, call_day=call_day,
+        self.handoff = TutorCallHandoff(self.voice, self.service, digest_key=DIGEST_KEY,
                                         wait_s=wait_s, poll_s=0.01, now=lambda: self.now, sleep=no_wait)
 
     def item_id(self, ticket: str) -> str:

@@ -221,7 +221,7 @@ def test_a_full_card_names_its_parts_after_its_path_and_the_for_each_line_stands
 
 # --- a ranked code-signal card carries its facts; nothing else does (U3 rework) ---------------------------------------
 
-from src.domain.learning_clock_texts import leech_fact  # noqa: E402
+from src.domain.learning_signal_texts import leech_fact  # noqa: E402
 from src.domain.learning_signal import SIGNAL_VALUE_MAX, CodeSignal, SignalKind  # noqa: E402
 from src.domain.moment_pointer import FACTS_PREAMBLE  # noqa: E402
 from src.domain.word_leech import LeechReason  # noqa: E402
@@ -259,5 +259,5 @@ def test_a_quoted_value_stays_json_quoted_and_capped_under_the_card():
 
 
 def test_the_learning_clock_task_has_its_own_heading():
-    assert run_start_what([InputShape.LEARNING_TASK], "background:learning_clock") == (
+    assert run_start_what([InputShape.DAY_TASK], "background:learning_clock") == (
         "the learning clock's task that started this run")

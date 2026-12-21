@@ -1619,7 +1619,7 @@ class TestHintsNameTheirParts:
 
 from datetime import date  # noqa: E402
 
-from src.domain.learning_clock_texts import leech_fact  # noqa: E402
+from src.domain.learning_signal_texts import leech_fact  # noqa: E402
 from src.domain.learning_signal import CodeSignal, SignalKind  # noqa: E402
 from src.domain.moment_pointer import FACTS_PREAMBLE  # noqa: E402
 from src.domain.word_leech import LeechReason  # noqa: E402
