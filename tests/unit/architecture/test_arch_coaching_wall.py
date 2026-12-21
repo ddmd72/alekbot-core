@@ -271,7 +271,7 @@ def test_a_clean_synthetic_tree_passes_every_rule(tmp_path, rule):
     ("src/domain/coaching/merge.py", "M = __import__('src.domain.coaching_types.toy')\n"),
     ("src/services/coaching/day_task.py", "from src.services.tutor_call_service import TutorCallService\n"),
     ("src/infrastructure/coaching/coaching_tool.py", "from src.domain.course_map import CourseMap\n"),
-    ("src/ports/coaching_store_port.py", "from src.domain.learning_session import LearningSession\n"),
+    ("src/ports/coaching_store_port.py", "from src.domain.learning_silence import QUIET_DAYS\n"),
     ("src/adapters/firestore_coaching_store.py", "from src.domain.coaching_types.toy import vocabulary\n"),
     ("src/domain/coaching_hooks.py", "from src.domain import word_schedule\n"),
     ("src/agents/coaching_plan_checker_agent.py", "from src.domain.coaching_types.toy import vocabulary\n"),

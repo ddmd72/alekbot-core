@@ -1,6 +1,6 @@
 # Decision: an unclosed Learning lesson carries a lesson card on every owner turn, and lapses with the fold's pause
 
-**Status:** Adopted
+**Status:** Superseded 2026-12-21: the lesson card, the session record that held a lesson open and its pause were deleted with the Learning PoC's session (COACHING_PLATFORM_RFC §6.3 P5b1); the record stays as history.
 **Date:** 2026-12-17
 Human docs: docs/05_building_blocks/project_channels/README.md
 Technical map: docs/05_building_blocks/project_channels/ENGINEERING.md (§ 16, "The lesson card")

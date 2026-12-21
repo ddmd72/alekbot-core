@@ -73,8 +73,7 @@ TABLE_LINES: Mapping[str, str] = MappingProxyType({
     "events": (
         "entries code places when an event starts the run or reaches the turn (an outside worker's result delivered, "
         "a specialist's answer read inside the turn, the first run after a fold, a new project's first turn, the "
-        "owner's return after a long gap, many outside items at once, a learning lesson not yet closed); they are never "
-        "ranked."),
+        "owner's return after a long gap, many outside items at once); they are never ranked."),
 })
 _FOLDER_LINE = "more entries of this table"
 _ANY_MODE = "for a project of any type"
@@ -87,22 +86,10 @@ MOMENT_EVENT_POINTERS: Mapping[PlaybookEvent, tuple[str, ...]] = MappingProxyTyp
     PlaybookEvent.OWNER_RETURNS: (PLAYBOOK_ROOT + "events/owner-returns.md",),
     PlaybookEvent.MANY_ITEMS: (PLAYBOOK_ROOT + "events/many-items.md",),
 })
-# A project type's own variant of an event, placed instead of the general entries. Learning's bot is a tutor: the
-# general texts of a new project, an owner's return and a fold speak of a Brief, dated waits, chase days and the team.
-# Its return after a pause is the moment card of that return (seven days, `run_events.OWNER_RETURN_GAP_DAYS_BY_TYPE`).
-# The other events keep their general text for every type; the lesson's event has Learning's entry alone.
-MOMENT_EVENT_OVERRIDES: Mapping[PlaybookEvent, Mapping[ContourType, tuple[str, ...]]] = MappingProxyType({
-    PlaybookEvent.FOLD: MappingProxyType({
-        ContourType.LEARNING: (PLAYBOOK_ROOT + "events/after-fold_for_learning.md",)}),
-    PlaybookEvent.PROJECT_OPENED: MappingProxyType({
-        ContourType.LEARNING: (PLAYBOOK_ROOT + "events/project-opened_for_learning.md",)}),
-    PlaybookEvent.OWNER_RETURNS: MappingProxyType({
-        ContourType.LEARNING: (PLAYBOOK_ROOT + "moments/back-after-pause_by_owner-message_for_learning.md",)}),
-    # Learning's own event, with no general entry (only a Learning owner run fires it, `run_events`): an open lesson
-    # session on every owner turn.
-    PlaybookEvent.LESSON_OPEN: MappingProxyType({
-        ContourType.LEARNING: (PLAYBOOK_ROOT + "events/lesson-open_for_learning.md",)}),
-})
+# A project type's own variant of an event, placed instead of the general entries (`event_paths`). No type has one
+# today: Learning's variants (its new project, its fold, its return after a pause and its lesson's own event) left
+# with the Learning PoC (COACHING_PLATFORM_RFC §6.3 P5b1). A row names `ContourType` -> paths under its event.
+MOMENT_EVENT_OVERRIDES: Mapping[PlaybookEvent, Mapping[ContourType, tuple[str, ...]]] = MappingProxyType({})
 
 
 def event_paths(event: PlaybookEvent, project_type: str,

@@ -46,8 +46,6 @@ from ...domain.learner_record_texts import (
     LEARNER_RECORD_TOOL, REASON_TUTOR_UNAVAILABLE, SPOKEN_TURN_NOTE, tutor_bound,
 )
 from ...domain.project_catalogue_texts import CATALOGUE_TOOL, LEARNING_TOOL, refused as record_refused
-from ...domain.learning_run_start import RunSession
-from ...domain.learning_state import render_learning_state
 from ...infrastructure.workspace_tools import WorkspaceSession, build_workspace_tool_declaration, make_workspace_handler
 from ...infrastructure.project_catalogue_tools import (
     make_learner_record_handler,
@@ -649,11 +647,6 @@ class SmartResponseAgent(BaseAgent):
 
         pilot = self._playbook_pilot
         pilot_trace: Optional[PlaybookTrace] = None
-        # What this run knows of the project's session record: the run-start read when the pilot makes one, else empty
-        # (the run's first session need then reads the record into it). Filled in the pilot branch below.
-        run_session = RunSession()
-        # The Learning state block (header, lines): empty without the pilot's run-start read of a Learning project.
-        state_header, state_lines = "", []
         try:
             project = await self._project_context(history_session_id)
             # A project's key is drawn once and stored on its record (PROJECT_CHANNELS_RFC §5.3): a key per turn would
@@ -665,26 +658,14 @@ class SmartResponseAgent(BaseAgent):
             agent_notes = [] if project_mode else (message.context.get("agent_notes") or [])
             prompt_user_id = self.user_id or user_id
             if pilot is not None and project is not None:
-                # The project pilot's turn: its code events and their pointers (U8); the owner's turn also selects. A
-                # Learning run's code signals are worked out now, from the project's files, for every ranker call, and
-                # with them whether the latest lesson is open (the lesson's event on an owner turn).
-                start = await pilot.read_run_start(user_id=prompt_user_id or "", slug=project.slug,
-                                                   project_type=project.project_type,
-                                                   timezone_name=self._user_timezone, mode=project.mode,
-                                                   owner_turn=bool(message.context.get("interactive_delivery")),
-                                                   note=project.turn_note)
-                # The Learning state block's lines, rendered once: the turn's state part and every ranker call read them.
-                if start.state is not None:
-                    state_header, state_lines = render_learning_state(start.state, self._user_timezone)
+                # The project pilot's turn: its code events and their pointers (U8); the owner's turn also selects.
                 pilot_trace = await pilot.begin(
                     user_id=prompt_user_id or "", slug=project.slug, project_type=project.project_type,
                     generation=project.generation, title=project.title, description=project.description, mode=project.mode,
                     subprojects=project.subprojects,
                     run_origin=str(message.context.get("run_origin")
                                    or ("chat" if message.context.get("interactive_delivery") else "")),
-                    owner_turn=bool(message.context.get("interactive_delivery")), context=message.context,
-                    signals=start.signals, lesson_open=start.lesson_open, learning_state=state_lines)
-                run_session = RunSession.of(start, pilot_trace.at)
+                    owner_turn=bool(message.context.get("interactive_delivery")), context=message.context)
 
             # Biographical and skills are two independent reads — fetch concurrently.
             # Each keeps its own failure handling: biographical warns and degrades to [],
@@ -928,7 +909,7 @@ class SmartResponseAgent(BaseAgent):
             if project is not None and self.workspace_service and prompt_user_id and project.registries:
                 records, record_slug, zone = self.workspace_service, project.slug, self._user_timezone
                 record_call = WorkspaceCall(user_id=prompt_user_id, origin=run_origin,
-                                            fire_key=message.context.get("run_fire_key"), run_session=run_session)
+                                            fire_key=message.context.get("run_fire_key"))
                 # A run whose records belong to another day (a tutor call's review: the call's day) dates them by it.
                 record_day = record_day_of(message.context.get(RECORD_DAY_KEY))
 
@@ -976,10 +957,8 @@ class SmartResponseAgent(BaseAgent):
                                                   type_text_only=pilot is not None, pointers=note_pointers)
                 end_last_user_message(keyed_header(header, turn_parts, turn_key))
             if (project is not None and project.turn_note is not None and clean_history
-                    and clean_history[-1].role == "user"
-                    and not state_header):
-                # The bot's own note on its latest reply: a hint from then, turn-local, never stored. A Learning run
-                # whose state block is rendered gets it inside that block instead.
+                    and clean_history[-1].role == "user"):
+                # The bot's own note on its latest reply: a hint from then, turn-local, never stored.
                 note_header, note_lines = render_turn_note(project.turn_note, self._user_timezone)
                 end_last_user_message(keyed_header(note_header, note_lines, turn_key))
             if spoken_learning and clean_history and clean_history[-1].role == "user":
@@ -1072,10 +1051,6 @@ class SmartResponseAgent(BaseAgent):
                 workspace_handler = (local_tools or {}).get(WORKSPACE_TOOL)
                 pointed = [*pilot_trace.note_pointers, *pilot_trace.event_pointers]
                 if clean_history and clean_history[-1].role == "user":
-                    if state_header:
-                        # The Learning state (`render_learning_state`): code's read at this run's start, keyed,
-                        # turn-local, never stored; it sits directly before the placed cards, whether or not any is.
-                        end_last_user_message(keyed_header(state_header, state_lines, turn_key))
                     placement = await pilot.place(workspace_handler, pointed, pilot_trace)
                     if placement.text:
                         end_last_user_message(wrap_system(placement.text, turn_key))

@@ -12,24 +12,17 @@ learns about the playbook: the code that starts a run never names an event.
   result that runs first does not fire it; the first owner turn does. Unknown storage fires nothing;
 - owner returns: an owner run whose previous stored owner turn (across generations) started `owner_return_gap` or more
   before now. No stored owner turn, or none known, fires nothing. The gap is the run's own when its start hands one in
-  (`owner_return_gap_days(..., return_gap_days=)`), else the project type's own where it has one
-  (`owner_return_gap_days`): a Learning learner is met as returning after a week, the point where an adult's language
-  practice starts to slip, not after the two weeks a piece of work can rest. A Learning run measures it as the silence
-  ladder counts silence (`learning_silence`): the run carries `quiet_days`, the learner days since the learner's last
-  activity (an owner turn or a call with the voice tutor, `project_last_active_day`), and the return fires when they are
-  the gap's days or more; a learner who kept calling is not returning, however long since they last wrote. Once the
-  learner writes, that turn is their last activity, so the return fires once per silence;
+  (`owner_return_gap_days(..., return_gap_days=)`, COACHING_PLATFORM_RFC §5.7 hook 1), else `default`. A run that
+  carries `quiet_days` (the silent days since the client's last activity, counted the way a silence ladder counts
+  them) is measured by them alone: the return fires when they are the gap's days or more, so a client who kept in
+  touch another way is not returning, however long since they last wrote;
 - many items: the run takes in `many_items_min` or more separate outside items at its start
-  (`run_inputs.outside_item_count`);
-- the lesson (owner 2026-12-17): a Learning owner turn while the project's open session is a lesson (`lesson_open`: the
-  session record's, `learning_session`; a lesson opens when its first phrase is added and closes with its sheet or
-  after seven days with no step) fires `LESSON_OPEN`, unranked, on every such turn. No session, or the record not
-  read: it does not fire. A lapse after a pause is the general lapse rule of the tutor's skill, not an event.
+  (`run_inputs.outside_item_count`).
 
 Each event fires at most once per run: the answer is a set, returned in the enum's order so the pointers render stably.
 
 Public interface:
-    DEFAULT_OWNER_RETURN_GAP_DAYS, DEFAULT_MANY_ITEMS_MIN, OWNER_RETURN_GAP_DAYS_BY_TYPE
+    DEFAULT_OWNER_RETURN_GAP_DAYS, DEFAULT_MANY_ITEMS_MIN
     owner_return_gap_days(project_type, default, return_gap_days=None) -> int
     RunEventFacts
     events_for_run(facts, *, owner_return_gap=, many_items_min=) -> tuple[PlaybookEvent, ...]
@@ -38,29 +31,21 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
-from types import MappingProxyType
-from typing import Final, Mapping, Optional, Set
+from typing import Final, Optional, Set
 
-from .learning_silence import QUIET_DAYS
-from .moment_vocabulary import ContourType
 from .playbook import WORKER_RESULT_RUN_ORIGIN, PlaybookEvent
 
 DEFAULT_OWNER_RETURN_GAP_DAYS: Final[int] = 14
 DEFAULT_MANY_ITEMS_MIN: Final[int] = 5
-# A project type's own owner-return gap, in days; it is not moved by the general knob (the pilot's
-# OWNER_RETURN_GAP_DAYS), which sets the default for the other types. Learning's is the silence ladder's week.
-OWNER_RETURN_GAP_DAYS_BY_TYPE: Final[Mapping[ContourType, int]] = MappingProxyType({ContourType.LEARNING: QUIET_DAYS})
 
 
 def owner_return_gap_days(project_type: str, default: int, return_gap_days: Optional[int] = None) -> int:
     """The owner-return gap of a run of `project_type`: `return_gap_days` when the run's start gives one (the type's
     own gap, handed in by whoever started the run: COACHING_PLATFORM_RFC §5.7 hook 1, `RunStart.return_gap_days`),
-    else the type's own from the table, else `default`."""
+    else `default` (the pilot's OWNER_RETURN_GAP_DAYS knob). No type has a gap of its own in the host: Learning's table
+    row left with the Learning PoC (§6.3 P5b1)."""
     if return_gap_days is not None:
         return return_gap_days
-    for kind, days in OWNER_RETURN_GAP_DAYS_BY_TYPE.items():
-        if kind.value == project_type:
-            return days
     return default
 
 
@@ -68,10 +53,8 @@ def owner_return_gap_days(project_type: str, default: int, return_gap_days: Opti
 class RunEventFacts:
     """What the run carries, as the event rules read it. `owner_turn_stored` / `last_owner_turn_at` come from the
     stored session (None: not read); `outside_items` from the run's context; `now` is the run's clock. `quiet_days`
-    is a Learning run's silent learner days at its start (`learning_silence.quiet_days`; None: another type, or not
-    known): given, the owner's return is measured by it alone (module docstring). The lesson's fact is a Learning
-    owner run's: `lesson_open` whether the project's open session is a lesson (None: another run, or the record not
-    read)."""
+    is the client's silent days at the run's start (None: not known, or a run that counts none): given, the owner's
+    return is measured by it alone (module docstring)."""
     run_origin: str
     owner_turn: bool
     generation: int
@@ -81,7 +64,6 @@ class RunEventFacts:
     last_owner_turn_at: Optional[datetime] = None
     outside_items: int = 0
     quiet_days: Optional[int] = None
-    lesson_open: Optional[bool] = None
 
 
 def events_for_run(facts: RunEventFacts, *, owner_return_gap: timedelta = timedelta(days=DEFAULT_OWNER_RETURN_GAP_DAYS),
@@ -98,13 +80,11 @@ def events_for_run(facts: RunEventFacts, *, owner_return_gap: timedelta = timede
         fired.add(PlaybookEvent.OWNER_RETURNS)
     if facts.outside_items >= many_items_min:
         fired.add(PlaybookEvent.MANY_ITEMS)
-    if facts.owner_turn and facts.lesson_open:
-        fired.add(PlaybookEvent.LESSON_OPEN)
     return tuple(event for event in PlaybookEvent if event in fired)
 
 
 def _owner_returns(facts: RunEventFacts, gap: timedelta) -> bool:
-    """The return rule: a Learning run's silent learner days against the gap's whole days; another run's time since
+    """The return rule: a run's silent days, when it carries them, against the gap's whole days; else the time since
     the last stored owner turn against the gap. Nothing known fires nothing."""
     if facts.quiet_days is not None:
         return facts.quiet_days >= gap.days

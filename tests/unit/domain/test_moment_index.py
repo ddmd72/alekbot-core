@@ -197,27 +197,14 @@ GENERAL_EVENT_PATHS = {
     PlaybookEvent.PROJECT_OPENED: ("playbook/events/project-opened.md",),
     PlaybookEvent.OWNER_RETURNS: ("playbook/events/owner-returns.md",),
     PlaybookEvent.MANY_ITEMS: ("playbook/events/many-items.md",),
-    # The lesson's event is Learning's alone: no general entry, so no other type ever gets a lesson card.
-    PlaybookEvent.LESSON_OPEN: (),
-}
-LEARNING_VARIANTS = {
-    PlaybookEvent.FOLD: ("playbook/events/after-fold_for_learning.md",),
-    PlaybookEvent.PROJECT_OPENED: ("playbook/events/project-opened_for_learning.md",),
-    PlaybookEvent.OWNER_RETURNS: ("playbook/moments/back-after-pause_by_owner-message_for_learning.md",),
-    PlaybookEvent.LESSON_OPEN: ("playbook/events/lesson-open_for_learning.md",),
 }
 
 
-@pytest.mark.parametrize("project_type", ["goal", "area", "work", "case"])
+# No type has a variant of its own since Learning's left with the Learning PoC (COACHING_PLATFORM_RFC §6.3 P5b1), so
+# every type, Learning included, gets exactly the general entries.
+@pytest.mark.parametrize("project_type", ["goal", "area", "work", "case", "learning"])
 def test_the_manager_types_get_exactly_the_general_event_entries(project_type):
     assert {event: event_paths(event, project_type) for event in PlaybookEvent} == GENERAL_EVENT_PATHS
-
-
-def test_learning_gets_its_own_variants_and_never_the_general_entries_of_those_events():
-    paths = {event: event_paths(event, "learning") for event in PlaybookEvent}
-    assert paths == {**GENERAL_EVENT_PATHS, **LEARNING_VARIANTS}
-    replaced = {p for event in LEARNING_VARIANTS for p in GENERAL_EVENT_PATHS[event]}
-    assert not replaced & {p for entries in paths.values() for p in entries}
 
 
 def test_a_type_without_a_variant_or_outside_the_types_gets_the_general_entries():
@@ -252,5 +239,10 @@ TYPED_FILES = {
     ([LEARNING, GOAL], {"worker-result", "specialist-answer", "after-fold", "after-fold_for_learning"}),
 ])
 def test_a_types_event_is_kept_only_where_it_applies_and_replaces_the_general_one_where_every_part_has_it(
-        contours, kept):
+        contours, kept, monkeypatch):
+    # The shipped table has no variant since P5b1 (COACHING_PLATFORM_RFC §6.3), so the cut is checked against a table
+    # that gives Learning its own fold entry, the row the shipped table held before.
+    import src.domain.moment_index as moment_index
+    monkeypatch.setattr(moment_index, "MOMENT_EVENT_OVERRIDES", {
+        PlaybookEvent.FOLD: {ContourType.LEARNING: ("playbook/events/after-fold_for_learning.md",)}})
     assert _tags(moment_tree(TYPED_FILES, UPDATED, contours), "events") == kept

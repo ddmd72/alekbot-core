@@ -29,7 +29,6 @@ from typing import Any, Dict, List, Optional, Sequence, Tuple, Union
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 from .turn_note import TurnNote
-from .learning_session import LearningSession
 from .llm import Message, MessagePart, NativeItems
 from .project_fold_task_keys import FoldTrigger
 from .project_mode import ProjectModeEntry, modes_problem
@@ -332,9 +331,10 @@ PendingFold.model_rebuild()   # `paths` names FoldPathRecord, defined after it
 
 
 # Fields a stored project record may still carry after their model line was removed (`Project._drop_retired_fields`):
-# `model_notice` (the model line) and `clock` (the Learning PoC's clock: its round, call and message days and its old
-# signal raises, COACHING_PLATFORM_RFC §6.3 P5a).
-_RETIRED_FIELDS: Tuple[str, ...] = ("model_notice", "clock")
+# `model_notice` (the model line), `clock` (the Learning PoC's clock: its round, call and message days and its old
+# signal raises, COACHING_PLATFORM_RFC §6.3 P5a) and `learning_session` (the Learning PoC's open session: its kind,
+# item, why, plan and the learner's latest turn, §6.3 P5b1).
+_RETIRED_FIELDS: Tuple[str, ...] = ("model_notice", "clock", "learning_session")
 
 
 class Project(BaseModel):
@@ -373,11 +373,6 @@ class Project(BaseModel):
     # latest later run whose reply came without one (`domain.turn_note`). None: no reply carried a note yet. Written only in the append transaction of the reply's turn
     # (`ProjectStorePort.append_turn`) and removed only by the owner's `$new` (`ProjectStorePort.clear_turn_note`); code-only, never a workspace file, never rendered into the stored history.
     turn_note: Optional[TurnNote] = None
-    # A Learning project's open session: the piece of work the tutor named and planned, and when the learner's latest
-    # turn was (`domain.learning_session`). None: none open. Written only by the conditional session writes
-    # (`open_learning_session`, `update_learning_session`, `close_learning_session`) and, for `last_learner_turn_at`,
-    # by the append transaction of a learner turn of a Learning run.
-    learning_session: Optional[LearningSession] = None
 
     @model_validator(mode="before")
     @classmethod

@@ -310,12 +310,9 @@ composition, off by default). Smart then holds a `PlaybookPilot` and a project t
   the project block carries no template skill (the playbook replaces it; an own-cards-only type such as Learning keeps its type text).
 - On an owner turn the selector call (`pilot.select`, one call over the `common/` and project-type groups) runs among the
   pre-turn work, before the delegation loop starts; the pilot's `begin` has already recorded the run's code events.
-  In a Learning project's run Smart first asks `pilot.read_signals` (the code signals pending in the project's files on
-  the learner's day, in the user's time zone) and hands them to `begin` as `signals`; every ranker call of the run then
-  reads them (`project_channels/ENGINEERING.md` § 16, "The code signals").
-  The same start read gives the run its copy of the Learning session record (`RunSession.of(start, at)`), passed to the
-  record tools on `WorkspaceCall.run_session`; a run without that read starts with an empty copy, which the first
-  session need fills from the record (§ 16, "Run-start read").
+  Smart hands `begin` no code signals and no Learning state: the Learning run-start read, its session copy
+  (`RunSession`) and state block were deleted (COACHING_PLATFORM_RFC §6.3 P5b1); `begin(signals=, learning_state=)`
+  stay for the coaching kernel's hook (`project_channels/ENGINEERING.md` § 16, "The code signals").
   With `PROJECT_PLAYBOOK_RANKING` on, the same step is the chain ranking instead, and it runs at the start of every
   deciding run, not only an owner turn (`PlaybookPilot.rank_run_start`: the run's new pieces derived from its context,
   each ranked by its own parallel call, no selector agent; `project_channels/ENGINEERING.md` § 13, ranked mode); a
@@ -326,10 +323,6 @@ composition, off by default). Smart then holds a `PlaybookPilot` and a project t
   specialist's result and returns the notes of bodies not yet placed in the run; the engine appends them as text parts to the user message that carries the batch's tool results (`_append_user_note`), so they ride this run only. Ranked, the same hook also ranks a tool
   result that is a decision input, and points the cards it picks (When line and path) without placing them; the engine runs the hooks of one batch concurrently and under the turn clock (past
   only the hooks still running are cut and their results go back unguided; a hook that finished keeps its guidance).
-- A Learning run under the pilot also ends the learner's message with the Learning state part (`render_learning_state`,
-  rendered once from the pilot's run-start read, keyed, turn-local, never stored), directly before the placed cards and
-  also when none is placed; it carries the latest turn note inside it, and its lines ride the trace to every ranker call
-  (project channels ENGINEERING § 16, "The Learning state block").
 - The turn note carries the pointers (the anchor, turn-local, never stored); the workspace tool is declared with the
   read-only `playbook/` root. A success calls `pilot.commit`, any other end `pilot.end`.
 

@@ -817,63 +817,30 @@ class TestRunStartEvents:
 
 
 class TestTypedEvents:
-    """A project type's own variant of an event (`moment_index.event_paths`) and its own owner-return gap: a Learning
-    run gets its tutor texts, never the manager's, and is met as returning after seven days."""
+    """A project type's own variant of an event (`moment_index.event_paths`) and the owner-return gap each type
+    meets (no type has a variant or a gap of its own in the shipped tables since P5b1)."""
     from src.domain.moment_index import MOMENT_EVENT_OVERRIDES as OVERRIDES
-    BACK = "playbook/moments/back-after-pause_by_owner-message_for_learning.md"
 
     @staticmethod
     async def _begin(pilot, project_type, *, generation=0, owner=True):
         return await pilot.begin(user_id=USER, slug=SLUG, project_type=project_type, generation=generation,
                                  run_origin="chat", owner_turn=owner, title="Lessons", description=PURPOSE)
 
-    def _pilot(self, reader, quiet=None):
-        return _ranked(generation_reader=reader, event_overrides=self.OVERRIDES, quiet_reader=quiet)
-
-    @staticmethod
-    def _quiet(days):
-        """A scripted silence reader: the learner's silent days at the run's start (`LearningSilenceReader.quiet_days`),
-        the measure of a Learning return."""
-        async def read(user_id, slug, now):
-            return days
-        return read
-
-    async def test_a_new_learning_project_places_its_own_opening_text(self):
-        pilot = self._pilot(TestRunStartEvents._stored(False))
-        trace = await self._begin(pilot, "learning")
-        assert trace.events == [PlaybookEvent.PROJECT_OPENED.value]
-        assert trace.event_pointers == ["playbook/events/project-opened_for_learning.md"]
-        placement = await pilot.place(_handler(MOMENT_TREE), trace.event_pointers, trace)
-        assert [p for p, _ in placement.placed] == trace.event_pointers
-
-    async def test_the_first_learning_run_after_a_fold_places_its_own_text(self):
-        from src.domain.playbook import PlaybookGeneration
-        pilot = self._pilot(_GenerationReader(PlaybookGeneration(turns=(), after_fold=True)))
-        trace = await self._begin(pilot, "learning", generation=1)
-        assert trace.event_pointers == ["playbook/events/after-fold_for_learning.md"]
+    def _pilot(self, reader):
+        return _ranked(generation_reader=reader, event_overrides=self.OVERRIDES)
 
     @pytest.mark.parametrize("project_type, days, pointers", [
-        ("learning", 6, []),
-        ("learning", 7, [BACK]),
         ("goal", 7, []),
         ("goal", 13, []),
         ("goal", 14, ["playbook/events/owner-returns.md"]),
         ("area", 14, ["playbook/events/owner-returns.md"]),
     ])
     async def test_the_owner_return_gap_and_entry_are_the_types(self, project_type, days, pointers):
-        # A Learning run's gap is counted in the learner's silent days (the silence reader); another type's in the time
-        # since the last stored owner turn.
-        quiet = self._quiet(days) if project_type == "learning" else None
-        pilot = self._pilot(TestRunStartEvents._stored(True, NOW - timedelta(days=days)), quiet)
+        # The gap is counted in the time since the last stored owner turn.
+        pilot = self._pilot(TestRunStartEvents._stored(True, NOW - timedelta(days=days)))
         trace = await self._begin(pilot, project_type, generation=3)
         assert trace.events == ([PlaybookEvent.OWNER_RETURNS.value] if pointers else [])
         assert trace.event_pointers == pointers
-
-    async def test_the_general_knob_does_not_move_the_learning_gap(self, monkeypatch):
-        monkeypatch.setenv("OWNER_RETURN_GAP_DAYS", "3")
-        pilot = self._pilot(TestRunStartEvents._stored(True, NOW - timedelta(days=4)), self._quiet(4))
-        assert (await self._begin(pilot, "goal", generation=3)).events == [PlaybookEvent.OWNER_RETURNS.value]
-        assert (await self._begin(pilot, "learning", generation=3)).events == []
 
     async def test_a_goal_run_keeps_the_general_texts_with_the_overrides_installed(self):
         pilot = self._pilot(TestRunStartEvents._stored(False))
@@ -881,9 +848,13 @@ class TestTypedEvents:
         assert trace.event_pointers == ["playbook/events/project-opened.md"]
 
     async def test_with_selector_carries_the_overrides(self):
-        pilot = self._pilot(TestRunStartEvents._stored(False)).with_selector(None)
-        assert (await self._begin(pilot, "learning")).event_pointers == [
-            "playbook/events/project-opened_for_learning.md"]
+        # The shipped table is empty since P5b1 (COACHING_PLATFORM_RFC §6.3), so the copy is checked with a table of its
+        # own, naming a card the shipped tree holds.
+        variant = "playbook/moments/topic-asked_by_owner-message_for_learning.md"
+        overrides = {PlaybookEvent.PROJECT_OPENED: {ContourType.LEARNING: (variant,)}}
+        pilot = _ranked(generation_reader=TestRunStartEvents._stored(False),
+                        event_overrides=overrides).with_selector(None)
+        assert (await self._begin(pilot, "learning")).event_pointers == [variant]
 
     def test_an_override_the_tree_does_not_hold_fails_the_start(self):
         overrides = {PlaybookEvent.FOLD: {ContourType.LEARNING: ("playbook/events/absent_for_learning.md",)}}
@@ -1617,8 +1588,6 @@ class TestHintsNameTheirParts:
 
 # --- code signals: worked out at the run's start, read by every ranker call, a card placed only when ranked (U3) -----
 
-from datetime import date  # noqa: E402
-
 from src.domain.learning_signal_texts import leech_fact  # noqa: E402
 from src.domain.learning_signal import CodeSignal, SignalKind  # noqa: E402
 from src.domain.moment_pointer import FACTS_PREAMBLE  # noqa: E402
@@ -1692,186 +1661,7 @@ class TestCodeSignalsRanked:
         assert f"\n  {FACTS_PREAMBLE}\n  - {signal.line()}" in guidance
 
 
-class TestReadSignals:
-    class _Reader:
-        def __init__(self, answer=(), fail=False):
-            self.answer, self.fail, self.calls = answer, fail, []
-
-        async def __call__(self, user_id, slug, day):
-            self.calls.append((user_id, slug, day))
-            if self.fail:
-                raise RuntimeError("the words file could not be read")
-            return self.answer
-
-    async def test_a_learning_run_reads_its_signals_for_the_learners_local_day(self):
-        reader = self._Reader((_leech_signal(),))
-        pilot = _ranked(clock=lambda: datetime(2026, 12, 9, 23, 30, tzinfo=timezone.utc), signal_reader=reader)
-        read = await pilot.read_signals(user_id=USER, slug="vokabeln", project_type="learning",
-                                        timezone_name="Europe/Berlin")
-        assert read == (_leech_signal(),) and reader.calls == [(USER, "vokabeln", date(2026, 12, 10))]
-        assert await pilot.with_selector(None).read_signals(user_id=USER, slug="vokabeln", project_type="learning",
-                                                            timezone_name="Not/AZone") == read   # an unknown zone: UTC
-
-    async def test_another_type_reads_none_and_a_failed_read_runs_on_without_signals(self, caplog):
-        reader = self._Reader((_leech_signal(),))
-        pilot = _ranked(signal_reader=reader)
-        assert await pilot.read_signals(user_id=USER, slug=SLUG, project_type="goal", timezone_name="UTC") == ()
-        assert reader.calls == []
-        failing = _ranked(signal_reader=self._Reader(fail=True))
-        assert await failing.read_signals(user_id=USER, slug="vokabeln", project_type="learning",
-                                          timezone_name="UTC") == ()
-        assert "signal read failed" in caplog.text
-        assert await _ranked().read_signals(user_id=USER, slug="vokabeln", project_type="learning",
-                                            timezone_name="UTC") == ()
-
-
-# ------------------------------------------------------------------------------------------------ the lesson's events
-# Owner 2026-12-17, narrowed 2026-12-19 (design learning_state_layer §4.3, D12-D13): on a Learning owner turn while the
-# project's open session is a lesson the pilot fires the lesson's event, unranked, and places the open card in full;
-# there is no lapsed card, and the pilot reads no pause.
-
-from src.domain.learning_run_start import LearningRunStart  # noqa: E402
-from src.domain.lesson_pause import LessonPause  # noqa: E402
-from src.domain.moment_index import MOMENT_EVENT_OVERRIDES  # noqa: E402
-
-LESSON_OPEN_CARD = "playbook/events/lesson-open_for_learning.md"
-_IDLE = timedelta(seconds=7500)
-
-
-class _PauseReader:
-    def __init__(self, answer=None) -> None:
-        self.answer, self.calls = answer, []
-
-    async def __call__(self, user_id, slug):
-        self.calls.append((user_id, slug))
-        if isinstance(self.answer, BaseException):
-            raise self.answer
-        return self.answer
-
-
-def _lesson_pilot(pause=None, **kw) -> PlaybookPilot:
-    return _ranked(Ranker(ChainSelection()), event_overrides=MOMENT_EVENT_OVERRIDES, pause_reader=pause, **kw)
-
-
-async def _begin_lesson(pilot, *, lesson_open=True, owner=True, origin="chat", project_type="learning"):
-    return await pilot.begin(user_id=USER, slug="vokabeln", project_type=project_type, generation=1,
-                             run_origin=origin, owner_turn=owner, title="Vokabeln", mode="learning-words",
-                             lesson_open=lesson_open)
-
-
-class TestLessonEvents:
-    async def test_an_open_lesson_places_the_open_card_in_full(self):
-        pause = _PauseReader(LessonPause(previous_owner_turn_at=NOW - timedelta(minutes=20), idle_delay=_IDLE))
-        pilot = _lesson_pilot(pause)
-        trace = await _begin_lesson(pilot)
-        assert trace.events == ["lesson_open"] and trace.event_pointers == [LESSON_OPEN_CARD]
-        assert pause.calls == []        # the pause is not the pilot's to read: a lapse is the skill's general rule
-        placement = await pilot.place(_handler(MOMENT_TREE), [*trace.note_pointers, *trace.event_pointers], trace)
-        body = MOMENT_TREE.files[LESSON_OPEN_CARD].text.split("\n\n", 1)[1].strip()
-        assert body.split("\n")[0] in placement.text and "load the lang-lesson skill" in placement.text
-
-    @pytest.mark.parametrize("kw", [
-        dict(lesson_open=False),                                  # the lesson's sheet was sent
-        dict(lesson_open=None),                                   # the lesson's state not read
-        dict(owner=False, origin="reminder"),                     # a reminder's run
-        dict(project_type="goal"),                                # not a Learning project
-    ])
-    async def test_no_lesson_card_and_no_session_read(self, kw):
-        pause = _PauseReader(LessonPause(restarted=True))
-        trace = await _begin_lesson(_lesson_pilot(pause), **kw)
-        assert not {"lesson_open", "lesson_lapsed"} & set(trace.events) and pause.calls == []
-
-
-class TestReadRunStart:
-    class _StartReader:
-        def __init__(self, answer=None) -> None:
-            self.answer, self.calls = answer, []
-
-        async def __call__(self, user_id, slug, day, now):
-            self.calls.append((user_id, slug, day))
-            if isinstance(self.answer, BaseException):
-                raise self.answer
-            return self.answer
-
-    async def test_the_start_reader_gives_the_signals_and_the_lesson_in_one_read(self):
-        start = LearningRunStart(signals=(_leech_signal(),), session_read=True)
-        reader = self._StartReader(start)
-        pilot = _ranked(start_reader=reader)
-        read = await pilot.read_run_start(user_id=USER, slug="vokabeln", project_type="learning", timezone_name="UTC")
-        assert read == start and reader.calls == [(USER, "vokabeln", NOW.date())]
-        assert await pilot.read_signals(user_id=USER, slug="vokabeln", project_type="learning",
-                                        timezone_name="UTC") == start.signals
-
-    async def test_a_failed_read_knows_no_lesson_and_another_type_reads_nothing(self, caplog):
-        from src.domain.learning_state_inputs import LearningStateInputs, LearningStateSource
-        failing = _ranked(start_reader=self._StartReader(RuntimeError("the journal could not be read")))
-        failed = await failing.read_run_start(user_id=USER, slug="vokabeln", project_type="learning",
-                                              timezone_name="UTC")
-        assert failed == LearningRunStart(state=LearningStateInputs(now=NOW, today=NOW.date(),
-                                                                    unread=frozenset(LearningStateSource)))
-        assert failed.signals == () and failed.session_read is False and failed.lesson_open is None
-        assert "signal read failed" in caplog.text
-        reader = self._StartReader(LearningRunStart(session_read=True))
-        assert await _ranked(start_reader=reader).read_run_start(
-            user_id=USER, slug=SLUG, project_type="goal", timezone_name="UTC") == LearningRunStart()
-        assert reader.calls == []
-
-
-# ------------------------------------------------------------------------------------------- the Learning state block
-# The run-start read gives the state's inputs; the pilot completes them with the stage's level, the learner's own turn's
-# pause and the note, and the rendered lines ride the trace to every ranker call (`LEARNING STATE`).
-from src.domain.learning_session import new_session  # noqa: E402
-from src.domain.learning_state_inputs import LearningStateInputs  # noqa: E402
-from src.domain.turn_note import TurnNote  # noqa: E402
-
-_STAGES = {"learning-words": "A1", "learning-grammar": "B1"}
-_STATE_NOTE = TurnNote(reply_purpose="a", expected_answer="b", next_step="c", run_started_at=NOW - timedelta(hours=3))
-
-
-def _state_start() -> LearningRunStart:
-    session = new_session("a check", "why", ["one"], None, NOW - timedelta(days=1))
-    return LearningRunStart(session=session, session_read=True, at=NOW,
-                            state=LearningStateInputs(now=NOW, today=NOW.date(), session=session))
-
-
 class TestLearningStateRead:
-    async def _read(self, pilot, **kw):
-        return await pilot.read_run_start(user_id=USER, slug="vokabeln", project_type="learning", timezone_name="UTC",
-                                          **kw)
-
-    async def test_the_state_gets_the_stage_level_of_the_mode_and_the_latest_note(self):
-        pilot = _ranked(start_reader=TestReadRunStart._StartReader(_state_start()), stage_level=_STAGES.get)
-        state = (await self._read(pilot, mode="learning-grammar", note=_STATE_NOTE)).state
-        assert (state.stage_level, state.note) == ("B1", _STATE_NOTE)
-        assert (await self._read(pilot, mode="no-such-mode")).state.stage_level is None
-        assert (await self._read(pilot)).state.stage_level is None and (await self._read(pilot)).state.note is None
-
-    async def test_the_pause_is_read_on_the_learners_own_turn_with_a_session_open_and_on_no_other_run(self):
-        pause = LessonPause(previous_owner_turn_at=NOW - timedelta(hours=5), idle_delay=_IDLE)
-        reader = _PauseReader(pause)
-        pilot = _ranked(start_reader=TestReadRunStart._StartReader(_state_start()), pause_reader=reader)
-        assert (await self._read(pilot, owner_turn=True)).state.pause == pause and reader.calls == [(USER, "vokabeln")]
-        reader.calls.clear()
-        assert (await self._read(pilot, owner_turn=False)).state.pause == LessonPause() and reader.calls == []
-        none_open = LearningRunStart(session_read=True, at=NOW, state=LearningStateInputs(now=NOW, today=NOW.date()))
-        quiet = _ranked(start_reader=TestReadRunStart._StartReader(none_open), pause_reader=reader)
-        assert (await self._read(quiet, owner_turn=True)).state.pause == LessonPause() and reader.calls == []
-
-    async def test_a_failed_or_missing_pause_read_is_an_unread_pause_and_is_logged(self, caplog):
-        pilot = _ranked(start_reader=TestReadRunStart._StartReader(_state_start()),
-                        pause_reader=_PauseReader(RuntimeError("down")))
-        assert (await self._read(pilot, owner_turn=True)).state.pause == LessonPause(unread=True)
-        assert "pause read failed" in caplog.text
-        gone = _ranked(start_reader=TestReadRunStart._StartReader(_state_start()), pause_reader=_PauseReader(None))
-        assert (await self._read(gone, owner_turn=True)).state.pause == LessonPause(unread=True)
-        unwired = _ranked(start_reader=TestReadRunStart._StartReader(_state_start()))
-        assert (await self._read(unwired, owner_turn=True)).state.pause == LessonPause(unread=True)
-
-    async def test_a_start_without_a_state_stays_without_one(self):
-        pilot = _ranked(start_reader=TestReadRunStart._StartReader(LearningRunStart(session_read=True)),
-                        stage_level=_STAGES.get)
-        assert (await self._read(pilot, mode="learning-words")).state is None
-
     async def test_the_rendered_lines_are_kept_on_the_trace_and_reach_every_ranker_call(self):
         start, result = Ranker(ChainSelection()), Ranker(ChainSelection())
         pilot = _result_pilot(start, result)
@@ -1882,11 +1672,3 @@ class TestLearningStateRead:
         await pilot.rank_run_start(trace, "Shall we go on?", {}, account_id="a")
         await pilot.result_guidance(trace, _handler(MOMENT_TREE), _delegate_call(), _delegate_result())
         assert [c["learning_state"] for c in start.calls + result.calls] == [("Words: 1 due today.",)] * 2
-
-
-    async def test_a_start_read_that_fails_as_a_whole_still_gives_a_state_naming_every_source_unread(self, caplog):
-        from src.domain.learning_state_inputs import LearningStateSource
-        pilot = _ranked(start_reader=TestReadRunStart._StartReader(RuntimeError("down")))
-        start = await self._read(pilot, note=_STATE_NOTE)
-        assert start.signals == () and start.state.unread == frozenset(LearningStateSource)
-        assert start.state.note == _STATE_NOTE and "signal read failed" in caplog.text

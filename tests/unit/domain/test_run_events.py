@@ -57,32 +57,20 @@ def test_the_thresholds_are_the_callers():
                                                                                            E.MANY_ITEMS)
 
 
+# No type has a gap of its own in the host since Learning's table row left (COACHING_PLATFORM_RFC §6.3 P5b1): the
+# general knob's default is every type's gap, Learning's included.
 @pytest.mark.parametrize("project_type, default, expected", [
-    ("learning", 14, 7),
-    ("learning", 3, 7),          # the general knob sets only the default
+    ("learning", 14, 14),
+    ("learning", 3, 3),
     ("goal", 14, 14),
     ("area", 14, 14),
     ("work", 10, 10),
     ("case", 14, 14),
     ("unknown", 14, 14),
 ])
-def test_the_owner_return_gap_is_the_types_own_where_it_has_one(project_type, default, expected):
+def test_the_owner_return_gap_is_the_default_for_every_type(project_type, default, expected):
     from src.domain.run_events import owner_return_gap_days
     assert owner_return_gap_days(project_type, default) == expected
-
-
-def test_a_learners_return_after_a_week_fires_once():
-    # Learning's own gap (7 days): the learner's first message after a week of silence is the return; the next one is
-    # measured from that message, whose start the store keeps as the last owner turn, so it fires nothing.
-    from src.domain.run_events import OWNER_RETURN_GAP_DAYS_BY_TYPE, owner_return_gap_days
-    from src.domain.moment_vocabulary import ContourType
-    gap = timedelta(days=owner_return_gap_days("learning", 14))
-    assert gap == timedelta(days=7) == timedelta(days=OWNER_RETURN_GAP_DAYS_BY_TYPE[ContourType.LEARNING])
-    back = replace(PLAIN, last_owner_turn_at=NOW - timedelta(days=7))
-    assert events_for_run(back, owner_return_gap=gap) == (E.OWNER_RETURNS,)
-    after = replace(PLAIN, now=NOW + timedelta(minutes=5), last_owner_turn_at=NOW)
-    assert events_for_run(after, owner_return_gap=gap) == ()
-    assert events_for_run(replace(PLAIN, last_owner_turn_at=NOW - timedelta(days=6)), owner_return_gap=gap) == ()
 
 
 # A Learning run's return is measured by the learner's silent days (`quiet_days`, the silence ladder's count from the
@@ -108,49 +96,16 @@ def test_a_learners_silence_is_no_return_on_a_run_the_learner_did_not_start():
     assert events_for_run(clock, owner_return_gap=WEEK) == ()
 
 
-def test_the_learning_gap_is_the_silence_ladders_week():
-    from src.domain.learning_silence import QUIET_DAYS
-    from src.domain.moment_vocabulary import ContourType
-    from src.domain.run_events import OWNER_RETURN_GAP_DAYS_BY_TYPE
-    assert OWNER_RETURN_GAP_DAYS_BY_TYPE[ContourType.LEARNING] == QUIET_DAYS
-
-
-# ------------------------------------------------------------------------------------------------ the lesson
-# While the project's open session is a lesson (the session record, `learning_state_layer.md` §4), every Learning owner
-# turn carries one lesson event, unranked; nothing on a background run or when the session was not read.
-
-LESSON_NOW = datetime(2026, 12, 17, 18, 0, tzinfo=timezone.utc)
-LESSON_TURN = RunEventFacts(run_origin="chat", owner_turn=True, generation=3, after_fold=False, now=LESSON_NOW,
-                            owner_turn_stored=True, lesson_open=True)
-
-
-@pytest.mark.parametrize("facts, expected", [
-    (LESSON_TURN, (E.LESSON_OPEN,)),
-    # no lesson session open (none, another kind, or the sheet was sent): no card
-    (replace(LESSON_TURN, lesson_open=False), ()),
-    # the session record was not read (another type, a failed read): no card on a guess
-    (replace(LESSON_TURN, lesson_open=None), ()),
-    # a background run (the learning clock, a reminder) carries no lesson card
-    (replace(LESSON_TURN, owner_turn=False, run_origin=REMINDER_RUN_ORIGIN), ()),
-])
-def test_the_lesson_event_of_a_run(facts, expected):
-    assert tuple(e for e in events_for_run(facts) if e is E.LESSON_OPEN) == expected
-
-
-def test_the_lesson_event_rides_with_the_other_run_start_events():
-    assert events_for_run(replace(LESSON_TURN, generation=4, after_fold=True)) == (E.FOLD, E.LESSON_OPEN)
-
-
 # ------------------------------------------------------------------------------------------------ the run's own gap
 # The gap a run's start hands in (COACHING_PLATFORM_RFC §5.7 hook 1, `RunStart.return_gap_days`) is the run's, whatever
-# the type's table or the general knob says.
+# the general knob says.
 
 @pytest.mark.parametrize("project_type, default, given, expected", [
     ("goal", 14, 3, 3),
-    ("learning", 14, 10, 10),         # the run's own gap outranks the type's table
+    ("learning", 14, 10, 10),
     ("area", 14, 0, 0),
     ("goal", 14, None, 14),           # none handed in: as before
-    ("learning", 14, None, 7),
+    ("learning", 14, None, 14),
 ])
 def test_a_return_gap_the_run_hands_in_is_the_runs_own(project_type, default, given, expected):
     from src.domain.run_events import owner_return_gap_days

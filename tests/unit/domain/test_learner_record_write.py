@@ -277,23 +277,20 @@ def test_a_block_is_added_open_updated_by_id_and_never_twice():
 
 
 def test_topic_map_shows_each_topic_its_blocks_with_computed_status_and_the_latest_lesson():
-    from datetime import datetime, timezone
-
     from src.domain.learner_record_write import topic_map_result
-    from src.domain.learning_session import new_session
     text = _three()
     text = _write(WORDS, text, op="update", id="W1", result="pass").text
     topics = TOPICS + "B3 · Topic two · Block three · dropped\n"
-    # the lesson of B1 is open: its session is open on the record (the session record is the one source, design §4.3)
-    lesson = new_session("lesson", "", [], "B1", datetime(2026, 3, 2, 18, 0, tzinfo=timezone.utc))
-    assert topic_map_result(WORDS, text, BLOCKS, topics, DAY, lesson) == "\n".join([
+    # no lesson is held open since the session record left (COACHING_PLATFORM_RFC §6.3 P5b1): the latest is closed
+    assert topic_map_result(WORDS, text, BLOCKS, topics, DAY) == "\n".join([
         "Tool note: 2 topics.",
         "Topic one:",
         "B1 Block one · in progress · 0/3 hold · plan open",
         "B2 Block two · not started · 0/0 hold · plan open",
         "Topic two:",
         "B3 Block three · dropped · 0/0 hold · plan dropped",
-        "latest lesson: B1 on 2026-03-02: W1 phrase 1 (answered today); W2 phrase 2 (due today); W3 phrase 3 (due today)",
+        "latest lesson: B1 on 2026-03-02 (closed): W1 phrase 1 (answered today); W2 phrase 2 (due today); "
+        "W3 phrase 3 (due today)",
     ])
     # held = recalled on two later days after the lesson (owner, Q2): the next day's pass (step 2) is one pause only
     once = _write(WORDS, text, today=DAY + timedelta(days=1), op="update", id="W1", result="pass").text   # step 2
@@ -396,12 +393,9 @@ def test_only_the_call_review_run_adds_a_calls_word():
         assert word_origin_for(origin) == "lesson"
 
 
-# --- the session record is the one source of "a lesson is open" ----------------------------------------------------------
+# --- no lesson is held open (the session record left in COACHING_PLATFORM_RFC §6.3 P5b1) ---------------------------------
 
-def test_topic_map_shows_a_lesson_open_only_while_the_open_session_is_that_blocks_lesson():
-    from datetime import datetime, timezone
-
-    from src.domain.learning_session import new_session
+def test_topic_map_always_marks_the_latest_lesson_closed():
     from src.domain.learner_record_write import topic_map_result
     text = ""
     for n in (1, 2):
@@ -409,22 +403,8 @@ def test_topic_map_shows_a_lesson_open_only_while_the_open_session_is_that_block
                                    today=DAY, blocks_text="B1 · Topic one · Block one · open\n")
         assert out.written, out.message
         text = out.text
-    started = datetime(2026, 3, 2, 18, 0, tzinfo=timezone.utc)
-    last = lambda session: topic_map_result(WORDS, text, BLOCKS, "B1 · Topic one · Block one · open\n", DAY,  # noqa: E731
-                                            session).splitlines()[-1]
-    assert "(closed" not in last(new_session("lesson", "", [], "B1", started))
-    for other in (None, new_session("lesson", "", [], "B2", started), new_session("a check", "w", ["s"], "B1", started)):
-        assert "(closed)" in last(other)
-
-
-def test_only_an_add_of_a_lesson_phrase_with_its_block_names_a_lesson_to_open():
-    from src.domain.learner_record_write import lesson_block_added
-    add = {"op": "add", "word": "phrase", "block": "b1"}
-    assert lesson_block_added(WORDS, add, "lesson") == "B1"
-    assert lesson_block_added(WORDS, add, "call") == ""                       # a call review's phrase joins no lesson
-    assert lesson_block_added(WORDS, {**add, "block": ""}, "lesson") == ""    # a word from the learner's life
-    assert lesson_block_added(WORDS, {**add, "op": "update"}, "lesson") == ""
-    assert lesson_block_added(JOURNAL, add, "lesson") == ""
+    last = topic_map_result(WORDS, text, BLOCKS, "B1 · Topic one · Block one · open\n", DAY).splitlines()[-1]
+    assert last.startswith("latest lesson: B1 on 2026-03-02 (closed): ")
 
 
 def test_a_code_row_about_lesson_is_written_by_the_code_path_only():

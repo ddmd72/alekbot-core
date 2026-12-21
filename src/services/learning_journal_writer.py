@@ -1,10 +1,9 @@
-"""LearningJournalWriter — the journal rows code writes itself on a Learning project (a session the tutor closed, a
-session or lesson code closed).
+"""LearningJournalWriter — the journal rows code writes itself on a Learning project.
 
-Two services write them (`WorkspaceService` for a close by the tutor, `LearningSignalReader` for the 7-day close at a
-run's start). A service imports no other service, so the one write lives in this class, built in composition and
-injected into both: the rows go into journal.md in one put under the generation read, re-read and rebuilt once on a
-conflict, the way `WorkspaceService._send_sheet` writes a lesson's row.
+Its two writers (`WorkspaceService` for a session the tutor closed, `LearningSignalReader` for the 7-day close at a
+run's start) were deleted with the Learning PoC's session (COACHING_PLATFORM_RFC §6.3 P5b1); composition still builds
+it, and P5b2 deletes it. The rows go into journal.md in one put under the generation read, re-read and rebuilt once on
+a conflict, the way `WorkspaceService._send_sheet` writes a lesson's row.
 
 Public interface:
     LearningJournalWriter(store)

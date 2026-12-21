@@ -10,7 +10,6 @@ from datetime import datetime, timezone
 from typing import Awaitable, Callable, Optional, Sequence
 
 from ..domain.turn_note import ReplyNote
-from ..domain.learning_session import LearningSession, LearningSessionChange
 from ..domain.llm import NativeItems
 from ..domain.project import (
     AttachedModule,
@@ -188,20 +187,6 @@ class ProjectSessionService:
     async def get_request_frame(self, user_id: str, slug: str) -> Optional[RequestFrame]:
         """The request frame of the project's last owner turn, or None."""
         return await self._store.get_request_frame(user_id, slug)
-
-    async def open_learning_session(self, user_id: str, slug: str, session: LearningSession) -> LearningSessionChange:
-        """Open `session` on a Learning project when none is open (`ProjectStorePort.open_learning_session`)."""
-        return await self._store.open_learning_session(user_id, slug, session)
-
-    async def update_learning_session(self, user_id: str, slug: str, session: LearningSession, *,
-                                      expected: LearningSession) -> LearningSessionChange:
-        """Replace the open session when it is still `expected` (`ProjectStorePort.update_learning_session`)."""
-        return await self._store.update_learning_session(user_id, slug, session, expected=expected)
-
-    async def close_learning_session(self, user_id: str, slug: str, *,
-                                     expected: LearningSession) -> LearningSessionChange:
-        """Clear the open session when it is still `expected` (`ProjectStorePort.close_learning_session`)."""
-        return await self._store.close_learning_session(user_id, slug, expected=expected)
 
     async def _append(self, user_id: str, slug: str, turn_id: str, draft: ProjectTurnDraft,
                       note: Optional[ReplyNote] = None,

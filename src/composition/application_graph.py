@@ -55,7 +55,7 @@ from src.composition.notification_setup import Notifications, build_notification
 from src.composition.operations_setup import Operations, build_billing_agent, build_operations
 from src.composition.project_fold_setup import ProjectFold, build_project_fold
 from src.composition.project_keepalive_setup import ProjectKeepalive, build_project_keepalive
-from src.composition.playbook_pilot_setup import install_playbook_pilot, playbook_skill_source, stage_level_reader
+from src.composition.playbook_pilot_setup import install_playbook_pilot, playbook_skill_source
 from src.composition.project_setup import (
     Projects,
     batch_size_source,
@@ -268,7 +268,7 @@ def build_application_graph(config: dict, db_client: Any) -> ApplicationGraph:
     projects = build_projects(db_client, env_config, session_store=container.session_store, users=identity.user_repo,
                               whitelist=identity.whitelist_repo, task_queue=ops.task_queue, basis=project_basis)
     container.history_reader, container.project_awaiting_answers, container.tutor_binding = projects.history_reader, build_project_awaiting_answers(projects, container.notes_adapter), projects.tutor_binding
-    pilot = install_playbook_pilot(container, sessions=projects.sessions, gemini_api_key=config["GEMINI_API_KEY"], fallback_llm=container.claude_service if config.get("ANTHROPIC_API_KEY") else None, template_of=project_basis.registry_guard.catalogues, idle_delay=projects.fold_scheduler.idle_delay_s if projects.fold_scheduler is not None else None, stage_level=stage_level_reader(projects.packages))   # PROJECT_PLAYBOOK_PILOT, read once; off (None): every path as without it
+    pilot = install_playbook_pilot(container, sessions=projects.sessions, gemini_api_key=config["GEMINI_API_KEY"], fallback_llm=container.claude_service if config.get("ANTHROPIC_API_KEY") else None)   # PROJECT_PLAYBOOK_PILOT, read once; off (None): every path as without it
     if container.workspace_store is not None:   # a project's rules live in the workspace
         container.project_prompts = ProjectPromptService(projects.store, container.workspace_store,  # §5.3: keyed
             playbook_skill_source(pilot, projects.packages), nonce_key=boot.digest_key, prefixes=projects.prefixes, registries=project_registries_source(projects.packages))
