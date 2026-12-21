@@ -8,9 +8,12 @@ step, then more lapses, then id order), at most `LEARNT_CAP`. The list rides the
 `LEARNT_FIELD` (`LearntList.to_config`), next to the tool's declaration, so a call has the tool exactly when it has the
 data (`VoiceCallSetupService.prepare`; only a call bound to a project has either).
 
-The relay answers the tool itself, at once (`answer`), the way it answers `send_call_to_project`: no new authenticated
-route, no silence while a round trip runs, and the data cannot change during the call (the call records nothing; its
-review runs after it). The answer is at most `ANSWER_CAP` phrases, the weakest first, filtered by `topic` and `days`;
+The relay answers the tool itself, at once, the way it answers `send_call_to_project`: no new authenticated route, no
+silence while a round trip runs, and the data cannot change during the call (the call records nothing; its review runs
+after it). The relay never meets Learning (COACHING_PLATFORM_RFC §6.6): the list also rides the config in the neutral
+call-local shape (`learnt_phrases_tool`, a `serve_list` of `domain/call_local_tool.py` carrying the declaration, the
+items in serving order, the two filters, the cap and every answer text below), and the relay answers from that
+(`call_local_tool.serve`). `answer` is that same answer over a `LearntList`. The answer is at most `ANSWER_CAP` phrases, the weakest first, filtered by `topic` and `days`;
 a phrase given once in a call is not given again by a later ask of the same call, so asking again brings the next ones.
 Nothing is recorded: these phrases get no result from the call (the review scores only must_say_today).
 
@@ -22,15 +25,16 @@ Public interface:
     LearntList.to_config() -> dict, LearntList.from_config(value) -> Optional[LearntList]
     learnt_from_words(words, words_text, blocks, blocks_text, exclude=()) -> Tuple[LearntPhrase, ...]
     answer(learnt, arguments, given) -> (text, given_now)
+    learnt_phrases_tool(learnt) -> ServeList          the list as the neutral call-local tool the relay answers
     learnt_phrases_tool_declaration() -> dict
 """
 from __future__ import annotations
 
-import json
 from dataclasses import dataclass
-from datetime import date, timedelta
-from typing import Any, Collection, Dict, Final, List, Optional, Sequence, Set, Tuple
+from datetime import date
+from typing import Any, Collection, Dict, Final, Optional, Set, Tuple
 
+from .call_local_tool import DAYS_BACK, FOLDED, ListFilter, ListItem, ServeList, serve
 from .project_registry import read_registry
 from .project_template import LedgerFile
 from .topic_map import block_id_of, read_blocks
@@ -54,6 +58,11 @@ DAYS_NO_MATCH: Final[str] = (
     "in new_phrases or must_say_today. Call again with more days, or without them.")
 NO_AREAS: Final[str] = (
     "Tool note: no learnt phrase is in that area; the learner's learnt phrases carry no area. Call again without one.")
+# A topic no phrase is in: the areas the list holds, each once, at most `_AREAS_SHOWN`, in the `{values}` slot.
+_AREAS_NO_MATCH: Final[str] = (
+    "Tool note: no learnt phrase is in that area. The areas the learner's learnt phrases are in: {values}{more}. "
+    "Call again with one of them as written, or without an area.")
+_AREAS_MORE: Final[str] = " and more"
 _AREAS_SHOWN = 8
 ALL_GIVEN: Final[str] = (
     "Tool note: every learnt phrase that matches was given earlier in this call. Go over those again, or ask the "
@@ -155,86 +164,35 @@ class LearntList:
         return LearntList(day, tuple(phrases))
 
 
-def _key(text: str) -> str:
-    return " ".join(text.split()).lower()
-
-
 def _text(text: str) -> str:
     """A value as the call shows it: whitespace collapsed, at most `_VALUE_MAX` characters, no trailing space (so a cut
     value cut again is the same)."""
     return " ".join(str(text).split())[:_VALUE_MAX].rstrip()
 
 
-def _value(text: str) -> str:
-    return json.dumps(_text(text), ensure_ascii=False)
-
-
-def _no_area_match(phrases: Sequence[LearntPhrase]) -> str:
-    """The note for a topic no learnt phrase is in: the areas the list holds, each once, as data."""
-    areas: List[str] = []
-    for phrase in phrases:
-        if phrase.topic and _key(phrase.topic) not in {_key(a) for a in areas}:
-            areas.append(phrase.topic)
-    if not areas:
-        return NO_AREAS
-    shown = ", ".join(_value(a) for a in areas[:_AREAS_SHOWN])
-    more = " and more" if len(areas) > _AREAS_SHOWN else ""
-    return (f"Tool note: no learnt phrase is in that area. The areas the learner's learnt phrases are in: {shown}{more}. "
-            "Call again with one of them as written, or without an area.")
-
-
-def _days(raw: Any) -> Tuple[bool, Optional[int]]:
-    """(valid, days): None days when not given."""
-    if raw is None or raw == "":
-        return True, None
-    if isinstance(raw, bool):
-        return False, None
-    if isinstance(raw, float) and raw.is_integer():
-        raw = int(raw)
-    if isinstance(raw, str) and raw.strip().isdigit():
-        raw = int(raw.strip())
-    return (True, raw) if isinstance(raw, int) and raw >= 0 else (False, None)
-
-
-def _arguments(arguments: Any) -> Dict[str, Any]:
-    if isinstance(arguments, dict):
-        return arguments
-    if not isinstance(arguments, str) or not arguments.strip():
-        return {}
-    try:
-        parsed = json.loads(arguments)
-    except ValueError:
-        return {}
-    return parsed if isinstance(parsed, dict) else {}
+def learnt_phrases_tool(learnt: LearntList) -> ServeList:
+    """The list as the relay answers it (module docstring): the declaration, the list's day, the phrases weakest first
+    (each keyed by its word, its texts cut as `to_config` cuts them), `topic` as a folded match on the phrase's topic
+    and `days` as a days-back window on the day it was added, `ANSWER_CAP` per answer, and every answer text."""
+    items = tuple(ListItem(_text(p.word), ((_WORD, _text(p.word)), (_MEANING, _text(p.meaning)),
+                                           (_TOPIC, _text(p.topic)), (_ADDED, p.added.isoformat())))
+                  for p in sorted(learnt.phrases, key=LearntPhrase.weakness))
+    return ServeList(
+        declaration=learnt_phrases_tool_declaration(), day=learnt.day, items=items, shown=(_WORD, _MEANING, _TOPIC),
+        filters=(ListFilter(TOPIC_PARAM, _TOPIC, FOLDED, _AREAS_NO_MATCH, no_values=NO_AREAS,
+                            values_shown=_AREAS_SHOWN, values_more=_AREAS_MORE),
+                 ListFilter(DAYS_PARAM, _ADDED, DAYS_BACK, DAYS_NO_MATCH, bad_argument=BAD_DAYS)),
+        cap=ANSWER_CAP, texts={"none": NONE_LEARNT, "all_given": ALL_GIVEN, "more_left": MORE_LEFT,
+                               "none_left": NONE_LEFT})
 
 
 def answer(learnt: LearntList, arguments: Any, given: Set[str]) -> Tuple[str, Tuple[str, ...]]:
     """The tool's answer to one call and the words it gives now (the caller adds them to `given`, the words already
     given in this call, which are not given again). `topic` keeps the phrases of that topic (case and spaces
     ignored); `days` those added on or after `days` days before the list's day. A topic no phrase is in gets the
-    areas the list holds; a time no phrase of the area was added in gets its own note. Records nothing."""
-    if not learnt.phrases:
-        return NONE_LEARNT, ()
-    args = _arguments(arguments)
-    valid, days = _days(args.get(DAYS_PARAM))
-    if not valid:
-        return BAD_DAYS, ()
-    topic = _key(args[TOPIC_PARAM]) if isinstance(args.get(TOPIC_PARAM), str) else ""
-    since = learnt.day - timedelta(days=days) if days is not None else None
-    in_area = [p for p in sorted(learnt.phrases, key=LearntPhrase.weakness) if not topic or _key(p.topic) == topic]
-    if not in_area:
-        return _no_area_match(learnt.phrases), ()
-    matching = [p for p in in_area if since is None or p.added >= since]
-    if not matching:
-        return DAYS_NO_MATCH, ()
-    fresh = [p for p in matching if _key(p.word) not in given]
-    if not fresh:
-        return ALL_GIVEN, ()
-    shown = fresh[:ANSWER_CAP]
-    lines: List[str] = [f"{LEARNT_PHRASES}: ["]
-    lines += [f"    {{word: {_value(p.word)}, meaning: {_value(p.meaning)}, topic: {_value(p.topic)}}}" for p in shown]
-    lines += ["]", MORE_LEFT if len(fresh) > len(shown) else NONE_LEFT]
-    return "\n".join(lines), tuple(_key(p.word) for p in shown)
+    areas the list holds; a time no phrase of the area was added in gets its own note. Records nothing. The relay's
+    answer, over `learnt_phrases_tool(learnt)`."""
+    return serve(learnt_phrases_tool(learnt), arguments, given)
 
 
 def learnt_phrases_tool_declaration() -> Dict[str, Any]:

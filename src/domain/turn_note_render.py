@@ -15,7 +15,7 @@ from __future__ import annotations
 
 from typing import List, Tuple
 
-from .learning_signal import signal_value
+from .code_signal import signal_value
 from .local_time import local_stamp
 from .turn_note import NOTE_PART_MAX_CHARS, TurnNote
 from .untrusted_text import neutralize_system_tag

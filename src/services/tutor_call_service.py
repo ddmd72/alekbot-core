@@ -42,6 +42,7 @@ from dataclasses import dataclass
 from datetime import datetime, timezone
 from typing import TYPE_CHECKING, Awaitable, Callable, Optional, Tuple
 
+from ..domain.call_opening import CallOpening
 from ..domain.call_text_file import CallTextFileOutcome
 from ..domain.local_time import local_date
 from ..domain.project import Project
@@ -159,12 +160,12 @@ class TutorCallService:
             return None
 
     async def send_call(self, user_id: str, account_id: str, text: str, name: str, title: str,
-                        opening: Optional[LessonOpening] = None) -> CallTextFileOutcome:
-        """Send the call to the project it opened with (module docstring): kept, posted, its review queued. `no_project`
-        without an opening, or when that project is closed, missing or has no channel; `failed` when the project could
-        not be read or nothing reached the channel. A call already kept is answered saved with nothing done again. Once
+                        opening: Optional[CallOpening] = None) -> CallTextFileOutcome:
+        """Send the call to the project it opened with (module docstring): kept, posted, its review queued; Learning's
+        `CallFileSource` (`domain/call_file_source.py`). `no_project` without a lesson opening, or when that project is
+        closed, missing or has no channel; `failed` when the project could not be read or nothing reached the channel. A call already kept is answered saved with nothing done again. Once
         the file is posted the answer is saved: a later failure is logged and alerted."""
-        if opening is None:
+        if not isinstance(opening, LessonOpening):
             logger.info("[TutorCall] %s: the call names no project it opened with; call not sent", user_id[:8])
             return CallTextFileOutcome(saved=False, reason="no_project")
         try:

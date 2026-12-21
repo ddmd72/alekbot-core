@@ -42,7 +42,7 @@ from typing import TYPE_CHECKING, Any, Dict, List, Mapping, Optional, Sequence, 
 from .subproject import Subproject
 
 if TYPE_CHECKING:
-    from .learning_signal import CodeSignal
+    from .code_signal import CodeSignal
     from .run_inputs import RunInput
 
 PLAYBOOK_ROOT = "playbook/"
@@ -347,7 +347,7 @@ class PlaybookTrace:
     subprojects: Tuple[Subproject, ...] = ()
     child_states: Dict[str, str] = field(default_factory=dict, repr=False)
     card_parts: Dict[str, List[Tuple[str, ...]]] = field(default_factory=dict)
-    # The code signals pending when the run started (`learning_signal`; `begin(signals=...)`): every ranker call of the
+    # The code signals pending when the run started (`code_signal`; `begin(signals=...)`): every ranker call of the
     # run reads them, and a placed signal card carries its kind's facts. `signals` lists their kinds for the trace.
     code_signals: Tuple["CodeSignal", ...] = field(default=(), repr=False)
     # A Learning run's state lines (`learning_state.render_learning_state`), rendered at the run's start: every ranker call

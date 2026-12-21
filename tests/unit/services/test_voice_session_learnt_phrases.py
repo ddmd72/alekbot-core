@@ -8,7 +8,9 @@ from datetime import date
 from typing import List, Optional
 from unittest.mock import AsyncMock, MagicMock
 
-from src.domain.voice_learnt_phrases import ANSWER_CAP, LEARNT_FIELD, LEARNT_PHRASES, LearntList, LearntPhrase, answer
+from src.domain.voice_learnt_phrases import (
+    ANSWER_CAP, LEARNT_FIELD, LEARNT_PHRASES, LearntList, LearntPhrase, answer, learnt_phrases_tool,
+)
 from src.domain.voice_playback_tracker import PlaybackTracker
 from src.ports.realtime_session_port import RealtimeSessionEvent as E
 from src.services.voice_session_service import VoiceSessionService, _CallState
@@ -71,7 +73,8 @@ async def test_the_relay_answers_at_once_from_the_calls_list_and_owes_the_reply(
     first, _ = answer(LEARNT, "{}", set())
     assert order == ["create", f"result l1={first}", "create"]          # answered, then the owed reply
     control.delegate.assert_not_awaited()
-    assert state.learnt == LEARNT
+    listed = state.serve_lists[LEARNT_PHRASES]
+    assert (listed.day, listed.items) == (LEARNT.day, learnt_phrases_tool(LEARNT).items)
 
 
 async def test_asking_again_in_the_call_brings_the_next_phrases_and_records_nothing():
@@ -84,10 +87,12 @@ async def test_asking_again_in_the_call_brings_the_next_phrases_and_records_noth
     given.update(now)
     second, _ = answer(LEARNT, "{}", given)
     assert order == ["create", f"result l1={first}", f"result l2={second}", "create"]
-    assert len(state.learnt_given) == len(LEARNT.phrases)
+    assert len(state.served[LEARNT_PHRASES]) == len(LEARNT.phrases)
     report = control.submit_transcript.await_args.kwargs
     assert "send_to_project" not in report and not any("learnt" in key for key in report)
-    assert state.learnt == LEARNT                                          # the list itself is never changed
+    # the list itself is never changed
+    listed = state.serve_lists[LEARNT_PHRASES]
+    assert (listed.day, listed.items) == (LEARNT.day, learnt_phrases_tool(LEARNT).items)
 
 
 async def test_a_call_without_the_list_delegates_the_name_like_any_other_tool():
@@ -95,7 +100,7 @@ async def test_a_call_without_the_list_delegates_the_name_like_any_other_tool():
 
     control, state = await _run(_session(_events(_ask()), order), None)
 
-    assert state.learnt is None
+    assert LEARNT_PHRASES not in state.serve_lists
     control.delegate.assert_awaited()
     assert not any(entry.startswith("result l1=learnt_phrases") for entry in order)
 
@@ -105,5 +110,5 @@ async def test_an_unreadable_list_answers_nothing_locally():
 
     control, state = await _run(_session(_events(_ask()), order), {"day": "soon", "phrases": []})
 
-    assert state.learnt is None
+    assert LEARNT_PHRASES not in state.serve_lists
     control.delegate.assert_awaited()

@@ -8,7 +8,8 @@ call's call-kind record (`OPENING_FIELD`), the end-of-call report hands it to `T
 the call's turns, and it travels on the `CallTextRequest` to `TutorCallService.send_call`, which writes it into the
 kept call file. A tutor call without one is not bound to a project.
 
-`from_record` refuses anything but the shape `to_record` writes (None): a stored value is never repaired.
+`from_record` refuses anything but the shape `to_record` writes (None): a stored value is never repaired. The host
+carries the opening as its neutral `CallOpening` (`domain/call_opening.py`), which `LessonOpening` implements.
 
 Public interface:
     OPENING_FIELD

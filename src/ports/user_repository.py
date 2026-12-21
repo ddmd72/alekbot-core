@@ -1,7 +1,7 @@
 from abc import ABC, abstractmethod
 from typing import List, Optional, Sequence
 from ..domain.field_update import FieldUpdates
-from ..domain.tutor_binding import TutorBinding
+from ..domain.voice_binding import VoiceBinding
 from ..domain.user import UserProfile
 
 class UserRepository(ABC):
@@ -173,8 +173,8 @@ class UserRepository(ABC):
         pass
 
     @abstractmethod
-    async def bind_tutor_project(self, user_id: str, slug: str) -> TutorBinding:
-        """In one transaction: the user's `tutor_project` set to `slug` (domain/tutor_binding.py: one pointer, so one
+    async def bind_tutor_project(self, user_id: str, slug: str) -> VoiceBinding:
+        """In one transaction: the user's `tutor_project` set to `slug` (domain/voice_binding.py: one pointer, so one
         binding); the result names the project it held before (None: none). `bound` False, nothing written, when the
         user is missing."""
         pass

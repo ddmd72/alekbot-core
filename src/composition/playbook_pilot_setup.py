@@ -27,6 +27,8 @@ from ..agents.agent_runtime import AgentRuntime
 from ..agents.playbook_selector_agent import AGENT_TYPE as SELECTOR_AGENT_TYPE, PlaybookSelectorAgent
 from ..domain.agent import AgentConfig
 from ..domain.chain_selection import Cutoff
+from ..domain.code_signal import SignalCards
+from ..domain.learning_signal import SIGNAL_CARDS
 from ..domain.moment_index import MOMENT_EVENT_OVERRIDES, MOMENT_EVENT_POINTERS, moment_tree
 from ..domain.moment_vocabulary import OWN_CARDS_ONLY, ContourType
 from ..domain.moment_playbook import load_moment_playbook
@@ -195,17 +197,20 @@ def install_playbook_pilot(container: Any, root: Path = PLAYBOOK_PACKAGE_ROOT, s
         tree = moment_tree(files, updated)
         primary = GeminiDecisionRankerAdapter(gemini_api_key, prompt_content_store=container.prompt_content_store,
                                               timeout_s=_RANKER_TIMEOUT_S)
+        # The open code-signal card registry (`code_signal.SignalCards`): Learning's kinds and cards, registered here.
+        signal_cards = SignalCards(SIGNAL_CARDS.items())
         if fallback_llm is None:
             logger.warning("[PlaybookPilot] chain ranking has no fallback engine (no Anthropic key): "
                            "a failed ranking places nothing")
-            service = ChainRankingService(primary, load_moment_playbook(files), _TURN_START_CUTOFF, _IN_RUN_CUTOFF)
+            service = ChainRankingService(primary, load_moment_playbook(files), _TURN_START_CUTOFF, _IN_RUN_CUTOFF,
+                                          signal_cards=signal_cards)
         else:
             fallback = LlmRanker(fallback_llm, tier=_FALLBACK_TIER, thinking=_FALLBACK_THINKING,
                                  max_tokens=_FALLBACK_MAX_TOKENS, timeout_s=_FALLBACK_TIMEOUT_S,
                                  provider=_FALLBACK_PROVIDER, prompt_content_store=container.prompt_content_store)
             service = ChainRankingService(primary, load_moment_playbook(files), _TURN_START_CUTOFF, _IN_RUN_CUTOFF,
                                           fallback=fallback, fallback_cutoff=_FALLBACK_CUTOFF,
-                                          fallback_in_run_cutoff=_FALLBACK_IN_RUN_CUTOFF)
+                                          fallback_in_run_cutoff=_FALLBACK_IN_RUN_CUTOFF, signal_cards=signal_cards)
         store = getattr(container, "workspace_store", None)
         reader = (LearningSignalReader(template_of, store, sessions, getattr(container, "learning_journal_writer", None))
                   if template_of is not None and store is not None else None)

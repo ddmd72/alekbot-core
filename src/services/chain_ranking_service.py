@@ -7,11 +7,14 @@ unavailable nothing is chosen and the selection says why (the caller decides wha
 A piece's ranking keeps the chains that pass the cutoff's mass bar; the rank cut over moment files (`Cutoff`,
 `cut_moments`) applies once per ranking: at run start on the merged chains of all pieces, in a run per call.
 
-Code signals (`learning_signal`). A Learning run's pending signals ride every ranker call of the run as the
-`CODE SIGNALS` context section (after PROJECT STATE, never the input), and each pending kind's card is one more chain of
-the same moments table on the project's own contour (its input part the code-signal phrase), judged and cut like any
-other chain; a kind with no pending signal has no chain, and a chain the run already pointed is left out (`exclude`).
-A call whose cut of the piece is empty is still made when a signal chain is there.
+Code signals (`code_signal`). A run's pending signals ride every ranker call of the run as the `CODE SIGNALS` context
+section (after PROJECT STATE, never the input), and each pending kind's card is one more chain of the same moments
+table on the project's own contour (its input part the code-signal phrase), judged and cut like any other chain; a kind
+with no pending signal has no chain, and a chain the run already pointed is left out (`exclude`). A call whose cut of
+the piece is empty is still made when a signal chain is there. The kinds and their cards are the open registry
+composition hands in (`signal_cards`, `code_signal.SignalCards`: today Learning's `learning_signal.SIGNAL_CARDS`); a
+signal whose kind the registry does not hold is dropped, from the block and from the chains alike, so a service built
+without a registry ranks no signal.
 
 The Learning state (`learning_state`). A Learning run's state lines, rendered once at the run's start for the turn's own
 state part, ride every call as the `LEARNING STATE` section after `CODE SIGNALS`, and ROLE names it in one sentence.
@@ -23,7 +26,7 @@ An optional fallback engine takes over for one piece when the primary raises `Ra
 
 Public interface:
     ChainRankingService(ranker, playbook, cutoff, in_run_cutoff=None, *, fallback=None, fallback_cutoff=None,
-                        fallback_in_run_cutoff=None)
+                        fallback_in_run_cutoff=None, signal_cards=None)
     rank_run_start(*, user_id, account_id, contours, purposes, history, pieces, signals=(),
                    learning_state=()) -> ChainSelection
     rank_in_run(*, user_id, account_id, contours, purposes, history, piece, open_turn, alongside, exclude, signals=(),
@@ -43,7 +46,7 @@ from ..domain.chain_selection import (
     ChainSelection, Cutoff, RankedChain, chain_identity, merge_ranked,
 )
 from ..domain.exceptions import RankingUnavailable
-from ..domain.learning_signal import SIGNAL_CARDS, CodeSignal, in_card_order
+from ..domain.code_signal import CodeSignal, SignalCards
 from ..domain.moment_cut import Chain, Contour, chain_item_with, cut
 from ..domain.moment_vocabulary import INPUTS
 from ..domain.run_inputs import InputShape, RunInput
@@ -65,7 +68,8 @@ class ChainRankingService:
     def __init__(self, ranker: RankerPort, playbook: MomentPlaybook, cutoff: Cutoff,
                  in_run_cutoff: Optional[Cutoff] = None, *, fallback: Optional[RankerPort] = None,
                  fallback_cutoff: Optional[Cutoff] = None,
-                 fallback_in_run_cutoff: Optional[Cutoff] = None) -> None:
+                 fallback_in_run_cutoff: Optional[Cutoff] = None,
+                 signal_cards: Optional[SignalCards] = None) -> None:
         if fallback is not None and fallback_cutoff is None:
             raise ValueError("a fallback ranker needs its own fallback_cutoff")
         self._ranker = ranker
@@ -75,6 +79,7 @@ class ChainRankingService:
         self._fallback = fallback
         self._fallback_cutoff = fallback_cutoff
         self._fallback_in_run_cutoff = fallback_in_run_cutoff or fallback_cutoff
+        self._signal_cards = signal_cards if signal_cards is not None else SignalCards()
 
     def _engines(self, primary_cutoff: Cutoff, fallback_cutoff: Optional[Cutoff]) -> list[_Engine]:
         engines: list[_Engine] = [("primary", self._ranker, primary_cutoff)]
@@ -149,7 +154,7 @@ class ChainRankingService:
         """(the chains past the engine cutoff's mass bar, best first by mass; the failure cause or None; whether a
         rank call was made; the engine whose answer was judged, None when none was). The rank cut is the caller's."""
         label = f"{piece.shape.value}:{piece.value or '-'}"
-        signals = in_card_order(signals)
+        signals = self._signal_cards.in_order(signals)
         own = [c for c in cut(self._playbook, _TABLE, contours, piece.value) if chain_identity(c) not in exclude]
         signal_chains = [c for c in self._signal_chains(contours, signals)
                          if chain_identity(c) not in exclude and c.key not in {o.key for o in own}]
@@ -230,5 +235,5 @@ class ChainRankingService:
         input, kept to the cards of the kinds `signals` holds. None without a signal or a contour."""
         if not signals or not contours:
             return []
-        cards = {SIGNAL_CARDS[s.kind] for s in signals if s.kind in SIGNAL_CARDS}
+        cards = {card for card in (self._signal_cards.card_of(s.kind) for s in signals) if card is not None}
         return [c for c in cut(self._playbook, _TABLE, contours[:1], _SIGNAL_INPUT) if c.moment.path in cards]

@@ -29,6 +29,9 @@ whether or not it is ever sent (or kept): `call_ended` hands the call's start to
 (`TutorCallService.record_call_day`, which records the learner's day on the project's clock); that write never raises
 here.
 
+`TutorCallHandoff` is Learning's implementation of the host's `CallHandoff` (`domain/call_handoff.py`), which the voice
+routes are typed by.
+
 Public interface:
     TutorCallHandoff(store, inbox, *, digest_key, call_day=None, wait_s=20.0, poll_s=0.5, now=..., sleep=asyncio.sleep)
     call_ended(user_id, account_id, ticket, kind_record, turns, send_requested) -> None   raises on a malformed or

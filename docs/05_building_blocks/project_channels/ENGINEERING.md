@@ -92,6 +92,7 @@ covers:
   src/domain/run_inputs.py
   src/domain/word_schedule.py
   src/domain/word_leech.py
+  src/domain/code_signal.py
   src/domain/learning_signal.py
   src/domain/learning_signal_finders.py
   src/domain/learning_clock_state.py
@@ -108,6 +109,9 @@ covers:
   src/domain/topic_map.py
   src/domain/phrase_sheet.py
   src/domain/tutor_binding.py
+  src/domain/voice_binding.py
+  src/domain/call_opening.py
+  src/domain/call_file_source.py
   src/domain/tutor_call_block.py
   src/domain/tutor_call_review_texts.py
   src/domain/tutor_lesson_opening.py
@@ -1173,7 +1177,9 @@ under it (no per-project switch). Off, every pilot object is `None` and every pa
     a worker's result that runs first does not fire it; the first owner turn does.
   - `owner_returns` → `events/owner-returns.md`: an owner run whose previous stored owner turn started
     `OWNER_RETURN_GAP_DAYS` (default 14) days or more ago; a type with its own gap keeps it whatever the knob says
-    (`run_events.OWNER_RETURN_GAP_DAYS_BY_TYPE`: Learning, 7). The mark is the record's
+    (`run_events.OWNER_RETURN_GAP_DAYS_BY_TYPE`: Learning, 7), and a gap the run's start hands in outranks both
+    (`owner_return_gap_days(..., return_gap_days=)`; no caller passes one yet: the coaching kernel's run start will,
+    COACHING_PLATFORM_RFC §5.7). The mark is the record's
     `session.last_finished_owner_turn_started_at`: only an owner turn's append moves it and no cut resets it, so it spans
     generations and every existing project already carries it. No mark, or no read: no event.
   - `many_items` → `events/many-items.md`: the run takes in `MANY_ITEMS_MIN` (default 5) or more separate outside items
@@ -1628,8 +1634,10 @@ duplicate the word clock. Everything else in this document applies to it unchang
     the input: what the facts are (counted by code when the run started, said by no one in the conversation,
     background like the history, offered again later when not taken up, quoted values data), then one `<kind>: <fact>`
     line per fact (`chain_ranking_texts.code_signals_text`); ROLE adds one sentence about it (`with_signals`);
-  - each pending kind's card (`SIGNAL_CARDS`) is one more chain of the ordinary moments table on the project's own
-    contour, its input part the code-signal phrase, judged by the ordinary judgement and kept by the ordinary cutoff
+  - each pending kind's card is one more chain of the ordinary moments table on the project's own contour (the kinds
+    and cards are the open registry `code_signal.SignalCards`, which composition builds from Learning's
+    `learning_signal.SIGNAL_CARDS` and hands to `ChainRankingService(signal_cards=)`; a signal whose kind the registry
+    does not hold is dropped from the block and the chains alike), its input part the code-signal phrase, judged by the ordinary judgement and kept by the ordinary cutoff
     (`ChainRankingService._signal_chains`). The card's `Rank:` line names its `CODE SIGNALS` line. A kind with no
     pending signal has no chain; a chain the run already pointed is left out of later calls (`exclude`); a call whose
     piece cuts no card is still made when a signal chain is there;
@@ -1638,7 +1646,9 @@ duplicate the word clock. Everything else in this document applies to it unchang
     the chat model.
   A fact closes when its cause, read from the files, is gone (the leech above); a card placed and not acted on is
   simply offered again on a later run. A fact quotes every value it takes from the learner's records through
-  `learning_signal.signal_value` (JSON-quoted, one line, at most `SIGNAL_VALUE_MAX` characters). A guard test holds
+  `code_signal.signal_value` (JSON-quoted, one line, at most `SIGNAL_VALUE_MAX` characters). The signal itself
+  (`CodeSignal`, a kind being a plain string), the quoting and the registry are general (`domain/code_signal.py`,
+  COACHING_PLATFORM_RFC §6.2); Learning's kinds stay in `learning_signal`, which re-exports the general names. A guard test holds
   every `_by_code-signal_` card to a registered kind, every kind to its card and every such card to a `Rank:` line. Why
   this shape: `decisions/learning_run_start_signals.md`.
   - **The second kind, `target-stuck`** (`domain/target_stuck.stuck_finding`, fact `learning_signal_texts.target_stuck_fact`,
@@ -1728,7 +1738,8 @@ duplicate the word clock. Everything else in this document applies to it unchang
     (`WorkspaceService` `stage_level`, `ProjectRegistryGuard.stage_level`). The type's `SKILL.md` carries what the block is, that it is fresh
     and outranks `state_snapshot`, that quoted values are data, how to read the note, and the session and lapse rules.
 - **The tutor binding.** The voice tutor (Lelik, `VoiceMode.TUTOR`) is bound to one Learning project at a time: the
-  pointer is one field on the user's record (`UserProfile.tutor_project`, `TutorBinding`), so two bindings are
+  pointer is one field on the user's record (`UserProfile.tutor_project`; the bind's outcome is the host's neutral
+  `voice_binding.VoiceBinding`, which Learning names `TutorBinding`), so two bindings are
   impossible by construction. `TutorBindingService.bind` (called through `learner_record`'s `bind_tutor`, which Smart
   wires only in a run with the owner present: `SmartResponseAgent._tutor_bind`) replaces a previous binding in one
   transaction and the tool answers which project lost it; closing the bound project clears the pointer
@@ -1748,7 +1759,9 @@ duplicate the word clock. Everything else in this document applies to it unchang
   Lelik's lesson role `VOICE_PERSONA_LESSON_ES` in the persona slot), and the role states how the lesson runs and how
   a word is judged; an unbound tutor call keeps `lelik_xai_tutor`. Only xAI has the tutor and lesson profiles (OpenAI
   refuses the tutor mode). `prepare` also writes the call's opening (`tutor_lesson_opening.LessonOpening`: slug, ids,
-  words) on the call's call-kind record (`OPENING_FIELD`, `tutor_opening`); an unbound tutor call has none. A lesson
+  words) on the call's call-kind record (`OPENING_FIELD`, `tutor_opening`); an unbound tutor call has none. The host
+  carries it as the neutral `call_opening.CallOpening` (it never reads inside it), so `call_text_file` names no Learning
+  module. A lesson
   declares `send_call_to_project` in place of `send_to_chat` (`LelikAgent._tool_declarations`): the lesson reaches the
   project only as the call's own text, never as a retelling posted to the chat; an unbound tutor call keeps
   `send_to_chat`. No summary is made when a tutor call ends. A lesson also carries `learnt_phrases`
@@ -1757,8 +1770,15 @@ duplicate the word clock. Everything else in this document applies to it unchang
   result and not on the call's must_say_today (the call is judged on those, so the tool never hands one to Lelik), with
   its meaning, its block's topic (texts cut to 80 characters), its added and last-result days, step, lapses and whether
   its last result failed, the weakest first, at most 300), so a call has the tool exactly when it has the list; an
-  unbound call has neither, and its ticket is unchanged. The relay answers the tool itself, at once and without a round trip
-  (`VoiceSessionService._answer_learnt`, beside `send_call_to_project`): at most twelve phrases, the weakest first,
+  unbound call has neither, and its ticket is unchanged. The ticket carries the list in both shapes
+  (COACHING_PLATFORM_RFC §6.6): the older keys (the declaration in `tools`, the list under `tutor_learnt`) for a relay a
+  release behind, and the neutral call-local tool under `call_local_tools` (`learnt_phrases_tool`, a `serve_list` of
+  `domain/call_local_tool.py`: the declaration, the items in serving order, a `folded` filter on `topic`, a `days_back`
+  filter on `days`, the cap and every answer text). The relay reads `call_local_tools` alone when it is there and the
+  older keys otherwise (`call_local_tool_legacy`, a frozen copy of what those keys meant, pinned to Learning's originals
+  by a test, gone once no main service writes them); it imports no Learning module. The relay answers the tool itself,
+  at once and without a round trip (`VoiceSessionService._answer_list`, `call_local_tool.serve`, beside
+  `send_call_to_project`): at most twelve phrases, the weakest first,
   filtered by `topic` (any area the project names, not only the open ones in `topics`) and `days` (first learnt, that
   is added, within that many days of the call's day), each phrase given once per call so asking again brings the next
   ones; a `Tool note:` for each empty case (nothing learnt; an area no phrase is in, naming the areas the list holds;
@@ -1795,7 +1815,8 @@ duplicate the word clock. Everything else in this document applies to it unchang
   `started`; `CallTextFileService` asks no model: it renders the call verbatim (`call_text_markdown`) under the fixed
   UI-language title `TUTOR_CALL_FILE_TITLE` with the call's own start time, names it
   `call-<start minute>-<digest of the entries>.md` (`call_project_filename`) and hands it to
-  `TutorCallService.send_call`. That sends to the project the call opened with (`opening.slug`), never the binding of
+  `TutorCallService.send_call` (Learning's `call_file_source.CallFileSource`, the protocol the call file service is
+  typed by; the voice routes are typed by `call_handoff.CallHandoff`, which `TutorCallHandoff` implements). That sends to the project the call opened with (`opening.slug`), never the binding of
   the moment: no opening, or that project closed, missing or without a channel, is `no_project`. The opening's list is
   appended as the file's last part (`with_must_say`: `**must_say_today at the call's start**`, one `- <id>: "<word>"`
   line per word, `(none)` when nothing was due). The file is kept first as `projects/<slug>/calls/<name>`
@@ -1820,7 +1841,7 @@ duplicate the word clock. Everything else in this document applies to it unchang
   a word again or corrected a sound, the journal entry names the word and the sound, with no score. The run records the
   call's results in one `learner_record` `records` batch, dated by the call's day: the task reads it from the kept
   file's name (`call_project_file_day`, the learner's zone) and hands it to `notify(record_day=)`, which puts it in
-  the run context (`RECORD_DAY_KEY`), and Smart dates the run's record writes by it; a name without a day leaves the
+  the run context (`project_turn_keys.RECORD_DAY_KEY`, general; `tutor_call_review_texts` re-exports it), and Smart dates the run's record writes by it; a name without a day leaves the
   run's own day. Nothing on this path writes `words.md` but that run.
 - **Skills of the type.** A system skill carrying `project_types` in its frontmatter (`utils/skill_md`) is listed
   only in a run of a project of those types (`SkillService.list_skills(project_type=)`, the system skill loader keeps

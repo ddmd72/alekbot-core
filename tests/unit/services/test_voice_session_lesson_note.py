@@ -95,7 +95,7 @@ class TestAnswer:
         # The pickup's create, then the note's answer before the loop takes its next event; no reply for it.
         assert order == ["create", "result n1=ok", "next event"]
         control.delegate.assert_not_awaited()
-        assert state.lesson_notes == [_NOTE_ONE]
+        assert state.notes == [_NOTE_ONE]
 
     async def test_a_note_in_a_response_the_caller_cut_is_answered_and_kept(self):
         order: List[str] = []
@@ -117,7 +117,7 @@ class TestAnswer:
         # Answered "ok" (not the cancelled-call text), and no reply of its own: the caller's turn gets the reply.
         assert order == ["create", "cancel", "result n1=ok"]
         control.delegate.assert_not_awaited()
-        assert state.lesson_notes == [_NOTE_ONE]
+        assert state.notes == [_NOTE_ONE]
 
     async def test_an_empty_or_malformed_note_is_answered_and_keeps_nothing(self):
         order: List[str] = []
@@ -136,7 +136,7 @@ class TestAnswer:
         control, state = await _run(_session(events, order))
 
         assert order == ["create", "result n1=ok", "result n2=ok"]
-        assert state.lesson_notes == []
+        assert state.notes == []
 
 
 class TestSpeech:

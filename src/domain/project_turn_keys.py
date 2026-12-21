@@ -20,7 +20,15 @@ mark (`ProjectSessionService`).
 otherwise), set by the handler where it transcribes (`decisions/voice_message_transcription.md`). Smart reads it in a
 Learning project's run: the transcript is the owner's request, never evidence of their language (the turn's note and
 `learner_record`'s refusal of a word's result).
+`RECORD_DAY_KEY` rides the context of a project run that dates its record writes by a day other than the run's own: a
+run started for something that happened on another day (a call review, for the day the call was held, in the owner's
+zone) passes that day through `notify`, and the run's record tool dates its writes by it (`record_day_of` reads it
+back; any value that is not a `YYYY-MM-DD` day is no day, and the run dates by its own). General since
+COACHING_PLATFORM_RFC §6.2 rows 4 and 26; `tutor_call_review_texts` re-exports it.
 """
+from datetime import date
+from typing import Any, Optional
+
 PROJECT_EXECUTION_KEY = "project_execution"
 SPOKEN_TURN_KEY = "spoken_turn"
 TOOL_ACTIVITY_METADATA_KEY = "tool_activity"
@@ -34,3 +42,14 @@ HISTORY_MARK_METADATA_KEY = "history_mark"         # that next seq, returned by 
 # adapter that writes them served the whole run; the handler stores them on the owner turn.
 NATIVE_ITEMS_METADATA_KEY = "native_items"
 TURN_NOTE_METADATA_KEY = "turn_note"             # the reply's `ReplyNote`, project mode; absent when the reply held none
+RECORD_DAY_KEY = "run_record_day"                 # a project run's own record day, `YYYY-MM-DD` (module docstring)
+
+
+def record_day_of(value: Any) -> Optional[date]:
+    """The day a run context's `RECORD_DAY_KEY` value names (`YYYY-MM-DD`); None for no value or any other."""
+    if not isinstance(value, str) or len(value) != 10:
+        return None
+    try:
+        return date.fromisoformat(value)
+    except ValueError:
+        return None

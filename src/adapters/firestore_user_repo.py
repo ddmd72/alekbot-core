@@ -4,7 +4,7 @@ from google.cloud import firestore
 from google.cloud.firestore import FieldFilter
 from google.cloud.firestore_v1.field_path import FieldPath
 from ..domain.field_update import UNSET, FieldUpdates, expectations_hold
-from ..domain.tutor_binding import TutorBinding
+from ..domain.voice_binding import VoiceBinding
 from ..domain.user import PerformanceTier, UserProfile
 from ..ports.user_repository import UserRepository
 from ..ports.account_repository import AccountRepository
@@ -279,20 +279,20 @@ class FirestoreUserRepository(UserRepository):
         written: bool = await _cas(self.db.transaction())
         return written
 
-    async def bind_tutor_project(self, user_id: str, slug: str) -> TutorBinding:
+    async def bind_tutor_project(self, user_id: str, slug: str) -> VoiceBinding:
         ref = self.users_col.document(user_id)
 
         @firestore.async_transactional
-        async def _bind(transaction) -> TutorBinding:
+        async def _bind(transaction) -> VoiceBinding:
             snap = await ref.get(transaction=transaction)
             if not snap.exists:
-                return TutorBinding(bound=False)
+                return VoiceBinding(bound=False)
             previous = (snap.to_dict() or {}).get(_TUTOR_PROJECT)
             if previous != slug:
                 transaction.update(ref, {_TUTOR_PROJECT: slug, "updated_at": datetime.now(timezone.utc)})
-            return TutorBinding(bound=True, previous=previous if isinstance(previous, str) else None)
+            return VoiceBinding(bound=True, previous=previous if isinstance(previous, str) else None)
 
-        outcome: TutorBinding = await _bind(self.db.transaction())
+        outcome: VoiceBinding = await _bind(self.db.transaction())
         logger.info("[TutorBinding] %s bound to %s (before: %s)", user_id[:8], slug, outcome.previous)
         return outcome
 

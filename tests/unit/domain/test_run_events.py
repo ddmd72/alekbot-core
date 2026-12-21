@@ -139,3 +139,19 @@ def test_the_lesson_event_of_a_run(facts, expected):
 
 def test_the_lesson_event_rides_with_the_other_run_start_events():
     assert events_for_run(replace(LESSON_TURN, generation=4, after_fold=True)) == (E.FOLD, E.LESSON_OPEN)
+
+
+# ------------------------------------------------------------------------------------------------ the run's own gap
+# The gap a run's start hands in (COACHING_PLATFORM_RFC §5.7 hook 1, `RunStart.return_gap_days`) is the run's, whatever
+# the type's table or the general knob says.
+
+@pytest.mark.parametrize("project_type, default, given, expected", [
+    ("goal", 14, 3, 3),
+    ("learning", 14, 10, 10),         # the run's own gap outranks the type's table
+    ("area", 14, 0, 0),
+    ("goal", 14, None, 14),           # none handed in: as before
+    ("learning", 14, None, 7),
+])
+def test_a_return_gap_the_run_hands_in_is_the_runs_own(project_type, default, given, expected):
+    from src.domain.run_events import owner_return_gap_days
+    assert owner_return_gap_days(project_type, default, return_gap_days=given) == expected

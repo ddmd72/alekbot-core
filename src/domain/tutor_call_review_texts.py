@@ -13,6 +13,7 @@ review runs only on a kept file: the worker task reads its text from the workspa
 Public interface:
     TUTOR_CALL_ORIGIN, TUTOR_CALL_RUN_ORIGIN       `notify`'s origin_detail and the run's `run_origin`
     RECORD_DAY_KEY, record_day_of(value) -> Optional[date]   the run context's day its records are dated by
+                                                   (general, `domain/project_turn_keys`; re-exported here)
     CALL_REVIEW_SKILL
     call_file_path(slug, name) -> str              the kept file's workspace path
     is_call_file_path(slug, path) -> bool
@@ -24,19 +25,23 @@ Public interface:
 from __future__ import annotations
 
 import json
-from datetime import date
-from typing import Any, Final, Optional, Sequence
+from typing import Final, Sequence
 
 from .project_fold_inputs import project_file_path
+from .project_turn_keys import RECORD_DAY_KEY, record_day_of
 from .tutor_call_block import MustSayWord
 
 TUTOR_CALL_ORIGIN: Final[str] = "tutor_call"
 TUTOR_CALL_RUN_ORIGIN: Final[str] = f"background:{TUTOR_CALL_ORIGIN}"
 CALL_REVIEW_SKILL: Final[str] = "lang-call-review"
-# The run context's key that dates the run's record writes (`learner_record`'s results, adds and journal rows) by a day
-# other than the run's: the call review's results belong to the day the call was held, in the learner's zone (read
-# from the kept file's name, `call_text_markdown.call_project_file_day`), even when the review runs after midnight.
-RECORD_DAY_KEY: Final[str] = "run_record_day"
+# The run context's `RECORD_DAY_KEY` (`project_turn_keys`) dates the run's record writes (`learner_record`'s results,
+# adds and journal rows) by a day other than the run's: the call review's results belong to the day the call was held,
+# in the learner's zone (read from the kept file's name, `call_text_markdown.call_project_file_day`), even when the
+# review runs after midnight.
+__all__ = [
+    "CALL_REVIEW_SKILL", "MUST_SAY_HEADING", "RECORD_DAY_KEY", "TUTOR_CALL_ORIGIN", "TUTOR_CALL_RUN_ORIGIN",
+    "alert_frame", "call_file_path", "event_header", "is_call_file_path", "record_day_of", "with_must_say",
+]
 _CALLS_FOLDER: Final[str] = "calls/"
 MUST_SAY_HEADING: Final[str] = "**must_say_today at the call's start**"
 _NONE_DUE: Final[str] = "(none)"
@@ -83,12 +88,3 @@ def event_header(path: str) -> str:
         f"recovered. Load the {CALL_REVIEW_SKILL} skill with use_skill and work by it. The learner reads your answer in this "
         "channel.")
 
-
-def record_day_of(value: Any) -> Optional[date]:
-    """The day a run context's `RECORD_DAY_KEY` value names (`YYYY-MM-DD`); None for no value or any other."""
-    if not isinstance(value, str) or len(value) != 10:
-        return None
-    try:
-        return date.fromisoformat(value)
-    except ValueError:
-        return None

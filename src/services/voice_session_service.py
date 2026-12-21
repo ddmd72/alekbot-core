@@ -19,17 +19,20 @@ from src.domain.voice_control_protocol import (
     ASK_ARM, ASK_DISARM, FEATURE_ASK, FEATURE_GEO, FEATURE_GEO_START, FEATURE_TEXT, GEO, GEO_REASON_BAD,
     GEO_REASON_NOT_READY, GEO_REASON_RATE, GEO_START, LOCATION_AT_START_FIELD, ask_state_frame, command_seq, geo_state_frame, parse_geo_command,
 )
+from src.domain.call_local_tool import (
+    CALL_LOCAL_TOOLS_FIELD, Collect, ServeList, collect as collect_note, serve as serve_list,
+    tools_from_config,
+)
+from src.domain.call_local_tool_legacy import legacy_tools
 from src.domain.voice_errand import delegation_arguments, is_errand
 from src.domain.voice_language_pair import (
     INTERPRETER_LANGUAGES_FIELD, PAIR_TOOL_ALREADY, PAIR_TOOL_BAD, PAIR_TOOL_REFUSED, SET_LANGUAGE_PAIR, LanguagePair,
     default_language_pair, language_pair_tool_declaration, parse_language_pair,
 )
-from src.domain.voice_lesson_note import LESSON_NOTE, LESSON_NOTE_OK, parse_lesson_note
 from src.domain.voice_live_text_pacer import LiveTextPacer
 from src.domain.voice_mode import VOICE_MODES_WITH_LIVE_TEXT, VoiceMode
 from src.domain.voice_call_buffer import FINISH_INTERRUPTED, VoiceCallBuffer, VoiceTurnSegment
 from src.domain.voice_call_to_project import SEND_CALL_TO_PROJECT, SEND_CALL_TO_PROJECT_OK
-from src.domain.voice_learnt_phrases import LEARNT_FIELD, LEARNT_PHRASES, LearntList, answer as learnt_answer
 from src.domain.voice_playback_tracker import PlaybackTracker
 from src.domain.voice_provider_profile import LEGACY_VOICE_SESSION
 from src.domain.voice_relay_call_options import VoiceRelayCallOptions
@@ -239,17 +242,19 @@ class _CallState:
     text_outbox: List[dict] = field(default_factory=list)
     # The provider's conversation id (xAI), reported with the transcript so a re-dial can resume.
     resume_handle: Optional[str] = None
-    # A tutor call's lesson notes (`lesson_note`), in call order: answered at once, kept here and sent to the page as
-    # `note` lines. Never logged as text.
-    lesson_notes: List[str] = field(default_factory=list)
+    # The notes the call's `collect` tools took (a tutor call's `lesson_note`), in call order: answered at once, kept
+    # here and sent to the page as `note` lines. Never logged as text.
+    notes: List[str] = field(default_factory=list)
     # The learner asked Lelik to send this call to their Learning project (`send_call_to_project`): reported with the
     # transcript, and the main service sends the call's turns there. Never unset once set.
     send_to_project: bool = False
-    # A tutor call bound to a Learning project: the learnt list its config carried (`learnt_phrases`, answered here at
-    # once, never delegated) and the phrases already given in this call, so asking again brings the next ones. None:
-    # the call has no such tool. Call-local, never logged as text.
-    learnt: Optional[LearntList] = None
-    learnt_given: Set[str] = field(default_factory=set)
+    # The call's call-local tools (`domain/call_local_tool.py`), by name, read from its config at the start: each
+    # `serve_list` with the keys it already served in this call (so asking again brings the next items), and each
+    # `collect`. Answered here at once, never delegated; a name not here has no such tool in this call. Call-local,
+    # never logged as text.
+    serve_lists: Dict[str, ServeList] = field(default_factory=dict)
+    served: Dict[str, Set[str]] = field(default_factory=dict)
+    collects: Dict[str, Collect] = field(default_factory=dict)
     # A turn's recorded reply is what the caller was shown (`_cut_reply`, the one place a barge-in records a cut). The
     # call's buffer; `reply_cut`: the active response was cut, so its response_done records it as cut, with the item
     # its line is bound to (None: the latest reply line); `last_reply`: the last recorded turn that played audio, which
@@ -484,11 +489,7 @@ class VoiceSessionService:
         try:
             # Inside the try: a factory that raises must still reach submit_transcript (the revoke) below.
             session = self._session_factory(spec)
-            if config.get(LEARNT_FIELD) is not None:
-                state.learnt = LearntList.from_config(config[LEARNT_FIELD])
-                if state.learnt is None:
-                    logger.error(f"voice call {fingerprint(ticket)}: the learnt list is unreadable; learnt_phrases is "
-                                 f"not answered in this call")
+            config = self._take_local_tools(config, state)
             # An interpreter call always has the latch: every utterance it does not mark for Lelik gets the
             # translate note, button or not (the control channel may be off).
             interpreter = config.get("mode") == VoiceMode.INTERPRETER.value
@@ -1032,20 +1033,44 @@ class VoiceSessionService:
             await self._update_pair_session(state, instructions=f"{state.pair_base_instructions}\n\n{pair.block()}")
         await self._reply_or_owe(session, state)
 
-    async def _take_lesson_note(self, session: RealtimeSessionPort, state: _CallState, payload: dict) -> None:
-        """A `lesson_note` call (tutor calls): answered first, with no response requested and nothing awaited before
-        it; then the note is kept and queued for the page as a `note` line. An empty or malformed note is answered too
-        and keeps nothing. The text is never logged."""
+    @staticmethod
+    def _take_local_tools(config: dict, state: _CallState) -> dict:
+        """Read the call's call-local tools into `state` and answer the config the call opens with
+        (COACHING_PLATFORM_RFC §6.6). A config carrying `CALL_LOCAL_TOOLS_FIELD` is read from it alone, and each of its
+        tools the session's `tools` does not declare yet is declared from it; any other config is read by its older
+        keys (`call_local_tool_legacy`), whose tools the session already declares. An unreadable entry is logged and its
+        tool is not answered in this call; nothing else changes."""
+        new_shape = CALL_LOCAL_TOOLS_FIELD in config
+        tools, problems = tools_from_config(config[CALL_LOCAL_TOOLS_FIELD]) if new_shape else legacy_tools(config)
+        for problem in problems:
+            logger.error(f"voice call {fingerprint(state.ticket)}: {problem}")
+        for tool in tools:
+            if isinstance(tool, ServeList):
+                state.serve_lists[tool.name] = tool
+                state.served[tool.name] = set()
+            else:
+                state.collects[tool.name] = tool
+        if not new_shape:
+            return config
+        declared = list(config.get("tools", []))
+        names = {d.get("name") for d in declared if isinstance(d, dict)}
+        added = [dict(tool.declaration) for tool in tools if tool.name not in names]
+        return {**config, "tools": [*declared, *added]} if added else config
+
+    async def _take_note(self, session: RealtimeSessionPort, state: _CallState, tool: Collect, payload: dict) -> None:
+        """A `collect` call (a tutor call's `lesson_note`): answered first with the tool's acknowledgement, with no
+        response requested and nothing awaited before it; then the note is kept and queued for the page as a `note`
+        line. An empty or malformed note is answered too and keeps nothing. The text is never logged."""
         call_id = payload.get("call_id")
-        await session.submit_tool_result(call_id, LESSON_NOTE_OK)
-        note = parse_lesson_note(payload.get("arguments"))
+        await session.submit_tool_result(call_id, tool.ack)
+        note = collect_note(tool, payload.get("arguments"))
         if note is None:
-            logger.info(f"voice call {fingerprint(state.ticket)}: lesson note {call_id} empty or malformed, answered")
+            logger.info(f"voice call {fingerprint(state.ticket)}: {tool.name} {call_id} empty or malformed, answered")
             return
-        state.lesson_notes.append(note)
+        state.notes.append(note)
         if state.text is not None:
             state.text.note(note)
-        logger.info(f"voice call {fingerprint(state.ticket)}: lesson note {len(state.lesson_notes)} taken "
+        logger.info(f"voice call {fingerprint(state.ticket)}: {tool.name} {len(state.notes)} taken "
                     f"({len(note)} chars)")
 
     async def _mark_send_to_project(self, session: RealtimeSessionPort, state: _CallState, payload: dict) -> None:
@@ -1061,17 +1086,18 @@ class VoiceSessionService:
                     f"({call_id})")
         await self._reply_or_owe(session, state)
 
-    async def _answer_learnt(self, session: RealtimeSessionPort, state: _CallState, learnt: LearntList,
-                             payload: dict) -> None:
-        """A `learnt_phrases` call of a response the caller did not cut: answered at once from the call's learnt list
-        (`voice_learnt_phrases.answer`), records nothing, then a reply through the owed-reply path. Only counts are
-        logged, never a phrase."""
+    async def _answer_list(self, session: RealtimeSessionPort, state: _CallState, tool: ServeList,
+                           payload: dict) -> None:
+        """A `serve_list` call (a lesson call's `learnt_phrases`) of a response the caller did not cut: answered at once
+        from the list the call opened with (`call_local_tool.serve`), records nothing, then a reply through the
+        owed-reply path. Only counts are logged, never an item."""
         call_id = payload.get("call_id")
-        text, given = learnt_answer(learnt, payload.get("arguments"), state.learnt_given)
-        state.learnt_given.update(given)
+        served = state.served.setdefault(tool.name, set())
+        text, given = serve_list(tool, payload.get("arguments"), served)
+        served.update(given)
         await session.submit_tool_result(call_id, text)
-        self._debug(state, f"tool output {call_id}: {len(given)} learnt phrases")
-        logger.info(f"voice call {fingerprint(state.ticket)}: learnt phrases answered with {len(given)} ({call_id})")
+        self._debug(state, f"tool output {call_id}: {len(given)} {tool.name}")
+        logger.info(f"voice call {fingerprint(state.ticket)}: {tool.name} answered with {len(given)} ({call_id})")
         await self._reply_or_owe(session, state)
 
     @staticmethod
@@ -1252,11 +1278,11 @@ class VoiceSessionService:
                     self._apply_ask(state, state.ask.reply_audio())
                     await self._sync_pair_tool_offer(state)
                 await send_outbound_audio(event.payload["frame"])
-            elif event.type == "tool_call" and event.payload.get("name") == LESSON_NOTE:
+            elif event.type == "tool_call" and event.payload.get("name") in state.collects:
                 # First, before the cancelled-response check and any delegation: a note is answered at once, even in a
                 # response the caller cut (the function_call item needs its output), and never leaves the relay.
                 noted = True
-                await self._take_lesson_note(session, state, event.payload)
+                await self._take_note(session, state, state.collects[event.payload["name"]], event.payload)
             elif event.type == "tool_call":
                 # Also for a language pair call: the response made a tool call, which explains an empty transcript.
                 tool_called = True
@@ -1270,9 +1296,9 @@ class VoiceSessionService:
                 elif event.payload.get("name") == SEND_CALL_TO_PROJECT:
                     # Call-local: answered at once and marked, never delegated; sent with the call's end report.
                     await self._mark_send_to_project(session, state, event.payload)
-                elif state.learnt is not None and event.payload.get("name") == LEARNT_PHRASES:
+                elif event.payload.get("name") in state.serve_lists:
                     # Call-local: answered at once from the list the call opened with, never delegated.
-                    await self._answer_learnt(session, state, state.learnt, event.payload)
+                    await self._answer_list(session, state, state.serve_lists[event.payload["name"]], event.payload)
                 elif state.ask is not None and event.payload.get("name") == SET_LANGUAGE_PAIR:
                     # Interpreter calls only: call-local state, never a delegation.
                     await self._handle_language_pair(session, state, event.payload)
