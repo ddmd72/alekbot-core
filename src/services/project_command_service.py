@@ -43,8 +43,7 @@ project's channel as OFF does, then drops every item still waiting in the projec
 project takes nothing; a reopened one starts with an empty inbox). A closed project is refused by every BIND (`PROJECT_IS_ARCHIVED`) and by every change
 of a project; `bind_here` with `reopen` clears the close (`reopen_project`), sets the Passport's status back to the
 type's first, and binds. A repeated save finishes what a crash left: the close stands and the steps after it run again.
-LIST names the closed projects apart, after the others. The same status write is public as `passport_status_writer`
-(user, slug, status), for the coaching kernel's status mirror (COACHING_PLATFORM_RFC §5.4.5).
+LIST names the closed projects apart, after the others.
 
 A module the command attached (never one a proposal's save attached: that save queues its own turn) is told to
 Smart in one background turn in this channel, the same `project_draft_event` turn a saved attach proposal gets
@@ -432,16 +431,6 @@ class ProjectCommandService:
         except Exception:
             logger.error("[ProjectCommand] inbox of %s for %s not cleared at the close", slug, user_id[:8],
                          exc_info=True)
-
-    async def passport_status_writer(self, user_id: str, slug: str, status: str) -> None:
-        """The Passport writer (COACHING_PLATFORM_RFC §5.7, §5.4.5): the `status:` line of `slug`'s Passport set to
-        `status`, in the live `state.md` and in the snapshot, as a close and a reopen set it. No such project: nothing
-        is written (logged). Never refuses otherwise (`_set_passport_status`)."""
-        project = await self._store.get_project(user_id, slug)
-        if project is None:
-            logger.warning("[ProjectCommand] %s of %s: status not written, no such project", slug, user_id[:8])
-            return
-        await self._set_passport_status(user_id, project, status)
 
     async def _set_passport_status(self, user_id: str, project: Project, status: str) -> None:
         """The `status:` line of the Passport in the live `state.md` and in the generation's snapshot set to `status`
