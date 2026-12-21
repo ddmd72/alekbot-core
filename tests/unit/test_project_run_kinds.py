@@ -60,9 +60,6 @@ RUN_KINDS: Dict[str, Row] = {
         "voice_notes_wake", "smart", True,
         "the voice-notes wake-up runs on Smart in the primary (no override), which may be a workroom "
         "(VOICE_NOTES_RFC §10.4)"),
-    "src/services/learning_clock_service.py::LearningClockService._tick_project::notify": Row(
-        "learning_clock", "smart", True,
-        "the day's round and code signals run on Smart in the Learning project's workroom (`project_slug`)"),
     "src/services/tutor_call_review_task.py::TutorCallReviewTask.__call__::notify": Row(
         "tutor_call", "smart", True,
         "the learner's call sent to the project runs its review on Smart in the Learning project's workroom "
@@ -203,7 +200,6 @@ def test_every_site_that_reaches_a_project_session_is_classified():
 def test_every_row_says_why_and_the_smart_kinds_are_the_ones_the_card_names():
     assert all(row.why.strip() and row.kind for row in RUN_KINDS.values())
     assert smart_run_kinds() == sorted(["owner_turn", "late_answer", "project_reminder", "external_task_delivery",
-                                        "draft_event", "daily_email_review", "learning_clock", "tutor_call",
-                                        "voice_notes_wake"])
+                                        "draft_event", "daily_email_review", "tutor_call", "voice_notes_wake"])
     assert {row.kind for row in RUN_KINDS.values() if row.agent in ("project_fold", "project_keepalive")} == {
         "fold", "keep_alive"}

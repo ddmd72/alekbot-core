@@ -4,7 +4,7 @@ button on the call page, or pressed Send in the Cabinet. The world (`tests/suppo
 inbox service, store, type and handoff; the save is recorded at `CallTextFileService.save` with its answer scripted,
 and one case runs the real `CallTextFileService` and `TutorCallService` to the posted file."""
 import asyncio
-from datetime import datetime, timedelta, timezone
+from datetime import timedelta
 
 import pytest
 
@@ -227,10 +227,10 @@ async def test_a_malformed_report_raises_and_keeps_nothing():
     with pytest.raises(ValueError):
         await world.handoff.call_ended(USER, ACCOUNT, "t1", BOUND, [{"request_text": 1}], False)
 
-    assert world.inbox.items == {} and world.days == []
+    assert world.inbox.items == {}
 
 
-async def test_an_oversized_call_is_refused_and_still_counts_as_the_learners_day():
+async def test_an_oversized_call_is_refused():
     world = LessonCallWorld()
     long_turns = [{"request_text": "Wie geht es dir? " * 400, "response_text": "Gut, danke. " * 400,
                    "started_at": START.isoformat(), "ended_at": NOW.isoformat()}] * 60
@@ -239,7 +239,6 @@ async def test_an_oversized_call_is_refused_and_still_counts_as_the_learners_day
         await world.handoff.call_ended(USER, ACCOUNT, "t1", BOUND, long_turns, True)
 
     assert world.inbox.items == {} and world.files.sent == []
-    assert world.days == [(USER, "vokabeln", START)]
 
 
 # ---------------------------------------------------------------------------------------------- the real send
@@ -266,24 +265,7 @@ async def test_the_call_reaches_the_project_as_the_file_of_its_turns_with_its_li
     assert len(sent.tasks.created_bodies()) == 1
 
 
-# ---------------------------------------------------------------------------------------------- the learner's day
-
-@pytest.mark.parametrize("send_requested", [False, True], ids=["kept", "sent-by-lelik"])
-async def test_a_bound_calls_end_records_its_start_on_its_project_whether_or_not_it_is_sent(send_requested):
-    world = LessonCallWorld()
-
-    await world.ended("t1", send=send_requested)
-
-    assert world.days == [(USER, "vokabeln", START)]
-
-
-async def test_a_send_that_failed_during_the_call_still_records_the_day_once():
-    world = LessonCallWorld(files=Files(CallTextFileOutcome(saved=False, reason="failed")))
-
-    await world.ended("t1", send=True)
-
-    assert world.days == [(USER, "vokabeln", START)]
-
+# ---------------------------------------------------------------------------------------------- unbound or empty calls
 
 @pytest.mark.parametrize("kind_record, reported", [
     (UNBOUND, turns()),                                                   # no project bound
@@ -291,59 +273,22 @@ async def test_a_send_that_failed_during_the_call_still_records_the_day_once():
     ({**UNBOUND, OPENING_FIELD: {"slug": ""}}, turns()),                  # an unreadable opening
     (BOUND, [{"request_text": "", "response_text": ""}]),                 # nothing was said
 ], ids=["unbound", "no-record", "unreadable-opening", "no-text"])
-async def test_an_unbound_or_empty_call_records_no_day_and_is_not_kept(kind_record, reported):
+async def test_an_unbound_or_empty_call_is_not_kept(kind_record, reported):
     world = LessonCallWorld()
 
     await world.handoff.call_ended(USER, ACCOUNT, "t1", kind_record, reported, send_requested=True)
 
-    assert world.days == [] and world.inbox.items == {}
+    assert world.inbox.items == {}
 
 
-async def test_without_an_owner_inbox_the_call_is_not_kept_the_day_still_counts_and_the_button_answers_failed():
+async def test_without_an_owner_inbox_the_call_is_not_kept_and_the_button_answers_failed():
     from src.services.tutor_call_handoff_service import TutorCallHandoff
     from tests.support.lesson_call_world import MemoryStore
-    days = []
-
-    async def call_day(user_id, slug, started):
-        days.append(slug)
-        return True
-    handoff = TutorCallHandoff(MemoryStore(), None, digest_key=DIGEST_KEY, call_day=call_day, now=lambda: NOW)
+    handoff = TutorCallHandoff(MemoryStore(), None, digest_key=DIGEST_KEY, now=lambda: NOW)
     await handoff._store.set(call_kind_key(DIGEST_KEY, "t1"), BOUND, ttl_s=60)
     await handoff.page_call_ended(USER, "page-1", "t1")
 
     await handoff.call_ended(USER, ACCOUNT, "t1", BOUND, turns(), send_requested=True)
     out = await handoff.requested(USER, ACCOUNT, "page-1")
 
-    assert days == ["vokabeln"] and (out.saved, out.reason) == (False, "failed")
-
-
-async def test_the_call_day_is_the_learners_and_a_failed_write_never_raises(caplog):
-    import logging
-    from types import SimpleNamespace
-    from src.services.tutor_call_service import CallDelivery, TutorCallService
-
-    class Projects:
-        def __init__(self, fail=False):
-            self.days, self.fail = [], fail
-
-        async def record_call_day(self, user_id, slug, day):
-            if self.fail:
-                raise RuntimeError("store down")
-            self.days.append((user_id, slug, day))
-            return True
-
-    class Users:
-        async def get_user(self, user_id):
-            return SimpleNamespace(config=SimpleNamespace(timezone="Asia/Tokyo"))
-
-    def service(projects):
-        return TutorCallService(None, projects, None, None, Users(),  # type: ignore[arg-type]
-                                delivery=CallDelivery(None, None, None, 0))  # type: ignore[arg-type]
-
-    late = datetime(2026, 3, 2, 18, 0, tzinfo=timezone.utc)              # the 3rd in Tokyo
-    ok = Projects()
-    assert await service(ok).record_call_day("u1", "vokabeln", late) is True
-    assert ok.days == [("u1", "vokabeln", datetime(2026, 3, 3).date())]
-    with caplog.at_level(logging.ERROR):
-        assert await service(Projects(fail=True)).record_call_day("u1", "vokabeln", late) is False
-    assert "the bound call's day was not recorded" in caplog.text
+    assert (out.saved, out.reason) == (False, "failed")

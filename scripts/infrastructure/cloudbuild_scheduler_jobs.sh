@@ -298,34 +298,6 @@ gcloud scheduler jobs describe alek-bot-dev-reconnect-notice-sweep \
   --attempt-deadline=180s \
   --project=$PROJECT_ID
 
-# Learning clock (docs/07_deployment/SCHEDULERS.md): hourly; the learner's window and the once-a-day claim are in code
-# (stored state), so a tick outside the window or after the day's claim does nothing. :22 collides with no other job.
-# 180s: a pass starts one project run per learner whose window has opened.
-gcloud scheduler jobs describe alek-bot-dev-learning-clock \
-  --location=us-central1 --project=$PROJECT_ID 2>/dev/null \
-&& gcloud scheduler jobs update http alek-bot-dev-learning-clock \
-  --schedule="22 * * * *" \
-  --uri="$SERVICE_URL/worker" \
-  --oidc-service-account-email="$SA" \
-  --oidc-token-audience="$SERVICE_URL/worker" \
-  --http-method=POST \
-  --message-body='{"task_type":"learning_clock"}' \
-  --update-headers="Content-Type=application/json" \
-  --location=us-central1 \
-  --attempt-deadline=180s \
-  --project=$PROJECT_ID \
-|| gcloud scheduler jobs create http alek-bot-dev-learning-clock \
-  --schedule="22 * * * *" \
-  --uri="$SERVICE_URL/worker" \
-  --oidc-service-account-email="$SA" \
-  --oidc-token-audience="$SERVICE_URL/worker" \
-  --http-method=POST \
-  --message-body='{"task_type":"learning_clock"}' \
-  --headers="Content-Type=application/json" \
-  --location=us-central1 \
-  --attempt-deadline=180s \
-  --project=$PROJECT_ID
-
 # Owner inbox tick (docs/07_deployment/SCHEDULERS.md, VOICE_NOTES_RFC §9.5): every 5 minutes, on minutes 1, 6, ..., 56, which
 # collide with no other job. Rhythm is stored state (schedules, deadlines), so a tick with nothing due does nothing.
 # 180s: one request walks every schedule, expires and purges.

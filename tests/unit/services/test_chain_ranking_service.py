@@ -112,7 +112,7 @@ async def test_a_contours_chain_cut_on_one_piece_stays_when_its_file_is_admitted
 from src.domain.chain_ranking_texts import (  # noqa: E402
     CODE_SIGNALS_TITLE, PROJECT_STATE_TITLE, ContourState, code_signals_text,
 )
-from src.domain.learning_clock_texts import leech_fact  # noqa: E402
+from src.domain.learning_signal_texts import leech_fact  # noqa: E402
 from src.domain.code_signal import SignalCards  # noqa: E402
 from src.domain.learning_signal import SIGNAL_CARDS, SIGNAL_VALUE_MAX, CodeSignal, SignalKind  # noqa: E402
 from src.domain.moment_vocabulary import INPUTS  # noqa: E402

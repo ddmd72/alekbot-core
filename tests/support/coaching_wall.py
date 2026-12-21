@@ -87,13 +87,6 @@ def is_coaching_types_module(module: str) -> bool:
 # is gone. The PR that deletes a module (P5a, P5b1, P5b2) or moves it under `src/*/coaching_types/` (P6, P7) deletes
 # its line here; a moved module is covered from then on by the wall's ban on `coaching_types`.
 LEARNING_MODULES: Tuple[str, ...] = (
-    # deleted in P5a (the clock)
-    "src.domain.learning_clock_state",
-    "src.domain.learning_clock_round",
-    "src.domain.learning_clock_texts",
-    "src.domain.learning_lesson_offer",
-    "src.domain.target_stuck",
-    "src.services.learning_clock_service",
     # deleted in P5b1 (the session and the state block)
     "src.domain.learning_session",
     "src.domain.lesson_pause",

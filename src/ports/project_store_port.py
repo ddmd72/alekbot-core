@@ -318,26 +318,6 @@ class ProjectStorePort(ABC):
         """The stored prefix frame, or None."""
 
     @abstractmethod
-    async def claim_clock_round(self, user_id: str, slug: str, day: date) -> bool:
-        """In one transaction: the learning clock's `last_round_on` set to `day` when it holds another day or none
-        (`domain.learning_clock_state`). False, nothing written, when the project is missing or closed, or today's
-        round was already raised: the round's rhythm comes from this stored state, never from a task's name."""
-
-    @abstractmethod
-    async def record_call_day(self, user_id: str, slug: str, day: date) -> bool:
-        """In one transaction: the learning clock's `last_call_on` set to `day` (the learner's day a call with the voice
-        tutor bound to this project started) when it holds an earlier day or none, written as that one field so it never
-        overwrites the round's claim (`domain.learning_clock_state`). False, nothing written, when the project is
-        missing or closed, or it already holds `day` or a later one."""
-
-    @abstractmethod
-    async def record_clock_sent(self, user_id: str, slug: str, day: date) -> bool:
-        """In one transaction: the learning clock's `last_sent_on` set to `day` (the learner's day a round or a lesson
-        offer of the clock went out) when it holds an earlier day or none, written as that one field so it never
-        overwrites the round's claim or the call day (`domain.learning_clock_state`). False, nothing written, when the
-        project is missing or closed, or it already holds `day` or a later one."""
-
-    @abstractmethod
     async def open_learning_session(self, user_id: str, slug: str, session: LearningSession) -> LearningSessionChange:
         """In one transaction with the record read: `session` becomes the open session when none is open (`APPLIED`).
         `NO_PROJECT` when there is no such project, `ARCHIVED` when it is closed, `CHANGED` when a session is open

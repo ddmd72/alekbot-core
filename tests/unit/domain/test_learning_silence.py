@@ -72,23 +72,19 @@ def test_the_call_file_day_reads_back_the_name_the_call_is_kept_under():
     assert call_project_file_day("2026-12-04 18.30 Call.md") is None
 
 
-def test_a_projects_last_active_day_takes_its_owner_turn_its_kept_calls_and_its_bound_call_day():
-    from src.domain.learning_clock_state import LearningClockState
+def test_a_projects_last_active_day_takes_its_owner_turn_and_its_kept_calls():
     from src.domain.learning_silence import project_last_active_day
     from src.domain.project import Project, ProjectExecutionSetting, ProjectSessionState
     from src.domain.user import PerformanceTier
 
-    def project(owner_day, call_on):
+    def project(owner_day):
         owner = datetime(owner_day.year, owner_day.month, owner_day.day, 9, tzinfo=timezone.utc) if owner_day else None
         return Project(user_id="u1", slug=SLUG, template="learning", provenance_key="amber-falcon-river",
                        execution=ProjectExecutionSetting(provider="claude", tier=PerformanceTier.PERFORMANCE,
                                                          thinking_effort="medium"),
                        created_at=datetime(2026, 11, 1, tzinfo=timezone.utc),
-                       session=ProjectSessionState(last_finished_owner_turn_started_at=owner),
-                       clock=LearningClockState(last_call_on=call_on) if call_on else None)
+                       session=ProjectSessionState(last_finished_owner_turn_started_at=owner))
     kept = [_entry(call_file_path(SLUG, "call-2026-12-04-1830-0a1b2c3d.md"))]
-    assert project_last_active_day(project(date(2026, 12, 2), date(2026, 12, 8)), "UTC", kept) == date(2026, 12, 8)
-    assert project_last_active_day(project(date(2026, 12, 2), date(2026, 12, 3)), "UTC", kept) == date(2026, 12, 4)
-    assert project_last_active_day(project(date(2026, 12, 6), None), "UTC", kept) == date(2026, 12, 6)
-    assert project_last_active_day(project(None, date(2026, 12, 1)), "UTC", []) == date(2026, 12, 1)
-    assert project_last_active_day(project(None, None), "UTC", []) is None
+    assert project_last_active_day(project(date(2026, 12, 2)), "UTC", kept) == date(2026, 12, 4)
+    assert project_last_active_day(project(date(2026, 12, 6)), "UTC", kept) == date(2026, 12, 6)
+    assert project_last_active_day(project(None), "UTC", []) is None

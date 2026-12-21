@@ -6,13 +6,11 @@ shapes what the learning clock sends; the model writes the messages (the `lang-c
 mode as a dated entry of the profile's `modes` (the method's "active modes"). Code stores no state for any of it: every
 value here is computed, when it is asked, from what is already stored.
 
-Activity is the latest of three stored facts: the learner's latest owner turn stored in the project
-(`ProjectSessionState.last_finished_owner_turn_started_at`, read in the learner's zone), the latest call with the voice
-tutor sent to this project (its file kept under `calls/`, written by code with the `tutor_call` origin and named by the
-call's start in the learner's zone, `call_text_markdown.call_project_file_day`) and the day of the latest call bound to
-this project, sent or not, that code records on the project's clock when the call ends
-(`LearningClockState.last_call_on`). `project_last_active_day` is that day, the one reading of it: the clock, due_today
-and the learner's return (`run_events`, a Learning run's `quiet_days`) all take it. No stored owner turn and no call:
+Activity is the latest of two stored facts: the learner's latest owner turn stored in the project
+(`ProjectSessionState.last_finished_owner_turn_started_at`, read in the learner's zone) and the latest call with the
+voice tutor sent to this project (its file kept under `calls/`, written by code with the `tutor_call` origin and named
+by the call's start in the learner's zone, `call_text_markdown.call_project_file_day`). `project_last_active_day` is
+that day, the one reading of it: due_today and the learner's return (`run_events`, a Learning run's `quiet_days`) all take it. No stored owner turn and no call:
 no known activity, and the ladder does not run.
 
 On the learner's day D, with the last active day L (`quiet_days` = D - L):
@@ -35,7 +33,7 @@ Public interface:
     ClockStep                                         what the clock does on a day: ROUND, COMEBACK or NONE
     call_days(slug, entries) -> list[date]            the start days of the calls kept in the project's `calls/`
     last_active_day(owner_turn_at, timezone, call_days) -> Optional[date]
-    project_last_active_day(project, timezone, entries) -> Optional[date]    the three facts of a project, together
+    project_last_active_day(project, timezone, entries) -> Optional[date]    the two facts of a project, together
     quiet_days(last_active, day) -> int               D - L; 0 with no known activity
     round_cap(last_active, day) -> int
     clock_step(last_active, day) -> ClockStep
@@ -88,11 +86,9 @@ def last_active_day(owner_turn_at: Optional[datetime], timezone: str, calls: Ite
 
 
 def project_last_active_day(project: Project, timezone: str, entries: Sequence[WorkspaceEntry]) -> Optional[date]:
-    """The learner's last active day in `project` (module docstring): its stored owner turn, the calls kept in its
-    `calls/` folder (`entries`, the folder's listing) and the day of the latest bound call its clock records."""
+    """The learner's last active day in `project` (module docstring): its stored owner turn and the calls kept in its
+    `calls/` folder (`entries`, the folder's listing)."""
     calls = call_days(project.slug, entries)
-    if project.clock is not None and project.clock.last_call_on is not None:
-        calls.append(project.clock.last_call_on)
     return last_active_day(project.session.last_finished_owner_turn_started_at, timezone, calls)
 
 

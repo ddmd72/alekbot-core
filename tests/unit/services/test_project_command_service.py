@@ -1545,6 +1545,22 @@ async def test_a_closed_project_of_an_unregistered_coaching_type_is_not_reopened
     assert project.archived is not None and project.bound_channel is None and await world.binding(P1) is None
 
 
+async def test_the_shipped_learning_type_is_refused_at_creation_and_a_closed_learning_project_is_not_reopened(world):
+    # COACHING_PLATFORM_RFC §6.3 P5a, §8.2: Learning's template says `coaching: true` and no coaching programme is
+    # registered, so the type is refused at creation and at reopen; nothing is written either way.
+    reply = await world.run(f"project {SLUG} learning-words")
+    assert reply.messages() == (M.PROJECT_CREATE_REFUSED,)
+    assert ("learning is a coaching type whose programme is not registered"
+            in fields(reply, M.PROJECT_CREATE_REFUSED)["reason"])
+    assert world.files() == {} and await world.store.get_project("u1", SLUG) is None and await world.binding(P1) is None
+    await world.sessions.create_project("u1", SLUG, "learning", SETTING)
+    await world.store.archive_project("u1", SLUG, CLOSED.model_copy(update={"outcome": "stopped"}))
+    applied = await world.service.bind_here("u1", "slack", P1, "channel", SLUG, reopen=True)
+    assert not applied.done and applied.reply.messages() == (M.PROJECT_REOPEN_REFUSED,)
+    project = await world.store.get_project("u1", SLUG)
+    assert project.archived is not None and project.bound_channel is None and await world.binding(P1) is None
+
+
 async def test_project_mode_is_refused_where_the_programme_keeps_the_mode(world):
     assert (await world.run(f"project {SLUG} area-standard")).messages()[0] is M.PROJECT_CREATED
     _coaching_area(world, mode_owner="coaching")

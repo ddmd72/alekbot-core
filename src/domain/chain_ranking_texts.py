@@ -216,7 +216,7 @@ def _paragraph(shape: InputShape, open_turn: bool, alongside: bool) -> str:
         )
     if shape in _DRAFT_SHAPES:
         return _draft_paragraph(shape, _rated_elsewhere(open_turn, alongside))
-    if shape is InputShape.LEARNING_TASK:
+    if shape is InputShape.DAY_TASK:
         return (
             f"`{INPUT_HEADING}` holds the tasks the project's learning clock started this run for, written by code: "
             "the learner is not present, and what the leading model writes reaches them as a message they answer when "

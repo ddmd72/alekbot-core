@@ -80,7 +80,7 @@ RUN_START_INPUT_NOUNS = {
     InputShape.DRAFT_COMMAND: "the owner's command",
     InputShape.DRAFT_COMMAND_REFUSED: "the owner's command",
     InputShape.EMAIL_BATCH: "the emails brought for review",
-    InputShape.LEARNING_TASK: "the learning clock's task that started this run",
+    InputShape.DAY_TASK: "the learning clock's task that started this run",
 }
 # A run with no start piece: a worker's result delivered, or another event that started the run (its header).
 WORKER_RESULT_NOUN = "the worker's result that started this run"

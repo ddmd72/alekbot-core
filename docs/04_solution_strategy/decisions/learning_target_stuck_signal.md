@@ -1,6 +1,6 @@
 # Decision: the target-stuck code signal counts rounds of forms and sounds from the course map
 
-**Status:** Adopted
+**Status:** Superseded 2026-12-21: the target-stuck signal, its threshold module and its card were deleted with the learning clock (COACHING_PLATFORM_RFC §6.3 P5a); the record stays as history.
 **Date:** 2026-12-19
 Human docs: docs/05_building_blocks/project_channels/README.md
 Technical map: docs/05_building_blocks/project_channels/ENGINEERING.md (§ "The code signals")

@@ -1,17 +1,48 @@
 """A Learning learner's return (`owner_returns`) is measured by the same activity the silence ladder counts: the pilot
 asks `LearningSilenceReader.quiet_days` at a Learning owner run's start, and `run_events` fires the return when the
 learner writes after seven or more silent learner days, counted from their last owner turn or call. The reader is the
-real one over the clock test's world (the real project store over `EvalDb`, the in-memory workspace); the pilot is the
+real one over the world below (the real project store over `EvalDb`, the in-memory workspace); the pilot is the
 ranked one over the moment tree with the typed events installed."""
 from datetime import date, datetime, timedelta, timezone
+from typing import List, Optional
 
+from src.adapters.firestore_project_store import FirestoreProjectStore
 from src.domain.moment_index import MOMENT_EVENT_OVERRIDES
 from src.domain.playbook import PlaybookEvent, PlaybookGeneration
-from src.domain.project import Project, ProjectSessionState, ProjectTurnDraft, TurnKind
+from src.domain.project import Project, ProjectExecutionSetting, ProjectSessionState, ProjectTurnDraft, TurnKind
 from src.domain.tutor_call_review_texts import TUTOR_CALL_ORIGIN, call_file_path
+from src.domain.user import PerformanceTier, UserProfile
 from src.services.learning_silence_reader import LearningSilenceReader
+from tests.support.firestore_eval import EvalDb
 from tests.unit.infrastructure.test_playbook_pilot import _GenerationReader, _ranked
-from tests.unit.services.test_learning_clock_service import SETTING, SLUG, USER, World
+from tests.unit.services.workspace_fakes import InMemoryWorkspaceStore
+
+SLUG = "vokabeln"
+USER = "u1"
+SETTING = ProjectExecutionSetting(provider="claude", tier=PerformanceTier.PERFORMANCE, thinking_effort="medium")
+
+
+class Users:
+    def __init__(self, *profiles: UserProfile) -> None:
+        self.by_id = {p.user_id: p for p in profiles}
+        self.listed_stale: Optional[UserProfile] = None   # what `list_users` shows, while `get_user` holds the truth
+
+    async def list_users(self) -> List[UserProfile]:
+        return [self.listed_stale] if self.listed_stale is not None else list(self.by_id.values())
+
+    async def get_user(self, user_id: str) -> Optional[UserProfile]:
+        return self.by_id.get(user_id)
+
+
+class World:
+    """The three parts of the deleted clock test's world this file uses: the real project store over `EvalDb`, the
+    in-memory workspace and the users."""
+
+    def __init__(self, timezone_name: str = "UTC") -> None:
+        self.users = Users(UserProfile(user_id=USER, email="learner@example.com", account_id="a1"))
+        self.users.by_id[USER].config.timezone = timezone_name
+        self.store = FirestoreProjectStore(EvalDb(), "eval_projects")
+        self.workspace = InMemoryWorkspaceStore()
 
 BACK = "playbook/moments/back-after-pause_by_owner-message_for_learning.md"
 LAST = date(2026, 12, 3)                     # the learner's last active day L
@@ -54,12 +85,6 @@ async def test_a_learner_who_called_every_day_but_did_not_write_for_a_week_gets_
                              origin=TUTOR_CALL_ORIGIN)
     trace = await _begin(world, LAST + timedelta(days=8))
     assert trace.events == [] and trace.event_pointers == []
-
-
-async def test_an_unsent_bound_call_counts_like_a_kept_one():
-    world = await _world(LAST - timedelta(days=1))
-    assert await world.store.record_call_day(USER, SLUG, LAST + timedelta(days=6))
-    assert (await _begin(world, LAST + timedelta(days=8))).events == []
 
 
 async def test_a_learner_whose_last_activity_was_day_l_writing_on_l_plus_7_gets_it_once():

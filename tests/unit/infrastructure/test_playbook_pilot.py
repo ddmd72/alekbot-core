@@ -1619,10 +1619,9 @@ class TestHintsNameTheirParts:
 
 from datetime import date  # noqa: E402
 
-from src.domain.learning_clock_texts import EVENT_HEADER, leech_fact, round_line  # noqa: E402
-from src.domain.learning_signal import LEARNING_CLOCK_RUN_ORIGIN, CodeSignal, SignalKind  # noqa: E402
+from src.domain.learning_signal_texts import leech_fact  # noqa: E402
+from src.domain.learning_signal import CodeSignal, SignalKind  # noqa: E402
 from src.domain.moment_pointer import FACTS_PREAMBLE  # noqa: E402
-from src.domain.turn_event import TURN_EVENT_KEY, TurnEvent  # noqa: E402
 from src.domain.word_leech import LeechReason  # noqa: E402
 
 _LEECH = "playbook/moments/word-leech_by_code-signal_for_learning.md"
@@ -1675,33 +1674,6 @@ class TestCodeSignalsRanked:
         assert lines[head + 1:head + 4] == [FACTS_PREAMBLE, *(f"- {s.line()}" for s in signals)]
         assert placement.text.count(FACTS_PREAMBLE) == 1 and placement.text.count(signals[0].line()) == 1
 
-    async def test_both_kinds_pending_each_placed_card_carries_only_its_own_facts(self):
-        from src.domain.learning_signal_texts import target_stuck_fact
-        from src.domain.target_stuck import ItemKind, StuckFinding
-        stuck_path = "playbook/moments/target-stuck_by_code-signal_for_learning.md"
-        finding = StuckFinding(ItemKind.FORM, 2, date(2026, 11, 2), date(2026, 11, 16))
-        leech = _leech_signal("W3")
-        stuck = CodeSignal(SignalKind.TARGET_STUCK, target_stuck_fact("G01", "a test form", finding), subject="G01")
-        pilot = _result_pilot(Ranker(ChainSelection(chains=(_signal_chain(_LEECH), _signal_chain(stuck_path)))))
-        trace = await _begin_learning(pilot, [leech, stuck])
-        await pilot.select(trace, "Shall we go on?", account_id="a")
-        placement = await pilot.place(_handler(MOMENT_TREE), trace.note_pointers, trace)
-        sections = {}
-        current = None
-        for line in placement.text.split("\n"):
-            if line.startswith("### "):
-                current = line
-                sections[current] = []
-            elif current is not None:
-                sections[current].append(line)
-        by_path = {next(p for p in (_LEECH, stuck_path) if p in heading): "\n".join(body)
-                   for heading, body in sections.items() if _LEECH in heading or stuck_path in heading}
-        assert set(by_path) == {_LEECH, stuck_path}
-        assert f"- {leech.line()}" in by_path[_LEECH] and f"- {stuck.line()}" not in by_path[_LEECH]
-        assert f"- {stuck.line()}" in by_path[stuck_path] and f"- {leech.line()}" not in by_path[stuck_path]
-        assert by_path[_LEECH].count(FACTS_PREAMBLE) == by_path[stuck_path].count(FACTS_PREAMBLE) == 1
-        assert placement.text.count(leech.line()) == placement.text.count(stuck.line()) == 1
-
     async def test_an_unranked_signal_card_is_not_placed_and_its_facts_reach_nothing(self):
         overload = _learning_chains("owner-message")[0]
         pilot = _result_pilot(Ranker(ChainSelection(chains=(overload,))))
@@ -1718,16 +1690,6 @@ class TestCodeSignalsRanked:
         trace = await _begin_learning(pilot, [signal])
         guidance, _ = await pilot.result_guidance(trace, _handler(MOMENT_TREE), _delegate_call(), _delegate_result())
         assert f"\n  {FACTS_PREAMBLE}\n  - {signal.line()}" in guidance
-
-    async def test_the_clock_run_ranks_its_task_with_the_signals(self):
-        start = Ranker(ChainSelection())
-        pilot = _result_pilot(start)
-        context = {TURN_EVENT_KEY: TurnEvent(EVENT_HEADER, (round_line(3),)).to_context()}
-        trace = await _begin_learning(pilot, [_leech_signal()], owner=False, origin=LEARNING_CLOCK_RUN_ORIGIN,
-                                      context=context)
-        await pilot.rank_run_start(trace, "[System: the learning clock]", context, account_id="a")
-        [call] = start.calls
-        assert [p.shape for p in call["pieces"]] == [InputShape.LEARNING_TASK] and call["signals"] == trace.code_signals
 
 
 class TestReadSignals:
@@ -1811,7 +1773,6 @@ class TestLessonEvents:
     @pytest.mark.parametrize("kw", [
         dict(lesson_open=False),                                  # the lesson's sheet was sent
         dict(lesson_open=None),                                   # the lesson's state not read
-        dict(owner=False, origin=LEARNING_CLOCK_RUN_ORIGIN),      # the learning clock's run
         dict(owner=False, origin="reminder"),                     # a reminder's run
         dict(project_type="goal"),                                # not a Learning project
     ])

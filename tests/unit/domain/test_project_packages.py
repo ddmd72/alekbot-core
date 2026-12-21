@@ -39,3 +39,13 @@ def test_a_type_whose_programme_keeps_the_mode_refuses_a_mode_change():
     reason = _with_coaching_area(mode_owner="coaching").mode_refusal("area")
     assert reason is not None and "kept by its coaching programme" in reason
     assert _with_coaching_area().mode_refusal("area") is None
+
+
+def test_the_shipped_learning_type_is_a_coaching_type_and_no_programme_is_registered_so_it_is_refused():
+    # COACHING_PLATFORM_RFC §6.3 P5a: Learning's template says `coaching: true`; composition registers no programme.
+    from src.composition.project_setup import REGISTERED_COACHING_TYPES
+    assert SHIPPED.coaching_types() == frozenset({"learning"}) and REGISTERED_COACHING_TYPES == frozenset()
+    built = replace(SHIPPED, registered_coaching_types=REGISTERED_COACHING_TYPES)
+    reason = built.coaching_refusal(ProjectType.LEARNING)
+    assert reason is not None and "learning is a coaching type whose programme is not registered" in reason
+    assert built.coaching_refusal("goal") is None and built.coaching_refusal("area") is None

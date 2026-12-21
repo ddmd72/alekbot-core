@@ -29,8 +29,6 @@ from src.adapters.firestore_session_store import FirestoreSessionStore
 from src.composition.project_history_reader import ProjectHistoryReader
 from src.domain.agent import AgentStatus
 from src.domain.channel_binding import BINDING_KIND_PROJECT, ChannelBinding
-from src.domain.learning_clock_texts import ALERT_FRAME, EVENT_HEADER, round_line
-from src.domain.learning_signal import LEARNING_CLOCK_ORIGIN
 from src.domain.llm import PROMPT_CACHE_BOUNDARY, LLMRequest
 from src.domain.notification_kind import NotificationKind
 from src.domain.project import (
@@ -316,7 +314,7 @@ class _Bound:
 
 _ROOM = {"channel_id_override": ROOM, "platform_override": "slack"}
 # Each background run kind as its producer calls notify (execute_reminder_task, external_task_delivery_task,
-# project_draft_event_task, daily_email_review_task, learning_clock_service, tutor_call_review_task, voice_note_wake):
+# project_draft_event_task, daily_email_review_task, tutor_call_review_task, voice_note_wake):
 # the same keywords, invented values. The daily review and the voice-notes wake-up name no channel in production (they
 # land in the primary); `_ROOM` stands for a primary that is the project's workroom.
 _NOTIFY: Dict[str, Dict[str, Any]] = {
@@ -338,9 +336,6 @@ _NOTIFY: Dict[str, Dict[str, Any]] = {
     "daily_email_review": dict(
         system_alert="Daily email review: one new email.", kind=NotificationKind.DAILY_DIGEST,
         email_for_triage=EMAIL, origin_detail="daily_email_review", suppress_transient_retry=True, **_ROOM),
-    "learning_clock": dict(
-        system_alert=ALERT_FRAME, kind=NotificationKind.REMINDER, suppress_transient_retry=True,
-        origin_detail=LEARNING_CLOCK_ORIGIN, project_slug=SLUG, turn_event=TurnEvent(EVENT_HEADER, (round_line(3),))),
     "tutor_call": dict(
         system_alert=alert_frame(f"projects/{SLUG}/calls/call-2026-11-02-090000.md"), kind=TUTOR_CALL_KIND,
         suppress_transient_retry=True, origin_detail=TUTOR_CALL_ORIGIN, project_slug=SLUG,

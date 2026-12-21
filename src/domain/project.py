@@ -28,7 +28,6 @@ from typing import Any, Dict, List, Optional, Sequence, Tuple, Union
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
-from .learning_clock_state import LearningClockState
 from .turn_note import TurnNote
 from .learning_session import LearningSession
 from .llm import Message, MessagePart, NativeItems
@@ -332,6 +331,12 @@ class ModeChange(str, Enum):
 PendingFold.model_rebuild()   # `paths` names FoldPathRecord, defined after it
 
 
+# Fields a stored project record may still carry after their model line was removed (`Project._drop_retired_fields`):
+# `model_notice` (the model line) and `clock` (the Learning PoC's clock: its round, call and message days and its old
+# signal raises, COACHING_PLATFORM_RFC §6.3 P5a).
+_RETIRED_FIELDS: Tuple[str, ...] = ("model_notice", "clock")
+
+
 class Project(BaseModel):
     """One project of one user (§4): the record code needs. Its files live in the workspace under `projects/<slug>/`."""
     model_config = ConfigDict(extra="forbid")
@@ -364,11 +369,6 @@ class Project(BaseModel):
     # append-only list of the family's confirmed structure changes, one event each. `[]`: a project without children.
     subprojects: List[Subproject] = Field(default_factory=list)
     structure: List[StructureEvent] = Field(default_factory=list)
-    # A Learning project's clock (`domain.learning_clock_state`): the day of the last round, the day of the latest bound
-    # tutor call, the day a clock message last went out and every signal raised. None: never ticked and no bound call
-    # ended (and any other type); written only by `claim_clock_round`, `record_call_day` and `record_clock_sent`, each
-    # one field.
-    clock: Optional[LearningClockState] = None
     # The project's latest turn note: the three parts the bot's latest reply carried, with the run that wrote it and the
     # latest later run whose reply came without one (`domain.turn_note`). None: no reply carried a note yet. Written only in the append transaction of the reply's turn
     # (`ProjectStorePort.append_turn`) and removed only by the owner's `$new` (`ProjectStorePort.clear_turn_note`); code-only, never a workspace file, never rendered into the stored history.
@@ -382,9 +382,11 @@ class Project(BaseModel):
     @model_validator(mode="before")
     @classmethod
     def _drop_retired_fields(cls, data: Any) -> Any:
-        """A record stored before the model line was removed still carries `model_notice`; it loads, the field is gone."""
-        if isinstance(data, dict) and "model_notice" in data:
-            return {key: value for key, value in data.items() if key != "model_notice"}
+        """A record stored before a field was removed still carries it (`_RETIRED_FIELDS`); it loads, the field
+        is gone. Nothing rewrites the stored record: the store's writes are field updates, so the old value stays where
+        it was, read by nothing."""
+        if isinstance(data, dict) and any(name in data for name in _RETIRED_FIELDS):
+            return {key: value for key, value in data.items() if key not in _RETIRED_FIELDS}
         return data
 
     @model_validator(mode="after")

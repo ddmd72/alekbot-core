@@ -19,7 +19,6 @@ from ..ports.user_repository import UserRepository
 from ..services.memory_inbox_service import MemoryInboxService
 from ..services.owner_inbox_service import OwnerInboxService
 from ..services.tutor_call_handoff_service import TutorCallHandoff
-from ..services.tutor_call_service import TutorCallService
 from ..services.user_notification_service import UserNotificationService
 from . import tutor_call_setup, voice_call_summary
 
@@ -32,13 +31,13 @@ class VoiceCallEnd:
 
 def build_voice_call_end(*, store: EphemeralStore, digest_key: bytes, extractor: CompanionExtractorPort,
                          user_repo: UserRepository, notification_service: UserNotificationService,
-                         memory_inbox: Optional[MemoryInboxService], owner_inbox: Optional[OwnerInboxService],
-                         tutor_calls: Optional[TutorCallService]) -> VoiceCallEnd:
+                         memory_inbox: Optional[MemoryInboxService],
+                         owner_inbox: Optional[OwnerInboxService]) -> VoiceCallEnd:
     """Both consumers over the voice tickets `store`. `memory_inbox` / `owner_inbox` are None without a task queue (no
-    note's facts offered / no lesson call kept); `tutor_calls` None records no bound call's day."""
+    note's facts offered / no lesson call kept)."""
     return VoiceCallEnd(
         summary_consumer=voice_call_summary.build_voice_summary_consumer(
             extractor=extractor, user_repo=user_repo, ephemeral_store=store, digest_key=digest_key,
             notification_service=notification_service, memory_inbox=memory_inbox),
         tutor_handoff=tutor_call_setup.build_tutor_call_handoff(
-            store=store, digest_key=digest_key, inbox=owner_inbox, tutor_calls=tutor_calls))
+            store=store, digest_key=digest_key, inbox=owner_inbox))

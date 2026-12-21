@@ -4,6 +4,9 @@
 # force, Open questions, Next step, Handoff); code composes it (src/domain/project_composition.py) and refuses a
 # composition that does not parse, or that attaches the learning module (owner decision R7).
 type: learning
+# A coaching type (COACHING_PLATFORM_RFC §5.7): with its programme not registered in this build
+# (`ProjectPackages.registered_coaching_types`), a Learning project is refused at creation and at reopen.
+coaching: true
 max_chars: 12000                 # the state.md size cap
 has_due: false                   # the words due are the clock's, computed when asked (learner_record due_today)
 status_values: [active, paused, stopped]

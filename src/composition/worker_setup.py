@@ -10,8 +10,8 @@ the three external task types answer 501; `workspace` None: a delivered result g
 None (no task queue) or `account_repo` None: the three memory inbox task types answer 501. `owner_inbox` None (no task
 queue): the three owner inbox task types answer 501. `project_fold` None (no workspace): the fold answers 501.
 `project_store` or `draft_event_marks` None: the turn after a project draft's save answers 501. `project_keepalive` None
-(no task queue): the cache ping answers 501. `project_store`, `workspace_store` or `registry_template` None: the
-learning clock answers 501, as the tutor call review does without either of the first two. `geoip_download` (the
+(no task queue): the cache ping answers 501. `project_store` or `workspace_store` None: the tutor call review answers
+501. `geoip_download` (the
 MaxMind download, `geoip_setup`) or `media_storage` None: `geoip_refresh` answers 501.
 """
 from typing import Any, Awaitable, Callable, Dict, Mapping, Optional, Tuple
@@ -46,7 +46,6 @@ from ..services.memory_inbox_final_task import MemoryInboxFinalTask
 from ..services.memory_inbox_sweep_task import MemoryInboxSweepTask
 from ..services.memory_inbox_triage_task import MemoryInboxTriageTask
 from ..services.gmail_reconnect_flag import GmailReconnectFlag
-from ..services.learning_clock_service import LearningClockService, TemplateOf as RegistryTemplate
 from ..services.project_draft_event_task import ProjectDraftEventTask
 from ..services.project_fold_task import FoldSideServices, ProjectFoldTask
 from ..services.project_keepalive_task import ProjectKeepaliveTask
@@ -82,7 +81,7 @@ def build_worker_tasks(*, notes_port: Optional[AgentNotePort], user_repo: UserRe
                        project_fold: Optional[ProjectFold] = None, project_store: Optional[ProjectStorePort] = None,
                        draft_event_marks: Optional[DedupStore] = None,
                        project_keepalive: Optional[ProjectKeepalive] = None, workspace_store: Optional[WorkspaceStorePort] = None,
-                       registry_template: Optional[RegistryTemplate] = None, owner_inbox: Optional[OwnerInbox] = None,
+                       owner_inbox: Optional[OwnerInbox] = None,
                        geoip_download: Optional[Callable[[], Awaitable[bytes]]] = None) -> Mapping[str, WorkerTask]:
     """Task type -> runner for every task served outside `WorkerHandler` (what a None dependency means: module docstring)."""
     tasks: Dict[str, WorkerTask] = {}
@@ -199,13 +198,6 @@ def build_worker_tasks(*, notes_port: Optional[AgentNotePort], user_repo: UserRe
         tasks["project_keepalive"] = ProjectKeepaliveTask(
             store=project_keepalive.store, users=user_repo, long_turns=project_keepalive.long_turns,
             scheduler=project_keepalive.scheduler, run_ping=project_keepalive.run_ping)
-    if project_store is None or workspace_store is None or registry_template is None:
-        tasks["learning_clock"] = DisabledTask(
-            "learning_clock: projects or workspace not configured", 501, {"error": "projects not configured"})
-    else:
-        tasks["learning_clock"] = LearningClockService(
-            users=user_repo, projects=project_store, workspace=workspace_store, template_of=registry_template,
-            notifications=notification_service, ensure_agents=ensure_agents)
     if project_store is None or workspace_store is None:
         tasks["tutor_call_review"] = DisabledTask(
             "tutor_call_review: projects or workspace not configured", 501, {"error": "projects not configured"})

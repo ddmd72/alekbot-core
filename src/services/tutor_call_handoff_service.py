@@ -24,16 +24,11 @@ on only an item not sent yet, under the type's run lock, and the project file is
   answers `no_project` at once, an unknown one `no_call`. The page's bye reaches the main service seconds before the
   relay's report, so the press waits for the item up to `wait_s`, then sends it (`send_one`). Never raises.
 
-A call bound to a project that said anything also counts as the learner's activity for the Learning silence ladder,
-whether or not it is ever sent (or kept): `call_ended` hands the call's start to `call_day`
-(`TutorCallService.record_call_day`, which records the learner's day on the project's clock); that write never raises
-here.
-
 `TutorCallHandoff` is Learning's implementation of the host's `CallHandoff` (`domain/call_handoff.py`), which the voice
 routes are typed by.
 
 Public interface:
-    TutorCallHandoff(store, inbox, *, digest_key, call_day=None, wait_s=20.0, poll_s=0.5, now=..., sleep=asyncio.sleep)
+    TutorCallHandoff(store, inbox, *, digest_key, wait_s=20.0, poll_s=0.5, now=..., sleep=asyncio.sleep)
     call_ended(user_id, account_id, ticket, kind_record, turns, send_requested) -> None   raises on a malformed or
                                                                                            oversized report or a store
                                                                                            error (the route alerts)
@@ -59,10 +54,6 @@ from ..utils.logger import logger
 
 if TYPE_CHECKING:
     from .owner_inbox_service import OwnerInboxService
-
-# (user_id, slug, the call's start) -> whether the day was written: a bound call's day on its project's clock
-# (`TutorCallService.record_call_day`, which never raises).
-CallDayRecorder = Callable[[str, str, datetime], Awaitable[bool]]
 
 _USER, _SOURCE, _BOUND = "user_id", "source_id", "bound"
 
@@ -90,7 +81,6 @@ class TutorCallHandoff:
         inbox: Optional["OwnerInboxService"],
         *,
         digest_key: bytes,
-        call_day: Optional[CallDayRecorder] = None,
         wait_s: float = 20.0,
         poll_s: float = 0.5,
         now: Callable[[], datetime] = _utcnow,
@@ -99,7 +89,6 @@ class TutorCallHandoff:
         self._store = store
         self._inbox = inbox
         self._digest_key = digest_key
-        self._call_day = call_day
         self._wait_s = wait_s
         self._poll_s = poll_s
         self._now = now
@@ -123,8 +112,6 @@ class TutorCallHandoff:
             logger.info("[TutorCallHandoff] %s: the call opened with no bound project; nothing kept", user_id[:8])
             return
         started, duration = call_span(turns, self._now())
-        if self._call_day is not None:
-            await self._call_day(user_id, opening.slug, started)
         payload = lesson_call_payload(turns, opening, started, duration)    # an oversized call raises: alerted
         if self._inbox is None:
             logger.error("[TutorCallHandoff] %s: no owner inbox in this process; the call is not kept", user_id[:8])

@@ -140,15 +140,10 @@ class LessonCallWorld:
             settings=self.settings, owner_zones=OwnerTimezoneResolver(_Accounts(), self.users),  # type: ignore[arg-type]
             clock=lambda: self.now, inactive_users=InactiveUserCheck(self.users))  # type: ignore[arg-type]
         self.voice = MemoryStore()
-        self.days: List[Any] = []
-
-        async def call_day(user_id: str, slug: str, started: datetime) -> bool:
-            self.days.append((user_id, slug, started))
-            return True
 
         async def no_wait(_: float) -> None:
             self.now += timedelta(seconds=1)
-        self.handoff = TutorCallHandoff(self.voice, self.service, digest_key=DIGEST_KEY, call_day=call_day,
+        self.handoff = TutorCallHandoff(self.voice, self.service, digest_key=DIGEST_KEY,
                                         wait_s=wait_s, poll_s=0.01, now=lambda: self.now, sleep=no_wait)
 
     def item_id(self, ticket: str) -> str:

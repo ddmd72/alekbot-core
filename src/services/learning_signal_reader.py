@@ -1,10 +1,9 @@
 """LearningSignalReader — what is pending at the start of a Learning project's run
 (`decisions/learning_run_start_signals.md`).
 
-At the start of every Learning run (the owner's turn, the learning clock's run, a reminder's, a draft press), the
+At the start of every Learning run (the owner's turn, a reminder's, a draft press), the
 playbook pilot asks this reader (`PlaybookPilot.read_run_start`), and the result reaches the pilot as a typed value, never
-as text. The reader reads the learner's files the finders need (the words ledger, `words.md`, and the course map the state
-parses, `course_map.md`: a map not read or not parsing gives no target-stuck fact, it is named unread in the state) and
+as text. The reader reads the learner's files the finders need (the words ledger, `words.md`) and
 runs the finders (`learning_signal_finders.find_signals`) for the learner's day. Nothing is stored for the signals: a fact is pending
 while its cause is in the files. A kind whose finder needs another file adds that read here.
 
@@ -17,7 +16,8 @@ A failed row write after the close is logged at ERROR and never raised. A record
 
 The same read gathers what the Learning state block shows (§2): the course map, targets, topics, profile and words
 files are read in parallel, each failure (a read that raises, a map that does not parse) being its own `unread` entry
-of `LearningRunStart.state` and a WARNING, never "none"; the record gives the session and the clock's `last_sent_on`.
+of `LearningRunStart.state` and a WARNING, never "none"; the record gives the session (no clock records a message
+day any more: `last_sent_on` is None).
 A file the project simply has not got is empty, not unread. The stage's level, the pause and the note are the pilot's.
 
 Public interface:
@@ -104,8 +104,7 @@ class LearningSignalReader:
         if not read:
             unread.add(LearningStateSource.RECORD)
         state = self._state(template, files, unread, day, now, session, last_sent_on)
-        signals = tuple(find_signals(read_registry(text, words) if text.strip() else [], day,
-                                     course_map=state.course_map))
+        signals = tuple(find_signals(read_registry(text, words) if text.strip() else [], day))
         return LearningRunStart(signals=signals, session=session, session_read=read, at=now, state=state)
 
     async def pending(self, user_id: str, slug: str, day: date, now: datetime) -> Tuple[CodeSignal, ...]:
@@ -125,7 +124,7 @@ class LearningSignalReader:
             project = await self._sessions.get_project(user_id, slug)
             if project is None:
                 return None, False, None
-            sent = project.clock.last_sent_on if project.clock is not None else None
+            sent: Optional[date] = None      # the clock that recorded it is gone (COACHING_PLATFORM_RFC §6.3 P5a)
             session = project.learning_session
             if session is None or not session_expired(session, now):
                 return session, True, sent
