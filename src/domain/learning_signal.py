@@ -25,7 +25,6 @@ to the ranking service as the open registry (`code_signal.SignalCards`). A new k
 The module holds a kind, a signal and their table on purpose (one concept), waiving the one-public-class rule.
 
 Public interface:
-    LEARNING_CLOCK_ORIGIN, LEARNING_CLOCK_RUN_ORIGIN    `notify`'s origin_detail and the run's `run_origin`
     SignalKind, SIGNAL_CARDS, SIGNAL_VALUE_MAX, MAX_FACTS_PER_KIND
     CodeSignal(kind, fact, subject="")                  .line()
     signal_value(text) -> str                           a record's value as a fact quotes it
@@ -43,12 +42,10 @@ from .code_signal import SIGNAL_VALUE_MAX, CodeSignal, signal_value
 from .playbook import PLAYBOOK_ROOT
 
 __all__ = [
-    "LEARNING_CLOCK_ORIGIN", "LEARNING_CLOCK_RUN_ORIGIN", "MAX_FACTS_PER_KIND", "SIGNAL_CARDS", "SIGNAL_VALUE_MAX",
+    "MAX_FACTS_PER_KIND", "SIGNAL_CARDS", "SIGNAL_VALUE_MAX",
     "CodeSignal", "SignalKind", "card_kind", "in_card_order", "signal_value",
 ]
 
-LEARNING_CLOCK_ORIGIN: Final[str] = "learning_clock"
-LEARNING_CLOCK_RUN_ORIGIN: Final[str] = f"background:{LEARNING_CLOCK_ORIGIN}"
 # At most this many facts of one kind are found for one run (the first in file order); the rest are found again once
 # those close.
 MAX_FACTS_PER_KIND: Final[int] = 3
@@ -58,14 +55,12 @@ class SignalKind(str, Enum):
     """A fact code counts. Its value is the card's moment word (`<kind>_by_code-signal_for_learning.md`)."""
 
     WORD_LEECH = "word-leech"
-    TARGET_STUCK = "target-stuck"
 
 
 # Signal kind -> its card, an ordinary chain of the moments table while the kind is pending. The order is the order of
 # the lines in the `CODE SIGNALS` block.
 SIGNAL_CARDS: Mapping[SignalKind, str] = MappingProxyType({
     SignalKind.WORD_LEECH: PLAYBOOK_ROOT + "moments/word-leech_by_code-signal_for_learning.md",
-    SignalKind.TARGET_STUCK: PLAYBOOK_ROOT + "moments/target-stuck_by_code-signal_for_learning.md",
 })
 
 

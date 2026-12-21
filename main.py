@@ -335,8 +335,7 @@ async def main():
                     store=voice_ephemeral_store, digest_key=app.digest_key, extractor=app.companion_extractor_runner,
                     user_repo=app.user_repo, notification_service=app.notification_service,
                     memory_inbox=app.memory_inbox.service if app.memory_inbox is not None else None,
-                    owner_inbox=app.owner_inbox.service if app.owner_inbox is not None else None,
-                    tutor_calls=app.tutor_calls)
+                    owner_inbox=app.owner_inbox.service if app.owner_inbox is not None else None)
 
                 async def _voice_late_answer_sink(*, user_id, account_id, request, output, failed=False):
                     # An answer the relay stopped waiting for (300 s timeout, or the call ended):

@@ -1,11 +1,8 @@
 """Firestore ProjectStorePort (docs/10_rfcs/PROJECT_CHANNELS_RFC.md §5.2; Firestore only, no object store).
 
 Layout under the collection `{prefix}projects`:
-- the record `{user_id}:{slug}`: `Project` fields with the session state in the map `session`; no large text; a
-  Learning project's clock in the map `clock` (`last_round_on` as ISO text, written only by `claim_clock_round`;
-  `last_call_on` as ISO text, written only by `record_call_day`; `last_sent_on` as ISO text, written only by
-  `record_clock_sent`; each by its own dotted field path, never the map whole;
-  `signals`, a list of raises an earlier clock wrote, is read back and never written); the project's latest turn
+- the record `{user_id}:{slug}`: `Project` fields with the session state in the map `session`; no large text (a record
+  stored before a field was retired keeps it, unread: `Project._drop_retired_fields`); the project's latest turn
   note in the map `turn_note` (written whole by `append_turn`, removed only by `clear_turn_note`, the owner's `$new`), and a Learning project's open session in the
   map `learning_session` (written whole by the three session writes; its `last_learner_turn_at` alone by
   `append_turn`);
@@ -47,7 +44,6 @@ from google.cloud.firestore import FieldFilter
 from pydantic import ValidationError
 
 from ..domain.exceptions import ProjectContentTooLarge, ProjectSessionOvertaken
-from ..domain.learning_clock_state import LearningClockState
 from ..domain.turn_note import TurnNote, ReplyNote, note_after_reply
 from ..domain.learning_session import LearningSession, LearningSessionChange, session_after_learner_turn
 from ..domain.moment_vocabulary import MODES
@@ -146,8 +142,6 @@ def _record_doc(project: Project) -> Dict[str, Any]:
     data["execution"]["tier"] = project.execution.tier.value
     if project.session.cut_by is not None:    # stored as its text, like the tier
         data["session"]["cut_by"] = project.session.cut_by.value
-    if project.clock is not None:      # its days stored as ISO text (Firestore holds no bare date)
-        data["clock"] = project.clock.model_dump(mode="json")
     return data
 
 
@@ -1153,65 +1147,6 @@ class FirestoreProjectStore(ProjectStorePort, ProjectSpendRecorder):
             logger.warning("[ProjectStore] prefix of %s:%s replaced on every read", user_id[:8], slug)
             return None
         return RequestFrame(**{k: data[k] for k in _FRAME_META}, **json.loads(text))
-
-    # ------------------------------------------------------------------------------------------------ learning clock
-
-    async def claim_clock_round(self, user_id: str, slug: str, day: date) -> bool:
-        ref = self._ref(user_id, slug)
-
-        @firestore.async_transactional
-        async def _claim(transaction: Any) -> bool:
-            snap = await self._read_record(ref, transaction)
-            if not snap.exists or snap.to_dict().get("archived"):
-                return False
-            clock = LearningClockState(**(snap.to_dict().get("clock") or {}))
-            if clock.last_round_on == day:
-                return False
-            transaction.update(ref, {"clock.last_round_on": day.isoformat()})
-            return True
-
-        claimed: bool = await _claim(self._db.transaction())
-        logger.info("[ProjectStore] %s round of %s: %s", project_record_id(user_id, slug), day.isoformat(),
-                    "claimed" if claimed else "not claimed")
-        return claimed
-
-    async def record_call_day(self, user_id: str, slug: str, day: date) -> bool:
-        ref = self._ref(user_id, slug)
-
-        @firestore.async_transactional
-        async def _record(transaction: Any) -> bool:
-            snap = await self._read_record(ref, transaction)
-            if not snap.exists or snap.to_dict().get("archived"):
-                return False
-            clock = LearningClockState(**(snap.to_dict().get("clock") or {}))
-            if clock.last_call_on is not None and clock.last_call_on >= day:
-                return False
-            transaction.update(ref, {"clock.last_call_on": day.isoformat()})
-            return True
-
-        recorded: bool = await _record(self._db.transaction())
-        logger.info("[ProjectStore] %s bound call of %s: %s", project_record_id(user_id, slug), day.isoformat(),
-                    "recorded" if recorded else "not recorded")
-        return recorded
-
-    async def record_clock_sent(self, user_id: str, slug: str, day: date) -> bool:
-        ref = self._ref(user_id, slug)
-
-        @firestore.async_transactional
-        async def _record(transaction: Any) -> bool:
-            snap = await self._read_record(ref, transaction)
-            if not snap.exists or snap.to_dict().get("archived"):
-                return False
-            clock = LearningClockState(**(snap.to_dict().get("clock") or {}))
-            if clock.last_sent_on is not None and clock.last_sent_on >= day:
-                return False
-            transaction.update(ref, {"clock.last_sent_on": day.isoformat()})
-            return True
-
-        recorded: bool = await _record(self._db.transaction())
-        logger.info("[ProjectStore] %s clock message of %s: %s", project_record_id(user_id, slug), day.isoformat(),
-                    "recorded" if recorded else "not recorded")
-        return recorded
 
     # ------------------------------------------------------------------------------------------------ learning session
 

@@ -54,7 +54,6 @@ from src.composition.confirm_command_setup import build_command_confirmations
 from src.composition.notification_setup import Notifications, build_notifications
 from src.composition.operations_setup import Operations, build_billing_agent, build_operations
 from src.composition.project_fold_setup import ProjectFold, build_project_fold
-from src.services.learning_clock_service import TemplateOf
 from src.composition.project_keepalive_setup import ProjectKeepalive, build_project_keepalive
 from src.composition.playbook_pilot_setup import install_playbook_pilot, playbook_skill_source, stage_level_reader
 from src.composition.project_setup import (
@@ -361,7 +360,7 @@ def build_application_graph(config: dict, db_client: Any) -> ApplicationGraph:
         notifications=notifications, jobs=jobs, companions=companions, agents=agents, integrations=integrations,
         memory=memory, video_registry=video_registry, languages=languages, slack_adapter=slack_adapter,
         external_tasks=external_tasks, owner_inbox=owner_inbox, project_fold=_project_fold_task(container, projects, agents),
-        project_store=projects.store, registry_template=project_basis.registry_guard.catalogues,
+        project_store=projects.store,
         project_keepalive=build_project_keepalive(projects=projects, factory=agents.factory), geoip_download=geoip.download)
     telegram_adapter = _build_telegram(db_client, env_config, chat=chat, container=container, identity=identity,
                                        ops=ops, languages=languages, notifications=notifications,
@@ -532,7 +531,6 @@ def _build_worker_handler(db_client: Any, env_config: EnvironmentConfig, *, cont
                           external_tasks: Optional[ExternalTaskService],
                           project_fold: Optional[ProjectFold] = None,
                           project_store: Optional[ProjectStorePort] = None,
-                          registry_template: Optional[TemplateOf] = None,
                           project_keepalive: Optional[ProjectKeepalive] = None,
                           owner_inbox: Optional[OwnerInbox] = None,
                           geoip_download: Optional[Callable[[], Awaitable[bytes]]] = None) -> WorkerHandler:
@@ -580,7 +578,6 @@ def _build_worker_handler(db_client: Any, env_config: EnvironmentConfig, *, cont
             external_tasks=external_tasks, workspace=container.workspace_service,
             memory_inbox=memory.memory_inbox, effective_config=container.config_service.effective_for,
             project_fold=project_fold, project_store=project_store, workspace_store=container.workspace_store,
-            registry_template=registry_template,
             # One turn per project draft and outcome; 7 days outlive the draft's own life.
             draft_event_marks=FirestoreDedupStore(
                 db_client=db_client, collection_name=env_config.worker_task_dedup_collection,

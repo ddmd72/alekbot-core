@@ -33,10 +33,8 @@ def build_tutor_calls(*, container: Any, projects: Projects, basis: ProjectBasis
                               review_deadline_s=dispatch_deadline_s(CALL_REVIEW_KIND), alerts=alerts))
 
 
-def build_tutor_call_handoff(*, store: EphemeralStore, digest_key: bytes, inbox: Optional[OwnerInboxService],
-                             tutor_calls: Optional[TutorCallService] = None) -> TutorCallHandoff:
+def build_tutor_call_handoff(*, store: EphemeralStore, digest_key: bytes,
+                             inbox: Optional[OwnerInboxService]) -> TutorCallHandoff:
     """The handoff over the voice tickets `store` and the owner `inbox` (None without a task queue: no call is kept,
-    the button answers failed). `tutor_calls` records each bound call's day on its project's clock (the Learning
-    silence ladder's activity); None records none."""
-    return TutorCallHandoff(store, inbox, digest_key=digest_key,
-                            call_day=tutor_calls.record_call_day if tutor_calls is not None else None)
+    the button answers failed)."""
+    return TutorCallHandoff(store, inbox, digest_key=digest_key)

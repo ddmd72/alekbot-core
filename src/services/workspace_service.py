@@ -125,7 +125,7 @@ from ..domain.project_catalogue_write import (
 )
 from ..domain.project_fold_inputs import project_file_path
 from ..domain.project_registry import REF_FIELD, check_written_lines, read_registry
-from ..domain.project_template import LOG_FILE, LedgerFile, ProjectTemplate, RegistryRole
+from ..domain.project_template import LOG_FILE, LedgerFile, ProjectTemplate, RegistryRole, TemplateOf
 from ..domain.untrusted_text import EXTERNAL_REMINDER, EXTERNAL_TAG, wrap_untrusted
 from ..domain.user_drive import DriveFileTooLargeError, DriveNotConnectedError, DrivePathError, DriveRefRefused
 from ..domain.workspace import (
@@ -203,8 +203,6 @@ _CONFLICT = (
 
 # The registry a workspace path is, for the user (user_id, path); None for any other file.
 RegistryLedger = Callable[[str, str], Awaitable[Optional[LedgerFile]]]
-# A project's composed template, for the user (user_id, slug); None when there is no such project.
-RegistryTemplate = Callable[[str, str], Awaitable[Optional[ProjectTemplate]]]
 # A project's current mode, for the user (user_id, slug); None when it has none or there is no such project.
 ProjectMode = Callable[[str, str], Awaitable[Optional[str]]]
 # A Learning project's round cap on the learner's day (user_id, slug, today): the silence ladder's cut
@@ -278,7 +276,7 @@ class WorkspaceService:
         nonce: Callable[[], str] = _nonce,
         registry_ledger: Optional[RegistryLedger] = None,
         read_roots: ReadRootsHook = no_read_roots,
-        registry_template: Optional[RegistryTemplate] = None,
+        registry_template: Optional[TemplateOf] = None,
         project_mode: Optional[ProjectMode] = None,
         round_cap: Optional[RoundCapOf] = None,
         course_pack: Optional[CoursePackOf] = None,

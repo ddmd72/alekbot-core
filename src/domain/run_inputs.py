@@ -2,8 +2,8 @@
 
 A project run decides at several moments what to do next, and each moment starts from a piece of new text: the
 owner's message, an inbox item resting on his words said elsewhere, a note a sender handed over, a reminder that fell
-due, the press of a button on a proposal, the daily email batch, a tool result inside the run, the task the learning
-clock woke for (the round). A code signal is no piece: it is context of every ranker call of a Learning run, and its
+due, the press of a button on a proposal, the daily email batch, a tool result inside the run. The shape `DAY_TASK`
+(the tasks code woke a run for on the client's day) has no producer yet and keeps its readers. A code signal is no piece: it is context of every ranker call of a Learning run, and its
 card one more chain of the table (`learning_signal`). The cut (`moment_cut`)
 admits a moment by the input's word in the vocabulary (`moment_vocabulary.INPUTS`); a piece the vocabulary has no word
 for carries `value=None` and meets only moments not restricted to an input list. The `kind` line is what the ranker
@@ -17,7 +17,7 @@ Public interface:
     InputShape, SHAPE_VALUES
     RunInput(shape, value, kind, text)
     owner_text_input, relayed_input, sender_note_input, checkpoint_input, draft_press_input, email_batch_input,
-    tool_result_input, learning_task_input
+    tool_result_input
     run_start_inputs(owner_text=, owner_turn=, context=) -> tuple[RunInput, ...]
     outside_item_count(owner_turn=, context=) -> int    the outside items the run takes in (the many-items event)
 """
@@ -48,7 +48,7 @@ class InputShape(str, Enum):
     DRAFT_COMMAND_REFUSED = "draft_command_refused"  # the same, refused
     EMAIL_BATCH = "email_batch"      # the daily email review's batch
     TOOL_RESULT = "tool_result"      # a tool result inside the run
-    LEARNING_TASK = "learning_task"  # the tasks the learning clock woke for (code-written lines)
+    DAY_TASK = "day_task"            # the tasks code woke a run for on the client's day (code-written lines)
 
 
 # shape -> the input values it may carry (None: the vocabulary has no word for it)
@@ -63,7 +63,7 @@ SHAPE_VALUES: Mapping[InputShape, frozenset[Optional[str]]] = {
     InputShape.CHECKPOINT: frozenset({"checkpoint-due"}),
     InputShape.EMAIL_BATCH: frozenset({None}),
     InputShape.TOOL_RESULT: frozenset({"file-read", "worker-result", "web-search", "specialist-answer"}),
-    InputShape.LEARNING_TASK: frozenset({None}),
+    InputShape.DAY_TASK: frozenset({None}),
 }
 
 
@@ -132,12 +132,6 @@ def tool_result_input(value: str, text: str) -> RunInput:
     if value not in INPUTS:
         raise ValueError(f"{value!r} is not an input")
     return RunInput(InputShape.TOOL_RESULT, value, INPUTS[value].phrase, text)
-
-
-def learning_task_input(lines: Sequence[str]) -> RunInput:
-    """The tasks the learning clock woke for: its code-written lines, one per line. The vocabulary has no word for it,
-    so the cut admits only moments not restricted to an input list."""
-    return RunInput(InputShape.LEARNING_TASK, None, "the learning clock's task", "\n".join(lines))
 
 
 def run_start_inputs(*, owner_text: str, owner_turn: bool, context: Mapping[str, Any]) -> tuple[RunInput, ...]:

@@ -65,7 +65,7 @@ from dataclasses import dataclass
 from dataclasses import field as dataclass_field
 from datetime import date
 from enum import Enum
-from typing import Any, Dict, List, Mapping, Optional, Tuple
+from typing import Any, Awaitable, Callable, Dict, List, Mapping, Optional, Tuple
 
 from .word_schedule import ADDED, DUE, HISTORY, LAPSES, RECHECK, STEP, WORD_CODE_FIELDS
 
@@ -465,6 +465,11 @@ class ProjectTemplate:
             if section.item_id_pattern().fullmatch(item_id):
                 return section
         return None
+
+
+# A project's composed template, for the user (user_id, slug); None when there is no such project (the registry
+# guard's `catalogues`, which composition hands to whoever reads a project's template).
+TemplateOf = Callable[[str, str], Awaitable[Optional[ProjectTemplate]]]
 
 
 def parse_project_template(raw: Any) -> ProjectTemplate:
