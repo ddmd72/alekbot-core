@@ -4,6 +4,7 @@ words quoted inside a late system note. A note is the system's voice: the sessio
 system's, and the fold would read them as no owner turn, so a decision resting on them could not be grounded.
 
 The world is `test_conversation_handler_project_mode`'s, with its long-turn set-up (`TestLongTurnLateAnswer`)."""
+from datetime import datetime, timezone
 from unittest.mock import AsyncMock
 
 from src.domain.agent import AgentResponse
@@ -11,7 +12,7 @@ from src.domain.long_turn import RetryVerdict
 from src.domain.project import UNANSWERED_LONG_TURN, TurnKind
 from tests.unit.handlers import test_conversation_handler_project_mode as project_mode
 from tests.unit.handlers.test_conversation_handler_project_mode import (  # noqa: F401
-    OWN, _LateChannel, turn_context, world,
+    OWNER, OWN, SLUG, _LateChannel, turn_context, world,
 )
 
 _long_turns = project_mode.TestLongTurnLateAnswer._long_turns   # not imported by name: pytest would collect the class
@@ -40,3 +41,19 @@ async def test_a_lost_long_turn_stores_the_owners_words_as_his_unanswered_turn(w
     assert (turn.kind, turn.turn_id, turn.text, turn.unanswered) == (TurnKind.OWNER, "slack:E3", OWN,
                                                                      UNANSWERED_LONG_TURN)
     assert channel.sent
+
+
+async def test_an_unanswered_long_turn_moves_the_open_learning_sessions_last_learner_turn(world):  # noqa: F811
+    from src.domain.learning_session import LearningSessionChange, new_session
+
+    await world.bind()
+    long_ago = datetime(2020, 1, 1, tzinfo=timezone.utc)
+    opened = new_session("a check", "the garden shed plan needs numbers", ["ask", "answer"], "G01", long_ago)
+    assert await world.projects.open_learning_session(OWNER, SLUG, opened) is LearningSessionChange.APPLIED
+    _long_turns(world, AgentResponse.failure(task_id="t1", agent_id="smart", error="provider down"))
+    before = datetime.now(timezone.utc)
+
+    await world.handler.handle_message(turn_context(OWN, turn_id="slack:E2", event_time=100.1), _LateChannel())
+
+    project = await world.projects.get_project(OWNER, SLUG)
+    assert project.learning_session.last_learner_turn_at >= before
