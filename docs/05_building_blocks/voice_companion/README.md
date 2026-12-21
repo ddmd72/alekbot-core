@@ -17,6 +17,9 @@ about:
   src/domain/lelik_context.py
   src/domain/voice_*.py
   src/domain/call_text_*.py
+  src/domain/call_local_tool.py
+  src/domain/call_local_tool_legacy.py
+  src/domain/call_handoff.py
   src/domain/remote_tool_server.py
   src/domain/result_links.py
   src/assets/voice/
@@ -109,6 +112,15 @@ errand to the chat. The learner may ask Lelik for it at any point in the call, i
 the call goes when it ends, and the call goes on. A lesson never reaches the project as Lelik's retelling: the
 project's review judges who said a phrase first, which only the call's own text shows. An unbound tutor call keeps
 the errand to the chat.
+
+**Tools the relay answers itself.** Some tools of a call never leave the relay: going over the phrases the learner has
+already learnt, and the notebook below. The main service puts everything such a tool needs into the call's setup when
+the call starts: what the tool is, the list it serves with its filters, how many items one answer gives, and every
+sentence an answer can say. The relay knows only two kinds of such tool, a list it serves a few items at a time and a
+note it keeps, and answers both from the call's setup alone, so it never needs to know what a Learning project is.
+While the relay and the main service move to this shape, the main service writes the setup both the old way and the
+new way, and the relay reads the new way when it is there and the old way otherwise, so either service can be updated
+first without a call losing its tools.
 
 **How a lesson reaches its project.** A tutor call bound to a Learning project is kept in the owner inbox, in its
 Lesson calls box, for a week, and goes to the project only when the owner sends it: by asking Lelik during the call,
