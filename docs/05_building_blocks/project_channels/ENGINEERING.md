@@ -897,11 +897,6 @@ taken, and nothing of it changes until it is reopened. Archive cleanup (deleting
 - **Reopen** is a bind proposal of the closed project (`BindPayload.reopens`, notice `PROJECT_REOPEN_DRAFT`, button
   "Reopen here"): `bind_here(reopen=True)` clears the close (`reopen_project`), sets the Passport's status back to the
   type's first status, binds as BIND does and adds `PROJECT_REOPENED` to the reply.
-- **The Passport writer.** The status write of a close and a reopen is public as
-  `ProjectCommandService.passport_status_writer(user, slug, status)`: it reads the project and sets the `status:` line
-  in the live `state.md` and in the snapshot as the close does (same origin `background:project_close`, one retry on a
-  conflict, a project never folded is left alone, no project: logged, nothing written). No production caller yet: it is
-  the coaching kernel's status mirror (COACHING_PLATFORM_RFC §5.4.5).
 - **Reminders** tied to the project (`AgentNote.project_slug`) are not touched by the close: they keep firing, into the
   primary chat once the channel is released (Flow 1, step 7). After a done close click, `ProjectCloseReminders.tell`
   lists the open ones (`list_active_notes`, the project's own, the soonest first) and
@@ -1896,23 +1891,18 @@ duplicate the word clock. Everything else in this document applies to it unchang
 ### 17. The coaching host seam (COACHING_PLATFORM_RFC §5.7)
 
 The host knows the coaching kernel only through `src/domain/coaching_hooks.py` (wall rule 6: outside composition, the
-kernel, the types and the tests, no file imports anything else of the kernel). It defines six hooks, each a callable
-injected alone into the one host service that calls it, each with a no-op default that answers as the host did before,
-and their answer shapes; the kernel's implementations are `src/services/coaching/kernel_hooks.py::KernelHooks`, which
-answer the same no-ops until the kernel's parts land. A hook's project is a `ProjectRef(user_id, slug, template)`.
+kernel, the types and the tests, no file imports anything else of the kernel). Each hook is a callable injected alone
+into the one host service that calls it, with a no-op default that answers as the host did before. Two hooks have a
+host call site today:
 
 | # | Hook | Host | Today |
 |---|---|---|---|
-| 1 | `run_start(project, run) -> RunStart(summary, cards, return_gap_days, handlers)` | Smart | defined; wired with Smart's `ProjectRunHooks` pair (P8) |
-| 2 | `project_tools(project)` -> tool declarations | Smart's prefix | defined; wired in P8 |
-| 3 | `read_roots() -> (ReadRoot(folder, tree), ...)` | `WorkspaceService(read_roots=)`, in place of `playbook` | wired: the pilot's `playbook/` root (§ 13); the kernel adds `client/` with its pages |
-| 4 | `reminder_fire(note, now) -> GateAnswer` (`run` · `hold`) | `ExecuteReminderTask(reminder_fire=)`, a project's reminder only (Flow 1 step 7) | wired, default runs every fire |
-| 5 | `lifecycle(project, event)` (`created` · `closed` · `reopened`) -> go on | `ProjectCommandService`, through `ProjectCommandQueues` | defined; wired in P8 |
-| 6 | `feed(project, name) -> Feed(block, opening, call_local_tools)` | the voice call setup | defined; wired in P8 |
+| 3 | `read_roots() -> (ReadRoot(folder, tree), ...)` | `WorkspaceService(read_roots=)`, in place of `playbook` | the pilot's `playbook/` root (§ 13), added by `with_playbook`; the kernel adds `client/` with its pages |
+| 4 | `reminder_fire(note, now) -> GateAnswer` (`run` · `hold`) | `ExecuteReminderTask(reminder_fire=)`, a project's reminder only (Flow 1 step 7) | the default runs every fire |
 
-No composition passes `KernelHooks` yet: every host takes the domain default, so a host built without the kernel
-behaves as before. `COACHING_DAY_RUN_ORIGIN` (`background:coaching_day`) is the run origin of a programme's day message.
-The Passport writer the kernel's status mirror will call is § 9's.
+No composition passes a kernel answer yet: both hosts take the domain default, so a host built without the kernel
+behaves as before. Hooks 1 and 2 (Smart), 5 (project lifecycle) and 6 (the voice call setup) join the module with the
+PR that gives each its call site.
 
 ## Invariants and traps
 
