@@ -2,6 +2,7 @@
 object of the right type)."""
 import pytest
 
+from src.domain.coaching_hooks import run_every_reminder
 from src.services.billing_daily_summary_task import BillingDailySummaryTask
 from src.services.daily_email_review_task import DailyEmailReviewTask
 from src.services.deep_research_failed_task import DeepResearchFailedTask
@@ -27,7 +28,9 @@ async def test_the_reminder_runner_is_built_from_the_graphs_note_store_users_age
     assert runner._ensure_agents == app.agent_factory.ensure_agents_for_user
     assert runner._notification is app.notification_service
     assert runner._effective_config == app.container.config_service.effective_for    # S4: the graph's one resolver
-    assert vars(runner).keys() == {"_notes_port", "_user_repo", "_effective_config", "_ensure_agents", "_notification"}
+    assert runner._reminder_fire is run_every_reminder               # coaching P3: the gate, the no-op default
+    assert vars(runner).keys() == {"_notes_port", "_user_repo", "_effective_config", "_ensure_agents", "_notification",
+                                  "_reminder_fire"}
 
 
 async def test_the_static_reading_of_the_registry_is_the_production_handlers_registry(prod_graph: ProdGraph):

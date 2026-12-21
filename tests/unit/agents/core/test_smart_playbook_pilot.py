@@ -17,8 +17,9 @@ from src.agents.core.smart_response_agent import SmartResponseAgent
 from src.domain.agent import AgentResponse, AgentStatus
 from src.domain.channel_binding import BINDING_KIND_PROJECT, ChannelBinding
 from src.domain.llm import USER_TURN_SYSTEM_ANCHOR, ToolCall
+from src.domain.coaching_hooks import ReadRoot, with_read_root
 from src.domain.playbook import (
-    GUIDANCE_FIELD_SENTENCE, PLACED_ENTRIES_HEADER, SELECTOR_POINTER_LINE, PlaybookEvent, PlaybookTrace,
+    GUIDANCE_FIELD_SENTENCE, PLACED_ENTRIES_HEADER, PLAYBOOK_ROOT, SELECTOR_POINTER_LINE, PlaybookEvent, PlaybookTrace,
 )
 from src.domain.project import HISTORY_SESSION_ID_KEY, HISTORY_WINDOW_FULL, HISTORY_WINDOW_KEY, project_session_id
 from src.domain.project_turn_keys import PROJECT_EXECUTION_KEY, TOOL_ACTIVITY_METADATA_KEY
@@ -381,7 +382,7 @@ class _RecordingWorkspace(WorkspaceService):
 
     def with_playbook(self, playbook):
         served = _RecordingWorkspace(self._store)
-        served._playbook = playbook
+        served._read_roots = with_read_root(served._read_roots, ReadRoot(PLAYBOOK_ROOT, playbook))
         return served
 
     async def run(self, call, command, args):

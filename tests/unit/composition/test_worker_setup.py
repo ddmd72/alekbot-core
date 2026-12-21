@@ -5,6 +5,7 @@ from unittest.mock import MagicMock
 
 import pytest
 
+from src.domain.coaching_hooks import run_every_reminder
 from src.domain.language import LanguageCode
 from tests.support.fixed_language import FixedLanguage
 from src.infrastructure.notification_sla import dispatch_deadline_s
@@ -73,7 +74,9 @@ def test_with_a_note_store_the_reminder_runner_holds_exactly_the_given_dependenc
     assert runner._ensure_agents == deps["ensure_agents"]
     assert runner._notification is deps["notification_service"]
     assert runner._effective_config is deps["effective_config"]      # S4: the SLA tier's resolved complexity settings
-    assert vars(runner).keys() == {"_notes_port", "_user_repo", "_effective_config", "_ensure_agents", "_notification"}
+    assert runner._reminder_fire is run_every_reminder               # coaching P3: the gate, the no-op default
+    assert vars(runner).keys() == {"_notes_port", "_user_repo", "_effective_config", "_ensure_agents", "_notification",
+                                  "_reminder_fire"}
 
 
 async def test_without_a_note_store_the_task_answers_the_refusal_it_gave_inside_the_handler(caplog):

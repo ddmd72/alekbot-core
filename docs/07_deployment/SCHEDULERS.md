@@ -187,7 +187,9 @@ again. The build-managed job is the authority.
 Per due note it claims the fire with an atomic precondition on the note's `due` (recurrent: reschedule; one-time: mark
 fired, the note is deleted after delivery), and only a won claim enqueues `execute_reminder`, named by note and due
 time. `src/services/execute_reminder_task.py::ExecuteReminderTask` answers 500 (retry) only when the turn never
-started; once started every outcome is final and 200 (`ok`, `silent`, `turn_cap_final`, `failed_final`).
+started; once started every outcome is final and 200 (`ok`, `silent`, `turn_cap_final`, `failed_final`). A project's
+reminder the reminders gate holds (the coaching seam's hook 4, `domain/coaching_hooks.py`; the default gate holds none)
+is stamped and answers `held` (200) before any agent runs.
 `silent` (the turn ended with no reply, which a conditional reminder does on purpose) is a success with no alert and no
 notice; `turn_cap_final` and `failed_final` with nothing sent stamp the fire and tell the owner once. A stamped fire
 answers `already_delivered` on a redelivery.
