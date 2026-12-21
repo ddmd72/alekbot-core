@@ -150,3 +150,19 @@ async def test_a_drive_notes_service_failure_says_unavailable():
     await handler.handle_command("drive-notes erase-all", _context("$drive-notes erase-all"), channel)
 
     assert _sent(channel) == [_ui(UIMessage.DRIVE_NOTES_UNAVAILABLE)]
+
+
+async def test_a_reply_to_the_inbox_picker_that_fails_is_answered_unavailable_and_never_reaches_a_model():
+    """Kills 3c0ee49b: an inbox error is answered in the thread with OWNER_INBOX_UNAVAILABLE, the turn ends."""
+    inbox = MagicMock()
+    inbox.answer_reply = AsyncMock(side_effect=RuntimeError("store down"))
+    coordinator = MagicMock()
+    coordinator.route_message = AsyncMock()
+    handler = _handler(commands=CommandServices(owner_inbox=inbox), coordinator=coordinator)
+    channel = _channel()
+    channel.send_reply = AsyncMock()
+
+    await handler.handle_message(_context("2", reply_to_message_id="m1"), channel)
+
+    channel.send_reply.assert_awaited_once_with(_ui(UIMessage.OWNER_INBOX_UNAVAILABLE), "m1")
+    coordinator.route_message.assert_not_awaited()

@@ -514,6 +514,14 @@ async def test_the_tutor_handoff_keeps_lesson_calls_in_the_graphs_owner_inbox(_w
     assert any(instance is built._store for _, _, instance in booted.stores)
 
 
+async def test_the_tutor_handoff_records_call_days_through_the_graphs_tutor_call_service(_wiring_g2_voice_builds):
+    booted, _, handoffs = _wiring_g2_voice_builds
+    [(_, built)] = handoffs
+
+    assert booted.app.tutor_calls is not None
+    assert built._call_day == booted.app.tutor_calls.record_call_day
+
+
 async def test_the_lesson_call_type_sends_through_the_graphs_call_text_files(booted):
     assert booted.app.owner_inbox is not None and booted.app.call_text_files is not None
     assert booted.app.owner_inbox.types["lesson_call"]._files is booted.app.call_text_files
