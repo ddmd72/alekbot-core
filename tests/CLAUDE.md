@@ -255,6 +255,14 @@ is gone or whose count fell (lower or delete it in the same change). A new line 
 pass the dependency in the constructor, split the class. Lines marked `permanent` are the Registry pattern or a real cycle.
 Several of these checks are `slow` (they parse all of `src/`).
 
+## The coaching wall (`tests/unit/architecture/`)
+
+`test_arch_coaching_wall.py`, `test_arch_coaching_no_type_literal.py` and `test_arch_no_import_cycles.py` (COACHING_PLATFORM_RFC §7.1-7.3)
+read imports through `tests/support/arch_imports.py`, the collector REQ-ARCH uses. Where the kernel and the types live, and
+the Learning list, is `tests/support/coaching_wall.py`: a PR that deletes a listed module or moves it under `coaching_types/`
+deletes its line there (the list only shrinks; a listed module that is gone fails). The cycle allowlist only shrinks too:
+a cycle that is gone or smaller fails until its line is deleted or replaced.
+
 ## Mutation check: the weekly run
 
 Mutation testing is the weekly cloud run (owner decision 2026-10-27). The driver below is the tool the run uses. Mutants: a dropped `order_by`/`where`/`select` field/`model_dump` field/dict key of a
