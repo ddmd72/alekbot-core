@@ -113,7 +113,8 @@ from src.domain.chain_ranking_texts import (  # noqa: E402
     CODE_SIGNALS_TITLE, PROJECT_STATE_TITLE, ContourState, code_signals_text,
 )
 from src.domain.learning_clock_texts import leech_fact  # noqa: E402
-from src.domain.learning_signal import SIGNAL_VALUE_MAX, CodeSignal, SignalKind  # noqa: E402
+from src.domain.code_signal import SignalCards  # noqa: E402
+from src.domain.learning_signal import SIGNAL_CARDS, SIGNAL_VALUE_MAX, CodeSignal, SignalKind  # noqa: E402
 from src.domain.moment_vocabulary import INPUTS  # noqa: E402
 from src.domain.run_inputs import tool_result_input  # noqa: E402
 from src.domain.word_leech import LeechReason  # noqa: E402
@@ -135,7 +136,8 @@ def _leech(word: str = "phrase one", record_id: str = "W3") -> CodeSignal:
 
 
 def _service(ranker) -> ChainRankingService:
-    return ChainRankingService(ranker, load_moment_playbook(_LEARNING_FILES), Cutoff(2, 0.5, 3), None)
+    return ChainRankingService(ranker, load_moment_playbook(_LEARNING_FILES), Cutoff(2, 0.5, 3), None,
+                               signal_cards=SignalCards(SIGNAL_CARDS.items()))
 
 
 def _sections(request):
