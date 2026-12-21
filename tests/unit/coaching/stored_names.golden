@@ -1,0 +1,23 @@
+# Stored names of the coaching platform, keyed by namespace (COACHING_PLATFORM_RFC §5.2.9, §7.6).
+#
+# One line per stored name: `<namespace> <token>`, sorted, namespaces in the order below. Lines starting with `#` are
+# notes; blank lines are ignored. Namespaces:
+#   step, attribute, attribute_part, record_kind, span_kind, evidence_kind, source, origin, break_kind, due_kind,
+#   card, milestone;
+#   value:<field>          the values of each enumeration field;
+#   field:<owner>          every typed field's name, where <owner> is an attribute, an evidence kind, a line or a
+#                          record kind (generated from the vocabularies).
+# A token may appear in two namespaces only with one meaning (the step `plan_check` and the attribute `plan_check`).
+# A type's names carry its package prefix (`<package>:<name>`); the kernel's have none. Ids from the concept (I1,
+# PP-1, R4, ...) never appear here: they are not stored.
+#
+# Lifecycle: P1 adds this scaffold with no names; P9 fills it from `src/domain/coaching/names.py` and the shipped
+# vocabularies and adds its test (`test_coaching_stored_names_frozen.py`); P18, the switch, freezes it. From P18 a
+# line may be added, and a changed or removed line fails: renaming a stored name is then a migration, never an edit.
+# Before P18 a change is a design correction. The run line is a log line and is not in this file.
+#
+# The client-day boundary (§5.4.1), since every record's `on` is stored for ever: `on` is the client day, the client's
+# local calendar day in their profile's time zone, cut at the switch `day.cutoff_hour` (default 04:00, the same for
+# every type). An instant before the cutoff belongs to the day before (a sitting at 01:30 is the previous day's). The
+# window start (`availability:window`) only says when the day run fires; it never moves the boundary. Every `on` comes
+# from `client_day(instant, zone, cutoff)` in `src/domain/coaching/client_day.py`.

@@ -1,0 +1,75 @@
+<!-- human-doc
+about: none
+-->
+# Coaching platform
+
+**Status: designed, not built yet.** The design is accepted and the work is planned as a sequence of pull requests;
+this page says what the platform is for and why its boundary is where it is. Until the kernel lands, nothing here runs.
+
+## What it is for
+
+A coaching programme is a long piece of work with a client: someone wants to reach a goal over weeks or months, and a
+coach keeps them moving. Whatever is being taught, the work has the same shape. The coach takes the client in, they
+agree goals, the coach makes a plan and has it checked, runs sittings along the plan, checks progress, reviews, handles
+pauses and returns, and in the end finishes. Between sittings the coach keeps records and works out every day what is
+due.
+
+The platform splits that into two layers:
+- **The kernel** does what every programme does, whatever it teaches: the steps above, the records, the daily work of
+  deciding what is due, the pauses, the one daily message and the limit on course messages across all of a client's
+  programmes. It is written in neutral words (client, coach, programme, unit, sitting, evidence, pause) and never names
+  a kind of coaching.
+- **A type** is one kind of coaching. It brings its own words, checks, sittings, texts, content and its own tools, and
+  plugs them into the kernel through eight declared extension points, nothing else. The first type is **Learning**, a
+  language tutor for an unnamed learner; a fitness coach can come later without touching the kernel.
+
+What it is not. It is not a second way of running projects: a coaching programme lives in a project channel like any
+other long piece of work, and the project's files stay the working memory the fold keeps. It is not the general
+learning module that any project can attach for spaced review: that module stays as it is. And it is not a store of
+the client's life: it keeps the programme's own records, which are never erased.
+
+## Why the boundary is where it is
+
+The Learning proof of concept showed what a tutor needs, but its code is woven into general files: the general project
+record, the project store, the workspace service and Smart all carry Learning parts. A second kind of coaching built the
+same way would weave in a second set. So the platform is built the other way round: the general parts are cleaned
+first, then the kernel and Learning are built in their own folders, and a type can only plug in through the declared
+points.
+
+Tests hold that boundary, so it does not depend on care:
+- **An import wall.** The kernel never imports a type; a type reaches the kernel only through one public door and never
+  imports another type; the rest of the bot reaches the kernel only through a small set of hooks it calls.
+- **No type-certain names in the kernel.** The kernel may not name a type's project kind, its prefixed names or its
+  package. A bare word that a type shares with something general is not banned.
+- **No new import cycles.** The cycles that exist in the code today are listed, and the list may only shrink.
+- **Stored names frozen.** Every name the platform stores is listed, by namespace; once the first programme runs, a name
+  may be added but never changed or removed, because records are kept for ever.
+- **The kernel's own tests run on a toy type only**, so a change inside Learning can never break them.
+
+## How it fits
+
+- **Project channels.** A programme is a project of a coaching type; the channel, the session and the fold are the
+  project channel's. See [project channels](../project_channels/README.md).
+- **Background work.** The daily run is an hourly tick that claims each programme's day once and hands it to a queued
+  task. See [background work](../background_work/README.md).
+- **Self-reminders.** The client's own reminders keep firing during a pause; the course's own messages go quiet. See
+  [self-reminders](../self_reminders/README.md).
+- **Voice companion.** Learning's calls with the voice partner keep running in the voice service, which never meets the
+  kernel. See [voice companion](../voice_companion/README.md).
+
+## Scope and the gap
+
+The Learning proof of concept is not kept running beside the new type (no dual mode), and a new Learning project starts
+clean: nothing is imported from proof-of-concept projects. Learning is unavailable between P5a and P18; no interim path
+is built. P5a is the build step that deletes the old Learning clock; P18 is the switch that turns the new type on.
+The safety hold for injuries stays out until a fitness project needs it; its place in the design is kept.
+
+## Where to start reading
+
+- The design: [COACHING_PLATFORM_RFC.md](../../10_rfcs/COACHING_PLATFORM_RFC.md) (§0 in plain words, §4.1 where every
+  piece lives, §7 the enforcement tests, §13 the build plan).
+- The decisions D1–D7: [coaching_platform_no_dual_mode.md](../../04_solution_strategy/decisions/coaching_platform_no_dual_mode.md).
+- The wall's tests: `tests/unit/architecture/test_arch_coaching_wall.py`,
+  `tests/unit/architecture/test_arch_coaching_no_type_literal.py`, `tests/unit/architecture/test_arch_no_import_cycles.py`;
+  where the kernel and the types live, and the Learning list: `tests/support/coaching_wall.py`.
+- The stored-names file (a scaffold until the kernel lands): `tests/unit/coaching/stored_names.golden`.

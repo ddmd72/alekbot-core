@@ -1,0 +1,402 @@
+"""The coaching import wall (COACHING_PLATFORM_RFC §7.1, rules 1, 2, 4, 5 and 6; rule 3 lands in P8, rule 7 in P5b2).
+
+1. The kernel never imports `coaching_types` or a module on the Learning list.
+2. A type package imports from the kernel only `src.domain.coaching.api`, and never another type package (the gap
+   REQ-ARCH-22 leaves: it compares only the first segment after `services/`).
+4. Inside `src/services/coaching/`, one direction: the engine modules never import the write or sitting service, the
+   write service never imports an engine module, and the store is reached only through the port (no adapter, no
+   Google client). The rest of rule 4 ("`settle` and the inbound contact are the only writes the reader's callers run
+   before it") is an order of calls at run time, not an import, and is left to the engine's behavioural tests (P13).
+5. Every kernel name a type package imports is in `api.py`'s `__all__`; `api.py` imports nothing outside the kernel.
+6. Outside `src/composition/`, the kernel, the types and `tests/`, a file imports from the kernel only
+   `src.domain.coaching_hooks`. Scanned: `src/` and the root entry points (the host); `scripts/` are tools, not host.
+
+Where the kernel and the types live, and the Learning list: `tests/support/coaching_wall.py`. Imports are read with the
+shared collector (`tests/support/arch_imports.py`): `TYPE_CHECKING` imports are excluded, as REQ-ARCH excludes them;
+in the coaching files (`src/*/coaching*` and the kernel's single files) a literal `importlib.import_module` /
+`__import__` counts as an import. The rules hold vacuously until their paths exist, so the checkers' own tests below run
+each rule on a small synthetic tree and prove it fails when broken.
+"""
+import ast
+from functools import lru_cache
+from pathlib import Path
+from typing import Dict, List, Optional, Set
+
+import pytest
+
+from tests.support.arch_imports import ImportRef, is_module, py_files, resolve_module, runtime_imports
+from tests.support.coaching_wall import (
+    API_FILE,
+    API_MODULE,
+    DYNAMIC_SCAN,
+    HOOKS_MODULE,
+    LEARNING_MODULES,
+    is_coaching_types_module,
+    is_kernel_file,
+    is_kernel_module,
+    is_learning_module,
+    type_package_of_file,
+    type_package_of_module,
+)
+
+ROOT = Path(__file__).resolve().parents[3]
+
+ENGINE = ("engine_reader", "day_tick_task", "day_task", "reminder_gate")
+WRITERS = ("write_service", "sitting_service")
+SERVICES_KERNEL = "src/services/coaching/"
+
+
+# ----------------------------------------------------------------------------- the checkers
+
+def _host_files(root: Path) -> List[str]:
+    """Every file of `src/` and the root entry points (`*.py` directly in the root)."""
+    return py_files(root, "src") + sorted(p.name for p in root.glob("*.py"))
+
+
+def _imports(root: Path, rel: str) -> List[ImportRef]:
+    return runtime_imports(root, rel, dynamic=bool(DYNAMIC_SCAN.match(rel)) or is_kernel_file(rel)
+                           or type_package_of_file(rel) is not None)
+
+
+def _under(module: str, prefix: str) -> bool:
+    return module == prefix or module.startswith(prefix + ".")
+
+
+def _say(ref: ImportRef, what: str) -> str:
+    how = "loads" if ref.dynamic else "imports"
+    return f"  {ref.file}:{ref.lineno} {how} {ref.module} ({what})"
+
+
+def rule1(root: Path) -> List[str]:
+    found = []
+    for rel in py_files(root, "src"):
+        if not is_kernel_file(rel):
+            continue
+        for ref in _imports(root, rel):
+            if is_coaching_types_module(ref.module):
+                found.append(_say(ref, "a type package"))
+            elif is_learning_module(ref.module):
+                found.append(_say(ref, "a module on the Learning list"))
+    return found
+
+
+def rule2(root: Path) -> List[str]:
+    found = []
+    for rel in py_files(root, "src"):
+        own = type_package_of_file(rel)
+        if own is None:
+            continue
+        for ref in _imports(root, rel):
+            other = type_package_of_module(ref.module)
+            if is_kernel_module(ref.module) and not _under(ref.module, API_MODULE):
+                found.append(_say(ref, f"a type reaches the kernel only through {API_MODULE}"))
+            elif other is not None and other != own:
+                found.append(_say(ref, f"type package {own!r} imports type package {other!r}"))
+    return found
+
+
+def rule4(root: Path) -> List[str]:
+    found = []
+    for rel in py_files(root, SERVICES_KERNEL):
+        name = rel[len(SERVICES_KERNEL):-3]
+        banned: tuple = ()
+        if name in ENGINE:
+            banned = WRITERS
+        elif name == "write_service":
+            banned = ENGINE
+        for ref in _imports(root, rel):
+            for other in banned:
+                if _under(ref.module, f"src.services.coaching.{other}"):
+                    found.append(_say(ref, f"{name} never imports {other}"))
+            if _under(ref.module, "src.adapters") or _under(ref.module, "google.cloud"):
+                found.append(_say(ref, "the store is reached only through the port"))
+    return found
+
+
+def api_all(root: Path) -> Optional[Set[str]]:
+    """`__all__` of `api.py` when it is a literal list or tuple of strings; None when absent or not literal."""
+    names: Optional[Set[str]] = None
+    for node in ast.parse((root / API_FILE).read_text(), filename=API_FILE).body:
+        targets = node.targets if isinstance(node, ast.Assign) else [getattr(node, "target", None)]
+        if not any(isinstance(t, ast.Name) and t.id == "__all__" for t in targets):
+            continue
+        value = getattr(node, "value", None)
+        if not isinstance(value, (ast.List, ast.Tuple)) or not all(
+                isinstance(e, ast.Constant) and isinstance(e.value, str) for e in value.elts):
+            return None
+        literal = {e.value for e in value.elts}
+        names = (names or set()) | literal if isinstance(node, ast.AugAssign) else literal
+    return names
+
+
+def api_names_used(root: Path, rel: str) -> Dict[str, int]:
+    """The api names one file imports (`from …api import X`) or reads off the api module (`api.X`), with a line."""
+    used: Dict[str, int] = {}
+    module_exprs: Set[str] = set()
+    for ref in runtime_imports(root, rel):
+        if ref.module == API_MODULE:
+            for name in ref.names:
+                if name != "*":
+                    used.setdefault(name, ref.lineno)
+    tree = ast.parse((root / rel).read_text(), filename=rel)
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Import):
+            module_exprs.update(a.asname or a.name for a in node.names if a.name == API_MODULE)
+        elif isinstance(node, ast.ImportFrom):
+            base = resolve_module(rel, node.module or "", node.level or 0)
+            module_exprs.update(a.asname or a.name for a in node.names if f"{base}.{a.name}" == API_MODULE)
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Attribute) and ast.unparse(node.value) in module_exprs:
+            used.setdefault(node.attr, node.lineno)
+    return used
+
+
+def rule5(root: Path) -> List[str]:
+    found = []
+    type_files = [rel for rel in py_files(root, "src") if type_package_of_file(rel) is not None]
+    users = {rel: api_names_used(root, rel) for rel in type_files}
+    if not (root / API_FILE).is_file():
+        return [f"  {rel}: imports {API_MODULE}, which does not exist" for rel, used in users.items()
+                if used or any(ref.module == API_MODULE for ref in runtime_imports(root, rel))]
+    exported = api_all(root)
+    if exported is None:
+        return [f"  {API_FILE}: `__all__` must be a literal list of names (the types' only door to the kernel)"]
+    for rel, used in users.items():
+        for name, line in sorted(used.items()):
+            if name not in exported:
+                found.append(f"  {rel}:{line} uses {API_MODULE}.{name}, which is not in __all__")
+    for ref in _imports(root, API_FILE):
+        if ref.module != "__future__" and not is_kernel_module(ref.module):
+            found.append(_say(ref, "api.py imports nothing outside the kernel"))
+    return found
+
+
+def rule6(root: Path) -> List[str]:
+    found = []
+    for rel in _host_files(root):
+        if rel.startswith("src/composition/") or is_kernel_file(rel) or type_package_of_file(rel) is not None:
+            continue
+        for ref in _imports(root, rel):
+            if is_kernel_module(ref.module) and ref.module != HOOKS_MODULE:
+                found.append(_say(ref, f"a host file imports from the kernel only {HOOKS_MODULE}"))
+    return found
+
+
+RULES = {"rule 1": rule1, "rule 2": rule2, "rule 4": rule4, "rule 5": rule5, "rule 6": rule6}
+
+
+# ----------------------------------------------------------------------------- the checks on the tree
+
+@lru_cache(maxsize=None)
+def _repo(rule: str) -> tuple:
+    return tuple(RULES[rule](ROOT))
+
+
+@pytest.mark.slow
+@pytest.mark.parametrize("rule", sorted(RULES))
+def test_the_coaching_wall_holds(rule):
+    found = _repo(rule)
+    assert not found, (f"coaching wall {rule} (COACHING_PLATFORM_RFC §7.1) is broken; fix the import, never this "
+                       "test:\n" + "\n".join(found))
+
+
+def test_learning_list_names_existing_modules():
+    gone = [m for m in LEARNING_MODULES if not is_module(ROOT, m)]
+    assert not gone, (
+        "modules on the Learning list (tests/support/coaching_wall.py) no longer exist; the PR that deleted or moved "
+        "them deletes their lines there (a module moved under src/*/coaching_types/ is covered by the ban on "
+        "coaching_types):\n" + "\n".join(f"  {m}" for m in gone))
+
+
+def test_learning_list_matches_the_rfc_measurement():
+    domain = [m for m in LEARNING_MODULES if m.startswith("src.domain.")]
+    services = [m for m in LEARNING_MODULES if m.startswith("src.services.")]
+    assert len(set(LEARNING_MODULES)) == len(LEARNING_MODULES) == len(domain) + len(services)
+    # RFC §6.1 at 0483c37: 39 modules, 30 domain and 9 services. P5a-P7 shrink the list; it never grows.
+    assert len(domain) <= 30 and len(services) <= 9
+
+
+# ----------------------------------------------------------------------------- the checkers' own tests
+
+def _tree(root: Path, files: Dict[str, str]) -> Path:
+    for rel, text in files.items():
+        path = root / rel
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(text)
+    return root
+
+
+# A small invented layout: the kernel, two type packages, one host file and one Learning-list module.
+BASE = {
+    "src/__init__.py": "",
+    "src/domain/__init__.py": "",
+    "src/domain/word_schedule.py": "STEP_DAYS = (1, 4)\n",
+    "src/domain/coaching/__init__.py": "",
+    "src/domain/coaching/records.py": "class Record: ...\n",
+    "src/domain/coaching/api.py": "from .records import Record\n\n__all__ = [\"Record\"]\n",
+    "src/domain/coaching_hooks.py": "class RunStart: ...\n",
+    "src/domain/coaching_types/__init__.py": "",
+    "src/domain/coaching_types/toy/__init__.py": "",
+    "src/domain/coaching_types/toy/vocabulary.py": "from src.domain.coaching.api import Record\n",
+    "src/domain/coaching_types/other/__init__.py": "",
+    "src/domain/coaching_types/other/vocabulary.py": "",
+    "src/services/__init__.py": "",
+    "src/services/coaching/__init__.py": "",
+    "src/services/coaching/write_service.py": "from src.domain.coaching import records\n",
+    "src/services/coaching/sitting_service.py": "",
+    "src/services/coaching/contact_service.py": "",
+    "src/services/coaching/engine_reader.py": "from . import contact_service\n",
+    "src/services/project_command_service.py": "from src.domain.coaching_hooks import RunStart\n",
+    "src/composition/coaching_setup.py": "from src.domain.coaching_types.toy import vocabulary\n"
+                                         "from src.services.coaching import write_service\n",
+}
+
+
+def _with(tmp_path: Path, extra: Dict[str, str]) -> Path:
+    return _tree(tmp_path, {**BASE, **extra})
+
+
+@pytest.mark.parametrize("rule", sorted(RULES))
+def test_a_clean_synthetic_tree_passes_every_rule(tmp_path, rule):
+    assert RULES[rule](_tree(tmp_path, BASE)) == []
+
+
+@pytest.mark.parametrize("rel,text", [
+    ("src/domain/coaching/merge.py", "from src.domain import word_schedule\n"),
+    ("src/domain/coaching/merge.py", "from src.domain.word_schedule import STEP_DAYS\n"),
+    ("src/domain/coaching/merge.py", "from src.domain.coaching_types.toy import vocabulary\n"),
+    ("src/domain/coaching/merge.py", "import src.domain.coaching_types\n"),
+    ("src/domain/coaching/merge.py", "def f():\n    from src.domain import word_schedule\n"),
+    ("src/domain/coaching/merge.py", "import importlib\nM = importlib.import_module('src.domain.word_schedule')\n"),
+    ("src/domain/coaching/merge.py", "M = __import__('src.domain.coaching_types.toy')\n"),
+    ("src/services/coaching/day_task.py", "from src.services.tutor_call_service import TutorCallService\n"),
+    ("src/infrastructure/coaching/coaching_tool.py", "from src.domain.course_map import CourseMap\n"),
+    ("src/ports/coaching_store_port.py", "from src.domain.learning_session import LearningSession\n"),
+    ("src/adapters/firestore_coaching_store.py", "from src.domain.coaching_types.toy import vocabulary\n"),
+    ("src/domain/coaching_hooks.py", "from src.domain import word_schedule\n"),
+    ("src/agents/coaching_plan_checker_agent.py", "from src.domain.coaching_types.toy import vocabulary\n"),
+])
+def test_rule1_fails_when_the_kernel_imports_a_type_or_learning(tmp_path, rel, text):
+    found = rule1(_with(tmp_path, {rel: text}))
+    assert len(found) == 1 and found[0].startswith(f"  {rel}:")
+
+
+def test_rule1_skips_type_checking_imports_and_reads_their_else(tmp_path):
+    guarded = ("from typing import TYPE_CHECKING\nif TYPE_CHECKING:\n    from src.domain import word_schedule\n")
+    assert rule1(_with(tmp_path, {"src/domain/coaching/merge.py": guarded})) == []
+    with_else = guarded + "else:\n    from src.domain.coaching_types.toy import vocabulary\n"
+    assert len(rule1(_with(tmp_path, {"src/domain/coaching/merge.py": with_else}))) == 1
+
+
+def test_rule1_ignores_files_outside_the_kernel(tmp_path):
+    root = _with(tmp_path, {"src/domain/coaching_extra.py": "from src.domain import word_schedule\n",
+                            "src/services/coaching_types/toy/words.py": "from src.domain import word_schedule\n"})
+    assert rule1(root) == []
+
+
+@pytest.mark.parametrize("rel,text,why", [
+    ("src/domain/coaching_types/toy/steps.py", "from src.domain.coaching.records import Record\n", "kernel"),
+    ("src/domain/coaching_types/toy/steps.py", "from src.domain.coaching import records\n", "kernel"),
+    ("src/domain/coaching_types/toy/steps.py", "import src.domain.coaching\n", "kernel"),
+    ("src/domain/coaching_types/toy/steps.py", "from src.domain.coaching_hooks import RunStart\n", "kernel"),
+    ("src/services/coaching_types/toy/svc.py", "from src.services.coaching import write_service\n", "kernel"),
+    ("src/services/coaching_types/toy/svc.py", "from src.ports.coaching_store_port import CoachingStorePort\n",
+     "kernel"),
+    ("src/infrastructure/coaching_types/toy/tools.py", "from src.domain.coaching_types.other import vocabulary\n",
+     "other"),
+    ("src/services/coaching_types/toy/svc.py", "import src.services.coaching_types.other.x\n", "other"),
+    ("src/domain/coaching_types/toy/steps.py", "import importlib\nimportlib.import_module('src.domain.coaching.records')\n",
+     "kernel"),
+])
+def test_rule2_fails_when_a_type_reaches_past_the_api_or_into_another_type(tmp_path, rel, text, why):
+    found = rule2(_with(tmp_path, {rel: text}))
+    assert len(found) == 1 and found[0].startswith(f"  {rel}:")
+    assert ("only through" in found[0]) == (why == "kernel")
+
+
+def test_rule2_lets_a_type_import_the_api_and_its_own_folders_across_layers(tmp_path):
+    root = _with(tmp_path, {
+        "src/services/coaching_types/toy/svc.py": ("from src.domain.coaching import api\n"
+                                                   "from src.domain.coaching_types.toy import vocabulary\n"
+                                                   "from src.domain.coaching.api import Record\n"),
+        "src/infrastructure/coaching_types/toy/tools.py": "from src.services.coaching_types.toy import svc\n",
+    })
+    assert rule2(root) == []
+
+
+@pytest.mark.parametrize("rel,text", [
+    ("src/services/coaching/engine_reader.py", "from src.services.coaching import write_service\n"),
+    ("src/services/coaching/day_tick_task.py", "from src.services.coaching.sitting_service import X\n"),
+    ("src/services/coaching/day_task.py", "from . import sitting_service\n"),
+    ("src/services/coaching/reminder_gate.py", "def f():\n    from .write_service import W\n"),
+    ("src/services/coaching/write_service.py", "from src.services.coaching import engine_reader\n"),
+    ("src/services/coaching/write_service.py", "from .day_task import DayTask\n"),
+    ("src/services/coaching/root_service.py", "from src.adapters.firestore_coaching_store import Store\n"),
+    ("src/services/coaching/contact_service.py", "from google.cloud import firestore\n"),
+])
+def test_rule4_fails_on_a_wrong_direction_inside_the_kernel_services(tmp_path, rel, text):
+    found = rule4(_with(tmp_path, {rel: text}))
+    assert len(found) == 1 and found[0].startswith(f"  {rel}:")
+
+
+def test_rule4_lets_the_engine_read_through_the_port_and_the_contact_service(tmp_path):
+    root = _with(tmp_path, {
+        "src/ports/coaching_store_port.py": "class CoachingStorePort: ...\n",
+        "src/services/coaching/day_task.py": ("from src.ports.coaching_store_port import CoachingStorePort\n"
+                                              "from . import contact_service, engine_reader\n"),
+        "src/services/coaching/sitting_service.py": "from . import write_service\n",
+    })
+    assert rule4(root) == []
+
+
+@pytest.mark.parametrize("extra", [
+    {"src/domain/coaching_types/toy/steps.py": "from src.domain.coaching.api import Hidden\n"},
+    {"src/domain/coaching_types/toy/steps.py": "from src.domain.coaching import api\n\nX = api.Hidden\n"},
+    {"src/domain/coaching_types/toy/steps.py": "from src.domain.coaching import api as k\n\nX = k.Hidden\n"},
+    {"src/domain/coaching_types/toy/steps.py": "import src.domain.coaching.api\n\nX = src.domain.coaching.api.Hidden\n"},
+    {"src/domain/coaching/api.py": ("from .records import Record\nfrom src.domain.word_schedule import STEP_DAYS\n\n"
+                                    "__all__ = [\"Record\", \"STEP_DAYS\"]\n")},
+    {"src/domain/coaching/api.py": "from .records import Record\n"},
+    {"src/domain/coaching/api.py": "from .records import Record\n\n__all__ = sorted([\"Record\"])\n"},
+])
+def test_rule5_fails_on_a_name_outside_all_or_an_api_import_outside_the_kernel(tmp_path, extra):
+    assert len(rule5(_with(tmp_path, extra))) == 1
+
+
+def test_rule5_fails_when_a_type_imports_an_api_that_does_not_exist(tmp_path):
+    root = _with(tmp_path, {})
+    (root / API_FILE).unlink()
+    assert len(rule5(root)) == 1
+
+
+def test_rule5_accepts_listed_names_by_any_import_form(tmp_path):
+    root = _with(tmp_path, {
+        "src/domain/coaching/api.py": ("from __future__ import annotations\nfrom .records import Record\n"
+                                       "__all__ = [\"Record\"]\n__all__ += [\"Other\"]\nOther = Record\n"),
+        "src/domain/coaching_types/toy/steps.py": ("from src.domain.coaching import api\n"
+                                                   "from src.domain.coaching.api import *\n"
+                                                   "from src.domain.coaching.api import Other\nX = api.Record\n"),
+    })
+    assert rule5(root) == []
+
+
+@pytest.mark.parametrize("rel,text", [
+    ("src/services/project_command_service.py", "from src.domain.coaching.records import Record\n"),
+    ("src/services/project_command_service.py", "from src.domain import coaching\n"),
+    ("src/agents/core/smart_response_agent.py", "from src.services.coaching import write_service\n"),
+    ("src/web/main_service_routes.py", "from src.infrastructure.coaching.client_root import ClientRoot\n"),
+    ("main.py", "from src.ports.coaching_store_port import CoachingStorePort\n"),
+])
+def test_rule6_fails_when_a_host_file_imports_past_the_hooks(tmp_path, rel, text):
+    found = rule6(_with(tmp_path, {rel: text}))
+    assert len(found) == 1 and found[0].startswith(f"  {rel}:")
+
+
+def test_rule6_lets_composition_the_kernel_the_types_and_tests_import_the_kernel(tmp_path):
+    root = _with(tmp_path, {
+        "src/composition/coaching_setup.py": "from src.services.coaching import write_service\n",
+        "src/domain/coaching/merge.py": "from .records import Record\n",
+        "tests/unit/coaching/test_merge.py": "from src.domain.coaching.records import Record\n",
+        "scripts/coaching_rehearsal.py": "from src.services.coaching import write_service\n",
+    })
+    assert rule6(root) == []
