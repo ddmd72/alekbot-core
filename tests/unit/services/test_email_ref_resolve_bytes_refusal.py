@@ -45,3 +45,12 @@ async def test_image_edit_fails_with_the_note():
                            context={"user_id": "u1"})
     response = await agent._execute_edit(message, "make it blue", [REF])
     assert response.status == AgentStatus.FAILED and response.error == NOTE
+
+
+async def test_drive_source_bytes_refuses_with_the_workspace_gate_line():
+    conv = MagicMock()
+    conv.resolve_bytes = AsyncMock(side_effect=WorkspaceRefused("that folder is not readable here"))
+    ops = DriveOperations(conv)
+    with pytest.raises(_Refusal) as caught:
+        await ops._source_bytes("workspace:notes/a.md", "u1", DriveOp.COPY)
+    assert caught.value.text == "Tool note: that folder is not readable here."

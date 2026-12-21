@@ -101,3 +101,12 @@ async def test_a_stored_document_with_no_created_by_field_reads_as_no_binder(wor
     await adapter._collection.document("C0OLD").set(
         {"channel_id": "C0OLD", "agent_type": "web_search", "intent": "web_search"})
     assert (await adapter.get("C0OLD")).created_by == ""
+
+
+async def test_a_failed_binder_lookup_refuses_and_leaves_the_binding_as_it_is(world):
+    await world.adapter.save(ChannelBinding(CHANNEL, "web_search", "web_search", created_by=KIM))
+    world.handler.agent_factory.user_repo.get_user.side_effect = RuntimeError("store unavailable")
+    assert await _say(world, ROBIN, "off") == _text(UIMessage.AGENT_BINDING_BINDER_ONLY_UNNAMED)
+    assert await _say(world, ROBIN, "domain_researcher") == _text(UIMessage.AGENT_BINDING_BINDER_ONLY_UNNAMED)
+    stored = await world.adapter.get(CHANNEL)
+    assert (stored.agent_type, stored.created_by) == ("web_search", KIM)
