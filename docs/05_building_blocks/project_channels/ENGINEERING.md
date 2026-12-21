@@ -1904,6 +1904,28 @@ No composition passes a kernel answer yet: both hosts take the domain default, s
 behaves as before. Hooks 1 and 2 (Smart), 5 (project lifecycle) and 6 (the voice call setup) join the module with the
 PR that gives each its call site.
 
+**The template flags and the host's refusals** (generic: no type is named in the host). No shipped template sets any of
+them yet, so nothing changes for a live project; each flag is read on the path below.
+
+| Flag (in `template.yaml`) | Parsed onto | Read by |
+|---|---|---|
+| `coaching: true` (the pack) | `TypePack.coaching` | `compose_child_template` refuses the type as a subproject's (a `TemplateError`, so a proposal opening such a part is rejected), as `REFUSED_MODULES` refuses a module; `ProjectPackages.coaching_refusal`, below; the skill filter's coaching class, below |
+| `mode_owner: coaching` (the pack; only with `coaching: true`) | `TypePack.mode_owner` | `ProjectPackages.mode_refusal`: `$project mode` (`PROJECT_MODE_REFUSED`), the specialist's mode proposal (`propose_mode`, `ProjectDraftRejected`) and its save refuse to change the mode; creation still sets the first entry |
+| `writer: tool` (a registry with fields) | `LedgerFile.writer` (`tool_written`), kept through composition by `ledger_mapping` | `WorkspaceService._refuse_tool_registry`: create, str_replace and insert on the registry are refused in every run, whatever record tools the run declares (`project_catalogue_texts.tool_registry_write_refused`); the fold and the record tools are not text writes and keep their rules |
+
+- **Registered or refused.** `ProjectPackages.registered_coaching_types` is the set composition puts on the packages
+  (`project_setup.REGISTERED_COACHING_TYPES`, empty until the first type registers). A project of a coaching type
+  outside it is refused at creation (`_create_project`: `PROJECT_CREATE_REFUSED`, for the command and for a proposal's
+  save alike) and at reopen (`bind_here(reopen=True)`: `PROJECT_REOPEN_REFUSED`, the project stays closed and unbound),
+  before anything is written and with no store read.
+- **The coaching class.** A system skill's `project_types` may name `coaching` (`project_template.COACHING_CLASS`;
+  `Skill` accepts it beside the type values): `SkillService.list_skills` lists it in a run of any type whose pack says
+  `coaching: true` (`coaching_types`, from the packages through `ProjectRegistryGuard.coaching_types` in the service
+  container), and nowhere else.
+- **Not built here.** `status_owner: coaching` (the Passport's `status:` line kept by the programme, the fold carrying
+  it through) and the coaching class in the moment filters wait for an owner ruling on their shape
+  (COACHING_PLATFORM_RFC §13.1, P4 row): a template that sets `status_owner` today fails startup as an unknown key.
+
 ## Invariants and traps
 
 - **One prefix per generation, whatever runs the request** (RFC §5.3,
