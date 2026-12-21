@@ -140,11 +140,6 @@ class LessonCallWorld:
             settings=self.settings, owner_zones=OwnerTimezoneResolver(_Accounts(), self.users),  # type: ignore[arg-type]
             clock=lambda: self.now, inactive_users=InactiveUserCheck(self.users))  # type: ignore[arg-type]
         self.voice = MemoryStore()
-        self.days: List[Any] = []
-
-        async def call_day(user_id: str, slug: str, started: datetime) -> bool:
-            self.days.append((user_id, slug, started))
-            return True
 
         async def no_wait(_: float) -> None:
             self.now += timedelta(seconds=1)

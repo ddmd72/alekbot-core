@@ -194,10 +194,9 @@ async def test_an_open_lesson_session_is_the_one_source_of_an_open_lesson():
 
 # ------------------------------------------------------------------------------------------ the state's inputs
 # The same read gathers what the Learning state block shows: the map, targets, topics, profile and words files in
-# parallel, the session and the clock from the record. A source that fails is its own `unread` entry, never "none".
+# parallel, the session from the record. A source that fails is its own `unread` entry, never "none".
 
 from src.domain.course_map import COURSE_MAP_FILE  # noqa: E402
-from src.domain.learning_clock_state import LearningClockState  # noqa: E402
 from src.domain.learning_state_inputs import LearningStateSource  # noqa: E402
 
 TARGETS = TEMPLATE.ledgers_with_role(RegistryRole.TARGETS)[0]
@@ -234,18 +233,6 @@ async def test_a_project_without_files_has_an_empty_state_and_nothing_unread():
     state = (await World().reader.run_start(USER, SLUG, DAY, NOW)).state
     assert state.course_map is None and state.targets == () and state.words == () and state.modes_in_force == ()
     assert state.unread == frozenset()
-
-
-async def test_the_clocks_last_sent_day_says_whether_todays_round_went_out():
-    world = World()
-    real = world.sessions.get_project
-
-    async def with_clock(user_id, slug):
-        project = await real(user_id, slug)
-        return project.model_copy(update={"clock": LearningClockState(last_sent_on=DAY)})
-
-    world.sessions.get_project = with_clock
-    assert (await world.reader.run_start(USER, SLUG, DAY, NOW)).state.round_sent_today is True
 
 
 async def test_each_failed_read_is_its_own_unread_source_and_a_warning(caplog):
@@ -310,23 +297,11 @@ async def test_an_expired_session_is_not_closed_when_words_md_was_not_read_and_t
     assert [r.fields["about"] for r in read_registry(_journal(world), JOURNAL) if r.fields] == ["note", "lesson"]
 
 
-# ------------------------------------------------------------------------------------- the map feeds the finders too
-# A grammar form with two rounds that ended another_round a fortnight apart is a target-stuck fact; a map that does
-# not parse gives none and is named unread.
-
-STUCK_MAP = ("## Grammar\n- G01 · a test form · correct from A1\n"
-             "  - 2026-11-02 · another_round · a test reason\n  - 2026-11-16 · another_round · a test reason\n")
+# ------------------------------------------------------------------------------------- a map that does not parse
+# A map that does not parse gives no signal and is named unread.
 
 
-async def test_a_stuck_item_in_the_course_map_is_a_pending_target_stuck_fact():
-    world = World()
-    _seed(world, COURSE_MAP_FILE, STUCK_MAP)
-    start = await world.reader.run_start(USER, SLUG, DAY, NOW)      # no words file at all: the map still counts
-    assert [(s.kind, s.subject) for s in start.signals] == [(SignalKind.TARGET_STUCK, "G01")]
-    assert start.signals[0].fact.startswith('item G01 "a test form" (a grammar form): 2 rounds in a row')
-
-
-async def test_a_map_that_does_not_parse_gives_no_target_stuck_fact_and_is_unread():
+async def test_a_map_that_does_not_parse_gives_no_signal_and_is_unread():
     world = World()
     _lesson(world)
     _seed(world, COURSE_MAP_FILE, "no part holds an item here\n")

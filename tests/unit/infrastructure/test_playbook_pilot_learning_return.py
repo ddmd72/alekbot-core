@@ -87,12 +87,6 @@ async def test_a_learner_who_called_every_day_but_did_not_write_for_a_week_gets_
     assert trace.events == [] and trace.event_pointers == []
 
 
-async def test_an_unsent_bound_call_counts_like_a_kept_one():
-    world = await _world(LAST - timedelta(days=1))
-    assert await world.store.record_call_day(USER, SLUG, LAST + timedelta(days=6))
-    assert (await _begin(world, LAST + timedelta(days=8))).events == []
-
-
 async def test_a_learner_whose_last_activity_was_day_l_writing_on_l_plus_7_gets_it_once():
     world = await _world(LAST)
     assert not _returns(await _begin(world, LAST + timedelta(days=6)))

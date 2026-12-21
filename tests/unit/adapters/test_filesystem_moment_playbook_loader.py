@@ -79,8 +79,6 @@ SHIPPED_MOMENTS = (
     "step-handed-over_by_owner-message",
     "step-reported_by_owner-message_for_goal",
     "step-seen-done_not-by_owner-message",
-    # the learning type's own card, raised by the code signal of a course-map item stuck in its rounds
-    "target-stuck_by_code-signal_for_learning",
     "topic-asked_by_owner-message_for_learning",    # the learning type's card: the learner asks for a topic or to move on
     "topic-news_for_area-topic",
     "unfamiliar-field",
