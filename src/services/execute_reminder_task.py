@@ -2,12 +2,19 @@
 
 `RemindersService.fire_due_reminders` claims each due note and enqueues one task per fire; `WorkerHandler` dispatches
 it here through its task registry (built by `composition/worker_setup.py`).
+
+A project's reminder passes the reminders gate first (`reminder_fire`, the coaching seam's hook 4,
+`domain/coaching_hooks.py`; COACHING_PLATFORM_RFC §5.4.7), after the idempotency and user checks and before the
+user's agents are built: `HOLD` ends the fire silent (stamped as delivered, a one-time note removed, nothing sent),
+`RUN` runs it as before. The default gate runs every fire, and a gate that fails lets the fire run (logged).
 """
 from __future__ import annotations
 
-from datetime import datetime
+from datetime import datetime, timezone
 from typing import TYPE_CHECKING, Any, Awaitable, Callable, Optional, Tuple
 
+from ..domain.agent_note import AgentNote
+from ..domain.coaching_hooks import GateAnswer, ReminderFireHook, run_every_reminder
 from ..domain.config_resolution import EffectiveConfig, EffectiveFor
 from ..domain.notification_kind import NotificationKind
 from ..domain.notify_result import is_empty_answer, is_retryable_failure, is_turn_cap
@@ -33,8 +40,11 @@ class ExecuteReminderTask:
         ensure_agents: Callable[[str], Awaitable[Any]],
         notification_service: "UserNotificationService",
         effective_config: Optional[EffectiveFor] = None,
+        reminder_fire: ReminderFireHook = run_every_reminder,
     ) -> None:
         self._notes_port = notes_port
+        # The reminders gate a project's reminder passes before it runs (module docstring); the default runs every fire.
+        self._reminder_fire = reminder_fire
         self._user_repo = user_repo
         # The user's resolved configuration (ConfigurationService.effective_for), for the SLA tier; None (a task built
         # without it) reads the built-in table. Production always wires it (tests/unit/composition/wiring_none_ledger.txt).
@@ -63,6 +73,8 @@ class ExecuteReminderTask:
                                 no channel adapter, a failed read of a project
                                 reminder's project or binding) → 500 (Cloud Tasks queue retries
                                 with backoff; nothing ran, so nothing repeats)
+            held                a project reminder the reminders gate holds → stamped like ok, a one-time
+                                note removed, nothing run or sent, 200
             silent              the turn ended with no answer, which a conditional reminder does on purpose
                                 (the framing says so) → stamped like ok, 200, no alert, no notice
             turn_cap_final      the turn reached the agent's turn cap → stamped like ok, 200
@@ -119,6 +131,9 @@ class ExecuteReminderTask:
                 user_id[:8], note_id,
             )
             return {"status": "no_user"}, 200
+
+        if note.project_slug and await self._gate(note) is GateAnswer.HOLD:
+            return await self._hold(note, due_at)
 
         await self._ensure_agents(user_id)
 
@@ -213,3 +228,31 @@ class ExecuteReminderTask:
             f" project={note.project_slug}" if note.project_slug else "",
         )
         return {"status": status}, 200
+
+    async def _gate(self, note: AgentNote) -> GateAnswer:
+        """The reminders gate's answer for this fire; a gate that fails lets it run (COACHING_PLATFORM_RFC §5.4.7)."""
+        try:
+            return await self._reminder_fire(note, datetime.now(timezone.utc))
+        except Exception as exc:
+            logger.error(
+                "[Worker] execute_reminder: the reminders gate failed for note=%s user=%s project=%s: %s; the fire runs",
+                note.note_id, note.user_id[:8], note.project_slug, exc, exc_info=True,
+            )
+            return GateAnswer.RUN
+
+    async def _hold(self, note: AgentNote, due_at: datetime) -> Tuple[dict[str, Any], int]:
+        """A held fire ends silent: stamped as delivered (a retry is `already_delivered`), a one-time note removed."""
+        await self._notes_port.mark_fire_delivered(note_id=note.note_id, due_at=due_at)
+        if note.recurrence is None:
+            try:
+                await self._notes_port.delete_note(note_id=note.note_id, user_id=note.user_id)
+            except Exception as exc:
+                logger.error(
+                    "[Worker] execute_reminder: held note=%s user=%s delete after the stamp failed: %s",
+                    note.note_id, note.user_id[:8], exc, exc_info=True,
+                )
+        logger.info(
+            "[Worker] execute_reminder: held note=%s user=%s due=%s project=%s",
+            note.note_id, note.user_id[:8], due_at.isoformat(), note.project_slug,
+        )
+        return {"status": "held"}, 200

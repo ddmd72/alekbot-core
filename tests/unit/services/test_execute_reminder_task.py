@@ -5,7 +5,7 @@ Every branch of `__call__`, asserting the answer, the stored note and what reach
 import inspect
 import logging
 from dataclasses import dataclass, field
-from datetime import timedelta
+from datetime import datetime, timedelta, timezone
 from typing import Any, Dict, List, Optional
 
 import pytest
@@ -13,7 +13,8 @@ import pytest
 from src.adapters.firestore_agent_note_adapter import FirestoreAgentNoteAdapter
 from src.config.environment import EnvironmentConfig
 from src.domain.agent import AgentStatus
-from src.domain.agent_note import NoteCreate
+from src.domain.agent_note import AgentNote, NoteCreate
+from src.domain.coaching_hooks import GateAnswer
 from src.domain import complexity_settings
 from src.domain.complexity_settings import ComplexitySettings
 from src.domain.notification_kind import NotificationKind
@@ -364,3 +365,113 @@ async def test_a_failed_project_read_is_a_500_and_the_note_is_not_stamped(monkey
     assert answer == ({"error": "project_read_failed", "agent_status": AgentStatus.SUCCESS.value}, 500)
     assert rig.doc(note_id) is not None and rig.doc(note_id).get("last_delivered_due") is None
     assert rig.notifier.notices == []
+
+
+# ------------------------------------------------------------------ the reminders gate (COACHING_PLATFORM_RFC §5.4.7)
+
+class Gate:
+    """A reminders gate (hook 4) that records what it was asked and answers `answer`, or raises."""
+
+    def __init__(self, answer: Optional[GateAnswer] = GateAnswer.RUN) -> None:
+        self.answer = answer
+        self.asked: List[tuple] = []
+
+    async def __call__(self, note: AgentNote, now: datetime) -> GateAnswer:
+        self.asked.append((note.note_id, note.project_slug, now))
+        if self.answer is None:
+            raise RuntimeError("store down")
+        return self.answer
+
+
+def _gated(rig: Rig, gate: Gate) -> Rig:
+    rig.task = ExecuteReminderTask(
+        notes_port=rig.notes, user_repo=rig.users, ensure_agents=rig._ensure,
+        notification_service=rig.notifier, effective_config=resolving(rig.users), reminder_fire=gate)
+    return rig
+
+
+async def test_without_a_gate_every_project_reminder_fires(monkeypatch):
+    rig = Rig()
+    note_id = await _seed_project_note(rig, monkeypatch)
+    assert await rig.run(note_id) == ({"status": "ok"}, 200)
+    assert rig.order == ["ensure", "notify"]
+
+
+async def test_a_gate_that_runs_the_fire_changes_nothing(monkeypatch):
+    rig = _gated(Rig(), Gate(GateAnswer.RUN))
+    note_id = await _seed_project_note(rig, monkeypatch)
+    assert await rig.run(note_id) == ({"status": "ok"}, 200)
+    assert rig.order == ["ensure", "notify"] and rig.doc(note_id) is None
+
+
+@pytest.mark.parametrize("recurrence", [None, "FREQ=DAILY"])
+async def test_a_held_fire_is_stamped_and_ends_silent_before_any_agent_runs(monkeypatch, caplog, recurrence):
+    gate = Gate(GateAnswer.HOLD)
+    rig = _gated(Rig(), gate)
+    pin_datetime(monkeypatch, firestore_agent_note_adapter, T0 - timedelta(days=1))
+    note = await rig.notes.create_note(NoteCreate(
+        user_id=USER, text="Topic alpha", instruction="Check whether the venue changed.", due=T0,
+        recurrence=recurrence, project_slug="demo-project"))
+
+    with caplog.at_level(logging.INFO):
+        assert await rig.run(note.note_id) == ({"status": "held"}, 200)
+
+    assert rig.order == [] and rig.notifier.notices == []
+    assert [(n, p) for n, p, _ in gate.asked] == [(note.note_id, "demo-project")]
+    assert (f"[Worker] execute_reminder: held note={note.note_id} user={USER[:8]} due={T0.isoformat()} "
+            "project=demo-project") in caplog.messages
+    if recurrence is None:
+        assert rig.doc(note.note_id) is None
+        assert await rig.run(note.note_id) == ({"status": "note_gone"}, 200)
+    else:
+        assert rig.doc(note.note_id)["last_delivered_due"] == T0
+        assert await rig.run(note.note_id) == ({"status": "already_delivered"}, 200)    # a retry repeats nothing
+    assert len(gate.asked) == 1
+
+
+async def test_the_gate_is_asked_at_the_current_instant(monkeypatch):
+    gate = Gate()
+    rig = _gated(Rig(), gate)
+    note_id = await _seed_project_note(rig, monkeypatch)
+    before = datetime.now(timezone.utc)
+    await rig.run(note_id)
+    [(_, _, now)] = gate.asked
+    assert before <= now <= datetime.now(timezone.utc)
+
+
+async def test_an_ordinary_reminder_never_asks_the_gate(monkeypatch):
+    gate = Gate(GateAnswer.HOLD)
+    rig = _gated(Rig(), gate)
+    note_id = await rig.seed(monkeypatch)
+    assert await rig.run(note_id) == ({"status": "ok"}, 200)
+    assert gate.asked == []
+
+
+async def test_a_gate_that_fails_lets_the_fire_run_and_is_logged(monkeypatch, caplog):
+    rig = _gated(Rig(), Gate(None))
+    note_id = await _seed_project_note(rig, monkeypatch)
+    assert await rig.run(note_id) == ({"status": "ok"}, 200)
+    assert rig.order == ["ensure", "notify"]
+    assert any(r.levelname == "ERROR" and "reminders gate failed" in r.getMessage() for r in caplog.records)
+
+
+async def test_the_gate_is_asked_only_after_the_idempotency_and_user_checks(monkeypatch):
+    gate = Gate(GateAnswer.HOLD)
+    rig = _gated(Rig(), gate)
+    note_id = await _seed_project_note(rig, monkeypatch)
+    await rig.notes.mark_fire_delivered(note_id=note_id, due_at=T0)
+    assert await rig.run(note_id) == ({"status": "already_delivered"}, 200)
+    assert gate.asked == []
+
+
+async def test_a_held_fire_whose_delete_fails_is_still_stamped_and_acked(monkeypatch, caplog):
+    rig = _gated(Rig(), Gate(GateAnswer.HOLD))
+    note_id = await _seed_project_note(rig, monkeypatch)
+
+    async def refuse(**_: Any) -> None:
+        raise RuntimeError("delete refused")
+
+    monkeypatch.setattr(rig.notes, "delete_note", refuse)
+    assert await rig.run(note_id) == ({"status": "held"}, 200)
+    assert rig.doc(note_id).get("last_delivered_due") == T0
+    assert any(r.levelname == "ERROR" and "delete after the stamp failed" in r.getMessage() for r in caplog.records)
