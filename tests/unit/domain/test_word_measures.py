@@ -158,9 +158,10 @@ def test_the_model_cannot_set_a_code_field_through_the_new_operations(field, op)
 
 
 def test_measure_operations_are_for_words_only():
-    journal = TEMPLATE.ledgers_with_role(RegistryRole.JOURNAL)[0]
-    out = write_learner_record(TEMPLATE, journal, "", "", {"op": "drop", "id": "J1", "measure": "m"}, today=DAY)
-    assert not out.written
+    blocks = TEMPLATE.ledgers_with_role(RegistryRole.BLOCKS)[0]
+    held = "B1 · Topic one · Block one · open\n"
+    out = write_learner_record(TEMPLATE, blocks, held, "", {"op": "drop", "id": "B1", "measure": "m"}, today=DAY)
+    assert not out.written and out.text == held
 
 
 # --- direction --------------------------------------------------------------------------------------------------------

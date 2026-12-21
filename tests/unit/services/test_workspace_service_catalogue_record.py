@@ -236,6 +236,11 @@ class TestTheLearnerRecord:
             "W1 · das Haus · word to meaning", "W2 · der Tisch · word to meaning"]   # each word's asking direction
         assert len(learner.store.versions_of(USER, WORDS_FILE)) == versions
 
+    async def test_an_unknown_kind_names_the_two(self, learner):
+        # the journal and profile kinds left with the old ledgers (COACHING_PLATFORM_RFC §6.3 P5b2)
+        r = await self._record(learner, {"kind": "words", "op": "add", "word": "das Haus"})
+        assert r.failed and "its kinds are word, block" in r.text
+
 
 class TestTheTopicMap:
     """A word that names a block is checked against the project's topics.md, read from the store; the lesson cap counts
@@ -271,9 +276,9 @@ class TestTheTopicMap:
 
 
 class TestThePhraseSheet:
-    """`send_sheet` renders the sheet from words.md as stored and returns it as the reply's file item; a lesson's sheet
-    writes the lesson's journal row first (code's, about lesson), and the same sheet sent again writes no second row;
-    nothing to send is a failed note with no item and nothing written."""
+    """`send_sheet` renders the sheet from words.md as stored and returns it as the reply's file item and writes nothing
+    (the lesson's journal row left with the journal, COACHING_PLATFORM_RFC §6.3 P5b2); nothing to send is a failed note
+    with no item and nothing written."""
 
     JOURNAL_FILE = f"projects/{LEARNING_SLUG}/journal.md"
 
@@ -289,6 +294,19 @@ class TestThePhraseSheet:
             added = await self._record(world, {"kind": "word", "op": "add", "word": f"phrase {n}",
                                                "meaning": f"meaning {n}", "block": "B1"})
             assert not added.failed, added.text
+
+    async def test_a_lesson_sheet_is_the_reply_file_and_writes_nothing_however_often_it_is_sent(self, learner):
+        await self._lesson(learner)
+        sent = await self._record(learner, {"op": "send_sheet", "scope": "lesson"})
+        assert not sent.failed and "The lesson of B1 on 2026-12-08 is closed" in sent.text
+        [item] = sent.delivery_items
+        assert item.type == "rich_content" and item.data["content_type"] == "file"
+        assert item.data["data"]["content"] == "\n".join([
+            "# Topic one · Block one · 2026-12-08", "", "phrase 1", "meaning 1", "", "phrase 2", "meaning 2", "",
+            "phrase 3", "meaning 3", ""])
+        assert sent.generations == {} and not learner.store.versions_of(USER, self.JOURNAL_FILE)
+        again = await self._record(learner, {"op": "send_sheet", "scope": "lesson"})
+        assert not again.failed and len(again.delivery_items) == 1 and again.generations == {}
 
     async def test_a_block_sheet_writes_no_journal_row_and_an_empty_one_attaches_nothing(self, learner):
         await self._lesson(learner)

@@ -1,28 +1,22 @@
-"""A language's course pack (`domain/course_pack.py`), the shipped Spanish pack, and what a pack seeds into a Learning
-project: its phrase stages as topics of topics.md in the pack's order, targets.md's heading line and the map, once."""
+"""A language's course pack (`domain/course_pack.py`) and the shipped Spanish pack. Nothing seeds a project from a pack
+since the seed went with the profile (COACHING_PLATFORM_RFC §6.3 P5b2)."""
 import re
 import shutil
-from datetime import date
 
 import pytest
 
 from src.adapters.filesystem_project_template_loader import load_project_packages
 from src.composition.project_setup import PROJECT_PACKAGES_ROOT
-from src.domain.course_map import COURSE_MAP_FILE, parse_course_map
+from src.domain.course_map import parse_course_map
 from src.domain.course_pack import (
     CoursePack,
     PackStage,
     check_pack_names,
-    pack_for_language,
     parse_course_pack,
 )
-from src.domain.project_template import ProjectType, RegistryRole, TemplateError
-from src.domain.topic_map import next_block, read_blocks
+from src.domain.project_template import ProjectType, TemplateError
 
-DAY = date(2026, 3, 2)
 PACKAGES = load_project_packages(PROJECT_PACKAGES_ROOT)
-TEMPLATE = PACKAGES.compose("vokabeln", ProjectType.LEARNING, [])
-BLOCKS = TEMPLATE.ledgers_with_role(RegistryRole.BLOCKS)[0]
 MAP = "## Grammar\n- G01 · one\n"
 RAW = {"language": "Testish", "names": ["testish", "Testisch"],
        "stages": [{"topic": "Stage one", "blocks": ["first block", "second block"]},
@@ -55,11 +49,7 @@ def test_a_pack_that_cannot_serve_is_refused_naming_the_field(code, raw, map_tex
         parse_course_pack(code, raw, map_text)
 
 
-def test_a_profiles_language_selects_the_pack_only_when_the_whole_field_is_its_name():
-    packs = [_pack()]
-    assert pack_for_language(packs, "TESTISH") is packs[0] and pack_for_language(packs, "  testish ") is packs[0]
-    assert pack_for_language(packs, "TESTISH (the coast)") is None
-    assert pack_for_language(packs, "Other") is None and pack_for_language(packs, "") is None
+def test_two_packs_claiming_one_name_are_refused():
     with pytest.raises(TemplateError, match="already a name of the tt pack"):
         check_pack_names([_pack(), _pack("uu")])
 

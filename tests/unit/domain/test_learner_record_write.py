@@ -1,6 +1,6 @@
 """`learner_record` builds a Learning project's lines in code (`domain/learner_record_write.py`): the word clock computed
-when a result is written, one result per word a day, no code field from the model, an append-only journal, one profile
-record, and `due_today` computed at the call. The template is the shipped Learning type's."""
+when a result is written, one result per word a day, no code field from the model, and `due_today` computed at the
+call. The template is the shipped Learning type's."""
 from datetime import date, timedelta
 
 import pytest
@@ -19,8 +19,7 @@ from src.domain.word_schedule import ROUND_CAP, WordClock, clock_from_fields
 
 DAY = date(2026, 3, 2)
 TEMPLATE = load_project_packages(PROJECT_PACKAGES_ROOT).compose("vokabeln", ProjectType.LEARNING, [])
-WORDS, JOURNAL, PROFILE = (TEMPLATE.ledgers_with_role(role)[0]
-                           for role in (RegistryRole.WORDS, RegistryRole.JOURNAL, RegistryRole.PROFILE))
+WORDS = TEMPLATE.ledgers_with_role(RegistryRole.WORDS)[0]
 
 
 def _write(ledger, text: str, today: date = DAY, **args):
@@ -35,9 +34,8 @@ def _clock(text: str, record_id: str) -> WordClock:
     return clock
 
 
-def test_the_tool_names_its_five_files_by_kind():
-    assert [learner_kind(r) for r in learner_registries(TEMPLATE.registries())] == [
-        "word", "block", "journal", "profile", "target"]
+def test_the_tool_names_its_two_files_by_kind():
+    assert [learner_kind(r) for r in learner_registries(TEMPLATE.registries())] == ["word", "block"]
 
 
 def test_an_added_word_starts_its_clock_today_and_reads_back():
@@ -82,21 +80,10 @@ def test_a_word_already_held_is_not_added_again():
 
 def test_a_result_needs_the_word_added_first_and_belongs_to_words_only():
     assert "update, on the word once it is added" in _write(WORDS, "", op="add", word="das Brot", result="pass").message
-    assert "result belongs to a word" in _write(JOURNAL, "", op="add", about="note", entry="x", result="pass").message
+    blocks = TEMPLATE.ledgers_with_role(RegistryRole.BLOCKS)[0]
+    assert "result belongs to a word" in _write(blocks, "", op="add", topic="Topic one", name="x", result="pass").message
 
 
-def test_the_journal_is_dated_by_code_and_never_changed():
-    out = _write(JOURNAL, "", op="add", about="call", entry="ten minutes of free talk")
-    assert out.written and out.line == f"J1 · {DAY.isoformat()} · call · ten minutes of free talk"
-    assert "never changed" in _write(JOURNAL, out.text, op="update", id="J1", entry="fifteen").message
-
-
-def test_the_profile_is_one_record_written_by_add_or_update():
-    first = _write(PROFILE, "", op="update", language="German", minutes_per_day="20", window_start="07:30")
-    assert first.written and first.line == "PR1 · German · 20 · 07:30 · - · -"    # how_to_talk, modes not said yet
-    second = _write(PROFILE, first.text, op="add", minutes_per_day="30")
-    assert second.written and second.line == "PR1 · German · 30 · 07:30 · - · -"
-    assert "window_start must be" in _write(PROFILE, second.text, op="update", window_start="25:00").message
 
 
 def test_due_today_lists_the_round_most_overdue_first_capped():
@@ -113,31 +100,7 @@ def test_due_today_lists_the_round_most_overdue_first_capped():
     assert due_today_result(WORDS, "", DAY) == f"Tool note: no word is due on {DAY.isoformat()}."
 
 
-def test_a_journal_entry_written_today_is_not_written_again_whitespace_aside():
-    first = _write(JOURNAL, "", op="add", about="call", entry="ten minutes of free talk")
-    again = _write(JOURNAL, first.text, op="add", about="call", entry="  ten minutes  of free\ntalk ")
-    assert not again.written and again.text == first.text
-    assert again.message.startswith("Tool note: nothing was written:") and "already holds this entry for today as J1" \
-        in again.message
 
-
-def test_a_different_journal_entry_or_the_same_one_the_next_day_is_written():
-    first = _write(JOURNAL, "", op="add", about="call", entry="ten minutes of free talk")
-    other = _write(JOURNAL, first.text, op="add", about="call", entry="fifteen minutes of free talk")
-    assert other.written and other.record_id == "J2"
-    tomorrow = DAY + timedelta(days=1)
-    next_day = _write(JOURNAL, other.text, today=tomorrow, op="add", about="call", entry="ten minutes of free talk")
-    assert next_day.written and next_day.line == f"J3 · {tomorrow.isoformat()} · call · ten minutes of free talk"
-
-
-def test_the_profile_declares_how_to_talk_and_the_tool_writes_it_whole():
-    assert PROFILE.field("how_to_talk") is not None
-    first = _write(PROFILE, "", op="add", language="German", how_to_talk="explain in English, short turns")
-    assert first.written
-    second = _write(PROFILE, first.text, op="update", how_to_talk="explain in German")
-
-    record = read_registry(second.text, PROFILE)[0]
-    assert record.fields["how_to_talk"] == "explain in German" and record.fields["language"] == "German"
 
 
 
@@ -259,8 +222,8 @@ def test_asked_for_more_belongs_to_a_word_add_only():
     text = _three()
     update = _write(WORDS, text, op="update", id="W1", meaning="meaning one", asked_for_more=True)
     assert not update.written and "asked_for_more belongs to the add of a word" in update.message
-    journal = _write(JOURNAL, "", op="add", about="lesson", entry="three phrases of block one", asked_for_more=True)
-    assert not journal.written and "asked_for_more is not a field of journal" in journal.message
+    block = _write(BLOCKS, "", op="add", topic="Topic one", name="Block one", asked_for_more=True)
+    assert not block.written and "asked_for_more is not a field of block" in block.message
 
 
 def test_a_block_is_added_open_updated_by_id_and_never_twice():
@@ -304,7 +267,7 @@ def test_topic_map_shows_each_topic_its_blocks_with_computed_status_and_the_late
     assert topic_map_result(WORDS, "", BLOCKS, "", DAY) == "Tool note: 0 topics.\nlatest lesson: none yet"
 
 
-# --- send_sheet: the phrase sheet code renders, and the lesson's journal row code writes ------------------------------
+# --- send_sheet: the phrase sheet code renders --------------------------------------------------------------------
 
 def _sheet(text: str, **args):
     from src.domain.learner_record_write import send_sheet_result
@@ -340,8 +303,7 @@ def test_a_sent_sheet_tells_the_model_it_is_attached_and_that_a_lesson_sheet_clo
     note, sheet = _sheet(text, scope="lesson")
     assert sheet is not None and sheet.lesson is not None
     assert note == ('Tool note: the sheet "Topic one · Block one · 2026-03-02" with 3 phrases is attached to your reply '
-                    "as a file. Do not list its phrases again in the reply. The lesson of B1 on 2026-03-02 is closed, "
-                    "and code wrote its journal row.")
+                    "as a file. Do not list its phrases again in the reply. The lesson of B1 on 2026-03-02 is closed.")
     block_note, block = _sheet(text, scope="block", block="b01")                       # the id as the model spells it
     assert block is not None and block.lesson is None and block_note.endswith("Do not list its phrases again in the reply.")
     by_topic = _sheet(text, scope="topic", topic=" topic  ONE ")[1]                    # case and spaces ignored
@@ -350,32 +312,6 @@ def test_a_sent_sheet_tells_the_model_it_is_attached_and_that_a_lesson_sheet_clo
     assert by_ids is not None and [p.record_id for p in by_ids.phrases] == ["W1", "W3"]
 
 
-def test_the_lesson_row_is_code_written_about_lesson_naming_the_block_and_the_phrases_and_never_twice():
-    from src.domain.learner_record_write import lesson_row
-    _, sheet = _sheet(_three(), scope="lesson")
-    assert sheet is not None
-    row = lesson_row(TEMPLATE, JOURNAL, "", "", sheet, BLOCKS, TOPICS, DAY)
-    assert row is not None and row.written and row.line == (
-        f"J1 · {DAY.isoformat()} · lesson · lesson of B1 Block one on 2026-03-02 closed, its sheet sent: "
-        "W1 phrase 1; W2 phrase 2; W3 phrase 3")
-    assert lesson_row(TEMPLATE, JOURNAL, row.text, "", sheet, BLOCKS, TOPICS, DAY + timedelta(days=1)) is None
-    _, block = _sheet(_three(), scope="block", block="B1")
-    assert block is not None and lesson_row(TEMPLATE, JOURNAL, "", "", block, BLOCKS, TOPICS, DAY) is None
-
-
-def test_a_model_written_lesson_row_is_refused_and_the_code_row_is_written():
-    from src.domain.learner_record_texts import REASON_LESSON_ROW_IS_CODES
-    from src.domain.learner_record_write import lesson_row
-    forged = _write(JOURNAL, "", op="add", about="lesson", entry="lesson of B1 on 2026-03-02 closed, its sheet sent")
-    assert not forged.written and forged.message == f"Tool note: nothing was written: {REASON_LESSON_ROW_IS_CODES}."
-    assert "row about note" in REASON_LESSON_ROW_IS_CODES
-    note = _write(JOURNAL, "", op="add", about="note", entry="lesson of B1 on 2026-03-02 closed, its sheet sent")
-    assert note.written                                                                 # the refusal's way is open
-    _, sheet = _sheet(_three(), scope="lesson")
-    assert sheet is not None
-    row = lesson_row(TEMPLATE, JOURNAL, "", "", sheet, BLOCKS, TOPICS, DAY)
-    assert row is not None and row.written and "its sheet sent" in row.text
-    assert lesson_row(TEMPLATE, JOURNAL, row.text, "", sheet, BLOCKS, TOPICS, DAY) is None   # the same row twice: none
 
 
 def test_nothing_to_send_says_there_is_nothing_to_send_again():
@@ -406,14 +342,6 @@ def test_topic_map_always_marks_the_latest_lesson_closed():
     last = topic_map_result(WORDS, text, BLOCKS, "B1 · Topic one · Block one · open\n", DAY).splitlines()[-1]
     assert last.startswith("latest lesson: B1 on 2026-03-02 (closed): ")
 
-
-def test_a_code_row_about_lesson_is_written_by_the_code_path_only():
-    from src.domain.learner_record_write import code_journal_row
-    row = code_journal_row(TEMPLATE, JOURNAL, "", "", "lesson", "lesson of B1 Block one on 2026-03-02 closed by code: "
-                           "no step for 7 days", DAY)
-    assert row.written and "closed by code" in row.text
-    forged = _write(JOURNAL, "", op="add", about="lesson", entry="lesson of B1 closed by code")
-    assert not forged.written
 
 
 def test_dated_entries_split_only_where_a_day_follows_the_join():

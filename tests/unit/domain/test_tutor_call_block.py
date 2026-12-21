@@ -1,5 +1,5 @@
-"""The tutor call's block (`domain/tutor_call_block.py`): today's must-say words from the clock, the profile, the data
-form. The files are written by the same tool that writes them in production."""
+"""The tutor call's block (`domain/tutor_call_block.py`): today's must-say words from the clock, the learner fields, the
+data form. The files are written by the same tool that writes them in production."""
 from datetime import date, timedelta
 
 from src.adapters.filesystem_project_template_loader import load_project_packages
@@ -10,7 +10,6 @@ from src.domain.word_schedule import ROUND_CAP
 from src.domain.tutor_call_block import (
     TUTOR_BLOCK_FRAMING,
     MustSayWord,
-    learner_profile,
     lesson_lists,
     must_say_words,
     new_phrases,
@@ -21,7 +20,7 @@ from src.domain.tutor_call_block import (
 
 DAY = date(2026, 3, 2)
 TEMPLATE = load_project_packages(PROJECT_PACKAGES_ROOT).compose("vokabeln", ProjectType.LEARNING, [])
-WORDS, PROFILE = (TEMPLATE.ledgers_with_role(role)[0] for role in (RegistryRole.WORDS, RegistryRole.PROFILE))
+WORDS = TEMPLATE.ledgers_with_role(RegistryRole.WORDS)[0]
 
 
 def _write(ledger, text, today=DAY, **args):
@@ -45,18 +44,19 @@ def test_a_word_not_yet_due_is_not_in_the_round():
     assert [w.word for w in must_say_words(WORDS, text, DAY + timedelta(days=40))] == ["das Haus"]
 
 
-def test_the_block_carries_the_profile_the_mode_and_the_words_as_quoted_values():
-    profile = _write(PROFILE, "", op="add", language="German", minutes_per_day="20")
+def test_the_block_carries_the_learner_fields_the_mode_and_the_words_as_quoted_values():
+    # the learner fields are the caller's (empty until the call config's feed fills them, COACHING_PLATFORM_RFC §6.3 P5b2)
+    learner = {"language": "German", "minutes_per_day": "20"}
     words = _write(WORDS, "", op="add", word='das "Haus"', meaning='the "house"', use="say")
 
-    block = render_tutor_block(learner_profile(PROFILE, profile), "learning-practice", must_say_words(WORDS, words, DAY))
+    block = render_tutor_block(learner, "learning-practice", must_say_words(WORDS, words, DAY))
 
     assert 'language: "German"' in block and 'minutes_per_day: "20"' in block and 'mode: "learning-practice"' in block
     assert '{id: "W1", word: "das \\"Haus\\"", meaning: "the \\"house\\""}' in block
 
 
-def test_a_project_with_no_profile_and_no_words_still_gives_an_empty_block():
-    block = render_tutor_block(learner_profile(PROFILE, ""), "", must_say_words(WORDS, "", DAY))
+def test_no_learner_fields_and_no_words_still_give_an_empty_block():
+    block = render_tutor_block({}, "", must_say_words(WORDS, "", DAY))
     assert 'language: ""' in block and "must_say_today: [\n    ]" in block
 
 
