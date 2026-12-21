@@ -1,5 +1,5 @@
 <!-- living-doc
-audited: 2026-12-07
+audited: 2026-12-21
 covers:
   src/composition/mcp_setup.py
   src/composition/mcp_sdk_oauth_provider.py
@@ -70,7 +70,7 @@ One authorization server fronts five protected resources, each its own FastMCP a
 - **owner inbox intake**, `/inbox-mcp`, scope `inbox_put`: one write-only tool, `send(envelopes)`, with no inbox
   parameter. The box a connection sends into (an owner-inbox type that opted in with an intake spec) is picked at
   consent and bound to the grant; an envelope is text and/or attachments; the tool reads nothing back and answers each
-  envelope with one fixed line of a closed set (`accepted`, `limit`, `refused` with its reason, `error`). It takes
+  envelope with one fixed line of a closed set (`accepted`, `accepted_masked`, `limit`, `refused` with its reason, `error`). It takes
   exactly two credential kinds: an OAuth access token of its audience, and an **inbox key** (`alekik_…`, a program's
   credential minted in the Cabinet, bound to one box whose intake spec sets `bearer_keys`). The decision and the
   invariant:
