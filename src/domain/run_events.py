@@ -11,7 +11,8 @@ learns about the playbook: the code that starts a run never names an event.
 - project opened: the project's first owner run: generation 0 and no owner turn ever stored. A reminder or a worker's
   result that runs first does not fire it; the first owner turn does. Unknown storage fires nothing;
 - owner returns: an owner run whose previous stored owner turn (across generations) started `owner_return_gap` or more
-  before now. No stored owner turn, or none known, fires nothing. The gap is the project type's own where it has one
+  before now. No stored owner turn, or none known, fires nothing. The gap is the run's own when its start hands one in
+  (`owner_return_gap_days(..., return_gap_days=)`), else the project type's own where it has one
   (`owner_return_gap_days`): a Learning learner is met as returning after a week, the point where an adult's language
   practice starts to slip, not after the two weeks a piece of work can rest. A Learning run measures it as the silence
   ladder counts silence (`learning_silence`): the run carries `quiet_days`, the learner days since the learner's last
@@ -29,7 +30,7 @@ Each event fires at most once per run: the answer is a set, returned in the enum
 
 Public interface:
     DEFAULT_OWNER_RETURN_GAP_DAYS, DEFAULT_MANY_ITEMS_MIN, OWNER_RETURN_GAP_DAYS_BY_TYPE
-    owner_return_gap_days(project_type, default) -> int
+    owner_return_gap_days(project_type, default, return_gap_days=None) -> int
     RunEventFacts
     events_for_run(facts, *, owner_return_gap=, many_items_min=) -> tuple[PlaybookEvent, ...]
 """
@@ -51,8 +52,12 @@ DEFAULT_MANY_ITEMS_MIN: Final[int] = 5
 OWNER_RETURN_GAP_DAYS_BY_TYPE: Final[Mapping[ContourType, int]] = MappingProxyType({ContourType.LEARNING: QUIET_DAYS})
 
 
-def owner_return_gap_days(project_type: str, default: int) -> int:
-    """The owner-return gap of a run of `project_type`: the type's own when it has one, else `default`."""
+def owner_return_gap_days(project_type: str, default: int, return_gap_days: Optional[int] = None) -> int:
+    """The owner-return gap of a run of `project_type`: `return_gap_days` when the run's start gives one (the type's
+    own gap, handed in by whoever started the run: COACHING_PLATFORM_RFC §5.7 hook 1, `RunStart.return_gap_days`),
+    else the type's own from the table, else `default`."""
+    if return_gap_days is not None:
+        return return_gap_days
     for kind, days in OWNER_RETURN_GAP_DAYS_BY_TYPE.items():
         if kind.value == project_type:
             return days

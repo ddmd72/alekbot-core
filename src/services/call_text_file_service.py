@@ -12,11 +12,11 @@ never the call's text or the title.
 
 `project` (a tutor call sent to its Learning project, alek-ops `designs/learning_type_build_plan.md` §2.7) asks no
 model: the owner wants the call itself, not a cheap model's conclusions. Its request comes from the lesson call's owner
-inbox item (`LessonCallItemType`), built from the call's reported turns, with the call's opening must_say_today and its
-start (the learner may send it days later, so the start is never "now minus the duration"). The title is the fixed
-UI-language string, the name is the call's start minute and a digest of its entries (`call_project_filename`, the same
-for every send of one call), and `TutorCallService.send_call` delivers it; without that service the learner has no
-project to send to (`no_project`).
+inbox item (`LessonCallItemType`), built from the call's reported turns, with the call's opening and its start (the
+learner may send it days later, so the start is never "now minus the duration"). The title is the fixed UI-language
+string, the name is the call's start minute and a digest of its entries (`call_project_filename`, the same for every
+send of one call), and the type's call file source delivers it (`domain/call_file_source.CallFileSource`; Learning's
+`TutorCallService.send_call`); without one the learner has no project to send to (`no_project`).
 
 `call_title` is the summarizer's title alone, for the Cabinet card of a kept lesson call (never part of the file).
 """
@@ -26,6 +26,7 @@ import asyncio
 from datetime import datetime, timedelta, timezone
 from typing import TYPE_CHECKING, Callable, Optional
 
+from ..domain.call_file_source import CallFileSource
 from ..domain.call_text_file import TARGET_PROJECT, CallTextFileOutcome, CallTextRequest, summarizer_turns
 from ..domain.call_text_markdown import (
     CALL_FILE_CONTENT_TYPE,
@@ -46,7 +47,6 @@ from ..ports.user_repository import UserRepository
 from ..utils.logger import logger
 
 if TYPE_CHECKING:
-    from .tutor_call_service import TutorCallService
     from .user_drive_service import UserDriveService
     from .user_notification_service import UserNotificationService
 
@@ -68,7 +68,7 @@ class CallTextFileService:
         localization: LocalizationPort,
         language: LanguageServicePort,
         prompt_content: Optional[PromptContentStore] = None,
-        tutor_calls: Optional["TutorCallService"] = None,
+        tutor_calls: Optional[CallFileSource] = None,
         now: Callable[[], datetime] = _utcnow,
         summary_timeout_s: float = 30.0,
     ) -> None:

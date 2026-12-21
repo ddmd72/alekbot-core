@@ -35,7 +35,6 @@ from ..domain.messaging import MEDIA_CONTENT_TYPES, RichContent, SmartResponse, 
 from ..domain.notification_kind import NotificationKind
 from ..domain.notify_result import NotifyResult
 from ..domain.turn_event import TURN_EVENT_KEY, TurnEvent
-from ..domain.tutor_call_review_texts import RECORD_DAY_KEY
 from ..domain.project_draft_receipt import SAVE_BUTTON_PLATFORMS as PROJECT_SAVE_BUTTON_PLATFORMS
 from ..domain.project_draft_receipt import button_label as project_button_label
 from ..domain.project_draft_receipt import render as render_project_draft
@@ -44,8 +43,8 @@ from ..domain.project_close_reminders import CloseReminder, close_reminders_fram
 from ..domain.project import HISTORY_SESSION_ID_KEY, HISTORY_WINDOW_FULL, HISTORY_WINDOW_KEY, PROJECT_RUN_SLUG_KEY
 from ..domain.turn_note import ReplyNote
 from ..domain.project_turn_keys import (
-    LAST_PROMPT_TOKENS_METADATA_KEY, PROJECT_EXECUTION_KEY, TOOL_ACTIVITY_METADATA_KEY, TURN_NOTE_METADATA_KEY,
-    USER_MESSAGE_AT_METADATA_KEY,
+    LAST_PROMPT_TOKENS_METADATA_KEY, PROJECT_EXECUTION_KEY, RECORD_DAY_KEY, TOOL_ACTIVITY_METADATA_KEY,
+    TURN_NOTE_METADATA_KEY, USER_MESSAGE_AT_METADATA_KEY,
 )
 from ..domain.fact_review_task import SYSTEM_FRAME_PREFIX
 from ..domain.project import message_instant

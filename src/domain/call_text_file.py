@@ -10,7 +10,8 @@ the server's own record of the call: the main service builds its entries from th
 call's end (`entries_from_turns`), so a lesson reaches the project word for word whichever way the learner sent it (the
 button, or asking Lelik during the call). A body for it may carry the page's entries (the app still sends them); they
 are not read. The request's `opening` and `started` are never the body's either: the main service sets them from what
-the call opened with (`domain.tutor_lesson_opening`), so the call review scores the list the call was given.
+the call opened with (`domain.call_opening.CallOpening`, the type's own value: Learning's
+`domain.tutor_lesson_opening`), so the call review scores the list the call was given.
 
 This module holds the request's small value objects together (the one-public-class rule is waived on purpose:
 the entry, the request, the outcome and the two errors are one concept).
@@ -19,7 +20,7 @@ from dataclasses import dataclass
 from datetime import datetime
 from typing import Any, Dict, List, Optional, Sequence, Tuple, Union
 
-from .tutor_lesson_opening import LessonOpening
+from .call_opening import CallOpening
 from .voice_call_buffer import FINISH_INTERRUPTED
 from .voice_mode import VOICE_MODES_WITH_CALL_FILE, VoiceMode
 
@@ -59,9 +60,9 @@ class CallTextRequest:
     mode: VoiceMode
     duration_s: float
     entries: Tuple[CallTextEntry, ...]
-    # Set by the main service, never parsed from the body: the tutor call's opening must_say_today (None: not known),
-    # and when the call started (None: not known).
-    opening: Optional[LessonOpening] = None
+    # Set by the main service, never parsed from the body: what the bound call opened with (the type's value, which only
+    # the type's call file source reads; None: not known), and when the call started (None: not known).
+    opening: Optional[CallOpening] = None
     started: Optional[datetime] = None
 
 

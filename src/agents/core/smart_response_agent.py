@@ -42,7 +42,6 @@ from ...domain.native_format import NATIVE_FORMATS_KEY, to_plain
 from ...domain.memory_fact import PROPOSE_MEMORY_FACTS_TOOL
 from ...domain.workspace import WORKSPACE_TOOL, WorkspaceCall, WorkspaceReferences
 from ...domain.local_time import local_date
-from ...domain.tutor_call_review_texts import RECORD_DAY_KEY, record_day_of
 from ...domain.learner_record_texts import (
     LEARNER_RECORD_TOOL, REASON_TUTOR_UNAVAILABLE, SPOKEN_TURN_NOTE, tutor_bound,
 )
@@ -94,8 +93,8 @@ from ...domain.project_prompt import project_turn_note_header
 from ...domain.playbook import PlaybookTrace, with_guidance_sentence
 from ...domain.project_turn_keys import (
     HISTORY_MARK_METADATA_KEY, HISTORY_NEXT_SEQ_KEY, LAST_PROMPT_TOKENS_METADATA_KEY, NATIVE_ITEMS_METADATA_KEY,
-    PROJECT_EXECUTION_KEY, REQUEST_FRAME_METADATA_KEY, SPOKEN_TURN_KEY, USER_MESSAGE_AT_METADATA_KEY,
-    TOOL_ACTIVITY_METADATA_KEY, TURN_NOTE_METADATA_KEY,
+    PROJECT_EXECUTION_KEY, RECORD_DAY_KEY, REQUEST_FRAME_METADATA_KEY, SPOKEN_TURN_KEY, USER_MESSAGE_AT_METADATA_KEY,
+    TOOL_ACTIVITY_METADATA_KEY, TURN_NOTE_METADATA_KEY, record_day_of,
 )
 from ...domain.system_fingerprint import wrap_system
 from ...domain.turn_note import NOTE_DESCRIPTIONS, NOTE_KEYS, ReplyNote

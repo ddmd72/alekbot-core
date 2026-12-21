@@ -50,7 +50,8 @@ from ..domain.chain_ranking_texts import ContourState
 from ..domain.chain_selection import ChainSelection, chain_identity
 from ..domain.exceptions import PlaybookError
 from ..domain.learning_run_start import LearningRunStart
-from ..domain.learning_signal import CodeSignal, card_kind
+from ..domain.code_signal import CodeSignal
+from ..domain.learning_signal import card_kind
 from ..domain.learning_state_inputs import LearningStateInputs, LearningStateSource
 from ..domain.lesson_pause import LessonPause
 from ..domain.llm import ToolCall
@@ -300,7 +301,7 @@ class PlaybookPilot:
                               title=title, description=description, mode=mode,
                               subprojects=tuple(subprojects), code_signals=tuple(signals),
                               learning_state=tuple(learning_state))
-        trace.signals.extend(dict.fromkeys(signal.kind.value for signal in signals))
+        trace.signals.extend(dict.fromkeys(signal.kind_name() for signal in signals))
         async with self._shared.lock:
             seen = self._shared.seen_generation.get((user_id, slug))
         read = await self._read_generation(trace)

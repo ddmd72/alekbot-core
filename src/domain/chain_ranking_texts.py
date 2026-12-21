@@ -4,10 +4,10 @@ The ROLE text tells the ranking engine what a chain is and how to read the reque
 engine's input carries by interpolating the constants of `ranking_texts.py`, so the two never drift apart. The
 grades and the judgement line are the refined criteria the probe settled on.
 
-A Learning run with a pending code signal (`learning_signal`) adds the `CODE SIGNALS` section to every ranker call of the
-run (`code_signals_text`), and ROLE then says what it is (`with_signals`). A Learning run's state lines ride every call
+A run with a pending code signal (`code_signal`) adds the `CODE SIGNALS` section to every ranker call of the run
+(`code_signals_text`), and ROLE then says what it is (`with_signals`). A Learning run's state lines ride every call
 as the `LEARNING STATE` section after it, and ROLE says what that is in one sentence (`with_learning_state`). The section's values are quoted by the finder
-that wrote the fact (`learning_signal.signal_value`); the section is context, never the input.
+that wrote the fact (`code_signal.signal_value`); the section is context, never the input.
 
 Public interface:
     role_text(shape, open_turn=, alongside=, with_state=False, kept_lead=False, with_mode=False, with_children=False,
@@ -25,7 +25,7 @@ from dataclasses import dataclass
 from datetime import date
 from typing import Mapping, Optional, Sequence
 
-from .learning_signal import CodeSignal
+from .code_signal import CodeSignal
 from .moment_cut import Contour, contour_kind
 from .moment_vocabulary import INPUTS
 from .ranking_texts import (

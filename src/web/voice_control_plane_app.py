@@ -23,8 +23,8 @@ Three Quart routes consumed by the relay side (`CallControlPlanePort` /
   raises, since a stuck marker would permanently lock the user out of ever
   calling again. Released only while it still names this call: a phone dial
   may have taken it over from a replaced web call (`release_one_call_marker`). A tutor call's report then goes to
-  `TutorCallHandoff.call_ended` (a bound call kept in the owner inbox for its project, or sent there when the learner
-  asked Lelik to: `send_to_project`), shielded from the handler (a send cut halfway leaves a half-done side effect); a
+  the bound type's handoff (`domain/call_handoff.CallHandoff.call_ended`; Learning's `TutorCallHandoff`: a bound call
+  kept in the owner inbox for its project, or sent there when the learner asked Lelik to: `send_to_project`), shielded from the handler (a send cut halfway leaves a half-done side effect); a
   failure there is alerted and never holds the marker.
 - `POST /voice/delegate` — relay forwards one `delegate_to_specialist` tool
   call raised inside the live realtime session (RFC §4.7). Runs it through
@@ -64,6 +64,7 @@ from typing import TYPE_CHECKING, Awaitable, Callable, Optional, Set
 from quart import Blueprint, Response, jsonify, request
 
 from src.domain.billing import calculate_realtime_cost, realtime_token_count, unpriced_realtime_legs
+from src.domain.call_handoff import CallHandoff
 from src.domain.llm import LLMRequest, LLMResponse, Message, MessagePart
 from src.domain.request_context import RequestContext
 from src.domain.voice_amd import is_voicemail
@@ -111,7 +112,6 @@ def _forget_delegation(task: asyncio.Task) -> None:
 if TYPE_CHECKING:  # type-only: web/ must not import agents/ at runtime (REQ-ARCH-15)
     from src.agents.lelik_agent import LelikAgent
     from src.services.inactive_user_check import InactiveUserCheck
-    from src.services.tutor_call_handoff_service import TutorCallHandoff
     from src.services.voice_mcp_token_service import VoiceMcpTokenService
     from src.services.voice_resume_service import VoiceResumeService
 
@@ -133,7 +133,7 @@ def create_voice_control_plane_blueprint(
     voice_mcp_minting: bool = False,
     resume_service: Optional["VoiceResumeService"] = None,
     inactive_users: Optional["InactiveUserCheck"] = None,
-    tutor_handoff: Optional["TutorCallHandoff"] = None,
+    tutor_handoff: Optional[CallHandoff] = None,
 ) -> Blueprint:
     """`late_answer_sink(user_id=, account_id=, request=, output=, failed=)` posts an answer the
     relay stopped waiting for to the user's chat; `failed` means the delegation failed and `output`
@@ -151,8 +151,8 @@ def create_voice_control_plane_blueprint(
     `inactive_users`: the account-lock check of `/voice/session-config` and `/voice/delegate`; None does not check
     (`main()` always passes it; the entry-point test pins that).
 
-    `tutor_handoff`: where `/voice/submit-transcript` hands a tutor call's turns (kept for its Learning project, or sent
-    there when the report carries `send_to_project`); None keeps nothing."""
+    `tutor_handoff`: where `/voice/submit-transcript` hands a tutor call's turns (`CallHandoff`: kept for its project, or
+    sent there when the report carries `send_to_project`); None keeps nothing."""
     bp = Blueprint("voice_control_plane", __name__)
 
     async def _voice_mcp_tokens_for(ticket: str, config: dict) -> Optional[dict]:
