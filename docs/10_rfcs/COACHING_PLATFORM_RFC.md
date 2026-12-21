@@ -1,6 +1,6 @@
 # RFC: The coaching platform — a kernel, and Learning as its first type
 
-**Status:** Accepted (owner, 2026-12-21), d4.1. Nothing in this RFC is built yet. d2 applied the rulings of
+**Status:** Accepted (owner, 2026-12-21); not built. Draft d4.1. d2 applied the rulings of
 `synthesis_critics_rfc_d1.md` (1–26 and O1) on the three critiques of d1; d3 applied `rulings_rfc_d3.md`: the owner's
 D7, the independent verification of the cleanup (`verify_rfc_d2_cleanup.md`) and the pack session's nine points
 (`pack_es/open.md` §1); d4 applies that verification's d3 re-check (N1–N6 and the P2 detail) with the coordinator's
