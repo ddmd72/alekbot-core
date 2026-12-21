@@ -110,6 +110,7 @@ covers:
   src/domain/phrase_sheet.py
   src/domain/tutor_binding.py
   src/domain/voice_binding.py
+  src/domain/coaching_hooks.py
   src/domain/call_opening.py
   src/domain/call_file_source.py
   src/domain/tutor_call_block.py
@@ -272,6 +273,9 @@ as a dict); response metadata `tool_activity`, the last call's prompt size, `req
    read runs nothing and retries. A post in the workroom opens with the owner's Slack mention (their `slack` platform
    identity); the primary fallback and ordinary reminders carry none. In a workroom a change to another project's reminder is refused with a `Tool note:`;
    a `workspace_file` naming a project's `log.md` is refused at set time (RFC §5.8, delta C3).
+   Before its run, a project's reminder passes the reminders gate (`ExecuteReminderTask(reminder_fire=)`, hook 4 of
+   § 17): a held fire is stamped as delivered and ends silent (a one-time note removed, nothing run or posted, status
+   `held`); a failed gate lets the fire run. The default gate runs every fire, and an ordinary reminder never asks it.
 8. The reminder notices of a project turn (set, updated, deleted) go to the workroom: `NotesAgent` passes the turn's
    `origin_channel_id` / `origin_platform` as `notify_raw`'s override when the context's `history_session_id` is a
    project session of this user (`_ProjectRun.channel`). That covers an owner turn (the conversation handler sets the
@@ -893,6 +897,11 @@ taken, and nothing of it changes until it is reopened. Archive cleanup (deleting
 - **Reopen** is a bind proposal of the closed project (`BindPayload.reopens`, notice `PROJECT_REOPEN_DRAFT`, button
   "Reopen here"): `bind_here(reopen=True)` clears the close (`reopen_project`), sets the Passport's status back to the
   type's first status, binds as BIND does and adds `PROJECT_REOPENED` to the reply.
+- **The Passport writer.** The status write of a close and a reopen is public as
+  `ProjectCommandService.passport_status_writer(user, slug, status)`: it reads the project and sets the `status:` line
+  in the live `state.md` and in the snapshot as the close does (same origin `background:project_close`, one retry on a
+  conflict, a project never folded is left alone, no project: logged, nothing written). No production caller yet: it is
+  the coaching kernel's status mirror (COACHING_PLATFORM_RFC §5.4.5).
 - **Reminders** tied to the project (`AgentNote.project_slug`) are not touched by the close: they keep firing, into the
   primary chat once the channel is released (Flow 1, step 7). After a done close click, `ProjectCloseReminders.tell`
   lists the open ones (`list_active_notes`, the project's own, the soonest first) and
@@ -1141,7 +1150,8 @@ under it (no per-project switch). Off, every pilot object is `None` and every pa
   project, `common/events/` entries code places on events, `area/` entries of one project type, `goal/` prose only, no
   entries yet), loaded by `src/adapters/filesystem_playbook_loader.py` (a broken tree fails startup) into
   `src/domain/playbook.py::Playbook`. The workspace tool reads it through a read-only `playbook/` root
-  (`WorkspaceService`, `workspace_tools.py`). Entries are guidance text, not skills. The engine is
+  (`WorkspaceService`, `workspace_tools.py`): one of the service's read roots (`read_roots`, hook 3 of § 17), which
+  `with_playbook` gives the pilot's tree; a call's own slice (`WorkspaceCall.playbook_tree`) is served instead. Entries are guidance text, not skills. The engine is
   `src/infrastructure/playbook_pilot.py::PlaybookPilot`; the selector `src/agents/playbook_selector_agent.py`; the wiring
   `src/composition/playbook_pilot_setup.py::install_playbook_pilot`, which also drops the template skill from the project
   block (`no_template_skill`; an `OWN_CARDS_ONLY` type keeps its own type text) and gives each user's Smart a pilot copy holding that user's selector.
@@ -1882,6 +1892,27 @@ duplicate the word clock. Everything else in this document applies to it unchang
   Under the pilot the turn note's header says the procedure is project_skill alone, without the clause on module
   procedures quoted since (`project_turn_note_header(type_text_only=)`, Smart passes it when it holds the pilot: the
   pilot's block never composes a module's text).
+
+### 17. The coaching host seam (COACHING_PLATFORM_RFC §5.7)
+
+The host knows the coaching kernel only through `src/domain/coaching_hooks.py` (wall rule 6: outside composition, the
+kernel, the types and the tests, no file imports anything else of the kernel). It defines six hooks, each a callable
+injected alone into the one host service that calls it, each with a no-op default that answers as the host did before,
+and their answer shapes; the kernel's implementations are `src/services/coaching/kernel_hooks.py::KernelHooks`, which
+answer the same no-ops until the kernel's parts land. A hook's project is a `ProjectRef(user_id, slug, template)`.
+
+| # | Hook | Host | Today |
+|---|---|---|---|
+| 1 | `run_start(project, run) -> RunStart(summary, cards, return_gap_days, handlers)` | Smart | defined; wired with Smart's `ProjectRunHooks` pair (P8) |
+| 2 | `project_tools(project)` -> tool declarations | Smart's prefix | defined; wired in P8 |
+| 3 | `read_roots() -> (ReadRoot(folder, tree), ...)` | `WorkspaceService(read_roots=)`, in place of `playbook` | wired: the pilot's `playbook/` root (§ 13); the kernel adds `client/` with its pages |
+| 4 | `reminder_fire(note, now) -> GateAnswer` (`run` · `hold`) | `ExecuteReminderTask(reminder_fire=)`, a project's reminder only (Flow 1 step 7) | wired, default runs every fire |
+| 5 | `lifecycle(project, event)` (`created` · `closed` · `reopened`) -> go on | `ProjectCommandService`, through `ProjectCommandQueues` | defined; wired in P8 |
+| 6 | `feed(project, name) -> Feed(block, opening, call_local_tools)` | the voice call setup | defined; wired in P8 |
+
+No composition passes `KernelHooks` yet: every host takes the domain default, so a host built without the kernel
+behaves as before. `COACHING_DAY_RUN_ORIGIN` (`background:coaching_day`) is the run origin of a programme's day message.
+The Passport writer the kernel's status mirror will call is § 9's.
 
 ## Invariants and traps
 
