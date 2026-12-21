@@ -826,16 +826,8 @@ class TestTypedEvents:
         return await pilot.begin(user_id=USER, slug=SLUG, project_type=project_type, generation=generation,
                                  run_origin="chat", owner_turn=owner, title="Lessons", description=PURPOSE)
 
-    def _pilot(self, reader, quiet=None):
-        return _ranked(generation_reader=reader, event_overrides=self.OVERRIDES, quiet_reader=quiet)
-
-    @staticmethod
-    def _quiet(days):
-        """A scripted silence reader: the learner's silent days at the run's start (`LearningSilenceReader.quiet_days`),
-        the measure of a Learning return."""
-        async def read(user_id, slug, now):
-            return days
-        return read
+    def _pilot(self, reader):
+        return _ranked(generation_reader=reader, event_overrides=self.OVERRIDES)
 
     @pytest.mark.parametrize("project_type, days, pointers", [
         ("goal", 7, []),
@@ -846,8 +838,7 @@ class TestTypedEvents:
     async def test_the_owner_return_gap_and_entry_are_the_types(self, project_type, days, pointers):
         # A Learning run's gap is counted in the learner's silent days (the silence reader); another type's in the time
         # since the last stored owner turn.
-        quiet = self._quiet(days) if project_type == "learning" else None
-        pilot = self._pilot(TestRunStartEvents._stored(True, NOW - timedelta(days=days)), quiet)
+        pilot = self._pilot(TestRunStartEvents._stored(True, NOW - timedelta(days=days)))
         trace = await self._begin(pilot, project_type, generation=3)
         assert trace.events == ([PlaybookEvent.OWNER_RETURNS.value] if pointers else [])
         assert trace.event_pointers == pointers

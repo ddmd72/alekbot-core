@@ -13,7 +13,6 @@ from src.domain.project_catalogue_texts import CATALOGUE_TOOL, LEARNING_TOOL
 from src.domain.run_project import run_project_scope
 from src.domain.user import PerformanceTier
 from src.domain.workspace import WorkspaceCall
-from src.services.learning_journal_writer import LearningJournalWriter
 from src.services.project_registry_guard import ProjectRegistryGuard
 from src.services.project_session_service import ProjectSessionService
 from src.services.workspace_service import WorkspaceService
@@ -43,8 +42,7 @@ class World:
         self.store = InMemoryWorkspaceStore()
         self.guard = ProjectRegistryGuard(self.projects, load_project_packages(PROJECT_PACKAGES_ROOT))
         self.service = WorkspaceService(self.store, registry_ledger=self.guard.ledger_for,
-                                        registry_template=self.guard.catalogues, learning_sessions=self.projects,
-                                        journal_writer=LearningJournalWriter(self.store))
+                                        registry_template=self.guard.catalogues)
 
     def call(self, origin: str = "chat", tools=frozenset({CATALOGUE_TOOL, LEARNING_TOOL})) -> WorkspaceCall:
         return WorkspaceCall(user_id=USER, origin=origin, fire_key=None, record_tools=frozenset(tools))
