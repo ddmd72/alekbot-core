@@ -44,15 +44,15 @@ async def test_a_lost_long_turn_stores_the_owners_words_as_his_unanswered_turn(w
 
 # --- the run's start mark travels with the unanswered turn -----------------------------------------------------------
 
-async def _open_session_at(world, started):
+async def _open_session_at(w, started):
     from src.domain.learning_session import new_session
     session = new_session("first meeting with a grammar form", "the garden group meeting needs questions",
                           ["task", "explain"], "G09c", started)
-    await world.store.open_learning_session(OWNER, project_mode.SLUG, session)
+    await w.store.open_learning_session(OWNER, project_mode.SLUG, session)
 
 
-async def _last_learner_turn(world):
-    project = await world.projects.get_project(OWNER, project_mode.SLUG)
+async def _last_learner_turn(w):
+    project = await w.projects.get_project(OWNER, project_mode.SLUG)
     assert project is not None and project.learning_session is not None
     return project.learning_session.last_learner_turn_at
 
