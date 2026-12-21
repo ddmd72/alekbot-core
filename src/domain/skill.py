@@ -13,7 +13,7 @@ from pydantic import BaseModel, field_validator, model_validator
 
 from .inbox_envelope import is_envelope_attachment_key
 from .llm import Message
-from .project_template import ProjectType
+from .project_template import COACHING_CLASS, ProjectType
 
 MAX_NAME_LEN = 64
 MAX_DESCRIPTION_LEN = 250
@@ -173,7 +173,8 @@ class Skill(BaseModel):
     body: str
     version: int = 0  # 0 = not saved yet
     files: List[SkillFile] = []
-    # System skills only: the project types whose run lists this skill. Empty: listed everywhere.
+    # System skills only: the project types whose run lists this skill, or `coaching` for every coaching type (a type
+    # pack's `coaching: true`, never named). Empty: listed everywhere.
     project_types: List[str] = []
 
     @field_validator("name")
@@ -202,7 +203,7 @@ class Skill(BaseModel):
     @field_validator("project_types")
     @classmethod
     def _project_types(cls, v: List[str]) -> List[str]:
-        known = {t.value for t in ProjectType}
+        known = {t.value for t in ProjectType} | {COACHING_CLASS}
         unknown = [t for t in v if t not in known]
         if unknown:
             raise ValueError(f"unknown project types {unknown}; known: {sorted(known)}")

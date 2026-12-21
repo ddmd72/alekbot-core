@@ -19,7 +19,7 @@ of that project's composed template. Anything else (no such project, a template 
 is not judged: None, and the write goes through as before. A template that does not compose is logged, since the fold
 refuses that project too.
 """
-from typing import Optional
+from typing import FrozenSet, Optional
 
 from ..domain.course_pack import CoursePack
 from ..domain.project_packages import ProjectPackages
@@ -42,6 +42,12 @@ class ProjectRegistryGuard:
         """The project store the guard reads, for the workspace's other project reads (composition,
         `build_workspace_service`)."""
         return self._store
+
+    @property
+    def coaching_types(self) -> FrozenSet[str]:
+        """The project types whose pack says `coaching: true` (`ProjectPackages.coaching_types`), for the skill
+        filter's coaching class (composition, `SkillService`)."""
+        return self._packages.coaching_types()
 
     async def mode_of(self, user_id: str, slug: str) -> Optional[str]:
         """The project's current mode (the last entry of its mode history), None when it has none or no such project."""

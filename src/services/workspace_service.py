@@ -21,7 +21,8 @@ refused naming the lines. Which path is a registry is the project's to say (`reg
 A catalogue's and Learning's records are written by the run's record tools (`catalogue_record`, decision
 `project_catalogue_tool.md`): code builds each line (`project_catalogue_write`) and writes it under the generation it
 read, re-reading once on a conflict. A run that declares such a tool (`WorkspaceCall.record_tools`) has create,
-str_replace and insert on that registry refused (`reason="registry"`) with a pointer to the tool. A `delete` of a file of
+str_replace and insert on that registry refused (`reason="registry"`) with a pointer to the tool; a registry whose
+template says `writer: tool` has them refused in every run, whatever tools it declares (COACHING_PLATFORM_RFC §5.7). A `delete` of a file of
 a project's folder also removes every catalogue record whose ref is `workspace:<that path>`, which the fold keeps removed
 (`project_registry.gone_file_ids`). The project's composed template comes from `registry_template`
 (`ProjectRegistryGuard.catalogues`); None, no record is written and none is dropped. A Learning project's
@@ -709,10 +710,13 @@ class WorkspaceService:
 
     @staticmethod
     def _refuse_tool_registry(call: WorkspaceCall, path: str, ledger: Optional[LedgerFile]) -> None:
-        """Refuse a text write to a registry the run's record tool writes (module docstring)."""
+        """Refuse a text write to a registry the run's record tool writes, or to one only a tool writes in any run
+        (`writer: tool`, module docstring)."""
         tool = record_tool_for(ledger) if ledger is not None else None
         if tool is not None and tool in call.record_tools:
             raise WorkspaceRefused(record_texts.registry_write_refused(path, tool), reason="registry")
+        if ledger is not None and ledger.tool_written:
+            raise WorkspaceRefused(record_texts.tool_registry_write_refused(path), reason="registry")
 
     @staticmethod
     def _check_registry(path: str, ledger: Optional[LedgerFile], old_text: str, new_text: str) -> None:

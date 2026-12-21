@@ -1499,3 +1499,58 @@ async def test_a_failed_tutor_release_is_logged_and_the_close_stands(world, monk
     applied = await world.service.close_project("u1", SLUG, "reached", channel_id=P2)
     assert applied.done and (await world.store.get_project("u1", SLUG)).archived is not None
     assert any(r.levelname == "ERROR" and "not released" in r.getMessage() for r in caplog.records)
+
+
+# ------------------------------------------------------------------------------------------------ coaching types
+
+def _coaching_area(world, *, mode_owner=None, registered=frozenset()):
+    """The service's packages with the area pack marked a coaching type (COACHING_PLATFORM_RFC §5.7; no shipped
+    template sets the flag yet)."""
+    from dataclasses import replace
+    from src.domain.project_template import ProjectType
+    area = PACKAGES.types[ProjectType.AREA]
+    coaching = replace(area, pack=replace(area.pack, coaching=True, mode_owner=mode_owner))
+    world.service._packages = replace(PACKAGES, types={**PACKAGES.types, ProjectType.AREA: coaching},
+                                      registered_coaching_types=registered)
+
+
+async def test_an_unregistered_coaching_type_is_refused_at_creation_and_nothing_is_written(world):
+    from src.domain.project_template import ProjectType
+    _coaching_area(world)
+    reply = await world.run(f"project {SLUG} area-standard")
+    assert reply.messages() == (M.PROJECT_CREATE_REFUSED,)
+    assert "area is a coaching type whose programme is not registered" in fields(reply, M.PROJECT_CREATE_REFUSED)["reason"]
+    assert world.files() == {} and await world.store.get_project("u1", SLUG) is None and await world.binding(P1) is None
+    _coaching_area(world, registered=frozenset({ProjectType.AREA}))
+    assert (await world.run(f"project {SLUG} area-standard")).messages()[0] is M.PROJECT_CREATED
+
+
+async def test_a_proposed_project_of_an_unregistered_coaching_type_is_refused_at_its_save(world):
+    from src.domain.project_proposal import NewProject
+    _coaching_area(world)
+    new = NewProject(project_type="area", modules=(), brief="Keep the beds weeded.", execution=SETTING, mode="area-standard")
+    applied = await world.service.create_unbound("u1", SLUG, new)
+    assert not applied.done and applied.reply.messages() == (M.PROJECT_CREATE_REFUSED,)
+    assert world.files() == {} and await world.store.get_project("u1", SLUG) is None
+
+
+async def test_a_closed_project_of_an_unregistered_coaching_type_is_not_reopened_and_stays_closed(world):
+    await world.sessions.create_project("u1", SLUG, "area", SETTING)
+    await world.store.archive_project("u1", SLUG, CLOSED.model_copy(update={"outcome": "closed"}))
+    _coaching_area(world)
+    applied = await world.service.bind_here("u1", "slack", P1, "channel", SLUG, reopen=True)
+    assert not applied.done and applied.reply.messages() == (M.PROJECT_REOPEN_REFUSED,)
+    assert fields(applied.reply, M.PROJECT_REOPEN_REFUSED)["slug"] == SLUG
+    project = await world.store.get_project("u1", SLUG)
+    assert project.archived is not None and project.bound_channel is None and await world.binding(P1) is None
+
+
+async def test_project_mode_is_refused_where_the_programme_keeps_the_mode(world):
+    assert (await world.run(f"project {SLUG} area-standard")).messages()[0] is M.PROJECT_CREATED
+    _coaching_area(world, mode_owner="coaching")
+    reply = await world.run("project mode area-topic")
+    assert reply.messages() == (M.PROJECT_MODE_REFUSED,)
+    assert "kept by its coaching programme" in fields(reply, M.PROJECT_MODE_REFUSED)["reason"]
+    assert (await world.store.get_project("u1", SLUG)).mode == "area-standard"
+    _coaching_area(world)                                  # a coaching type without a mode owner: the command sets it
+    assert (await world.run("project mode area-topic")).messages()[0] is M.PROJECT_MODE_SET

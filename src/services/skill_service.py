@@ -7,7 +7,7 @@ name, but a *new* custom skill cannot claim a system name (`SkillNameReserved`).
 """
 
 import secrets
-from typing import TYPE_CHECKING, Dict, List, Optional, Sequence, Tuple
+from typing import TYPE_CHECKING, Collection, Dict, List, Optional, Sequence, Tuple
 
 from ..domain.exceptions import (
     EmailFileNotTransferable,
@@ -17,6 +17,7 @@ from ..domain.exceptions import (
     SkillNameReserved,
     SkillRejected,
 )
+from ..domain.project_template import COACHING_CLASS
 from ..domain.prompt_v3.security import TrustZone
 from ..domain.workspace import WORKSPACE_REF_PREFIX
 from ..domain.skill import (
@@ -56,8 +57,12 @@ class SkillService:
         security_port: SecurityPort,
         system_skills: Sequence[Skill] = (),
         file_conversion: Optional["FileConversionService"] = None,
+        coaching_types: Collection[str] = (),
     ):
+        """`coaching_types`: the project types whose pack says `coaching: true`, which a skill scoped to the coaching
+        class (`project_types: [coaching]`) is listed in."""
         self._repo = repository
+        self._coaching_types = frozenset(coaching_types)
         self._security = security_port
         self._system_skills = {s.name: s for s in system_skills}
         self._file_conversion = file_conversion
@@ -67,7 +72,8 @@ class SkillService:
 
     async def list_skills(self, user_id: str, project_type: Optional[str] = None) -> List[Skill]:
         """The user's visible skills. A skill scoped by `project_types` is listed only in a run of a project of one
-        of those types (`project_type`; None: the main chat or a project-less run)."""
+        of those types (`project_type`; None: the main chat or a project-less run), the coaching class standing for
+        every coaching type."""
         try:
             custom = await self._repo.list_current(user_id)
         except Exception as e:
@@ -79,7 +85,8 @@ class SkillService:
                 logger.warning("⚠️ [Skills] Custom skill %s shadows a system skill for user %s",
                                skill.name, user_id[:8])
         merged = merge_visible_skills(self._system_skills, custom)
-        visible = [s for s in merged.values() if not s.project_types or project_type in s.project_types]
+        classes = {project_type, COACHING_CLASS} if project_type in self._coaching_types else {project_type}
+        visible = [s for s in merged.values() if not s.project_types or classes & set(s.project_types)]
         return sorted(visible, key=lambda s: s.name)
 
     async def list_owned(self, user_id: str) -> Tuple[List[Skill], List[Skill]]:

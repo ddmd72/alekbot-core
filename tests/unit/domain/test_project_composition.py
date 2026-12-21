@@ -394,3 +394,42 @@ def test_a_stage_table_that_is_missing_incomplete_or_malformed_is_refused(raw, m
     with pytest.raises(TemplateError) as caught:
         parse_type_pack(raw)
     assert str(caught.value).startswith(message), str(caught.value)
+
+
+# --- the coaching flags (COACHING_PLATFORM_RFC §5.7) ------------------------------------------------------------------
+
+def test_a_coaching_pack_carries_its_flags_and_any_other_pack_carries_none():
+    coaching = parse_type_pack(_pack(coaching=True, mode_owner="coaching"))
+    assert coaching.coaching and coaching.mode_owner == "coaching"
+    plain = parse_type_pack(GOAL)
+    assert not plain.coaching and plain.mode_owner is None
+    assert parse_type_pack(_pack(coaching=True)).mode_owner is None
+
+
+@pytest.mark.parametrize("raw, message", [
+    (_pack(coaching="yes"), "pack.coaching: must be true or false"),
+    (_pack(mode_owner="coaching"), "pack.mode_owner: only 'coaching', on a pack that says coaching: true"),
+    (_pack(coaching=True, mode_owner="kernel"), "pack.mode_owner: only 'coaching'"),
+])
+def test_a_malformed_coaching_flag_is_refused_by_field(raw, message):
+    with pytest.raises(TemplateError) as caught:
+        parse_type_pack(raw)
+    assert str(caught.value).startswith(message), str(caught.value)
+
+
+def test_a_coaching_type_is_never_a_subprojects_type():
+    from src.domain.project_composition import compose_child_template
+    with pytest.raises(TemplateError, match="a goal project is a coaching programme, never a subproject"):
+        compose_child_template("garden-plan-s1", parse_type_pack(_pack(coaching=True)))
+    # The project itself still composes: only the child is refused.
+    assert compose_template("garden-plan", parse_type_pack(_pack(coaching=True))).project_type is ProjectType.GOAL
+
+
+def test_a_tool_only_registry_keeps_its_writer_through_composition():
+    tool_only = {"path": "records.md", "id_prefix": "RE", "fields": ["name"], "writer": "tool"}
+    pack = parse_type_pack(_pack(ledgers=[tool_only]))
+    assert ledger_mapping(pack.ledgers[0]) == tool_only
+    module = parse_module_spec({"name": "tally", "ledgers": [{**tool_only, "path": "tally.md", "id_prefix": "TL"}]})
+    template = compose_template("garden-plan", pack, [ModuleAttachment(module)])
+    assert [(ledger.path, ledger.tool_written) for ledger in template.ledgers] == [("records.md", True),
+                                                                                  ("tally.md", True)]

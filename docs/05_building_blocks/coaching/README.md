@@ -8,7 +8,11 @@ about:
 this page says what the platform is for and why its boundary is where it is. Until the kernel lands, nothing here runs.
 The first piece in the code is the seam the bot reaches the kernel through. Two of its hooks are in place: the
 read-only pages the bot may look at, and whether a project's reminder may fire. Both answer today exactly as the bot
-did before; the other hooks come with the parts of the bot that will call them.
+did before; the other hooks come with the parts of the bot that will call them. The bot also knows a type that its
+template marks as coaching: such a type is never a part of another project, a project of it is neither started nor
+reopened until its programme is registered, a record file its template keeps for its tool is never edited as text,
+and its mode, when the template says so, is changed only by the programme. No type is marked yet, so nothing a person
+uses has changed.
 
 ## What it is for
 

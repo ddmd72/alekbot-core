@@ -455,6 +455,7 @@ UI_STRINGS: Dict[str, str] = {
     UIMessage.PROJECT_REOPEN_DRAFT.value: "Пропозиція: знову відкрити твій закритий проєкт {project} і зробити цей канал його робочою кімнатою. Чому: {reason} Нічого не зміниться, доки ти не натиснеш «Відкрити тут» або не вставиш команду нижче.",
     UIMessage.PROJECT_REOPEN_BUTTON.value: "Відкрити тут",
     UIMessage.PROJECT_REOPENED.value: "Проєкт {project} знову відкрито; його статус у файлах відповідатиме тому, що ти скажеш тут, починаючи з наступного підсумку.",
+    UIMessage.PROJECT_REOPEN_REFUSED.value: 'Проєкт `{slug}` не відкрито знову: {reason}',
     UIMessage.PROJECT_RENAME_DRAFT.value: "Пропозиція: перейменувати проєкт {project}. Його назва стане «{title}»; інші імена, на які він відгукується: {aliases}. Чому: {reason}\nЙого ідентифікатор `{slug}`, файли в `projects/{slug}/` і канал лишаються як є. Нічого не зміниться, доки ти не натиснеш «Перейменувати» або не вставиш команду нижче.",
     UIMessage.PROJECT_RENAME_BUTTON.value: "Перейменувати",
     UIMessage.PROJECT_RENAMED.value: "Проєкт `{slug}` тепер називається «{title}»; інші імена, на які він відгукується: {aliases}. Його файли й канал лишаються як були.",

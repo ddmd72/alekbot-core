@@ -9,8 +9,8 @@ it, and which path is a registry is the project's (`ProjectRegistryGuard`). `bui
 service (§5.6) once the notifications exist (it reads their state store and posts nothing); `project_skill_source` is
 what the project block's procedure is read from (the type's `SKILL.md` and the modules' `AGENT.md`, §5.7)."""
 import os
-from dataclasses import dataclass
-from typing import Any, Awaitable, Callable, List, Optional, Tuple, TypeVar, Union
+from dataclasses import dataclass, replace
+from typing import Any, Awaitable, Callable, FrozenSet, List, Optional, Tuple, TypeVar, Union
 
 from ..adapters.filesystem_project_template_loader import PROJECT_PACKAGES_ROOT, load_project_packages
 from ..adapters.firestore_project_awaiting_answers import FirestoreProjectAwaitingAnswers
@@ -22,7 +22,7 @@ from ..domain.llm import Message
 from ..domain.project import Project, ProjectExecutionSetting
 from ..domain.project_packages import ProjectPackages
 from ..domain.project_catalogue_write import record_tool_for
-from ..domain.project_template import LedgerFile, TemplateError
+from ..domain.project_template import LedgerFile, ProjectType, TemplateError
 from ..domain.provider_catalogue import ProviderCatalogue
 from ..domain.user import PerformanceTier
 from ..infrastructure.project_flags import cache_keepalive_enabled
@@ -72,6 +72,11 @@ def fold_knob(name: str, default: _Default) -> Union[int, _Default]:
     return value
 
 
+# The coaching types whose programme is registered (COACHING_PLATFORM_RFC §5.7): a project of any other coaching type is
+# refused at creation and at reopen (`ProjectPackages.coaching_refusal`). Empty until the first type registers (P18).
+REGISTERED_COACHING_TYPES: FrozenSet[ProjectType] = frozenset()
+
+
 @dataclass(frozen=True)
 class ProjectBasis:
     """What the projects are built on and the workspace service needs first: the one project store, the packages and
@@ -83,7 +88,7 @@ class ProjectBasis:
 
 def build_project_basis(db_client: Any, env_config: EnvironmentConfig) -> ProjectBasis:
     store = FirestoreProjectStore(db_client, env_config.projects_collection, draw_key=draw_turn_key)
-    packages = load_project_packages(PROJECT_PACKAGES_ROOT)
+    packages = replace(load_project_packages(PROJECT_PACKAGES_ROOT), registered_coaching_types=REGISTERED_COACHING_TYPES)
     return ProjectBasis(store=store, packages=packages, registry_guard=ProjectRegistryGuard(store, packages))
 
 

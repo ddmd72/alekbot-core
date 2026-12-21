@@ -197,6 +197,7 @@ FIELDS = {
     "IS_ARCHIVED": {"slug": "garden-plan"}, "PROPOSAL_ARCHIVED": {"slug": "garden-plan"},
     "REOPEN_DRAFT": {"slug": "garden-plan", "project": "`garden-plan`", "reason": "you said this channel is for the garden again"},
     "REOPENED": {"slug": "garden-plan", "project": "`garden-plan`"},
+    "REOPEN_REFUSED": {"slug": "garden-plan", "reason": "coaching-demo is a coaching type whose programme is not registered"},
     "CLOSED_REMINDERS": {"slug": "garden-plan", "reminders": "- water the seedlings: 2026-12-03 08:00, once"},
     "CLOSED_REMINDER_ONCE": {"text": "water the seedlings", "when": "2026-12-03 08:00"},
     "CLOSED_REMINDER_REPEATS": {"text": "check the frost cover", "when": "2026-12-04 07:00", "recurrence": "daily"},
@@ -312,13 +313,14 @@ PROJECT_CHANGE_KEY_NAMES = {
     "PROJECT_MODEL_NOT_SWITCHED", "PROJECT_MODEL_SWITCHED_NOT_FRESH", "PROJECT_RATIO_CLAUSE",
 }
 # A project's close and reopen (ENGINEERING.md § 9, RFC §5.6): the close notice, its button and the save's answers, the
-# refusals of a closed project, the reopen notice, its button and answer, the closed projects of `$project list`, and
-# the closed project's open reminders listed in the primary chat.
+# refusals of a closed project, the reopen notice, its button and answer, the reopen's refusal of a coaching type whose
+# programme is not registered (COACHING_PLATFORM_RFC §5.7), the closed projects of `$project list`, and the closed
+# project's open reminders listed in the primary chat.
 PROJECT_CLOSE_KEY_NAMES = {
     "PROJECT_LIST_ARCHIVED", "PROJECT_LIST_ARCHIVED_ITEM", "PROJECT_CLOSE_DRAFT", "PROJECT_CLOSE_BUTTON",
     "PROJECT_CLOSED", "PROJECT_CLOSED_FOLD_NOT_QUEUED", "PROJECT_IS_ARCHIVED", "PROJECT_PROPOSAL_ARCHIVED",
     "PROJECT_REOPEN_DRAFT", "PROJECT_REOPEN_BUTTON", "PROJECT_REOPENED", "PROJECT_CLOSED_REMINDERS",
-    "PROJECT_CLOSED_REMINDER_ONCE", "PROJECT_CLOSED_REMINDER_REPEATS",
+    "PROJECT_CLOSED_REMINDER_ONCE", "PROJECT_CLOSED_REMINDER_REPEATS", "PROJECT_REOPEN_REFUSED",
 }
 # A project's names (ENGINEERING.md § 8 "Names"): the rename notice, its button and its answer, the aliases line of
 # a new-project notice, and the description line of the new-project and rename notices and of the rename's answer.
@@ -383,14 +385,16 @@ def test_the_new_keys_are_the_documented_ones():
     # of a project's mode (RFC D19), pinned by name; 164 = those 138 plus the 13 keys of a change of subprojects and the
     # 13 of a subproject's own changes and listings, each pinned by name; 167 = those 164 plus the 3 keys of what waits
     # for the next fold (the press writes the record only, delta 2026-12-07), pinned by name; 166 = those 167 less
-    # PROJECT_MODEL_FROM_NOW (the model line is no longer posted: decisions/chat_carries_conversation_only.md).
-    assert len(NEW_KEYS) == 166
+    # PROJECT_MODEL_FROM_NOW (the model line is no longer posted: decisions/chat_carries_conversation_only.md); 167 =
+    # those 166 plus PROJECT_REOPEN_REFUSED (a coaching type refused at reopen while its programme is not registered,
+    # COACHING_PLATFORM_RFC §5.7), pinned with the close keys.
+    assert len(NEW_KEYS) == 167
     assert "PROJECT_NOT_AVAILABLE_YET" not in UIMessage.__members__
     assert "PROJECT_TEXT_SAVED_NEXT_FOLD" not in UIMessage.__members__
     new_names = {m.name for m in NEW_KEYS}
     assert len(PROJECT_PROPOSAL_KEY_NAMES) == 21 and PROJECT_PROPOSAL_KEY_NAMES <= new_names
     assert len(PROJECT_CHANGE_KEY_NAMES) == 21 and PROJECT_CHANGE_KEY_NAMES <= new_names
-    assert len(PROJECT_CLOSE_KEY_NAMES) == 14 and PROJECT_CLOSE_KEY_NAMES <= new_names
+    assert len(PROJECT_CLOSE_KEY_NAMES) == 15 and PROJECT_CLOSE_KEY_NAMES <= new_names
     assert len(PROJECT_NAME_KEY_NAMES) == 5 and PROJECT_NAME_KEY_NAMES <= new_names
     assert len(PROJECT_HELP_KEY_NAMES) == 2 and PROJECT_HELP_KEY_NAMES <= new_names
     assert len(PROJECT_SPEND_KEY_NAMES) == 2 and PROJECT_SPEND_KEY_NAMES <= new_names
@@ -435,7 +439,7 @@ def test_the_new_keys_are_the_documented_ones():
     assert all(mod.UI_STRINGS.get(UIMessage[name].value) for name in PROJECT_PROPOSAL_KEY_NAMES
                for mod in (en, uk, fr, es))
     assert {m.name for m in PROPOSAL_KEYS} == PROJECT_PROPOSAL_KEY_NAMES
-    # The 22 change keys, the 14 close keys, the 4 name keys, the 2 help keys, the 2 spend keys, the inbox key and the
+    # The 22 change keys, the 15 close keys, the 4 name keys, the 2 help keys, the 2 spend keys, the inbox key and the
     # 10 mode keys and the 3 keys of what waits for the next fold: each present in every locale module itself, and
     # each formats there with its documented fields (FIELDS) leaving no placeholder.
     for name in sorted(PROJECT_CHANGE_KEY_NAMES | PROJECT_CLOSE_KEY_NAMES | PROJECT_NAME_KEY_NAMES

@@ -21,7 +21,8 @@ catalogues of one kind) is refused with the reason, at creation or at attach.
 
 A module may be refused on a type (`REFUSED_MODULES`): the Learning module never attaches to the Learning type, whose own
 record tool and word clock do that work (owner decision R7, alek-ops `designs/learning_type_build_plan.md` §4); a
-composition holding it is refused at creation and at attach.
+composition holding it is refused at creation and at attach. In the same way a coaching type (`coaching: true`) is
+refused as a subproject's type (`compose_child_template`): a coaching programme is a project of its own.
 
 A module's registry entries may hold placeholders filled from its parameters: `{name}` in a text takes that string
 parameter, and a fields item that is exactly `{name}` splices that list parameter (nothing when it is not given).
@@ -48,6 +49,11 @@ Pack shape (unknown keys refused)::
     notes_folder: <slug>               # optional: the append-only notes (Goal: notes, Area: topics)
     stage_corrects: {<mode>: <level>}  # Learning only, required there: every mode of the type (its stage) mapped to
                                        # the highest course-map "correct from" level that stage corrects (`A1`..`C2`)
+    coaching: <bool>                   # optional, default false: a coaching type (COACHING_PLATFORM_RFC §5.7), never
+                                       # a subproject's type, and created or reopened only once it is registered
+                                       # (`ProjectPackages.registered_coaching_types`)
+    mode_owner: coaching               # optional, a coaching type only: the programme keeps the project's mode, so
+                                       # `$project mode` and the specialist's mode proposal refuse to change it
 
 Module shape::
 
@@ -69,6 +75,7 @@ from typing import Any, Dict, FrozenSet, List, Mapping, Optional, Sequence, Set,
 from .moment_vocabulary import MODES
 from .subproject import SUBPROJECT_STATE_MAX_CHARS
 from .project_template import (
+    COACHING_CLASS,
     RETIRED_TAG,
     CodeView,
     LedgerFile,
@@ -146,6 +153,8 @@ class TypePack:
     start_modules: Tuple[Tuple[str, Mapping[str, ParamValue]], ...] = ()
     close_statuses: Tuple[str, ...] = ()
     stage_corrects: Mapping[str, str] = dataclass_field(default_factory=dict)
+    coaching: bool = False                 # a coaching type (module docstring, pack shape)
+    mode_owner: Optional[str] = None       # `COACHING_CLASS` when the programme keeps the project's mode
 
     def fixed_prefix(self, kind: str) -> Optional[str]:
         """The fixed prefix of a catalogue kind, suggested or retired; None for any other kind."""
@@ -207,7 +216,8 @@ def parse_type_pack(raw: Any) -> TypePack:
     top = _mapping(raw, "pack")
     _known(top, "pack", required=("type", "max_chars", "status_values"),
            optional=("brief_heading", "has_due", "sections", "log_tags", "ledgers", "catalogues", "notes_folder",
-                     "retired_catalogues", "start_modules", "close_statuses", "stage_corrects"))
+                     "retired_catalogues", "start_modules", "close_statuses", "stage_corrects", "coaching",
+                     "mode_owner"))
     try:
         project_type = ProjectType(top["type"])
     except ValueError:
@@ -230,6 +240,10 @@ def parse_type_pack(raw: Any) -> TypePack:
         if word not in status_values[1:]:
             raise TemplateError(f"pack.close_statuses: {word!r} is not one of the status values after the first "
                                 f"({list(status_values[1:])})")
+    coaching = _bool(top.get("coaching", False), "pack.coaching")
+    mode_owner = top.get("mode_owner")
+    if mode_owner is not None and (mode_owner != COACHING_CLASS or not coaching):
+        raise TemplateError(f"pack.mode_owner: only {COACHING_CLASS!r}, on a pack that says coaching: true")
     return TypePack(
         project_type=project_type, max_chars=_positive(top["max_chars"], "pack.max_chars"),
         status_values=status_values, close_statuses=close_statuses,
@@ -241,7 +255,7 @@ def parse_type_pack(raw: Any) -> TypePack:
                       for i, entry in enumerate(_list(top.get("ledgers", []), "pack.ledgers"))),
         catalogues=catalogues, notes_folder=notes, retired_catalogues=retired,
         start_modules=_start_modules(top.get("start_modules", []), "pack.start_modules"),
-        stage_corrects=_stage_corrects(top, project_type))
+        stage_corrects=_stage_corrects(top, project_type), coaching=coaching, mode_owner=mode_owner)
 
 
 def _stage_corrects(top: Mapping[str, Any], project_type: ProjectType) -> Dict[str, str]:
@@ -387,7 +401,10 @@ def compose_child_template(name: str, pack: TypePack) -> ProjectTemplate:
     Decisions in force, Open questions, Handoff, modules or registries (the project's own state holds them, once for the
     family). The size cap is `SUBPROJECT_STATE_MAX_CHARS`; the log tags are the core's and the pack's (the fold's family
     log lines are the parent's, so a child's own log stays empty); the status values, close statuses and notes folder
-    are the pack's. Raises TemplateError as `compose_template`."""
+    are the pack's. Raises TemplateError as `compose_template`, and for a coaching type, which is never a subproject's
+    type (module docstring)."""
+    if pack.coaching:
+        raise TemplateError(f"type: a {pack.project_type.value} project is a coaching programme, never a subproject")
     sections = [*core_before_pack(pack, with_due=pack.has_due), *pack.sections,
                 StateSection(NEXT_STEP_HEADING, SectionClass.REGENERATED, max_lines=NEXT_STEP_MAX_LINES)]
     tags = list(dict.fromkeys((*CORE_LOG_TAGS, *pack.log_tags)))
@@ -428,6 +445,8 @@ def ledger_mapping(ledger: LedgerFile) -> Dict[str, Any]:
         entry["role"] = ledger.role.value
     if ledger.fields:
         entry["fields"] = [spec.spec_text() for spec in ledger.fields]
+    if ledger.writer is not None:
+        entry["writer"] = ledger.writer
     return entry
 
 

@@ -45,6 +45,10 @@ of a project; `bind_here` with `reopen` clears the close (`reopen_project`), set
 type's first, and binds. A repeated save finishes what a crash left: the close stands and the steps after it run again.
 LIST names the closed projects apart, after the others.
 
+A project of a coaching type whose programme is not registered (`ProjectPackages.coaching_refusal`, COACHING_PLATFORM_RFC
+§5.7) is refused at creation (`PROJECT_CREATE_REFUSED`) and at reopen (`PROJECT_REOPEN_REFUSED`), before anything is
+written; `$project mode` refuses to change the mode of a project whose programme keeps it (`mode_refusal`).
+
 A module the command attached (never one a proposal's save attached: that save queues its own turn) is told to
 Smart in one background turn in this channel, the same `project_draft_event` turn a saved attach proposal gets
 (`domain.project_draft_event.command_event`, through `events`): the command and its reply never enter the
@@ -606,6 +610,9 @@ class ProjectCommandService:
             if project.archived is not None:
                 if not reopen:
                     return False, ProjectReply.of(UIMessage.PROJECT_IS_ARCHIVED, slug=slug)
+                refused = self._packages.coaching_refusal(project.template)
+                if refused is not None:
+                    return False, ProjectReply.of(UIMessage.PROJECT_REOPEN_REFUSED, slug=slug, reason=refused)
                 if await self._store.reopen_project(user_id, slug) is not None:
                     reopened = await self._store.get_project(user_id, slug)
                     if reopened is None:
@@ -703,6 +710,9 @@ class ProjectCommandService:
         types = self.usage_fields()["types"]
         if project_type not in {t.value for t in self._packages.types}:
             return ProjectReply.of(UIMessage.PROJECT_TYPE_UNKNOWN, type=project_type, types=types)
+        refused = self._packages.coaching_refusal(project_type)
+        if refused is not None:
+            return ProjectReply.of(UIMessage.PROJECT_CREATE_REFUSED, reason=refused)
         if names is not None and mode is None:
             mode = names.mode
         if mode_problem(project_type, mode) is not None:
@@ -841,7 +851,7 @@ class ProjectCommandService:
             return ProjectReply.of(UIMessage.PROJECT_IS_ARCHIVED, slug=slug)
         if subproject:
             return await self._set_child_mode(user_id, platform, channel_id, project, subproject, mode)
-        problem = mode_problem(project.template, mode)
+        problem = mode_problem(project.template, mode) or self._packages.mode_refusal(project.template)
         if problem is not None:
             return ProjectReply.of(UIMessage.PROJECT_MODE_REFUSED, reason=problem)
         if mode == project.mode:

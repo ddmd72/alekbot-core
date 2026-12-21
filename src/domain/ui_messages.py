@@ -348,6 +348,7 @@ class UIMessage(Enum):
     PROJECT_REOPEN_DRAFT = "project_reopen_draft"
     PROJECT_REOPEN_BUTTON = "project_reopen_button"
     PROJECT_REOPENED = "project_reopened"
+    PROJECT_REOPEN_REFUSED = "project_reopen_refused"
     PROJECT_RENAME_DRAFT = "project_rename_draft"
     PROJECT_RENAME_BUTTON = "project_rename_button"
     PROJECT_RENAMED = "project_renamed"

@@ -522,3 +522,27 @@ def test_the_learning_type_declares_the_topic_blocks_registry():
     assert [s.spec_text() for s in blocks.fields] == ["topic!", "name!", "plan:open|complete|dropped"]
     (words,) = template.ledgers_with_role(RegistryRole.WORDS)
     assert [s.name for s in words.fields][-2:] == ["block", "origin"] and "origin" in words.code_fields
+
+
+# --- a registry only a tool writes (`writer: tool`, COACHING_PLATFORM_RFC §5.7) ---------------------------------------
+
+def test_a_registry_may_say_only_a_tool_writes_it():
+    raw = _valid()
+    raw["ledgers"] = [{"path": "records.md", "id_prefix": "P", "fields": ["name"], "writer": "tool"},
+                      {"path": "review.md", "id_prefix": "Q", "fields": ["name"]}]
+    tool_written, open_to_text = parse_project_template(raw).ledgers
+    assert tool_written.writer == "tool" and tool_written.tool_written
+    assert open_to_text.writer is None and not open_to_text.tool_written
+
+
+@pytest.mark.parametrize("ledger, message", [
+    ({"path": "records.md", "id_prefix": "P", "fields": ["name"], "writer": "model"}, "ledgers[0].writer: must be 'tool'"),
+    ({"path": "records.md", "id_prefix": "P", "fields": ["name"], "writer": True}, "ledgers[0].writer: must be 'tool'"),
+    ({"path": "records.md", "id_prefix": "P", "writer": "tool"}, "ledgers[0].writer: only a registry with fields"),
+])
+def test_a_writer_other_than_a_tool_or_on_a_registry_without_fields_is_refused(ledger, message):
+    raw = _valid()
+    raw["ledgers"] = [ledger]
+    with pytest.raises(TemplateError) as caught:
+        parse_project_template(raw)
+    assert str(caught.value).startswith(message), str(caught.value)

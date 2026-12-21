@@ -213,6 +213,13 @@ def registry_write_refused(path: str, tool: str) -> str:
             f"give the {tool} tool; use {tool} to add or change a record")
 
 
+def tool_registry_write_refused(path: str) -> str:
+    """The workspace tool's refusal of a write to a registry only a tool writes (its template's `writer: tool`)."""
+    return (f"nothing was written: {path} is a project registry whose records only its project's own tool writes, "
+            "line by line in code; a text write to it is refused in every run. Record the change with that tool, or "
+            "leave it to a run that has it")
+
+
 def records_dropped(path: str, ids: Sequence[str]) -> str:
     """A deleted file's catalogue records, removed with it."""
     return f"its record {', '.join(ids)} in {path} went with it"
