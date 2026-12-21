@@ -131,6 +131,21 @@ async def test_in_a_bound_channel_the_command_is_refused_and_nothing_is_posted()
     assert rig.posted == [ui(UIMessage.OWNER_INBOX_BOUND_CHANNEL)] and rig.world.poster.posted == []
 
 
+async def test_a_failing_binding_lookup_refuses_the_command_with_the_bound_channel_line():
+    rig = Rig(bound=False)
+    rig.handler._binding_for_turn = AsyncMock(side_effect=RuntimeError("binding store down"))
+    await rig.world.pending("call dad", "n1")
+    await rig.command("inbox")
+    assert rig.posted == [ui(UIMessage.OWNER_INBOX_BOUND_CHANNEL)] and rig.world.poster.posted == []
+
+
+async def test_a_failing_inbox_service_answers_the_unavailable_line():
+    rig = Rig()
+    rig.world.chat.status = AsyncMock(side_effect=RuntimeError("inbox store down"))
+    await rig.command("inbox status")
+    assert rig.posted == [ui(UIMessage.OWNER_INBOX_UNAVAILABLE)]
+
+
 async def test_in_an_ordinary_channel_with_a_binding_service_the_picker_is_posted():
     rig = Rig(bound=False)
     await rig.world.pending("call dad", "n1")

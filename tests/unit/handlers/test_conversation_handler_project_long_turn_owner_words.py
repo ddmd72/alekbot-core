@@ -57,3 +57,43 @@ async def test_an_unanswered_long_turn_moves_the_open_learning_sessions_last_lea
 
     project = await world.projects.get_project(OWNER, SLUG)
     assert project.learning_session.last_learner_turn_at >= before
+
+
+# --- the run's start mark travels with the unanswered turn -----------------------------------------------------------
+
+async def _open_session_at(w, started):
+    from src.domain.learning_session import new_session
+    session = new_session("first meeting with a grammar form", "the garden group meeting needs questions",
+                          ["task", "explain"], "G09c", started)
+    await w.store.open_learning_session(OWNER, project_mode.SLUG, session)
+
+
+async def _last_learner_turn(w):
+    project = await w.projects.get_project(OWNER, project_mode.SLUG)
+    assert project is not None and project.learning_session is not None
+    return project.learning_session.last_learner_turn_at
+
+
+async def test_a_failed_long_turn_moves_an_open_learning_sessions_last_learner_turn(world):  # noqa: F811
+    from datetime import datetime, timedelta, timezone
+    await world.bind()
+    long_ago = datetime.now(timezone.utc) - timedelta(days=2)
+    await _open_session_at(world, long_ago)
+    _long_turns(world, AgentResponse.failure(task_id="t1", agent_id="smart", error="provider down"))
+    await world.handler.handle_message(turn_context(OWN, turn_id="slack:E4", event_time=100.1), _LateChannel())
+
+    assert await _last_learner_turn(world) > long_ago + timedelta(days=1)
+
+
+async def test_a_cancelled_long_turn_moves_an_open_learning_sessions_last_learner_turn(world):  # noqa: F811
+    from datetime import datetime, timedelta, timezone
+    await world.bind()
+    long_ago = datetime.now(timezone.utc) - timedelta(days=2)
+    await _open_session_at(world, long_ago)
+    _long_turns(world, AgentResponse.failure(task_id="t1", agent_id="smart", error="unused"))
+    world.handler._long_turns.heartbeat = AsyncMock(return_value=True)      # the owner pressed cancel
+    await world.handler.handle_message(turn_context(OWN, turn_id="slack:E5", event_time=100.1), _LateChannel())
+
+    [turn] = await world.turns()
+    assert turn.unanswered == UNANSWERED_LONG_TURN
+    assert await _last_learner_turn(world) > long_ago + timedelta(days=1)
