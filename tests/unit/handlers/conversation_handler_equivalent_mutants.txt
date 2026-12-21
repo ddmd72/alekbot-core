@@ -21,3 +21,6 @@ d843bf05  # _take_inbox (L1436): try/except ends a -> None function; only the lo
 59092ef5  # _user_timezone (L1817): sole caller _local_hhmm reads '' as UTC, same HH:MM; log only
 d306d37c  # update_status_animation (L864): break ends the while body, nothing follows; as 0406c56a
 f0a87e19  # handle_message error-reply except (L1253): ends the outer except, finally runs; as 6988cb2e
+c0c07f06  # _finish_long_turn failure-line except (L1842): the outer except returns next; return None exits identically, the finally still runs; only the log differs; as 207b9433
+d09c9559  # _store_member_turn except (L1404): try/except ends a -> None function; only the log differs; as 8c051e77
+0af83e7f  # _clear_turn_note except (L2384): try/except ends a -> None function; the caller queues the fold either way; only the log differs

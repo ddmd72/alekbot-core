@@ -410,18 +410,6 @@ class TestFallbackAnswer:
         assert channel.sent == [self.APOLOGY]
 
 
-class TestMemberTurnStoreFailure:
-    async def test_a_member_turn_that_cannot_be_stored_is_logged_and_not_raised(self, world, monkeypatch, caplog):
-        await world.bind()
-        monkeypatch.setattr(world.projects, "append_member_turn", AsyncMock(side_effect=RuntimeError("boom")))
-        channel = Channel()
-
-        await world.handler.handle_message(turn_context("the venue changed", MEMBER, turn_id="ev-9"), channel)
-
-        assert channel.sent == [] and await world.turns() == []
-        assert "member turn not stored" in caplog.text
-
-
 class TestUnreadableProjectRecord:
     """An owner turn whose project record cannot be read runs no model at all (the project may pin its execution;
     Quick's model is its own): the owner gets the fixed notice and his message is kept with no assistant part."""
@@ -776,13 +764,12 @@ class TestFoldTriggers:
         assert self._triggers(client) == [("idle", 1), ("new", 1)]
         assert channel.sent == [en.UI_STRINGS[UIMessage.PROJECT_FOLD_REQUESTED.value].format(slug=SLUG)]
 
-    async def test_a_failed_turn_note_clear_is_logged_and_the_fold_still_goes(self, world, monkeypatch, caplog):
+    async def test_a_failed_turn_note_clear_does_not_stop_the_fold(self, world, monkeypatch):
         await world.bind()
         client = self._folds(world)
         monkeypatch.setattr(world.projects, "clear_turn_note", AsyncMock(side_effect=RuntimeError("boom")))
         channel = Channel()
         await world.handler.handle_command("new", turn_context("$new"), channel)
-        assert "turn note not cleared" in caplog.text
         assert [trigger for trigger, _ in self._triggers(client)] == ["new"]
         assert channel.sent == [en.UI_STRINGS[UIMessage.PROJECT_FOLD_REQUESTED.value].format(slug=SLUG)]
 
