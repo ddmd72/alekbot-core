@@ -1,0 +1,1833 @@
+# RFC: The coaching platform — a kernel, and Learning as its first type
+
+**Status:** Accepted (owner, 2026-12-21), d4.1. Nothing in this RFC is built yet. d2 applied the rulings of
+`synthesis_critics_rfc_d1.md` (1–26 and O1) on the three critiques of d1; d3 applied `rulings_rfc_d3.md`: the owner's
+D7, the independent verification of the cleanup (`verify_rfc_d2_cleanup.md`) and the pack session's nine points
+(`pack_es/open.md` §1); d4 applies that verification's d3 re-check (N1–N6 and the P2 detail) with the coordinator's
+ruling on N4, splits P5b in two and adds the build-time check of §6.7; d4.1 applies the coordinator's ruling on d4's
+open point: the words line's format stays on the type's side (§6.2 row 11). d4 is the last paper round: from here an
+import-level miss is caught by the build (§6.7), not by another review. §15 maps every ruling and finding to its
+section.
+**Living doc:** none yet. Nothing here is built; the `living-doc` header (its `covers:` list is §1's module
+map) lands with the first code PR, when the paths it names exist.
+**Replaces:** the four technical designs written before the platform decision: the learner entity (d4), the engine
+(d2), the lesson plug (d2) and the build plan (d1) (alek-ops design files; private). This RFC is the one public source.
+**Follows, and does not change except where §12.1 says:** the concept in two layers, the coaching kernel (d3) and the
+Learning type (d3) (alek-ops design files). Ids from the concept (I1, PP-1, R4, F6, …) are kept so nothing is lost;
+they appear in this document and in docstrings only, never in stored data (§5.2.9).
+**Owner's map, once built:** `docs/05_building_blocks/coaching/README.md` (human page) and `ENGINEERING.md` beside it;
+Learning's own map is `docs/05_building_blocks/coaching_learning/ENGINEERING.md`, so a Learning change never has to
+touch this RFC (its `covers:` names the kernel only).
+**Every example is invented:** the client is an unnamed learner; every id, word, date
+and phrase is invented. Code paths are alekbot-core at `0483c37`.
+
+---
+
+## 0. In plain words
+
+1. **What we build.** A coaching platform inside the bot. A *kernel* does what every coaching programme does, whatever
+   it teaches: it takes the client in, agrees goals, makes a plan, has the plan checked, runs sittings, checks
+   progress, reviews, handles pauses and returns, and finishes. It keeps the records and works out every day what is
+   due. A *type* is one kind of coaching. The first type is **Learning**, a language tutor; a fitness coach can come
+   later without touching the kernel.
+2. **The boundary.** A type plugs in only through eight declared extension points. The kernel never names a type. A
+   change inside Learning (new texts, a new check, FSRS for words) never changes kernel code. Tests enforce it: an
+   import wall, a scan for the type's names inside the kernel, a frozen list of stored names and fields, and the
+   kernel's own tests run on a toy type, so a Learning change can never break them.
+3. **The Learning PoC ends first.** Existing Learning projects are archived before P5a; its old code in shared files is deleted; there is
+   no second mode. What the PoC defined (the three-phrase lesson and its sheet, the word ladder, the silence ladder, the
+   comeback, the call with the voice partner, the moment cards and texts) is carried into the new Learning type.
+   **A new Learning project starts clean**: no data is migrated from PoC Learning projects; a new project starts empty.
+4. **There is a gap, decided.** Learning is unavailable between P5a and P18; no interim path is built.
+5. **The safety hold for injuries stays out** until a fitness project needs it. Its place is kept, so adding it
+   later changes nothing already stored.
+6. **Order of work.** First the shared files are cleaned, so new code never lands where the old mess was. Then the
+   kernel and Learning are built in their own folders, dark. Then one small switch turns the new Learning on.
+   **24 pull requests**: 20 before the first programme (10 of them the cleanup), 2 before day 14 of a programme, 2 later.
+7. **What the client sees after the switch.** The client creates a Learning project; the tutor takes the client in, gives a trial lesson,
+   agrees goals and a plan, has it checked, and teaches on the plan's lines. Every lesson leaves a record of what it
+   taught. One daily message comes on each of the client's days, with practice and, on agreed days, a lesson offer. A pause
+   works from day one; the client's own reminders still fire, the course's go quiet. The limit on course messages holds
+   across all the client's coaching projects. Anything the client answers, by practice or a plain message, counts as being there.
+8. **What stays open** is short (§14): the checker's model is a cost choice; the rest are build details.
+
+```
+   A TYPE (Learning now; fitness later): its words, checks, sittings, texts, content, its own tools and services
+            │ eight extension points, nothing else (registry keyed by package id, validated at startup)
+            ▼
+ ┌──────────────────────── COACHING KERNEL ────────────────────────┐
+ │ STEPS   start → intake → goals → plan → plan check → unit plan  │
+ │         → sittings → unit end · checks → review → … → finish    │
+ │         any time: client message · pause → return               │
+ │ STORE   records (never erased) · client/ pages · one write tool │
+ │ ENGINE  the day · dues · agenda · waits · the reminders gate    │
+ │ SWITCHES one list, with defaults                                │
+ └───────────────────────────────┬─────────────────────────────────┘
+                                 │ CoachingHooks: six host-called hooks, each injected alone
+                                 ▼
+          THE HOST: project channels, clock, reminders, skills, fold, tools, voice
+```
+
+---
+
+## 1. Problem
+
+The Learning type was built as a proof of concept on project channels (`PROJECT_CHANNELS_RFC.md`; the map
+`docs/05_building_blocks/project_channels/ENGINEERING.md` § 16, `:1409`). The PoC defined the parts a tutor
+needs, but its code is woven into general files: 30 files outside `src/composition/` and outside Learning's own 39
+modules import Learning code (measured at `0483c37`, §6.1). The general `Project` record carries Learning fields
+(`src/domain/project.py:371`, `:380`); the general project store port carries Learning methods
+(`src/ports/project_store_port.py:321-362`); `WorkspaceService` holds the lesson session, the course seed and the
+lesson sheet and sits at the constructor cap of 12 because of six Learning parameters
+(`src/services/workspace_service.py:270-283`; `tests/unit/architecture/test_arch_constructor_arity_cap.py`); Smart
+renders the Learning state block and wires the Learning record tool (`src/agents/core/smart_response_agent.py:46-56`,
+`:668-687`, `:857-863`, `:937-948`).
+
+The design that followed (the concept at d9 and its four technical designs) was mostly clean inside, but built a
+second generation of the same machinery under Learning names, with a dual mode that kept the old project running beside
+the new. The owner then decided to build a coaching platform at once, with Learning as its first type (§2). This RFC
+is the technical design of that platform: the kernel, the Learning type on it, the cleanup of the old code, the tests
+that hold the boundary, and the build plan.
+
+---
+
+## 2. Decisions (binding)
+
+The owner's (2026-12-21):
+- **D1. Build the coaching platform now, Learning first.** A fitness coach should not need a redesign.
+- **D2. The old Learning code in general files is cleaned.** The kernel is general, clean and hexagonal; everything
+  language-specific is added on top through declared extension points, never pulled into the kernel.
+- **D3. No dual mode.** The Learning PoC is not kept running. The store mark, `poc.md`, the old lesson-session code
+  and the two copies of each box text are not built; the old code is deleted. Its learnings (moment cards, texts,
+  approaches) are inputs to the new type.
+- **D4. One public RFC** (this one).
+- **D5. The safety hold (the restriction) stays deferred** until a fitness project starts. Its slots are kept
+  (§5.5.10). *Confirmed by the owner.*
+- **D6. A new Learning project starts clean; nothing is imported from the PoC.** No data is migrated from PoC Learning projects; a new project starts empty; an import script is
+  out of scope. *Confirmed by the owner.*
+- **D7. The gap.** *Decided (owner, 2026-12-21).* Learning is unavailable between P5a and P18; no interim path is built.
+
+Carried from the concept (rulings already made, not reopened): the extension points (eight: `texts` folds into
+`steps` and `boxes`, §5.5); break kinds as data; the kernel suite on a toy type only; stored names readable and frozen
+by namespace; one status source with the Passport as its mirror; the four removed due kinds stay removed; the start
+slip; the line run decided by code; the claim-and-task fan-out for the day, with its forward-only claim; due kinds as
+plain functions; one write tool beside the reply; read-only pages generated from records; `history` of a page.
+
+Where the concept is silent, this RFC decides; each such decision is listed in §12.2. Where the RFC differs from the
+concept, §12.1 lists it with the reason.
+
+---
+
+## 3. Current state (verified in code at `0483c37`)
+
+| Live piece | Where | What happens to it |
+|---|---|---|
+| `ProjectType.LEARNING` | `src/domain/project_template.py:123-130` | stays: the host's per-type tables keep naming types (kernel concept §11) |
+| Learning package | `src/skills/projects/types/learning/` (`template.yaml`, `SKILL.md`, `FOLD.md`, `skeleton/`, `packs/es/`) | stays as the type's data and texts; `template.yaml` gains `coaching: true` and loses `journal.md`, `profile.md`, `targets.md`, `stage_corrects` (P5b2) |
+| The `learning` **module** (Leitner `review.md`, `mistakes.md`, attachable to any type) | `src/skills/projects/modules/learning/`, tool `LEARNING_TOOL` (`src/domain/project_catalogue_texts.py:20`, `src/infrastructure/project_catalogue_tools.py:128-155`) | **stays, untouched**: a general module, not the Learning type (ruling 1) |
+| The word clock and the leech | `src/domain/word_schedule.py`, `src/domain/word_leech.py` | move into Learning; the clock becomes the one implementation of Learning's `ItemClock` protocol. The words line's format and its row rules (its fields, its code fields, a new line's values, the clock check) go first, in P5b2, to `src/domain/coaching_types/learning/ledger_rules.py`, which the template loader resolves from `template.yaml` (§6.2 row 11) |
+| The record tool `learner_record` | `src/infrastructure/project_catalogue_tools.py`, `src/domain/learner_record_write.py`, the learner cases of `WorkspaceService.catalogue_record` (`src/services/workspace_service.py:1085`, the dispatcher of every record tool) | moves into Learning's own tool and service; the lesson ops are new |
+| The lesson session | `Project.learning_session` (`src/domain/project.py:380`), `src/domain/learning_session.py`, `WorkspaceService._open_lesson` `:1411`, `_close_lesson_session` `:1436`, `_session_op` `:1466` | **deleted** (D3); replaced by the kernel's sitting record |
+| The clock | `LearningClockService` (`src/services/learning_clock_service.py:89-125`), `Project.clock` (`src/domain/project.py:371`), `ProjectStorePort.claim_clock_round`/`record_call_day`/`record_clock_sent` (`src/ports/project_store_port.py:321-362`), job `alek-bot-dev-learning-clock` (`scripts/infrastructure/cloudbuild_scheduler_jobs.sh:299-326`), task `learning_clock` (`src/composition/worker_setup.py:203-208`) | **deleted**; replaced by the kernel's day tick and day task on a new job (§5.4.1) |
+| The pause gate of the clock | `passport_status(...) == "paused"` (`src/services/learning_clock_service.py:121`) | deleted; the kernel status is the truth, the Passport its mirror |
+| The state block | `render_learning_state` in the pilot branch (`src/agents/core/smart_response_agent.py:668-687`) | deleted; replaced by the kernel summary, outside the pilot |
+| Code signals | `src/domain/learning_signal.py` (`CodeSignal`, `signal_value`, `SIGNAL_CARDS`, the closed `SignalKind`, `LEARNING_CLOCK_*_ORIGIN`), `learning_signal_finders.py`, `chain_ranking_service.py:46` | the general part moves to `src/domain/code_signal.py` with an open card registry; Learning's kinds and the leech go to Learning; the stuck target and the clock origins are deleted |
+| The silence ladder | `src/domain/learning_silence.py` | becomes the kernel's ladder (`ladder.py`), counted over inbound contact (§5.4.5) |
+| The return event | `run_events.py:43` (`QUIET_DAYS`), `:51` (the gap table) | reused; its gap comes from hook 1's answer (`run_start`) |
+| The voice tutor | `tutor_*`, `voice_learnt_phrases`, `voice_lesson_note`, `lesson_call` modules; host voice files import them | Learning's; the main service's call setup builds the call config through hook 6 (`feed`); the relay (`relay_main.py:206`, `:241`) answers call-local tools from that config, generically |
+| The playbook root | `WorkspaceService` serves `playbook/` read-only (`src/services/workspace_service.py:346-350`, `:440`) | becomes the first read root; `client/` is the second |
+| Reminders | `ExecuteReminderTask` sends with no pause check (`src/services/execute_reminder_task.py:136-152`); `AgentNote` carries `project_slug` (`src/domain/agent_note.py:52`) and `created_at` (`:28`) | the reminders gate (hook 4) runs before `notify` |
+| Project creation | `ProjectCommandService._create_project` (`src/services/project_command_service.py:693-745`) | hook 5 writes the programme root after the files and before the record (`:730-737`) |
+| Passport status writes | `ProjectCommandService._set_passport_status` (`:435-467`, private) with `with_passport_status` (`src/domain/project_fold.py:1302`) | extracted as a public writer (P3) and reused as the status mirror |
+| Daily fan-out pattern | `StartDailyEmailReviewTask` (`src/services/start_daily_email_review_task.py:34-95`) | the day tick follows it |
+| Constructor cap | 12 (`tests/unit/architecture/test_arch_constructor_arity_cap.py`); `WorkspaceService` and `ProjectCommandService` at 12; `UserAgentFactory` (18) and `VoiceSessionService` (20) on the ratchet | the seam replaces parameters, never adds; hooks ride existing bundles (§5.7) |
+| Arch tests | `tests/support/arch_ratchet.py`; REQ-ARCH layer rules `tests/unit/test_req_arch_01_hexagonal_isolation.py:151-233`, REQ-ARCH-22 `:961-998` (a services subpackage may import itself); no import-cycle test exists | the wall adds what they do not cover (§7.1), and an import-cycle test |
+
+---
+
+## 4. The model: two layers
+
+**The kernel** is everything in the concept's kernel: steps and their contracts, the state model (four layers,
+provenance, standing and epochs, evidence, sittings, plans, waits and break kinds), the engine, the invariants
+I1–I12, the switches with defaults and the host seam. It is written in neutral words (client, coach, programme, unit,
+sitting, box, evidence, pause, break kind) and knows no type.
+
+**A type** is a package that registers one descriptor with eight points: `vocabulary`, `steps`, `dues`, `boxes`,
+`views`, `policies`, `pack`, `services`. Points 1–7 are pure (data and pure functions); point 8 is the type's own I/O.
+A type brings no engine, no store and no step order.
+
+**Learning** is the kernel plus six parts (Levels, Words and items, Can-dos, Lessons, Calls, Hidden mechanics), its
+language pack, its texts and its own services (§5.6).
+
+**The host** is the bot: project channels, the workspace, Smart, the clock and worker queue, reminders, skills, the
+fold, the voice companion. The host knows the kernel only through `src/domain/coaching_hooks.py`: six hooks, each
+injected alone into the one host service that calls it (§5.7). It never imports a type.
+
+### 4.1 Where every piece lives
+
+| Piece | Module path | Layer |
+|---|---|---|
+| The host-facing contract: the hook callables' signatures and their answer shapes (`RunStart`, `ReadRoot`, `GateAnswer`, `Feed`), `COACHING_DAY_RUN_ORIGIN` | `src/domain/coaching_hooks.py` (a family, waived in its docstring) | domain (the only kernel file a host file may import) |
+| Kernel public API for types (`__all__`) | `src/domain/coaching/api.py` | domain |
+| Stored names, records, envelope, ids | `src/domain/coaching/names.py`, `records.py`, `envelope.py`, `ids.py` | domain |
+| The extension points and the descriptor | `src/domain/coaching/extension/{vocabulary,steps,dues,boxes,views,policies,pack,services}.py`, `descriptor.py` | domain |
+| The registry and its validation | `src/domain/coaching/registry.py`, `validation.py` | domain |
+| Merge, references, quotes, projection, anchors | `src/domain/coaching/{merge,resolve,quote,projection,anchors}.py` | domain |
+| Status, break kinds, ladder, sitting rule, day plan, sitting day, client day | `src/domain/coaching/{status,breaks,ladder,sittings,day_plan,sitting_day,client_day}.py` | domain |
+| Facts, due kinds, agenda, return entry, gate decision | `src/domain/coaching/{facts,due_kinds,coaching_agenda,return_entry,gate}.py` | domain |
+| Switches (defaults, a type's overrides) | `src/domain/coaching/switches.py` (a frozen `Switches` dataclass) | domain |
+| Pages and the summary (kernel sections) | `src/domain/coaching/pages/*.py`, `summary.py` | domain |
+| The store port | `src/ports/coaching_store_port.py` (`CoachingStorePort`) | ports |
+| The Firestore store | `src/adapters/firestore_coaching_store.py` (`FirestoreCoachingStore`) | adapters |
+| Writes (the five ops), sittings, root, inbound contact, engine reader, day tick and task, gate, return, plan check task, after-write dispatch, the hook implementations | `src/services/coaching/{write_service,sitting_service,root_service,contact_service,engine_reader,day_tick_task,day_task,reminder_gate,return_service,plan_check_task,after_write,kernel_hooks}.py` | services |
+| The write tool's declaration and handler; the `client/` root reader | `src/infrastructure/coaching/{coaching_tool,client_root}.py` | infrastructure |
+| The plan checker (tool-less, built per call) | `src/agents/coaching_plan_checker_agent.py` | agents |
+| Registration and wiring | `src/composition/coaching_setup.py` (`COACHING_TYPES`, `build_coaching_kernel`, `wire_learning`) | composition |
+| The kernel's common text | `src/skills/projects/coaching/SKILL.md` | texts |
+| **Learning, pure** | `src/domain/coaching_types/learning/` | domain |
+| **Learning, I/O** | `src/services/coaching_types/learning/` | services |
+| **Learning, tools** | `src/infrastructure/coaching_types/learning/` (`learner_tool.py`, `tutor_tools.py`, `tools.py` the builder) | infrastructure |
+| **Learning, data and texts** | `src/skills/projects/types/learning/` (`template.yaml`, `coaching/{vocabulary,steps}.yaml`, `packs/es/`, `SKILL.md`, `FOLD.md`, `skeleton/`, `resources/`) and the box skills `src/skills/smart/lang-*` | texts |
+| The toy type | `tests/fixtures/coaching_types/toy/` | tests |
+
+**Where type packages live and how they register.** A type's code lives in three mirrored folders,
+`src/domain/coaching_types/<package>/`, `src/services/coaching_types/<package>/` and
+`src/infrastructure/coaching_types/<package>/`, and its data and texts in `src/skills/projects/types/<package>/`. A type
+needing an adapter of its own would put it in `src/adapters/coaching_types/<package>/` (Learning needs none: its
+ledgers are workspace files). The package exports three factories: `descriptor() -> TypeDescriptor` from its domain
+package, `services(deps) -> TypeServices` from its services package, and `tools(services, project) -> ToolSpecs` from
+its infrastructure package (AR F13: services may not build infrastructure objects). Only
+`src/composition/coaching_setup.py` imports them: it lists `COACHING_TYPES = (TypeEntry("learning", descriptor,
+services, tools),)`, builds the `CoachingRegistry` keyed by **package id** (the `type:` of `template.yaml`), joins each
+descriptor with its data half from the host's `TypePackage` (loaded and failed at startup by `load_project_packages`,
+`src/adapters/filesystem_project_template_loader.py`), validates (§5.5.10) and refuses to start on any problem. The
+registry maps a package id to `ProjectType` only at the host edge, so the toy type is no enum member.
+
+**The import rules hold.** Domain modules import only stdlib, pydantic and domain (a type's domain imports from the
+kernel only `src/domain/coaching/api.py`). The port imports domain only. The adapter imports domain, ports and config,
+no other adapter (REQ-ARCH-23). Kernel services import domain and ports and reach other services only by constructor
+injection (REQ-ARCH-22); REQ-ARCH-22 lets files of one services subpackage import each other, so the wall adds a
+direction inside `services/coaching/` and forbids one type importing another (both under the one subpackage
+`coaching_types`, §7.1). Infrastructure imports no service (REQ-ARCH-14): composition builds the tool specs and the
+`client/` root and hands the host already-built callables, as it feeds `project_catalogue_tools.py` today.
+
+**One public class per file.** The family modules (`coaching_hooks.py`, `records.py`, `facts.py`, `coaching_agenda.py`,
+`registry.py`, `extension/dues.py`, `extension/boxes.py`) each hold frozen shapes of one concept and say so in their
+docstring (the waiver the convention allows, as `word_schedule.py` does).
+
+**The general `learning` module is not the Learning type** (ruling 1). The module `src/skills/projects/modules/learning/`
+and its tool `LEARNING_TOOL` stay as they are; the wall bans imports of the Learning *type package* and the type-certain
+names (§7.2), never the word "learning" (`fact_domains.LEARNING`, `src/domain/fact_domains.py:57`, is a memory domain
+and stays too).
+
+---
+
+## 5. Design
+
+### 5.1 Words
+
+The kernel's glossary is the concept's §1 and is not repeated; the words that are stored are frozen in §5.2.9. In
+short: **client** (the person coached), **coach** (the role the assistant plays), **programme** (the one engagement of a
+project), **step** (a node of the kernel graph; ids `start`, `intake`, `goals`, `plan`, `plan_check`, `unit_plan`,
+`sitting`, `unit_end`, `check`, `plateau`, `review`, `client_message`, `pause`, `return_entry`, `return_end`,
+`finish`; `restriction` reserved), **unit**, **unit plan**, **line**, **sitting** and its **sitting record**, **box**,
+**evidence**, **standing**, **epoch**, **pause span** with its **break kind**, **end span**, **wait**, **agenda**, **due
+kind**, **ranked card**, **switch**, **pack**, **client day**. A type's stored kinds carry its package id and a colon
+(`learning:sample`). `client` is never a stored key outside the root (CK §1): their words are `answer_text`, the coach's
+are `asked_text`. Learning keeps its own words inside its package: learner, tutor, lesson, "block" (the topic blocks of
+`topics.md`) and "hold" (the corrected-phrase hold).
+
+### 5.2 The kernel store
+
+#### 5.2.1 The rule: text is content, never structure
+
+Code types and checks everything that other records, code or a later step link to, count or compare: ids, dates, a
+unit and its attempt, a plan version, a line, a pack item, a status, a standing, the evidence a judgement rests on.
+Free text is only content in named fields (a why, their words, a note, a plan's prose). No count, gate or code decision
+reads wording.
+
+#### 5.2.2 Firestore layout
+
+Everything of one programme lives in subcollections of the project record (`{prefix}projects/{user_id}:{slug}`,
+`project_record_id`, `src/domain/project.py:71-73`), the pattern of the awaiting-answers list
+(`src/adapters/firestore_project_awaiting_answers.py:1-14`). The names are distinctive, so no TTL policy set on a
+collection-group name can cover them (`src/adapters/CLAUDE.md`'s `draft_files` trap). One collection is per client,
+not per programme: `coaching_client_days` (§5.4.7).
+
+| Collection | Holds | Written by | Read by |
+|---|---|---|---|
+| `coaching_programme/root` | the programme root: `package`, `form_version`, `created_at`, `start_on` (create-once) | the root service at creation (hook 5) | every kernel read |
+| `coaching_values/{val-N}` | value records (§5.2.3), immutable | the write service | rebuild, history pages |
+| `coaching_evidence/{ev-N}` | evidence, add-only | the write service | pages, gate pages |
+| `coaching_notes/{note-N}` | notes, add-only | the write service | `client/notes.md` |
+| `coaching_plans/{plan-N}` | plan versions, immutable | the write service | plan pages, the checker |
+| `coaching_sittings/{yyyy-mm-dd}:{box}:{seq}` | sitting records (open → closed, fields only added), keyed by client day, box and a sequence number per box per day (ruling 12) | the sitting service | counts, pages, the engine |
+| `coaching_current/{attribute}` and `…/{attribute}/keys/{key}` | the projection (§5.2.6): what is in force, plus the attribute's **anchors** | the write service, in each write's transaction | the summary, pages, facts |
+| `coaching_current/_latest_evidence`, `_pointer`, `_claims` | the newest evidence per kind; the next line pointer; `last_claimed_on` (three documents, so `observe`, `advance` and the claim never contend, AR F27) | the write, sitting and day services | the fixed reader |
+| `coaching_current/_ids/{kind}` | the id counter of one kind (the awaiting-answers `meta/ids` pattern) | the write of that kind | — |
+| `coaching_current/_mirror` | the mode the stage mirror last wrote, with the generation and day (ruling 22) | the stage mirror | `settle`'s replay |
+| `coaching_code_findings/{find-N}` | plan findings (`plan_finding`) | the plan check task | the coach, I7 |
+| `coaching_code_pack_copies/{pc-N}` and `…/{pc-N}/parts/{part}` | pack copies (`pack_copy`), one document per part | the write service at the copy points | references, the checker |
+| `coaching_code_epochs/{epoch-N}` | epochs (`epoch`), opened by an intake | the write service | M3 |
+| `coaching_code_day_claims/{yyyy-mm-dd}` | the day claim (`day_claim`): `state` `claimed` · `started` · `sent` · `released`, `attempt` | the day tick and task | the tick, the task |
+| `coaching_code_return_marks/{entry}` | `return_mark`, create-only by its entry key | the return service | the return kinds |
+| `coaching_code_contacts_in/{yyyy-mm-dd}:{origin}` | `contact_in`: one per client day and origin their own contact came from, create-only (ruling 8) | the contact service | silence, presence |
+| `{prefix}coaching_client_days/{user_id}:{yyyy-mm-dd}` | the client's unprompted course messages of one day across all their programmes: `sent` (slugs) | the day task, in its send transaction | the day task's limit (ruling 14) |
+
+One collection per code kind, each queried by `on` or by key alone, so none needs a composite index (BP X23).
+
+#### 5.2.3 Record shapes and stored names
+
+**The envelope**, on every record in `coaching_values`, `coaching_evidence`, `coaching_notes`, `coaching_plans` and
+every code kind, written by code:
+
+| Field | Type | Meaning |
+|---|---|---|
+| `id` | string | code id: `val-231`, `ev-140`, `note-31`, `plan-7`, `find-2`, `pc-1`, `epoch-2`; list entries by a short prefix per attribute declared in the vocabulary (`goal-3`, `wish-5`, `trig-1`, `brk-1`, `date-4`, situations `situ-`); a sitting by its key; the plan's own `u1`, `u1:l3`. Lowercase with a hyphen, so no id can parse as a pack item (`[A-Z]{1,3}\d{2,3}[a-z]?`, `src/domain/course_map.py:49`) |
+| `kind` | string | the record kind (§5.2.9 namespace `record_kind`) |
+| `form_version` | int | the shape's version |
+| `on` | date | the client day (§5.4.1; the call's day for a call review) |
+| `at` | instant | when code wrote it; orders records of one day |
+| `by` | string | a step id, a type step id, or `engine` |
+| `actor` | string | `coach_turn` · `code` · `role_agent:<role>` (the write entry takes it explicitly) |
+| `turn` | map, optional | `id`, `generation`, `seq`, `attempt` |
+| `why` | string | the reason; **required** on every coach write (I10, ruling 24) |
+| `flags` | list of strings | only flags a page or a due kind reads: `uncited_conclusion` (gate pages), `yes_kept_partial` (a sitting's outcome), `fallback_open` (the sittings page); telemetry goes to the run line |
+
+**Value** (`kind: value`): `attribute`, `key` (optional: a part, an entry id, or a keyed attribute's key), `fields`
+(the attribute's typed fields; a text attribute has one field `text`), `standing` (optional), `status` (entries:
+`open` · `ended`, triggers `open` · `taken`), `epoch`, `supersedes` (the record id it replaces), `cites` (resolved
+references with the names given).
+**Evidence** (`kind: evidence`): `evidence_kind` (a registered kind, e.g. `learning:sample`), `fields` (typed: text,
+enumerations, numbers), `source` (`kind`: `turn` · `turn_quote` · `file_quote` · `code` · `role_agent` or a type's
+registered source; `modality`: `typed` · `spoken`; `turn_ids`; `file`; `span`), `asked_text` and `answer_text` (copied
+by code, each ≤ 2,000 characters), `about` (resolved references), `note` (≤ 240).
+**Note** (`kind: note`): `topic` (one free word, slugged), `text` (≤ 1,500), `about`.
+**Plan** (`kind: plan`): `plan_kind` (`programme_plan` · `unit_plan`), `for` (a frame value or a unit id), `version`
+(per kind and `for`), `derived_from`, `cites` (findings accepted), `outline` (units, or lines with the type's line
+fields), `text`. A plan is never "in force" by itself: coming into force is a value record of the attribute
+`programme_plan` or `unit_plan`, where I7 is applied (§5.3.6).
+**Sitting** (`kind: sitting`): `box`, `seq`, `line` (`plan`, `version`, `unit`, `attempt`, `line`, or `trial`),
+`origin` (`chat` · `call` · `intake` · `fallback` · a type's registered origin), `performed_on`, `recorded_on`,
+`opened_at`, `status` (`open` · `closed`), `closed_at`, `closed_by` (a type closer id, `day_end` or `pause`), `outcome`
+(`done` · `partial` · `unknown`), `record` (the type's "what was done" fields), `amendments` (later additions, each
+dated).
+**Code kinds:** `plan_finding` (`plan`, `version`, `milestone`, `part`, `criterion`, `text`), `pack_copy` (`pack`,
+`pack_version`, `serves`: `start` or a frame value, `parts`), `epoch` (`opened_by`), `day_claim` (`day`, `state`,
+`attempt`, `task`), `return_mark` (`entry`, `days_away`, `band`), `contact_in` (`day`, `origin`, `turn_id`).
+
+**Pause spans** are entries of the list attribute `pauses` with typed fields `start`, `resumes_on` (optional: the first
+active day, for a dated span; HR M15), `ended_on` (code: the first active day after a write ends it), `break_kind` (a
+registered kind; unregistered is refused), `practice` (`none` · `a_little`, within what the kind allows), `contact`
+(`unsaid` · `may_write` · `do_not_write`). Both ends are the first active day, so one rule reads both. A span without
+`break_kind`, `practice` and `contact` is refused with the form; an overlapping span is refused naming the other. **The
+end span** is an entry of `pauses` with `span_kind: end`.
+
+#### 5.2.4 The port
+
+`CoachingStorePort` (ABC, one port for one boundary; `src/ports/coaching_store_port.py`). Every method takes the
+project's `(user_id, slug)`, except the client-day methods, which take the user.
+
+| Method | What |
+|---|---|
+| `read_root()` / `create_root(root)` | the root; create-only (a second create returns the stored one) |
+| `commit(apply)` | one transaction: `apply(reads) -> writes` reads the projection documents it names and appends log records; the only write path of the five ops; anchors are updated in the same transaction |
+| `read_projection(attributes, keys=None)` | the current documents with their anchors; a `keyed: open` attribute's key documents only when asked; unknown keys kept |
+| `history(attribute, key=None, since=None)` | the log of one attribute, newest first (pages, `rebuild_projection`) |
+| `evidence_since(day, kinds=None, page_by=None)`, `notes_since(day)`, `plans(kind, for_)` | page reads |
+| `open_sittings()` / `sittings_since(day)` / `sitting_conditional(key, expected, change)` | sittings: equality on `status`, range on `performed_on`, a transition only from the stored state |
+| `append_code_record(kind, record, key=None)` | code kinds; with `key`, create-only by key |
+| `records_on(kind, since)` | code kinds by day |
+| `claim_day(day)` / `mark_day(day, expected, state)` | the forward-only day claim and its state transitions (§5.4.1) |
+| `count_client_day(user, day, slug, limit)` | in one transaction, adds `slug` to the client day's `sent` if fewer than `limit` are there; answers whether it did |
+
+No method updates or deletes a log record. The store kit (`tests/support/coaching_store_kit.py`) runs the same tests on
+an in-memory fake and on the adapter against the test database (`make test-cloud`), the pattern of
+`tests/support/firestore_parity.py`.
+
+#### 5.2.5 Indexes and what a run reads
+
+- **Anchors are a small projection** (ruling 21, AR F12, HR M11): each projection document carries, per concluding
+  step (`by`), the id, `on` and `at` of the latest record that step wrote for that attribute and key, and per declared
+  anchor value (`anchor_values` in the vocabulary, e.g. `check_progress: no_gain`) the latest record with that value.
+  They are written in the write's transaction, and a record that `supersedes` another takes its place, so a
+  superseded record is never an anchor and same-day order is `at`. No run re-reads the growing log.
+- **One composite index:** `coaching_values` on (`attribute` asc, `on` desc, `at` desc), for `history` and
+  `rebuild_projection` only, never on a run's path.
+- **Field overrides** exempt the large text fields from single-field indexing: `answer_text`, `asked_text`, `note`,
+  `text`, `outline`, `fields.text` (`scripts/deploy_firestore_indexes.py:47` supports them).
+- **What a run reads is bounded:** the projection documents (keyed-open key documents only when a due kind declares it
+  needs them), the three small documents, the sittings within a declared look-back (`facts.sittings_lookback`: the
+  longest clock the descriptors declare, 12 weeks, plus one review period; counts a due needs beyond it live in the
+  unit's own values), and the spans. A store-kit test counts the reads of one `facts()` call on the three-year fixture
+  and fails above a fixed number (HR M13).
+- Every other query is a single-field equality or range inside one programme's subcollection. Each PR lists its
+  queries; a composite one ships its index in `config/firestore.indexes.json`, deployed with `make deploy-indexes` and
+  READY before the deploy whose code reads it (CLAUDE.md trap).
+
+#### 5.2.6 Size over years: the sharded projection
+
+One current-state document per programme would hit Firestore's 1 MiB cap: Learning's item labels alone are about 170
+pack items × 4 skills, each with a standing and a reason, and grow with every level the pack adds; and every write would
+rewrite the whole document. The projection is therefore **one document per attribute**, and an attribute the
+vocabulary declares `keyed: open` (open-ended keys, such as `learning:item_label` keyed `G06:writing`) keeps **one
+document per key** under `coaching_current/{attribute}/keys/{key}`.
+- A write's transaction reads and writes only the documents of the attributes it touches (and the counter of the kind
+  it creates), so concurrent writes on different attributes never contend.
+- A list attribute's document holds its open entries and its 50 most recent closed ones (a module constant,
+  `CLOSED_KEPT`); every entry stays in the log for ever and its history page shows it.
+- A size test renders a three-year fixture (≈ 12,000 values, 9,000 evidence entries, 2,000 sittings) and asserts every
+  projection document stays under 64 KB.
+- **Growth estimate:** an evidence entry with its turn pair is ≤ ~4.5 KB; for an assumed client with four lessons and two calls a week, 5–10
+  entries each, ≈ 1,500–3,000 entries (≤ 15 MB) a year, plus a few thousand small values. Storage is trivial for
+  years; read cost is bounded by §5.2.5.
+
+#### 5.2.7 Never erased
+
+- Log records are immutable: no update, no delete (I3). A change is a new record that `supersedes` the old one; a
+  same-day correction supersedes with `why: correction`.
+- Sitting records change only by code transitions (`open → closed`) and additions to `amendments`.
+- No TTL and no `purge_after` on any coaching collection: the existing TTL registry test
+  (`tests/unit/test_ttl_registry.py`, which scans every writer of `expires_at`/`purge_after`) covers the adapter.
+- **Erase stays designed, not built** (ruling 18): it is the owner's alone, team side (PP-37), by a script built on his
+  first word: one record's content replaced with "erased on <date> at the owner's request", its envelope and references
+  kept; or the whole programme's subcollections deleted. The port offers no delete; the script would use its own admin
+  client.
+
+#### 5.2.8 Rollback-safe reads
+
+- The projection is a cache: `rebuild_projection(programme)` rebuilds it, anchors included, from the log (a script,
+  and the store-kit test "projection equals the fold of the log").
+- The adapter keeps keys it does not know on every read-modify-write.
+- A read skips an attribute or kind its code does not know, and the summary says so in one line, "n records this
+  version cannot show".
+- A store-kit test commits through code of version *n* over documents written by version *n+1*.
+- **Nothing is added to an existing record** (ruling 22): every coaching collection is new; `Project`,
+  `ProjectModeEntry` and `AgentNote` gain no field (`Project` and `ProjectModeEntry` refuse unknown keys,
+  `src/domain/project.py:337`, `src/domain/project_mode.py:24`). The stage mirror's marker is `coaching_current/_mirror`.
+  So every revision back to `0483c37` can still load every project record, and a rollback across P3 or P4 is safe.
+- The one-way doors (the PoC's deletion and the switch, §8) are named; no rollback crosses them.
+
+#### 5.2.9 Stored names and fields: namespaces and the golden file
+
+Every stored name is a readable token, never a design id. `src/domain/coaching/names.py` lists the kernel's; a type's
+are declared in its vocabulary and steps and carry its prefix. The golden file `tests/unit/coaching/stored_names.golden`
+lists every stored name **keyed by namespace**: `step`, `attribute`, `attribute_part`, `record_kind`, `span_kind`,
+`evidence_kind`, `source`, `origin`, `break_kind`, `due_kind`, `card`, `milestone`, `value:<field>` for each
+enumeration's values, and **`field:<attribute | evidence_kind | line | record_kind>`** for every typed field's name,
+generated from the vocabularies (ruling 17, HR M6). A token may appear in two namespaces only with one meaning (the
+step `plan_check` and the attribute `plan_check`). The test admits additions and fails on a change or a removal. It is
+**frozen at the switch** (P18), when the first record is stored; before that a change of a stored name is a design
+correction, not a migration (AR F31). The client-day boundary (§5.4.1) is written in the file's notes, since `on` is
+stored for ever.
+
+The kernel's attributes (stored keys): `patterns`, `engagement`; `rhythm`, `availability` (parts `sittings`, `window`,
+`daily_message`, `limit`), `time_outside`, `events`, `span`, `ground_rules`, `how_coached`, `goals`, `direction`,
+`situations`, `requests`, `material`, `interests`, `self_view`; `phase`, `bound_for`, `frame`, `setting`,
+`programme_plan`, `unit`, `unit_plan`, `unit_result`, `last_sitting`, `last_replan`, `replan_trigger`, `plan_check`,
+`finding`, `agreed_dates`, `pauses`, `last_return`, `check_progress`. Computed, never stored: `status`, `sittings_run`,
+`review_due`, `silence`, `sitting_day`, `break_effect`, the agenda.
+
+### 5.3 The write tool, the pages, the turn summary
+
+#### 5.3.1 The one write tool: `coaching`
+
+One tool, five ops, always `records: [ … ]`, sent beside the reply.
+
+| Op | Arguments | Code adds |
+|---|---|---|
+| `set` | `attribute`, `key` or part, typed fields or `value`, `standing`, `why`, `cites`; `null` clears a field | envelope; field merge onto the current value; M3; the epoch; anchors; I7 for `programme_plan`/`unit_plan`; a span's end calls the return service |
+| `add` | `attribute` (a list), its fields, `why` | the entry id |
+| `observe` | `kind` (an evidence kind), its typed fields, `about`, `note`, `why`, optional `quote` | the turn pair or the quoted span, the source and modality |
+| `note` | `topic`, `text`, optional `about` | the id |
+| `plan` | `kind`, `for`, `derived_from`, `outline`, `text`, `cites`, `in_force`, `why` | the version; the plan check pending at a milestone; I7 at `in_force` |
+
+- **Order.** Each item is its own transaction and is answered on its own. The handler takes the run's
+  `WorkspaceSession` lock (`src/infrastructure/workspace_tools.py:1-13`), so items apply in written order and so do the
+  calls of several tools in one response (`src/agents/core/smart_response_agent.py:919-920`): a span ended earlier
+  makes the programme active for Learning's start slip after it. A test pins it.
+- **`as`** labels on every op; later items reference them (`$g1`).
+- **References by name**, resolved by code, the name and the resolved record both kept: `attribute:key`, a type's
+  keyed form (`G06:writing`), `u2`, `u2:l3` (stamped with plan version and unit attempt; while no programme plan is in
+  force, against the newest saved one for the frame, PP-34), a record id, a batch label, `sitting:today` (the client
+  day's latest sitting of the box named).
+- **No writes in a day run**: an item whose run origin is `COACHING_DAY_RUN_ORIGIN` is refused with a `Tool note:`.
+- **Answers by class:**
+  - *refused* (one repair round where the provider has it): unknown op, attribute or kind; an unresolved subject; an
+    unparsable typed field; a quote that matches nowhere or twice; a code kind; a span without its typed fields or
+    overlapping; a write in a day run; **a coach write without `why`** (I10, ruling 24); **a second value of a
+    code-read attribute by the same step on the same client day** unless it supersedes the first with
+    `why: correction` (I2);
+  - *kept, flagged*: a concluder's write citing no evidence of a gate page's window (`uncited_conclusion`);
+  - *kept, not applied*: a standing from a non-concluder → provisional;
+  - *no-op*: an identical item in the same turn, any attempt.
+  A cap passed, an unresolved secondary reference and an outline that does not parse are answered as done and counted
+  on the run line, never stored as flags.
+- **A turn re-run** (Smart re-runs a whole turn on another provider, `src/agents/core/smart_response_agent.py:451-519`):
+  the no-op key holds across attempts; in a later attempt `plan` of the same kind and `for`, and `observe` of the same
+  kind and `about`, answer with the first attempt's id whatever their wording or quoted span (HR M14); `add` and `note`
+  key on turn, attribute or topic and normalised value. The re-run attempt starts with a turn-local note of what the
+  turn already recorded.
+- **What the coach never writes:** dates, ids, provenance, sitting records, findings, pack copies, epochs, the engine's
+  marks, counts, clocks, a span's end day, the unit opened by a unit plan in force.
+- **Quotes** are matched with case, spaces, punctuation and diacritics folded (`quote.py`); the stored text is their
+  original span, copied by code with the host's `project_quote_span`.
+
+#### 5.3.2 The sitting interface
+
+The kernel tool opens no sitting. A type's tool or service raises an opener through `SittingService` (injected into
+the type's services by composition; its protocol `SittingInterface` is in `src/domain/coaching/api.py`):
+- `open(box, origin, line, performed_on)` → the box's open record if one is open (a second opener while it is open
+  feeds it); otherwise a new record with the next **sequence number of that box on that client day** (ruling 12: the
+  intake's trial and the first lesson on one evening are two records, `…:lesson:1` and `…:lesson:2`). Refused while
+  the status is not active, computed after the batch's earlier items. One record open per box at a time;
+- `close(box, closer, record_fields)` → the box's `outcome(line, records)` decides `done` · `partial` · `unknown`, and
+  `record(line, records)` writes "what was done", in the same transaction;
+- a pause span starting today closes the day's open sittings with outcome `partial`, in the span's transaction;
+- **`settle(day)`**, one of the two writers run before a read (with the inbound contact, §5.4.5): closes every sitting
+  still open from a client day that ended, with the box's outcome rule, and replays the types' after-write mirrors
+  (§5.5.8);
+- **a late report** (a call review after the call's day ended) appends an `amendment` to that day's latest record of
+  the box, or opens and closes a new record with the next sequence number when there is none;
+- the pointer moves only by the box's `advance(pointer, outcome, record)`, per record, which may name a line of the
+  unit plan in force and no other.
+
+`sittings_run` and a type's hour clock count records, so two lessons in one day count two.
+
+#### 5.3.3 The pages: `client/`
+
+A read-only top-level root served by `WorkspaceService` through its `read_roots` callable (§5.7), the second root
+beside `playbook/` (`src/services/workspace_service.py:346-350`). It is gated to the run's project, refuses every
+changing command, and is not searched by a grep of the project folder; the kernel's workspace sentence says so.
+- **Kernel pages:** `index.md` (what each page holds, attribute names and forms, the exact grep forms), `now.md` (the
+  uncut summary), `for-client.md` (plain words, for "what do you know about me": the client's givens, goals, situations and what
+  they can do now; never engagement, notes, standings or the agenda), `about.md` (givens and direction), `programme.md`
+  (phase, bound for, plan and unit in force, attempts, results, open triggers, breaks with return marks),
+  `sittings/<yyyy-mm>.md`, `plans/<version>.md`, `evidence/<yyyy-mm>.md`, `notes.md`.
+- **Gate pages, paged** (ruling 11, HR H4): the evidence a gate judges (a unit end, a level check) is rendered from the
+  fields the gate reads (typed fields, `answer_text`, ids; never `asked_text`), split by the type's `page_by` field
+  (Learning: the skill) as `evidence/unit-<u>-a<n>/<page>-<k>.md`, each window at most 100 KB
+  (`src/domain/workspace.py:73`) with a code header "window k of m". A size test renders the three-year fixture's
+  largest unit and level check. The concluding write cites the evidence ids it read; a window none of whose ids is
+  cited makes the write `uncited_conclusion`, shown on the gate page.
+- **Type pages** come from `views` (Learning: `levels.md`, `words.md`, `programme-items/<part>.md`, `check-<skill>.md`).
+- **Verbs** are the workspace's own: `view` (a long page gives an outline with line numbers), `grep`, and
+  `history <page> pattern=…` (changes grouped by attribute and key, newest first; kept because the owner asked to "see
+  how one value changed", ruling 19). There is no as-of view (ruling 18).
+- Every physical line starts with its record id and kind; their text is wrapped and its markdown neutralised, so no id is
+  lost to the 2,000-character line cut (`src/domain/workspace.py:72`).
+- **The channel** is the ordinary workspace result: a `view` result is never stored ("Nothing from the workspace enters
+  session history", `src/infrastructure/workspace_tools.py:7-9`), so no new field is needed (AR F21).
+
+#### 5.3.4 The turn summary and its channel
+
+The summary is the run-start hook's answer (hook 1), called by Smart directly on every run of a coaching project,
+whatever the playbook pilot's setting. It sits where the Learning state block sits today, a keyed turn-local part at
+the end of the last user message, never stored (`src/agents/core/smart_response_agent.py:1075-1079`). Its worst case
+is under 6,000 characters (a test on a fixture with every kind due).
+
+| Run kind | Kernel sections | Type sections (Learning) |
+|---|---|---|
+| chat | the agenda whole (or "dues not computed"), position (phase, bound for, unit, attempt), the next line whole on every day a unit is in progress, the open sitting's section, with-client lines (open wishes, directions, engagement), coming up, today, ids, **policies in force** (the current values of the switches the texts read, §5.5.6), "n records this version cannot show" | stage, words due today, `return_pace` when on, the voice-note note when the turn is spoken |
+| day message | no agenda; the day plan's row and lines; engagement | words due; the words of the last two lessons |
+| call review | status; today's sittings | stage, words due, open teaching wishes (the call's task comes from the kept file) |
+| reminder run | status; the next line's `what` through `signal_value` (no ids) | — |
+
+Each type section has a byte budget declared in `views`; the kernel cuts a type section that exceeds it, says so in one
+line and logs it.
+
+#### 5.3.5 Notes
+
+A topic word, text, optional `about`, written once; one page, newest last, a heading per month (PP-35). Never a value
+code reads, never a gate's evidence, never the only home of a wish, date, goal or trigger.
+
+#### 5.3.6 Plans and I7
+
+1. `plan` saves a version, never in force at save.
+2. At a milestone (the kernel's (a), (c), (d), (f) and the type's), code writes `plan_check` pending for that version
+   and queues the checker; only the first version saved after the milestone's trigger is queued. The checker ships
+   before the switch (ruling 20), so every pending check is queued as it is written.
+3. Findings arrive as `plan_finding` records; the coach answers each with `set attribute=finding key=find-2
+   status=accepted|rejected why=…`; a revision cites the findings it accepted.
+4. **I7 at coming into force:** a `set` of `programme_plan` (or `in_force: true` on the plan) brings a milestone version
+   into force only if a finding set exists for it or for the version it derives from, every finding is answered and
+   the accepted ones are cited. Otherwise the version is kept, not in force, and the answer says why.
+5. **At a frame's first plan (PP-34's code clause, AR F32):** while the programme plan's check is pending, its first
+   unit plan may come into force marked `under_check: <plan version>` without its own check; the first unit runs, no
+   second unit is planned, and the line pointer advances as usual. When the programme plan comes into force, the mark
+   ends; when the plan is revised instead, the unit continues under the revised plan's first unit or a re-plan trigger
+   is written, by the revision's `derived_from`. A unit plan at a type's unit-plan milestone otherwise comes into force
+   only past its check, or on the coach's write marked unchecked when the checker failed; the check is retried at the
+   next run. The switch's rehearsal runs this case (P18).
+6. A unit plan put in force opens the unit (lineage from the outline, attempt counted by code) and sets the pointer.
+
+### 5.4 The engine
+
+#### 5.4.1 The client day, the tick, the claim, the task
+
+- **The client day** (ruling 13, HR M2) is their local calendar day in their profile's time zone, cut at a fixed small hour,
+  the switch `day.cutoff_hour` (default 04:00, the same for every type): a lesson at 01:30 belongs to the day before.
+  The window start (`availability:window`) only says when the day run fires; it never moves the boundary.
+  `client_day(instant, zone, cutoff)` in `src/domain/coaching/client_day.py` is the one function every `on` comes from.
+- **The tick** is the worker task `coaching_day_tick`, run hourly by a new scheduler job `alek-bot-dev-coaching-day`
+  (`22 * * * *`, the slot the old job leaves; `docs/07_deployment/SCHEDULERS.md`). It lists active users and their
+  projects whose type is a registered coaching type (by package id) and which are **neither archived nor unbound**
+  (ruling 15, HR M4: no workroom, no day run), and fires a programme's day at the first tick after its window start.
+- **The claim** is forward-only and create-only (ruling 19): in one transaction it is refused when
+  `day < _claims.last_claimed_on`; it creates `coaching_code_day_claims/{day}` with `state: claimed`, `attempt: 1`, or
+  takes an existing claim whose `state` is `released` again (`attempt + 1`, HR M8); it sets `last_claimed_on`. A
+  time-zone move west never replays a day; a skipped day costs nothing, since dues carry their dates.
+- **The fan-out** follows `StartDailyEmailReviewTask` (`src/services/start_daily_email_review_task.py:34-95`): one
+  named task `coaching_day` per programme and day (`dedup_key = coaching_day:<user>:<slug>:<day>`, mapped to a valid
+  task name by `enqueue_worker_task` as the daily review's is); a failed enqueue marks the claim `released`. The
+  fan-out is kept (ruling 19): an inline run of every programme's turn cannot finish within the job's 180 s deadline.
+- **The task** (the `/worker` blueprint already refuses an inactive user for a task whose payload names one,
+  `src/web/main_service_routes.py:40-52`):
+  1. moves the claim `claimed → started` conditionally; a task that finds `started` or `sent` ends 200 (HR M9: a
+     re-delivered task never posts twice);
+  2. runs `settle(day)` and builds the facts; **a failed read answers 500 before any turn starts** and moves the claim
+     back to `claimed`, so the queue retries (HR M8); `nothing` is a row only for a read that succeeded;
+  3. calls `plan_day`, composes the row through the type's box;
+  4. before posting, `count_client_day(user, day, slug, limit)` with the lowest `availability:limit` among their active
+     programmes (ruling 14, HR M3); a refused count turns the row into `nothing`, logged;
+  5. sends through `notify` with `run_origin = COACHING_DAY_RUN_ORIGIN` (`background:coaching_day`) and moves the
+     claim to `sent`. A started turn's outcome is final (one lost beats one doubled).
+
+#### 5.4.2 The fixed fact reader
+
+`EngineReader.facts(programme, day, run_kind)` (`src/services/coaching/engine_reader.py`) builds one frozen `Facts`:
+the projection's current values and their anchors (§5.2.5); `latest_evidence` per evidence kind (so a call that
+arrives after a check concluded "not shown" puts that check back, F9); the sitting records within the look-back; the
+spans with their break kinds; the engine's marks; the inbound contact days within the look-back (§5.4.5); then the
+**type facts** from the type's provider under its contract (§5.5.8). The kernel side is closed: a new kind of kernel
+read is a kernel change; a type's computed fact is declared in its vocabulary and needs none. A read that fails yields
+`Facts.unread(source)`. The reader never writes: `settle` and the inbound contact run before it, explicitly, at run
+start and in the day task.
+
+#### 5.4.3 Due kinds
+
+A due kind is a pure function `evaluate(facts) -> DueLine | RankedCard | None`, with `ends_with` (the write that ends
+it) and `waits_for` (the waits it waits on), each with a per-kind table test that has a row where its end fact holds
+and the line is absent (I12). Status `paused` makes every due wait whatever its own `waits_for`. Every anchor is read
+from the anchors projection and is `max(anchor, the last intake's conclusion)`, so a re-intake restarts every due.
+
+| Kernel due kind | Fires when | Ends with | Waits for |
+|---|---|---|---|
+| `plan_pending` | no plan in force for the frame; the frame's or setting's value changed since; a re-plan touched it; `bound_for: plan` newer; a type milestone's `when` | a plan newer than the cause | — |
+| `unit_plan_pending` | plan in force (or the first plan under check, §5.3.6(5)), no unit | a unit set | — |
+| `unit_end_pending` | the box's `unit_complete`, or no next line left and no result for the attempt (BP X10) | the unit result | — |
+| `reintake` | `plateau` or `return_entry` chose it | intake's conclusion after it | — |
+| `type_step_pending` | the type step's fact | the step's write | as the type declares |
+| `plan_check_answers` | findings in | every finding answered | — |
+| `plan_check_failed` | the checker failed n times (BP X11) | findings in | — |
+| `sitting_outcome_unknown` | a day-end close with outcome `unknown` | the coach's amendment of that sitting | — |
+| `date_passed` | a goal, situation or event date before today with no outcome and no trigger citing it | the outcome, or a trigger citing it | — |
+| `replan` | an open trigger | `review` takes it | return wait, except a date that cannot wait |
+| `review` | the second distinct unit ended since the last review-mode re-plan, else `review.due`'s weeks after it, the first counted from the first plan in force | a review-mode re-plan | return wait |
+| `return_entry` | a return mark from PP-2 | a `last_return` entry after it | — |
+| `return_check` | past PP-3 at the second sitting back; PP-4's band when the type's `return_sign(facts)` holds | its evidence after the mark | — |
+| `return_end` | the second sitting back; no line left and no check due; or PP-6 | `return_end`'s conclusion | — |
+
+`plan_check_failed` and the "no next line" start of `unit_end_pending` are additions to the concept's table (§12.1).
+**Not due kinds** (R7): the sitting day and PP-13 (day-plan lines), an awaiting answer's check-on (the host renders it
+with its date), their unanswered message and an inbound artefact (the turn's own input).
+
+#### 5.4.4 The agenda
+
+`compute_agenda(facts, kernel_kinds + type_kinds) -> CoachingAgenda` (named so it never collides with the Goal and Area
+`Agenda` section): every line with kind, source, "due since", typed fields and `ends_with`; values from their records
+quoted through `signal_value`; listed, never ranked, never cut; a failed read renders one line, "dues not computed",
+never a partial list. Ranked cards go to the host's code-signal seam (`ChainRankingService`), never into the agenda.
+Nothing is stored; the agenda is recomputed on every run.
+
+#### 5.4.5 Status, break kinds, inbound contact, the ladder, presence
+
+- **Status** (`programme_status(spans, day)`, pure): `stopped` with an end span and no end day; `paused` when a span
+  covers the day (from `start` up to the day before `resumes_on` or `ended_on`); `active` otherwise. One source (R4).
+  For a coaching project the Passport's `status:` line is its mirror, written by code through the public Passport
+  writer extracted from `ProjectCommandService._set_passport_status` (`src/services/project_command_service.py:435-467`)
+  in P3, whenever the computed status changes (after a span write and in `settle`); the fold carries the line through
+  and its edit is refused, by the template flag `status_owner: coaching` (generic, P4).
+- **Break kinds** are data in a type's vocabulary: `practice` (default and whether their word may change it), `open_note`
+  (PP-9), `reply` (a text id). The kernel ships `ordinary` and `illness_or_loss` with d9's values; a type takes them by
+  default and may add its own with its prefix. The shape is open (ruling 18): the fitness-only fields (`check_ons`,
+  `ends_on: clearance`, `return: replan_first`) are not built; their names are reserved in the golden file, and adding
+  them later is an enumeration value and a reader each, with no stored shape changed.
+- **Inbound contact** (ruling 8, HR H1): at run start of every run their own contact started (a chat turn in the
+  project, a practice answer, a call review of their call), the contact service writes one `contact_in` create-only for
+  that client day and origin, before the facts are read. A day is **active** when it has any `contact_in`; it is
+  **present** when it has one from an origin whose `presence` is yes, or a sitting of a box whose `presence` is yes (an
+  origin may override its box). Silence counts days with no inbound contact, as today's code does
+  (`learning_silence.project_last_active_day` counts any owner turn); days away count days since the last present day.
+- **The silence ladder** (`ladder.py`, moved from `src/domain/learning_silence.py`, neutralised): smaller after two
+  silent days, one comeback line on day 7, then quiet (`day.ladder`); the type composes "smaller". Silence is counted
+  from the latest of their last active day and the last span's `resumes_on` or `ended_on`, so a pause's days are never
+  silent days, and **after a dated pause the ladder restarts from the welcome** (ruling 9, PP-12): the welcome day is
+  ladder day 0; unanswered, practice continues, smaller on day 2, the comeback on day 7.
+
+#### 5.4.6 The day plan, the sitting day, the return
+
+- **`plan_day(facts, descriptor) -> DayPlan`**, one row, checked in order: `nothing` (stopped; daily message off) ·
+  `welcome` (the `resumes_on` day of a dated span, not active since) · `pause_note` (start + 30 days of an open span
+  whose kind has `open_note` on, contact unsaid) · `pause_practice` (paused, the kind and their word allow practice) ·
+  `nothing` (paused otherwise; past the ladder) · `comeback` (silence exactly day 7) · `practice`. On an agreed sitting
+  day with a next line and no sitting yet, the practice row carries the **sitting offer** (the next line's `what`, no
+  ids); on PP-13's day the **scheduling question**; under a limit of one, a re-ask (PP-33). Each line starts with its
+  kind word, so the box can tell a pause round from an ordinary one. A `lighter` daily message sends only on a sitting
+  day or when the provider says `content_due`.
+- **`sitting_day(facts)`** (pure): agreed today (the weekday in `availability:sittings`, minus agreed moves away, plus
+  moves onto today), a sitting today, the next line, the agreed days missed in a row. It opens nothing.
+- **The return.** `return_entry(facts, contact) -> ReturnMark | None` is pure; `ReturnService.enter(...)` builds the
+  facts, writes the mark create-only by its entry key (`brk-N`, `silence:<last active day>`, `sittings:<last sitting
+  day>`, BP X13) and returns the line. It runs at three places: at run start of a run their own contact started, after
+  the inbound contact is written; in the write service when a span's end is written by their word (the answer carries
+  "return: days away 69 · return entry due"); and after a sitting opens past PP-2 following a sittings-only break.
+  Below PP-2: a summary line and the type's comeback text; from PP-2: the entry, the return wait, `return_end`; past
+  PP-7: a re-intake. Days away = since the last present day before the break, else the span's start (PP-44).
+
+#### 5.4.7 The reminders gate, the contact limit, the run line
+
+- **No reminder is made by code** (ruling 10). The coach makes a reminder they agree to through the existing notes agent
+  with `about_this_project` (`src/agents/notes_agent.py:444-448`), as the kernel's common text asks; awaiting-answers
+  check-ons carry the slug by code (`src/services/project_awaiting_answers_service.py:74-96`).
+- **The gate** (hook 4) runs in `ExecuteReminderTask` after the idempotency and user checks and before `notify`
+  (`src/services/execute_reminder_task.py:103-121`, `:136`), for a note whose `project_slug` names a coaching project.
+  `ReminderGate.decide(note, now)` answers **hold** in two cases only:
+  1. the project is archived or unbound (ruling 15): a closed project sends nothing, into any chat;
+  2. the programme is paused or stopped and the note was created (`AgentNote.created_at`, `src/domain/agent_note.py:28`)
+     before the current span's start: reminders made before the pause are held, those made during it (their own, or a
+     check-on they agreed in the pause) fire (PP-43).
+  A hold ends the fire silent (`mark_fire_delivered`; a one-time note deleted), logged. No mark is written, so a retry
+  cannot double anything. A failed read lets the fire run, logged. No note kind and no origin field is needed (closing
+  AR F10 and HR H3): the gate never asks who made a note.
+- **The contact limit** counts only unprompted course messages, the daily message, never reminders (ruling 10), per
+  client across all their coaching programmes (ruling 14), through `coaching_client_days` (§5.4.1 step 4).
+- **The run line:** one structured `coaching.run` record per run on the existing logger (`json_fields`), with the
+  agenda's kinds and "due since", the day plan's row, each gate decision and the tool's refused, flagged and corrected
+  counts. It stays in Cloud Logging (ruling 18: no BigQuery sink until a real question older than 30 days goes
+  unanswered); due kinds are pure functions over the immutable log, so a past day's agenda can be recomputed.
+
+### 5.5 The extension points as code
+
+Eight points (ruling 20: the concept's `texts` is folded into `steps` and `boxes`, whose entries already name their
+texts; the kernel common text layer is chosen by the template flag `coaching: true`, not by a point).
+
+#### 5.5.1 The descriptor and the registry
+
+```python
+@dataclass(frozen=True)
+class TypeDescriptor:            # src/domain/coaching/descriptor.py; built by the type's domain package
+    package: str                 # the package id, == template.yaml `type:`
+    vocabulary: Vocabulary       # 1, data (coaching/vocabulary.yaml) joined with pure parsers
+    steps: StepsSpec             # 2, data (coaching/steps.yaml) + milestone predicates by name; each step names its text
+    dues: DuesSpec               # 3, pure: due kinds, cards, return_sign
+    boxes: Tuple[Box, ...]       # 4, data flags + pure sitting rules and compose; each box names its texts
+    views: Views                 # 5, pure renderers, summary sections with budgets, feeds, page_by for gate pages
+    policies: Mapping[str, Any]  # 6, a Python mapping of switch overrides, applied with dataclasses.replace
+    pack: PackSpec               # 7, pure: parse(files), select(facts), part_for(frame, facts), copy points
+                                 # 8, `services`: the I/O half, TypeServices, registered beside it (§5.5.8)
+
+class CoachingRegistry:          # src/domain/coaching/registry.py
+    def entry(self, package: str) -> RegisteredType: ...     # descriptor + data + resolved Switches
+    def is_coaching(self, package: str) -> bool: ...
+    def problems(self) -> Tuple[str, ...]: ...              # startup validation (§5.5.10)
+```
+
+Data files are read by the host loader with the type package (`TypePackage` gains `coaching_files: Mapping[str, str]`
+and `pack_files: Mapping[str, str]`, generic, `src/domain/project_packages.py:51-59`); a type's pure code parses them in
+composition at startup. A predicate or rule that data names (`when: learning.level_certified_moved`) is a pure function
+the descriptor exports under that name; startup refuses a name with no function.
+
+#### 5.5.2 `vocabulary` (1)
+
+`Vocabulary`: attributes (stored key, layer, key kind `single` · `parts` · `list` · `keyed: open`, parts, typed fields,
+merge rule M1 · M2 · M3, `anchor_values`, standing scheme with the steps that open an epoch and those whose conclusion
+overrides, concluders, `no_replan`, page, source: the store or a named type ledger), evidence kinds (typed fields,
+allowed sources and modalities), plan fields (unit kinds, size unit, line fields), frame and setting values, sources
+and origins with their `activity`/`presence` overrides, break kinds of its own (§5.4.5), list-entry id prefixes, and
+**type facts** (name and type: flag, number, date, list of ids).
+
+#### 5.5.3 `steps` (2)
+
+`StepsSpec`: type steps (id, what it is: a check kind, a sub-step inside a kernel step, or a decision after a check; its
+text, a resource of the type; what it concludes; its role label; whether it takes the phase; how its result maps to
+`check_progress` `gained` · `no_gain` · `not_counted`); the kernel milestones it turns off; its own milestones (id,
+`when(facts)`, what is checked: the programme plan or a named unit plan, and the **checker input**: the type attributes
+by key the checker gets beside the kernel's fixed input); a checker input for each kernel milestone it keeps;
+`client_waits` (step, the evidence kind whose arrival ends it); the intake-complete fact. Validated at startup as the
+one step list: no step, milestone or wait names an unknown attribute, kind or text.
+
+#### 5.5.4 `dues` (3)
+
+`DuesSpec`: due kinds (`DueKind(id, evaluate, ends_with, waits_for)`, the same protocol as the kernel's), ranked cards
+(`CardKind(id, evaluate, card_file)`, registered into the host's open code-signal card registry, `code_signal.py`), and
+`return_sign(facts) -> bool` for PP-4's band. They read only `Facts`, the type facts by declared name.
+
+#### 5.5.5 `boxes` (4) and `views` (5)
+
+`Box(id, texts, slice, evidence_kinds, makes_sittings, activity, presence, origins, rule, compose)`. The sitting rule:
+`opens_on` (the openers the type's services raise, each with its origin), `outcome(line, records)`, `record(line,
+records)`, `advance(pointer, outcome, record)`, `unit_complete(unit, records)`. `compose(facts, row) -> lines` writes
+the content of the practice rows (the ladder's "smaller" and a span's practice included).
+
+`Views`: page renderers under `client/`, the summary's type sections with their byte budgets, `page_by` (the field gate
+pages are split by), client artefacts (files they keep), and **feeds**: named renders a host consumer pulls through
+hook 6 (Learning: the voice call config).
+
+#### 5.5.6 `policies` (6) and the texts
+
+The kernel's switches are fields of a frozen `Switches` dataclass with their defaults (`src/domain/coaching/switches.py`),
+each marked `reader: code` or `reader: text`. A type's overrides are a Python mapping in its domain package
+(`POLICY_OVERRIDES`), applied once at startup with `dataclasses.replace`, which refuses an unknown name by itself; its
+own switches are fields of its own frozen dataclass. There is no `policies.yaml` and no placeholder pass (ruling 20).
+A text names a policy by its id in plain words ("the review rhythm, `review.due`"); the summary's **policies in force**
+section carries the current values of every `reader: text` switch, so a text never holds a number that can drift.
+
+**Texts:** one kernel common text, `src/skills/projects/coaching/SKILL.md`, composed as a third layer between the
+type's `SKILL.md` and the host's `src/skills/projects/common/SKILL.md` for every type whose template says
+`coaching: true`; types add, never replace. Step and box texts are the type's resources
+(`src/skills/projects/types/<package>/resources/*.md`) and box skills, served by `use_skill`/`open_file` like any
+skill file. Moment cards and system skills reach coaching types by the `coaching` class in the host's skill and
+moment filters (`project_types: [coaching]`), never by type names.
+
+#### 5.5.7 `pack` (7)
+
+`PackSpec`: `parse(files)` of `packs/<code>/`, `select(facts)`, `part_for(frame, facts)`, and the copy points (PP-39: at
+`start` and at a frame's first plan, `pack_copy` by part). The pack's can-do lists land before the switch (ruling 20,
+the pack session runs in parallel), so no copy-upgrade step is designed.
+
+#### 5.5.8 `services` (8) and the fact provider's contract
+
+`TypeServices` (protocols in `src/domain/coaching/extension/services.py`, implemented in the type's services package,
+built by `services(deps)` in composition with the host ports it needs):
+- `handlers(run) -> Mapping[str, Handler]`: the handlers of the type's tools, bound to one run (owner, slug, time zone,
+  run origin, **the turn's modality and the inbox-voice mark**, ruling 16); writing only the type's own ledgers; their
+  openers call the injected `SittingInterface`. The **declarations** are built by the type's infrastructure
+  `tools(services, project)` from the project's type and template only, so they are one list per generation (ruling 23,
+  AR F11);
+- `facts(kernel_facts, day) -> TypeFacts`: the fact provider. **Contract:** called once per run by the fixed reader,
+  after the kernel's facts and before any due kind or the day plan; inputs only the kernel's facts and the type's own
+  ledgers through its own port; outputs `content_due` (flag), `smaller` (item ids for the ladder), `typed` (only the
+  names declared in the vocabulary, each of its declared type); pure for the same inputs and day; a failure renders
+  "dues not computed"; startup and a runtime check refuse an undeclared name. The kernel reads only `content_due` and
+  `smaller`;
+- `after_write(kinds, written)`: called by the write service after the write commits, outside its transaction but
+  **awaited inside the tool call** (never a background task: Cloud Run throttles CPU once the response is sent; a test
+  pins it, AR F28), for the kinds the type subscribed to; it may call host ports and its ledgers, never the kernel tool,
+  so it cannot loop; a failure is logged and the write stands; `settle` replays it, so a lost call lags at most a day;
+- `on_created(project)`, `on_closed(project)`, `on_reopened(project)`, and `feed(name, project)`: the type's parts of
+  hooks 5 and 6.
+
+#### 5.5.9 Deferred, with their slots
+
+The restriction (D5): the step id `restriction` reserved in the step list, an ordering above PP-15, a due family
+"restriction exit", a wait row, I13, the word reserved, and the typed pain evidence a fitness type would already store.
+The fitness-only break-kind fields (`check_ons`, `ends_on: clearance`, `return: replan_first`) with their readers
+(ruling 18). Measures and a series index on evidence; `observed_on`; the calendar pointer, `skipped` and code-opened
+records for agreed days that passed; a per-belief epoch; an outside import port; the as-of view; the erase script;
+code-made reminders. Each returns additively, with no stored shape changed.
+
+#### 5.5.10 Startup validation
+
+`validation.py` returns every problem; composition refuses to start on any (the pattern of `load_project_packages`):
+every attribute's page exists; every `ends_with` names a known attribute or kind; every step's and box's text exists;
+every stored kind carries the package id; every client wait and milestone names known kinds and attributes; every type
+fact the provider may return is declared; every named predicate has a function; every box origin is registered; no
+type name collides with a kernel name in its namespace; a type's own break kinds carry its prefix (the kernel's two are
+taken by default and never re-declared, HR L2). An unknown policy override fails at `dataclasses.replace`.
+
+### 5.6 Learning as a type package
+
+#### 5.6.1 Its modules
+
+| Module | Holds | From today's |
+|---|---|---|
+| `src/domain/coaching_types/learning/descriptor.py` | `descriptor()`: the eight points; `POLICY_OVERRIDES`; Learning's own switches (`learning.cell_met_share` 0.6, `learning.assume_below_placed` on) | new |
+| `…/vocabulary.py` | levels per skill (`learning:level`, keyed by skill; standing `provisional` · `confirmed` · `measured`; D10's override), `learning:level_certified` (a CEFR level plus `done` · `not_done`; not the frame), `learning:stage`, `learning:item_label` (`keyed: open`), `learning:can_do`, `learning:homework` (parts `load` `no_replan`, `rules`), `learning:return_pace`, `learning:language`, `learning:first_language` (set at intake); the four skills (no mediation skill); evidence kinds `learning:sample`, `learning:verdict`, `learning:can_do_attempt` (`help`, `prompt`), `learning:task_step`, `learning:check_task` (numeric scores), each naming a pack id with a code-filled `pack_version`, `learning:error`, `learning:homework`, `learning:call_result`; writing and placement evidence allow `turn` sources of modality `typed` only; origin `learning:sent_call` (presence no); the kernel's two break kinds by default; type facts; `page_by: skill` | new |
+| `…/steps.py` | `learning:early_check` (EC, maps to `not_counted`), `learning:skill_check` (S9, concluding the current and the next half-level's can-dos), `learning:level_check` (LC, `not_counted`), `learning:level_change` (D10, four routes; a cell met by `learning.cell_met_share`), `learning:homework_load` (a sub-step of `unit_plan`); milestones (b) and (e) with their checker inputs; client waits (`intake`, `learning:sample`) and (`learning:level_change`, `learning:call_result`) | new |
+| `…/dues.py` | EC due (placement + 14 days, time exit + 28), skill check (40 h `conv`, 12-week cap), level check, level change pending, homework load (PP-30); the leech card; `return_sign` (an item not yet due at the return failed since the mark) | new; the leech from `word_leech.py`, `learning_signal_finders.py` |
+| `…/boxes.py` | the lesson box (start slip; phrase add and sheet as fallback openers, origin `fallback`; the call review as an opener with origin `learning:sent_call` when a call is the day's lesson; line ran yes · cut short · unknown → `done` · `partial` · `unknown`, with the floor: a tutor's yes counts only if every item of the line has evidence from the sitting; closed at the day's end; `advance` takes the line the record names, else the next); the sent-call box (activity yes, presence no); the daily practice box (activity yes, presence no; `compose` over words due, PP-8's practice, the ladder's "smaller" = 15 most overdue) | new; the three-phrase shape from `lang-lesson` |
+| `…/views.py` | pages `levels.md`, `words.md`, `programme-items/<part>.md`, `check-<skill>.md`, `can-dos.md`; summary sections; the call config feed; the phrase sheet | `phrase_sheet.py`, `tutor_call_block.py` |
+| `…/pack.py` | `parse(files)` of `packs/<code>/` (§5.6.4), `select(facts)` by `learning:language`, `part_for(frame, facts)` (the current and next half-level per skill, the `uk_ru` layer by `learning:first_language`), the copy diff (`assumed` labels) | `course_pack.py`, the parse part of `course_map.py` |
+| `…/item_clock.py` | the `ItemClock` protocol (apply a result, due view, out of rounds, held, order of weakness) and the ladder as its one implementation (`STEP_DAYS` 1, 4, 10, 25, 60, 150) with the corrected-phrase hold; beside it `…/ledger_rules.py` (from P5b2): the words line's fields, code fields, a new line's values and the clock check, named by `template.yaml`'s `rules: words` and resolved by the template loader (§6.2 row 11) | `word_schedule.py`, `project_template.py`'s WORDS rows |
+| `…/words.py`, `…/topics.py` | the words ledger's pure rules (code-owned fields, word origin, the lesson cap) and the topic blocks | `learner_record_write.py` (after P5b1's and P5b2's cuts), `topic_map.py` |
+| `…/call.py` | the call opening (task and line), the review header, learnt phrases, the lesson note | `tutor_lesson_opening.py`, `tutor_call_review_texts.py`, `voice_learnt_phrases.py`, `voice_lesson_note.py`, `lesson_call.py` |
+| `src/services/coaching_types/learning/words_ledger_service.py` | `words.md` and `topics.md` through `WorkspaceStorePort`; the `learner_record` ops (word add and result, park, drop, reset, block add and update, `due_today`, `topic_map`, `send_sheet`) and the lesson ops (`lesson open line=<line|trial>`, `lesson close line_ran=…`) | the learner cases of `WorkspaceService` (`:1085-1176`, `:1291`, `:1322-1378`) |
+| `…/fact_provider.py` | `content_due` = words due today; `smaller`; typed facts | new |
+| `…/call_review_task.py`, `…/call_handoff_service.py`, `…/tutor_binding_service.py`, `…/call_service.py`, `…/lesson_call_item_type.py` | the voice tutor's flow, unchanged in value except the call-day write (P5a); the call review opens the day's lesson sitting through the sitting interface (P16) | `tutor_*`, `lesson_call_item_type.py` |
+| `…/stage_mirror.py` | `after_write(unit_plan)`: when a unit plan comes into force, the stage it was planned at is written as a `Project.modes` entry, and `coaching_current/_mirror` records it | new |
+| `src/infrastructure/coaching_types/learning/{learner_tool,tutor_tools,tools}.py` | the declarations and handler adapters; `tools(services, project)` | `project_catalogue_tools.py` (learner part) |
+
+#### 5.6.2 Its services and tools, in short
+
+- **Words and the item clock.** Words stay in `words.md` (PP-38). Their clock fields are written only by code:
+  Learning's tool records results; a text write to the ledger is refused (template flag `writer: tool`, generic, P4);
+  the fold may add a word or edit its own fields, as today, but never a clock field, and a word it adds gets its clock
+  from the words ledger's rules (§6.2 row 11), so the fold's word tests stay as they are (the N4 ruling). The words
+  line's format lives on the type's side, in Learning's `ledger_rules.py`, which `template.yaml` names and the
+  template loader resolves (the coordinator's ruling on d4's open point). FSRS later replaces the ladder behind
+  `ItemClock` and changes that format in Learning's files only: no kernel change and no host row.
+- **Spoken turns give no word results** (ruling 16, HR M5): the word-result op of `learner_record` refuses a turn whose
+  modality is spoken unless it carries the inbox-voice mark (a kept call's account), with a `Tool note:` saying the
+  transcript is a request, not evidence; Learning's summary section says so on a spoken turn. Today's rule
+  (`src/agents/core/smart_response_agent.py:855-863`) moves here whole; a Learning test pins it.
+- **The lesson start slip** is an op of Learning's tool: `learner_record {"op":"lesson","action":"open","line":"u1:l5"}`
+  → the sitting interface's `open(box=learning:lesson, origin=chat|intake, line)`; idempotent while the record is open
+  for the same line; refused for another line while one is open, and while the status is not active. The close is
+  `{"op":"lesson","action":"close","line_ran":"yes|cut_short"}` or the lesson sheet (`send_sheet` scope lesson, which
+  counts as ran). Learning's E9 content is the sitting record's `record`: items and can-dos taught, the words the lesson
+  added (read after the close commits), homework set.
+- **The call review** reads the kept call file's task part; when the task named a line and the call ran it (PP-47),
+  it opens the day's lesson sitting with origin `learning:sent_call` (or appends to that day's record as a late
+  report), records verdicts, samples and errors with quotes through the kernel tool, and closes by the box rule.
+- **The voice call config** stays built in the main service, as today (ruling 3): the call setup asks hook 6's feed
+  for the call block (with the exact listening text of a listening check, pack point 7), the opening and the learnt
+  phrases, and puts the call-local tools' declarations and data into the call config in the neutral `CallLocalTool`
+  shape (P2, §6.6). The relay (`relay_main.py:206`, `:241`) never meets the
+  kernel or Learning: `VoiceSessionService` answers the two kinds of call-local tool from the config (§6.6).
+- **The tutor binding** stays one pointer on the user record (`UserProfile.tutor_project`, typed by the neutral
+  `VoiceBinding`); `on_closed` clears it.
+- **The stage mirror** (HR M12): `learning:stage` lives in the store, set by D10 on its markers, and is in force from
+  the next unit planned (d9 L5); the mirror writes the host mode when that unit plan comes into force, through the
+  ordinary mode writer, and records the write in `coaching_current/_mirror`. A Learning project is still created with
+  a mode (`src/services/project_command_service.py:707-709`, `:741`): that first entry is the initial mirror. The fold
+  and `$project mode` refuse to change the mode of a project whose template says `mode_owner: coaching` (a template
+  flag, P4), so no stored field marks the entry.
+
+#### 5.6.3 The boxes and their texts
+
+| Box | Text | What changes from the PoC |
+|---|---|---|
+| lesson | `lang-lesson/SKILL.md` | the start slip; work on the summary's next line; observations in the order code counts them; the close (sheet or one op); a pause mid-lesson closes it; no sessions, no seven-day close, no journal row, no course words; PP-45 for a non-phrase line; after a break, the break's effect first |
+| sent call | `lang-call-review/SKILL.md`, token `VOICE_PERSONA_LESSON_<LANG>` | verdicts, samples and errors with quotes; Lelik's conduct as a note; wishes as `how_coached` entries; the task part; PP-21 as amended; the persona keyed by the pack's language |
+| daily practice | `lang-word-review/SKILL.md` | the row kinds (`Practice, no words due` with PP-50, `Pause practice`, `Sitting offer`, `Scheduling question`); no writes but word results; voice answers give no results |
+| comeback | `lang-comeback/SKILL.md` | the summary instead of the journal; `availability:window`; `learning:return_pace`; the welcome as ladder day 0 |
+| step texts | `resources/{control,intake,unit-map,unit-plan,unit-end,plan-check,review,block-check,pause-return}.md` | written from the concept's contracts at the build, the PoC's drafts as input, the concept winning; policies named by id, values from the summary |
+| moment cards | `playbook_moments/*_for_learning.md` (the contour is in the file name, `src/domain/moment_index.py:10-18`) | kept where they name nothing that dies (journal, profile fields, sessions); `project-opened`, `lesson-open`, `after-fold`, `back-after-pause`, `target-stuck` are rewritten or deleted (§6.3) |
+
+#### 5.6.4 The pack: its records, its ids, and the pack session's nine points
+
+The Spanish pack (`pack_es/`, written by the pack session, alek-ops) is content; its line format is neutral and the
+RFC fixes the final shape (pack point 9). **The live pack stays markdown, one record per line**, because the tutor
+reads its files, a diff reviews them, and today's item parser already reads the line (`src/domain/course_map.py:49`).
+YAML is used only for the manifest.
+
+| File in `src/skills/projects/types/learning/packs/<code>/` | Holds | Line shape |
+|---|---|---|
+| `pack.yaml` | `code`, `version` (one integer for the whole pack, raised on every change), `names` (for `select`), `layers` (first-language layers: `uk_ru: {languages: [uk, ru], file: l1/uk_ru.md}`) | YAML |
+| `course_map.md` | the grammar (G), sound (S produce, H recognise) and phrase-block (F) items with their full lines, in the half-level order | `- G30 · <text> · <field>: <value> · …` (today's) |
+| `levels/{a1,a1plus,a2,a2plus,b1,b1plus,b2}.md` | per half-level: can-dos per skill (§1), placements of items by id (§2, §3, §8), checklists (functions, areas, notions, spelling, genres), the order inside the level | CD: `- CD012 · <plain words> · skill: speaking · half: A1 · cells: FG5.A1 · genres: TG001 · prompts: p1 …; p2 … · uses: F14, G03 · life: everyday · source: …`; placement: `- G30 · <short name>`; checklist: `- FN001: …` (a colon, never ` · `) |
+| `registers.md` | function groups and cells (FG), functions (FN), areas (NE), notions (NG), spelling (OR), genres (TG) | checklist shape |
+| `l1/uk_ru.md` | typical transfer errors (XL) with their correct-from and counts-from | item shape |
+| `checks.md` | check tasks (CHK) and what each covers (from `dele_alignment.md`) | item shape |
+
+`pack.parse(files)` (`src/domain/coaching_types/learning/pack.py`) yields frozen records, one family module waived in
+its docstring: `PackItem(id, part, half, correct_from, check, text, fields)` with `part` one of `grammar`,
+`sound_produce`, `sound_recognise`, `phrase`; `CanDo(id, skill, half, text, cells, genres, prompts, uses, life,
+source)`, `prompts` a tuple of `(kind, text)` with kinds `p1`…; `Cell(id)`; `CheckTask(id, kind, covers)`;
+`L1Error(id, item, correct_from, counts_from)`; and the checklist entries. Every record may carry `retired: <date> ·
+<why>`, `see: <id>` and `split from: <id>`, and a retired record stays readable. The parser takes item shapes only from
+the item sections, so a checklist line is never a stateful item; it keeps unknown fields as text. **Startup refuses**
+(through validation, §5.5.10): a reused or renumbered id against the previous version's id list kept in the package
+(`ids.lock`, add-only); a CD with fewer than two prompt kinds, a listening or speaking CD without cells, a reading or
+writing CD without genres; an XL record whose levels differ from its item's line (the pack's landing load check).
+`pack_copy` stores the parsed records by part (`parts/grammar`, `parts/sounds`, `parts/phrases`,
+`parts/cando-<half>`), each part far under 64 KB (220 can-dos in seven half-levels).
+
+**The ids never collide.** Pack ids are `[A-Z]{1,3}\d{2,3}[a-z]?` and cell tags `FG<n>.<half>`: they always start with
+a capital. Every kernel code id starts with a small letter (`val-231`, `ev-140`, `goal-3`, `situ-2`, `plan-7`,
+`find-2`, `pc-1`, `epoch-2`, the plan's `u1`, `u1:l3`, the line `trial`) or a digit (a sitting key
+`2027-03-08:lesson:1`, a claim `2027-03-08`, `contact_in` keys), and every stored kind is small letters with an
+underscore or the package's colon (`learning:can_do_attempt`). So the resolver tells a pack reference from a kernel
+reference by its first character, and a keyed-open key (`G06:writing`, `CD012`) is a valid Firestore document id (no
+`/`; `.` and `+` in a cell tag are allowed). No CEFR level matches the pack pattern (`A1`, `B2` have one digit). Design
+ids that would match it (`VL10`) are never stored (§5.2.9). Two tests pin it: the kernel's id maker (P9) never emits an
+id matching the pack pattern (a property test), and Learning's suite (P16) loads the shipped pack and asserts every id
+matches the pack pattern and none matches the kernel's.
+
+**The nine points, as ruled** (`rulings_rfc_d3.md`, pack points 1–9):
+
+| # | Point | In the design | Where |
+|---|---|---|---|
+| 1 | when a function cell is "met" at D10 (PP-24) | a process policy, `learning.cell_met_share` (default 0.6, the bar of PP-24's DELE 60 %, a code-read Learning switch): a cell is met when at least that share of its tagged can-dos at that level are concluded "can"; can-dos below a skill's placed half-level count as assumed met (`learning.assume_below_placed`, default on). The level row (code-checked) asks every counted cell met or excused | `steps.py` (D10), `dues.py`, `POLICY_OVERRIDES` |
+| 2 | VL10 at the current half-level | S9 concludes the can-dos of both the current and the next half-level (`part_for` gives both), so a move never leaves can-dos that cannot be concluded | `steps.py` (S9), `pack.part_for` |
+| 3 | the prompt kind on each attempt | `learning:can_do_attempt` has a typed field `prompt` (`p1` · `p2` · `p3`, one the can-do lists; else refused); PP-22's "two prompts" is counted by code over the attempts concluded "alone" | `vocabulary.py`, `dues.py` |
+| 4 | the pack version on each attempt and check row | every Learning evidence kind that names a pack id (`learning:can_do_attempt`, `learning:check_task`, `learning:verdict`, `learning:task_step`) carries `pack_version`, filled by code from the frame's pack copy in force, never by the coach. A pack fix reaches a running course at the next frame copy; there is no mid-frame patching | `vocabulary.py`, the write service's code-filled fields |
+| 5 | the learner's first language as a fact | `learning:first_language`, a single attribute set at intake (the client's word), read by `part_for` (it switches the `uk_ru` layer on or off) and by the tutor's summary section and call feed | `vocabulary.py`, `pack.py`, `views.py` |
+| 6 | a new item below a skill's level at a copy | at a frame copy, an item new to the pack whose half-level is below the skill's placed half-level gets a code-written `learning:item_label` value `assumed` (`by: engine`, why "below the placed level at copy"), so it never heads their queue | `pack.py` (copy diff), the copy point |
+| 7 | the listening check's text in the call | the call feed carries the exact listening text in the call's task part, for the voice partner to read word for word; the keyed items are asked in chat after the call (a `learning:check_task` with a turn source); the speech probe is the reading of a script word for word, scored by the call review | `call.py`, `views.py` (the feed), `lang-call-review` |
+| 8 | mediation is not a held skill | the four skills stay (`listening`, `reading`, `speaking`, `writing`); the pack's one relay can-do per level from A2 is held under the skill its line names | `vocabulary.py` |
+| 9 | the final shape of pack records | this section | §5.6.4 |
+
+### 5.7 The host seam
+
+`src/domain/coaching_hooks.py` defines each hook's callable signature and answer shape; `src/services/coaching/
+kernel_hooks.py` implements them (dispatching to the registered type's parts); composition injects **each callable
+alone into the one host service that calls it** (AR F14), riding a bundle that already exists where the constructor is
+at the cap (AR F18). Each has a no-op default, so a host service built without the kernel behaves as today. The day
+tasks are not a hook: composition registers `coaching_day_tick` and `coaching_day` in the worker table
+(`src/composition/worker_setup.py`, beside `:203-213`).
+
+| # | Hook | Host call site | Carrier | Kernel answer |
+|---|---|---|---|---|
+| 1 | `run_start(project, run)` | Smart, before the prompt is built (`src/agents/core/smart_response_agent.py:657-668`), outside the pilot | Smart's `tutor_binding` parameter is replaced one for one by a `ProjectRunHooks(run_start, project_tools)` pair (`UserAgentFactory` does not grow) | `RunStart(summary, cards, return_gap_days, handlers)`: the summary part, the ranked cards for the code-signal seam, the return gap for `owner_returns`, the type's handlers bound to this run; it writes `contact_in` and runs `settle` first |
+| 2 | `project_tools(project)` | Smart, where the project's tool list is assembled for the generation's prefix (`src/services/project_prefix_service.py`, the candidate Smart hands in) | the same pair | the coaching tool's and the type's declarations, from the type and template only: identical for every run kind of a generation (a test sends two run kinds and compares) |
+| 3 | `read_roots()` | `WorkspaceService._dispatch` (`src/services/workspace_service.py:346-350`) | replaces the `playbook` parameter one for one | the `playbook/` root and, with the kernel, the `client/` root |
+| 4 | `reminder_fire(note, now)` | `ExecuteReminderTask` before `notify` (`src/services/execute_reminder_task.py:136`) | a new optional parameter (the class is under the cap) | `GateAnswer` (`run` · `hold`) |
+| 5 | `lifecycle` (`created`, `closed`, `reopened`) | `_create_project` after the files and before the record (`src/services/project_command_service.py:730-737`); `close_project` (`:383`); the reopen in `bind_here` (`:607-609`) | `ProjectCommandQueues` (`:178-185`): its `tutor_binding` field is replaced by `lifecycle` (`ProjectCommandService` stays at 12) | created: the root written create-only and the type's seed; a crash between leaves a root under no record, completed by the same command repeated. closed/reopened: the day run stops or resumes; the type's close handling (the tutor binding cleared); a reopen of a coaching project without a root is refused |
+| 6 | `feed(project, name)` | the voice call setup (`src/services/voice_call_setup_service.py:149-153`) | replaces its `tutor_calls` parameter | the type's named render (the call block, the opening to keep, the call-local tools and their data) |
+
+The hooks replace the six Learning parameters of `WorkspaceService` (`round_cap`, `course_pack`, `learning_sessions`,
+`journal_writer`, `stage_level`, `project_mode`, `src/services/workspace_service.py:277-283`): five leave with the code
+they served (`learning_sessions` in P5b1; `round_cap`, `course_pack`, `journal_writer`, `stage_level` in P5b2),
+`project_mode` leaves in P7 with `due_today`, and `playbook` (`:275`) becomes `read_roots` in P3, a swap, so the count
+never passes 12 (HR L1). The Passport writer is extracted as a public `passport_status_writer(user, slug, status)` in P3
+and injected where the kernel needs it (AR F15).
+
+**Other generic host changes**, each in the PR named: in P4, the template flags `coaching: true`,
+`status_owner: coaching`, `mode_owner: coaching`, `writer: tool`, with the generic refusal of text writes to a
+`writer: tool` ledger (here and only here; the verifier's claim 10); the `coaching` class in skill and moment filters; a
+coaching type refused as a subproject's child template (the `REFUSED_MODULES` pattern,
+`src/domain/project_composition.py:118`); a coaching type refused **at creation and at reopen** while its descriptor
+is not registered (HR M10: host-side, needing no store; before P9 there is no registry, so "registered" is a
+`registered_coaching_types` set that composition puts on the `ProjectPackages` the service already holds, empty until
+P18); in P10, the coaching store joins the data export as the
+export service's twelfth source (`src/services/user_data_export_service.py:80-91`, eleven today). Nothing else in the
+host changes: `ProjectModeEntry`, `AgentNote` and `ToolResult` gain no field (rulings 10, 22; AR F21).
+
+## 6. The cleanup
+
+The cleanup is what makes the kernel general: after it, no general host file imports a Learning module and the import
+wall's host rule holds with nothing allowed. It is the first ten PRs of the launch basket (P1–P8, with P5 in three: P5a,
+P5b1, P5b2), before any kernel code lands. **It is planned from an AST dependency closure, not from a list of files**
+(ruling 2): for every module deleted, which kept modules, host files, composition files, scripts and tests import it,
+which host tables and registries must change in the same PR so that startup still passes, and which non-import
+references (enum members, task names, card paths, ledger lines) name it. The closure was checked by an independent AST
+walk over `src/`, `scripts/`, `tests/` and the root entry points (`verify_rfc_d2_cleanup.md`: 5,495 modules, 50,358
+import edges), and re-checked against d3 per PR (its "d3 re-check"); its findings are folded in below. What is still
+missed at the import level is caught when each PR is built (§6.7).
+
+### 6.1 The measurement
+
+- Learning's own modules: 39 (30 in `src/domain/`, 9 in `src/services/`), 6,191 lines. **Deleted:** 15 modules, 1,802
+  lines. P5a deletes the clock's six, 634 lines (`learning_clock_state`, `learning_clock_round`,
+  `learning_clock_texts`, `learning_lesson_offer`, `target_stuck`, `learning_clock_service`); P5b1 the session and
+  state block's six, 861 lines (`learning_session`, `lesson_pause`, `learning_run_start`, `learning_state`,
+  `learning_state_inputs`, `learning_signal_reader`); P5b2 the old ledgers' three, 307 lines (`course_record_write`,
+  `learning_journal_writer`, `learning_silence_reader`). `learning_signal_reader` imports `learning_journal_writer` and
+  leaves first, so the order holds. **Kept and
+  moved:** 24 modules, 4,389 lines (19 domain, 3,707; 5 services, 682), plus the learner cases of `WorkspaceService` and
+  the learner tool, about 750 lines: **about 5,150 lines move**.
+- **General files importing Learning:** 30 outside `src/composition/`, 9 in it; the 30 match the Learning type concept
+  §6 path for path (§6.2).
+- **Kept modules that import or read deleted ones** (so the PR that deletes them edits these):
+  - `learner_record_write` (imports `learning_session`, P5b1, and `course_record_write`, P5b2);
+  - `learning_signal_finders` (`learning_clock_texts`, `target_stuck`; P5a) and `learning_signal_texts` (`target_stuck`;
+    P5a). **The leech's fact line lives in a deleted module**: `leech_fact` and its `_LEECH_FACTS` table
+    (`learning_clock_texts.py:131-134`) serve the kept leech (`learning_signal_finders.py:30`, `:62`), so P5a moves both,
+    unchanged, into `learning_signal_texts` (N1);
+  - **two readers of `Project.clock`** (N2): the kept `learning_silence.py:94-95` (`project_last_active_day` adds
+    `clock.last_call_on` to the call days; P5a drops the two lines, so the last active day comes from the owner's turn
+    and the kept call files, which is what the kernel's ladder reads later) and `learning_signal_reader.py:128`
+    (`clock.last_sent_on`; P5a drops the read, and the module itself leaves in P5b1). Without these, mypy (strict on
+    `src/domain`) fails on P5a.
+- **Composition files that import deleted ones** (d2 left them to P7/P8; they cannot wait):
+  - `src/composition/worker_setup.py` (`LearningClockService`, the task `:203-208`, and the alias `TemplateOf as
+    RegistryTemplate` `:49`, used `:85`) and `src/composition/application_graph.py` (`TemplateOf` `:57`, used `:535`):
+    P5a deletes the task and **moves the alias** `TemplateOf = Callable[[str, str], Awaitable[Optional[ProjectTemplate]]]`
+    to `src/domain/project_template.py` beside the template, where both importers and `workspace_service.py:203` (the
+    same alias) take it from;
+  - `src/composition/workspace_service_setup.py` (`:12-13`: the journal writer and the silence reader, built `:23-24`
+    and returned in a 3-tuple `:20`): P5b2 deletes both and returns the service alone, **with its caller**: the 3-tuple's
+    unpacking `self.workspace_service, self.learning_silence, self.learning_journal_writer = build_workspace_service(…)`
+    at `src/composition/service_container.py:543` becomes one assignment, and the two attributes at `:148` go (N5);
+  - `src/composition/playbook_pilot_setup.py` (`:40` `lesson_pause`, `:47` `learning_signal_reader`; builds the signal
+    reader `:204`, the quiet reader from `container.learning_silence` `:206`, `:213`, the pause reader `:150-158`, the
+    stage read `:162-164`): P5b1 deletes all of them, so from P5b1 nothing reads `container.learning_silence`, and
+    P5b2 can drop it.
+- **Non-import references the module walk misses:**
+  - `ProjectStorePort.record_call_day` (`src/ports/project_store_port.py:327`, the adapter's `:1178`) with its kept
+    callers `TutorCallService.record_call_day` (`src/services/tutor_call_service.py:199-206`), `TutorCallHandoff`
+    (`src/services/tutor_call_handoff_service.py:29`, `:61`) and `src/composition/tutor_call_setup.py:42` (P5a);
+  - the adapter's `learning_session.last_learner_turn_at` path in `_note_changes` (`:1290-1310`) (P5b1);
+  - `PlaybookEvent.LESSON_OPEN` (`src/domain/playbook.py:168`, `src/domain/run_events.py:96`) **and its entry in
+    `MOMENT_EVENT_OVERRIDES`** (`src/domain/moment_index.py:94-105`), which also names the three Learning event cards P5b1
+    deletes (`after-fold_for_learning`, `project-opened_for_learning`, `back-after-pause_…_for_learning`). The pilot
+    refuses an override that names a missing entry (`src/infrastructure/playbook_pilot.py:181-185`), and the pilot and
+    ranking are on in deploy, so **without this edit the deployed main service does not start** (P5b1);
+  - `InputShape.LEARNING_TASK` (`src/domain/run_inputs.py:51`, `:66`, `:137-140`), written only by the clock, and its
+    readers `src/domain/moment_pointer.py:83` and `src/domain/chain_ranking_texts.py:219`: renamed `DAY_TASK` with its
+    readers in P5a;
+  - the `RegistryRole` members `JOURNAL`, `PROFILE`, `TARGETS` (`src/domain/project_template.py:141-144`) with their
+    `_ROLE_FIELDS` rows (`:331-337`), the `_CODE_FIELDS` journal row (`:349`), the append-only check (`:366`) and every
+    reader (`project_registry.py:700`, `project_catalogue_tools.py:198`, `workspace_service.py:420`, `:728`, `:1147`,
+    `:1167`, `:1215`, `:1266`, `:1336`, `:1554`, `course_pack.py:198`, `tutor_call_service.py:138`,
+    `learner_record_write.py:130-436`, `project_catalogue_write.py:105-106`) (P5b2);
+  - the startup tables `_TYPE_ROLES` (`project_template.py:500-502`, checked by `_check_type` `:524-526`) and
+    `STAGE_TABLE_TYPES` (`project_composition.py:115`, required by `_stage_corrects` `:247-262`, with the field
+    `TypePack.stage_corrects` `:148` and its allowed key `:210`) with their readers `project_registry_guard.py:52-55` and
+    `playbook_pilot_setup.py:162-164` (the pilot's stage read in P5b1; the tables, the guard's check and the field in
+    P5b2);
+  - the wiring ledger `tests/unit/composition/wiring_instance_ledger.txt:232-235` (`LearningClockService` in P5a;
+    `LearningSignalReader` in P5b1; `LearningJournalWriter`, `LearningSilenceReader` in P5b2), whose test fails both
+    ways;
+  - the text reference "load lang-placement" in `src/skills/smart/lang-call-review/SKILL.md:43` when `lang-placement` is
+    deleted (P5b2), and the card list of `tests/unit/adapters/test_filesystem_moment_playbook_loader.py:18`, `:83`, `:96`
+    (P5b1, with the cards);
+  - the scripts `scripts/learning_clock_check.py` (59 lines) and `scripts/learning_course_map_seed.py` (127 lines) and
+    the test of the second, `tests/unit/scripts/test_learning_course_map_seed.py` (P5a).
+- **Tests:** 71 test files import Learning modules: 8 only deleted modules, 20 both, 43 only kept modules. The lines
+  that import only deleted modules (2,720) are **not** deletable whole: 2,093 of them are the general project store kit
+  (`tests/unit/adapters/test_project_store_kit.py`, 118 tests, two cases import `learning_clock_state` lazily) and 233
+  the general session service's tests; only their Learning cases go. §6.5 gives the real lists. Of the 8,307 lines that
+  import only kept domain modules, about half are host tests that re-point one import and stay where they are
+  (`test_conversation_handler_delivery` 1,476, `test_locked_user_entry_points` 756, `test_playbook_pilot_setup` 582,
+  `test_project_template` 524, `test_project_catalogue_tools` 461, `test_user_store_kit` 345, …).
+
+### 6.2 The 30 general files, PR by PR
+
+| # | General file | Imports today | What happens | PR |
+|---|---|---|---|---|
+| 1 | `src/adapters/filesystem_project_template_loader.py` | `course_map`, `course_pack` | from P5b2, resolves a ledger's `rules:` through the one plug-in import of wall rule 7 (row 11); from P8, reads `packs/` and `coaching/` files as plain text into `TypePackage`; parsing is Learning's `pack.parse`, called in composition | P5b2, P8 |
+| 2 | `src/adapters/firestore_project_store.py` | `learning_clock_state`, `learning_session` | `claim_clock_round` (`:1159`), `record_call_day` (`:1178`), `record_clock_sent` (`:1197`) deleted (P5a); the session writes (`:1218`…) and the `last_learner_turn_at` path (`:1290-1310`) (P5b1) | P5a, P5b1 |
+| 3 | `src/adapters/firestore_user_repo.py` | `tutor_binding` | the neutral `VoiceBinding` (stored field `tutor_project` unchanged) | P2 |
+| 4 | `src/agents/core/smart_response_agent.py` | `tutor_call_review_texts`, `learner_record_texts`, `learning_run_start`, `learning_state`, `tutor_binding_service` | `RECORD_DAY_KEY`/`record_day_of` from `project_turn_keys` (P2); the state block (`:679`), `RunSession` (`:655`) deleted (P5b1); the spoken-turn rule (`:855-863`) moves into Learning's tool (P7); `tutor_binding` replaced by the `ProjectRunHooks` pair, the learner wiring (`:937-948`) by hooks 1 and 2 (P8). Its `LEARNING_TOOL` import (`:49`, `:1060`) is the general module's and stays | P2, P5b1, P7, P8 |
+| 5 | `src/domain/call_text_file.py` | `tutor_lesson_opening` | takes a neutral `CallOpening(task, line)` | P2 |
+| 6 | `src/domain/chain_ranking_texts.py` | `learning_signal` | `CodeSignal` from `src/domain/code_signal.py`; its `LEARNING_TASK` reader (`:219`) follows the rename in P5a | P2 |
+| 7 | `src/domain/playbook.py` | `learning_signal` (under `TYPE_CHECKING`) | same; `PlaybookEvent.LESSON_OPEN` (`:168`) deleted in P5b1 | P2 |
+| 8 | `src/domain/project.py` | `learning_clock_state`, `learning_session` | `clock` (`:371`, P5a) and `learning_session` (`:380`, P5b1) leave the model; each joins `_drop_retired_fields` (`:382-388`) in its PR | P5a, P5b1 |
+| 9 | `src/domain/project_catalogue_write.py` | `learner_record_texts` | the `LEARNER_RECORD_TOOL` entry of `_TOOL_ROLES` (`:101-107`) loses `JOURNAL`, `PROFILE`, `TARGETS` (P5b2) and is deleted when the tool moves (P7): from P5b2 the words ledger's `writer: tool` flag (refused to text writes generically since P4) covers it | P5b2, P7 |
+| 10 | `src/domain/project_packages.py` | `course_pack` | `TypePackage.course_packs` (`:51-59`) becomes generic `pack_files` and `coaching_files` | P8 |
+| 11 | `src/domain/project_registry.py` | `word_schedule` | **not deleted** (ruling 3, the verifier's §1.4): the kept `learner_record` adds words through `apply_record_edit` → `_apply_edit` → `_initial` → `new_word` (`:369`, `:694-699`, `:802`; called from `learner_record_write.py:467`), the fold adds them through `apply_registries` → `_initial`, and `read_registry` keeps an unreadable clock apart through `clock_problem` (`:189`) for every reader of `words.md` (the fold; `tutor_call_block.py:114-156`, `phrase_sheet.py:82`, `due_today`). **The word seam binds to the ledger, and the format stays on the type's side** (the N4 ruling; the ruling on d4's open point). The host gains one generic protocol, `LedgerRules` beside `LedgerFile` in `project_template.py` (a ledger's fields with their kinds, its code fields, a new line's value of a code field, a row's problem), and `LedgerFile.rules`; `_initial`, the row check and `code_fields` read `ledger.rules` when it is set, the generic defaults otherwise, whoever calls. Learning's side, P5b2: `src/domain/coaching_types/learning/ledger_rules.py` (the first file of that folder; P6 moves the rest beside it) holds `LEDGER_RULES = {"words": …}`: the words line's fields, its code fields, the history format (`HistoryEntry`, `WordResult`), the step bound, `new_word`'s values and `clock_problem`, ≈ 110 lines cut from `word_schedule` and from `project_template.py`'s WORDS rows; it imports only stdlib and `project_template` (for `FieldKind` and the protocol), and `word_schedule` imports the format from it. `template.yaml` names it: `code: learning` at the top, `rules: words` on the words ledger. The template loader resolves `src.domain.coaching_types.<code>.ledger_rules` and takes `LEDGER_RULES[<rules>]`; a name it cannot resolve, or rules that fail the protocol, refuse startup, so no reader runs without the check. No composition step: `test_project_registry.py:622-640` loads the real template through the loader and keeps the clock check, untouched, as do the word-write cases of `test_learner_record_write.py`. **Why a plug-in import and not a static one:** a static import of Learning from the loader is exactly what wall rule 3 forbids (row 1 is one of the 30), so the loader computes the module's name from the package's data, and wall rule 7 (§7.1) makes that the one such import in the host and pins its shape. The journal branch (`:700`) is deleted. Rejected: callables passed per call (the fold and the readers have no Learning caller); rules installed by composition (a template loaded without composition, as the fold's tests load it, would lose the check silently); the format in a host module (d4: a Learning format in general code, the leak the owner forbade) | P5b2 |
+| 12 | `src/domain/project_template.py` | `word_schedule` | redone where it is (ruling 3): the `WORDS` member stays a role name (a per-type table naming a type, ruling 7); its field row in `_ROLE_FIELDS` and its `_CODE_FIELDS` entry leave for Learning's `ledger_rules.py` (row 11), so the host holds no part of the words line's format and the `word_schedule` import goes; `LedgerRules` and `LedgerFile.rules` arrive (row 11); `JOURNAL`, `PROFILE`, `TARGETS`, their rows, `_CODE_FIELDS` `:349` and the check `:366` deleted; Learning's `_TYPE_ROLES` row becomes `(WORDS,)`; the `TemplateOf` alias arrives here in P5a | P5b2 |
+| 13 | `src/domain/run_events.py` | `learning_silence` | a `return_gap_days` argument (P2); `OWNER_RETURN_GAP_DAYS_BY_TYPE` (`:51`) and `lesson_open` (`:96`) deleted (P5b1) | P2, P5b1 |
+| 14 | `src/domain/run_start_pieces.py` | `learning_signal` | the clock branch and `LEARNING_CLOCK_RUN_ORIGIN` deleted | P5a |
+| 15 | `src/domain/turn_note_render.py` | `learning_signal` | `signal_value` from `code_signal` | P2 |
+| 16 | `src/domain/workspace.py` | `learning_run_start` (under `TYPE_CHECKING`) | `RunSession` and `WorkspaceCall.run_session` deleted | P5b1 |
+| 17 | `src/infrastructure/playbook_pilot.py` | `learning_run_start`, `learning_signal`, `learning_state_inputs`, `lesson_pause` | `CodeSignal` from `code_signal` (P2); the Learning branch and the stage level (`:114`) deleted (P5b1) | P2, P5b1 |
+| 18 | `src/infrastructure/project_catalogue_tools.py` | `course_map`, `learner_record_texts`, `learner_record_write`, `phrase_sheet` | the TARGETS branch (`:198`) deleted (P5b2); the `learner_record` declaration and handler (`:157-305`) move to `src/infrastructure/coaching_types/learning/learner_tool.py` (P7); `build_learning_declaration` (`:128-155`, the general module's) stays | P5b2, P7 |
+| 19 | `src/ports/project_store_port.py` | `learning_session` | the clock and call-day methods (P5a) and the session methods (P5b1) of `:321-362` deleted | P5a, P5b1 |
+| 20 | `src/ports/user_repository.py` | `tutor_binding` | `VoiceBinding` | P2 |
+| 21 | `src/services/call_text_file_service.py` | `tutor_call_service` | a neutral `CallFileSource` protocol that Learning's call service implements | P2 |
+| 22 | `src/services/chain_ranking_service.py` | `learning_signal` | `SIGNAL_CARDS` becomes an open card registry in `code_signal`; today's Learning cards are registered by composition, behaviour unchanged | P2 |
+| 23 | `src/services/project_command_service.py` | `tutor_binding_service` | `ProjectCommandQueues.tutor_binding` replaced by `lifecycle` (hook 5) | P8 |
+| 24 | `src/services/project_registry_guard.py` | `course_pack` | the stage check (`:52-55`) and the course-pack check deleted with `STAGE_TABLE_TYPES`; Learning's `pack.parse` refuses a bad pack at startup from P8 | P5b2 |
+| 25 | `src/services/project_session_service.py` | `learning_session` | the session operations deleted | P5b1 |
+| 26 | `src/services/user_notification_service.py` | `tutor_call_review_texts` | `RECORD_DAY_KEY` from `project_turn_keys` | P2 |
+| 27 | `src/services/voice_call_setup_service.py` | `tutor_call_service`, `tutor_lesson_opening`, `voice_learnt_phrases` | its `tutor_calls` parameter replaced by hook 6 (`feed`); it puts the feed's call-local tools into the call config | P8 |
+| 28 | `src/services/voice_session_service.py` | `voice_learnt_phrases`, `voice_lesson_note` | **in the relay process, which never meets the kernel** (ruling 3): it answers the two kinds of `CallLocalTool` defined in §6.6, from the call config; it loses both imports and gains no parameter | P2 |
+| 29 | `src/services/workspace_service.py` | ten modules | `playbook` → `read_roots` (P3); the sessions and the `learning_sessions` parameter deleted (P5b1); the seed, journal writer, course map guard, the five callables, the four other parameters and the JOURNAL/PROFILE/TARGETS branches deleted (P5b2); the learner cases, `due_today`, the phrase sheet and `project_mode` move to `words_ledger_service.py` (P7); its own `TemplateOf` (`:203`) is the moved one (P5a) | P3, P5b1, P5b2, P7 |
+| 30 | `src/web/voice_control_plane_app.py` | `tutor_call_handoff_service` | a neutral `CallHandoff` protocol | P2 |
+
+The ratchet: after P2, 11 rows are clear (3, 5, 6, 7, 15, 20, 21, 22, 26, 28, 30); after P5a, 1 more (14); after P5b1, 7
+(2, 8, 13, 16, 17, 19, 25); after P5b2, 3 (11, 12, 24); after P7, 3 (9, 18, 29); after P8, the last 5 (1, 4, 10, 23,
+27). **Wall rule 3 lands in P8 with nothing allowed** (ruling 6): every one of the 30 has a PR that clears it, no root
+entry point imports Learning, and no PR before P8 adds a host importer. The nine composition files keep importing
+Learning, as composition may; three of them are cut in P5a, P5b1 and P5b2, and their caller `service_container.py` in
+P5b2 (§6.1), and the rest of their Learning wiring moves into `wire_learning(deps)` in
+`src/composition/coaching_setup.py` (P7, P8), so the type is wired in one place.
+
+### 6.3 What P5a, P5b1 and P5b2 delete and edit
+
+P5 is three PRs (ruling 1 of the verification; P5b split by the d3 re-check, N6), all after existing Learning projects are archived,
+each leaving `main` green and each under 1,500 changed non-test lines; together they are the old P5 plus what it missed
+(the composition edits and the `TemplateOf` move; the moment overrides; the `LEARNING_TASK` readers; the word seam; the
+wiring-ledger lines; the real test lists; the leech's fact line; the two clock readers; `service_container.py`).
+
+**P5a, the clock.**
+- Deleted: `learning_clock_state`, `learning_clock_round`, `learning_clock_texts`, `learning_lesson_offer`,
+  `target_stuck`, `learning_clock_service`; `Project.clock` (into `_drop_retired_fields`); `claim_clock_round`,
+  `record_call_day`, `record_clock_sent` on the port and the adapter; the clock branch of `run_start_pieces` and
+  `LEARNING_CLOCK_RUN_ORIGIN`; `SignalKind.TARGET_STUCK` and its card `target-stuck`; the scheduler job's lines
+  (`scripts/infrastructure/cloudbuild_scheduler_jobs.sh:299-326`) and the `learning_clock` worker task; the two
+  scripts and the seed script's test; the wiring-ledger line of `LearningClockService`.
+- Moved, unchanged (N1): `leech_fact` and `_LEECH_FACTS` from `learning_clock_texts.py:131-134` into
+  `learning_signal_texts`; `learning_signal_finders.py:30`, `:62` import them from there, so the kept leech keeps its
+  fact line.
+- Edited: `learning_signal_finders` (no stuck target) and `learning_signal_texts` (no `target_stuck`; gains the leech
+  fact); `learning_silence.py:94-95` and `learning_signal_reader.py:128` stop reading `Project.clock` (N2, §6.1);
+  `TutorCallService`, `TutorCallHandoff` and `tutor_call_setup` lose the call-day write; `InputShape.LEARNING_TASK` →
+  `DAY_TASK` with `moment_pointer.py:83` and `chain_ranking_texts.py:219`; the `TemplateOf` alias moved to
+  `project_template.py`, `worker_setup.py` and `application_graph.py` re-pointed.
+- Tests: the five files that load a clock module at collection are fixed in this PR, not later (N3, §6.5).
+- Before deploy: a snapshot of every Learning prompt token, skill, moment card and box text that P5a–P5b2 delete or
+  rewrite, kept outside the repository as input for P17 (tokens live in Firestore and are not in git history);
+  existing Learning projects archived, which clears their reminders; **the old live job deleted by hand** (the P5a tree has
+  no lines to recreate it).
+- Live after: existing Learning projects are closed; **the gap starts.**
+- Size: ≈ 110 + 230 new or edited; ≈ 634 module lines and ≈ 500 host lines deleted (≈ 1,250 changed non-test lines);
+  ≈ 1,500 test lines deleted.
+
+**P5b1, the session and the state block.**
+- Deleted: `learning_session`, `lesson_pause`, `learning_run_start`, `learning_state`, `learning_state_inputs`,
+  `learning_signal_reader`; `Project.learning_session` (into `_drop_retired_fields`); the session methods of the port,
+  the adapter and `ProjectSessionService`, and the adapter's `last_learner_turn_at` path; Smart's state block and
+  `RunSession` (with `WorkspaceCall.run_session`); the pilot's Learning branch and its stage level;
+  `WorkspaceService`'s session ops and its `learning_sessions` parameter; `learner_record_write`'s session ops;
+  `PlaybookEvent.LESSON_OPEN` and `run_events`' `lesson_open` and `OWNER_RETURN_GAP_DAYS_BY_TYPE`; the Learning moment
+  cards `lesson-open`, `project-opened`, `after-fold`, `back-after-pause` (rewritten against the store in P17 where the
+  kernel needs one); the wiring-ledger line of `LearningSignalReader`.
+- Edited: **`MOMENT_EVENT_OVERRIDES`** (the `LESSON_OPEN` entry and the three deleted cards' overrides go, in the same
+  PR, or the deployed service does not start); `playbook_pilot_setup.py` (the signal reader, the quiet reader, the pause
+  reader and the stage read go, §6.1).
+- Live after: nothing a person sees changes (no Learning project exists); the main service starts with the pilot on
+  (the boot test).
+- Size: ≈ 60 + 110 new or edited; ≈ 861 module lines and ≈ 480 host lines deleted (≈ 1,400 changed non-test lines);
+  ≈ 2,700 test lines deleted.
+
+**P5b2, the old ledgers and the template.**
+- Deleted: `course_record_write`, `learning_journal_writer`, `learning_silence_reader`; `WorkspaceService`'s seed,
+  journal writer, course map guard, five callables, its parameters `round_cap`, `course_pack`, `journal_writer`,
+  `stage_level`, and the JOURNAL/PROFILE/TARGETS branches; `learner_record_write`'s journal, profile, targets and course
+  ops; the `lang-placement` skill (and the reference to it in `lang-call-review/SKILL.md:43`); the two wiring-ledger
+  lines of `LearningJournalWriter` and `LearningSilenceReader`.
+- Edited: `workspace_service_setup.py` returns the service alone, and **`service_container.py:543`** assigns it alone,
+  with the attributes `learning_silence` and `learning_journal_writer` at `:148` deleted (N5); **the word seam bound to
+  the ledger, the format on the type's side** (row 11: `LedgerRules` and `LedgerFile.rules` in the host; Learning's
+  `ledger_rules.py`; `code: learning` and `rules: words` in `template.yaml`; the loader's plug-in import, wall rule 7); `TutorCallService`'s profile read
+  (`:138-152`): the profile fed `render_tutor_block` the language, the minutes and `how_to_talk`; P5b2 drops the read
+  (no Learning project exists until P18), and from P16 the call config's feed fills the block from the store's facts:
+  `learning:language`, `learning:first_language`, `availability` and `how_coached` (the verifier's claim 9).
+- **Host tables changed in the same PR, so startup passes:** Learning's `template.yaml` gains `coaching: true`,
+  `status_owner: coaching`, `mode_owner: coaching` and `writer: tool` on its words ledger, and loses `journal.md`,
+  `profile.md`, `targets.md` and `stage_corrects`; `_TYPE_ROLES`' Learning row becomes `(WORDS,)`;
+  `STAGE_TABLE_TYPES`, `_stage_corrects`, `TypePack.stage_corrects` and its allowed key are deleted with the guard's
+  stage check; the three roles go (row 12). `writer: tool` refuses text writes only; the fold's word edits keep their
+  rules (§5.6.2), so the fold's word tests stay untouched.
+- Live after: Learning projects are refused at creation and at reopen (P4's refusal). Goal, area and case projects are
+  untouched, the `learning` module included.
+- Size: ≈ 170 + 230 new or edited (≈ 110 of the code cut and pasted into Learning's rules module; the protocol, the
+  loader's resolution and wall rule 7 new); ≈ 307 module lines and ≈ 420 host lines deleted (≈ 900 changed non-test
+  lines); ≈ 1,000 test lines deleted.
+
+All three are read by the reviewer as "subject gone" for every deleted test (§6.5).
+
+**Kept unchanged by all three:** the general `learning` module and `LEARNING_TOOL`; `fact_domains.LEARNING`; the host's
+other per-type tables (§6.4).
+
+### 6.4 The host's per-type tables: only what the type needs (ruling 7)
+
+The kernel concept (§11) prices a new type as touching the host's own per-type tables. d3 rewrites only the rows that
+Learning's new template or code needs, or that name what P5a, P5b1 and P5b2 delete (§6.3: `_TYPE_ROLES`,
+`STAGE_TABLE_TYPES`, the three roles, the four `MOMENT_EVENT_OVERRIDES` entries, `LEARNING_TASK`). The rest stay as host
+tables that name types, as they do for goal, area and case, and the literal test does not scan them (§7.2):
+`ProjectType` (`src/domain/project_template.py:123-130`), `_TYPE_SECTIONS` (`:492`), `ContourType.LEARNING`, the four
+`learning-*` mode names and descriptions and `OWN_CARDS_ONLY` (`src/domain/moment_vocabulary.py:45`, `:100-111`), the
+contour in moment-card file names and the remaining Learning entries of `moment_index`
+(`src/domain/moment_index.py:10-18`, `:63`), the mode choice text (`src/domain/project_catalogue.py:92`) and
+`REFUSED_MODULES` (`src/domain/project_composition.py:118`). A second type adds one row to each table it needs; that is
+its PR's cost, not the kernel's (keeping mode names static also keeps the archived record readable by every process).
+
+### 6.5 Tests and the reviewer rule, per PR (ruling 5; lists rebuilt from the import graph)
+
+Four classes, each with its rule (CLAUDE.md § REVIEWER RULE). The lists are the import graph's and the string
+references', per PR, not a guess (ruling 4 of d3; the d3 re-check put five files in the right PR, N3). **A file that
+imports a module at its top level goes in the PR that deletes the module, whatever it tests**, since it fails at
+collection there; §6.7 checks that rule on the built branch.
+1. **Tests of deleted code.** The implementer deletes them and lists each in the PR body with the subject that is gone;
+   the reviewer checks that each subject is gone, not only listed.
+   - Whole files, P5a (≈ 940 lines): `tests/unit/domain/test_learning_clock_round.py`, `test_learning_clock_texts.py`,
+     `test_target_stuck.py`, `test_learning_lesson_offer.py`; `tests/unit/services/test_learning_clock_silence.py`,
+     `test_learning_clock_lesson_offer.py`, `test_learning_clock_service.py`;
+     `tests/unit/scripts/test_learning_course_map_seed.py`.
+   - Whole files, P5b1 (≈ 1,100 lines): `tests/unit/domain/test_learning_state_inputs.py`, `test_lesson_pause.py`,
+     `test_learning_session.py`, `test_learning_state.py`; `tests/support/fake_session_records.py`;
+     `tests/unit/agents/core/test_smart_learning_state.py`; `tests/unit/services/test_learning_signal_reader.py`;
+     `tests/unit/infrastructure/test_playbook_pilot_learning_return.py`.
+   - Whole files, P5b2 (≈ 250 lines): `tests/unit/domain/test_course_record_write.py`;
+     `tests/unit/services/test_learning_silence_reader.py`.
+   - **Cases inside kept files** (≈ 2,900 lines, the files stay): P5a, the clock cases of
+     `tests/unit/adapters/test_project_store_kit.py` and of `tests/unit/infrastructure/test_playbook_pilot.py` (those on
+     `LEARNING_CLOCK_RUN_ORIGIN`, `EVENT_HEADER`, `round_line`: `:1622-1623`, `:1726`, `:1814`); P5b1, the session cases
+     of the store kit, the Learning cases of `tests/unit/services/test_project_session_service.py` and the remaining
+     Learning cases of `test_playbook_pilot.py`; P5b2, the Learning cases of
+     `tests/unit/services/test_workspace_service_catalogue_record.py`.
+2. **Tests of kept code whose behaviour changes on purpose.** The implementer does not touch them; the reviewer edits
+   each and justifies it in its report.
+   - P5a: `tests/unit/domain/test_run_start_pieces.py`; `tests/unit/services/test_tutor_call_service.py`,
+     `test_tutor_call_handoff_service.py` (`record_call_day`); the host tests that assert the job or the task:
+     `tests/unit/test_cloudbuild_iam_step0.py:64`, `tests/unit/test_worker_triggers.py:93`,
+     `tests/unit/test_main_boots_offline.py:167`, `tests/unit/test_project_run_kinds.py:63`,
+     `tests/unit/composition/test_worker_setup.py:43`; the wiring ledger. **Moved here from P5b (N3):**
+     `tests/unit/agents/core/project_prefix_world.py` (its clock-run case `:343` and the imports `:32-33`; six Smart test
+     files load it); `tests/unit/domain/test_learning_silence.py` (the bound-call-day case `:75-…`, after N2);
+     `tests/unit/services/test_learning_signal_reader.py`'s clock part (`:200` and its cases; the file is deleted whole
+     in P5b1).
+   - P5b1: `tests/unit/domain/test_learner_record_write.py` (the session ops), `test_moment_index.py`,
+     `test_run_events.py`; `tests/unit/adapters/test_filesystem_moment_playbook_loader.py`; the wiring ledger.
+   - P5b2: `tests/unit/domain/test_learner_record_write.py` (journal, profile, targets, course ops),
+     `test_project_composition.py` (14 `stage_corrects` references), `test_project_template.py`;
+     `tests/unit/services/test_tutor_call_service.py` (the profile read); the wiring ledger.
+   - P8: the call setup's cases.
+   - **Untouched by design:** `tests/unit/domain/test_project_registry.py` (the fold's word cases `:622-640`
+     included) and the word-write cases of `test_learner_record_write.py` pass **unchanged** through the seam bound to
+     the ledger (§6.2 row 11): a failure there is a code error, not a spec change.
+3. **Tests of moved code.** P5a (N1): `test_learning_signal_finders.py`, `test_moment_pointer.py`,
+   `tests/unit/services/test_chain_ranking_service.py` and `test_playbook_pilot.py:1622` re-point the `leech_fact` import
+   to `learning_signal_texts` and follow the `DAY_TASK` rename; `test_playbook_pilot_learning_return.py` builds, in the
+   file, the three-part world it took from the deleted `test_learning_clock_service` (`:14`: a project store, a
+   workspace, users; no assertion changes) for the one PR it still lives. P6: of the 8,307 lines that import only kept
+   domain modules, the tests of the moved modules (≈ 4,100 lines) move under `tests/unit/coaching_types/learning/`; the
+   host tests (≈ 4,200 lines) stay and re-point one import. P7: 3,402 lines and the moved learner cases. A file whose
+   only change is its import path is self-authorized; every other adaptation (`CallOpening`, `VoiceBinding`,
+   `CallFileSource`, `CallLocalTool`, the open card registry, `pack_files`, the rebuilt world) goes in a
+   `test(mechanical): …` commit the reviewer reads for unchanged assertions. P1's move of the import collector out of
+   `test_req_arch_01_hexagonal_isolation.py` is such a commit.
+4. **Tests superseded** (P16: Learning's own suite and `words_ledger_service` replace the learner cases of
+   `WorkspaceService`): each retired test is listed with the test that now covers it; the reviewer checks the cover
+   asserts at least as much and no coverage floor fell.
+
+**New tests in the cleanup.** P5b2: the rules are taken from the ledger whoever calls (a `read_registry` with no
+argument keeps a broken clock apart; the fold's add starts it); the loader refuses a `rules:` it cannot resolve and
+rules that fail the protocol; a toy rules module under `tests/` resolves like Learning's; `len(STEP_DAYS)` matches the
+step bound in Learning's rules; wall rule 7. P2: the
+`serve_list` kind's filters, cap and answer texts (§6.6) over a config with no Learning name in it.
+
+**Coverage floors.** P5a, P5b1 and P5b2 delete well-covered code and P9–P15 add dark code; a layer floor
+(`scripts/check_coverage_layers.py`) may fall. It is lowered only in the PR that needs it, with a reason and the
+reviewer's word.
+
+### 6.6 P2's call-local tools and the call-config compatibility
+
+`VoiceSessionService` runs in the relay (`relay_main.py:206`, `:241`), a separate deploy unit built in a parallel branch
+of one build (`docs/07_deployment/README.md:96-99`); tutor calls bound to PoC projects still exist in P2. "Answers
+generically" (ruling 5 of d3) is two kinds, defined in `src/domain/call_local_tool.py`:
+
+| Kind | Config carries | The relay does | Today's tool |
+|---|---|---|---|
+| `serve_list` | the declaration; the list's day; the items in serving order (weakest first), each with a key and its fields; the filters, each an argument name, a field and a match kind: `folded` (equal ignoring case and runs of spaces: today's `topic`) or `days_back` (a whole number N ≥ 0; the item's date on or after the list's day minus N: today's `days`); a cap per answer; and the answer texts by outcome | answers a call in today's order of checks, each outcome with its text from the config: no items; a bad argument (`days` not a whole number ≥ 0); no item in the `folded` filter's value (the text lists the values the items hold, each once, as today's areas); none in the `days_back` window; every match already given; else the matches not yet given, at most the cap, followed by the "more left" or the "none left" text. The session remembers the keys it served (folded), never serving one twice in a call | `learnt_phrases` (`voice_learnt_phrases.answer`, its six texts `:211-237`) |
+| `collect` | the declaration, the fields to parse, a fixed acknowledgement text | parses the call's arguments against the fields, answers the acknowledgement, collects the parsed notes in the call's state, and forwards them with the call at its end, as today (`voice_session_service.py:1035-1048`) | `lesson_note` |
+
+**Compatibility across the two deploy units.** The config keeps today's keys and tool names (`tutor_learnt`, the
+`learnt_phrases` and `lesson_note` declarations) and gains `call_local_tools` beside them. P2's relay reads
+`call_local_tools` when present and today's keys otherwise; P2's main service writes both. P8, after both units run P2,
+stops writing the old keys. So either unit can be a release ahead of the other without a call losing its tools: the
+relay reads the config key by key (`voice_session_service.py:487`) and ignores a key it does not know. Since the
+relative-date filter, the folded match and the six answer texts travel in the config, the kept tests
+`test_voice_learnt_phrases.py` and `test_voice_session_learnt_phrases.py` change only mechanically (the config's shape,
+in a `test(mechanical)` commit); their assertions, texts included, stay.
+
+### 6.7 Build-time verification
+
+d4 is the last paper round. What a reading of the code can still miss at the import level (a module-level import in a
+test helper, a re-export, a reader of a deleted field) is caught when each cleanup PR is built, not by another review:
+1. **Before a cleanup PR is opened**, its branch is checked against a fresh AST import graph of that branch (the
+   collector of `tests/support/arch_imports.py`, P1, run over `src/`, `scripts/`, `tests/` and the root entry points):
+   no module imports one the PR deletes, every test file whose top-level imports reach a deleted module is in the PR's
+   lists (§6.5), and the PR's changed non-test lines are under 1,500. The result goes in the PR body (the graph's size,
+   the deleted modules, their importers: none).
+2. **CI is the gate:** pytest's collection over the whole suite (a file that fails to import fails the run) and the
+   startup boot tests (`tests/unit/test_main_boots_offline.py`, the composition graph's build, the pilot with its
+   overrides on) must pass. A PR that is red there is fixed in the same PR, by the rules of §6.5; its lists in this RFC
+   are not re-reviewed.
+3. **Attribute readers** the import graph cannot see (`project.clock`, `container.learning_silence`) are caught by
+   mypy (strict on `src/domain` and `src/ports`, `make typecheck`) and by the boot tests; §6.1 lists the ones found.
+
+## 7. Enforcement tests
+
+What keeps the platform general is tests that fail on a regression, not care.
+
+### 7.1 The import wall
+
+`tests/unit/architecture/test_arch_coaching_wall.py`. The AST import collector and resolver now private to
+`tests/unit/test_req_arch_01_hexagonal_isolation.py` (`_collect_imports` `:85`, `_resolve_module` `:53`) move to
+`tests/support/arch_imports.py` (P1, in a `test(mechanical)` commit, since it edits an existing test file), so
+REQ-ARCH and the wall share one resolver (AR §2.4). The wall also scans
+`importlib.import_module` and `__import__` calls with a literal under `src/*/coaching*`; `TYPE_CHECKING` imports are
+excluded, as REQ-ARCH excludes them.
+1. **(P1)** `src/domain/coaching/**`, `src/services/coaching/**`, `src/infrastructure/coaching/**`,
+   `src/ports/coaching_store_port.py`, `src/adapters/firestore_coaching_store.py` and `src/domain/coaching_hooks.py`
+   never import `coaching_types` or a module on the Learning list;
+2. **(P1)** a type package imports from the kernel only `src.domain.coaching.api` (domain, services and infrastructure
+   alike), and never another type package. This closes the gap REQ-ARCH-22 leaves open: it compares only the first
+   path segment after `services/` (`:961-998`), so `coaching_types/learning` → `coaching_types/fitness` passes it;
+3. **(P8, with nothing allowed; ruling 6)** no file outside `src/composition/`, `src/*/coaching_types/<own type>/` and
+   `tests/` imports a type package or a module on the Learning list;
+4. **(P1)** inside `src/services/coaching/`, one direction: `engine_reader`, `day_tick_task`, `day_task` and
+   `reminder_gate` never import `write_service` or `sitting_service`; `write_service` never imports the engine modules;
+   the store is reached only through the port; `settle` and the inbound contact are the only writes the reader's
+   callers run before it;
+5. **(P1)** every kernel name a type package imports is in `api.py`'s `__all__`; `api.py` imports nothing outside the
+   kernel;
+6. **(P1)** outside `src/composition/`, the kernel, the types and `tests/`, a file may import from the kernel only
+   `src.domain.coaching_hooks` (AR F17);
+7. **(P5b2) one plug-in import.** A computed import is invisible to the AST walk, so the host gets exactly one, named:
+   the template loader's `importlib.import_module(f"src.domain.coaching_types.{code}.ledger_rules")`, with `code`
+   checked as a bare package name (`[a-z_]+`) that is a folder under `src/domain/coaching_types/`. Any other
+   `importlib.import_module` or `__import__` with a non-literal argument in a file outside `src/composition/`, the
+   types and `tests/` fails the test, and every `ledger_rules` module imports only stdlib and
+   `src.domain.project_template`. So rule 3 keeps its meaning: the host names no type and depends on no type's code;
+   a type plugs its ledger format in by data.
+
+Rules 1, 2, 4, 5 and 6 hold vacuously until their paths exist, so nothing is ever written against them.
+
+### 7.2 No type-certain name in the kernel (P1)
+
+`tests/unit/architecture/test_arch_coaching_no_type_literal.py` bans, in the kernel paths of rule 1, only the forms
+that are certainly a type's (ruling 1, AR F1): each registered package's `ProjectType` member (`ProjectType.LEARNING`),
+string literals that start with a package id and a colon (`"learning:`), the type's step ids, and imports of its
+package. It never bans a bare word: `"learning"` is also the general module's name, `LEARNING_TOOL` and a memory
+domain. The host's per-type tables (§6.4) are outside its scope.
+
+### 7.3 The import-cycle test (P1)
+
+`tests/unit/architecture/test_arch_no_import_cycles.py` over `src/` (none exists today; AR F22), on the shared
+collector, so `TYPE_CHECKING` imports are excluded as REQ-ARCH excludes them. Its allowlist may only shrink and is
+**seeded from today's real runtime cycles**, the four groups the verification found (ruling 6 of d3): a 13-module
+`drive_*` domain group; `drive_parser` with its capture, child and readers modules; `fact_search_lists` ↔
+`fact_search_rank`; `complexity_settings` ↔ `user`. The `learning_signal` ↔ `playbook` pair is not a cycle there:
+`playbook.py:45` imports `learning_signal` under `TYPE_CHECKING` only. The kernel and type packages are born without
+cycles, and no coaching PR adds a group.
+
+### 7.4 The toy type (P9)
+
+`tests/fixtures/coaching_types/toy/` (data and code), registered only in tests, not a `ProjectType` member. It
+exercises every kernel feature a shipped type uses, with values different from Learning's, and no feature that no
+shipped type uses (TR): four attributes (one `keyed: open`, one with `anchor_values`), two evidence kinds (one a
+quote), one due kind and one card, one page and a `page_by`; one check kind with its mapping; two decision steps (one
+that moves the frame without goals, one that exits to `goals`); one milestone of its own with a checker input, and one
+kernel milestone turned off; one break kind of its own with `practice: none`; two boxes with different `activity` and
+`presence` and one origin override; one opener through the sitting interface, and two sittings of one box in one day;
+a fact provider with one typed fact and a `return_sign`; one `after_write`; one client wait; one policy override.
+**The kernel suite runs on the toy only** (`tests/unit/coaching/`), uses a type only through its descriptor, and
+never names a Learning kind, so a Learning change can never fail a kernel test. **Learning has its own suite**
+(`tests/unit/coaching_types/learning/`), which also runs Learning's descriptor through the kernel's public behaviour
+(a day plan, a sitting, a summary) as its acceptance.
+
+### 7.5 Startup validation (P9)
+
+`tests/unit/coaching/test_coaching_descriptors_validate.py`: every shipped descriptor and the toy validate clean; one
+negative fixture per refusal of §5.5.10; composition refuses to start on any problem
+(`tests/unit/composition/test_coaching_setup_refuses.py`).
+
+### 7.6 Stored names and fields frozen (P9, frozen at P18)
+
+`tests/unit/coaching/test_coaching_stored_names_frozen.py` compares every stored name (collections, envelope fields,
+kernel attribute keys, kinds by namespace, entry key shapes, origins, and every typed field's name by attribute,
+evidence kind, line and record kind) with `tests/unit/coaching/stored_names.golden`. From P18 a line may be added; a
+changed or removed line fails. Renaming a stored name is then a migration, never an edit. The run line is a log line
+and is not in the file.
+
+### 7.7 The rest
+
+- **Store kit** (P10): the port's behaviour over the in-memory fake and the Firestore adapter alike, on the test
+  database by `make test-cloud`; it includes the 64 KB shard test, the anchors (a superseded record is never an anchor;
+  same-day order by `at`), create-only collisions, the claim's states (a released claim retaken, a started claim never
+  rerun), the client-day count across two programmes, and **the read count of one `facts()` call** on the three-year
+  fixture.
+- **Never erased:** the existing TTL registry test covers the adapter; a scan of the port and the adapter finds no
+  `delete` call.
+- **Locked user:** the `/worker` blueprint already refuses an inactive user for every task whose payload names one
+  (`src/web/main_service_routes.py:40-52`); `coaching_day` names its user, so it is covered; the tick has no user in its
+  payload and filters inactive users itself (a test).
+- **Generation tools** (P12): two run kinds of one generation send identical tools.
+- **Awaited side effects** (P11): `after_write` is awaited inside the tool call.
+- **Spoken turns** (P7, P16): a spoken turn's word result is refused; a kept call's account is not.
+- **Arity:** `WorkspaceService` never passes 12 (P3 swaps, P5b1, P5b2 and P7 remove); `ProjectCommandService`, Smart's
+  `UserAgentFactory` and `VoiceSessionService` gain no parameter; the cap test needs no change.
+
+## 8. Migration, rollback and the gap
+
+### 8.1 No data migration
+
+The kernel's store is new; nothing old is converted (D6: no data is migrated from PoC Learning projects; a new project starts empty; an import script is out of scope).
+
+### 8.2 The Learning PoC, the gap, the one-way doors
+
+**Existing Learning projects are archived before P5a**, by `$project close`, with their leftover reminders cleared (ruling
+15): reminders bound to an archived Learning project are deleted with it, in the same step, since the gate does not
+exist yet. Both are deploy preconditions of P5a. A closed Learning project keeps its files, readable; after P4 a reopen of an
+archived Learning project is refused with a reason, because its type is a coaching type whose descriptor is not registered.
+
+**The gap (D7, decided).** Learning is unavailable between P5a and P18; no interim path is built. Other projects are untouched.
+
+**Old fields read safely.** `Project.clock` (P5a) and `Project.learning_session` (P5b1) join `_drop_retired_fields`
+(`src/domain/project.py:382-388`), so the archived record still validates. The kernel's own reads are rollback-safe from
+P10 (§5.2.8): nothing is added to an existing record, an unknown field is ignored, an unknown kind is skipped with a log
+line.
+
+**What rolls back and what does not.** Each PR before P5a and each kernel PR rolls back by redeploying the previous
+revision: the kernel's records stay and are ignored by older code (dark until P18). P2's call-config change rolls back
+in either unit alone (§6.6). A rollback of P13 leaves the new job firing `coaching_day_tick` at older code, which
+answers 400 (an unknown task type, harmless): the rollback note says "pause the job" (`gcloud scheduler jobs pause`).
+The old job is deleted by hand **before** P5a's deploy, since the P5a tree has no lines to recreate it and the old task
+no longer exists. Two doors are one-way:
+1. **P5a** (the clock deleted, the gap starts). Rolling back the revision restores the code, but the live job is
+   deleted and existing Learning projects are closed; a rollback across it is not planned. P5b1 rolls back to P5a, P5b2 to P5b1.
+2. **P18** (the switch: the first new project created). After it, a rollback to before P13 stops the client's day run; the
+   store keeps everything, and the next deploy resumes from it.
+
+## 9. Failure modes
+
+| What fails | What happens | Where |
+|---|---|---|
+| The store read at run start | the summary says "record not read"; the run goes on with the project's files; no write is attempted | §5.3 |
+| The fact provider | "dues not computed" in the summary; the kernel's own dues still show | §5.5.8 |
+| `after_write` (the stage mirror) | logged; the write stands; `settle` replays it the next day | §5.5.8 |
+| The day tick for one project | logged and skipped this hour; the next tick tries again; the claim is not taken | §5.4.1 |
+| An enqueue after the claim | the claim is marked `released` and the next tick takes it again | §5.4.1 |
+| A fact read in the day task | 500 before any turn starts; the claim goes back to `claimed`; the queue retries | §5.4.1 |
+| A day task re-delivered after its turn started | it finds `started` or `sent` and ends 200: one lost beats one doubled | §5.4.1 |
+| Two writes on one projection document | the transaction retries; the loser re-reads | §5.2.6 |
+| A shard near 1 MiB | never reached: closed entries beyond 50 leave the document; a test caps a document at 64 KB | §5.2.6 |
+| A gate page over 100 KB | never: windows of at most 100 KB, "window k of m" | §5.3.3 |
+| Startup validation | the service does not start; the deploy's health check fails, the old revision keeps serving | §5.5.10 |
+| The plan checker | the plan stays out of force (I7); the agenda says "plan check failed ×n"; the queue retries, then the coach re-queues | §5.3.6 |
+| The reminders gate's read | the fire runs (a held reminder is worse than one extra) | §5.4.7 |
+| A crash between the root and the record at creation | a root under no record; the same command repeated completes it | §5.7 |
+| The client-day count's transaction | the daily message is not sent, logged; the next day is unaffected | §5.4.1 |
+
+## 10. Alternatives rejected
+
+- **Keep the Learning PoC running beside the kernel (dual mode), with a store mark per project**, or only until the
+  switch. Not built (D3, D7): an interim path that keeps PoC projects running until P18.
+- **One current-state document per programme.** A long course meets the 1 MiB limit; sharded by attribute (§5.2.6).
+- **Anchors read from the log on every run** (d1). Every run would re-read a growing log; anchors are a small
+  projection (§5.2.5).
+- **Build Learning first, extract the kernel later.** Every Learning-shaped name would then be a migration; the toy type
+  forces the kernel to be general before Learning exists (kernel concept R9).
+- **A port per extension point.** Eight ports with one implementation each break the host's rule ("a port is
+  justified when there are 2+ implementations"); the descriptor is data and pure functions, and only the store is a port.
+- **The kernel tool opens the lesson.** The concept's rule is that the kernel tool opens no sitting; the start slip is
+  the type's tool op through the sitting interface (§5.6.2).
+- **Reuse the learning clock's job for the day tick.** Its name is Learning's, and deploy never deletes a job: a new
+  job with a neutral name is cleaner than renaming one (§5.4.1).
+- **The day run inline in the tick** (TR). One job deadline of 180 s cannot hold every programme's turn; the fan-out
+  stays (ruling 19).
+- **Code-made reminders from agreed dates** (d1). A two-system sync for a harm the gate now avoids without knowing
+  who made a note (§5.4.7).
+- **A dynamic mode vocabulary and contour by package id** (d1 §6.2). A widening the launch does not need, and a risk to
+  reading archived records outside the main process (§6.4).
+- **A placeholder pass for text switches** (d1). Texts name the policy; the summary carries its value (§5.5.6).
+- **A plugin loader that finds type packages by scanning folders.** Composition lists each type in one line; a scan
+  would hide the wiring.
+
+## 11. Mismatches resolved
+
+X1–X26 are the build plan's (`build_plan.md` §1, between the three Learning designs); X27–X42 were found by d1;
+X43–X50 by d2's critics; X51–X60 by d3's verification and the pack session. PR numbers are d3's (§13).
+
+| # | Mismatch | Resolution | Where |
+|---|---|---|---|
+| X1 (high) | a lesson opened on the tutor's first write citing a line | a lesson opens only on the start slip, a fallback opener (phrase add, sheet) or the call review's sent-call opener, through the sitting interface; never on a write | §5.5.5, §5.6.2 |
+| X2 | a "line run unknown" kind | none: the line run is the box rule's (`unknown` is an outcome, not a due) | §5.4.3, §5.6.1 |
+| X3 | two index shapes | anchors are a projection; one composite index for history and rebuild only | §5.2.5 |
+| X4 (high) | `is_store_project`, and a failed read in the tick | no mark: a project is coaching when its type's descriptor is registered; a failed read skips the project this hour, logged. The gate's failed read lets the fire run | §5.4.1, §5.4.7 |
+| X5 (high) | the status needed before the engine | status is pure kernel domain in P9, its first day from the root's `start_on` | §5.4.5 |
+| X6 (high) | plans and the first pages after launch | in the launch basket (P12, P14) | §13 |
+| X7 (high) | a milestone plan in force unchecked | I7 lands with plans (P14), the checker before the switch (P15); the first unit plan runs `under_check` (PP-34) | §5.3.6 |
+| X8 | the first plan never queued | moot: the checker ships before the switch, so every pending check is queued as written; no one-off script | §5.3.6 |
+| X9 | agenda and checker timing | the agenda in P19 (by day 7 of a programme); the checker in the launch basket (P15) | §13 |
+| X10 | the unit end never due when lines run out | the unit end is also due when the unit plan has no next line and no unit end for the attempt | §5.4.3 |
+| X11 | a failed check had no agenda line | "plan check failed ×n", ended by findings; the queue's retries, then the coach's `set attribute=plan_check status=retry` | §5.4.3, P15 |
+| X12 | the daily message counted twice | the limit counts only the daily message, once, in `coaching_client_days`; reminders are never counted | §5.4.7 |
+| X13 | one silence return ever | entry keys `brk-N`, `silence:<last active day>`, `sittings:<last sitting day>` | §5.4.6 |
+| X14 | two forms of the close | one: Learning's `lesson close` op, or the lesson sheet | §5.6.2 |
+| X15 | intake as a run kind | the origin is `intake` when the line is `trial`, else the run kind | §5.6.2 |
+| X16 | the live clock repointed | no repoint (the clock is deleted); the kernel tick reads `availability:window` | §5.4.1 |
+| X17 | a reminder run with no lesson in plain words | the next line's `what` through `signal_value`, no ids | §5.3.4 |
+| X18 | nothing called the day-end close at launch | `settle(day)` and the inbound contact run explicitly before every read | §5.3.2, §5.4.2 |
+| X19 | PP-46 a policy and a correctness rule | the rule is code; PP-46 stays a criterion read by no code | §5.5.6 |
+| X20 | PP-50 and PP-21 amended too late | both ship with the launch texts (P17) | §13 |
+| X21 (high) | store variants of every shared text | moot: one text set, no mark (D3) | §5.6.3 |
+| X22 (high) | the pack's can-dos after the first course started | the can-do lists land before the switch (the pack session in parallel); no copy-upgrade step | §5.5.7 |
+| X23 | `records_on(kind, since)` with no index | one collection per code kind, queried by `on` or key; each PR lists its queries | §5.2.2, §5.2.5 |
+| X24 | `return_entry` pure or a writer | pure `return_entry(facts, contact)` plus `ReturnService.enter` | §5.4.6 |
+| X25 | sizes counted twice | counted once, moves and deletions apart | §13 |
+| X26 | references to superseded drafts | this RFC replaces the four designs | header |
+| X27 | the prompt prefix version cited at `:22` | `PREFIX_VERSION = 2` is at `src/services/project_prefix_service.py:52`; P18 bumps it | P18 |
+| X28 | Learning-named RFC and docs | `docs/10_rfcs/COACHING_PLATFORM_RFC.md`, `docs/05_building_blocks/coaching/`, Learning's own `coaching_learning/` map | P1, P16 |
+| X29 | the start slip as a kernel `set` | an op of Learning's tool, through the sitting interface | §5.6.2 |
+| X30 | REQ-ARCH-22 lets one type import another | wall rule 2 | §7.1 |
+| X31 | `WorkspaceService` at the arity cap | `playbook` → `read_roots` is a swap (P3); six Learning parameters leave (P5b1, P5b2, P7) | §5.7 |
+| X32 | the day-task hook as a host call | not a hook: composition registers the day tasks | §5.7 |
+| X33 | the type's tools had no path into Smart | hook 2 `project_tools` per generation; handlers bound per run by hook 1 | §5.5.8, §5.7 |
+| X34 | the day claim on `Project.clock` | a create-only claim record in the store with states | §5.4.1 |
+| X35 | the return pace as a kernel attribute | `learning:return_pace` | §5.6.1 |
+| X36 | reusing the learning clock's job | a new job; the old one deleted by hand before P5a's deploy | §5.4.1, §8.2 |
+| X37 | one `contact` kind for two facts | `contact_sent` and `fire_silenced` cut; `contact_in` (the client's) and the client-day count (ours) | §5.2.2, §5.4.7 |
+| X38 | one current-state document against 1 MiB | sharded by attribute and by key | §5.2.6 |
+| X39 | a mode at creation; the stage in the store | the creation mode is the initial mirror; the mirror's marker in the store, no field on `ProjectModeEntry` | §5.6.2 |
+| X40 | a PoC Learning project live when its code is deleted | P5a's precondition; a reopen refused host-side from P4 | §8.2 |
+| X41 | type literals in host files | only the rows the type needs change (§6.4); the literal test scans the kernel for type-certain forms | §6.4, §7.2 |
+| X42 | a Learning-named run input shape | `DAY_TASK`, with its two readers (P5a) | §6.4 |
+| X43 | `LEARNING_TOOL` read as the type's | it is the general module's tool; kept | §4.1, §6.3 |
+| X44 | P4's template change failed startup (`_TYPE_ROLES`, `STAGE_TABLE_TYPES`) | the tables change in the same PR (P5b2) | §6.3 |
+| X45 | kept modules import deleted ones; `record_call_day`, `last_learner_turn_at` missed | P5a, P5b1 and P5b2 edit them; listed from the closure and checked by an independent AST walk | §6.1, §6.3 |
+| X46 | the relay process cannot call a hook | `CallLocalTool` in the call config (P2) | §5.6.2, §6.2 |
+| X47 | one sitting record per box per day against two lessons in one day | a sequence number per box per day | §5.3.2 |
+| X48 | the client day from window start to window start | the local day with a fixed cutoff hour | §5.4.1 |
+| X49 | no record of their own contact | `contact_in` per day and origin | §5.4.5 |
+| X50 | the ladder counted pause days | silence counts from the span's end; the welcome is ladder day 0 | §5.4.5 |
+| X51 | `MOMENT_EVENT_OVERRIDES` names `LESSON_OPEN` and three deleted cards; the pilot refuses a missing entry, so the deployed service would not start | the four entries leave in P5b1, the same PR | §6.1, §6.3 |
+| X52 | row 11: the kept `learner_record` adds words through the fold's own edit code | the word seam: `apply_record_edit` and `read_registry` take the initialiser and the row check from their caller | §6.2 row 11 |
+| X53 | three composition files import deleted modules; the `TemplateOf` alias lives in the deleted clock service | edited in P5a, P5b1 and P5b2; the alias moves to `project_template.py` | §6.1, §6.3 |
+| X54 | "answers generically" undefined for two unlike call-local tools; the relay and the main service deploy apart | two kinds, `serve_list` and `collect`; both config shapes for one window | §6.6 |
+| X55 | the cycle allowlist seeded from a `TYPE_CHECKING` pair | seeded from the four real runtime groups | §7.3 |
+| X56 | the tutor block read a profile that P5b2 deletes | the read goes in P5b2; from P16 the feed fills the block from the store's facts | §6.3 |
+| X57 | the `writer: tool` refusal placed in P4 and in P7 | P4 only; P7 deletes the then-redundant `_TOOL_ROLES` entry | §5.7, §6.2 row 9 |
+| X58 | "registered" before any registry exists (P4) | `registered_coaching_types` on `ProjectPackages`, empty until P18 | §5.7 |
+| X59 | VL10 concluded only for the next half-level | S9 concludes the current and the next half-level (pack point 2) | §5.6.4 |
+| X60 | D10's "every cell met" with no definition of met | `learning.cell_met_share` (0.6), below the placed half-level assumed (pack point 1) | §5.6.4 |
+| X61 | the leech's fact line (`leech_fact`, `_LEECH_FACTS`) lives in the clock texts P5a deletes | moved unchanged into `learning_signal_texts` in P5a; its four tests re-point an import | §6.1, §6.3, §6.5 |
+| X62 | two readers of `Project.clock` unlisted (`learning_silence.py:94-95`, `learning_signal_reader.py:128`) | both edited in P5a | §6.1, §6.3 |
+| X63 | five test files placed in P5b fail at collection in P5a | moved to P5a; a top-level importer goes with the deleting PR | §6.5 |
+| X64 | the word seam passed per call misses the fold and the other readers of `words.md` | bound to the ledger: `LedgerRules` and `LedgerFile.rules` in the host; the words line's format in Learning's `ledger_rules.py`, resolved by the loader from `template.yaml` (d4.1); the fold's tests untouched | §6.2 rows 1, 11, 12, §5.6.2, §7.1 rule 7 |
+| X65 | `service_container.py:543` unpacks the 3-tuple; its attributes at `:148` | both edited in P5b2 | §6.1, §6.3 |
+| X66 | P5b ≈ 2,500 changed non-test lines, over 1,500 | split into P5b1 (≈ 1,400) and P5b2 (≈ 860) | §6.3, §13.1 |
+| X67 | `serve_list` lacked the relative-date filter, the folded match and the six answer texts | the config carries all three | §6.6 |
+| X68 | import-level misses found only by review rounds | a fresh AST graph per cleanup branch; CI's collection and boot tests gate | §6.7 |
+| X69 | d4 put the words line's format in a host module, so FSRS would edit a host row | the format on the type's side; one plug-in import in the loader, pinned by wall rule 7 | §6.2 rows 1, 11, 12, §7.1 |
+
+## 12. Where this RFC departs from the concept, and what it decides
+
+### 12.1 Departures, with reasons
+
+Departures from the kernel concept (CK d3) and the Learning concept (LT d3). AR's nine unlisted differences (U1–U9) are
+each here: listed and justified, or removed (ruling 25).
+
+| Concept | This RFC | Why |
+|---|---|---|
+| the day tick on the existing clock job (CK §10.2) | a new job `alek-bot-dev-coaching-day` | the old name is Learning's and deploy never deletes; a rename would leave the old job firing |
+| the hooks contract inside the kernel package | `src/domain/coaching_hooks.py`, outside it | host files must not import the kernel package; wall rule 6 |
+| one bundle of seven hooks | six host-called hooks, each injected alone; the day tasks registered in composition | interface segregation; the cap (AR F14, F18) |
+| the run-start hook answers the summary and cards | also the return gap and the run's handlers; the declarations come from `project_tools` once per generation | Smart has no other path for a type's tools; the prefix is frozen per generation (ruling 23) |
+| nine extension points | eight: `texts` folded into `steps` and `boxes` | its content was resource ids those points already carry (ruling 20) |
+| switches with text substitution (CK §7, §8.7) | policy overrides as a Python mapping; texts name the policy, the summary carries its value | ruling 20 |
+| one sitting record per box per client day (CK F6) | a sequence number per box per day | an intake day holds a trial lesson and a first lesson (ruling 12, HR M1) |
+| the client day from window start to window start (CK §5.1) | the local day cut at `day.cutoff_hour` | with the window start as the day boundary, a morning lesson would fall into the previous day (ruling 13, HR M2) |
+| anchors read from the log | a small anchors projection | no run re-reads the growing log (ruling 21) |
+| silence from evidence and sittings | from `contact_in`, any inbound contact | as today's code; practice-only weeks are not silence (ruling 8) |
+| the ladder over pause days | from the span's end; the welcome is day 0 | PP-12 as decided (ruling 9) |
+| break kinds with `check_ons`, `ends_on`, `return: replan_first` | the shape open; those fields not built | no shipped type uses them; additive later (ruling 18) |
+| agreed dates make their reminders (CK, line 216) | no code-made reminders; the gate holds only closed projects and reminders made before a pause | ruling 10 |
+| the contact limit over all course contacts, per programme | the daily message only, per client across programmes | ruling 10, 14 |
+| `fire_silenced`, `contact_sent`, the stale-write flag, a kill switch | not built | ruling 18 |
+| the long-lived run line (CK d2 estimate) | Cloud Logging only | ruling 18 |
+| erase (PP-37) built | designed, built on his word | ruling 18 |
+| an as-of view | none; `history` kept | rulings 18, 19 |
+| the checker after launch | before the switch | ruling 20; no one-off script |
+| the course seed (LT §1, U7) | the kernel's `pack_copy` at the copy points | one copy mechanism for every type |
+| the client-facing concept page (LT, U8) | `for-client.md` | neutral kernel naming |
+| due-kind table (U4) | adds `plan_check_failed` and the "no next line" start of `unit_end_pending` | BP X10, X11 |
+| the golden file with the first kernel PR (U9) | filled in P9, frozen at the switch (P18) | before anything is stored a rename is a correction (AR F31) |
+| VL10 concluded only for the next half-level (node contracts d9) | S9 concludes the current and the next half-level | a move would leave can-dos that can never be concluded (pack point 2) |
+| D10's level row asks every counted cell met, met undefined | `learning.cell_met_share` 0.6; can-dos below the placed half-level assumed | a product parameter, set as a process policy with a default (pack point 1) |
+| an attempt (E8) without its prompt kind or pack version | a typed `prompt`; a code-filled `pack_version` on every evidence kind naming a pack id | PP-22's two prompts checkable by code; two frames may hold two wordings of one id (pack points 3, 4) |
+| the learner's language and first language in the profile ledger | `learning:language` and `learning:first_language` in the store, the first set at intake | the profile ledger is deleted; `part_for` and the tutor read the first language (pack point 5) |
+| the pack's format left neutral (LT §2) | markdown lines, a YAML manifest, an add-only `ids.lock` | the tutor reads the files; a diff reviews them; today's parser reads the line (pack point 9) |
+| `Project.clock` and `learning_session` readable during a dual period | retired at P5a and P5b1 through `_drop_retired_fields` | D3 |
+| no rule between types | the wall bans a type importing another | REQ-ARCH-22 would allow it (X30) |
+| **Removed in d2** (now as the concept says): I10 kept a no-why write as a flag (U1); I2's second same-day value (U2); the host per-type tables rewritten (U3); the RFC's `covers:` naming Learning's paths (U5); `client` in stored names and `Agenda` (U6) | refused (I10, I2); only the rows the type needs (§6.4); kernel paths only; `answer_text`/`asked_text`, `date_passed`, `CoachingAgenda` | rulings 24, 7, 26 |
+
+### 12.2 Decisions where the concept is silent
+
+- The projection sharded by attribute and by key, `CLOSED_KEPT` 50 a constant (§5.2.6); the anchors inside the
+  projection documents (§5.2.5).
+- The collection names, one collection per code kind, the three small documents and the counters per kind (§5.2.2).
+- The day claim forward-only and create-only, with `state` and `attempt` (§5.4.1).
+- The client day's cutoff at 04:00 by default (§5.4.1).
+- The return entry keys (§5.4.6).
+- `coaching_client_days` and the lowest limit among their programmes (§5.4.1).
+- The write tool's name `coaching` and its five ops (§5.3.1); re-run keys for `plan` and `observe` (§5.3.1).
+- The page folder `client/`, its page names, gate pages in windows of 100 KB by `page_by` (§5.3.3).
+- A sitting record's `amendments` for a late report (§5.3.2).
+- The plan in force as a value record; `under_check` for the first unit plan (§5.3.6).
+- List-entry id prefixes declared per attribute; evidence ids `ev-` (§5.2.3).
+- `ProjectType` keeps one line per shipped type; the host's per-type tables keep naming types (§6.4).
+- The neutral `CallLocalTool` shape for the relay (§5.6.2).
+- The template flags `coaching`, `status_owner`, `mode_owner`, `writer: tool` (§5.7).
+- The coaching store as the data export's twelfth source, no protocol (§5.7).
+- Learning's registration lands in P18, so no Learning project can be created between P5a and the switch; until then
+  "registered" is the `registered_coaching_types` set on `ProjectPackages` (§5.7).
+- The word seam bound to the ledger, the format on the type's side: a generic `LedgerRules` protocol and
+  `LedgerFile.rules` in the host; the words line's format and rules in Learning's `ledger_rules.py`, named by
+  `template.yaml` and resolved by the template loader through the one plug-in import of wall rule 7 (§6.2 row 11,
+  §7.1). The fold may add a word, never a clock field (§5.6.2).
+- The `TemplateOf` alias in `project_template.py` (§6.3).
+- The two `CallLocalTool` kinds, the `serve_list` match kinds `folded` and `days_back` with answer texts in the
+  config, and one release of both config shapes (§6.6).
+- P5 in three PRs (P5a, P5b1, P5b2), each under 1,500 changed non-test lines, each built against a fresh import graph
+  (§6.3, §6.7).
+- The live pack's files and record shapes, and `ids.lock` (§5.6.4).
+
+## 13. Build plan
+
+Sizes are new lines of code + tests, rounded; moves and deletions are counted apart. Every PR follows the host's
+rules: a pull request to `main`, CI green, the living docs it touches changed (or "Docs not affected: <doc> — <why>"),
+the personal-data review before push, and the reviewer rule of §6.5. "Dark" means deployed but reached by no project.
+The kernel PRs P9–P15 depend on P4, not on P5a–P8, so they can be built on branches beside the cleanup; they merge in
+the order shown.
+
+### 13.1 Launch basket (before the switch): 20 PRs
+
+**The cleanup (P1–P8, P5 in three).** Each cleanup PR is built against a fresh import graph before it is opened (§6.7).
+
+| PR | Contents | Depends | Size | Moves / deletes | Tests (§6.5) | Before deploy | Live after | Docs |
+|---|---|---|---|---|---|---|---|---|
+| P1 Wall | wall rules 1, 2, 4, 5, 6; the literal test; the import-cycle test with its shrinking allowlist; the shared import collector (a `test(mechanical)` commit); the golden file's scaffold | — | 20 + 560 | — | new; one mechanical commit | — | nothing changes | this RFC as `docs/10_rfcs/COACHING_PLATFORM_RFC.md`; a row in `CLAUDE.md`'s map; `docs/05_building_blocks/coaching/README.md`; a decision record `decisions/coaching_platform_no_dual_mode.md` (D1–D7) |
+| P2 Neutral splits | `code_signal.py` with the open card registry, `project_turn_keys`, `VoiceBinding`, `CallOpening`, `CallFileSource`, `CallHandoff`, `CallLocalTool` with its two kinds and the both-shapes config (§6.6), the `return_gap_days` argument; `serve_list`'s match kinds and answer texts | P1 | 280 + 370 | moves ≈ 250 | mechanical commits | — (the relay and the main service may deploy in either order) | nothing changes; 11 rows clear | `project_channels/ENGINEERING.md`; the voice companion page |
+| P3 Hooks seam | `coaching_hooks.py`, the no-op `kernel_hooks`, `playbook` → `read_roots` (a swap), the gate parameter on `ExecuteReminderTask`, the public Passport writer | P2 | 220 + 300 | — | new; mechanical for the swap | — | nothing changes (every hook a no-op) | `project_channels/ENGINEERING.md` |
+| P4 Host flags and refusals | the template flags; the `coaching` filter class; the subproject-child refusal; refusal at creation and reopen of an unregistered coaching type, by the `registered_coaching_types` set on `ProjectPackages`; the generic `writer: tool` refusal | P3 | 160 + 260 | — | new | — | nothing changes (no template sets `coaching` yet) | `project_channels/ENGINEERING.md` |
+| P5a The clock deleted | §6.3 P5a: the six clock modules, `Project.clock` and its two other readers, the clock and call-day store methods, the job lines and task, `LEARNING_TASK` → `DAY_TASK` with its readers, the `TemplateOf` move, the leech's fact line moved, the scripts, one wiring-ledger line, the five test files that load the clock | P4 | 110 + 230 | deletes ≈ 1,150 + ≈ 1,500 (≈ 1,250 changed non-test lines) | classes 1 and 2, lists of §6.5 (reviewer); class 3 for the leech's import and the rebuilt world (mechanical commits); coverage floors | **existing Learning projects archived, which clears their reminders**; **the old live job deleted by hand** | Learning refused at creation and reopen; **the gap starts**; 1 row clears | `docs/07_deployment/SCHEDULERS.md`; `project_channels/ENGINEERING.md` § 16 |
+| P5b1 Session and state block | §6.3 P5b1: the six session and state modules, `Project.learning_session`, the session store methods, Smart's state block, the pilot's branch, `WorkspaceService`'s session ops, `LESSON_OPEN` and `MOMENT_EVENT_OVERRIDES` with the four cards, `playbook_pilot_setup`, one wiring-ledger line | P5a | 60 + 110 | deletes ≈ 1,340 + ≈ 2,700 (≈ 1,400 changed non-test lines) | classes 1 and 2, lists of §6.5 (reviewer); coverage floors | — | the main service starts with the pilot on (a boot test); 7 rows clear | `project_channels/ENGINEERING.md` § 16; `smart_orchestrator/ENGINEERING.md` |
+| P5b2 Old ledgers and template | §6.3 P5b2: the three ledger modules, `WorkspaceService`'s ledger branches and four parameters, `workspace_service_setup` with `service_container.py:543` and `:148`, the word seam bound to the ledger with the format on the type's side (`LedgerRules`, Learning's `ledger_rules.py`, the loader's plug-in import, wall rule 7), the template and the host tables, `lang-placement`, the profile read, two wiring-ledger lines | P5b1 | 170 + 230 | moves ≈ 110; deletes ≈ 730 + ≈ 1,000 (≈ 900 changed non-test lines) | classes 1 and 2, lists of §6.5 (reviewer); the fold's word tests untouched | — | Learning refused at creation and reopen; 3 rows clear | `project_channels/ENGINEERING.md` § 16 rewritten |
+| P6 Domain moves | the 19 kept domain modules into `src/domain/coaching_types/learning/`, import fixes only | P5b2 | 40 + 60 | moves ≈ 3,700 code + ≈ 4,100 tests; ≈ 4,200 host test lines re-point one import | class 3 (path-only self-authorized) | — | nothing changes | `docs/05_building_blocks/coaching_learning/ENGINEERING.md` (new) |
+| P7 Services, tool and ledger moves | the 5 kept services, the learner tool, the learner cases of `WorkspaceService` into `words_ledger_service` (with `project_mode` and `due_today`), the spoken-turn rule into the tool, `wire_learning`; two wiring-ledger lines re-pointed | P6 | 200 + 280 | moves ≈ 1,450 + ≈ 3,400 (at the review limit: ≈ 750 cut-and-paste lines, ≈ 200 new, the rest renames) | class 3; mechanical commits | — | nothing changes; 3 rows clear | Learning's map; `project_channels/ENGINEERING.md` |
+| P8 Last host rows | the loader and `TypePackage` generic files; Smart's `ProjectRunHooks` pair; `lifecycle` on `ProjectCommandQueues`; `feed` in the call setup; the call config's old keys no longer written (§6.6); **wall rule 3 with nothing allowed** | P7 | 230 + 340 | — | class 2 for the call setup's cases | — | nothing changes; the last 5 rows clear | `smart_orchestrator/ENGINEERING.md`; `project_channels/ENGINEERING.md`; the voice companion page |
+
+**The kernel and Learning (P9–P18), dark until P18.**
+
+| PR | Contents | Depends | Size | Before deploy | Live after | Docs |
+|---|---|---|---|---|---|---|
+| P9 Kernel domain | names, records, envelope, descriptor, registry, validation, merge, anchors, status, breaks, ladder, sittings, client day, day plan, facts, due kinds, switches; the toy type; the golden file filled | P4 | 820 + 950 | — | dark | `coaching/ENGINEERING.md`; `about:` lines in the README |
+| P10 Store | the port, the Firestore adapter, the sharded projection with anchors, the small documents and counters, `contact_in`, `coaching_client_days`, the store kit with the read count; the export's twelfth source | P9 | 1,220 + 1,540 | **the index deployed and READY** (`make deploy-indexes`) | dark | `docs/08_concepts/DATABASE_SCHEMA.md` |
+| P11 Write tool and sittings | the `coaching` tool's five ops with I10 and I2, the re-run keys, the sitting interface with sequence numbers, `settle`, awaited `after_write` | P10 | 710 + 870 | — | dark | ENGINEERING |
+| P12 Pages and summary | `client/` pages, gate pages in windows, `history`, the summary with policies in force, hooks 1 and 2's kernel parts, the run line | P11 | 660 + 840 | — | dark | `docs/07_deployment/LOGGING.md` (the run line) |
+| P13 Engine | the tick, claim states, day task, client-day count, fixed reader, inbound contact, day plan, sitting day, ladder from the welcome, status mirror, break kinds, the gate | P12 | 565 + 780 | the job's lines added (the deploy creates the job) | dark (no coaching project) | `docs/07_deployment/SCHEDULERS.md` |
+| P14 Plans and I7 | plan versions, `plan_check` pending, findings, I7, `under_check` | P11 | 310 + 480 | — | dark | ENGINEERING |
+| P15 Plan checker and unit end | the checker agent (`src/agents/coaching_plan_checker_agent.py`, per `docs/how_to/NEW_AGENT_PLAYBOOK.md`), its queue, the failed line, the unit end | P14 | 300 + 320 | **its prompt and output-format tokens uploaded**; model knob `COACHING_PLAN_CHECKER_MODEL` (`os.getenv`) set as a standing lever in cloudbuild, never through `.env` | dark | `docs/07_deployment/README.md` (knob list); `about:` line |
+| P16 Learning type | descriptor, fact provider, stage mirror, boxes, the pack's records and parse (§5.6.4) with the nine points (cell met, both half-levels at S9, prompt kind, pack version, first language, `assumed` at a copy, the listening text, four skills), item clock, the call review's sitting, Learning's handlers and declarations; Learning's own suite with the id-collision test; **not registered** | P8, P12, P13, P14 | 1,350 + 1,560 | — | dark | Learning's map |
+| P17 Texts | the common coaching `SKILL.md`, step texts, box skills, rewritten cards, PP-50 and PP-21 amended, the persona per language (~1,200 lines of text) | P16 | 150 + 250 | **tokens `VOICE_PERSONA_LESSON_<LANG>` uploaded**; the pack's can-do lists written (the pack session) | dark | — |
+| P18 Switch | Learning registered in composition; `PREFIX_VERSION` bumped (`:52`); the golden file frozen; a rehearsal script over the in-memory store (the `under_check` case included) and a smoke on the test database; §3 and §6 of the RFC rewritten as history so `test_rfc_status_matches_tree.py` passes | P15, P17 | 50 + 410 | **the rehearsal passes** | **Learning projects can be created; the day run runs; the gap ends** | the RFC's status; `CLAUDE.md` row |
+
+Launch: **≈ 7,625 code + 10,740 tests** (the cleanup 1,490 + 2,740), plus ≈ 5,400 code and ≈ 7,500 test lines moved
+(≈ 4,200 more host test lines re-point one import) and ≈ 3,200 code and ≈ 5,200 test lines deleted (≈ 2,300 in whole
+files, ≈ 2,900 as cases inside kept files).
+
+### 13.2 Before day 14 of a programme: 2 PRs
+
+| PR | Contents | Depends | Size | Before deploy | Live after |
+|---|---|---|---|---|---|
+| P19 Agenda (by day 7 of a programme) | the agenda section and its due kinds, the waits | P18 | 400 + 650 | — | the agenda in the chat summary |
+| P20 Learning early check (by day 14 of a programme) | `learning:early_check`: its due, step text, page | P19 | 300 + 400 | — | the early check comes due |
+
+Before day 14 of a programme: **≈ 700 + 1,050**.
+
+### 13.3 Later: 2 PRs
+
+| PR | Contents | Depends | Size | Before deploy | Live after |
+|---|---|---|---|---|---|
+| P21 Return (by day 28 of a programme) | `ReturnService`, entry keys, the 30-day note | P18 | 320 + 490 | — | returns after silence and breaks |
+| P22 Long clocks (by day 42 of a programme) | review cadence, the skill check and level check dues, the 12-week cap | P19 | 450 + 700 | — | the long checks come due |
+
+Later: **≈ 770 + 1,190**. Erase is designed and built only on the owner's word (§5.2.7), outside this plan.
+
+**All 24: ≈ 9,095 code + 12,980 tests.** By part: kernel ≈ 5,450 (above the concept's 4,550–5,050 by the anchors
+projection, inbound contact, the client-day limit, the claim's states, gate-page windows and re-run keys, all from the
+critics' rulings); Learning ≈ 2,100 (d2 + ≈ 170 for the pack's records and the nine points); the cleanup and seam
+≈ 1,490 (d3 + ≈ 110: the leech move and the two clock readers, the ledger rules with the loader's plug-in import,
+`serve_list`'s detail, P5b's split, `service_container`); the switch 50. Against d3 (23 PRs, 8,985 + 12,770): one PR
+more, ≈ 110 code and ≈ 210 test lines more, most of them the five test files fixed in P5a and the rules' tests. The deletions do not change (≈ 3,200 code, ≈ 5,200 tests).
+
+## 14. Open points
+
+1. **The plan checker's model** is the owner's cost choice (P15); the knob lets it change without a deploy.
+2. **Archiving existing Learning projects** gates P5a and starts the gap.
+3. **The pack's can-do lists and its landing** (the half-level files, the map's order, splits and level fixes, the
+   pack's §7) must be in `packs/es/` in §5.6.4's shape before P18, by the pack session; if late, P18 waits for them.
+4. **The pack's content gaps** (`pack_es/open.md` §2: unchecked phrases, no error data from G28 on, the DELE guides to
+   re-check) are content work, not design; the tutor's texts say a phrase is unchecked (◆) until a person checks it.
+5. **Under a limit across two programmes**, the first daily message to commit wins; a priority (a sitting day first)
+   is a build detail until a second type exists.
+6. **The cutoff hour** defaults to 04:00, and `learning.cell_met_share` to 0.6; the owner may want others.
+
+## 15. Where each ruling and finding went
+
+**The synthesis's rulings** (`synthesis_critics_rfc_d1.md`):
+
+| Ruling | Section | Ruling | Section |
+|---|---|---|---|
+| 1 the module is not the type | §4.1, §6.3, §7.2 | 14 the limit across projects | §5.4.1, §5.4.7 |
+| 2 P5 from the AST closure | §6.1, §6.3 | 15 closed or unbound send nothing | §5.4.1, §5.4.7, §8.2 |
+| 3 the relay; row 12 | §5.6.2, §6.2 rows 12, 28 | 16 the voice-note rule in the tool | §5.5.8, §5.6.2 |
+| 4 P3 and P5 split; moves counted | §6.1, §13.1 (P3/P4, P5a–P8) | 17 field names frozen | §5.2.9, §7.6 |
+| 5 the reviewer rule per PR | §6.5, §13.1 | 18 the cuts | §5.2.3, §5.2.7, §5.3.3, §5.4.5, §5.4.7, §5.5.9, §12.1 |
+| 6 wall rule 3 when empty | §6.2, §7.1 | 19 kept: history, fan-out, forward-only claim | §5.3.3, §5.4.1, §10 |
+| 7 no widening of host tables | §6.4 | 20 the simplifications | §5.3.6, §5.5, §5.5.6, §5.5.7 |
+| 8 inbound contact | §5.2.2, §5.4.5 | 21 the anchors projection | §5.2.5 |
+| 9 the ladder from the welcome | §5.4.5 | 22 nothing added to existing records | §5.2.8, §5.6.2, §5.7 |
+| 10 the gate without code-made reminders | §5.4.7 | 23 tools per generation | §5.5.8, §5.7 |
+| 11 evidence paged per skill | §5.3.3 | 24 I10 restored | §5.2.3, §5.3.1 |
+| 12 a sequence number per box per day | §5.2.2, §5.3.2 | 25 the unlisted departures | §12.1 |
+| 13 the local-day boundary | §5.4.1 | 26 the rest as proposed | below |
+| O1 the gap (decided as D7) | §2 D7, §8.2 | | |
+
+**AI architect** (`critique_ai_architect_rfc_d1.md`): F1 §4.1, §6.3, §7.2 · F2 §6.3 · F3 §6.1, §6.3 · F4 §5.6.2, §6.2
+row 28 · F5 §13.1 · F6 §5.3.1 · F7 §6.4 · F8 §6.4 · F9 §5.2.8 (moot: no field) · F10 §5.4.7 (moot: no note kind) · F11
+§5.5.8, §5.7 · F12 §5.2.5 · F13 §4.1, §5.5.8 · F14 §5.7 · F15 §5.4.5, §5.7 · F16 §4.1 · F17 §7.1 rule 6 · F18 §5.7 · F19
+§8.2 · F20 §13 (edges; P9 beside the cleanup; one ladder, moved in P9) · F21 §5.3.3 · F22 §7.3 · F23 header · F24 §6.1,
+§13 · F25 §6.5 · F26 §5.4.7 (moot: no marks) · F27 §5.2.2 · F28 §5.5.8 · F29 §5.6.3 · F30 §6.1, §6.3 · F31 §5.2.9, §13.1
+P18 · F32 §5.3.6 · U1–U9 §12.1 · claims 38, 39, 41 §5.2.8, §5.2.5, §7.3 · living docs and knobs §13.1 docs column, P15.
+
+**Holes** (`critique_holes_rfc_d1.md`): H1 §5.4.5 · H2 §5.4.5 · H3 §5.4.7 · H4 §5.3.3 · M1 §5.3.2 · M2 §5.4.1 · M3
+§5.4.1, §5.4.7 · M4 §5.4.1, §5.4.7, §8.2 · M5 §5.6.2 · M6 §5.2.9 · M7 §5.4.7 (cut) · M8 §5.4.1 · M9 §5.4.1 · M10 §5.7,
+§8.2 · M11 §5.2.5 · M12 §5.6.2 · M13 §5.2.5 · M14 §5.3.1 · M15 §5.2.3 · L1 §5.7 · L2 §5.5.10 · L3 §5.2.8 (moot).
+
+**Theatre** (`critique_theatre_rfc_d1.md`): cut as ruled: code-made reminders §5.4.7 · the BigQuery sink §5.4.7 · the
+switch substitution §5.5.6 · erase §5.2.7 · `viewed` and `supersedes_newer` §5.2.3 · `fire_silenced` §5.4.7 · the
+as-of view §5.3.3 · the fitness break-kind fields and the toy's share §5.4.5, §7.4 · the kill switch §8.2 · the
+measurement script §6.1 · d1's P21 (erase) §13.3. Simplified as ruled: `policies.yaml` §5.5.6 · `texts` folded §5.5 · the
+checker before launch §5.3.6, P15 · d1's P20 folded into P16 §5.5.7 · wall rule 3 without a ratchet §7.1. Also taken (AR or
+HR proposed the same): `turn_notes` dropped §5.3.3 · stored flags only where read §5.2.3 · `closed_kept` a constant
+§5.2.6 · the literal test on type-certain forms §7.2. Kept against TR: `history`, the day task fan-out and the
+forward-only claim (ruling 19). Not ruled, kept as d1: per-section summary budgets §5.3.4, the `ItemClock` protocol
+§5.6.1; `ExportSource` replaced by a twelfth parameter §5.7.
+
+**The d3 rulings** (`rulings_rfc_d3.md`):
+
+| Ruling | Section |
+|---|---|
+| D7 the gap, decided by the owner; the other order dropped | §0, §2 D7, §8.2, §10 |
+| Cleanup 1: P5 split into P5a (the clock) and P5b (the session, state block, old ledgers, template) | §6.3, §13.1 |
+| Cleanup 2: the three composition importers, `MOMENT_EVENT_OVERRIDES`, the `LEARNING_TASK` readers, the wiring-ledger lines | §6.1, §6.3 |
+| Cleanup 3: row 11 corrected, the word seam | §6.2 row 11 |
+| Cleanup 4: the P5 test lists from the import graph | §6.5 |
+| Cleanup 5: P2's two call-local tool kinds; the call config compatible across deploys | §6.6, §13.1 P2, P8 |
+| Cleanup 6: the cycle allowlist from the four real groups | §7.3 |
+| Cleanup 7: the failed d2 claims corrected in place | below (the verification's §4) |
+| Pack 1: a cell met (PP-24), a policy with a default | §5.6.4, §5.6.1, §12.1 |
+| Pack 2: S9 concludes the current and the next half-level | §5.6.4, §5.6.1, §12.1 |
+| Pack 3: the prompt kind on every attempt | §5.6.4, §5.6.1 |
+| Pack 4: the pack version on every attempt and check row | §5.6.4, §5.6.1 |
+| Pack 5: the first language as a stored fact | §5.6.4, §5.6.1, §6.3 |
+| Pack 6: a new item below the placed level labelled `assumed` at a copy | §5.6.4 |
+| Pack 7: the listening text in the call; keyed items in chat; the speech probe | §5.6.4, §5.6.2 |
+| Pack 8: no mediation skill; one relay can-do per level from A2 | §5.6.4, §5.6.1 |
+| Pack 9: the final shape of pack records; no id collision with the kernel's | §5.6.4 |
+
+**The cleanup verification** (`verify_rfc_d2_cleanup.md`):
+
+| Item | Section |
+|---|---|
+| §1.1 the 15 deleted modules, 1,802 lines | §6.1 |
+| §1.2 the non-test importers: the three composition files and the `TemplateOf` alias | §6.1, §6.3 |
+| §1.3 the startup tables: `_TYPE_ROLES`; the roles, `_CODE_FIELDS` `:349`, `:366`; `STAGE_TABLE_TYPES`, `TypePack.stage_corrects` `:148`, `:210`; the stage readers; `MOMENT_EVENT_OVERRIDES`; `SignalKind.TARGET_STUCK`; `LEARNING_TASK` and its readers; `OWNER_RETURN_GAP_DAYS_BY_TYPE`; `lang-placement` and its text reference; the moment-card loader test; the job lines; the wiring ledger | §6.1, §6.3 |
+| §1.4 row 11 and the record tool's word writes | §6.2 row 11 |
+| §1.5 the tests: the store kit and the session service stay; the real whole-file and in-file lists; class 1's seed-script test; class 2's full list | §6.1, §6.5 |
+| §1.6 the six additions | §6.3 |
+| §2 P1 (the collector move as a mechanical commit; the cycle seed) | §6.5, §7.1, §7.3 |
+| §2 P2 (the two kinds; the config across deploy units) | §6.6 |
+| §2 P3 | §13.1 (unchanged) |
+| §2 P4 ("registered" before a registry) | §5.7, §13.1 |
+| §2 P5 (not buildable; split; over the size bar) | §6.3, §13.1 |
+| §2 P6 (half the "moved" tests are host tests that stay) | §6.1, §6.5, §13.1 |
+| §2 P7 (at the size limit; ledger lines re-pointed; `writer: tool` in one PR) | §5.7, §6.2 row 9, §13.1 |
+| §2 P8 (wall rule 3 can close with nothing allowed) | §6.2 |
+| §3 F1 closed · F2 closed · F3 partly → closed · F4 partly → closed | §6.1–§6.3, §6.6 |
+| §4 claim 1 (the delete-only tests) · 2 (composition waits) · 3 (`moment_index` stays) · 4 (row 11) · 5 (the `LEARNING_TASK` readers) · 6 (the cycle pair) · 7 (class 2 five files) · 8 (moved tests) · 9 (the profile read) · 10 (`writer: tool` twice) | §6.1 and §6.5 · §6.1 · §6.1, §6.4 · §6.2 row 11 · §6.1 · §7.3 · §6.5 · §6.5 · §6.3 · §5.7 |
+
+**The d3 re-check** (`verify_rfc_d2_cleanup.md` § d3 re-check, with the coordinator's ruling on N4):
+
+| Finding | Section |
+|---|---|
+| N1 the leech's fact line in a deleted module; four tests re-point an import | §6.1, §6.3 P5a, §6.5 class 3, X61 |
+| N2 two readers of `Project.clock` (`learning_silence.py:94-95`, `learning_signal_reader.py:128`) | §6.1, §6.3 P5a, X62 |
+| N3 five test files fail at collection in P5a | §6.5 (moved to P5a), X63 |
+| N4 the word seam bound to the ledger; the fold and every reader keep the clock check; `test_project_registry.py:622-640` untouched (ruling) | §6.2 row 11, §5.6.2, §6.3 P5b2, §6.5, §12.2, X64 |
+| d4's open 1 (the fold may add a word, never a clock field): accepted | §5.6.2 |
+| d4's open 2 ruled (d4.1): the words line's format on the type's side, resolved by the loader from the type package; d4's §14 item 7 removed | §5.6.1, §5.6.2, §6.2 rows 1, 11, 12, §6.3 P5b2, §6.5, §7.1 rule 7, §12.2, §13.1, X64, X69 |
+| N5 `service_container.py:543` and `:148` | §6.1, §6.3 P5b2, X65 |
+| N6 P5b over 1,500: split into P5b1 (session and state block, ≈ 1,400) and P5b2 (ledgers and template, ≈ 860) | §6.3, §13.1, X66 |
+| §2 P2: `serve_list`'s relative-date filter, folded match and six answer texts; kept tests change only mechanically | §6.6, X67 |
+| Build-time verification: a fresh AST graph per cleanup PR; CI's collection and boot tests are the gate | §6.7, §13.1, X68 |
