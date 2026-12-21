@@ -1237,6 +1237,22 @@ async def test_a_record_stored_with_the_retired_model_notice_still_loads(kit):
     assert (await kit.store.get_project("u1", "demo-project")).execution == SETTING
 
 
+async def test_a_record_stored_with_the_retired_clock_still_loads_and_a_field_update_leaves_the_map_alone(kit):
+    # COACHING_PLATFORM_RFC §6.3 P5a: the Learning PoC's clock left the model; a record it wrote keeps the map, which
+    # loads as nothing and is never rewritten by the store's field updates.
+    await _seed(kit)
+    stored = {"last_round_on": "2026-12-08", "last_call_on": "2026-12-07", "last_sent_on": "2026-12-08",
+              "signals": [{"kind": "word-leech", "subject": "W3", "raised_on": "2026-12-08"}]}
+    kit.records[REC]["clock"] = stored
+    project = await kit.store.get_project("u1", "demo-project")
+    assert project is not None and project.execution == SETTING and "clock" not in project.model_dump()
+    assert [p.slug for p in await kit.store.list_projects("u1")] == ["demo-project"]
+    eco = ProjectExecutionSetting(provider="openai", tier=PerformanceTier.ECO, thinking_effort="low")
+    assert await kit.store.set_execution("u1", "demo-project", eco) is True
+    assert (await kit.store.get_project("u1", "demo-project")).execution == eco
+    assert kit.records[REC]["clock"] == stored
+
+
 async def test_a_pending_execution_is_applied_or_dropped_once_and_a_plain_set_replaces_it(kit):
     await kit.store.create_project(_project(), state_snapshot="")
     eco = ProjectExecutionSetting(provider="openai", tier=PerformanceTier.ECO, thinking_effort="low")
