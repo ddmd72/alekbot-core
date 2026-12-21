@@ -384,22 +384,6 @@ class TestFallbackAnswer:
         await world.handler.handle_message(turn_context("  "), Channel())
         assert await world.turns() == []
 
-    async def test_an_unanswered_owner_turn_moves_the_open_learning_sessions_last_learner_turn(self, world):
-        from src.domain.learning_session import LearningSessionChange, new_session
-
-        await world.bind()
-        long_ago = datetime(2020, 1, 1, tzinfo=timezone.utc)
-        opened = new_session("a check", "the garden shed plan needs numbers", ["ask", "answer"], "G01", long_ago)
-        assert await world.projects.open_learning_session(OWNER, SLUG, opened) is LearningSessionChange.APPLIED
-        self._with_fallback(world)
-        world.response = AgentResponse.failure(task_id="t1", agent_id="smart", error="provider down")
-        before = datetime.now(timezone.utc)
-
-        await world.handler.handle_message(turn_context("plan the week"), Channel())
-
-        project = await world.projects.get_project(OWNER, SLUG)
-        assert project.learning_session.last_learner_turn_at >= before
-
     async def test_a_store_failure_for_the_unanswered_message_is_logged_not_raised(self, world, monkeypatch):
         await world.bind()
         self._with_fallback(world)
