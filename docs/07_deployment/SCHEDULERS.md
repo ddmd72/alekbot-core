@@ -103,6 +103,8 @@ All Scheduler jobs POST to the main service, with OIDC (`/health` keep-alive exc
 | `project_fold` | Cloud Task | `ProjectFoldTask` | Folds a project's session into its files and cuts the session (`PROJECT_CHANNELS_RFC.md` §5.5); see § Tasks without a Scheduler job; 501 without a workspace |
 | `project_keepalive` | Cloud Task | `ProjectKeepaliveTask` | One read of a project's prompt cache that keeps it alive between owner turns (`decisions/project_cache_keepalive.md`); see § Tasks without a Scheduler job; 501 without a task queue |
 | `project_draft_event` | Cloud Task | `ProjectDraftEventTask` | The turn that follows the owner's save of a project draft: one Smart run in the proposal's place (see § Tasks without a Scheduler job); 501 without the project store or its marks |
+| `coaching_day_tick` | Scheduler | `DayTickTask` | Hourly at `:22`: claims each running coaching programme's client day once its window opened and enqueues one `coaching_day`; with no registered coaching type it answers `{"skipped": "no_coaching_type"}` at once (see § Coaching Day); 501 without the engine, a task queue or the project store |
+| `coaching_day` | Cloud Task | `DayTask` | Payload `{user_id, account_id, slug, day}`: one programme's daily message under the day's claim (see § Coaching Day); 400 on a malformed payload; 501 like the tick |
 | `tutor_call_review` | Cloud Task | `TutorCallReviewTask` | The call review run of a tutor call the learner sent to its Learning project: one Smart run in the project's workroom over the kept call file (see § Tasks without a Scheduler job); 501 without the project store or the workspace |
 | `geoip_refresh` | Scheduler | `GeoDatabaseRefreshTask` | Weekly (Wednesday 04:43 UTC): downloads the GeoLite2 City database and overwrites the one stored copy (see § GeoIP Refresh); 501 without the MaxMind keys or the media bucket |
 | `billing_daily_summary` | Scheduler | `BillingDailySummaryTask` | Daily per-account usage report; 501 without the alert sink or account repo |
@@ -174,7 +176,8 @@ grant) skips the job update too.
 **Stagger.** Hourly fan-outs sit on distinct minutes so they do not collide with each other, `fire-due-reminders`
 (every 5 min) and the keep-alives (every 10 min); the drive fan-out runs at `3-59/10` so it fires inside each 10-minute
 `tick_key` bucket, not on its boundary. The owner inbox tick runs every 5 minutes at `1-59/5` (minutes 1, 6, ..., 56),
-which collides with none of them. Pick a free minute when adding one.
+which collides with none of them. The coaching day tick has `:22`, the minute the deleted learning clock held. Pick a
+free minute when adding one.
 
 **Do not run `scripts/infrastructure/setup-daily-email-review-scheduler.sh`.** It deletes and recreates the
 daily-review job on a different minute and with a different audience (the bare service URL); the next deploy overwrites it
@@ -210,13 +213,33 @@ together. Missed occurrences are skipped, not replayed.
   tick; a failed enqueue releases the mark. `daily_email_review` answers 500 only when the turn never started (same
   contract as reminders).
 
-### Learning Clock (deleted)
+### Coaching Day
 
-The Learning PoC's clock is gone (COACHING_PLATFORM_RFC §6.3 P5a): the `learning_clock` task, its runner and its
-scheduler job's lines in `scripts/infrastructure/cloudbuild_scheduler_jobs.sh` (job `alek-bot-dev-learning-clock`,
-hourly at :22). The deploy updates or creates only the jobs the script names and never deletes one, so the live job is
-deleted by hand (`gcloud scheduler jobs delete alek-bot-dev-learning-clock --location=us-central1`); until it is, each
-tick is refused 400 `unknown task_type`. No task replaces it until the coaching kernel's day tick (P13).
+`coaching_day_tick` (job `alek-bot-dev-coaching-day`, hourly at `:22`, attempt deadline 180 s) and `coaching_day`, the
+coaching kernel's day run (COACHING_PLATFORM_RFC §5.4.1; the engine's map: `docs/05_building_blocks/coaching/ENGINEERING.md`).
+Dark until a coaching type is registered: the tick then answers `{"skipped": "no_coaching_type"}` and reads nothing,
+and the day task posts nothing.
+
+- **The tick** (`src/services/coaching/day_tick_task.py`) walks every active user with an account (read fresh: the
+  payload names no user, so the `/worker` blueprint cannot refuse one) and each project of a registered coaching type
+  that is neither closed nor unbound. A programme with no `availability:window` has no day run. Its client day (zone,
+  `day.cutoff_hour`) fires once the tick is at or past that day's window start; the day is then claimed forward-only
+  in one transaction (`claim_day`) and `coaching_day` enqueued under the dedup key `coaching_day:<user>:<slug>:<day>`
+  with the REMINDER kind's dispatch deadline. **Rhythm is the stored claim, never the task name** (a name dedupes only
+  for about an hour, `decisions/worker_task_dedup.md`): a later tick of the same day finds the claim and does nothing;
+  a failed enqueue moves the claim `claimed → released` and the next tick takes it again (attempt + 1). Answers the
+  counts `{programmes, enqueued, claimed_before, not_yet, no_window, failed}`.
+- **The day task** (`src/services/coaching/day_task.py`) moves the claim `claimed → started` (a redelivery that finds
+  it `started` or `sent` ends 200 and posts nothing), settles, reads the facts, mirrors the status, plans the row,
+  counts the client day under the lowest contact limit and starts the project's own run through `notify`. It answers
+  500 (Cloud Tasks retries) only before a turn started: a failed facts read, or a turn that never started
+  (`is_retryable_failure`); the claim then goes back to `claimed`. Every other outcome is final and ends `sent`.
+  The payload names its user, so the `/worker` blueprint refuses a locked user before the task runs.
+
+The Learning PoC's clock this replaces is gone (COACHING_PLATFORM_RFC §6.3 P5a), with its job's lines (job
+`alek-bot-dev-learning-clock`, hourly at :22). The deploy updates or creates only the jobs the script names and never
+deletes one, so the old job is deleted by hand (`gcloud scheduler jobs delete alek-bot-dev-learning-clock
+--location=us-central1`); until it is, each of its ticks is refused 400 `unknown task_type`.
 
 ### Reconnect Notice Sweep
 

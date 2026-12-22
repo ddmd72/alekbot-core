@@ -21,7 +21,8 @@ calls it until the switch (P18) registers Learning. Its pure part is in `src/dom
 surface; P9b: the descriptor, the registry and the engine's rules); composition builds the registry at startup and
 refuses to start on any problem; the store (P10), the write tool and sittings (P11, dark: no type is registered, so
 no project is a coaching type's and neither hook gives anything), the pages and summary (P12, dark the same way:
-no summary is shown and no `client/` root is served) and the engine (P13) follow.
+no summary is shown and no `client/` root is served) and the engine (P13, dark the same way: the day tick and task
+answer at once, the gate holds nothing) follow.
 
 ## What lives where: `src/domain/coaching/` (P9a, the stored surface)
 
@@ -57,7 +58,7 @@ startup on any problem. `project_setup.build_project_basis` calls it at startup,
 
 Not built in P9, by the RFC's plan: the store and its port (P10, below); the write tool and `settle`'s service (P11;
 the rest of the sitting interface, P16); pages, the summary, the step at work and the anchor lines (P12, below); the fixed
-reader, the day tick and task, the inbound contact, `sitting_day` and the gate (P13); the agenda and the kernel's
+reader, the day tick and task, the inbound contact, `sitting_day` and the gate (P13, below); the agenda and the kernel's
 due-kind evaluators (P19, the return's P21, the review cadence's P22): P9 builds the due-kind protocol, which the toy's due kind exercises.
 
 ## The store (P10)
@@ -135,7 +136,8 @@ Rules the write path keeps:
 
 Held for later PRs, by the RFC's plan: I7, `plan_check` pending and `under_check` (P14); `uncited_conclusion` at
 write time and the reference forms other than `$label` (`attribute:key`, plan lines, `sitting:today`: P14); the
-day-run refusal (P13); a span's end and the return service (P13, P21); `file_quote`; the code fields a type adds
+day-run refusal (built in P13, below); a span's end and the return service (P21; the span's end was not in P13's
+row and stays held, an owner question below); `file_quote`; the code fields a type adds
 (`pack_version`, P16); the types' own handlers and the startup half of the type-facts check (P16); the sitting
 interface's `open`, `close` and `report` (P16). The gate pages, the re-run note, the summary and `TurnRef.seq` are
 P12's (below).
@@ -198,10 +200,53 @@ are capped; a done progress item's value is quoted (`value_words`), so no value 
 `coaching_current/_last_note` beside the exits' documents (read in the same batched get), so a note-only call puts its
 step at work.
 
-Held, each to its PR: the agenda (P19), the day message's row (P13), the cards and the return gap (a ranked card
+Held, each to its PR: the agenda (P19), the day message's row (built in P13, below), the cards and the return gap (a ranked card
 carries no fact text; P19, P21), the `plans/<kind>-<for>-v<n>.md` pages (P14), the write-time `Tool note:` for a step
 whose text is not in the generation (P16), the sentence that a grep of the project folder never searches `client/`
 (P17), `uncited_conclusion` at write time and the reference forms `attribute:key`, `sitting:today` (P14).
+
+## The engine (P13)
+
+| Where | Holds |
+|---|---|
+| `src/domain/coaching/client_day.py` | `window_start(day, window, zone, cutoff)`: the instant a client day's window opens (a window before the cut is on the next local date) |
+| `src/domain/coaching/sitting_day.py` | `agreed_on`, `sitting_day`: agreed today (weekdays and the one-off moves), sat today, the agreed days missed in a row back to the floor (the start, the day the weekdays were agreed, the look-back), a pause's days passed over, and the days since the latest missed one |
+| `src/domain/coaching/day_plan.py` | the practice row's day lines: the sitting offer, the scheduling question (PP-13: the day after the missed count reaches `sittings.missed_question`, only with a next line), the re-ask (PP-33: a limit of one) |
+| `src/domain/coaching/day_message.py`, `day_message_texts.py` | the composing box (the first declared box whose `compose` gives lines) and the day run's event: the header, then the row in one word, the box's lines and the day lines, a coach-written `what` quoted through `signal_value`; the frame and the write tool's day-run refusal |
+| `src/domain/coaching/summary.py` | `RunKind.DAY_MESSAGE`: the header, the status, the next line's `what`, engagement and the type's sections |
+| `src/domain/coaching_hooks.py` | `COACHING_DAY_RUN_ORIGIN` (`background:coaching_day`), the day run's origin |
+| `src/services/coaching/day_tick_task.py` | `DayTickTask` (`coaching_day_tick`): the hourly fan-out; the window, the forward-only claim, one `coaching_day` per programme and day (`docs/07_deployment/SCHEDULERS.md` § Coaching Day) |
+| `src/services/coaching/day_task.py` | `DayTask` (`coaching_day`): the claim `claimed → started → sent` (back to `claimed` only before a turn started), settle, the read, the mirror, the plan, the count, the run through `notify` |
+| `src/services/coaching/engine_reader.py` | `EngineReader`: the fixed reader, one `read_projection` of every attribute (keyed-open keys left out), the sittings, return marks and contact days within `LOOKBACK_DAYS` (140), the spans, the type facts (a failure: "not computed"), the next line; 45 documents for a small programme (`test_coaching_engine_reader.py` pins it) |
+| `src/services/coaching/next_line.py` | the next line of the unit plan in force, shared by both readers |
+| `src/services/coaching/contact_service.py` | `ContactService.record`: one `contact_in` per client day and origin, create-only by `<day>:<origin>` |
+| `src/services/coaching/status_mirror.py` | `StatusMirror`: the computed status written through the host's Passport writer (`ProjectCommandService.passport_status_writer`), at every run start after the read and after a span write |
+| `src/services/coaching/reminder_gate.py` | `ReminderGate.decide` (hook 4): HOLD for a closed or unbound coaching project, and while paused or stopped for a reminder made before the span's first day; RUN otherwise, and with no registered type it reads nothing |
+| `src/services/coaching/kernel_hooks.py` | hook 1 also writes the run's inbound contact before `settle` (a chat run `chat` on the run's day, a call review `call` on its record day; never a reminder's or the day run's), mirrors the status after the read, and gives the day run `RunKind.DAY_MESSAGE` |
+| `src/services/coaching/write_service.py` | the day run's calls are refused whole (`DAY_RUN_REFUSED`), and a commit that wrote a `pauses` value calls `on_spans` (the mirror) |
+
+Composition: `coaching_setup.coaching_kernel` builds the write service, the one sitting service, the contact service,
+the status mirror and hook 1-2's kernel part once (`CoachingKernel`); `coaching_engine_setup.build_coaching_wiring`,
+called in `build_application_graph` after the project commands (the mirror writes through their Passport writer),
+returns the joined run hooks and the engine's parts (`CoachingEngine`: registry, store, reader, settle, mirror, gate,
+the REMINDER kind's dispatch deadline); `build_worker_tasks` builds `DayTickTask` and `DayTask` from them (501 without
+the engine, the task queue or the project store) and gives `ExecuteReminderTask` the gate.
+
+Rules the engine keeps:
+- **The claim makes a day run once**, not the tick's timing or a task name: forward-only, one transaction; a failed
+  enqueue releases it for the next tick; a day task that finds it not `claimed` posts nothing.
+- **Dark with no registered type:** the tick, the day task and the gate return before any read.
+- **No window, no day run;** a window opens the client day it names, in the client's zone at `day.cutoff_hour`.
+- **The row is the day plan's;** `nothing`, or a row no box composes, posts nothing and ends the day `sent`.
+- **The contact limit** is the lowest `availability:limit` among the client's open coaching programmes (not closed,
+  not stopped); with none set, the number of open programmes (every one gets its day). A refused count posts nothing.
+- **The day run writes nothing:** the coaching tool refuses its every call; what the client answers is recorded in the
+  turn their answer starts, which writes that day's `contact_in`.
+- **Silence** counts days with no `contact_in` from the latest of the last active day and the last span's end; with
+  neither there is no ladder (the PoC's rule; an open question below).
+- **The status line** of a coaching project is the mirror's (`status_owner: coaching`, `project_channels/ENGINEERING.md`):
+  the fold carries it through and refuses a different one; the writer writes nothing when the Passport already says it,
+  and leaves a Passport with no status line yet for the run after its first fold.
 
 ## The toy type and the kernel suite
 
@@ -213,6 +258,11 @@ alone and reaches it only through its descriptor, so a Learning change never fai
 
 ## Open questions
 
+- **No contact, no ladder.** A client with no inbound contact yet and no ended span has no silence to count, so the
+  ladder never shrinks their message (the PoC's rule; §5.4.5 is silent). P13 keeps it.
+- **A span's end** (`ended_on`, "code: the first active day after a write ends it", §5.2.3): the write tool still
+  refuses `ended_on` from the coach and nothing writes it yet; how an open pause ends is the owner's to settle (P21's
+  return service is its other half).
 - **The ladder's timing.** The RFC reads both "smaller after two silent days" and, from the welcome, "smaller on day
   2" (§5.4.5). Until the owner rules, the PoC's timing holds: smaller after two full silent days, the welcome day
   itself silent (`ladder_step`).
