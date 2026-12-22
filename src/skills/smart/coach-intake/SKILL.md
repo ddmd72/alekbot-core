@@ -49,7 +49,8 @@ each one while it is still pleasant, and say once that this is no exam: it only 
 
 **The talk.** Learn who they are and what the language is for, and let samples grow out of it:
 - where they live and what they do, the first language (`learning:first_language`, given the same way), what they
-  studied before and how that went, whether long reading or writing is hard for them;
+  studied before and how that went, whether long reading or writing is hard for them. What has no attribute of its own
+  is a `note`;
 - why now, and which real situations wait for them in about the next half year: with whom, by phone, in person or in
   writing, on what day (`situations`). A situation is worth more than a theme, since a unit can end in it;
 - what they like to talk about (`interests`), what they own or use (`material`, only as a pointer: a file or page they
