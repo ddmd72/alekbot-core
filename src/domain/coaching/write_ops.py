@@ -67,8 +67,10 @@ findings, the type milestones' predicates over the projection) the write service
 programme_plan` answers `stale` and the service reads and commits it again (`CHECK_CHANGED` once its bound is spent). A reference (`key`, `cites`, `about`, `derived_from`) that
 starts with `$` names an earlier item of the call by its label; a name the service resolved (`references.py`:
 `attribute:key`, `sitting:today`, the plan lines `u2`, `u2:l3`) is stored as the name and its record; any other is
-kept as written. An outline line's declared fields that do not parse are left out, never refused (§5.3.1: an outline
-that does not parse is answered as done).
+kept as written. What of an outline does not hold (a line that is no object, a declared field over its bound, an entry
+of a list of ids that is no id) is left out, never refused (§5.3.1: an outline that does not parse is answered as
+done), and the answer names each line, field and reason (`write_rules.kept_fields`); so does it name a `derived_from`
+whose label no item has, and an `in_force` that is no flag.
 
 This module holds one concept's shapes and builders, the ops, waiving the one-public-class rule (RFC §4.1).
 
@@ -112,8 +114,8 @@ from .sittings import Act, SittingRead, close_for_pause
 from .store_calls import CommitNames, CommitReads, CommitWrites, PointerMark
 from .write_call import LABEL_PREFIX, Op, WriteItem
 from .write_rules import (CODE_FIELDS, CODE_WRITTEN, IN_FORCE_BY_PLAN, coerce_fields, cut, epoch_steps, is_code_read,
-                          is_correction, line_ids, normalised, placed_beliefs, registered_sets, same_day_record,
-                          topic_slug, unplaced)
+                          is_correction, kept_fields, line_ids, normalised, placed_beliefs, registered_sets,
+                          same_day_record, topic_slug, unplaced)
 
 _VALUE, _EVIDENCE, _NOTE, _PLAN, _EPOCH = (k.value for k in (RecordKind.VALUE, RecordKind.EVIDENCE, RecordKind.NOTE,
                                                             RecordKind.PLAN, RecordKind.EPOCH))
@@ -476,7 +478,9 @@ def _prepare_value(item: WriteItem, ctx: WriteContext, why: str) -> Union[Prepar
         text += texts.uncited_tail(uncited) if uncited else ""
         if name == UNIT_RESULT and fields.get("unit"):
             text += texts.unit_end_tail(str(fields.get("result") or ""), str(fields.get("part") or ""),
-                                        str(fields.get("unit") or ""), unit_end.misses(ctx.pre.results, fields, ctx.pre.attempts))
+                                        str(fields.get("unit") or ""),
+                                        unit_end.misses(ctx.pre.results, fields, ctx.pre.attempts),
+                                        unit_end.unscored(ctx.pre.results, fields, ctx.pre.attempts))
         if answered is not None:
             ended = _unchecked_ended(ctx, reads, answered, record)
             records.extend(ended)
@@ -642,20 +646,23 @@ def _prepare_note(item: WriteItem, ctx: WriteContext, why: str) -> Union[Prepare
 # ----------------------------------------------------------------------------- plan
 
 
-def _outline(ctx: WriteContext, raw: Any) -> Tuple[Dict[str, Any], ...]:
-    """The outline's lines, each an object: its declared line fields that parse, and its other fields as given."""
-    specs = ctx.descriptor.vocabulary.plan_fields.line_fields
+def _outline(ctx: WriteContext, raw: Any) -> Tuple[Tuple[Dict[str, Any], ...], Tuple[str, ...]]:
+    """The outline's lines, each an object (its declared line fields that hold, its other fields as given), and what
+    was left out, by line as sent."""
+    if raw and not isinstance(raw, list):
+        return (), (texts.OUTLINE_NOT_LIST,)
+    specs, registered = ctx.descriptor.vocabulary.plan_fields.line_fields, registered_sets(ctx.descriptor)
     declared = {s.name for s in specs}
-    lines = []
-    for line in raw if isinstance(raw, list) else ():
+    lines: List[Dict[str, Any]] = []
+    dropped: List[str] = []
+    for n, line in enumerate(raw or (), start=1):
         if not isinstance(line, dict):
+            dropped.append(texts.outline_line_dropped(n, texts.LINE_NOT_OBJECT))
             continue
-        values, problems = coerce_fields(specs, {k: v for k, v in line.items() if k in declared},
-                                         registered_sets(ctx.descriptor))
-        if problems:
-            values = {k: v for k, v in values.items() if not any(f"'{k}'" in p for p in problems)}
-        lines.append({**{k: v for k, v in line.items() if k not in declared}, **values})
-    return tuple(lines)
+        kept, reasons = kept_fields(specs, line, registered)
+        lines.append({**{k: v for k, v in line.items() if k not in declared}, **kept})
+        dropped.extend(texts.outline_line_dropped(n, reason) for reason in reasons)
+    return tuple(lines), tuple(dropped)
 
 
 def _check_docs(ctx: WriteContext) -> Tuple[DocName, ...]:
@@ -814,11 +821,15 @@ def _prepare_plan(item: WriteItem, ctx: WriteContext, why: str) -> Union[Prepare
     frames = ctx.descriptor.vocabulary.frame_values
     if kind == PlanKind.PROGRAMME_PLAN.value and frames and for_ not in frames:
         return texts.frame_unknown(frames)
-    outline = _outline(ctx, args.get("outline"))
+    outline, dropped = _outline(ctx, args.get("outline"))
     text = str(args.get("text") or "").strip()
     derived_from = _ref(ctx, args.get("derived_from"))
     cites = _refs(ctx, args.get("cites"))
     in_force = args.get("in_force") is True
+    # What was sent and not used is named in the answer, beside the outline's own parts.
+    unused = texts.label_unknown_tail("derived_from", str(args["derived_from"])) if args.get(
+        "derived_from") and derived_from is None else ""
+    unused += texts.IN_FORCE_NOT_FLAG if not isinstance(args.get("in_force") or False, bool) else ""
     version_counter = f"{kind}:{for_}"
     # What the milestones read (their triggers, §5.3.6 item 2), and what coming into force reads.
     docs = (DocName(kind), DocName(BOUND_FOR), DocName(LAST_REPLAN)) + _check_docs(ctx)
@@ -855,6 +866,7 @@ def _prepare_plan(item: WriteItem, ctx: WriteContext, why: str) -> Union[Prepare
             tail = texts.check_pending_tail(held[0])
         log = log.with_pending(pending, plan)
         pointer: Optional[PointerMark] = None
+        entered = False
         if in_force:
             done = _into_force(ctx, reads, plan, why, log, supersedes)
             if isinstance(done, str):
@@ -863,6 +875,8 @@ def _prepare_plan(item: WriteItem, ctx: WriteContext, why: str) -> Union[Prepare
                 records.extend(done.records)
                 pointer = done.pointer
                 tail += done.tail
+                entered = True
+        tail += unused + texts.outline_dropped(pid, dropped, entered)
         written = tuple(r.envelope.id for r in records)
         answer = Applied(texts.written_as(texts.plan_what(kind, for_, version), pid) + tail, written,
                          label=Label(pid))

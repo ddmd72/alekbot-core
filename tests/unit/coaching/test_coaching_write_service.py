@@ -2,13 +2,15 @@
 (`FirestoreCoachingStore` on `kit_db`) with the toy type. Per op: what is stored (the raw documents and the store's
 reads), what each refusal answers and that it writes nothing, I10, I2, the required `step`, intake's exit row, the
 re-run keys, and that the type's `after_write` is awaited inside the call."""
-from datetime import date
+from datetime import date, timedelta
 
 import pytest
 
 from src.domain.coaching import coaching_tool_texts as texts
+from src.domain.coaching.breaks import registered_break_kinds, spans_of
 from src.domain.coaching.names import Modality
 from src.domain.coaching.projection import DocName
+from src.domain.coaching.status import ProgrammeStatus, programme_status
 from tests.fixtures.coaching_types import toy
 from tests.support.coaching_store_kit import SLUG, USER, sitting
 from tests.unit.coaching.write_world import (DAY, TURN_TEXT, FailingServices, World, findings_in, item, lines,
@@ -1211,6 +1213,18 @@ async def test_each_miss_in_a_row_sends_the_unit_further_and_names_its_failing_p
     assert (await world.current("unit_result")).fields == {"result": "met", "unit": "u1", "attempt": 5}
 
 
+async def test_only_the_first_unscored_attempt_is_run_again_the_second_is_decided_on_the_evidence(world):
+    first = await _unit_attempt(world, 1, result="unscored", part="toy hold")
+    second = await _unit_attempt(world, 2, result="unscored", part="toy turn")
+    assert "run it once more" in first and "never sent" in first and "carry it into the next unit" in first
+    assert "run it once more" not in second and "do not run it again" in second and "toy turn" in second
+    assert "decide on the evidence there is" in second
+    decided = await world.write("unit_end", item("set", "Correction: what they wrote decides it", attribute="unit_result",
+                                                 fields={"result": "not_met"}), run=world.run("t-e3", days=1))
+    assert not decided.failed, decided.text                 # what the answer asks for is a write that holds
+    assert "missed its gate on toy turn" in decided.text
+
+
 @pytest.mark.parametrize("earlier, said", [
     ((("u1", "not_met"), ("u1", "met"), ("u2", "met")), "plan the unit again, carrying that part"),
     ((("u1", "not_met"), ("u1", "not_met"), ("u2", "met")), "3 times in a row"),
@@ -1269,6 +1283,38 @@ async def test_a_plan_keeps_the_outline_lines_that_are_objects_and_drops_a_misty
                                            outline=["toy words", {"drill": {"no": "text"}, "note": "kept"}]))
     assert not saved.failed, saved.text
     assert world.raw("coaching_plans")["plan-1"]["outline"] == [{"note": "kept"}]
+
+
+async def test_what_of_an_outline_is_left_out_is_named_by_line_and_the_plan_stands(world):
+    outline = [{"drill": "toy block one"}, "toy words", {"drill": {"no": "text"}, "note": "kept"}]
+    saved = await world.write("plan", item("plan", kind="programme_plan", for_=FRAME_A, outline=outline, in_force=True))
+    assert not saved.failed and "written as plan-1" in saved.text
+    assert "saved without these parts of the outline (lines counted as sent): line 2: it is no object" in saved.text
+    assert "line 3: field 'drill' takes text, got" in saved.text and "line 1" not in saved.text
+    assert "derived from plan-1" in saved.text
+    assert world.raw("coaching_plans")["plan-1"]["outline"] == [{"drill": "toy block one"}, {"note": "kept"}]
+
+
+async def test_a_revision_that_puts_a_dropped_line_back_the_same_day_is_a_correction(world):
+    sent = {"kind": "unit_plan", "for_": "u1", "in_force": True}
+    first = await world.write("unit_plan", item("plan", outline=["toy words"], **sent))
+    assert "its why starting with the word correction" in first.text
+    whole = await world.write("unit_plan", item("plan", "Correction: the line is an object now", derived_from="plan-1",
+                                                outline=[{"drill": "toy stand one"}], **sent), run=world.run("t-2"))
+    assert not whole.failed and "saved without" not in whole.text and "in force" in whole.text
+
+
+@pytest.mark.parametrize("fields, said", [
+    ({"outline": {"drill": "toy block one"}}, "the whole outline, since it is no list of lines"),
+    ({"outline": [], "derived_from": "$gone"}, "saved without derived_from: no earlier item of this call has the label $gone"),
+    ({"outline": [], "in_force": "true"}, "saved out of force: in_force takes true or false"),
+])
+async def test_a_part_of_a_plan_write_that_is_not_used_is_said(world, fields, said):
+    saved = await world.write("plan", item("plan", kind="programme_plan", for_=FRAME_A, **fields))
+    assert not saved.failed and said in saved.text
+    plan = world.raw("coaching_plans")["plan-1"]
+    assert plan["outline"] == [] and plan.get("derived_from") is None
+    assert await world.current("programme_plan") is None
 
 
 async def test_a_step_unknown_while_the_store_is_down_still_names_the_steps(world, monkeypatch):
@@ -1505,6 +1551,24 @@ async def test_an_open_pause_is_ended_by_its_resumes_on_from_the_day_after_it_be
     for text in (texts.PAUSE_ENDS_BY_DAY, texts.PARAMS["fields"]):
         assert "resumes_on" in text and "tomorrow's on the day the pause itself began" in text
         assert "a stopped programme is not opened again this way" in text
+
+
+async def test_a_stopped_programme_is_opened_again_by_the_resumes_on_of_its_end(world):
+    """What the tool's description and the summary's line tell the coach to send, through the real write (§5.3.1)."""
+    end = {"start": "2027-03-08", "break_kind": "ordinary", "practice": "none", "contact": "do_not_write",
+           "span_kind": "end"}
+    await world.write("finish", item("add", attribute="pauses", fields=end))
+    kinds = registered_break_kinds(toy.descriptor().vocabulary)
+    stopped = spans_of([await world.current("pauses", "brk-1")], kinds)
+    assert programme_status(stopped, DAY + timedelta(days=30)) is ProgrammeStatus.STOPPED
+    back = await world.write("return_entry", item("set", attribute="pauses", key="brk-1",
+                                                  fields={"resumes_on": "2027-04-07"}), run=world.run("t-2", days=30))
+    assert not back.failed, back.text
+    opened = spans_of([await world.current("pauses", "brk-1")], kinds)
+    assert programme_status(opened, DAY + timedelta(days=30)) is ProgrammeStatus.ACTIVE
+    assert programme_status(opened, DAY + timedelta(days=29)) is ProgrammeStatus.STOPPED
+    for text in (texts.PAUSE_ENDS_BY_DAY, texts.PARAMS["fields"]):
+        assert "a stopped programme is opened again this way too" in text
 
 
 async def test_a_pause_reads_again_when_a_sitting_opens_after_its_read(world, monkeypatch):

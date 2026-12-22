@@ -56,7 +56,8 @@ PARAMS: Final = {
                "value. A list entry stays open, and is counted and shown as such, until it is ended: set on it with "
                "status ended closes it, and that is also how an agreed move or an event is called off; a pause ends "
                "by its resumes_on, set on it by its key: today's date when the client is back today, tomorrow's on the "
-               "day the pause itself began; a stopped programme is not opened again this way; and a re-plan trigger is taken up by the last_replan that names it in triggers."),
+               "day the pause itself began; a stopped programme is opened again this way too; and a re-plan "
+               "trigger is taken up by the last_replan that names it in triggers."),
     "value": "set: the one field of an attribute that has a single field, given without its name.",
     "standing": ("set: how firm a belief is, one of its declared standings; a step that does not conclude the belief "
                  "keeps it provisional. not_shown says that nothing has shown it yet and needs no fields; intake may "
@@ -86,6 +87,11 @@ PARAMS: Final = {
                  "stays out of force until its findings are answered and the accepted ones cited. A saved programme "
                  "plan is brought into force later by set on programme_plan with its plan id."),
 }
+
+
+def at_most(maximum: float) -> str:
+    return f"up to {maximum:g} characters"
+
 
 # ----------------------------------------------------------------------------- the call
 
@@ -269,7 +275,7 @@ def entry_status(attribute: str) -> str:
 
 PAUSE_ENDS_BY_DAY: Final[str] = ("a pause has no status to set: it ends on its first active day, so set its resumes_on "
                                  "by its key to that day, today's when the client is back today (tomorrow's on the day "
-                                 "the pause itself began); a stopped programme is not opened again this way")
+                                 "the pause itself began); a stopped programme is opened again this way too")
 ENTRY_ENDED: Final[str] = "; the entry is ended"
 SITTING_CHANGED: Final[str] = ("a sitting opened while this pause was written; send the pause again, and it closes "
                                "that sitting with what it holds")
@@ -356,6 +362,33 @@ def plan_what(kind: str, for_: str, version: int) -> str:
     return f"{kind} for {for_}, version {version},"
 
 
+OUTLINE_NOT_LIST: Final[str] = "the whole outline, since it is no list of lines"
+LINE_NOT_OBJECT: Final[str] = "it is no object, so the lines after it move up by one"
+IN_FORCE_NOT_FLAG: Final[str] = "; saved out of force: in_force takes true or false, and what was sent is neither"
+
+
+def outline_line_dropped(line: int, reason: str) -> str:
+    return f"line {line}: {reason}"
+
+
+def ids_dropped(name: str, entries: Sequence[str]) -> str:
+    return (f"{', '.join(entries)} in field '{name}': an entry is one bare id, or one name of your own with no space "
+            f"in it, and what you say about it goes in another field")
+
+
+def outline_dropped(plan: str, dropped: Sequence[str], in_force: bool) -> str:
+    """What of a plan's outline was not saved (§5.3.1: such a plan is answered as done), and how to put it back."""
+    if not dropped:
+        return ""
+    correction = ", its why starting with the word correction" if in_force else ""
+    return (f"; saved without these parts of the outline (lines counted as sent): {'; '.join(dropped)}. To put them "
+            f"back, save a revision derived from {plan} with the whole outline{correction}")
+
+
+def label_unknown_tail(name: str, label: str) -> str:
+    return f"; saved without {name}: no earlier item of this call has the label {label}"
+
+
 def in_force_tail(unit: str = "", attempt: int = 0, line: str = "", under_check: int = 0,
                   unchecked: bool = False, goes_on: bool = False) -> str:
     """What a version coming into force changed. `goes_on`: a unit plan of the attempt already running, a revision,
@@ -404,11 +437,15 @@ UNCHECKED_ENDED: Final[str] = ("; every finding of its plan check is answered an
                                "in force is no longer marked unchecked")
 
 
-def unit_end_tail(result: str, part: str, unit: str, misses: int) -> str:
+def unit_end_tail(result: str, part: str, unit: str, misses: int, unscored: int = 0) -> str:
     """What follows a unit's result (kernel concept 3.8, PP-28)."""
-    if result == "unscored":
-        return (f"; the gate of unit {unit} was not scored on {part}: run it once more; an unscored gate counts as no "
-                f"miss")
+    if unscored == 1:
+        return (f"; the gate of unit {unit} was not scored on {part}, which counts as no miss: run it once more, the "
+                f"unit planned again with only what that part needs; if it is missing because a call was never sent, do "
+                f"not run it again: carry it into the next unit")
+    if unscored > 1:
+        return (f"; the gate of unit {unit} was not scored a second time, now on {part}: do not run it again, decide on "
+                f"the evidence there is: set unit_result to met or not_met, its why starting with the word correction")
     if misses == 1:
         return f"; unit {unit} missed its gate on {part}: plan the unit again, carrying that part"
     if misses == 2:

@@ -8,7 +8,7 @@ import pytest
 from src.domain.coaching.names import RecordKind
 from src.domain.coaching.records import PlanRecord
 from src.domain.coaching.unit_end import (lineage_attempts, lineage_key, lineage_of, misses, opened_attempt, part_problem,
-                                          result_fields)
+                                          result_fields, unscored)
 from tests.support.coaching_store_kit import env, value
 
 
@@ -59,6 +59,22 @@ def test_the_misses_in_a_row_are_counted_per_attempt(earlier, attempt, count):
 
 def test_a_result_that_is_no_miss_counts_none():
     assert misses([result(1, 1, "not_met")], {"unit": "u1", "attempt": 2, "result": "met"}) == 0
+
+
+@pytest.mark.parametrize("earlier, attempt, count", [
+    ([], 1, 1),
+    ([(1, "unscored")], 2, 2),
+    ([(1, "unscored")], 1, 1),                                      # the same attempt written again is one
+    ([(1, "unscored"), (2, "not_met")], 3, 2),                      # a miss between them ends nothing
+    ([(1, "unscored"), (1, "not_met")], 2, 1),                      # decided since: no longer unscored
+    ([(1, "unscored"), (2, "met")], 3, 1),                          # a gate met begins anew
+])
+def test_the_unscored_attempts_are_counted_since_the_last_met(earlier, attempt, count):
+    log = [result(n, a, r, part="toy part") for n, (a, r) in enumerate(earlier)]
+    log.append(result(20, 1, "unscored", unit="u2"))                # another unit's are its own
+    now = {"unit": "u1", "attempt": attempt, "result": "unscored"}
+    assert unscored(log, now) == count and misses(log, now) == 0
+    assert unscored(log, {**now, "result": "not_met"}) == 0
 
 
 # ----------------------------------------------------------------------------- which attempt and lineage a unit opens

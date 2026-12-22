@@ -4,7 +4,8 @@ The declaration is built from the type's descriptor alone, so it is the same on 
 `step` and `records` are required; an item's `fields` object lists every typed field the type's attributes, the
 kernel's and its evidence kinds declare, by name, each typed as its kind when every owner of the name agrees, else as
 a string (code parses it by its owner's kind, `write_rules.coerce_fields`); `value` is a string for the same reason.
-Each item requires `op` and `why`. The texts are `domain/coaching/coaching_tool_texts.py`'s.
+An outline's line names the fields the texts and the code read a unit by, and the type's line fields, a text one with
+its greatest length. Each item requires `op` and `why`. The texts are `domain/coaching/coaching_tool_texts.py`'s.
 
 The handler runs one call through the write service bound to the run (`write(args)`), and answers its text; a call
 whose write raises answers a `Tool error` and writes nothing more. The run's binding to its workspace session (the
@@ -29,6 +30,9 @@ from ..delegation_engine import LocalToolHandler, ToolResult
 _JSON_TYPES = {FieldKind.NUMBER: {"type": "number"}, FieldKind.INTEGER: {"type": "integer"},
                FieldKind.FLAG: {"type": "boolean"}, FieldKind.IDS: {"type": "array", "items": {"type": "string"}}}
 _STRING = {"type": "string"}
+# Declared to the model alone: a line keeps any other field as given (`write_ops`), and no value of these is refused.
+_LINE_NAMES = (("what", FieldKind.TEXT), ("lineage", FieldKind.TEXT), ("kind", FieldKind.TEXT),
+               ("size", FieldKind.NUMBER), ("success", FieldKind.TEXT))
 _STRINGS = {"type": "array", "items": {"type": "string"}}
 
 
@@ -54,8 +58,18 @@ def _typed_fields(descriptor: TypeDescriptor) -> Dict[str, Dict[str, Any]]:
     return {name: _schema(kinds) for name, kinds in sorted(owners.items())}
 
 
+def _line_field(spec: FieldSpec) -> Dict[str, Any]:
+    """A line field of the type's; a text one says its greatest length, since a longer one is left out of the plan."""
+    shape = _schema([spec.kind])
+    if spec.kind is FieldKind.TEXT and spec.maximum is not None:
+        shape["description"] = texts.at_most(spec.maximum)
+    return shape
+
+
 def _outline_line(descriptor: TypeDescriptor) -> Dict[str, Any]:
-    props = {spec.name: _schema([spec.kind]) for spec in descriptor.vocabulary.plan_fields.line_fields}
+    """An outline's line: the names every type's texts and code read a unit by, then the type's own declared fields."""
+    props = {name: _schema([kind]) for name, kind in _LINE_NAMES}
+    props.update({spec.name: _line_field(spec) for spec in descriptor.vocabulary.plan_fields.line_fields})
     return {"type": "object", "properties": props}
 
 
