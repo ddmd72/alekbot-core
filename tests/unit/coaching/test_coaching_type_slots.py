@@ -5,10 +5,11 @@ from dataclasses import replace
 
 import pytest
 
-from src.domain.coaching.api import FieldKind, FieldSpec, PackSpec, parse_vocabulary
+from src.domain.coaching.api import Facts, FieldKind, FieldSpec, PackSpec, parse_vocabulary
 from src.domain.coaching.extension.vocabulary import field_problems
 from src.domain.coaching.validation import TypeAssets, descriptor_problems, services_problems
 from tests.fixtures.coaching_types import toy
+from tests.support.coaching_store_kit import DAY
 
 CLEAN = toy.descriptor()
 ASSETS = TypeAssets(skills=toy.SKILLS, texts=toy.TEXTS)
@@ -49,6 +50,11 @@ def test_a_pack_that_is_copied_and_names_its_parts_is_clean():
 
 def test_a_type_that_says_nothing_of_copies_has_none():
     assert PackSpec().copy("toy-pack") is None and PackSpec().select_by == ()
+
+
+def test_a_type_that_names_no_parts_for_a_plans_check_has_none_read():
+    spec = PackSpec(part_for=lambda frame, facts, parts: sorted(parts))
+    assert spec.part_reads("toy:first_stand", Facts(DAY), ("drills-left",)) == ()
 
 
 def test_the_services_of_a_type_return_only_declared_facts_and_subscribe_to_known_attributes():

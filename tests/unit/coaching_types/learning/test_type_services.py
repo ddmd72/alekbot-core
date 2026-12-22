@@ -36,7 +36,7 @@ class Course:
         self.files = InMemoryWorkspaceStore()
         self.services = learning_services(ServicesDeps(
             self.projects, self.files, ProjectRegistryGuard(self.projects, PACKAGES),
-            ModeMirror(self.projects, self.store, clock=lambda: at(DAY)).mirror))
+            ModeMirror(self.projects, self.store).mirror))
         self.dispatch = AfterWriteDispatch({"learning": self.services})
 
     async def open(self) -> None:

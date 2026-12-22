@@ -150,6 +150,12 @@ def test_an_answer_and_a_correction_in_one_update_count_the_answer_first():
     assert (clock.corrected, clock.recheck, clock.lapses) == (_on(1), _on(2), 1)
 
 
+def test_an_update_that_gives_no_field_no_answer_and_no_correction_is_refused():
+    text = _write("", op="add", word="das Haus").text
+    out = _write(text, _on(1), op="update", id="W1", is_correction=False)
+    assert not out.written and out.text == text and "at least one field to change" in out.message
+
+
 def test_a_correction_is_refused_on_a_measure_and_on_a_dropped_word():
     text = _write("", op="add", word="das Haus").text
     on_measure = _write(text, op="drop", id="W1", measure="not needed", is_correction=True)
