@@ -242,3 +242,17 @@ async def test_the_run_line_counts_the_tools_answers_and_says_whether_the_named_
     assert (fields["calls"], fields["written"], fields["refused"]) == (1, 1, 1)
     assert SLUG not in record.getMessage() and SLUG not in str(fields)       # no project name, no text
     assert fields["summary_chars"] == len(start.summary[0]) and fields["sections_cut"] == []
+
+
+def test_the_run_kind_is_chat_with_the_owner_a_review_by_its_record_day_and_any_other_background_run_a_reminders():
+    """Review (P12): §5.3.4's rows by run kind; a background run that is neither a reminder nor a call review gets the
+    shortest row (the reminder's), never the chat row."""
+    from src.domain.coaching.summary import RunKind
+    from src.domain.external_task_entry import REMINDER_RUN_ORIGIN
+    from src.services.coaching.kernel_hooks import run_kind
+    assert run_kind(_run()) is RunKind.CHAT
+    assert run_kind(_run(**{RECORD_DAY_KEY: "2027-03-08"})) is RunKind.CHAT           # the owner present wins
+    assert run_kind(replace(_run(owner=False), run_origin=REMINDER_RUN_ORIGIN)) is RunKind.REMINDER
+    assert run_kind(replace(_run(owner=False, **{RECORD_DAY_KEY: "2027-03-08"}),
+                            run_origin="background:toy_review")) is RunKind.CALL_REVIEW
+    assert run_kind(replace(_run(owner=False), run_origin="background:toy_other")) is RunKind.REMINDER

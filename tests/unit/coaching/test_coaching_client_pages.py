@@ -102,3 +102,22 @@ async def test_a_path_that_is_no_page_and_a_project_without_a_programme_are_refu
 async def test_a_type_page_is_rendered_by_the_type_from_the_records_in_force(world):
     await world.write("intake", item("add", attribute="toy:kit", fields={"item": "toy pad"}))
     assert await _pages(world).read(USER, SLUG, "gear.md") == "val-1 kit toy pad"
+
+
+async def test_an_attempts_gate_pages_are_listed_and_read_through_the_service_with_the_conclusions_citation(world):
+    """Review (P12): the gate pages through the service (§5.3.3): `evidence/` lists the attempt's folder, the folder
+    lists its windows, and a window holds the attempt's evidence and says whether `unit_result` cites one of them."""
+    from tests.support.coaching_store_kit import drill, value
+    from src.domain.coaching.names import UNIT, UNIT_RESULT
+    await world.kit.append(value("val-1", UNIT, {"id": "u1", "attempt": 1}, minute=0, by="engine"))
+    await world.kit.append(drill("ev-1", minute=5, side="left"), drill("ev-2", minute=6, side="right"))
+    await world.kit.append(value("val-2", UNIT_RESULT, {"unit": "u1", "attempt": 1, "result": "met"}, minute=9,
+                                 by="toy:retest_check"))
+    pages = _pages(world)
+    assert "evidence/unit-u1-a1/" in await pages.listing(USER, SLUG, "evidence/")
+    windows = await pages.listing(USER, SLUG, "evidence/unit-u1-a1/")
+    assert windows == ("evidence/unit-u1-a1/left-1.md", "evidence/unit-u1-a1/right-1.md")
+    left = await pages.read(USER, SLUG, "evidence/unit-u1-a1/left-1.md")
+    assert texts.window_header(1, 1) in left and "ev-1 evidence toy:drill" in left and "ev-2 " not in left
+    assert "toy question one" not in left                     # a gate page never shows `asked_text`
+    assert "cited by val-2: no" in left
