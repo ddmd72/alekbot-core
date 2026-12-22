@@ -1,4 +1,4 @@
-"""The plans and I7 rules a review round required (COACHING_PLATFORM_RFC §5.3.6, §5.3.1, §9; R1-R7 and R10-R15 of P14)."""
+"""The plans and I7 rules a review round required (COACHING_PLATFORM_RFC §5.3.6, §5.3.1, §9; R1-R7 and R10-R18 of P14)."""
 import pytest
 from dataclasses import replace
 from tests.fixtures.coaching_types import toy
@@ -316,3 +316,171 @@ async def test_r14_a_types_milestone_that_holds_again_after_its_check_was_passed
     world.clock.day(1)
     await world.write("plan", programme_item(derived_from="plan-3", in_force=True), run=world.run("t-5", days=3))
     assert _checks(world)[-1]["fields"]["plan"] == "plan-4" and await in_force(world) == "plan-3"
+
+
+# ----------------------------------------------------------------------------- the third round (R16-R18 of P14)
+
+
+async def _abandoned_then_checked(world, first=FRAME_A, second=FRAME_A):
+    """plan-1's findings are never answered; the setting changes, and plan-2 passes its own check."""
+    await world.write("plan", programme_item(first))
+    await findings_in(world, "find-1", plan="plan-1")
+    world.clock.day(1)
+    await _moved_setting(world)
+    await world.write("plan", programme_item(second), run=world.run("t-2", days=1))
+    checked = _checks(world)[-1]["fields"]
+    assert checked["plan"] == "plan-2"
+    await findings_in(world, plan="plan-2", version=checked["version"], milestone=checked["milestone"])
+    await world.write("plan", bind("plan-2"), run=world.run("t-3", days=1))
+    assert await in_force(world) == "plan-2"
+    world.clock.day(1)
+
+
+@pytest.mark.parametrize("derived", ["plan-2", None])
+async def test_r16_an_abandoned_versions_check_does_not_hold_a_revision_of_the_plan_checked_after_it(
+        world, monkeypatch, derived):
+    """Concept 4.5: a revision outside the milestones comes into force on the coach's write. plan-1 was given up for
+    plan-2, which passed a later check; only plan-1 itself, or a version derived from it, still waits for its answers."""
+    _toy_steps(monkeypatch, milestones=(), milestones_off=())
+    await _abandoned_then_checked(world)
+    extra = {"derived_from": derived} if derived else {}
+    revised = await world.write("plan", programme_item(in_force=True, **extra), run=world.run("t-4", days=2))
+    assert await in_force(world) == "plan-3", revised.text
+    world.clock.day(1)
+    await world.write("plan", programme_item(derived_from="plan-1", in_force=True), run=world.run("t-5", days=3))
+    assert await in_force(world) == "plan-3"
+
+
+async def test_r16_a_setting_check_left_open_in_one_frame_does_not_hold_the_next_frames_revisions(world, monkeypatch):
+    _toy_steps(monkeypatch, milestones=(), milestones_off=())
+    await _first_in_force(world)
+    world.clock.day(1)
+    await _moved_setting(world)
+    await world.write("plan", programme_item(FRAME_A), run=world.run("t-2", days=1))              # plan-2, never answered
+    await world.write("plan", programme_item(FRAME_B), run=world.run("t-3", days=1))
+    await findings_in(world, plan="plan-3")
+    await world.write("plan", bind("plan-3"), run=world.run("t-4", days=1))
+    assert await in_force(world) == "plan-3"
+    world.clock.day(1)
+    revised = await world.write("plan", programme_item(FRAME_B, derived_from="plan-3", in_force=True),
+                                run=world.run("t-5", days=2))
+    assert await in_force(world) == "plan-4", revised.text
+
+
+async def test_r16_a_frames_first_check_still_holds_after_another_frames_plan_passed_a_later_one(world, monkeypatch):
+    """The other side of the rule: a setting change checked on another frame's plan says nothing about this frame's
+    first plan."""
+    _toy_steps(monkeypatch, milestones=(), milestones_off=())
+    await world.write("plan", programme_item(FRAME_A))                                            # never answered
+    await world.write("plan", programme_item(FRAME_B), run=world.run("t-2"))
+    await findings_in(world, plan="plan-2")
+    await world.write("plan", bind("plan-2"), run=world.run("t-3"))
+    world.clock.day(1)
+    await _moved_setting(world)
+    await world.write("plan", programme_item(FRAME_B), run=world.run("t-4", days=1))
+    await findings_in(world, plan="plan-3", version=2, milestone="setting_change")
+    await world.write("plan", bind("plan-3"), run=world.run("t-5", days=1))
+    assert await in_force(world) == "plan-3"
+    world.clock.day(1)
+    await world.write("plan", programme_item(FRAME_A, in_force=True), run=world.run("t-6", days=2))
+    assert await in_force(world) == "plan-3"
+
+
+async def test_r16_a_types_milestone_fires_again_though_an_abandoned_version_held_it(world, monkeypatch):
+    from src.domain.coaching.api import Milestone
+    from tests.unit.coaching.write_world import REGISTRY
+    _toy_steps(monkeypatch, milestones=(Milestone("toy:moved", when="toy.moved", checks="programme_plan"),),
+               milestones_off=())
+    holds = {"now": True}
+    monkeypatch.setitem(REGISTRY.entry(toy.PACKAGE).descriptor.predicates, "toy.moved", lambda facts: holds["now"])
+    await _abandoned_then_checked(world)
+    assert list(_checks(world)[0]["fields"]["held"]) == ["toy:moved"]
+    queued = len(_checks(world))
+    await world.write("plan", programme_item(derived_from="plan-2", in_force=True), run=world.run("t-4", days=2))
+    assert len(_checks(world)) == queued + 1 and _checks(world)[-1]["fields"]["milestone"] == "toy:moved"
+    assert await in_force(world) == "plan-2"
+
+
+async def test_r17_the_summary_never_reads_a_log_from_its_start_for_the_plan_check(world, monkeypatch):
+    """RFC 5.2.5: "No run re-reads the growing log"; `history` is "never on a run's path". The summary is built on
+    every turn, so it settles the check from the projection and the findings since the check's own day."""
+    from tests.unit.coaching.test_coaching_summary import _input
+    await _first_in_force(world)
+    world.clock.day(1)
+    await world.write("plan", programme_item(derived_from="plan-1", in_force=True), run=world.run("t-2", days=1))
+    assert await in_force(world) == "plan-2"
+    calls = []
+    for name in ("history", "plan_versions"):
+        real = getattr(world.store, name)
+
+        async def spy(*args, _name=name, _real=real, **kwargs):
+            calls.append(_name)
+            return await _real(*args, **kwargs)
+
+        monkeypatch.setattr(world.store, name, spy)
+    inp = await _input(world)
+    assert calls == []
+    assert inp.check is not None and "plan_check" in inp.facts.anchors["finding/"].by_step       # still answered
+
+
+async def test_r18_findings_are_read_from_the_oldest_open_checks_own_day(world, monkeypatch):
+    """A finding is written after its check opened: the days before hold only findings of checks already passed."""
+    _toy_steps(monkeypatch, milestones=(), milestones_off=())
+    await _first_in_force(world)
+    world.clock.day(5)
+    await _moved_setting(world, days=5)
+    await world.write("plan", programme_item(), run=world.run("t-2", days=5))
+    await findings_in(world, "find-1", plan="plan-2", version=2, milestone="setting_change")
+    since, records_on = [], world.store.records_on
+
+    async def spy(user_id, slug, kind, day):
+        since.append(day)
+        return await records_on(user_id, slug, kind, day)
+
+    monkeypatch.setattr(world.store, "records_on", spy)
+    answered = await world.write("plan_check", reject("find-1"), run=world.run("t-3", days=5))
+    opened = next(v for v in _checks(world) if v["fields"]["plan"] == "plan-2")["on"]
+    assert not answered.failed and [d.isoformat() for d in since] == [opened]
+
+
+async def test_a_failed_checker_keeps_the_version_out_of_force_and_the_unit_under_check(world):
+    """RFC 9 and concept 3.5: "the plan stays out of force (I7)"; sittings go on under the frame's first check."""
+    from tests.support.coaching_store_kit import value
+    await world.write("plan", programme_item())
+    stamp = value("val-f", "plan_check", {"status": "failed", "plan": "plan-1", "version": 1, "milestone": "first_plan",
+                                          "failures": 1}, by="plan_check")
+    now = world.clock()
+    await world.kit.append(replace(stamp, envelope=replace(stamp.envelope, on=now.date(), at=now)))
+    await world.write("plan", bind("plan-1"), run=world.run("t-2"))
+    assert await in_force(world) is None
+    await world.write("unit_plan", item("plan", for_="u1", **UNIT), run=world.run("t-3"))
+    assert (await world.current("unit_plan")).fields["under_check"] == 1
+
+
+async def test_a_passed_check_asks_nothing_more_of_a_later_version_derived_from_its_plan(world):
+    """One pass per milestone: the accepted finding was taken in by the version that passed."""
+    await _accepted(world)
+    await world.write("plan", programme_item(derived_from="plan-1", in_force=True, cites=["find-1"]),
+                      run=world.run("t-2"))
+    assert await in_force(world) == "plan-2"
+    world.clock.day(1)
+    await world.write("plan", programme_item(derived_from="plan-1", in_force=True), run=world.run("t-3", days=1))
+    assert await in_force(world) == "plan-3"
+
+
+async def test_a_plan_that_came_into_force_after_the_read_is_read_again(world, monkeypatch):
+    """RFC 9: the loser re-reads, for a plan in force as for the check."""
+    await world.write("plan", programme_item())
+    await findings_in(world)
+    read, reads = world.writes._reads.read, []
+
+    async def another_run_binds_after_the_first_read(*args, **kwargs):
+        pre = await read(*args, **kwargs)
+        reads.append(True)
+        if len(reads) == 1:
+            await world.write("plan", bind("plan-1"), run=world.run("t-2"))
+        return pre
+
+    monkeypatch.setattr(world.writes._reads, "read", another_run_binds_after_the_first_read)
+    answer = await world.write("review", programme_item(derived_from="plan-1"), run=world.run("t-3"))
+    assert not answer.failed and len(reads) == 3                # the item, the other run's bind, the item again

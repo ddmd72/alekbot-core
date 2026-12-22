@@ -1,17 +1,24 @@
-"""The plan check's two invariants over every short sequence of plan writes (COACHING_PLATFORM_RFC §5.3.6; the cycle
+"""The plan check's invariants over every short sequence of plan writes (COACHING_PLATFORM_RFC §5.3.6; the cycle
 table of `src/domain/coaching/plan_check.py`), through the write tool over the store kit with the toy type: two frames,
 both plan kinds (a unit-plan milestone that always holds), and the setting's milestone on.
 
 After each step the stored records are read back and checked against a model of the rule written here, apart from
 the code:
 1. no version comes into force without its own finding set answered, when it has a check of its own, or while the
-   newest open check of its scope is another version's (unless it derives from that version);
+   newest open check of its scope is another version's (unless it derives from that version, or a later check of the
+   scope was passed);
 2. a version kept out of force is held back by its own check, its scope's or its parent's of its kind (a unit plan
    also by the frame's first check, PP-34), and once every open check is answered and its version set in force no
-   check is left open.
+   check is left open;
+3. a revision of the plan in force comes into force on the coach's write (kernel concept 4.5) when that plan passed the
+   newest check of its frame and nothing asked for a check since. This one names no gate, so a rule that model and code
+   share cannot hide a version held back for good.
+
+The walks start from three states, each a prefix of steps: a first plan saved; a first plan given up for a second one
+that passed its own check at a setting change; the same with the second frame. A sequence that starts with any other
+step repeats a shorter one, so the first step is never walked.
 Every value is invented."""
 import itertools
-import os
 from dataclasses import replace
 from typing import List, Optional, Set
 
@@ -25,12 +32,13 @@ from tests.support.coaching_store_kit import SLUG, USER, env, value
 from tests.unit.coaching.test_coaching_write_service import FRAME_A, FRAME_B, _toy_steps
 from tests.unit.coaching.write_world import World, item, programme_item
 
-pytestmark = [pytest.mark.asyncio, pytest.mark.slow]        # 2,401 sequences of four steps
+pytestmark = [pytest.mark.asyncio, pytest.mark.slow]        # 441 sequences of four to seven steps
 
 STEPS = ("save A", "save B", "derive A", "unit", "answer", "set", "setting")
 KERNEL = ("first_plan", "after_reintake", "setting_change", "plateau_option")
 UNIT_MILESTONE = "toy:first_block"
-LENGTH = int(os.environ.get("PLAN_SEQUENCE_LENGTH", "4"))       # a shorter walk while debugging one
+CHECKED = ("answer", "set")
+WALKS = {("save A",): 3, ("save A", "setting", "save A", *CHECKED): 2, ("save A", "setting", "save B", *CHECKED): 2}
 
 
 class Model:
@@ -66,6 +74,14 @@ class Model:
             return False
         return (pending["fields"]["milestone"] != "first_plan"
                 or self.plans[pending["fields"]["plan"]]["for"] == saved["for"])
+
+    def released(self, pending, plan: str, before) -> bool:
+        """Whether a check asked after `pending`, over the same versions, was passed: `pending`'s version was given up
+        (a frame's first check is released by a check of that frame only)."""
+        frame = self.plans[plan]["for"]
+        return any(p["at"] > pending["at"] and p["at"] < before and self.in_scope(p, plan) and self.passed(p, before)
+                   and (pending["fields"]["milestone"] != "first_plan"
+                        or self.plans[p["fields"]["plan"]]["for"] == frame) for p in self.pendings)
 
     def open_checks(self) -> List[dict]:
         return [p for p in self.pendings if not any(
@@ -105,11 +121,22 @@ def invariant_one(m: Model) -> None:
             if own is not None:
                 assert m.answered(plan, at), f"{plan} came into force without its own findings answered"
                 continue
-            scope = [p for p in m.pendings if p["at"] < at and m.in_scope(p, plan) and not m.passed(p, at)]
+            scope = [p for p in m.pendings if p["at"] < at and m.in_scope(p, plan) and not m.passed(p, at)
+                     and not m.released(p, plan, at)]
             if scope:
                 w = scope[-1]["fields"]["plan"]
                 assert w in (plan, m.derived(plan)), f"{plan} came into force past the open check of {w}"
                 assert m.answered(w, at), f"{plan} came into force before {w}'s findings were answered"
+
+
+def settled(m: Model) -> Optional[str]:
+    """The plan in force when it passed the newest check asked of its frame, itself or by its source, else None."""
+    if not m.forced["programme_plan"]:
+        return None
+    plan = m.forced["programme_plan"][-1]["fields"]["plan"]
+    asked = [p for p in m.pendings if m.kind(p) == "programme_plan"]
+    newest = asked[-1]["fields"]["plan"] if asked else None
+    return plan if newest in (plan, m.derived(plan)) else None
 
 
 def allowed_reasons(m: Model, plan: str) -> Set[str]:
@@ -201,6 +228,19 @@ class Walk:
             self.setting = "toy:park" if self.setting == "toy:home" else "toy:home"
             await w.write("review", item("set", attribute="setting", value=self.setting), run=self.run())
 
+    async def revise(self) -> None:
+        """A revision of a settled plan in force goes into force (invariant 3)."""
+        m = Model(self.world)
+        plan = settled(m)
+        if plan is None:
+            return
+        checks = len(m.pendings)
+        answer = await self.world.write("plan", programme_item(m.plans[plan]["for"], derived_from=plan, in_force=True,
+                                                               text="toy revision"), run=self.run())
+        after = Model(self.world)
+        if len(after.pendings) == checks:       # a setting changed since: the revision is a milestone version itself
+            assert after.forced["programme_plan"][-1]["fields"]["plan"] == answer.written[0], answer.text
+
     async def resolve(self) -> None:
         """Every open check answered and passed by its own version (invariant 2: none is held open for good)."""
         for _ in range(6):
@@ -228,18 +268,21 @@ def toy_milestones(monkeypatch):
                milestones_off=())
 
 
-async def test_every_short_sequence_of_plan_writes_keeps_both_invariants(kit_db, toy_milestones):
+@pytest.mark.parametrize("prefix", WALKS, ids=lambda p: " > ".join(p))
+async def test_every_short_sequence_of_plan_writes_keeps_the_invariants(kit_db, toy_milestones, prefix):
     walked = 0
-    for sequence in itertools.product(STEPS, repeat=LENGTH):
+    for tail in itertools.product(STEPS, repeat=WALKS[prefix]):
         world = World(kit_db)           # a database of its own per sequence (`EvalDb` in the unit suite)
         await world.root()
         walk = Walk(world)
         try:
-            for name in sequence:
+            for name in prefix + tail:
                 await walk.step(name)
                 invariant_one(Model(world))
+            await walk.revise()
+            invariant_one(Model(world))
             await walk.resolve()
         except AssertionError as e:
-            raise AssertionError(f"after {sequence}: {e}") from e
+            raise AssertionError(f"after {prefix + tail}: {e}") from e
         walked += 1
-    assert walked == len(STEPS) ** LENGTH
+    assert walked == len(STEPS) ** WALKS[prefix]
