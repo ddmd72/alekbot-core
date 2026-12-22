@@ -17,7 +17,7 @@ be passed without anything the lessons taught.
 
 Code numbers the lines, moves to the next when one is done, keeps a line that was cut short, and opens the unit when
 its plan comes into force. It neither checks that the lines lead anywhere nor counts minutes: a lesson's time is not
-measured, so plan and compare in lessons and lines, never in minutes.
+measured, so plan in lessons and lines, never in minutes.
 
 ## Read first
 
@@ -47,15 +47,20 @@ one unit whole; leave the next as the map has it.
 
 - One new main thing in a lesson, met in use before it is explained. Every lesson opens with recall of what came
   before; no line is all new.
+- **Each line has a shape**: *shown first*, for what is new and simple or for a beginner, then guided turns and a
+  scene; *tried first*, where they may know it; *their own matter*, said, mended, said again whole; *a text*, read and
+  then used; *a rehearsal* before the final task, from keywords and no script: a friendly run, one or two points
+  mended, the run again with one thing changed. It also says whether you think each item new, half known or known.
+  Both are proposals: that evening's answers outrank them.
 - **A new form lives longer than its lesson**: two more short goes in later lines, three or four days apart at the
   learner's rhythm, then the check of whether it holds without help two to four weeks after the first meeting. That
   check may fall in the next unit; then it goes into that unit's plan. It is never pulled forward to make a unit look
   complete: right on the same evening shows attention, not learning.
 - Hold new material back while old waits: many words due or stuck, or items that keep failing, mean fewer new ones and
   more places for the old, inside tasks. Errors that keep coming back get an occasion where the right form is needed.
-- **Balance, read over the lines**: understanding something heard or read, speaking or writing to get something done,
-  work on form, and growing quick with what is known, each has its share. A unit of explanations and exercises is the
-  usual failure.
+- **Balance, read over the lines**: understanding something read, speaking or writing to get something done, work on
+  form, and growing quick with what is known, each has its share. A unit of explanations and exercises is the usual
+  failure.
 - **Calls** are where speaking is real. A call line has `call`, what Lelik gets for it: the scene, who is who, the
   facts, the surprise and what to draw out, never the learner's answer. What can only be shown in talk is planned for
   a call, and nothing that comes after depends on it if calls are rare.
@@ -67,10 +72,10 @@ one unit whole; leave the next as the map has it.
   reads them two weeks in.
 - Material is a real text or recording you have confirmed exists and opens; else a text of yours, said to be yours.
   **Reading** runs in the chat, on any such text. **A can-do of listening is left for later**, since a call shows its
-  words on the screen and the chat sends no sound: no line takes one, the prose says that it stays open, and it is
-  never counted as reached. What they brought (`material`, `interests`) goes first.
-- Homework for the days between: small, something that is understood or used, ready for the next lesson's opening. The
-  size is `learning:homework`.
+  words on the screen: no line takes one, the prose says that it stays open, and it is never counted as reached. What
+  they brought (`material`, `interests`) goes first.
+- Homework: small, something that is understood or used, ready for the next lesson's opening. The size is
+  `learning:homework`.
 
 **Fit it to this person and this week.** Count the agreed lesson days up to a dated situation and put the lines it
 needs into fewer than that: a day will be missed. What does not fit comes after the date; if even the essential does
@@ -83,8 +88,9 @@ by half a level, aim that skill's work at its new level and leave the others.
 A `plan` of kind `unit_plan`, `for` the unit's id in the map, `derived_from` the version it replaces when there is
 one. The prose holds the final task, the success, who the partner plays, and which checks of forms fall in a later
 unit. Each line has `what`, in one plain sentence the learner may see in a message about the next lesson, `items`,
-`can_dos` and `check_tasks` as bare ids, `call` where there is one, and in your own words what to recall, how to run
-it and the homework. Do not put a date on a line: a missed day only moves it, and nothing is squeezed to catch up.
+`can_dos` and `check_tasks` as bare ids, `call` where there is one, and in your own words the shape, which items are
+known, what to recall, how to run it and the homework. Do not put a date on a line: a missed day only moves it, and
+nothing is squeezed to catch up.
 
 If the learner's stage has changed, `learning:stage` is written before the plan: written in the middle of a unit it
 waits for the next.
@@ -118,6 +124,5 @@ Homework that is not done teaches guilt and drops the lessons that lean on it. L
 three lessons, and again whenever it was left undone at the last ones. Read what was set and what came back
 (`learning:homework_done`), and think which it is: too much, too dull, unclear, or a bad week. Then `set`
 `learning:homework` part `load`, with the size and kind that will be done, also when you keep it as it is: `why` says
-what you saw. Rules they want are part `rules`. Less homework takes away hearing and reading first, so give that a
-place in the lessons. The unit is not planned again for it, and it is said, if at all, as an offer of something
-smaller.
+what you saw. Rules they want are part `rules`. Less homework takes away reading first, so give that a place in the
+lessons. The unit is not planned again for it, and it is said, if at all, as an offer of something smaller.
