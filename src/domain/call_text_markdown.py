@@ -8,7 +8,7 @@ quoted `> <source>` line and the reply under it (` …` after an interrupted one
 A call sent to its project (`call_project_filename`) is named by its start minute and a digest of its entries, in the
 form a workspace path takes (lowercase, no spaces), because the same name is the Slack file's, the project folder's
 and the review task's dedup key. `call_project_file_day` reads the call's day back from that name: the one stored
-trace of the day a call reached its project (the Learning silence ladder, `learning_silence`).
+trace of the day a call reached its project (the call review reads it).
 """
 import hashlib
 import json

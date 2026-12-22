@@ -1,0 +1,188 @@
+"""Startup validation of a type descriptor (COACHING_PLATFORM_RFC §5.5.10, §5.3.7, §7.5). Pure.
+
+`descriptor_problems` returns every problem it finds, each a line naming the piece; composition refuses to start on
+any (the pattern of `load_project_packages`). The checks, in the RFC's order:
+- every attribute's page exists (a kernel page or one of the type's views);
+- every `ends_with` names a known attribute or kind;
+- every step's and box's text exists, and every step's skill is in the catalog for the type (or `common`);
+- every checklist item names a declared attribute (and a key it has), evidence kind or type fact;
+- every stored kind carries the package id (attributes, evidence kinds, steps, due kinds, cards, milestones, boxes,
+  origins, sources, break kinds);
+- every client wait and milestone names known steps, kinds and attributes, and every kernel milestone a type turns off
+  or gives a checker input to is one the kernel has;
+- the intake-complete fact is a declared type fact (the runtime half, a returned name not declared, is
+  `facts.type_facts_problems`);
+- every named predicate has a function;
+- every box origin (and every opener's) is registered;
+- no type name collides with a kernel name in its namespace, so the kernel's two break kinds are never re-declared.
+An unknown policy override fails when the registry resolves the switches (`registry.py`).
+
+What a type's assets hold comes in as `TypeAssets`: the names of the system skills the catalog scopes to the type, and
+the names of its texts (its resources and box skills).
+"""
+from __future__ import annotations
+
+from dataclasses import dataclass
+from typing import FrozenSet, Iterable, List, Optional, Set, Tuple
+
+from .descriptor import TypeDescriptor
+from .extension.steps import ChecklistItem, ChecklistKind
+from .extension.vocabulary import Attribute, KeyKind, Vocabulary
+from .kernel_vocabulary import KERNEL_PAGES, KERNEL_VOCABULARY
+from .names import (COMMON_TEXT, COMPUTED_NAMES, KERNEL_ATTRIBUTES, KERNEL_BREAK_KINDS, KERNEL_DUE_KINDS,
+                    KERNEL_MILESTONES, KERNEL_ORIGINS, KERNEL_STEPS, PACKAGE_SEPARATOR, PROGRAMME_PLAN, RESERVED_STEPS,
+                    SOURCE_KINDS, UNIT_PLAN_ATTR, Modality, RecordKind)
+
+_RECORD_KINDS = frozenset(k.value for k in RecordKind)
+_MODALITIES = frozenset(m.value for m in Modality)
+
+
+@dataclass(frozen=True)
+class TypeAssets:
+    skills: FrozenSet[str] = frozenset()
+    texts: FrozenSet[str] = frozenset()
+
+
+def _attributes(vocabulary: Vocabulary) -> Tuple[Attribute, ...]:
+    return KERNEL_VOCABULARY.attributes + vocabulary.attributes
+
+
+def _key_problem(attribute: Attribute, key: Optional[str]) -> Optional[str]:
+    if key is None or attribute.key_kind in (KeyKind.KEYED_OPEN, KeyKind.LIST):
+        return None
+    if attribute.key_kind is KeyKind.PARTS:
+        return None if key in attribute.parts else f"{attribute.key} has no part {key!r}"
+    return f"{attribute.key} takes no key ({key!r})"
+
+
+def _checklist_problem(item: ChecklistItem, d: TypeDescriptor) -> Optional[str]:
+    v = d.vocabulary
+    if item.kind is ChecklistKind.ATTRIBUTE:
+        attribute = next((a for a in _attributes(v) if a.key == item.name), None)
+        return f"undeclared attribute {item.name!r}" if attribute is None else _key_problem(attribute, item.key)
+    if item.kind is ChecklistKind.EVIDENCE:
+        return None if v.evidence_kind(item.name) else f"undeclared evidence kind {item.name!r}"
+    return None if any(f.name == item.name for f in v.type_facts) else f"undeclared type fact {item.name!r}"
+
+
+def _stored_type_names(d: TypeDescriptor) -> Iterable[Tuple[str, str]]:
+    v, s = d.vocabulary, d.steps
+    yield from (("attribute", a.key) for a in v.attributes)
+    yield from (("evidence kind", e.id) for e in v.evidence_kinds)
+    yield from (("step", t.id) for t in s.type_steps)
+    yield from (("milestone", m.id) for m in s.milestones)
+    yield from (("due kind", k.id) for k in d.dues.due_kinds)
+    yield from (("card", c.id) for c in d.dues.cards)
+    yield from (("box", b.id) for b in d.boxes)
+    yield from (("origin", o.id) for o in v.origins)
+    yield from (("source", src) for src in v.sources)
+    yield from (("break kind", k.id) for k in v.break_kinds)
+
+
+_KERNEL_NAMES = {
+    "attribute": frozenset(KERNEL_ATTRIBUTES + COMPUTED_NAMES),
+    "evidence kind": _RECORD_KINDS,
+    "step": frozenset(KERNEL_STEPS + RESERVED_STEPS),
+    "due kind": frozenset(KERNEL_DUE_KINDS),
+    "origin": frozenset(KERNEL_ORIGINS),
+    "source": frozenset(SOURCE_KINDS),
+    "break kind": frozenset(KERNEL_BREAK_KINDS),
+}
+
+
+def descriptor_problems(d: TypeDescriptor, assets: TypeAssets) -> Tuple[str, ...]:
+    v, s = d.vocabulary, d.steps
+    prefix = f"{d.package}{PACKAGE_SEPARATOR}"
+    found: List[str] = []
+    say = found.append
+    attributes = {a.key for a in _attributes(v)}
+    evidence = {e.id for e in v.evidence_kinds}
+    type_steps = {t.id for t in s.type_steps}
+    steps = set(KERNEL_STEPS) | type_steps
+    pages = set(KERNEL_PAGES) | {p.name for p in d.views.pages}
+    origins = set(KERNEL_ORIGINS) | {o.id for o in v.origins}
+    sources = set(SOURCE_KINDS) | set(v.sources)
+
+    for a in v.attributes:
+        if a.page not in pages:
+            say(f"attribute {a.key}: page {a.page!r} does not exist")
+    for kind in d.dues.due_kinds:
+        if kind.ends_with not in attributes | evidence | _RECORD_KINDS:
+            say(f"due kind {kind.id}: ends_with {kind.ends_with!r} is no known attribute or kind")
+    for t in s.type_steps:
+        if t.text not in assets.texts:
+            say(f"step {t.id}: text {t.text!r} does not exist")
+        if t.within is not None and t.within not in KERNEL_STEPS:
+            say(f"step {t.id}: within {t.within!r} is no kernel step")
+        for attribute in t.concludes:
+            if attribute not in attributes:
+                say(f"step {t.id}: concludes undeclared attribute {attribute!r}")
+    for b in d.boxes:
+        for text in b.texts:
+            if text not in assets.texts:
+                say(f"box {b.id}: text {text!r} does not exist")
+        if b.held and not b.texts:
+            say(f"box {b.id}: a held box names its text")
+        for origin in b.origins + tuple(o.origin for o in (b.rule.opens_on if b.rule else ())):
+            if origin not in origins:
+                say(f"box {b.id}: origin {origin!r} is not registered")
+        for kind_id in b.evidence_kinds:
+            if kind_id not in evidence:
+                say(f"box {b.id}: undeclared evidence kind {kind_id!r}")
+    for use in s.uses:
+        if use.step not in steps:
+            say(f"step use {use.step!r}: the type runs no such step")
+        if use.skill != COMMON_TEXT and use.skill not in assets.skills:
+            say(f"step {use.step}: skill {use.skill!r} is not in the catalog for {d.package}")
+        if use.exit_write is not None:
+            if use.step not in type_steps:
+                say(f"step {use.step}: a kernel step's exit write is the kernel's")
+            elif use.exit_write.attribute not in attributes:
+                say(f"step {use.step}: exit write names undeclared attribute {use.exit_write.attribute!r}")
+        for item in use.checklist:
+            problem = _checklist_problem(item, d)
+            if problem:
+                say(f"step {use.step}: checklist: {problem}")
+    for name, value in _stored_type_names(d):
+        if not value.startswith(prefix):
+            say(f"{name} {value!r} does not carry the package id {prefix!r}")
+        if value in _KERNEL_NAMES.get(name, frozenset()):
+            say(f"{name} {value!r} collides with the kernel's")
+    for e in v.evidence_kinds:
+        for src in e.sources:
+            if src not in sources:
+                say(f"evidence kind {e.id}: source {src!r} is not registered")
+        for modality in e.modalities:
+            if modality not in _MODALITIES:
+                say(f"evidence kind {e.id}: unknown modality {modality!r}")
+    for wait in s.client_waits:
+        if wait.step not in steps:
+            say(f"client wait: unknown step {wait.step!r}")
+        if wait.evidence_kind not in evidence:
+            say(f"client wait {wait.step}: unknown evidence kind {wait.evidence_kind!r}")
+    for m in s.milestones:
+        if m.when not in d.predicates:
+            say(f"milestone {m.id}: predicate {m.when!r} has no function")
+        if m.checks not in (PROGRAMME_PLAN, UNIT_PLAN_ATTR):
+            say(f"milestone {m.id}: checks {m.checks!r}, neither the programme plan nor a unit plan")
+        for attribute in m.checker_input:
+            if attribute not in attributes:
+                say(f"milestone {m.id}: checker input names undeclared attribute {attribute!r}")
+    for kernel_milestone in tuple(s.milestones_off) + tuple(s.checker_inputs):
+        if kernel_milestone not in KERNEL_MILESTONES:
+            say(f"unknown kernel milestone {kernel_milestone!r}")
+    for kernel_milestone, inputs in s.checker_inputs.items():
+        if kernel_milestone in s.milestones_off:   # a checker input is "for each kernel milestone it keeps" (§5.5.3)
+            say(f"milestone {kernel_milestone}: a checker input for a kernel milestone the type turned off")
+        for attribute in inputs:
+            if attribute not in attributes:
+                say(f"milestone {kernel_milestone}: checker input names undeclared attribute {attribute!r}")
+    if s.intake_complete is not None and not any(f.name == s.intake_complete for f in v.type_facts):
+        say(f"intake-complete fact {s.intake_complete!r} is not a declared type fact")
+    duplicated: Set[Tuple[str, str]] = set()
+    seen: Set[Tuple[str, str]] = set()
+    for pair in _stored_type_names(d):
+        (duplicated if pair in seen else seen).add(pair)
+    for name, value in sorted(duplicated):
+        say(f"{name} {value!r} is declared twice")
+    return tuple(found)

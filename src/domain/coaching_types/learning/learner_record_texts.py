@@ -137,7 +137,7 @@ def field_description(name: str, kinds: Sequence[str], form: str) -> str:
 
 def due_today_text(today: str, lines: Sequence[str], later: int) -> str:
     """The round as code computed it now: the due words' lines, most overdue first, and how many wait. No day is promised
-    for them: the round may be cut, or not sent at all, while the learner is quiet (`learning_silence`)."""
+    for them: the round may be cut, or not sent at all, while the learner is quiet (the kernel's silence ladder)."""
     if not lines:
         return f"Tool note: no word is due on {today}."
     rest = f" {later} more are due; they wait for a later day, and code brings them back." if later else ""

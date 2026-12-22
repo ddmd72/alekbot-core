@@ -1,0 +1,79 @@
+"""The facts every due kind, card and the day plan receive (COACHING_PLATFORM_RFC §5.4.2, §5.5.8). Pure.
+
+One frozen `Facts` per run, built by the fixed reader (`EngineReader.facts`, P13): the projection's current values
+with their anchors, the latest evidence per kind, the sitting records within the look-back, the spans with their
+break kinds, the engine's marks, the inbound contact days, then the type facts from the type's provider. The kernel
+side is closed: a new kind of kernel read is a kernel change; a type's computed fact is declared in its vocabulary.
+A read that fails yields `Facts.unread(day, source)`, which renders "dues not computed".
+
+The provider's contract: it returns `content_due` (a flag), `smaller` (item ids for the ladder's smaller contact) and
+`typed` (only names its vocabulary declares, each of its declared type). The kernel reads only `content_due` and
+`smaller`; `type_facts_problems` is the runtime check that refuses an undeclared name or a wrong type.
+
+This module holds the frozen shapes of one concept, the facts, waiving the one-public-class rule (RFC §4.1).
+"""
+from __future__ import annotations
+
+from dataclasses import dataclass, field
+from datetime import date
+from typing import Any, Mapping, Optional, Tuple
+
+from .anchors import Anchors
+from .breaks import PauseSpan
+from .extension.vocabulary import TypeFactKind, Vocabulary
+from .records import EvidenceRecord, ReturnMark, SittingRecord, ValueRecord
+
+
+@dataclass(frozen=True)
+class TypeFacts:
+    content_due: bool = False
+    smaller: Tuple[str, ...] = ()
+    typed: Mapping[str, Any] = field(default_factory=dict)
+
+
+@dataclass(frozen=True)
+class Facts:
+    day: date
+    values: Mapping[str, Tuple[ValueRecord, ...]] = field(default_factory=dict)   # attribute -> values in force
+    anchors: Mapping[str, Anchors] = field(default_factory=dict)                  # attribute (or attribute/key)
+    latest_evidence: Mapping[str, EvidenceRecord] = field(default_factory=dict)
+    sittings: Tuple[SittingRecord, ...] = ()
+    spans: Tuple[PauseSpan, ...] = ()
+    return_marks: Tuple[ReturnMark, ...] = ()
+    contact_days: Tuple[date, ...] = ()
+    type_facts: TypeFacts = TypeFacts()
+    unread_sources: Tuple[str, ...] = ()
+
+    @classmethod
+    def unread(cls, day: date, source: str) -> "Facts":
+        return cls(day=day, unread_sources=(source,))
+
+    @property
+    def read(self) -> bool:
+        return not self.unread_sources
+
+    def value(self, attribute: str, key: Optional[str] = None) -> Optional[ValueRecord]:
+        return next((v for v in self.values.get(attribute, ()) if v.key == key), None)
+
+
+def _of_kind(value: Any, kind: TypeFactKind) -> bool:
+    if kind is TypeFactKind.FLAG:
+        return isinstance(value, bool)
+    if kind is TypeFactKind.NUMBER:
+        return isinstance(value, (int, float)) and not isinstance(value, bool)
+    if kind is TypeFactKind.DATE:
+        return isinstance(value, date)
+    return isinstance(value, tuple) and all(isinstance(v, str) for v in value)
+
+
+def type_facts_problems(vocabulary: Vocabulary, facts: TypeFacts) -> Tuple[str, ...]:
+    """Why a provider's answer is refused: a typed name the vocabulary does not declare, or a value of another type."""
+    declared = {fact.name: fact.kind for fact in vocabulary.type_facts}
+    problems = []
+    for name, value in facts.typed.items():
+        kind = declared.get(name)
+        if kind is None:
+            problems.append(f"type fact {name!r} is not declared in the vocabulary")
+        elif not _of_kind(value, kind):
+            problems.append(f"type fact {name!r} is declared {kind.value}, got {type(value).__name__}")
+    return tuple(problems)

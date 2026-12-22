@@ -1532,23 +1532,11 @@ parts. What lives where in it: [Learning's engineering map](../coaching_learning
   programme registered a Learning project is refused at creation and at reopen (§ 17; the gap of
   COACHING_PLATFORM_RFC §8.2). The type SKILL's and the `lang-*` skills' lines about the clock's runs are rewritten
   with the kernel (P17).
-- **The silence ladder** (`learning_silence`, pure; method P18; `decisions/learning_silence_ladder.md`). Computed when
-  asked from what is stored; code keeps no ladder state. The learner's last active day L
-  (`learning_silence.project_last_active_day`, the one reading `due_today` and the return take) is the later of the
-  last stored owner turn (`session.last_finished_owner_turn_started_at`, in the learner's zone) and the last call with
-  the voice tutor sent to the project (a live file directly in `projects/<slug>/calls/` with the origin `tutor_call`,
-  its day read from the name `call_project_filename` gave it, `call_text_markdown.call_project_file_day`); a bound call
-  that was never sent leaves no trace since the call-day write went with the clock. No owner turn and no call: no
-  ladder. On the learner's day D:
-  - `round_cap` gives `CUT_ROUND_CAP` (15) words after `CUT_AFTER_FULL_DAYS` (2) full days with no activity
-    (D - L - 1 >= 2), else `ROUND_CAP` (20); it has no caller since its reader (`LearningSilenceReader`, the
-    workspace service's `round_cap`) was deleted (COACHING_PLATFORM_RFC §6.3 P5b2): `due_today` takes the full round;
-  - `clock_step` (the round, the comeback day at D - L == `QUIET_DAYS` (7), nothing past it) has no caller since the
-    clock that sent its lines is gone; it moves with the module (P6). Gone-quiet is no code signal and no card;
-  - the learner's return by these silent days (Learning's own `owner_returns` gap, `QUIET_DAYS`, asked of
-    `LearningSilenceReader.quiet_days` at the run's start, and its `back-after-pause` card, which loaded
-    `lang-comeback`) was deleted with the pilot's Learning branch (COACHING_PLATFORM_RFC §6.3 P5b1): a Learning run's
-    return is the general one of § 13. The module has no production importer left; it moves with Learning (P6).
+- **The silence ladder** is the coaching kernel's (`src/domain/coaching/ladder.py`, COACHING_PLATFORM_RFC §5.4.5),
+  counted over inbound contact; Learning's PoC module (`learning_silence`, method P18;
+  `decisions/learning_silence_ladder.md`), which had no production importer left, was deleted when the kernel's ladder
+  replaced it (P9). The PoC's timing is kept until the owner rules on it: smaller after two full silent days, the
+  comeback line on the seventh day after the last active day, nothing past it.
 - **The code signals.** A code signal is a fact code counts in the learner's files (one kind: the leech; the stuck target went with the clock, COACHING_PLATFORM_RFC §6.3 P5a). The reader that
   worked them out at a Learning run's start (`LearningSignalReader`, through `PlaybookPilot.read_run_start`) was
   deleted with the state block (§6.3 P5b1), so today no run carries one; `PlaybookPilot.begin(signals=)` and what follows
@@ -1926,7 +1914,6 @@ levers.
   awaiting-answers list.
 - `src/domain/project_spend.py` and `src/agents/base_agent.py::BaseAgent._flush_billing` — what a project costs.
 - `src/domain/project_composition.py::compose_template` — types and modules into a template.
-- `src/domain/coaching_types/learning/word_schedule.py`, `src/domain/coaching_types/learning/ledger_rules.py`,
-  `src/domain/coaching_types/learning/learning_silence.py`
-  and `src/services/coaching_types/learning/tutor_call_service.py` — the Learning type's word clock, its words line's rules, the silence ladder
+- `src/domain/coaching_types/learning/word_schedule.py`, `src/domain/coaching_types/learning/ledger_rules.py`
+  and `src/services/coaching_types/learning/tutor_call_service.py` — the Learning type's word clock, its words line's rules
   and the tutor call.
