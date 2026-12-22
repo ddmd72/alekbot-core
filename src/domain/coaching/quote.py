@@ -7,9 +7,9 @@ The match. Both texts are compared word by word under a key that folds case, com
 punctuation (a word that folds to nothing, a dash, is skipped). The quote matches where its keys appear as one run of
 consecutive words of the turn. It must match exactly once: a quote that matches nowhere, or in two places, is refused,
 since code would otherwise pick a span the model did not mean. The span stored is the turn's characters from the
-first matched word to the last, as written. (The RFC names the host's `project_quote_span` as the copier; its
-closest-window search counts a dash as a word and its fold keeps diacritics, so it can cut a span this match found:
-the span is copied here instead, the same characters the match covers.)
+first matched word to the last, as written. (The host's `project_quote_span` answers another need: it takes the
+closest window, where this match must refuse all but an exact one, and its fold keeps diacritics. So the span is
+copied here, the same characters the match covers.)
 
 Public interface:
     QuoteSpan(start, end, text)
