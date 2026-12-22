@@ -12,9 +12,18 @@ What it holds, by run kind (the kernel's sections; a type's sections follow, eac
 - **reminder** (and any other run without the owner): the status and the next line's `what` (no ids).
 The agenda joins the chat row with its due kinds (P19), and the day message's row with the day plan (P13).
 
-Values the coach or the client wrote are quoted through `signal_value` (one line, capped): data, never text a reader
-could take for an instruction; `client/now.md` renders the same sections uncut (`uncut`). A type section over its
-budget is cut at it and says so in one line (`Summary.cut` names it, for the log).
+Values the coach or the client wrote are quoted (`value_words`: one line, capped at `signal_value`'s cap): data, never
+text a reader could take for an instruction; the next line of the unit plan is quoted whole, never capped.
+`client/now.md` renders the same sections uncut (`uncut`).
+
+**Bounds** (§5.3.4, §5.3.7 item 5). The summary stays under `SUMMARY_MAX` (6,000) characters, a step's progress
+section at most `PROGRESS_MAX` (800). The anchor lines, the header, the position and next line, today, the ids, the
+policies and the skipped count are never cut. Every other section (the re-run note, the open sittings, each progress
+section, with the client, coming up, the type's sections) is cut by the type sections' rule, in order: at its own
+budget (`*_MAX`; a type section's bytes from `views`) or at the room the summary has left, whichever is smaller; a cut
+section keeps the lines that fit and ends with one line saying so, `client/now.md` holds it whole, and `Summary.cut`
+names it for the run line. So the bound holds whatever the records hold, unless the never-cut lines alone pass it (a
+next line or the held sittings' anchors that large).
 
 Public interface:
     RunKind                                        chat · call_review · reminder
@@ -30,20 +39,28 @@ from datetime import date
 from enum import Enum
 from typing import Any, List, Mapping, Optional, Tuple
 
-from ..code_signal import signal_value
 from . import summary_texts as texts
 from .descriptor import TypeDescriptor
-from .extension.vocabulary import FieldKind
 from .facts import Facts
-from .kernel_vocabulary import KERNEL_VOCABULARY
 from .names import (AGREED_DATES, BOUND_FOR, COMMON_TEXT, DIRECTION, ENGAGEMENT, EVENTS, GOALS_ATTR, HOW_COACHED,
                     PAUSES, PHASE, PROGRAMME_PLAN, SITUATIONS, UNIT, UNIT_PLAN_ATTR, WEEKDAYS, EntryStatus,
                     GoalOutcome)
 from .records import EvidenceRecord, SittingLine, SittingRecord, ValueRecord
 from .status import programme_status
 from .step_at_work import ProgressState, progress, step_exit, steps_at_work
+from .value_words import quoted, quoted_whole, value_words
 from .switches import TEXT
 
+
+
+# Bounds (§5.3.4, §5.3.7 item 5), in characters except a type section's own (bytes, §5.3.4).
+SUMMARY_MAX = 6000                  # the whole summary stays under this
+PROGRESS_MAX = 800                  # one step's progress section
+OPEN_SITTINGS_MAX = 600
+WITH_CLIENT_MAX = 800
+COMING_UP_MAX = 800
+RERUN_MAX = 400
+CHARACTERS, BYTES = "characters", "bytes"
 
 
 class RunKind(str, Enum):
@@ -82,30 +99,14 @@ class Summary:
     steps: Tuple[str, ...] = ()
 
 
-def _attribute(descriptor: TypeDescriptor, name: str) -> Any:
-    return KERNEL_VOCABULARY.attribute(name) or descriptor.vocabulary.attribute(name)
-
-
 def _quoted(text: Any, uncut: bool) -> str:
-    return " ".join(str(text).split()) if uncut else signal_value(str(text))
+    return quoted(text, uncut)
 
 
-def value_words(value: ValueRecord, descriptor: TypeDescriptor, uncut: bool = False) -> str:
-    """A value's typed fields in words: free text quoted, every other kind as stored."""
-    attribute = _attribute(descriptor, value.attribute)
-    specs = {s.name: s for s in (attribute.fields_for(value.key if attribute and attribute.parts else None)
-                                 if attribute else ())}
-    parts = []
-    for name, raw in value.fields.items():
-        if raw is None:
-            continue
-        spec = specs.get(name)
-        shown = _quoted(raw, uncut) if spec is None or spec.kind is FieldKind.TEXT else (
-            ", ".join(raw) if isinstance(raw, (list, tuple)) else str(raw))
-        parts.append(shown if name in ("value", "text") and len(value.fields) == 1 else f"{name}: {shown}")
-    if value.standing:
-        parts.append(f"standing {value.standing}")
-    return " · ".join(parts)
+def _whole(value: Any, uncut: bool) -> str:
+    if isinstance(value, (int, float, bool, date)):
+        return str(value)
+    return " ".join(str(value).split()) if uncut else quoted_whole(value)
 
 
 def _one(facts: Facts, attribute: str, field_name: str = "value") -> Optional[Any]:
@@ -145,7 +146,8 @@ def _progress_lines(inp: SummaryInput, step: str) -> List[str]:
             words = {ProgressState.YES: texts.YES, ProgressState.NO: texts.NO}.get(item.state, texts.NOT_COMPUTED)
             lines.append(texts.progress_exit_fact(item.name, words))
         elif item.state is ProgressState.DONE:
-            lines.append(texts.progress_done(item.name, item.detail))
+            words = value_words(item.value, inp.descriptor) if item.value is not None else item.detail
+            lines.append(texts.progress_done(item.name, words))
         elif item.state is ProgressState.NOT_SHOWN:
             lines.append(texts.progress_not_shown(item.name))
         elif item.state is ProgressState.NOT_COMPUTED:
@@ -225,19 +227,81 @@ def _today(inp: SummaryInput) -> str:
     return texts.today_line(day.isoformat(), WEEKDAYS[day.weekday()], _status(inp), ", ".join(keys) or texts.NONE)
 
 
-def _type_sections(inp: SummaryInput, kind: RunKind, uncut: bool) -> Tuple[List[str], List[str]]:
-    lines, cut = [], []
+@dataclass(frozen=True)
+class _Block:
+    """One section of the summary: its lines and, for a section that may be cut, its id, budget and unit."""
+
+    lines: Tuple[str, ...]
+    id: str = ""
+    budget: int = 0
+    unit: str = CHARACTERS
+
+    @property
+    def size(self) -> int:
+        return len("\n".join(self.lines)) + 1 if self.lines else 0
+
+
+def _note(block: _Block, limit: int) -> str:
+    return texts.section_cut(block.id, limit, block.unit)
+
+
+def _cut(block: _Block, limit: int) -> List[str]:
+    """`block` cut to `limit` characters (bytes for a type section), its newline included: the lines that fit, then
+    the one cut line; a type section's text, or a first line longer than the limit, is cut inside the line. The cut
+    line alone when nothing else fits (`_fit` reserves room for it)."""
+    note = _note(block, limit)
+    left = limit - len(note.encode("utf-8")) - 2
+    kept: List[str] = []
+    for line in block.lines:
+        weight = len(line.encode("utf-8")) if block.unit == BYTES else len(line)
+        if weight + 1 <= left:
+            kept.append(line)
+            left -= weight + 1
+            continue
+        if block.unit == BYTES or not kept:
+            piece = line.encode("utf-8")[:max(left, 0)].decode("utf-8", "ignore").rstrip()
+            if piece:
+                kept.append(piece)
+        break
+    return [*kept, note]
+
+
+def _type_blocks(inp: SummaryInput, kind: RunKind) -> List[_Block]:
+    blocks = []
     for section in inp.descriptor.views.sections:
         text = section.render(inp.facts, kind.value).strip()
-        if not text:
+        if text:
+            blocks.append(_Block((text,), section.id, min(section.budget, SUMMARY_MAX), BYTES))
+    return blocks
+
+
+def _weight(block: _Block) -> int:
+    text = "\n".join(block.lines)
+    return len(text.encode("utf-8")) if block.unit == BYTES else len(text)
+
+
+def _fit(blocks: List[_Block], uncut: bool) -> Tuple[List[str], List[str]]:
+    """The summary's lines from its blocks (module docstring, "Bounds"). Fixed blocks whole. The room left under
+    `SUMMARY_MAX` first reserves every other block's cut line, so a cut section can always say so; then each such
+    block, in order, is whole when it fits its own budget and the room, else cut to the smaller of the two."""
+    if uncut:
+        return [line for b in blocks for line in b.lines], []
+    reserve = {i: len(_note(b, b.budget)) + 1 for i, b in enumerate(blocks) if b.id}
+    room = SUMMARY_MAX - 1 - sum(b.size for b in blocks if not b.id) - sum(reserve.values())
+    lines: List[str] = []
+    cut: List[str] = []
+    for i, block in enumerate(blocks):
+        if not block.id:
+            lines.extend(block.lines)
             continue
-        raw = text.encode("utf-8")
-        if not uncut and len(raw) > section.budget:
-            text = raw[:section.budget].decode("utf-8", "ignore").rstrip()
-            lines.extend([text, texts.section_cut(section.id, section.budget)])
-            cut.append(section.id)
+        space = room + reserve[i]
+        if _weight(block) + 1 <= block.budget and block.size <= space:
+            shown = list(block.lines)
         else:
-            lines.append(text)
+            shown = _cut(block, max(min(block.budget, space), 0))
+            cut.append(block.id)
+        lines.extend(shown)
+        room -= len("\n".join(shown)) + 1 - reserve[i]
     return lines, cut
 
 
@@ -248,7 +312,7 @@ def render_summary(inp: SummaryInput, kind: RunKind, uncut: bool = False) -> Sum
         reminder = [texts.SUMMARY_HEADER, texts.STATUS_LINE.format(status=_status(inp))]
         what = inp.next_line[1].get("what") if inp.next_line else None
         if what:
-            reminder.append(f"{texts.NEXT_LINE} {_quoted(what, uncut)}")
+            reminder.append(f"{texts.NEXT_LINE} {_whole(what, uncut)}")
         return Summary("\n".join(reminder))
     if kind is RunKind.CALL_REVIEW:
         return Summary("\n".join([texts.SUMMARY_HEADER, _today(inp)]))
@@ -256,36 +320,36 @@ def render_summary(inp: SummaryInput, kind: RunKind, uncut: bool = False) -> Sum
     steps = steps_at_work(facts.anchors, facts.latest_evidence.values(), str(bound) if bound else None,
                           inp.descriptor)
     anchors = [] if uncut else _anchor_lines(inp, steps)
-    lines: List[str] = [(texts.sitting_anchor_line(a.name.removeprefix("box:"), a.skill, a.shown)
-                         if a.name.startswith("box:") else texts.anchor_line(a.name, a.skill, a.shown))
-                        for a in anchors]
-    lines.append(texts.SUMMARY_HEADER)
+    blocks: List[_Block] = [_Block(tuple(
+        texts.sitting_anchor_line(a.name.removeprefix("box:"), a.skill, a.shown) if a.name.startswith("box:")
+        else texts.anchor_line(a.name, a.skill, a.shown) for a in anchors)), _Block((texts.SUMMARY_HEADER,))]
     if inp.recorded:
-        lines.append(texts.rerun_note(inp.recorded))
+        blocks.append(_Block((texts.rerun_note(inp.recorded),), "re-run note", RERUN_MAX))
     unit = facts.value(UNIT)
-    lines.append(texts.position_line(str(_one(facts, PHASE) or texts.NONE), str(bound or texts.NONE),
-                                     str(unit.fields.get("id")) if unit else texts.NONE,
-                                     str(unit.fields.get("attempt")) if unit else texts.NONE))
+    head = [texts.position_line(str(_one(facts, PHASE) or texts.NONE), str(bound or texts.NONE),
+                                str(unit.fields.get("id")) if unit else texts.NONE,
+                                str(unit.fields.get("attempt")) if unit else texts.NONE)]
     if inp.unit_in_progress:
         if inp.next_line is None:
-            lines.append(texts.NO_NEXT_LINE)
+            head.append(texts.NO_NEXT_LINE)
         else:
             line_id, line_fields = inp.next_line
-            words = " · ".join(f"{k}: {_quoted(v, uncut)}" for k, v in line_fields.items() if v is not None)
-            lines.append(f"{texts.NEXT_LINE} {line_id} · {words}" if words else f"{texts.NEXT_LINE} {line_id}")
-    for sitting in inp.open_sittings:
-        lines.append(f"{texts.OPEN_SITTING} {sitting.envelope.id} · box {sitting.box} · line "
-                     f"{_line_words(sitting.line)} · origin {sitting.origin} · opened "
-                     f"{sitting.opened_at.strftime('%H:%M')} UTC")
+            # The next line is shown whole (the coach runs all of it), quoted on one line, never capped.
+            words = " · ".join(f"{k}: {_whole(v, uncut)}" for k, v in line_fields.items() if v is not None)
+            head.append(f"{texts.NEXT_LINE} {line_id} · {words}" if words else f"{texts.NEXT_LINE} {line_id}")
+    blocks.append(_Block(tuple(head)))
+    blocks.append(_Block(tuple(
+        f"{texts.OPEN_SITTING} {sitting.envelope.id} · box {sitting.box} · line {_line_words(sitting.line)} · "
+        f"origin {sitting.origin} · opened {sitting.opened_at.strftime('%H:%M')} UTC"
+        for sitting in inp.open_sittings), "open sittings", OPEN_SITTINGS_MAX))
     for step in steps:
-        lines.extend(_progress_lines(inp, step))
-    lines.extend(_with_client(inp, uncut))
-    lines.extend(_coming_up(inp, uncut))
-    lines.append(_today(inp))
-    lines.extend(_ids(inp))
-    lines.extend(_policies(inp.switches))
+        blocks.append(_Block(tuple(_progress_lines(inp, step)), f"progress of {step}", PROGRESS_MAX))
+    blocks.append(_Block(tuple(_with_client(inp, uncut)), "with the client", WITH_CLIENT_MAX))
+    blocks.append(_Block(tuple(_coming_up(inp, uncut)), "coming up", COMING_UP_MAX))
+    tail = [_today(inp), *_ids(inp), *_policies(inp.switches)]
     if inp.skipped:
-        lines.append(texts.skipped_line(inp.skipped))
-    type_lines, cut = _type_sections(inp, kind, uncut)
-    lines.extend(type_lines)
+        tail.append(texts.skipped_line(inp.skipped))
+    blocks.append(_Block(tuple(tail)))
+    blocks.extend(_type_blocks(inp, kind))
+    lines, cut = _fit([b for b in blocks if b.lines], uncut)
     return Summary("\n".join(lines), tuple(anchors), tuple(cut), steps)

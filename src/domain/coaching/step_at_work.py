@@ -10,7 +10,9 @@ what the coach wrote and decides no next step.
   is at or after that step's latest write: the exit is the call's last word.
 
 **The progress section** is, for one step at work, its exit row (for intake: whether every placed belief has a value
-or `not_shown`, and the type's intake-complete fact) and, only where the type declares one, its checklist. One window:
+or `not_shown`, and the type's intake-complete fact) and, only where the type declares one, its checklist. A done
+attribute item carries its value; the summary words it (`value_words`: free text quoted on one line, so a value can
+never add a line to the system-voice part). One window:
 records after this step's last exit write, and for intake within the current epoch, so a re-intake never starts out
 done. An evidence item counts only the sources and modalities the vocabulary allows its kind.
 
@@ -94,13 +96,14 @@ class ProgressState(str, Enum):
 
 @dataclass(frozen=True)
 class ProgressItem:
-    """One line of the progress section: an exit-row item (`exit` True) or a checklist item; `detail` is the value
-    in words for a done item, what was gathered for an open one."""
+    """One line of the progress section: an exit-row item (`exit` True) or a checklist item; `detail` is what was
+    gathered (an evidence item's count), `value` a done attribute item's value."""
 
     name: str
     state: ProgressState
     detail: str = ""
     exit: bool = False
+    value: Optional[ValueRecord] = None          # a done attribute item's value, worded by the summary (quoted)
 
 
 def _attribute(descriptor: TypeDescriptor, name: str) -> Any:
@@ -109,13 +112,6 @@ def _attribute(descriptor: TypeDescriptor, name: str) -> Any:
 
 def _in_window(env: Any, since: Optional[Anchor]) -> bool:
     return since is None or (env.on, env.at) > (since.on, since.at)
-
-
-def _value_words(value: ValueRecord) -> str:
-    parts = [f"{k}: {v}" for k, v in value.fields.items() if v is not None]
-    if value.standing:
-        parts.append(f"standing {value.standing}")
-    return " · ".join(parts)
 
 
 def _counted(record: EvidenceRecord, descriptor: TypeDescriptor) -> bool:
@@ -142,7 +138,7 @@ def _attribute_item(item: ChecklistItem, descriptor: TypeDescriptor, facts: Fact
         return ProgressItem(name, ProgressState.OPEN)
     if value.standing == NOT_SHOWN:
         return ProgressItem(name, ProgressState.NOT_SHOWN)
-    return ProgressItem(name, ProgressState.DONE, _value_words(value))
+    return ProgressItem(name, ProgressState.DONE, value=value)
 
 
 def _evidence_item(item: ChecklistItem, descriptor: TypeDescriptor, evidence: Tuple[EvidenceRecord, ...],

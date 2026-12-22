@@ -75,8 +75,8 @@ def skipped_line(count: int) -> str:
     return f"{count} records this version cannot show."
 
 
-def section_cut(section: str, budget: int) -> str:
-    return f"section `{section}` was cut at its budget of {budget} bytes; client/now.md holds it whole."
+def section_cut(section: str, budget: int, unit: str = "bytes") -> str:
+    return f"section `{section}` was cut at its budget of {budget} {unit}; client/now.md holds it whole."
 
 
 # ----------------------------------------------------------------------------- the progress section (§5.3.7 item 5)

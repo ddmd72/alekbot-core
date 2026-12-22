@@ -37,7 +37,7 @@ from .extension.vocabulary import Attribute, Layer
 from .kernel_vocabulary import KERNEL_VOCABULARY
 from .names import ENGAGEMENT, PATTERNS
 from .records import EvidenceRecord, NoteRecord, ReturnMark, SittingRecord, ValueRecord
-from .summary import value_words
+from .value_words import value_words
 
 WRAP = 1000                     # characters of text per physical line, under the view's 2,000-character cut
 OTHER_PAGE_VALUE = "other"      # the gate page of evidence that has no `page_by` value
