@@ -1,36 +1,8 @@
-# The Spanish (Spain) course pack of the Learning type (src/domain/coaching_types/learning/course_pack.py). A Learning
-# project whose profile
-# names its language by one of `names` (the profile's whole language field, case folded) gets this pack's course map as
-# course_map.md, and the phrase stages below as topics of topics.md: each stage a topic, its blocks in the order they
-# are worked, the first stage first, since repairing a conversation is what every later stage leans on. The block names
-# carry the map's phrase item ids (course_map.md, part Phrases), so a lesson's block and the map's item meet.
-language: Spanish (Spain)
+# Spanish as it is spoken in Spain, A1 to B2. The layout is in RFC COACHING_PLATFORM section 5.6.4.
+code: es
+version: 1
 names: [spanish, español, espanol, castellano, castilian, испанский, іспанська]
-stages:
-  - topic: "Phrases, stage 1: repairing a conversation"
-    blocks:
-      - "F01-F04: asking the other side to repeat, to write it down, to spell it"
-  - topic: "Phrases, stage 2: getting by"
-    blocks:
-      - "F10: introducing yourself, spelling your name and your foreigner number"
-      - "F11: the shop and the supermarket"
-      - "F12: transport"
-      - "F13: the pharmacy, the emergency department and 112"
-      - "getting to know the town"
-      - "looking for housing"
-      - "looking for work"
-      - "starting work"
-      - "dealing with paperwork"
-  - topic: "Phrases, stage 3: the paperwork chain"
-    blocks:
-      - "F20: papers and identity"
-      - "F21: housing"
-      - "F22: registering at the town hall (padrón)"
-      - "F23: health"
-      - "F24: the bank"
-      - "F25: work and the employment service"
-      - "F26: the children's school"
-      - "F27: Cl@ve"
-  - topic: "Phrases, stage 4: neighbours and the community"
-    blocks:
-      - "the community of neighbours and its costs"
+layers:
+  uk_ru:
+    languages: [uk, ru]
+    file: l1/uk_ru.md

@@ -1,0 +1,79 @@
+"""The content of the shipped Spanish pack (COACHING_PLATFORM_RFC §5.6.4), as the bot's start parses it. The parser
+refuses a record it cannot read; what is checked here only reads or teaches worse, or shows when a course is copied:
+the counts of each kind, references inside the pack's own text, and the size and names of the stored parts."""
+import json
+import re
+from collections import Counter
+
+import pytest
+
+from src.adapters.filesystem_project_template_loader import PROJECT_PACKAGES_ROOT, load_project_packages
+from src.composition.coaching_setup import learning_packs
+from src.domain.coaching_types.learning.pack import HALVES, PACK_PARTS, Pack, half_slug, parts_of
+from src.domain.project_template import ProjectType
+
+PACKAGES = load_project_packages(PROJECT_PACKAGES_ROOT)
+SPANISH: Pack = next(pack for pack in learning_packs(PACKAGES) if pack.code == "es")
+FILES = {path.partition("/")[2]: text for path, text in PACKAGES.types[ProjectType.LEARNING].pack_files.items()
+         if path.startswith("es/")}
+PARTS = parts_of(SPANISH)
+KNOWN = {record["id"] for records in PARTS.values() for record in records}
+
+NAMED = re.compile(r"\b(?:G|S|H|F|CD|XL|CHK|FN|NE|NG|OR|TG)\d{2,3}[a-z]?\b")
+# A line of the first-language file that says where the first language helps: a numbered note, never a record, so that
+# no checker reads it as a mistake.
+HELPS = re.compile(r"^- Helps \((XL\d{3})\)", re.MULTILINE)
+ROOMY = 40 * 1024      # a stored part's bound is 48 KB (test_pack_use.py): the rest is room for the pack to grow
+
+
+def test_the_pack_holds_this_many_records_of_each_kind():
+    assert (SPANISH.code, SPANISH.version) == ("es", 1)
+    assert Counter(item.part for item in SPANISH.items) == {
+        "grammar": 165, "sound_produce": 21, "sound_recognise": 10, "phrase": 102}
+    assert Counter(can_do.half for can_do in SPANISH.can_dos) == {
+        "A1": 32, "A1+": 33, "A2": 34, "A2+": 32, "B1": 32, "B1+": 32, "B2": 25}
+    assert (len(SPANISH.errors), len(SPANISH.checks), len(SPANISH.lists)) == (188, 28, 766)
+    records = (*SPANISH.items, *SPANISH.can_dos, *SPANISH.errors, *SPANISH.checks)
+    assert [record.id for record in records if record.retired] == ["XL035"]
+
+
+def test_every_can_do_is_judged_by_a_check_task():
+    covered = {id_ for check in SPANISH.checks if not check.retired for id_ in check.covers}
+    assert [can_do.id for can_do in SPANISH.can_dos if not can_do.retired and can_do.id not in covered] == []
+
+
+def test_every_id_the_pack_names_anywhere_is_one_of_its_records():
+    notes = set(HELPS.findall(FILES["l1/uk_ru.md"]))
+    assert notes and not notes & KNOWN
+    named = {(name, id_) for name, text in FILES.items() for id_ in NAMED.findall(text)}
+    allowed = {("l1/uk_ru.md", id_) for id_ in notes} | {("ids.lock", id_) for id_ in notes}
+    assert len(named) > len(KNOWN)
+    assert sorted((name, id_) for name, id_ in named if id_ not in KNOWN and (name, id_) not in allowed) == []
+
+
+def test_a_copy_has_every_declared_part_and_no_other():
+    declared = set()
+    for shape in PACK_PARTS:
+        for half in HALVES if "<half>" in shape else ("",):
+            for layer in SPANISH.layers if "<layer>" in shape else (None,):
+                declared.add(shape.replace("<half>", half_slug(half)).replace("<layer>", layer.name if layer else ""))
+    assert set(PARTS) == declared
+
+
+@pytest.mark.parametrize("part", sorted(PARTS))
+def test_each_stored_part_has_room_to_grow(part):
+    assert len(json.dumps(PARTS[part], ensure_ascii=False).encode()) <= ROOMY
+
+
+def test_the_registers_are_one_part_and_what_each_half_level_takes_from_them_another():
+    assert [r["id"] for r in PARTS["registers"]] == [e.id for e in SPANISH.lists if e.half is None]
+    for half in HALVES:
+        entries = PARTS[f"lists-{half_slug(half)}"]
+        assert [r["id"] for r in entries] == [e.id for e in SPANISH.lists if e.half == half]
+        assert {r["half"] for r in entries} == {half}
+    assert sum(len(records) for part, records in PARTS.items() if part.startswith(("lists-", "registers"))) == 766
+
+
+def test_the_pack_sends_the_tutor_to_no_file_a_project_no_longer_has():
+    gone = re.compile(r"\bjournal\b|\btargets\.md\b|\bprofile\.md\b|\blearner_record\b", re.IGNORECASE)
+    assert [(name, found) for name, text in FILES.items() for found in gone.findall(text)] == []
