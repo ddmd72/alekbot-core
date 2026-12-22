@@ -452,3 +452,16 @@ async def test_a_later_attempt_answers_an_add_of_the_same_value_whatever_its_cit
     assert texts.no_op("val-1") in retry.text and list(world.values()) == ["val-1"]
     same_attempt = await world.write("goals", item("add", attribute="goals", fields={"what": "stand a minute"}))
     assert "goal-2" in same_attempt.text            # within one attempt only an identical item is a no-op
+
+
+async def test_a_refused_span_uses_up_no_entry_id(world):
+    span = {"start": "2027-03-10", "resumes_on": "2027-03-14", "break_kind": "toy:travel", "practice": "none",
+            "contact": "unsaid"}
+    await world.write("pause", item("add", attribute="pauses", fields=span))
+    refused = await world.write("pause", item("add", attribute="pauses", fields={**span, "start": "2027-03-12"}),
+                                run=world.run("t-2"))
+    assert refused.failed and texts.span_overlaps("brk-1") in refused.text
+    later = await world.write("pause", item("add", attribute="pauses", fields={
+        **span, "start": "2027-03-20", "resumes_on": "2027-03-22"}), run=world.run("t-3"))
+    assert not later.failed and "pauses entry brk-2 written as val-2" in later.text
+    assert sorted(v["key"] for v in world.values().values()) == ["brk-1", "brk-2"]

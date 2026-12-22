@@ -5,7 +5,8 @@
 reason) and answers either the refusal or a `Prepared`: the documents and counters the commit reads, the `apply` it
 runs on them (pure, so a contended transaction may run it again), and the item's re-run keys. `apply` checks what
 needs the reads (a list entry that exists, I2 against the value in force, intake's exit row, a span against the
-others), allocates the ids and builds the records; its answer, an `Applied`, rides `CommitWrites.answer`.
+others), then allocates the ids and builds the records, so a refused item uses up no id (the store writes back
+every counter `apply` moved); its answer, an `Applied`, rides `CommitWrites.answer`.
 
 - **set** merges the given fields onto the value in force (a null clears one), keeps a non-concluder's standing
   provisional and a weaker standing of the same epoch unapplied (M3), stamps an M3 value with the current epoch, and
@@ -272,13 +273,17 @@ def _prepare_value(item: WriteItem, ctx: WriteContext, why: str) -> Union[Prepar
                                doc.anchors.by_step.get(INTAKE))
             if missing:
                 return _refused(texts.intake_open(missing))
-        entry = entry_id(attribute.id_prefix, reads.allocate(name)) if adding else key
+        # Every refusal comes before the first allocation: a refused item uses up no id (the store writes back the
+        # counters `apply` moved, whatever it answers). The new entry's id is read, then taken once the span holds.
+        entry = entry_id(attribute.id_prefix, reads.counters[name]) if adding else key
         span: Optional[PauseSpan] = None
         if name == PAUSES:
             checked = _spans(ctx, doc, entry or "", fields)
             if isinstance(checked, str):
                 return _refused(checked)
             span = checked
+        if adding:
+            reads.allocate(name)
         epoch = _current_epoch(reads) if attribute.merge is MergeRule.STANDING else None
         kept = effective_standing(attribute, ctx.step, standing)
         rid = record_id(RecordKind.VALUE, reads.allocate(_VALUE))
