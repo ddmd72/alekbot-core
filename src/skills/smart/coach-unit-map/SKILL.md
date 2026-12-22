@@ -14,8 +14,7 @@ was taught, and an independent check reads it before it binds. So a good map ans
 of the level: in which unit does it come, and in what role. A bad one is a list of themes that would fit anybody.
 
 It is a skeleton, not a script. The next two units are firm; the later ones say what they must carry and will be cut
-again when you know more. Nothing of it is shown to the learner or put to them for approval: what they have given is
-their goals, dates and wishes, and those are in it.
+again when you know more.
 
 Code numbers the units in the order of the outline (u1, u2 and on), keeps versions, asks for the check at a milestone
 and holds the map back until the check is answered.

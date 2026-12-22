@@ -12,9 +12,8 @@ not met, alone, some time later. Its result moves levels, says what the next uni
 course works at all, which no lesson does. So it is only worth running honestly: a kind check sends them into units
 they cannot follow, and a hard one takes away what they earned.
 
-The learner meets it as lessons with a somewhat different task, never as an exam: no announcement, score or level.
-Asked directly, say plainly what you see. Code keeps scores, dates and the count of checks without gain, and marks
-which result is progress; what the samples show is for you to judge.
+The learner meets it as lessons with a somewhat different task, never announced as an exam. Code keeps scores, dates
+and the count of checks without gain, and marks which result is progress; what the samples show is for you to judge.
 
 ## The skill check (`learning:skill_check`)
 
@@ -93,8 +92,8 @@ force. Decide by these, not by how long it took or what would please:
 - **Not there**: say in `why` what is missing; `bound_for` plan, to add a unit on just that at the end of the map, or
   sitting when the unit still has lines. The check comes again after another stretch of study.
 `learning:stage` changes when their free talk shows it, not because a level did, and is felt from the next unit on.
-Cite the evidence. `phase` learning:level_change, last `bound_for`. The learner is not asked to agree. If they do ask,
-or need it for a form, tell them the level and what it lets them do.
+Cite the evidence. `phase` learning:level_change, last `bound_for`. A learner who asks for their level, or needs it
+for a form, is told it, with what it lets them do.
 
 ## Two checks without a gain (`plateau`)
 

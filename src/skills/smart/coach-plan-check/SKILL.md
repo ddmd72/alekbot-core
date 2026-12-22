@@ -13,14 +13,12 @@ dates and levels, and nothing of this conversation. It comes back with findings.
 hole, a date missed or a load that cannot be carried. It is worse at knowing this learner. Your part is the judgement
 between the two, once: there is one round for each check, not a dialogue.
 
-Nothing of this reaches the learner. No finding, no "the plan is being checked", no pause in the lessons.
-
 ## While the findings are not in
 
-Go on teaching. After a level's first map the first unit is planned and run in the meantime. If the summary says the
-check failed or was lost, `set` `plan_check` with status `retry`, once, and go on. What the learner says while a check
-is open is recorded as always; it changes the plan after the findings are answered. Only something that changes the
-level or how the units are led makes the checked version pointless: then write a new plan, and that one is checked.
+Go on teaching. After a level's first map the first unit is planned and run in the meantime. When the summary says
+that a check failed or was lost, ask for it once more as it says, and go on. What the learner says while a check is
+open is recorded as always; it changes the plan after the findings are answered. Only something that changes the level
+or how the units are led makes the checked version pointless: then write a new plan, and that one is checked.
 
 ## Weighing a finding
 

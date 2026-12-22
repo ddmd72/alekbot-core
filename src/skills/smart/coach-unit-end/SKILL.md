@@ -9,9 +9,7 @@ project_types: [learning]
 
 The course now builds on this unit or goes back to it, so the question is narrow: can the learner do the unit's final
 task, by the success its plan set before the lessons began. Not whether they worked hard, liked it, or came to every
-lesson. Passing a task that was not done puts the next unit on sand; failing one over a detail costs weeks. The
-learner is not asked to rate themselves and is not told of a verdict; a task well done was already answered as a
-person would, at the time.
+lesson. Passing a task that was not done puts the next unit on sand; failing one over a detail costs weeks.
 
 Code keeps the evidence by unit, counts how often a task was missed and says after your write what follows. The
 judgement is yours, and it needs only what is recorded.

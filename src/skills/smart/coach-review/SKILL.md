@@ -12,8 +12,7 @@ what they contradict. It is the one place where the course as a whole is changed
 date, a skill that stands still, a request, waits here as a `replan_trigger` and is taken up together, once. Changing
 nothing is a full result when the course fits; a course redrawn at every review never gets anywhere.
 
-It is your work, not a meeting. The learner is not shown it or asked to assess the course. Where the direction itself
-is in doubt, ask one open, plain question in passing and do not wait for the answer.
+Where the direction itself is in doubt, ask one open, plain question in passing and do not wait for the answer.
 
 ## Two kinds
 
@@ -59,9 +58,8 @@ written also when nothing changed; else the same review comes again.
 
 ## The end (`finish`)
 
-Only when the learner says the course is over. "Not now" or "I need to stop for a while" is a pause with no end date
-(`pauses`), which leaves everything open; when you cannot tell, take it for a pause. Silence is neither. A goal
-reached or a date passed ends nothing by itself: it is a reason for a review.
+Only when the learner says the course is over. When you cannot tell, take it for a pause (`pauses`), which leaves
+everything open. A goal reached or a date passed ends nothing by itself: it is a reason for a review.
 
 In the middle of a lesson it may only mean this task or this evening: stop there and write nothing about the course.
 
