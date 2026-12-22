@@ -11,7 +11,7 @@ whether the declared indexes serve it. Nothing here is a second rule set.
 How the walk reads a method: a small abstract interpreter over the AST. A name bound to a query holds its filters and
 orderings; `if` / loops / `try` join the values of both paths (a query that may carry an extra filter is checked both
 ways); a call of a method or function of the tree is inlined with the arguments' values, so a query built in a helper
-and consumed in its caller is one query. A query counts when it is consumed (`.stream()`, `.get()`, `.count()`, ...) or
+and consumed in its caller is one query; a transaction body handed to `run_transaction` is inlined the same way. A query counts when it is consumed (`.stream()`, `.get()`, `.count()`, ...) or
 handed to a call the walk cannot enter. Every `where` / `order_by` / `find_nearest` call must end up in some consumed
 query: one that does not is a shape the walk cannot follow, and must sit in UNRESOLVED_CALLS with a reason (the list
 holds nothing that the walk can follow, so it only shrinks). A consumed query that needs an index but whose fields or
@@ -37,6 +37,7 @@ from src.adapters.firestore_repo import _NEAREST_VECTOR_FIELDS
 from src.adapters.firestore_repo import _VECTOR_FIELDS as _FACT_VECTOR_FIELDS
 from src.adapters.firestore_task_search_index import _VECTOR_FIELDS
 from src.domain.drive_enrichment import EnrichJob
+from src.utils.firestore_transaction import run_transaction
 from tests.support.firestore_eval import EvalDb, _ARRAY_OPS, _EQUALITY_OPS, _RANGE_OPS, _required_index, _serves
 
 _ENV = EnvironmentConfig()
@@ -604,6 +605,8 @@ class Walker:
         if isinstance(func, ast.Name):
             if func.id == "FieldFilter":
                 return self.field_filter(node, frame)
+            if func.id == "run_transaction" and frame.module.ns.get(func.id, run_transaction) is run_transaction:
+                return self.transaction_body(node, frame)
             local = frame.env.get(func.id)
             if isinstance(local, Fn):
                 return self.inline(local, node, frame, skip_self=False)
@@ -616,6 +619,20 @@ class Walker:
         else:
             self.ev(func, frame)
         return self.generic(node, frame)
+
+    def transaction_body(self, node: ast.Call, frame: Frame) -> Any:
+        """`run_transaction(db, body, what=...)` (`src/utils/firestore_transaction.py`) calls `body(transaction)` and
+        returns its result, so the body is inlined like a direct call with one unknown argument: a query it builds or
+        reads from its closure is followed into the body. A body the walk cannot read as a function is a generic call."""
+        body_node = node.args[1] if len(node.args) > 1 else next((k.value for k in node.keywords if k.arg == "body"), None)
+        body = self.ev(body_node, frame) if body_node is not None else None
+        if not isinstance(body, Fn):
+            return self.generic(node, frame)
+        for arg in [*node.args, *[k.value for k in node.keywords]]:
+            if arg is not body_node:
+                self.consume(self.ev(arg, frame), frame)
+        return self.inline(body, ast.Call(func=body_node, args=[ast.Constant(None)], keywords=[]), frame,
+                           skip_self=False)
 
     def generic(self, node: ast.Call, frame: Frame) -> Any:
         for arg in [*node.args, *[k.value for k in node.keywords]]:
@@ -1043,6 +1060,27 @@ def test_walk_records_a_query_handed_to_a_call_it_cannot_enter():
         await tx.get(self._col.where(filter=FieldFilter("a", "==", 1)).order_by("b"))
 ''')
     assert project.opaque == {("src/adapters/snippet.py", "Repo.read")}
+
+
+def test_walk_follows_queries_into_a_body_handed_to_run_transaction():
+    """A store's transaction body runs through `run_transaction(db, body, what=...)`: a query built before the body and
+    read in it, and one built inside it, are both checked, and nothing is left uncovered or opaque."""
+    project = _snippet('''
+    async def write(self, user_id):
+        outer = self._col.where(filter=FieldFilter("user_id", "==", user_id)).order_by("nothing_declared")
+
+        async def _body(transaction):
+            await outer.get(transaction=transaction)
+            return await self._col.where(filter=FieldFilter("owner", "==", user_id)).order_by("b").get(transaction=transaction)
+
+        return await run_transaction(self._db, _body, what="snippet write")
+''')
+    assert _verdicts(project) == {
+        "development_things: where(user_id ==) order_by(nothing_declared ASCENDING)": "missing",
+        "development_things: where(owner ==) order_by(b ASCENDING)": "missing",
+    }
+    assert set(project.calls) <= project.covered
+    assert project.opaque == set()
 
 
 def test_an_unfollowed_call_is_listed_by_its_text():

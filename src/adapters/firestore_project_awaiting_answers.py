@@ -16,7 +16,6 @@ project's subcollection (no composite index). `record` and `close` are transacti
 from datetime import date, datetime
 from typing import Any, Dict, List, Optional
 
-from google.cloud import firestore
 from google.cloud.firestore import FieldFilter
 
 from ..domain.project import project_record_id
@@ -30,6 +29,7 @@ from ..domain.project_awaiting_answers import (
 )
 from ..ports.project_awaiting_answers_port import ProjectAwaitingAnswersPort
 from ..utils.logger import logger
+from ..utils.firestore_transaction import run_transaction
 
 AWAITING_ANSWERS_SUBCOLLECTION = "project_awaiting_answers"
 AWAITING_ANSWERS_META_SUBCOLLECTION = "project_awaiting_answers_meta"
@@ -73,7 +73,6 @@ class FirestoreProjectAwaitingAnswers(ProjectAwaitingAnswersPort):
         query = self._open_query(user_id, slug)
         entries = self._entries(user_id, slug)
 
-        @firestore.async_transactional
         async def _record(transaction: Any) -> Optional[AskEntry]:
             snap = await meta.get(transaction=transaction)
             number = int((snap.to_dict() or {}).get("next", 1)) if snap.exists else 1
@@ -87,7 +86,7 @@ class FirestoreProjectAwaitingAnswers(ProjectAwaitingAnswersPort):
             transaction.set(meta, {"next": number + 1})
             return entry
 
-        result: Optional[AskEntry] = await _record(self._db.transaction())
+        result: Optional[AskEntry] = await run_transaction(self._db, _record, what="awaiting answers record")
         if result is None:
             logger.info("[ProjectAwaitingAnswers] %s:%s record refused: %d open entries", user_id[:8], slug, MAX_OPEN_ENTRIES)
         else:
@@ -98,7 +97,6 @@ class FirestoreProjectAwaitingAnswers(ProjectAwaitingAnswersPort):
     async def set_reminder(self, user_id: str, slug: str, entry_id: str, note_id: str) -> bool:
         ref = self._entries(user_id, slug).document(entry_id)
 
-        @firestore.async_transactional
         async def _set(transaction: Any) -> bool:
             snap = await ref.get(transaction=transaction)
             if not snap.exists or _entry(snap.to_dict()).state is not AskState.OPEN:
@@ -106,7 +104,7 @@ class FirestoreProjectAwaitingAnswers(ProjectAwaitingAnswersPort):
             transaction.update(ref, {"reminder_note_id": note_id})
             return True
 
-        done: bool = await _set(self._db.transaction())
+        done: bool = await run_transaction(self._db, _set, what="awaiting answers set reminder")
         return done
 
     async def list_open(self, user_id: str, slug: str) -> List[AskEntry]:
@@ -121,7 +119,6 @@ class FirestoreProjectAwaitingAnswers(ProjectAwaitingAnswersPort):
                     now: datetime) -> Optional[AskEntry]:
         ref = self._entries(user_id, slug).document(verdict.entry_id)
 
-        @firestore.async_transactional
         async def _close(transaction: Any) -> Optional[AskEntry]:
             snap = await ref.get(transaction=transaction)
             if not snap.exists:
@@ -134,7 +131,7 @@ class FirestoreProjectAwaitingAnswers(ProjectAwaitingAnswersPort):
             transaction.set(ref, _doc(closed))
             return closed
 
-        result: Optional[AskEntry] = await _close(self._db.transaction())
+        result: Optional[AskEntry] = await run_transaction(self._db, _close, what="awaiting answers close")
         logger.info("[ProjectAwaitingAnswers] %s:%s close %s: %s", user_id[:8], slug, verdict.entry_id,
                     result.outcome.value if result and result.outcome else "nothing closed")
         return result

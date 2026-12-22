@@ -22,6 +22,7 @@ from ..domain.fact_lifecycle_day import CounterField, FactLifecycleDay, SweepSna
 from ..domain.fact_lifecycle_run_guard import run_guard_held
 from ..ports.fact_lifecycle_counters_port import FactLifecycleCountersPort
 from ..utils.logger import logger
+from ..utils.firestore_transaction import run_transaction
 
 
 RUN_GUARD_DOC = "sweep"
@@ -116,7 +117,6 @@ class FirestoreFactLifecycleCounters(FactLifecycleCountersPort):
             raise ValueError("until must be later than now")
         ref = self._run
 
-        @firestore.async_transactional
         async def _take(transaction: Any) -> bool:
             snap = await ref.get(transaction=transaction)
             held_until = (snap.to_dict() or {}).get("run_until") if snap.exists else None
@@ -125,7 +125,7 @@ class FirestoreFactLifecycleCounters(FactLifecycleCountersPort):
             transaction.set(ref, {"run_owner": owner, "run_until": until, "acquired_at": now})
             return True
 
-        taken = await _take(self._db.transaction())
+        taken = await run_transaction(self._db, _take, what="lifecycle acquire run")
         if not taken:
             logger.info("[FactLifecycleCounters] the run guard is held; this run is refused")
         return taken
@@ -133,7 +133,6 @@ class FirestoreFactLifecycleCounters(FactLifecycleCountersPort):
     async def release_run(self, owner: str) -> None:
         ref = self._run
 
-        @firestore.async_transactional
         async def _release(transaction: Any) -> bool:
             snap = await ref.get(transaction=transaction)
             if not snap.exists:
@@ -143,5 +142,5 @@ class FirestoreFactLifecycleCounters(FactLifecycleCountersPort):
             transaction.delete(ref)
             return True
 
-        if not await _release(self._db.transaction()):
+        if not await run_transaction(self._db, _release, what="lifecycle release run"):
             logger.warning("⚠️ [FactLifecycleCounters] release found another owner; its own guard had expired and was taken over")

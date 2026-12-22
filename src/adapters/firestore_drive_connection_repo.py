@@ -32,7 +32,6 @@ from dataclasses import replace
 from datetime import datetime, timezone
 from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple
 
-from google.cloud import firestore
 from google.cloud.firestore import FieldFilter
 
 from ..domain.connection_scope import ConnectionScope
@@ -47,6 +46,7 @@ from ..domain.drive_user_settings import DriveUserSettings
 from ..domain.provider_account import ProviderAccount
 from ..ports.drive_connection_repository import DriveConnectionRepository
 from ..utils.logger import logger
+from ..utils.firestore_transaction import run_transaction
 
 _TEXT_FIELDS = ("credential_id", "drive_identity", "mount_name")
 
@@ -227,7 +227,6 @@ class FirestoreDriveConnectionRepository(DriveConnectionRepository):
     async def create(self, connection: DriveConnection) -> bool:
         ref = self._ref(connection.user_id, connection.connection_id)
 
-        @firestore.async_transactional
         async def _create(transaction: Any) -> bool:
             snap = await ref.get(transaction=transaction)
             if snap.exists:
@@ -235,7 +234,7 @@ class FirestoreDriveConnectionRepository(DriveConnectionRepository):
             transaction.set(ref, _to_doc(connection, datetime.now(timezone.utc)))
             return True
 
-        created: bool = await _create(self._db.transaction())
+        created: bool = await run_transaction(self._db, _create, what="drive connection create")
         if created:
             logger.info(f"🔗 Drive connection created: user={connection.user_id[:8]} "
                         f"connection={connection.connection_id[:8]} kind={connection.kind}")
@@ -284,7 +283,6 @@ class FirestoreDriveConnectionRepository(DriveConnectionRepository):
                 raise ValueError(f"a drive connection's {name} cannot be emptied")
         ref = self._ref(user_id, connection_id)
 
-        @firestore.async_transactional
         async def _update(transaction: Any) -> Optional[DriveConnection]:
             data = self._owned(await ref.get(transaction=transaction), user_id, connection_id)
             if data is None:
@@ -292,7 +290,7 @@ class FirestoreDriveConnectionRepository(DriveConnectionRepository):
             transaction.update(ref, {**fields, "updated_at": datetime.now(timezone.utc)})
             return _from_doc({**data, **fields})
 
-        updated: Optional[DriveConnection] = await _update(self._db.transaction())
+        updated: Optional[DriveConnection] = await run_transaction(self._db, _update, what="drive connection update")
         return updated
 
     async def update_settings(self, user_id: str, connection_id: str, *, searched_by_default: bool,
@@ -301,7 +299,6 @@ class FirestoreDriveConnectionRepository(DriveConnectionRepository):
         fields = _settings_fields(searched_by_default, write_folder_id, scope_folder_ids, scope_whole_drive)
         ref = self._ref(user_id, connection_id)
 
-        @firestore.async_transactional
         async def _update(transaction: Any) -> Optional[DriveConnection]:
             data = self._owned(await ref.get(transaction=transaction), user_id, connection_id)
             if data is None:
@@ -310,7 +307,7 @@ class FirestoreDriveConnectionRepository(DriveConnectionRepository):
             transaction.update(ref, {**fields, "updated_at": datetime.now(timezone.utc)})
             return stored
 
-        updated: Optional[DriveConnection] = await _update(self._db.transaction())
+        updated: Optional[DriveConnection] = await run_transaction(self._db, _update, what="drive connection settings")
         return updated
 
     async def update_connector_access(self, user_id: str, connection_id: str,
@@ -318,7 +315,6 @@ class FirestoreDriveConnectionRepository(DriveConnectionRepository):
         fields = {"connector_access": _connector_access_doc(access)}
         ref = self._ref(user_id, connection_id)
 
-        @firestore.async_transactional
         async def _update(transaction: Any) -> Optional[DriveConnection]:
             data = self._owned(await ref.get(transaction=transaction), user_id, connection_id)
             if data is None:
@@ -327,7 +323,7 @@ class FirestoreDriveConnectionRepository(DriveConnectionRepository):
             transaction.update(ref, {**fields, "updated_at": datetime.now(timezone.utc)})
             return stored
 
-        updated: Optional[DriveConnection] = await _update(self._db.transaction())
+        updated: Optional[DriveConnection] = await run_transaction(self._db, _update, what="drive connection access")
         return updated
 
     async def rename(self, user_id: str, connection_id: str, at: datetime,
@@ -335,7 +331,6 @@ class FirestoreDriveConnectionRepository(DriveConnectionRepository):
         ref = self._ref(user_id, connection_id)
         query = self._col.where(filter=FieldFilter("user_id", "==", user_id))
 
-        @firestore.async_transactional
         async def _rename(transaction: Any) -> Optional[MountNameCheck]:
             snaps = await query.get(transaction=transaction)
             every = sorted((_from_doc(data) for data in (self._owned(s, user_id) for s in snaps) if data is not None),
@@ -350,13 +345,12 @@ class FirestoreDriveConnectionRepository(DriveConnectionRepository):
                                          "updated_at": datetime.now(timezone.utc)})
             return result
 
-        checked: Optional[MountNameCheck] = await _rename(self._db.transaction())
+        checked: Optional[MountNameCheck] = await run_transaction(self._db, _rename, what="drive connection rename")
         return checked
 
     async def transition(self, user_id: str, connection_id: str, to: ConnectionState, now: datetime) -> bool:
         ref = self._ref(user_id, connection_id)
 
-        @firestore.async_transactional
         async def _transition(transaction: Any) -> Optional[ConnectionState]:
             data = self._owned(await ref.get(transaction=transaction), user_id, connection_id)
             if data is None:
@@ -373,7 +367,7 @@ class FirestoreDriveConnectionRepository(DriveConnectionRepository):
             })
             return connection.state
 
-        before: Optional[ConnectionState] = await _transition(self._db.transaction())
+        before: Optional[ConnectionState] = await run_transaction(self._db, _transition, what="drive connection transition")
         if before is None:
             return False
         logger.info(f"🔗 Drive connection {connection_id[:8]} of user={user_id[:8]}: {before.value} -> {to.value}")
@@ -384,7 +378,6 @@ class FirestoreDriveConnectionRepository(DriveConnectionRepository):
                            close: bool = False, open_at: Optional[datetime] = None) -> Optional[DriveConnection]:
         ref = self._ref(user_id, connection_id)
 
-        @firestore.async_transactional
         async def _update(transaction: Any) -> Optional[DriveConnection]:
             data = self._owned(await ref.get(transaction=transaction), user_id, connection_id)
             if data is None:
@@ -404,7 +397,7 @@ class FirestoreDriveConnectionRepository(DriveConnectionRepository):
             transaction.update(ref, {**_purge_fields(stored), "updated_at": datetime.now(timezone.utc)})
             return stored
 
-        return await _update(self._db.transaction())
+        return await run_transaction(self._db, _update, what="drive connection purge window")
 
     # ------------------------------------------------------------------ settings
 

@@ -13,6 +13,7 @@ from ..domain.whitelist import WhitelistEntry
 from ..ports.whitelist_repository import WhitelistRepository
 from ..config.environment import EnvironmentConfig
 from ..utils.logger import logger
+from ..utils.firestore_transaction import run_transaction
 
 
 class FirestoreWhitelistRepository(WhitelistRepository):
@@ -117,7 +118,6 @@ class FirestoreWhitelistRepository(WhitelistRepository):
         ref = self.collection.document(self.doc_id)
         adds_e, rems_e, adds_d, rems_d = norm(add_emails), norm(remove_emails), norm(add_domains), norm(remove_domains)
 
-        @firestore.async_transactional
         async def _apply(transaction: Any) -> bool:
             snap = await ref.get(transaction=transaction)
             emails, domains = self._normalized(snap.to_dict() or {}) if snap.exists else (set(), set())
@@ -128,7 +128,7 @@ class FirestoreWhitelistRepository(WhitelistRepository):
                                   "updated_at": firestore.SERVER_TIMESTAMP}, merge=True)
             return True
 
-        written: bool = await _apply(self.db.transaction())
+        written: bool = await run_transaction(self.db, _apply, what="whitelist apply")
         logger.info(f"📋 Whitelist changed: written={written} emails +{len(adds_e)} -{len(rems_e)} "
                     f"domains +{len(adds_d)} -{len(rems_d)}")
         return written

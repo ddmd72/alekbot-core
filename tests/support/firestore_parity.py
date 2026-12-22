@@ -10,7 +10,7 @@ profile's arrays_of_maps_vector_and_projection: documented behaviour, not yet ru
 `make test-cloud` before deploy; and P11's
 naive_datetime_filter_is_utc: the client's own encoding, run on the emulator 2026-10-27, not yet on the test database;
 and update_quoted_segment_is_one_key: the client's own field-path parse, not yet run on the emulator or the test
-database); where the
+database; and transactions_contended_by_many: documented behaviour, run on H1 only so far); where the
 documentation is silent (`!=` and null or another type, equality plus array-contains, the error class of a precondition on
 a deleted document, the order of several implicit inequality fields) that run is the source.
 
@@ -525,6 +525,35 @@ async def transactions_concurrent_create_on_missing(db: Any, col: str) -> Any:
     return {"results": sorted(results), "stored": (await d.get()).to_dict()}
 
 
+def _contention(exc: BaseException) -> bool:
+    """A transaction that lost to contention: an `Aborted` read, or the client's "Failed to commit transaction in N
+    attempts" `ValueError` raised from an aborted commit."""
+    return any(isinstance(link, gexc.Aborted) for link in (exc, exc.__cause__, exc.__context__))
+
+
+async def transactions_contended_by_many(db: Any, col: str) -> Any:
+    # Eight read-modify-writes of one document at once, under the client's decorator alone. Documented: a transaction
+    # commits what its own read implies or fails with contention ("delaying or failing one of the operations"); how
+    # many fail is the backend's and is not compared (the test database fails some, as the 2026-12-20 run showed).
+    d = db.collection(col).document("hot")
+    await d.set({"n": 0})
+
+    @firestore.async_transactional
+    async def bump(tx: Any) -> None:
+        snap = await d.get(transaction=tx)
+        await asyncio.sleep(0.05)    # every transaction holds its read while the first ones commit
+        tx.update(d, {"n": snap.get("n") + 1})
+
+    async def start_later(delay: float) -> None:
+        await asyncio.sleep(delay)   # staggered starts, as in transactions_concurrent
+        await bump(db.transaction())
+
+    results = await asyncio.gather(*(start_later(i * 0.01) for i in range(8)), return_exceptions=True)
+    failures = [r for r in results if isinstance(r, BaseException)]
+    return {"no_lost_update": (await d.get()).to_dict()["n"] == len(results) - len(failures),
+            "only_contention_errors": all(_contention(exc) for exc in failures)}
+
+
 async def transaction_read_missing_document(db: Any, col: str) -> Any:
     d = db.collection(col).document("nobody")
 
@@ -711,6 +740,8 @@ SCENARIOS: List[Scenario] = [
               "mixed_directions": "FailedPrecondition"},
              group="composite", refuses=True),
     Scenario("transactions_concurrent", transactions_concurrent, {"final": 2, "body_ran_again": True}),
+    Scenario("transactions_contended_by_many", transactions_contended_by_many,
+             {"no_lost_update": True, "only_contention_errors": True}),
     Scenario("transactions_concurrent_create_on_missing", transactions_concurrent_create_on_missing,
              {"results": ["created", "saw"], "stored": {"owner": "x"}}),
     Scenario("transaction_read_missing_document", transaction_read_missing_document,

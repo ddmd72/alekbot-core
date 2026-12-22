@@ -14,6 +14,7 @@ from ..config.environment import EnvironmentConfig
 from ..domain.email_card_lifecycle import CARD_FIELDS, CardExpect, CardWriteResult
 from ..ports.email_card_store import EmailCardStore
 from ..utils.logger import logger
+from ..utils.firestore_transaction import run_transaction
 
 _CHUNK = 500
 
@@ -45,7 +46,6 @@ class FirestoreEmailCardStore(EmailCardStore):
         data["card_vector"] = Vector(list(vector)) if vector is not None else firestore.DELETE_FIELD
         ref = self._col.document(f"{user_id}_{email_id}")
 
-        @firestore.async_transactional
         async def _write(transaction) -> CardWriteResult:
             snap = await ref.get(transaction=transaction)
             if not snap.exists:
@@ -57,6 +57,6 @@ class FirestoreEmailCardStore(EmailCardStore):
             transaction.update(ref, data)
             return CardWriteResult.WRITTEN
 
-        result = await _write(self._db.transaction())
+        result = await run_transaction(self._db, _write, what="email card write")
         logger.debug(f"[EmailCardStore] user={user_id[:8]} email={email_id} {result.value}")
         return result

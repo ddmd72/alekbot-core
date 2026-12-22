@@ -29,7 +29,6 @@ from enum import Enum
 from typing import Any, Awaitable, Callable, Dict, Iterable, List, Mapping, Optional, Sequence, Tuple, TypeVar
 
 from google.api_core.exceptions import AlreadyExists
-from google.cloud import firestore
 from google.cloud.firestore import FieldFilter
 from pydantic import ValidationError
 
@@ -49,7 +48,7 @@ from ..domain.fact_review_state import FactReviewState
 from ..domain.messaging import MessageRef
 from ..ports.fact_review_store import FactReviewStore
 from ..utils.logger import logger
-from ..domain.account_log_id import short_account_id
+from ..utils.firestore_transaction import run_transaction
 
 T = TypeVar("T")
 
@@ -248,7 +247,7 @@ class FirestoreFactReviewStore(FactReviewStore):
             transaction.set(state_ref, state_write, merge=list(state_write))
             return claimed
 
-        return await self._in_transaction(body, f"claim for account {short_account_id(account_id)}")
+        return await self._in_transaction(body, "fact review claim")
 
     async def mark_appended(self, question_id: str, at: datetime) -> bool:
         return await self._move(question_id, lambda q: q.appended(at))
@@ -357,7 +356,7 @@ class FirestoreFactReviewStore(FactReviewStore):
             for ref, document in documents:
                 transaction.set(ref, document)
 
-        await self._in_transaction(body, f"quote translations of account {short_account_id(account_id)}")
+        await self._in_transaction(body, "fact review quote translations")
 
     async def get_quote_translations(
         self, account_id: str, language: str, digests: Sequence[str],
@@ -459,7 +458,7 @@ class FirestoreFactReviewStore(FactReviewStore):
             transaction.set(state_ref, write, merge=list(write))
             return True
 
-        return await self._in_transaction(body, f"review state of account {short_account_id(account_id)}")
+        return await self._in_transaction(body, "fact review state")
 
     async def _move(
         self,
@@ -510,18 +509,11 @@ class FirestoreFactReviewStore(FactReviewStore):
                 transaction.set(state_ref, state_write, merge=list(state_write))
             return True, state_write is not None
 
-        return await self._in_transaction(body, f"question {question_id[:12]}")
+        return await self._in_transaction(body, "fact review question")
 
     async def _in_transaction(self, body: Callable[[Any], Awaitable[T]], what: str) -> T:
-        """Run `body` in a fresh transaction; an aborted commit re-runs it (the client's retries), so every decision is
-        taken again on what the retry reads. An error after the last attempt is logged and raised."""
-        @firestore.async_transactional
-        async def run(transaction: Any) -> T:
-            return await body(transaction)
-
-        try:
-            return await run(self._db.transaction())
-        except Exception as exc:
-            logger.error(f"❌ [FactReviewStore] transaction on {what} failed: {type(exc).__name__}: {exc}")
-            raise
+        """Run `body` in a fresh transaction through `run_transaction`: contention (an aborted read or commit) re-runs it
+        on a new transaction, so every decision is taken again on what the retry reads; past the bound the caller gets
+        `StoreContentionError`. `body` is a function of its transaction alone. `what` is a short label, no ids."""
+        return await run_transaction(self._db, body, what=what)
 

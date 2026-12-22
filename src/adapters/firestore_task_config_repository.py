@@ -13,12 +13,12 @@ from datetime import datetime, timezone
 from typing import Any, Dict, List, Optional
 
 from google.api_core.exceptions import NotFound
-from google.cloud import firestore
 
 from ..config.environment import EnvironmentConfig
 from ..domain.task import TaskSubscriptionConfig, TaskUserConfig
 from ..ports.task_config_port import TaskConfigPort
 from ..utils.logger import logger
+from ..utils.firestore_transaction import run_transaction
 
 
 class FirestoreTaskConfigRepository(TaskConfigPort):
@@ -126,9 +126,7 @@ class FirestoreTaskConfigRepository(TaskConfigPort):
         If not set: writes list_id and returns it.
         """
         doc_ref = self.collection.document(user_id)
-        transaction = self.db.transaction()
 
-        @firestore.async_transactional
         async def _txn(transaction):
             snapshot = await doc_ref.get(transaction=transaction)
             if snapshot.exists:
@@ -139,7 +137,7 @@ class FirestoreTaskConfigRepository(TaskConfigPort):
             transaction.set(doc_ref, {"primary_list_id": list_id}, merge=True)
             return list_id
 
-        result = await _txn(transaction)
+        result = await run_transaction(self.db, _txn, what="task config primary list")
         logger.info(f"📋 TaskConfig primary_list_id for user {user_id[:8]}: {result[:8]}")
         return result
 

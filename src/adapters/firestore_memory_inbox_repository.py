@@ -50,6 +50,7 @@ from ..domain.memory_inbox import (
 )
 from ..ports.memory_inbox_repository import MemoryInboxRepository
 from ..utils.logger import logger
+from ..utils.firestore_transaction import run_transaction
 
 T = TypeVar("T")
 
@@ -96,7 +97,7 @@ class FirestoreMemoryInboxRepository(MemoryInboxRepository):
                                 merge=["user_id", "received_day"])
             return AddReceipt(stored=len(kept), over_day=len(drafts) - len(kept))
 
-        return await self._in_transaction(body, f"submissions of user {user_id[:8]}")
+        return await self._in_transaction(body, "inbox submissions add")
 
     async def received(self, user_id: str, limit: int) -> List[Submission]:
         query = (self._inbox.where(filter=FieldFilter("user_id", "==", user_id))
@@ -174,7 +175,7 @@ class FirestoreMemoryInboxRepository(MemoryInboxRepository):
             return AppliedTriage(candidates=made, triaged=triaged, discarded=discarded, offered=offered,
                                  undecided=undecided)
 
-        applied = await self._in_transaction(body, f"triage of user {user_id[:8]}")
+        applied = await self._in_transaction(body, "inbox triage")
         logger.info(f"[MemoryInboxStore] triage user={user_id[:8]} sent={len(sent)} candidates={applied.candidates} "
                     f"triaged={applied.triaged} discarded={applied.discarded} offered={applied.offered} "
                     f"undecided={applied.undecided}")
@@ -236,7 +237,7 @@ class FirestoreMemoryInboxRepository(MemoryInboxRepository):
                     retried += 1
             return SettledFinal(consolidated=done, retried=retried, gave_up=tuple(gave_up))
 
-        return await self._in_transaction(body, f"final settlement of {len(wanted)} candidates")
+        return await self._in_transaction(body, "inbox final settlement")
 
     # ------------------------------------------------------------------------------------------------ sweep
 
@@ -285,7 +286,7 @@ class FirestoreMemoryInboxRepository(MemoryInboxRepository):
             transaction.set(state_ref, write, merge=True)
             return still
 
-        return await self._in_transaction(body, f"final due of user {user_id[:8]}")
+        return await self._in_transaction(body, "inbox final due clear")
 
     async def bump_final_retry(self, user_id: str) -> int:
         state_ref = self._states.document(user_id)
@@ -296,7 +297,7 @@ class FirestoreMemoryInboxRepository(MemoryInboxRepository):
             transaction.set(state_ref, {"user_id": user_id, "final_attempts": attempts}, merge=True)
             return attempts
 
-        return await self._in_transaction(body, f"final retry of user {user_id[:8]}")
+        return await self._in_transaction(body, "inbox final retry bump")
 
     # ------------------------------------------------------------------------------------------------ plumbing
 
@@ -322,7 +323,7 @@ class FirestoreMemoryInboxRepository(MemoryInboxRepository):
                 also(transaction)
             return AnswerResult.DONE
 
-        return await self._in_transaction(body, f"candidate {candidate_id[:12]}")
+        return await self._in_transaction(body, "inbox candidate answer")
 
     async def _expire(self, candidate_id: str, now: datetime) -> bool:
         """One candidate `candidate` -> `expired`, only while it is still waiting and due."""
@@ -337,7 +338,7 @@ class FirestoreMemoryInboxRepository(MemoryInboxRepository):
                                      "purge_after": purge_after_of(CandidateStatus.EXPIRED, now)})
             return True
 
-        return await self._in_transaction(body, f"expiry of candidate {candidate_id[:12]}")
+        return await self._in_transaction(body, "inbox candidate expiry")
 
     def _submission(self, snap: Any, quiet: bool = False) -> Optional[Submission]:
         try:
@@ -367,17 +368,10 @@ class FirestoreMemoryInboxRepository(MemoryInboxRepository):
             raise
 
     async def _in_transaction(self, body: Callable[[Any], Awaitable[T]], what: str) -> T:
-        """Run `body` in a fresh transaction; an aborted commit re-runs it (the client's retries), so every decision is
-        taken again on what the retry reads. An error after the last attempt is logged and raised."""
-        @firestore.async_transactional
-        async def run(transaction: Any) -> T:
-            return await body(transaction)
-
-        try:
-            return await run(self._db.transaction())
-        except Exception as exc:
-            logger.error(f"❌ [MemoryInboxStore] transaction on {what} failed: {type(exc).__name__}")
-            raise
+        """Run `body` in a fresh transaction through `run_transaction`: contention (an aborted read or commit) re-runs it
+        on a new transaction, so every decision is taken again on what the retry reads; past the bound the caller gets
+        `StoreContentionError`. `body` is a function of its transaction alone. `what` is a short label, no ids."""
+        return await run_transaction(self._db, body, what=what)
 
 
 def _copy(submission: Submission) -> SourceCopy:

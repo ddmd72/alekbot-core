@@ -19,7 +19,6 @@ from datetime import datetime
 from typing import Any, Dict, List, Optional, Sequence
 
 from google.api_core.exceptions import AlreadyExists
-from google.cloud import firestore
 from google.cloud.firestore import FieldFilter
 
 from ..domain.project import project_record_id
@@ -36,6 +35,7 @@ from ..domain.project_inbox import (
 )
 from ..ports.project_inbox_port import ProjectInboxPort
 from ..utils.logger import logger
+from ..utils.firestore_transaction import run_transaction
 
 INBOX_SUBCOLLECTION = "project_inbox"
 _INSTANTS = ("created_at", "held_at", "taken_at", "dropped_at", "purge_after")
@@ -82,7 +82,6 @@ class FirestoreProjectInbox(ProjectInboxPort):
     async def hold_open(self, user_id: str, slug: str, turn_id: str, now: datetime) -> List[InboxItem]:
         query = self._open_query(user_id, slug)
 
-        @firestore.async_transactional
         async def _hold(transaction: Any) -> List[InboxItem]:
             found: List[InboxItem] = []
             for snap in await query.get(transaction=transaction):
@@ -94,7 +93,7 @@ class FirestoreProjectInbox(ProjectInboxPort):
                 found.append(mine)
             return found
 
-        result: List[InboxItem] = await _hold(self._db.transaction())
+        result: List[InboxItem] = await run_transaction(self._db, _hold, what="project inbox hold open")
         if result:
             logger.info("[ProjectInbox] %s:%s %d item(s) held for a turn", user_id[:8], slug, len(result))
         return in_order(result)
@@ -104,7 +103,6 @@ class FirestoreProjectInbox(ProjectInboxPort):
         query = self._open_query(user_id, slug)
         wanted = set(item_ids)
 
-        @firestore.async_transactional
         async def _take(transaction: Any) -> List[str]:
             moved: List[str] = []
             for snap in await query.get(transaction=transaction):
@@ -118,14 +116,13 @@ class FirestoreProjectInbox(ProjectInboxPort):
                     transaction.set(snap.reference, _doc(released(item)))
             return moved
 
-        result: List[str] = await _take(self._db.transaction())
+        result: List[str] = await run_transaction(self._db, _take, what="project inbox take")
         logger.info("[ProjectInbox] %s:%s %d item(s) taken by turn %d", user_id[:8], slug, len(result), seq)
         return sorted(result)
 
     async def drop(self, user_id: str, slug: str, item_id: str, reason: InboxDropReason, now: datetime) -> bool:
         ref = self._items(user_id, slug).document(item_id)
 
-        @firestore.async_transactional
         async def _drop(transaction: Any) -> bool:
             snap = await ref.get(transaction=transaction)
             if not snap.exists:
@@ -136,14 +133,13 @@ class FirestoreProjectInbox(ProjectInboxPort):
             transaction.set(ref, _doc(dropped(item, reason, now)))
             return True
 
-        done: bool = await _drop(self._db.transaction())
+        done: bool = await run_transaction(self._db, _drop, what="project inbox drop")
         logger.info("[ProjectInbox] %s:%s drop %s (%s): %s", user_id[:8], slug, item_id[:8], reason.value, done)
         return done
 
     async def drop_all(self, user_id: str, slug: str, reason: InboxDropReason, now: datetime) -> int:
         query = self._open_query(user_id, slug)
 
-        @firestore.async_transactional
         async def _drop_all(transaction: Any) -> int:
             count = 0
             for snap in await query.get(transaction=transaction):
@@ -151,7 +147,7 @@ class FirestoreProjectInbox(ProjectInboxPort):
                 count += 1
             return count
 
-        count: int = await _drop_all(self._db.transaction())
+        count: int = await run_transaction(self._db, _drop_all, what="project inbox drop all")
         logger.info("[ProjectInbox] %s:%s %d item(s) dropped (%s)", user_id[:8], slug, count, reason.value)
         return count
 

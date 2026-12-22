@@ -10,12 +10,12 @@ the indexer stores meanwhile aborts the attempt and the retry reads it as presen
 """
 from typing import Any, Dict, Mapping, Tuple
 
-from google.cloud import firestore
 from google.cloud.firestore_v1.vector import Vector
 
 from ..config.environment import EnvironmentConfig
 from ..ports.mail_index_restore_port import MailIndexRestorePort
 from ..utils.logger import logger
+from ..utils.firestore_transaction import run_transaction
 
 _CHUNK = 500    # Firestore's write limit per transaction
 
@@ -41,7 +41,6 @@ class FirestoreMailIndexRestore(MailIndexRestorePort):
     async def _chunk(self, documents: Mapping[str, Dict[str, Any]]) -> Tuple[int, int]:
         refs = {doc_id: self._col.document(doc_id) for doc_id in documents}
 
-        @firestore.async_transactional
         async def _write(transaction: Any) -> Tuple[int, int]:
             stored = {snap.id async for snap in self._db.get_all(list(refs.values()), field_paths=["user_id"],
                                                                  transaction=transaction) if snap.exists}
@@ -50,7 +49,7 @@ class FirestoreMailIndexRestore(MailIndexRestorePort):
                 transaction.create(refs[doc_id], _encoded(documents[doc_id]))
             return len(absent), len(refs) - len(absent)
 
-        result: Tuple[int, int] = await _write(self._db.transaction())
+        result: Tuple[int, int] = await run_transaction(self._db, _write, what="mail index restore")
         return result
 
 

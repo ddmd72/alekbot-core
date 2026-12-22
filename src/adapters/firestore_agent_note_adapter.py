@@ -28,7 +28,6 @@ from typing import List, Optional
 from uuid import uuid4
 
 from google.api_core.exceptions import NotFound
-from google.cloud import firestore
 from google.cloud.firestore_v1.base_query import FieldFilter
 
 from ..config.environment import EnvironmentConfig
@@ -36,6 +35,7 @@ from ..domain.agent_note import AgentNote, NoteCreate, NoteUpdate
 from ..domain.task_complexity import TaskComplexity
 from ..ports.agent_note_port import AgentNotePort
 from ..utils.logger import logger
+from ..utils.firestore_transaction import run_transaction
 
 
 class FirestoreAgentNoteAdapter(AgentNotePort):
@@ -212,9 +212,7 @@ class FirestoreAgentNoteAdapter(AgentNotePort):
         if not note_id:
             return False
         doc_ref = self._col.document(note_id)
-        transaction = self._db.transaction()
 
-        @firestore.async_transactional
         async def _txn(txn) -> bool:
             snapshot = await doc_ref.get(transaction=txn)
             if not snapshot.exists:
@@ -226,7 +224,7 @@ class FirestoreAgentNoteAdapter(AgentNotePort):
             txn.update(doc_ref, {"due": next_due, "last_fired": last_fired})
             return True
 
-        return await _txn(transaction)
+        return await run_transaction(self._db, _txn, what="agent note reschedule")
 
     async def delete_if_due_at(
         self,
@@ -243,9 +241,7 @@ class FirestoreAgentNoteAdapter(AgentNotePort):
         if not note_id:
             return False
         doc_ref = self._col.document(note_id)
-        transaction = self._db.transaction()
 
-        @firestore.async_transactional
         async def _txn(txn) -> bool:
             snapshot = await doc_ref.get(transaction=txn)
             if not snapshot.exists:
@@ -264,7 +260,7 @@ class FirestoreAgentNoteAdapter(AgentNotePort):
             txn.delete(doc_ref)
             return True
 
-        return await _txn(transaction)
+        return await run_transaction(self._db, _txn, what="agent note delete")
 
     async def claim_one_time_if_due_at(
         self,
@@ -285,9 +281,7 @@ class FirestoreAgentNoteAdapter(AgentNotePort):
         if not note_id:
             return False
         doc_ref = self._col.document(note_id)
-        transaction = self._db.transaction()
 
-        @firestore.async_transactional
         async def _txn(txn) -> bool:
             snapshot = await doc_ref.get(transaction=txn)
             if not snapshot.exists:
@@ -310,7 +304,7 @@ class FirestoreAgentNoteAdapter(AgentNotePort):
             txn.update(doc_ref, {"last_fired": last_fired})
             return True
 
-        return await _txn(transaction)
+        return await run_transaction(self._db, _txn, what="agent note claim")
 
     async def mark_fire_delivered(self, note_id: str, due_at: datetime) -> None:
         """Stamp ``last_delivered_due`` with the fire-time we just delivered.
