@@ -44,7 +44,8 @@ from ...domain.workspace import WORKSPACE_TOOL, WorkspaceCall, WorkspaceReferenc
 from ...domain.local_time import local_date
 from ...domain.coaching_hooks import ProjectRun, ProjectRunHooks, ProjectView, RecordWrite, RunStart
 from ...domain.project_catalogue_texts import CATALOGUE_TOOL, LEARNING_TOOL
-from ...infrastructure.workspace_tools import WorkspaceSession, build_workspace_tool_declaration, make_workspace_handler
+from ...infrastructure.workspace_tools import (WorkspaceSession, build_workspace_tool_declaration, make_workspace_handler,
+                                             serialized)
 from ...infrastructure.project_catalogue_tools import make_record_handler, record_tool_declarations
 from ...domain.skill import DRAFT_SKILL_TOOL, USE_SKILL_TOOL, Skill, render_catalog, visible_skill_names
 from ...ports.long_turn_registry import LongTurnRegistry
@@ -673,7 +674,8 @@ class SmartResponseAgent(BaseAgent):
                 type_tools = tuple(self._project_run_hooks.project_tools(view))
                 run_start = await self._project_run_hooks.run_start(view, ProjectRun(
                     user_id=prompt_user_id or "", owner_present=bool(message.context.get("interactive_delivery")),
-                    context=message.context, record=record_binding))
+                    context=message.context, record=record_binding, zone=self._user_timezone or "UTC",
+                    run_origin=run_origin, generation=project.generation, serial=serialized(workspace_session)))
             if pilot is not None and project is not None:
                 # The project pilot's turn: its code events and their pointers (U8); the owner's turn also selects.
                 pilot_trace = await pilot.begin(

@@ -24,15 +24,17 @@ This module holds the seam's shapes on purpose (one concept: the host seam), wai
 
 Public interface:
     ProjectView(slug, project_type, registries)   what hooks 1 and 2 are told of the run's project
-    ProjectRun(user_id, owner_present, context, skill_names, record)   the run hook 1 starts (hook 1)
+    ProjectRun(user_id, owner_present, context, skill_names, record, zone, run_origin, generation, serial)
+                                                  the run hook 1 starts (hook 1)
     RunStart(summary, cards, return_gap_days, handlers)                hook 1's answer
     ProjectRunHooks(run_start, project_tools)     the pair Smart carries (hooks 1 and 2)
+    joined_run_hooks(first, second)               one pair answering as both (the kernel's part, a type's own)
     ReadRoot(folder, tree)                        one read-only root of the workspace (hook 3)
     GateAnswer                                    RUN | HOLD (hook 4)
     LifecycleEvent                                CREATED | CLOSED | REOPENED (hook 5)
     LifecycleRefusal(reason)                      hook 5's refusal: a reopen it refuses is not made (None: allowed)
     Feed(block, opening, tools)                   hook 6's answer
-    ToolHandler, RecordWrite, RecordBinding, RunStartHook, ProjectToolsHook, ReadRootsHook, ReminderFireHook,
+    ToolHandler, RecordWrite, RecordBinding, SerialBinding, RunStartHook, ProjectToolsHook, ReadRootsHook, ReminderFireHook,
     LifecycleHook, FeedHook                       the signatures
     no_run_start, no_project_tools, no_read_roots, run_every_reminder, no_lifecycle, no_feed
                                                   the no-op defaults
@@ -75,17 +77,28 @@ RecordWrite = Callable[[Any, str, str, Mapping[str, Any], date], Awaitable[Any]]
 RecordBinding = Callable[[RecordWrite], ToolHandler]
 
 
+# The host's binding of a tool handler to the run's workspace session: the handler runs under the session's lock, so the
+# calls of one response land in the order the model wrote them, a record write among the workspace commands included.
+SerialBinding = Callable[[ToolHandler], ToolHandler]
+
+
 @dataclass(frozen=True)
 class ProjectRun:
     """The run hook 1 starts (RFC §5.7): its user, whether the owner is in it, its context (read, never written), the
     skill names visible in this generation, and `record`, the host's binding of a record write to this run (a type's
-    own record tool writes through it); None when the run writes no record."""
+    own record tool writes through it); None when the run writes no record. What a handler bound to the run needs
+    besides (RFC §5.5.8): the user's time zone, the run's origin, the project's generation, and `serial`, the host's
+    binding of a handler to the run's workspace session (None: the run has none, and a handler runs as it comes)."""
 
     user_id: str
     owner_present: bool
     context: Mapping[str, Any] = field(default_factory=dict)
     skill_names: Tuple[str, ...] = ()
     record: Optional[RecordBinding] = None
+    zone: str = "UTC"
+    run_origin: str = ""
+    generation: int = 0
+    serial: Optional[SerialBinding] = None
 
 
 @dataclass(frozen=True)
@@ -122,6 +135,25 @@ class ProjectRunHooks:
 
     run_start: RunStartHook = no_run_start
     project_tools: ProjectToolsHook = no_project_tools
+
+
+def joined_run_hooks(first: ProjectRunHooks, second: ProjectRunHooks) -> ProjectRunHooks:
+    """One pair answering as both (the kernel's part and a type's own, each answering only for its projects): the
+    declarations of `first`, then of `second`; hook 1 asks both, in that order, and joins their answers: the summary
+    lines and the cards in order, the first return gap given, and the handlers of both (`first`'s for a tool both
+    bind)."""
+
+    def project_tools(project: ProjectView) -> Tuple[Dict[str, Any], ...]:
+        return tuple(first.project_tools(project)) + tuple(second.project_tools(project))
+
+    async def run_start(project: ProjectView, run: ProjectRun) -> RunStart:
+        a = await first.run_start(project, run)
+        b = await second.run_start(project, run)
+        return RunStart(summary=a.summary + b.summary, cards=a.cards + b.cards,
+                        return_gap_days=a.return_gap_days if a.return_gap_days is not None else b.return_gap_days,
+                        handlers={**b.handlers, **a.handlers})
+
+    return ProjectRunHooks(run_start=run_start, project_tools=project_tools)
 
 
 @dataclass(frozen=True)
