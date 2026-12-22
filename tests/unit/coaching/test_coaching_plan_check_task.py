@@ -647,7 +647,7 @@ async def test_a_plan_made_on_the_kernels_common_text_is_checked_and_no_skill_is
 
 async def test_a_programme_plan_is_read_with_its_own_frames_content_and_its_steps_skill(world, monkeypatch):
     entry = REGISTRY.entry(toy.PACKAGE)
-    pack = PackSpec(part_for=lambda frame, facts: {"content of": frame})
+    pack = PackSpec(part_for=lambda frame, facts, parts: {"content of": frame})
     monkeypatch.setitem(REGISTRY._entries, toy.PACKAGE,
                         replace(entry, descriptor=replace(entry.descriptor, pack=pack)))
     await world.write("plan", programme_item(FRAME_A))
