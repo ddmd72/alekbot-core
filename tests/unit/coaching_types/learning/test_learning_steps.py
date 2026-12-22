@@ -127,6 +127,13 @@ def test_both_plans_a_milestone_checks_are_covered():
     assert {m.id for m in LEARNING.steps.milestones} | set(LEARNING.steps.checker_inputs) == set(MILESTONES)
 
 
+def test_the_checker_reads_the_same_attributes_at_every_milestone():
+    read = {"goals", "events", "situations", "span", "rhythm", "availability", "agreed_dates", "time_outside",
+            "learning:level", "learning:level_certified", "learning:item_label", "learning:can_do"}
+    inputs = dict(LEARNING.steps.checker_inputs) | {m.id: m.checker_input for m in LEARNING.steps.milestones}
+    assert {milestone: set(names) for milestone, names in inputs.items()} == dict.fromkeys(MILESTONES, read)
+
+
 @pytest.mark.parametrize("milestone", MILESTONES)
 def test_the_checker_sees_the_goals_the_dates_the_week_and_the_levels_at_every_milestone(milestone):
     pending = value("val-9", "plan_check", {"status": "pending", "plan": "plan-1", "version": 1,

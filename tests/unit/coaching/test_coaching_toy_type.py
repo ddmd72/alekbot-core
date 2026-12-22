@@ -46,7 +46,8 @@ async def test_a_day_of_the_toy_runs_through_the_kernels_rules():
     assert [(s.seq, s.outcome, s.status) for s in shut] == [(2, Outcome.PARTIAL, SittingStatus.CLOSED)]
     pointer = advance(session.rule, None, one.outcome, one.record, toy.LINES)
     assert advance(session.rule, pointer, shut[0].outcome, shut[0].record, toy.LINES) == "u1:l2"
-    assert not session.rule.unit_complete("u1", (one, shut[0]))
+    # After two sittings a line of the unit plan is still ahead: the unit ends by its lines alone (§5.4.3).
+    assert advance(session.rule, "u1:l2", shut[0].outcome, shut[0].record, toy.LINES) == toy.LINES[-1]
 
     # The facts: a flat check result anchors the type's due kind; the provider's typed fact feeds its card.
     flat = value("val-4", "toy:check_result", {"result": "flat"}, by="toy:retest_check")

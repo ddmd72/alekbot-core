@@ -195,6 +195,7 @@ def test_present_text_files_are_carried_whole(tmp_path):
 
 def test_a_types_packs_and_coaching_folders_are_carried_as_plain_text_and_parsed_by_none_of_the_host(tmp_path):
     root = _copy(tmp_path)
+    shutil.rmtree(root / "types/learning/coaching")          # the shipped data is the next test's
     (root / "types/learning/coaching").mkdir()
     (root / "types/learning/coaching/steps.yaml").write_text("not: [parsed", encoding="utf-8")
     (root / "types/learning/packs/xx").mkdir()
@@ -206,6 +207,18 @@ def test_a_types_packs_and_coaching_folders_are_carried_as_plain_text_and_parsed
     shipped = root / "types/learning/packs/es/pack.yaml"
     assert learning.pack_files["es/pack.yaml"] == shipped.read_text(encoding="utf-8")
     assert (goal.pack_files, goal.coaching_files) == ({}, {})
+
+
+def test_the_shipped_coaching_data_is_carried_whole_and_neither_its_text_nor_its_absence_refuses_the_load(tmp_path):
+    root = _copy(tmp_path)
+    folder = root / "types/learning/coaching"
+    on_disk = {p.relative_to(folder).as_posix(): p.read_text(encoding="utf-8") for p in folder.rglob("*") if p.is_file()}
+    assert "vocabulary.yaml" in on_disk
+    assert load_project_packages(root).types[ProjectType.LEARNING].coaching_files == on_disk
+    (folder / "vocabulary.yaml").write_text("attributes: [", encoding="utf-8")
+    assert load_project_packages(root).types[ProjectType.LEARNING].coaching_files["vocabulary.yaml"] == "attributes: ["
+    shutil.rmtree(folder)
+    assert load_project_packages(root).types[ProjectType.LEARNING].coaching_files == {}
 
 
 def test_the_common_text_is_read_whole_and_reads_as_empty_without_its_file(tmp_path):

@@ -10,7 +10,7 @@ from src.adapters.filesystem_project_template_loader import (PROJECT_PACKAGES_RO
                                                              load_yaml_text)
 from src.composition import coaching_setup
 from src.composition.coaching_setup import TypeEntry, build_coaching_kernel
-from src.domain.coaching.api import KeyKind, Layer, MergeRule, TypeData
+from src.domain.coaching.api import FieldKind, KeyKind, Layer, MergeRule, TypeData
 from src.domain.coaching.names import KERNEL_STEPS
 from src.domain.coaching.switches import Switches
 from src.domain.coaching.validation import TypeAssets, descriptor_problems
@@ -121,6 +121,42 @@ def test_the_evidence_kinds_and_where_each_may_come_from():
     assert skills == {vocabulary.SKILLS}
 
 
+# How each field is stored, which the golden file of names does not show: a kind changed after the switch would misread
+# what is stored. Enumerations and plain texts are left out: a value of the one is a golden line, the other is the rest.
+KINDS = {
+    "learning:item_label.next_check": "date", "learning:item_label.excused": "flag", "learning:can_do.excused": "flag",
+    "learning:lesson_length.minutes": "integer", "learning:verdict.pack_version": "integer",
+    "learning:can_do_attempt.pack_version": "integer", "learning:task_step.pack_version": "integer",
+    "learning:check_task.score": "number", "learning:check_task.max": "number",
+    "learning:check_task.pack_version": "integer",
+    "line.items": "ids", "line.can_dos": "ids", "line.check_tasks": "ids",
+    "learning:lesson.items": "ids", "learning:lesson.can_dos": "ids", "learning:lesson.words": "ids",
+    "fact.content_due": "flag", "fact.words_due": "number", "fact.word_ids_due": "ids", "fact.words_stuck": "ids",
+}
+
+
+def _fields():
+    owners = [(a.key, a.fields) for a in V.attributes] + [(e.id, e.fields) for e in V.evidence_kinds]
+    owners += [("line", V.plan_fields.line_fields)] + [(b.id, b.record_fields) for b in LEARNING.boxes]
+    return {f"{owner}.{spec.name}": spec for owner, specs in owners for spec in specs}
+
+
+def test_each_typed_field_keeps_its_kind_and_only_two_have_bounds():
+    assert not any(a.part_fields for a in V.attributes)
+    kinds = {name: spec.kind for name, spec in _fields().items()} | {f"fact.{f.name}": f.kind for f in V.type_facts}
+    plain = (FieldKind.TEXT, FieldKind.ENUM)
+    assert {name: kind.value for name, kind in kinds.items() if kind not in plain} == KINDS
+    bounds = {name: (spec.minimum, spec.maximum) for name, spec in _fields().items()}
+    assert {name: pair for name, pair in bounds.items() if pair != (None, None)} == {
+        "learning:lesson_length.minutes": (10, 240), "line.call": (None, 400)}
+
+
+def test_what_the_anchors_keep_and_that_only_the_level_has_a_standing():
+    assert {a.key: a.anchor_values for a in V.attributes if a.anchor_values} == {
+        "learning:level_certified": (("status", "done"),)}
+    assert {a.key for a in V.attributes if a.standing or a.concluders} == {"learning:level"}
+
+
 def test_the_names_the_code_refers_to_are_the_datas():
     named = {getattr(vocabulary, n) for n in dir(vocabulary) if n.isupper()}
     named = {n for n in named if isinstance(n, str) and n.startswith("learning:")}
@@ -162,6 +198,10 @@ def test_what_each_check_and_decision_may_conclude():
     }
     assert {t.id for t in LEARNING.steps.type_steps if t.takes_phase} == {
         "learning:skill_check", "learning:level_check", "learning:level_change"}
+    assert {t.id: (t.kind.value, t.within) for t in LEARNING.steps.type_steps} == {
+        "learning:early_check": ("check", None), "learning:skill_check": ("check", None),
+        "learning:level_check": ("check", None), "learning:level_change": ("decision", None),
+        "learning:homework_load": ("sub_step", "unit_plan")}
 
 
 def test_only_a_skill_check_can_be_a_gain_or_the_lack_of_one():
@@ -202,6 +242,14 @@ def test_only_the_lesson_makes_sitting_records_and_only_it_is_the_learners_prese
     assert lesson.closers == ("sheet", "tutor")
     origin = next(o for o in V.origins if o.id == "learning:sent_call")
     assert (origin.activity, origin.presence) == (None, False)
+
+
+def test_what_each_box_may_record():
+    learnt = {"learning:sample", "learning:verdict", "learning:can_do_attempt", "learning:task_step",
+              "learning:check_task", "learning:error"}
+    assert {b.id: set(b.evidence_kinds) for b in LEARNING.boxes} == {
+        "learning:lesson": learnt | {"learning:homework_done"}, "learning:sent_call": learnt | {"learning:call_result"},
+        "learning:practice": set()}
 
 
 def test_the_parts_a_pack_is_copied_in():

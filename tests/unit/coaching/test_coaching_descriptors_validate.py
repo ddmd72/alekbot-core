@@ -115,7 +115,7 @@ def test_the_registry_resolves_a_types_switches_and_maps_by_package_id():
     assert registry.is_coaching("toy") and not registry.is_coaching("learning")
     entry = registry.entry("toy")
     assert entry.switches.day_ladder == (3, 9) and entry.switches.day_cutoff_hour == Switches().day_cutoff_hour
-    assert entry.data == {"coaching/steps.yaml": "x"}
+    assert entry.descriptor is CLEAN
 
 
 def test_the_registry_collects_every_problem_with_its_package():

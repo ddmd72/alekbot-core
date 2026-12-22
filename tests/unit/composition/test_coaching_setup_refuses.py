@@ -38,9 +38,11 @@ def test_no_type_is_registered_before_the_switch():
 
 
 def test_the_toy_registers_clean_with_its_resolved_switches():
-    registry = build_coaching_kernel(NO_PACKAGES, [_entry()])
+    given = []
+    entry = TypeEntry(toy.PACKAGE, lambda data: given.append(data) or toy.descriptor())
+    registry = build_coaching_kernel(NO_PACKAGES, [entry])
     assert registry.is_coaching("toy") and registry.entry("toy").switches.day_ladder == (3, 9)
-    assert registry.entry("toy").data == {}            # no `ProjectType` member: no host package data
+    assert [(data.coaching, data.packs) for data in given] == [({}, {})]    # no `ProjectType` member: no package data
 
 
 @pytest.mark.parametrize("name, descriptor, problem", NEGATIVE, ids=[n for n, _, _ in NEGATIVE])

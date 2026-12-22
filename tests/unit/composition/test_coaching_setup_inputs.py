@@ -83,6 +83,14 @@ def test_with_no_type_registered_startup_reads_no_skill(monkeypatch):
     assert registry.descriptors() == () and registry.problems() == ()
 
 
+@pytest.mark.parametrize("coaching_files", [{}, {"vocabulary.yaml": "attributes: ["}, {"vocabulary.yaml": ""}])
+def test_with_no_type_registered_a_packages_coaching_data_cannot_refuse_startup(coaching_files):
+    # Today's boot: the file is carried as text, and no factory reads it before its type is registered.
+    learning = TypePackage(pack=None, coaching_files=coaching_files)
+    packages = ProjectPackages(types={ProjectType.LEARNING: learning}, modules={})
+    assert build_coaching_kernel(packages, ()).descriptors() == ()
+
+
 def test_a_shipped_type_gets_its_box_texts_from_the_shipped_skills():
     from src.adapters.filesystem_project_template_loader import PROJECT_PACKAGES_ROOT, load_project_packages
     packages = load_project_packages(PROJECT_PACKAGES_ROOT)
