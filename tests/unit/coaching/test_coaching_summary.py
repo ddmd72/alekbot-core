@@ -251,3 +251,115 @@ async def test_a_note_only_call_puts_its_step_at_work(world):
     assert render_summary(await _input(world), RunKind.CHAT).steps == ("toy:retest_check", "intake")
     await world.write("toy:retest_check", item("set", attribute="toy:check_result", fields={"result": "flat"}))
     assert render_summary(await _input(world), RunKind.CHAT).steps == ("intake",)
+
+
+# ----------------------------------------------------------------------------- rows the progress and position read
+
+async def test_a_placed_belief_concluded_as_not_shown_reads_not_shown_and_settles_the_beliefs_exit(world):
+    """Only a concluding step keeps a standing (`effective_standing`): the retest concludes `toy:level` as not shown
+    in this epoch, and intake's progress reads it so."""
+    await _bound_to_intake(world)
+    answer = await world.write("toy:retest_check", item("set", attribute="toy:level", fields={"grade": 1},
+                                                        standing="not_shown"))
+    assert not answer.failed
+    text = render_summary(await _input(world), RunKind.CHAT).text
+    assert texts.progress_not_shown("toy:level") in text.split("\n")
+    assert texts.progress_exit_beliefs(True) in text.split("\n")
+
+
+async def test_evidence_counts_only_from_a_source_its_kind_takes_and_of_a_kind_the_type_declares(world):
+    """§5.3.7 item 4: a checklist's evidence counts by its kind's sources and modalities; a stored record of another
+    source, or of a kind this version of the type no longer declares, is no progress."""
+    from src.domain.coaching.records import EvidenceSource
+    from tests.support.coaching_store_kit import drill
+    await _bound_to_intake(world)
+    good = (drill("ev-1", minute=1), drill("ev-2", minute=2))
+    quoted = tuple(replace(d, source=EvidenceSource(kind="turn_quote", turn_ids=("t-1",), span=(0, 9))) for d in good)
+    gone = tuple(replace(d, evidence_kind="toy:gone") for d in good)
+    done = texts.progress_done("toy:drill", "2 of 2")
+    assert done in render_summary(await _input(world, evidence=good), RunKind.CHAT).text.split("\n")
+    for evidence in (quoted, gone):
+        lines = render_summary(await _input(world, evidence=evidence), RunKind.CHAT).text.split("\n")
+        assert done not in lines and any(line.startswith("- toy:drill: open") for line in lines)
+
+
+async def test_without_an_intake_fact_the_intake_exit_is_the_placed_beliefs_alone(world):
+    from src.domain.coaching.step_at_work import progress
+    inp = await _input(world)
+    bare = replace(inp.descriptor, steps=replace(inp.descriptor.steps, intake_complete=None))
+    exits = [i.name for i in progress("intake", bare, inp.facts, inp.epoch, (), None) if i.exit]
+    assert exits == ["placed beliefs"]
+    assert [i.name for i in progress("intake", inp.descriptor, inp.facts, inp.epoch, (), None) if i.exit] == \
+        ["placed beliefs", "toy:intake_done"]
+
+
+async def test_a_box_not_held_has_no_anchor_and_a_held_box_whose_text_is_loaded_says_so(world):
+    from tests.support.coaching_store_kit import sitting as open_sitting
+    checkin = render_summary(await _input(world, open_sittings=(open_sitting(box=toy.CHECKIN),)), RunKind.CHAT)
+    assert checkin.anchors == () and checkin.text.split("\n")[0] == texts.SUMMARY_HEADER
+    loaded = render_summary(await _input(world, open_sittings=(open_sitting(),), skill_names=("toy-session",)),
+                            RunKind.CHAT)
+    assert loaded.text.split("\n")[0] == texts.sitting_anchor_line(toy.SESSION, "toy-session", True)
+
+
+async def test_a_step_on_the_common_text_has_no_anchor_line(world):
+    placed = await world.write("intake", item("set", attribute="toy:level", fields={"grade": 1}, standing="stated"))
+    assert not placed.failed
+    assert not (await world.write("intake", item("set", attribute="bound_for", value="start"))).failed
+    summary = render_summary(await _input(world), RunKind.CHAT)
+    assert summary.steps == ("start",) and summary.anchors == ()
+
+
+async def test_a_trial_sitting_names_its_line_as_written(world):
+    from src.domain.coaching.names import TRIAL_LINE
+    trial = replace(sitting(), line=TRIAL_LINE)
+    [line] = [x for x in render_summary(await _input(world, open_sittings=(trial,)), RunKind.CHAT).text.split("\n")
+              if x.startswith(texts.OPEN_SITTING)]
+    assert f" · line {TRIAL_LINE} · " in line
+
+
+async def test_coming_up_holds_open_dated_entries_from_today_and_no_ended_reached_or_past_one(world):
+    from datetime import date
+    from src.domain.coaching.names import EVENTS, GOALS_ATTR, SITUATIONS
+    from tests.support.coaching_store_kit import value
+    later = date(2027, 4, 2)
+    values = {GOALS_ATTR: (value("val-1", GOALS_ATTR, {"what": "toy goal open", "date": later}, key="goal-1"),
+                           value("val-2", GOALS_ATTR, {"what": "toy goal met", "date": later, "outcome": "reached"},
+                                 key="goal-2")),
+              SITUATIONS: (value("val-3", SITUATIONS, {"value": "toy move", "date": later}, key="sit-1",
+                                 status="ended"),),
+              EVENTS: (value("val-4", EVENTS, {"value": "toy fair", "date": date(2027, 3, 1)}, key="ev-1"),
+                       value("val-5", EVENTS, {"value": "toy show", "date": DAY}, key="ev-2"))}
+    inp = await _input(world)
+    text = render_summary(replace(inp, facts=replace(inp.facts, values=values)), RunKind.CHAT).text.split("\n")
+    at = text.index(texts.COMING_UP)
+    rows = [line for line in text[at + 1:] if line.startswith("- 2027")]
+    assert [r.split(" ")[1:4] for r in rows] == [["2027-03-08", EVENTS, "ev-2"], ["2027-04-02", GOALS_ATTR, "goal-1"]]
+
+
+async def test_the_ids_line_names_the_plans_in_force_the_version_under_check_and_the_unit(world):
+    from src.domain.coaching.names import PROGRAMME_PLAN, UNIT, UNIT_PLAN_ATTR
+    from tests.support.coaching_store_kit import value
+    values = {PROGRAMME_PLAN: (value("val-1", PROGRAMME_PLAN, {"plan": "plan-1", "version": 2}),),
+              UNIT_PLAN_ATTR: (value("val-2", UNIT_PLAN_ATTR, {"plan": "plan-2", "version": 1, "under_check": 2}),),
+              UNIT: (value("val-3", UNIT, {"id": "u1", "attempt": 1, "kind": "block"}),)}
+    inp = await _input(world, epoch="epoch-1")
+    text = render_summary(replace(inp, facts=replace(inp.facts, values=values)), RunKind.CHAT).text.split("\n")
+    assert (f"{texts.IDS} {PROGRAMME_PLAN} plan-1 v2 · {UNIT_PLAN_ATTR} plan-2 v1 under_check v2 · unit u1 · "
+            f"epoch {inp.epoch}") in text
+
+
+async def test_a_unit_in_progress_with_no_line_left_says_so_and_skipped_records_are_counted(world):
+    text = render_summary(await _input(world, unit_in_progress=True, skipped=3), RunKind.CHAT).text.split("\n")
+    assert texts.NO_NEXT_LINE in text and texts.skipped_line(3) in text
+
+
+async def test_an_empty_section_is_never_cut_when_the_fixed_lines_fill_the_room(world):
+    """A next line is shown whole (§5.3.4), so it can take the room; a list section with lines is then cut to its
+    one line, and a section with nothing to show adds no cut line."""
+    await _bound_to_intake(world)
+    huge = {"what": "toy " * 1500}
+    summary = render_summary(await _input(world, unit_in_progress=True, next_line=("u1:l1", huge),
+                                          open_sittings=(sitting(),)), RunKind.CHAT)
+    assert "open sittings" in summary.cut and "section `open sittings` was cut" in summary.text
+    assert "coming up" not in summary.cut and "section `coming up`" not in summary.text

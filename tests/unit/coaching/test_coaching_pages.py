@@ -110,3 +110,58 @@ def test_the_three_year_fixtures_evidence_as_one_attempt_pages_under_the_cap():
     assert all(len(text.encode("utf-8")) <= VIEW_MAX_BYTES for text in pages.values())
     ids = [line.split(" ")[0] for text in pages.values() for line in text.split("\n") if line.startswith("ev-")]
     assert sorted(ids) == sorted(e.envelope.id for e in evidence) and len(pages) > 1
+
+
+def test_a_sitting_line_names_its_line_outcome_record_and_each_amendment():
+    from datetime import date
+    from src.domain.coaching.names import TRIAL_LINE, Actor
+    from src.domain.coaching.pages import sittings_page
+    from src.domain.coaching.records import Amendment
+    from tests.support.coaching_store_kit import closed, sitting
+    done = replace(closed(sitting(1)), record={"drills": 3},
+                   amendments=(Amendment(on=date(2027, 3, 9), at=at(date(2027, 3, 9), 5), actor=Actor.COACH_TURN,
+                                         record={"drills": 4}, why="toy late count"),))
+    trial = replace(sitting(2), line=TRIAL_LINE)
+    page = sittings_page("2027-03", [done, trial], D).split("\n")
+    [first] = [line for line in page if line.startswith(done.envelope.id)]
+    assert "line u1:l1 (unit u1 attempt 1)" in first and "outcome done" in first and "closed by toy:close" in first
+    assert "record: drills: 3" in first and "amended 2027-03-09: drills: 4" in first
+    [second] = [line for line in page if line.startswith(trial.envelope.id)]
+    assert f"line {TRIAL_LINE}" in second and "status open" in second and "outcome" not in second
+
+
+def test_programme_md_ends_with_the_return_marks_and_a_flag_is_shown_on_its_records_line():
+    from src.domain.coaching.pages import programme_page
+    from src.domain.coaching.records import ReturnMark
+    mark = ReturnMark(envelope=env("ret-1", RecordKind.RETURN_MARK, by="return", why=""), entry="toy:entry",
+                      days_away=12, band="toy band")
+    page = programme_page({}, D, [mark]).split("\n")
+    assert "ret-1 return_mark entry toy:entry · days away 12 · band toy band" in page
+    flagged = replace(note("note-1"), envelope=replace(note("note-1").envelope, flags=("uncited_conclusion",)))
+    assert record_lines(flagged, D)[0].endswith("flags uncited_conclusion")
+
+
+def test_index_md_names_every_page_and_each_attributes_page_and_grep_form():
+    from src.domain.coaching.names import AVAILABILITY
+    from src.domain.coaching.pages import index_page
+    page = index_page(D, ("gear.md",)).split("\n")
+    for name in ("index.md", "now.md", "for-client.md", "about.md", "programme.md", "notes.md"):
+        assert f"- {name}: {texts.PAGE_WHAT[name]}" in page
+    assert f"- gear.md: {texts.PAGE_WHAT['type']}" in page
+    assert texts.index_attribute("toy:kit", "gear.md", "list, entries kit-<n>") in page
+    assert any(line.startswith(f"- {AVAILABILITY} · on ") for line in page)
+
+
+def test_notes_of_one_month_share_its_heading():
+    second = replace(note("note-2"), envelope=env("note-2", RecordKind.NOTE, minute=5))
+    text = notes_page([note("note-1"), second], D)
+    assert text.count("## 2027-03") == 1 and text.index("note-1 ") < text.index("note-2 ")
+
+
+def test_a_list_valued_field_shows_its_entries_and_an_unset_field_is_left_out():
+    from tests.support.coaching_store_kit import kernel_values, value
+    days = next(v for v in kernel_values() if v.key == "sittings")
+    assert "monday, thursday" in record_lines(days, D)[0]
+    goal = value("val-7", "goals", {"what": "toy goal", "date": None}, key="goal-1")
+    [line] = record_lines(goal, D)
+    assert "what: toy goal" in line and "date" not in line          # a page shows free text whole, unquoted
