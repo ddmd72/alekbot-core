@@ -16,11 +16,11 @@ def seen(kind="learning:verdict", **fields):
     return SimpleNamespace(id="ev", kind=kind, fields=fields, about=(), at=datetime(2027, 3, 8, tzinfo=timezone.utc))
 
 
-def view(*evidence, items=("A", "B"), ran=None, closer="tutor", earlier=(), closed_by=None, line=LINE, **record):
+def view(*evidence, items=("A", "B"), ran=None, closer="tutor", earlier=(), line=LINE, **record):
     held = {**record, **({"ran": ran} if ran else {})}
     return SittingView(box="learning:lesson", origin="chat", performed_on=DAY, line=line,
                        line_fields={"items": list(items)} if items else {}, lines=LINES, evidence=tuple(evidence),
-                       report={}, record=held, closer=closer, closed_by=closed_by,
+                       report={}, record=held, closer=closer,
                        earlier=tuple(SimpleNamespace(record={"items": taught}) for taught in earlier))
 
 
@@ -63,8 +63,8 @@ def test_a_line_that_names_no_item_needs_one_piece_of_the_learners_work_and_home
 
 
 @pytest.mark.parametrize("given, outcome, ran", [
-    (view(closer="sheet"), "done", "yes"), (view(A, closer=None, closed_by="sheet", ran="yes"), "done", "yes"),
-    (view(A, closer=None, closed_by="sheet", ran="cut_short"), "partial", "cut_short"),
+    (view(closer="sheet"), "done", "yes"), (view(A, closer=None, ran="yes"), "done", "yes"),
+    (view(A, closer=None, ran="cut_short"), "partial", "cut_short"),
 ])
 def test_the_sheet_ends_the_line_until_an_amendment_says_it_was_cut_short(given, outcome, ran):
     verdict = LESSON_RULE.judge(given)
