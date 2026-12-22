@@ -11,6 +11,7 @@ that calls it is built.
 |---|---|---|
 | `learning_packs` | Learning's course packs, parsed from the plain text the loader carries (`TypePackage.pack_files`): a pack that does not parse refuses startup (§6.2 rows 1, 10, 24) | `build_project_basis` |
 | `learning_lifecycle` | hook 5: a close releases the voice tutor's binding to the project, whatever its type (owner decision R3) | `ProjectCommandService` |
+| `learning_services` | Learning's services from the host ports (`LearningServices`: its facts, its words ledger, the stage mirror) | its `TypeEntry`, at the switch (P18) |
 | `build_words_ledger` | `learner_record`'s writes and reads (`WordsLedgerService`), over the workspace store and the registry guard | Learning's tool handler (hook 1) |
 | `learning_run_hooks` | hooks 1 and 2: `learner_record`'s declaration for a project with Learning's registries; its handler bound to the run (the voice tutor's binding on the owner's turn, a spoken turn's word results refused) and a spoken turn's note as the summary | Smart (`ProjectRunHooks`) |
 | `learning_feed` | hook 6: a tutor call bound to an open Learning project gets the project's block, its opening and the `learnt_phrases` call-local tool | `VoiceCallSetupService` |
@@ -84,8 +85,10 @@ from ..services.coaching.sitting_service import SittingService
 from ..services.coaching.status_mirror import PassportWriter, StatusMirror
 from ..services.coaching.write_service import CoachingWriteService, OnCheck
 from ..services.workspace_service import WorkspaceService
+from ..services.coaching_types.learning.fact_provider import LearningFacts
 from ..services.coaching_types.learning.tutor_binding_service import TutorBindingService
 from ..services.coaching_types.learning.tutor_call_service import TutorCallService
+from ..services.coaching_types.learning.type_services import LearningServices, MirrorMode
 from ..services.coaching_types.learning.words_ledger_service import WordsLedgerService
 from ..services.project_registry_guard import ProjectRegistryGuard
 from ..utils.logger import logger
@@ -94,11 +97,13 @@ from ..utils.logger import logger
 @dataclass(frozen=True)
 class ServicesDeps:
     """The host ports a type's services are built from (RFC §5.5.8): the one project store, the one workspace store
-    (None: this deployment has no working files) and the guard that knows each project's ledgers."""
+    (None: this deployment has no working files), the guard that knows each project's ledgers, and the kernel's mode
+    mirror (`ModeMirror.mirror`) for a type that decides its project's mode (None: no mirror)."""
 
     projects: ProjectStorePort
     workspace_store: Optional[WorkspaceStorePort]
     registry_guard: ProjectRegistryGuard
+    mirror_mode: Optional[MirrorMode] = None
 
 
 @dataclass(frozen=True)
@@ -361,6 +366,12 @@ def build_words_ledger(store: Optional[WorkspaceStorePort],
     if store is None or registry_guard is None:
         return None
     return WordsLedgerService(store, registry_guard.catalogues, project_mode=registry_guard.mode_of)
+
+
+def learning_services(deps: ServicesDeps) -> TypeServices:
+    """Learning's own half of the kernel (RFC §5.5.8), the services factory its `TypeEntry` names at the switch: the
+    fact provider over the words ledger, and the stage mirror over the kernel's mode mirror."""
+    return LearningServices(LearningFacts(deps.workspace_store, deps.registry_guard.catalogues), deps.mirror_mode)
 
 
 def learning_run_hooks(words: Optional[WordsLedgerService], binding: Optional[TutorBindingService]) -> ProjectRunHooks:

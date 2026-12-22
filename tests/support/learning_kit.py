@@ -1,7 +1,7 @@
 """Builders for the tests of a Learning course's records: the shipped words ledger's lines, a lesson's sitting, facts.
 Every word is a marker, every date invented.
 
-    WORDS, TEMPLATE                                  the shipped ledger and composed template
+    PACKAGES, TEMPLATE, WORDS                        the shipped packages, composed template and words ledger
     word(id, step, due, **clock) -> str              a line of words.md
     words_file(*lines) -> str
     lesson(on, line="u1:l1", outcome=..., **record) -> SittingRecord
@@ -20,7 +20,8 @@ from src.domain.coaching_types.learning.word_schedule import WordClock, WordResu
 from src.domain.project_template import ProjectType, RegistryRole
 from tests.support.coaching_store_kit import closed, sitting
 
-TEMPLATE = load_project_packages(PROJECT_PACKAGES_ROOT).compose("toy-course", ProjectType.LEARNING, [])
+PACKAGES = load_project_packages(PROJECT_PACKAGES_ROOT)
+TEMPLATE = PACKAGES.compose("toy-course", ProjectType.LEARNING, [])
 WORDS = TEMPLATE.ledgers_with_role(RegistryRole.WORDS)[0]
 DAY = date(2027, 3, 8)
 

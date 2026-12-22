@@ -18,12 +18,12 @@ computed, or keeps the day's message for a retry.
 
 Public interface:
     FACT_NAMES, WORDS_LEDGER
-    LearningFacts(store, registry_template)
+    LearningFacts(store, registry_template)         .fact_names, .ledger_names
         .facts(programme, kernel_facts, day) -> TypeFacts
         .rows(programme, limit) -> rows of the words ledger
 """
 from datetime import date
-from typing import Any, Dict, Final, List, Mapping, Tuple
+from typing import Any, Dict, Final, List, Mapping, Optional, Tuple
 
 from ....domain.coaching.api import Facts, ProgrammeRef, TypeFacts
 from ....domain.coaching_types.learning.steps import INTAKE_COMPLETE, intake_complete
@@ -40,7 +40,10 @@ WORDS_LEDGER: Final[str] = "words"
 class LearningFacts:
     """See the module docstring."""
 
-    def __init__(self, store: WorkspaceStorePort, registry_template: TemplateOf) -> None:
+    fact_names: Tuple[str, ...] = FACT_NAMES
+    ledger_names: Tuple[str, ...] = (WORDS_LEDGER,)
+
+    def __init__(self, store: Optional[WorkspaceStorePort], registry_template: TemplateOf) -> None:
         self._store = store
         self._registry_template = registry_template
 
@@ -58,7 +61,10 @@ class LearningFacts:
                      if r.fields is not None)[:limit]
 
     async def _records(self, programme: ProgrammeRef) -> List[RegistryRecord]:
-        """The words ledger's lines, read once; none for a project without the ledger or whose file is not there."""
+        """The words ledger's lines, read once; none for a project without the ledger or whose file is not there,
+        and in a deployment with no working files."""
+        if self._store is None:
+            return []
         template = await self._registry_template(programme.user_id, programme.slug)
         ledgers = template.ledgers_with_role(RegistryRole.WORDS) if template is not None else ()
         if not ledgers:
