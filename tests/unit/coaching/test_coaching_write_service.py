@@ -619,6 +619,7 @@ async def test_a_frames_first_plan_writes_its_check_pending_and_a_revision_queue
     assert (pending["by"], pending["actor"], dict(pending["fields"])) == (
         "plan", "code", {"status": "pending", "plan": "plan-1", "version": 1, "milestone": "first_plan"})
     assert first.written == ("plan-1", pending["id"]) and "plan check is pending" in first.text
+    assert "milestone first_plan" in pending["why"]
     revised = await world.write("plan", programme_item(derived_from="plan-1"), run=world.run("t-2"))
     assert revised.written == ("plan-2",) and len(_checks(world)) == 1      # the first version serves the milestone
     other = await world.write("plan", programme_item(FRAME_B), run=world.run("t-3"))

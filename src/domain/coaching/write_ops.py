@@ -585,7 +585,8 @@ def _prepare_plan(item: WriteItem, ctx: WriteContext, why: str) -> Union[Prepare
                                       ctx.pre.holding)
         if milestone is not None:        # code's record, written beside the plan by the call's step
             cid = record_id(RecordKind.VALUE, reads.allocate(_VALUE))
-            pending = ValueRecord(envelope=_code_env(ctx, cid, _VALUE, ctx.step, CHECK_PENDING_WHY),
+            why_pending = CHECK_PENDING_WHY.format(milestone=milestone)
+            pending = ValueRecord(envelope=_code_env(ctx, cid, _VALUE, ctx.step, why_pending),
                                   attribute=PLAN_CHECK_ATTR, fields={
                                       "status": PlanCheckStatus.PENDING.value, "plan": pid, "version": version,
                                       "milestone": milestone})
