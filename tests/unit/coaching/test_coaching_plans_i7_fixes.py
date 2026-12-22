@@ -1,4 +1,4 @@
-"""The plans and I7 rules a review round required (COACHING_PLATFORM_RFC §5.3.6, §5.3.1, §9; R1-R7 and R10-R18 of P14)."""
+"""The plans and I7 rules a review round required (COACHING_PLATFORM_RFC §5.3.6, §5.3.1, §9; R1-R7 and R10-R19 of P14)."""
 import pytest
 from dataclasses import replace
 from tests.fixtures.coaching_types import toy
@@ -484,3 +484,37 @@ async def test_a_plan_that_came_into_force_after_the_read_is_read_again(world, m
     monkeypatch.setattr(world.writes._reads, "read", another_run_binds_after_the_first_read)
     answer = await world.write("review", programme_item(derived_from="plan-1"), run=world.run("t-3"))
     assert not answer.failed and len(reads) == 3                # the item, the other run's bind, the item again
+
+
+# ----------------------------------------------------------------------------- the fourth round (R19 of P14)
+
+
+async def _given_up_with_a_second_version(world, monkeypatch, **extra):
+    """plan-1's findings are never answered; plan-2 is saved while its check holds the frame; the setting changes, and
+    plan-3 passes its own check, which releases plan-1's for versions written after it."""
+    _toy_steps(monkeypatch, milestones=(), milestones_off=())
+    await world.write("plan", programme_item())
+    await findings_in(world, "find-1")
+    await world.write("plan", programme_item(text="toy second version", **extra), run=world.run("t-2"))
+    world.clock.day(1)
+    await _moved_setting(world)
+    await world.write("plan", programme_item(), run=world.run("t-3", days=1))
+    await findings_in(world, plan="plan-3", version=3, milestone="setting_change")
+    await world.write("plan", bind("plan-3"), run=world.run("t-4", days=1))
+    assert await in_force(world) == "plan-3"
+    world.clock.day(1)
+
+
+async def test_r19_a_version_that_descends_from_an_abandoned_one_through_another_stays_gated_by_its_check(
+        world, monkeypatch):
+    """The parent rule at any depth: plan-4 comes from plan-2, which comes from plan-1 with its findings unanswered."""
+    await _given_up_with_a_second_version(world, monkeypatch, derived_from="plan-1")
+    await world.write("plan", programme_item(derived_from="plan-2", in_force=True), run=world.run("t-5", days=2))
+    assert await in_force(world) == "plan-3"
+
+
+async def test_r19_a_version_saved_before_the_releasing_check_stays_held(world, monkeypatch):
+    """A later check that passed says nothing about a version written before it and held until then."""
+    await _given_up_with_a_second_version(world, monkeypatch)
+    await world.write("plan", bind("plan-2"), run=world.run("t-5", days=2))
+    assert await in_force(world) == "plan-3"

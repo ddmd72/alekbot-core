@@ -79,7 +79,8 @@ class Model:
         """Whether a check asked after `pending`, over the same versions, was passed: `pending`'s version was given up
         (a frame's first check is released by a check of that frame only)."""
         frame = self.plans[plan]["for"]
-        return any(p["at"] > pending["at"] and p["at"] < before and self.in_scope(p, plan) and self.passed(p, before)
+        saved = self.plans[plan]["at"]      # a version written before the later check was not covered by it
+        return any(pending["at"] < p["at"] < saved and self.in_scope(p, plan) and self.passed(p, before)
                    and (pending["fields"]["milestone"] != "first_plan"
                         or self.plans[p["fields"]["plan"]]["for"] == frame) for p in self.pendings)
 
