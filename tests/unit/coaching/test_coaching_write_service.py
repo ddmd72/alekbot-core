@@ -537,3 +537,10 @@ async def test_intake_opens_an_epoch_for_a_type_whose_epoch_steps_leave_it_out(k
     await _bound_for(world, "intake")
     [epoch] = world.raw("coaching_code_epochs").values()
     assert (epoch["opened_by"], epoch["by"]) == ("intake", "start")
+
+
+async def test_the_same_item_by_two_steps_in_one_turn_is_two_writes(world):
+    start = await world.write("start", item("set", attribute="bound_for", value="intake"))
+    intake = await world.write("intake", item("set", attribute="bound_for", value="intake"))
+    assert not (start.failed or intake.failed) and "written as val-2" in intake.text
+    assert [v["by"] for v in world.values().values()] == ["start", "intake"]

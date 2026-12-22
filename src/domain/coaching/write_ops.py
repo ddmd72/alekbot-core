@@ -37,7 +37,7 @@ Public interface:
 """
 from __future__ import annotations
 
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import date, datetime
 from typing import Any, Callable, Dict, List, Mapping, Optional, Tuple, Union
 
@@ -99,7 +99,8 @@ class Applied:
 
 @dataclass(frozen=True)
 class Prepared:
-    """What the commit runs for one item, and its re-run keys: `exact` (an identical item, any attempt) and `loose`
+    """What the commit runs for one item, and its re-run keys: `exact` (an identical item of the same step, any
+    attempt; `prepare` puts the call's step first, since I2 and §5.3.7 tell two steps' calls apart) and `loose`
     (in a later attempt: the same plan or the same observation whatever its wording, the same entry value of an `add`
     whatever its cites, standing and reason; None for `set` and `note`, whose exact key already holds only what the
     RFC keys them on)."""
@@ -481,4 +482,7 @@ def prepare(item: WriteItem, ctx: WriteContext) -> Union[Prepared, str]:
     why = str(item.args.get("why") or "").strip()
     if not why:
         return texts.WHY_MISSING
-    return _PREPARE[item.op](item, ctx, why)
+    prepared = _PREPARE[item.op](item, ctx, why)
+    if isinstance(prepared, str):
+        return prepared
+    return replace(prepared, exact=(ctx.step,) + prepared.exact)     # two steps' identical items are two writes
