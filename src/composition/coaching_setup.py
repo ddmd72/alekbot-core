@@ -16,7 +16,8 @@ that calls it is built.
 | `learning_feed` | hook 6: a tutor call bound to an open Learning project gets the project's block, its opening and the `learnt_phrases` call-local tool | `VoiceCallSetupService` |
 | `build_coaching_kernel` | the kernel's registry over `COACHING_TYPES` (empty until the switch, P18): each type's descriptor built by its factory from its package's own text (`TypeData`: `coaching/`, `packs/`, the YAML loader) and validated (§5.5.10) against the system skills scoped to the type; any problem refuses startup (§7.5) | `build_project_basis` |
 | `build_coaching_store` | the kernel's store (`FirestoreCoachingStore`, §5.2) over the registry's vocabularies; dark until the switch: its one production reader is the data export, and nothing writes coaching data before P18 | `build_project_basis` |
-| `coaching_run_hooks` | hooks 1 and 2's kernel part (P11): the `coaching` tool declared for a registered type's project and its handler bound to the run, over the write service, the sitting service's `settle` and the after-write dispatch (each type's `TypeServices`, none until P16d; a fact name its vocabulary does not declare refuses startup); the inbound contact and the status mirror (P13); joined before Learning's part | Smart (`ProjectRunHooks`) |
+| `coaching_run_hooks` | hooks 1 and 2's kernel part (P11): the `coaching` tool declared for a registered type's project and its handler bound to the run, over the write service, the sitting service's `settle` and the after-write dispatch (each type's `TypeServices`, from `build_coaching_services`; a fact name its vocabulary does not declare refuses startup); the inbound contact and the status mirror (P13); joined before Learning's part | Smart (`ProjectRunHooks`) |
+| `build_coaching_services` | each registered type's I/O half (`TypeServices`) by package id, built once from the host ports a type may use (`ServicesDeps`); empty until the switch. The one mapping every consumer holds | `coaching_engine_setup.build_coaching_reads` |
 | `coaching_kernel` | the same, with `settle` and the status mirror kept for the day task (one instance of each, P13) | `coaching_engine_setup` |
 | `coaching_export` | the data export's twelfth source (§5.7): each programme's root and records under their stored names, one at a time; a project with no root yields nothing | `UserDataExportService` |
 """
@@ -72,6 +73,7 @@ from ..infrastructure.coaching_types.learning.learner_tool import (
     tutor_bind,
 )
 from ..ports.coaching_store_port import CoachingStorePort
+from ..ports.project_store_port import ProjectStorePort
 from ..ports.workspace_store_port import WorkspaceStorePort
 from ..services.coaching.after_write import AfterWriteDispatch
 from ..services.coaching.client_pages import ClientPagesService
@@ -90,13 +92,25 @@ from ..utils.logger import logger
 
 
 @dataclass(frozen=True)
+class ServicesDeps:
+    """The host ports a type's services are built from (RFC §5.5.8): the one project store, the one workspace store
+    (None: this deployment has no working files) and the guard that knows each project's ledgers."""
+
+    projects: ProjectStorePort
+    workspace_store: Optional[WorkspaceStorePort]
+    registry_guard: ProjectRegistryGuard
+
+
+@dataclass(frozen=True)
 class TypeEntry:
     """One coaching type as composition registers it (RFC §4.1: `TypeEntry("learning", descriptor, services,
-    tools)`): its package id and its descriptor factory, called with the package's own data. The services and tools
-    factories join with the PRs that wire them (P16d, P16f)."""
+    tools)`): its package id, its descriptor factory, called with the package's own data, and its services factory,
+    called once per process with the host ports (`ServicesDeps`; None: a type with no I/O of its own). The tools
+    factory joins with the PR that wires it (P16f)."""
 
     package: str
     descriptor: Callable[[TypeData], TypeDescriptor]
+    services: Optional[Callable[[ServicesDeps], TypeServices]] = None
 
 
 # The coaching types composition registers. Empty until the switch registers Learning (P18).
@@ -157,6 +171,15 @@ def build_coaching_kernel(packages: ProjectPackages,
     return registry
 
 
+def build_coaching_services(deps: ServicesDeps,
+                            types: Optional[Sequence[TypeEntry]] = None) -> Mapping[str, TypeServices]:
+    """Each type's services by package id, over `types` (default `COACHING_TYPES`): one instance per process, for
+    every programme of the type. A type without a services factory has no entry. The mapping is shared as it is, never
+    copied, so the readers, the dispatch and the pages cannot come to hold different services."""
+    entries = COACHING_TYPES if types is None else tuple(types)
+    return {entry.package: entry.services(deps) for entry in entries if entry.services is not None}
+
+
 def _check_services(registry: CoachingRegistry, services: Mapping[str, TypeServices]) -> None:
     """Startup refused when a type's services do not fit its descriptor (RFC §5.5.10): a type that is not registered,
     a fact its vocabulary does not declare, a subscription to an unknown attribute."""
@@ -195,16 +218,17 @@ def coaching_kernel(registry: CoachingRegistry, store: CoachingStorePort,
                     passport_writer: Optional[PassportWriter] = None,
                     on_check: Optional[OnCheck] = None) -> CoachingKernel:
     """Hooks 1 and 2's kernel part (COACHING_PLATFORM_RFC §5.3, §5.4.5, §5.7): the write service and the sitting
-    service over the store, the types' after-write calls and fact providers (`services` by package id; none until a
-    type brings its own, P16d), the programme reader the summary reads with (`reader`: the graph's one, shared with
+    service over the store, the types' after-write calls and fact providers (`services` by package id, the
+    mapping of `build_coaching_services`), the programme reader the summary reads with (`reader`: the graph's one, shared with
     `client/`; else one over `store` and `services`), the inbound contact, the status mirror over the host's Passport
     writer (`passport_writer`; None: no mirror), the plan checker's queue (`on_check`; None: a pending check is
     written and not queued), and the kernel's hooks over them; `clock` (tests) is the services'
     and the hooks'. Dark while no type is registered: no project is a registered type's, so hook 2 declares nothing
     and hook 1 binds, writes and shows nothing. TemplateError (startup refused) when a type's services do not fit its
     descriptor (`_check_services`)."""
-    _check_services(registry, services or {})
-    dispatch = AfterWriteDispatch(services or {})
+    services = services if services is not None else {}
+    _check_services(registry, services)
+    dispatch = AfterWriteDispatch(services)
     mirror = StatusMirror(passport_writer, store, registry) if passport_writer is not None else None
 
     async def replay(user_id: str, slug: str, package: str) -> None:

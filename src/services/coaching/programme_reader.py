@@ -50,7 +50,7 @@ class ProgrammeReader:
                  services: Optional[Mapping[str, TypeServices]] = None) -> None:
         self._store = store
         self._registry = registry
-        self._services = dict(services or {})
+        self._services = services if services is not None else {}    # the one shared mapping, never a copy
 
     def descriptor(self, package: str) -> TypeDescriptor:
         return self._registry.entry(package).descriptor

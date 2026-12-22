@@ -22,7 +22,7 @@ from ...utils.logger import logger
 
 class AfterWriteDispatch:
     def __init__(self, services: Mapping[str, TypeServices]) -> None:
-        self._services = dict(services)
+        self._services = services
 
     async def dispatch(self, package: str, programme: ProgrammeRef, written: Iterable[object]) -> None:
         """The type's `after_write` for the value records of its subscribed attributes among `written`; nothing when it

@@ -52,7 +52,7 @@ class EngineReader:
                  services: Optional[Mapping[str, TypeServices]] = None) -> None:
         self._store = store
         self._registry = registry
-        self._services = dict(services or {})
+        self._services = services if services is not None else {}    # the one shared mapping, never a copy
 
     async def facts(self, user_id: str, slug: str, package: str, day: date, start_on: date) -> Facts:
         return (await self.read(user_id, slug, package, day, start_on)).facts

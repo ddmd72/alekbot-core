@@ -44,7 +44,7 @@ from src.services.coaching_types.learning.tutor_call_service import TutorCallSer
 from src.domain.coaching_hooks import FeedHook
 from src.services.voice_bound_project import VoiceBoundProject
 from src.composition.coaching_checker_setup import build_plan_checker
-from src.composition.coaching_engine_setup import CoachingEngine, build_coaching_wiring
+from src.composition.coaching_engine_setup import CoachingEngine, build_coaching_reads, build_coaching_wiring
 from src.composition.coaching_setup import coaching_export, learning_feed, with_client_root
 from src.composition.file_delivery_setup import FileDelivery, build_file_delivery
 from src.composition.geoip_setup import build_geoip
@@ -275,7 +275,8 @@ def build_application_graph(config: dict, db_client: Any) -> ApplicationGraph:
     billing_agent = build_billing_agent(container.quota_service)
     projects = build_projects(db_client, env_config, session_store=container.session_store, users=identity.user_repo,
                               whitelist=identity.whitelist_repo, task_queue=ops.task_queue, basis=project_basis)
-    container.history_reader, container.project_awaiting_answers, container.workspace_service = projects.history_reader, build_project_awaiting_answers(projects, container.notes_adapter), with_client_root(container.workspace_service, project_basis.coaching_registry, project_basis.coaching_store, reader=project_basis.coaching_reader)   # hook 3's `client/` (none until a type registers); hooks 1-2 after the project commands
+    coaching_reads = build_coaching_reads(project_basis, container.workspace_store)   # the types' services, once, and the programme reader over them (none until a type registers)
+    container.history_reader, container.project_awaiting_answers, container.workspace_service = projects.history_reader, build_project_awaiting_answers(projects, container.notes_adapter), with_client_root(container.workspace_service, project_basis.coaching_registry, project_basis.coaching_store, coaching_reads.services, coaching_reads.reader)   # hook 3's `client/` (none until a type registers); hooks 1-2 after the project commands
     pilot = install_playbook_pilot(container, sessions=projects.sessions, gemini_api_key=config["GEMINI_API_KEY"], fallback_llm=container.claude_service if config.get("ANTHROPIC_API_KEY") else None)   # PROJECT_PLAYBOOK_PILOT, read once; off (None): every path as without it
     if container.workspace_store is not None:   # a project's rules live in the workspace
         container.project_prompts = ProjectPromptService(projects.store, container.workspace_store,  # §5.3: keyed
@@ -290,8 +291,7 @@ def build_application_graph(config: dict, db_client: Any) -> ApplicationGraph:
                                         session_store=container.session_store, media_storage=delivery.media_storage,
                                         link_service=delivery.link_service, languages=languages,
                                         inactive_users=identity.inactive_users,
-                                        project_target=ProjectSessionTarget(routing.channel_binding_adapter,
-                                                                            projects.sessions, identity.user_repo))
+                                        project_target=ProjectSessionTarget(routing.channel_binding_adapter, projects.sessions, identity.user_repo))
     main_setting = main_setting_source(container.config_service, container.context_builder)
     draft_events = build_draft_events(ops.task_queue, languages.localization_port, projects)
     project_commands = build_project_commands(
@@ -300,7 +300,7 @@ def build_application_graph(config: dict, db_client: Any) -> ApplicationGraph:
         route=routing.overflow_callback, batch_size=batch_size_source(container.config_service), events=draft_events,
         notification_state=notifications.state_repo, slack_client=notifications.slack_app.client,
         main_setting=project_default_source(main_setting, container.config_service.built_in.catalogue))
-    container.project_run_hooks, coaching_engine = build_coaching_wiring(project_basis, projects, container.workspace_store, identity.user_repo, project_commands, ops.task_queue)   # hooks 1-2 (the kernel's part, then Learning's) and the engine (COACHING_PLATFORM_RFC §5.4, §5.7), after the commands: the status mirror writes through their Passport writer
+    container.project_run_hooks, coaching_engine = build_coaching_wiring(project_basis, coaching_reads, projects, container.workspace_store, identity.user_repo, project_commands, ops.task_queue)   # hooks 1-2 (the kernel's part, then Learning's) and the engine (COACHING_PLATFORM_RFC §5.4, §5.7), after the commands: the status mirror writes through their Passport writer
     drafts = build_project_drafts(
         db_client, env_config, projects, workspace=container.workspace_service,
         workspace_store=container.workspace_store, security=container.shared_security_port,

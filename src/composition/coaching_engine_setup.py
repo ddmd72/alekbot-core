@@ -4,6 +4,11 @@ through their public Passport writer (`ProjectCommandService.passport_status_wri
 mirror). `build_worker_tasks` builds the two `/worker` runners from the engine's parts (`DayTickTask`, `DayTask`)
 with the task queue, the users, the projects and the notifier.
 
+The types' own half is built first, once (`build_coaching_reads`), right after the container, whose workspace store it
+needs, and before the `client/` root, its first reader: one mapping of each type's services, and the one programme
+reader over it. The same mapping then reaches every part that asks a type for its facts or tells it of a write: that
+reader (hook 1's summary and `client/`), the kernel's after-write dispatch and the engine's reader.
+
 | `CoachingEngine` field | What it is |
 |---|---|
 | `registry`, `store` | the kernel's registry and store |
@@ -20,8 +25,9 @@ Dark while no type is registered: the tick answers at once and reads nothing, th
 reads and holds nothing (no project is a registered type's).
 """
 from dataclasses import dataclass
-from typing import Any, Awaitable, Callable, NamedTuple, Optional
+from typing import Any, Awaitable, Callable, Mapping, NamedTuple, Optional
 
+from ..domain.coaching.extension.services import TypeServices
 from ..domain.coaching.registry import CoachingRegistry
 from ..domain.coaching.run import CoachingRun
 from ..domain.coaching_hooks import ProjectRunHooks, ReminderFireHook, joined_run_hooks
@@ -33,10 +39,12 @@ from ..ports.workspace_store_port import WorkspaceStorePort
 from ..services.coaching.day_tick_task import Dispatch
 from ..services.coaching.engine_reader import EngineReader
 from ..services.coaching.plan_check_queue import PlanCheckQueue
+from ..services.coaching.programme_reader import ProgrammeReader
 from ..services.coaching.reminder_gate import ReminderGate
 from ..services.coaching.status_mirror import StatusMirror
 from ..services.project_command_service import ProjectCommandService
-from .coaching_setup import build_words_ledger, coaching_kernel, learning_run_hooks
+from .coaching_setup import (ServicesDeps, build_coaching_services, build_words_ledger, coaching_kernel,
+                             learning_run_hooks)
 from .project_setup import ProjectBasis, Projects
 
 
@@ -51,6 +59,19 @@ class CoachingEngine:
     deadline_seconds: int
 
 
+class CoachingReads(NamedTuple):
+    """The types' services by package id and the one programme reader over them, shared by `client/` and hook 1."""
+
+    services: Mapping[str, TypeServices]
+    reader: ProgrammeReader
+
+
+def build_coaching_reads(basis: ProjectBasis, workspace_store: Optional[WorkspaceStorePort]) -> CoachingReads:
+    """The types' services from the host ports, then the reader (module docstring); nothing is read."""
+    services = build_coaching_services(ServicesDeps(basis.store, workspace_store, basis.registry_guard))
+    return CoachingReads(services, ProgrammeReader(basis.coaching_store, basis.coaching_registry, services))
+
+
 class CoachingWiring(NamedTuple):
     """Hooks 1 and 2 for Smart, and the engine's parts for the worker tasks."""
 
@@ -58,17 +79,19 @@ class CoachingWiring(NamedTuple):
     engine: CoachingEngine
 
 
-def build_coaching_wiring(basis: ProjectBasis, projects: Projects, workspace_store: Optional[WorkspaceStorePort],
-                          users: UserRepository, commands: Optional[ProjectCommandService],
+def build_coaching_wiring(basis: ProjectBasis, reads: CoachingReads, projects: Projects,
+                          workspace_store: Optional[WorkspaceStorePort], users: UserRepository,
+                          commands: Optional[ProjectCommandService],
                           task_queue: Optional[Dispatch] = None) -> CoachingWiring:
-    """The run hooks and the engine (module docstring)."""
+    """The run hooks and the engine over the shared `reads` (module docstring)."""
     registry, store = basis.coaching_registry, basis.coaching_store
-    kernel = coaching_kernel(registry, store, reader=basis.coaching_reader,
+    kernel = coaching_kernel(registry, store, reads.services, reads.reader,
                              passport_writer=commands.passport_status_writer if commands is not None else None,
                              on_check=PlanCheckQueue(task_queue).enqueue if task_queue is not None else None)
     hooks = joined_run_hooks(kernel.hooks, learning_run_hooks(build_words_ledger(workspace_store, basis.registry_guard),
                                                               projects.tutor_binding))
-    engine = CoachingEngine(registry=registry, store=store, reader=EngineReader(store, registry), settle=kernel.settle,
-                            mirror=kernel.mirror, gate=ReminderGate(projects.store, users, store, registry).decide,
+    engine = CoachingEngine(registry=registry, store=store, reader=EngineReader(store, registry, reads.services),
+                            settle=kernel.settle, mirror=kernel.mirror,
+                            gate=ReminderGate(projects.store, users, store, registry).decide,
                             deadline_seconds=dispatch_deadline_s(NotificationKind.REMINDER))
     return CoachingWiring(hooks, engine)
