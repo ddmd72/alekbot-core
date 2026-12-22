@@ -11,9 +11,10 @@ run's summary does (§5.4.1).
 
 - `read(user_id, slug, path)`: a page's text (`index.md`, `now.md`, `for-client.md`, `about.md`, `programme.md`,
   `notes.md`, `sittings/<yyyy-mm>.md`, `evidence/<yyyy-mm>.md`, a gate window `evidence/unit-<u>-a<n>/<value>-<k>.md`,
-  a type page);
-- `listing(user_id, slug, folder)`: the pages of `""` (the root), `sittings/`, `evidence/` (the months and the unit
-  attempts' folders) or one attempt's folder (its windows);
+  a plan version `plans/<kind>-<for>-v<n>.md` (its kind's value in force, and the findings naming it with the answer
+  in force to each), a type page);
+- `listing(user_id, slug, folder)`: the pages of `""` (the root), `plans/` (every saved version), `sittings/`,
+  `evidence/` (the months and the unit attempts' folders) or one attempt's folder (its windows);
 - `history(user_id, slug, path, pattern)`: for a page, every value of the attributes it shows (`Attribute.page`), each
   attribute and key a group, newest first, only the lines holding `pattern` (case folded), cut at `VIEW_MAX_BYTES`.
 
@@ -27,10 +28,12 @@ from typing import Callable, Dict, List, Optional, Tuple
 from ...domain.coaching import summary_texts as texts
 from ...domain.coaching.client_day import client_day
 from ...domain.coaching.kernel_vocabulary import KERNEL_VOCABULARY
-from ...domain.coaching.names import RecordKind, UNIT, UNIT_RESULT
+from ...domain.coaching.names import FINDING, RecordKind, UNIT, UNIT_RESULT
 from ...domain.coaching.pages import (UnitAttempt, about_page, evidence_page, for_client_page, gate_windows,
-                                      index_page, months, notes_page, programme_page, record_lines, sittings_page)
-from ...domain.coaching.records import ProgrammeRoot, ReturnMark
+                                      index_page, months, notes_page, plan_page, plan_page_name, programme_page,
+                                      record_lines, sittings_page, unit_attempts)
+from ...domain.coaching.projection import DocName
+from ...domain.coaching.records import PlanFinding, PlanRecord, ProgrammeRoot, ReturnMark
 from ...domain.coaching.summary import RunKind, render_summary
 from ...domain.exceptions import WorkspaceRefused
 from ...domain.run_project import current_run_zone
@@ -79,6 +82,11 @@ class ClientPagesService:
         if month is not None:
             first = date.fromisoformat(f"{month}-01")
             return evidence_page(month, (await self._store.evidence_since(user_id, slug, first)).records, d)
+        if path.startswith("plans/") and path.count("/") == 1:
+            plan = next((p for p in (await self._store.plan_versions(user_id, slug)).records
+                         if f"plans/{plan_page_name(p)}" == path), None)
+            if plan is not None:
+                return await self._plan_page(user_id, slug, root, plan)
         if path.startswith("evidence/unit-") and path.count("/") == 2:
             folder, name = path.split("/")[1:]
             pages = await self._windows(user_id, slug, root, folder)
@@ -90,7 +98,9 @@ class ClientPagesService:
         root, day = await self._root(user_id, slug)
         d = self._reader.descriptor(root.package)
         if folder == "":
-            return (*_TOP, *(p.name for p in d.views.pages), "sittings/", "evidence/")
+            return (*_TOP, *(p.name for p in d.views.pages), "plans/", "sittings/", "evidence/")
+        if folder == "plans/":
+            return tuple(f"plans/{plan_page_name(p)}" for p in (await self._store.plan_versions(user_id, slug)).records)
         if folder == "sittings/":
             return tuple(f"sittings/{m}.md" for m in months(root.start_on, day))
         if folder == "evidence/":
@@ -145,21 +155,25 @@ class ClientPagesService:
         return None
 
     async def _attempts(self, user_id: str, slug: str) -> Tuple[UnitAttempt, ...]:
-        units = sorted((await self._store.history(user_id, slug, UNIT)).records,
-                       key=lambda v: (v.envelope.on, v.envelope.at))
+        units = (await self._store.history(user_id, slug, UNIT)).records
         results = (await self._store.history(user_id, slug, UNIT_RESULT)).records
-        starts: List[Tuple[str, int, Tuple[date, datetime]]] = []
-        for value in units:        # a unit value rewritten within one attempt opens no new attempt
-            unit, attempt = str(value.fields.get("id")), int(value.fields.get("attempt") or 1)
-            if not starts or starts[-1][:2] != (unit, attempt):
-                starts.append((unit, attempt, (value.envelope.on, value.envelope.at)))
-        attempts = []
-        for i, (unit, attempt, since) in enumerate(starts):
-            until = starts[i + 1][2] if i + 1 < len(starts) else None
-            conclusion = next((r for r in results if r.fields.get("unit") == unit
-                               and r.fields.get("attempt") == attempt), None)   # newest first: the latest
-            attempts.append(UnitAttempt(unit, attempt, since, until, conclusion))
-        return tuple(attempts)
+        return unit_attempts(units, results)
+
+    async def _plan_page(self, user_id: str, slug: str, root: ProgrammeRoot, plan: PlanRecord) -> str:
+        d = self._reader.descriptor(root.package)
+        found = (await self._store.records_on(user_id, slug, RecordKind.PLAN_FINDING, root.start_on)).records
+        findings = tuple(f for f in found if isinstance(f, PlanFinding) and f.plan == plan.envelope.id)
+        ids = tuple(f.envelope.id for f in findings)
+        read = await self._store.read_projection(user_id, slug, (plan.plan_kind, FINDING),
+                                                 {FINDING: ids} if ids else None)
+        kind_doc = read.docs.get(DocName(plan.plan_kind))
+        answers = {}
+        for i in ids:
+            doc = read.docs.get(DocName(FINDING, i))
+            value = doc.value(i) if doc is not None else None
+            if value is not None:
+                answers[i] = value
+        return plan_page(plan, kind_doc.value() if kind_doc is not None else None, findings, answers, d)
 
     async def _windows(self, user_id: str, slug: str, root: ProgrammeRoot,
                        folder: str) -> Optional[Dict[str, str]]:

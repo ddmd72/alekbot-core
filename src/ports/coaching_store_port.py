@@ -15,8 +15,8 @@ the Firestore adapter to it on the fake and on the test database):
   attribute, kind or field kind) is skipped and counted, and a projection document's unknown content is kept on every
   rewrite.
 - **Bounded reads (§5.2.5).** No run re-reads the growing log: the projection documents, the small documents and the
-  look-back reads (`sittings_since`, `records_on`) are what a run reads; `history` and `programme_records` are for
-  pages, the rebuild and the data export.
+  look-back reads (`sittings_since`, `records_on`) are what a run reads; `history`, `plan_versions` and
+  `programme_records` are for pages, a coach write that names a saved plan, the rebuild and the data export.
 - **Typed fields stay typed.** A field declared `date` comes back a `date`, `time` a `time`, `integer` an `int`.
 
 Errors: a failed read or write propagates; a refusal is an answer (None, False, or `apply`'s own), never an exception,
@@ -77,6 +77,11 @@ class CoachingStorePort(ABC):
     @abstractmethod
     async def plans(self, user_id: str, slug: str, kind: PlanKind, for_: str) -> Page[PlanRecord]:
         """Every version of one plan (`plan_kind` and `for`), oldest version first."""
+
+    @abstractmethod
+    async def plan_versions(self, user_id: str, slug: str, kind: Optional[PlanKind] = None) -> Page[PlanRecord]:
+        """Every saved plan version of the programme (of one kind when `kind` is given), by kind, then `for`, then
+        version: the plans pages' listing (§5.3.6) and the version a `set programme_plan` names."""
 
     @abstractmethod
     async def open_sittings(self, user_id: str, slug: str) -> Page[SittingRecord]:

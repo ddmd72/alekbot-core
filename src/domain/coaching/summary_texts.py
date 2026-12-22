@@ -92,6 +92,14 @@ def progress_exit_beliefs(done: bool) -> str:
     return f"- exit: every placed belief has a value or not_shown: {'yes' if done else 'no'}"
 
 
+def progress_exit_findings(answered: int, findings: int) -> str:
+    return f"- exit: every finding of the plan check answered: {answered} of {findings}"
+
+
+def progress_exit_findings_not_in() -> str:
+    return "- exit: every finding of the plan check answered: its findings are not in yet"
+
+
 def progress_exit_fact(fact: str, state: str) -> str:
     return f"- exit: `{fact}`: {state}"
 
@@ -137,6 +145,8 @@ PAGE_WHAT: Final = {
     "sittings": "the sittings of one month.",
     "evidence": "the evidence of one month.",
     "gate": "the evidence a unit's gate judges, from the fields the gate reads; a window of the unit's attempt.",
+    "plan": ("one plan version: its record, whether it is in force, its prose, its outline line by line, and the "
+             "findings of its plan check with the answer to each."),
     "type": "a page of the programme's type.",
 }
 INDEX_INTRO: Final[str] = (

@@ -249,7 +249,8 @@ policy and no `purge_after` on any of these collections. One composite index, `c
 `on` desc, `at` desc, for `history` and the rebuild only); the large text fields are exempt from single-field indexing
 (`answer_text`, `asked_text`, `note`, `fields.text` on `coaching_evidence`, `text` on `coaching_notes` and
 `coaching_code_findings`, `outline` and `text` on `coaching_plans`, `fields.text` on `coaching_values`). A
-subcollection's group is its own unprefixed name, so these entries carry no `development_` prefix.
+subcollection's group is its own unprefixed name, so these entries carry no `development_` prefix. The plans listing
+(`plan_versions`, the plans pages) reads `coaching_plans` whole or by one equality on `plan_kind`; it needs no composite.
 
 | Under the project record | Id | What it holds |
 | :--- | :--- | :--- |
@@ -259,7 +260,7 @@ subcollection's group is its own unprefixed name, so these entries carry no `dev
 | `coaching_code_findings`, `coaching_code_pack_copies`, `coaching_code_epochs` | `find-N`, `pc-N`, `epoch-N` | code records, create-only |
 | `coaching_code_return_marks`, `coaching_code_contacts_in` | `brk-N` / `silence:<day>` / `sittings:<day>`; `{yyyy-mm-dd}:{origin}` | code records, create-only by key |
 | `coaching_code_day_claims` | `{yyyy-mm-dd}` | the day claim: `state` claimed → started → sent, released retaken with `attempt` + 1 |
-| `coaching_current/{attribute}` and `coaching_current/{attribute}/keys/{key}` (`keyed: open`) | the attribute, the key | the projection: `attribute`, `key`, `values` (the records in force; a list keeps its open entries and 50 closed), `anchors` (`by_step`, `by_value`) |
+| `coaching_current/{attribute}` and `coaching_current/{attribute}/keys/{key}` (`keyed: open`) | the attribute, the key | the projection: `attribute`, `key`, `values` (the records in force; a list keeps its open entries and 50 closed), `anchors` (`by_step`, `by_value`); the coach's answer to a plan finding is `finding/keys/{find-N}`, and `plan_check` (`status`, `plan`, `version`, `milestone`, `held`: the other milestones that held at the save, when any, `failures`) anchors its latest pending record by value; its history holds each version's check, a later record of a plan being that check's status |
 | `coaching_current/_latest_evidence`, `_pointer`, `_claims`, `_mirror`, `_exit_plan`, `_exit_sitting`, `_last_note` | fixed | the newest evidence per kind, the next plan line, the day tick's guard (`last_claimed_on`), the stage mirror's mark, the record-kind exits' anchors, the newest note per step (the step at work follows a note-only call) |
 | `coaching_current/_ids/counters/{counter}` | a record kind's value or a list attribute's key | `next`: the number the next id gets |
 

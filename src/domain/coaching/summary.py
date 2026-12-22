@@ -47,8 +47,9 @@ from . import summary_texts as texts
 from .descriptor import TypeDescriptor
 from .facts import Facts
 from .names import (AGREED_DATES, BOUND_FOR, COMMON_TEXT, DIRECTION, ENGAGEMENT, EVENTS, GOALS_ATTR, HOW_COACHED,
-                    PAUSES, PHASE, PROGRAMME_PLAN, SITUATIONS, UNIT, UNIT_PLAN_ATTR, WEEKDAYS, EntryStatus,
+                    PAUSES, PHASE, PLAN_CHECK, PROGRAMME_PLAN, SITUATIONS, UNIT, UNIT_PLAN_ATTR, WEEKDAYS, EntryStatus,
                     GoalOutcome)
+from .plan_check import CheckState
 from .records import EvidenceRecord, SittingLine, SittingRecord, ValueRecord
 from .status import programme_status
 from .step_at_work import ProgressState, progress, step_exit, steps_at_work
@@ -87,6 +88,7 @@ class SummaryInput:
     skill_names: Tuple[str, ...] = ()                   # the skill bodies visible in this generation
     skipped: int = 0
     recorded: Tuple[str, ...] = ()                      # what an earlier attempt of this turn recorded
+    check: Optional[CheckState] = None                  # the plan check in force, its findings and answers (P14)
 
 
 @dataclass(frozen=True)
@@ -138,12 +140,21 @@ def _anchor_lines(inp: SummaryInput, steps: Tuple[str, ...]) -> List[AnchorShown
     return shown
 
 
+def _check_row(check: Optional[CheckState]) -> List[str]:
+    """plan_check's exit row: every finding of the check in force answered (§5.3.7 item 2)."""
+    if check is None or not check.findings_in:
+        return [texts.progress_exit_findings_not_in()]
+    findings = check.checked()
+    return [texts.progress_exit_findings(len(findings) - len(check.unanswered()), len(findings))]
+
+
 def _progress_lines(inp: SummaryInput, step: str) -> List[str]:
     since = step_exit(inp.facts.anchors, step, inp.descriptor)
     items = progress(step, inp.descriptor, inp.facts, inp.epoch, inp.evidence, since)
-    if not items:
+    row = _check_row(inp.check) if step == PLAN_CHECK else []
+    if not items and not row:
         return []
-    lines = [texts.progress_header(step, step == "intake")]
+    lines = [texts.progress_header(step, step == "intake"), *row]
     for item in items:
         if item.exit and item.name == "placed beliefs":
             lines.append(texts.progress_exit_beliefs(item.state is ProgressState.YES))

@@ -244,6 +244,21 @@ async def test_the_run_line_counts_the_tools_answers_and_says_whether_the_named_
     assert fields["summary_chars"] == len(start.summary[0]) and fields["sections_cut"] == []
 
 
+async def test_the_run_line_counts_the_references_by_name_that_resolved_to_no_record(kit, caplog):
+    import logging
+    from src.domain.coaching_hooks import RunEnd
+    caplog.set_level(logging.INFO)
+    await kit.store.create_root(USER, SLUG, ROOT)
+    hooks = coaching_run_hooks(REGISTRY, kit.store, {toy.PACKAGE: toy.ToyServices()})
+    await _bound(hooks)
+    start = await hooks.run_start(VIEW, _run())
+    await start.handlers[texts.COACHING_TOOL](_call(item("note", topic="footing", text="toy note",
+                                                         about=["toy:level", "sitting:today", "a toy id"])))
+    await start.finish(RunEnd())
+    [record] = [r for r in caplog.records if getattr(r, "json_fields", {}).get("event") == "coaching.run"]
+    assert record.json_fields["unresolved"] == 2 and "unresolved=2" in record.getMessage()
+
+
 def test_the_run_kind_is_chat_with_the_owner_a_review_by_its_record_day_and_any_other_background_run_a_reminders():
     """Review (P12): §5.3.4's rows by run kind; a background run that is neither a reminder nor a call review gets the
     shortest row (the reminder's), never the chat row."""

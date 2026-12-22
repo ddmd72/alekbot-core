@@ -28,7 +28,13 @@ COACHING_DESCRIPTION: Final[str] = (
     "ids, provenance, counts and quoted words: never write them yourself. Every item carries `why`, the reason in one "
     "sentence. The ops: set (a value of an attribute, merged onto the value in force), add (a new entry of a list "
     "attribute), observe (evidence of a registered kind from the client's words of this turn), note (a free note on a "
-    "topic, never read by code), plan (a plan version, saved out of force unless `in_force`).")
+    "topic, never read by code), plan (a plan version, saved out of force unless `in_force`). A plan saved at a "
+    "milestone (a frame's first plan, the plan after a re-intake, a setting change, the plateau's option, or a "
+    "milestone of the programme's type) is checked by an independent plan check before it may come into force: code "
+    "marks the check pending, the check's findings arrive as records, you answer each finding with set on the "
+    "attribute finding, keyed by the finding's id, and a revision cites the findings it accepted. Until every finding "
+    "is answered and the accepted ones are cited, the version stays out of force, and the answer says what is "
+    "missing.")
 
 PARAMS: Final = {
     "step": ("The step every item of this call is written by: a step the programme runs. It becomes each record's "
@@ -40,7 +46,8 @@ PARAMS: Final = {
            "label with a leading $."),
     "attribute": "set, add: the attribute written, by its stored name.",
     "key": ("set: which value of the attribute: a part of a parted attribute, an entry id of a list (or the $label of "
-            "the item that added it), or the key of a keyed attribute; none for a single attribute."),
+            "the item that added it), or the key of a keyed attribute (a finding's id for finding); none for a single "
+            "attribute."),
     "fields": ("set, add, observe: the typed fields by name, as the attribute or the evidence kind declares them; a "
                "date as yyyy-mm-dd, a time as hh:mm; on set a null clears a field and a field left out keeps its "
                "value."),
@@ -48,9 +55,13 @@ PARAMS: Final = {
     "standing": ("set: how firm a belief is, one of its declared standings; a step that does not conclude the belief "
                  "keeps it provisional."),
     "why": "The reason for this write, in one sentence. Every write carries one.",
-    "cites": "set, plan: the records this one rests on, by id or $label.",
+    "cites": ("set, plan: the records this one rests on: by id, by $label, by attribute or attribute:key (the value "
+              "in force), or sitting:today (today's latest sitting; sitting:today:<box> names the box). A concluding "
+              "write cites the evidence it read, and a plan revision the findings it accepted; code keeps the name "
+              "and the record it resolved to."),
     "kind": "observe: the evidence kind. plan: programme_plan or unit_plan.",
-    "about": "observe, note: what the evidence or note is about, by id, $label or a pack id.",
+    "about": ("observe, note: what the evidence or note is about: by id, $label, a pack id, attribute or "
+              "attribute:key, or sitting:today (sitting:today:<box> names the box)."),
     "note": "observe: a short remark of yours on the evidence; the client's words are copied by code.",
     "quote": ("observe: the client's words this evidence rests on, as they wrote them in this turn; code finds them "
               "and stores them as written. Leave it out to keep the turn's words whole."),
@@ -60,7 +71,9 @@ PARAMS: Final = {
     "derived_from": "plan: the plan version this one revises, by id or $label.",
     "outline": ("plan: the units of a programme plan, or the lines of a unit plan, each an object with the plan's line "
                 "fields, in order; code numbers them."),
-    "in_force": "plan: true to bring this version into force when it is saved.",
+    "in_force": ("plan: true to bring this version into force when it is saved; a version under an open plan check "
+                 "stays out of force until its findings are answered and the accepted ones cited. A saved programme "
+                 "plan is brought into force later by set on programme_plan with its plan id."),
 }
 
 # ----------------------------------------------------------------------------- the call
@@ -151,6 +164,44 @@ def attribute_by_plan(attribute: str) -> str:
     return f"{attribute} comes into force through a plan saved with in_force, never by set"
 
 
+# ----------------------------------------------------------------------------- plans and I7 (§5.3.6)
+
+PLAN_ID_MISSING: Final[str] = ("set programme_plan names the saved version to bring into force by its id (fields plan, "
+                               "or value); code fills its version")
+CHECK_CHANGED: Final[str] = ("the plan check changed while this write was made; send the write again, and it is "
+                             "checked against the check as it is now")
+
+
+def plan_unknown(plan: str) -> str:
+    return f"no saved programme plan {plan!r}; name a saved version by its id, or save the version first"
+
+
+def finding_unknown(finding: str, findings: Sequence[str]) -> str:
+    return (f"no finding {finding!r} of an open plan check; the open checks' findings are {_listed(findings)}; "
+            f"answer each by its id")
+
+
+def i7_no_findings(checked: str, version: object, plan: str) -> str:
+    under = f"{checked} version {version}" if checked else "a plan"
+    return (f"the plan check of {under} is open and its findings are not in for {plan} or the version it derives "
+            f"from; the version is kept out of force until they are, and are answered")
+
+
+def i7_unanswered(findings: Sequence[str]) -> str:
+    return (f"findings not answered yet: {_listed(findings)}; answer each with set on finding, keyed by its id, "
+            f"status accepted or rejected, then bring the version into force")
+
+
+def i7_uncited(findings: Sequence[str]) -> str:
+    return (f"accepted findings not cited by this version: {_listed(findings)}; save a revision, derived from the "
+            f"checked version, that takes them in and cites them, and bring that one into force")
+
+
+def second_unit(running: str) -> str:
+    return (f"the programme plan's first check is still open and unit {running} runs under it; no second unit comes "
+            f"into force until the programme plan does")
+
+
 def not_a_list(attribute: str) -> str:
     return f"add takes a list attribute and {attribute} is not one; use set"
 
@@ -237,11 +288,44 @@ def plan_what(kind: str, for_: str, version: int) -> str:
     return f"{kind} for {for_}, version {version},"
 
 
-def in_force_tail(unit: str = "", attempt: int = 0, line: str = "") -> str:
+def in_force_tail(unit: str = "", attempt: int = 0, line: str = "", under_check: int = 0) -> str:
     tail = "; in force"
+    if under_check:
+        tail += f" under the check of the programme plan's version {under_check}"
     if unit:
         tail += f"; unit {unit} opened, attempt {attempt}" + (f", next line {line}" if line else "")
     return tail
+
+
+def not_in_force_tail(reason: str) -> str:
+    return f"; kept out of force: {reason}"
+
+
+def check_pending_tail(milestone: str) -> str:
+    return (f"; saved at the milestone {milestone}, so its plan check is pending: its findings arrive as records, and "
+            f"it comes into force once each is answered and the accepted ones are cited")
+
+
+def set_kept(attribute: str, plan: str, reason: str) -> str:
+    return f"{attribute}: {plan} is kept, not in force: {reason}"
+
+
+def replan_trigger_text(plan: str, checked: str) -> str:
+    return (f"the programme plan {plan} came into force in place of {checked}, the version the unit in force was "
+            f"planned under, so the unit is planned again against {plan}")
+
+
+def replan_tail(entry: str) -> str:
+    return f"; a re-plan trigger is open ({entry}): the unit was planned under another version"
+
+
+def mark_ended_tail(unit_plan: str) -> str:
+    return f"; the unit plan in force ({unit_plan}) runs under it now, no longer under check"
+
+
+def uncited_tail(windows: Sequence[str]) -> str:
+    return (f"; kept, flagged uncited_conclusion: it cites none of the evidence of {_listed(windows)} on the gate "
+            f"pages; a conclusion cites the evidence it read")
 
 
 def sittings_closed(keys: Sequence[str]) -> str:

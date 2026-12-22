@@ -68,7 +68,7 @@ due-kind evaluators (P19, the return's P21, the review cadence's P22): P9 builds
 | `src/domain/coaching/projection.py` | the sharded projection: one document per attribute (per key for `keyed: open`), the fold of one value (M1–M3, supersedes, a list's open entries and its `CLOSED_KEPT` 50 latest closed), the record-kind exits' anchors (`exit_of`, `with_exit`), the newest evidence per kind, `rebuild_projection` |
 | `src/domain/coaching/store_calls.py` | the port's call shapes: `CommitNames` / `CommitReads` / `CommitWrites` (what `apply` names, sees and writes), `ProjectionRead`, `Page` (with `skipped`), `Appended`, `SittingChange`; `allowed_claim_move`, `sitting_change_problem`, `stored_data` |
 | `src/domain/coaching/store_schema.py` | `StoreSchema`: the kernel's and the registered types' field kinds, by attribute, evidence kind, box and package, so a typed field is encoded and decoded by its declared kind |
-| `src/ports/coaching_store_port.py` | `CoachingStorePort`: domain records only, no delete |
+| `src/ports/coaching_store_port.py` | `CoachingStorePort`: domain records only, no delete; `plan_versions` (P14) lists every saved plan version by kind, `for` and version |
 | `src/adapters/firestore_coaching_store.py` | `FirestoreCoachingStore`: the layout (module docstring; `../../08_concepts/DATABASE_SCHEMA.md` §3.8a), the codec, every method in a transaction where it writes, the read `meter` |
 
 Composition: `coaching_setup.build_coaching_store` builds it in `project_setup.build_project_basis` over
@@ -134,9 +134,9 @@ Rules the write path keeps:
 - **Sittings** change only through `sitting_conditional`; what a sitting holds at `settle` is the evidence of its box's
   kinds on its day since it opened. Hook 1 runs `settle` at every run start, and it replays the after-write mirrors.
 
-Held for later PRs, by the RFC's plan: I7, `plan_check` pending and `under_check` (P14); `uncited_conclusion` at
-write time and the reference forms other than `$label` (`attribute:key`, plan lines, `sitting:today`: P14); the
-day-run refusal (built in P13, below); a span's end and the return service (P21; the span's end was not in P13's
+Held for later PRs, by the RFC's plan: I7, `plan_check` pending, `under_check`, `uncited_conclusion` at write time
+and the reference forms `attribute:key` and `sitting:today` (built in P14, below; the plan-line forms `u2`, `u2:l3`
+stay held); the day-run refusal (built in P13, below); a span's end and the return service (P21; the span's end was not in P13's
 row and stays held, an owner question below); `file_quote`; the code fields a type adds
 (`pack_version`, P16); the types' own handlers and the startup half of the type-facts check (P16); the sitting
 interface's `open`, `close` and `report` (P16). The gate pages, the re-run note, the summary and `TurnRef.seq` are
@@ -201,9 +201,9 @@ are capped; a done progress item's value is quoted (`value_words`), so no value 
 step at work.
 
 Held, each to its PR: the agenda (P19), the day message's row (built in P13, below), the cards and the return gap (a ranked card
-carries no fact text; P19, P21), the `plans/<kind>-<for>-v<n>.md` pages (P14), the write-time `Tool note:` for a step
-whose text is not in the generation (P16), the sentence that a grep of the project folder never searches `client/`
-(P17), `uncited_conclusion` at write time and the reference forms `attribute:key`, `sitting:today` (P14).
+carries no fact text; P19, P21), the write-time `Tool note:` for a step whose text is not in the generation (P16), the
+sentence that a grep of the project folder never searches `client/` (P17). The plans pages, `uncited_conclusion` at
+write time and the reference forms `attribute:key`, `sitting:today` are P14's (below).
 
 ## The engine (P13)
 
@@ -217,7 +217,7 @@ whose text is not in the generation (P16), the sentence that a grep of the proje
 | `src/domain/coaching_hooks.py` | `COACHING_DAY_RUN_ORIGIN` (`background:coaching_day`), the day run's origin |
 | `src/services/coaching/day_tick_task.py` | `DayTickTask` (`coaching_day_tick`): the hourly fan-out; the window, the forward-only claim, one `coaching_day` per programme and day (`docs/07_deployment/SCHEDULERS.md` § Coaching Day) |
 | `src/services/coaching/day_task.py` | `DayTask` (`coaching_day`): the claim `claimed → started → sent` (back to `claimed`, 500, when any read or call before `notify` fails or the turn never started), settle, the read, the mirror, the plan, the count, the run through `notify` |
-| `src/services/coaching/engine_reader.py` | `EngineReader`: the fixed reader, one `read_projection` of every attribute (keyed-open keys left out), the sittings, return marks and contact days within `LOOKBACK_DAYS` (140), the spans, the type facts (a failure: "not computed"), the next line; 45 documents for a small programme (`test_coaching_engine_reader.py` pins it), 284 on the three-year fixture, 563 with two contacts on every look-back day, under the 600 ceiling the look-back fixes (`ENGINE_READ_BUDGET`, the same test) |
+| `src/services/coaching/engine_reader.py` | `EngineReader`: the fixed reader, one `read_projection` of every attribute (keyed-open keys left out), the sittings, return marks and contact days within `LOOKBACK_DAYS` (140), the spans, the type facts (a failure: "not computed"), the next line; 44 documents for a small programme (`test_coaching_engine_reader.py` pins it), 283 on the three-year fixture, 562 with two contacts on every look-back day (each one fewer since P14 keys `finding` by finding), under the 600 ceiling the look-back fixes (`ENGINE_READ_BUDGET`, the same test) |
 | `src/services/coaching/next_line.py` | the next line of the unit plan in force, shared by both readers |
 | `src/services/coaching/contact_service.py` | `ContactService.record`: one `contact_in` per client day and origin, create-only by `<day>:<origin>` |
 | `src/services/coaching/status_mirror.py` | `StatusMirror`: the computed status written through the host's Passport writer (`ProjectCommandService.passport_status_writer`), at every run start after the read and after a span write |
@@ -249,6 +249,69 @@ Rules the engine keeps:
   the fold carries it through and refuses a different one; the writer (about three reads a run: the project, `state.md`,
   the snapshot's transaction) writes nothing when the Passport already says it,
   and leaves a Passport with no status line yet for the run after its first fold.
+
+## Plans and I7 (P14)
+
+| Where | Holds |
+|---|---|
+| `src/domain/coaching/plan_check.py` | the check cycle, one table in its docstring (when a check opens, its version and scope, what it holds back, an abandoned version, what closes it, a second frame, a unit-plan milestone, a derived version, a re-set, the programme reader's own rule) and the invariants; `CheckLog` (the history of `plan_check`, the saved plans, the history of each kind's value in force): which checks are open, which hold back a version saved at a given instant (`holding`: in its scope and not `released`, a newer passed check releasing only versions saved after its own pending record), the nearest checked version a plan descends from through its kind (`ancestor_check`), the frame's programme check (`frame_check`), what passed a check (`passed_by`); the milestones at a save (`milestones_at_save`, `Triggers`); the gate (`gate_of`), I7 (`in_force_problem`), `second_unit_problem`, the mark's end (`mark_end`), plan_check's exit (`answered_exit`) |
+| `src/domain/coaching/references.py` | the reference forms by name (`attribute`, `attribute:key`, `sitting:today[:box]`, the plan lines `u<n>`, `u<n>:l<m>`), their stored form `name=id` (a plan line `name@v<version>[.a<attempt>]=id`, `unit_line`), `cited_ids`, `cited_findings`, `latest_sitting` |
+| `src/domain/coaching/write_ops.py` | `PreRead` (what the service read before the commit); a plan's pending check, `set programme_plan`, `set finding` (any open check's finding), I7, `under_check` and its end; `uncited_conclusion` on `set unit_result`; `Applied.stale` (the check or a plan in force changed since the read) |
+| `src/services/coaching/write_reads.py` | `WriteReads.read`: each item's pre-commit reads, only those it needs (for the cycle: the plan check in force, the history of `plan_check`, every saved plan, the history of both kinds' value in force and the open checks' findings; the setting's last change, the type milestones' predicates on the projection, references by name, the gate windows) |
+| `src/services/coaching/write_service.py` | an item answered `stale` read and committed again, at most `STALE_ATTEMPTS` (3), each with a new instant |
+| `src/services/coaching/programme_reader.py` | the reader's own rule, no log read (§5.2.5): the check in force is passed when its checked plan is in force since it; otherwise its findings (from the check's day) and answers give the exit, under `anchors.every_entry_path(finding)`; `SummaryInput.check` |
+| `src/domain/coaching/summary.py`, `pages.py` | plan_check's exit row in its progress section; `plans/<kind>-<for>-v<n>.md` (`plan_page`), `unit_attempts`, `gate_window_ids` |
+
+Rules the plans keep (the table in `plan_check.py` is the source; `tests/unit/coaching/test_coaching_plan_sequences.py`
+walks 441 sequences from three starting states, one plan saved and two past a passed check, over two frames and both
+kinds, and checks three invariants after every step, the third naming no gate: a revision of a settled plan in force
+comes into force):
+- **A check belongs to a version W.** The first version saved after a milestone's trigger gets `plan_check` pending
+  (code's record, `by` the call's step, fields `status`, `plan`, `version`, `milestone`, and `held`: the other
+  milestones that held at the save, when any) in its transaction; a later record of W's plan (P15's `findings_in`,
+  `answered`, `failed`) is that check's status. The kernel's milestones in order: `first_plan` (version 1 of its kind
+  and `for`); `after_reintake` (intake's exit on `bound_for`), `setting_change` (the setting's last change of value: a
+  rewrite with the same value is none) and `plateau_option` (the plateau's `last_replan`), each counted when written
+  after a programme plan was saved and later than the latest pending that held it (one check per trigger, before the
+  first plan binds too); then a type's milestone of the kind whose `when` holds, or raised (logged; I7 fails closed),
+  unless a check holding the version back holds it (once that check passed or was released, it fires again). `milestones_off` drops a
+  kernel one.
+- **Scope and close.** A `first_plan` check's scope is its kind and `for`; any other's its kind. A check closes only
+  when W, or a version derived from W, comes into force after it (the history of the value in force); another plan in
+  force, a re-set of an older plan included, closes nothing.
+- **An abandoned version.** An open check is released for a version V once a newer check whose scope covers V was
+  passed (a `first_plan` check only by a check on a plan of its own frame): it no longer holds V back and blocks none
+  of V's type milestones. Its findings stay answerable, and a version derived from its plan stays gated by it.
+- **The gate**, in order: the version's own check; the newest check holding it (open, in its scope, not released);
+  the check of the version it derives from, when of its kind and not passed. It passes when the check names the version or the one it derives
+  from, its status is `findings_in` or `answered`, every finding is answered (any open check's findings are answerable)
+  and every accepted one is cited (by id or `finding:<id>`). A held plan saved `in_force` is kept out of force; a held
+  `set programme_plan` is answered kept, not applied (done, not failed), with the reason. Outside any check a version
+  comes into force on the coach's write. A plan or `set programme_plan` whose check or plan in force changed between
+  the pre-read and the commit answers `stale`; the service reads and commits again, and answers "send it again" only
+  once three attempts are spent. The plan's re-run key holds its cites.
+- **`under_check` is per frame.** The frame in force is the `frame` value, else the frame of the programme plan in
+  force. While it has none of its own in force (with no frame known: while none is), a unit plan outside any check
+  comes into force marked `under_check: <version>` of the newest programme check holding the frame's versions and
+  cites that plan, no unit-plan milestone fires, and a unit plan for another unit stays out of force. A programme plan of the checked
+  plan's frame coming into force ends the mark: the checked version or one derived from it lets the unit continue; any
+  other also writes a `replan_trigger`. Both are code's records `by` the engine, so neither is a value of the call's
+  step (I2). Another frame's plan leaves the mark.
+- **plan_check's exit** is computed, never stored: in the reader, the checked plan's value once it is in force since
+  the check (no findings read); else every finding of the check answered (the latest answer). One answer's anchor is never the
+  exit; `steps_at_work` never counts the computed path as a call.
+- **References by name** resolve to the record in force before the commit; a name that resolves to nothing is kept
+  as written and counted on the run line (`unresolved`). Today's sitting is the named box's, else the box whose
+  evidence kinds hold an `observe`'s kind, else any box's. `u<n>` is read against the programme plan in force for the
+  frame in force, else that frame's newest saved one (PP-34); `u<n>:l<m>` against the unit plan in force when it is the
+  unit's, else the unit's newest saved one; both are stamped with the plan's version and, for the unit in force, its
+  attempt.
+- **`uncited_conclusion`:** a `set unit_result` citing none of a gate window's ids of the unit attempt in force is kept
+  and flagged; the answer names the windows.
+
+Held: the plan checker and its queue, `status=retry`, the `unchecked` flag on a `unit_plan` value after `failed` and
+the combined checker inputs of every milestone that held (P15); plan_check's due on the agenda (P19, from the computed
+exit).
 
 ## The toy type and the kernel suite
 

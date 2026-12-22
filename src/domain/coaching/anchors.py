@@ -8,13 +8,16 @@ an anchor value, that value's anchor is dropped, as the fold of the log drops it
 
 Exit writes read only the exiting step's anchor on its exit-write target (§5.3.7 item 2, `EXIT_WRITES`; R4): a write
 by another step, or the step's interim write elsewhere (its `bound_for` on the way), never takes its due off the agenda
-(`exit_anchor`). Every due kind's anchor is `max(anchor, the last intake's conclusion)`, so a re-intake restarts every
+(`exit_anchor`). An exit on every entry answered (`plan_check`: every finding) is no stored anchor: a reader computes
+it over the entries (`plan_check.answered_exit`, P14) and hands it in under `every_entry_path(attribute)`, a path no
+stored document has (a key is never empty). Every due kind's anchor is `max(anchor, the last intake's conclusion)`, so a re-intake restarts every
 due (`not_before`).
 
 Public interface:
     Anchor(id, on, at), Anchors(by_step, by_value)
     with_record(anchors, record, anchor_values) -> Anchors
     exit_anchor(anchors, step, target=None, every_entry=False) -> Optional[Anchor]
+    every_entry_path(attribute) -> str           where a computed every-entry exit is handed in
     not_before(anchor, intake) -> Optional[Anchor]
 """
 from __future__ import annotations
@@ -25,6 +28,8 @@ from typing import Dict, Mapping, Optional, Tuple
 
 from .names import EXIT_WRITES
 from .records import ValueRecord
+
+_KEYS_SEPARATOR = "/"           # a keyed document's path is `<attribute>/<key>` (`projection.DocName.path`)
 
 
 @dataclass(frozen=True)
@@ -65,9 +70,9 @@ def exit_anchor(anchors: Mapping[str, Anchors], step: str, target: Optional[str]
     """The anchor that ends `step`'s due: that step's own latest write on its exit-write target (a kernel step's from
     `EXIT_WRITES`, an attribute or a record kind; a type step's `target` and `every_entry` are its
     `StepUse.exit_write`'s). `anchors` is keyed as `Facts.anchors` is: an attribute's (or key's) path, and a record
-    kind's value for the store's exit anchors. None while the step has not exited, and for an exit on every entry
-    answered: one answered entry is not the exit (R4), and "every entry
-    answered" is computed over the entries, not read from one anchor (P14)."""
+    kind's value for the store's exit anchors. None while the step has not exited. An exit on every entry answered is
+    read only from `every_entry_path(target)`, where a reader put the anchor it computed over the entries: one answered
+    entry's own anchor is never the exit (R4), so with none handed in the step has not exited."""
     if target is None:
         exit_write = EXIT_WRITES.get(step)
         if exit_write is None:
@@ -75,10 +80,14 @@ def exit_anchor(anchors: Mapping[str, Anchors], step: str, target: Optional[str]
         # A record kind's exit (the plan record, a sitting's close) is anchored by the store beside the record, under
         # the record kind's value (`projection.with_exit`, P10); an attribute's on its projection document.
         target, every_entry = exit_write.target, exit_write.every_entry
-    if every_entry:
-        return None
-    projection = anchors.get(target)
+    projection = anchors.get(every_entry_path(target) if every_entry else target)
     return projection.by_step.get(step) if projection is not None else None
+
+
+def every_entry_path(attribute: str) -> str:
+    """The `Facts.anchors` path of an every-entry exit a reader computed (module docstring): the attribute's keyed
+    path with an empty key, which no stored document has."""
+    return f"{attribute}{_KEYS_SEPARATOR}"
 
 
 def not_before(anchor: Optional[Anchor], intake: Optional[Anchor]) -> Optional[Anchor]:

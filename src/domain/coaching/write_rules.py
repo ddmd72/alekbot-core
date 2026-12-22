@@ -13,8 +13,11 @@ domain. The write service (`src/services/coaching/write_service.py`) applies the
   a time. A value that does not parse is refused with its field's kind (§5.3.1: an unparsable typed field).
 - **Epochs** (§5.2.3, M3): `bound_for` changed to a step of `epoch_steps` (`intake` always, and every step a standing
   scheme names as opening an epoch) opens a new epoch, opened by that step; the same binding written again opens none.
-- **What the coach never writes** (§5.3.1): the unit a unit plan opens and the last sitting are code's; a plan comes
-  into force through `plan … in_force`; a span's end day and a unit result's stamped unit and attempt are code's fields.
+- **What the coach never writes** (§5.3.1): the unit a unit plan opens and the last sitting are code's, and so is the
+  plan check (`plan_check`: code writes it pending at a milestone, and I7 reads it, so a coach write could open or close
+  a check; the coach's re-queue after a failure, `status=retry`, X11, is P15's); a programme plan comes into force by
+  `set programme_plan` naming a saved version or by `plan … in_force`, a unit plan only by the latter (§5.3.6 item 4);
+  a span's end day, a unit result's stamped unit and attempt and the version of a plan in force are code's fields.
 - **I2.** A second value of a code-read attribute (one with a typed field other than text: code reads no text,
   §5.2.1) by the same step on the same client day is refused, unless it corrects the first: its `why` then starts
   with the word `correction` and it supersedes the first. A list entry is keyed by its entry id.
@@ -50,13 +53,15 @@ from .extension.steps import ChecklistItem, ChecklistKind
 from .extension.vocabulary import (FROM_BREAK_KINDS, FROM_FRAMES, FROM_SETTINGS, FROM_STEPS, FROM_UNIT_KINDS,
                                    Attribute, FieldKind, FieldSpec, MergeRule, field_problems)
 from .kernel_vocabulary import KERNEL_VOCABULARY
-from .names import INTAKE, KERNEL_STEPS, LAST_SITTING, PAUSES, PROGRAMME_PLAN, UNIT, UNIT_PLAN_ATTR, UNIT_RESULT
+from .names import (INTAKE, KERNEL_STEPS, LAST_SITTING, PAUSES, PLAN_CHECK_ATTR, PROGRAMME_PLAN, UNIT, UNIT_PLAN_ATTR,
+                    UNIT_RESULT)
 from .projection import ProjectionDoc
 from .records import ValueRecord
 
-CODE_WRITTEN: Tuple[str, ...] = (UNIT, LAST_SITTING)
-IN_FORCE_BY_PLAN: Tuple[str, ...] = (PROGRAMME_PLAN, UNIT_PLAN_ATTR)
-CODE_FIELDS: Mapping[str, Tuple[str, ...]] = {PAUSES: ("ended_on",), UNIT_RESULT: ("unit", "attempt")}
+CODE_WRITTEN: Tuple[str, ...] = (UNIT, LAST_SITTING, PLAN_CHECK_ATTR)
+IN_FORCE_BY_PLAN: Tuple[str, ...] = (UNIT_PLAN_ATTR,)
+CODE_FIELDS: Mapping[str, Tuple[str, ...]] = {PAUSES: ("ended_on",), UNIT_RESULT: ("unit", "attempt"),
+                                              PROGRAMME_PLAN: ("version",)}
 CORRECTION = "correction"
 _SPACES = re.compile(r"\s+")
 _TOPIC = re.compile(r"[^a-z0-9_-]+")
