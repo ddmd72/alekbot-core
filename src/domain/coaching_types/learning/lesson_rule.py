@@ -28,7 +28,7 @@ phrases, their ids, the homework and the next line are on the record as they wer
 **What a line takes** of the day's answers (`takes`): a lesson that closed keeps these from a later lesson of that day;
 every other one stays free for the line that names its item, whichever lesson was open when it was given.
 
-| An answer | A line that names items, can-dos or check tasks | A line that names none |
+| An answer | A line that names items, can-dos or check tasks | A line that names none, the trial, a line of a plan since replaced |
 |---|---|---|
 | names an id of the line | taken | none is |
 | names any other id | left: it is another line's | left: a line that names it later must not ask for it again |

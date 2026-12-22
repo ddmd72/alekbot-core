@@ -48,7 +48,7 @@ own close, but for what an earlier sitting took. So an answer the coach wrote be
 reporting it, is not lost: its quote could not be written again later. A sitting of the box that closed before this one
 opened that day took, of what was written before its close, what the box's rule says its line takes (`SittingRule.takes`:
 everything, unless the type says otherwise); an answer to this one's line written while that one was open is this one's.
-A trial, and a line whose plan version is not the one read, took everything. Also what the turn that opened the sitting
+A trial, and a line of another plan version than this sitting's, are asked with no fields. Also what the turn that opened the sitting
 wrote (a turn's records are written in the order the coach sends them, so some of a lesson's may come before the close of
 the one before). Which of it says anything about the line is the rule's to tell. What the turns that closed and amended
 it write is its own too, whatever the day it carries: a late report is told on a later day than its sitting's. The record
@@ -191,11 +191,11 @@ def late_report(sittings: Tuple[SittingRecord, ...], box: str, performed_on: dat
 # ----------------------------------------------------------------------------- what a rule sees
 
 
-def _line_fields(line: Union[SittingLine, str], plan: Optional[PlanRecord]) -> Optional[Mapping[str, Any]]:
-    """The fields of `line` in `plan`; None for the trial, and when that plan holds no such line."""
+def _line_fields(line: Union[SittingLine, str], plan: Optional[PlanRecord]) -> Mapping[str, Any]:
+    """The fields of `line` in `plan`; none for the trial, and when that plan holds no such line."""
     if plan is None or not isinstance(line, SittingLine) or line.plan != plan.envelope.id:
-        return None
-    return dict(zip(line_ids(plan.for_, plan.outline), plan.outline)).get(line.line)
+        return {}
+    return dict(zip(line_ids(plan.for_, plan.outline), plan.outline)).get(line.line, {})
 
 
 def _seen(e: EvidenceRecord) -> SittingEvidence:
@@ -212,7 +212,7 @@ def _evidence(record: SittingRecord, box: Box, act: Act, read: SittingRead) -> T
                    if s.seq < record.seq and s.closed_at is not None and s.closed_at <= record.opened_at)
 
     def taken(e: EvidenceRecord) -> bool:
-        return any(e.envelope.at < closed_at and (fields is None or box.rule is None or box.rule.takes(fields, _seen(e)))
+        return any(e.envelope.at < closed_at and (box.rule is None or box.rule.takes(fields, _seen(e)))
                    for closed_at, fields in before)
 
     def belongs(e: EvidenceRecord) -> bool:
@@ -255,9 +255,8 @@ def _earlier(record: SittingRecord, read: SittingRead) -> Tuple[SittingRecord, .
 def _view(record: SittingRecord, box: Box, act: Act, read: SittingRead, held: Mapping[str, Any]) -> SittingView:
     planned = read.plan is not None and isinstance(record.line, SittingLine)
     lines = line_ids(read.plan.for_, read.plan.outline) if read.plan is not None and planned else ()
-    fields = _line_fields(record.line, read.plan) or {}
     return SittingView(box=record.box, origin=record.origin, performed_on=record.performed_on, line=record.line,
-                       line_fields=fields, lines=lines, evidence=_evidence(record, box, act, read),
+                       line_fields=_line_fields(record.line, read.plan), lines=lines, evidence=_evidence(record, box, act, read),
                        report=act.report, record=held, earlier=_earlier(record, read), closer=act.closer)
 
 

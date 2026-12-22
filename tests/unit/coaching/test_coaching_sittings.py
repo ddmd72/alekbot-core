@@ -371,7 +371,7 @@ def test_a_line_that_is_none_of_the_plan_or_that_code_closes_with_is_not_taken()
 
 
 def test_a_closed_sitting_keeps_from_the_next_one_of_the_day_only_what_its_line_takes():
-    """The toy's line takes the left side alone; the trial, whose line has no fields, takes everything."""
+    """The toy's line takes the left side alone; a trial and a line of another plan are asked with no fields."""
     asked = []
 
     def takes(line_fields, evidence):
@@ -393,5 +393,7 @@ def test_a_closed_sitting_keeps_from_the_next_one_of_the_day_only_what_its_line_
     assert sees(box, first) == ["ev-right-0-10", "ev-left-0-20", "ev-left-0-40"]
     assert asked and all(fields == PLAN.outline[0] for fields in asked)
     assert sees(COVER, first) == ["ev-left-0-20", "ev-left-0-40"]                # by default a line takes everything
-    assert sees(box, replace(first, line="trial")) == ["ev-left-0-20", "ev-left-0-40"]
-    assert sees(box, replace(first, line=replace(first.line, plan="plan-0"))) == ["ev-left-0-20", "ev-left-0-40"]
+    for other in ("trial", replace(first.line, plan="plan-0")):
+        asked.clear()
+        assert sees(box, replace(first, line=other)) == ["ev-right-0-10", "ev-left-0-20", "ev-left-0-40"]
+        assert asked and not any(asked)
