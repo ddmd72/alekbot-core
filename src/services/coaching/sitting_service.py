@@ -28,7 +28,8 @@ A refusal is an answer, a sentence the type's tool passes on; a failed read or w
 Public interface:
     SittingService(store, registry, replay, clock)
     open(run, box, origin, line, performed_on), close(run, box, closer, record_fields),
-    report(run, box, closer, performed_on, record_fields, why, origin, line) -> SittingAnswer | str
+    report(run, box, closer, performed_on, record_fields, why, origin, line, of_line=False)
+        -> SittingAnswer | str
     settle(run) -> the sittings closed
     standing(run, box) -> SittingStanding, look(run, record) -> SittingView, feed(run, box, add) -> SittingAnswer | str
 """
@@ -45,7 +46,7 @@ from ...domain.coaching.merge import merge_fields
 from ...domain.coaching.names import (BOUND_FOR, FALLBACK, PAUSES, SITTING, TRIAL_LINE, UNIT, Actor, Flag, KernelCloser,
                                       PlanKind, RecordKind, SittingStatus)
 from ...domain.coaching.projection import DocName
-from ...domain.coaching.records import Amendment, SittingLine, SittingRecord
+from ...domain.coaching.records import Amendment, PlanRecord, SittingLine, SittingRecord
 from ...domain.coaching.registry import CoachingRegistry
 from ...domain.coaching.run import CoachingRun
 from ...domain.coaching.sitting_interface import SittingAnswer, SittingStanding
@@ -149,8 +150,8 @@ class SittingService:
         return await self._close(run, spec, record, self._act(run, closer, record_fields))
 
     async def report(self, run: CoachingRun, box: str, closer: str, performed_on: date,
-                     record_fields: Mapping[str, Any], why: str, origin: str,
-                     line: Line) -> Union[SittingAnswer, str]:
+                     record_fields: Mapping[str, Any], why: str, origin: str, line: Line,
+                     of_line: bool = False) -> Union[SittingAnswer, str]:
         spec = self._box(run, box)
         if isinstance(spec, str):
             return spec
@@ -159,10 +160,11 @@ class SittingService:
         if problem:
             return problem
         since = (await self._store.sittings_since(run.user_id, run.slug, performed_on)).records
-        landing = late_report(since, box, performed_on)
+        named = line if of_line else None
+        landing = late_report(since, box, performed_on, named)
         act = self._act(run, closer, record_fields)
         if not isinstance(landing, Amend):
-            return await self._late(run, spec, line, origin, performed_on, act)
+            return await self._late(run, spec, line, origin, performed_on, act, named)
         stored = next(s for s in since if s.envelope.id == landing.key)
         if stored.status is SittingStatus.OPEN:
             return await self._close(run, spec, stored, act)
@@ -181,17 +183,19 @@ class SittingService:
         spans = spans_of(reads.doc(docs[0]).values,
                          registered_break_kinds(self._registry.entry(run.package).descriptor.vocabulary))
         bound, unit, pointer = reads.doc(docs[1]).value(), reads.doc(docs[2]).value(), reads.pointer
-        lines: Tuple[str, ...] = ()
+        plan: Optional[PlanRecord] = None
         if pointer is not None and unit is not None:
             versions = (await self._store.plans(run.user_id, run.slug, PlanKind.UNIT_PLAN,
                                                 str(unit.fields.get("id")))).records
-            lines = next((line_ids(p.for_, p.outline) for p in versions if p.envelope.id == pointer.plan), ())
+            plan = next((p for p in versions if p.envelope.id == pointer.plan), None)
         since = (await self._store.sittings_since(run.user_id, run.slug, today - timedelta(days=RECENT_DAYS))).records
         return SittingStanding(
             today=today, status=programme_status(spans, today).value,
             bound_for=str(bound.fields.get("value") or "") if bound is not None else "",
             sittings=tuple(sorted((s for s in since if s.box == box), key=lambda s: (s.performed_on, s.seq))),
-            pointer=pointer, lines=lines)
+            pointer=pointer, lines=line_ids(plan.for_, plan.outline) if plan is not None else (),
+            outline=plan.outline if plan is not None else (),
+            plan_day=plan.envelope.on if plan is not None else None)
 
     async def look(self, run: CoachingRun, record: SittingRecord) -> SittingView:
         spec = next(b for b in self._registry.entry(run.package).descriptor.boxes if b.id == record.box)
@@ -293,8 +297,9 @@ class SittingService:
         return await self._change(run, spec, record, read, lambda s: amended(s, spec, amendment, by_report, read))
 
     async def _late(self, run: CoachingRun, spec: Box, line: Line, origin: str, performed_on: date,
-                    act: Act) -> Union[SittingAnswer, str]:
-        """A day's first record, told of later: written closed, with the pointer's move, in one transaction."""
+                    act: Act, named: Optional[Line]) -> Union[SittingAnswer, str]:
+        """A day's first record (of the line `named`, when the report names it), told of later: written
+        closed, with the pointer's move, in one transaction."""
         draft = self._new(run, spec, "", 0, line, origin, performed_on, act.at)
         read = await self._read(run, draft)
         problem = line_problem(line, read.plan) or next_line_problem(act.report, line, read)
@@ -302,7 +307,7 @@ class SittingService:
             return problem
 
         def apply(reads: CommitReads) -> CommitWrites:
-            landing = late_report(reads.day_sittings, spec.id, performed_on)
+            landing = late_report(reads.day_sittings, spec.id, performed_on, named)
             if isinstance(landing, Amend):      # another report of the day came first
                 return CommitWrites(answer=MOVED.format(key=landing.key))
             pointer = reads.pointer     # an older plan's line may be told of; a line of this plan must be its own

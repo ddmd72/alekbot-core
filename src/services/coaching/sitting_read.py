@@ -6,8 +6,8 @@ a day that ended.
 For the sittings given it reads, each query once:
 - the evidence of their boxes' kinds from the earliest of their client days on (one query);
 - for those of a unit plan's line, the versions of the unit (one query per unit) and the sittings from the plan
-  version's day on (one query), never further back than `LOOKBACK_DAYS` before the sitting. A trial, and a box with
-  no rule, need none of these.
+  version's day on (one query), never further back than `LOOKBACK_DAYS` before the sitting; for a trial the sittings
+  of its day alone, whose closes say from when the day's evidence is its own. A box with no rule needs none of these.
 The break after which earlier sittings no longer count is the type's switch (`return.line_only_below`), handed over
 with what was read.
 
@@ -16,7 +16,7 @@ Public interface:
     read_plan(store, user_id, slug, line) -> the plan version a line names, None for the trial or when not found
 """
 from datetime import date, timedelta
-from typing import Dict, Iterable, Mapping, Optional, Tuple, Union
+from typing import Dict, Iterable, Mapping, Optional, Union
 
 from ...domain.coaching.facts import LOOKBACK_DAYS
 from ...domain.coaching.names import PlanKind
@@ -38,16 +38,13 @@ async def read_sittings(store: CoachingStorePort, user_id: str, slug: str, entry
     plans = await _plans(store, user_id, slug, judged)
     since: Dict[str, date] = {}
     for record in judged:
-        plan = plans.get(record.envelope.id)
-        if plan is not None:
-            floor = max(plan.envelope.on, record.performed_on - timedelta(days=LOOKBACK_DAYS))
-            since[record.envelope.id] = min(floor, record.performed_on)
-    window: Tuple[SittingRecord, ...] = ()
-    if since:
-        window = (await store.sittings_since(user_id, slug, min(since.values()))).records
+        plan, day = plans.get(record.envelope.id), record.performed_on
+        since[record.envelope.id] = day if plan is None else min(
+            day, max(plan.envelope.on, day - timedelta(days=LOOKBACK_DAYS)))
+    window = (await store.sittings_since(user_id, slug, min(since.values()))).records
     return {r.envelope.id: SittingRead(
         evidence, plans.get(r.envelope.id),
-        tuple(s for s in window if r.envelope.id in since and s.performed_on >= since[r.envelope.id]),
+        tuple(s for s in window if s.performed_on >= since[r.envelope.id]),
         entry.switches.return_line_only_below) for r in judged}
 
 

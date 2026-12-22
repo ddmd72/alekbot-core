@@ -52,7 +52,8 @@ class SittingAnswer:
 class SittingStanding:
     """Where a box stands on the run's client day `today`: the programme's `status` that day, the step it is
     `bound_for` ("" before any), the box's `sittings` of the last weeks, oldest first, the `pointer`, and the `lines` of
-    the unit plan it stands in, in order (none before a unit plan was ever in force)."""
+    the unit plan it stands in, in order (none before a unit plan was ever in force), with its `outline`, a line's
+    fields each, and `plan_day`, the client day that version was saved on (None with no plan)."""
 
     today: date
     status: str
@@ -60,6 +61,8 @@ class SittingStanding:
     sittings: Tuple[SittingRecord, ...] = ()
     pointer: Optional[PointerMark] = None
     lines: Tuple[str, ...] = ()
+    outline: Tuple[Mapping[str, Any], ...] = ()
+    plan_day: Optional[date] = None
 
     @property
     def active(self) -> bool:
@@ -99,9 +102,10 @@ class SittingInterface(Protocol):
 
     async def report(self, run: CoachingRun, box: str, closer: str, performed_on: date,
                      record_fields: Mapping[str, Any], why: str, origin: str,
-                     line: Union[SittingLine, str]) -> Union[SittingAnswer, str]:
+                     line: Union[SittingLine, str], of_line: bool = False) -> Union[SittingAnswer, str]:
         """A client day's latest record of the box, amended, or closed while it is open; a new record of that day when
-        there is none; or why it is refused."""
+        there is none; or why it is refused. `of_line`: the report names its line, so only a record of `line` is
+        its own, and a day that has none of it gets a new one."""
 
     async def settle(self, run: CoachingRun) -> Tuple[SittingRecord, ...]:
         """The sittings closed because their client day ended."""

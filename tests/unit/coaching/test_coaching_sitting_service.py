@@ -636,3 +636,57 @@ async def test_a_feed_that_may_not_be_taken_is_told_why_and_writes_nothing(cover
     monkeypatch.setattr(cover.store, "sitting_conditional", broken)
     with pytest.raises(RuntimeError):
         await cover.sittings.feed(cover.run(), BOX, lambda held: {"felt": "steady"})
+
+
+# ----------------------------------------------------------------------------- the day's evidence, and a named line
+
+
+async def test_evidence_of_the_day_before_the_opener_is_the_sittings_up_to_the_close_of_the_one_before(cover):
+    await cover.side("left", days=-1, turn="t-0")           # another day's is no part of it
+    await cover.side("right", turn="t-1")
+    await cover.open()
+    first = await cover.close(YES)
+    assert first.record.outcome is Outcome.PARTIAL and [e.fields["side"] for e in first.view.evidence] == ["right"]
+    await cover.side("left", turn="t-2")
+    await cover.open(turn="t-open-2")
+    second = await cover.close(YES, turn="t-close-2")
+    assert [e.fields["side"] for e in second.view.evidence] == ["left"] and second.record.outcome is Outcome.DONE
+    amended = await cover.report(0, {"felt": "steady"}, days=0, turn="t-3")
+    assert [e.fields["side"] for e in amended.view.evidence] == ["left"]        # its own bound, whenever it is judged
+
+
+async def test_a_trials_evidence_too_starts_at_the_close_of_the_trial_before_it(cover):
+    await cover.side("left", turn="t-1")
+    await cover.open(line=TRIAL_LINE)
+    assert len((await cover.close(YES)).view.evidence) == 1
+    await cover.open(line=TRIAL_LINE, turn="t-open-2")
+    assert (await cover.close(YES, turn="t-close-2")).view.evidence == ()
+
+
+async def test_a_report_that_names_its_line_leaves_a_sitting_of_another_line_alone(cover):
+    async def told(line, fields, turn):
+        return await cover.sittings.report(cover.run(turn=turn), BOX, "toy:close", DAY, fields, "told", "chat",
+                                           cover.line(line), of_line=True)
+
+    opened = await cover.open()
+    other = await told("u1:l2", YES, "t-2")
+    assert other.opened and other.record.line == cover.line("u1:l2") and other.pointer is None
+    assert cover.stored()[opened.record.envelope.id]["status"] == "open"
+    again = await told("u1:l2", {"felt": "steady"}, "t-3")
+    assert again.record.envelope.id == other.record.envelope.id and len(again.record.amendments) == 1
+    shut = await told("u1:l1", {"felt": "steady"}, "t-4")
+    assert shut.record.envelope.id == opened.record.envelope.id and shut.record.status is SittingStatus.CLOSED
+    assert len(cover.stored()) == 2
+
+
+async def test_a_sitting_reported_while_another_was_open_keeps_its_evidence_when_it_is_judged_again(cover):
+    await cover.side("left", turn="t-1")
+    await cover.side("right", turn="t-1")
+    await cover.open()
+    told = await cover.sittings.report(cover.run(turn="t-2"), BOX, "toy:close", DAY, YES, "told", "chat",
+                                       cover.line("u1:l2"), of_line=True)
+    assert told.record.outcome is Outcome.DONE
+    await cover.close(YES)                      # the first closes after the second was written
+    again = await cover.sittings.report(cover.run(turn="t-3"), BOX, "toy:close", DAY, {"felt": "steady"}, "more", "chat",
+                                        cover.line("u1:l2"), of_line=True)
+    assert again.record.outcome is Outcome.DONE and len(again.view.evidence) == 2

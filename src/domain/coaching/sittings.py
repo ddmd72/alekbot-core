@@ -15,7 +15,7 @@ attempt; "its own line" is the line a sitting runs, and the pointer "stands on" 
 |---|---|---|---|
 | open | a new record with the next sequence number of the box on that client day; refused while the programme is not active, while one of another client day is open, for a line of another plan, version, attempt or unit than the pointer's, or for a line its plan does not hold | stays | not begun by it |
 | a second opener the same day | the open record, fed: no second one, whoever comes first | stays | same |
-| record (evidence) | nothing is written in it; the evidence is its own while it is open and in the turns that open and close it | stays | same |
+| record (evidence) | nothing is written in it; the evidence of its day is its own from the close of the box's sitting before it that day (none: from the day's start) to its close, and that of the turns that open, close and amend it | stays | same |
 | close by the type's closer, `done` | closed, judged, with what was reported | on its own line: the next line, or none left, as `advance` names it | done |
 | the same, `partial` or `unknown` | closed, judged, with what was reported | stays | begun (`partial`), and the evening counts toward the line; `unknown` counts for nothing |
 | the same, the report naming `next_line` | as its outcome says | from any line of the plan in force to the line named, unless a later day of the box has run | as its outcome says |
@@ -25,6 +25,7 @@ attempt; "its own line" is the line a sitting runs, and the pointer "stands on" 
 | a line run again after `done` | as any other | goes back only to a line the coach names, then as a close | starts anew: nothing up to its last `done` counts |
 | a late report, the day's latest record closed | that record amended | see the amendment | see the amendment |
 | a late report, the day's latest record open | that record closed with the report | as a close | as a close |
+| a late report that names its line (`of_line`) | that day's latest record of that line, as above; a day with records of other lines alone gets a new one | as above | as above |
 | a late report, no record that day | a new record, written closed: it is never seen open; refused for a line its plan does not hold, and in the pointer's plan for another version, attempt or unit | as a close | as a close |
 | an amendment | closed as before; judged again with what it adds | moves only when it turns the outcome into `done` and stands on its own line, so not once a later sitting moved it | as judged again |
 | an amendment that takes `done` back | the same | stays: it never moves back | as judged again |
@@ -42,10 +43,13 @@ attempt; "its own line" is the line a sitting runs, and the pointer "stands on" 
 4. An amendment and a late report never undo the move of a later sitting.
 5. No close loses what was recorded: a verdict is merged onto the record, and an amendment onto what it amends.
 
-**Which evidence is a sitting's** (`SittingRead`, `_evidence`): of its box's kinds, of its client day, written from its
-opening to its close, or in the turn that opened it (a turn's records are written in the order the coach sends them,
-so some of a lesson's come before its opening). What the turns that closed and amended it write is its own too,
-whatever the day it carries: a late report is told on a later day than its sitting's. The record keeps those turns'
+**Which evidence is a sitting's** (`SittingRead`, `_evidence`): of its box's kinds, of its client day, written after
+the last close of a sitting of the box before its opening that day, or from the day's start when there is none, up to
+its own close. So an answer the coach wrote before opening the sitting, or before reporting it, is not lost: its quote
+could not be written again later. Also what the turn that opened it wrote (a turn's records are written in the order the
+coach sends them, so some of a lesson's may come before the close of the one before). Which of it says anything about
+the line is the rule's to tell. What the turns that closed and amended it write is its own too, whatever the day it
+carries: a late report is told on a later day than its sitting's. The record keeps those turns'
 ids, so a later amendment still counts it.
 
 **Which earlier sittings count toward a line** (`SittingView.earlier`): closed `partial` ones of the same box, plan,
@@ -63,7 +67,7 @@ Public interface:
     Act(closer, at, turn, report)                     who closes or amends, when, in which turn, with what report
     Judged(record, view, verdict)                     a sitting as its rule left it
     open_decision(sittings, box, performed_on, active) -> Feed | NewSitting | str
-    late_report(sittings, box, performed_on) -> Amend | NewSitting
+    late_report(sittings, box, performed_on, line=None) -> Amend | NewSitting
     closed(record, box, act, read) -> Judged
     look(record, box, at, read) -> SittingView        an open sitting as its rule would see it now, nothing judged
     settle(sittings, today, boxes, at, reads) -> tuple of Judged
@@ -172,9 +176,11 @@ def open_decision(sittings: Tuple[SittingRecord, ...], box: str, performed_on: d
     return Feed(open_now.envelope.id)
 
 
-def late_report(sittings: Tuple[SittingRecord, ...], box: str, performed_on: date) -> Union[Amend, NewSitting]:
-    """Where a report of a past client day lands: that day's latest record of the box, or a new one."""
-    day_records = _of(sittings, box, performed_on)
+def late_report(sittings: Tuple[SittingRecord, ...], box: str, performed_on: date,
+                line: Union[SittingLine, str, None] = None) -> Union[Amend, NewSitting]:
+    """Where a report of a past client day lands: that day's latest record of the box (of `line`, when the report
+    names one), or a new one."""
+    day_records = tuple(s for s in _of(sittings, box, performed_on) if line is None or s.line == line)
     if day_records:
         return Amend(max(day_records, key=lambda s: s.seq).envelope.id)
     return _new(sittings, box, performed_on)
@@ -188,12 +194,14 @@ def _evidence(record: SittingRecord, box: Box, act: Act, read: SittingRead) -> T
     opened = record.envelope.turn.id if record.envelope.turn is not None else ""
     until = record.closed_at if record.closed_at is not None else act.at
     told = {act.turn, record.closed_turn, *(a.turn for a in record.amendments)}
+    since = max((s.closed_at for s in _of(read.sittings, record.box, record.performed_on)
+                 if s.seq < record.seq and s.closed_at is not None and s.closed_at <= record.opened_at), default=None)
 
     def belongs(e: EvidenceRecord) -> bool:
         turn = e.envelope.turn.id if e.envelope.turn is not None else ""
         if turn and turn in told:
             return True
-        started = e.envelope.at >= record.opened_at or bool(turn and turn == opened)
+        started = since is None or e.envelope.at >= since or bool(turn and turn == opened)
         return e.envelope.on == record.performed_on and started and e.envelope.at <= until
 
     found = [e for e in read.evidence if e.evidence_kind in box.evidence_kinds and belongs(e)]
@@ -235,8 +243,7 @@ def _view(record: SittingRecord, box: Box, act: Act, read: SittingRead, held: Ma
             fields = read.plan.outline[lines.index(record.line.line)]
     return SittingView(box=record.box, origin=record.origin, performed_on=record.performed_on, line=record.line,
                        line_fields=fields, lines=lines, evidence=_evidence(record, box, act, read),
-                       report=act.report, record=held, earlier=_earlier(record, read), closer=act.closer,
-                       closed_by=record.closed_by)
+                       report=act.report, record=held, earlier=_earlier(record, read), closer=act.closer)
 
 
 def _flags(record: SittingRecord, verdict: Verdict) -> Tuple[str, ...]:
