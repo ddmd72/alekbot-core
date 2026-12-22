@@ -41,7 +41,7 @@ answer at once, the gate holds nothing) and the plan checker (P15, dark the same
 | Module | Holds |
 |---|---|
 | `api.py` | the types' one door (wall rules 2 and 5): a literal `__all__` of the shapes a type builds its descriptor from, and `parse_vocabulary` |
-| `extension/` | the other seven points' shapes: `steps` (per-step skill, exit write, checklist), `dues`, `boxes` (`held`, record fields, the type's own `closers`), `views`, `pack` (with the names of a copy's `parts`), `services` (the fact provider with its `fact_names`, and the `after_write` protocol); `policies` is a mapping on the descriptor |
+| `extension/` | the other seven points' shapes: `steps` (per-step skill, exit write, checklist), `dues`, `boxes` (`held`, record fields, the type's own `closers`), `views`, `pack` (which pack, what a copy of it holds and in which `parts`, and what a plan must cover), `services` (the fact provider with its `fact_names`, and the `after_write` protocol); `policies` is a mapping on the descriptor |
 | `vocabulary_parse.py` | `parse_vocabulary`: a type's `coaching/vocabulary.yaml`, read by the caller, into its `Vocabulary` |
 | `descriptor.py` | `TypeDescriptor`, with `predicates`: the functions data names (a milestone's `when`) |
 | `type_data.py` | `TypeData`, the one argument of a type's descriptor factory: its package's `coaching/` and `packs/` text and the host's YAML loader |
@@ -72,9 +72,9 @@ due-kind evaluators (P19, the return's P21, the review cadence's P22): P9 builds
 | Where | Holds |
 |---|---|
 | `src/domain/coaching/projection.py` | the sharded projection: one document per attribute (per key for `keyed: open`), the fold of one value (M1–M3, supersedes, a list's open entries and its `CLOSED_KEPT` 50 latest closed), the record-kind exits' anchors (`exit_of`, `with_exit`), the newest evidence per kind, `rebuild_projection` |
-| `src/domain/coaching/store_calls.py` | the port's call shapes: `CommitNames` / `CommitReads` / `CommitWrites` (what `apply` names, sees and writes), `ProjectionRead`, `Page` (with `skipped`), `Appended`, `SittingChange`; `allowed_claim_move`, `sitting_change_problem`, `stored_data` |
+| `src/domain/coaching/store_calls.py` | the port's call shapes: `CommitNames` / `CommitReads` / `CommitWrites` (what `apply` names, sees and writes; `pack_parts` are the parts of the commit's one pack copy), `ProjectionRead`, `Page` (with `skipped`), `Appended`, `SittingChange`; `allowed_claim_move`, `sitting_change_problem`, `stored_data` |
 | `src/domain/coaching/store_schema.py` | `StoreSchema`: the kernel's and the registered types' field kinds, by attribute, evidence kind, box and package, so a typed field is encoded and decoded by its declared kind |
-| `src/ports/coaching_store_port.py` | `CoachingStorePort`: domain records only, no delete; `plan_versions` (P14) lists every saved plan version by kind, `for` and version |
+| `src/ports/coaching_store_port.py` | `CoachingStorePort`: domain records only, no delete; `plan_versions` (P14) lists every saved plan version by kind, `for` and version; `read_pack_part` (P16b) reads one part of a pack copy, for what resolves a pack id, never for a run's facts |
 | `src/adapters/firestore_coaching_store.py` | `FirestoreCoachingStore`: the layout (module docstring; `../../08_concepts/DATABASE_SCHEMA.md` §3.8a), the codec, every method in a transaction where it writes, the read `meter` |
 
 Composition: `coaching_setup.build_coaching_store` builds it in `project_setup.build_project_basis` over
@@ -108,6 +108,7 @@ Rules the store keeps:
 | `src/domain/coaching/write_call.py` | the call (`records` and the required `step`), `parse_call` (a call without its step or naming one the programme does not run is refused whole), the answers |
 | `src/domain/coaching/write_rules.py` | the steps a programme runs, the `values_from` sets, JSON-to-typed fields (`coerce_fields`: a string parses as the field's number, whole number, flag, ids, date or time), the steps that open an epoch (`epoch_steps`), what the coach never writes, I2 (`is_code_read`, `is_correction`, `same_day_record`), intake's exit row (`placed_beliefs`, `unplaced`), the re-run normalisation, a unit plan's line ids and attempt |
 | `src/domain/coaching/write_ops.py` | the five ops: `prepare(item, ctx)` (the checks that need no read) and the `apply` each commit runs (the checks that need the reads, the ids, the records) |
+| `src/domain/coaching/pack_copies.py` | when a write copies the type's pack (P16b), the copy and its parts built inside that write's `apply`, and the version evidence names |
 | `src/domain/coaching/quote.py` | a quote matched folded (case, spaces, punctuation, diacritics), exactly once, its span stored as written |
 | `src/domain/coaching/coaching_tool_texts.py` | the tool's description, its fields' descriptions and every answer (`Tool note:` / `Tool error:`) |
 | `src/services/coaching/write_service.py` | `CoachingWriteService.write(run, args)`: each item its own commit, in order; the re-run ledger; `after_write` awaited after each commit |
@@ -134,6 +135,10 @@ Rules the write path keeps:
   and then supersedes the first.
 - **Ids are taken last:** the envelope is checked before the commit and `apply` makes every check before it
   allocates, so a refused item moves no counter.
+- **A pack copy belongs to the write that calls for it** (P16b): the same transaction writes the value or the plan, the
+  `pack_copy` and every part it names, so there is no half copy and a repeated item copies nothing. It is code's record:
+  the coach's answer does not name it, and the coach's own `pack_version` is refused. A copy adds to its write the
+  copies' counter and the documents `select` reads; evidence with a version reads the frame and the copies' records.
 - **The re-run ledger** is in-process (Smart re-runs a turn in the same process), per turn id, the latest 256 turns.
   An identical item of the same step is a no-op in any attempt; in a later attempt `plan` keys on kind and `for`, `observe` on kind and `about`, `add` on attribute and normalised
   value; `note` keys on topic and normalised text in any attempt.
@@ -143,8 +148,7 @@ Rules the write path keeps:
 Held for later PRs, by the RFC's plan: I7, `plan_check` pending, `under_check`, `uncited_conclusion` at write time
 and the reference forms `attribute:key` and `sitting:today` (built in P14, below; the plan-line forms `u2`, `u2:l3`
 stay held); the day-run refusal (built in P13, below); a span's end and the return service (P21; the span's end was not in P13's
-row and stays held, an owner question below); `file_quote`; the code fields a type adds
-(`pack_version`, P16b); the types' own handlers (P16f; the startup half of the type-facts check is built, P16a); the
+row and stays held, an owner question below); `file_quote`; the types' own handlers (P16f; the startup half of the type-facts check is built, P16a); the
 sitting interface's `open`, `close` and `report` (P16c). The gate pages, the re-run note, the summary and `TurnRef.seq` are
 P12's (below).
 

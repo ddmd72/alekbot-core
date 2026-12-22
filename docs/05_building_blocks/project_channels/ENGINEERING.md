@@ -1516,10 +1516,11 @@ parts. What lives where in it: [Learning's engineering map](../coaching_learning
   goes by, case folded, no name in two packs - and `stages`, the phrase stages, each a `topic` and its `blocks`, the
   first stage first) and `course_map.md`. The loader carries the folder as plain text (`TypePackage.pack_files`) and
   composition parses it at startup (`coaching_setup.learning_packs` → `course_pack.parse_packs`, P8; a stray file, a
-  missing file or a map with no part holding an item fails startup). Nothing seeds a
-  project from a pack, selects one by the learner's language or writes a map's item states: the seed on a profile
+  missing file or a map with no part holding an item fails startup). It also reads a second layout, one record a line,
+  which no shipped pack has yet (`../coaching_learning/ENGINEERING.md`). Nothing seeds a
+  project from a pack or selects one by the learner's language: the seed on a profile
   write, the map guard, the item states, the targets and the `course` read were deleted with the old ledgers
-  (COACHING_PLATFORM_RFC §6.3 P5b2); the parse is only the startup check until the type's pack code reads them.
+  (COACHING_PLATFORM_RFC §6.3 P5b2); the parse is only the startup check until the type is registered.
 - **A voice-note turn is never judged as language.** The handler sets `SPOKEN_TURN_KEY` (`project_turn_keys`) on a chat
   turn whose owner message holds a voice note's transcript. In a Learning project's owner run (Learning's rule,
   `learner_tool.spoken_learning_turn`, asked by Learning's hook 1, which hands the note back as its run summary) Smart
