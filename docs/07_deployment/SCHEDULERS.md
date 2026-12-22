@@ -549,7 +549,9 @@ nothing. Deleting the live job, then, in a later change, the two retired task ty
   run goes through `notify` (kind `EXTERNAL_TASK`, run origin `background:tutor_call`, Smart, `project_slug`) with the
   file's whole text as the `TurnEvent` lines under a header naming the `lang-call-review` skill
   (`src/domain/coaching_types/learning/tutor_call_review_texts.py`); it records the call's results with `learner_record`
-  (`docs/05_building_blocks/project_channels/ENGINEERING.md` § 16).
+  (`docs/05_building_blocks/project_channels/ENGINEERING.md` § 16). For a coaching programme (none until
+  the type is registered) the run also gets the learner's own lines as the one file it may quote and a turn id of the
+  file's name; a programme record that cannot be read raises, so Cloud Tasks retries.
 - **`geo_mark_turn`** is enqueued by `GeoMarkService.redeem_link` (`POST /geo/<link_id>`) when the owner wrote text after
   `$geo`; a failed enqueue appends the question and the mark to the session instead. `GeoMarkTurnTask` hands the payload
   to the Slack adapter's turn runner, which re-authorizes the user and runs the turn: 400 on a missing key or another
