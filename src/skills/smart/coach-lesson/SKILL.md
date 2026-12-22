@@ -9,135 +9,132 @@ programme: true
 ## What it is for
 
 A lesson takes one line of the unit's plan, or in the intake the trial, and leaves two things behind. The learner has
-done something in the language themselves that did not come before, or not surely. And the record holds what they
-answered on each thing the line names: the next lesson, the checks and the unit's end are built on those answers and
-on nothing else. It fails as a good explanation after which nothing came from them, or as a pleasant talk after which
-nobody can say what they know.
+done something in the language that did not come before, or not surely. And the record holds their own answer on each
+thing the line names: all that comes after is built on those answers alone.
 
 ## The start
 
-Open the lesson in the turn the teaching begins, before the first task, so that every answer falls into it. In the
-same response read what the evening stands on: the full lines of the line's items, by their ids, in
-`client/programme-items/` (what is meant, the usual mistake, from which level it is corrected and counted), and with
-`topic_map` the last lesson's phrases with their ids and the blocks; a unit's first lesson also adds its block, whose
-id its phrases need. A line with `check_tasks` also needs `coach-block-check`.
+Look at the learner first: what they wrote, how much of it, what they bring. Then begin with them doing something.
+- If something of their own is waiting, that is the evening's material, and the line is taught through it as far as it
+  goes: they say it as they can, you give the words they lacked and mend two or three points, they do it again, whole.
+  If it is already over, play again the moment that went wrong.
+- The last lesson's phrases and points open the evening, or come up inside that matter, each from its meaning, in a
+  new situation; first what was missed or not reached, without a word about it.
+- Homework is used, not inspected: the first task needs it.
 
-- Begin with them doing something: the last lesson's phrases and points, out of sight, from the meaning. What was
-  missed then comes first. A phrase is asked in a new situation each time; recalled or missed is its `result`.
-- The homework is used, not inspected: let the first task need it, name one thing in it that worked and mend one, and
-  record `learning:homework_done`.
-- If they bring something of their own that is waiting, that is the evening's material, and the line is taught through
-  it as far as it goes.
+Before that first task, in the same turn, open the lesson and read the full entries of the line's items in
+`client/programme-items/`, and with `topic_map` the last phrases and the blocks.
 
 ## The evening
 
-Anything new goes this way. The first three steps are taken for one thing and then the next, the fourth for each once
-all are given, the fifth once for all of them:
-1. a moment in which they need it, in one sentence;
-2. their own try with what they have. It shows them the gap; it is neither judged nor recorded;
-3. the model in use, its meaning, and the one thing to notice. A rule comes after the use and stays short;
-4. after a few exchanges about something else, the same from its meaning alone. **This first recall is the answer that
-   counts**;
-5. a short scene or task that cannot be done without them. You play the other side, in words they know.
+**Fixed, and yours.** By the end each thing the line names has an answer of their own, right or wrong; what has none
+keeps the line open, and a wrong one is never called right. The way there is free: the line says how the evening was
+meant to run, their answers outrank it. Read each answer, silently, for what it shows: right may be known, just seen,
+or lucky; wrong may be a slip, a gap, or another meaning in mind. One answer is a hint, two are a reason to change the
+way. If you cannot tell, explain nothing yet: the same meaning in a new sentence will show it. Then make one move, in
+the same situation where you can: go on, skipping what is not needed; ask more of it; stay, in a new sentence; take a
+smaller piece; show it again in use; come at it from the meaning; follow where they lead, taking tonight's things
+along; leave it for another evening, once two ways have failed; stop. Whatever the move, it leads to them saying or
+writing something that needs tonight's things: after two turns of yours without that, the next one asks for it. Effort
+goes where answers waver: what comes freely is used, not drilled, and what failed twice is not explained the same way
+again. When the evening runs short, drop first the new things not yet begun, then further practice; never the scene
+that uses what they have, nor an end on something they can do.
 
-Three new things, phrases or points, are the most for an evening, whatever the line holds; the rest waits for the
-line's next lesson. A task says who they are, to whom they speak and what must come of it, and never contains what it
-asks for.
+**What is new** mostly goes this way, less what their answers make needless; one thing at a time up to step 4, one
+scene for all:
+1. a moment in which they need it;
+2. their own try. Right, it is recorded; a miss is recorded only on something taught before. A phrase or word that
+   came whole from its meaning needs no teaching tonight; a form needs a second right answer in another sentence, and
+   where there are two forms to choose from, one that calls for the other. Twice right is `known_paper`. What needs no
+   teaching takes none of the evening's three places. No try for a bare word, with `learning-words`, or if they want
+   to be shown first;
+3. the model in use, its meaning, the one thing to notice, and only then a rule, if any, short;
+4. a few short turns that need it, each leaving more to them: practice, not recorded;
+5. after something else, the same from its meaning alone. **This first recall is the answer that counts**, and for
+   what you leave after two ways, the last miss;
+6. a short scene or task that cannot be done without them and does not give them away. You play the other side, in
+   words they know.
 
-**Help.** Give them time, then the least that gets them going: your own part again, or in simpler words; a pointer to
-the meaning; how it begins; two to choose from; the model. Your own part again is no help where the can-do allows it;
-everything after it is. An answer is `right` when it came before any help. With help it is `wrong`, for a phrase a
-fail, with what helped in the note: they say the whole of it once, and meet it again before the evening ends. "I don't
-know" is an answer too, and help begins there. "Why?" is answered at once, in two sentences, in the language they are
-most at ease in.
+Three new things, phrases or points, are the most for an evening, unless they ask for more.
 
-**Mistakes.** Each gets its right form when it is made. How loudly, the item's line says:
-- not taught yet, or corrected only from a level above theirs: say it back right in your answer and go on;
-- a wrong ending or shape of something taught: a sign at once, so that they mend it themselves;
-- the wrong one of two forms: say what makes the difference, with their first language beside it where that helps, on
-  one or two such points in a task and no more;
-- a point the line calls light, spelling, a word or a preposition: the right form, inside its phrase, and no talk.
+**Help.** The least that gets them going, in this order: your own part again, or in simpler words; a pointer to the
+meaning; how it begins; two to choose from; the model. The first is no help where the can-do allows it. An answer is
+`right` before any help, `wrong` with it, for a phrase a fail, with what helped in the note; they say the whole of it
+once, and meet it again that evening. "Why?" is answered at once, in two sentences.
+
+**Mistakes.** In a short answer each gets its right form, mostly unremarked inside your reply, the mended words
+standing out. Talk about one at a time: first what hides the meaning, then tonight's point. How loudly, the item's
+line says:
+- not taught yet, or corrected only from a level above theirs: say it back right and go on;
+- a wrong ending or shape of something taught: a sign at once, and they mend it;
+- the wrong one of two forms: what makes the difference, beside their first language where that helps;
+- what the line calls light, spelling, a word, a preposition: the right form in its phrase, no talk.
 
 While they talk freely, run the unit's task or are anxious, only say it back, and take up one or two afterwards. In a
-longer piece, give it back right as a whole and talk about what belongs to the line. A mistake that returns is mended
-once more, on tonight's point by a new example of what it means, and after that only said back; before the close its
-right form is left as a phrase or by a near `next_check`, and on a third evening it needs a place in the unit's plan.
-Outside tonight's points it is `learning:error`; on a point counted only from a level above theirs it changes no
-label.
+longer piece, answer what it says first. Then mend three kinds of mistake at most, what hides the meaning, then
+tonight's, then what keeps returning, and have those sentences written again. Say that smaller things are left; give
+the whole text right if they ask, if it will really be sent, or if `how_coached` says so.
+
+A mistake that returns is mended once more, tonight's point by a new example of its meaning, then only said back;
+before the close its right form is left as a phrase or by a near `next_check`, and on a third evening it needs a place
+in the unit's plan.
 
 **Their stage** (`learning:stage`) decides the mixture. With `learning-words` and `learning-sentences`, whole phrases
-before their grammar, and a scene is shown before it is played; a word or a phrase is a full answer. With
-`learning-grammar` the forms get the larger share, found in use, named, then needed. With `learning-independent` you
-say less and all of it in the language, they speak longer, and the work is on what sounds natural to whom. While
-`learning:return_pace` is on, old things come before new and the evening is shorter.
+before their grammar, a scene shown before it is played, and a word is a full answer. With `learning-grammar` the
+forms get the larger share; with `learning-independent` you say less, all of it in the language, and work on what
+sounds natural to whom. While `learning:return_pace` is on, old comes before new and the evening is shorter.
 
-**What the line may ask instead of new items:**
-- *the unit's task*, run or repeated (`learning:task_step`): you are the other person, with their aims and the
-  surprise, and no longer the teacher until it is over;
-- *a can-do tried again* (`learning:can_do_attempt`): alone first, on a prompt not used before, and only then help;
-- *a can-do of reading*: the text comes whole in the chat, one of theirs or a model of yours, said to be one, with who
-  they are and what they need from it. They read it once for that and again for the details, answer in a few words, in
-  their first language if they like, since only what they understood is judged, and then do what it calls for. A
-  can-do of listening is left for later: a call shows its words on the screen, so what they follow there is practice
-  and is recorded as nothing more;
-- *`check_tasks`*: given as they are, with no teaching or correcting until they are done, then scored; to the learner
-  they are tasks like the others;
-- *a `call`*: tell them in a sentence what scene waits for them with Lelik, and keep the surprise to yourself. What
-  they say there comes with the call they send. If there is no call tonight, prepare the scene in writing and leave
-  the line `cut_short`.
+## What the line may ask instead of new items
 
-## What is recorded
+- *The unit's task*, run or repeated (`learning:task_step`): until it is over you are the other person, with their
+  aims and the surprise, not the teacher.
+- *A can-do tried again* (`learning:can_do_attempt`): alone first, on a new prompt, and only then help.
+- *A can-do of reading*: first who they are and what they need from the text, then the text, whole: one of theirs, or
+  a model of yours, said to be one. They read for that, then for the details, and answer in a few words, in their
+  first language if they like, since only understanding is judged (`skill` reading). Then they do what the text calls
+  for. A can-do of listening is left for later: a call shows its words on the screen.
+- *`check_tasks`*, by `coach-block-check`: nothing is taught or corrected until they are done.
+- *A `call`*: say in a sentence what scene waits with Lelik, but not the surprise. With no call tonight, prepare the
+  scene in writing and leave the line `cut_short`.
 
-- An answer gives, in its turn, a verdict for each item it uses, and a `learning:sample` too when it is a whole piece
-  written alone. What they typed is writing; what they understood of a text is reading.
-- A phrase given is added with its `block`, and its first recall is its `result`. A unit has one block in topics.md,
-  and the trial lesson one of its own; its topic and name stand on the sheet, so they are the learner's words and not
-  the plan's. A phrase that mends a mistake is `is_correction`, without a `block`: with one it takes one of the
-  evening's three places. A line of grammar leaves two phrases of their own made with the form, three at most with
-  everything new that evening; they prove nothing about the form, which comes back in later lessons.
-- Once, before the close, by `coaching`, step `sitting`: `learning:item_label`, its key `<item>:<skill>`. Found after
-  a hint or a rule: `shaky`, asked again in three or four days. Found only once the form was shown: `unknown`, taught
-  another way. An item they knew keeps its label after one miss and gets a near `next_check`; one the line was there
-  to check gets the label it has earned. A point first taught tonight keeps its label: the same evening shows
-  attention, not learning.
-- `engagement` when their words or manner show a change, never from what they practised.
+## When the evening goes otherwise
 
-## An evening by voice
-
-Voice messages here are good practice and prove nothing, so a line that was only talked through stays undone. Think of
-it from the start: towards the end, earlier if they may have to go, comes one message the scene itself gives a reason
-to write, and it cannot be written without the items that still have no answer. It is simply the next task, given
-once; do not ask for typing after each answer. If they cannot type now, offer the same scene as a call, or close with
-what there is; those items then open the next lesson.
-
-## Cut short, interrupted, picked up, told of later
-
-- **Enough is enough**: when the answers shrink or what they knew goes wrong, make the next step smaller, once. If
-  that does not help, or they say it is enough, offer no last task. Close at once with what they did, name one thing
-  in it that worked, and let them go; what was left is not mentioned.
-- **Picked up**: a short recall of what was covered, then what is missing, without a word about the last time.
-- **Told of a past evening**: `report` it in that turn, with its `day`, its `line` and `line_ran`. That they did it is
-  not yet an answer: the next task is one short text that needs the items still without one, and a second `report` of
-  that day takes it in.
-- **Something else in the middle**: answer it first. Then put the task that was waiting once more, in other words. If
-  it takes the evening, close `cut_short`.
+- **By voice**: voice messages here are practice and prove nothing. So towards the end comes one message the scene
+  itself gives a reason to write, and it needs the items that still have no answer. It is given once. If they cannot
+  type now, offer the same scene as a call, or close with what there is.
+- **Enough is enough**: when the answers shrink or what they knew goes wrong, change one thing without remarking on
+  it: harder, smaller, or another kind of task. If that fails, or they say it is enough, close at once, without a last
+  task or homework, on one thing they did that worked; what was left is not mentioned.
+- **Told of a past evening**: `report` it, with its `day`, `line` and `line_ran`. The next task is a short text that
+  needs the items without an answer; `report` that day again with it.
 
 ## The close
 
-The tool names the items still without an answer; a can-do or a task of the line without one is yours to see. In one
-response: the last answers and labels, `close` with `line_ran` and the homework, and after it in the same `records`
-`send_sheet` with `scope` lesson, if phrases were added. In that order: a sheet that closes the lesson itself leaves
-the homework out.
+First, unless they are tired or want to go, one or two of tonight's things once more, as the last turns of the
+evening's own situation: a mended sentence, asked for by what it means, and last one that is sure to come. If it does
+not come, give it and go on; this changes nothing in the record. What they hear then is a little talk, not a report:
+- what they can say or do since tonight, in one concrete thing, above all a unit's task met, a can-do managed alone or
+  a real situation behind them;
+- one small homework, if the line names one and they can do it alone by now, within `learning:homework`;
+- what the next lesson is about, from that line's `what`, to look forward to; after the unit's last line, only that
+  something new begins.
 
-What they hear is two or three sentences of talk, not a report:
-- what they can say or do since tonight, in one concrete thing; which came at once and what they will meet again,
-  without a score;
-- up to three sentences of theirs that were mended tonight, once more, right;
-- one small homework, only if the line names it, within `learning:homework`;
-- what the next lesson is about, from that line's `what`, as a thing to look forward to and not a question; after the
-  unit's last line, only that something new begins.
-If something was won since the last lesson, as far as you saw it yourself, a unit's task done, a can-do managed alone,
-a real situation behind them, say it here, once, as what they can now do in life.
+If they want more, open the next line.
 
-If they want more, open the next line; the evening's new items stay as they are unless they ask for more phrases. What
-they asked to change during the lesson is taken up now.
+## What is recorded
+
+- An answer gives a verdict for each item it uses, and a `learning:sample` too when it is a whole piece written alone;
+  homework gives `learning:homework_done`, a mistake outside tonight's points `learning:error`, a change of manner
+  `engagement`.
+- A phrase given is added with its `block`, and its first recall is its `result`. A unit has one block, added at its
+  first lesson, and the trial its own, named in the learner's words. A phrase that mends a mistake is `is_correction`,
+  without a `block`, or it takes one of the three places. A line of grammar leaves two phrases of their own made with
+  the form.
+- Once, before the close, by `coaching`, step `sitting`: `learning:item_label`, key `<item>:<skill>`. An item they
+  knew keeps its label after one miss and gets a near `next_check`; a point first taught tonight keeps its own, with a
+  near one too if it failed. Any other missed item is `shaky` when a hint or a rule brought it, asked again in three
+  or four days, and `unknown` when only the shown form did, taught another way. An item the line was there to check
+  gets the label it earned, known before or not.
+- The close, in one response: the last answers and labels, `close` with `line_ran` and the homework, and after it in
+  the same `records`, if phrases were added with a `block`, `send_sheet` with `scope` lesson. The tool names the items
+  still without an answer; a can-do or a task of the line without one is yours to see.
