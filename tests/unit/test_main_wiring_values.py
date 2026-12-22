@@ -523,4 +523,4 @@ async def test_the_voice_call_setup_gets_the_tutor_call_service(booted):
     [(_, kwargs, setup)] = booted.setups
 
     assert booted.app.tutor_calls is not None
-    assert setup._tutor is booted.app.tutor_calls
+    assert setup._feed is booted.app.call_feed       # hook 6: Learning's feed over the graph's tutor call service (P8)

@@ -137,7 +137,7 @@ def _setup(tutor):
     async def provider(user_id):
         return _Agent()
     return VoiceCallSetupService(store, SimpleNamespace(post=_raise), provider, digest_key=DIGEST_KEY,
-                                 tutor_calls=tutor), store
+                                 feed=learning_feed(tutor)), store   # hook 6's Learning part, as composition wires it
 
 
 async def test_a_bound_tutor_call_carries_the_block_and_names_the_project_on_its_record():
@@ -190,7 +190,7 @@ def _lesson_setup(store, tutor, agent):
     async def provider(user_id):
         return agent
     return VoiceCallSetupService(store, SimpleNamespace(post=_raise), provider, digest_key=DIGEST_KEY,
-                                 tutor_calls=tutor)
+                                 feed=learning_feed(tutor))   # hook 6's Learning part, as composition wires it
 
 
 @pytest.mark.parametrize("bound,lesson", [("vokabeln", True), (None, False)], ids=["bound", "unbound"])
