@@ -7,6 +7,7 @@ import shutil
 import pytest
 
 from src.adapters.filesystem_project_template_loader import load_project_packages
+from src.composition.coaching_setup import learning_packs
 from src.composition.project_setup import PROJECT_PACKAGES_ROOT
 from src.domain.coaching_types.learning.course_map import parse_course_map
 from src.adapters.filesystem_project_template_loader import load_yaml_text
@@ -59,7 +60,7 @@ def test_two_packs_claiming_one_name_are_refused():
 
 # --- the shipped Spanish pack ----------------------------------------------------------------------------------------
 
-SPANISH = next(p for p in PACKAGES.type_package(ProjectType.LEARNING).course_packs if p.code == "es")
+SPANISH = next(p for p in learning_packs(PACKAGES) if p.code == "es")
 
 
 def test_the_spanish_map_keeps_its_ids_and_each_parts_order():
@@ -94,7 +95,7 @@ def test_the_loader_refuses_a_pack_folder_with_a_stray_file(tmp_path):
     shutil.copytree(PROJECT_PACKAGES_ROOT, root)
     (root / "types" / "learning" / "packs" / "es" / "notes.txt").write_text("x", encoding="utf-8")
     with pytest.raises(TemplateError, match="unknown file in a project package"):
-        load_project_packages(root)
+        learning_packs(load_project_packages(root))   # the startup parse of the type's packs (P8: in composition)
 
 
 # --- a type's packs folder, parsed at startup (P8: the host's loader carries it as text) ----------------------------
