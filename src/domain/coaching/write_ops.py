@@ -15,8 +15,13 @@ every counter `apply` moved); its answer, an `Applied`, rides `CommitWrites.answ
   writing the binding in force again (intake's interim "stay in intake") opens none. A
   `unit_result` is stamped with the unit in force and its attempt, names the failing or unscored part, and its answer
   states what the lineage rule sends the unit to (`unit_end.py`). A span (`pauses`) is parsed with the type's break
-  kinds, refused when it overlaps another, and closes the day's open sittings `partial` when it starts today, in the
-  same transaction.
+  kinds, refused when it overlaps another, and closes the day's open sittings when it starts today, in the same
+  transaction: each judged by its box's rule over what it holds, so nothing recorded is lost, its outcome `partial`
+  and the pointer where it stood (`sittings.close_for_pause`, over the reads of `PreRead.sittings`).
+- **An entry's end:** `set` on a list entry with the field `status` `ended` closes it (an agreed move or an event is
+  cancelled the same way); an entry already closed, a pause (it ends by its first active day) and any other status are
+  refused. A `last_replan` marks the open re-plan triggers its field `triggers` names `taken`, in the same
+  transaction (code's records, by the engine); a trigger there is no entry of refuses the write.
 - **add** writes a new entry of a list attribute under the next entry id of that attribute (`<prefix>-<n>`).
 - **observe** writes evidence of a registered kind from the client's words of this turn: the whole turn, or the span a
   `quote` matches (`quote.py`); its source and modality are the run's, checked against the kind's. A kind with a
@@ -69,6 +74,7 @@ from typing import Any, Callable, Dict, List, Mapping, Optional, Tuple, Union
 from . import coaching_tool_texts as texts
 from . import check_run, unit_end
 from .breaks import PauseSpan, overlap, parse_span, registered_break_kinds
+from .extension.boxes import Box
 from .descriptor import TypeDescriptor
 from .envelope import FORM_VERSION, Envelope
 from .extension.vocabulary import Attribute, FieldSpec, KeyKind, MergeRule
@@ -76,19 +82,19 @@ from .ids import entry_id, record_id
 from .kernel_vocabulary import KERNEL_VOCABULARY
 from .merge import Standing, effective_standing, m3_replaces, merge_fields
 from .names import (BOUND_FOR, ENGINE, FINDING, FRAME, INTAKE, LAST_REPLAN, LIST_PREFIXES, MAX_EVIDENCE_NOTE,
-                    MAX_NOTE_TEXT, MAX_QUOTED_TEXT, NOT_SHOWN, PACK_VERSION, PAUSES, PLAN_CHECK_ATTR,
-                    PROGRAMME_PLAN, PROVISIONAL, REPLAN_TRIGGER, UNCHECKED, UNDER_CHECK, UNIT, UNIT_PLAN, UNIT_PLAN_ATTR, UNIT_RESULT, Actor, EntryStatus, Flag,
-                    PlanCheckStatus, PlanKind, RecordKind)
+                    MAX_NOTE_TEXT, MAX_QUOTED_TEXT, NOT_SHOWN, PACK_VERSION, PAUSES, PLAN_CHECK_ATTR, PROGRAMME_PLAN,
+                    PROVISIONAL, REPLAN_TRIGGER, UNCHECKED, UNDER_CHECK, UNIT, UNIT_PLAN, UNIT_PLAN_ATTR, UNIT_RESULT,
+                    Actor, EntryStatus, Flag, KernelCloser, PlanCheckStatus, PlanKind, RecordKind)
 from .pack_copies import copy_point, names_version, version_in_force, with_copy
 from .plan_check import (CheckLog, Triggers, failed_gate, frame_in_force, gate_of, in_force_problem, mark_end,
                          milestones_at_save, programme_of, second_unit_problem)
 from .projection import DocName, ProjectionDoc
 from .quote import find_quote
 from .records import (EpochRecord, EvidenceRecord, EvidenceSource, NoteRecord, PackCopy, PlanFinding, PlanRecord,
-                      ValueRecord)
+                      SittingRecord, ValueRecord)
 from .references import cited_ids
 from .run import CoachingRun
-from .sittings import close_for_pause
+from .sittings import Act, SittingRead, close_for_pause
 from .store_calls import CommitNames, CommitReads, CommitWrites, PointerMark
 from .write_call import LABEL_PREFIX, Op, WriteItem
 from .write_rules import (CODE_FIELDS, CODE_WRITTEN, IN_FORCE_BY_PLAN, coerce_fields, cut, epoch_steps, is_code_read,
@@ -104,6 +110,7 @@ CHECK_PENDING_WHY = "the plan was saved at the milestone {milestone}, so its pla
 MARK_ENDED_WHY = "the programme plan came into force, so the unit plan in force no longer runs under its check"
 REPLAN_WHY = "the programme plan that came into force is not the version the unit was planned under"
 UNCHECKED_ENDED_WHY = "every finding of the unit plan's check is answered and none was accepted"
+TAKEN_WHY = "the re-plan took this trigger up"
 EPOCH_OPENED_WHY = "the programme was bound for {step}, a step that opens an epoch"
 
 
@@ -123,8 +130,9 @@ class PreRead:
     milestones' triggers; the saved plan a `set programme_plan` names; each reference name resolved to its stored
     form; the gate windows of the unit attempt in force, each a path and the ids it shows; the log of `unit_result`,
     oldest first (`results`), with the unit attempts of the lineage in force (`attempts`); the log of `unit`, oldest
-    first, for a unit plan to bring into force (`units`); and the pack copies, oldest first, for an evidence kind that
-    names a pack version (`copies`)."""
+    first, for a unit plan to bring into force (`units`); the pack copies, oldest first, for an evidence kind that names
+    a pack version (`copies`); and what the day's open sittings are judged over, by key, for a pause that starts today
+    (`sittings`)."""
 
     findings: Tuple[PlanFinding, ...] = ()
     check_id: Optional[str] = None
@@ -138,6 +146,7 @@ class PreRead:
     attempts: Tuple[unit_end.UnitAttemptId, ...] = ()
     units: Tuple[ValueRecord, ...] = ()
     copies: Tuple[PackCopy, ...] = ()
+    sittings: Mapping[str, SittingRead] = field(default_factory=dict)
 
 
 @dataclass(frozen=True)
@@ -226,6 +235,23 @@ def _given(args: Mapping[str, Any], specs: Tuple[FieldSpec, ...]) -> Optional[Di
     return None
 
 
+def _status_given(attribute: Attribute, raw: Dict[str, Any]) -> Tuple[Dict[str, Any], Optional[str], str]:
+    """A list entry's `status` taken out of the fields given: the fields left, the status, and why it is refused."""
+    if attribute.key_kind is not KeyKind.LIST or "status" not in raw or any(
+            s.name == "status" for s in attribute.fields):
+        return raw, None, ""
+    status = raw["status"]
+    if attribute.key == PAUSES:
+        return raw, None, texts.PAUSE_ENDS_BY_DAY
+    if status != EntryStatus.ENDED.value:
+        return raw, None, texts.entry_status(attribute.key)
+    return {k: v for k, v in raw.items() if k != "status"}, str(status), ""
+
+
+def _boxes(ctx: WriteContext) -> Dict[str, Box]:
+    return {b.id: b for b in ctx.descriptor.boxes}
+
+
 def _typed(ctx: WriteContext, name: str, specs: Tuple[FieldSpec, ...],
            raw: Mapping[str, Any]) -> Union[Dict[str, Any], str]:
     coded = [f for f in raw if f in CODE_FIELDS.get(name, ())]
@@ -311,9 +337,18 @@ def _prepare_value(item: WriteItem, ctx: WriteContext, why: str) -> Union[Prepar
     raw = _given(args, specs)
     if raw is None:
         return texts.FIELDS_MISSING
+    ends: Optional[str] = None
+    if not adding:
+        raw, ends, problem = _status_given(attribute, raw)
+        if problem:
+            return problem
     values = _typed(ctx, name, specs, raw)
     if isinstance(values, str):
         return values
+    taken: Tuple[str, ...] = ()
+    if name == LAST_REPLAN and values.get("triggers"):
+        taken = tuple(dict.fromkeys(_ref(ctx, t, entry=True) or str(t) for t in values["triggers"]))
+        values["triggers"] = list(taken)
     standing: Optional[str] = None
     if attribute.merge is MergeRule.STANDING and attribute.standing is not None:
         allowed = attribute.standing.levels + (PROVISIONAL, NOT_SHOWN)
@@ -335,12 +370,14 @@ def _prepare_value(item: WriteItem, ctx: WriteContext, why: str) -> Union[Prepar
     docs = (doc_name,) + tuple(d for d in belief_docs.values() if d != doc_name)
     if name == UNIT_RESULT:
         docs += (DocName(UNIT),)
+    if taken:
+        docs += (DocName(REPLAN_TRIGGER),)
     if answered is not None:
         docs += (DocName(UNIT_PLAN_ATTR),) + tuple(d for d in _check_docs(ctx)[1:] if d != doc_name)
     counters = (_VALUE, _EPOCH) + ((name,) if adding else ())
     opens_epoch = epoch_steps(ctx.descriptor) if name == BOUND_FOR else ()
     names = CommitNames(docs=docs, counters=counters, open_sittings=name == PAUSES)
-    exact = (item.op.value if item.op else "", name, key, normalised(values), standing, cites)
+    exact = (item.op.value if item.op else "", name, key, normalised(values), standing, cites, ends)
     loose = (Op.ADD.value, name, normalised(values)) if adding else None     # §5.3.1: turn, attribute, value
 
     def apply(reads: CommitReads) -> CommitWrites:
@@ -348,6 +385,12 @@ def _prepare_value(item: WriteItem, ctx: WriteContext, why: str) -> Union[Prepar
         current = None if adding else doc.value(key)
         if attribute.key_kind is KeyKind.LIST and not adding and current is None:
             return _refused(texts.entry_unknown(name, key or ""))
+        if ends and current is not None and current.status != EntryStatus.OPEN.value:
+            return _refused(texts.entry_closed(name, key or "", current.status or ""))
+        triggers = {t: reads.doc(DocName(REPLAN_TRIGGER)).value(t) for t in taken}
+        for trigger, held in triggers.items():
+            if held is None:
+                return _refused(texts.entry_unknown(REPLAN_TRIGGER, trigger))
         supersedes: Optional[str] = None
         if not adding and is_code_read(attribute):
             same = same_day_record(doc, key, ctx.step, ctx.day)
@@ -376,12 +419,15 @@ def _prepare_value(item: WriteItem, ctx: WriteContext, why: str) -> Union[Prepar
             if isinstance(checked, str):
                 return _refused(checked)
             span = checked
+        pausing = reads.open_sittings if span and span.start == ctx.day else ()
+        if _unread(ctx, pausing):
+            return CommitWrites(answer=Applied(texts.item_refused(texts.SITTING_CHANGED), refused=True, stale=True))
         if adding:
             reads.allocate(name)
         epoch = _current_epoch(reads) if attribute.merge is MergeRule.STANDING else None
         kept = effective_standing(attribute, ctx.step, standing)
         rid = record_id(RecordKind.VALUE, reads.allocate(_VALUE))
-        status = EntryStatus.OPEN.value if adding else (current.status if current is not None else None)
+        status = EntryStatus.OPEN.value if adding else ends or (current.status if current is not None else None)
         env = _env(ctx, rid, _VALUE, why)
         if uncited:
             env = replace(env, flags=(Flag.UNCITED_CONCLUSION.value,))
@@ -394,9 +440,13 @@ def _prepare_value(item: WriteItem, ctx: WriteContext, why: str) -> Union[Prepar
             eid = record_id(RecordKind.EPOCH, reads.allocate(_EPOCH))
             records.append(EpochRecord(envelope=_code_env(ctx, eid, _EPOCH, ctx.step,
                                                           EPOCH_OPENED_WHY.format(step=bound)), opened_by=bound))
-        closed = close_for_pause(reads.open_sittings, ctx.day, ctx.at) if span and span.start == ctx.day else ()
+        took = _taken(ctx, reads, tuple(v for v in triggers.values() if v is not None), rid)
+        records.extend(took)
+        act = Act(KernelCloser.PAUSE.value, ctx.at, ctx.run.turn.id if ctx.run.turn is not None else "")
+        closed = close_for_pause(pausing, ctx.day, _boxes(ctx), act, ctx.pre.sittings)
         what = texts.entry_what(name, entry or "") if adding else texts.set_what(name, key or "")
-        text = texts.written_as(what, rid)
+        text = texts.written_as(what, rid) + (texts.ENTRY_ENDED if ends else "")
+        text += texts.triggers_taken(tuple(t.key or "" for t in took))
         if attribute.merge is MergeRule.STANDING and current is not None and supersedes is None and not m3_replaces(
                 attribute, Standing(current.standing, current.epoch, current.envelope.by),
                 Standing(kept, epoch, ctx.step)):
@@ -416,6 +466,22 @@ def _prepare_value(item: WriteItem, ctx: WriteContext, why: str) -> Union[Prepar
                             answer=Applied(text, (rid,), label=Label(rid, (entry or "") if adding else "")))
 
     return Prepared(names, apply, exact, loose)
+
+
+def _unread(ctx: WriteContext, sittings: Tuple[SittingRecord, ...]) -> bool:
+    """Whether a sitting a pause closes was opened after the pre-read, so what it is judged over was not read."""
+    ruled = {b.id for b in ctx.descriptor.boxes if b.rule is not None}
+    return any(s.performed_on == ctx.day and s.box in ruled and s.envelope.id not in ctx.pre.sittings
+               for s in sittings)
+
+
+def _taken(ctx: WriteContext, reads: CommitReads, triggers: Tuple[ValueRecord, ...],
+           replan: str) -> Tuple[ValueRecord, ...]:
+    """The open re-plan triggers a `last_replan` took up, closed `taken` (code's records, by the engine)."""
+    return tuple(ValueRecord(
+        envelope=_code_env(ctx, record_id(RecordKind.VALUE, reads.allocate(_VALUE)), _VALUE, ENGINE, TAKEN_WHY),
+        attribute=REPLAN_TRIGGER, fields=dict(t.fields), key=t.key, status=EntryStatus.TAKEN.value, cites=(replan,))
+        for t in triggers if t.status == EntryStatus.OPEN.value)
 
 
 def _unchecked_ended(ctx: WriteContext, reads: CommitReads, answered: PlanFinding,
@@ -646,9 +712,12 @@ def _into_force(ctx: WriteContext, reads: CommitReads, plan: PlanRecord, why: st
                                    attribute=UNIT, fields={"id": plan.for_, "lineage": lineage, "attempt": attempt},
                                    cites=(pid, programme.envelope.id) if programme is not None else (pid,)))
         lines = line_ids(plan.for_, plan.outline)
-        pointer = PointerMark(lines[0] if lines else None)
+        pointer = PointerMark(lines[0] if lines else None, pid, plan.version, attempt)
+        running = in_force_of(UNIT)
+        goes_on = running is not None and (running.fields.get("id"), running.fields.get("attempt")) == (
+            plan.for_, attempt)
         tail = texts.in_force_tail(plan.for_, attempt, lines[0] if lines else "", under_check=under,
-                                   unchecked=unchecked)
+                                   unchecked=unchecked, goes_on=goes_on)
     else:
         marked = in_force_of(UNIT_PLAN_ATTR)
         end = mark_end(log, marked, plan)

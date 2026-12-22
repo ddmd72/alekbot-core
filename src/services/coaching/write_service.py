@@ -4,8 +4,8 @@ transaction, in the order written, each answered on its own.
 A call is parsed against the steps the programme runs (`write_call.parse_call`); one without its step, or naming a step
 the programme does not run, is refused whole, and the refusal names the steps and the programme's `bound_for` (one
 read). Each item's pre-read is made (`WriteReads`: the plan check, the type milestones, a named plan, references by
-name, the gate windows, each only for an item that needs it), then it is prepared (`write_ops.prepare`), checked against the turn's earlier writes (the
-re-run keys, below), committed (`CoachingStorePort.commit`, where `apply` checks what needs the reads and builds the
+name, the gate windows, the sittings a pause closes, each only for an item that needs it), then it is prepared
+(`write_ops.prepare`), checked against the turn's earlier writes (the re-run keys, below), committed (`CoachingStorePort.commit`, where `apply` checks what needs the reads and builds the
 records), and its committed value records are handed to the type's `after_write`, awaited after the commit and outside
 its transaction (§5.5.8). A store failure (the pre-read's or the commit's) ends the call there: that item and every later one answer
 `STORE_FAILED`, and nothing after it is written, so the written order holds.
@@ -59,7 +59,7 @@ from ...ports.coaching_store_port import CoachingStorePort
 from ...utils.logger import logger
 from .write_reads import WriteReads
 
-STALE_ATTEMPTS = 3                  # a plan or `set programme_plan` whose plan check changed after its read (§9)
+STALE_ATTEMPTS = 3                  # a plan write whose plan check, or a pause whose sittings, changed after its read (§9)
 AfterWrite = Callable[[str, Tuple[Any, ...]], Awaitable[None]]
 OnSpans = Callable[[CoachingRun], Awaitable[None]]
 OnCheck = Callable[[CoachingRun, ValueRecord], Awaitable[None]]
@@ -143,7 +143,7 @@ class CoachingWriteService:
         op = item.op.value if item.op is not None else "?"
         stale: Optional[Applied] = None
         for attempt in range(STALE_ATTEMPTS):
-            if attempt:                 # the plan check changed after the read: read and commit again, a new instant
+            if attempt:                 # what the item rests on changed: read and commit again, at a new instant
                 ctx = replace(ctx, at=self._instant())
             try:
                 pre, unresolved = await self._reads.read(run, item, ctx.descriptor, ctx.day)
@@ -174,7 +174,7 @@ class CoachingWriteService:
             if not applied.stale:
                 break
             stale = applied
-            logger.info("[CoachingWrite] %s:%s item %d (%s): the plan check changed after its read (attempt %d)",
+            logger.info("[CoachingWrite] %s:%s item %d (%s): what it rests on changed after its read (attempt %d)",
                         run.user_id[:8], run.slug, item.index, op, attempt + 1)
         if applied.refused:
             return ItemAnswer(item.index, op, applied.text, refused=True), None, False

@@ -53,7 +53,9 @@ PARAMS: Final = {
             "attribute."),
     "fields": ("set, add, observe: the typed fields by name, as the attribute or the evidence kind declares them; a "
                "date as yyyy-mm-dd, a time as hh:mm; on set a null clears a field and a field left out keeps its "
-               "value."),
+               "value. A list entry stays open, and is counted and shown as such, until it is ended: set on it with "
+               "status ended closes it, and that is also how an agreed move or an event is called off; a pause ends "
+               "by its resumes_on, and a re-plan trigger is taken up by the last_replan that names it in triggers."),
     "value": "set: the one field of an attribute that has a single field, given without its name.",
     "standing": ("set: how firm a belief is, one of its declared standings; a step that does not conclude the belief "
                  "keeps it provisional."),
@@ -246,6 +248,27 @@ def entry_unknown(attribute: str, key: str) -> str:
     return f"{attribute} has no open entry {key!r}; add a new entry, or name one by its id"
 
 
+def entry_closed(attribute: str, key: str, status: str) -> str:
+    return f"the entry {key} of {attribute} is {status} already; add a new entry, or name an open one"
+
+
+def entry_status(attribute: str) -> str:
+    taken = (" (a re-plan trigger is marked taken by code, by the last_replan that names it in triggers)"
+             if attribute == "replan_trigger" else "")
+    return f"an entry of {attribute} takes the status ended, and no other{taken}"
+
+
+PAUSE_ENDS_BY_DAY: Final[str] = ("a pause has no status to set: it ends on its first active day, so set its resumes_on "
+                                 "to that day, today's when the client is back today")
+ENTRY_ENDED: Final[str] = "; the entry is ended"
+SITTING_CHANGED: Final[str] = ("a sitting opened while this pause was written; send the pause again, and it closes "
+                               "that sitting with what it holds")
+
+
+def triggers_taken(entries: Sequence[str]) -> str:
+    return f"; re-plan triggers taken: {_listed(entries)}" if entries else ""
+
+
 def takes_no_key(attribute: str) -> str:
     return f"{attribute} has one value and takes no key"
 
@@ -317,7 +340,9 @@ def plan_what(kind: str, for_: str, version: int) -> str:
 
 
 def in_force_tail(unit: str = "", attempt: int = 0, line: str = "", under_check: int = 0,
-                  unchecked: bool = False) -> str:
+                  unchecked: bool = False, goes_on: bool = False) -> str:
+    """What a version coming into force changed. `goes_on`: a unit plan of the attempt already running, a revision,
+    whose lines begin anew: nothing says which of them an earlier version already ran."""
     tail = "; in force"
     if unchecked:
         tail += (" marked unchecked: its plan check failed and is still owed; ask for it with set on plan_check, "
@@ -326,6 +351,9 @@ def in_force_tail(unit: str = "", attempt: int = 0, line: str = "", under_check:
         tail += f" under the check of the programme plan's version {under_check}"
     if unit:
         tail += f"; unit {unit} opened, attempt {attempt}" + (f", next line {line}" if line else "")
+    if unit and goes_on:
+        tail += ("; the attempt goes on under this version, whose lines are offered in order from its first, so a line "
+                 "listed here that an earlier version already ran is offered again")
     return tail
 
 
@@ -382,3 +410,10 @@ def uncited_tail(windows: Sequence[str]) -> str:
 
 def sittings_closed(keys: Sequence[str]) -> str:
     return f"; the day's open sittings closed partial: {_listed(keys)}" if keys else ""
+
+
+def skill_not_loaded(step: str, skill: str) -> str:
+    """The write-time note (§5.3.7): a step written in a conversation that does not hold its text."""
+    return (f"Tool note: the step {step} is worked by the skill {skill}, and its text is not in this conversation, so "
+            f"what was written rests on no reading of it; load {skill} with use_skill, check this write against it, "
+            f"and set right what it asks for otherwise.")
