@@ -425,7 +425,9 @@ async def test_a_facts_read_over_three_years_stays_under_its_budget_and_every_do
     in_lookback = sum(1 for d in kit.raw("coaching_sittings").values()
                       if d["performed_on"] >= (today - LOOKBACK).isoformat())
     reads = await _facts_shaped_read(kit, today)
-    assert reads == len(_unkeyed()) + 5 + 1 + in_lookback        # bounded by the schema and the look-back alone
+    # bounded by the schema and the look-back alone; 6 small documents: `_latest_evidence`, `_pointer`, `_mirror`,
+    # `_exit_plan`, `_exit_sitting` and `_last_note` (the newest note per step, RFC §5.3.7 item 3; P12)
+    assert reads == len(_unkeyed()) + 6 + 1 + in_lookback
     assert reads <= FACTS_READ_BUDGET
     largest = max(len(json.dumps(d, default=str).encode())
                   for sub in ("coaching_current", "coaching_current/toy:skill_label/keys")
