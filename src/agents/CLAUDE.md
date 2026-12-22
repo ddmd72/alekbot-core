@@ -90,6 +90,7 @@ Map: agent → where it is documented (intents: `src/infrastructure/agent_manife
 | ImageGeneration | `docs/10_rfcs/IMAGE_GENERATION_RFC.md`, `decisions/image_edit_multi_reference.md` |
 | Lelik, LelikSummarizer, AlekGateway | `docs/10_rfcs/VOICE_COMPANION_RFC.md` (§4.7, §4.8, §4.10, §4.15), `decisions/lelik_send_to_chat.md` |
 | InboxSecretary (internal, never delegated; built per call by `composition/inbox_secretary_runner.py`, Gemini Flash at BALANCED, OpenAI Luna ECO fallback, thinking low, no tools) | `docs/05_building_blocks/owner_inbox/README.md` § The inbox secretary, `decisions/inbox_secretary.md` |
+| CoachingPlanChecker (internal, never delegated; `agents/coaching_plan_checker_agent.py`, built per check by `composition/coaching_checker_setup.py`; the project's own execution setting, no other provider, no tools) | `docs/05_building_blocks/coaching/ENGINEERING.md` § The plan checker and the unit's end |
 
 | FactQuerySlots | `docs/10_rfcs/FACT_PROFILE_RFC.md` §5.1. Internal and unregistered, degrades to one semantic list. The memory-search path runs it on `claude-haiku-5-5` with thinking low (knob `FACT_QUERY_SLOTS_MODEL`, Claude-only `fact_query_slots` provider entry); the router path keeps the router's model and no thinking. The LIFE AREAS block is code (the domain registry); the `OUTPUT_FORMAT_FACT_QUERY_SLOTS` token is the P1 head with its `latest` clause and home paragraph rewritten (draft2, measured 2026-11-11) |
 

@@ -5,6 +5,8 @@ covers:
   src/adapters/firestore_coaching_store.py
   src/services/coaching/
   src/infrastructure/coaching/
+  src/agents/coaching_plan_checker_agent.py
+  src/composition/coaching_checker_setup.py
 -->
 # Coaching kernel (engineering map)
 
@@ -22,7 +24,7 @@ surface; P9b: the descriptor, the registry and the engine's rules); composition 
 refuses to start on any problem; the store (P10), the write tool and sittings (P11, dark: no type is registered, so
 no project is a coaching type's and neither hook gives anything), the pages and summary (P12, dark the same way:
 no summary is shown and no `client/` root is served) and the engine (P13, dark the same way: the day tick and task
-answer at once, the gate holds nothing) follow.
+answer at once, the gate holds nothing) and the plan checker (P15, dark the same way) follow.
 
 ## What lives where: `src/domain/coaching/` (P9a, the stored surface)
 
@@ -268,8 +270,8 @@ kinds, and checks three invariants after every step, the third naming no gate: a
 comes into force):
 - **A check belongs to a version W.** The first version saved after a milestone's trigger gets `plan_check` pending
   (code's record, `by` the call's step, fields `status`, `plan`, `version`, `milestone`, and `held`: the other
-  milestones that held at the save, when any) in its transaction; a later record of W's plan (P15's `findings_in`,
-  `answered`, `failed`) is that check's status. The kernel's milestones in order: `first_plan` (version 1 of its kind
+  milestones that held at the save, when any) in its transaction; a later record of W's plan (`findings_in`,
+  `answered`, `failed`, `retry`) is that check's status. The kernel's milestones in order: `first_plan` (version 1 of its kind
   and `for`); `after_reintake` (intake's exit on `bound_for`), `setting_change` (the setting's last change of value: a
   rewrite with the same value is none) and `plateau_option` (the plateau's `last_replan`), each counted when written
   after a programme plan was saved and later than the latest pending that held it (one check per trigger, before the
@@ -309,9 +311,41 @@ comes into force):
 - **`uncited_conclusion`:** a `set unit_result` citing none of a gate window's ids of the unit attempt in force is kept
   and flagged; the answer names the windows.
 
-Held: the plan checker and its queue, `status=retry`, the `unchecked` flag on a `unit_plan` value after `failed` and
-the combined checker inputs of every milestone that held (P15); plan_check's due on the agenda (P19, from the computed
-exit).
+Held: plan_check's due on the agenda (P19, from the computed exit).
+
+## The plan checker and the unit's end (P15)
+
+| Where | Holds |
+|---|---|
+| `src/domain/coaching/check_run.py` | the rules of one check's run: `due` (the status record a task may act on), `superseded`, `overdue`, `retry_target`, the writes of a result and of a failure, their dates (`Stamps`), the end of an `unchecked` mark |
+| `src/domain/coaching/checker_input.py`, `checker_answer.py` | what the checker reads, from named artefacts only; its answer's shape (`RESPONSE_SCHEMA`) and strict reader |
+| `src/domain/coaching/unit_end.py` | what a `unit_result` holds, and the misses counted over a unit's attempts |
+| `src/services/coaching/plan_check_queue.py`, `plan_check_task.py` | the write service's `on_check` (one `coaching_plan_check` task per `pending` or `retry` record, after its commit); the `/worker` runner |
+| `src/services/coaching/check_log_read.py` | the read of the check's log, shared by a coach's write and the task |
+| `src/agents/coaching_plan_checker_agent.py`, `src/composition/coaching_checker_setup.py` | the one model call: no tools, no history; built per check |
+
+- **Dark.** With no registered type nothing writes a `pending` record, so nothing is enqueued; a task that arrives
+  answers `no_coaching_type` before any read or call.
+- **The model is the project's own** (the owner's decision of 2026-12-22, RFC §14 item 1): the task hands the agent the
+  project's stored execution setting, and `project_execution_override` resolves it, the function the project turn, the
+  fold and the keep-alive use. No other provider is asked: an unavailable model is a failed delivery. The Claude
+  adapter's own step to a sibling model on a server error applies here as it does in a turn.
+- **Due** is asked before the call and again inside the commit: the record is the latest status of an open check, waits
+  for the checker, and no newer check covering the version was opened. A redelivery, an old task beside a retry and a
+  late result therefore write nothing. A log that changed under the commit is read again, never the model asked again.
+- **The result** is one transaction: the findings, then `findings_in`, `by` the engine, with the plan, version and
+  milestone, each a microsecond after the last and never before the check's latest record or on an earlier client day.
+- **Failure.** 503 for an input that cannot be read, no prompt, the provider or an unreadable answer (asked again in
+  the same request first); the third delivery writes `failed` with `failures`, counted over every round. 500 when the
+  store fails: not the checker's failure, not counted. The summary then carries the failed line, from the projection
+  alone. `set attribute=plan_check fields={status: retry}` queues the newest failed check again, or one still without a result
+  since an earlier client day (its task was lost); one under way today is refused.
+- **`unchecked`** is code's mark on a unit plan put in force while its own check, or that of the version it derives
+  from, is `failed`. It is no pass: the check is still owed, and the mark ends with a result without findings or with
+  the last finding's answer.
+- **The unit's end.** `unit_result` is of the unit attempt in force; `not_met` and `unscored` name their part or are
+  refused. The answer states what follows, from the log: one miss, a new unit plan carrying the part; two in a row,
+  `review`; three, a re-plan trigger the coach adds; unscored, once more. Nothing of the count is stored.
 
 ## The toy type and the kernel suite
 
