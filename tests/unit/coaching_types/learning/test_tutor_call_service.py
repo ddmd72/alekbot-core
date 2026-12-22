@@ -22,7 +22,7 @@ from src.domain.voice_mode import VoiceMode
 from src.domain.coaching_types.learning.tutor_call_block import MustSayWord
 from src.domain.coaching_types.learning.tutor_call_review_texts import MUST_SAY_HEADING, with_must_say
 from src.domain.coaching_types.learning.tutor_lesson_opening import OPENING_FIELD, LessonOpening
-from src.domain.coaching_types.learning.voice_learnt_phrases import LEARNT_FIELD, LEARNT_PHRASES, LearntList
+from src.domain.coaching_types.learning.voice_learnt_phrases import LEARNT_FIELD, LEARNT_PHRASES
 from src.services.coaching_types.learning.tutor_call_service import CallDelivery, TutorCallService
 from src.composition.coaching_setup import learning_feed
 from src.services.voice_call_setup_service import VoiceCallSetupService
@@ -251,9 +251,11 @@ async def test_a_bound_call_declares_learnt_phrases_and_carries_its_list_togethe
     await setup.prepare("t1", "u1", "a1", "web", VoiceMode.TUTOR)
 
     ticket = store.data[ticket_key("t1")]
-    assert [tool["name"] for tool in ticket["tools"]] == [LEARNT_PHRASES]
-    learnt = LearntList.from_config(ticket[LEARNT_FIELD])
-    assert learnt is not None and [p.word for p in learnt.phrases] == ["die Praxis", "der Termin"]
+    (local,) = ticket[CALL_LOCAL_TOOLS_FIELD]                          # the tool and its list ride one entry (§6.6, P8)
+    tool = tool_from_config(local)
+    assert tool is not None and tool.name == LEARNT_PHRASES
+    assert [item.key for item in tool.items] == ["die Praxis", "der Termin"]
+    assert ticket["tools"] == [] and LEARNT_FIELD not in ticket       # the older keys are no longer written
 
 
 async def test_an_unbound_tutor_calls_ticket_is_exactly_what_it_was_before_the_lesson_lists():
@@ -579,21 +581,21 @@ async def test_an_opening_of_another_type_is_no_project_and_nothing_is_kept_or_s
     assert w.notes.files == [] and w.store.live_text("u1", KEPT) is None and _review_tasks(w) == []
 
 
-async def test_a_bound_call_carries_its_list_in_both_config_shapes():
-    # The older keys for a relay a release behind, the call-local tool for this release's relay: the same list.
+async def test_a_bound_call_carries_its_list_in_the_call_local_shape_alone():
+    # P8 (§6.6): the relay reads `call_local_tools` alone, so the older keys (`tutor_learnt`, the `learnt_phrases`
+    # declaration under `tools`) are no longer written; the call-local tool carries the call context's list exactly.
     service = _service(files=_lesson_files())
     setup, store = _setup(service)
 
     await setup.prepare("t1", "u1", "a1", "web", VoiceMode.TUTOR)
 
     ticket = store.data[ticket_key("t1")]
-    learnt = LearntList.from_config(ticket[LEARNT_FIELD])
     context = await service.call_context("u1")
-    assert learnt is not None and context is not None and context.learnt is not None
+    assert context is not None and context.learnt is not None
     (local,) = ticket[CALL_LOCAL_TOOLS_FIELD]
     assert local == learnt_phrases_tool(context.learnt).to_config()
-    assert tool_from_config(local) == learnt_phrases_tool(learnt)
-    assert [tool["name"] for tool in ticket["tools"]] == [LEARNT_PHRASES]
+    assert tool_from_config(local) == learnt_phrases_tool(context.learnt)
+    assert LEARNT_FIELD not in ticket and ticket["tools"] == []
 
 
 async def test_an_unbound_tutor_call_carries_no_call_local_tools():
