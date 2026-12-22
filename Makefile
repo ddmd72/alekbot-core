@@ -545,22 +545,22 @@ services: ## Show service URL
 	@echo "🌐 Service URL:"
 	@gcloud run services describe $(SERVICE_NAME) --region=$(REGION) --format="value(status.url)" 2>/dev/null || echo "  $(SERVICE_NAME): Not deployed"
 
-# --- Claude PERFORMANCE-tier model kill-switch (Sonnet 5.5 rollout) -----------
-# The Claude PERFORMANCE tier (Consolidation + Claude-tier Smart) defaults to
-# claude-opus-5-5 in code (ClaudeAdapter.MODEL_TIERS); cloudbuild-dev.yaml no longer pins it
+# --- Claude PERFORMANCE-tier model kill-switch (Opus 5.6 rollout) -------------
+# The Claude PERFORMANCE tier (Claude-tier Smart; consolidation has its own pin) defaults to
+# claude-opus-5-6 in code (ClaudeAdapter.MODEL_TIERS); cloudbuild-dev.yaml no longer pins it
 # (pin removed 2026-10-15). These flip the LIVE env var with
 # no rebuild/redeploy — the instant rollback lever. `make deploy` drops the live override
-# (back to the code default, claude-opus-5-5); for a permanent pin add
+# (back to the code default, claude-opus-5-6); for a permanent pin add
 # CLAUDE_PERFORMANCE_MODEL to the --set-env-vars in cloudbuild-dev.yaml.
-claude-model: ## Show the live CLAUDE_PERFORMANCE_MODEL (unset => code default claude-opus-5-5)
+claude-model: ## Show the live CLAUDE_PERFORMANCE_MODEL (unset => code default claude-opus-5-6)
 	@gcloud run services describe $(SERVICE_NAME) --region=$(REGION) --format=export 2>/dev/null \
-		| grep -A1 "name: CLAUDE_PERFORMANCE_MODEL" || echo "  CLAUDE_PERFORMANCE_MODEL unset => code default claude-opus-5-5"
+		| grep -A1 "name: CLAUDE_PERFORMANCE_MODEL" || echo "  CLAUDE_PERFORMANCE_MODEL unset => code default claude-opus-5-6"
 
-claude-rollback: ## KILL-SWITCH: flip PERFORMANCE tier live -> Sonnet 5 (no redeploy)
-	@echo "⏪ Rolling Claude PERFORMANCE tier back to claude-sonnet-5 (live)..."
+claude-rollback: ## KILL-SWITCH: flip PERFORMANCE tier live -> Opus 5.5 (no redeploy)
+	@echo "⏪ Rolling Claude PERFORMANCE tier back to claude-opus-5-5 (live)..."
 	gcloud run services update $(SERVICE_NAME) --region=$(REGION) \
-		--update-env-vars CLAUDE_PERFORMANCE_MODEL=claude-sonnet-5
-	@echo "✅ Live env flipped. (make deploy drops it: the code default claude-opus-5-5 governs again)"
+		--update-env-vars CLAUDE_PERFORMANCE_MODEL=claude-opus-5-5
+	@echo "✅ Live env flipped. (make deploy drops it: the code default claude-opus-5-6 governs again)"
 
 claude-forward: ## Flip PERFORMANCE tier live -> Sonnet 5.5 (no redeploy)
 	@echo "⏩ Rolling Claude PERFORMANCE tier forward to claude-sonnet-5-5 (live)..."
@@ -587,23 +587,23 @@ openai-forward: ## Remove OPENAI_TIER_OVERRIDES -> code tier map governs (live)
 
 # Deep Research model levers. NOTE: CLAUDE_DEEP_RESEARCH_MODEL (model_override) pins EVERY
 # DR tier, not just PERFORMANCE — it is a coarse break-glass kill-switch. The forward default
-# (BALANCED/PERFORMANCE -> Sonnet 5.5, ULTRA -> Fable 5.1, ECO -> Haiku) comes from the adapter's
+# (BALANCED/PERFORMANCE -> Sonnet 5.6, ULTRA -> Fable 5.1, ECO -> Haiku) comes from the adapter's
 # MODEL_TIERS map when the override is UNSET; `make dr-forward` restores that by removing it.
-dr-model: ## Show the live CLAUDE_DEEP_RESEARCH_MODEL (unset => tier map: Sonnet 5.5 default)
+dr-model: ## Show the live CLAUDE_DEEP_RESEARCH_MODEL (unset => tier map: Sonnet 5.6 default)
 	@gcloud run services describe $(SERVICE_NAME) --region=$(REGION) --format=export 2>/dev/null \
-		| grep -A1 "name: CLAUDE_DEEP_RESEARCH_MODEL" || echo "  CLAUDE_DEEP_RESEARCH_MODEL unset => tier map (BALANCED/PERFORMANCE => claude-sonnet-5-5)"
+		| grep -A1 "name: CLAUDE_DEEP_RESEARCH_MODEL" || echo "  CLAUDE_DEEP_RESEARCH_MODEL unset => tier map (BALANCED/PERFORMANCE => claude-sonnet-5-6)"
 
-dr-rollback: ## KILL-SWITCH: pin ALL Deep Research tiers live -> Sonnet 5 (no redeploy)
-	@echo "⏪ Pinning ALL Deep Research tiers to claude-sonnet-5 (live, coarse kill-switch)..."
+dr-rollback: ## KILL-SWITCH: pin ALL Deep Research tiers live -> Sonnet 5.5 (no redeploy)
+	@echo "⏪ Pinning ALL Deep Research tiers to claude-sonnet-5-5 (live, coarse kill-switch)..."
 	gcloud run services update $(SERVICE_NAME) --region=$(REGION) \
-		--update-env-vars CLAUDE_DEEP_RESEARCH_MODEL=claude-sonnet-5
-	@echo "✅ Live env flipped. Run 'make dr-forward' to restore the tier map (Sonnet 5.5)."
+		--update-env-vars CLAUDE_DEEP_RESEARCH_MODEL=claude-sonnet-5-5
+	@echo "✅ Live env flipped. Run 'make dr-forward' to restore the tier map (Sonnet 5.6)."
 
-dr-forward: ## Remove the DR override -> back to tier map (BALANCED/PERFORMANCE = Sonnet 5.5)
+dr-forward: ## Remove the DR override -> back to tier map (BALANCED/PERFORMANCE = Sonnet 5.6)
 	@echo "⏩ Removing CLAUDE_DEEP_RESEARCH_MODEL override -> tier map governs (live)..."
 	gcloud run services update $(SERVICE_NAME) --region=$(REGION) \
 		--remove-env-vars CLAUDE_DEEP_RESEARCH_MODEL
-	@echo "✅ Override removed. Deep Research now follows MODEL_TIERS (Sonnet 5.5 default)."
+	@echo "✅ Override removed. Deep Research now follows MODEL_TIERS (Sonnet 5.6 default)."
 
 status: ## Show service status
 	@echo "📊 Service status ($(SERVICE_NAME)):"

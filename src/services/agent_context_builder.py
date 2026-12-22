@@ -165,7 +165,7 @@ class AgentProviderStrategy:
             "required_capabilities": ["native_tools"],
             "fallback": "gemini"
         },
-        # The drive specialist (DRIVE_SPECIALIST_RFC §5.1): Claude BALANCED (claude-sonnet-5-5), adaptive thinking at
+        # The drive specialist (DRIVE_SPECIALIST_RFC §5.1): Claude BALANCED (claude-sonnet-5-6), adaptive thinking at
         # medium. The fallback is OpenAI at PERFORMANCE (gpt-6.2-sol; OpenAI's BALANCED is luna). It covers provider
         # errors on the FIRST call only: after a tool turn the transcript is provider-locked and BaseAgent raises
         # instead of failing over. It does NOT guard against Sonnet 5.5's filler-tool stall
