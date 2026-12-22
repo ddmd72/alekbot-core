@@ -254,40 +254,54 @@ Rules the engine keeps:
 
 | Where | Holds |
 |---|---|
-| `src/domain/coaching/plan_check.py` | the plan check's cycle (`CheckState`, `check_state`: the check in force, its findings, the answers), the milestone a version is saved at (`milestone_at_save`), whether a cycle gates a kind (`is_open`), I7 (`in_force_problem`), no second unit under check (`second_unit_problem`), plan_check's exit over every finding answered (`answered_exit`) |
-| `src/domain/coaching/references.py` | the reference forms by name (`attribute`, `attribute:key`, `sitting:today[:box]`), their stored form `name=id`, `cited_ids`, `latest_sitting` |
-| `src/domain/coaching/write_ops.py` | `PreRead` (what the service read before the commit); a plan's pending check, `set programme_plan`, `set finding`, I7, `under_check` and its end; `uncited_conclusion` on `set unit_result` |
-| `src/services/coaching/write_reads.py` | `WriteReads.read`: each item's pre-commit reads, only those it needs (the plan check and its findings, the type milestones' predicates on the projection, the named plan, references by name, the gate windows) |
-| `src/services/coaching/programme_reader.py` | while a check exists, its findings and answers; plan_check's computed exit under `anchors.every_entry_path(finding)`; `SummaryInput.check` |
+| `src/domain/coaching/plan_check.py` | the plan check of a version (`CheckState`, `check_state`; `CheckLog`: the history of `plan_check`, each check's pending and status records, a cycle's close per scope), the milestones a version is saved at (`milestones_at_save`, `Triggers`), the check that gates a version (`gate_of`), I7 (`in_force_problem`), the frame's first check under which the first unit runs (`first_open`, `second_unit_problem`), the end of the mark (`mark_end`), plan_check's exit over every finding answered (`answered_exit`) |
+| `src/domain/coaching/references.py` | the reference forms by name (`attribute`, `attribute:key`, `sitting:today[:box]`, the plan lines `u<n>`, `u<n>:l<m>`), their stored form `name=id` (a plan line `name@v<version>[.a<attempt>]=id`, `unit_line`), `cited_ids`, `cited_findings`, `latest_sitting` |
+| `src/domain/coaching/write_ops.py` | `PreRead` (what the service read before the commit); a plan's pending check, `set programme_plan`, `set finding`, I7, `under_check` and its end; `uncited_conclusion` on `set unit_result`; `Applied.stale` |
+| `src/services/coaching/write_reads.py` | `WriteReads.read`: each item's pre-commit reads, only those it needs (the plan check in force, its history and the candidates' findings, the setting's last change, the type milestones' predicates on the projection, the programme plans, references by name, the gate windows) |
+| `src/services/coaching/write_service.py` | an item answered `stale` read and committed again, at most `STALE_ATTEMPTS` (3), each with a new instant |
+| `src/services/coaching/programme_reader.py` | while a check's cycle is open, its findings and answers; plan_check's computed exit under `anchors.every_entry_path(finding)`; `SummaryInput.check` |
 | `src/domain/coaching/summary.py`, `pages.py` | plan_check's exit row in its progress section; `plans/<kind>-<for>-v<n>.md` (`plan_page`), `unit_attempts`, `gate_window_ids` |
 
 Rules the plans keep:
-- **A milestone version is never in force at save.** The first version saved after a milestone's trigger gets
-  `plan_check` pending (code's record, `by` the call's step, fields `status`, `plan`, `version`, `milestone`) in its
-  transaction; the kernel's milestones in order (`first_plan`: version 1 of its kind and `for`; `after_reintake`,
-  `setting_change`, `plateau_option`: the trigger written after the programme plan in force and after the last pending),
-  then the type's whose `when` holds, unless a cycle of its kind is open; `milestones_off` drops a kernel one.
-- **A cycle** of a kind is open from the latest pending record until a version of the kind comes into force. While
-  open, I7 gates every coming into force: the check names the version or the one it derives from, its status is
-  `findings_in` (P15's checker writes it after its findings), every finding is answered, every accepted one is cited.
-  A plan saved `in_force` is kept out of force with the reason in its answer; `set programme_plan` is refused with it.
-  A coming into force whose check changed between the pre-read and the commit is refused ("send it again").
-- **`under_check`:** while the programme plan's `first_plan` check is open, the unit plan coming into force carries
-  `under_check: <version>`, a unit plan for another unit stays out of force, and the programme plan coming into force
-  writes the unit plan in force again without the mark (code's record, by that call's step).
+- **A check belongs to a version.** The first version saved after a milestone's trigger gets `plan_check` pending
+  (code's record, `by` the call's step, fields `status`, `plan`, `version`, `milestone`, and `held`: the other
+  milestones that held at the save, when any) in its transaction; a later record of the same plan (P15's
+  `findings_in`, `answered`, `failed`) is that check's status. The kernel's milestones in order: `first_plan`
+  (version 1 of its kind and `for`); `after_reintake` (intake's exit on `bound_for`), `setting_change` (the setting's
+  last change of value: a rewrite with the same value is none) and `plateau_option` (the plateau's `last_replan`),
+  each counted when written after a programme plan was saved, later than the plan in force and later than the latest
+  pending that held it (so also before the first plan binds); then a type's milestone of the kind whose `when` holds
+  and that the kind's latest pending did not hold (it fires when it begins to hold, during an open cycle too).
+  `milestones_off` drops a kernel one.
+- **A cycle** is open from its pending record until a version of its scope comes into force: the kind, and for a
+  `first_plan` check the kind and its `for` (another frame's plan closes none). I7 gates a version by its own check
+  when it was queued, else by the open check of the version it derives from, else by the open check of its scope;
+  outside any, it comes into force on the coach's write. The gate passes when the check names the version or the one
+  it derives from, its status is `findings_in` or `answered`, every finding is answered and every accepted one is
+  cited (by id or `finding:<id>`). A held plan saved `in_force` is kept out of force; a held `set programme_plan` is
+  answered kept, not applied (done, not failed), with the reason. A plan or `set programme_plan` whose check in force
+  changed between the pre-read and the commit answers `stale`; the service reads and commits again, and answers "send
+  it again" only once three attempts are spent. The plan's re-run key holds its cites.
+- **`under_check`:** while a frame's `first_plan` check is open and no programme plan is in force, the unit plan
+  coming into force carries `under_check: <version>` and cites the checked plan, and a unit plan for another unit stays
+  out of force. A programme plan of that frame coming into force ends the mark: the checked version or one derived
+  from it lets the unit continue; any other also writes a `replan_trigger`. Both are code's records `by` the engine,
+  so neither is a value of the call's step (I2). Another frame's plan leaves the mark.
 - **plan_check's exit** is computed, never stored: every finding of the check answered (the latest answer), or the
-  version that closed the cycle. One answer's anchor is never the exit; `steps_at_work` never counts the computed path
-  as a call.
+  version that closed the cycle (then the reader reads no findings). One answer's anchor is never the exit;
+  `steps_at_work` never counts the computed path as a call.
 - **References by name** resolve to the record in force before the commit; a name that resolves to nothing is kept
   as written and counted on the run line (`unresolved`). Today's sitting is the named box's, else the box whose
-  evidence kinds hold an `observe`'s kind, else any box's.
+  evidence kinds hold an `observe`'s kind, else any box's. `u<n>` is read against the programme plan in force, else
+  the newest saved one for the frame in force (PP-34); `u<n>:l<m>` against the unit plan in force when it is the
+  unit's, else the unit's newest saved one; both are stamped with the plan's version and, for the unit in force, its
+  attempt.
 - **`uncited_conclusion`:** a `set unit_result` citing none of a gate window's ids of the unit attempt in force is kept
   and flagged; the answer names the windows.
 
-Held: the plan checker and its queue, `status=retry` and the unit-plan milestone's "unchecked when the checker failed"
-(P15); the `under_check` branch where the programme plan is revised and the unit "continues under the revised plan's
-first unit, or a re-plan trigger is written" (§5.3.6 item 5: the choice is the owner's); the plan-line references
-`u2`, `u2:l3`; plan_check's due on the agenda (P19, from the computed exit).
+Held: the plan checker and its queue, `status=retry`, the `unchecked` flag on a `unit_plan` value after `failed` and
+the combined checker inputs of every milestone that held (P15); plan_check's due on the agenda (P19, from the computed
+exit).
 
 ## The toy type and the kernel suite
 
