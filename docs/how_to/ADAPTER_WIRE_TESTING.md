@@ -1,5 +1,5 @@
 <!-- living-doc
-audited: 2026-12-07
+audited: 2026-12-21
 covers:
   tests/contracts/
   contracts/
@@ -98,6 +98,10 @@ violation.
   both contracts and re-run its scenario through the real adapter; a mismatch means re-record.
 - **Spec drift.** `.github/workflows/spec_drift.yml` re-fetches the providers' published specs weekly and diffs them
   against `contracts/spec_drift/`; it never turns red on drift, the monthly provider-contract review reads it.
+- **Models in use.** `python -m scripts.contracts.models_in_use [--format json|md]` lists from the source (text/AST, never
+  imports `src`) every external provider, model id, env knob and Makefile rollback target the system uses, and cross-checks
+  them against `src/domain/billing.py` (`unpriced`, `priced_unused`). The monthly review reads it for its scope instead of
+  a hand-written table.
 
 When a shape fails, the adapter sends something the contract lacks. If it is known to work (probed or documented), add
 an `Allowed` entry (`scripts/contracts/extract_subset.py::Allowed`, with a factual reason and date) to that provider's

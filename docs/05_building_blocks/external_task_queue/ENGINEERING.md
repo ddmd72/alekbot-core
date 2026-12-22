@@ -1,5 +1,5 @@
 <!-- living-doc
-audited: 2026-11-29
+audited: 2026-12-21
 covers:
   src/domain/external_task.py
   src/domain/external_task_alert.py
