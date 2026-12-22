@@ -84,6 +84,8 @@ desk per run; its docstring is the table of every action in every state of the e
   the pack version in force), and the answer says so: no refusal asks for an answer the learner already gave. Every
   action takes evidence, and the op goes into the same `records` call as the evening's phrases and sheet, so a turn
   needs one call.
+- **The close says the next line with its `what`**, whole and quoted, when the plan gives one: the lesson's text has the
+  tutor tell the learner what comes next, and the run's summary was written before the close moved the course.
 - **A line is taught when** the tutor says it was run to its end and each of its items has an answer, right or wrong, in
   this lesson or an earlier partial one of the same line. Sending the lesson's phrase sheet is that word too, and
   nothing more: with an item unanswered the line stays the next one, and the answer names the item. A line that names no
@@ -218,7 +220,7 @@ stays `not_shown`, its can-dos stay open, and no level is certified whole. Four 
   each text to a size, because a loaded text stays in the conversation until the next fold. The same file's table
   `NUMBERS` ties a number that stands in a text and in code; a PR that gives code such a number adds its row.
 - **`help` has three meanings**, explained once in `coach-block-check`: `alone`, `with_help`, and `not_done` for tried
-  and not managed. The vocabulary declares the third with P16f; until then the test keeps it in `AWAITED_HELP`.
+  and not managed.
 
 **Tests:** the moved modules' own tests are in `tests/unit/coaching_types/learning/` (the services' four files and
 `test_learner_tool.py` among them); the host tests that import a Learning module stay next to the host code they test
@@ -229,7 +231,7 @@ toy type in `tests/unit/agents/core/test_smart_project_run_hooks.py`. The ledger
 a missing step text refuses the start), `test_learning_steps.py` (the milestones, the exit writes and the checker's
 input over records), `test_learning_records.py` (a course's first records through the write service and the store) and
 `test_learning_step_texts.py` (the step texts and the lesson's: scope, size, names, and the numbers that also stand in
-code; the names of the op `lesson` are awaited in one set, `AWAITED_LESSON`). The kernel's common text is held by
+code). The kernel's common text is held by
 `tests/unit/coaching/test_coaching_common_text.py`. The pages
 are opened through the kernel's page service in `test_learning_pages.py`. A call's review is run whole, from the kept file to the store, in
 `test_call_desk.py` and at the end of `test_tutor_call_review_task.py`.

@@ -1,6 +1,7 @@
 """The lesson as the tutor keeps it (COACHING_PLATFORM_RFC §5.6.2; `lesson_desk.py`): whole evenings through
 `learner_record` over the real hooks, kernel and store kit (`lesson_world.py`), each asserting what is stored, where the
 course goes next and what the tutor is told, and the desk's table of what a call does in each state."""
+import json
 import logging
 from datetime import datetime, timezone
 
@@ -806,3 +807,18 @@ async def test_a_plan_revised_in_the_evening_keeps_the_answers_for_the_line_that
     await world.wrote((await world.turn()).lesson("report", line="u1:l1", line_ran="cut_short"))     # the first plan's
     opened = await world.wrote((await world.turn()).lesson("open"))
     assert opened.result_str.endswith("The lesson on u1:l1 is open.") and world.lessons()[-1]["line"]["version"] == 2
+
+
+async def test_the_close_says_what_the_next_line_is_about_whole_and_quoted(world):
+    about = 'Toy  "line" two,\nand a long part of it ' + "word " * 40
+    await world.plan(({"items": ["G01"], "what": "Toy line one"}, {"items": ["G04"], "what": about}, {"items": ["G05"]}))
+    quoted = json.dumps(" ".join(about.split()), ensure_ascii=False)
+    turn = await world.turn()
+    await world.wrote(turn.lesson("open", evidence=[verdict("G01")]))
+    cut = await world.wrote(turn.lesson("close", line_ran="cut_short"))
+    assert cut.result_str.endswith('The next line is still u1:l1. Its `what`: "Toy line one".')
+    done = await world.wrote(turn.lesson("report", line_ran="yes"))
+    assert done.result_str.endswith(f"The next line is u1:l2. Its `what`: {quoted}.")
+    await world.wrote(turn.lesson("open", evidence=[verdict("G04")]))
+    last = await world.wrote(turn.lesson("close", line_ran="yes"))
+    assert last.result_str.endswith("The next line is u1:l3.")          # a line without a `what`

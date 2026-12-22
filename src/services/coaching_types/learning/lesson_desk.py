@@ -270,7 +270,9 @@ class LessonDesk:
         record, view = done.record, done.view
         lacks = missing(view) if view is not None else ()
         stays = standing.pointer.line if standing.pointer is not None else None
-        after = texts.pointer_moved(done.pointer.line) if done.pointer is not None else texts.pointer_stays(stays)
+        about = {line: str(fields.get("what") or "") for line, fields in zip(standing.lines, standing.outline)}
+        after = (texts.pointer_moved(done.pointer.line, about.get(done.pointer.line or "", ""))
+                 if done.pointer is not None else texts.pointer_stays(stays, about.get(stays or "", "")))
         if done.pointer is not None and done.pointer.line and isinstance(record.line, SittingLine):
             after_it = replace(record.line, line=done.pointer.line)
             taught = next((s for s in standing.sittings if s.line == after_it and s.outcome is Outcome.DONE), None)
