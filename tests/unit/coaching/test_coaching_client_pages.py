@@ -97,3 +97,8 @@ async def test_a_path_that_is_no_page_and_a_project_without_a_programme_are_refu
     assert str(no_root.value) == texts.NO_CLIENT_ROOT
     with pytest.raises(WorkspaceRefused):
         await pages.history(USER, SLUG, "now.md.bak", "")
+
+
+async def test_a_type_page_is_rendered_by_the_type_from_the_records_in_force(world):
+    await world.write("intake", item("add", attribute="toy:kit", fields={"item": "toy pad"}))
+    assert await _pages(world).read(USER, SLUG, "gear.md") == "val-1 kit toy pad"
