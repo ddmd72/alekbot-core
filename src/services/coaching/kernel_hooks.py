@@ -233,8 +233,9 @@ class KernelRunHooks:
         turn_id = str(context.get(TURN_ID_CONTEXT_KEY) or "")
         turn: Optional[TurnRef] = None
         if turn_id:
-            # The turn's place in the session is unknown before it is stored (seq 0); its id and attempt key it.
-            turn = TurnRef(id=turn_id, generation=run.generation, seq=0,
+            # The turn's place in the session: the seq the store gives the next turn, read by the host with the run's
+            # history (0: unknown). The turn is stored after its reply, under that seq unless another lands first.
+            turn = TurnRef(id=turn_id, generation=run.generation, seq=run.seq,
                            attempt=await self._attempt(run.user_id, project.slug, turn_id))
         spoken = bool(context.get(SPOKEN_TURN_KEY))
         return CoachingRun(user_id=run.user_id, slug=project.slug, package=project.project_type, zone=run.zone,
