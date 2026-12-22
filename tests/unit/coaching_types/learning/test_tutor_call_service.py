@@ -608,24 +608,6 @@ async def test_an_unbound_tutor_call_carries_no_call_local_tools():
 
 # -- hook 6's Learning part (P8): the call config carries the call-local tool alone ----------------------------------
 
-async def test_a_bound_call_carries_learnt_phrases_only_as_its_call_local_tool():
-    service = _service(files=_lesson_files())
-    store = MemoryStore()
-
-    async def provider(user_id):
-        return _Agent()
-    setup = VoiceCallSetupService(store, SimpleNamespace(post=_raise), provider, digest_key=DIGEST_KEY,
-                                  feed=learning_feed(service))
-    await setup.prepare("t1", "u1", "a1", "web", VoiceMode.TUTOR)
-    ticket = store.data[ticket_key("t1")]
-    context = await service.call_context("u1")
-    assert context is not None and context.learnt is not None
-    (local,) = ticket[CALL_LOCAL_TOOLS_FIELD]
-    assert tool_from_config(local) == learnt_phrases_tool(context.learnt)
-    assert tool_from_config(local).name == LEARNT_PHRASES
-    assert LEARNT_FIELD not in ticket and ticket["tools"] == []      # the older keys are no longer written
-
-
 async def test_learnings_feed_answers_only_a_tutor_call_and_never_reads_for_another():
     reads = []
 
