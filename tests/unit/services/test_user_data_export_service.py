@@ -362,6 +362,49 @@ async def test_the_projects_area_holds_every_awaiting_answers_entry_open_and_clo
     assert counts["projects/awaiting_answers.jsonl"] == 2
 
 
+async def test_the_projects_area_holds_each_coaching_programme_whole(world):
+    """The twelfth source (COACHING_PLATFORM_RFC §5.7): each project's programme root and every record, under their
+    stored names, read through the real store and composition's callable; a project with no programme adds nothing."""
+    from src.adapters.firestore_coaching_store import FirestoreCoachingStore
+    from src.adapters.firestore_project_store import FirestoreProjectStore
+    from src.composition.coaching_setup import coaching_export
+    from src.domain.coaching.records import ProgrammeRoot
+    from src.domain.coaching.store_calls import CommitNames, CommitWrites
+    from src.domain.project import ProjectExecutionSetting
+    from src.domain.user import PerformanceTier
+    from src.services.project_session_service import ProjectSessionService
+    from tests.support.coaching_store_kit import DAY, SCHEMA, at, drill, kernel_values
+    from tests.support.firestore_eval import EvalDb
+
+    db = EvalDb()
+    store = FirestoreProjectStore(db, "eval_projects")
+    coaching = FirestoreCoachingStore(db, "eval_projects", "eval_coaching_client_days", SCHEMA)
+    sessions = ProjectSessionService(store, draw_key=lambda: "amber-falcon-river")
+    setting = ProjectExecutionSetting(provider="claude", tier=PerformanceTier.BALANCED)
+    for slug in ("toy-programme", "garden-shed"):
+        await sessions.create_project(ALEX, slug, "demo-template", setting)
+    await coaching.create_root(ALEX, "toy-programme", ProgrammeRoot("toy", 1, at(DAY), DAY))
+    await coaching.commit(ALEX, "toy-programme", CommitNames(),
+                          lambda reads: CommitWrites(records=kernel_values()[:2] + (drill("ev-1"),)))
+
+    files = {}
+    async for chunk in world.build(projects=store, coaching=coaching_export(coaching)).export(ALEX, ALEX_ACC):
+        files.setdefault(chunk.name, bytearray()).extend(chunk.data)
+    files = {name: bytes(data) for name, data in files.items()}
+
+    records = world.records(files, "projects/coaching.jsonl")
+    assert [r["id"] for r in records] == ["toy-programme:coaching_programme/root",
+                                          "toy-programme:coaching_values/val-1", "toy-programme:coaching_values/val-2",
+                                          "toy-programme:coaching_evidence/ev-1"]
+    assert records[0]["data"] == {"slug": "toy-programme", "package": "toy", "form_version": 1,
+                                  "created_at": at(DAY).isoformat(), "start_on": "2027-03-08"}
+    window = records[1]["data"]
+    assert window["fields"] == {"value": "07:30:00"} and window["envelope"]["on"] == "2027-03-08"
+    assert records[2]["data"]["fields"] == {"value": 2} and records[3]["data"]["answer_text"]
+    counts = {f["name"]: f.get("records") for f in json.loads(files["manifest.json"])["files"]}
+    assert counts["projects/coaching.jsonl"] == 4
+
+
 async def test_a_graph_without_the_project_store_has_no_projects_area(world):
     files = await world.files()
     assert "projects/projects.jsonl" not in files and "projects/turns.jsonl" not in files

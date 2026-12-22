@@ -15,12 +15,19 @@ that calls it is built.
 | `learning_run_hooks` | hooks 1 and 2: `learner_record`'s declaration for a project with Learning's registries; its handler bound to the run (the voice tutor's binding on the owner's turn, a spoken turn's word results refused) and a spoken turn's note as the summary | Smart (`ProjectRunHooks`) |
 | `learning_feed` | hook 6: a tutor call bound to an open Learning project gets the project's block, its opening and the `learnt_phrases` call-local tool | `VoiceCallSetupService` |
 | `build_coaching_kernel` | the kernel's registry over `COACHING_TYPES` (empty until the switch, P18): each type's descriptor joined with its package's `coaching/` data, validated (§5.5.10); any problem refuses startup (§7.5) | `build_project_basis` |
+| `build_coaching_store` | the kernel's store (`FirestoreCoachingStore`, §5.2) over the registry's vocabularies; dark until the switch: its one production reader is the data export, and nothing writes coaching data before P18 | `build_project_basis` |
+| `coaching_export` | the data export's twelfth source (§5.7): each programme's root and records under their stored names, one at a time; a project with no root yields nothing | `UserDataExportService` |
 """
 from dataclasses import dataclass
-from typing import Any, Callable, Dict, Mapping, Optional, Sequence, Tuple
+from typing import Any, AsyncIterator, Callable, Dict, Mapping, Optional, Sequence, Tuple
 
 from ..adapters.filesystem_project_template_loader import load_yaml_text
+from ..adapters.firestore_coaching_store import FirestoreCoachingStore
+from ..config.environment import EnvironmentConfig
 from ..domain.coaching.descriptor import TypeDescriptor
+from ..domain.coaching.names import RECORD_COLLECTIONS, RecordKind
+from ..domain.coaching.store_calls import stored_data
+from ..domain.coaching.store_schema import StoreSchema
 from ..domain.coaching.registry import CoachingRegistry, TypeRegistration
 from ..domain.coaching.validation import TypeAssets
 from ..domain.coaching_hooks import (
@@ -51,6 +58,7 @@ from ..infrastructure.coaching_types.learning.learner_tool import (
     spoken_learning_turn,
     tutor_bind,
 )
+from ..ports.coaching_store_port import CoachingStorePort
 from ..ports.workspace_store_port import WorkspaceStorePort
 from ..services.coaching_types.learning.tutor_binding_service import TutorBindingService
 from ..services.coaching_types.learning.tutor_call_service import TutorCallService
@@ -94,6 +102,35 @@ def build_coaching_kernel(packages: ProjectPackages,
                      "; ".join(problems))
         raise TemplateError("coaching types refused: " + "; ".join(problems))
     return registry
+
+
+def build_coaching_store(db_client: Any, env_config: EnvironmentConfig,
+                         registry: CoachingRegistry) -> FirestoreCoachingStore:
+    """The kernel's store over the projects collection and the client days, typed by the kernel's and every
+    registered type's vocabularies (`StoreSchema`)."""
+    return FirestoreCoachingStore(db_client, env_config.projects_collection,
+                                  env_config.coaching_client_days_collection, StoreSchema.of(registry.descriptors()))
+
+
+CoachingExport = Callable[[str, str], AsyncIterator[Tuple[str, Dict[str, Any]]]]
+
+
+def coaching_export(store: CoachingStorePort) -> CoachingExport:
+    """The data export's coaching source (RFC §5.7, §12.2: a plain callable, no protocol): for one project, its
+    programme root and then every record the store can read, each as `(path, data)`, the path under the project
+    record (`coaching_values/val-3`) and the data under its stored names. A project with no root is no programme and
+    yields nothing; a failed read raises, as every read of the export does."""
+
+    async def records(user_id: str, slug: str) -> AsyncIterator[Tuple[str, Dict[str, Any]]]:
+        root = await store.read_root(user_id, slug)
+        if root is None:
+            return
+        yield "coaching_programme/root", stored_data(root)
+        async for record in store.programme_records(user_id, slug):
+            collection = RECORD_COLLECTIONS[RecordKind(record.envelope.kind)]
+            yield f"{collection}/{record.envelope.id}", stored_data(record)
+
+    return records
 
 
 def learning_packs(packages: ProjectPackages) -> Tuple[CoursePack, ...]:

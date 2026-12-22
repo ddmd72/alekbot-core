@@ -17,6 +17,7 @@ src.adapters.firebase_auth_adapter.FirebaseAuthAdapter 1  # by-design single ins
 src.adapters.firestore_account_repo.FirestoreAccountRepository 1  # by-design single instance
 src.adapters.firestore_agent_note_adapter.FirestoreAgentNoteAdapter 1  # by-design single instance
 src.adapters.firestore_channel_binding_adapter.FirestoreChannelBindingAdapter 1  # by-design single instance
+src.adapters.firestore_coaching_store.FirestoreCoachingStore 1  # by-design the one coaching kernel store, built by build_project_basis (project_setup.py, coaching_setup.build_coaching_store) and read only by the data export until the switch (COACHING_PLATFORM_RFC 5.2, 5.7)
 src.adapters.firestore_confirmed_people_repo.FirestoreConfirmedPeopleRepository 1  # by-design the one owner-confirmed people list store, built once on the ServiceContainer as confirmed_people and held by the one FactProfileService (service_container.py, fact_profile_setup.py, FACT_PROFILE_RFC 4.5)
 src.adapters.firestore_consolidation_queue.FirestoreConsolidationQueue 1  # by-design single instance
 src.adapters.firestore_credential_store.FirestoreCredentialStore 1  # by-design single instance, held by the ServiceContainer as oauth_credentials over the graph's one cipher (SECRETS_AT_REST_RFC §2.3)
