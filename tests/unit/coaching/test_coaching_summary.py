@@ -87,8 +87,8 @@ async def test_progress_counts_the_checklist_after_the_steps_last_exit(world):
     after = render_summary(await _input(world), RunKind.CHAT).text
     assert texts.progress_header("intake", True) in after
     assert texts.progress_done("toy:drill", "2 of 2") in after and "- toy:intake_done: done" in after
-    section = after[after.index(texts.progress_header("intake", True)):].split("\n\n")[0]
-    assert len(section) <= 800
+    section = _section(after, texts.progress_header("intake", True))     # the section alone, header to next section
+    assert texts.progress_done("toy:drill", "2 of 2") in section and len(section) <= 800
 
 
 async def test_evidence_before_the_steps_last_exit_does_not_count_again(world):
@@ -144,14 +144,14 @@ async def test_a_type_section_over_its_budget_is_cut_and_named(world):
 
 async def test_a_filled_toy_programme_stays_under_the_summary_budget(world):
     await _bound_to_intake(world)
-    writes = [item("add", attribute="goals", fields={"name": f"toy goal {n}"}) for n in range(4)]
-    writes += [item("add", attribute="how_coached", fields={"wish": f"toy wish {n}"}) for n in range(3)]
+    writes = [item("add", attribute="goals", fields={"what": f"toy goal {n}"}) for n in range(4)]
+    writes += [item("add", attribute="how_coached", value=f"toy wish {n}") for n in range(3)]
     writes += [item("observe", kind="toy:drill", fields={"reps": n, "side": "left"}, about=["toy:level"])
                for n in range(3)]
     for one in writes:
-        await world.write("intake", one)
+        assert not (await world.write("intake", one)).failed
     summary = render_summary(await _input(world, open_sittings=(sitting(),), recorded=("val-1",)), RunKind.CHAT)
-    assert len(summary.text) <= 6000
+    assert len(summary.text) <= 6000 and "toy wish 2" in summary.text
 
 
 async def test_a_re_intake_starts_open_though_the_last_intake_placed_the_belief(world):
@@ -167,3 +167,12 @@ async def test_a_re_intake_starts_open_though_the_last_intake_placed_the_belief(
         assert not answer.failed
     text = render_summary(await _input(world), RunKind.CHAT).text
     assert "- toy:level: open" in text and "- toy:level: done" not in text
+
+
+def _section(text: str, header: str) -> str:
+    """The lines of one section: from its header to the line before the next section's opening line."""
+    lines = text.split("\n")
+    at = lines.index(header)
+    openers = (texts.WITH_CLIENT, texts.COMING_UP, "progress of ", "today: ")
+    end = next((i for i in range(at + 1, len(lines)) if lines[i].startswith(openers)), len(lines))
+    return "\n".join(lines[at:end])
