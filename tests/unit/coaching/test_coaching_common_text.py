@@ -11,12 +11,14 @@ import pytest
 
 from src.adapters.filesystem_project_template_loader import PROJECT_PACKAGES_ROOT, load_project_packages
 from src.composition.coaching_setup import COACHING_TYPES
-from src.composition.project_setup import REGISTERED_COACHING_TYPES
+from src.composition.project_setup import REGISTERED_COACHING_TYPES, build_project_basis
+from src.config.environment import EnvironmentConfig
 from src.domain.agent_note import ABOUT_PROJECT_FIELD
 from src.domain.coaching import coaching_tool_texts
 from src.domain.coaching.kernel_vocabulary import KERNEL_PAGES, KERNEL_VOCABULARY
 from src.domain.coaching.names import KERNEL_STEPS
 from src.domain.project_template import ProjectType
+from tests.support.firestore_eval import EvalDb
 
 TEXT = (PROJECT_PACKAGES_ROOT / "coaching" / "SKILL.md").read_text(encoding="utf-8")
 SIZE = 5_500          # characters, about four to a token: the text is sent on every turn of a programme
@@ -70,7 +72,9 @@ def test_every_other_type_reads_as_it_does_without_the_file(packages, untouched)
 
 
 def test_no_type_is_registered_before_its_turns_carry_the_text():
-    """The step texts no longer say what this one holds, so a type registered without it would be coached by half."""
-    packages = load_project_packages(PROJECT_PACKAGES_ROOT)
-    registered = {project_type.value for project_type in REGISTERED_COACHING_TYPES} | {t.package for t in COACHING_TYPES}
-    assert not {name for name in registered if TEXT.strip() not in packages.skill_text(name)}
+    """The step texts no longer say what this one holds, so a type coached without it would be coached by half. Read as
+    composition serves it, under the registered set, on both paths; a type wired for its tool alone counts too."""
+    served = build_project_basis(EvalDb(), EnvironmentConfig()).packages
+    coached = {project_type.value for project_type in REGISTERED_COACHING_TYPES} | {t.package for t in COACHING_TYPES}
+    assert not {name for name in coached for text in (served.skill_text(name), served.type_skill_text(name))
+                if TEXT.strip() not in text}
