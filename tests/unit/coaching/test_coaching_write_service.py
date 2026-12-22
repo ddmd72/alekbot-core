@@ -441,3 +441,14 @@ async def test_a_value_sent_as_a_string_is_stored_as_its_fields_kind(world):
 async def test_a_value_string_that_does_not_parse_is_refused_with_its_kind(world):
     answer = await world.write("intake", item("set", attribute="availability", key="limit", value="two"))
     assert answer.failed and "field 'value' takes integer, got 'two'" in answer.text and world.values() == {}
+
+
+async def test_a_later_attempt_answers_an_add_of_the_same_value_whatever_its_cites_with_the_first_entry(world):
+    first = await world.write("goals", item("add", attribute="goals", fields={"what": "Stand a minute"},
+                                            cites=["ev-3"], why="they asked for it"))
+    assert "goals entry goal-1 written as val-1" in first.text
+    retry = await world.write("goals", item("add", attribute="goals", fields={"what": "stand a  minute"},
+                                            why="the client wants this"), run=world.run(attempt=2))
+    assert texts.no_op("val-1") in retry.text and list(world.values()) == ["val-1"]
+    same_attempt = await world.write("goals", item("add", attribute="goals", fields={"what": "stand a minute"}))
+    assert "goal-2" in same_attempt.text            # within one attempt only an identical item is a no-op

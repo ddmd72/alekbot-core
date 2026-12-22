@@ -12,7 +12,9 @@ its transaction (§5.5.8). A store failure ends the call there: that item and ev
 **The re-run keys (HR M14).** Smart re-runs a whole turn on another provider in the same process; the turn keeps its
 id and counts its attempt. This service keeps, per turn, what each committed item wrote under its keys: an identical
 item (any attempt) is a no-op answered with the first id, and in a later attempt a `plan` of the same kind and `for`,
-or an `observe` of the same kind and `about`, answers with the first attempt's id whatever its wording. The ledger is
+or an `observe` of the same kind and `about`, answers with the first attempt's id whatever its wording, and an `add`
+of the same attribute and normalised value whatever its cites, standing and reason (a `note` already keys on its topic
+and normalised text alone). The ledger is
 in-process, bounded to the latest `TURNS_KEPT` turns and guarded by an asyncio.Lock, since one service serves every
 run; a run with no turn id keys on nothing.
 

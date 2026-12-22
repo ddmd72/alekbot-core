@@ -96,7 +96,9 @@ class Applied:
 @dataclass(frozen=True)
 class Prepared:
     """What the commit runs for one item, and its re-run keys: `exact` (an identical item, any attempt) and `loose`
-    (the same plan or the same observation in a later attempt, whatever its wording; None for the other ops)."""
+    (in a later attempt: the same plan or the same observation whatever its wording, the same entry value of an `add`
+    whatever its cites, standing and reason; None for `set` and `note`, whose exact key already holds only what the
+    RFC keys them on)."""
 
     names: CommitNames
     apply: Callable[[CommitReads], CommitWrites]
@@ -245,6 +247,7 @@ def _prepare_value(item: WriteItem, ctx: WriteContext, why: str) -> Union[Prepar
     counters = (_VALUE, _EPOCH) + ((name,) if adding else ())
     names = CommitNames(docs=docs, counters=counters, open_sittings=name == PAUSES)
     exact = (item.op.value if item.op else "", name, key, normalised(values), standing, cites)
+    loose = (Op.ADD.value, name, normalised(values)) if adding else None     # §5.3.1: turn, attribute, value
 
     def apply(reads: CommitReads) -> CommitWrites:
         doc = reads.doc(doc_name)
@@ -300,7 +303,7 @@ def _prepare_value(item: WriteItem, ctx: WriteContext, why: str) -> Union[Prepar
         return CommitWrites(records=tuple(records), sittings=closed,
                             answer=Applied(text, (rid,), label=Label(rid, (entry or "") if adding else "")))
 
-    return Prepared(names, apply, exact)
+    return Prepared(names, apply, exact, loose)
 
 
 # ----------------------------------------------------------------------------- observe and note
