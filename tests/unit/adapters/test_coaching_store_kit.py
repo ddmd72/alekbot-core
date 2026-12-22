@@ -197,6 +197,17 @@ async def test_plan_records_and_sitting_closes_anchor_their_steps_beside_the_rec
     assert (await kit.store.open_sittings(USER, SLUG)).records == ()
 
 
+async def test_plan_versions_lists_every_saved_version_by_kind_then_for_then_version(kit):
+    unit_v1 = replace(plan("plan-3"), plan_kind=PlanKind.UNIT_PLAN.value, for_="u1")
+    other_for = replace(plan("plan-4"), for_="toy:long_stand")
+    await kit.append(plan("plan-2", 2, DAY, 1), unit_v1, other_for, plan("plan-1", 1, DAY, 3))
+    every = (await kit.store.plan_versions(USER, SLUG)).records
+    assert [p.envelope.id for p in every] == ["plan-1", "plan-2", "plan-4", "plan-3"]
+    programme = (await kit.store.plan_versions(USER, SLUG, PlanKind.PROGRAMME_PLAN)).records
+    assert [p.envelope.id for p in programme] == ["plan-1", "plan-2", "plan-4"]
+    assert (await kit.store.plan_versions(USER, "another-slug")).records == ()
+
+
 
 async def test_the_newest_note_per_step_is_anchored_beside_it_and_rebuilds_from_the_log(kit):
     """A note is a coaching call the step at work follows (COACHING_PLATFORM_RFC §5.3.7 item 3): its newest one per

@@ -2,7 +2,7 @@
 superseded record is never an anchor; same-day order is `at`."""
 from datetime import timedelta
 
-from src.domain.coaching.anchors import Anchor, Anchors, exit_anchor, not_before, with_record
+from src.domain.coaching.anchors import Anchor, Anchors, every_entry_path, exit_anchor, not_before, with_record
 
 from .kit import DAY, value
 
@@ -84,6 +84,16 @@ def test_an_exit_on_every_entry_answered_is_not_ended_by_one_answer():
                                                              by="toy:retest_check"))}
     assert exit_anchor(toy, "toy:retest_check", target="toy:check_result", every_entry=True) is None
     assert exit_anchor(toy, "toy:retest_check", target="toy:check_result").id == "val-12"
+
+
+def test_an_every_entry_exit_is_read_only_where_a_reader_handed_in_the_anchor_it_computed():
+    one_answered = with_record(Anchors(), value("val-11", "finding", {"status": "accepted"}, by="plan_check",
+                                                key="find-1"))
+    computed = Anchors(by_step={"plan_check": Anchor("val-11", DAY, one_answered.by_step["plan_check"].at)})
+    anchors = {"finding/find-1": one_answered, every_entry_path("finding"): computed}
+    assert every_entry_path("finding") == "finding/"          # no stored keyed document has an empty key
+    assert exit_anchor(anchors, "plan_check").id == "val-11"
+    assert exit_anchor(anchors, "other_step") is None
 
 
 def test_a_record_kind_exit_reads_the_stores_anchor_under_the_record_kind():

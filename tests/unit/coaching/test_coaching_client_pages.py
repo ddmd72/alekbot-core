@@ -13,7 +13,7 @@ from src.services.coaching.client_pages import ClientPagesService
 from src.services.coaching.programme_reader import ProgrammeReader
 from tests.fixtures.coaching_types import toy
 from tests.support.coaching_store_kit import SLUG, USER
-from tests.unit.coaching.write_world import MORNING, REGISTRY, World, item
+from tests.unit.coaching.write_world import MORNING, REGISTRY, World, findings_in, item, programme_item
 
 
 @pytest.fixture
@@ -159,3 +159,30 @@ async def test_now_md_dates_today_as_the_runs_summary_does(world):
         now = await ClientPagesService(reader, world.store, clock=lambda: EVE_UTC).read(USER, SLUG, "now.md")
     [today] = [line for line in summary.split("\n") if line.startswith("today: ")]
     assert today.startswith("today: 2027-05-01") and today in now.split("\n")
+
+
+# ----------------------------------------------------------------------------- the plans pages (P14)
+
+
+async def test_every_plan_version_has_a_page_with_its_state_outline_and_its_checks_answered_findings(world):
+    await world.write("plan", programme_item(text="toy plan prose"))
+    await findings_in(world, "find-1", "find-2")
+    await world.write("plan_check", item("set", attribute="finding", key="find-1", value="accepted",
+                                         why="the toy block is too long"))
+    pages = _pages(world)
+    root = await pages.listing(USER, SLUG, "")
+    assert root[-3:] == ("plans/", "sittings/", "evidence/")
+    first = await pages.read(USER, SLUG, "plans/programme_plan-toy:first_stand-v1.md")
+    assert "plan-1 plan" in first and "state: not in force" in first and "text: toy plan prose" in first
+    assert "plan-1 plan unit 1 · drill: toy block one" in first
+    assert "answer accepted" in first and "why: the toy block is too long" in first and "answer: none yet" in first
+    await world.write("plan_check", item("set", attribute="finding", key="find-2", value="rejected",
+                                         why="the toy block covers it"), run=world.run("t-2"))
+    await world.write("plan", programme_item(derived_from="plan-1", cites=["find-1"], in_force=True),
+                      run=world.run("t-3"))
+    assert await pages.listing(USER, SLUG, "plans/") == ("plans/programme_plan-toy:first_stand-v1.md",
+                                                         "plans/programme_plan-toy:first_stand-v2.md")
+    second = await pages.read(USER, SLUG, "plans/programme_plan-toy:first_stand-v2.md")
+    assert "state: in force" in second and "derived from plan-1" in second and "cites find-1" in second
+    with pytest.raises(WorkspaceRefused):
+        await pages.read(USER, SLUG, "plans/programme_plan-toy:first_stand-v3.md")

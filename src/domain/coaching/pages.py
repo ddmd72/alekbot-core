@@ -6,12 +6,16 @@ read. Pure: stdlib and domain.
   do now, the type's beliefs without standings; never engagement, notes, standings or the agenda), `about.md` (givens
   and direction), `programme.md` (phase, bound for, plans and unit in force, attempts, results, open triggers, breaks
   with their return marks), `sittings/<yyyy-mm>.md`, `evidence/<yyyy-mm>.md`, `notes.md` (newest last, a heading per
-  month).
+  month), and `plans/<kind>-<for>-v<n>.md`, one page per plan version (a version counts per kind and `for`, so the
+  name carries both; P14): the version's record, whether it is in force (and under check), its prose, its outline line
+  by line, and the findings of its plan check with the coach's answer to each.
 - **Gate pages, paged:** the evidence of one unit's attempt (from the unit's value for that attempt to the next one),
   rendered from the fields a gate reads (typed fields, `answer_text`, ids; never `asked_text`), split by the type's
   `page_by` field as `evidence/unit-<u>-a<n>/<value>-<k>.md`, each window at most `VIEW_MAX_BYTES` with a code header
   "window k of m". The header names the attempt's conclusion (`unit_result`) and, per window, whether it cites any of
-  the window's ids: an uncited window is what `uncited_conclusion` means.
+  the window's ids: an uncited window is what `uncited_conclusion` means, and the write service flags a conclusion
+  that leaves a window uncited when it is written (`gate_window_ids`, P14). A unit's attempts are read from the log of
+  `unit` and `unit_result` (`unit_attempts`).
 - **Every physical line starts with its record's id and kind**; free text is collapsed to one line, the characters
   that could open a code span or a tag escaped (stored names, ids and words stay greppable as written), and wrapped at `WRAP` characters (each piece under the same id), so no id is lost to the view's
   2,000-character line cut.
@@ -20,8 +24,10 @@ Public interface:
     WRAP, OTHER_PAGE_VALUE
     record_lines(record, descriptor, gate=False) -> List[str]
     index_page, about_page, for_client_page, programme_page, notes_page, sittings_page, evidence_page
-    UnitAttempt(unit, attempt, since, until, conclusion)
+    UnitAttempt(unit, attempt, since, until, conclusion), unit_attempts(units, results) -> tuple
     gate_windows(attempt, evidence, page_by) -> Dict[str, str]   path under `evidence/` -> page text
+    gate_window_ids(attempt, evidence, page_by, descriptor) -> Dict[str, tuple]   path -> the window's ids
+    plan_page_name(plan) -> str, plan_page(plan, in_force, findings, answers, descriptor) -> str
 """
 from __future__ import annotations
 
@@ -36,13 +42,15 @@ from .descriptor import TypeDescriptor
 from .extension.vocabulary import Attribute, Layer
 from .kernel_vocabulary import KERNEL_VOCABULARY
 from .names import ENGAGEMENT, PATTERNS
-from .records import EvidenceRecord, NoteRecord, ReturnMark, SittingRecord, ValueRecord
+from .names import UNDER_CHECK
+from .records import EvidenceRecord, NoteRecord, PlanFinding, PlanRecord, ReturnMark, SittingRecord, ValueRecord
+from .references import cited_ids
 from .value_words import value_words
 
 WRAP = 1000                     # characters of text per physical line, under the view's 2,000-character cut
 OTHER_PAGE_VALUE = "other"      # the gate page of evidence that has no `page_by` value
 _MARKDOWN = re.compile(r"([\\`<>])")
-Record = Union[ValueRecord, EvidenceRecord, NoteRecord, SittingRecord, ReturnMark]
+Record = Union[ValueRecord, EvidenceRecord, NoteRecord, SittingRecord, ReturnMark, PlanRecord, PlanFinding]
 
 
 def _plain(text: Any) -> str:
@@ -88,6 +96,14 @@ def record_lines(record: Record, descriptor: TypeDescriptor, gate: bool = False)
         parts += [f"outcome {record.outcome.value}", f"closed by {record.closed_by}"] if record.outcome else []
         parts += [f"record: {_fields(record.record)}"] if record.record else []
         parts += [f"amended {a.on.isoformat()}: {_fields(a.record)}" for a in record.amendments]
+    elif isinstance(record, PlanRecord):
+        parts = [record.plan_kind, f"for {record.for_}", f"version {record.version}"]
+        parts += [f"derived from {record.derived_from}"] if record.derived_from else []
+        parts += [f"cites {', '.join(record.cites)}"] if record.cites else []
+        parts += [f"by {env.by} on {env.on.isoformat()}", f"why: {env.why}"]
+    elif isinstance(record, PlanFinding):
+        parts = [f"of {record.plan} version {record.version}", f"milestone {record.milestone}",
+                 f"part {record.part}", f"criterion {record.criterion}", record.text]
     else:
         parts = [f"entry {record.entry}", f"days away {record.days_away}", f"band {record.band}"]
     if env.flags:
@@ -118,6 +134,7 @@ def index_page(descriptor: TypeDescriptor, type_pages: Sequence[str]) -> str:
                                     if name.endswith(".md")),
             "- sittings/<yyyy-mm>.md, evidence/<yyyy-mm>.md: one month each; evidence/unit-<unit>-a<attempt>/: "
             "the gate pages of a unit's attempt",
+            "- plans/<kind>-<for>-v<version>.md: one plan version each, with its state and its plan check's findings",
             *(f"- {name}: {texts.PAGE_WHAT['type']}" for name in type_pages), "", texts.INDEX_FORMS]
     for attribute in _attributes(descriptor):
         form = attribute.key_kind.value + (f", entries {attribute.id_prefix}-<n>" if attribute.id_prefix else "")
@@ -211,21 +228,40 @@ class UnitAttempt:
         return f"unit-{self.unit}-a{self.attempt}"
 
 
+def unit_attempts(units: Sequence[ValueRecord], results: Sequence[ValueRecord]) -> Tuple[UnitAttempt, ...]:
+    """Every attempt of every unit, oldest first, from the log of `unit` and of `unit_result` (any order): an attempt
+    starts at its first `unit` value (a unit value rewritten within one attempt opens no new attempt) and runs to the
+    next attempt's start; its conclusion is its latest `unit_result`."""
+    ordered = sorted(units, key=lambda v: (v.envelope.on, v.envelope.at))
+    starts: List[Tuple[str, int, Tuple[date, datetime]]] = []
+    for value in ordered:
+        unit, attempt = str(value.fields.get("id")), int(value.fields.get("attempt") or 1)
+        if not starts or starts[-1][:2] != (unit, attempt):
+            starts.append((unit, attempt, (value.envelope.on, value.envelope.at)))
+    newest = sorted(results, key=lambda v: (v.envelope.on, v.envelope.at), reverse=True)
+    attempts = []
+    for i, (unit, attempt, since) in enumerate(starts):
+        until = starts[i + 1][2] if i + 1 < len(starts) else None
+        conclusion = next((r for r in newest if r.fields.get("unit") == unit and r.fields.get("attempt") == attempt),
+                          None)
+        attempts.append(UnitAttempt(unit, attempt, since, until, conclusion))
+    return tuple(attempts)
+
+
 def _in(attempt: UnitAttempt, record: EvidenceRecord) -> bool:
     at = (record.envelope.on, record.envelope.at)
     return at >= attempt.since and (attempt.until is None or at < attempt.until)
 
 
-def gate_windows(attempt: UnitAttempt, evidence: Sequence[EvidenceRecord], page_by: Optional[str],
-                 descriptor: TypeDescriptor) -> Dict[str, str]:
-    """The gate pages of one attempt, by path under `evidence/` (module docstring)."""
+def _windows(attempt: UnitAttempt, evidence: Sequence[EvidenceRecord], page_by: Optional[str],
+             descriptor: TypeDescriptor) -> List[Tuple[str, List[Tuple[List[str], List[str]]]]]:
+    """The attempt's evidence by `page_by` value, each value's windows as (lines, ids), at most `VIEW_MAX_BYTES`."""
     groups: Dict[str, List[EvidenceRecord]] = {}
     for record in evidence:
         if _in(attempt, record):
             value = record.fields.get(page_by) if page_by else None
             groups.setdefault(str(value) if value is not None else OTHER_PAGE_VALUE, []).append(record)
-    cited = set(attempt.conclusion.cites) if attempt.conclusion is not None else set()
-    pages: Dict[str, str] = {}
+    out = []
     for value, records in sorted(groups.items()):
         windows: List[Tuple[List[str], List[str]]] = [([], [])]
         size = 0
@@ -238,8 +274,30 @@ def gate_windows(attempt: UnitAttempt, evidence: Sequence[EvidenceRecord], page_
             windows[-1][0].extend(lines)
             windows[-1][1].append(record.envelope.id)
             size += weight
+        out.append((value, windows))
+    return out
+
+
+def _window_path(attempt: UnitAttempt, value: str, k: int) -> str:
+    return f"{attempt.folder}/{_plain(value)}-{k}.md"
+
+
+def gate_window_ids(attempt: UnitAttempt, evidence: Sequence[EvidenceRecord], page_by: Optional[str],
+                    descriptor: TypeDescriptor) -> Dict[str, Tuple[str, ...]]:
+    """Each gate window's path under `evidence/` and the ids it shows: what a conclusion must cite one of."""
+    return {_window_path(attempt, value, k): tuple(ids)
+            for value, windows in _windows(attempt, evidence, page_by, descriptor)
+            for k, (_, ids) in enumerate(windows, start=1)}
+
+
+def gate_windows(attempt: UnitAttempt, evidence: Sequence[EvidenceRecord], page_by: Optional[str],
+                 descriptor: TypeDescriptor) -> Dict[str, str]:
+    """The gate pages of one attempt, by path under `evidence/` (module docstring)."""
+    cited = set(cited_ids(attempt.conclusion.cites)) if attempt.conclusion is not None else set()
+    pages: Dict[str, str] = {}
+    for value, windows in _windows(attempt, evidence, page_by, descriptor):
         for k, (lines, ids) in enumerate(windows, start=1):
-            path = f"{attempt.folder}/{_plain(value)}-{k}.md"
+            path = _window_path(attempt, value, k)
             conclusion = attempt.conclusion
             head = [texts.page_header(f"evidence/{path}", texts.PAGE_WHAT["gate"]),
                     f"{texts.window_header(k, len(windows))} · unit {attempt.unit} attempt {attempt.attempt}"]
@@ -248,3 +306,39 @@ def gate_windows(attempt: UnitAttempt, evidence: Sequence[EvidenceRecord], page_
                 head.append(f"cited by {conclusion.envelope.id}: {'yes' if cited & set(ids) else 'no'}")
             pages[path] = "\n".join(head + lines) + "\n"
     return pages
+
+
+# ----------------------------------------------------------------------------- the plan pages (P14)
+
+
+def plan_page_name(plan: PlanRecord) -> str:
+    """A plan version's page under `plans/`: its kind, what it is for and its version."""
+    return f"{plan.plan_kind}-{_plain(plan.for_)}-v{plan.version}.md"
+
+
+def plan_page(plan: PlanRecord, in_force: Optional[ValueRecord], findings: Sequence[PlanFinding],
+              answers: Mapping[str, ValueRecord], descriptor: TypeDescriptor) -> str:
+    """One plan version's page (module docstring). `in_force` is its kind's value in force, `findings` the findings
+    of a check of this version, `answers` the coach's answer in force per finding id."""
+    head = f"{plan.envelope.id} {plan.envelope.kind}"
+    body = record_lines(plan, descriptor)
+    if in_force is not None and in_force.fields.get("plan") == plan.envelope.id:
+        state = f"in force ({in_force.envelope.id})"
+        if in_force.fields.get(UNDER_CHECK):
+            state += f", under the check of the programme plan's version {in_force.fields[UNDER_CHECK]}"
+    else:
+        state = "not in force"
+    body.extend(_wrapped(head, _plain(f"state: {state}")))
+    if plan.text:
+        body.extend(_wrapped(head, _plain(f"text: {plan.text}")))
+    for n, line in enumerate(plan.outline, start=1):
+        name = f"line {plan.for_}:l{n}" if plan.plan_kind == "unit_plan" else f"unit {n}"
+        body.extend(_wrapped(head, _plain(f"{name} · {_fields(line)}")))
+    for finding in findings:
+        lines = record_lines(finding, descriptor)
+        answer = answers.get(finding.envelope.id)
+        words = (f"answer {answer.fields.get('status')} ({answer.envelope.id}, why: {answer.envelope.why})"
+                 if answer is not None else "answer: none yet")
+        body.extend(lines + _wrapped(f"{finding.envelope.id} {finding.envelope.kind}", _plain(words)))
+    path = f"plans/{plan_page_name(plan)}"
+    return "\n".join([texts.page_header(path, texts.PAGE_WHAT["plan"]), *body]) + "\n"

@@ -165,3 +165,28 @@ def test_a_list_valued_field_shows_its_entries_and_an_unset_field_is_left_out():
     goal = value("val-7", "goals", {"what": "toy goal", "date": None}, key="goal-1")
     [line] = record_lines(goal, D)
     assert "what: toy goal" in line and "date" not in line          # a page shows free text whole, unquoted
+
+
+def test_unit_attempts_open_at_a_units_first_value_and_a_rewrite_within_an_attempt_opens_none():
+    from src.domain.coaching.pages import unit_attempts
+    from tests.support.coaching_store_kit import value
+    units = (value("val-1", "unit", {"id": "u1", "attempt": 1}, minute=1),
+             value("val-2", "unit", {"id": "u1", "attempt": 1}, minute=5),     # the same attempt rewritten
+             value("val-3", "unit", {"id": "u1", "attempt": 2}, minute=9))
+    results = (value("val-4", UNIT_RESULT, {"unit": "u1", "attempt": 1, "result": "not_met"}, minute=7),)
+    first, second = unit_attempts(units, results)
+    assert (first.attempt, first.since, first.until) == (1, (DAY, at(DAY, 1)), (DAY, at(DAY, 9)))
+    assert first.conclusion == results[0] and (second.attempt, second.until, second.conclusion) == (2, None, None)
+
+
+def test_a_plan_page_names_the_check_a_unit_plan_in_force_runs_under():
+    from src.domain.coaching.pages import plan_page, plan_page_name
+    from src.domain.coaching.records import PlanRecord
+    from tests.support.coaching_store_kit import value
+    unit = PlanRecord(envelope=env("plan-2", RecordKind.PLAN, by="unit_plan"), plan_kind="unit_plan", for_="u1",
+                      version=1, outline=({"drill": "toy stand"},))
+    in_force = value("val-5", "unit_plan", {"plan": "plan-2", "version": 1, "under_check": 1})
+    page = plan_page(unit, in_force, (), {}, D)
+    assert plan_page_name(unit) == "unit_plan-u1-v1.md"
+    assert "state: in force (val-5), under the check of the programme plan's version 1" in page
+    assert "plan-2 plan line u1:l1 · drill: toy stand" in page

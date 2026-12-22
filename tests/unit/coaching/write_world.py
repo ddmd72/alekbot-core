@@ -4,13 +4,14 @@ toy type registered alone, a clock that moves on by a minute a reading, and runs
 them. Every value is invented; the toy's subject is balance drills."""
 from __future__ import annotations
 
+from dataclasses import replace
 from datetime import date, datetime, timedelta, timezone
 from typing import Any, Dict, List, Mapping, Optional
 
 from src.domain.coaching.envelope import TurnRef
-from src.domain.coaching.names import Modality
+from src.domain.coaching.names import Modality, RecordKind
 from src.domain.coaching.projection import DocName
-from src.domain.coaching.records import ProgrammeRoot, ValueRecord
+from src.domain.coaching.records import PlanFinding, ProgrammeRoot, ValueRecord
 from src.domain.coaching.registry import CoachingRegistry, TypeRegistration
 from src.domain.coaching.run import CoachingRun
 from src.domain.coaching.validation import TypeAssets
@@ -19,7 +20,8 @@ from src.services.coaching.after_write import AfterWriteDispatch
 from src.services.coaching.sitting_service import SittingService
 from src.services.coaching.write_service import CoachingWriteService
 from tests.fixtures.coaching_types import toy
-from tests.support.coaching_store_kit import SLUG, USER, CoachingStoreKit
+from tests.support.coaching_store_kit import SLUG, USER, CoachingStoreKit, env
+from tests.support.coaching_store_kit import value as kit_value
 
 ZONE = "Europe/Berlin"
 DAY = date(2027, 3, 8)
@@ -101,10 +103,31 @@ def item(op: str, why: str = "they said so in this turn", **fields: Any) -> Dict
     return out
 
 
+def programme_item(for_: str = "toy:first_stand", **fields: Any) -> Dict[str, Any]:
+    """A programme plan version for a frame value of the toy, one invented block."""
+    return item("plan", kind="programme_plan", for_=for_, outline=[{"drill": "toy block one"}], **fields)
+
+
+async def findings_in(world: World, *ids: str, plan: str = "plan-1", version: int = 1,
+                      milestone: str = "first_plan") -> None:
+    """What P15's checker leaves (§5.3.6): its findings, then the check's status `findings_in`, code's records written
+    after the pending one; the clock moves past them, so later writes answer them."""
+    for n, fid in enumerate(ids):
+        landed = world.clock()      # a finding is written after its check opened, on that day or later
+        stamped = replace(env(fid, RecordKind.PLAN_FINDING, by="plan_check", actor="code"), on=landed.date(), at=landed)
+        finding = PlanFinding(envelope=stamped, plan=plan, version=version, milestone=milestone, part=f"toy part {n}",
+                              criterion="toy criterion", text=f"toy finding {n}")
+        await world.store.append_code_record(USER, SLUG, finding, key=fid)
+    stamp = kit_value(f"val-c{version}{plan}", "plan_check", {"status": "findings_in", "plan": plan, "version": version,
+                                                          "milestone": milestone}, by="plan_check")
+    now = world.clock()             # after every record so far, so a second check's findings land after its pending
+    await world.kit.append(replace(stamp, envelope=replace(stamp.envelope, on=now.date(), at=now)))
+
+
 def lines(answer: WriteAnswer) -> List[str]:
     """The answer's item lines (its head line dropped)."""
     return answer.text.split("\n")[1:]
 
 
-__all__ = ["DAY", "MORNING", "REGISTRY", "ROOT", "TURN_TEXT", "ZONE", "Clock", "FailingServices", "World", "item",
-           "lines"]
+__all__ = ["DAY", "MORNING", "REGISTRY", "ROOT", "TURN_TEXT", "ZONE", "Clock", "FailingServices", "World", "findings_in",
+           "item", "lines", "programme_item"]

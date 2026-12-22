@@ -743,6 +743,16 @@ class FirestoreCoachingStore(CoachingStorePort):
         found = sorted((r for r in records if isinstance(r, PlanRecord)), key=lambda p: p.version)
         return Page(tuple(found), skipped)
 
+    async def plan_versions(self, user_id: str, slug: str, kind: Optional[PlanKind] = None) -> Page[PlanRecord]:
+        base = self._base(user_id, slug)
+        package = await self._package(base)
+        query = self._log(base, RecordKind.PLAN)
+        if kind is not None:
+            query = query.where(filter=FieldFilter("plan_kind", "==", kind.value))
+        records, skipped = self._decoded(await self._query(query), package)
+        found = sorted((r for r in records if isinstance(r, PlanRecord)), key=lambda p: (p.plan_kind, p.for_, p.version))
+        return Page(tuple(found), skipped)
+
     def _open_query(self, base: Any) -> Any:
         return self._log(base, RecordKind.SITTING).where(filter=FieldFilter("status", "==", SittingStatus.OPEN.value))
 

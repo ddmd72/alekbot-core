@@ -28,7 +28,8 @@ return (P19, P21).
 - **The run line** (`coaching.run`, one per run, logged when the host's `finish` is awaited at the run's end): the
   package, the generation, the run's kind and origin, the steps at work, each anchor line placed (its skill, whether
   it was shown, whether the run then loaded it), the summary's size, the type sections cut, the records this version
-  cannot show, and the tool's calls, records written, refused, flagged and corrected. No personal data: the user by
+  cannot show, and the tool's calls, records written, refused, flagged and corrected, and its references by name
+  that resolved to no record (unresolved). No personal data: the user by
   its first eight characters, no slug, no text. The agenda's kinds, the day plan's row and the gate decisions join it
   with their PRs (P19, P13).
 - **The attempt** a run serves is counted here: every run start of one turn id counts one more (Smart re-runs a whole
@@ -94,6 +95,7 @@ class _Tally:
     refused: int = 0
     flagged: int = 0
     corrected: int = 0
+    unresolved: int = 0
 
     def add(self, answer: WriteAnswer) -> None:
         self.calls += 1
@@ -101,6 +103,7 @@ class _Tally:
         self.refused += answer.refused
         self.flagged += answer.flagged
         self.corrected += answer.corrected
+        self.unresolved += answer.unresolved
 
 
 def run_kind(run: ProjectRun) -> RunKind:
@@ -222,14 +225,15 @@ class KernelRunHooks:
             "summary_chars": len(summary.text) if summary is not None else 0,
             "sections_cut": list(summary.cut) if summary is not None else [], "skipped": skipped,
             "calls": tally.calls, "written": tally.written, "refused": tally.refused, "flagged": tally.flagged,
-            "corrected": tally.corrected,
+            "corrected": tally.corrected, "unresolved": tally.unresolved,
         }
         logger.info("[CoachingRun] user=%s package=%s kind=%s read=%s steps=%s anchors=%d unloaded=%d cut=%d "
-                    "calls=%d written=%d refused=%d flagged=%d corrected=%d", fields["user"], package, kind.value,
+                    "calls=%d written=%d refused=%d flagged=%d corrected=%d unresolved=%d", fields["user"], package,
+                    kind.value,
                     fields["read"], ",".join(fields["steps_at_work"]) or "-", len(anchors),
                     sum(1 for a in anchors if not a["shown"] and not a["loaded"]), len(fields["sections_cut"]),
                     tally.calls, tally.written, tally.refused, tally.flagged, tally.corrected,
-                    extra={"json_fields": fields})
+                    tally.unresolved, extra={"json_fields": fields})
 
     # ------------------------------------------------------------------------- the parts
 
