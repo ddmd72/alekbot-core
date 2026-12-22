@@ -112,12 +112,14 @@ async def test_a_contours_chain_cut_on_one_piece_stays_when_its_file_is_admitted
 from src.domain.chain_ranking_texts import (  # noqa: E402
     CODE_SIGNALS_TITLE, PROJECT_STATE_TITLE, ContourState, code_signals_text,
 )
-from src.domain.learning_signal_texts import leech_fact  # noqa: E402
+from src.domain.coaching_types.learning.learning_signal_texts import leech_fact  # noqa: E402
 from src.domain.code_signal import SignalCards  # noqa: E402
-from src.domain.learning_signal import SIGNAL_CARDS, SIGNAL_VALUE_MAX, CodeSignal, SignalKind  # noqa: E402
+from src.domain.coaching_types.learning.learning_signal import (  # noqa: E402
+    SIGNAL_CARDS, SIGNAL_VALUE_MAX, CodeSignal, SignalKind,
+)
 from src.domain.moment_vocabulary import INPUTS  # noqa: E402
 from src.domain.run_inputs import tool_result_input  # noqa: E402
-from src.domain.word_leech import LeechReason  # noqa: E402
+from src.domain.coaching_types.learning.word_leech import LeechReason  # noqa: E402
 
 _LEARNING = Contour(path=("Vokabeln",), type=ContourType.LEARNING, mode="learning-words")
 _LEECH_KEY = "c0:word-leech_by_code-signal_for_learning"

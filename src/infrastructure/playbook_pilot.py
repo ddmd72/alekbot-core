@@ -44,7 +44,7 @@ from ..domain.chain_ranking_texts import ContourState
 from ..domain.chain_selection import ChainSelection, chain_identity
 from ..domain.exceptions import PlaybookError
 from ..domain.code_signal import CodeSignal
-from ..domain.learning_signal import card_kind
+from ..domain.coaching_types.learning.learning_signal import card_kind
 from ..domain.llm import ToolCall
 from ..domain.playbook import (
     EVENT_POINTERS, PLAYBOOK_ROOT, Playbook, PlaybookEvent, PlaybookFile, PlaybookGeneration, PlaybookHistoryTurn, PlaybookPlacement,

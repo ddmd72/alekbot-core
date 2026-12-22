@@ -5,7 +5,7 @@ import re
 
 import pytest
 
-from src.domain.tutor_call_block import MustSayWord, render_tutor_block
+from src.domain.coaching_types.learning.tutor_call_block import MustSayWord, render_tutor_block
 from src.domain.voice_provider_profile import VOICE_PROVIDER_PROFILES
 from tests.support import prompt_vocabulary as pv
 

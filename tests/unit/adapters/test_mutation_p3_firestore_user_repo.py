@@ -21,7 +21,7 @@ async def test_delete_user_removes_the_document():
 
 from datetime import datetime, timezone
 
-from src.domain.tutor_binding import TutorBinding
+from src.domain.coaching_types.learning.tutor_binding import TutorBinding
 
 _STALE = datetime(2020, 1, 1, tzinfo=timezone.utc)
 

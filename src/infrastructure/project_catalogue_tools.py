@@ -41,7 +41,7 @@ from ..domain.project_catalogue_texts import (
     kind_field_description,
     refused,
 )
-from ..domain.learner_record_texts import (
+from ..domain.coaching_types.learning.learner_record_texts import (
     ASKED_FOR_MORE_PARAM,
     IDS_PARAM,
     LEARNER_OPS,
@@ -63,8 +63,8 @@ from ..domain.learner_record_texts import (
     field_description,
     records_outcome,
 )
-from ..domain.learner_record_write import learner_kind, learner_model_fields, learner_registries
-from ..domain.phrase_sheet import SHEET_SCOPES
+from ..domain.coaching_types.learning.learner_record_write import learner_kind, learner_model_fields, learner_registries
+from ..domain.coaching_types.learning.phrase_sheet import SHEET_SCOPES
 from ..domain.project_catalogue_write import field_form, kind_of, model_fields, tool_registries
 from ..domain.project_template import FieldSpec, LedgerFile, RegistryRole
 from ..domain.workspace import WorkspaceResult

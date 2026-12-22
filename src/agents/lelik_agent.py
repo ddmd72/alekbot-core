@@ -192,7 +192,8 @@ class LelikAgent(BaseAgent):
         `available` and, when the manifest has the errand, send_to_chat. A lesson (`lesson`: a tutor call bound to an
         open Learning project) declares send_call_to_project in send_to_chat's place: the lesson reaches the learner's
         project only as the call's own text (domain/voice_call_to_project.py), never as a retelling posted to the chat;
-        an unbound tutor call keeps send_to_chat. `lesson_note` (domain/voice_lesson_note.py) is not offered (owner
+        an unbound tutor call keeps send_to_chat. `lesson_note` (domain/coaching_types/learning/voice_lesson_note.py) is
+        not offered (owner
         decision: terse notes added no value); the relay and the page still carry notes should it come back."""
         if mode is VoiceMode.INTERPRETER:
             return []

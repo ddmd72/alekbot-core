@@ -1,4 +1,5 @@
-"""A lesson call's `learnt_phrases` (domain/voice_learnt_phrases.py): the relay answers it at once from the learnt list
+"""A lesson call's `learnt_phrases` (domain/coaching_types/learning/voice_learnt_phrases.py): the relay answers it at
+once from the learnt list
 the call's config carried, never delegates it, owes the reply that speaks it, gives a phrase once per call and reports
 nothing of it with the call's end. A call whose config carries no list (an unbound tutor call) has no such tool: the
 name goes the delegation's way, as any other."""
@@ -8,7 +9,7 @@ from datetime import date
 from typing import List, Optional
 from unittest.mock import AsyncMock, MagicMock
 
-from src.domain.voice_learnt_phrases import (
+from src.domain.coaching_types.learning.voice_learnt_phrases import (
     ANSWER_CAP, LEARNT_FIELD, LEARNT_PHRASES, LearntList, LearntPhrase, answer, learnt_phrases_tool,
 )
 from src.domain.voice_playback_tracker import PlaybackTracker

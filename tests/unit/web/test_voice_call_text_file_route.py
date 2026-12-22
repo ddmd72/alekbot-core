@@ -13,9 +13,9 @@ from src.domain.call_text_file import (
     CallTextFileOutcome,
 )
 from src.domain.media_room_caller_leg import CallerLeg
-from src.domain.tutor_call_block import MustSayWord
-from src.domain.tutor_lesson_opening import LessonOpening
-from src.domain.lesson_call import LESSON_CALL_TYPE_ID
+from src.domain.coaching_types.learning.tutor_call_block import MustSayWord
+from src.domain.coaching_types.learning.tutor_lesson_opening import LessonOpening
+from src.domain.coaching_types.learning.lesson_call import LESSON_CALL_TYPE_ID
 from src.web.voice_web_call_app import create_voice_web_call_blueprint
 from tests.support.aes_gcm_cipher import AesGcmTestCipher
 from tests.support.cabinet_session_kit import cabinet_session_for

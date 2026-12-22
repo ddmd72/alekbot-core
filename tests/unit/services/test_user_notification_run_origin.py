@@ -94,7 +94,7 @@ async def test_a_projects_own_run_names_its_project_even_with_no_workroom_and_no
 
 
 async def test_a_record_day_reaches_the_run_context_and_is_absent_otherwise():
-    from src.domain.tutor_call_review_texts import RECORD_DAY_KEY
+    from src.domain.coaching_types.learning.tutor_call_review_texts import RECORD_DAY_KEY
 
     service, coordinator = _service()
     await service.notify("u1", "a1", "alert", kind=NotificationKind.EXTERNAL_TASK, origin_detail="tutor_call",

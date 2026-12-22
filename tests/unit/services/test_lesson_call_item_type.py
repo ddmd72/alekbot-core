@@ -5,7 +5,7 @@ service's two calls scripted."""
 from typing import Any, Mapping
 
 from src.domain.call_text_file import CallTextFileOutcome
-from src.domain.lesson_call import LessonCall
+from src.domain.coaching_types.learning.lesson_call import LessonCall
 from src.domain.owner_inbox import InboxRunContext, OwnerInboxItem
 from src.domain.owner_inbox_cabinet_view import InboxCardLine, Speaker
 from tests.support.lesson_call_world import NOW, OPENING, USER, ACCOUNT, Files, LessonCallWorld

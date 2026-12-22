@@ -1,4 +1,5 @@
-"""The voice tutor's binding to one Learning project (owner decision R3; `domain/tutor_binding.py`).
+"""The voice tutor's binding to one Learning project (owner decision R3;
+`domain/coaching_types/learning/tutor_binding.py`).
 
 Three callers, one pointer on the user's record (`UserProfile.tutor_project`):
 - `learner_record`'s `bind_tutor` in a Learning project's run binds it there (`bind`): the answer names the project
@@ -14,7 +15,7 @@ Public interface:
 """
 from typing import Optional
 
-from ..domain.tutor_binding import TutorBinding
+from ..domain.coaching_types.learning.tutor_binding import TutorBinding
 from ..ports.user_repository import UserRepository
 from ..utils.logger import logger
 

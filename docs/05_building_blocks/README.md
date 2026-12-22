@@ -52,7 +52,7 @@ one of the system-wide principles applied to that block.
   while the owner works, and the fold into the project's files. Engineering reference:
   [project channels](./project_channels/ENGINEERING.md).
 - [Coaching platform](./coaching/README.md): a kernel for long coaching programmes and the types that plug into it,
-  Learning first; designed, not built yet.
+  Learning first; designed, not built yet. Engineering reference of its first type: [Learning](./coaching_learning/ENGINEERING.md).
 - [Self-reminders](./self_reminders/README.md): deferred instructions that fire later as a turn of their own.
 - [Companion agents](./companion_agents/README.md): a channel bound straight to one agent, and the companions' own
   memory.

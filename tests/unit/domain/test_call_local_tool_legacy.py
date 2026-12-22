@@ -6,11 +6,11 @@ from datetime import date
 
 from src.domain.call_local_tool import Collect, ServeList, collect, serve
 from src.domain.call_local_tool_legacy import LEGACY_LEARNT_FIELD, legacy_tools
-from src.domain.voice_learnt_phrases import (
+from src.domain.coaching_types.learning.voice_learnt_phrases import (
     LEARNT_FIELD, LEARNT_PHRASES, LearntList, LearntPhrase, answer, learnt_phrases_tool,
     learnt_phrases_tool_declaration,
 )
-from src.domain.voice_lesson_note import LESSON_NOTE, LESSON_NOTE_OK, NOTE, parse_lesson_note
+from src.domain.coaching_types.learning.voice_lesson_note import LESSON_NOTE, LESSON_NOTE_OK, NOTE, parse_lesson_note
 
 DAY = date(2026, 3, 2)
 LEARNT = LearntList(DAY, (

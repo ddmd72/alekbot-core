@@ -132,8 +132,8 @@ def _learning_registries():
 
 
 def test_the_learner_tool_takes_the_kinds_meaning_fields_and_a_result_and_never_a_clock_field():
-    from src.domain.learner_record_texts import LEARNER_RECORD_TOOL
-    from src.domain.word_schedule import WORD_CODE_FIELDS
+    from src.domain.coaching_types.learning.learner_record_texts import LEARNER_RECORD_TOOL
+    from src.domain.coaching_types.learning.word_schedule import WORD_CODE_FIELDS
     decls = record_tool_declarations(_learning_registries())
     assert [d["name"] for d in decls] == [LEARNER_RECORD_TOOL]
     props = decls[0]["parameters"]["properties"]
@@ -164,7 +164,7 @@ def test_the_learner_tool_takes_the_kinds_meaning_fields_and_a_result_and_never_
 
 
 async def test_bind_tutor_goes_to_the_binding_and_every_other_op_to_the_records():
-    from src.domain.learner_record_texts import LEARNER_RECORD_TOOL
+    from src.domain.coaching_types.learning.learner_record_texts import LEARNER_RECORD_TOOL
     from src.infrastructure.project_catalogue_tools import make_learner_record_handler
     from src.infrastructure.delegation_engine import ToolResult
     seen = []
@@ -184,7 +184,11 @@ async def test_bind_tutor_goes_to_the_binding_and_every_other_op_to_the_records(
 
 
 async def test_bind_tutor_without_the_learner_or_with_a_failing_store_is_refused_and_never_raises():
-    from src.domain.learner_record_texts import LEARNER_RECORD_TOOL, REASON_TUTOR_OWNER_ONLY, REASON_TUTOR_UNAVAILABLE
+    from src.domain.coaching_types.learning.learner_record_texts import (
+        LEARNER_RECORD_TOOL,
+        REASON_TUTOR_OWNER_ONLY,
+        REASON_TUTOR_UNAVAILABLE,
+    )
     from src.infrastructure.project_catalogue_tools import make_learner_record_handler
 
     async def records(call):
@@ -221,7 +225,7 @@ async def learner_world():
 
 
 def _learner_handler(world, session, bind=None):
-    from src.domain.learner_record_texts import LEARNER_RECORD_TOOL
+    from src.domain.coaching_types.learning.learner_record_texts import LEARNER_RECORD_TOOL
     from src.infrastructure.project_catalogue_tools import make_learner_record_handler
     from tests.unit.services.test_workspace_service_catalogue_record import LEARNING_SLUG
     call = world.call(tools={LEARNER_RECORD_TOOL})
@@ -232,7 +236,7 @@ def _learner_handler(world, session, bind=None):
 
 
 def _learner_call(**args):
-    from src.domain.learner_record_texts import LEARNER_RECORD_TOOL
+    from src.domain.coaching_types.learning.learner_record_texts import LEARNER_RECORD_TOOL
     return ToolCall(name=LEARNER_RECORD_TOOL, args=args)
 
 
@@ -273,7 +277,7 @@ async def test_a_refused_record_never_stops_the_others_and_fails_the_call(learne
 
 
 async def test_a_batch_with_a_refused_record_says_to_send_again_only_the_refused_ones(learner_world):
-    from src.domain.learner_record_texts import RECORDS_RESEND_ONLY_REFUSED
+    from src.domain.coaching_types.learning.learner_record_texts import RECORDS_RESEND_ONLY_REFUSED
     handler = _learner_handler(learner_world, WorkspaceSession())
     mixed = await handler(_learner_call(records=[{"kind": "word", "op": "add", "word": "das Haus"},
                                                  {"kind": "word", "op": "add", "word": "das Haus"}]))
@@ -284,7 +288,7 @@ async def test_a_batch_with_a_refused_record_says_to_send_again_only_the_refused
 
 
 async def test_due_today_and_bind_tutor_are_refused_inside_records_and_the_rest_is_written(learner_world):
-    from src.domain.learner_record_texts import REASON_NOT_IN_RECORDS
+    from src.domain.coaching_types.learning.learner_record_texts import REASON_NOT_IN_RECORDS
     bound = []
 
     async def bind():
@@ -310,14 +314,14 @@ async def test_a_single_record_call_is_answered_as_before(learner_world):
     ({"records": "das Haus"}, "REASON_RECORDS_NOT_LIST"),
 ])
 async def test_a_records_call_that_is_not_a_list_of_records_alone_writes_nothing(learner_world, args, reason):
-    from src.domain import learner_record_texts as texts
+    from src.domain.coaching_types.learning import learner_record_texts as texts
     result = await _learner_handler(learner_world, WorkspaceSession())(_learner_call(**args))
     assert result.failed and result.result_str == f"Tool note: nothing was written: {getattr(texts, reason)}."
     assert not _learner_text(learner_world, "words.md")
 
 
 async def test_an_item_that_is_not_an_object_is_refused_alone(learner_world):
-    from src.domain.learner_record_texts import REASON_RECORD_NOT_OBJECT
+    from src.domain.coaching_types.learning.learner_record_texts import REASON_RECORD_NOT_OBJECT
     result = await _learner_handler(learner_world, WorkspaceSession())(_learner_call(records=[
         "das Haus", {"kind": "word", "op": "add", "word": "das Haus"}]))
     lines = result.result_str.splitlines()
@@ -326,7 +330,7 @@ async def test_an_item_that_is_not_an_object_is_refused_alone(learner_world):
 
 
 async def test_a_spoken_turn_refuses_a_words_result_and_passes_every_other_op_to_the_records():
-    from src.domain.learner_record_texts import LEARNER_RECORD_TOOL, REASON_RESULT_SPOKEN
+    from src.domain.coaching_types.learning.learner_record_texts import LEARNER_RECORD_TOOL, REASON_RESULT_SPOKEN
     from src.infrastructure.project_catalogue_tools import make_learner_record_handler
     from src.infrastructure.delegation_engine import ToolResult
     seen = []
@@ -349,7 +353,7 @@ async def test_a_spoken_turn_refuses_a_words_result_and_passes_every_other_op_to
 
 
 async def test_a_spoken_turn_refuses_a_words_result_sent_as_an_item_of_records_and_writes_the_rest():
-    from src.domain.learner_record_texts import LEARNER_RECORD_TOOL, REASON_RESULT_SPOKEN
+    from src.domain.coaching_types.learning.learner_record_texts import LEARNER_RECORD_TOOL, REASON_RESULT_SPOKEN
     from src.infrastructure.project_catalogue_tools import make_learner_record_handler
     from src.infrastructure.delegation_engine import ToolResult
     seen = []
@@ -377,7 +381,7 @@ def test_the_learner_tool_takes_blocks_topic_map_and_asked_for_more_and_never_th
 
 
 async def test_topic_map_is_a_call_of_its_own_never_an_item_of_records():
-    from src.domain.learner_record_texts import LEARNER_RECORD_TOOL, REASON_NOT_IN_RECORDS
+    from src.domain.coaching_types.learning.learner_record_texts import LEARNER_RECORD_TOOL, REASON_NOT_IN_RECORDS
     from src.infrastructure.project_catalogue_tools import make_learner_record_handler
     from src.infrastructure.delegation_engine import ToolResult
     seen = []
@@ -439,7 +443,7 @@ async def test_a_sheet_sent_alone_carries_its_file_and_one_with_nothing_to_send_
 
 
 async def test_an_empty_sheet_in_records_is_answered_as_written_so_the_batch_is_not_sent_again(learner_world):
-    from src.domain.learner_record_texts import RECORDS_RESEND_ONLY_REFUSED
+    from src.domain.coaching_types.learning.learner_record_texts import RECORDS_RESEND_ONLY_REFUSED
     handler = _learner_handler(learner_world, WorkspaceSession())
     await handler(_learner_call(kind="block", op="add", topic="Topic one", name="Block one"))
     result = await handler(_learner_call(records=[

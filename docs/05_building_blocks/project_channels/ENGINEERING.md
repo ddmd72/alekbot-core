@@ -90,28 +90,11 @@ covers:
   src/services/project_structure_service.py
   src/domain/moment_vocabulary.py
   src/domain/run_inputs.py
-  src/domain/word_schedule.py
-  src/domain/coaching_types/
-  src/domain/word_leech.py
   src/domain/code_signal.py
-  src/domain/learning_signal.py
-  src/domain/learning_signal_finders.py
-  src/domain/learning_silence.py
-  src/domain/learner_record_write.py
-  src/domain/learner_record_texts.py
-  src/domain/course_map.py
-  src/domain/course_pack.py
-  src/domain/topic_map.py
-  src/domain/phrase_sheet.py
-  src/domain/tutor_binding.py
   src/domain/voice_binding.py
   src/domain/coaching_hooks.py
   src/domain/call_opening.py
   src/domain/call_file_source.py
-  src/domain/tutor_call_block.py
-  src/domain/tutor_call_review_texts.py
-  src/domain/tutor_lesson_opening.py
-  src/domain/voice_learnt_phrases.py
   src/services/tutor_binding_service.py
   src/services/tutor_call_service.py
   src/services/tutor_call_review_task.py
@@ -1415,7 +1398,8 @@ A project type for learning a language, with the bot as the tutor. Its package i
 duplicate the word clock. Its template says `coaching: true`, `mode_owner: coaching` and `code: learning`, and its
 words ledger `writer: tool` and `rules: words` (§ 17, and the ledger rules below), so while no coaching programme is
 registered a Learning project is refused at creation and at reopen. Everything else in this document applies to it
-unchanged.
+unchanged. Its domain code is the coaching type package `src/domain/coaching_types/learning/` (COACHING_PLATFORM_RFC
+§5.6); what lives where in it: [Learning's engineering map](../coaching_learning/ENGINEERING.md).
 
 - **Modes.** Four, `learning-words`, `learning-sentences`, `learning-grammar`, `learning-independent`
   (`moment_vocabulary.MODES`, contour `ContourType.LEARNING`): the learner's stage, by what they can join together in
@@ -1633,7 +1617,7 @@ unchanged.
   declares `send_call_to_project` in place of `send_to_chat` (`LelikAgent._tool_declarations`): the lesson reaches the
   project only as the call's own text, never as a retelling posted to the chat; an unbound tutor call keeps
   `send_to_chat`. No summary is made when a tutor call ends. A lesson also carries `learnt_phrases`
-  (`domain/voice_learnt_phrases.py`): `prepare` appends its declaration to the session's tools together with its data,
+  (`domain/coaching_types/learning/voice_learnt_phrases.py`): `prepare` appends its declaration to the session's tools together with its data,
   the learnt list (`TutorCallContext.learnt`, config field `tutor_learnt`: every word not dropped with at least one
   result and not on the call's must_say_today (the call is judged on those, so the tool never hands one to Lelik), with
   its meaning, its block's topic (texts cut to 80 characters), its added and last-result days, step, lapses and whether
@@ -1652,7 +1636,7 @@ unchanged.
   ones; a `Tool note:` for each empty case (nothing learnt; an area no phrase is in, naming the areas the list holds;
   a time no phrase was first learnt in; everything already given); it records nothing and logs only counts.
 - **The call sent to the project.** A tutor call bound to a project is kept in the owner inbox as a `lesson_call` item
-  (`decisions/lesson_calls_in_owner_inbox.md`, `domain/lesson_call`, `services/lesson_call_item_type.py`) and sent to
+  (`decisions/lesson_calls_in_owner_inbox.md`, `domain/coaching_types/learning/lesson_call`, `services/lesson_call_item_type.py`) and sent to
   its project only on the owner's press, by one path, `OwnerInboxService.send_one`, from three places: Lelik's flag
   during the call, the call page's button after it, and the Cabinet Inbox tab's Send. The call's text is the server's
   own record, the turns the relay reported at the call's end, never the page's lines. At every tutor call's end report
@@ -1919,6 +1903,7 @@ levers.
   awaiting-answers list.
 - `src/domain/project_spend.py` and `src/agents/base_agent.py::BaseAgent._flush_billing` — what a project costs.
 - `src/domain/project_composition.py::compose_template` — types and modules into a template.
-- `src/domain/word_schedule.py`, `src/domain/coaching_types/learning/ledger_rules.py`, `src/domain/learning_silence.py`
+- `src/domain/coaching_types/learning/word_schedule.py`, `src/domain/coaching_types/learning/ledger_rules.py`,
+  `src/domain/coaching_types/learning/learning_silence.py`
   and `src/services/tutor_call_service.py` — the Learning type's word clock, its words line's rules, the silence ladder
   and the tutor call.

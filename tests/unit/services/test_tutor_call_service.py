@@ -15,14 +15,14 @@ import pytest
 from src.adapters.filesystem_project_template_loader import load_project_packages
 from src.composition.project_setup import PROJECT_PACKAGES_ROOT
 from src.domain.agent import AgentStatus
-from src.domain.learner_record_write import write_learner_record
+from src.domain.coaching_types.learning.learner_record_write import write_learner_record
 from src.domain.notify_result import NotifyResult
 from src.domain.project_template import ProjectType, RegistryRole
 from src.domain.voice_mode import VoiceMode
-from src.domain.tutor_call_block import MustSayWord
-from src.domain.tutor_call_review_texts import MUST_SAY_HEADING, with_must_say
-from src.domain.tutor_lesson_opening import OPENING_FIELD, LessonOpening
-from src.domain.voice_learnt_phrases import LEARNT_FIELD, LEARNT_PHRASES, LearntList
+from src.domain.coaching_types.learning.tutor_call_block import MustSayWord
+from src.domain.coaching_types.learning.tutor_call_review_texts import MUST_SAY_HEADING, with_must_say
+from src.domain.coaching_types.learning.tutor_lesson_opening import OPENING_FIELD, LessonOpening
+from src.domain.coaching_types.learning.voice_learnt_phrases import LEARNT_FIELD, LEARNT_PHRASES, LearntList
 from src.services.tutor_call_service import CallDelivery, TutorCallService
 from src.services.voice_call_setup_service import VoiceCallSetupService
 from src.services.workspace_service import WorkspaceService
@@ -565,7 +565,7 @@ async def test_a_kept_file_that_cannot_be_taken_back_after_a_failed_post_is_aler
 # -- the neutral shapes (COACHING_PLATFORM_RFC §6.2 row 21, §6.6) ---------------------------------------------------------
 
 from src.domain.call_local_tool import CALL_LOCAL_TOOLS_FIELD, tool_from_config  # noqa: E402
-from src.domain.voice_learnt_phrases import learnt_phrases_tool  # noqa: E402
+from src.domain.coaching_types.learning.voice_learnt_phrases import learnt_phrases_tool  # noqa: E402
 
 
 async def test_an_opening_of_another_type_is_no_project_and_nothing_is_kept_or_sent():

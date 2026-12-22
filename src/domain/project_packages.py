@@ -36,7 +36,7 @@ from dataclasses import dataclass
 from dataclasses import field as dataclass_field
 from typing import FrozenSet, List, Mapping, Optional, Sequence, Tuple, Union
 
-from .course_pack import CoursePack
+from .coaching_types.learning.course_pack import CoursePack
 from .project_composition import (
     DUE_HEADING,
     ModuleAttachment,

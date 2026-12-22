@@ -221,10 +221,10 @@ def test_a_full_card_names_its_parts_after_its_path_and_the_for_each_line_stands
 
 # --- a ranked code-signal card carries its facts; nothing else does (U3 rework) ---------------------------------------
 
-from src.domain.learning_signal_texts import leech_fact  # noqa: E402
-from src.domain.learning_signal import SIGNAL_VALUE_MAX, CodeSignal, SignalKind  # noqa: E402
+from src.domain.coaching_types.learning.learning_signal_texts import leech_fact  # noqa: E402
+from src.domain.coaching_types.learning.learning_signal import SIGNAL_VALUE_MAX, CodeSignal, SignalKind  # noqa: E402
 from src.domain.moment_pointer import FACTS_PREAMBLE  # noqa: E402
-from src.domain.word_leech import LeechReason  # noqa: E402
+from src.domain.coaching_types.learning.word_leech import LeechReason  # noqa: E402
 
 _LEECH = "playbook/moments/word-leech_by_code-signal_for_learning.md"
 _CARD = "When: a word keeps failing; the fact is shown under this card.\n\nPick one measure."

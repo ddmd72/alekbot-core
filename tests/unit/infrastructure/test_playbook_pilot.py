@@ -1588,10 +1588,10 @@ class TestHintsNameTheirParts:
 
 # --- code signals: worked out at the run's start, read by every ranker call, a card placed only when ranked (U3) -----
 
-from src.domain.learning_signal_texts import leech_fact  # noqa: E402
-from src.domain.learning_signal import CodeSignal, SignalKind  # noqa: E402
+from src.domain.coaching_types.learning.learning_signal_texts import leech_fact  # noqa: E402
+from src.domain.coaching_types.learning.learning_signal import CodeSignal, SignalKind  # noqa: E402
 from src.domain.moment_pointer import FACTS_PREAMBLE  # noqa: E402
-from src.domain.word_leech import LeechReason  # noqa: E402
+from src.domain.coaching_types.learning.word_leech import LeechReason  # noqa: E402
 
 _LEECH = "playbook/moments/word-leech_by_code-signal_for_learning.md"
 _VOKABELN = Contour(("Vokabeln",), ContourType.LEARNING, "learning-words")

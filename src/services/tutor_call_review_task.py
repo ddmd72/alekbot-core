@@ -6,7 +6,8 @@ and queues this task (body `{user_id, slug, path}`, named by the user and the pa
 is one task while it lives); the route has answered by then. This task reads the kept file and starts the project's own
 run through `UserNotificationService.notify` (`origin_detail` `tutor_call`, `project_slug`), the file's whole text as
 the turn-local `TurnEvent` lines under the keyed header that names the `lang-call-review` skill
-(`domain.tutor_call_review_texts`). The run records the call's results with `learner_record` and answers the learner
+(`domain.coaching_types.learning.tutor_call_review_texts`). The run records the call's results with `learner_record` and
+answers the learner
 in the channel; its records are dated by the call's day, which the kept file's name holds (`record_day`, the run
 context's `RECORD_DAY_KEY`), not by the day the run happens to run.
 
@@ -27,7 +28,12 @@ from ..domain.call_text_markdown import call_project_file_day
 from ..domain.notification_kind import NotificationKind
 from ..domain.notify_result import is_retryable_failure
 from ..domain.turn_event import TurnEvent
-from ..domain.tutor_call_review_texts import TUTOR_CALL_ORIGIN, alert_frame, event_header, is_call_file_path
+from ..domain.coaching_types.learning.tutor_call_review_texts import (
+    TUTOR_CALL_ORIGIN,
+    alert_frame,
+    event_header,
+    is_call_file_path,
+)
 from ..ports.project_store_port import ProjectStorePort
 from ..ports.user_repository import UserRepository
 from ..ports.workspace_store_port import WorkspaceStorePort

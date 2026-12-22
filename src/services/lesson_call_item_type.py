@@ -1,4 +1,5 @@
-"""LessonCallItemType — the owner inbox's lesson call (decisions/lesson_calls_in_owner_inbox.md, `domain/lesson_call`): a
+"""LessonCallItemType — the owner inbox's lesson call (decisions/lesson_calls_in_owner_inbox.md,
+`domain/coaching_types/learning/lesson_call`): a
 tutor call bound to a Learning project, kept a week, sent to its project only on the owner's press.
 
 - `prepare`: the card's title, written by the existing tutor summarizer (`CallTextFileService.call_title`, the
@@ -18,7 +19,7 @@ Logs carry ids and counts, never the call's text or title.
 """
 from typing import TYPE_CHECKING, Any, Dict, Mapping, Optional, Sequence, Union
 
-from ..domain.lesson_call import LESSON_CALL_POLICY, LESSON_CALL_TYPE_ID, LessonCall, with_title
+from ..domain.coaching_types.learning.lesson_call import LESSON_CALL_POLICY, LESSON_CALL_TYPE_ID, LessonCall, with_title
 from ..domain.owner_inbox import HandOutcome, InboxRunContext, OwnerInboxItem, PrepareDiscard
 from ..domain.owner_inbox_cabinet_view import InboxCard, card_title
 from ..domain.owner_inbox_policy import InboxTypePolicy

@@ -36,7 +36,7 @@ def test_without_the_users_there_are_no_schedule_rows(monkeypatch):
 class _PressOnly(_Scripted):
     @property
     def policy(self):
-        from src.domain.lesson_call import LESSON_CALL_POLICY
+        from src.domain.coaching_types.learning.lesson_call import LESSON_CALL_POLICY
         return LESSON_CALL_POLICY
 
 

@@ -10,9 +10,15 @@ from typing import List
 from unittest.mock import AsyncMock, MagicMock
 
 from src.domain.call_local_tool import CALL_LOCAL_TOOLS_FIELD, Collect, serve
-from src.domain.voice_learnt_phrases import LEARNT_FIELD, LEARNT_PHRASES, LearntList, LearntPhrase, learnt_phrases_tool
-from src.domain.voice_learnt_phrases import learnt_phrases_tool_declaration
-from src.domain.voice_lesson_note import LESSON_NOTE
+from src.domain.coaching_types.learning.voice_learnt_phrases import (
+    LEARNT_FIELD,
+    LEARNT_PHRASES,
+    LearntList,
+    LearntPhrase,
+    learnt_phrases_tool,
+)
+from src.domain.coaching_types.learning.voice_learnt_phrases import learnt_phrases_tool_declaration
+from src.domain.coaching_types.learning.voice_lesson_note import LESSON_NOTE
 from src.domain.voice_playback_tracker import PlaybackTracker
 from src.ports.realtime_session_port import RealtimeSessionEvent as E
 from src.services.voice_session_service import VoiceSessionService, _CallState

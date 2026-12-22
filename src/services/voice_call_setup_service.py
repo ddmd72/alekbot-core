@@ -15,9 +15,13 @@ from typing import TYPE_CHECKING, Awaitable, Callable, Optional
 
 from src.domain.call_local_tool import CALL_LOCAL_TOOLS_FIELD
 from src.domain.secret_digest import fingerprint
-from src.domain.tutor_lesson_opening import OPENING_FIELD
+from src.domain.coaching_types.learning.tutor_lesson_opening import OPENING_FIELD
 from src.domain.voice_control_protocol import LOCATION_AT_START_FIELD
-from src.domain.voice_learnt_phrases import LEARNT_FIELD, learnt_phrases_tool, learnt_phrases_tool_declaration
+from src.domain.coaching_types.learning.voice_learnt_phrases import (
+    LEARNT_FIELD,
+    learnt_phrases_tool,
+    learnt_phrases_tool_declaration,
+)
 from src.domain.voice_language_pair import INTERPRETER_LANGUAGES_FIELD
 from src.domain.voice_mode import UnsupportedVoiceMode, VoiceMode
 from src.domain.voice_ticket_keys import call_kind_key, one_call_owner, ticket_key
@@ -72,7 +76,8 @@ class VoiceCallSetupService:
     """Everything a call needs before any audio flows, whatever the transport
     (VOICE_WEB_TRANSPORT_RFC §5.5): the one-call-per-user marker, Lelik's warm session on the
     ticket the relay redeems, and the call kind the pickup note and the summary header follow; for a tutor call bound to
-    a Learning project also its opening (`domain/tutor_lesson_opening.py`) on the call-kind record, which the end-of-call
+    a Learning project also its opening (`domain/coaching_types/learning/tutor_lesson_opening.py`) on the call-kind
+    record, which the end-of-call
     report hands to `TutorCallHandoff`."""
 
     def __init__(self, ephemeral_store: EphemeralStore, alert_sink: AlertSinkPort,
@@ -149,7 +154,8 @@ class VoiceCallSetupService:
                 kind_record[OPENING_FIELD] = tutor.opening.to_record()
                 if tutor.learnt is not None:
                     # The call-local tool and its data travel together: the relay answers `learnt_phrases` from this
-                    # list, so a call declares the tool exactly when it carries the list (domain/voice_learnt_phrases).
+                    # list, so a call declares the tool exactly when it carries the list
+                    # (domain/coaching_types/learning/voice_learnt_phrases).
                     # Both shapes (COACHING_PLATFORM_RFC §6.6): the older keys (the declaration in `tools`, the list
                     # under `LEARNT_FIELD`) for a relay a release behind, and the neutral call-local tool, which a relay
                     # of this release reads alone.

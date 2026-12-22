@@ -5,7 +5,11 @@ a typed turn, another project type and a turn that shows a voice tutor call's ac
 from datetime import datetime, timezone
 
 from src.domain.agent import AgentStatus
-from src.domain.learner_record_texts import LEARNER_RECORD_TOOL, REASON_RESULT_SPOKEN, SPOKEN_TURN_NOTE
+from src.domain.coaching_types.learning.learner_record_texts import (
+    LEARNER_RECORD_TOOL,
+    REASON_RESULT_SPOKEN,
+    SPOKEN_TURN_NOTE,
+)
 from src.domain.project_inbox import (
     PROJECT_INBOX_KEY, InboxAddressee, InboxItem, InboxSource, InboxSourceKind, InboxWhose, items_to_context,
 )
@@ -85,7 +89,7 @@ async def test_a_spoken_turn_in_another_project_type_gets_no_note():
 
 async def test_a_call_reviews_records_are_dated_by_the_calls_day_and_its_added_phrase_is_the_calls():
     from src.domain.llm import MessagePart
-    from src.domain.tutor_call_review_texts import RECORD_DAY_KEY, TUTOR_CALL_RUN_ORIGIN
+    from src.domain.coaching_types.learning.tutor_call_review_texts import RECORD_DAY_KEY, TUTOR_CALL_RUN_ORIGIN
 
     world = _World()
     await world.sessions.create_project(USER, SLUG, "learning", SETTING)
