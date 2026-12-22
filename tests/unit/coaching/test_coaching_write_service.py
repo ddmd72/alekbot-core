@@ -1334,6 +1334,32 @@ async def test_a_unit_that_goes_on_under_another_id_keeps_its_lineages_misses(wo
     assert dict((await world.current("unit")).fields) == {"id": "u2", "lineage": "toy hold work", "attempt": 1}
 
 
+async def test_a_new_unit_under_an_earlier_units_number_starts_afresh_once_it_names_a_lineage_of_its_own(world):
+    """A re-plan that puts another unit first gives it the number of the one that kept missing. Named apart, it takes
+    none of those misses, and the earlier unit goes on with all of them under its new number."""
+    await _programme_in_force(world, "plan-1", FRAME_A, 0, {"drill": "toy block one"})
+    for day in (1, 2, 3):
+        said = await _ran(world, "u1", "not_met", day)
+    assert "3 times in a row" in said and "replan_trigger" in said
+    await _programme_in_force(world, "plan-5", FRAME_A, 3, {"drill": "toy warm up", "lineage": "toy warm up"},
+                              {"drill": "toy block one again", "lineage": "u1"}, derived_from="plan-1")
+    first = await _ran(world, "u1", "not_met", 4)
+    assert "plan the unit again, carrying that part" in first and "in a row" not in first
+    assert dict((await world.current("unit")).fields) == {"id": "u1", "lineage": "toy warm up", "attempt": 4}
+    assert "4 times in a row" in await _ran(world, "u2", "not_met", 5)
+
+
+async def test_a_unit_planned_anew_while_it_runs_keeps_its_attempt(world):
+    """§5.3.6 item 6: an attempt ends with its result; a second plan of the running unit opens none."""
+    await _programme_in_force(world, "plan-1", FRAME_A, 0, {"drill": "toy block one"})
+    for day in (1, 2):
+        answer = await world.write("unit_plan", item("plan", kind="unit_plan", for_="u1", in_force=True,
+                                                     outline=[{"drill": f"toy stand {day}"}]),
+                                   run=world.run(f"t-{day}", days=day))
+        assert "unit u1 opened, attempt 1" in answer.text
+    assert (await world.current("unit")).cites == ("plan-3", "plan-1")
+
+
 async def test_the_log_of_units_is_read_for_a_units_plan_and_its_result_only(world, monkeypatch):
     """§5.2.5: the attempts are counted on the coach's write; no other write and no summary reads that log."""
     read, history = [], world.store.history
@@ -1345,6 +1371,9 @@ async def test_the_log_of_units_is_read_for_a_units_plan_and_its_result_only(wor
     monkeypatch.setattr(world.store, "history", spied)
     await world.write("plan", programme_item())
     await world.write("intake", item("note", topic="footing", text="toy note text"), run=world.run("t-2"))
-    assert "unit" not in read
+    await world.write("plan", programme_item(in_force=True, derived_from="plan-1"), run=world.run("t-3"))
+    kept = await world.write("unit_plan", item("plan", kind="unit_plan", for_="u1", outline=[{"drill": "toy stand"}]),
+                             run=world.run("t-4"))
+    assert not kept.failed and "unit" not in read                       # a version not in force opens no unit
     await _ran(world, "u1", "met", 1)
     assert read.count("unit") == 2

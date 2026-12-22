@@ -72,7 +72,9 @@ def programme(pid, frame, *lineages):
 
 
 STAND, HOP = programme("plan-1", "toy:stand", "", "balance"), programme("plan-2", "toy:hop", "", "balance")
-PLANS = {p.envelope.id: p for p in (STAND, HOP)}
+UNIT_PLAN = PlanRecord(envelope=env("plan-9", RecordKind.PLAN, by="unit_plan"), plan_kind="unit_plan", for_="u1",
+                       version=1, outline=({"drill": "toy stand"},))
+PLANS = {p.envelope.id: p for p in (UNIT_PLAN, STAND, HOP)}      # as the write op reads them: every kind of plan
 
 
 def unit(minute, uid, attempt, lineage="", plan="plan-1"):
@@ -84,6 +86,9 @@ def unit(minute, uid, attempt, lineage="", plan="plan-1"):
 def test_a_units_lineage_is_what_its_outline_names_or_its_own_id():
     assert [lineage_of(STAND, u) for u in ("u1", "u2", "u3", "toy unit")] == ["u1", "balance", "u3", "toy unit"]
     assert lineage_of(None, "u2") == "u2"
+    assert lineage_of(STAND, "u2:l1") == "u2:l1"            # a plan line is no unit
+    spaced = programme("plan-3", "toy:stand", "  ", " balance ")
+    assert [lineage_of(spaced, u) for u in ("u1", "u2")] == ["u1", "balance"]
 
 
 def test_a_lineage_is_told_apart_by_the_frame_of_the_programme_plan_its_unit_cites():
@@ -101,6 +106,9 @@ def test_a_lineage_is_told_apart_by_the_frame_of_the_programme_plan_its_unit_cit
     ((unit(1, "u1", 1), unit(2, "u2", 1)), ("u2", 1), "u1", ("toy:stand", "u1"), 2),          # another came between
     ((unit(1, "u1", 1), unit(2, "u2", 1)), None, "u1", ("toy:stand", "u1"), 2),
     ((unit(1, "u1", 1),), None, "u1", ("toy:hop", "u1"), 2),                                  # another frame's u1
+    ((unit(1, "u1", 1), unit(2, "u1", 1)), ("u1", 1), "u1", ("toy:stand", "u1"), 2),          # planned twice as it ran
+    ((unit(1, "u2", 1, "balance"), unit(2, "u5", 1, "balance")), None, "u2", ("toy:stand", "balance"), 2),
+    #                                                            its lineage runs, under another unit
 ])
 def test_the_attempt_a_unit_opens_is_counted_over_all_it_ever_had(log, ended, uid, key, attempt):
     closed = result(30, ended[1], "met", unit=ended[0]) if ended else None

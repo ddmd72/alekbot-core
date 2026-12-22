@@ -24,7 +24,7 @@ class Log:
             raise RuntimeError("the log's table is down")
 
 
-def _checker(order: List[str], log: Optional[Log], error: str = "", raises: bool = False) -> Any:
+def _agent_builder(order: List[str], error: str = "", raises: bool = False) -> Any:
     class Agent:
         async def process(self, message: Any) -> AgentResponse:
             order.append("check")
@@ -37,7 +37,12 @@ def _checker(order: List[str], log: Optional[Log], error: str = "", raises: bool
     async def build(user_id: str, read_answer: Any, response_schema: Any) -> Agent:
         return Agent()
 
-    return build_plan_checker(SimpleNamespace(build_coaching_plan_checker_agent=build), None, log)  # type: ignore[arg-type]
+    return build
+
+
+def _checker(order: List[str], log: Optional[Log], error: str = "", raises: bool = False) -> Any:
+    factory = SimpleNamespace(build_coaching_plan_checker_agent=_agent_builder(order, error, raises))
+    return build_plan_checker(factory, None, log)  # type: ignore[arg-type]
 
 
 async def _run(checker: Any) -> Any:
@@ -63,3 +68,28 @@ async def test_a_failed_check_is_flushed_too():
 async def test_with_no_prompt_log_there_is_nothing_to_flush():
     order: List[str] = []
     assert await _run(_checker(order, None)) == () and order == ["check"]
+
+
+@pytest.mark.slow
+async def test_the_main_graphs_checker_flushes_the_log_its_checks_are_written_to(monkeypatch):
+    from src.composition import application_graph
+    from tests.support import prod_graph
+
+    built: List[Any] = []
+
+    def spied(*args: Any) -> Any:
+        built.append(build_plan_checker(*args))
+        return built[-1]
+
+    monkeypatch.setattr(application_graph, "build_plan_checker", spied)
+    graph = await prod_graph.build(monkeypatch)
+    try:
+        factory = graph.app.agent_factory
+        order: List[str] = []
+        assert factory.prompt_content_store is not None
+        monkeypatch.setattr(factory.prompt_content_store, "flush", Log(order).flush)
+        monkeypatch.setattr(factory, "build_coaching_plan_checker_agent", _agent_builder(order))
+        [checker] = built
+        assert await _run(checker) == () and order == ["check", "flush"]
+    finally:
+        await graph.app.shutdown()
