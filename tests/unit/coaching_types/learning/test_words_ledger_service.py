@@ -216,3 +216,69 @@ class TestTheRoundsDirectionFollowsTheProjectsMode:
     async def test_a_word_to_say_is_asked_meaning_to_word_in_every_stage(self, mode, use, direction):
         answer = await self._round(mode, use)
         assert not answer.failed and f"W1 · das Haus · {direction}" in answer.text
+
+
+class TestTheWritePath:
+    """The registry write path `WordsLedgerService` keeps beside the workspace service's (REQ-ARCH-22): the same branches
+    as `TestARecordWrite` of test_workspace_service_catalogue_record.py, on the words file (P8). Each failure is a result,
+    never a raise, with nothing written, and one `[Workspace] op=learner_record` line."""
+
+    ADD = {"kind": "word", "op": "add", "word": "das Haus", "meaning": "the house"}
+
+    async def _record(self, world, args=None, slug=LEARNING_SLUG):
+        from src.domain.coaching_types.learning.learner_record_texts import LEARNER_RECORD_TOOL
+        call = world.call(tools={LEARNER_RECORD_TOOL})
+        return await world.words.learner_record(call, slug, LEARNER_RECORD_TOOL, args or self.ADD, TODAY)
+
+    @staticmethod
+    def _line(caplog) -> str:
+        (line,) = [r.getMessage() for r in caplog.records if "[Workspace] op=learner_record" in r.getMessage()]
+        return line
+
+    async def test_a_write_over_the_file_cap_is_refused_with_the_caps_reason(self, learner, monkeypatch, caplog):
+        import src.domain.workspace as workspace
+        monkeypatch.setattr(workspace, "MAX_TEXT_FILE_BYTES", 10)
+        with caplog.at_level("INFO"):
+            r = await self._record(learner)
+        assert r.failed and r.text.startswith("Tool note: nothing was written: ") and "text file over" in r.text
+        assert learner.store.live_text(USER, WORDS_FILE) is None and "result=refused:caps" in self._line(caplog)
+
+    async def test_a_write_that_lost_the_race_is_rebuilt_on_the_new_text_and_written_once(self, learner):
+        assert not (await self._record(learner)).failed
+        before = learner.store.live_text(USER, WORDS_FILE)
+        other = before + before.replace("W1 · das Haus · the house", "W2 · die Tür · the door")   # a concurrent add
+        learner.store.before_put.append(lambda: learner.store.seed(USER, WORDS_FILE, other))
+        r = await self._record(learner, {"kind": "word", "op": "add", "word": "der Tisch"})
+        assert not r.failed, r.text
+        text = learner.store.live_text(USER, WORDS_FILE)
+        assert text.startswith(other) and "W3 · der Tisch" in text   # the other write kept, the next id taken
+        assert len(learner.store.versions_of(USER, WORDS_FILE)) == 3     # the first add, the other, this one
+
+    async def test_two_lost_races_answer_that_nothing_was_written(self, learner, caplog):
+        learner.store.seed(USER, WORDS_FILE, "")
+        learner.store.before_put.extend([lambda: learner.store.seed(USER, WORDS_FILE, "\n"),
+                                         lambda: learner.store.seed(USER, WORDS_FILE, "\n\n")])
+        with caplog.at_level("INFO"):
+            r = await self._record(learner)
+        assert r.failed and r.text.startswith("Tool note: nothing was written: the project's files could not be")
+        assert learner.store.live_text(USER, WORDS_FILE) == "\n\n" and "result=conflict" in self._line(caplog)
+
+    async def test_a_store_failure_is_a_result_never_a_raise_and_logged_as_an_error(self, learner, caplog):
+        learner.store.fail_next["read"] = [RuntimeError("down")]
+        with caplog.at_level("INFO"):
+            r = await self._record(learner)
+        assert r.failed and "could not be written right now" in r.text
+        assert learner.store.live_text(USER, WORDS_FILE) is None
+        assert "result=error" in self._line(caplog)
+        assert any(rec.levelname == "ERROR" and "store failure op=learner_record" in rec.getMessage()
+                   for rec in caplog.records)
+
+    @pytest.mark.parametrize("slug", ["other-project", "garden-shed"])
+    async def test_a_project_with_no_file_this_tool_writes_is_refused(self, learner, slug, caplog):
+        # no project at all, and a project whose template has no Learning registry (a goal project)
+        if slug == "garden-shed":
+            await learner.sessions.create_project(USER, slug, "goal", SETTING)
+        with caplog.at_level("INFO"):
+            r = await self._record(learner, slug=slug)
+        assert r.failed and "this project keeps no file this tool writes" in r.text
+        assert "result=refused:no_registry" in self._line(caplog)
