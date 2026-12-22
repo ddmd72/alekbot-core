@@ -600,16 +600,20 @@ async def test_a_report_of_another_line_is_that_lines_own_and_closes_nothing_tha
 
 
 @pytest.mark.parametrize("action", ["record", "close"])
-async def test_a_record_or_a_close_of_another_line_is_refused_before_anything_is_written(world, action):
+async def test_a_record_or_a_close_of_another_line_is_refused_with_its_answer_kept_and_sent_again_adds_nothing(world, action):
     turn = await world.turn()
     await world.wrote(turn.lesson("open"))
     wrong = await turn.lesson(action, line="u1:l2", line_ran="yes", evidence=[verdict("G04")])
-    assert wrong.failed and "nothing of this call was written, its evidence neither" in wrong.result_str
-    assert world.evidence() == [] and world.lessons()[0]["status"] == "open"
+    assert wrong.failed and "What was written above stays written" in wrong.result_str
+    kept = world.evidence()
+    assert [e["fields"]["item"] for e in kept] == ["G04"] and world.lessons()[0]["status"] == "open"
     await world.wrote(turn.lesson("close", line="u1:l1", line_ran="cut_short"))
     await world.wrote(turn.lesson("open", line="u1:l2"))
     assert not (await turn.lesson(action, line="u1:l2", line_ran="yes", evidence=[verdict("G04")])).failed
-    assert world.lessons()[1]["line"]["line"] == "u1:l2" and len(world.evidence()) == 1
+    if action == "record":
+        await world.wrote(turn.lesson("close", line_ran="cut_short"))
+    assert world.evidence() == kept
+    assert [(s["line"]["line"], s["record"].get("items")) for s in world.lessons()] == [("u1:l1", None), ("u1:l2", ["G04"])]
 
 
 async def test_a_close_of_a_line_no_lesson_ran_today_names_it(world):
