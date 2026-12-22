@@ -13,6 +13,9 @@ coaching: true
 # The programme keeps the project's mode (its stage): `$project mode` and the specialist's mode proposal refuse to
 # change it.
 mode_owner: coaching
+# The programme keeps the Passport's status line too (the kernel's status, written by its mirror): the fold carries it
+# through and proposes none; the owner's close still sets `stopped`.
+status_owner: coaching
 # The type's own record tool and the registries it writes, by role (COACHING_PLATFORM_RFC §6.2 row 9): the host's
 # record-tool rules find it here, so a run that declares it has its text writes to these files refused as that tool's.
 tools:

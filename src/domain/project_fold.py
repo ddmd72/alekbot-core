@@ -69,7 +69,9 @@ retired so far (`retired_ids`, read from the log history; the fold runner owns t
 
 Types and modules (§5.7, slice C1). A composed template (`project_composition`) adds, and the fold applies:
 - `status`: the status the fold proposes, one of the template's `status_values` (required when it has any); code
-  shows it in the Passport;
+  shows it in the Passport. A template whose coaching programme keeps the status (`status_owner`, COACHING_PLATFORM_RFC
+  §5.4.5) carries the Passport's line through instead: the fold proposes none (one that differs from the line is a
+  `status_unknown` violation), and only the owner's closing fold sets it;
 - code views: a regenerated section with a `view` is written by code after the merge (`project_views`: Passport, Due
   per type, Case's Gaps, Recurring mistakes); the model's `sections` may not carry it;
 - `records`: edits of the registries by id (`project_registry`), with their repairs and checks; the new texts come back
@@ -520,11 +522,12 @@ def apply_fold(previous_state: str, fold: FoldOutput, template: ProjectTemplate,
     lines of a family, tagged `subproject`)."""
     if owner_turns is None and owner_turns_by_seq is not None:
         owner_turns = list(owner_turns_by_seq.values())
+    shown_status = _shown_status(previous_state, fold, template, closing)
     fold, render_violations = render_items(fold, template, fold_date, session_start or fold_date, owner_turns_by_seq)
     registry = apply_registries(template, registries or {}, fold.records, fold_date, live_paths=project_paths)
 
     def views(state_text: str) -> Dict[str, str]:
-        return _view_texts(state_text, template, fold.status, fold_date, registry.records,
+        return _view_texts(state_text, template, shown_status, fold_date, registry.records,
                            project_name or template.name)
 
     dropped = frozenset(dropped_headings) - set(template.headings())
@@ -547,7 +550,16 @@ def apply_fold(previous_state: str, fold: FoldOutput, template: ProjectTemplate,
                                        + registry.violations + tuple(contradictions)),
                            warnings=tuple(warnings) + registry.warnings + tuple(flagged),
                            registry_texts=registry.texts, appends=stamped_appends(fold.appends, fold_date),
-                           status=fold.status)
+                           status=shown_status)
+
+
+def _shown_status(previous_state: str, fold: FoldOutput, template: ProjectTemplate, closing: bool) -> Optional[str]:
+    """The status the Passport shows after the fold: the fold's, or, for a template whose coaching programme keeps the
+    status (`status_owner`), the line the Passport already says, carried through (the owner's closing fold still sets
+    its outcome)."""
+    if template.status_owner is None or closing:
+        return fold.status
+    return passport_status(previous_state, template)
 
 
 def stamped_appends(appends: Mapping[str, Tuple[str, ...]], fold_date: date) -> Dict[str, Tuple[str, ...]]:
@@ -670,7 +682,7 @@ def check_fold(previous_state: str, new_state: str, log_lines: Sequence[str], fo
                 violations.append(FoldViolation(
                     FoldCheck.TURN_LISTED_TWICE, f"{name}: turn {seq} is already listed in keep or off_topic"))
             listed.add(seq)
-    violations.extend(_check_status(fold, template, closing))
+    violations.extend(_check_status(fold, template, closing, previous_state))
     violations.extend(_check_decisions(fold, _decisions_in_force(new_state, template)))
     violations.extend(_check_agenda_retires(fold, template))
     violations.extend(_check_decision_basis(previous_state, fold, template, owner_turns))
@@ -688,8 +700,17 @@ def check_fold(previous_state: str, new_state: str, log_lines: Sequence[str], fo
 
 # --- the typed checks (C1) -------------------------------------------------------------------------------------------
 
-def _check_status(fold: FoldOutput, template: ProjectTemplate, closing: bool = False) -> List[FoldViolation]:
+def _check_status(fold: FoldOutput, template: ProjectTemplate, closing: bool = False,
+                  previous_state: str = "") -> List[FoldViolation]:
     values = list(template.status_values)
+    if template.status_owner is not None and not closing:
+        kept = passport_status(previous_state, template)
+        if fold.status is None or fold.status == kept:
+            return []
+        return [FoldViolation(
+            FoldCheck.STATUS_UNKNOWN,
+            f"status {fold.status!r} is not the fold's to set here: this project's status is kept by its "
+            f"{template.status_owner} programme (the Passport says {kept or '-'}); leave status out")]
     if fold.status is None:
         return [FoldViolation(FoldCheck.STATUS_MISSING, f"status is missing; propose one of {values}")] if values else []
     if fold.status not in values:
