@@ -63,6 +63,12 @@ def test_line_ends_blanks_and_an_indented_line_change_nothing():
     assert parsed({n: t.replace("- G0", "  - G0") for n, t in FILES.items()}) == PACK
 
 
+@pytest.mark.parametrize("pasted", ["\u2028", "\u2029", "\x85", "\x0b", "\x0c"])
+def test_a_pasted_line_separator_inside_a_record_drops_no_field(pasted):
+    items = _by_id(parsed(replaced("course_map.md", "- F02 · toy phrases two", f"- F02 · toy{pasted}phrases two")).items)
+    assert items["F02"].text == f"toy{pasted}phrases two" and items["F02"].fields == {"source": "toy book"}
+
+
 def test_a_can_do_takes_its_prompts_apart_by_kind():
     can_dos = _by_id(PACK.can_dos)
     assert can_dos["CD001"] == CanDo(

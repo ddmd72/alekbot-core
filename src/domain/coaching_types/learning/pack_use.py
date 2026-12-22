@@ -12,6 +12,8 @@ version, so a course on it runs with no pack and no copy, as one whose language 
   half-level its frame starts at; `pre_A1` stands at A1 (the pack starts there); B2 has no next half-level, and a skill
   past B2 (`beyond`) brings nothing. Each line is an id and its words, with the level a mistake is corrected from: the
   prompts, the sources and the retired records are left out, for the checker judges coverage by the words alone.
+  It reads the loaded pack, not the programme's own copy, until P16e brings the reader of the copy's parts: only a
+  frame's later plans after a new pack version can differ, and nothing calls it live before the switch (P18).
 
 Each is a small callable compared by the packs it holds, so two descriptors built from one package are equal.
 

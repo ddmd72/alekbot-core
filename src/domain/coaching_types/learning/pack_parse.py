@@ -130,6 +130,12 @@ def _record(where: str, id_: str, rest: str) -> _Line:
     return _Line(where, id_, text, found)
 
 
+def _rows(text: str) -> List[str]:
+    """`text`'s lines, split at `\\n` alone (the reader strips a `\\r`): `splitlines` also ends a line at a pasted
+    U+2028 or U+0085, and the rest of that record would be dropped unread."""
+    return text.split("\n")
+
+
 class _Reader:
     """One pack's files read into lines; it knows each id once."""
 
@@ -145,7 +151,7 @@ class _Reader:
         """The file's records in the item shape, and its checklist lines as (id, text)."""
         items: List[_Line] = []
         listed: List[Tuple[str, str]] = []
-        for number, raw in enumerate(self._files[name].splitlines(), 1):
+        for number, raw in enumerate(_rows(self._files[name]), 1):
             record = _RECORD.fullmatch(raw.strip())
             if record is None:
                 continue
@@ -181,7 +187,7 @@ class _Reader:
         """The pack's ids against `ids.lock` (module docstring)."""
         where = self.where(IDS_LOCK)
         ids: Set[str] = set()
-        for line in self._files[IDS_LOCK].splitlines():
+        for line in _rows(self._files[IDS_LOCK]):
             id_ = line.split("#", 1)[0].strip()
             if not id_:
                 continue
