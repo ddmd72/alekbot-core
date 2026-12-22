@@ -13,6 +13,11 @@ homework step inside a unit's planning, the text each step of a course is run by
   half-level change of one skill, which moves neither the certified level nor the frame, so the map stays as it is.
   Each compares the time of the newest such record with the time of the plan in force. With no plan in force there is
   nothing to revise: the frame's first plan has the kernel's own milestone.
+- **The intake is complete** (`intake_complete`, a type fact) once its trial lesson was held to its end: a course is
+  planned after the learner has been taught once, not only asked. It is computed from the sittings since the course was
+  last bound for the intake, so a second intake never counts the first one's trial. The recent sittings reach two weeks
+  back: past that, with none found, the fact is left out ("not computed"), never a no the records do not show. It says
+  nothing of a course that is not in its intake. The tutor reads it; it refuses nothing.
 - **The checker's input** is one list for every milestone: what the course is for (the goals, their dates, the
   situations), what the week holds (the rhythm, the availability, the agreed dates, the study outside), and what the
   learner can do (the levels, the item labels, the can-dos). A plan is wrong as often because it misses a date or
@@ -21,14 +26,15 @@ homework step inside a unit's planning, the text each step of a course is run by
 Public interface:
     EARLY_CHECK, SKILL_CHECK, LEVEL_CHECK, LEVEL_CHANGE, HOMEWORK_LOAD, NEXT_LEVEL, RE_AIM
     CHECKER_INPUT, STEPS, PREDICATES
+    INTAKE_COMPLETE, intake_complete(facts) -> Optional[bool]
 """
 from __future__ import annotations
 
-from datetime import date, datetime
+from datetime import date, datetime, timedelta
 from typing import Callable, Final, Mapping, Optional, Tuple
 
-from ...coaching.api import (COMMON_TEXT, CheckProgress, ChecklistItem, ChecklistKind, ClientWait, ExitWrite, Facts,
-                             Milestone, StepsSpec, StepUse, TypeStep, TypeStepKind)
+from ...coaching.api import (COMMON_TEXT, RECENT_DAYS, TRIAL_LINE, CheckProgress, ChecklistItem, ChecklistKind, ClientWait, ExitWrite, Facts,
+                             Milestone, Outcome, StepsSpec, StepUse, TypeStep, TypeStepKind)
 from .vocabulary import (CALL_RESULT, CAN_DO, FIRST_LANGUAGE, HOMEWORK, ITEM_LABEL, LANGUAGE, LESSON_LENGTH, LEVEL,
                          LEVEL_CERTIFIED, SAMPLE, SKILLS, STAGE)
 
@@ -39,6 +45,7 @@ LEVEL_CHANGE: Final[str] = "learning:level_change"
 HOMEWORK_LOAD: Final[str] = "learning:homework_load"
 NEXT_LEVEL: Final[str] = "learning:next_level"
 RE_AIM: Final[str] = "learning:re_aim"
+INTAKE_COMPLETE: Final[str] = "intake_complete"
 
 _INTAKE_TEXT, _MAP_TEXT, _PLAN_CHECK_TEXT, _UNIT_TEXT = ("coach-intake", "coach-unit-map", "coach-plan-check",
                                                          "coach-unit-plan")
@@ -132,6 +139,18 @@ def half_level_moved(facts: Facts) -> bool:
     return all(since is None or since <= plan for since in full)
 
 
+def intake_complete(facts: Facts) -> Optional[bool]:
+    """Whether this intake's trial lesson was held to its end; None when the facts do not tell (module docstring)."""
+    bound = facts.value("bound_for")
+    if bound is None or bound.fields.get("value") != "intake":
+        return None
+    since = (bound.envelope.on, bound.envelope.at)
+    if any(s.line == TRIAL_LINE and s.outcome is Outcome.DONE and (s.performed_on, s.opened_at) >= since
+           for s in facts.recent_sittings):
+        return True
+    return False if bound.envelope.on >= facts.day - timedelta(days=RECENT_DAYS) else None
+
+
 PREDICATES: Mapping[str, Callable[[Facts], bool]] = {
     "learning.level_certified_moved": level_certified_moved,
     "learning.half_level_moved": half_level_moved,
@@ -152,4 +171,5 @@ STEPS = StepsSpec(
     checker_inputs={milestone: CHECKER_INPUT for milestone in (
         "first_plan", "after_reintake", "setting_change", "plateau_option")},
     client_waits=(ClientWait("intake", SAMPLE), ClientWait(LEVEL_CHANGE, CALL_RESULT)),
+    intake_complete=INTAKE_COMPLETE,
 )

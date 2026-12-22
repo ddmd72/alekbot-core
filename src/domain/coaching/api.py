@@ -17,7 +17,7 @@ from .extension.views import FeedRender, Page, PageExtra, PageRead, PageSource, 
 from .extension.vocabulary import (Attribute, BreakKind, EvidenceKind, FieldKind, FieldSpec, KeyKind, Layer,
                                    MergeRule, Origin, PlanFields, StandingScheme, TypeFact, TypeFactKind, Vocabulary)
 from .day_plan import DayPlan, DayRow
-from .facts import Facts, TypeFacts
+from .facts import RECENT_DAYS, Facts, TypeFacts
 from .names import (COMMON_TEXT, PACK_COPY_AT_FRAME, PACK_COPY_AT_START, TRIAL_LINE, CheckProgress, Flag, Outcome,
                     Practice)
 from .records import EvidenceRecord, SittingLine, SittingRecord, ValueRecord
@@ -31,7 +31,7 @@ __all__ = [
     "ClientWait", "CoachingRun", "DayPlan", "DayRow", "DueKind", "DueLine", "DuesSpec", "EvidenceKind", "EvidenceRecord", "ExitWrite",
     "Facts", "FeedRender", "FieldKind", "FieldSpec", "Flag", "KeyKind", "Layer", "MergeRule", "Milestone",
     "NEXT_LINE_FIELD", "Opener", "Origin", "Outcome", "PACK_COPY_AT_FRAME", "PACK_COPY_AT_START", "PackContent",
-    "PackSpec", "Page", "PageExtra", "PageRead", "PageSource", "PlanFields", "Practice", "ProgrammeRef", "RankedCard", "SittingAnswer", "SittingEvidence",
+    "PackSpec", "Page", "PageExtra", "PageRead", "PageSource", "PlanFields", "Practice", "ProgrammeRef", "RECENT_DAYS", "RankedCard", "SittingAnswer", "SittingEvidence",
     "SittingInterface", "SittingLine", "SittingRecord", "SittingRule", "SittingView", "StandingScheme", "StepUse", "StepsSpec",
     "SummarySection", "TRIAL_LINE", "TypeData", "TypeDescriptor", "TypeFact", "TypeFactKind", "TypeFacts",
     "TypeServices", "TypeStep", "TypeStepKind", "ValueRecord", "Verdict", "Views", "Vocabulary", "parse_vocabulary",

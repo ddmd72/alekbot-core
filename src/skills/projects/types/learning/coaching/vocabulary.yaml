@@ -188,3 +188,4 @@ type_facts:
   - {name: words_due, kind: number}
   - {name: word_ids_due, kind: ids}
   - {name: words_stuck, kind: ids}
+  - {name: intake_complete, kind: flag}      # the intake's trial lesson was held

@@ -192,6 +192,7 @@ box learning:sent_call
 closer sheet
 closer tutor
 type_fact content_due
+type_fact intake_complete
 type_fact word_ids_due
 type_fact words_due
 type_fact words_stuck
