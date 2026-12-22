@@ -77,7 +77,6 @@ async def test_history_groups_a_pages_values_newest_first_and_filters_by_pattern
     assert "toy view two" in only and "toy view one" not in only
 
 
-@pytest.mark.slow
 async def test_history_stops_at_the_view_budget_and_says_so(world):
     for n in range(130):
         await world.write("intake", item("set", attribute="self_view", value=f"toy view {n:03d} " + "toy " * 220))
