@@ -554,3 +554,41 @@ async def test_a_refused_envelope_takes_no_id(world):
     assert refused.failed and "unknown actor 'stranger'" in refused.text and world.raw("coaching_notes") == {}
     answer = await world.write("intake", item("note", topic="footing", text="toy note text"))
     assert not answer.failed and answer.written == ("note-1",)
+
+
+# ----------------------------------------------------------------------------- the engine's two (P13)
+
+async def test_a_commit_that_writes_a_span_calls_on_spans_after_it_and_other_commits_do_not(world):
+    from src.services.coaching.write_service import CoachingWriteService
+    from tests.unit.coaching.write_world import REGISTRY
+    seen = []
+
+    async def on_spans(run):
+        seen.append(run.slug)
+
+    async def failing(run):
+        raise RuntimeError("toy mirror down")
+
+    world.writes = CoachingWriteService(world.store, REGISTRY, world.dispatch.dispatch, on_spans=on_spans,
+                                        clock=world.clock)
+    assert not (await world.write("intake", item("note", topic="footing", text="toy note"))).failed
+    assert seen == []
+    span = {"start": "2027-03-10", "resumes_on": "2027-03-14", "break_kind": "toy:travel", "practice": "none",
+            "contact": "unsaid"}
+    assert not (await world.write("pause", item("add", attribute="pauses", fields=span))).failed
+    assert seen == [SLUG]
+    world.writes = CoachingWriteService(world.store, REGISTRY, world.dispatch.dispatch, on_spans=failing,
+                                        clock=world.clock)
+    later = await world.write("pause", item("add", attribute="pauses", fields={**span, "start": "2027-03-20",
+                                                                             "resumes_on": "2027-03-22"}))
+    assert not later.failed                                           # written; the mirror's failure only logged
+    assert sorted(v["key"] for v in world.values().values() if v["attribute"] == "pauses") == ["brk-1", "brk-2"]
+
+
+async def test_the_day_runs_calls_are_refused_and_write_nothing(world):
+    from dataclasses import replace
+    from src.domain.coaching.day_message_texts import DAY_RUN_REFUSED
+    from src.domain.coaching_hooks import COACHING_DAY_RUN_ORIGIN
+    answer = await world.write("intake", item("note", topic="footing", text="toy note"),
+                               run=replace(world.run(), origin=COACHING_DAY_RUN_ORIGIN))
+    assert answer.failed and answer.text == DAY_RUN_REFUSED and world.raw("coaching_notes") == {}

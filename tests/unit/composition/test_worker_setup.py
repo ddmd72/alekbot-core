@@ -366,3 +366,30 @@ async def test_without_a_project_store_or_workspace_the_tutor_call_review_answer
 
     assert type(task) is DisabledTask
     assert await task({"user_id": "usr-1"}, {}) == ({"error": "projects not configured"}, 501)
+
+
+async def test_the_coaching_engines_two_tasks_answer_501_without_the_engine_and_the_reminders_gate_with_it():
+    """P13 (COACHING_PLATFORM_RFC §5.4.1, §5.4.7): no engine, no queue or no project store: both task types refuse;
+    with all three the tick and the day task are built from the engine's parts and the gate decides reminder fires."""
+    from types import SimpleNamespace
+    from src.services.coaching.day_task import DayTask
+    from src.services.coaching.day_tick_task import DayTickTask
+
+    async def gate(note, now):
+        return None
+
+    without = build_worker_tasks(**_deps(object()))
+    for task_type in ("coaching_day_tick", "coaching_day"):
+        assert await without[task_type]({"task_type": task_type}, {}) == ({"error": "not configured"}, 501)
+    engine = SimpleNamespace(registry=object(), store=object(), reader=object(), settle=object(), mirror=None,
+                             gate=gate, deadline_seconds=600)
+    no_store = build_worker_tasks(**_deps(object(), coaching=engine))
+    assert type(no_store["coaching_day"]) is DisabledTask and no_store["execute_reminder"]._reminder_fire is gate
+    deps = _deps(object(), coaching=engine, project_store=object(),
+                 notification_service=SimpleNamespace(notify=object()))
+    built = build_worker_tasks(**deps)
+    tick, day = built["coaching_day_tick"], built["coaching_day"]
+    assert type(tick) is DayTickTask and type(day) is DayTask
+    assert tick._deadline_seconds == 600 and tick._dispatch is deps["task_dispatch"]
+    assert tick._projects is day._projects is deps["project_store"] and day._reader is engine.reader
+    assert day._notify is deps["notification_service"].notify and day._settle is engine.settle

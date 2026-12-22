@@ -363,3 +363,12 @@ async def test_an_empty_section_is_never_cut_when_the_fixed_lines_fill_the_room(
                                           open_sittings=(sitting(),)), RunKind.CHAT)
     assert "open sittings" in summary.cut and "section `open sittings` was cut" in summary.text
     assert "coming up" not in summary.cut and "section `coming up`" not in summary.text
+
+
+async def test_a_day_messages_rows_are_the_status_the_next_line_and_the_types_sections(world):
+    await _bound_to_intake(world)
+    summary = render_summary(await _input(world), RunKind.DAY_MESSAGE)
+    lines = summary.text.split("\n")
+    assert lines[:2] == [texts.SUMMARY_HEADER, texts.STATUS_LINE.format(status="active")]
+    assert summary.anchors == () and texts.progress_header("intake", True) not in summary.text
+    assert not any(line.startswith(texts.NEXT_LINE) for line in lines)      # no unit in progress

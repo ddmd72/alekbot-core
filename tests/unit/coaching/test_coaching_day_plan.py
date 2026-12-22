@@ -66,3 +66,23 @@ def test_a_lighter_message_sends_only_on_a_sitting_day_or_with_content_due():
     assert _plan(message="lighter").row is DayRow.NOTHING
     assert _plan(message="lighter", content_due=True).row is DayRow.PRACTICE
     assert _plan(message="lighter", sitting=SittingDay(agreed_today=True)).row is DayRow.PRACTICE
+
+
+@pytest.mark.parametrize("sitting, asked", [
+    (SittingDay(next_line="toy line", missed_in_a_row=2, since_missed=1), True),     # the gap reached the count
+    (SittingDay(next_line="toy line", missed_in_a_row=2, since_missed=2), False),    # asked once per gap
+    (SittingDay(next_line="toy line", missed_in_a_row=1, since_missed=1), False),
+    (SittingDay(next_line="toy line", missed_in_a_row=3, since_missed=1), False),
+    (SittingDay(missed_in_a_row=2, since_missed=1), False),                          # no unit in progress
+])
+def test_the_scheduling_question_comes_once_the_day_after_the_missed_count_is_reached(sitting, asked):
+    assert (DayLine.SCHEDULING_QUESTION in _plan(sitting=sitting).lines) is asked
+
+
+def test_under_a_limit_of_one_the_practice_row_carries_the_re_ask():
+    facts = Facts(day=DAY, contact_days=(DAY - timedelta(days=1),))
+    assert plan_day(facts, SWITCHES, KINDS, START, None, SittingDay(), 1).lines == (DayLine.RE_ASK,)
+    assert plan_day(facts, SWITCHES, KINDS, START, None, SittingDay(), 2).lines == ()
+    assert plan_day(facts, SWITCHES, KINDS, START, None, SittingDay(), None).lines == ()
+    offer = SittingDay(agreed_today=True, next_line="toy line")
+    assert plan_day(facts, SWITCHES, KINDS, START, None, offer, 1).lines == (DayLine.SITTING_OFFER, DayLine.RE_ASK)

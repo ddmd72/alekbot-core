@@ -1,10 +1,10 @@
 """The client day (`src/domain/coaching/client_day.py`, COACHING_PLATFORM_RFC §5.4.1): the local day cut at the
 cutoff hour, across DST transitions (`tests/support/clock_instants.py`)."""
-from datetime import date, datetime, timezone
+from datetime import date, datetime, time, timezone
 
 import pytest
 
-from src.domain.coaching.client_day import client_day
+from src.domain.coaching.client_day import client_day, window_start
 from tests.support.clock_instants import BERLIN, HELSINKI, NEW_YORK, transition
 
 
@@ -45,3 +45,11 @@ def test_another_cutoff_moves_the_boundary():
 def test_a_day_is_never_guessed(instant, zone, cutoff):
     with pytest.raises(ValueError):
         client_day(instant, zone, cutoff)
+
+
+def test_the_window_starts_on_the_client_day_and_a_window_before_the_cut_on_the_next_date():
+    assert window_start(date(2027, 3, 8), time(7, 30), BERLIN, 4) == datetime(2027, 3, 8, 6, 30, tzinfo=timezone.utc)
+    # 02:00 belongs to the client day before it: the window of 8 March is in the night of 8 to 9 March
+    assert window_start(date(2027, 3, 8), time(2, 0), BERLIN, 4) == datetime(2027, 3, 9, 1, 0, tzinfo=timezone.utc)
+    with pytest.raises(ValueError, match="cutoff"):
+        window_start(date(2027, 3, 8), time(7, 30), BERLIN, 24)

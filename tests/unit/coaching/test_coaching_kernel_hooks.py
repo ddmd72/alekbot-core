@@ -256,3 +256,57 @@ def test_the_run_kind_is_chat_with_the_owner_a_review_by_its_record_day_and_any_
     assert run_kind(replace(_run(owner=False, **{RECORD_DAY_KEY: "2027-03-08"}),
                             run_origin="background:toy_review")) is RunKind.CALL_REVIEW
     assert run_kind(replace(_run(owner=False), run_origin="background:toy_other")) is RunKind.REMINDER
+
+
+async def test_a_chat_run_and_a_call_review_record_the_days_inbound_contact_a_reminder_does_not(kit):
+    """P13 (§5.4.5): the client's own contact writes one `contact_in` per day and origin before the facts are read."""
+    from src.domain.coaching.names import RECORD_COLLECTIONS, RecordKind
+    from src.domain.external_task_entry import REMINDER_RUN_ORIGIN
+    from tests.unit.coaching.write_world import Clock
+    await kit.store.create_root(USER, SLUG, ROOT)
+    hooks = coaching_run_hooks(REGISTRY, kit.store, {toy.PACKAGE: toy.ToyServices()}, clock=Clock())
+    await hooks.run_start(VIEW, _run())
+    await hooks.run_start(VIEW, _run(**{TURN_ID_CONTEXT_KEY: "slack:ev-2"}))       # the same day: nothing more
+    await hooks.run_start(VIEW, replace(_run(owner=False), run_origin=REMINDER_RUN_ORIGIN))
+    await hooks.run_start(VIEW, replace(_run(owner=False, **{TURN_ID_CONTEXT_KEY: "call-1",
+                                                             RECORD_DAY_KEY: "2027-03-05"}),
+                                        run_origin="background:toy_review"))
+    contacts = kit.raw(RECORD_COLLECTIONS[RecordKind.CONTACT_IN])
+    assert sorted(contacts) == ["2027-03-05:call", "2027-03-08:chat"]
+    assert contacts["2027-03-08:chat"]["turn_id"] == "slack:ev-1"
+
+
+async def test_each_run_start_mirrors_the_status_through_the_passport_writer(kit):
+    """P13 (§5.4.5, R4): after the read, the status of the run's day goes to the host's Passport writer."""
+    from src.composition.coaching_setup import coaching_kernel
+    from tests.support.coaching_store_kit import value
+    from tests.unit.coaching.write_world import DAY, Clock
+    written = []
+
+    async def passport(user_id, slug, status):
+        written.append((user_id, slug, status))
+
+    await kit.store.create_root(USER, SLUG, ROOT)
+    kernel = coaching_kernel(REGISTRY, kit.store, {toy.PACKAGE: toy.ToyServices()}, clock=Clock(),
+                             passport_writer=passport)
+    await kernel.hooks.run_start(VIEW, _run())
+    await kit.append(value("val-p1", "pauses", {"start": DAY, "practice": "none", "contact": "unsaid",
+                                                 "break_kind": "toy:travel", "span_kind": "pause"},
+                           DAY, key="brk-1", status="open"))
+    await kernel.hooks.run_start(VIEW, _run())
+    assert written == [(USER, SLUG, "active"), (USER, SLUG, "paused")]
+    assert kernel.mirror is not None
+
+
+async def test_a_day_message_run_has_its_own_rows_and_its_tool_writes_nothing(kit):
+    """P13 (§5.4.1 step 5): the day run is code's; its summary is the day message's and every write is refused."""
+    from src.domain.coaching.day_message_texts import DAY_RUN_REFUSED
+    from src.domain.coaching.summary import RunKind
+    from src.domain.coaching_hooks import COACHING_DAY_RUN_ORIGIN
+    from src.services.coaching.kernel_hooks import run_kind
+    await kit.store.create_root(USER, SLUG, ROOT)
+    day_run = replace(_run(owner=False, **{TURN_ID_CONTEXT_KEY: "bg-day"}), run_origin=COACHING_DAY_RUN_ORIGIN)
+    assert run_kind(day_run) is RunKind.DAY_MESSAGE
+    handler = await _handler(coaching_run_hooks(REGISTRY, kit.store, {toy.PACKAGE: toy.ToyServices()}), day_run)
+    result = await handler(_call(item("note", topic="footing", text="toy note")))
+    assert result.failed and result.result_str == DAY_RUN_REFUSED and kit.raw("coaching_notes") == {}
