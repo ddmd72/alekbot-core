@@ -17,6 +17,7 @@ from src.domain.coaching.records import (EvidenceRecord, EvidenceSource, NoteRec
 from src.domain.coaching.store_calls import CommitNames, CommitWrites, SittingChange
 from src.domain.coaching.store_schema import StoreSchema
 from tests.fixtures.coaching_types import toy
+from tests.support.cloud_indexes import SUBCOLLECTION_GROUPS
 
 INDEXES_FILE = Path(__file__).resolve().parents[2] / "config" / "firestore.indexes.json"
 PROJECTS, CLIENT_DAYS = "eval_projects", "eval_coaching_client_days"
@@ -100,6 +101,11 @@ class CoachingStoreKit:
     def __init__(self, kit_db: Any) -> None:
         self.db = kit_db(indexes=INDEXES_FILE, groups={PROJECTS: "development_projects",
                                                          CLIENT_DAYS: "development_coaching_client_days"})
+        # The cloud gate makes a subcollection group's composites READY on the subcollection's first mapped use, and
+        # the store reaches its subcollections through real references, which are not mapped: the kit names each one
+        # once here, so `history`'s composite (§5.2.5) is READY whatever test runs first or alone.
+        for sub in sorted(SUBCOLLECTION_GROUPS):
+            self.db.collection(f"{PROJECTS}/{REC}/{sub}")
         self.meter = Meter()
         self.store = FirestoreCoachingStore(self.db, PROJECTS, CLIENT_DAYS, SCHEMA, meter=self.meter)
 
