@@ -369,7 +369,7 @@ def build_application_graph(config: dict, db_client: Any) -> ApplicationGraph:
         notifications=notifications, jobs=jobs, companions=companions, agents=agents, integrations=integrations,
         memory=memory, video_registry=video_registry, languages=languages, slack_adapter=slack_adapter,
         external_tasks=external_tasks, owner_inbox=owner_inbox, project_fold=_project_fold_task(container, projects, agents),
-        project_store=projects.store, project_keepalive=build_project_keepalive(projects=projects, factory=agents.factory), geoip_download=geoip.download, coaching=coaching_engine, plan_checker=build_plan_checker(agents.factory, container.skill_file_resolver))
+        project_store=projects.store, project_keepalive=build_project_keepalive(projects=projects, factory=agents.factory), geoip_download=geoip.download, coaching=coaching_engine, plan_checker=build_plan_checker(agents.factory, container.skill_file_resolver, container.prompt_content_store))
     telegram_adapter = _build_telegram(db_client, env_config, chat=chat, container=container, identity=identity,
                                        ops=ops, languages=languages, notifications=notifications,
                                        worker_handler=worker_handler)

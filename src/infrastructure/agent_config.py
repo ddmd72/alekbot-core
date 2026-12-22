@@ -447,12 +447,15 @@ class ProjectFoldAgentConfig:
 class CoachingPlanCheckerConfig:
     # One model call: a plan and what it is checked against, read once, at the project's thinking effort.
     call_timeout_s: int = 600
-    # The whole agent run (the prompt read, the call and its retries); under the task's 30-minute deadline.
+    # The whole agent run (the prompt read, the call and its retries): two calls at their full length, and a third in
+    # the time left; under the task's 30-minute deadline, which leaves 480 s for its reads and commits.
     timeout_ms: int = 1_320_000
     # Retries of an answer that is no list of findings: the request again with the answer and what is wrong with it.
     max_parse_retries: int = 2
-    # The output ceiling; on Claude the adaptive thinking spends from the same budget.
-    max_tokens: int = 32_000
+    # The output ceiling, Smart's own: the check thinks at the project's level, and the thinking spends from the same
+    # budget, so a lower one would cut a long reasoning run on every paid delivery. All of it fits one call only on a
+    # model that writes about 107 tokens/s or faster; on a slower one `call_timeout_s` ends the call first.
+    max_tokens: int = 64_000
 
 
 # ProjectKeepaliveAgent (decisions/project_cache_keepalive.md): one request that reads a project's cached prefix and

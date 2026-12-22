@@ -14,6 +14,7 @@ import pytest
 
 from src.adapters.claude_adapter import ClaudeAdapter
 from src.adapters.in_memory_provider_resilience import InMemoryProviderResilience
+from src.agents.agent_runtime import AgentRuntime
 from src.agents.coaching_plan_checker_agent import (AGENT_TYPE, CHECK_INVALID_OUTPUT, CHECK_PROMPT_UNAVAILABLE,
                                                     CoachingPlanCheckerAgent, check_message,
                                                     create_coaching_plan_checker_agent)
@@ -23,10 +24,12 @@ from src.domain.coaching.checker_answer import RESPONSE_SCHEMA, read_checker_ans
 from src.domain.exceptions import LLMRateLimitError, LLMServerError, LLMTimeoutError
 from src.domain.llm import PROMPT_CACHE_BOUNDARY, FinishReason, UsageMetadata
 from src.domain.project import ProjectExecutionSetting
+from src.domain.project_spend import ProjectBillingTag, ProjectSpendKind
 from src.domain.user import PerformanceTier, UserBotConfig
-from src.infrastructure.agent_config import COACHING_PLAN_CHECKER
+from src.infrastructure.agent_config import COACHING_PLAN_CHECKER, SmartAgentConfig
 from src.infrastructure.task_execution_resolver import TaskExecutionResolver, project_execution_override
 from src.services.agent_context_builder import AgentContextBuilder
+from src.services.coaching.plan_check_queue import CHECK_DEADLINE_S
 from src.services.provider_registry import ProviderRegistry
 from tests.support.model_settings import resolved
 from tests.support.prod_graph import USER_ID, prod_graph  # noqa: F401  (the fixture)
@@ -253,3 +256,39 @@ async def test_the_factory_builds_a_bound_unrouted_agent(prod_graph):  # noqa: F
     assert app.coordinator.get_agent(agent.agent_id) is None             # never routed
     with pytest.raises(ValueError):
         await build("nobody", read_checker_answer, dict(RESPONSE_SCHEMA))
+
+
+# ----------------------------------------------------------------------------- the project's spend (S6)
+
+
+class SpendLog:
+    """Records what the runtime's spend store is given."""
+
+    def __init__(self) -> None:
+        self.records: List[Any] = []
+
+    async def record(self, tag: Any, amount: float, day: Any) -> None:
+        self.records.append(tag)
+
+
+async def test_a_check_is_recorded_as_its_projects_plan_check_spend():
+    rig, spend = CheckerRig(), SpendLog()
+    done = answer()
+    done.usage_metadata = UsageMetadata(prompt_tokens=10, completion_tokens=30, total_tokens=40)
+    rig.llms["claude"].script = [done]
+    agent = rig.agent()
+    agent.bind_runtime(AgentRuntime(project_spend=spend))
+    response = await agent.process(check_message("u1", "a1", SLUG, CLAUDE, "toy plan text"))
+    assert response.status is AgentStatus.SUCCESS
+    assert spend.records == [ProjectBillingTag("u1", SLUG, ProjectSpendKind.PLAN_CHECK)]
+
+
+@pytest.mark.parametrize("user_id, slug", [("", SLUG), ("u1", "not a slug")])
+def test_a_check_with_no_user_or_no_slug_is_no_projects_spend(user_id, slug):
+    assert CheckerRig().agent()._project_billing_tag(check_message(user_id, "a1", slug, CLAUDE, "toy")) is None
+
+
+def test_the_check_may_think_as_long_as_a_turn_within_its_queues_deadline():
+    assert COACHING_PLAN_CHECKER.max_tokens == SmartAgentConfig().max_tokens == 64_000
+    assert COACHING_PLAN_CHECKER.call_timeout_s * 1000 < COACHING_PLAN_CHECKER.timeout_ms
+    assert COACHING_PLAN_CHECKER.timeout_ms // 1000 + 300 < CHECK_DEADLINE_S
