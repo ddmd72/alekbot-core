@@ -96,3 +96,17 @@ def test_months_run_from_the_first_days_month_to_the_lasts():
     assert months(DAY, DAY.replace(year=2028, month=1, day=2)) == tuple(
         [f"2027-{m:02d}" for m in range(3, 13)] + ["2028-01"])
     assert months(DAY, DAY.replace(month=1)) == ()
+
+
+def test_the_three_year_fixtures_evidence_as_one_attempt_pages_under_the_cap():
+    """The three-year fixture (§5.2.5) holds no unit; its eight drills a day for three years, as one attempt (larger
+    than any unit of it), page into windows under the cap with every record on exactly one page."""
+    from datetime import timedelta
+    first = DAY.replace(year=2024, month=3, day=4)
+    evidence = [drill(f"ev-{d * 8 + m + 1}", first + timedelta(days=d), 30 + m, reps=m + 1)
+                for d in range(3 * 365) for m in range(8)]
+    attempt = UnitAttempt("u1", 1, (first, at(first, 0)))
+    pages = gate_windows(attempt, evidence, D.views.page_by, D)
+    assert all(len(text.encode("utf-8")) <= VIEW_MAX_BYTES for text in pages.values())
+    ids = [line.split(" ")[0] for text in pages.values() for line in text.split("\n") if line.startswith("ev-")]
+    assert sorted(ids) == sorted(e.envelope.id for e in evidence) and len(pages) > 1
