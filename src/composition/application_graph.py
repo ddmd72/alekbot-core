@@ -42,6 +42,7 @@ from src.composition.companion_setup import Companions, build_companions
 from src.services.coaching_types.learning.tutor_call_service import TutorCallService
 from src.domain.coaching_hooks import FeedHook, joined_run_hooks
 from src.services.voice_bound_project import VoiceBoundProject
+from src.composition.coaching_engine_setup import CoachingEngine, build_coaching_engine
 from src.composition.coaching_setup import (build_words_ledger, coaching_export, coaching_run_hooks, learning_feed,
                                            learning_run_hooks, with_client_root)
 from src.composition.file_delivery_setup import FileDelivery, build_file_delivery
@@ -273,7 +274,7 @@ def build_application_graph(config: dict, db_client: Any) -> ApplicationGraph:
     billing_agent = build_billing_agent(container.quota_service)
     projects = build_projects(db_client, env_config, session_store=container.session_store, users=identity.user_repo,
                               whitelist=identity.whitelist_repo, task_queue=ops.task_queue, basis=project_basis)
-    container.history_reader, container.project_awaiting_answers, container.project_run_hooks, container.workspace_service = projects.history_reader, build_project_awaiting_answers(projects, container.notes_adapter), joined_run_hooks(coaching_run_hooks(project_basis.coaching_registry, project_basis.coaching_store, reader=project_basis.coaching_reader), learning_run_hooks(build_words_ledger(container.workspace_store, project_basis.registry_guard), projects.tutor_binding)), with_client_root(container.workspace_service, project_basis.coaching_registry, project_basis.coaching_store, reader=project_basis.coaching_reader)   # hooks 1-2: the kernel's part, then Learning's (COACHING_PLATFORM_RFC §5.7); hook 3's `client/` (none until a type registers)
+    container.history_reader, container.project_awaiting_answers, container.workspace_service = projects.history_reader, build_project_awaiting_answers(projects, container.notes_adapter), with_client_root(container.workspace_service, project_basis.coaching_registry, project_basis.coaching_store, reader=project_basis.coaching_reader)   # hook 3's `client/` (none until a type registers); hooks 1-2 after the project commands
     pilot = install_playbook_pilot(container, sessions=projects.sessions, gemini_api_key=config["GEMINI_API_KEY"], fallback_llm=container.claude_service if config.get("ANTHROPIC_API_KEY") else None)   # PROJECT_PLAYBOOK_PILOT, read once; off (None): every path as without it
     if container.workspace_store is not None:   # a project's rules live in the workspace
         container.project_prompts = ProjectPromptService(projects.store, container.workspace_store,  # §5.3: keyed
@@ -298,6 +299,14 @@ def build_application_graph(config: dict, db_client: Any) -> ApplicationGraph:
         route=routing.overflow_callback, batch_size=batch_size_source(container.config_service), events=draft_events,
         notification_state=notifications.state_repo, slack_client=notifications.slack_app.client,
         main_setting=project_default_source(main_setting, container.config_service.built_in.catalogue))
+    # Hooks 1-2: the kernel's part, then Learning's (COACHING_PLATFORM_RFC §5.7); the kernel's status mirror writes
+    # through the project commands' public Passport writer (P13), so the hooks are built after them.
+    passport_writer = project_commands.passport_status_writer if project_commands is not None else None
+    container.project_run_hooks = joined_run_hooks(
+        coaching_run_hooks(project_basis.coaching_registry, project_basis.coaching_store,
+                           reader=project_basis.coaching_reader, passport_writer=passport_writer),
+        learning_run_hooks(build_words_ledger(container.workspace_store, project_basis.registry_guard),
+                           projects.tutor_binding))
     drafts = build_project_drafts(
         db_client, env_config, projects, workspace=container.workspace_service,
         workspace_store=container.workspace_store, security=container.shared_security_port,
@@ -367,7 +376,10 @@ def build_application_graph(config: dict, db_client: Any) -> ApplicationGraph:
         memory=memory, video_registry=video_registry, languages=languages, slack_adapter=slack_adapter,
         external_tasks=external_tasks, owner_inbox=owner_inbox, project_fold=_project_fold_task(container, projects, agents),
         project_store=projects.store,
-        project_keepalive=build_project_keepalive(projects=projects, factory=agents.factory), geoip_download=geoip.download)
+        project_keepalive=build_project_keepalive(projects=projects, factory=agents.factory), geoip_download=geoip.download,
+        coaching=build_coaching_engine(project_basis.coaching_registry, project_basis.coaching_store,
+                                       users=identity.user_repo, projects=projects.store,
+                                       passport_writer=passport_writer))
     telegram_adapter = _build_telegram(db_client, env_config, chat=chat, container=container, identity=identity,
                                        ops=ops, languages=languages, notifications=notifications,
                                        worker_handler=worker_handler)
@@ -539,7 +551,8 @@ def _build_worker_handler(db_client: Any, env_config: EnvironmentConfig, *, cont
                           project_store: Optional[ProjectStorePort] = None,
                           project_keepalive: Optional[ProjectKeepalive] = None,
                           owner_inbox: Optional[OwnerInbox] = None,
-                          geoip_download: Optional[Callable[[], Awaitable[bytes]]] = None) -> WorkerHandler:
+                          geoip_download: Optional[Callable[[], Awaitable[bytes]]] = None,
+                          coaching: Optional[CoachingEngine] = None) -> WorkerHandler:
     """`/worker`: Cloud Tasks is at-least-once, so claims keyed by task name stop a redelivered task from running twice
     (a claim whose attempt died is taken over by the retry; the 1 h TTL is garbage collection and the done-window, not
     the liveness rule). Built after the Slack adapter, whose queued-event entry it takes."""
@@ -588,7 +601,8 @@ def _build_worker_handler(db_client: Any, env_config: EnvironmentConfig, *, cont
             draft_event_marks=FirestoreDedupStore(
                 db_client=db_client, collection_name=env_config.worker_task_dedup_collection,
                 ttl_seconds=DRAFT_EVENT_MARK_TTL_S),
-            project_keepalive=project_keepalive, owner_inbox=owner_inbox, geoip_download=geoip_download),
+            project_keepalive=project_keepalive, owner_inbox=owner_inbox, geoip_download=geoip_download,
+            coaching=coaching),
     )
 
 
