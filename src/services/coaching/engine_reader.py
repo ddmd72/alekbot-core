@@ -23,7 +23,7 @@ from datetime import date, timedelta
 from typing import Dict, List, Mapping, Optional, Tuple
 
 from ...domain.coaching.breaks import registered_break_kinds, spans_of
-from ...domain.coaching.extension.services import TypeServices
+from ...domain.coaching.extension.services import ProgrammeRef, TypeServices
 from ...domain.coaching.extension.vocabulary import KeyKind
 from ...domain.coaching.facts import LOOKBACK_DAYS, Facts, type_facts_problems
 from ...domain.coaching.kernel_vocabulary import KERNEL_VOCABULARY
@@ -87,7 +87,7 @@ class EngineReader:
         if services is None:
             return facts
         try:
-            typed = await services.facts(facts, facts.day)
+            typed = await services.facts(ProgrammeRef(user_id, slug), facts, facts.day)
         except Exception as e:      # the kernel's own facts stay whole; the type's are "not computed"
             logger.error("[CoachingEngine] %s:%s type facts failed: %s: %s", user_id[:8], slug, type(e).__name__, e)
             return replace(facts, unread_sources=facts.unread_sources + (TYPE_FACTS,))

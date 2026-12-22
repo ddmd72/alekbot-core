@@ -10,7 +10,7 @@ from .descriptor import TypeDescriptor
 from .extension.boxes import NEXT_LINE_FIELD, Box, Opener, SittingEvidence, SittingRule, SittingView, Verdict
 from .extension.dues import CardKind, DueKind, DueLine, DuesSpec, RankedCard
 from .extension.pack import PackContent, PackSpec
-from .extension.services import TypeServices
+from .extension.services import ProgrammeRef, TypeServices
 from .extension.steps import (ChecklistItem, ChecklistKind, ClientWait, ExitWrite, Milestone, StepsSpec, StepUse,
                               TypeStep, TypeStepKind)
 from .extension.views import FeedRender, Page, SummarySection, Views
@@ -31,8 +31,8 @@ __all__ = [
     "ClientWait", "CoachingRun", "DayPlan", "DayRow", "DueKind", "DueLine", "DuesSpec", "EvidenceKind", "ExitWrite",
     "Facts", "FeedRender", "FieldKind", "FieldSpec", "Flag", "KeyKind", "Layer", "MergeRule", "Milestone",
     "NEXT_LINE_FIELD", "Opener", "Origin", "Outcome", "PACK_COPY_AT_FRAME", "PACK_COPY_AT_START", "PackContent",
-    "PackSpec", "Page", "PlanFields", "Practice", "RankedCard", "SittingAnswer", "SittingEvidence", "SittingInterface",
-    "SittingLine", "SittingRecord", "SittingRule", "SittingView", "StandingScheme", "StepUse", "StepsSpec",
+    "PackSpec", "Page", "PlanFields", "Practice", "ProgrammeRef", "RankedCard", "SittingAnswer", "SittingEvidence",
+    "SittingInterface", "SittingLine", "SittingRecord", "SittingRule", "SittingView", "StandingScheme", "StepUse", "StepsSpec",
     "SummarySection", "TRIAL_LINE", "TypeData", "TypeDescriptor", "TypeFact", "TypeFactKind", "TypeFacts",
     "TypeServices", "TypeStep", "TypeStepKind", "ValueRecord", "Verdict", "Views", "Vocabulary", "parse_vocabulary",
 ]
