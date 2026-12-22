@@ -45,6 +45,7 @@ from ..agents.base_agent import BaseAgent
 from ..domain.agent import AgentConfig, AgentIntent, AgentMessage, AgentResponse
 from ..domain.llm import FinishReason
 from ..domain.local_time import wall_time_instant
+from ..domain.retry_policy import NO_RETRY_POLICY
 from ..domain.task import (
     RecurrencePattern,
     RecurrenceRange,
@@ -76,6 +77,14 @@ _FORCE_ANSWER = "Answer the delegation now from the tool results above. Call no 
 _TIME_LIMIT_WHY = "the task lookup reached its time limit before a summary was written"
 # Characters of tool results kept in the answer when no model turn is left to write one.
 _FACTS_MAX_CHARS = 6000
+# Room kept for the "left out" count and note a cut list gets (the note is ~300 characters).
+_LEFT_OUT_RESERVE = 400
+# Put into a tool result that a model reads: what the cut is for, then the fact.
+_CUT_NOTE = (
+    "The tool results are cut to a length limit, so that the answer stays short enough to read; the tasks "
+    "listed here are only part of this page. {left} of the {page} tasks of this page are left out. The total "
+    "and the note of this list describe the whole list, not what is shown."
+)
 
 _EPOCH = datetime(1970, 1, 1, tzinfo=timezone.utc)
 
@@ -399,6 +408,10 @@ class TasksAgent(BaseAgent):
     Uses a tool-calling loop to select and execute the right CRUD operation.
     """
 
+    # A whole-execution retry would run the writes again (a task created twice). The same-provider retry inside
+    # _call_llm stays.
+    RETRY_POLICY = NO_RETRY_POLICY
+
     MAX_TOKENS = TASKS_CFG.max_tokens
 
     def __init__(
@@ -607,12 +620,51 @@ class TasksAgent(BaseAgent):
 
     @staticmethod
     def _facts_answer(messages: List[Message], why: str) -> str:
-        """The tool results of the run, latest last, as a code-written note for the orchestrator."""
+        """The tool results of the run, latest last, as a code-written note for the orchestrator.
+
+        Over the length limit a task list keeps its counts and note, whole tasks fill the room left, and the list says
+        how many tasks it dropped, so a cut never reads as a complete list."""
         results = [part.tool_response for m in messages for part in m.parts if part.tool_response]
         facts = json.dumps(results, ensure_ascii=False, default=str)
         if len(facts) > _FACTS_MAX_CHARS:
-            facts = facts[:_FACTS_MAX_CHARS] + " …(cut)"
+            facts = TasksAgent._cut_facts(results)
         return f"Tool note: {why}. Tool results: {facts}"
+
+    @staticmethod
+    def _cut_facts(results: List[Any]) -> str:
+        """`results` as JSON within _FACTS_MAX_CHARS: lists keep their counts and note, tasks are cut whole."""
+        def dumps(value: Any) -> str:
+            return json.dumps(value, ensure_ascii=False, default=str)
+
+        shells: List[Any] = []
+        lists: List[Tuple[Dict[str, Any], List[Any]]] = []
+        for result in results:
+            body = result.get("response") if isinstance(result, dict) else None
+            if isinstance(body, dict) and isinstance(body.get("tasks"), list):
+                tasks = body["tasks"]
+                shell = {**result, "response": {**body, "tasks": []}}
+                shells.append(shell)
+                lists.append((shell["response"], tasks))
+            else:
+                shells.append(result)
+        room = _FACTS_MAX_CHARS - len(dumps(shells))
+        for body, tasks in lists:
+            kept: List[Any] = []
+            for task in tasks:
+                cost = len(dumps(task)) + 2
+                if cost > room - _LEFT_OUT_RESERVE:
+                    break
+                kept.append(task)
+                room -= cost
+            body["tasks"] = kept
+            if len(kept) < len(tasks):
+                body["tasks_left_out"] = len(tasks) - len(kept)
+                body["cut_note"] = _CUT_NOTE.format(left=len(tasks) - len(kept), page=len(tasks))
+                room -= _LEFT_OUT_RESERVE
+        facts = dumps(shells)
+        if len(facts) > _FACTS_MAX_CHARS:
+            facts = facts[:_FACTS_MAX_CHARS] + " …(cut)"
+        return facts
 
     # ------------------------------------------------------------------
     # Tool execution
@@ -797,9 +849,8 @@ class TasksAgent(BaseAgent):
                     f"returns the next {_PAGE_SIZE}.")
         else:
             note = f"Page {page} of {pages}, the last: {total} {which}{scope}."
-        result = self._format_task_list(chunk)
-        result.update({"total": total, "page": page, "pages": pages, "note": note})
-        return result
+        # The counts and the note come before the tasks: a cut of the text never drops them.
+        return {"total": total, "page": page, "pages": pages, "note": note, **self._format_task_list(chunk)}
 
     @staticmethod
     def _short_id(task_id: str) -> str:
