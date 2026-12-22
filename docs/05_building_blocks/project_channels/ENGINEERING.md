@@ -1474,11 +1474,13 @@ parts. What lives where in it: [Learning's engineering map](../coaching_learning
   leaves review). `apply_result` is run when the record tool writes a result, so "due today" is true between folds: a
   pass on a due word moves it one step up; a pass before it is due is recorded and moves nothing; a fail sets `recheck`
   and `due` to tomorrow and lowers the step by two (never below the first), a failed recheck keeps the lowered step.
-  **The hold** (`item_clock`, whose table is the clock's whole rule): a fail the tutor marks as a correction
-  (`is_correction`) dates the line's `corrected`, a pass in the call review its `said_in_call`; while the correction is
-  the newer of the two, the phrase climbs no further than the 25-day step. A line without the two fields reads as
-  before.
-  One first result per word per day: a second is refused with a `Tool note:`. `park`, `drop` and `reset` are the
+  **The hold** (`item_clock`, whose table is the clock's whole rule): an add or an update of a word that carries
+  `is_correction` (the phrase is the right form of what the learner had said wrongly) dates the line's `corrected`,
+  with or without a result; a pass in the call review dates its `said_in_call`. Until a call of a later day than the
+  correction, the phrase climbs no further than the 25-day step, and in the rounds it is due within 25 days. A line
+  without the two fields reads as before.
+  One first result per word per day: a second is refused with a `Tool note:`, except a call's pass on a day already
+  answered right, which is kept as `said_in_call` and moves no schedule. `park`, `drop` and `reset` are the
   measures on a problem word (code does the schedule part; the model gives only the day a park ends). `due_today`
   composes the round (the most overdue first, at most `ROUND_CAP`, none parked or dropped, none already answered that
   day) and tags each word with the direction it is asked in (`direction_for`: a word to say is always asked meaning to word, a

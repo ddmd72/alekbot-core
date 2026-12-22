@@ -145,7 +145,9 @@ through the kernel's page service in `test_learning_pages.py`.
   `project_catalogue_write` and the like) with three-dot relative imports, and each other with one dot.
 - **What a run's start may read.** The facts and the summary's sections come from the records every run reads and one
   read of `words.md`. The can-dos (220) and the items' labels are read by a page alone, when it is opened. A search of
-  `client/` opens the pages of the root, not those of `programme-items/`; a search of that folder opens every one.
+  `client/` opens the pages of the root, not those of `programme-items/`; a search of that folder opens every one, and reads what they share once.
+- **Only the lesson box makes sittings.** The summary's line on a last lesson older than two weeks takes its day from
+  `Facts.last_sitting_on`, the newest closed sitting of any box; a second box with sittings needs a day of its own there.
 - **A text's version is the copy's.** The pages and the plan's check read the programme's own pack copy; only making a
   copy reads the loaded pack.
 - **A name in `vocabulary.yaml` is stored data.** The golden file `tests/unit/coaching/stored_names.golden` lists each;
