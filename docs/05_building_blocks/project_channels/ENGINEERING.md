@@ -1444,7 +1444,7 @@ parts. What lives where in it: [Learning's engineering map](../coaching_learning
   `tests/unit/architecture/test_arch_coaching_wall.py`), so the host names no type.
 - **Code-owned word fields.** A word's `added`, `step`, `due`, `recheck`, `lapses`, `history`, `parked_until`,
   `dropped`, `origin`, `corrected` and `said_in_call` are written by code only (`project_registry.set_code_fields`; the rules' `code_fields`,
-  `WORD_CODE_FIELDS`); the model has no parameter for them, the workspace tool cannot write `words.md` at all
+  `WORD_CODE_FIELDS`); the model has no parameter for them, the workspace tool cannot write `words.md` at all, nor `topics.md`
   (`writer: tool`), and the fold validates the clock (`LedgerRules.problem`, `clock_problem`) and never recomputes it.
   `origin` is set once, on the add, from the run that adds the word (`learner_record_write.word_origin_for`): `call` in
   the voice tutor's call review run (`TUTOR_CALL_RUN_ORIGIN`), `lesson` in any other; a line without it reads as
@@ -1737,7 +1737,7 @@ host call site since P8:
 
 | # | Hook | Host | Today |
 |---|---|---|---|
-| 1 | `run_start(ProjectView, ProjectRun) -> RunStart(summary, cards, return_gap_days, handlers, finish)` | Smart, after the history read and before the pilot's turn (`ProjectRunHooks.run_start`); `finish(RunEnd)` awaited once when the run ends | the kernel's part (`coaching_setup.coaching_run_hooks`, P11, P12; dark: no type is registered) joined before Learning's (`coaching_setup.learning_run_hooks`, `coaching_hooks.joined_run_hooks`): the kernel binds the `coaching` tool's handler for a registered type's project, gives the turn summary and logs the run line at `finish`; Learning gives a spoken owner turn's note as the summary and `learner_record`'s handler bound to the run |
+| 1 | `run_start(ProjectView, ProjectRun) -> RunStart(summary, cards, return_gap_days, handlers, finish, programme)` | Smart, after the history read and before the pilot's turn (`ProjectRunHooks.run_start`); `finish(RunEnd)` awaited once when the run ends | the kernel's part (`coaching_setup.coaching_run_hooks`, P11, P12; dark: no type is registered) joined before Learning's (`coaching_setup.learning_run_hooks`, `coaching_hooks.joined_run_hooks`): the kernel binds the `coaching` tool's handler for a registered type's project, gives the turn summary and logs the run line at `finish`; Learning gives a spoken owner turn's note as the summary and `learner_record`'s handler bound to the run, with the course's lesson when the kernel bound a programme (`programme`, handed on as `ProjectRun.programme`, P16f) |
 | 2 | `project_tools(ProjectView) -> (declaration, ...)` | Smart, after the general record tools (`ProjectRunHooks.project_tools`) | the kernel's `coaching` declaration for a registered type's project, then Learning's `learner_record` for a project with Learning's registries |
 | 3 | `read_roots() -> (ReadRoot(folder, tree, pages), ...)` | `WorkspaceService(read_roots=)`, in place of `playbook`; `with_root` adds one | the pilot's `playbook/` root (§ 13), added by `with_playbook`; the kernel's `client/` (`ReadRoot.pages`: `ClientPages` read, listing, history, for the run's project only; `coaching_setup.with_client_root`, P12), added only when a type is registered |
 | 4 | `reminder_fire(note, now) -> GateAnswer` (`run` · `hold`) | `ExecuteReminderTask(reminder_fire=)`, a project's reminder only (Flow 1 step 7) | the default runs every fire |
@@ -1770,7 +1770,7 @@ host call site since P8:
   (`GENERAL_TOOL_ROLES`: `catalogue`, `learning`); `WorkspaceService.catalogue_record` writes the general tools only.
 
 **The template flags and the host's refusals** (generic: no type is named in the host). Learning's template sets
-`coaching: true` (P5a), `mode_owner: coaching` and `writer: tool` on its words ledger (P5b2); no other shipped template
+`coaching: true` (P5a), `mode_owner: coaching` and `writer: tool` on its words ledger (P5b2) and on `topics.md` (P16f); no other shipped template
 sets any of them. Each flag is read on the path below.
 
 | Flag (in `template.yaml`) | Parsed onto | Read by |
