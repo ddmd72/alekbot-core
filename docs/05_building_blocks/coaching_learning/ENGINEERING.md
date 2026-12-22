@@ -192,7 +192,13 @@ The eight step texts are the skills `src/skills/smart/coach-*`, scoped to `learn
 `goals`, the early check), `coach-unit-map` (`plan`), `coach-plan-check`, `coach-unit-plan` (`unit_plan`, the homework
 load), `coach-unit-end`, `coach-block-check` (the skill and level checks, the level change, `plateau`), `coach-review`
 (`review`, `finish`) and `coach-pause-return` (both ends of a return). Each says what its step is for, what a good result
-looks like and which writes end it; what code computes, refuses or shows is left to code. Four rules they share:
+looks like and which writes end it; what code computes, refuses or shows is left to code. The ninth, `coach-lesson`, is
+the lesson box's text (`boxes.py`): how an evening goes, what is recorded of it and when, an evening by voice, one cut
+short or told of later, the close. An open lesson's anchor names it; **before a lesson is opened nothing but the skill's
+own description and the common text does**, since step `sitting` has no text of its own. What every step shares (how the
+learner is spoken to and what they are never told, where the record is silent, a refused write, what goes first, a
+request, a pause) is not repeated in the nine: it is the kernel's common text, `src/skills/projects/coaching/SKILL.md`,
+which **nothing composes yet** (RFC §5.5.6). Four rules the texts share:
 
 - **The exit write is the call's last item**, since a step is over once its exit is its latest write (RFC §5.3.7). So a
   plan revised on a check's findings is written by `plan` or `unit_plan` in a second call: written by `plan_check` after
@@ -213,7 +219,9 @@ toy type in `tests/unit/agents/core/test_smart_project_run_hooks.py`. The ledger
 `tests/unit/domain/test_ledger_rules.py`. The descriptor's are `test_learning_descriptor.py` (the declarations, and that
 a missing step text refuses the start), `test_learning_steps.py` (the milestones, the exit writes and the checker's
 input over records), `test_learning_records.py` (a course's first records through the write service and the store) and
-`test_learning_step_texts.py` (the step texts: scope, size, names, and the numbers that also stand in code). The pages
+`test_learning_step_texts.py` (the step texts and the lesson's: scope, size, names, and the numbers that also stand in
+code; the names of the op `lesson` are awaited in one set, `AWAITED_LESSON`). The kernel's common text is held by
+`tests/unit/coaching/test_coaching_common_text.py`. The pages
 are opened through the kernel's page service in `test_learning_pages.py`. A call's review is run whole, from the kept file to the store, in
 `test_call_desk.py` and at the end of `test_tutor_call_review_task.py`.
 

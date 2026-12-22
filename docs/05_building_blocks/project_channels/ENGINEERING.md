@@ -603,6 +603,11 @@ later sessions. It comes first because it opens the room; a passage that reads d
 file. `FOLD.md` has no common layer: the two types' fold texts share sentences only inside paragraphs that name
 type-specific sections. Smart runs a project turn on its own prompt profile, `smart_project` (Smart map § Flows, 6).
 
+A third layer is written and not read yet: `src/skills/projects/coaching/SKILL.md`, what every step of a coached
+programme shares, to stand between the type's text and the common one for a type that says `coaching: true`
+(COACHING_PLATFORM_RFC §5.5.6). The loader reads `types/`, `modules/` and `common/` alone, so the folder changes no
+project.
+
 The type `SKILL.md` texts make the bot the project's lead (alek-ops design `project_lead_rails.md`): it holds the
 agenda, brings what this kind of work needs, explains why, and proposes concretely; the owner corrects. The gates are
 stated once as facts, since code keeps them: the Brief changes only on the owner's Save of a draft, the status only on
