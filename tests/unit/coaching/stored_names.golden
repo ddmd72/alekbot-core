@@ -8,7 +8,8 @@
 #   reserved:<what>        names kept for a deferred shape (the fitness-only break-kind fields, ruling 18);
 #   id_prefix:<owner>      the id prefix of a record kind or a list attribute's entries;
 #   key_shape:<key>        how a keyed document's key is shaped;
-#   value:<owner>.<field>  the values of each enumeration field (`value:<attribute>` for a one-value attribute);
+#   value:<owner>.<field>  the values of each enumeration field with a fixed list (`<owner>.standing`: a belief's
+#                          standings; an attribute part's owner is `<attribute>.<part>`);
 #   field:<owner>          every typed field's name, where <owner> is an attribute, an evidence kind, a line, a
 #                          record kind, the envelope, or a nested shape (`evidence.source`, `sitting.line`)
 #                          (generated from `src/domain/coaching/names.py`, the records and the vocabularies).
@@ -18,9 +19,9 @@
 #
 # Lifecycle: P1 added this scaffold with no names; P9 filled it from `src/domain/coaching/names.py` and the shipped
 # vocabularies (the kernel's: no type ships one before P16) with its test (`test_coaching_stored_names_frozen.py`);
-# P18, the switch, freezes it. Names the RFC does not give yet (the kernel milestones, most kernel attributes' typed
-# fields, eleven kernel steps' exit writes) are absent until the owner names them. From P18 a
-# line may be added, and a changed or removed line fails: renaming a stored name is then a migration, never an edit.
+# P18, the switch, freezes it. Where the RFC is silent the names follow the kernel concept's step contracts and state
+# model (the milestones, the kernel attributes' typed fields). From P18 a line may be added, and a changed or removed
+# line fails: renaming a stored name is then a migration, never an edit.
 # Before P18 a change is a design correction. The run line is a log line and is not in this file.
 #
 # The client-day boundary (§5.4.1), since every record's `on` is stored for ever: `on` is the client day, the client's
@@ -141,6 +142,10 @@ due_kind sitting_outcome_unknown
 due_kind type_step_pending
 due_kind unit_end_pending
 due_kind unit_plan_pending
+milestone after_reintake
+milestone first_plan
+milestone plateau_option
+milestone setting_change
 reserved:break_kind_field check_ons
 reserved:break_kind_field ends_on
 reserved:break_kind_field return
@@ -167,9 +172,15 @@ key_shape:return_mark brk-<n>
 key_shape:return_mark silence:<yyyy-mm-dd>
 key_shape:return_mark sittings:<yyyy-mm-dd>
 key_shape:sitting <yyyy-mm-dd>:<box>:<seq>
+value:availability.daily_message.value lighter
+value:availability.daily_message.value off
+value:availability.daily_message.value on
 value:check_progress gained
 value:check_progress no_gain
 value:check_progress not_counted
+value:check_progress.value gained
+value:check_progress.value no_gain
+value:check_progress.value not_counted
 value:day_claim.state claimed
 value:day_claim.state released
 value:day_claim.state sent
@@ -182,7 +193,15 @@ value:envelope.flags uncited_conclusion
 value:envelope.flags yes_kept_partial
 value:finding.status accepted
 value:finding.status rejected
+value:goals.outcome dropped
+value:goals.outcome open
+value:goals.outcome past
+value:goals.outcome reached
+value:last_replan.mode review
+value:last_replan.mode triggered
 value:pack_copy.serves start
+value:patterns.standing confirmed
+value:patterns.standing provisional
 value:pauses.contact do_not_write
 value:pauses.contact may_write
 value:pauses.contact unsaid
@@ -207,11 +226,21 @@ value:sitting.status closed
 value:sitting.status open
 value:source.modality spoken
 value:source.modality typed
+value:unit_result.result met
+value:unit_result.result not_met
+value:unit_result.result unscored
 value:value.standing not_shown
 value:value.standing provisional
 value:value.status ended
 value:value.status open
 value:value.status taken
+field:agreed_dates text
+field:availability.daily_message value
+field:availability.limit text
+field:availability.sittings text
+field:availability.window text
+field:bound_for text
+field:check_progress value
 field:client_day sent
 field:contact_in day
 field:contact_in origin
@@ -220,6 +249,7 @@ field:day_claim attempt
 field:day_claim day
 field:day_claim state
 field:day_claim task
+field:direction text
 field:engagement text
 field:envelope actor
 field:envelope at
@@ -236,6 +266,9 @@ field:envelope.turn generation
 field:envelope.turn id
 field:envelope.turn seq
 field:epoch opened_by
+field:events date
+field:events outcome
+field:events text
 field:evidence about
 field:evidence answer_text
 field:evidence asked_text
@@ -249,6 +282,24 @@ field:evidence.source modality
 field:evidence.source span
 field:evidence.source turn_ids
 field:finding status
+field:frame text
+field:goals date
+field:goals outcome
+field:goals priority
+field:goals success
+field:goals what
+field:ground_rules text
+field:how_coached text
+field:interests text
+field:last_replan changed
+field:last_replan mode
+field:last_replan option
+field:last_replan triggers
+field:last_return conclusion
+field:last_return entry
+field:last_return exit
+field:last_sitting text
+field:material text
 field:note about
 field:note text
 field:note topic
@@ -256,6 +307,7 @@ field:pack_copy pack
 field:pack_copy pack_version
 field:pack_copy parts
 field:pack_copy serves
+field:patterns text
 field:pauses break_kind
 field:pauses contact
 field:pauses ended_on
@@ -263,6 +315,7 @@ field:pauses practice
 field:pauses resumes_on
 field:pauses span_kind
 field:pauses start
+field:phase text
 field:plan cites
 field:plan derived_from
 field:plan for
@@ -277,13 +330,19 @@ field:plan_finding part
 field:plan_finding plan
 field:plan_finding text
 field:plan_finding version
+field:programme_plan text
+field:replan_trigger text
+field:requests text
 field:return_mark band
 field:return_mark days_away
 field:return_mark entry
+field:rhythm text
 field:root created_at
 field:root form_version
 field:root package
 field:root start_on
+field:self_view text
+field:setting text
 field:sitting amendments
 field:sitting box
 field:sitting closed_at
@@ -302,7 +361,19 @@ field:sitting.line line
 field:sitting.line plan
 field:sitting.line unit
 field:sitting.line version
+field:situations date
+field:situations outcome
+field:situations text
+field:span text
+field:time_outside text
+field:unit attempt
+field:unit id
+field:unit kind
+field:unit lineage
+field:unit_plan text
 field:unit_plan under_check
+field:unit_result part
+field:unit_result result
 field:value attribute
 field:value cites
 field:value epoch

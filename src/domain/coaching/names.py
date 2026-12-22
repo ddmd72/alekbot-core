@@ -5,17 +5,19 @@ Every name here is stored for ever once the switch (P18) writes the first record
 package id and a colon (`<package>:<name>`); the kernel's carry none. `tests/unit/coaching/stored_names.golden` lists
 every one of them by namespace, and its test fails on a changed or removed name.
 
-Only names the RFC (or the kernel concept it follows) gives as tokens are here. Where neither names a token (the
-kernel milestones, most kernel attributes' typed fields, the exit writes of eleven kernel steps), nothing is invented:
-those names wait for the owner's word (`docs/05_building_blocks/coaching/ENGINEERING.md`, "Held").
+Only names the RFC, or the kernel concept it follows, gives are here: where the RFC is silent the concept's step
+contracts (its §3) and state model (its §4) name them, made readable tokens (the milestones, the typed fields, the exit
+writes).
 
-This module holds the closed enumerations and the open name sets of one concept, the stored names, waiving the
+This module holds the closed enumerations, the open name sets and the exit-write shape of one concept, the stored
+names, waiving the
 one-public-class rule (RFC §4.1, as `word_schedule.py` does).
 """
 from __future__ import annotations
 
+from dataclasses import dataclass
 from enum import Enum
-from typing import Final, Mapping, Tuple
+from typing import Final, Mapping, Optional, Tuple
 
 PACKAGE_SEPARATOR: Final[str] = ":"
 ENGINE: Final[str] = "engine"          # the `by` of a record code writes on its own (a span's end day, a copy)
@@ -235,6 +237,39 @@ class CheckProgress(str, Enum):
     NOT_COUNTED = "not_counted"
 
 
+class GoalOutcome(str, Enum):
+    """A goal's outcome (kernel concept §3.3): `dropped` only by the client's word."""
+
+    OPEN = "open"
+    REACHED = "reached"
+    PAST = "past"
+    DROPPED = "dropped"
+
+
+class UnitResult(str, Enum):
+    """`unit_result`'s result (kernel concept §3.8): `not_met` names the failing part, `unscored` the part not run."""
+
+    MET = "met"
+    NOT_MET = "not_met"
+    UNSCORED = "unscored"
+
+
+class ReplanMode(str, Enum):
+    """`last_replan`'s mode (kernel concept §3.11): only review mode closes the review due."""
+
+    REVIEW = "review"
+    TRIGGERED = "triggered"
+
+
+class DailyMessage(str, Enum):
+    """`availability`'s daily-message part (kernel concept §4.1, PP-40, `day.daily_message`): every active day, only
+    on a sitting day or with the provider's `content_due`, or never."""
+
+    ON = "on"
+    LIGHTER = "lighter"
+    OFF = "off"
+
+
 class FindingAnswer(str, Enum):
     """The coach's answer to one plan finding (`set attribute=finding key=find-2 status=…`, §5.3.6)."""
 
@@ -256,6 +291,12 @@ class PlanCheckStatus(str, Enum):
 # evidence. A type's ordered levels sit between them.
 PROVISIONAL: Final[str] = "provisional"
 NOT_SHOWN: Final[str] = "not_shown"
+CONFIRMED: Final[str] = "confirmed"   # `patterns`' one level above provisional (kernel concept §4.1)
+
+# The kernel's plan-check milestones (kernel concept §3.5, AK CH3; `plan_check.milestones`, all on): the first plan
+# for a frame value, the plan after a re-intake, a setting change, the plateau option. A type turns one off in its
+# `steps` (`milestones_off`) and adds its own.
+KERNEL_MILESTONES: Tuple[str, ...] = ("first_plan", "after_reintake", "setting_change", "plateau_option")
 
 # ----------------------------------------------------------------------------- break kinds, due kinds
 
@@ -274,12 +315,43 @@ KERNEL_DUE_KINDS: Tuple[str, ...] = (
 
 # ----------------------------------------------------------------------------- exit writes (§5.3.7 item 2)
 
-# Each kernel step's exit write: the attribute its contract names, read through that step's anchor (so an interim
-# write never takes a due off the agenda), and whether the exit is every entry answered. The RFC names these four;
-# the exit writes of the other kernel steps wait for the owner's word ("Held", coaching ENGINEERING.md).
-EXIT_WRITES: Mapping[str, Tuple[str, bool]] = {
-    INTAKE: (BOUND_FOR, False),
-    PLAN_CHECK: (FINDING, True),
-    RETURN_ENTRY: (LAST_RETURN, False),
-    RETURN_END: (LAST_RETURN, False),
+
+@dataclass(frozen=True)
+class KernelExitWrite:
+    """A kernel step's exit write: the attribute, or the record kind, whose write by that step is the step's exit, read
+    through that step's anchor on it (so an interim write, a `bound_for` included, never takes a due off the agenda);
+    `every_entry` when the exit is every entry answered."""
+
+    attribute: str = ""
+    record_kind: Optional[RecordKind] = None
+    every_entry: bool = False
+
+    @property
+    def target(self) -> str:
+        """The name the target's anchors are kept under: the attribute, or the record kind's value."""
+        return self.record_kind.value if self.record_kind is not None else self.attribute
+
+
+# Every kernel step, with its exit write, or None for a step that has none (a sitting ends by its close, a client
+# message by its send). The RFC names intake's, plan_check's and the return's (§5.3.7, §5.4.3); the others follow the
+# concept's step contracts (§3): the plan step's exit is the plan record itself, `unit_plan`'s the unit, `check`'s its
+# check progress, `plateau`'s and `review`'s the last re-plan, `unit_end`'s the unit result, a pause and the finish a
+# span of `pauses`.
+EXIT_WRITES: Mapping[str, Optional[KernelExitWrite]] = {
+    START: KernelExitWrite(BOUND_FOR),
+    INTAKE: KernelExitWrite(BOUND_FOR),
+    GOALS: KernelExitWrite(BOUND_FOR),
+    PLAN: KernelExitWrite(record_kind=RecordKind.PLAN),
+    PLAN_CHECK: KernelExitWrite(FINDING, every_entry=True),
+    UNIT_PLAN: KernelExitWrite(UNIT),
+    SITTING: None,
+    UNIT_END: KernelExitWrite(UNIT_RESULT),
+    CHECK: KernelExitWrite(CHECK_PROGRESS),
+    PLATEAU: KernelExitWrite(LAST_REPLAN),
+    REVIEW: KernelExitWrite(LAST_REPLAN),
+    CLIENT_MESSAGE: None,
+    PAUSE: KernelExitWrite(PAUSES),
+    RETURN_ENTRY: KernelExitWrite(LAST_RETURN),
+    RETURN_END: KernelExitWrite(LAST_RETURN),
+    FINISH: KernelExitWrite(PAUSES),
 }

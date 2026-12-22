@@ -14,8 +14,9 @@ This module holds the frozen shapes of one extension point, waiving the one-publ
 from __future__ import annotations
 
 from dataclasses import dataclass
+from datetime import date
 from enum import Enum
-from typing import Optional, Tuple
+from typing import Any, Mapping, Optional, Tuple
 
 from ..names import Practice
 
@@ -39,6 +40,36 @@ class FieldSpec:
 
 
 TEXT_FIELD = FieldSpec("text")   # a text attribute has one field `text` (§5.2.3)
+VALUE_FIELD = "value"             # a one-enumeration attribute's one field (the tool's `value`, §5.3.1)
+
+
+def _of_kind(value: Any, spec: FieldSpec) -> bool:
+    if spec.kind is FieldKind.TEXT:
+        return isinstance(value, str)
+    if spec.kind is FieldKind.ENUM:
+        return isinstance(value, str) and (not spec.values or value in spec.values)
+    if spec.kind is FieldKind.NUMBER:
+        return isinstance(value, (int, float)) and not isinstance(value, bool)
+    if spec.kind is FieldKind.DATE:
+        return isinstance(value, date)
+    if spec.kind is FieldKind.FLAG:
+        return isinstance(value, bool)
+    return isinstance(value, (tuple, list)) and all(isinstance(v, str) for v in value)
+
+
+def field_problems(specs: Tuple[FieldSpec, ...], values: Mapping[str, Any]) -> Tuple[str, ...]:
+    """What is wrong with `values` against the declared fields: an undeclared name, or a value not of its field's kind
+    (an enumeration with declared values takes only those). A field left out is not a problem; `None` clears one."""
+    by_name = {spec.name: spec for spec in specs}
+    problems = []
+    for name, value in values.items():
+        spec = by_name.get(name)
+        if spec is None:
+            problems.append(f"field '{name}' is not declared")
+        elif value is not None and not _of_kind(value, spec):
+            problems.append(f"field '{name}' takes {spec.kind.value}"
+                            + (f" of {', '.join(spec.values)}" if spec.values else "") + f", got {value!r}")
+    return tuple(problems)
 
 
 class Layer(str, Enum):
@@ -86,6 +117,11 @@ class Attribute:
     page: str = ""
     source: str = "store"                              # the store, or a named type ledger
     id_prefix: str = ""                                # a list attribute's entry ids
+    part_fields: Tuple[Tuple[str, Tuple[FieldSpec, ...]], ...] = ()   # a part's own fields, else `fields`
+
+    def fields_for(self, part: Optional[str] = None) -> Tuple[FieldSpec, ...]:
+        """The typed fields of a value of this attribute, or of one of its parts."""
+        return dict(self.part_fields).get(part, self.fields) if part is not None else self.fields
 
 
 @dataclass(frozen=True)

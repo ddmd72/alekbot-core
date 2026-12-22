@@ -2,10 +2,13 @@
 its attributes, origins, sources and break kinds with the shapes a type uses (`extension/vocabulary.py`). Pure.
 
 Layers are the concept's four (§4.1); a list attribute is one with an entry id prefix (§5.2.3), merged M2; the
-other attributes are merged M1 except `patterns`, a belief merged M3. Typed fields are declared only where the RFC
-names them (a pause span, `plan_check` and `finding`'s `status`, a unit plan's `under_check`, and `engagement`, a
-dated one-line judgement, as text). The other attributes' fields and `patterns`' standing levels are not named by the
-RFC and wait for the owner's word, so they are declared with no fields here ("Held" in the coaching ENGINEERING.md).
+other attributes are merged M1 except `patterns`, a belief merged M3 (provisional · confirmed). The typed fields come
+from the RFC and, where it is silent, from the concept's step contracts (§3): goals (§3.3), the unit and its result
+(§3.7, §3.8), check progress (§3.9), the last re-plan (§3.10, §3.11), the last return (§3.14, §3.15), a pause span
+(§5.2.3), the plan check and its findings (§3.5), availability's daily-message part (§4.1), situations and events
+with a date and an outcome (§5.4.3's `date_passed`). Every other attribute is a text attribute with one field `text`
+(§5.2.3); a one-enumeration attribute's field is `value` (the tool's `set … value`). A reason is never a field: every
+coach write carries `why` in its envelope (I10).
 
 The two kernel break kinds carry d9's values (concept §4.6): `ordinary` keeps a little practice (none when the client
 says so) and PP-9's note; `illness_or_loss` keeps no practice and no note. Their reply text ids land with the texts
@@ -19,11 +22,12 @@ from __future__ import annotations
 from typing import Tuple
 
 from .extension.vocabulary import (Attribute, BreakKind, FieldKind, FieldSpec, KeyKind, Layer, MergeRule,
-                                   Origin, StandingScheme, TEXT_FIELD, Vocabulary)
-from .names import (AVAILABILITY, AVAILABILITY_PARTS, BELIEF_ATTRIBUTES, Contact, ENGAGEMENT, FINDING,
-                    FindingAnswer, GIVEN_ATTRIBUTES, ILLNESS_OR_LOSS, KERNEL_ORIGINS, LIST_PREFIXES, ORDINARY, PATTERNS,
-                    PAUSES, PLAN_CHECK_ATTR, PROCESS_ATTRIBUTES, PlanCheckStatus, Practice, SOURCE_KINDS, SpanKind,
-                    UNDER_CHECK, UNIT_PLAN_ATTR)
+                                   Origin, StandingScheme, TEXT_FIELD, VALUE_FIELD, Vocabulary)
+from .names import (AVAILABILITY, AVAILABILITY_PARTS, BELIEF_ATTRIBUTES, CHECK_PROGRESS, CONFIRMED, CheckProgress,
+                    Contact, DailyMessage, EVENTS, FINDING, FindingAnswer, GIVEN_ATTRIBUTES, GOALS_ATTR, GoalOutcome,
+                    ILLNESS_OR_LOSS, KERNEL_ORIGINS, LAST_REPLAN, LAST_RETURN, LIST_PREFIXES, ORDINARY, PATTERNS,
+                    PAUSES, PLAN_CHECK_ATTR, PROCESS_ATTRIBUTES, PlanCheckStatus, Practice, ReplanMode, SITUATIONS,
+                    SOURCE_KINDS, SpanKind, UNDER_CHECK, UNIT, UNIT_PLAN_ATTR, UNIT_RESULT, UnitResult)
 
 # The kernel's pages under `client/` (§5.3.3); a folder ends with `/`.
 KERNEL_PAGES: Tuple[str, ...] = ("index.md", "now.md", "for-client.md", "about.md", "programme.md", "sittings/",
@@ -43,12 +47,27 @@ _SPAN_FIELDS: Tuple[FieldSpec, ...] = (
     FieldSpec("contact", FieldKind.ENUM, _values(Contact)),
     FieldSpec("span_kind", FieldKind.ENUM, _values(SpanKind)),
 )
+_DATED_OUTCOME: Tuple[FieldSpec, ...] = (TEXT_FIELD, FieldSpec("date", FieldKind.DATE),
+                                         FieldSpec("outcome", FieldKind.TEXT))
 _KNOWN_FIELDS = {
+    GOALS_ATTR: (FieldSpec("what"), FieldSpec("priority"), FieldSpec("success"), FieldSpec("date", FieldKind.DATE),
+                 FieldSpec("outcome", FieldKind.ENUM, _values(GoalOutcome))),
+    SITUATIONS: _DATED_OUTCOME,
+    EVENTS: _DATED_OUTCOME,
+    UNIT: (FieldSpec("id"), FieldSpec("lineage"), FieldSpec("attempt", FieldKind.NUMBER),
+           FieldSpec("kind", FieldKind.ENUM)),          # a unit kind the type's plan fields declare
+    UNIT_RESULT: (FieldSpec("result", FieldKind.ENUM, _values(UnitResult)), FieldSpec("part")),
+    CHECK_PROGRESS: (FieldSpec(VALUE_FIELD, FieldKind.ENUM, _values(CheckProgress)),),
+    LAST_REPLAN: (FieldSpec("mode", FieldKind.ENUM, _values(ReplanMode)), FieldSpec("triggers", FieldKind.IDS),
+                  FieldSpec("changed"), FieldSpec("option")),     # `option`: the plateau's write
+    LAST_RETURN: (FieldSpec("entry"), FieldSpec("conclusion"), FieldSpec("exit", FieldKind.ENUM)),   # exit: a step
     PAUSES: _SPAN_FIELDS,
     PLAN_CHECK_ATTR: (FieldSpec("status", FieldKind.ENUM, _values(PlanCheckStatus)),),
     FINDING: (FieldSpec("status", FieldKind.ENUM, _values(FindingAnswer)),),
-    UNIT_PLAN_ATTR: (FieldSpec(UNDER_CHECK, FieldKind.TEXT),),
-    ENGAGEMENT: (TEXT_FIELD,),
+    UNIT_PLAN_ATTR: (TEXT_FIELD, FieldSpec(UNDER_CHECK, FieldKind.NUMBER)),   # under_check: the plan version
+}
+_PART_FIELDS = {
+    AVAILABILITY: (("daily_message", (FieldSpec(VALUE_FIELD, FieldKind.ENUM, _values(DailyMessage)),)),),
 }
 
 
@@ -62,9 +81,10 @@ def _attribute(key: str, layer: Layer, page: str) -> Attribute:
         kind, merge = KeyKind.SINGLE, MergeRule.REPLACE
     standing = None
     if key == PATTERNS:
-        merge, standing = MergeRule.STANDING, StandingScheme(levels=())
+        merge, standing = MergeRule.STANDING, StandingScheme(levels=(CONFIRMED,))
     return Attribute(key=key, layer=layer, key_kind=kind, merge=merge, id_prefix=prefix, page=page,
-                     parts=AVAILABILITY_PARTS if key == AVAILABILITY else (), fields=_KNOWN_FIELDS.get(key, ()),
+                     parts=AVAILABILITY_PARTS if key == AVAILABILITY else (),
+                     fields=_KNOWN_FIELDS.get(key, (TEXT_FIELD,)), part_fields=_PART_FIELDS.get(key, ()),
                      standing=standing)
 
 

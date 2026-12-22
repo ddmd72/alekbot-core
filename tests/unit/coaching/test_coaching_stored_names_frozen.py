@@ -18,9 +18,9 @@ from src.domain.coaching.envelope import ENVELOPE_FIELDS, TURN_FIELDS
 from src.domain.coaching.extension.vocabulary import FieldKind, Vocabulary
 from src.domain.coaching.ids import RECORD_PREFIXES
 from src.domain.coaching.kernel_vocabulary import KERNEL_VOCABULARY
-from src.domain.coaching.records import (ContactIn, DayClaim, EpochRecord, EvidenceRecord, EvidenceSource, NoteRecord,
-                                         PackCopy, PlanFinding, PlanRecord, ProgrammeRoot, ReturnMark, SittingLine,
-                                         SittingRecord, ValueRecord, stored_fields)
+from src.domain.coaching.records import (ContactIn, DayClaim, EpochRecord, EvidenceRecord, EvidenceSource,
+                                         NoteRecord, PackCopy, PlanFinding, PlanRecord, ProgrammeRoot, ReturnMark,
+                                         SittingLine, SittingRecord, ValueRecord, stored_fields)
 
 GOLDEN = Path(__file__).with_name("stored_names.golden")
 SHIPPED_VOCABULARIES: Tuple[Vocabulary, ...] = (KERNEL_VOCABULARY,)
@@ -55,6 +55,7 @@ def generated() -> Set[str]:
     add("origin", n.KERNEL_ORIGINS)
     add("break_kind", n.KERNEL_BREAK_KINDS)
     add("due_kind", n.KERNEL_DUE_KINDS)
+    add("milestone", n.KERNEL_MILESTONES)
     add("reserved:break_kind_field", n.RESERVED_BREAK_KIND_FIELDS)
     for kind, prefix in RECORD_PREFIXES.items():
         add(f"id_prefix:{kind.value}", [prefix])
@@ -83,10 +84,14 @@ def generated() -> Set[str]:
         for a in vocabulary.attributes:
             lines.add(f"attribute {a.key}")
             add("attribute_part", (f"{a.key}.{p}" for p in a.parts))
-            add(f"field:{a.key}", (f.name for f in a.fields))
-            for f in a.fields:
-                if f.kind is FieldKind.ENUM:
-                    add(f"value:{a.key}.{f.name}", f.values)
+            owners = [(a.key, a.fields)] if not a.parts else [(f"{a.key}.{p}", a.fields_for(p)) for p in a.parts]
+            for owner, specs in owners:
+                add(f"field:{owner}", (f.name for f in specs))
+                for f in specs:
+                    if f.kind is FieldKind.ENUM:
+                        add(f"value:{owner}.{f.name}", f.values)
+            if a.standing is not None:
+                add(f"value:{a.key}.standing", (n.PROVISIONAL,) + a.standing.levels)
         for e in vocabulary.evidence_kinds:
             lines.add(f"evidence_kind {e.id}")
             add(f"field:{e.id}", (f.name for f in e.fields))
