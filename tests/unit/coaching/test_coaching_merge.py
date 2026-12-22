@@ -1,0 +1,38 @@
+"""Merge and M3 (`src/domain/coaching/merge.py`, COACHING_PLATFORM_RFC §5.3.1; kernel concept §4.2, §4.3), on the
+toy's belief `toy:level` (standings stated < tested; intake opens an epoch; `toy:shift` overrides)."""
+import pytest
+
+from src.domain.coaching.merge import Standing, effective_standing, m3_replaces, merge_fields
+from tests.fixtures.coaching_types.toy import VOCABULARY
+
+LEVEL = VOCABULARY.attribute("toy:level")
+KIT = VOCABULARY.attribute("toy:kit")
+
+
+def test_fields_merge_onto_the_current_value_and_none_clears():
+    assert merge_fields({"grade": 2, "note": "x"}, {"grade": 3, "note": None, "side": "left"}) == {
+        "grade": 3, "side": "left"}
+
+
+def test_a_standing_from_a_step_that_does_not_conclude_is_kept_provisional():
+    assert effective_standing(LEVEL, "toy:retest_check", "tested") == "tested"
+    assert effective_standing(LEVEL, "sitting", "tested") == "provisional"
+    assert effective_standing(KIT, "sitting", "tested") == "tested"   # not a belief: M2 keeps what it is given
+
+
+@pytest.mark.parametrize("current, proposed, replaces", [
+    (Standing("tested", "epoch-1", "toy:retest_check"), Standing("stated", "epoch-1", "toy:retest_check"), False),
+    (Standing("stated", "epoch-1", "toy:retest_check"), Standing("tested", "epoch-1", "toy:retest_check"), True),
+    (Standing("tested", "epoch-1", "toy:retest_check"), Standing("tested", "epoch-1", "toy:retest_check"), True),
+    (Standing("tested", "epoch-1", "toy:retest_check"), Standing("provisional", "epoch-2", "intake"), True),
+    (Standing("tested", "epoch-1", "toy:retest_check"), Standing("stated", "epoch-1", "toy:shift"), True),
+    (Standing("not_shown", "epoch-1", "toy:retest_check"), Standing("provisional", "epoch-1", "sitting"), True),
+    (None, Standing("provisional", "epoch-1", "sitting"), True),
+])
+def test_m3_replaces_within_an_epoch_only_with_equal_or_stronger_standing(current, proposed, replaces):
+    assert m3_replaces(LEVEL, current, proposed) is replaces
+
+
+def test_m1_and_m2_always_replace():
+    weaker = Standing("stated", "epoch-1", "sitting")
+    assert m3_replaces(KIT, Standing("tested", "epoch-1", "sitting"), weaker)

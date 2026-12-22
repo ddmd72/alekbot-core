@@ -1,0 +1,68 @@
+"""The day plan (`src/domain/coaching/day_plan.py`, COACHING_PLATFORM_RFC §5.4.6): one row per client day, checked
+in order, with the toy's break kind beside the kernel's."""
+from datetime import date, timedelta
+
+import pytest
+
+from src.domain.coaching.breaks import PauseSpan, registered_break_kinds
+from src.domain.coaching.day_plan import DayLine, DayPlan, DayRow, SittingDay, plan_day
+from src.domain.coaching.facts import Facts, TypeFacts
+from src.domain.coaching.names import Contact, Practice, SpanKind
+from src.domain.coaching.switches import Switches
+from tests.fixtures.coaching_types.toy import VOCABULARY
+
+KINDS = registered_break_kinds(VOCABULARY)
+START = date(2027, 2, 1)
+DAY = date(2027, 3, 8)
+SWITCHES = Switches()
+
+
+def _span(kind="ordinary", practice=Practice.A_LITTLE, contact=Contact.UNSAID, start=DAY - timedelta(days=30),
+          resumes_on=None, ended_on=None, span_kind=SpanKind.PAUSE):
+    return PauseSpan(id="brk-1", start=start, break_kind=kind, practice=practice, contact=contact,
+                     span_kind=span_kind, resumes_on=resumes_on, ended_on=ended_on)
+
+
+def _plan(spans=(), contact_days=(DAY - timedelta(days=1),), message=None, sitting=SittingDay(), content_due=False):
+    facts = Facts(day=DAY, spans=tuple(spans), contact_days=tuple(contact_days),
+                  type_facts=TypeFacts(content_due=content_due))
+    return plan_day(facts, SWITCHES, KINDS, START, message, sitting)
+
+
+@pytest.mark.parametrize("plan, row", [
+    (lambda: _plan(spans=[_span(span_kind=SpanKind.END)]), DayRow.NOTHING),
+    (lambda: _plan(message="off"), DayRow.NOTHING),
+    (lambda: _plan(spans=[_span(resumes_on=DAY)], contact_days=()), DayRow.WELCOME),
+    (lambda: _plan(spans=[_span()]), DayRow.PAUSE_NOTE),                                     # start + 30, open
+    (lambda: _plan(spans=[_span(contact=Contact.MAY_WRITE)]), DayRow.PAUSE_PRACTICE),
+    (lambda: _plan(spans=[_span(start=DAY - timedelta(days=29))]), DayRow.PAUSE_PRACTICE),
+    (lambda: _plan(spans=[_span("illness_or_loss", Practice.NONE)]), DayRow.NOTHING),           # no note, no practice
+    (lambda: _plan(spans=[_span("toy:travel", Practice.NONE)]), DayRow.NOTHING),
+    (lambda: _plan(contact_days=[DAY - timedelta(days=7)]), DayRow.COMEBACK),
+    (lambda: _plan(contact_days=[DAY - timedelta(days=8)]), DayRow.NOTHING),                    # past the ladder
+    (lambda: _plan(), DayRow.PRACTICE),
+])
+def test_the_first_row_that_holds_is_the_days(plan, row):
+    assert plan().row is row
+
+
+def test_the_welcome_is_not_sent_once_they_wrote_on_the_day():
+    assert _plan(spans=[_span(resumes_on=DAY)], contact_days=[DAY]).row is DayRow.PRACTICE
+
+
+def test_practice_after_two_silent_days_is_smaller():
+    assert _plan(contact_days=[DAY - timedelta(days=2)]) == DayPlan(DayRow.PRACTICE, smaller=True)
+    assert not _plan(contact_days=[DAY - timedelta(days=1)]).smaller
+
+
+def test_the_sitting_offer_rides_an_agreed_day_with_a_next_line_and_no_sitting_yet():
+    offer = SittingDay(agreed_today=True, next_line="balance on one foot")
+    assert _plan(sitting=offer).lines == (DayLine.SITTING_OFFER,)
+    assert _plan(sitting=SittingDay(agreed_today=True, next_line="x", sat_today=True)).lines == ()
+    assert _plan(sitting=SittingDay(agreed_today=True)).lines == ()
+
+
+def test_a_lighter_message_sends_only_on_a_sitting_day_or_with_content_due():
+    assert _plan(message="lighter").row is DayRow.NOTHING
+    assert _plan(message="lighter", content_due=True).row is DayRow.PRACTICE
+    assert _plan(message="lighter", sitting=SittingDay(agreed_today=True)).row is DayRow.PRACTICE

@@ -1,0 +1,111 @@
+"""Startup validation and the registry (`src/domain/coaching/{validation,registry,switches}.py`, COACHING_PLATFORM_RFC
+§5.5.10, §5.5.6, §7.5): the toy validates clean; one negative fixture per refusal. No type ships a descriptor yet
+(Learning's lands in P16), so the toy is the one clean case."""
+from dataclasses import replace
+
+import pytest
+
+from src.domain.coaching.descriptor import TypeDescriptor
+from src.domain.coaching.extension.dues import DueKind
+from src.domain.coaching.extension.steps import ChecklistItem, ChecklistKind, ClientWait, ExitWrite, Milestone, StepUse
+from src.domain.coaching.extension.views import Views
+from src.domain.coaching.extension.vocabulary import Attribute, BreakKind, EvidenceKind, Layer, Origin
+from src.domain.coaching.names import Practice
+from src.domain.coaching.registry import CoachingRegistry, TypeRegistration
+from src.domain.coaching.switches import Switches, resolve
+from src.domain.coaching.validation import TypeAssets, descriptor_problems
+from tests.fixtures.coaching_types import toy
+
+ASSETS = TypeAssets(skills=toy.SKILLS, texts=toy.TEXTS)
+CLEAN = toy.descriptor()
+
+
+def _vocab(**change):
+    return replace(CLEAN, vocabulary=replace(CLEAN.vocabulary, **change))
+
+
+def _steps(**change):
+    return replace(CLEAN, steps=replace(CLEAN.steps, **change))
+
+
+def _plus(field, item, of="vocabulary"):
+    part = getattr(CLEAN, of)
+    return replace(CLEAN, **{of: replace(part, **{field: getattr(part, field) + (item,)})})
+
+
+def test_the_toy_validates_clean():
+    assert descriptor_problems(CLEAN, ASSETS) == ()
+
+
+NEGATIVE = [
+    ("page", _plus("attributes", Attribute("toy:mood", Layer.GIVEN, page="mood.md")), "page 'mood.md' does not exist"),
+    ("ends_with", replace(CLEAN, dues=replace(CLEAN.dues, due_kinds=(DueKind("toy:nag", lambda f: None, "toy:x"),))),
+     "ends_with 'toy:x' is no known attribute or kind"),
+    ("step text", _steps(type_steps=(replace(CLEAN.steps.type_steps[0], text="resources/gone.md"),)),
+     "text 'resources/gone.md' does not exist"),
+    ("box text", replace(CLEAN, boxes=(replace(CLEAN.boxes[0], texts=("toy-gone",)),)), "text 'toy-gone' does not exist"),
+    ("skill", _plus("uses", StepUse("goals", "toy-goals"), of="steps"), "skill 'toy-goals' is not in the catalog"),
+    ("checklist attribute", _plus("uses", StepUse("goals", "common", checklist=(
+        ChecklistItem(ChecklistKind.ATTRIBUTE, "toy:mood"),)), of="steps"), "undeclared attribute 'toy:mood'"),
+    ("checklist key", _plus("uses", StepUse("goals", "common", checklist=(
+        ChecklistItem(ChecklistKind.ATTRIBUTE, "availability", key="weekends"),)), of="steps"), "no part 'weekends'"),
+    ("checklist evidence", _plus("uses", StepUse("goals", "common", checklist=(
+        ChecklistItem(ChecklistKind.EVIDENCE, "toy:jump"),)), of="steps"), "undeclared evidence kind 'toy:jump'"),
+    ("checklist fact", _plus("uses", StepUse("goals", "common", checklist=(
+        ChecklistItem(ChecklistKind.TYPE_FACT, "toy:mood"),)), of="steps"), "undeclared type fact 'toy:mood'"),
+    ("prefix", _plus("evidence_kinds", EvidenceKind("jump", (), ("turn",))), "does not carry the package id 'toy:'"),
+    ("client wait", _steps(client_waits=(ClientWait("intake", "toy:jump"),)), "unknown evidence kind 'toy:jump'"),
+    ("milestone input", _steps(milestones=(replace(CLEAN.steps.milestones[0], checker_input=("toy:mood",)),)),
+     "checker input names undeclared attribute 'toy:mood'"),
+    ("kernel milestone", _steps(milestones_off=("first_plan",)), "unknown kernel milestone 'first_plan'"),
+    ("predicate", _steps(milestones=(Milestone("toy:m2", "toy.never", "programme_plan"),)),
+     "predicate 'toy.never' has no function"),
+    ("intake fact", _steps(intake_complete="toy:ready"), "intake-complete fact 'toy:ready'"),
+    ("origin", replace(CLEAN, boxes=(replace(CLEAN.boxes[0], origins=("toy:radio",)),)),
+     "origin 'toy:radio' is not registered"),
+    ("collision", _plus("break_kinds", BreakKind("ordinary", Practice.NONE, False, False)),
+     "break kind 'ordinary' collides with the kernel's"),
+    ("own break kind", _plus("break_kinds", BreakKind("holiday", Practice.NONE, False, False)),
+     "break kind 'holiday' does not carry the package id"),
+    ("twice", _plus("origins", Origin("toy:phone")), "origin 'toy:phone' is declared twice"),
+    ("exit write", _plus("uses", StepUse("toy:regoal", "common", exit_write=ExitWrite("toy:mood")), of="steps"),
+     "exit write names undeclared attribute 'toy:mood'"),
+    ("kernel exit", _plus("uses", StepUse("goals", "common", exit_write=ExitWrite("goals")), of="steps"),
+     "a kernel step's exit write is the kernel's"),
+]
+
+
+@pytest.mark.parametrize("name, descriptor, problem", NEGATIVE, ids=[n for n, _, _ in NEGATIVE])
+def test_each_refusal_names_the_piece(name, descriptor, problem):
+    problems = descriptor_problems(descriptor, ASSETS)
+    assert any(problem in p for p in problems), problems
+
+
+def test_the_registry_resolves_a_types_switches_and_maps_by_package_id():
+    registry = CoachingRegistry.build([TypeRegistration(CLEAN, {"coaching/steps.yaml": "x"}, ASSETS)])
+    assert registry.problems() == ()
+    assert registry.is_coaching("toy") and not registry.is_coaching("learning")
+    entry = registry.entry("toy")
+    assert entry.switches.day_ladder == (3, 9) and entry.switches.day_cutoff_hour == Switches().day_cutoff_hour
+    assert entry.data == {"coaching/steps.yaml": "x"}
+
+
+def test_the_registry_collects_every_problem_with_its_package():
+    bad = replace(CLEAN, policies={"day.ladder": (1, 2)}, views=Views())
+    registry = CoachingRegistry.build([TypeRegistration(bad, assets=ASSETS), TypeRegistration(CLEAN, assets=ASSETS)])
+    problems = registry.problems()
+    assert any(p.startswith("toy: policy override refused") for p in problems)
+    assert any("page 'gear.md' does not exist" in p for p in problems)
+    assert "toy: registered twice" in problems
+
+
+def test_an_unknown_switch_is_refused_by_name():
+    with pytest.raises(TypeError):
+        resolve({"review_due": 3})
+    assert resolve({}) == Switches()
+
+
+def test_a_descriptor_exports_its_boxes_by_id():
+    assert CLEAN.box(toy.SESSION).held and not CLEAN.box(toy.CHECKIN).presence
+    with pytest.raises(KeyError):
+        TypeDescriptor.box(CLEAN, "toy:none")
