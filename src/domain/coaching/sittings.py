@@ -48,11 +48,11 @@ own close, but for what an earlier sitting took. So an answer the coach wrote be
 reporting it, is not lost: its quote could not be written again later. A sitting of the box that closed before this one
 opened that day took, of what was written before its close, what the box's rule says its line takes (`SittingRule.takes`:
 everything, unless the type says otherwise); an answer to this one's line written while that one was open is this one's.
-A trial, and a line of another plan version than this sitting's, are asked with no fields. Also what the turn that opened the sitting
-wrote (a turn's records are written in the order the coach sends them, so some of a lesson's may come before the close of
-the one before). Which of it says anything about the line is the rule's to tell. What the turns that closed and amended
-it write is its own too, whatever the day it carries: a late report is told on a later day than its sitting's. The record
-keeps those turns' ids, so a later amendment still counts it.
+Each line is asked by its own plan version; the trial, and a line of another unit, took everything. Also what the turn
+that opened the sitting wrote (a turn's records are written in the order the coach sends them, so some of a lesson's may
+come before the close of the one before). Which of it says anything about the line is the rule's to tell. What the turns
+that closed and amended it write is its own too, whatever the day it carries: a late report is told on a later day than
+its sitting's. The record keeps those turns' ids, so a later amendment still counts it.
 
 **Which earlier sittings count toward a line** (`SittingView.earlier`): closed `partial` ones of the same box, plan,
 version, unit, attempt and line, before this one, back to the first of two bounds. One is the line's last `done`: a line
@@ -65,7 +65,7 @@ This module holds the decisions and small shapes of one concept, waiving the one
 
 Public interface:
     Feed(key), NewSitting(key, seq), Amend(key)
-    SittingRead(evidence, plan, sittings, line_only_below)   what was read for one sitting before its transaction
+    SittingRead(evidence, plan, sittings, line_only_below, versions)   what was read for one sitting before its transaction
     Act(closer, at, turn, report)                     who closes or amends, when, in which turn, with what report
     Judged(record, view, verdict)                     a sitting as its rule left it
     open_decision(sittings, box, performed_on, active) -> Feed | NewSitting | str
@@ -120,12 +120,14 @@ class Amend:
 class SittingRead:
     """What was read for one sitting before the transaction that closes or amends it: the evidence from its client day
     on, the plan version its line is of, the sittings of the read window, and the days between two sittings from which on
-    the earlier ones no longer count (the type's `return.line_only_below`)."""
+    the earlier ones no longer count (the type's `return.line_only_below`), and every version of the unit its line is
+    of, by which an earlier sitting of the day says what it took."""
 
     evidence: Tuple[EvidenceRecord, ...] = ()
     plan: Optional[PlanRecord] = None
     sittings: Tuple[SittingRecord, ...] = ()
     line_only_below: int = Switches.return_line_only_below
+    versions: Tuple[PlanRecord, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -191,11 +193,13 @@ def late_report(sittings: Tuple[SittingRecord, ...], box: str, performed_on: dat
 # ----------------------------------------------------------------------------- what a rule sees
 
 
-def _line_fields(line: Union[SittingLine, str], plan: Optional[PlanRecord]) -> Mapping[str, Any]:
-    """The fields of `line` in `plan`; none for the trial, and when that plan holds no such line."""
-    if plan is None or not isinstance(line, SittingLine) or line.plan != plan.envelope.id:
-        return {}
-    return dict(zip(line_ids(plan.for_, plan.outline), plan.outline)).get(line.line, {})
+def _line_fields(line: Union[SittingLine, str], read: SittingRead) -> Optional[Mapping[str, Any]]:
+    """The fields of `line` in its own plan version; None for the trial, and for a plan that was not read."""
+    plans = (read.plan, *read.versions) if isinstance(line, SittingLine) else ()
+    plan = next((p for p in plans if p is not None and isinstance(line, SittingLine) and p.envelope.id == line.plan), None)
+    if plan is None or not isinstance(line, SittingLine):
+        return None
+    return dict(zip(line_ids(plan.for_, plan.outline), plan.outline)).get(line.line)
 
 
 def _seen(e: EvidenceRecord) -> SittingEvidence:
@@ -207,12 +211,12 @@ def _evidence(record: SittingRecord, box: Box, act: Act, read: SittingRead) -> T
     opened = record.envelope.turn.id if record.envelope.turn is not None else ""
     until = record.closed_at if record.closed_at is not None else act.at
     told = {act.turn, record.closed_turn, *(a.turn for a in record.amendments)}
-    before = tuple((s.closed_at, _line_fields(s.line, read.plan))
+    before = tuple((s.closed_at, _line_fields(s.line, read))
                    for s in _of(read.sittings, record.box, record.performed_on)
                    if s.seq < record.seq and s.closed_at is not None and s.closed_at <= record.opened_at)
 
     def taken(e: EvidenceRecord) -> bool:
-        return any(e.envelope.at < closed_at and (box.rule is None or box.rule.takes(fields, _seen(e)))
+        return any(e.envelope.at < closed_at and (fields is None or box.rule is None or box.rule.takes(fields, _seen(e)))
                    for closed_at, fields in before)
 
     def belongs(e: EvidenceRecord) -> bool:
@@ -256,7 +260,8 @@ def _view(record: SittingRecord, box: Box, act: Act, read: SittingRead, held: Ma
     planned = read.plan is not None and isinstance(record.line, SittingLine)
     lines = line_ids(read.plan.for_, read.plan.outline) if read.plan is not None and planned else ()
     return SittingView(box=record.box, origin=record.origin, performed_on=record.performed_on, line=record.line,
-                       line_fields=_line_fields(record.line, read.plan), lines=lines, evidence=_evidence(record, box, act, read),
+                       line_fields=_line_fields(record.line, read) or {}, lines=lines,
+                       evidence=_evidence(record, box, act, read),
                        report=act.report, record=held, earlier=_earlier(record, read), closer=act.closer)
 
 

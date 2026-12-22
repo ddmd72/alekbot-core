@@ -371,7 +371,7 @@ def test_a_line_that_is_none_of_the_plan_or_that_code_closes_with_is_not_taken()
 
 
 def test_a_closed_sitting_keeps_from_the_next_one_of_the_day_only_what_its_line_takes():
-    """The toy's line takes the left side alone; a trial and a line of another plan are asked with no fields."""
+    """The toy's line takes the left side alone; a trial, and a line whose plan was not read, take everything."""
     asked = []
 
     def takes(line_fields, evidence):
@@ -385,15 +385,18 @@ def test_a_closed_sitting_keeps_from_the_next_one_of_the_day_only_what_its_line_
     said = (_side("left", minute=5), _side("right", minute=10), _side("left", minute=20, turn="t-open"),
             _side("left", minute=40))
 
-    def sees(rule_box, before):
+    def sees(rule_box, before, *versions):
         shut = closed(second, rule_box, Act("toy:close", NOON + timedelta(minutes=90), "t-close"),
-                      SittingRead(said, PLAN, (before,)))
+                      SittingRead(said, PLAN, (before,), versions=versions))
         return [e.id for e in shut.view.evidence]
 
     assert sees(box, first) == ["ev-right-0-10", "ev-left-0-20", "ev-left-0-40"]
     assert asked and all(fields == PLAN.outline[0] for fields in asked)
     assert sees(COVER, first) == ["ev-left-0-20", "ev-left-0-40"]                # by default a line takes everything
-    for other in ("trial", replace(first.line, plan="plan-0")):
-        asked.clear()
-        assert sees(box, replace(first, line=other)) == ["ev-right-0-10", "ev-left-0-20", "ev-left-0-40"]
-        assert asked and not any(asked)
+    asked.clear()
+    replaced = replace(first, line=replace(first.line, plan="plan-0"))
+    for other in (replace(first, line="trial"), replaced):
+        assert sees(box, other) == ["ev-left-0-20", "ev-left-0-40"] and not asked
+    before = replace(PLAN, envelope=replace(PLAN.envelope, id="plan-0"), outline=({"drill": "sit"},))
+    assert sees(box, replaced, before) == ["ev-right-0-10", "ev-left-0-20", "ev-left-0-40"]
+    assert asked and all(fields == {"drill": "sit"} for fields in asked)        # by the version it ran

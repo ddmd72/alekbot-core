@@ -28,11 +28,13 @@ phrases, their ids, the homework and the next line are on the record as they wer
 **What a line takes** of the day's answers (`takes`): a lesson that closed keeps these from a later lesson of that day;
 every other one stays free for the line that names its item, whichever lesson was open when it was given.
 
-| An answer | A line that names items, can-dos or check tasks | A line that names none, the trial, a line of a plan since replaced |
+| An answer | A line that names items, can-dos or check tasks | A line that names none |
 |---|---|---|
 | names an id of the line | taken | none is |
 | names any other id | left: it is another line's | left: a line that names it later must not ask for it again |
 | names no id (a sample, the homework) | taken | taken |
+
+A line is read in the plan version it ran. The trial, and a lesson of another unit, take every answer (the kernel's).
 
 What is left still counts for the lesson it was given in, where that lesson's line can use it: a line without items is
 covered by it. So an answer may count in two lessons of a day, and is never asked for twice.

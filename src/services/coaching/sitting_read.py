@@ -35,7 +35,8 @@ async def read_sittings(store: CoachingStorePort, user_id: str, slug: str, entry
     kinds = tuple(sorted({k for r in judged for k in boxes[r.box].evidence_kinds}))
     first = min(r.performed_on for r in judged)
     evidence = (await store.evidence_since(user_id, slug, first, kinds)).records if kinds else ()
-    plans = await _plans(store, user_id, slug, judged)
+    versions = await _versions(store, user_id, slug, judged)
+    plans = {r.envelope.id: versions.get(r.line.plan) for r in judged if isinstance(r.line, SittingLine)}
     since: Dict[str, date] = {}
     for record in judged:
         plan, day = plans.get(record.envelope.id), record.performed_on
@@ -45,7 +46,7 @@ async def read_sittings(store: CoachingStorePort, user_id: str, slug: str, entry
     return {r.envelope.id: SittingRead(
         evidence, plans.get(r.envelope.id),
         tuple(s for s in window if s.performed_on >= since[r.envelope.id]),
-        entry.switches.return_line_only_below) for r in judged}
+        entry.switches.return_line_only_below, tuple(versions.values())) for r in judged}
 
 
 async def read_plan(store: CoachingStorePort, user_id: str, slug: str,
@@ -58,12 +59,11 @@ async def read_plan(store: CoachingStorePort, user_id: str, slug: str,
     return next((p for p in versions if p.envelope.id == line.plan), None)
 
 
-async def _plans(store: CoachingStorePort, user_id: str, slug: str,
-                 records: Iterable[SittingRecord]) -> Mapping[str, Optional[PlanRecord]]:
-    """The plan version each sitting's line is of, by the sitting's key."""
-    lines = {r.envelope.id: r.line for r in records if isinstance(r.line, SittingLine)}
+async def _versions(store: CoachingStorePort, user_id: str, slug: str,
+                    records: Iterable[SittingRecord]) -> Mapping[str, PlanRecord]:
+    """Every plan version of the units the sittings' lines are of, by its id."""
     by_id: Dict[str, PlanRecord] = {}
-    for unit in sorted({line.unit for line in lines.values()}):
-        versions = (await store.plans(user_id, slug, PlanKind.UNIT_PLAN, unit)).records
-        by_id.update({p.envelope.id: p for p in versions})
-    return {key: by_id.get(line.plan) for key, line in lines.items()}
+    for unit in sorted({r.line.unit for r in records if isinstance(r.line, SittingLine)}):
+        found = (await store.plans(user_id, slug, PlanKind.UNIT_PLAN, unit)).records
+        by_id.update({p.envelope.id: p for p in found})
+    return by_id

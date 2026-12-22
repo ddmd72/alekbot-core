@@ -87,7 +87,8 @@ desk per run; its docstring is the table of every action in every state of the e
 - **The day's answers find their lesson in any order.** Answers written before the lesson is opened or reported, by this
   tool or by `coaching`, are its own (the kernel's `_evidence`), and an answer goes to the line that names its item,
   whichever lesson was open: a closed lesson keeps from a later one of that day only what its line takes
-  (`lesson_rule.py`, `LESSON_RULE.takes`). An answer written after a lesson's close counts for it only by a `record`, a
+  (`lesson_rule.py`, `LESSON_RULE.takes`), by the plan version that line ran; a trial and a lesson of another unit keep
+  everything. An answer written after a lesson's close counts for it only by a `record`, a
   `close` or a `report` in the same turn.
 - **A call about a line touches that line only.** A report that names one is of that day's lesson on it, or writes one; a
   record or a close of another line than the open one is refused, its answers kept. An id in another case is
