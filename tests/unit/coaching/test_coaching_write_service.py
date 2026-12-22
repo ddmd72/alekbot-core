@@ -797,7 +797,7 @@ async def test_a_failed_pre_read_ends_the_call_as_a_store_failure(world, monkeyp
     assert answer.refused == 2 and texts.STORE_FAILED in answer.text and world.raw("coaching_notes") == {}
 
 
-async def test_a_types_milestone_predicate_that_raises_is_logged_and_queues_no_check(world, monkeypatch, caplog):
+async def test_a_types_milestone_predicate_that_raises_is_logged_and_queues_the_check(world, monkeypatch, caplog):
     from tests.unit.coaching.write_world import REGISTRY
     await _first_in_force(world)
 
@@ -807,7 +807,7 @@ async def test_a_types_milestone_predicate_that_raises_is_logged_and_queues_no_c
     monkeypatch.setitem(REGISTRY.entry(toy.PACKAGE).descriptor.predicates, "toy.shifted", broken)
     world.clock.day(1)
     answer = await world.write("plan", programme_item(), run=world.run("t-2", days=1))
-    assert not answer.failed and len(_checks(world)) == 2
+    assert not answer.failed and _checks(world)[-1]["fields"]["milestone"] == "toy:after_shift"     # fails closed (I7)
     assert "milestone toy:after_shift not evaluated" in caplog.text
 
 
