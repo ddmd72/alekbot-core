@@ -28,7 +28,7 @@ from datetime import date, datetime
 from typing import AsyncIterator, Callable, Mapping, Optional, Tuple
 
 from ..domain.coaching.names import ClaimState, PlanKind, RecordKind, SittingStatus
-from ..domain.coaching.records import (DayClaim, EvidenceRecord, NoteRecord, PlanRecord, ProgrammeRoot,
+from ..domain.coaching.records import (DayClaim, EvidenceRecord, NoteRecord, PackPart, PlanRecord, ProgrammeRoot,
                                        SittingRecord, ValueRecord)
 from ..domain.coaching.store_calls import (Appended, CoachingRecord, CommitNames, CommitReads, CommitWrites,
                                            Committed, Page, ProjectionRead, SittingChange)
@@ -50,7 +50,13 @@ class CoachingStorePort(ABC):
     @abstractmethod
     async def commit(self, user_id: str, slug: str, names: CommitNames, apply: Apply) -> Committed:
         """One transaction (store_calls' module docstring): read what `names` names, run `apply`, write its records,
-        projection, anchors, sittings, pointer and mirror. `apply` may run more than once."""
+        projection, anchors, sittings, pointer and mirror, and a pack copy's parts with the copy (ValueError for parts
+        that are not exactly the ones the commit's one copy names). `apply` may run more than once."""
+
+    @abstractmethod
+    async def read_pack_part(self, user_id: str, slug: str, copy_id: str, part: str) -> Optional[PackPart]:
+        """One part of the pack copy `copy_id`, or None for a part it does not have. For what resolves a pack id
+        (references, pages); no run reads a part to build its facts."""
 
     @abstractmethod
     async def read_projection(self, user_id: str, slug: str, attributes: Tuple[str, ...],

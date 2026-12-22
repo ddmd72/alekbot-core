@@ -8,7 +8,7 @@ kernel's stored names it may refer to.
 from .descriptor import TypeDescriptor
 from .extension.boxes import Box, Opener, SittingRule
 from .extension.dues import CardKind, DueKind, DueLine, DuesSpec, RankedCard
-from .extension.pack import PackSpec
+from .extension.pack import PackContent, PackSpec
 from .extension.services import TypeServices
 from .extension.steps import (ChecklistItem, ChecklistKind, ClientWait, ExitWrite, Milestone, StepsSpec, StepUse,
                               TypeStep, TypeStepKind)
@@ -17,7 +17,7 @@ from .extension.vocabulary import (Attribute, BreakKind, EvidenceKind, FieldKind
                                    MergeRule, Origin, PlanFields, StandingScheme, TypeFact, TypeFactKind, Vocabulary)
 from .day_plan import DayPlan, DayRow
 from .facts import Facts, TypeFacts
-from .names import COMMON_TEXT, CheckProgress, Outcome, Practice
+from .names import COMMON_TEXT, PACK_COPY_AT_FRAME, PACK_COPY_AT_START, CheckProgress, Outcome, Practice
 from .records import SittingLine, SittingRecord, ValueRecord
 from .type_data import TypeData
 from .vocabulary_parse import parse_vocabulary
@@ -26,7 +26,7 @@ __all__ = [
     "Attribute", "Box", "BreakKind", "COMMON_TEXT", "CardKind", "CheckProgress", "ChecklistItem", "ChecklistKind",
     "ClientWait", "DayPlan", "DayRow", "DueKind", "DueLine", "DuesSpec", "EvidenceKind", "ExitWrite", "Facts",
     "FeedRender", "FieldKind", "FieldSpec", "KeyKind", "Layer", "MergeRule", "Milestone", "Opener", "Origin",
-    "Outcome", "PackSpec", "Page", "PlanFields", "Practice", "RankedCard", "SittingLine", "SittingRecord",
+    "Outcome", "PACK_COPY_AT_FRAME", "PACK_COPY_AT_START", "PackContent", "PackSpec", "Page", "PlanFields", "Practice", "RankedCard", "SittingLine", "SittingRecord",
     "SittingRule", "StandingScheme", "StepUse", "StepsSpec", "SummarySection", "TypeData", "TypeDescriptor", "TypeFact",
     "TypeFactKind", "TypeFacts", "TypeServices", "TypeStep", "TypeStepKind", "ValueRecord", "Views", "Vocabulary",
     "parse_vocabulary",

@@ -141,6 +141,7 @@ RECORD_COLLECTIONS: Mapping[RecordKind, str] = {
 PROGRAMME_COLLECTION, CURRENT_COLLECTION, CLIENT_DAYS_COLLECTION = ("coaching_programme", "coaching_current",
                                                                     "coaching_client_days")
 KEYS_COLLECTION: Final[str] = "keys"                                     # coaching_current/{attribute}/keys/{key}
+PARTS_COLLECTION: Final[str] = "parts"                                   # coaching_code_pack_copies/{pc-N}/parts/{part}
 COUNTERS_COLLECTION: Final[str] = "counters"                             # coaching_current/_ids/counters/{counter}
 # The record kinds' anchor documents, per step: the record-kind exits (the plan record, a sitting's close) and the
 # newest note, a coaching call of its own the step at work follows (COACHING_PLATFORM_RFC §5.3.7 item 3).
@@ -204,7 +205,9 @@ SOURCE_KINDS: Tuple[str, ...] = ("turn", "turn_quote", "file_quote", "code", "ro
 QUOTE_SOURCES: Tuple[str, ...] = ("turn_quote", "file_quote")
 KERNEL_ORIGINS: Tuple[str, ...] = ("chat", "call", "intake", "fallback")                     # an open set (§4.4)
 TRIAL_LINE: Final[str] = "trial"     # the intake's trial sitting has no plan line
-PACK_COPY_AT_START: Final[str] = "start"
+PACK_COPY_AT_START: Final[str] = "start"      # a copy point, and what the first copy `serves`
+PACK_COPY_AT_FRAME: Final[str] = "frame"      # the other copy point: such a copy `serves` the frame's value
+PACK_VERSION: Final[str] = "pack_version"     # the evidence field code fills from the pack copy in force
 MAX_QUOTED_TEXT: Final[int] = 2000   # `asked_text`, `answer_text`
 MAX_EVIDENCE_NOTE: Final[int] = 240
 MAX_NOTE_TEXT: Final[int] = 1500

@@ -20,8 +20,8 @@ from src.domain.coaching.extension.vocabulary import FieldKind, Vocabulary
 from src.domain.coaching.ids import RECORD_PREFIXES
 from src.domain.coaching.kernel_vocabulary import KERNEL_VOCABULARY
 from src.domain.coaching.records import (Amendment, ContactIn, DayClaim, EpochRecord, EvidenceRecord, EvidenceSource,
-                                         NoteRecord, PackCopy, PlanFinding, PlanRecord, ProgrammeRoot, ReturnMark,
-                                         SittingLine, SittingRecord, ValueRecord, stored_fields)
+                                         NoteRecord, PackCopy, PackPart, PlanFinding, PlanRecord, ProgrammeRoot,
+                                         ReturnMark, SittingLine, SittingRecord, ValueRecord, stored_fields)
 from tests.support.shipped_coaching_types import shipped_descriptors, stored_name_lines
 
 GOLDEN = Path(__file__).with_name("stored_names.golden")
@@ -88,7 +88,8 @@ def generated() -> Set[str]:
     add("field:_mirror", n.MIRROR_FIELDS)
     # The store's own documents (P10): the collections under a document, the record-kind exits' documents, a
     # projection document and its anchors, and the small documents' fields.
-    add("collection", (n.KEYS_COLLECTION, n.COUNTERS_COLLECTION))
+    add("collection", (n.KEYS_COLLECTION, n.COUNTERS_COLLECTION, n.PARTS_COLLECTION))
+    add("field:pack_part", stored_fields(PackPart))
     add("document", n.EXIT_DOCUMENTS.values())
     add("field:projection", n.PROJECTION_FIELDS)
     add("field:projection.anchors", n.ANCHORS_FIELDS)

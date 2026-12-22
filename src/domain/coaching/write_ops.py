@@ -19,7 +19,8 @@ every counter `apply` moved); its answer, an `Applied`, rides `CommitWrites.answ
   same transaction.
 - **add** writes a new entry of a list attribute under the next entry id of that attribute (`<prefix>-<n>`).
 - **observe** writes evidence of a registered kind from the client's words of this turn: the whole turn, or the span a
-  `quote` matches (`quote.py`); its source and modality are the run's, checked against the kind's.
+  `quote` matches (`quote.py`); its source and modality are the run's, checked against the kind's. A kind with a
+  `pack_version` gets it from the pack copy in force (`pack_copies.py`); the coach's own is refused.
 - **note** writes a free note on a one-word topic; code reads no note.
 - **plan** writes a plan version, counted per plan kind and `for`; at the milestones that hold
   (`plan_check.milestones_at_save`) it writes `plan_check` pending for that version in the same transaction (code's
@@ -75,14 +76,16 @@ from .ids import entry_id, record_id
 from .kernel_vocabulary import KERNEL_VOCABULARY
 from .merge import Standing, effective_standing, m3_replaces, merge_fields
 from .names import (BOUND_FOR, ENGINE, FINDING, FRAME, INTAKE, LAST_REPLAN, LIST_PREFIXES, MAX_EVIDENCE_NOTE,
-                    MAX_NOTE_TEXT, MAX_QUOTED_TEXT, NOT_SHOWN, PAUSES, PLAN_CHECK_ATTR, PROGRAMME_PLAN, PROVISIONAL, REPLAN_TRIGGER,
-                    UNCHECKED, UNDER_CHECK, UNIT, UNIT_PLAN, UNIT_PLAN_ATTR, UNIT_RESULT, Actor, EntryStatus, Flag,
+                    MAX_NOTE_TEXT, MAX_QUOTED_TEXT, NOT_SHOWN, PACK_VERSION, PAUSES, PLAN_CHECK_ATTR,
+                    PROGRAMME_PLAN, PROVISIONAL, REPLAN_TRIGGER, UNCHECKED, UNDER_CHECK, UNIT, UNIT_PLAN, UNIT_PLAN_ATTR, UNIT_RESULT, Actor, EntryStatus, Flag,
                     PlanCheckStatus, PlanKind, RecordKind)
+from .pack_copies import copy_point, names_version, version_in_force, with_copy
 from .plan_check import (CheckLog, Triggers, failed_gate, frame_in_force, gate_of, in_force_problem, mark_end,
                          milestones_at_save, programme_of, second_unit_problem)
 from .projection import DocName, ProjectionDoc
 from .quote import find_quote
-from .records import EpochRecord, EvidenceRecord, EvidenceSource, NoteRecord, PlanFinding, PlanRecord, ValueRecord
+from .records import (EpochRecord, EvidenceRecord, EvidenceSource, NoteRecord, PackCopy, PlanFinding, PlanRecord,
+                      ValueRecord)
 from .references import cited_ids
 from .run import CoachingRun
 from .sittings import close_for_pause
@@ -119,8 +122,9 @@ class PreRead:
     findings of the checks the item may meet; the type milestones whose `when` held on the projection and the kernel
     milestones' triggers; the saved plan a `set programme_plan` names; each reference name resolved to its stored
     form; the gate windows of the unit attempt in force, each a path and the ids it shows; the log of `unit_result`,
-    oldest first (`results`), with the unit attempts of the lineage in force (`attempts`); and the log of `unit`, oldest
-    first, for a unit plan to bring into force (`units`)."""
+    oldest first (`results`), with the unit attempts of the lineage in force (`attempts`); the log of `unit`, oldest
+    first, for a unit plan to bring into force (`units`); and the pack copies, oldest first, for an evidence kind that
+    names a pack version (`copies`)."""
 
     findings: Tuple[PlanFinding, ...] = ()
     check_id: Optional[str] = None
@@ -133,6 +137,7 @@ class PreRead:
     results: Tuple[ValueRecord, ...] = ()
     attempts: Tuple[unit_end.UnitAttemptId, ...] = ()
     units: Tuple[ValueRecord, ...] = ()
+    copies: Tuple[PackCopy, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -476,6 +481,9 @@ def _prepare_observe(item: WriteItem, ctx: WriteContext, why: str) -> Union[Prep
     if kind.modalities and modality not in kind.modalities:
         return texts.modality_refused(kind_id, modality, kind.modalities)
     raw = args.get("fields")
+    versioned = names_version(kind)
+    if versioned and isinstance(raw, dict) and PACK_VERSION in raw:
+        return texts.field_by_code(PACK_VERSION)
     values = _typed(ctx, kind_id, kind.fields, dict(raw) if isinstance(raw, dict) else {})
     if isinstance(values, str):
         return values
@@ -493,14 +501,18 @@ def _prepare_observe(item: WriteItem, ctx: WriteContext, why: str) -> Union[Prep
 
     def apply(reads: CommitReads) -> CommitWrites:
         rid = record_id(RecordKind.EVIDENCE, reads.allocate(_EVIDENCE))
-        record = EvidenceRecord(envelope=_env(ctx, rid, _EVIDENCE, why), evidence_kind=kind_id, fields=values,
+        frame = reads.doc(DocName(FRAME)).value() if versioned else None
+        version = version_in_force(ctx.pre.copies, frame.fields.get("value") if frame is not None else None)
+        fields = {**values, PACK_VERSION: version} if versioned and version is not None else values
+        record = EvidenceRecord(envelope=_env(ctx, rid, _EVIDENCE, why), evidence_kind=kind_id, fields=fields,
                                 source=source_record, asked_text=cut(run.asked_text, MAX_QUOTED_TEXT),
                                 answer_text=cut(words, MAX_QUOTED_TEXT), about=about, note=note)
         return CommitWrites(records=(record,), answer=Applied(texts.written_as(kind_id, rid), (rid,),
                                                               label=Label(rid)))
 
     exact = (Op.OBSERVE.value, kind_id, normalised(values), about, normalised(quote), normalised(note))
-    return Prepared(CommitNames(counters=(_EVIDENCE,)), apply, exact, loose=(Op.OBSERVE.value, kind_id, about))
+    names = CommitNames(docs=(DocName(FRAME),) if versioned else (), counters=(_EVIDENCE,))
+    return Prepared(names, apply, exact, loose=(Op.OBSERVE.value, kind_id, about))
 
 
 def _prepare_note(item: WriteItem, ctx: WriteContext, why: str) -> Union[Prepared, str]:
@@ -802,4 +814,10 @@ def prepare(item: WriteItem, ctx: WriteContext) -> Union[Prepared, str]:
     prepared = _PREPARE[item.op](item, ctx, why)
     if isinstance(prepared, str):
         return prepared
+    pack = ctx.descriptor.pack
+    point = copy_point(pack, item.op, item.args)
+    if point is not None:       # the write may call for a pack copy, made in its own commit
+        names, apply = with_copy(pack, point, ctx.day, lambda id, why: _code_env(
+            ctx, id, RecordKind.PACK_COPY.value, ENGINE, why), prepared.names, prepared.apply)
+        prepared = replace(prepared, names=names, apply=apply)
     return replace(prepared, exact=(ctx.step,) + prepared.exact)     # two steps' identical items are two writes

@@ -3,29 +3,44 @@ built from the package's data (`vocabulary.py`) and its pure modules (`steps.py`
 at the switch (P18); until then nothing calls it outside the tests.
 
 What is declared here and not filled yet, each with the change that brings it: the dues and cards, the pages and
-summary sections, the pack's parsing and choice, and the lesson's rule. `POLICY_OVERRIDES` is empty: every switch of the
-kernel has the value a course needs. A pack is copied into a course part by part (`PACK_PARTS`): the grammar and the
-can-dos by half-level, the transfer errors by first-language layer and half-level, and the rest whole.
+summary sections, and the lesson's rule. `POLICY_OVERRIDES` is empty: every switch of the kernel has the value a course
+needs. The pack point is `pack_use.pack_spec` over the package's packs. The languages `learning:first_language` may take
+are those the packs' first-language layers serve, and `other`: a language with no value could never be told and a value
+with no layer would never show an error, so a difference is refused (packs of the first layout have no layers to compare).
 
 Public interface:
     descriptor(data) -> TypeDescriptor      ValueError naming what in the package's data does not fit
-    POLICY_OVERRIDES, PACK_PARTS
+    POLICY_OVERRIDES, PACK_PARTS (the names of a copy's parts, `pack.py`)
 """
 from __future__ import annotations
 
-from typing import Any, Final, Mapping, Tuple
+from typing import Any, Mapping, Tuple
 
-from ...coaching.api import DuesSpec, PackSpec, TypeData, TypeDescriptor, Views
+from ...coaching.api import DuesSpec, TypeData, TypeDescriptor, Views, Vocabulary
 from .boxes import BOXES
+from .course_pack import AnyPack, parse_packs
+from .pack import PACK_PARTS, Pack
+from .pack_use import pack_spec
 from .steps import PREDICATES, STEPS
-from .vocabulary import PACKAGE, learning_vocabulary
+from .vocabulary import FIRST_LANGUAGE, OTHER, PACKAGE, learning_vocabulary
 
 POLICY_OVERRIDES: Mapping[str, Any] = {}
-PACK_PARTS: Final[Tuple[str, ...]] = ("grammar-<half>", "sounds", "phrases", "cando-<half>", "errors-<layer>-<half>",
-                                      "checks", "lists")
+__all__ = ["PACK_PARTS", "POLICY_OVERRIDES", "descriptor"]
+
+
+def _check_first_languages(vocabulary: Vocabulary, packs: Tuple[AnyPack, ...]) -> None:
+    records = [pack for pack in packs if isinstance(pack, Pack)]
+    served = {language for pack in records for layer in pack.layers for language in layer.languages}
+    attribute = vocabulary.attribute(FIRST_LANGUAGE)
+    values = {value for spec in (attribute.fields if attribute else ()) for value in spec.values} - {OTHER}
+    if records and values != served:
+        raise ValueError(f"{FIRST_LANGUAGE} takes {sorted(values)}, the packs' layers serve {sorted(served)}")
 
 
 def descriptor(data: TypeData) -> TypeDescriptor:
-    return TypeDescriptor(package=PACKAGE, vocabulary=learning_vocabulary(data), steps=STEPS, dues=DuesSpec(),
-                          boxes=BOXES, views=Views(page_by="skill"), policies=POLICY_OVERRIDES,
-                          pack=PackSpec(parts=PACK_PARTS), predicates=PREDICATES)
+    vocabulary = learning_vocabulary(data)
+    packs = parse_packs(data.packs, data.load)
+    _check_first_languages(vocabulary, packs)
+    return TypeDescriptor(package=PACKAGE, vocabulary=vocabulary, steps=STEPS, dues=DuesSpec(), boxes=BOXES,
+                          views=Views(page_by="skill"), policies=POLICY_OVERRIDES, pack=pack_spec(packs),
+                          predicates=PREDICATES)

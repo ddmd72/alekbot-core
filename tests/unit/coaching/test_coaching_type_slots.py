@@ -34,6 +34,9 @@ def test_the_toys_closer_and_pack_part_are_declared_and_clean():
     (_pack(parts=("drills/left",)), "pack: part 'drills/left' is no document id"),
     (_pack(parts=("",)), "pack: part '' is no document id"),
     (_pack(parts=("drills", "drills")), "pack: part 'drills' is named twice"),
+    (_pack(copy_points=("start", "finish")), "pack: 'finish' is no copy point"),
+    (_pack(select_by=("toy:tempo",)), "pack: select_by 'toy:tempo' is no attribute with one document"),
+    (_pack(select_by=("toy:skill_label",)), "pack: select_by 'toy:skill_label' is no attribute with one document"),
 ])
 def test_a_bad_closer_or_part_is_the_one_problem_named(descriptor, problem):
     assert descriptor_problems(descriptor, ASSETS) == (problem,)
@@ -42,6 +45,10 @@ def test_a_bad_closer_or_part_is_the_one_problem_named(descriptor, problem):
 def test_a_pack_that_is_copied_and_names_its_parts_is_clean():
     assert descriptor_problems(_pack(copy_points=("start",)), ASSETS) == ()
     assert descriptor_problems(replace(CLEAN, pack=PackSpec()), ASSETS) == ()
+
+
+def test_a_type_that_says_nothing_of_copies_has_none():
+    assert PackSpec().copy("toy-pack") is None and PackSpec().select_by == ()
 
 
 def test_the_services_of_a_type_return_only_declared_facts_and_subscribe_to_known_attributes():

@@ -1,0 +1,227 @@
+"""The record layout's parser (`src/domain/coaching_types/learning/pack_parse.py`) on an invented pack: what each line
+becomes, that nothing of a line is lost, and one case per refusal. The parser runs at every start of the bot, so a
+refusal here is a bot that does not start: each has a test naming what it guards."""
+import pytest
+
+from src.adapters.filesystem_project_template_loader import load_yaml_text
+from src.domain.coaching_types.learning.course_pack import CoursePack, parse_packs
+from src.domain.coaching_types.learning.pack import CanDo, CheckTask, Layer, ListEntry, Pack, PackItem
+from src.domain.project_template import TemplateError
+from tests.support.invented_pack import FILES, MANIFEST, pack_files, replaced, under
+
+
+def parsed(files=FILES, code="tt") -> Pack:
+    pack, = parse_packs(under(files, code), load_yaml_text)
+    assert isinstance(pack, Pack)
+    return pack
+
+
+PACK = parsed()
+
+
+def _by_id(records):
+    return {r.id: r for r in records}
+
+
+# --- what the files become -------------------------------------------------------------------------------------------
+
+
+def test_the_manifest_gives_the_version_the_names_and_the_layers():
+    assert (PACK.code, PACK.version, PACK.names) == ("tt", 3, ("testish", "testisch"))
+    assert PACK.layers == (Layer("uk_ru", ("uk", "ru"), "l1/uk_ru.md"),)
+    twice = parsed(replaced("pack.yaml", "[testish, Testisch]", "[testish, Testish]"))
+    assert twice.names == ("testish",)
+
+
+def test_an_item_takes_its_full_line_from_the_map_and_its_half_level_from_where_it_is_placed():
+    items = _by_id(PACK.items)
+    assert items["G01"] == PackItem("G01", "grammar", "A1", "toy item one", "A1", "say toy one", "", {
+        "appears": "A1", "correct from": "A1, in toy frames", "source": "toy book"})
+    assert [(i.id, i.part, i.half, i.correct_from) for i in PACK.items] == [
+        ("G01", "grammar", "A1", "A1"), ("G02", "grammar", "A1+", "A2"), ("G03", "grammar", "A2+", None),
+        ("G04", "grammar", "A2", "B1"), ("S01", "sound_produce", "A2", None), ("H01", "sound_recognise", "A1", None),
+        ("F01", "phrase", "B1", "B1+"), ("F02", "phrase", "B1+", None)]
+
+
+def test_no_segment_of_a_line_is_lost():
+    items = _by_id(PACK.items)
+    assert items["G03"].text == "toy item three · never corrected" and items["G03"].fields == {"note": "kept · as text"}
+    assert items["S01"].fields == {"from": "A2 · call"} and items["F01"].fields["see"] == "F02"
+    assert items["G04"].retired == "2027-01-05 · merged into G02"
+    twice = parsed(replaced("course_map.md", "source: toy book\n- G02", "source: toy book · source: toy page\n- G02"))
+    assert _by_id(twice.items)["G01"].fields["source"] == "toy book · toy page"
+
+
+def test_the_words_right_after_the_id_are_the_text_though_they_look_like_a_field():
+    items = _by_id(parsed(replaced("course_map.md", "- F02 · toy phrases two", "- F02 · from toy to toy")).items)
+    assert items["F02"].text == "from toy to toy" and items["F02"].fields == {"source": "toy book"}
+
+
+def test_line_ends_blanks_and_an_indented_line_change_nothing():
+    assert parsed({n: t.replace("\n", "\r\n") for n, t in FILES.items()}) == PACK
+    assert parsed({n: t.replace("\n", "  \n") for n, t in FILES.items()}) == PACK
+    assert parsed({n: t.replace("- G0", "  - G0") for n, t in FILES.items()}) == PACK
+
+
+@pytest.mark.parametrize("pasted", ["\u2028", "\u2029", "\x85", "\x0b", "\x0c"])
+def test_a_pasted_line_separator_inside_a_record_drops_no_field(pasted):
+    items = _by_id(parsed(replaced("course_map.md", "- F02 · toy phrases two", f"- F02 · toy{pasted}phrases two")).items)
+    assert items["F02"].text == f"toy{pasted}phrases two" and items["F02"].fields == {"source": "toy book"}
+
+
+def test_a_can_do_takes_its_prompts_apart_by_kind():
+    can_dos = _by_id(PACK.can_dos)
+    assert can_dos["CD001"] == CanDo(
+        "CD001", "listening", "A1", "do toy thing one", ("FG1.A1",), (), (("p1", "a toy till"), ("p2", "a toy note")),
+        ("G01", "F01"), "everyday", "toy list")
+    assert [kind for kind, _ in can_dos["CD002"].prompts] == ["p1", "p2", "p3"]
+    assert PACK.cells == ("FG1.A1", "FG1.B1", "FG2.A1")
+
+
+def test_a_transfer_error_takes_the_half_level_of_its_item_and_without_one_the_level_it_appears_at():
+    assert [(e.id, e.layer, e.languages, e.half, e.item, e.correct_from, e.counts_from) for e in PACK.errors] == [
+        ("XL001", "uk_ru", ("uk", "ru"), "A1", "G01", "A1", "B2"), ("XL002", "uk_ru", ("uk",), "A1+", "G02", None, None),
+        ("XL003", "uk_ru", ("uk", "ru"), "B1", None, None, None), ("XL004", "uk_ru", ("uk", "ru"), "A1+", None, None, None)]
+
+
+def test_the_check_tasks_and_the_lists():
+    assert PACK.checks == (
+        CheckTask("CHK01", "both", "a toy text read for its facts", ("CD002", "CD004"), "", {"skill": "reading"}),
+        CheckTask("CHK02", "level", "a toy grammar gap"))
+    assert PACK.lists[0] == ListEntry("FG1", "toy group one")
+    assert [e for e in PACK.lists if e.half] == [
+        ListEntry("FN001", "the toy forms", "A1"), ListEntry("FN002", "the toy forms", "A1"),
+        ListEntry("TG001", "very short", "A1")]
+
+
+# --- one layout or the other, never half of one ----------------------------------------------------------------------
+
+OLD = {"pack.yaml": "language: Testish\nnames: [testish]\nstages:\n  - topic: Toy stage\n    blocks: [toy block]\n",
+       "course_map.md": "## Grammar\n- G01 · toy item one\n"}
+
+
+def test_both_layouts_are_read_side_by_side_and_their_names_compared():
+    old = {f"uu/{name}": text.replace("testish", "uutish") for name, text in OLD.items()}
+    assert [type(p) for p in parse_packs({**under(FILES), **old}, load_yaml_text)] == [Pack, CoursePack]
+    with pytest.raises(TemplateError, match="packs/uu/pack.yaml.names: 'testish' is already a name of the tt pack"):
+        parse_packs({**under(FILES), **under(OLD, "uu")}, load_yaml_text)
+
+
+@pytest.mark.parametrize("name", sorted(FILES))
+def test_a_pack_of_records_with_any_one_file_missing_is_refused(name):
+    files = {n: t for n, t in FILES.items() if n != name}
+    with pytest.raises(TemplateError, match=f"packs/tt/{name}: missing"):
+        parsed(files)
+
+
+@pytest.mark.parametrize("files, message", [
+    ({**OLD, "checks.md": FILES["checks.md"]}, "has the keys"),                      # one new file beside the old two
+    ({**OLD, "pack.yaml": MANIFEST}, "packs/tt/checks.md: missing"),                 # the new manifest, the old files
+    ({**OLD, "pack.yaml": OLD["pack.yaml"] + "version: 2\n"}, "has the keys"),       # one new key in the old manifest
+    (pack_files({"pack.yaml": OLD["pack.yaml"]}), "has the keys"),                   # the old manifest, the new files
+    (pack_files({"pack.yaml": "- tt\n"}), "a mapping"),
+    (pack_files({"pack.yaml": MANIFEST + "1: toy\n"}), "has the keys"),              # a key that is no text
+    (pack_files({"l1/other.md": "x"}), "packs/tt/l1/other.md: no layer of the manifest names it"),
+    (pack_files({"levels/c1.md": "x"}), "packs/tt/levels/c1.md: unknown file"),
+])
+def test_a_folder_between_the_two_layouts_is_refused_whole(files, message):
+    with pytest.raises(TemplateError, match=message):
+        parsed(files)
+
+
+def test_a_folder_that_is_no_language_code_is_refused():
+    with pytest.raises(TemplateError, match="named by its language code"):
+        parsed(pack_files({"pack.yaml": MANIFEST.replace("code: tt", "code: Toy")}), "Toy")
+
+
+# --- one case per refusal --------------------------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize("old, new, message", [
+    ("code: tt", "code: uu", "code: 'uu' is not its folder's"),
+    ("version: 3", "version: 0", "version: a whole number from 1"),
+    ("version: 3", "version: true", "version: a whole number from 1"),
+    ("version: 3", "version: '3'", "version: a whole number from 1"),
+    ("[testish, Testisch]", "[]", "names: a list"),
+    ("[testish, Testisch]", "testish", "names: a list"),
+    ("[testish, Testisch]", "[two words]", "names: a list"),
+    ("[testish, Testisch]", "[1]", "names: a list"),
+    ("  uk_ru: {languages: [uk, ru], file: l1/uk_ru.md}", "  - uk", "layers: a mapping"),
+    ("uk_ru: {", "UK-RU: {", "layers.UK-RU: a name of small letters"),
+    ("languages: [uk, ru], ", "", "layers.uk_ru: a name of small letters"),
+    ("{languages: [uk, ru], file: l1/uk_ru.md}", "[uk]", "layers.uk_ru: a name of small letters"),
+    ("[uk, ru]", "[]", "layers.uk_ru.languages: a list of language codes"),
+    ("[uk, ru]", "uk", "layers.uk_ru.languages: a list of language codes"),
+    ("[uk, ru]", "[Toyish]", "layers.uk_ru.languages: a list of language codes"),
+    ("l1/uk_ru.md", "uk_ru.md", "layers.uk_ru.file: l1/<name>.md"),
+    ("l1/uk_ru.md}", "l1/uk_ru.md}\n  toy: {languages: [xx], file: l1/uk_ru.md}", "layers.toy.file: l1/<name>.md, one"),
+    ("l1/uk_ru.md}", "l1/uk_ru.md}\n  toy: {languages: [ru], file: l1/toy.md}", "ru is already a language of the layer"),
+])
+def test_a_manifest_that_cannot_serve_is_refused(old, new, message):
+    with pytest.raises(TemplateError, match="packs/tt/pack.yaml: ") as e:
+        parsed(replaced("pack.yaml", old, new))
+    assert message in str(e.value)
+
+
+@pytest.mark.parametrize("name, old, new, message", [
+    # A line that starts as a record and does not read as one is never skipped.
+    ("course_map.md", "- G02 · toy", "- G02 toy", "line 8: G02 is neither"),
+    ("course_map.md", "- G02 · toy", "- G02: toy", "line 8: G02 is neither"),
+    ("course_map.md", "- G02 · toy", "- G02. toy", "line 8: G02 is neither"),
+    ("registers.md", "- FN002: toy", "- FN002-FN004: toy", "FN002 is neither"),
+    ("registers.md", "- FN002: toy", "- FN002 · toy", "FN002 is no list's entry"),
+    ("registers.md", "- FG1: toy", "- FG1.A1: toy", "FG1 is neither"),
+    ("course_map.md", "- F02 · toy", "- XL009 · toy", "XL009 is no record of this file (G, S, H, F)"),
+    ("checks.md", "- CHK02 · a", "- CD001: a", "CD001 is neither"),
+    ("checks.md", "- CHK02 · a toy grammar gap", "- FN001: a toy", "FN001 is a list's entry, not a record of this file"),
+    # An id is one record.
+    ("course_map.md", "- G02 ·", "- G01 ·", "G01 is already in packs/tt/course_map.md: line 7"),
+    ("levels/a1.md", "- CD002 ·", "- CD001 ·", "CD001 is already in"),
+    ("levels/a2.md", "- CD004 ·", "- CD001 ·", "CD001 is already in packs/tt/levels/a1.md"),
+    ("registers.md", "- FN002:", "- FN001:", "FN001 is already in packs/tt/registers.md"),
+    # An item is taught at one half-level.
+    ("levels/a1.md", "- G01 · toy item one\n", "", "G01 is taught at no half-level"),
+    ("levels/a2.md", "- S01 · toy sound one", "- S01 · toy sound one\n- G01 · toy item one", "G01 is taught at A1 already"),
+    ("levels/a1.md", "- G01 · toy item one\n", "- G09 · toy item\n", "G09 is no item of course_map.md"),
+    ("levels/a1.md", "- G01 · toy item one\n", "- G01 · toy item one · correct from A1\n", "by its short name alone"),
+    # A can-do that no check could show, or that would count for nothing.
+    ("levels/a1.md", "prompts: p1 a toy till; p2 a toy note", "prompts: p1 a toy till", "fewer than two kinds of prompt"),
+    ("levels/a1.md", "p1 a toy till; p2 a toy note", "p1 a toy till; p1 a toy note", "fewer than two kinds of prompt"),
+    ("levels/a1.md", "p1 a toy till; p2 a", "a toy till; p2 a", "each starts with its kind"),
+    ("levels/a1.md", " · cells: FG1.A1", "", "listening or speaking can-do without a cell"),
+    ("levels/a1plus.md", " · cells: FG1.A1, FG2.A1", "", "listening or speaking can-do without a cell"),
+    ("levels/a1.md", " · genres: TG001", "", "reading or writing can-do without a genre"),
+    ("levels/a2.md", " · genres: TG001", "", "reading or writing can-do without a genre"),
+    ("levels/a1.md", "FG1.A1", "FG1.A1+", "cells: 'FG1.A1+' is no id"),
+    ("levels/a1.md", "uses: G01, F01", "uses: G01 and F01", "uses: 'G01 and F01' is no id"),
+    ("levels/a1.md", "skill: listening", "skill: humming", "skill: one of listening, reading, speaking, writing"),
+    ("levels/a1.md", "skill: listening · half: A1", "skill: listening · half: A2", "CD001 is a can-do of A2 in the file of A1"),
+    ("levels/a1.md", "skill: listening · half: A1", "skill: listening", "CD001 is a can-do of no half-level in the file"),
+    ("checks.md", "check: level", "check: month", "check: one of block, both, level, not 'month'"),
+    # A transfer error with no half-level, or that would be corrected at another level than its item.
+    ("l1/uk_ru.md", "item: G01", "item: G09", "XL001 names G09, no item of the pack"),
+    ("l1/uk_ru.md", "(toy list) · appears: B1", "(toy list)", "names neither an item of the course nor a level"),
+    ("l1/uk_ru.md", "(toy list) · appears: B1", "(toy list) · appears: C1", "names neither an item of the course nor"),
+    ("l1/uk_ru.md", "correct from: A1,", "correct from: B1,", "'correct from B1' and its item G01 'correct from A1'"),
+    ("l1/uk_ru.md", "correct from: when the word is taught", "counts from: B1", "'counts from B1' and its item G02 'counts"),
+    # The lock: an id lives for ever.
+    ("ids.lock", "CD001\n", "", "CD001 is not listed; add the pack's new ids"),
+    ("ids.lock", "CD001\n", "CD001\nCD001\n", "'CD001' is no pack id, or is listed twice"),
+    ("ids.lock", "CD001\n", "CD001\npc-1\n", "'pc-1' is no pack id"),
+    ("ids.lock", "CD001\n", "CD001\nCD099\n", "CD099 is in no file of the pack: a record is retired, never removed"),
+])
+def test_a_record_that_cannot_serve_is_refused_naming_its_file_and_line(name, old, new, message):
+    with pytest.raises(TemplateError) as e:
+        parsed(replaced(name, old, new))
+    assert str(e.value).startswith("packs/tt/") and message in str(e.value)
+
+
+def test_a_retired_record_is_held_to_its_shape_and_place_only():
+    gone = " · retired: 2027-01-05 · toy reason"
+    assert _by_id(PACK.can_dos)["CD005"].prompts == ()          # retired in the pack itself, with no cell and no prompt
+    check = parsed(replaced("checks.md", "check: level", "retired: 2027-01-05"))
+    assert check.checks[1].retired == "2027-01-05"
+    error = parsed(replaced("l1/uk_ru.md", "correct from: A1, prompt", "correct from: B1" + gone))
+    assert error.errors[0].retired == "2027-01-05 · toy reason"
+    with pytest.raises(TemplateError, match="G04 is taught at no half-level"):
+        parsed(replaced("levels/a2.md", "- G04 · toy item four\n", ""))

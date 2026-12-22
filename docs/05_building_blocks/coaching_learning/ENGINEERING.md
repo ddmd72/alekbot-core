@@ -30,16 +30,29 @@ changed behaviour.
 except for their import paths, but for the first group (P16a):
 - **What the kernel runs a course by:** `descriptor.py` (`descriptor(data)`, the one value composition registers at the
   switch), `vocabulary.py` over the data `src/skills/projects/types/learning/coaching/vocabulary.yaml` (every stored
-  name and value; it refuses languages that differ from the packs shipped), `steps.py` (the four checks and decisions of
+  name and value; it refuses languages that differ from the packs shipped, and the descriptor first languages that differ
+  from those the packs' layers serve), `steps.py` (the four checks and decisions of
   a level and the homework sub-step, the text and exit write of each step, the checklists of `start` and `intake`, the
   two milestones, what the plan checker reads, the client waits) and `boxes.py` (lesson, sent call, daily practice).
   Built and tested, called by nothing in production: `COACHING_TYPES` is empty until P18. Not filled yet: the dues, the
-  pages and summary sections, the pack's functions, the lesson's rule (P16b–P16g, P19–P22).
+  pages and summary sections, the lesson's rule (P16d–P16g, P19–P22).
 - The words ledger: `ledger_rules.py` (the format of a words line, named by `template.yaml`'s `rules: words`),
   `word_schedule.py` (the word clock, which reads that format), `word_leech.py` (the leech threshold).
 - The learner record tool's pure side: `learner_record_write.py` (the lines code builds) and `learner_record_texts.py`
   (its declaration and answer texts).
-- The course: `course_map.py`, `course_pack.py` (a language's pack under `src/skills/projects/types/learning/packs/`),
+- **The course's pack** (a language's folder under `src/skills/projects/types/learning/packs/`; P16b). It is parsed at
+  every start of the bot, before any course exists, so a pack that cannot be parsed whole stops the start:
+  - `course_pack.py`: `parse_packs`, which reads each folder in the one of two layouts it is in. The first
+    (`pack.yaml` with `language` and `stages`, and `course_map.md`, read by `course_map.py`) is what is shipped today
+    and gives a `CoursePack`, which nothing uses. Any file or manifest key of the second makes the folder a pack of
+    records, which then needs all its files.
+  - `pack_parse.py`: the second layout, one record a line. A line that starts with `- ` and a pack id is a record or a
+    refusal naming the file and line, never skipped. Its docstring lists the refusals. `ids.lock` holds every id the
+    pack ever had: a record is retired, never removed.
+  - `pack.py`: the frozen records, and `parts_of`, the records as a course's copy stores them, by part.
+  - `pack_use.py`: `pack_spec`, the kernel's pack point: the pack by `learning:language`, what a copy holds, and the
+    content a plan is checked against.
+- The course's words:
   `topic_map.py` (a block's status from `words.md`), `phrase_sheet.py`.
 - Code signals: `learning_signal.py`, `learning_signal_finders.py`, `learning_signal_texts.py`. The silence ladder
   (`learning_silence.py`) was deleted in P9: the kernel's ladder replaced it (`src/domain/coaching/ladder.py`).

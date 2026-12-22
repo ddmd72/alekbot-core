@@ -56,7 +56,7 @@ from ..domain.coaching_hooks import (
     no_lifecycle,
 )
 from ..domain.coaching_types.learning.learner_record_texts import LEARNER_RECORD_TOOL, SPOKEN_TURN_NOTE
-from ..domain.coaching_types.learning.course_pack import CoursePack, parse_packs
+from ..domain.coaching_types.learning.course_pack import AnyPack, parse_packs
 from ..domain.coaching_types.learning.tutor_lesson_opening import OPENING_FIELD
 from ..domain.coaching_types.learning.voice_learnt_phrases import learnt_phrases_tool
 from ..domain.project import Project
@@ -283,7 +283,7 @@ def coaching_export(store: CoachingStorePort) -> CoachingExport:
     return records
 
 
-def learning_packs(packages: ProjectPackages) -> Tuple[CoursePack, ...]:
+def learning_packs(packages: ProjectPackages) -> Tuple[AnyPack, ...]:
     """Learning's course packs, parsed from its package's `packs/` text; none when no Learning package is loaded.
     TemplateError (startup refused) when a pack does not parse or two claim one name."""
     package = packages.types.get(ProjectType.LEARNING)

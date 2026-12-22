@@ -11,6 +11,7 @@ Public interface:
     ValueRecord, EvidenceSource, EvidenceRecord, NoteRecord, PlanRecord        the coach's kinds, through the tool
     SittingLine, Amendment, SittingRecord                                      sittings, written by code
     PlanFinding, PackCopy, EpochRecord, DayClaim, ReturnMark, ContactIn        the code kinds
+    PackPart                                                                   a pack copy's part, a document under it
     ProgrammeRoot                                                              `coaching_programme/root`
     stored_fields(cls) -> tuple                                                a record's stored field names
 """
@@ -150,6 +151,15 @@ class PackCopy:
     pack_version: int
     serves: str
     parts: Tuple[str, ...]
+
+
+@dataclass(frozen=True)
+class PackPart:
+    """One part of a pack copy, a document of its own under the copy's: its records as the type gave them, each a map
+    the kernel never reads into."""
+
+    part: str
+    records: Tuple[Mapping[str, Any], ...]
 
 
 @dataclass(frozen=True)
