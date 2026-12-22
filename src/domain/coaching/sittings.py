@@ -65,6 +65,7 @@ Public interface:
     open_decision(sittings, box, performed_on, active) -> Feed | NewSitting | str
     late_report(sittings, box, performed_on) -> Amend | NewSitting
     closed(record, box, act, read) -> Judged
+    look(record, box, at, read) -> SittingView        an open sitting as its rule would see it now, nothing judged
     settle(sittings, today, boxes, at, reads) -> tuple of Judged
     close_for_pause(sittings, day, boxes, act, reads) -> tuple of closed records
     amendment_problems(amendment, box) -> tuple of problems
@@ -234,7 +235,8 @@ def _view(record: SittingRecord, box: Box, act: Act, read: SittingRead, held: Ma
             fields = read.plan.outline[lines.index(record.line.line)]
     return SittingView(box=record.box, origin=record.origin, performed_on=record.performed_on, line=record.line,
                        line_fields=fields, lines=lines, evidence=_evidence(record, box, act, read),
-                       report=act.report, record=held, earlier=_earlier(record, read), closer=act.closer)
+                       report=act.report, record=held, earlier=_earlier(record, read), closer=act.closer,
+                       closed_by=record.closed_by)
 
 
 def _flags(record: SittingRecord, verdict: Verdict) -> Tuple[str, ...]:
@@ -257,6 +259,11 @@ def closed(record: SittingRecord, box: Box, act: Act, read: SittingRead = Sittin
     return Judged(replace(record, envelope=replace(record.envelope, flags=_flags(record, verdict)),
                           status=SittingStatus.CLOSED, closed_at=act.at, closed_by=act.closer, closed_turn=act.turn,
                           outcome=verdict.outcome, record=merge_fields(held, verdict.record)), view, verdict)
+
+
+def look(record: SittingRecord, box: Box, at: datetime, read: SittingRead) -> SittingView:
+    """What an open sitting holds at `at`: the view its rule would judge, with nobody closing it."""
+    return _view(record, box, Act(None, at), read, record.record)
 
 
 def settle(sittings: Tuple[SittingRecord, ...], today: date, boxes: Mapping[str, Box], at: datetime,

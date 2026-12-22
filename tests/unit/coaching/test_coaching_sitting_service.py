@@ -559,3 +559,80 @@ async def test_the_day_of_the_last_sitting_is_known_however_it_was_closed_and_ne
     assert not isinstance(await cover.report(1, YES, days=4), str)
     assert not isinstance(await cover.report(3, YES, days=4, turn="t-later"), str)
     assert await last(60) == DAY + timedelta(days=3)
+
+
+# ----------------------------------------------------------------------------- what a type's opener reads and feeds
+
+
+async def test_where_a_box_stands_names_the_line_next_with_its_stamp_and_writes_nothing(cover):
+    before = {name: dict(cover.raw(name)) for name in ("coaching_current", "coaching_sittings")}
+    standing = await cover.sittings.standing(cover.run(), BOX)
+    assert (standing.today, standing.status, standing.active) == (DAY, "active", True)
+    assert standing.lines == ("u1:l1", "u1:l2") and standing.next == cover.line()
+    assert standing.at("u1:l2") == cover.line("u1:l2") and standing.at("u1:l9") is None
+    assert (standing.last, standing.open_now) == (None, None)
+    assert before == {name: dict(cover.raw(name)) for name in before}
+
+
+async def test_an_open_sitting_of_an_ended_day_is_the_last_and_not_todays(cover):
+    await cover.open(days=-1)
+    standing = await cover.sittings.standing(cover.run(), BOX)
+    assert standing.open_now is None and standing.last.performed_on == YESTERDAY
+    opened = await cover.open()
+    standing = await cover.sittings.standing(cover.run(), BOX)
+    assert standing.open_now == standing.last == opened.record
+
+
+async def test_a_paused_programme_and_one_with_no_unit_plan_stand_so(world):
+    standing = await world.sittings.standing(world.run(), "toy:session")
+    assert (standing.pointer, standing.next, standing.at("u1:l1"), standing.lines) == (None, None, None, ())
+    span = {"start": str(DAY), "break_kind": "ordinary", "practice": "none", "contact": "unsaid"}
+    answer = await world.write("start", item("add", attribute="pauses", fields=span))
+    assert not answer.failed, answer.text
+    standing = await world.sittings.standing(world.run(), "toy:session")
+    assert (standing.status, standing.active) == ("paused", False)
+
+
+async def test_a_look_at_an_open_sitting_is_the_view_its_rule_would_judge(cover):
+    opened = await cover.open()
+    await cover.side("left")
+    view = await cover.sittings.look(cover.run(turn="t-look"), opened.record)
+    assert [e.fields["side"] for e in view.evidence] == ["left"] and view.closer is None
+    assert cover.stored()[opened.record.envelope.id]["status"] == "open"
+
+
+async def test_feeding_an_open_sitting_merges_what_it_is_given_for_what_it_holds(cover):
+    opened = await cover.open()
+    held = []
+
+    def add(record):
+        held.append(dict(record))
+        return {"felt": "steady"}
+
+    fed = await cover.sittings.feed(cover.run(), BOX, add)
+    assert held == [{}] and fed.record.record == {"felt": "steady"}
+    again = await cover.sittings.feed(cover.run(), BOX, lambda record: {"ran": "yes"})
+    assert again.record.record == {"felt": "steady", "ran": "yes"}
+    assert cover.stored()[opened.record.envelope.id]["status"] == "open" and cover.next_line() == "u1:l1"
+
+
+async def test_a_feed_that_may_not_be_taken_is_told_why_and_writes_nothing(cover, monkeypatch):
+    none = await cover.sittings.feed(cover.run(), BOX, lambda held: {"felt": "steady"})
+    assert isinstance(none, str) and BOX in none
+    assert isinstance(await cover.sittings.feed(cover.run(), "toy:unknown", lambda held: {}), str)
+    opened = await cover.open()
+    refused = await cover.sittings.feed(cover.run(), BOX, lambda held: {"undeclared": "x"})
+    assert "undeclared" in refused and cover.stored()[opened.record.envelope.id]["record"] == {}
+
+    async def moved(*args, **kwargs):
+        return None
+
+    monkeypatch.setattr(cover.store, "sitting_conditional", moved)
+    assert opened.record.envelope.id in await cover.sittings.feed(cover.run(), BOX, lambda held: {"felt": "steady"})
+
+    async def broken(*args, **kwargs):
+        raise RuntimeError("Toy failure")
+
+    monkeypatch.setattr(cover.store, "sitting_conditional", broken)
+    with pytest.raises(RuntimeError):
+        await cover.sittings.feed(cover.run(), BOX, lambda held: {"felt": "steady"})

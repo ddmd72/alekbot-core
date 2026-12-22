@@ -17,7 +17,8 @@ fields (the "what was done" a close and an amendment write), and its sitting rul
 **The view** (`SittingView`) is everything the rule sees, built by code, so a rule reads nothing itself: the box, the
 origin and the client day; the line the sitting runs with its fields and the ids of its plan's lines, in order; the
 evidence that belongs to the sitting; what the closing call reported and what the record holds so far, the report
-included; the earlier sittings of the same line that count toward it; and who closes it (None: an amendment).
+included; the earlier sittings of the same line that count toward it; who closes it (None: an amendment); and, of a
+sitting closed before, who closed it then (`closed_by`).
 `NEXT_LINE_FIELD` is the one record field the kernel reads: the line the coach names to take next.
 
 This module holds the frozen shapes of one extension point, waiving the one-public-class rule (RFC §4.1).
@@ -70,6 +71,7 @@ class SittingView:
     record: Mapping[str, Any] = field(default_factory=dict)
     earlier: Tuple[SittingRecord, ...] = ()
     closer: Optional[str] = None
+    closed_by: Optional[str] = None
 
 
 @dataclass(frozen=True)

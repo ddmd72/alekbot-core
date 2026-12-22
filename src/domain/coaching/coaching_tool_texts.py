@@ -9,6 +9,7 @@ enforced by code, and every refusal says what to send instead.
 Public interface:
     COACHING_TOOL, COACHING_DESCRIPTION, PARAMS              the declaration's texts
     call_refused(reason), call_answer(step, lines, written, refused), item line builders, the refusal reasons
+    modality_refusals(answer, modality) -> int      how many items of an answer were refused for how the words came
 """
 from __future__ import annotations
 
@@ -360,8 +361,18 @@ def source_by_refused(kind: str, field_name: str, value: Optional[str], source: 
     return f"{kind} with {field_name} {value} is not taken from a {source} source; it takes {_listed(allowed)}"
 
 
+def _not_from(modality: str) -> str:
+    return f" is not taken from {modality} words; it takes "
+
+
 def modality_refused(kind: str, modality: str, allowed: Sequence[str]) -> str:
-    return f"{kind} is not taken from {modality} words; it takes {_listed(allowed)}"
+    return f"{kind}{_not_from(modality)}{_listed(allowed)}"
+
+
+def modality_refusals(answer: str, modality: str) -> int:
+    """How many items the call's answer refuses because of how the client's words came: sending them again changes
+    nothing, while any other refusal says what to send instead."""
+    return answer.count(_not_from(modality))
 
 
 def plan_kind_unknown(kinds: Sequence[str]) -> str:

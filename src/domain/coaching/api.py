@@ -3,9 +3,12 @@ the kernel only this module, and only the names in `__all__`. It imports nothing
 
 What a type needs to build its descriptor (the data composition hands its factory, the eight extension points' shapes,
 and the parser of its vocabulary's data), to read the facts its due kinds, cards, boxes and views receive, to open and
-close its sittings (`SittingInterface`, for the `CoachingRun` its handler is bound to), and the kernel's stored names it
+close its sittings (`SittingInterface`, for the `CoachingRun` its handler is bound to), the programme a run is bound to
+(`BoundProgramme`: its run and the coaching tool's write), and the kernel's stored names it
 may refer to.
 """
+from .bound_programme import BoundProgramme
+from .coaching_tool_texts import modality_refusals
 from .descriptor import TypeDescriptor
 from .extension.boxes import NEXT_LINE_FIELD, Box, Opener, SittingEvidence, SittingRule, SittingView, Verdict
 from .extension.dues import CardKind, DueKind, DueLine, DuesSpec, RankedCard
@@ -18,25 +21,28 @@ from .extension.vocabulary import (Attribute, BreakKind, EvidenceKind, FieldKind
                                    MergeRule, Origin, PlanFields, StandingScheme, TypeFact, TypeFactKind, Vocabulary)
 from .day_plan import DayPlan, DayRow
 from .facts import RECENT_DAYS, Facts, TypeFacts
-from .names import (COMMON_TEXT, PACK_COPY_AT_FRAME, PACK_COPY_AT_START, TRIAL_LINE, CheckProgress, EntryStatus, Flag,
+from .names import (COMMON_TEXT, PACK_COPY_AT_FRAME, PACK_COPY_AT_START, PACK_VERSION, TRIAL_LINE, CheckProgress,
+                    EntryStatus, Flag,
                     Outcome, Practice)
 from .pages import page_lines, type_page
 from .records import EvidenceRecord, SittingLine, SittingRecord, ValueRecord
 from .run import CoachingRun
-from .sitting_interface import SittingAnswer, SittingInterface
+from .sitting_interface import SittingAnswer, SittingInterface, SittingStanding
 from .type_data import TypeData
 from .vocabulary_parse import parse_vocabulary
+from .write_call import WriteAnswer
 
 __all__ = [
-    "Attribute", "Box", "BreakKind", "COMMON_TEXT", "CardKind", "CheckProgress", "ChecklistItem", "ChecklistKind",
-    "ClientWait", "CoachingRun", "DayPlan", "DayRow", "DueKind", "DueLine", "DuesSpec", "EntryStatus",
+    "Attribute", "BoundProgramme", "Box", "BreakKind", "COMMON_TEXT", "CardKind", "CheckProgress",
+    "ChecklistItem", "ChecklistKind", "ClientWait", "CoachingRun", "DayPlan", "DayRow", "DueKind", "DueLine", "DuesSpec", "EntryStatus",
     "EvidenceKind", "EvidenceRecord", "ExitWrite",
     "Facts", "FeedRender", "FieldKind", "FieldSpec", "Flag", "KeyKind", "Layer", "MergeRule", "Milestone",
-    "NEXT_LINE_FIELD", "Opener", "Origin", "Outcome", "PACK_COPY_AT_FRAME", "PACK_COPY_AT_START", "PackContent",
-    "PackRecords", "PackSpec", "Page", "PageExtra", "PageRead", "PageSource", "PlanFields", "Practice", "ProgrammeRef",
+    "NEXT_LINE_FIELD", "Opener", "Origin", "Outcome", "PACK_COPY_AT_FRAME", "PACK_COPY_AT_START", "PACK_VERSION",
+    "PackContent", "PackRecords", "PackSpec", "Page", "PageExtra", "PageRead", "PageSource", "PlanFields", "Practice", "ProgrammeRef",
     "RECENT_DAYS", "RankedCard", "SittingAnswer", "SittingEvidence",
-    "SittingInterface", "SittingLine", "SittingRecord", "SittingRule", "SittingView", "StandingScheme", "StepUse", "StepsSpec",
+    "SittingInterface", "SittingLine", "SittingRecord", "SittingRule", "SittingStanding", "SittingView", "StandingScheme",
+    "StepUse", "StepsSpec",
     "SummarySection", "TRIAL_LINE", "TypeData", "TypeDescriptor", "TypeFact", "TypeFactKind", "TypeFacts",
-    "TypeServices", "TypeStep", "TypeStepKind", "ValueRecord", "Verdict", "Views", "Vocabulary", "page_lines",
-    "parse_vocabulary", "type_page",
+    "TypeServices", "TypeStep", "TypeStepKind", "ValueRecord", "Verdict", "Views", "Vocabulary", "WriteAnswer",
+    "modality_refusals", "page_lines", "parse_vocabulary", "type_page",
 ]
