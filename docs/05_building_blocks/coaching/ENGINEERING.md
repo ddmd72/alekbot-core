@@ -50,7 +50,8 @@ answer at once, the gate holds nothing) and the plan checker (P15, dark the same
 | `merge.py`, `anchors.py` | field merge and M3; the anchors projection updated per write; `exit_anchor`, the one anchor that ends a step's due |
 | `breaks.py`, `status.py` | pause spans parsed and refused; the computed status |
 | `ladder.py`, `day_plan.py` | the silence ladder (Learning's PoC ladder moved here); the day plan's one row |
-| `sittings.py` | the sitting rule applied: sequence numbers, feed, close, settle, a pause's close, a late report, an amendment, the pointer |
+| `sittings.py` | the sitting rule applied: sequence numbers, feed, close, settle, a pause's close, a late report, an amendment, the pointer. Its docstring is the table of what each step does to the open sitting, the pointer and the line, and the five invariants; `advance` is the one place a sitting moves the pointer |
+| `sitting_interface.py` | `SittingInterface` (`open`, `close`, `report`, `settle`) and its `SittingAnswer`, what a type's services call (exported by `api.py`) |
 | `client_day.py` | the one function every `on` comes from |
 | `facts.py` | the frozen `Facts` a run reads, `TypeFacts`, and the provider's runtime check |
 
@@ -62,8 +63,8 @@ fit its descriptor (an undeclared fact, an unknown `after_write` attribute, a ty
 `tests/unit/composition/test_coaching_setup_refuses.py` runs the toy and every negative fixture through it,
 `test_coaching_setup_inputs.py` the inputs and the services.
 
-Not built in P9, by the RFC's plan: the store and its port (P10, below); the write tool and `settle`'s service (P11;
-the rest of the sitting interface, P16c); pages, the summary, the step at work and the anchor lines (P12, below); the fixed
+Not built in P9, by the RFC's plan: the store and its port (P10, below); the write tool and `settle`'s service (P11, below;
+the rest of the sitting interface, P16c, below); pages, the summary, the step at work and the anchor lines (P12, below); the fixed
 reader, the day tick and task, the inbound contact, `sitting_day` and the gate (P13, below); the agenda and the kernel's
 due-kind evaluators (P19, the return's P21, the review cadence's P22): P9 builds the due-kind protocol, which the toy's due kind exercises.
 
@@ -112,7 +113,8 @@ Rules the store keeps:
 | `src/domain/coaching/quote.py` | a quote matched folded (case, spaces, punctuation, diacritics), exactly once, its span stored as written |
 | `src/domain/coaching/coaching_tool_texts.py` | the tool's description, its fields' descriptions and every answer (`Tool note:` / `Tool error:`) |
 | `src/services/coaching/write_service.py` | `CoachingWriteService.write(run, args)`: each item its own commit, in order; the re-run ledger; `after_write` awaited after each commit |
-| `src/services/coaching/sitting_service.py` | `SittingService.settle(run)`: the ended days' open sittings closed by their box's rule over `sitting_conditional`, the pointer by the box's `advance`, then the mirrors' replay (`open`, `close` and `report` land in P16c) |
+| `src/services/coaching/sitting_service.py` | `SittingService`, the `SittingInterface`: `open`, `close`, `report` (P16c) and `settle(run)`: the ended days' open sittings closed by their box's rule over `sitting_conditional`, the pointer by `sittings.advance`, then the mirrors' replay |
+| `src/services/coaching/sitting_read.py` | `read_sittings`: what sittings are judged over (their evidence, the unit plan, the look-back's sittings, the last break's end), read before the transaction; shared by the sitting service and a pause's write |
 | `src/services/coaching/after_write.py` | `AfterWriteDispatch`: a type's `after_write` for its subscribed attributes, and the replay over their values in force |
 | `src/services/coaching/kernel_hooks.py` | `KernelRunHooks`: hook 2 declares `coaching` for a registered type's project; hook 1 reads the root, runs `settle`, counts the turn's attempt and binds the handler through the host's `serial` |
 | `src/infrastructure/coaching/coaching_tool.py` | the declaration, built from the descriptor (one per type), and the handler |
@@ -142,14 +144,28 @@ Rules the write path keeps:
 - **The re-run ledger** is in-process (Smart re-runs a turn in the same process), per turn id, the latest 256 turns.
   An identical item of the same step is a no-op in any attempt; in a later attempt `plan` keys on kind and `for`, `observe` on kind and `about`, `add` on attribute and normalised
   value; `note` keys on topic and normalised text in any attempt.
-- **Sittings** change only through `sitting_conditional`; what a sitting holds at `settle` is the evidence of its box's
-  kinds on its day since it opened. Hook 1 runs `settle` at every run start, and it replays the after-write mirrors.
+- **Sittings** change in place only through `sitting_conditional`, or inside a pause's commit. A new one is written by a
+  `commit` that read the day's sittings (`CommitNames.sittings_on`) and holds its key, so two openers at once make one.
+  Hook 1 runs `settle` at every run start, and it replays the after-write mirrors.
+- **What a sitting is judged over is read before its transaction.** A sitting that changed meanwhile is answered so and
+  not written over; a pause whose day got a sitting after the read reads again (`STALE_ATTEMPTS`).
+- **An entry ends** by `set` with `status: ended` (any list attribute but `pauses`); a `last_replan` marks the open
+  triggers it names `taken`, code's records in its own transaction.
+- **The write-time note:** an answer that wrote something by a step whose skill is neither in the run's history nor
+  loaded by the run so far (`ProjectRun.skills_loaded`) ends with a `Tool note:` naming the skill; the write stands.
+
+Reads of a sitting's step: a close, an amendment and a late report read the evidence since the sitting's day, the
+unit's plans, the look-back's sittings and the pauses, plus the open sittings (a close) or the reported day's sittings
+(a report). An opener reads the open sittings, and in its commit the pauses, the open and the day's sittings. A pause that may start today adds
+the open sittings, and the rest only when one of today is open. A run's path is as it was unless an ended day left a
+sitting open.
 
 Held for later PRs, by the RFC's plan: I7, `plan_check` pending, `under_check`, `uncited_conclusion` at write time
 and the reference forms `attribute:key` and `sitting:today` (built in P14, below; the plan-line forms `u2`, `u2:l3`
 stay held); the day-run refusal (built in P13, below); a span's end and the return service (P21; the span's end was not in P13's
-row and stays held, an owner question below); `file_quote`; the types' own handlers (P16f; the startup half of the type-facts check is built, P16a); the
-sitting interface's `open`, `close` and `report` (P16c). The gate pages, the re-run note, the summary and `TurnRef.seq` are
+row and stays held, an owner question below); `file_quote`; the types' own handlers (P16f; the startup half of the
+type-facts check is built, P16a); handing the sitting interface to a type's services (P16d). The gate pages, the re-run
+note, the summary and `TurnRef.seq` are
 P12's (below).
 
 ## Pages and the summary (P12)
@@ -211,7 +227,7 @@ are capped; a done progress item's value is quoted (`value_words`), so no value 
 step at work.
 
 Held, each to its PR: the agenda (P19), the day message's row (built in P13, below), the cards and the return gap (a ranked card
-carries no fact text; P19, P21), the write-time `Tool note:` for a step whose text is not in the generation (P16c), the
+carries no fact text; P19, P21), the
 sentence that a grep of the project folder never searches `client/` (P17). The plans pages, `uncited_conclusion` at
 write time and the reference forms `attribute:key`, `sitting:today` are P14's (below).
 
