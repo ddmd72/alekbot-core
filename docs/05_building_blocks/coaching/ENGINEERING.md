@@ -1,6 +1,8 @@
 <!-- living-doc
 covers:
   src/domain/coaching/
+  src/ports/coaching_store_port.py
+  src/adapters/firestore_coaching_store.py
 -->
 # Coaching kernel (engineering map)
 
@@ -15,7 +17,7 @@ The kernel is what every coaching programme does, whatever it teaches. A type pl
 eight extension points, and the kernel never names a type. The kernel is built dark (P9–P17): nothing in production
 calls it until the switch (P18) registers Learning. Its pure part is in `src/domain/coaching/` (P9a: the stored
 surface; P9b: the descriptor, the registry and the engine's rules); composition builds the registry at startup and
-refuses to start on any problem; the store (P10), the write tool and sittings (P11), the pages and summary (P12) and
+refuses to start on any problem; the store (P10, dark: read only by the data export), the write tool and sittings (P11), the pages and summary (P12) and
 the engine (P13) follow.
 
 ## What lives where: `src/domain/coaching/` (P9a, the stored surface)
@@ -50,10 +52,42 @@ Composition (`src/composition/coaching_setup.py`): `COACHING_TYPES` (empty until
 startup on any problem. `project_setup.build_project_basis` calls it at startup, beside Learning's pack parse;
 `tests/unit/composition/test_coaching_setup_refuses.py` runs the toy and every negative fixture through it.
 
-Not built in P9, by the RFC's plan: the store and its port (P10); the write tool, the sitting interface and `settle`'s
+Not built in P9, by the RFC's plan: the store and its port (P10, below); the write tool, the sitting interface and `settle`'s
 service (P11); pages, the summary, the step at work and the anchor lines (P12); the fixed reader, the day tick and
 task, the inbound contact, `sitting_day` and the gate (P13); the agenda and the kernel's due-kind evaluators (P19, the
 return's P21, the review cadence's P22): P9 builds the due-kind protocol, which the toy's due kind exercises.
+
+## The store (P10)
+
+| Where | Holds |
+|---|---|
+| `src/domain/coaching/projection.py` | the sharded projection: one document per attribute (per key for `keyed: open`), the fold of one value (M1–M3, supersedes, a list's open entries and its `CLOSED_KEPT` 50 latest closed), the record-kind exits' anchors (`exit_of`, `with_exit`), the newest evidence per kind, `rebuild_projection` |
+| `src/domain/coaching/store_calls.py` | the port's call shapes: `CommitNames` / `CommitReads` / `CommitWrites` (what `apply` names, sees and writes), `ProjectionRead`, `Page` (with `skipped`), `Appended`, `SittingChange`; `allowed_claim_move`, `sitting_change_problem`, `stored_data` |
+| `src/domain/coaching/store_schema.py` | `StoreSchema`: the kernel's and the registered types' field kinds, by attribute, evidence kind, box and package, so a typed field is encoded and decoded by its declared kind |
+| `src/ports/coaching_store_port.py` | `CoachingStorePort`: domain records only, no delete |
+| `src/adapters/firestore_coaching_store.py` | `FirestoreCoachingStore`: the layout (module docstring; `../../08_concepts/DATABASE_SCHEMA.md` §3.8a), the codec, every method in a transaction where it writes, the read `meter` |
+
+Composition: `coaching_setup.build_coaching_store` builds it in `project_setup.build_project_basis` over
+`StoreSchema.of(registry.descriptors())`, and `coaching_setup.coaching_export` hands it to the data export as its
+twelfth source (`projects/coaching.jsonl`). Nothing writes coaching data before the switch: the first writer is P11's
+tool (RFC §6.5, §13).
+
+Rules the store keeps:
+- **Encodings.** A calendar day is its ISO string (ISO order is calendar order, so the ranges on `on` and
+  `performed_on` and the composite serve the string; it never becomes an instant a zone could shift), a wall time
+  `hh:mm:ss[.ffffff]` with no zone, an integer a 64-bit integer, an instant a timestamp (aware only, read back in UTC).
+  Every typed field is decoded by its declared kind; a field the schema does not name is kept as stored.
+- **What this version cannot read** (§5.2.8) is skipped and counted (`Page.skipped`, `ProjectionRead.skipped`), never
+  guessed; a later version's keys and entries are written back unchanged on every read-modify-write.
+- **The projection equals the fold of the log**: every value record a commit writes is folded into its document in the
+  same transaction; anchors move for every value written, in force or not. The record-kind exits are anchored in
+  `_exit_plan` and `_exit_sitting` (a sitting by its `closed_at`), so a plan write and a close never contend.
+- **Reads are bounded and counted.** A facts read takes the projection's attribute documents, the small documents,
+  the open sittings and the look-back's sittings; `tests/unit/adapters/test_coaching_store_kit.py` counts them on the
+  three-year fixture (`tests/support/coaching_store_kit.py`) against a fixed budget and checks every projection
+  document stays under 64 KB.
+- **Ids.** A commit names its counters (`coaching_current/_ids/counters/{counter}`) and `apply` allocates from them; a
+  keyed code record (a return mark, an inbound contact) is create-only by its key, the others take the next id.
 
 ## The toy type and the kernel suite
 

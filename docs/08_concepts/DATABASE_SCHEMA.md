@@ -239,6 +239,35 @@ The version is fixed per content, and the replaced version's chunks are deleted 
 `project_awaiting_answers` and its meta collection are distinctive on purpose too: no TTL policy is set on either. `project_inbox` is the one exception, named apart from a bare `inbox` on purpose: its policy covers every collection of
 that name in the database.
 
+### 3.8a Coaching programmes (built dark, no writer before the switch)
+
+Meaning and flows: `../05_building_blocks/coaching/ENGINEERING.md`, `../10_rfcs/COACHING_PLATFORM_RFC.md` §5.2. A
+programme lives under its project record `{p}projects/{user_id}:{slug}`, written only by `FirestoreCoachingStore`
+(`src/adapters/firestore_coaching_store.py`, whose module docstring is the layout's definition); its stored names are
+`src/domain/coaching/names.py`, pinned in `tests/unit/coaching/stored_names.golden`. Nothing is ever deleted: no TTL
+policy and no `purge_after` on any of these collections. One composite index, `coaching_values` (`attribute` asc,
+`on` desc, `at` desc, for `history` and the rebuild only); the large text fields are exempt from single-field indexing
+(`answer_text`, `asked_text`, `note`, `fields.text` on `coaching_evidence`, `text` on `coaching_notes` and
+`coaching_code_findings`, `outline` and `text` on `coaching_plans`, `fields.text` on `coaching_values`). A
+subcollection's group is its own unprefixed name, so these entries carry no `development_` prefix.
+
+| Under the project record | Id | What it holds |
+| :--- | :--- | :--- |
+| `coaching_programme/root` | fixed | `ProgrammeRoot`: `package`, `form_version`, `created_at`, `start_on`; create-once |
+| `coaching_values`, `coaching_evidence`, `coaching_notes`, `coaching_plans` | `val-N`, `ev-N`, `note-N`, `plan-N` | the log, create-only: the envelope's fields and the record's at the top level (`src/domain/coaching/records.py`) |
+| `coaching_sittings` | `{yyyy-mm-dd}:{box}:{seq}` | a sitting: open, closed once, then only amendments added |
+| `coaching_code_findings`, `coaching_code_pack_copies`, `coaching_code_epochs` | `find-N`, `pc-N`, `epoch-N` | code records, create-only |
+| `coaching_code_return_marks`, `coaching_code_contacts_in` | `brk-N` / `silence:<day>` / `sittings:<day>`; `{yyyy-mm-dd}:{origin}` | code records, create-only by key |
+| `coaching_code_day_claims` | `{yyyy-mm-dd}` | the day claim: `state` claimed → started → sent, released retaken with `attempt` + 1 |
+| `coaching_current/{attribute}` and `coaching_current/{attribute}/keys/{key}` (`keyed: open`) | the attribute, the key | the projection: `attribute`, `key`, `values` (the records in force; a list keeps its open entries and 50 closed), `anchors` (`by_step`, `by_value`) |
+| `coaching_current/_latest_evidence`, `_pointer`, `_claims`, `_mirror`, `_exit_plan`, `_exit_sitting` | fixed | the newest evidence per kind, the next plan line, the day tick's guard (`last_claimed_on`), the stage mirror's mark, the record-kind exits' anchors |
+| `coaching_current/_ids/counters/{counter}` | a record kind's value or a list attribute's key | `next`: the number the next id gets |
+
+One collection per client, `{p}coaching_client_days` (`EnvironmentConfig.coaching_client_days_collection`), id
+`{user_id}:{yyyy-mm-dd}`: `sent`, the slugs whose daily message that client day counted across the client's
+programmes. A calendar day is stored as its ISO string, a wall time as `hh:mm:ss`, an instant as a timestamp, an
+integer as a 64-bit integer.
+
 ### 3.9 Owner inbox
 
 | Collection | Doc id | Model / code |
