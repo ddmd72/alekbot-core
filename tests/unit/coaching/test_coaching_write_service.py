@@ -11,7 +11,8 @@ from src.domain.coaching.names import Modality
 from src.domain.coaching.projection import DocName
 from tests.fixtures.coaching_types import toy
 from tests.support.coaching_store_kit import SLUG, USER, sitting
-from tests.unit.coaching.write_world import DAY, TURN_TEXT, FailingServices, World, item, lines
+from tests.unit.coaching.write_world import (DAY, TURN_TEXT, FailingServices, World, findings_in, item, lines,
+                                             programme_item)
 
 
 @pytest.fixture
@@ -592,3 +593,149 @@ async def test_the_day_runs_calls_are_refused_and_write_nothing(world):
     answer = await world.write("intake", item("note", topic="footing", text="toy note"),
                                run=replace(world.run(), origin=COACHING_DAY_RUN_ORIGIN))
     assert answer.failed and answer.text == DAY_RUN_REFUSED and world.raw("coaching_notes") == {}
+
+
+# ----------------------------------------------------------------------------- plans and I7 (P14)
+
+FRAME_A, FRAME_B = "toy:first_stand", "toy:long_stand"
+
+
+def _checks(world: World):
+    return [v for v in world.values().values() if v["attribute"] == "plan_check"]
+
+
+async def test_programme_plan_versions_count_per_kind_and_for(world):
+    await world.write("plan", programme_item(), programme_item(text="toy revision"), programme_item(FRAME_B),
+                      item("plan", kind="unit_plan", for_="u1", outline=[{"drill": "toy stand"}]))
+    plans = world.raw("coaching_plans")
+    assert [(p["plan_kind"], p["for"], p["version"]) for p in plans.values()] == [
+        ("programme_plan", FRAME_A, 1), ("programme_plan", FRAME_A, 2), ("programme_plan", FRAME_B, 1),
+        ("unit_plan", "u1", 1)]
+
+
+async def test_a_frames_first_plan_writes_its_check_pending_and_a_revision_queues_none(world):
+    first = await world.write("plan", programme_item())
+    [pending] = _checks(world)
+    assert (pending["by"], pending["actor"], dict(pending["fields"])) == (
+        "plan", "code", {"status": "pending", "plan": "plan-1", "version": 1, "milestone": "first_plan"})
+    assert first.written == ("plan-1", pending["id"]) and "plan check is pending" in first.text
+    revised = await world.write("plan", programme_item(derived_from="plan-1"), run=world.run("t-2"))
+    assert revised.written == ("plan-2",) and len(_checks(world)) == 1      # the first version serves the milestone
+    other = await world.write("plan", programme_item(FRAME_B), run=world.run("t-3"))
+    assert other.written[0] == "plan-3" and _checks(world)[-1]["fields"]["plan"] == "plan-3"   # another frame's first
+
+
+async def test_a_version_saved_in_force_at_its_milestone_is_kept_out_of_force_and_says_why(world):
+    answer = await world.write("plan", programme_item(in_force=True))
+    assert not answer.failed and "kept out of force" in answer.text and "findings are not in" in answer.text
+    assert await world.current("programme_plan") is None and "plan-1" in world.raw("coaching_plans")
+
+
+async def test_i7_every_finding_answered_and_every_accepted_one_cited_before_a_version_comes_into_force(world):
+    await world.write("plan", programme_item())
+    await findings_in(world, "find-1", "find-2")
+    early = await world.write("plan", item("set", attribute="programme_plan", fields={"plan": "plan-1"}))
+    assert early.failed and texts.i7_unanswered(("find-1", "find-2")) in early.text
+    unknown = await world.write("plan_check", item("set", attribute="finding", key="find-9", value="accepted"))
+    assert unknown.failed and "no finding 'find-9'" in unknown.text
+    answered = await world.write("plan_check", item("set", attribute="finding", key="find-1", value="accepted"),
+                                 item("set", attribute="finding", key="find-2", value="rejected",
+                                      why="the toy block already covers it"))
+    assert not answered.failed
+    uncited = await world.write("plan", item("set", attribute="programme_plan", fields={"plan": "plan-1"}),
+                                run=world.run("t-2"))
+    assert uncited.failed and texts.i7_uncited(("find-1",)) in uncited.text
+    assert await world.current("programme_plan") is None
+    revision = await world.write("plan", programme_item(derived_from="plan-1", cites=["find-1"], in_force=True),
+                                 run=world.run("t-3"))
+    assert not revision.failed and "kept out of force" not in revision.text
+    in_force = await world.current("programme_plan")
+    assert dict(in_force.fields) == {"plan": "plan-2", "version": 2} and len(_checks(world)) == 2
+
+
+async def test_set_programme_plan_names_a_saved_version_and_code_fills_its_version(world):
+    await world.write("plan", programme_item())
+    await findings_in(world)                                        # a check that found nothing
+    wrong = await world.write("plan", item("set", attribute="programme_plan", fields={"plan": "plan-7"}))
+    assert wrong.failed and texts.plan_unknown("plan-7") in wrong.text
+    coded = await world.write("plan", item("set", attribute="programme_plan", fields={"plan": "plan-1",
+                                                                                     "version": 3}))
+    assert coded.failed and "version" in coded.text
+    done = await world.write("plan", item("set", attribute="programme_plan", value="plan-1"))
+    assert not done.failed and dict((await world.current("programme_plan")).fields) == {"plan": "plan-1",
+                                                                                        "version": 1}
+
+
+async def test_the_first_unit_plan_runs_under_check_with_no_second_unit_until_the_programme_plan_binds(world):
+    await world.write("plan", programme_item())
+    unit = await world.write("unit_plan", item("plan", kind="unit_plan", for_="u1", outline=[{"drill": "toy stand"}],
+                                               in_force=True))
+    assert "under the check of the programme plan's version 1" in unit.text
+    assert dict((await world.current("unit_plan")).fields) == {"plan": "plan-2", "version": 1, "under_check": 1}
+    assert len(_checks(world)) == 1                                  # checked by the programme plan's check only
+    world.clock.day(1)
+    second = await world.write("unit_plan", item("plan", kind="unit_plan", for_="u2", outline=[{"drill": "toy hop"}],
+                                                 in_force=True), run=world.run("t-2", days=1))
+    assert "kept out of force" in second.text and texts.second_unit("u1") in second.text
+    assert (await world.current("unit")).fields["id"] == "u1"
+    await findings_in(world)
+    bound = await world.write("plan", item("set", attribute="programme_plan", value="plan-1"),
+                              run=world.run("t-3", days=1))
+    assert not bound.failed and "no longer under check" in bound.text
+    unmarked = await world.current("unit_plan")
+    assert dict(unmarked.fields) == {"plan": "plan-2", "version": 1}
+    assert (unmarked.envelope.by, unmarked.envelope.actor) == ("plan", "code")
+
+
+async def _first_in_force(world: World) -> None:
+    await world.write("plan", programme_item())
+    await findings_in(world)
+    await world.write("plan", item("set", attribute="programme_plan", value="plan-1"))
+
+
+async def test_a_plan_after_a_reintake_is_checked_at_that_milestone(world):
+    await _first_in_force(world)
+    world.clock.day(1)
+    await _bound_for(world, "intake", step="review", turn="t-2", days=1)
+    await world.write("intake", item("set", attribute="toy:level", fields={"grade": 2}, standing="stated"),
+                      run=world.run("t-2", days=1))
+    await world.write("intake", item("set", attribute="bound_for", value="plan"), run=world.run("t-2", days=1))
+    await world.write("plan", programme_item(), run=world.run("t-3", days=1))
+    assert _checks(world)[-1]["fields"]["milestone"] == "after_reintake"
+
+
+async def test_a_types_milestone_holds_by_its_predicate_and_a_milestone_it_turns_off_never_does(world):
+    await _first_in_force(world)
+    world.clock.day(1)
+    await world.write("review", item("set", attribute="setting", value="toy room"), run=world.run("t-2", days=1))
+    await world.write("plan", programme_item(), run=world.run("t-2", days=1))
+    assert len(_checks(world)) == 2                                  # setting_change is off for the toy
+    await world.write("goals", item("set", attribute="frame", value=FRAME_A), run=world.run("t-3", days=1))
+    await world.write("plan", programme_item(), run=world.run("t-3", days=1))
+    assert _checks(world)[-1]["fields"]["milestone"] == "toy:after_shift"
+
+
+# ----------------------------------------------------------------------------- references and uncited conclusions
+
+
+async def test_a_reference_by_name_is_stored_with_the_record_it_resolved_to_and_an_unresolved_one_is_counted(world):
+    await world.write("intake", item("set", attribute="toy:level", fields={"grade": 2}, standing="stated"))
+    opened = await world.kit.open(sitting(1, on=DAY))
+    answer = await world.write("intake", item("note", topic="footing", text="toy note text",
+                                              about=["toy:level", "sitting:today", "toy:skill_label:toy balance"]))
+    assert not answer.failed and answer.unresolved == 1
+    assert world.raw("coaching_notes")["note-1"]["about"] == [
+        "toy:level=val-1", f"sitting:today={opened.envelope.id}", "toy:skill_label:toy balance"]
+
+
+async def test_a_unit_result_that_cites_no_evidence_of_a_gate_window_is_kept_and_flagged(world):
+    await world.write("unit_plan", item("plan", kind="unit_plan", for_="u1", outline=[{"drill": "toy stand"}],
+                                        in_force=True))
+    await world.write("sitting", item("observe", kind="toy:drill", fields={"reps": 4, "side": "left"}))
+    bare = await world.write("unit_end", item("set", attribute="unit_result", fields={"result": "met"}))
+    assert not bare.failed and "uncited_conclusion" in bare.text and bare.flagged == 1
+    flagged = world.values()[bare.written[0]]
+    assert flagged["flags"] == ["uncited_conclusion"]
+    cited = await world.write("unit_end", item("set", attribute="unit_result", fields={"result": "met"},
+                                               cites=["ev-1"], why="Correction: cite the evidence"))
+    assert not cited.failed and cited.flagged == 0 and world.values()[cited.written[0]]["flags"] == []

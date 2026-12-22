@@ -20,19 +20,33 @@ every counter `apply` moved); its answer, an `Applied`, rides `CommitWrites.answ
 - **observe** writes evidence of a registered kind from the client's words of this turn: the whole turn, or the span a
   `quote` matches (`quote.py`); its source and modality are the run's, checked against the kind's.
 - **note** writes a free note on a one-word topic; code reads no note.
-- **plan** writes a plan version, counted per plan kind and `for`; `in_force` brings it into force (`programme_plan`
-  or `unit_plan` set to it, a code-read value held to I2 like any `set`: a second one by the same step on the same
-  client day is refused, plan and all, unless its reason is a correction, which supersedes the first), and a unit plan in force opens its unit (written by `unit_plan`, attempt counted by
-  `write_rules.unit_attempt`) and points the pointer at its first line.
+- **plan** writes a plan version, counted per plan kind and `for`; at a milestone (`plan_check.milestone_at_save`) it
+  writes `plan_check` pending for that version in the same transaction (code's record, by the call's step).
+  `in_force` brings it into force (`programme_plan` or `unit_plan` set to it, a code-read value held to I2 like any
+  `set`: a second one by the same step on the same client day is refused, plan and all, unless its reason is a
+  correction, which supersedes the first); a unit plan in force opens its unit (written by `unit_plan`, attempt counted
+  by `write_rules.unit_attempt`) and points the pointer at its first line.
+- **Coming into force** (`set programme_plan` naming a saved version, or `plan … in_force`) is held to I7
+  (`plan_check.in_force_problem`) while the plan check of its kind is open: a plan saved with `in_force` is then kept
+  out of force and the answer says why; a `set` is refused with the reason. While the programme plan's first check is
+  open, a unit plan comes into force marked `under_check` (no second unit until the check binds), and a programme plan
+  coming into force writes the unit plan in force again without the mark (§5.3.6 item 5).
+- **set finding** answers one finding of the plan check in force, keyed by its id; a key that names none is refused.
+- **set unit_result** that cites none of a gate window's evidence is kept and flagged `uncited_conclusion` (§5.3.1,
+  §5.3.3), the windows read by the write service (`PreRead.windows`).
 
-A reference (`key`, `cites`, `about`, `derived_from`) that starts with `$` names an earlier item of the call by its
-label; any other is kept as written (the other reference forms resolve in P12 and P14). An outline line's declared
+What a commit cannot read (a query, a plan record, the findings, the type milestones' predicates over the projection)
+the write service reads before it and hands in as `PreRead`; `CHECK_CHANGED` refuses a coming into force whose plan
+check changed between that read and the commit. A reference (`key`, `cites`, `about`, `derived_from`) that starts with
+`$` names an earlier item of the call by its label; a name the service resolved (`references.py`: `attribute:key`,
+`sitting:today`) is stored as the name and its record; any other is kept as written. An outline line's declared
 fields that do not parse are left out, never refused (§5.3.1: an outline that does not parse is answered as done).
 
 This module holds one concept's shapes and builders, the ops, waiving the one-public-class rule (RFC §4.1).
 
 Public interface:
-    Label(record, entry), WriteContext(...), Applied(text, written, refused, label), Prepared(names, apply, exact, loose)
+    Label(record, entry), PreRead(...), WriteContext(...), Applied(text, written, refused, label)
+    Prepared(names, apply, exact, loose)
     prepare(item, ctx) -> Prepared | str
 """
 from __future__ import annotations
@@ -49,11 +63,17 @@ from .extension.vocabulary import Attribute, FieldSpec, KeyKind, MergeRule
 from .ids import entry_id, record_id
 from .kernel_vocabulary import KERNEL_VOCABULARY
 from .merge import Standing, effective_standing, m3_replaces, merge_fields
-from .names import (BOUND_FOR, INTAKE, MAX_EVIDENCE_NOTE, MAX_NOTE_TEXT, MAX_QUOTED_TEXT, NOT_SHOWN, PAUSES,
-                    PROVISIONAL, UNIT, UNIT_PLAN, UNIT_RESULT, Actor, EntryStatus, PlanKind, RecordKind)
+from .anchors import Anchor
+from .names import (BOUND_FOR, FINDING, INTAKE, LAST_REPLAN, MAX_EVIDENCE_NOTE, MAX_NOTE_TEXT, MAX_QUOTED_TEXT,
+                    NOT_SHOWN, PAUSES, PLAN_CHECK_ATTR, PROGRAMME_PLAN, PROVISIONAL, SETTING, UNDER_CHECK, UNIT,
+                    UNIT_PLAN, UNIT_PLAN_ATTR, UNIT_RESULT, Actor, EntryStatus, Flag, PlanCheckStatus, PlanKind,
+                    RecordKind)
+from .plan_check import (FIRST_PLAN, CheckState, check_state, in_force_problem, is_open, milestone_at_save,
+                         second_unit_problem)
 from .projection import DocName, ProjectionDoc
 from .quote import find_quote
-from .records import EpochRecord, EvidenceRecord, EvidenceSource, NoteRecord, PlanRecord, ValueRecord
+from .records import EpochRecord, EvidenceRecord, EvidenceSource, NoteRecord, PlanFinding, PlanRecord, ValueRecord
+from .references import cited_ids
 from .run import CoachingRun
 from .sittings import close_for_pause
 from .store_calls import CommitNames, CommitReads, CommitWrites, PointerMark
@@ -66,6 +86,8 @@ _VALUE, _EVIDENCE, _NOTE, _PLAN, _EPOCH = (k.value for k in (RecordKind.VALUE, R
                                                             RecordKind.PLAN, RecordKind.EPOCH))
 _TURN, _TURN_QUOTE = "turn", "turn_quote"
 UNIT_OPENED_WHY = "the unit plan came into force"
+CHECK_PENDING_WHY = "the plan was saved at the milestone {milestone}, so its plan check is pending"
+MARK_ENDED_WHY = "the programme plan came into force, so the unit plan in force no longer runs under its check"
 EPOCH_OPENED_WHY = "the programme was bound for {step}, a step that opens an epoch"
 
 
@@ -78,8 +100,24 @@ class Label:
 
 
 @dataclass(frozen=True)
+class PreRead:
+    """What the write service read for one item before its commit (module docstring): the findings of the plan check
+    in force and the id of the `plan_check` value they were read under; the type milestones whose `when` held on the
+    projection; the saved plan a `set programme_plan` names; each reference name resolved to its stored form; and the
+    gate windows of the unit attempt in force, each a path and the ids it shows."""
+
+    findings: Tuple[PlanFinding, ...] = ()
+    check_id: Optional[str] = None
+    holding: Tuple[str, ...] = ()
+    plan: Optional[PlanRecord] = None
+    refs: Mapping[str, str] = field(default_factory=dict)
+    windows: Tuple[Tuple[str, Tuple[str, ...]], ...] = ()
+
+
+@dataclass(frozen=True)
 class WriteContext:
-    """One item's context: the type, the run, the call's step, the client day and the item's instant."""
+    """One item's context: the type, the run, the call's step, the client day, the item's instant, the call's labels
+    so far and what the service read before the commit."""
 
     descriptor: TypeDescriptor
     run: CoachingRun
@@ -87,6 +125,7 @@ class WriteContext:
     day: date
     at: datetime
     labels: Mapping[str, Label] = field(default_factory=dict)
+    pre: PreRead = PreRead()
 
 
 @dataclass(frozen=True)
@@ -140,10 +179,12 @@ def _ref(ctx: WriteContext, raw: Any, entry: bool = False) -> Optional[str]:
 
 
 def _refs(ctx: WriteContext, raw: Any) -> Tuple[str, ...]:
-    """References as stored: a label resolved to its id; a label no item has is kept as written (an unresolved
+    """References as stored (`cites`, `about`): a label resolved to its id, a name the service resolved as the name
+    and its record; a label no item has, and a name that resolved to nothing, kept as written (an unresolved
     secondary reference is answered as done, §5.3.1)."""
     items = raw if isinstance(raw, list) else ([raw] if raw else [])
-    return tuple(_ref(ctx, r) or str(r).strip() for r in items if str(r or "").strip())
+    texts_ = [str(r).strip() for r in items if str(r or "").strip()]
+    return tuple(ctx.pre.refs.get(t) or _ref(ctx, t) or t for t in texts_)
 
 
 def _given(args: Mapping[str, Any], specs: Tuple[FieldSpec, ...]) -> Optional[Dict[str, Any]]:
@@ -214,6 +255,8 @@ def _prepare_value(item: WriteItem, ctx: WriteContext, why: str) -> Union[Prepar
     if attribute is None:
         return texts.attribute_unknown(name)
     adding = item.op is Op.ADD
+    if name == PROGRAMME_PLAN and not adding:
+        return _prepare_set_plan(item, ctx, why)
     if name in CODE_WRITTEN:
         return texts.attribute_by_code(name)
     if name in IN_FORCE_BY_PLAN:
@@ -225,6 +268,9 @@ def _prepare_value(item: WriteItem, ctx: WriteContext, why: str) -> Union[Prepar
         key, problem = _key(ctx, attribute, args.get("key"))
         if problem:
             return problem
+        findings = tuple(f.envelope.id for f in ctx.pre.findings)
+        if name == FINDING and key not in findings:
+            return texts.finding_unknown(key or "", findings)
     specs = attribute.fields_for(key if attribute.key_kind is KeyKind.PARTS else None)
     raw = _given(args, specs)
     if raw is None:
@@ -241,6 +287,10 @@ def _prepare_value(item: WriteItem, ctx: WriteContext, why: str) -> Union[Prepar
     elif args.get("standing"):
         return texts.standing_unknown(name, ())
     cites = _refs(ctx, args.get("cites"))
+    uncited: Tuple[str, ...] = ()
+    if name == UNIT_RESULT:          # a gate's conclusion cites one of each window's ids (§5.3.3)
+        cited = set(cited_ids(cites))
+        uncited = tuple(f"evidence/{path}" for path, ids in ctx.pre.windows if not cited & set(ids))
     doc_name = _doc_of(attribute, key)
     placed = (placed_beliefs(ctx.descriptor)
               if name == BOUND_FOR and ctx.step == INTAKE and values.get("value") != INTAKE else ())
@@ -293,7 +343,10 @@ def _prepare_value(item: WriteItem, ctx: WriteContext, why: str) -> Union[Prepar
         kept = effective_standing(attribute, ctx.step, standing)
         rid = record_id(RecordKind.VALUE, reads.allocate(_VALUE))
         status = EntryStatus.OPEN.value if adding else (current.status if current is not None else None)
-        record = ValueRecord(envelope=_env(ctx, rid, _VALUE, why), attribute=name, fields=fields, key=entry,
+        env = _env(ctx, rid, _VALUE, why)
+        if uncited:
+            env = replace(env, flags=(Flag.UNCITED_CONCLUSION.value,))
+        record = ValueRecord(envelope=env, attribute=name, fields=fields, key=entry,
                              standing=kept, status=status, epoch=epoch, supersedes=supersedes, cites=cites)
         records: List[Any] = [record]
         bound = fields.get("value") if name == BOUND_FOR else None
@@ -312,6 +365,7 @@ def _prepare_value(item: WriteItem, ctx: WriteContext, why: str) -> Union[Prepar
         elif kept != standing:
             text = texts.not_applied(what, rid, texts.STANDING_NOT_PROVISIONAL)
         text += texts.sittings_closed(tuple(s.envelope.id for s in closed))
+        text += texts.uncited_tail(uncited) if uncited else ""
         return CommitWrites(records=tuple(records), sittings=closed,
                             answer=Applied(text, (rid,), label=Label(rid, (entry or "") if adding else "")))
 
@@ -403,6 +457,89 @@ def _outline(ctx: WriteContext, raw: Any) -> Tuple[Dict[str, Any], ...]:
     return tuple(lines)
 
 
+def _check_docs(ctx: WriteContext) -> Tuple[DocName, ...]:
+    """The plan check's document and the answer documents of its findings read before the commit."""
+    return (DocName(PLAN_CHECK_ATTR),) + tuple(DocName(FINDING, f.envelope.id) for f in ctx.pre.findings)
+
+
+def _check(ctx: WriteContext, reads: CommitReads) -> CheckState:
+    return check_state(reads.doc(DocName(PLAN_CHECK_ATTR)), ctx.pre.findings,
+                       [reads.doc(DocName(FINDING, f.envelope.id)) for f in ctx.pre.findings])
+
+
+def _check_changed(ctx: WriteContext, check: CheckState) -> bool:
+    """Whether the plan check in force is not the one the findings were read under."""
+    return (check.value.envelope.id if check.value is not None else None) != ctx.pre.check_id
+
+
+@dataclass(frozen=True)
+class _InForce:
+    """A version brought into force: its records, the pointer it moves and its answer's tail."""
+
+    records: Tuple[ValueRecord, ...]
+    pointer: Optional[PointerMark]
+    tail: str
+
+
+def _into_force(ctx: WriteContext, reads: CommitReads, plan: PlanRecord, why: str, check: CheckState,
+                supersedes: Optional[str]) -> Union[_InForce, str]:
+    """`plan` brought into force (§5.3.6 items 4 to 6), or why it stays out of force (I7, no second unit)."""
+    kind, pid, d = plan.plan_kind, plan.envelope.id, ctx.descriptor
+    in_force = reads.doc(DocName(kind)).value()
+    under = 0
+    if is_open(check, d, kind, in_force):
+        problem = in_force_problem(pid, plan.derived_from, plan.cites, check)
+        if problem:
+            return problem
+    elif (kind == PlanKind.UNIT_PLAN.value and check.milestone == FIRST_PLAN
+          and is_open(check, d, PROGRAMME_PLAN, reads.doc(DocName(PROGRAMME_PLAN)).value())):
+        problem = second_unit_problem(in_force, reads.doc(DocName(UNIT)).value(), plan.for_)
+        if problem:
+            return problem
+        under = check.version or 0
+    fields: Dict[str, Any] = {"plan": pid, "version": plan.version}
+    if under:
+        fields[UNDER_CHECK] = under
+    vid = record_id(RecordKind.VALUE, reads.allocate(_VALUE))
+    records = [ValueRecord(envelope=_env(ctx, vid, _VALUE, why), attribute=kind, fields=fields, cites=(pid,),
+                           supersedes=supersedes)]
+    pointer: Optional[PointerMark] = None
+    tail = texts.in_force_tail(under_check=under)
+    if kind == PlanKind.UNIT_PLAN.value:
+        attempt = unit_attempt(reads.doc(DocName(UNIT)).value(), reads.doc(DocName(UNIT_RESULT)).value(), plan.for_)
+        uid = record_id(RecordKind.VALUE, reads.allocate(_VALUE))
+        records.append(ValueRecord(envelope=_code_env(ctx, uid, _VALUE, UNIT_PLAN, UNIT_OPENED_WHY),
+                                   attribute=UNIT, fields={"id": plan.for_, "lineage": plan.for_, "attempt": attempt},
+                                   cites=(pid,)))
+        lines = line_ids(plan.for_, plan.outline)
+        pointer = PointerMark(lines[0] if lines else None)
+        tail = texts.in_force_tail(plan.for_, attempt, lines[0] if lines else "", under_check=under)
+    else:
+        marked = reads.doc(DocName(UNIT_PLAN_ATTR)).value()
+        if marked is not None and marked.fields.get(UNDER_CHECK):     # the mark ends (§5.3.6 item 5)
+            mid = record_id(RecordKind.VALUE, reads.allocate(_VALUE))
+            records.append(ValueRecord(
+                envelope=_code_env(ctx, mid, _VALUE, ctx.step, MARK_ENDED_WHY), attribute=UNIT_PLAN_ATTR,
+                fields={k: v for k, v in marked.fields.items() if k != UNDER_CHECK}, cites=(pid,)))
+            tail += texts.mark_ended_tail(str(marked.fields.get("plan")))
+    return _InForce(tuple(records), pointer, tail)
+
+
+def _in_force_docs(kind: str) -> Tuple[DocName, ...]:
+    """What a version of `kind` coming into force reads: its kind's value, the programme plan and the unit plan in
+    force (the check's cycle, the mark), and a unit plan's unit and unit result."""
+    docs = (DocName(PROGRAMME_PLAN), DocName(UNIT_PLAN_ATTR))
+    return docs + ((DocName(UNIT), DocName(UNIT_RESULT)) if kind == PlanKind.UNIT_PLAN.value else ())
+
+
+def _same_day(ctx: WriteContext, reads: CommitReads, kind: str, why: str) -> Union[Optional[str], CommitWrites]:
+    """I2 for the in-force value: the value it supersedes as a correction, or the refusal of a second one."""
+    same = same_day_record(reads.doc(DocName(kind)), None, ctx.step, ctx.day)
+    if same is not None and not is_correction(why):
+        return _refused(texts.same_day(ctx.step, kind, same))
+    return same
+
+
 def _prepare_plan(item: WriteItem, ctx: WriteContext, why: str) -> Union[Prepared, str]:
     args = item.args
     kinds = tuple(k.value for k in PlanKind)
@@ -423,52 +560,93 @@ def _prepare_plan(item: WriteItem, ctx: WriteContext, why: str) -> Union[Prepare
     cites = _refs(ctx, args.get("cites"))
     in_force = args.get("in_force") is True
     version_counter = f"{kind}:{for_}"
-    unit_plan = kind == PlanKind.UNIT_PLAN.value
-    docs: Tuple[DocName, ...] = ()
-    if in_force:
-        docs = (DocName(kind),) + ((DocName(UNIT), DocName(UNIT_RESULT)) if unit_plan else ())
-    counters = (_PLAN, version_counter) + ((_VALUE,) if in_force else ())
+    # What the milestone reads (its triggers, §5.3.6 item 2), and what coming into force reads.
+    docs = (DocName(kind), DocName(BOUND_FOR), DocName(SETTING), DocName(LAST_REPLAN)) + _check_docs(ctx)
+    docs += tuple(n for n in _in_force_docs(kind) if n not in docs)
+    counters = (_PLAN, version_counter, _VALUE)
 
     def apply(reads: CommitReads) -> CommitWrites:
         supersedes: Optional[str] = None
         if in_force:            # the in-force value is a code-read `set` of the plan's kind: I2 holds for it
-            same = same_day_record(reads.doc(DocName(kind)), None, ctx.step, ctx.day)
-            if same is not None:
-                if not is_correction(why):
-                    return _refused(texts.same_day(ctx.step, kind, same))
-                supersedes = same
+            same = _same_day(ctx, reads, kind, why)
+            if isinstance(same, CommitWrites):
+                return same
+            supersedes = same
+        check = _check(ctx, reads)
+        if in_force and _check_changed(ctx, check):
+            return _refused(texts.CHECK_CHANGED)
         version = reads.allocate(version_counter)
         pid = record_id(RecordKind.PLAN, reads.allocate(_PLAN))
-        records: List[Any] = [PlanRecord(envelope=_env(ctx, pid, _PLAN, why), plan_kind=kind, for_=for_,
-                                         version=version, outline=outline, text=text, derived_from=derived_from,
-                                         cites=cites)]
-        written = [pid]
-        pointer: Optional[PointerMark] = None
+        plan = PlanRecord(envelope=_env(ctx, pid, _PLAN, why), plan_kind=kind, for_=for_, version=version,
+                          outline=outline, text=text, derived_from=derived_from, cites=cites)
+        records: List[Any] = [plan]
         tail = ""
+        milestone = milestone_at_save(ctx.descriptor, kind, version, lambda a: reads.doc(DocName(a)), check,
+                                      ctx.pre.holding)
+        if milestone is not None:        # code's record, written beside the plan by the call's step
+            cid = record_id(RecordKind.VALUE, reads.allocate(_VALUE))
+            pending = ValueRecord(envelope=_code_env(ctx, cid, _VALUE, ctx.step, CHECK_PENDING_WHY),
+                                  attribute=PLAN_CHECK_ATTR, fields={
+                                      "status": PlanCheckStatus.PENDING.value, "plan": pid, "version": version,
+                                      "milestone": milestone})
+            records.append(pending)
+            check = CheckState(value=pending, pending=Anchor(cid, ctx.day, ctx.at))
+            tail = texts.check_pending_tail(milestone)
+        pointer: Optional[PointerMark] = None
         if in_force:
-            vid = record_id(RecordKind.VALUE, reads.allocate(_VALUE))
-            records.append(ValueRecord(envelope=_env(ctx, vid, _VALUE, why), attribute=kind,
-                                       fields={"plan": pid, "version": version}, cites=(pid,),
-                                       supersedes=supersedes))
-            written.append(vid)
-            tail = texts.in_force_tail()
-            if unit_plan:
-                attempt = unit_attempt(reads.doc(DocName(UNIT)).value(), reads.doc(DocName(UNIT_RESULT)).value(),
-                                       for_)
-                uid = record_id(RecordKind.VALUE, reads.allocate(_VALUE))
-                records.append(ValueRecord(envelope=_code_env(ctx, uid, _VALUE, UNIT_PLAN, UNIT_OPENED_WHY),
-                                           attribute=UNIT, fields={"id": for_, "lineage": for_, "attempt": attempt},
-                                           cites=(pid,)))
-                written.append(uid)
-                lines = line_ids(for_, outline)
-                pointer = PointerMark(lines[0] if lines else None)
-                tail = texts.in_force_tail(for_, attempt, lines[0] if lines else "")
-        answer = Applied(texts.written_as(texts.plan_what(kind, for_, version), pid) + tail, tuple(written),
+            done = _into_force(ctx, reads, plan, why, check, supersedes)
+            if isinstance(done, str):
+                tail += texts.not_in_force_tail(done)
+            else:
+                records.extend(done.records)
+                pointer = done.pointer
+                tail += done.tail
+        written = tuple(r.envelope.id for r in records)
+        answer = Applied(texts.written_as(texts.plan_what(kind, for_, version), pid) + tail, written,
                          label=Label(pid))
         return CommitWrites(records=tuple(records), pointer=pointer, answer=answer)
 
     exact = (Op.PLAN.value, kind, for_, normalised(list(outline)), normalised(text), derived_from, in_force)
     return Prepared(CommitNames(docs=docs, counters=counters), apply, exact, loose=(Op.PLAN.value, kind, for_))
+
+
+def _prepare_set_plan(item: WriteItem, ctx: WriteContext, why: str) -> Union[Prepared, str]:
+    """`set programme_plan`: a saved programme plan version, named by its id, brought into force (§5.3.6 item 4)."""
+    args = item.args
+    raw = args.get("fields")
+    fields: Dict[str, Any] = dict(raw) if isinstance(raw, dict) else {}
+    if any(f in CODE_FIELDS.get(PROGRAMME_PLAN, ()) for f in fields):
+        return texts.field_by_code("version")
+    if args.get("key"):
+        return texts.takes_no_key(PROGRAMME_PLAN)
+    named = _ref(ctx, fields.get("plan") if fields else args.get("value"))
+    if not named:
+        return texts.PLAN_ID_MISSING
+    plan = ctx.pre.plan
+    if plan is None or plan.envelope.id != named:
+        return texts.plan_unknown(named)
+    if plan.plan_kind != PROGRAMME_PLAN:
+        return texts.plan_not_programme(named, plan.plan_kind)
+    kind = PROGRAMME_PLAN
+    docs = (DocName(kind),) + _check_docs(ctx) + tuple(n for n in _in_force_docs(kind) if n != DocName(kind))
+
+    def apply(reads: CommitReads) -> CommitWrites:
+        same = _same_day(ctx, reads, kind, why)
+        if isinstance(same, CommitWrites):
+            return same
+        check = _check(ctx, reads)
+        if _check_changed(ctx, check):
+            return _refused(texts.CHECK_CHANGED)
+        done = _into_force(ctx, reads, plan, why, check, same)
+        if isinstance(done, str):
+            return _refused(done)
+        what = texts.set_what(kind)
+        written = tuple(r.envelope.id for r in done.records)
+        return CommitWrites(records=done.records, answer=Applied(
+            texts.written_as(what, written[0]) + done.tail, written, label=Label(written[0])))
+
+    exact = (Op.SET.value, kind, named)
+    return Prepared(CommitNames(docs=docs, counters=(_VALUE,)), apply, exact)
 
 
 _PREPARE = {Op.SET: _prepare_value, Op.ADD: _prepare_value, Op.OBSERVE: _prepare_observe, Op.NOTE: _prepare_note,

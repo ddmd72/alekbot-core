@@ -3,10 +3,11 @@ transaction, in the order written, each answered on its own.
 
 A call is parsed against the steps the programme runs (`write_call.parse_call`); one without its step, or naming a step
 the programme does not run, is refused whole, and the refusal names the steps and the programme's `bound_for` (one
-read). Each item is prepared (`write_ops.prepare`: what needs no read), checked against the turn's earlier writes (the
+read). Each item's pre-read is made (`WriteReads`: the plan check, the type milestones, a named plan, references by
+name, the gate windows, each only for an item that needs it), then it is prepared (`write_ops.prepare`), checked against the turn's earlier writes (the
 re-run keys, below), committed (`CoachingStorePort.commit`, where `apply` checks what needs the reads and builds the
 records), and its committed value records are handed to the type's `after_write`, awaited after the commit and outside
-its transaction (§5.5.8). A store failure ends the call there: that item and every later one answer
+its transaction (§5.5.8). A store failure (the pre-read's or the commit's) ends the call there: that item and every later one answer
 `STORE_FAILED`, and nothing after it is written, so the written order holds.
 
 **No writes in a day run** (§5.3.1): a call in a run whose origin is `COACHING_DAY_RUN_ORIGIN` (the client's daily
@@ -32,7 +33,7 @@ Public interface:
 """
 import asyncio
 from collections import OrderedDict
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import datetime, timedelta, timezone
 from typing import Any, Awaitable, Callable, Dict, List, Mapping, Optional, Tuple
 
@@ -51,6 +52,7 @@ from ...domain.coaching.records import ValueRecord
 from ...domain.coaching.write_rules import is_correction, steps_run
 from ...ports.coaching_store_port import CoachingStorePort
 from ...utils.logger import logger
+from .write_reads import WriteReads
 
 AfterWrite = Callable[[str, Tuple[Any, ...]], Awaitable[None]]
 OnSpans = Callable[[CoachingRun], Awaitable[None]]
@@ -74,6 +76,7 @@ class CoachingWriteService:
     def __init__(self, store: CoachingStorePort, registry: CoachingRegistry, after_write: AfterWrite,
                  clock: Callable[[], datetime] = _utc_now, on_spans: Optional[OnSpans] = None) -> None:
         self._store = store
+        self._reads = WriteReads(store)
         self._on_spans = on_spans
         self._registry = registry
         self._after_write = after_write
@@ -96,7 +99,7 @@ class CoachingWriteService:
         lines: List[str] = []
         written: List[str] = []
         refused = 0
-        counts = [0, 0]                 # flagged, corrected (the run line's)
+        counts = [0, 0, 0]              # flagged, corrected, unresolved (the run line's)
         broken = False
         for item in call.items:
             op = item.op.value if item.op is not None else "?"
@@ -112,7 +115,8 @@ class CoachingWriteService:
             refused += answer.refused
         done = len(lines) - refused
         return WriteAnswer(texts.call_answer(call.step, lines, done, refused), failed=refused > 0,
-                           written=tuple(written), refused=refused, flagged=counts[0], corrected=counts[1])
+                           written=tuple(written), refused=refused, flagged=counts[0], corrected=counts[1],
+                           unresolved=counts[2])
 
     async def recorded(self, run: CoachingRun) -> Tuple[str, ...]:
         """What the turn's earlier attempts recorded (the re-run note's ids, §5.3.1), in written order."""
@@ -128,6 +132,13 @@ class CoachingWriteService:
     async def _item(self, run: CoachingRun, item: WriteItem, ctx: WriteContext, steps: Tuple[str, ...],
                     counts: List[int]) -> Tuple[ItemAnswer, Optional[Label], bool]:
         op = item.op.value if item.op is not None else "?"
+        try:
+            pre, unresolved = await self._reads.read(run, item, ctx.descriptor, ctx.day)
+        except Exception as e:
+            logger.error("[CoachingWrite] %s:%s item %d (%s) not read: %s: %s", run.user_id[:8], run.slug,
+                         item.index, op, type(e).__name__, e, exc_info=True)
+            return ItemAnswer(item.index, op, texts.item_refused(texts.STORE_FAILED), refused=True), None, True
+        ctx = replace(ctx, pre=pre)
         prepared = prepare(item, ctx)
         if isinstance(prepared, str):
             return ItemAnswer(item.index, op, texts.item_refused(prepared), refused=True), None, False
@@ -147,6 +158,7 @@ class CoachingWriteService:
         if applied.refused:
             return ItemAnswer(item.index, op, applied.text, refused=True), None, False
         await self._keep(run, prepared, applied)
+        counts[2] += unresolved
         counts[0] += sum(1 for r in committed.written if r.envelope.flags)
         counts[1] += sum(1 for r in committed.written if isinstance(r, ValueRecord) and r.supersedes
                          and is_correction(r.envelope.why))

@@ -84,13 +84,14 @@ grep 'llm_fallback\|llm_no_fallback\|llm_both_open\|provider_breaker_' alek_debu
 
 One INFO line per run of a coaching project, logged when the run ends (`KernelRunHooks._run_line`,
 `src/services/coaching/kernel_hooks.py`; COACHING_PLATFORM_RFC §5.4.7). Its message is
-`[CoachingRun] user=<8> package=<p> kind=<chat|call_review|reminder> read=<bool> steps=<ids> anchors=<n> unloaded=<n> cut=<n> calls=<n> written=<n> refused=<n> flagged=<n> corrected=<n>`
+`[CoachingRun] user=<8> package=<p> kind=<chat|call_review|reminder> read=<bool> steps=<ids> anchors=<n> unloaded=<n> cut=<n> calls=<n> written=<n> refused=<n> flagged=<n> corrected=<n> unresolved=<n>`
 (the local console shows it so). It carries `json_fields`, so on Cloud Run it is a `jsonPayload` (and `fetch-logs`
 writes it as an empty line: query it): `event="coaching.run"`, `message` and the fields `user` (the first eight characters), `package`, `generation`, `run_kind`, `origin`, `read` (false: the
 programme's records were not read and the summary said so), `steps_at_work`, `anchors` (one object per anchor line:
 `name`, `skill`, `shown` in this generation, `loaded` by the run), `summary_chars`, `sections_cut` (the type sections
 cut at their budget), `skipped` (records this version cannot show), and the coaching tool's `calls`, `written`,
-`refused`, `flagged`, `corrected`. It holds no project name, no value and no text. `unloaded` counts the anchor lines
+`refused`, `flagged`, `corrected` and `unresolved` (references by name, `attribute:key` or `sitting:today`, that
+resolved to no record and were kept as written, §5.3.1). It holds no project name, no value and no text. `unloaded` counts the anchor lines
 whose text was neither shown nor loaded: a run that acted on a step without its text. Dark until a coaching type is
 registered.
 
