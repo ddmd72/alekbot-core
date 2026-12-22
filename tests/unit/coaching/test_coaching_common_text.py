@@ -6,6 +6,8 @@ Nothing composes it yet: `test_nothing_serves_the_text_yet` fails once the loade
 import re
 
 from src.adapters.filesystem_project_template_loader import PROJECT_PACKAGES_ROOT, load_project_packages
+from src.composition.coaching_setup import COACHING_TYPES
+from src.composition.project_setup import REGISTERED_COACHING_TYPES
 from src.domain.agent_note import ABOUT_PROJECT_FIELD
 from src.domain.coaching import coaching_tool_texts
 from src.domain.coaching.kernel_vocabulary import KERNEL_PAGES, KERNEL_VOCABULARY
@@ -45,3 +47,10 @@ def test_the_text_speaks_of_no_one_type():
 def test_nothing_serves_the_text_yet():
     packages = load_project_packages(PROJECT_PACKAGES_ROOT)
     assert not any(TEXT.strip() in packages.skill_text(name) for name in packages.types)
+
+
+def test_no_type_is_registered_before_its_turns_carry_the_text():
+    """The step texts no longer say what this one holds, so a type registered without it would be coached by half."""
+    packages = load_project_packages(PROJECT_PACKAGES_ROOT)
+    registered = {project_type.value for project_type in REGISTERED_COACHING_TYPES} | {t.package for t in COACHING_TYPES}
+    assert not {name for name in registered if TEXT.strip() not in packages.skill_text(name)}
