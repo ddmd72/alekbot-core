@@ -60,7 +60,7 @@ from ....domain.coaching_types.learning.lesson_rule import SHEET, TUTOR, beside,
 from ....utils.logger import logger
 
 _CHAT, _INTAKE, _FALLBACK = "chat", "intake", "fallback"
-_SITTING_STEP, SPOKEN = "sitting", "spoken"
+SITTING_STEP, SPOKEN = "sitting", "spoken"
 Line = Union[SittingLine, str]
 Written = Tuple[str, ...]                       # the ids of the evidence a call wrote
 Phrases = Tuple[Tuple[str, str], ...]           # (word id, the phrase as the learner saw it), in the order added
@@ -149,12 +149,16 @@ class LessonDesk:
 
     async def _evidence(self, args: Mapping[str, Any], standing: Optional[SittingStanding]) -> Optional[WriteAnswer]:
         """The call's evidence, written as the coaching tool writes it; None when it has none."""
+        items = self._items(args, standing)
+        return await self._write({"step": SITTING_STEP, "records": list(items)}) if items else None
+
+    @staticmethod
+    def _items(args: Mapping[str, Any], standing: Optional[SittingStanding]) -> Tuple[Any, ...]:
         before, known = None, []
         if standing is not None:
             before = next((s.envelope.id for s in reversed(standing.sittings) if s.performed_on < standing.today), None)
             known = [i for line in standing.outline for i in named_by(line)]
-        items = lesson_evidence(args, before, known)
-        return await self._write({"step": _SITTING_STEP, "records": list(items)}) if items else None
+        return lesson_evidence(args, before, known)
 
     async def _open(self, call: LessonCall, standing: SittingStanding, written: Written) -> str:
         held = self._opened_by_this_turn(standing, call.line) or standing.open_now

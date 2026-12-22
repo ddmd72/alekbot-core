@@ -14,11 +14,12 @@ call's task, when it had one, then the words due (`tutor_call_review_texts.with_
   the call, so no words of a call can form it.
 
 Public interface:
-    TASK_HEADING, TASK_MAX
+    TASK_MAX, TASK_FIELD                    TASK_FIELD: where a run's file carries the task (`RunFile.about`)
     CallTask(text, line)        .to_record() -> dict, CallTask.from_record(value) -> Optional[CallTask]
     with_task(text, task) -> str
     task_of(text) -> Optional[CallTask]
     learner_lines(text) -> str
+    longest_line(lines) -> str                  the line of `learner_lines` that stands for the call as a whole
 """
 from __future__ import annotations
 
@@ -28,10 +29,10 @@ from dataclasses import dataclass
 from typing import Any, Dict, Final, Optional
 
 from ...coaching.api import SittingLine
-from .tutor_call_review_texts import MUST_SAY_HEADING
+from .tutor_call_review_texts import MUST_SAY_HEADING, TASK_HEADING
 
-TASK_HEADING: Final[str] = "**The call's task**"
 TASK_MAX: Final[int] = 400              # as a plan line's `call` part (`coaching/vocabulary.yaml`)
+TASK_FIELD: Final[str] = "task"
 _RULE = "\n---\n"
 _SAID = "> "
 _TASK_LINE = re.compile(r"- (?P<line>\S+) \((?P<plan>\S+), version (?P<version>\d+), attempt (?P<attempt>\d+)\): "
@@ -99,3 +100,12 @@ def learner_lines(text: str) -> str:
     """The learner's lines of the kept file `text`, in order, one a line, without their mark; "" when there is none."""
     said = text.partition(_RULE)[2].split("\n")
     return "\n".join(line[len(_SAID):] for line in said if line.startswith(_SAID))
+
+
+def longest_line(lines: str) -> str:
+    """The longest of the learner's `lines` that they said once (the first of equals), so that a quote of it is found in
+    one place; all of them together when they said nothing once."""
+    said = lines.split("\n")
+    folded = [" ".join(line.split()).casefold() for line in said]
+    once = [line for line, key in zip(said, folded) if folded.count(key) == 1]
+    return max(once, key=len) if once else lines

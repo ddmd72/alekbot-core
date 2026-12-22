@@ -8,9 +8,9 @@ from src.domain.call_text_file import CallTextEntry
 from src.domain.call_text_markdown import render_call_text_file
 from src.domain.coaching.api import SittingLine
 from src.domain.coaching.quote import NO_MATCH, QuoteSpan, find_quote
-from src.domain.coaching_types.learning.kept_call import TASK_HEADING, CallTask, learner_lines, task_of, with_task
+from src.domain.coaching_types.learning.kept_call import CallTask, learner_lines, longest_line, task_of, with_task
 from src.domain.coaching_types.learning.tutor_call_block import MustSayWord
-from src.domain.coaching_types.learning.tutor_call_review_texts import MUST_SAY_HEADING, with_must_say
+from src.domain.coaching_types.learning.tutor_call_review_texts import MUST_SAY_HEADING, TASK_HEADING, with_must_say
 
 START = datetime(2025, 8, 10, 14, 5, tzinfo=timezone.utc)
 TASK = CallTask('Toy task "one", said twice', SittingLine("pln-3", 2, "u1", 1, "u1:l7"))
@@ -76,3 +76,9 @@ def test_a_part_in_another_form_names_no_task(line):
 def test_a_task_record_of_any_other_shape_is_none(change):
     assert CallTask.from_record(TASK.to_record()) == TASK
     assert CallTask.from_record({**TASK.to_record(), **change}) is None and CallTask.from_record("t") is None
+
+
+@pytest.mark.parametrize("lines, stands", [
+    ("aa\nbbbb\ncc", "bbbb"), ("aaaa\nbb\nAAAA", "bb"), ("aa\nbb", "aa"), ("aa\naa", "aa\naa"), ("", "")])
+def test_the_line_that_stands_for_a_call_is_the_longest_said_once(lines, stands):
+    assert longest_line(lines) == stands

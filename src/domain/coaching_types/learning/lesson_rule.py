@@ -61,7 +61,7 @@ from typing import Any, Collection, Dict, Final, FrozenSet, Mapping, Optional, T
 
 from ...coaching.api import (NEXT_LINE_FIELD, Flag, Opener, Outcome, SittingEvidence, SittingLine, SittingRule, SittingView,
                              Verdict)
-from .vocabulary import HOMEWORK_DONE
+from .vocabulary import HOMEWORK_DONE, SENT_CALL_ORIGIN
 
 SHEET: Final[str] = "sheet"
 TUTOR: Final[str] = "tutor"
@@ -153,5 +153,6 @@ def _advance(view: SittingView, verdict: Verdict) -> Optional[str]:
 
 
 LESSON_RULE: Final[SittingRule] = SittingRule(
-    opens_on=(Opener("lesson", "chat"), Opener("lesson", "intake"), Opener("phrase_or_sheet", "fallback")),
+    opens_on=(Opener("lesson", "chat"), Opener("lesson", "intake"), Opener("phrase_or_sheet", "fallback"),
+              Opener("call_review", SENT_CALL_ORIGIN)),
     judge=_judge, advance=_advance, takes=_takes)
