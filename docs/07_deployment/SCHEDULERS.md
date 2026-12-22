@@ -505,7 +505,7 @@ nothing. Deleting the live job, then, in a later change, the two retired task ty
   when the turn never started (Cloud Tasks retries), else 200 `reviewed`: once started, every outcome is final. The
   run goes through `notify` (kind `EXTERNAL_TASK`, run origin `background:tutor_call`, Smart, `project_slug`) with the
   file's whole text as the `TurnEvent` lines under a header naming the `lang-call-review` skill
-  (`src/domain/tutor_call_review_texts.py`); it records the call's results with `learner_record`
+  (`src/domain/coaching_types/learning/tutor_call_review_texts.py`); it records the call's results with `learner_record`
   (`docs/05_building_blocks/project_channels/ENGINEERING.md` § 16).
 - **`geo_mark_turn`** is enqueued by `GeoMarkService.redeem_link` (`POST /geo/<link_id>`) when the owner wrote text after
   `$geo`; a failed enqueue appends the question and the mark to the session instead. `GeoMarkTurnTask` hands the payload
