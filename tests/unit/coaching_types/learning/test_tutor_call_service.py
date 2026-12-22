@@ -23,7 +23,7 @@ from src.domain.coaching_types.learning.tutor_call_block import MustSayWord
 from src.domain.coaching_types.learning.tutor_call_review_texts import MUST_SAY_HEADING, with_must_say
 from src.domain.coaching_types.learning.tutor_lesson_opening import OPENING_FIELD, LessonOpening
 from src.domain.coaching_types.learning.voice_learnt_phrases import LEARNT_FIELD, LEARNT_PHRASES, LearntList
-from src.services.tutor_call_service import CallDelivery, TutorCallService
+from src.services.coaching_types.learning.tutor_call_service import CallDelivery, TutorCallService
 from src.services.voice_call_setup_service import VoiceCallSetupService
 from src.services.workspace_service import WorkspaceService
 from tests.support.recording_task_queue import make_task_queue

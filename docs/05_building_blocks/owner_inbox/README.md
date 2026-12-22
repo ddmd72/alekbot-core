@@ -34,7 +34,7 @@ about:
   src/services/inbox_schedule_settings_service.py
   src/web/voice_notes_api.py
   src/domain/coaching_types/learning/lesson_call.py
-  src/services/lesson_call_item_type.py
+  src/services/coaching_types/learning/lesson_call_item_type.py
 -->
 # Owner inbox, its intake and voice notes
 
@@ -319,5 +319,7 @@ comparing a new file with an earlier one; a file the bot put in that folder is n
 - `src/web/cabinet_inbox_schedules.py` and `src/services/inbox_schedule_settings_service.py`: each box's schedule as
   the owner sets it.
 - `src/domain/inbox_key.py` and `src/services/inbox_key_service.py`: an inbox key, its shape, mint, lookup and delete.
-- `src/domain/coaching_types/learning/lesson_call.py` and `src/services/lesson_call_item_type.py`: the lesson call, its week and its send;
-  `src/services/tutor_call_handoff_service.py`: how a call reaches the box and how the call page names its call.
+- `src/domain/coaching_types/learning/lesson_call.py` and
+  `src/services/coaching_types/learning/lesson_call_item_type.py`: the lesson call, its week and its send;
+  `src/services/coaching_types/learning/tutor_call_handoff_service.py`: how a call reaches the box and how the call
+  page names its call.

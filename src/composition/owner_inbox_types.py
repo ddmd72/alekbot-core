@@ -34,7 +34,7 @@ from ..ports.media_storage_port import MediaStoragePort
 from ..ports.owner_inbox_item_type_port import InboxItemTypePort
 from ..ports.sealed_note_opener_port import SealedNoteOpenerPort
 from ..services.envelope_box_item_type import EnvelopeBoxItemType
-from ..services.lesson_call_item_type import LessonCallItemType
+from ..services.coaching_types.learning.lesson_call_item_type import LessonCallItemType
 from ..services.owner_inbox_skill_seed import OwnerInboxSkillSeed
 from ..services.voice_note_item_type import VoiceLanguages
 from ..services.voice_note_wake import SkillPresent, VoiceNoteWake

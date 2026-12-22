@@ -18,7 +18,7 @@ from ..ports.ephemeral_store import EphemeralStore
 from ..ports.user_repository import UserRepository
 from ..services.memory_inbox_service import MemoryInboxService
 from ..services.owner_inbox_service import OwnerInboxService
-from ..services.tutor_call_handoff_service import TutorCallHandoff
+from ..services.coaching_types.learning.tutor_call_handoff_service import TutorCallHandoff
 from ..services.user_notification_service import UserNotificationService
 from . import tutor_call_setup, voice_call_summary
 

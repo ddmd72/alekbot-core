@@ -130,7 +130,7 @@ if TYPE_CHECKING:
     from .channel_session_handoff import ChannelSessionHandoff
     from .project_fold_scheduler import ProjectFoldScheduler
     from .project_session_service import ProjectSessionService
-    from .tutor_binding_service import TutorBindingService
+    from .coaching_types.learning.tutor_binding_service import TutorBindingService
     from .workspace_service import WorkspaceService
 
 _DM_TYPES = ("im", "mpim")

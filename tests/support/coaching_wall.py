@@ -85,15 +85,9 @@ def is_coaching_types_module(module: str) -> bool:
 #
 # The list only shrinks, and it may not rot: `test_learning_list_names_existing_modules` fails when a listed module
 # is gone. The PR that deletes a module (P5a, P5b1, P5b2) or moves it under `src/*/coaching_types/` (P6, P7) deletes
-# its line here; a moved module is covered from then on by the wall's ban on `coaching_types`.
-LEARNING_MODULES: Tuple[str, ...] = (
-    # kept, moved in P7 (services)
-    "src.services.lesson_call_item_type",
-    "src.services.tutor_binding_service",
-    "src.services.tutor_call_handoff_service",
-    "src.services.tutor_call_review_task",
-    "src.services.tutor_call_service",
-)
+# its line here; a moved module is covered from then on by the wall's ban on `coaching_types`. P7 moved the last five
+# (the services), so the list is empty: every kept Learning module now lives under `src/*/coaching_types/learning/`.
+LEARNING_MODULES: Tuple[str, ...] = ()
 
 
 def is_learning_module(module: str) -> bool:

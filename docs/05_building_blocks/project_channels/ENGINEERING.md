@@ -95,10 +95,6 @@ covers:
   src/domain/coaching_hooks.py
   src/domain/call_opening.py
   src/domain/call_file_source.py
-  src/services/tutor_binding_service.py
-  src/services/tutor_call_service.py
-  src/services/tutor_call_review_task.py
-  src/services/tutor_call_handoff_service.py
   src/composition/tutor_call_setup.py
 -->
 # Project channels: engineering map
@@ -1398,8 +1394,11 @@ A project type for learning a language, with the bot as the tutor. Its package i
 duplicate the word clock. Its template says `coaching: true`, `mode_owner: coaching` and `code: learning`, and its
 words ledger `writer: tool` and `rules: words` (§ 17, and the ledger rules below), so while no coaching programme is
 registered a Learning project is refused at creation and at reopen. Everything else in this document applies to it
-unchanged. Its domain code is the coaching type package `src/domain/coaching_types/learning/` (COACHING_PLATFORM_RFC
-§5.6); what lives where in it: [Learning's engineering map](../coaching_learning/ENGINEERING.md).
+unchanged. Its code is the coaching type package (COACHING_PLATFORM_RFC §5.6): its domain code in
+`src/domain/coaching_types/learning/`, its services (the tutor binding, the tutor call, its review, its handoff, the
+lesson call's inbox type) in `src/services/coaching_types/learning/` and its record tool `learner_record` in
+`src/infrastructure/coaching_types/learning/`; what lives where in it:
+[Learning's engineering map](../coaching_learning/ENGINEERING.md).
 
 - **Modes.** Four, `learning-words`, `learning-sentences`, `learning-grammar`, `learning-independent`
   (`moment_vocabulary.MODES`, contour `ContourType.LEARNING`): the learner's stage, by what they can join together in
@@ -1483,8 +1482,8 @@ unchanged. Its domain code is the coaching type package `src/domain/coaching_typ
   in the module; the leech is the only signal kind today. `learning_signal_finders.find_signals` is the one seam a new
   kind adds its finder to (over the words ledger's records and the learner's day; each signal carries its subject,
   `CodeSignal.subject`; at most `MAX_FACTS_PER_KIND`, 3, of one kind, the first in file order).
-- **`learner_record`** (`project_catalogue_tools`, `learner_record_write`, `learner_record_texts`; a branch of
-  `workspace_service`). The record tool of this type, declared on every run of a Learning project like `catalogue` and
+- **`learner_record`** (Learning's tool module `infrastructure/coaching_types/learning/learner_tool.py`,
+  `learner_record_write`, `learner_record_texts`; a branch of `workspace_service`). The record tool of this type, declared on every run of a Learning project like `catalogue` and
   `learning` (§ 8): ops `add`/`update` for `word` and `block`, the measures `park`/`drop`/`reset` (each
   with a `measure` text that code appends to the word as a dated entry, so the next signal shows what was tried),
   `due_today` (the full round, `ROUND_CAP`) and `topic_map` (both write nothing: `topic_map` lists each topic's blocks as
@@ -1513,8 +1512,8 @@ unchanged. Its domain code is the coaching type package `src/domain/coaching_typ
   write, the map guard, the item states, the targets and the `course` read were deleted with the old ledgers
   (COACHING_PLATFORM_RFC §6.3 P5b2); Learning's pack code (P8) reads the packs.
 - **A voice-note turn is never judged as language.** The handler sets `SPOKEN_TURN_KEY` (`project_turn_keys`) on a chat
-  turn whose owner message holds a voice note's transcript. In a Learning project's owner run Smart then ends the turn
-  with the keyed note `SPOKEN_TURN_NOTE` (turn-local, never stored), and `learner_record` refuses an `update` carrying a
+  turn whose owner message holds a voice note's transcript. In a Learning project's owner run (Learning's rule,
+  `learner_tool.spoken_learning_turn`, which Smart calls) Smart then ends the turn with the keyed note `SPOKEN_TURN_NOTE` (turn-local, never stored), and `learner_record` refuses an `update` carrying a
   `result` with a `Tool note:` (`REASON_RESULT_SPOKEN`), unless the turn shows a `voice`-source inbox item (an
   account of a voice call, whose results are the call's). Typed answers and the tutor call are the judged paths; the
   call review run is a `notify` run, not a voice-note turn, so the guard never applies to it.
@@ -1636,12 +1635,12 @@ unchanged. Its domain code is the coaching type package `src/domain/coaching_typ
   ones; a `Tool note:` for each empty case (nothing learnt; an area no phrase is in, naming the areas the list holds;
   a time no phrase was first learnt in; everything already given); it records nothing and logs only counts.
 - **The call sent to the project.** A tutor call bound to a project is kept in the owner inbox as a `lesson_call` item
-  (`decisions/lesson_calls_in_owner_inbox.md`, `domain/coaching_types/learning/lesson_call`, `services/lesson_call_item_type.py`) and sent to
+  (`decisions/lesson_calls_in_owner_inbox.md`, `domain/coaching_types/learning/lesson_call`, `services/coaching_types/learning/lesson_call_item_type.py`) and sent to
   its project only on the owner's press, by one path, `OwnerInboxService.send_one`, from three places: Lelik's flag
   during the call, the call page's button after it, and the Cabinet Inbox tab's Send. The call's text is the server's
   own record, the turns the relay reported at the call's end, never the page's lines. At every tutor call's end report
   (`/voice/submit-transcript`, after the one-call marker is released) `TutorCallHandoff.call_ended`
-  (`services/tutor_call_handoff_service.py`, run shielded from the handler) gets the relay's `call_id` (the ticket),
+  (`services/coaching_types/learning/tutor_call_handoff_service.py`, run shielded from the handler) gets the relay's `call_id` (the ticket),
   the call-kind record and the turns. A call with no text, or one that opened unbound, is not kept; a bound one records
   the learner's day (above) and is received as `{turns, opening, started, duration_s}` (the start and length are the
   first turn's start to the last turn's end) under `source_id` `voice_ticket_keys.lesson_call_source` (a keyed digest
@@ -1905,5 +1904,5 @@ levers.
 - `src/domain/project_composition.py::compose_template` — types and modules into a template.
 - `src/domain/coaching_types/learning/word_schedule.py`, `src/domain/coaching_types/learning/ledger_rules.py`,
   `src/domain/coaching_types/learning/learning_silence.py`
-  and `src/services/tutor_call_service.py` — the Learning type's word clock, its words line's rules, the silence ladder
+  and `src/services/coaching_types/learning/tutor_call_service.py` — the Learning type's word clock, its words line's rules, the silence ladder
   and the tutor call.

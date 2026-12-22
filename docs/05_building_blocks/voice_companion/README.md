@@ -4,7 +4,7 @@ about:
   src/services/voice_session_service.py
   src/services/voice_resume_service.py
   src/services/call_text_file_service.py
-  src/services/tutor_call_handoff_service.py
+  src/services/coaching_types/learning/tutor_call_handoff_service.py
   src/services/lelik_persona_service.py
   src/ports/realtime_session_port.py
   src/adapters/openai_realtime_adapter.py

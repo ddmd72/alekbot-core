@@ -43,7 +43,7 @@ from ..services.project_prompt_service import RegistrySource, SkillSource
 from ..services.project_registry_guard import ProjectRegistryGuard
 from ..services.project_prefix_service import ProjectPrefixService
 from ..services.project_session_service import ProjectSessionService
-from ..services.tutor_binding_service import TutorBindingService
+from ..services.coaching_types.learning.tutor_binding_service import TutorBindingService
 from ..services.workspace_service import WorkspaceService
 from ..services.project_awaiting_answers_service import ProjectAwaitingAnswersService
 from ..utils.logger import logger

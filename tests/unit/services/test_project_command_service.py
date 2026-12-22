@@ -1469,7 +1469,7 @@ async def test_the_status_has_one_mode_sentence_per_case(world):
 
 def _with_tutor(world):
     from src.adapters.firestore_user_repo import FirestoreUserRepository
-    from src.services.tutor_binding_service import TutorBindingService
+    from src.services.coaching_types.learning.tutor_binding_service import TutorBindingService
     users = FirestoreUserRepository(world.db, SimpleNamespace(domain_users_collection="eval_users",
                                                               is_production=False), None)
     world.service._tutor_binding = TutorBindingService(users)

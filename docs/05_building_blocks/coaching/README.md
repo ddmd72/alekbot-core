@@ -1,6 +1,7 @@
 <!-- human-doc
 about:
   src/domain/coaching_hooks.py
+  src/services/coaching_types/
 -->
 # Coaching platform
 
@@ -56,6 +57,10 @@ Tests hold that boundary, so it does not depend on care:
 
 ## How it fits
 
+- **The types' own folders.** A type's code lives in folders of its own, apart from the rest of the bot. Learning's
+  code is being gathered there step by step: its pure rules first, then its services (the voice tutor's binding, the
+  call sent to the project and its review, the lesson call kept in the inbox) and its record tool. Each step moves
+  code without changing what it does, so nothing a person uses changes.
 - **Project channels.** A programme is a project of a coaching type; the channel, the session and the fold are the
   project channel's. See [project channels](../project_channels/README.md).
 - **Background work.** The daily run is an hourly tick that claims each programme's day once and hands it to a queued

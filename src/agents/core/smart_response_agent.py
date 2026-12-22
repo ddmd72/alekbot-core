@@ -47,10 +47,11 @@ from ...domain.coaching_types.learning.learner_record_texts import (
 )
 from ...domain.project_catalogue_texts import CATALOGUE_TOOL, LEARNING_TOOL, refused as record_refused
 from ...infrastructure.workspace_tools import WorkspaceSession, build_workspace_tool_declaration, make_workspace_handler
-from ...infrastructure.project_catalogue_tools import (
+from ...infrastructure.project_catalogue_tools import make_record_handler, record_tool_declarations
+from ...infrastructure.coaching_types.learning.learner_tool import (
+    build_learner_record_declaration,
     make_learner_record_handler,
-    make_record_handler,
-    record_tool_declarations,
+    spoken_learning_turn,
 )
 from ...domain.skill import DRAFT_SKILL_TOOL, USE_SKILL_TOOL, Skill, render_catalog, visible_skill_names
 from ...ports.long_turn_registry import LongTurnRegistry
@@ -81,9 +82,8 @@ from ...domain.project import (
     text_digest,
 )
 from ...domain.project_inbox import (
-    INBOX_SHOWN_METADATA_KEY, SHOW_MAX, InboxItem, InboxShown, InboxSourceKind, items_from_context,
+    INBOX_SHOWN_METADATA_KEY, SHOW_MAX, InboxItem, InboxShown, items_from_context,
 )
-from ...domain.project_template import ProjectType
 from ...domain.project_inbox_sending import is_background_run
 from ...domain.project_inbox_texts import INBOX_HEADER, inbox_lines, inbox_note
 from ...domain.project_proposal import ProjectPlace, ProjectPlaceKind
@@ -91,7 +91,7 @@ from ...domain.project_prompt import project_turn_note_header
 from ...domain.playbook import PlaybookTrace, with_guidance_sentence
 from ...domain.project_turn_keys import (
     HISTORY_MARK_METADATA_KEY, HISTORY_NEXT_SEQ_KEY, LAST_PROMPT_TOKENS_METADATA_KEY, NATIVE_ITEMS_METADATA_KEY,
-    PROJECT_EXECUTION_KEY, RECORD_DAY_KEY, REQUEST_FRAME_METADATA_KEY, SPOKEN_TURN_KEY, USER_MESSAGE_AT_METADATA_KEY,
+    PROJECT_EXECUTION_KEY, RECORD_DAY_KEY, REQUEST_FRAME_METADATA_KEY, USER_MESSAGE_AT_METADATA_KEY,
     TOOL_ACTIVITY_METADATA_KEY, TURN_NOTE_METADATA_KEY, record_day_of,
 )
 from ...domain.system_fingerprint import wrap_system
@@ -130,7 +130,7 @@ if TYPE_CHECKING:
     from ...services.project_prompt_service import ProjectPromptService
     from ...services.project_text_service import ProjectTextService
     from ...services.project_awaiting_answers_service import ProjectAwaitingAnswersService
-    from ...services.tutor_binding_service import TutorBindingService
+    from ...services.coaching_types.learning.tutor_binding_service import TutorBindingService
     from ...services.project_management_service import ProjectManagementService
     from ...services.memory_fact_service import MemoryFactService
     from ...services.skill_service import SkillService
@@ -833,14 +833,10 @@ class SmartResponseAgent(BaseAgent):
             # execution when the owner is not in the run (`owner_only_refusal`).
             project_tools = project is not None
             owner_present = bool(message.context.get("interactive_delivery"))
-            # A Learning project's owner turn that came as a voice note: its transcript is the learner's request, never
-            # evidence of their language, so the run gets a note saying so and `learner_record` takes no word result
-            # from it, unless the turn shows a voice tutor call's account (the inbox), whose results are the call's.
-            spoken_learning = bool(
-                project is not None and project.project_type == ProjectType.LEARNING.value and owner_present
-                and message.context.get(SPOKEN_TURN_KEY))
-            spoken_results_refused = spoken_learning and not any(
-                item.source.kind is InboxSourceKind.VOICE for item in items_from_context(message.context)[:SHOW_MAX])
+            # A Learning project's owner turn that came as a voice note gets a note and gives no word result (Learning's
+            # tool holds the rule, `learner_tool.spoken_learning_turn`).
+            spoken_learning, spoken_results_refused = spoken_learning_turn(
+                project.project_type if project is not None else None, owner_present, message.context)
             offer_external_tasks = bool(
                 prompt_user_id and self._external_tasks_enabled
                 and (project_tools or self._entry_chain_holds(message)))
@@ -916,7 +912,9 @@ class SmartResponseAgent(BaseAgent):
                 async def write_record(name: str, args: Any) -> Any:
                     return await records.catalogue_record(record_call, record_slug, name, args,
                                                           record_day or local_date(time.time(), zone))
-                for declaration in record_tool_declarations(project.registries):
+                learner_declaration = build_learner_record_declaration(project.registries)
+                for declaration in [*record_tool_declarations(project.registries),
+                                    *([learner_declaration] if learner_declaration else [])]:
                     tools.append(declaration)
                     local_tools = dict(local_tools or {})
                     local_tools[declaration["name"]] = make_record_handler(write_record, workspace_session)

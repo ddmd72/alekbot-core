@@ -42,19 +42,19 @@ import asyncio
 from datetime import datetime, timezone
 from typing import TYPE_CHECKING, Any, Awaitable, Callable, Dict, Optional
 
-from ..domain.call_text_file import CallTextFileOutcome, entries_from_turns
-from ..domain.coaching_types.learning.lesson_call import (
+from ....domain.call_text_file import CallTextFileOutcome, entries_from_turns
+from ....domain.coaching_types.learning.lesson_call import (
     LESSON_CALL_KEEP, LESSON_CALL_TYPE_ID, call_span, lesson_call_payload, payload_hash,
 )
-from ..domain.owner_inbox import ReceiveOutcome, SendOutcome, item_id_for
-from ..domain.coaching_types.learning.tutor_lesson_opening import OPENING_FIELD, LessonOpening
-from ..domain.voice_mode import VoiceMode
-from ..domain.voice_ticket_keys import call_kind_key, lesson_call_page_key, lesson_call_source
-from ..ports.ephemeral_store import EphemeralStore
-from ..utils.logger import logger
+from ....domain.owner_inbox import ReceiveOutcome, SendOutcome, item_id_for
+from ....domain.coaching_types.learning.tutor_lesson_opening import OPENING_FIELD, LessonOpening
+from ....domain.voice_mode import VoiceMode
+from ....domain.voice_ticket_keys import call_kind_key, lesson_call_page_key, lesson_call_source
+from ....ports.ephemeral_store import EphemeralStore
+from ....utils.logger import logger
 
 if TYPE_CHECKING:
-    from .owner_inbox_service import OwnerInboxService
+    from ...owner_inbox_service import OwnerInboxService
 
 _USER, _SOURCE, _BOUND = "user_id", "source_id", "bound"
 

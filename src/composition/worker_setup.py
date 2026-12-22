@@ -53,7 +53,7 @@ from ..services.owner_inbox_worker_tasks import OwnerInboxPrepareTask, OwnerInbo
 from ..services.provider_registry import ProviderRegistry
 from ..services.start_daily_email_review_task import StartDailyEmailReviewTask
 from ..services.task_dispatch_service import TaskDispatchService
-from ..services.tutor_call_review_task import TutorCallReviewTask
+from ..services.coaching_types.learning.tutor_call_review_task import TutorCallReviewTask
 from ..services.user_notification_service import UserNotificationService
 from ..services.video_generation_delivery import deliver_video
 from ..services.video_generation_polling_task import VideoGenerationPollingTask

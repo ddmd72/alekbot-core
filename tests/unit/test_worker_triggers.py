@@ -118,7 +118,7 @@ def test_the_trigger_set_is_the_thirteen_scheduler_types_and_the_enqueue_only_on
 def test_the_call_review_is_queued_by_the_tutor_call_service_alone():
     """ENGINEERING § 16 "The call sent to the project": the call page's send queues the review; nothing else does."""
     assert {s.where.rsplit(":", 1)[0] for s in wt.enqueue_sites() if s.task_type == "tutor_call_review"} == {
-        "src/services/tutor_call_service.py"}
+        "src/services/coaching_types/learning/tutor_call_service.py"}
 
 
 # ----------------------------------------------------------------------------- the extractor's own tests

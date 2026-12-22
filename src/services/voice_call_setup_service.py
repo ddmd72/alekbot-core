@@ -31,7 +31,7 @@ from src.utils.logger import logger
 
 if TYPE_CHECKING:  # type-only: services/ must not import agents/ at runtime
     from src.agents.lelik_agent import LelikAgent
-    from src.services.tutor_call_service import TutorCallService
+    from src.services.coaching_types.learning.tutor_call_service import TutorCallService
 
 
 # The one-call marker's field naming the call that holds it (`one_call_owner` of its ticket). A marker without it (written
