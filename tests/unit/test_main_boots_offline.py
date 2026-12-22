@@ -139,6 +139,8 @@ ENQUEUE_PAYLOADS: Dict[str, dict] = {
     "owner_inbox_process": {"user_id": "u1", "type_id": "no_such_type"},
     # One programme's day as `DayTickTask` enqueues it (COACHING_PLATFORM_RFC §5.4.1).
     "coaching_day": {"user_id": "u1", "account_id": "a1", "slug": "demo-project", "day": "2026-10-23"},
+    # One plan check as `PlanCheckQueue` enqueues it, by the id of its `plan_check` record (COACHING_PLATFORM_RFC §5.3.6).
+    "coaching_plan_check": {"user_id": "u1", "slug": "demo-project", "check": "val-1"},
 }
 
 # A retired type's body that a live scheduler job still posts though the script no longer names the job (it would bring
@@ -248,6 +250,8 @@ MATRIX: Dict[str, Expect] = {
     # registered is refused by the service (the run names the type in its errors), never a 501.
     # The coaching day task (P13): no coaching type is registered, so it posts nothing and touches no claim.
     "coaching_day": Expect(200, {"skipped": "no_coaching_type"}),
+    # The plan check (P15): with no coaching type registered it reads nothing of the programme and calls no model.
+    "coaching_plan_check": Expect(200, {"skipped": "no_coaching_type"}),
     "owner_inbox_prepare": Expect(200, {"status": "no_item"}, log="[OwnerInbox] id=i1 prepare: no such item"),
     "owner_inbox_process": Expect(200, {"handed": 0, "not_started": [], "locked": [], "errors": ["no_such_type"]},
                                   log="[OwnerInbox] type=no_such_type user=u1 run: the type is not registered"),
