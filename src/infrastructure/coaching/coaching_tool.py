@@ -1,0 +1,111 @@
+"""The `coaching` tool's declaration and handler (COACHING_PLATFORM_RFC §5.3.1, §5.7 hooks 1 and 2).
+
+The declaration is built from the type's descriptor alone, so it is the same on every run of a generation (hook 2):
+`step` and `records` are required; an item's `fields` object lists every typed field the type's attributes, the
+kernel's and its evidence kinds declare, by name, each typed as its kind when every owner of the name agrees, else as
+a string (code parses it by its owner's kind, `write_rules.coerce_fields`); `value` is a string for the same reason.
+Each item requires `op` and `why`. The texts are `domain/coaching/coaching_tool_texts.py`'s.
+
+The handler runs one call through the write service bound to the run (`write(args)`), and answers its text; a call
+whose write raises answers a `Tool error` and writes nothing more. The run's binding to its workspace session (the
+lock) is the host's (`ProjectRun.serial`), applied by the kernel's hook 1.
+
+Public interface:
+    build_coaching_declaration(descriptor) -> dict
+    make_coaching_handler(write) -> LocalToolHandler
+"""
+from typing import Any, Awaitable, Callable, Dict, Iterable, List, Mapping, Tuple
+
+from ...domain.coaching import coaching_tool_texts as texts
+from ...domain.coaching.descriptor import TypeDescriptor
+from ...domain.coaching.extension.vocabulary import FieldKind, FieldSpec
+from ...domain.coaching.kernel_vocabulary import KERNEL_VOCABULARY
+from ...domain.coaching.names import PlanKind
+from ...domain.coaching.write_call import WriteAnswer
+from ...domain.llm import ToolCall
+from ...utils.logger import logger
+from ..delegation_engine import LocalToolHandler, ToolResult
+
+_JSON_TYPES = {FieldKind.NUMBER: {"type": "number"}, FieldKind.INTEGER: {"type": "integer"},
+               FieldKind.FLAG: {"type": "boolean"}, FieldKind.IDS: {"type": "array", "items": {"type": "string"}}}
+_STRING = {"type": "string"}
+_STRINGS = {"type": "array", "items": {"type": "string"}}
+
+
+def _schema(kinds: Iterable[FieldKind]) -> Dict[str, Any]:
+    shapes = [_JSON_TYPES.get(kind, _STRING) for kind in kinds]
+    return dict(shapes[0]) if shapes and all(s == shapes[0] for s in shapes) else dict(_STRING)
+
+
+def _typed_fields(descriptor: TypeDescriptor) -> Dict[str, Dict[str, Any]]:
+    """Every typed field name the type may write, with the kinds its owners give it."""
+    owners: Dict[str, List[FieldKind]] = {}
+
+    def add(specs: Iterable[FieldSpec]) -> None:
+        for spec in specs:
+            owners.setdefault(spec.name, []).append(spec.kind)
+
+    for attribute in KERNEL_VOCABULARY.attributes + descriptor.vocabulary.attributes:
+        add(attribute.fields)
+        for _, specs in attribute.part_fields:
+            add(specs)
+    for kind in descriptor.vocabulary.evidence_kinds:
+        add(kind.fields)
+    return {name: _schema(kinds) for name, kinds in sorted(owners.items())}
+
+
+def _outline_line(descriptor: TypeDescriptor) -> Dict[str, Any]:
+    props = {spec.name: _schema([spec.kind]) for spec in descriptor.vocabulary.plan_fields.line_fields}
+    return {"type": "object", "properties": props}
+
+
+def _param(name: str, shape: Mapping[str, Any]) -> Dict[str, Any]:
+    return {**shape, "description": texts.PARAMS[name]}
+
+
+def build_coaching_declaration(descriptor: TypeDescriptor) -> Dict[str, Any]:
+    """The tool's declaration for one type (module docstring)."""
+    item: Dict[str, Any] = {
+        "op": {**_param("op", _STRING), "enum": list(texts.OPS)},
+        "as": _param("as", _STRING),
+        "attribute": _param("attribute", _STRING),
+        "key": _param("key", _STRING),
+        "fields": _param("fields", {"type": "object", "properties": _typed_fields(descriptor)}),
+        "value": _param("value", _STRING),
+        "standing": _param("standing", _STRING),
+        "why": _param("why", _STRING),
+        "cites": _param("cites", _STRINGS),
+        "kind": _param("kind", _STRING),
+        "about": _param("about", _STRINGS),
+        "note": _param("note", _STRING),
+        "quote": _param("quote", _STRING),
+        "topic": _param("topic", _STRING),
+        "text": _param("text", _STRING),
+        "for": _param("for", _STRING),
+        "derived_from": _param("derived_from", _STRING),
+        "outline": _param("outline", {"type": "array", "items": _outline_line(descriptor)}),
+        "in_force": _param("in_force", {"type": "boolean"}),
+    }
+    return {"name": texts.COACHING_TOOL, "description": texts.COACHING_DESCRIPTION,
+            "parameters": {"type": "object", "properties": {
+                "step": _param("step", _STRING),
+                "records": _param("records", {"type": "array", "items": {
+                    "type": "object", "properties": item, "required": ["op", "why"]}}),
+            }, "required": ["step", "records"]}}
+
+
+PLAN_KINDS: Tuple[str, ...] = tuple(k.value for k in PlanKind)
+
+
+def make_coaching_handler(write: Callable[[Mapping[str, Any]], Awaitable[WriteAnswer]]) -> LocalToolHandler:
+    """The handler of one run (module docstring). Never raises."""
+
+    async def handle(tool_call: ToolCall) -> ToolResult:
+        try:
+            answer = await write(dict(tool_call.args or {}))
+        except Exception as e:
+            logger.error("[CoachingTool] call not written: %s: %s", type(e).__name__, e, exc_info=True)
+            return ToolResult(name=tool_call.name, result_str=texts.call_refused(texts.STORE_FAILED), failed=True)
+        return ToolResult(name=tool_call.name, result_str=answer.text, failed=answer.failed)
+
+    return handle
