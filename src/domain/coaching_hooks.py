@@ -187,7 +187,7 @@ def joined_run_hooks(first: ProjectRunHooks, second: ProjectRunHooks) -> Project
 
     async def run_start(project: ProjectView, run: ProjectRun) -> RunStart:
         a = await first.run_start(project, run)
-        b = await second.run_start(project, replace(run, programme=a.programme))
+        b = await second.run_start(project, run if a.programme is None else replace(run, programme=a.programme))
         async def finish(end: RunEnd) -> None:
             # Both run, whatever the first does; its error is raised after the second ran, for the host to log.
             try:
