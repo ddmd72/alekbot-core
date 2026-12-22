@@ -146,6 +146,23 @@ class TestTheBasisIsCopiedFromTheOwnersTurn:
         line = 'D3 Decision three · 2026-11-02 · "The roof ·\u00a0felt"'
         assert line in first.state_text.splitlines() and line in second.state_text.splitlines()
 
+    @pytest.mark.parametrize("space", ["\u00a0", " "])
+    def test_an_update_that_restates_a_basis_with_a_middle_dot_keeps_it(self, space):
+        # The fold is told to give every field on an update, a kept basis "as the line holds it"; a model reads the
+        # no-break space and may write a plain one back. The owner turns here do not hold the words any more.
+        first = _apply([_decision({"turn": 2, "quote": "the roof felt"})], turns={2: "The roof · felt waits.", 4: "Fine."})
+        assert first.ok, first.violations
+        update = {"op": "update", "id": "D3", "fields": {"decision": "Decision three, reworded", "since": "2026-11-02",
+                                                         "basis": f'"The roof ·{space}felt"'}}
+        fold = {"status": "active", "sections": K_SECTIONS, "items": [update], "log": [K_LOG], "keep": [],
+                "off_topic": []}
+        second = apply_fold(first.state_text, parse_fold_output(json.dumps(fold)), K_BARE, K_SESSION, K_DAY,
+                            registries={ledger.path: _empty() for ledger in K_BARE.registries()},
+                            project_name="Demo project", owner_turns_by_seq={2: "Fine.", 4: "Fine."})
+        assert second.ok, second.violations
+        assert ('D3 Decision three, reworded · 2026-11-02 · "The roof ·\u00a0felt"'
+                in second.state_text.splitlines())
+
     def test_a_quote_of_only_whitespace_is_a_shape_error(self):
         fold = {"sections": {}, "items": [_decision({"turn": 2, "quote": " \n "})], "log": [], "keep": [],
                 "off_topic": []}
