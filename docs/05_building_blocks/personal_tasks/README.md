@@ -75,6 +75,11 @@ What it is not:
   reference taken from an earlier list or search result. An unknown reference is refused.
 - **A run that already has tool results never ends as a timeout.** The orchestrator could repeat a write it never saw
   succeed. So the answer is composed from the tool results instead.
+- **A run is never retried as a whole.** A retry after a write would repeat the write, so a failed run stays failed and
+  the orchestrator decides what to do.
+- **A shortened list keeps its counts.** When the tool results are too long for the answer, whole tasks are left out
+  from the end, and the answer still says how many tasks the list has and how many were left out, so "not in the list"
+  is never read from a cut.
 - **The webhook never blocks Microsoft.** Errors are logged and the reply stays an acknowledgement. A failed index update
   is repaired by the next notification or re-read.
 - **A notification is trusted only through its subscription.** One shared secret proves the sender is Microsoft; it does

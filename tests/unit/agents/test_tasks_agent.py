@@ -911,3 +911,81 @@ def test_empty_zone_name_resolves_to_utc(name):
 
 def test_known_zone_is_kept():
     assert str(_resolve_zone("Europe/Paris")) == "Europe/Paris"
+
+
+# =============================================================================
+# No whole-run retry; the raw-results fallback keeps the counts of a long list
+# =============================================================================
+
+
+class TestNoWholeRunRetry:
+
+    async def test_a_transient_error_after_create_task_creates_exactly_one_task(self):
+        """NO_RETRY_POLICY: BaseAgent never re-executes the run, so a task created before the error is not created again."""
+        from src.domain.exceptions import LLMUnavailableError
+
+        agent, provider, _ = _make_agent()
+        provider.create_task.return_value = _make_task(title="Renew the library card")
+        calls = []
+
+        async def call_llm(request, turn=1):
+            calls.append(turn)
+            if len(calls) % 2 == 1:     # a run's first turn asks for the tool, its second turn hits the outage
+                return _llm_responses("create_task", {"title": "Renew the library card"}, "")[0]
+            raise LLMUnavailableError("overloaded")
+
+        with patch.object(agent, "_call_llm", side_effect=call_llm), patch("asyncio.sleep", new=AsyncMock()):
+            await agent.process(_make_message(query="create the task: renew the library card"))
+
+        assert provider.create_task.await_count == 1
+
+
+class TestFactsAnswerOfALongList:
+
+    _N_TASKS = 60   # more than a page (20): the page the tool returns is full and its text is past _FACTS_MAX_CHARS
+
+    async def _facts(self):
+        from src.agents.tasks_agent import _FACTS_MAX_CHARS, TasksAgent
+        from src.domain.llm import Message, MessagePart
+
+        agent, provider, _ = _make_agent()
+        provider.list_tasks.return_value = [
+            _make_task(task_id=f"task-{i}", title=f"Renew the library card, step {i:02d}: " + "details " * 30)
+            for i in range(self._N_TASKS)
+        ]
+        page = await agent._execute_tool("list_tasks", {}, _USER_ID)
+        messages = [Message(role="user", parts=[MessagePart(tool_response={"name": "list_tasks", "response": page})])]
+        return TasksAgent._facts_answer(messages, "the task specialist wrote no summary of these results"), page, _FACTS_MAX_CHARS
+
+    async def test_the_cut_keeps_counts_and_note_cuts_on_a_whole_task_and_states_the_number_left_out(self):
+        import json
+
+        text, page, limit = await self._facts()
+        prefix = "Tool note: the task specialist wrote no summary of these results. Tool results: "
+        assert text.startswith(prefix)
+        facts = text[len(prefix):]
+
+        assert len(facts) <= limit
+        [result] = json.loads(facts)            # whole JSON: no task is split mid-way
+        body = result["response"]
+        assert body["total"] == self._N_TASKS and body["pages"] == page["pages"] and body["note"] == page["note"]
+        kept = body["tasks"]
+        assert 0 < len(kept) < len(page["tasks"])
+        assert kept == page["tasks"][:len(kept)]
+        assert body["tasks_left_out"] == len(page["tasks"]) - len(kept)
+        assert str(body["tasks_left_out"]) in body["cut_note"]
+        keys = list(body)
+        assert keys.index("note") < keys.index("tasks")
+
+    async def test_a_list_within_the_limit_is_passed_whole_without_a_cut_note(self):
+        from src.agents.tasks_agent import TasksAgent
+        from src.domain.llm import Message, MessagePart
+
+        agent, provider, _ = _make_agent()
+        provider.list_tasks.return_value = [_make_task()]
+        page = await agent._execute_tool("list_tasks", {}, _USER_ID)
+        messages = [Message(role="user", parts=[MessagePart(tool_response={"name": "list_tasks", "response": page})])]
+
+        text = TasksAgent._facts_answer(messages, "why")
+
+        assert "tasks_left_out" not in text and "cut_note" not in text
