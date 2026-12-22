@@ -134,6 +134,8 @@ is unchanged. The workflow also passes `TEST_GCS_BUCKET` and `TEST_TASKS_QUEUE` 
 
 Extending the fake with a new Firestore feature = a new scenario in `tests/support/firestore_parity.py`, run on the emulator and with `make test-cloud`; an adapter that starts using a feature the fake lacks fails loudly (unsupported operator / no such method) — extend the fake then, never work around it in the test.
 
+**A store whose transactions can meet must survive contention on the fake**, as it must on the test database: run them through `run_transaction` (`src/utils/firestore_transaction.py`). `EvalDb` transactions contend by default and deterministically: each transactional read yields to the event loop once, so gathered transactions interleave; the older transaction commits first; a younger one that read a document the commit wrote gets `Aborted` on its next read (the client's decorator does not retry it) or on its commit (retried, five attempts, then the client's `ValueError`). A test with no concurrent transaction sees no change, except one that counts event-loop ticks across a transactional read. `ABORT_CONTENDING_TRANSACTIONS` in `tests/support/firestore_eval.py` is the one switch (on); the parity scenario `transactions_contended_by_many` compares the outcome with the test database.
+
 ## Store kits (P11)
 
 - **The rule.** Every public class of a store module in `src/adapters/` that implements a port (`firestore_*`, `gcs_*`, `gcp_task_queue`,
