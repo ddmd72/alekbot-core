@@ -685,7 +685,7 @@ async def test_the_first_unit_plan_runs_under_check_with_no_second_unit_until_th
     assert not bound.failed and "no longer under check" in bound.text
     unmarked = await world.current("unit_plan")
     assert dict(unmarked.fields) == {"plan": "plan-2", "version": 1}
-    assert (unmarked.envelope.by, unmarked.envelope.actor) == ("plan", "code")
+    assert (unmarked.envelope.by, unmarked.envelope.actor) == ("engine", "code")       # no value of the plan step (I2)
 
 
 async def _first_in_force(world: World) -> None:
