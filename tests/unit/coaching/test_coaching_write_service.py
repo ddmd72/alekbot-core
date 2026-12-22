@@ -920,18 +920,17 @@ async def test_a_types_unit_plan_milestone_is_checked_but_never_beside_a_frames_
     assert _checks(world)[-1]["fields"]["milestone"] == "toy:first_block"
 
 
-async def test_only_the_findings_of_the_check_in_force_are_answered_and_counted(world):
-    """Two frames' first plans checked on one day: the older check's findings neither hold nor open the newer's I7."""
+async def test_an_older_checks_findings_neither_hold_nor_open_a_newer_ones_i7(world):
+    """Two frames' first plans checked on one day: each version waits for the answers to its own findings only."""
     await world.write("plan", programme_item())
     await findings_in(world, "find-1")
     await world.write("plan", programme_item(FRAME_B), run=world.run("t-2"))
     await findings_in(world, "find-2", plan="plan-2")
-    older = await world.write("plan_check", item("set", attribute="finding", key="find-1", value="rejected"),
-                              run=world.run("t-3"))
-    assert older.failed and texts.finding_unknown("find-1", ("find-2",)) in older.text
+    held = await world.write("plan", _bind("plan-2"), run=world.run("t-3"))
+    assert texts.i7_unanswered(("find-2",)) in held.text and await world.current("programme_plan") is None
     await world.write("plan_check", item("set", attribute="finding", key="find-2", value="rejected"),
                       run=world.run("t-4"))
-    bound = await world.write("plan", item("set", attribute="programme_plan", value="plan-2"), run=world.run("t-5"))
+    bound = await world.write("plan", _bind("plan-2"), run=world.run("t-5"))
     assert not bound.failed and (await world.current("programme_plan")).fields["plan"] == "plan-2"
 
 
@@ -1053,3 +1052,76 @@ async def test_a_check_that_changes_under_every_read_is_answered_send_again_once
     answer = await world.write("plan", _bind("plan-1"), run=world.run("t-2"))
     assert answer.failed and texts.CHECK_CHANGED in answer.text and len(reads) == 3
     assert await world.current("programme_plan") is None
+
+
+# ----------------------------------------------------------------------------- the reviewer's second round (P14)
+
+
+async def test_the_pending_record_keeps_every_milestone_that_held_and_none_of_them_fires_again(world, monkeypatch):
+    """§5.3.6 item 2: a setting change and a re-intake before one plan are one check, and the next version is a
+    revision at both."""
+    _toy_steps(monkeypatch, milestones=(), milestones_off=())
+    await _first_in_force(world)
+    world.clock.day(1)
+    await world.write("review", item("set", attribute="setting", value="toy:park"), run=world.run("t-2", days=1))
+    await _bound_for(world, "intake", step="review", turn="t-3", days=1)
+    await world.write("intake", item("set", attribute="toy:level", fields={"grade": 2}, standing="stated"),
+                      run=world.run("t-3", days=1))
+    await world.write("intake", item("set", attribute="bound_for", value="plan"), run=world.run("t-3", days=1))
+    await world.write("plan", programme_item(), run=world.run("t-4", days=1))
+    pending = _checks(world)[-1]["fields"]
+    assert (pending["plan"], pending["milestone"], list(pending["held"])) == (
+        "plan-2", "after_reintake", ["setting_change"])
+    queued = len(_checks(world))
+    await world.write("plan", programme_item(derived_from="plan-2"), run=world.run("t-5", days=1))
+    assert len(_checks(world)) == queued
+
+
+async def test_a_types_milestone_that_held_beside_a_kernel_one_is_kept_and_does_not_fire_again(world, monkeypatch):
+    from src.domain.coaching.api import Milestone
+    _toy_steps(monkeypatch, milestones=(Milestone("toy:moved", when="toy.always", checks="programme_plan"),))
+    await world.write("plan", programme_item())
+    [pending] = _checks(world)
+    assert (pending["fields"]["milestone"], list(pending["fields"]["held"])) == ("first_plan", ["toy:moved"])
+    await world.write("plan", programme_item(derived_from="plan-1"), run=world.run("t-2"))
+    assert len(_checks(world)) == 1
+
+
+async def test_a_setting_written_before_the_first_plan_is_no_milestone_and_first_plan_can_be_off(world, monkeypatch):
+    _toy_steps(monkeypatch, milestones=(), milestones_off=())
+    await world.write("goals", item("set", attribute="setting", value="toy:home"))
+    await world.write("plan", programme_item())
+    [pending] = _checks(world)
+    assert pending["fields"]["milestone"] == "first_plan" and "held" not in pending["fields"]
+    _toy_steps(monkeypatch, milestones=(), milestones_off=("first_plan",))
+    await world.write("plan", programme_item(FRAME_B), run=world.run("t-2"))
+    assert len(_checks(world)) == 1
+
+
+async def test_a_version_derived_from_the_checked_one_ends_the_mark_and_the_unit_continues(world):
+    """§5.3.6 item 5: by the revision's `derived_from`, the unit goes on under it with no re-plan trigger."""
+    await _unit_under_check(world)
+    await findings_in(world)
+    bound = await world.write("plan", programme_item(derived_from="plan-1", in_force=True), run=world.run("t-2"))
+    assert not bound.failed and (await world.current("programme_plan")).fields["plan"] == "plan-3"
+    assert "under_check" not in (await world.current("unit_plan")).fields and _replan_triggers(world) == []
+
+
+async def test_an_item_committed_again_is_dated_after_the_check_it_read_again(world, monkeypatch):
+    """§9: the loser re-reads. Its record carries a new instant, later than the record it lost to, so same-day order
+    stays written order."""
+    await world.write("plan", programme_item())
+    read, landed = world.writes._reads.read, []
+
+    async def the_findings_land_after_the_first_read(*args, **kwargs):
+        pre = await read(*args, **kwargs)
+        if not landed:
+            await findings_in(world)
+            landed.append((await world.current("plan_check")).envelope.at)
+        return pre
+
+    monkeypatch.setattr(world.writes._reads, "read", the_findings_land_after_the_first_read)
+    answer = await world.write("plan", _bind("plan-1"), run=world.run("t-2"))
+    bound = await world.current("programme_plan")
+    assert not answer.failed and bound.fields["plan"] == "plan-1" and bound.envelope.at > landed[0]
+    assert len([v for v in world.values().values() if v["attribute"] == "programme_plan"]) == 1
