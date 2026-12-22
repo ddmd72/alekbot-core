@@ -9,8 +9,10 @@ log (`rebuild_projection`, the script's and the store kit's check).
 What is in force (kernel concept §4.2, §4.3):
 - one value per key (no key for a single attribute, a part, an entry id, or the keyed attribute's key);
 - a record that `supersedes` another takes its place;
-- otherwise a new record replaces the value of its key under the attribute's merge rule: M1 and M2 always, M3 only
-  when `m3_replaces` says so (a write kept but not applied stays in the log, never in force);
+- otherwise a new record replaces the value of its key when it is not older (`on`, then `at`: a record written late
+  but dated earlier, such as a call review carrying the call's day, stays in the log only), under the attribute's merge
+  rule: M1 and M2 always, M3 only when `m3_replaces` says so (a write kept but not applied stays in the log, never in
+  force);
 - a list attribute keeps its open entries and its `CLOSED_KEPT` most recent closed ones (`ended`, `taken`); every
   entry stays in the log for ever.
 
@@ -102,7 +104,8 @@ def fold_value(doc: ProjectionDoc, record: ValueRecord, attribute: Attribute) ->
     current = next((v for v in values if v.key == record.key), None)
     if replaced is not None:
         values = [v for v in values if v is not replaced and v.key != record.key] + [record]
-    elif current is None or m3_replaces(attribute, _standing(current), _standing(record)):
+    elif current is None or (_order(record) >= _order(current)
+                             and m3_replaces(attribute, _standing(current), _standing(record))):
         values = [v for v in values if v.key != record.key] + [record]
     if attribute.key_kind is KeyKind.LIST:
         open_now = [v for v in values if v.status not in _CLOSED]

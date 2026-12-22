@@ -97,3 +97,13 @@ def test_the_rebuild_folds_the_log_in_written_order_and_counts_what_it_cannot_re
     assert doc.value().envelope.id == "val-2" and doc.anchors.by_value[("result", "flat")].id == "val-1"
     assert rebuilt.skipped == 1 and set(rebuilt.exits) == {"plan", "sitting"}
     assert rebuilt.latest_evidence["toy:drill"].envelope.id == "ev-1"
+
+
+def test_a_record_written_late_but_dated_earlier_stays_in_the_log_only():
+    """The stored projection is the (on, at) fold of the log (§5.2.8): a call review carrying the call's day, written
+    after a newer value, does not take force; its step's anchor is still the newest of that step."""
+    newer = value("val-2", "toy:check_result", {"result": "better"}, DAY + timedelta(days=1), by="intake")
+    late = value("val-3", "toy:check_result", {"result": "flat"}, DAY, 30, by="toy:retest_check")
+    doc = _fold(CHECK, newer, late)
+    assert doc.value().envelope.id == "val-2" and doc.anchors.by_step["toy:retest_check"].id == "val-3"
+    assert doc == rebuild_projection([newer, late], SCHEMA.attribute).docs[DocName("toy:check_result")]
