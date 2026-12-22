@@ -14,6 +14,7 @@ from pydantic import BaseModel, field_validator, model_validator
 from .inbox_envelope import is_envelope_attachment_key
 from .llm import Message
 from .project_template import COACHING_CLASS, ProjectType
+from .project_tool_activity import TOOL_RESULT_PREFIX
 
 MAX_NAME_LEN = 64
 MAX_DESCRIPTION_LEN = 250
@@ -42,7 +43,9 @@ SKILL_VERBS: Tuple[str, ...] = ("save", "list", "delete")
 
 _NAME_RE = re.compile(r"^[a-z0-9]+(?:-[a-z0-9]+)*$")
 # Strict and whole-line: the stub `[Skill "x" was applied here…]` must never match.
-_BODY_MARKER_RE = re.compile(r'^\[Skill "([a-z0-9-]+)" v(\d+)\]$', re.MULTILINE)
+# A body's marker is a whole line, or (a project's stored turn, PROJECT_CHANNELS_RFC §5.2) a whole line after the
+# tool-activity result prefix: a project's past turn keeps `use_skill`'s result as `Tool result: [Skill "x" v2]`.
+_BODY_MARKER_RE = re.compile(rf'^(?:{re.escape(TOOL_RESULT_PREFIX)})?\[Skill "([a-z0-9-]+)" v(\d+)\]$', re.MULTILINE)
 _SEGMENT_RE = re.compile(r"^[A-Za-z0-9._-]+$")
 _SHA_RE = re.compile(r"^[0-9a-f]{64}$")
 
@@ -387,7 +390,7 @@ def skill_saved_note(name: str, version: int) -> str:
 
 def visible_skill_names(messages: Iterable[Message]) -> Dict[str, int]:
     """Names whose body the model can see, each with the version of its newest visible body: markers in MODEL text
-    after history tiering. A stale body must not stand in for a newer saved version (AGENT_WORKSPACE_RFC §11.2).
+    after history tiering, at a line's start or after a project turn's `Tool result: ` prefix. A stale body must not stand in for a newer saved version (AGENT_WORKSPACE_RFC §11.2).
 
     Reads part.text only — a tiered-out turn still carries full_text, which the model never sees.
     """

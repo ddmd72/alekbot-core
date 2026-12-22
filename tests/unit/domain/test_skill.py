@@ -2,6 +2,7 @@ import pytest
 from pydantic import ValidationError
 
 from src.domain.llm import Message, MessagePart
+from src.domain.project_tool_activity import TOOL_RESULT_PREFIX, build_turn_prompt_text
 from src.domain.skill import (
     MAX_SKILL_MD_BYTES,
     Skill,
@@ -121,3 +122,23 @@ class TestFoldSkillContexts:
 
     def test_no_valid_contexts_is_a_no_op(self):
         assert fold_skill_contexts("F", "S", [None, {"body": "x"}]) == ("F", "S")
+
+
+class TestVisibleInProjectTurn:
+    """A project keeps `use_skill`'s result as a `Tool result: ` line (COACHING_PLATFORM_RFC §5.3.7 item 4, §7.7):
+    the marker after that prefix is a visible body, so `use_skill` answers "already in your context"."""
+
+    def test_a_project_turns_tool_result_line_shows_the_body(self):
+        activity = ('Tool call: use_skill({"name": "toy-intake"})\n\n' + TOOL_RESULT_PREFIX
+                    + body_marker("toy-intake", 3))
+        text = build_turn_prompt_text(activity + "\n1. Toy step one.", "Toy answer.")
+        assert visible_skill_names([Message(role="model", parts=[MessagePart(text=text)])]) == {"toy-intake": 3}
+
+    def test_the_prefix_must_open_the_line_and_be_the_result_prefix(self):
+        msgs = [Message(role="model", parts=[MessagePart(text="see " + TOOL_RESULT_PREFIX + body_marker("toy-intake", 1))]),
+                Message(role="model", parts=[MessagePart(text="Tool call: " + body_marker("toy-intake", 1))])]
+        assert visible_skill_names(msgs) == {}
+
+    def test_a_user_message_with_the_prefix_cannot_fake_it(self):
+        msgs = [Message(role="user", parts=[MessagePart(text=TOOL_RESULT_PREFIX + body_marker("toy-intake", 1))])]
+        assert visible_skill_names(msgs) == {}
