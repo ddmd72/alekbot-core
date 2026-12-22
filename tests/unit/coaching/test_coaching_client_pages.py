@@ -2,7 +2,7 @@
 the write tool: the pages render the records in force, the listings name the months and the attempts' gate folders,
 `history <page>` groups every value of the page's attributes newest first and stops at `VIEW_MAX_BYTES`, and a
 project with no programme or a path that is no page is refused with a tool note. Every value is invented."""
-from datetime import timedelta
+from datetime import datetime, timedelta, timezone
 
 import pytest
 
@@ -121,3 +121,41 @@ async def test_an_attempts_gate_pages_are_listed_and_read_through_the_service_wi
     assert texts.window_header(1, 1) in left and "ev-1 evidence toy:drill" in left and "ev-2 " not in left
     assert "toy question one" not in left                     # a gate page never shows `asked_text`
     assert "cited by val-2: no" in left
+
+
+# ----------------------------------------------------------------------------- the client's zone (§5.4.1)
+
+# 20:00 UTC on 30 April is 06:00 on 1 May in Brisbane (UTC+10, no daylight saving), past the toy's day cutoff.
+EVE_UTC = datetime(2027, 4, 30, 20, 0, tzinfo=timezone.utc)
+UTC_PLUS_10 = "Australia/Brisbane"
+
+
+async def test_a_utc_plus_10_client_on_the_1st_gets_its_current_month_page(world):
+    from src.domain.run_project import run_zone_scope
+    reader = ProgrammeReader(world.store, REGISTRY, {toy.PACKAGE: world.services})
+    pages = ClientPagesService(reader, world.store, clock=lambda: EVE_UTC)
+    with run_zone_scope(UTC_PLUS_10):
+        months = await pages.listing(USER, SLUG, "sittings/")
+        may = await pages.read(USER, SLUG, "sittings/2027-05.md")
+    assert months[-1] == "sittings/2027-05.md" and may.startswith("[client/sittings/2027-05.md")
+    assert (await pages.listing(USER, SLUG, "sittings/"))[-1] == "sittings/2027-04.md"      # no zone: UTC
+    with pytest.raises(WorkspaceRefused):
+        await pages.read(USER, SLUG, "sittings/2027-05.md")
+
+
+async def test_now_md_dates_today_as_the_runs_summary_does(world):
+    from dataclasses import replace
+    from types import SimpleNamespace
+    from src.composition.coaching_setup import coaching_run_hooks
+    from src.domain.coaching_hooks import ProjectRun, ProjectView
+    from src.domain.run_project import run_zone_scope
+    from src.domain.turn_identity import TURN_ID_CONTEXT_KEY
+    hooks = coaching_run_hooks(REGISTRY, world.store, {toy.PACKAGE: world.services}, clock=lambda: EVE_UTC)
+    run = ProjectRun(user_id=USER, owner_present=True, zone=UTC_PLUS_10, run_origin="chat", generation=1,
+                     context={TURN_ID_CONTEXT_KEY: "t-1", "current_message_parts": [SimpleNamespace(text="toy")]})
+    [summary] = (await hooks.run_start(ProjectView(slug=SLUG, project_type=toy.PACKAGE), replace(run))).summary
+    reader = ProgrammeReader(world.store, REGISTRY, {toy.PACKAGE: world.services})
+    with run_zone_scope(UTC_PLUS_10):
+        now = await ClientPagesService(reader, world.store, clock=lambda: EVE_UTC).read(USER, SLUG, "now.md")
+    [today] = [line for line in summary.split("\n") if line.startswith("today: ")]
+    assert today.startswith("today: 2027-05-01") and today in now.split("\n")

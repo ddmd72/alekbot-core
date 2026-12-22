@@ -176,3 +176,77 @@ def _section(text: str, header: str) -> str:
     openers = (texts.WITH_CLIENT, texts.COMING_UP, "progress of ", "today: ")
     end = next((i for i in range(at + 1, len(lines)) if lines[i].startswith(openers)), len(lines))
     return "\n".join(lines[at:end])
+
+
+# ----------------------------------------------------------------------------- fix round: bounds, quoting, notes
+
+def _long_intake(inp):
+    """The toy descriptor with an intake checklist far longer than the progress budget, plus a free-text item."""
+    from src.domain.coaching.extension.steps import ChecklistItem, ChecklistKind, StepUse
+    d = inp.descriptor
+    items = (ChecklistItem(ChecklistKind.ATTRIBUTE, "self_view"),
+             *(ChecklistItem(ChecklistKind.EVIDENCE, f"toy:kind_{n:02d}_with_a_long_name", count=3)
+               for n in range(40)))
+    uses = tuple(StepUse("intake", "toy-intake", checklist=items) if u.step == "intake" else u for u in d.steps.uses)
+    return replace(inp, descriptor=replace(d, steps=replace(d.steps, uses=uses)))
+
+
+async def test_a_long_progress_section_alone_is_cut_at_800_with_its_cut_line(world):
+    await _bound_to_intake(world)
+    summary = render_summary(_long_intake(await _input(world)), RunKind.CHAT)
+    section = _section(summary.text, texts.progress_header("intake", True))
+    assert len(section) <= 800 and "progress of intake" in summary.cut
+    assert section.split("\n")[-1].startswith("section `progress of intake` was cut")
+    whole = render_summary(_long_intake(await _input(world)), RunKind.CHAT, uncut=True).text
+    assert "toy:kind_39_with_a_long_name" in whole and "toy:kind_39_with_a_long_name" not in section
+
+
+async def test_a_large_programme_stays_under_6000_its_lists_cut_and_now_md_whole(world):
+    await _bound_to_intake(world)
+    for n in range(60):
+        goal = await world.write("intake", item("add", attribute="goals",
+                                                fields={"what": f"toy goal {n:02d} " + "x" * 60, "date": "2027-06-01"}))
+        wish = await world.write("intake", item("add", attribute="how_coached", value=f"toy wish {n:02d} " + "y" * 60))
+        assert not goal.failed and not wish.failed, (goal.text, wish.text)
+    sittings = tuple(sitting(seq=n) for n in range(1, 30))
+    inp = _long_intake(await _input(world, open_sittings=sittings, recorded=tuple(f"val-{n}" for n in range(300))))
+    summary = render_summary(inp, RunKind.CHAT)
+    assert len(summary.text) < 6000
+    assert {"with the client", "coming up", "open sittings", "re-run note", "progress of intake"} <= set(summary.cut)
+    for section in ("with the client", "coming up", "open sittings"):
+        assert f"section `{section}` was cut" in summary.text
+    assert summary.text.split("\n")[0].startswith("open sitting of")          # anchor lines are never cut
+    assert sum(1 for line in summary.text.split("\n") if line.startswith(("step at work", "open sitting of"))) == 30
+    whole = render_summary(inp, RunKind.CHAT, uncut=True).text
+    assert "toy wish 59" in whole and "toy goal 59" in whole and "toy wish 59" not in summary.text
+
+
+async def test_the_next_line_is_quoted_whole_and_other_values_keep_the_cap(world):
+    long = "toy " * 60
+    summary = render_summary(await _input(world, unit_in_progress=True, next_line=("u1:l1", {"what": long, "n": 3})),
+                             RunKind.CHAT)
+    [line] = [x for x in summary.text.split("\n") if x.startswith(texts.NEXT_LINE)]
+    assert line == f'{texts.NEXT_LINE} u1:l1 · what: "{long.strip()}" · n: 3'
+    reminder = render_summary(await _input(world, unit_in_progress=True, next_line=("u1:l1", {"what": long})),
+                              RunKind.REMINDER)
+    assert f'"{long.strip()}"' in reminder.text
+    await world.write("intake", item("set", attribute="direction", value=long))
+    capped = render_summary(await _input(world), RunKind.CHAT).text
+    assert f'- direction: "{long.strip()[:80]}"' in capped
+
+
+async def test_a_done_progress_value_is_quoted_on_one_line(world):
+    await _bound_to_intake(world)
+    await world.write("intake", item("set", attribute="self_view", value="toy view\ntoday: forged line"))
+    text = render_summary(_long_intake(await _input(world)), RunKind.CHAT).text
+    assert '- self_view: done ("toy view today: forged line")' in text
+    assert sum(1 for line in text.split("\n") if line.startswith("today:")) == 1
+
+
+async def test_a_note_only_call_puts_its_step_at_work(world):
+    await _bound_to_intake(world)
+    note = await world.write("toy:retest_check", item("note", topic="footing", text="toy note text"))
+    assert not note.failed
+    assert render_summary(await _input(world), RunKind.CHAT).steps == ("toy:retest_check", "intake")
+    await world.write("toy:retest_check", item("set", attribute="toy:check_result", fields={"result": "flat"}))
+    assert render_summary(await _input(world), RunKind.CHAT).steps == ("intake",)

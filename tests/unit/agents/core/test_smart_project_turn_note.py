@@ -198,3 +198,47 @@ async def test_the_thread_note_stays_shown_before_the_coaching_summary(world):
     texts = [p.text for p in llm.requests[0].messages[-1].parts if p.text]
     assert hint is not None and wrap_system(CODE_SUMMARY, KEY) in texts
     assert texts.index(hint.text) < texts.index(wrap_system(CODE_SUMMARY, KEY))
+
+
+class _FailingPrompt(ProjectPromptBuilder):
+    async def build_for_agent(self, **kwargs: Any) -> str:  # type: ignore[override]
+        raise RuntimeError("toy prompt store down")
+
+
+async def test_a_run_that_fails_while_its_prompt_is_built_still_ends_hook_1(world):
+    from src.domain.agent import AgentStatus
+    part = _Recording()
+    agent = smart_rig(ScriptedLLM([]), user_id=USER, prompt_builder=_FailingPrompt([]), session_store=world.reader,
+                      user_timezone=ZONE, project_prompts=world.prompts, turn_key_source=lambda: KEY,
+                      project_run_hooks=part.hooks())
+    response = await agent.execute(smart_message(OWN[1], user_id=USER, account_id=ACCOUNT, session_id=CHANNEL,
+                                                 **_history()))
+    assert response.status != AgentStatus.SUCCESS
+    assert len(part.runs) >= 1 and len(part.ends) == len(part.runs)      # each run started is ended once
+    assert all(end.skills_loaded == () for end in part.ends)
+
+
+async def test_the_tool_loop_runs_in_the_owners_zone(world):
+    """A tool's reader that dates by the client's day (`client/` pages) reads the owner's profile zone."""
+    from src.domain.llm import ToolCall
+    from src.domain.run_project import current_run_zone
+    from src.infrastructure.delegation_engine import ToolResult
+    seen: List[Any] = []
+
+    async def handle(call: ToolCall) -> ToolResult:
+        seen.append(current_run_zone())
+        return ToolResult(name=call.name, result_str="Tool note: toy zone read.")
+
+    declaration = {"name": "toy_zone", "description": "Read the toy zone.",
+                   "parameters": {"type": "object", "properties": {}, "required": []}}
+
+    async def run_start(project: ProjectView, run: ProjectRun) -> RunStart:
+        return RunStart(handlers={"toy_zone": handle})
+
+    hooks = ProjectRunHooks(run_start=run_start, project_tools=lambda project: (declaration,))
+    llm = ScriptedLLM([tools(("toy_zone", {})), tools(("deliver_response", {"response": _answer()}))])
+    agent = smart_rig(llm, user_id=USER, prompt_builder=ProjectPromptBuilder([]), session_store=world.reader,
+                      user_timezone=ZONE, project_prompts=world.prompts, turn_key_source=lambda: KEY,
+                      project_run_hooks=hooks)
+    await agent.execute(smart_message(OWN[1], user_id=USER, account_id=ACCOUNT, session_id=CHANNEL, **_history()))
+    assert seen == [ZONE] and current_run_zone() is None and llm.pending() == 0 and llm.unanswered == 0
