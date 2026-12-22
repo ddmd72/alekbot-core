@@ -8,6 +8,7 @@ import pytest
 
 from src.domain.project_fold import BasisRef, FoldCheck, apply_fold, parse_fold_output
 from src.domain.project_quote_span import closest_span, quoted
+from src.domain.project_template import split_fields
 from tests.unit.domain.test_project_fold import K_BARE, K_DAY, K_GOAL_BODIES, K_LOG, K_SECTIONS, K_SESSION, _k_state
 
 OWNER_TURNS = {2: "From now on   Decision Three holds, and the shed roof waits.", 4: "Fine."}
@@ -116,6 +117,34 @@ class TestTheBasisIsCopiedFromTheOwnersTurn:
         result = _apply([_decision({"turn": 2, "quote": quote})], turns=turns)
         assert result.ok, result.violations
         assert 'D3 Decision three · 2026-11-02 · "the roof waits 🙂 — then the shed."' in result.state_text.splitlines()
+
+    @pytest.mark.parametrize("said, quote", [
+        ("Keep the roof · felt waits.", "the roof felt"),
+        ("Keep the roof · felt waits.", "the rof felt"),
+        ("Keep the roof · · felt waits.", "the roof felt waits"),
+        ("Keep the roof ·\n· felt waits.", "keep the roof felt"),
+    ])
+    def test_the_owners_middle_dot_stays_in_the_basis_and_splits_no_field(self, said, quote):
+        result = _apply([_decision({"turn": 2, "quote": quote})], turns={2: said, 4: "Fine."})
+        assert result.ok, result.violations
+        [line] = [line for line in result.state_text.splitlines() if line.startswith("D3 ")]
+        decision, since, basis = split_fields(line.removeprefix("D3 "))
+        assert (decision, since) == ("Decision three", "2026-11-02")
+        assert basis.strip('"') and " ".join(basis.strip('"').split()) in " ".join(said.split())
+        assert "roof" in basis and "felt" in basis
+
+    def test_a_basis_with_a_middle_dot_is_carried_unchanged_by_the_next_fold(self):
+        turns = {2: "The roof · felt waits.", 4: "Fine."}
+        first = _apply([_decision({"turn": 2, "quote": "the roof felt"})], turns=turns)
+        assert first.ok, first.violations
+        fold = {"status": "active", "sections": K_SECTIONS, "items": [], "log": [K_LOG], "keep": [],
+                "off_topic": []}
+        registries = {ledger.path: _empty() for ledger in K_BARE.registries()}
+        second = apply_fold(first.state_text, parse_fold_output(json.dumps(fold)), K_BARE, K_SESSION, K_DAY, registries=registries,
+                            project_name="Demo project", owner_turns_by_seq={2: "Fine.", 4: "Fine."})
+        assert second.ok, second.violations
+        line = 'D3 Decision three · 2026-11-02 · "The roof ·\u00a0felt"'
+        assert line in first.state_text.splitlines() and line in second.state_text.splitlines()
 
     def test_a_quote_of_only_whitespace_is_a_shape_error(self):
         fold = {"sections": {}, "items": [_decision({"turn": 2, "quote": " \n "})], "log": [], "keep": [],

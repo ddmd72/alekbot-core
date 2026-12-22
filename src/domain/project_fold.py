@@ -175,6 +175,8 @@ _CHILD_FOLD_KEYS = ("sections", "items", "status")
 _HEADING_LIKE = re.compile(r"\s*#+\s*(.*?)[\s#]*")
 # Every line boundary str.splitlines knows except "\n": a model text with one would split differently in a reader.
 _OTHER_LINE_BREAKS = re.compile("[\r\v\f\x1c\x1d\x1e\x85\u2028\u2029]")
+# The field separator as a copied quote keeps it: its second space no-break, so no reader splits the line there.
+_KEPT_SEPARATOR = FIELD_SEPARATOR[:-1] + "\u00a0"
 _SUPERSEDED_BY = re.compile(r"\b(?i:superseded\s+by)\s+(D\d+)\b")
 DECISION_PREFIX = "D"
 _DECISION_ID = re.compile(r"D\d+")
@@ -452,7 +454,8 @@ def _render_fields(edit: ItemEdit, template: ProjectTemplate, owner_turns_by_seq
 def _resolve_basis(item_id: str, ref: BasisRef, owner_turns_by_seq: Optional[Mapping[int, str]],
                    violations: List[FoldViolation]) -> Optional[str]:
     """The owner's words from the turn `ref` points at, quoted; with no turns given (a caller with no session), the
-    model's quote as given."""
+    model's quote as given. A ` · ` the owner wrote would read as the line's field separator, so its second space is
+    stored as a no-break space: the words stay whole, and the quote check (`_plain`) reads the two spaces alike."""
     if owner_turns_by_seq is None:
         return quoted(" ".join(ref.quote.split()))
     turn = owner_turns_by_seq.get(ref.turn)
@@ -467,7 +470,7 @@ def _resolve_basis(item_id: str, ref: BasisRef, owner_turns_by_seq: Optional[Map
             FoldCheck.DECISION_QUOTE_NOT_OWNERS, f"decision {item_id}: the quote shares no word with owner turn "
             f"{ref.turn}; point at the turn that holds the words"))
         return None
-    return quoted(span)
+    return quoted(span.replace(FIELD_SEPARATOR, _KEPT_SEPARATOR))
 
 
 def _decision_lines(fold: FoldOutput, template: ProjectTemplate, fold_date: date,

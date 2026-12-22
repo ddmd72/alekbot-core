@@ -437,7 +437,9 @@ anything landed, the baseline at the cut): `decisions/project_fold_data_safety.m
   a session with no owner turn: `DECISION_WITHOUT_OWNER_TURN`). The model points, code copies: a basis given as
   `{"turn": n, "quote": …}` must name an owner turn of the folded session (else `DECISION_QUOTE_NOT_OWNERS`), and code
   writes the window of that turn's words, as long as the quote, that is most like it (word keys folded as above, then
-  difflib's letter-by-letter ratio over the joined keys; an exact window first; the first on a tie). No threshold: the
+  difflib's letter-by-letter ratio over the joined keys; an exact window first; the first on a tie). A word with no
+  letter or digit (a dash, an emoji) is copied but not counted; a ` · ` in the owner's words keeps one no-break space,
+  so it never reads as the line's field separator. No threshold: the
   one refusal is a quote sharing no word with the turn, which says the pointer is wrong. Whatever is written is the
   owner's own words. Every added decision has a `[decision]` log line naming its id, which code writes when the model's
   log has none (`DECISION_NOT_LOGGED` stays as the invariant). The fold task passes the owner turns by number
