@@ -1586,6 +1586,63 @@ async def test_a_lifecycle_that_raises_at_a_close_propagates_after_the_close_is_
     assert await world.binding(P2) is None
 
 
+def _refusing_lifecycle(world, at):
+    """Hook 5 answering a refusal at one event (COACHING_PLATFORM_RFC §5.7 row 5), told events recorded."""
+    from src.domain.coaching_hooks import LifecycleRefusal
+    told = []
+
+    async def lifecycle(event, project):
+        told.append(event.value)
+        return LifecycleRefusal("the garden shed is locked for the winter") if event.value == at else None
+    world.service._lifecycle = lifecycle
+    return told
+
+
+async def test_a_reopen_the_type_refuses_writes_nothing_and_answers_the_refusals_reason(world):
+    await world.existing(bound_channel=P2)
+    assert (await world.service.close_project("u1", SLUG, "reached", channel_id=P2)).done
+    told = _refusing_lifecycle(world, "reopened")
+    applied = await world.service.bind_here("u1", "slack", P1, "channel", SLUG, reopen=True)
+    assert not applied.done and applied.reply.messages() == (M.PROJECT_REOPEN_REFUSED,)
+    assert fields(applied.reply, M.PROJECT_REOPEN_REFUSED) == {
+        "slug": SLUG, "reason": "the garden shed is locked for the winter"}
+    project = await world.store.get_project("u1", SLUG)
+    assert project.archived is not None and project.archived.outcome == "reached"
+    assert project.bound_channel is None and await world.binding(P1) is None and told == ["reopened"]
+
+
+async def test_a_refusal_at_a_create_is_logged_and_the_project_is_created(world, caplog):
+    told = _refusing_lifecycle(world, "created")
+    assert (await world.run(f"project {SLUG} goal-dispatcher")).messages()[0] is M.PROJECT_CREATED
+    project = await world.store.get_project("u1", SLUG)
+    assert project is not None and project.archived is None and told == ["created"]
+    assert any(r.levelname == "WARNING" and "refusal is ignored" in r.getMessage()
+               and "the garden shed is locked for the winter" in r.getMessage() for r in caplog.records)
+
+
+async def test_a_refusal_at_a_close_is_logged_and_the_close_stands(world, caplog):
+    await world.existing(bound_channel=P2)
+    told = _refusing_lifecycle(world, "closed")
+    assert (await world.service.close_project("u1", SLUG, "reached", channel_id=P2)).done
+    project = await world.store.get_project("u1", SLUG)
+    assert project.archived is not None and project.archived.outcome == "reached" and told == ["closed"]
+    assert await world.binding(P2) is None
+    assert any(r.levelname == "WARNING" and "refusal is ignored" in r.getMessage() for r in caplog.records)
+
+
+async def test_the_create_tells_the_lifecycle_hook_the_record_it_then_stores(world):
+    seen = []
+
+    async def lifecycle(event, project):
+        seen.append(project)
+    world.service._lifecycle = lifecycle
+    assert (await world.run(f"project {SLUG} goal-dispatcher")).messages()[0] is M.PROJECT_CREATED
+    stored = await world.store.get_project("u1", SLUG)
+    (told,) = seen
+    assert (told.provenance_key, told.created_at, told.template, told.modes) == (
+        stored.provenance_key, stored.created_at, stored.template, stored.modes)
+
+
 # ------------------------------------------------------------------------------------------------ coaching types
 
 def _coaching_area(world, *, mode_owner=None, registered=frozenset()):

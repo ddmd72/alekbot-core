@@ -153,3 +153,81 @@ async def test_without_a_feed_no_call_is_fed():
     await service.prepare("t1", "u1", "a1", "web", VoiceMode.TUTOR)
     assert store.data[ticket_key("t1")]["instructions"] == "base" and agent.asked == [(VoiceMode.TUTOR, False)]
     assert store.data[call_kind_key("t1")] == {"call_kind": "web", "mode": "tutor"}
+
+
+# -- hook 6's host side (P8): the call setup reads the voice binding, the type answers for the open project ----------
+
+async def _bound_world(pointer):
+    """The real `VoiceBoundProject` over the project store on the evaluating fake: `vokabeln` (learning, open),
+    `garden-shed` (goal, open) and `old-shed` (learning, closed); the user's pointer names one or none."""
+    from datetime import datetime, timezone
+
+    from src.adapters.firestore_project_store import FirestoreProjectStore
+    from src.domain.project import ProjectArchive, ProjectExecutionSetting
+    from src.domain.user import PerformanceTier
+    from src.services.project_session_service import ProjectSessionService
+    from src.services.voice_bound_project import VoiceBoundProject
+    from tests.support.firestore_eval import EvalDb
+    setting = ProjectExecutionSetting(provider="claude", tier=PerformanceTier.PERFORMANCE, thinking_effort="medium")
+    projects = FirestoreProjectStore(EvalDb(), "eval_projects")
+    sessions = ProjectSessionService(projects, draw_key=lambda: "amber-falcon-river")
+    for slug, kind in (("vokabeln", "learning"), ("garden-shed", "goal"), ("old-shed", "learning")):
+        await sessions.create_project("u1", slug, kind, setting)
+    await projects.archive_project("u1", "old-shed", ProjectArchive(
+        outcome="stopped", archived_at=datetime(2026, 12, 1, tzinfo=timezone.utc)))
+
+    async def get_user(user_id):
+        return SimpleNamespace(tutor_project=pointer)
+    return VoiceBoundProject(SimpleNamespace(get_user=get_user), projects)  # type: ignore[arg-type]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("pointer,read", [(None, []), ("old-shed", []), ("garden-shed", []),
+                                          ("vokabeln", [("u1", "vokabeln")])],
+                         ids=["no-binding", "closed", "another-type", "bound-learning"])
+async def test_learnings_feed_is_asked_only_for_the_open_learning_project_the_binding_names(pointer, read):
+    from src.composition.coaching_setup import learning_feed
+    asked = []
+
+    class _Tutor:                     # Learning's call context, recorded: what the type reads for the call
+        async def call_context(self, project):
+            asked.append((project.user_id, project.slug))
+            return None
+    feed = learning_feed(_Tutor())
+    store, agent = MemoryStore(), _ModeAgent()
+    service = VoiceCallSetupService(store, AsyncMock(), AsyncMock(return_value=agent), digest_key=b"k" * 32,
+                                    feed=feed, bound_project=await _bound_world(pointer))
+    await service.prepare("t1", "u1", "a1", "web", VoiceMode.TUTOR)
+    assert asked == read
+    assert store.data[ticket_key("t1")]["instructions"] == "base" and agent.asked == [(VoiceMode.TUTOR, False)]
+
+
+@pytest.mark.asyncio
+async def test_a_binding_that_cannot_be_read_runs_the_call_unfed_and_logs_it(caplog):
+    asked = []
+
+    async def bound_project(user_id):
+        raise RuntimeError("users down")
+
+    async def feed(project, name):
+        asked.append(name)
+        return Feed(block="b")
+    store, agent = MemoryStore(), _ModeAgent()
+    service = VoiceCallSetupService(store, AsyncMock(), AsyncMock(return_value=agent), digest_key=b"k" * 32,
+                                    feed=feed, bound_project=bound_project)
+    await service.prepare("t1", "u1", "a1", "web", VoiceMode.TUTOR)
+    assert asked == [] and agent.asked == [(VoiceMode.TUTOR, False)]
+    assert store.data[ticket_key("t1")]["instructions"] == "base"
+    assert store.data[call_kind_key("t1")] == {"call_kind": "web", "mode": "tutor"}
+    assert any(r.levelname == "ERROR" and "voice binding" in r.getMessage() for r in caplog.records)
+
+
+@pytest.mark.asyncio
+async def test_without_a_feed_the_binding_is_never_read():
+    async def bound_project(user_id):
+        raise AssertionError("read without a feed")
+    store, agent = MemoryStore(), _ModeAgent()
+    service = VoiceCallSetupService(store, AsyncMock(), AsyncMock(return_value=agent), digest_key=b"k" * 32,
+                                    bound_project=bound_project)
+    await service.prepare("t1", "u1", "a1", "web", VoiceMode.TUTOR)
+    assert store.data[ticket_key("t1")]["instructions"] == "base" and agent.asked == [(VoiceMode.TUTOR, False)]
