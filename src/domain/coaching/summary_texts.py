@@ -1,5 +1,5 @@
 """The coaching summary's and the `client/` pages' texts (COACHING_PLATFORM_RFC §5.3.3, §5.3.4, §5.3.7). Pure: stdlib
-only. Code texts, shipped by deploy.
+and the kernel's step names. Code texts, shipped by deploy.
 
 The summary is code's text in the system's voice (Smart keys it, turn-local, never stored); a page is a workspace
 result. Both are data computed from the programme's records: the texts here explain what each part is for, so the
@@ -12,6 +12,8 @@ Public interface:
 from __future__ import annotations
 
 from typing import Final, Iterable, Sequence
+
+from .names import PAUSE, RETURN_ENTRY
 
 # ----------------------------------------------------------------------------- the anchor lines (§5.3.7 item 4)
 
@@ -26,6 +28,21 @@ def sitting_anchor_line(box: str, skill: str, shown: bool) -> str:
     if shown:
         return f"open sitting of `{box}`. Its text, `{skill}`, is shown above: act by it."
     return f"open sitting of `{box}`. Its text, `{skill}`, is NOT in this conversation: call `use_skill {skill}` before you answer."
+
+
+def steps_wait_line(status: str, span: str, start: str, ends: str, resume: str, skill: str, shown: bool) -> str:
+    """In place of the steps' lines while a break or an end covers the day: the state, its entry, the step that meets
+    a long absence with where its text is (`skill` empty: none of its own), and the one write that ends the span
+    (`ends` empty: no day is set)."""
+    until = f"it ends by itself on {ends}" if ends else "no day is set for its end"
+    text = ""
+    if skill:
+        text = (f" Its text, `{skill}`, is shown above: act by it then." if shown else
+                f" Its text, `{skill}`, is NOT in this conversation: call `use_skill {skill}` before that answer.")
+    return (f"the programme is {status} since {start} (entry `{span}` of pauses), and {until}: its steps wait. Answer "
+            f"what the client writes; when they are back after a long absence, that first answer is step "
+            f"`{RETURN_ENTRY}`.{text} Only if they want to go on with the programme, set resumes_on of `{span}` to "
+            f"{resume}, as step `{PAUSE}`; its steps go on from that day.")
 
 
 # ----------------------------------------------------------------------------- the summary
@@ -67,6 +84,25 @@ def plan_check_lost(plan: str, version: object) -> str:
 NONE: Final[str] = "none"
 NEXT_LINE: Final[str] = "next line of the unit plan in force:"
 NO_NEXT_LINE: Final[str] = "next line: none left in the unit plan in force."
+
+
+def unit_end_next(step: str, skill: str, shown: bool) -> str:
+    """The line after `NO_NEXT_LINE`: the unit's end, and where that step's text is (`skill` empty: none of its own)."""
+    if not skill:
+        text = ""
+    elif shown:
+        text = f" Its text, `{skill}`, is shown above: act by it."
+    else:
+        text = (f" Its text, `{skill}`, is NOT in this conversation: call `use_skill {skill}` before you conclude the "
+                "unit.")
+    return f"the unit's end comes next, written by step `{step}`.{text}"
+
+
+def open_triggers(entries: Sequence[str]) -> str:
+    return (f"open re-plan triggers: {', '.join(entries)}. Each is a reason to change the plan; the next review weighs "
+            "them, and the last_replan it writes names in triggers those it took up:")
+
+
 OPEN_SITTING: Final[str] = "open sitting:"
 WITH_CLIENT: Final[str] = "with the client (open wishes, direction, engagement):"
 COMING_UP: Final[str] = "coming up (dated entries from today on):"

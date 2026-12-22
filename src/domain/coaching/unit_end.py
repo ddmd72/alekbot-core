@@ -15,9 +15,11 @@ domain.
 - **The part.** `not_met` names the failing part and `unscored` the part not run: the next unit plan carries it, so a
   result without it is refused, like a span without its typed fields. `met` names none.
 - **The lineage rule.** A gate not met sends the failing part back to `unit_plan`, a second one in a row to `review`,
-  a third writes a re-plan trigger; an unscored gate is run once more. The misses are counted by code from the log: the
-  attempts of this lineage whose latest result is `not_met` since the last `met`, in the order they ran; an unscored
-  attempt counts as no miss and ends no row. Nothing is stored: the answer of the write states the count and what follows.
+  a third writes a re-plan trigger. An unscored gate is run once more on its first unscored attempt alone, unless its
+  part is missing because a call was never sent (that part goes into the next unit); a second unscored attempt is
+  decided on the evidence there is. Both are counted by code from the log: the attempts of this lineage whose latest
+  result is `not_met` (or `unscored`) since the last `met`, in the order they ran; an unscored attempt counts as no
+  miss and ends no row. Nothing is stored: the answer of the write states the count and what follows.
 
 Public interface:
     UnitAttemptId = (unit id, attempt), LineageKey = (frame, lineage)
@@ -26,10 +28,11 @@ Public interface:
     lineage_attempts(units, plans) -> tuple of UnitAttemptId        those of the latest unit's lineage
     result_fields(current, unit, given) -> fields
     part_problem(fields) -> Optional[str]
-    misses(results, fields, attempts) -> int
+    misses(results, fields, attempts) -> int, unscored(results, fields, attempts) -> int
 """
 from __future__ import annotations
 
+from itertools import takewhile
 from typing import Any, Dict, Iterable, Mapping, Optional, Sequence, Tuple
 
 from . import coaching_tool_texts as texts
@@ -98,22 +101,35 @@ def part_problem(fields: Mapping[str, Any]) -> Optional[str]:
     return texts.unit_part_missing(result) if result in _NEEDS_PART and not fields.get("part") else None
 
 
-def misses(results: Iterable[ValueRecord], fields: Mapping[str, Any],
-           attempts: Optional[Iterable[UnitAttemptId]] = None) -> int:
-    """How many attempts of the lineage in a row were not met, `fields` (the result being written) the latest of them;
-    0 when it is not `not_met`. `results` is the log of `unit_result`, oldest first; `attempts` the lineage's, every
-    attempt of the unit's id when not given."""
-    if fields.get("result") != UnitResult.NOT_MET.value:
-        return 0
+def _row(results: Iterable[ValueRecord], fields: Mapping[str, Any],
+         attempts: Optional[Iterable[UnitAttemptId]]) -> Tuple[str, ...]:
+    """The latest outcome of each attempt of the lineage since its last `met`, newest first, `fields` (the result
+    being written) among them: an attempt judged again counts by its last result alone."""
     own = None if attempts is None else {*attempts, _attempt_id(fields, "unit")}
     latest: Dict[UnitAttemptId, str] = {}
     for logged in [r.fields for r in results] + [fields]:
         ran = _attempt_id(logged, "unit")
         if ran in own if own is not None else logged.get("unit") == fields.get("unit"):
             latest[ran] = str(logged.get("result") or "")
-    count = 0
-    for outcome in reversed(tuple(latest.values())):        # in the order the attempts were first concluded
-        if outcome == UnitResult.MET.value:
-            break
-        count += outcome == UnitResult.NOT_MET.value
-    return count
+    newest = reversed(tuple(latest.values()))               # in the order the attempts were first concluded
+    return tuple(takewhile(lambda outcome: outcome != UnitResult.MET.value, newest))
+
+
+def misses(results: Iterable[ValueRecord], fields: Mapping[str, Any],
+           attempts: Optional[Iterable[UnitAttemptId]] = None) -> int:
+    """How many attempts of the lineage in a row were not met, `fields` (the result being written) the latest of them;
+    0 when it is not `not_met`. `results` is the log of `unit_result`, oldest first; `attempts` the lineage's, every
+    attempt of the unit's id when not given."""
+    return _count(UnitResult.NOT_MET, results, fields, attempts)
+
+
+def unscored(results: Iterable[ValueRecord], fields: Mapping[str, Any],
+             attempts: Optional[Iterable[UnitAttemptId]] = None) -> int:
+    """How many attempts of the lineage since its last `met` stand unscored, this result the latest of them; 0 when it
+    is not `unscored`. Its arguments are those of `misses`."""
+    return _count(UnitResult.UNSCORED, results, fields, attempts)
+
+
+def _count(outcome: UnitResult, results: Iterable[ValueRecord], fields: Mapping[str, Any],
+           attempts: Optional[Iterable[UnitAttemptId]]) -> int:
+    return _row(results, fields, attempts).count(outcome.value) if fields.get("result") == outcome.value else 0

@@ -1,21 +1,24 @@
 """Learning's vocabulary through the kernel's write service and store (COACHING_PLATFORM_RFC §5.3.1, §5.6.1): a course's
 first records, written as the tutor's tool calls are, read back as stored. The descriptor is the shipped one with the
 owed step texts taken as written; `COACHING_TYPES` stays empty, so none of this runs live. Every value is invented."""
+from dataclasses import replace
 from datetime import timedelta
 
 import pytest
 
 from src.adapters.firestore_coaching_store import FirestoreCoachingStore
 from src.domain.coaching.envelope import TurnRef
-from src.domain.coaching.names import Modality
+from src.domain.coaching.names import Modality, PlanKind
 from src.domain.coaching.projection import DocName
 from src.domain.coaching.records import ProgrammeRoot
 from src.domain.coaching.registry import CoachingRegistry, TypeRegistration
 from src.domain.coaching.run import CoachingRun
 from src.domain.coaching.store_schema import StoreSchema
+from src.domain.coaching.summary import RunKind, render_summary
 from src.domain.coaching.validation import TypeAssets
 from src.infrastructure.coaching.coaching_tool import build_coaching_declaration
 from src.services.coaching.after_write import AfterWriteDispatch
+from src.services.coaching.programme_reader import ProgrammeReader
 from src.services.coaching.write_service import CoachingWriteService
 from tests.support.coaching_store_kit import CLIENT_DAYS, PROJECTS, SLUG, USER, CoachingStoreKit
 from tests.support.shipped_coaching_types import shipped_descriptors
@@ -57,6 +60,45 @@ def test_the_shipped_descriptor_registers_with_its_step_texts_written():
     assert REGISTRY.problems() == ()
     fields = build_coaching_declaration(LEARNING)["parameters"]["properties"]["records"]["items"]["properties"]["fields"]
     assert {"skill", "help", "minutes", "next_check", "can_do", "score"} <= set(fields["properties"])
+
+
+async def _summary(course, **over):
+    read = await ProgrammeReader(course.store, REGISTRY, {}).read(USER, SLUG, "learning", DAY, DAY)
+    return render_summary(replace(read, **over), RunKind.CHAT)
+
+
+async def test_a_new_course_names_its_intake_text_and_what_the_start_asks_before_anything_is_written(course):
+    first = await _summary(course)
+    assert first.steps == ("start",) and "use_skill coach-intake" in first.text.split("\n")[0]
+    assert "- learning:language: open" in first.text and "- rhythm: open" in first.text
+
+
+async def test_after_a_units_last_line_the_summary_names_the_text_of_its_end(course):
+    text = (await _summary(course, unit_in_progress=True)).text
+    assert "the unit's end comes next" in text and "use_skill coach-unit-end" in text
+
+
+def test_an_outlines_line_declares_the_unit_fields_and_the_length_a_call_takes():
+    items = build_coaching_declaration(LEARNING)["parameters"]["properties"]["records"]["items"]["properties"]
+    line = items["outline"]["items"]["properties"]
+    assert {"what", "lineage", "kind", "size", "success", "items", "can_dos", "check_tasks", "call"} == set(line)
+    assert line["size"] == {"type": "number"} and "enum" not in str(line)
+    maximum = next(f.maximum for f in LEARNING.vocabulary.plan_fields.line_fields if f.name == "call")
+    assert line["call"]["description"] == f"up to {maximum:g} characters"
+
+
+async def test_a_unit_plan_keeps_what_holds_and_names_the_lines_fields_it_left_out(course):
+    outline = [{"what": "toy task one", "items": ["G001", {"id": "G002"}, "G003 new"], "can_dos": ["toy-can-do"]},
+               {"what": "toy task two", "call": "x" * 401, "check_tasks": [{"id": "toy-check"}]}]
+    saved = await course.write("unit_plan", item("plan", kind="unit_plan", for_="u1", outline=outline, in_force=True))
+    assert not saved.failed, saved.text
+    assert "G003 new" in saved.text and "'G002'" in saved.text and "in field 'items'" in saved.text
+    assert "line 2: field 'call' takes text to 400 characters, got 401 characters" in saved.text
+    assert "line 2: " in saved.text and "in field 'check_tasks'" in saved.text and "x" * 81 not in saved.text
+    [plan] = (await course.store.plans(USER, SLUG, PlanKind.UNIT_PLAN, "u1")).records
+    assert plan.outline == ({"what": "toy task one", "items": ("G001",), "can_dos": ("toy-can-do",)},
+                            {"what": "toy task two"})
+    assert 'items: "G001"' in (await _summary(course)).text
 
 
 async def test_the_starts_facts_are_stored_and_a_lesson_length_out_of_bounds_is_refused(course):

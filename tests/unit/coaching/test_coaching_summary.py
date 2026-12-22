@@ -4,6 +4,7 @@ whether the step's text is in this generation; the steps at work are the bound-f
 until its exit; the progress section counts the step's checklist after its last exit; the policies in force are the
 `reader: text` switches; a reminder's and a call review's rows are short. Every value is invented."""
 from dataclasses import dataclass, field, replace
+from datetime import timedelta
 
 import pytest
 
@@ -31,9 +32,9 @@ async def world(kit_db):
     return w
 
 
-async def _input(world: World, **over):
+async def _input(world: World, day=DAY, **over):
     reader = ProgrammeReader(world.store, REGISTRY, {toy.PACKAGE: world.services})
-    inp = await reader.read(USER, SLUG, toy.PACKAGE, DAY, DAY)
+    inp = await reader.read(USER, SLUG, toy.PACKAGE, day, DAY)
     return replace(inp, **over) if over else inp
 
 
@@ -53,6 +54,77 @@ async def test_the_anchor_line_opens_the_summary_and_says_whether_the_steps_text
     assert shown.text.split("\n")[1] == texts.SUMMARY_HEADER and shown.steps == ("intake",)
 
 
+async def test_before_the_first_write_the_start_is_at_work_and_its_text_and_checklist_are_named(world):
+    from src.domain.coaching.extension.steps import ChecklistItem, ChecklistKind, StepUse
+    inp = await _input(world)
+    start = StepUse("start", "toy-start", checklist=(ChecklistItem(ChecklistKind.ATTRIBUTE, "rhythm"),))
+    uses = tuple(start if u.step == "start" else u for u in inp.descriptor.steps.uses)
+    own = replace(inp, descriptor=replace(inp.descriptor, steps=replace(inp.descriptor.steps, uses=uses)))
+    first = render_summary(own, RunKind.CHAT)
+    assert first.steps == ("start",) and first.text.split("\n")[0] == texts.anchor_line("start", "toy-start", False)
+    assert texts.progress_header("start", False) in first.text and texts.progress_open("rhythm", "") in first.text
+    await _bound_to_intake(world)
+    assert render_summary(await _input(world), RunKind.CHAT).steps == ("intake",)
+
+
+@pytest.mark.parametrize("span_kind, contact, resumes_on, days, said", [
+    ("pause", "unsaid", None, 0, ("paused since 2027-03-08", "no day is set", "of `brk-1` to 2027-03-09")),
+    ("pause", "unsaid", None, 3, ("paused since 2027-03-08", "no day is set", "of `brk-1` to 2027-03-11")),
+    ("pause", "unsaid", "2027-03-20", 3, ("it ends by itself on 2027-03-20", "of `brk-1` to 2027-03-11")),
+    ("end", "do_not_write", None, 3, ("stopped since 2027-03-08", "no day is set", "of `brk-1` to 2027-03-11")),
+])
+async def test_while_a_span_covers_the_day_the_steps_wait_and_the_line_names_the_write_that_ends_it(
+        world, span_kind, contact, resumes_on, days, said):
+    await _bound_to_intake(world)
+    fields = {"start": "2027-03-08", "break_kind": "ordinary", "practice": "none", "contact": contact,
+              "span_kind": span_kind, **({"resumes_on": resumes_on} if resumes_on else {})}
+    assert not (await world.write("pause", item("add", attribute="pauses", fields=fields))).failed
+    day = DAY + timedelta(days=days)
+    waiting = render_summary(await _input(world, day=day, unit_in_progress=True), RunKind.CHAT)
+    line = waiting.text.split("\n")[0]
+    assert all(words in line for words in said) and "its steps wait" in line
+    assert waiting.steps == () and waiting.anchors == ()
+    assert "step at work:" not in waiting.text and "progress of" not in waiting.text and "use_skill" not in waiting.text
+    assert texts.NO_NEXT_LINE in waiting.text and "the unit's end comes next" not in waiting.text
+    whole = render_summary(await _input(world, day=day), RunKind.CHAT, uncut=True).text
+    assert whole.startswith(texts.SUMMARY_HEADER)                   # the page carries no line of the conversation's
+    named = line.split(" to ")[-1][:10]                             # the write it names, on the day it names
+    back = await world.write("return_entry", item("set", "Correction: they are back", attribute="pauses", key="brk-1",
+                                                  fields={"resumes_on": named}), run=world.run("t-2", days=days))
+    assert not back.failed, back.text
+    again = render_summary(await _input(world, day=max(day, DAY + timedelta(days=1))), RunKind.CHAT)
+    assert "its steps wait" not in again.text and again.text.split("\n")[0].startswith("step at work:")
+
+
+async def test_a_first_answer_after_a_long_absence_is_the_return_step_and_its_text_is_named_where_it_is(world):
+    from src.domain.coaching.extension.steps import StepUse
+    await _bound_to_intake(world)
+    await world.write("pause", item("add", attribute="pauses", fields={
+        "start": "2027-03-08", "break_kind": "ordinary", "practice": "none", "contact": "unsaid"}))
+    inp = await _input(world, day=DAY + timedelta(days=40))
+    plain = render_summary(inp, RunKind.CHAT).text.split("\n")[0]
+    assert "after a long absence, that first answer is step `return_entry`. Only if they want to go on" in plain
+    uses = inp.descriptor.steps.uses + (StepUse("return_entry", "toy-return"),)
+    own = replace(inp, descriptor=replace(inp.descriptor, steps=replace(inp.descriptor.steps, uses=uses)))
+    line = render_summary(own, RunKind.CHAT).text.split("\n")[0]
+    assert "`toy-return`, is NOT in this conversation: call `use_skill toy-return` before that answer" in line
+    shown = render_summary(replace(own, skill_names=("toy-return",)), RunKind.CHAT).text.split("\n")[0]
+    assert "`toy-return`, is shown above: act by it then." in shown and "use_skill" not in shown
+
+
+async def test_the_step_the_wait_line_names_for_the_write_leaves_no_return_at_work(world):
+    await _bound_to_intake(world)
+    await world.write("pause", item("add", attribute="pauses", fields={
+        "start": "2027-03-08", "break_kind": "ordinary", "practice": "none", "contact": "unsaid"}))
+    day = DAY + timedelta(days=3)
+    line = render_summary(await _input(world, day=day), RunKind.CHAT).text.split("\n")[0]
+    assert "set resumes_on of `brk-1` to 2027-03-11, as step `pause`; its steps go on from that day." in line
+    back = await world.write("pause", item("set", attribute="pauses", key="brk-1", fields={"resumes_on": "2027-03-11"}),
+                             run=world.run("t-2", days=3))
+    assert not back.failed, back.text
+    assert render_summary(await _input(world, day=day), RunKind.CHAT).steps == ("intake",)
+
+
 async def test_an_open_sitting_of_a_held_box_anchors_before_the_steps(world):
     await _bound_to_intake(world)
     summary = render_summary(await _input(world, open_sittings=(sitting(),)), RunKind.CHAT)
@@ -61,9 +133,9 @@ async def test_an_open_sitting_of_a_held_box_anchors_before_the_steps(world):
     assert second == texts.anchor_line("intake", "toy-intake", False)
 
 
-async def test_a_common_step_has_no_anchor_line_and_no_programme_binding_means_no_step_at_work(world):
+async def test_a_common_step_has_no_anchor_line_and_with_nothing_written_the_start_is_at_work(world):
     summary = render_summary(await _input(world), RunKind.CHAT)
-    assert summary.anchors == () and summary.steps == ()
+    assert summary.anchors == () and summary.steps == ("start",)
     assert summary.text.split("\n")[0] == texts.SUMMARY_HEADER
 
 
@@ -362,6 +434,56 @@ async def test_the_ids_line_names_the_plans_in_force_the_version_under_check_and
 async def test_a_unit_in_progress_with_no_line_left_says_so_and_skipped_records_are_counted(world):
     text = render_summary(await _input(world, unit_in_progress=True, skipped=3), RunKind.CHAT).text.split("\n")
     assert texts.NO_NEXT_LINE in text and texts.skipped_line(3) in text
+
+
+async def test_after_the_last_line_the_units_end_comes_next_with_its_text(world):
+    from src.domain.coaching.extension.steps import StepUse
+    inp = await _input(world, unit_in_progress=True)
+    lines = render_summary(inp, RunKind.CHAT).text.split("\n")
+    assert lines[lines.index(texts.NO_NEXT_LINE) + 1] == "the unit's end comes next, written by step `unit_end`."
+    steps = replace(inp.descriptor.steps, uses=inp.descriptor.steps.uses + (StepUse("unit_end", "toy-unit-end"),))
+    own = replace(inp, descriptor=replace(inp.descriptor, steps=steps))
+    assert "call `use_skill toy-unit-end`" in render_summary(own, RunKind.CHAT).text
+    shown = render_summary(replace(own, skill_names=("toy-unit-end",)), RunKind.CHAT).text
+    assert "`toy-unit-end`, is shown above" in shown and "use_skill toy-unit-end" not in shown
+    page = render_summary(own, RunKind.CHAT, uncut=True).text
+    assert "the unit's end comes next" in page and "toy-unit-end" not in page
+
+
+async def test_a_list_in_the_next_line_reads_as_its_entries(world):
+    line = {"items": ("G001", "G002"), "roles": ["new", "review"]}
+    inp = await _input(world, unit_in_progress=True, next_line=("u1:l1", line))
+    assert f'{texts.NEXT_LINE} u1:l1 · items: "G001, G002" · roles: "new, review"' in render_summary(
+        inp, RunKind.CHAT).text.split("\n")
+    assert "items: G001, G002 · roles: new, review" in render_summary(inp, RunKind.CHAT, uncut=True).text
+
+
+async def test_the_open_re_plan_triggers_are_shown_whole_until_taken_and_cut_at_their_budget(world):
+    long = "toy reason of the plan " + "x" * 90
+    for text in (long, "toy second reason"):
+        assert not (await world.write("review", item("add", attribute="replan_trigger", value=text))).failed
+    lines = render_summary(await _input(world), RunKind.CHAT).text.split("\n")
+    at = lines.index(texts.open_triggers(["trig-1", "trig-2"]))
+    assert lines[at + 1:at + 3] == [f'- trig-1: "{long}"', '- trig-2: "toy second reason"']
+    took = await world.write("review", item("set", attribute="last_replan", fields={"mode": "review", "triggers": ["trig-1"]}))
+    assert not took.failed, took.text
+    text = render_summary(await _input(world), RunKind.CHAT).text
+    assert texts.open_triggers(["trig-2"]) in text and "toy reason of the plan" not in text
+    for n in range(6):
+        await world.write("review", item("add", attribute="replan_trigger", value=f"toy reason {n} " + "y" * 90))
+    many = render_summary(await _input(world), RunKind.CHAT)
+    assert "open re-plan triggers" in many.cut
+    assert texts.section_cut("open re-plan triggers", 600, "characters") in many.text
+    assert "trig-8" in many.text and "toy reason 5" not in many.text        # every id stands, a cut text is told of
+    assert "toy reason 5" in render_summary(await _input(world), RunKind.CHAT, uncut=True).text
+
+
+async def test_a_re_plan_trigger_called_off_is_no_longer_open(world):
+    assert not (await world.write("review", item("add", attribute="replan_trigger", value="toy reason"))).failed
+    off = await world.write("client_message", item("set", attribute="replan_trigger", key="trig-1",
+                                                   fields={"status": "ended"}))
+    assert not off.failed, off.text
+    assert "re-plan trigger" not in render_summary(await _input(world), RunKind.CHAT).text
 
 
 async def test_an_empty_section_is_never_cut_when_the_fixed_lines_fill_the_room(world):

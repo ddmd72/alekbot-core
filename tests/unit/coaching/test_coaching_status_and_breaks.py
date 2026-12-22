@@ -5,7 +5,7 @@ import pytest
 
 from src.domain.coaching.breaks import PauseSpan, overlap, parse_span, registered_break_kinds
 from src.domain.coaching.names import Contact, Practice, SpanKind
-from src.domain.coaching.status import ProgrammeStatus, current_span, programme_status
+from src.domain.coaching.status import ProgrammeStatus, current_span, programme_status, status_span
 from tests.fixtures.coaching_types.toy import VOCABULARY
 
 KINDS = registered_break_kinds(VOCABULARY)
@@ -41,6 +41,26 @@ def test_status_is_computed_from_the_spans(spans, day, expected):
 def test_the_current_span_is_the_one_covering_the_day():
     assert current_span((DATED, END), date(2027, 3, 12)) == DATED
     assert current_span((DATED,), date(2027, 3, 15)) is None
+
+
+def test_a_stopped_programme_is_active_again_from_the_day_its_end_span_is_given():
+    """§5.2.3: one rule ends a pause and an end, `resumes_on` the first active day of either."""
+    opened = _span(date(2027, 4, 1), resumes_on=date(2027, 5, 1), kind=SpanKind.END, id="brk-2")
+    assert programme_status((opened,), date(2027, 4, 30)) is ProgrammeStatus.STOPPED
+    assert programme_status((opened,), date(2027, 5, 1)) is ProgrammeStatus.ACTIVE
+
+
+def test_the_span_that_gives_the_status_is_the_end_before_a_pause_and_none_while_active():
+    assert status_span((OPEN, END), date(2027, 4, 1)) == END and status_span((OPEN, END), date(2027, 3, 20)) == OPEN
+    assert status_span((DATED,), date(2027, 3, 15)) is None
+
+
+def test_of_two_spans_over_one_day_an_end_gives_the_status_and_else_the_latest_started():
+    """A write refuses two that overlap; should two be stored, the status and its span are still one answer."""
+    later = _span(date(2027, 4, 10), id="brk-3")
+    for spans in ((OPEN, END, later), (later, END, OPEN)):
+        assert status_span(spans, date(2027, 4, 12)) == END
+        assert status_span([s for s in spans if s is not END], date(2027, 4, 12)) == later
 
 
 def test_the_kernel_kinds_come_by_default_beside_the_types_own():
