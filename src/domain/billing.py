@@ -205,9 +205,8 @@ _PRICING_PER_MILLION_TOKENS: Dict[str, Dict[str, float]] = {
     # BALANCED pin since 2026-10-03; same hold-final-price policy as the alias that resolves to it.
     "gemini-3.8-flash":                  {"input": 1.50,  "output": 7.50,  "cache_read": 0.10},
     "gemini-pro-latest":                 {"input": 2.00,  "output": 12.00, "cache_read": 0.10},
-    # cache_read 0.10 on both (was 0.25, the pre-3.x rate): ai.google.dev pricing lists 3.1 Pro
-    # cached input at $0.20 on $2.00 and bills Deep Research at standard Gemini list rates;
-    # LiteLLM agrees (0.10) for both ids. Verified 2026-12-02.
+    # gemini-pro-latest (3.1 Pro) cache_read 0.10 (was 0.25, the pre-3.x rate): ai.google.dev pricing lists
+    # cached input at $0.20 on $2.00; LiteLLM agrees. Verified 2026-12-02.
     # --- Claude (Opus 4.8 for ULTRA tier from 2026-05-30; same pricing as 4.7) ---
     "claude-haiku-4-5-20251001":         {"input": 1.00,  "output": 5.00,  "cache_read": 0.10, "cache_write": 1.25},
     # Haiku 5.5 (ECO/BALANCED on Claude since 2026-10-08). Base rates for prompts <= 100K tokens;
