@@ -8,8 +8,9 @@ these (`code: learning` at its top, `rules: words` on the words ledger) and the 
 template the loader builds holds the check, whoever reads it.
 
 What the words line holds: the word, then the fields of its clock, which only code writes (`added`, `step`, `due`,
-`recheck`, `lapses`, `history`, `parked_until`, `dropped`, and `origin`, set once on the add). A new line starts as a
-word just added: added and due on the day, step 0, no lapses, no history. A line whose clock fields hold no clock state
+`recheck`, `lapses`, `history`, `parked_until`, `dropped`, `origin`, set once on the add, then `corrected` and
+`said_in_call`, the two days the hold of `item_clock` reads). A line written before a field existed reads it as empty.
+A new line starts as a word just added: added and due on the day, step 0, no lapses, no history. A line whose clock fields hold no clock state
 (`clock_problem`) is no record: the fold validates the clock and never recomputes it. The clock itself (its steps and
 their pauses, a result's effect, the round) is `word_schedule`'s, which reads the format from here.
 
@@ -17,7 +18,8 @@ The module holds a result word, a history entry and the words rules on purpose (
 format), waiving the one-public-class rule.
 
 Public interface:
-    ADDED, STEP, DUE, RECHECK, LAPSES, HISTORY, PARKED_UNTIL, DROPPED, ORIGIN, WORD_CODE_FIELDS, NEW_STEP, MAX_STEP
+    ADDED, STEP, DUE, RECHECK, LAPSES, HISTORY, PARKED_UNTIL, DROPPED, ORIGIN, CORRECTED, SAID_IN_CALL,
+    WORD_CODE_FIELDS, NEW_STEP, MAX_STEP
     WordResult, HistoryEntry, parse_history(text), render_history(entries), clock_problem(fields)
     WordsRules, LEDGER_RULES
 """
@@ -34,7 +36,10 @@ from ...project_template import FieldKind, LedgerRules
 # the schedule's: the record tool sets it once, on the add, from the run that added the word.
 ADDED, STEP, DUE, RECHECK, LAPSES, HISTORY = "added", "step", "due", "recheck", "lapses", "history"
 PARKED_UNTIL, DROPPED, ORIGIN = "parked_until", "dropped", "origin"
-WORD_CODE_FIELDS: Final[Tuple[str, ...]] = (ADDED, STEP, DUE, RECHECK, LAPSES, HISTORY, PARKED_UNTIL, DROPPED, ORIGIN)
+# The day the phrase was last a correction of the learner's own words, and the day it was last said right in a call.
+CORRECTED, SAID_IN_CALL = "corrected", "said_in_call"
+WORD_CODE_FIELDS: Final[Tuple[str, ...]] = (ADDED, STEP, DUE, RECHECK, LAPSES, HISTORY, PARKED_UNTIL, DROPPED, ORIGIN,
+                                            CORRECTED, SAID_IN_CALL)
 NEW_STEP: Final[int] = 0      # a word before its first pass
 MAX_STEP: Final[int] = 6      # the last step of the clock (`word_schedule.STEP_DAYS` holds one pause per step)
 WORD_FIELD: Final[str] = "word"
@@ -93,8 +98,8 @@ def _date(text: str) -> Optional[date]:
 
 def clock_problem(fields: Mapping[str, str]) -> Optional[str]:
     """What makes a word record's code fields no clock state (None when they are one): `added` and `due` dates, `step`
-    0..6, `recheck` empty or the due day, `history` one result per day after `added`, `lapses` its count of fails. The
-    fold validates with this and never recomputes."""
+    0..6, `recheck` empty or the due day, the other days empty or dates, `history` one result per day after `added`,
+    `lapses` its count of fails. The fold validates with this and never recomputes."""
     added, due = _date(fields.get(ADDED, "")), _date(fields.get(DUE, ""))
     if added is None or due is None:
         return "added and due are dates"
@@ -104,7 +109,7 @@ def clock_problem(fields: Mapping[str, str]) -> Optional[str]:
     recheck_text = fields.get(RECHECK, "")
     if recheck_text and _date(recheck_text) != due:
         return "recheck is empty or the due day"
-    for name in (PARKED_UNTIL, DROPPED):
+    for name in (PARKED_UNTIL, DROPPED, CORRECTED, SAID_IN_CALL):
         if fields.get(name, "") and _date(fields[name]) is None:
             return f"{name} is empty or a date"
     history = parse_history(fields.get(HISTORY, ""))

@@ -5,9 +5,11 @@ workspace service reads and writes the files.
 The model says what it observed; code writes the line:
 - `word`: add gives the word, its meaning and its use, and code starts its clock (`word_schedule.new_word`: added and
   due today, not yet passed); update changes those fields by id, and with `result` records the learner's first answer
-  of the day, from which code computes the word's next state at once (`word_schedule.apply_result`). A second result of
-  the same word on the same day is refused with a `Tool note:`: "one first answer per contact" is held by code, not by
-  the prompt. An add of a word the file already holds (case and spaces ignored) writes nothing and returns that record;
+  of the day, from which code computes the word's next state at once (`item_clock.answered`; a call's review records
+  the answers of the call). A second result of the same word on the same day is refused with a `Tool note:`: "one first
+  answer per contact" is held by code, not by the prompt. An add of a word the file already holds (case and spaces ignored) writes nothing and returns that record;
+  `is_correction` on an add or an update says the phrase is the right form of the learner's own mistake: code dates
+  it, and the clock then holds the phrase (`item_clock`);
 - `block`: one line of topics.md, a block of a topic (its topic, its name, its plan; an add without a plan is open); an
   add of a block whose topic and name the file already holds (case and spaces ignored) is refused. A word's `block`
   must name a block of topics.md (code keeps its canonical id). A lesson is the phrases of one block added on one day
@@ -49,6 +51,7 @@ from typing import Any, Dict, List, Mapping, Optional, Sequence, Tuple
 from . import learner_record_texts as texts
 from ... import project_catalogue_texts as record_texts
 from ...project_catalogue_write import ID_PARAM, KIND_PARAM, OP_PARAM, RecordOutcome, clean_value, field_form
+from .item_clock import answered, corrected
 from .phrase_sheet import (
     SHEET_SCOPES,
     PhraseSheet,
@@ -93,6 +96,7 @@ from .topic_map import (
 )
 from .tutor_call_review_texts import TUTOR_CALL_RUN_ORIGIN
 from .word_schedule import (
+    CORRECTED,
     DROPPED,
     ORIGIN,
     ORIGIN_CALL,
@@ -102,7 +106,6 @@ from .word_schedule import (
     DueWord,
     WordClock,
     WordResult,
-    apply_result,
     clock_from_fields,
     direction_for,
     drop,
@@ -157,8 +160,8 @@ def _fields(ledger: LedgerFile, args: Mapping[str, Any]) -> Dict[str, str]:
     """The model's field values given (an empty one is not given); a parameter the record has no field for, or a value
     invalid for its field, is refused."""
     own = {spec.name: spec for spec in learner_model_fields(ledger)}
-    takes = set(own) | ({RESULT_PARAM, UNTIL_PARAM, texts.ASKED_FOR_MORE_PARAM} if ledger.role is RegistryRole.WORDS
-                        else set())
+    takes = set(own) | ({RESULT_PARAM, UNTIL_PARAM, texts.ASKED_FOR_MORE_PARAM, texts.CORRECTION_PARAM}
+                        if ledger.role is RegistryRole.WORDS else set())
     for name, value in args.items():
         if name not in _RESERVED and name not in takes and _given(value):
             if name == RESULT_PARAM:
@@ -184,9 +187,9 @@ def word_origin_for(run_origin: str) -> str:
     return ORIGIN_CALL if run_origin == TUTOR_CALL_RUN_ORIGIN else ORIGIN_LESSON
 
 
-def _asked_for_more(args: Mapping[str, Any]) -> bool:
-    """Whether the item says the learner asked for more than a lesson's phrases (true, or its text)."""
-    value = args.get(texts.ASKED_FOR_MORE_PARAM)
+def _said_yes(args: Mapping[str, Any], name: str) -> bool:
+    """Whether the item gives the flag `name` as true (or its text)."""
+    value = args.get(name)
     return value is True or str(value).strip().lower() in ("true", "yes")
 
 
@@ -213,17 +216,20 @@ def write_learner_record(template: ProjectTemplate, ledger: LedgerFile, text: st
                          origin: str = ORIGIN_LESSON) -> RecordOutcome:
     """One add or update of a record of `ledger` (a registry of `template`; `text` its current text, `log_text` the
     project's `log.md`, for the quarantined ids) from the tool's arguments. `blocks_text`: topics.md's text, read by
-    the caller when a word names a block (None reads as an empty file); `origin`: a new word's origin
-    (`word_origin_for` of the run). Never raises for the model's input: a refusal is an outcome with nothing
-    written."""
+    the caller when a word names a block (None reads as an empty file); `origin`: the run's
+    (`word_origin_for`): a new word's origin, and whether a result was given in a call. Never raises for the model's
+    input: a refusal is an outcome with nothing written."""
     try:
         op = clean_value(args.get(OP_PARAM) or "").lower()
         if op not in (texts.OP_ADD, texts.OP_UPDATE, *texts.WORD_MEASURE_OPS):
             raise _Refused(texts.REASON_OP)
         fields = _fields(ledger, args)
-        asked_for_more = _asked_for_more(args)
+        asked_for_more = _said_yes(args, texts.ASKED_FOR_MORE_PARAM)
         if asked_for_more and op != texts.OP_ADD:
             raise _Refused(texts.REASON_ASKED_FOR_MORE_ADD_ONLY)
+        correction = _said_yes(args, texts.CORRECTION_PARAM) and ledger.field(CORRECTED) is not None
+        if correction and op in texts.WORD_MEASURE_OPS:
+            raise _Refused(texts.REASON_CORRECTION_ON_MEASURE)
         if fields.get(BLOCK_FIELD) and ledger.role is RegistryRole.WORDS:
             fields[BLOCK_FIELD] = _known_block(fields[BLOCK_FIELD], template, blocks_text)
         result = _result(args)
@@ -246,9 +252,12 @@ def write_learner_record(template: ProjectTemplate, ledger: LedgerFile, text: st
         if op == texts.OP_ADD and ledger.role is RegistryRole.WORDS and ledger.field(ORIGIN) is not None:
             new_text = set_code_fields(new_text, ledger, record_id, {ORIGIN: origin})
         if result is not None:
-            new_text = _record_result(ledger, new_text, record_id, result, today)
-        elif op == texts.OP_UPDATE and not fields:
+            new_text = _record_result(ledger, new_text, record_id, result, today, in_call=origin == ORIGIN_CALL)
+        elif op == texts.OP_UPDATE and not fields and not correction:
             raise _Refused(record_texts.REASON_NOTHING_GIVEN)
+        if correction:      # after the day's answer, so the hold is on whatever step it left
+            clock, _ = _clock_of(ledger, new_text, record_id)
+            new_text = set_code_fields(new_text, ledger, record_id, corrected(clock, today).fields())
     except _Refused as refusal:
         return RecordOutcome(text=text, message=record_texts.refused(str(refusal)))
     problems = check_written_lines(text, new_text, ledger)
@@ -415,21 +424,24 @@ def _apply(ledger: LedgerFile, text: str, op: str, record_id: str, fields: Mappi
     return new_text
 
 
-def _record_result(ledger: LedgerFile, text: str, record_id: str, result: WordResult, today: date) -> str:
-    """The word's clock after today's first answer, written into its code fields."""
+def _clock_of(ledger: LedgerFile, text: str, record_id: str) -> Tuple[WordClock, str]:
+    """The word's clock and its text; refused for a line that does not read and for a dropped word."""
     record = next((r for r in read_registry(text, ledger) if r.record_id == record_id), None)
     clock = clock_from_fields(record.fields) if record is not None and record.fields is not None else None
     if record is None or clock is None:
         raise _Refused(texts.reason_unreadable_clock(record_id))
     if clock.dropped is not None:
         raise _Refused(texts.reason_word_dropped(record_id, (record.fields or {}).get(WORD_FIELD, "")))
-    if clock.answered_on(today):
-        held = clock.history[-1].result.value
-        raise _Refused(texts.reason_answered_today(record_id, (record.fields or {}).get(WORD_FIELD, ""), held))
-    if clock.history and clock.history[-1].day > today:
-        raise _Refused(texts.reason_answered_today(record_id, (record.fields or {}).get(WORD_FIELD, ""),
-                                                   clock.history[-1].result.value))
-    return set_code_fields(text, ledger, record_id, apply_result(clock, result, today).fields())
+    return clock, (record.fields or {}).get(WORD_FIELD, "")
+
+
+def _record_result(ledger: LedgerFile, text: str, record_id: str, result: WordResult, today: date, *,
+                   in_call: bool) -> str:
+    """The word's clock after today's first answer, written into its code fields."""
+    clock, word = _clock_of(ledger, text, record_id)
+    if clock.history and clock.history[-1].day >= today:
+        raise _Refused(texts.reason_answered_today(record_id, word, clock.history[-1].result.value))
+    return set_code_fields(text, ledger, record_id, answered(clock, result, today, in_call=in_call).fields())
 
 
 def due_today_result(ledger: LedgerFile, text: str, today: date, *, independent: bool = False,

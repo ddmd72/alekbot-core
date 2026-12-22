@@ -8,7 +8,7 @@ never in these texts: the model says what it observed, code writes the line and 
 Public interface:
     LEARNER_RECORD_TOOL, LEARNER_RECORD_DESCRIPTION, LEARNER_PARAMS, RECORDS_PARAM, field_description(name, kinds, form)
     OP_ADD, OP_UPDATE, OP_PARK, OP_DROP, OP_RESET, OP_DUE_TODAY, OP_TOPIC_MAP, OP_SEND_SHEET, OP_BIND_TUTOR, LEARNER_OPS,
-    WORD_MEASURE_OPS, ASKED_FOR_MORE_PARAM, SCOPE_PARAM, IDS_PARAM
+    WORD_MEASURE_OPS, ASKED_FOR_MORE_PARAM, CORRECTION_PARAM, SCOPE_PARAM, IDS_PARAM
     due_today_text(...), topic_map_text(...), block_line(...), lesson_line(...), measure_taken(...), tutor_bound(...),
     sheet_sent(...), sheet_refused(reason), SHEET_EMPTY, SHEET_NOT_IN_CHAT,
     records_outcome(outcomes), the REASON_* texts and the reason builders
@@ -32,6 +32,7 @@ LEARNER_OPS: Final[Tuple[str, ...]] = (OP_ADD, OP_UPDATE, *WORD_MEASURE_OPS, OP_
 MAX_MEASURE_CHARS: Final[int] = 240
 RECORDS_PARAM: Final[str] = "records"
 ASKED_FOR_MORE_PARAM: Final[str] = "asked_for_more"
+CORRECTION_PARAM: Final[str] = "is_correction"
 SCOPE_PARAM: Final[str] = "scope"     # send_sheet: what the sheet holds (phrase_sheet.SHEET_SCOPES)
 IDS_PARAM: Final[str] = "ids"         # send_sheet with scope ids: the word ids
 # The reads and the learner's own bind: calls of their own, never an item of records. send_sheet may be an item: it reads
@@ -82,6 +83,13 @@ LEARNER_PARAMS: Final[Dict[str, str]] = {
         "word, with add only: true only when the learner asked in this conversation for more than three new phrases of "
         "this block today. Code holds a lesson to three new phrases of one block, because more is not recalled the "
         "next day."
+    ),
+    CORRECTION_PARAM: (
+        "word, with add or update: true when the phrase is the right form of something the learner said or wrote "
+        "wrongly themselves, and you gave it to them now. An old mistake comes back in free speech long after its right "
+        "form is recalled in a round, so code keeps asking a corrected phrase every few weeks until the learner says it "
+        "right in a call; without the mark it is spaced out like any other phrase. A phrase that is simply new, or one "
+        "missed in a round, is no correction."
     ),
     SCOPE_PARAM: (
         "send_sheet only: what the sheet holds. lesson: the phrases of the latest lesson, or of the latest lesson of the "
@@ -262,6 +270,7 @@ REASON_NO_WORDS: Final[str] = "this project keeps no words file"
 REASON_NOT_IN_RECORDS: Final[str] = "due_today, topic_map and bind_tutor are calls of their own, never an item of records"
 REASON_ASKED_FOR_MORE_ADD_ONLY: Final[str] = ("asked_for_more belongs to the add of a word taught in a lesson; leave it "
                                               "out of every other op")
+REASON_CORRECTION_ON_MEASURE: Final[str] = "is_correction belongs to the add or the update of a word"
 REASON_BLOCK_NEEDS: Final[str] = "add of a block needs its topic and its name"
 REASON_RECORD_NOT_OBJECT: Final[str] = "an item of records is one record, an object of its fields"
 REASON_RECORDS_NOT_LIST: Final[str] = "records is a list of records, each an object of its fields"
@@ -299,7 +308,7 @@ def reason_answered_today(record_id: str, word: str, result: str) -> str:
 
 
 def reason_word_dropped(record_id: str, word: str) -> str:
-    return f"{record_id} ({word}) was dropped from the rounds, so code takes no result or measure for it"
+    return f"{record_id} ({word}) was dropped from the rounds, so code takes no result, correction or measure for it"
 
 
 def reason_duplicate_word(record_id: str, line: str) -> str:
