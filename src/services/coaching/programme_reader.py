@@ -7,8 +7,11 @@ keys a checklist names), the record-kind exits, the newest evidence per kind, th
 from the type's provider (`TypeServices.facts`, checked by `type_facts_problems`; a failure or a refused answer marks
 `type_facts` unread, which renders "not computed"); while a unit is in progress, the unit plan in force (its versions
 of that unit) for the next line; while intake is at work, the epochs, for the current one; and, for the progress
-section, the evidence of the checklists' kinds since the earliest window of a step at work. Every other read is the
-pages' own. P13's fixed reader (`EngineReader.facts`) takes over the facts part with the engine's look-back.
+section, the evidence of the checklists' kinds since the earliest window of a step at work; while a plan check is in
+force (P14) and its checked plan not in force since, its findings (`records_on(plan_finding)` from the check's own
+day) and their answer documents, and plan_check's exit computed over them (once the checked plan is in force since
+the check, that value is the exit; no log is read, §5.2.5).
+Every other read is the pages' own. P13's fixed reader (`EngineReader.facts`) takes over the facts part with the engine's look-back.
 
 Public interface:
     ProgrammeReader(store, registry, services)
@@ -26,8 +29,11 @@ from ...domain.coaching.extension.steps import ChecklistKind
 from ...domain.coaching.extension.vocabulary import KeyKind
 from ...domain.coaching.facts import Facts, type_facts_problems
 from ...domain.coaching.kernel_vocabulary import KERNEL_VOCABULARY
-from ...domain.coaching.names import BOUND_FOR, INTAKE, PAUSES, RecordKind
-from ...domain.coaching.records import EpochRecord, EvidenceRecord, ValueRecord
+from ...domain.coaching.anchors import Anchors, every_entry_path
+from ...domain.coaching.names import BOUND_FOR, FINDING, INTAKE, PAUSES, PLAN_CHECK, PLAN_CHECK_ATTR, RecordKind
+from ...domain.coaching.plan_check import CheckState, answered_exit, check_state, milestone_kind
+from ...domain.coaching.projection import DocName, ProjectionDoc
+from ...domain.coaching.records import EpochRecord, EvidenceRecord, PlanFinding, ValueRecord
 from ...domain.coaching.registry import CoachingRegistry
 from ...domain.coaching.step_at_work import step_exit, steps_at_work
 from ...domain.coaching.summary import SummaryInput
@@ -75,6 +81,12 @@ class ProgrammeReader:
         facts = Facts(day=day, values={k: tuple(v) for k, v in values.items()}, anchors=read.anchors(),
                       latest_evidence=read.latest_evidence, sittings=today, spans=spans)
         facts = await self._with_type_facts(facts, package, day, user_id, slug)
+        check, passed = await self._check(user_id, slug, read.docs[DocName(PLAN_CHECK_ATTR)], d, facts)
+        if check is not None:
+            exit_ = answered_exit(check, d, passed)
+            if exit_ is not None:
+                facts = replace(facts, anchors={**facts.anchors,
+                                                every_entry_path(FINDING): Anchors(by_step={PLAN_CHECK: exit_})})
         bound = facts.value(BOUND_FOR)
         at_work = steps_at_work(facts.anchors, facts.latest_evidence.values(),
                                 str(bound.fields.get("value")) if bound else None, d)
@@ -83,7 +95,7 @@ class ProgrammeReader:
         evidence = await self._window_evidence(user_id, slug, d, facts, at_work, floor)
         return SummaryInput(descriptor=d, switches=entry.switches, facts=facts, open_sittings=open_sittings,
                             next_line=next_line, unit_in_progress=in_progress, epoch=epoch, evidence=evidence,
-                            skipped=read.skipped)
+                            skipped=read.skipped, check=check)
 
     # ------------------------------------------------------------------------- the parts
 
@@ -110,6 +122,29 @@ class ProgrammeReader:
                          pointer: Optional[str]) -> Tuple[Optional[Tuple[str, Mapping[str, Any]]], bool]:
         """The next line (id and fields) while a unit is in progress (`next_line.next_line`)."""
         return await next_line(self._store, user_id, slug, facts, pointer)
+
+    async def _check(self, user_id: str, slug: str, doc: ProjectionDoc, d: TypeDescriptor,
+                     facts: Facts) -> Tuple[Optional[CheckState], Optional[ValueRecord]]:
+        """The plan check in force with its findings and their answers (None while no check was written), and the
+        value in force that passed it. The reader's rule (`plan_check`'s table): the checked plan in force since the
+        check passed it; otherwise its findings and their answers give the exit. No log is read (§5.2.5)."""
+        bare = check_state(doc)         # an absent document is empty
+        if bare.value is None or bare.since is None:
+            return None, None
+        kind = milestone_kind(d, bare.milestone)
+        in_force = facts.value(kind) if kind else None
+        if (in_force is not None and in_force.fields.get("plan") == bare.plan
+                and (in_force.envelope.on, in_force.envelope.at) > bare.since):
+            return bare, in_force
+        page = await self._store.records_on(user_id, slug, RecordKind.PLAN_FINDING, bare.since[0])
+        findings = tuple(f for f in page.records if isinstance(f, PlanFinding)
+                         and f.plan == bare.plan and f.version == bare.version)
+        if not findings:
+            return bare, None
+        ids = tuple(f.envelope.id for f in findings)
+        answers = await self._store.read_projection(user_id, slug, (FINDING,), {FINDING: ids})
+        return check_state(doc, findings, [answers.docs[DocName(FINDING, i)] for i in ids
+                                           if DocName(FINDING, i) in answers.docs]), None
 
     async def _epoch(self, user_id: str, slug: str, floor: date) -> Optional[str]:
         epochs = [r for r in (await self._store.records_on(user_id, slug, RecordKind.EPOCH, floor)).records

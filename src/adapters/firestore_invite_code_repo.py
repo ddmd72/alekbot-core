@@ -1,6 +1,5 @@
 import re
 from typing import List, Optional
-from google.cloud import firestore
 from google.cloud.firestore import FieldFilter
 from ..domain.invite_code import InviteCode, InviteType, invite_hint, normalise_invite_code
 from ..domain.secret_digest import keyed_digest
@@ -8,6 +7,7 @@ from ..ports.invite_code_repository import InviteCodeRepository
 from ..config.environment import EnvironmentConfig
 from ..utils.logger import logger
 from ..utils.timer import log_execution_time
+from ..utils.firestore_transaction import run_transaction
 
 
 _PURPOSE = "invite"
@@ -21,6 +21,10 @@ class FirestoreInviteCodeRepository(InviteCodeRepository):
     The doc id is the keyed digest of the normalised code (SECRETS_AT_REST_RFC §2.5); no field holds the code, only
     its non-secret hint. A lookup rebuilds the invite from the presented value. The doc id is also the invite's
     `invite_id`: a digest cannot be turned back into the code that redeems it.
+
+    create, claim, delete_unused and replace_unused are one transaction each, run through `run_transaction`
+    (`src/utils/firestore_transaction.py`): a contended read or commit re-runs it within a time bound, then raises
+    `StoreContentionError`.
     """
 
     def __init__(self, db_client, env_config: EnvironmentConfig, *, digest_key: bytes):
@@ -101,14 +105,13 @@ class FirestoreInviteCodeRepository(InviteCodeRepository):
         ref = self.collection.document(doc_id)
         data = self._to_firestore(invite_code)
 
-        @firestore.async_transactional
         async def _create(transaction) -> bool:
             if (await ref.get(transaction=transaction)).exists:
                 return False
             transaction.set(ref, data)
             return True
 
-        if not await _create(self.db.transaction()):
+        if not await run_transaction(self.db, _create, what="invite create"):
             logger.error("Invite code collision: a new code matches a stored invite; refused")
             raise ValueError("Invite code already exists")
         invite_code.invite_id = doc_id
@@ -151,14 +154,13 @@ class FirestoreInviteCodeRepository(InviteCodeRepository):
             return False
         ref = self.collection.document(invite_id)
 
-        @firestore.async_transactional
         async def _delete(transaction) -> bool:
             if not self._deletable(await ref.get(transaction=transaction), user_id, account_id):
                 return False
             transaction.delete(ref)
             return True
 
-        deleted: bool = await _delete(self.db.transaction())
+        deleted: bool = await run_transaction(self.db, _delete, what="invite delete")
         return deleted
 
     @log_execution_time
@@ -171,7 +173,6 @@ class FirestoreInviteCodeRepository(InviteCodeRepository):
         new_ref = self.collection.document(new_id)
         data = self._to_firestore(new_invite)
 
-        @firestore.async_transactional
         async def _replace(transaction) -> bool:
             old_snap = await old_ref.get(transaction=transaction)
             new_snap = await new_ref.get(transaction=transaction)
@@ -181,7 +182,7 @@ class FirestoreInviteCodeRepository(InviteCodeRepository):
             transaction.set(new_ref, data)
             return True
 
-        replaced: bool = await _replace(self.db.transaction())
+        replaced: bool = await run_transaction(self.db, _replace, what="invite replace")
         if replaced:
             new_invite.invite_id = new_id
         return replaced
@@ -200,7 +201,6 @@ class FirestoreInviteCodeRepository(InviteCodeRepository):
         """Write invite_code's use onto the stored invite only while the stored one is unused (one transaction)."""
         ref = self.collection.document(self._doc_id(invite_code.code))
 
-        @firestore.async_transactional
         async def _claim(transaction) -> bool:
             snap = await ref.get(transaction=transaction)
             if not snap.exists or snap.to_dict().get("used_at") is not None:
@@ -208,7 +208,7 @@ class FirestoreInviteCodeRepository(InviteCodeRepository):
             transaction.update(ref, {"used_at": invite_code.used_at, "used_by_user_id": invite_code.used_by_user_id})
             return True
 
-        claimed: bool = await _claim(self.db.transaction())
+        claimed: bool = await run_transaction(self.db, _claim, what="invite claim")
         return claimed
 
     @log_execution_time

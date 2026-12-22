@@ -32,7 +32,6 @@ from datetime import datetime, timezone
 from enum import Enum
 from typing import Any, Dict, List, Optional, Tuple
 
-from google.cloud import firestore
 from google.cloud.firestore import FieldFilter
 
 from ..domain.device_session import DeviceSession, SessionAuthKind, SessionClient, SessionRevokeReason
@@ -40,6 +39,7 @@ from ..domain.device_session_policy import DeviceSessionPolicy, RefreshOutcome
 from ..domain.passkey import Passkey, PasskeyKind, sign_count_advances
 from ..ports.device_session_repository import DeviceSessionRepository
 from ..utils.logger import logger
+from ..utils.firestore_transaction import run_transaction
 
 _TIME_FIELDS = ("auth_at", "created_at", "last_seen_at", "expires_at", "rotated_at", "revoked_at", "purge_after",
                 "passkey_at", "facts_unlocked_until")
@@ -146,14 +146,13 @@ class FirestoreDeviceSessionRepository(DeviceSessionRepository):
     async def create(self, session: DeviceSession) -> bool:
         ref = self._col.document(session.sid)
 
-        @firestore.async_transactional
         async def _create(transaction: Any) -> bool:
             if (await ref.get(transaction=transaction)).exists:
                 return False
             transaction.set(ref, _to_doc(session))
             return True
 
-        created: bool = await _create(self._db.transaction())
+        created: bool = await run_transaction(self._db, _create, what="device session create")
         if created:
             logger.info(f"🔑 Device session created: user={session.user_id[:8]} sid={session.sid[:8]} "
                         f"kind={session.auth_kind.value}")
@@ -174,7 +173,6 @@ class FirestoreDeviceSessionRepository(DeviceSessionRepository):
                       now: datetime) -> Tuple[RefreshOutcome, Optional[DeviceSession]]:
         ref = self._col.document(sid)
 
-        @firestore.async_transactional
         async def _refresh(transaction: Any) -> Tuple[RefreshOutcome, Optional[DeviceSession]]:
             data = self._owned(await ref.get(transaction=transaction))
             if data is None:
@@ -186,7 +184,7 @@ class FirestoreDeviceSessionRepository(DeviceSessionRepository):
                 transaction.update(ref, _encode(changes))
             return outcome, session.model_copy(update=changes)
 
-        result: Tuple[RefreshOutcome, Optional[DeviceSession]] = await _refresh(self._db.transaction())
+        result: Tuple[RefreshOutcome, Optional[DeviceSession]] = await run_transaction(self._db, _refresh, what="device session refresh")
         if result[0] is RefreshOutcome.REPLAY:
             logger.warning(f"⛔ Device session revoked: an old refresh secret came back, sid={sid[:8]}")
         return result
@@ -194,7 +192,6 @@ class FirestoreDeviceSessionRepository(DeviceSessionRepository):
     async def revoke(self, sid: str, reason: SessionRevokeReason, now: datetime) -> bool:
         ref = self._col.document(sid)
 
-        @firestore.async_transactional
         async def _revoke(transaction: Any) -> bool:
             data = self._owned(await ref.get(transaction=transaction))
             if data is None or data.get("revoked_at") is not None:
@@ -202,7 +199,7 @@ class FirestoreDeviceSessionRepository(DeviceSessionRepository):
             transaction.update(ref, {"revoked_at": now, "revoke_reason": reason.value})
             return True
 
-        revoked: bool = await _revoke(self._db.transaction())
+        revoked: bool = await run_transaction(self._db, _revoke, what="device session revoke")
         if revoked:
             logger.info(f"🔒 Device session revoked: sid={sid[:8]} reason={reason.value}")
         return revoked
@@ -210,7 +207,6 @@ class FirestoreDeviceSessionRepository(DeviceSessionRepository):
     async def record_passkey_assertion(self, sid: str, user_id: str, at: datetime) -> bool:
         ref = self._col.document(sid)
 
-        @firestore.async_transactional
         async def _record(transaction: Any) -> bool:
             data = self._owned(await ref.get(transaction=transaction))
             if data is None or data.get("user_id") != user_id or not DeviceSessionPolicy.is_live(_from_doc(data), at):
@@ -218,7 +214,7 @@ class FirestoreDeviceSessionRepository(DeviceSessionRepository):
             transaction.update(ref, {"passkey_at": at})
             return True
 
-        recorded: bool = await _record(self._db.transaction())
+        recorded: bool = await run_transaction(self._db, _record, what="device session record passkey assertion")
         if not recorded:
             logger.warning(f"⛔ Passkey assertion not recorded (session absent, not the user's, or ended): "
                            f"sid={sid[:8]}")
@@ -238,7 +234,6 @@ class FirestoreDeviceSessionRepository(DeviceSessionRepository):
 
         pin_ref = None if self._facts_pins is None else self._facts_pins.document(user_id)
 
-        @firestore.async_transactional
         async def _revoke_all(transaction: Any) -> Tuple[int, int, bool]:
             live_sessions = _live(await sessions.get(transaction=transaction), "sid")      # every read before a write
             live_passkeys = _live(await passkeys.get(transaction=transaction), "cred_hash")
@@ -254,7 +249,7 @@ class FirestoreDeviceSessionRepository(DeviceSessionRepository):
                 transaction.update(pin_ref, {"reset_requested_at": None, "reset_due_at": None, "updated_at": now})
             return len(live_sessions), len(live_passkeys), pending_reset
 
-        revoked, keys, reset_cancelled = await _revoke_all(self._db.transaction())
+        revoked, keys, reset_cancelled = await run_transaction(self._db, _revoke_all, what="device session revoke all")
         logger.info(f"🔒 Device sessions revoked: user={user_id[:8]} count={revoked} passkeys={keys} "
                     f"pin_reset_cancelled={reset_cancelled} reason={reason.value}")
         return revoked
@@ -262,7 +257,6 @@ class FirestoreDeviceSessionRepository(DeviceSessionRepository):
     async def set_facts_unlock(self, sid: str, until: Optional[datetime], now: datetime) -> bool:
         ref = self._col.document(sid)
 
-        @firestore.async_transactional
         async def _set(transaction: Any) -> bool:
             data = self._owned(await ref.get(transaction=transaction))
             if data is None or not DeviceSessionPolicy.is_live(_from_doc(data), now):
@@ -270,7 +264,7 @@ class FirestoreDeviceSessionRepository(DeviceSessionRepository):
             transaction.update(ref, {"facts_unlocked_until": until})
             return True
 
-        written: bool = await _set(self._db.transaction())
+        written: bool = await run_transaction(self._db, _set, what="device session set facts unlock")
         if not written:
             logger.warning(f"⛔ Facts unlock not written, the session is absent or not live: sid={sid[:8]}")
         return written
@@ -278,7 +272,6 @@ class FirestoreDeviceSessionRepository(DeviceSessionRepository):
     async def set_model_hint(self, sid: str, user_id: str, hint: str, now: datetime) -> bool:
         ref = self._col.document(sid)
 
-        @firestore.async_transactional
         async def _set(transaction: Any) -> bool:
             data = self._owned(await ref.get(transaction=transaction))
             if (data is None or data.get("user_id") != user_id or data.get("model_hint") is not None
@@ -287,7 +280,7 @@ class FirestoreDeviceSessionRepository(DeviceSessionRepository):
             transaction.update(ref, {"model_hint": hint})
             return True
 
-        written: bool = await _set(self._db.transaction())
+        written: bool = await run_transaction(self._db, _set, what="device session set model hint")
         return written
 
     # ------------------------------------------------------------------ passkeys
@@ -295,14 +288,13 @@ class FirestoreDeviceSessionRepository(DeviceSessionRepository):
     async def add_passkey(self, passkey: Passkey) -> bool:
         ref = self._passkeys.document(passkey.cred_hash)
 
-        @firestore.async_transactional
         async def _add(transaction: Any) -> bool:
             if (await ref.get(transaction=transaction)).exists:
                 return False
             transaction.set(ref, _passkey_to_doc(passkey))
             return True
 
-        added: bool = await _add(self._db.transaction())
+        added: bool = await run_transaction(self._db, _add, what="device session add passkey")
         if added:
             logger.info(f"🔑 Passkey added: user={passkey.user_id[:8]} key={passkey.cred_hash[:8]}")
         else:
@@ -321,7 +313,6 @@ class FirestoreDeviceSessionRepository(DeviceSessionRepository):
     async def touch_passkey(self, cred_hash: str, sign_count: int, last_used_at: datetime) -> bool:
         ref = self._passkeys.document(cred_hash)
 
-        @firestore.async_transactional
         async def _touch(transaction: Any) -> bool:
             data = self._owned(await ref.get(transaction=transaction), "cred_hash")
             if data is None or data.get("revoked_at") is not None:
@@ -331,7 +322,7 @@ class FirestoreDeviceSessionRepository(DeviceSessionRepository):
             transaction.update(ref, {"sign_count": sign_count, "last_used_at": last_used_at})
             return True
 
-        touched: bool = await _touch(self._db.transaction())
+        touched: bool = await run_transaction(self._db, _touch, what="device session touch passkey")
         if not touched:
             logger.warning(f"⛔ Passkey use not recorded (absent, revoked or counter did not advance): "
                            f"key={cred_hash[:8]}")
@@ -340,7 +331,6 @@ class FirestoreDeviceSessionRepository(DeviceSessionRepository):
     async def revoke_passkey(self, cred_hash: str, now: datetime) -> bool:
         ref = self._passkeys.document(cred_hash)
 
-        @firestore.async_transactional
         async def _revoke(transaction: Any) -> bool:
             data = self._owned(await ref.get(transaction=transaction), "cred_hash")
             if data is None or data.get("revoked_at") is not None:
@@ -348,7 +338,7 @@ class FirestoreDeviceSessionRepository(DeviceSessionRepository):
             transaction.update(ref, {"revoked_at": now})
             return True
 
-        revoked: bool = await _revoke(self._db.transaction())
+        revoked: bool = await run_transaction(self._db, _revoke, what="device session revoke passkey")
         if revoked:
             logger.info(f"🔒 Passkey revoked: key={cred_hash[:8]}")
         return revoked

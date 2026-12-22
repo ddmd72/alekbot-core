@@ -13,7 +13,6 @@ from enum import Enum
 from typing import Any, Dict, List, Optional
 
 from google.api_core.exceptions import NotFound
-from google.cloud import firestore
 from google.cloud.firestore_v1.base_query import FieldFilter
 
 from ..config.environment import EnvironmentConfig
@@ -22,6 +21,7 @@ from ..domain.external_worker import ExternalWorker, WorkerStatus, worker_doc_id
 from ..domain.external_worker_key import ExternalWorkerKey
 from ..ports.external_worker_store import ExternalWorkerStore
 from ..utils.logger import logger
+from ..utils.firestore_transaction import run_transaction
 
 
 def _encode(value: Any) -> Any:
@@ -70,7 +70,6 @@ class FirestoreExternalWorkerStore(ExternalWorkerStore):
         ref = self._workers.document(worker_doc_id(worker.user_id, worker.worker_id))
         query = self._workers.where(filter=FieldFilter("user_id", "==", worker.user_id))
 
-        @firestore.async_transactional
         async def _run(transaction: Any) -> Optional[TaskRefusal]:
             active = [w for w in (_worker(s.to_dict()) for s in await query.get(transaction=transaction))
                       if w.is_active]
@@ -81,7 +80,7 @@ class FirestoreExternalWorkerStore(ExternalWorkerStore):
             transaction.create(ref, _encode(worker.model_dump()))
             return None
 
-        return await _run(self._db.transaction())
+        return await run_transaction(self._db, _run, what="worker create worker")
 
     async def get_worker(self, user_id: str, worker_id: str) -> Optional[ExternalWorker]:
         if not worker_id:
@@ -109,7 +108,6 @@ class FirestoreExternalWorkerStore(ExternalWorkerStore):
             return False
         ref = self._workers.document(worker_doc_id(user_id, worker_id))
 
-        @firestore.async_transactional
         async def _run(transaction: Any) -> bool:
             snap = await ref.get(transaction=transaction)
             if not snap.exists:
@@ -120,7 +118,7 @@ class FirestoreExternalWorkerStore(ExternalWorkerStore):
             transaction.update(ref, {"status": WorkerStatus.REVOKED.value, "updated_at": now})
             return True
 
-        return await _run(self._db.transaction())
+        return await run_transaction(self._db, _run, what="worker revoke worker")
 
     async def set_wake(self, user_id: str, worker_id: str, *, wake_host: Optional[str], wake_secret: Optional[str],
                        now: datetime) -> bool:
@@ -128,7 +126,6 @@ class FirestoreExternalWorkerStore(ExternalWorkerStore):
             return False
         ref = self._workers.document(worker_doc_id(user_id, worker_id))
 
-        @firestore.async_transactional
         async def _run(transaction: Any) -> bool:
             snap = await ref.get(transaction=transaction)
             if not snap.exists:
@@ -140,14 +137,13 @@ class FirestoreExternalWorkerStore(ExternalWorkerStore):
                                      "has_wake": wake_secret is not None, "updated_at": now})
             return True
 
-        return await _run(self._db.transaction())
+        return await run_transaction(self._db, _run, what="worker set wake")
 
     async def bump_wake_generation(self, user_id: str, worker_id: str) -> Optional[int]:
         if not worker_id:
             return None
         ref = self._workers.document(worker_doc_id(user_id, worker_id))
 
-        @firestore.async_transactional
         async def _run(transaction: Any) -> Optional[int]:
             snap = await ref.get(transaction=transaction)
             if not snap.exists:
@@ -159,7 +155,7 @@ class FirestoreExternalWorkerStore(ExternalWorkerStore):
             transaction.update(ref, {"wake_generation": generation})
             return generation
 
-        return await _run(self._db.transaction())
+        return await run_transaction(self._db, _run, what="worker bump wake generation")
 
     # -- keys -------------------------------------------------------------------------------------------------------
 
@@ -168,7 +164,6 @@ class FirestoreExternalWorkerStore(ExternalWorkerStore):
         query = (self._keys.where(filter=FieldFilter("user_id", "==", key.user_id))
                  .where(filter=FieldFilter("worker_id", "==", key.worker_id)))
 
-        @firestore.async_transactional
         async def _run(transaction: Any) -> Optional[TaskRefusal]:
             live = [s for s in await query.get(transaction=transaction) if s.to_dict().get("revoked_at") is None]
             if len(live) >= max_active:
@@ -176,7 +171,7 @@ class FirestoreExternalWorkerStore(ExternalWorkerStore):
             transaction.create(ref, _key_doc(key))
             return None
 
-        return await _run(self._db.transaction())
+        return await run_transaction(self._db, _run, what="worker create key")
 
     async def get_key(self, key_digest: str) -> Optional[ExternalWorkerKey]:
         if not key_digest:
@@ -195,7 +190,6 @@ class FirestoreExternalWorkerStore(ExternalWorkerStore):
             return False
         ref = self._keys.document(key_digest)
 
-        @firestore.async_transactional
         async def _run(transaction: Any) -> bool:
             snap = await ref.get(transaction=transaction)
             if not snap.exists:
@@ -206,7 +200,7 @@ class FirestoreExternalWorkerStore(ExternalWorkerStore):
             transaction.update(ref, {"revoked_at": now})
             return True
 
-        return await _run(self._db.transaction())
+        return await run_transaction(self._db, _run, what="worker revoke key")
 
     async def touch_key(self, key_digest: str, now: datetime) -> None:
         if not key_digest:

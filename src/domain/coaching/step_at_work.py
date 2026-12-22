@@ -50,7 +50,7 @@ def _latest_writes(anchors: Mapping[str, Anchors],
     """Each step's latest coach write, over every anchor read."""
     latest: Dict[str, Anchor] = {}
     for path, doc in anchors.items():
-        if path in _NOT_CALLS:
+        if path in _NOT_CALLS or path.endswith("/"):     # a computed every-entry exit is no call (`anchors`)
             continue
         for step, anchor in doc.by_step.items():
             if step != ENGINE and _later(anchor, latest.get(step)):

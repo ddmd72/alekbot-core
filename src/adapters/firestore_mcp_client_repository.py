@@ -22,7 +22,6 @@ document keyed by a raw code is never read (§2.7, no legacy branch). A decrypt 
 from datetime import datetime, timezone
 from typing import List, Optional
 
-from google.cloud import firestore
 from google.cloud.firestore import FieldFilter
 
 from ..config.environment import EnvironmentConfig
@@ -31,6 +30,7 @@ from ..domain.secret_digest import keyed_digest
 from ..ports.cipher_port import CipherPort
 from ..ports.mcp_client_repository import MCPClientRepository
 from ..utils.logger import logger
+from ..utils.firestore_transaction import run_transaction
 
 
 def _to_utc(value) -> datetime:
@@ -182,7 +182,6 @@ class FirestoreMCPClientRepository(MCPClientRepository):
         ref = self._codes.document(self._code_doc_id(code))
 
         # One transaction reads and deletes: of concurrent consumers one commits, the others re-run and read nothing.
-        @firestore.async_transactional
         async def _consume(transaction) -> Optional[dict]:
             doc = await ref.get(transaction=transaction)
             if not doc.exists:
@@ -190,7 +189,7 @@ class FirestoreMCPClientRepository(MCPClientRepository):
             transaction.delete(ref)
             return doc.to_dict()
 
-        data = await _consume(self.db.transaction())
+        data = await run_transaction(self.db, _consume, what="mcp code consume")
         return None if data is None else self._code_from_fs(data, code)
 
     # --- refresh tokens ---
@@ -247,7 +246,6 @@ class FirestoreMCPClientRepository(MCPClientRepository):
         ref = self._refresh.document(token_hash)
 
         # One transaction reads and revokes: of concurrent revokers of an active token exactly one sees it active.
-        @firestore.async_transactional
         async def _revoke(transaction) -> bool:
             doc = await ref.get(transaction=transaction)
             if not doc.exists:
@@ -256,7 +254,7 @@ class FirestoreMCPClientRepository(MCPClientRepository):
             transaction.update(ref, {"revoked_at": datetime.now(timezone.utc)})
             return was_active
 
-        revoked: bool = await _revoke(self.db.transaction())
+        revoked: bool = await run_transaction(self.db, _revoke, what="mcp refresh revoke")
         return revoked
 
     async def rotate_refresh_token_record(self, old_hash: str, new_token: MCPRefreshToken) -> bool:
@@ -267,7 +265,6 @@ class FirestoreMCPClientRepository(MCPClientRepository):
         # one sees it active; no revoke (kill switch, grant revoke) falls between them; and a retried or stale run
         # re-reads the old token revoked and writes nothing, so it never brings back a successor revoked since. The
         # successor is created, never set: an existing document under its hash fails the commit, nothing written.
-        @firestore.async_transactional
         async def _rotate(transaction) -> bool:
             doc = await old_ref.get(transaction=transaction)
             if not doc.exists or doc.to_dict().get("revoked_at"):
@@ -276,7 +273,7 @@ class FirestoreMCPClientRepository(MCPClientRepository):
             transaction.create(new_ref, self._refresh_to_fs(new_token))
             return True
 
-        rotated: bool = await _rotate(self.db.transaction())
+        rotated: bool = await run_transaction(self.db, _rotate, what="mcp refresh rotate")
         return rotated
 
     async def revoke_user_refresh_tokens(self, user_id: str, now: datetime) -> int:
@@ -287,14 +284,13 @@ class FirestoreMCPClientRepository(MCPClientRepository):
             .where(filter=FieldFilter("revoked_at", "==", None))
         )
 
-        @firestore.async_transactional
         async def _revoke_all(transaction) -> int:
             snaps = [s for s in await query.get(transaction=transaction) if s.to_dict().get("user_id") == user_id]
             for snap in snaps:
                 transaction.update(snap.reference, {"revoked_at": now})
             return len(snaps)
 
-        revoked: int = await _revoke_all(self.db.transaction())
+        revoked: int = await run_transaction(self.db, _revoke_all, what="mcp user tokens revoke")
         logger.info(f"🔒 MCP refresh tokens revoked: user={user_id[:8]} count={revoked}")
         return revoked
 
@@ -336,7 +332,6 @@ class FirestoreMCPClientRepository(MCPClientRepository):
         query = self._unrevoked(user_id, field, value)
 
         # One transaction reads them all, then writes: a concurrent rotation that revokes one of them makes this re-run.
-        @firestore.async_transactional
         async def _revoke_all(transaction) -> int:
             snaps = [s for s in await query.get(transaction=transaction)
                      if s.to_dict().get("user_id") == user_id and s.to_dict().get(field) == value]
@@ -344,7 +339,7 @@ class FirestoreMCPClientRepository(MCPClientRepository):
                 transaction.update(snap.reference, {"revoked_at": now})
             return len(snaps)
 
-        revoked: int = await _revoke_all(self.db.transaction())
+        revoked: int = await run_transaction(self.db, _revoke_all, what="mcp grant revoke")
         return revoked
 
     async def revoke_grant(self, user_id: str, grant_id: str, now: datetime) -> int:

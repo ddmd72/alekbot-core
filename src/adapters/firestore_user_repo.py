@@ -11,6 +11,7 @@ from ..ports.account_repository import AccountRepository
 from ..config.environment import EnvironmentConfig
 from ..utils.logger import logger
 from ..utils.timer import log_execution_time
+from ..utils.firestore_transaction import run_transaction
 
 _TUTOR_PROJECT = "tutor_project"   # `UserProfile.tutor_project`: the voice tutor's one bound project
 
@@ -180,7 +181,6 @@ class FirestoreUserRepository(UserRepository):
         field_path = f"platform_identities.{platform}"
         conflict_query = self.users_col.where(filter=FieldFilter(field_path, "==", platform_user_id)).limit(1)
 
-        @firestore.async_transactional
         async def _transaction(transaction) -> UserProfile:
             user_snapshot = await user_ref.get(transaction=transaction)
             if not user_snapshot.exists:
@@ -198,8 +198,7 @@ class FirestoreUserRepository(UserRepository):
             transaction.set(user_ref, user.model_dump())
             return user
 
-        transaction = self.db.transaction()
-        user = await _transaction(transaction)
+        user = await run_transaction(self.db, _transaction, what="link platform identity")
 
         logger.info(
             f"🔗 Linked platform identity: user {user_id} → {platform}:{platform_user_id}"
@@ -268,7 +267,6 @@ class FirestoreUserRepository(UserRepository):
             firestore.DELETE_FIELD if new is UNSET else new) for path, (_expected, new) in updates.items()}
         changes["updated_at"] = datetime.now(timezone.utc)
 
-        @firestore.async_transactional
         async def _cas(transaction) -> bool:
             snap = await ref.get(transaction=transaction)
             if not snap.exists or not expectations_hold(snap.to_dict() or {}, updates):
@@ -276,13 +274,12 @@ class FirestoreUserRepository(UserRepository):
             transaction.update(ref, changes)
             return True
 
-        written: bool = await _cas(self.db.transaction())
+        written: bool = await run_transaction(self.db, _cas, what="user fields cas")
         return written
 
     async def bind_tutor_project(self, user_id: str, slug: str) -> VoiceBinding:
         ref = self.users_col.document(user_id)
 
-        @firestore.async_transactional
         async def _bind(transaction) -> VoiceBinding:
             snap = await ref.get(transaction=transaction)
             if not snap.exists:
@@ -292,14 +289,13 @@ class FirestoreUserRepository(UserRepository):
                 transaction.update(ref, {_TUTOR_PROJECT: slug, "updated_at": datetime.now(timezone.utc)})
             return VoiceBinding(bound=True, previous=previous if isinstance(previous, str) else None)
 
-        outcome: VoiceBinding = await _bind(self.db.transaction())
+        outcome: VoiceBinding = await run_transaction(self.db, _bind, what="tutor project bind")
         logger.info("[TutorBinding] %s bound to %s (before: %s)", user_id[:8], slug, outcome.previous)
         return outcome
 
     async def clear_tutor_project(self, user_id: str, slug: str) -> bool:
         ref = self.users_col.document(user_id)
 
-        @firestore.async_transactional
         async def _clear(transaction) -> bool:
             snap = await ref.get(transaction=transaction)
             if not snap.exists or (snap.to_dict() or {}).get(_TUTOR_PROJECT) != slug:
@@ -307,7 +303,7 @@ class FirestoreUserRepository(UserRepository):
             transaction.update(ref, {_TUTOR_PROJECT: firestore.DELETE_FIELD, "updated_at": datetime.now(timezone.utc)})
             return True
 
-        cleared: bool = await _clear(self.db.transaction())
+        cleared: bool = await run_transaction(self.db, _clear, what="tutor project clear")
         if cleared:
             logger.info("[TutorBinding] %s released %s", user_id[:8], slug)
         return cleared

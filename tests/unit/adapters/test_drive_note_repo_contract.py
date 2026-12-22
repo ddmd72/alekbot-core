@@ -14,6 +14,7 @@ from src.domain.drive_note import (
     item_binding_key, next_version, note_after_write, note_doc_id, tagged_ref_key,
 )
 
+from tests.support.firestore_contention import contention_rounds_without_pauses
 from tests.unit.adapters.firestore_drive_note_fakes import NOTES, note_db, on_the_fake, versions_of
 
 T = datetime(2026, 10, 21, 9, 0, tzinfo=timezone.utc)
@@ -525,9 +526,10 @@ async def test_firestore_a_contended_first_write_reruns_and_conflicts_writing_no
     assert db.collection(NOTES).docs["u:n1"] == other and versions_of(db, "u:n1") == {}
 
 
-async def test_firestore_exhausted_transaction_retries_are_a_conflict(adapter):
+async def test_firestore_exhausted_transaction_retries_are_a_conflict(adapter, monkeypatch):
     from unittest.mock import patch
     repo, db = _firestore(adapter)
+    contention_rounds_without_pauses(monkeypatch)       # every round gives up: the rounds without their pauses
     await first(repo)
 
     def giving_up(fn):
@@ -584,9 +586,9 @@ async def test_firestore_a_long_erase_redoes_its_batches_when_a_write_lands_in_b
     assert (await repo.get(U, "n1")).erase_pending
 
 
-# -- fix round 2: a partial erase never stops part-way; only an exhausted-retries ValueError is a conflict ----------
+# -- fix round 2: a partial erase never stops part-way; only contention that outlasts the rounds is a conflict --------
 
-async def test_a_conflict_partway_through_an_erase_all_erases_the_rest(adapter):
+async def test_a_conflict_partway_through_an_erase_all_erases_the_rest(adapter, monkeypatch):
     from unittest.mock import patch
     repo, db = adapter
     for note_id, item in (("n1", "a"), ("n2", "b"), ("n3", "c")):
@@ -603,25 +605,55 @@ async def test_a_conflict_partway_through_an_erase_all_erases_the_rest(adapter):
         result = await repo.erase(U, ["n1", "n2", "n3", "missing"])
     else:
         from src.adapters import firestore_drive_note_repo
+        rounds = contention_rounds_without_pauses(monkeypatch)
         installed = firestore_drive_note_repo.firestore.async_transactional   # the client's, or the fake's pass-through
-        calls = []
+        transactions, n2_rounds = [], []
 
-        def second_gives_up(fn):          # the stub transaction of n2 (the 2nd note) exhausts its retries
+        def second_gives_up(fn):          # the stub transaction of n2 (the 2nd note) aborts on every round
+            transactions.append(fn)
+            if len(transactions) != 2:
+                return installed(fn)      # the others run as the installed decorator runs them
+
             async def run(transaction):
-                calls.append(1)
-                if len(calls) == 2:
-                    raise ValueError("Failed to commit transaction in 5 attempts.") from Aborted("contention")
-                return await installed(fn)(transaction)   # the others run as the installed decorator runs them
+                n2_rounds.append(1)
+                raise ValueError("Failed to commit transaction in 5 attempts.") from Aborted("contention")
             return run
 
         with patch("src.adapters.firestore_drive_note_repo.firestore.async_transactional",
                    side_effect=second_gives_up):
             result = await repo.erase(U, ["n1", "n2", "n3", "missing"])
+        assert len(n2_rounds) == rounds   # retried in rounds, then given up
     assert result == EraseResult(erased=2, left=("n2",))
     assert (await repo.get(U, "n1")).erase_pending and (await repo.get(U, "n3")).erase_pending
     untouched = await repo.get(U, "n2")
     assert not untouched.erase_pending and untouched.text == "the contractor's invoice"
     assert [v.version for v in await repo.list_versions(U, "n2")] == [1]
+
+
+async def test_firestore_one_aborted_round_partway_through_an_erase_all_is_retried_and_erases_it(adapter, monkeypatch):
+    from unittest.mock import patch
+    from src.adapters import firestore_drive_note_repo
+    repo, db = _firestore(adapter)
+    contention_rounds_without_pauses(monkeypatch)
+    for note_id, item in (("n1", "a"), ("n2", "b"), ("n3", "c")):
+        await first(repo, note_id=note_id, item=item)
+    installed = firestore_drive_note_repo.firestore.async_transactional
+    rounds = []
+
+    def second_round_aborts(fn):          # the first round of n2's stub transaction exhausts its commit attempts
+        async def run(transaction):
+            rounds.append(1)
+            if len(rounds) == 2:
+                raise ValueError("Failed to commit transaction in 5 attempts.") from Aborted("contention")
+            return await installed(fn)(transaction)
+        return run
+
+    with patch("src.adapters.firestore_drive_note_repo.firestore.async_transactional",
+               side_effect=second_round_aborts):
+        result = await repo.erase(U, ["n1", "n2", "n3", "missing"])
+    assert result == EraseResult(erased=3, left=())
+    assert [(await repo.get(U, n)).erase_pending for n in ("n1", "n2", "n3")] == [True, True, True]
+    assert versions_of(db, "u:n2") == {}
 
 
 async def test_firestore_a_store_error_on_one_note_is_reported_not_raised(adapter):

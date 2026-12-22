@@ -76,6 +76,7 @@ from ..domain.coaching.store_schema import StoreSchema
 from ..domain.project import project_record_id
 from ..ports.coaching_store_port import Apply, Change, CoachingStorePort
 from ..utils.logger import logger
+from ..utils.firestore_transaction import run_transaction
 
 VALUES_COLLECTION = RECORD_COLLECTIONS[RecordKind.VALUE]     # `history`'s collection: the one composite (§5.2.5)
 LATEST_EVIDENCE, POINTER, CLAIMS, MIRROR = "_latest_evidence", "_pointer", "_claims", "_mirror"
@@ -522,7 +523,6 @@ class FirestoreCoachingStore(CoachingStorePort):
     async def create_root(self, user_id: str, slug: str, root: ProgrammeRoot) -> ProgrammeRoot:
         ref = self._base(user_id, slug).collection(PROGRAMME_COLLECTION).document(ROOT_DOCUMENT)
 
-        @firestore.async_transactional
         async def _create(transaction: Any) -> ProgrammeRoot:
             stored = _root(await self._get(ref, transaction))
             if stored is not None:
@@ -530,7 +530,7 @@ class FirestoreCoachingStore(CoachingStorePort):
             transaction.create(ref, _to_store(root))
             return root
 
-        result: ProgrammeRoot = await _create(self._db.transaction())
+        result: ProgrammeRoot = await run_transaction(self._db, _create, what="coaching create root")
         logger.info("[CoachingStore] %s:%s root %s", user_id[:8], slug, result.package)
         return result
 
@@ -540,7 +540,6 @@ class FirestoreCoachingStore(CoachingStorePort):
         base = self._base(user_id, slug)
         current = self._current(base)
 
-        @firestore.async_transactional
         async def _commit(transaction: Any) -> Committed:
             docs, _ = await self._docs(base, names.docs, transaction)
             counters = await self._get_many([self._counter_ref(base, c) for c in names.counters], transaction)
@@ -600,7 +599,7 @@ class FirestoreCoachingStore(CoachingStorePort):
                 transaction.set(current.document(MIRROR), _to_store(writes.mirror))
             return Committed(written=writes.records, answer=writes.answer)
 
-        result: Committed = await _commit(self._db.transaction())
+        result: Committed = await run_transaction(self._db, _commit, what="coaching commit")
         if result.written:
             logger.info("[CoachingStore] %s:%s committed %s", user_id[:8], slug,
                         ", ".join(r.envelope.id for r in result.written))
@@ -743,6 +742,16 @@ class FirestoreCoachingStore(CoachingStorePort):
         found = sorted((r for r in records if isinstance(r, PlanRecord)), key=lambda p: p.version)
         return Page(tuple(found), skipped)
 
+    async def plan_versions(self, user_id: str, slug: str, kind: Optional[PlanKind] = None) -> Page[PlanRecord]:
+        base = self._base(user_id, slug)
+        package = await self._package(base)
+        query = self._log(base, RecordKind.PLAN)
+        if kind is not None:
+            query = query.where(filter=FieldFilter("plan_kind", "==", kind.value))
+        records, skipped = self._decoded(await self._query(query), package)
+        found = sorted((r for r in records if isinstance(r, PlanRecord)), key=lambda p: (p.plan_kind, p.for_, p.version))
+        return Page(tuple(found), skipped)
+
     def _open_query(self, base: Any) -> Any:
         return self._log(base, RecordKind.SITTING).where(filter=FieldFilter("status", "==", SittingStatus.OPEN.value))
 
@@ -767,7 +776,6 @@ class FirestoreCoachingStore(CoachingStorePort):
         ref = self._log(base, RecordKind.SITTING).document(key)
         current = self._current(base)
 
-        @firestore.async_transactional
         async def _change(transaction: Any) -> Optional[SittingRecord]:
             raws = await self._get_many([ref], transaction)
             small = await self._get_many([current.document(POINTER)], transaction)
@@ -803,7 +811,7 @@ class FirestoreCoachingStore(CoachingStorePort):
                 transaction.set(current.document(POINTER), {"line": answer.pointer.line})
             return new
 
-        result: Optional[SittingRecord] = await _change(self._db.transaction())
+        result: Optional[SittingRecord] = await run_transaction(self._db, _change, what="coaching sitting conditional")
         logger.info("[CoachingStore] %s:%s sitting %s: %s", user_id[:8], slug, key,
                     result.status.value if result is not None else "not changed")
         return result
@@ -819,7 +827,6 @@ class FirestoreCoachingStore(CoachingStorePort):
         log = self._log(base, kind)
         counter = self._counter_ref(base, kind.value)
 
-        @firestore.async_transactional
         async def _append(transaction: Any) -> Appended:
             if key is not None:
                 stored = await self._get(log.document(key), transaction)
@@ -833,7 +840,7 @@ class FirestoreCoachingStore(CoachingStorePort):
             transaction.create(log.document(written.envelope.id), _record_doc(written, self._schema))
             return Appended(written, created=True)
 
-        result: Appended = await _append(self._db.transaction())
+        result: Appended = await run_transaction(self._db, _append, what="coaching append code record")
         logger.info("[CoachingStore] %s:%s %s %s %s", user_id[:8], slug, kind.value, result.record.envelope.id,
                     "appended" if result.created else "already there")
         return result
@@ -851,7 +858,6 @@ class FirestoreCoachingStore(CoachingStorePort):
         claims_ref = self._current(base).document(CLAIMS)
         ref = self._log(base, RecordKind.DAY_CLAIM).document(day_key(day))
 
-        @firestore.async_transactional
         async def _claim(transaction: Any) -> Optional[DayClaim]:
             raws = await self._get_many([claims_ref], transaction)
             raw = (await self._get_many([ref], transaction))[ref.id]
@@ -874,7 +880,7 @@ class FirestoreCoachingStore(CoachingStorePort):
                                          "last_claimed_on": max(day, last or day).isoformat()})
             return claim
 
-        result: Optional[DayClaim] = await _claim(self._db.transaction())
+        result: Optional[DayClaim] = await run_transaction(self._db, _claim, what="coaching claim day")
         logger.info("[CoachingStore] %s:%s claim %s: %s", user_id[:8], slug, day.isoformat(),
                     f"attempt {result.attempt}" if result is not None else "refused")
         return result
@@ -884,7 +890,6 @@ class FirestoreCoachingStore(CoachingStorePort):
             raise ValueError(f"a day claim never moves from {expected.value} to {state.value}")
         ref = self._log(self._base(user_id, slug), RecordKind.DAY_CLAIM).document(day_key(day))
 
-        @firestore.async_transactional
         async def _mark(transaction: Any) -> bool:
             raw = await self._get(ref, transaction)
             if raw is None or raw.get("state") != expected.value:
@@ -892,7 +897,7 @@ class FirestoreCoachingStore(CoachingStorePort):
             transaction.set(ref, {**raw, "state": state.value})
             return True
 
-        moved: bool = await _mark(self._db.transaction())
+        moved: bool = await run_transaction(self._db, _mark, what="coaching mark day")
         logger.info("[CoachingStore] %s:%s claim %s %s -> %s: %s", user_id[:8], slug, day.isoformat(), expected.value,
                     state.value, "moved" if moved else "not moved")
         return moved
@@ -900,7 +905,6 @@ class FirestoreCoachingStore(CoachingStorePort):
     async def count_client_day(self, user_id: str, day: date, slug: str, limit: int) -> bool:
         ref = self._db.collection(self._client_days).document(f"{user_id}:{day.isoformat()}")
 
-        @firestore.async_transactional
         async def _count(transaction: Any) -> bool:
             raw = await self._get(ref, transaction) or {}
             sent = list(raw.get("sent") or [])
@@ -911,7 +915,7 @@ class FirestoreCoachingStore(CoachingStorePort):
             transaction.set(ref, {**raw, "sent": sent + [slug]})
             return True
 
-        counted: bool = await _count(self._db.transaction())
+        counted: bool = await run_transaction(self._db, _count, what="coaching count client day")
         logger.info("[CoachingStore] %s client day %s: %s %s", user_id[:8], day.isoformat(), slug,
                     "counted" if counted else f"refused at the limit {limit}")
         return counted

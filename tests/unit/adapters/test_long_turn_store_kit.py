@@ -5,7 +5,6 @@ equalities). Assertions are on the raw stored documents and on what the registry
 `started_at` and `heartbeat_at` are epoch floats from `time.time()`, which `pin_datetime` does not pin: records are
 seeded relative to `time.time()` and to `STALE_AFTER_S`, and no elapsed time is measured.
 """
-import asyncio
 import time
 from datetime import timedelta
 from pathlib import Path
@@ -157,21 +156,29 @@ async def test_request_cancel_refuses_foreign_finished_absent(turns, case):
     assert turns.docs == {"turn1": before}
 
 
-async def test_a_cancel_racing_a_finish_still_returns_true(turns):
+async def test_a_cancel_racing_a_finish_still_returns_true(turns, monkeypatch):
     await turns.registry.start(record())
-    turns.col.yield_on_get = True      # the cancel reads "running", the finish lands, then the cancel writes its flag
     events = []
+    real_document = turns.col.document
 
-    async def cancel():
-        granted = await turns.registry.request_cancel("u1", "turn1")
-        events.append("cancel")
-        return granted
+    # The cancel reads "running", the finish lands, then the cancel writes its flag. The finish runs inside the cancel's
+    # read, so the order holds on both backends (`yield_on_get` orders only the fake's reads; real reads race).
+    def document(doc_id=None):
+        ref = real_document(doc_id)
+        real_get = ref.get
 
-    async def finish():
-        await turns.registry.finish("turn1", LongTurnStatus.DONE)
-        events.append("finish")
+        async def get(*args, **kwargs):
+            snap = await real_get(*args, **kwargs)
+            if not events:
+                await turns.registry.finish("turn1", LongTurnStatus.DONE)
+                events.append("finish")
+            return snap
+        ref.get = get
+        return ref
 
-    granted, _ = await asyncio.gather(cancel(), finish())
+    monkeypatch.setattr(turns.col, "document", document)
+    granted = await turns.registry.request_cancel("u1", "turn1")
+    events.append("cancel")
     require(events == ["finish", "cancel"], "the finish landed between the cancel's read and its write")
     assert granted is True
     assert turns.docs["turn1"]["status"] == "done" and turns.docs["turn1"]["cancel_requested"] is True

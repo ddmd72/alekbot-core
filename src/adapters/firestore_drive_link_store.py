@@ -10,11 +10,11 @@ from dataclasses import asdict
 from datetime import datetime, timezone
 from typing import Any, Dict, Optional
 
-from google.cloud import firestore
 
 from ..config.environment import EnvironmentConfig
 from ..domain.drive_link import DriveLink
 from ..ports.drive_link_store import DriveLinkStore
+from ..utils.firestore_transaction import run_transaction
 
 
 def _utc(value: Any) -> datetime:
@@ -58,7 +58,6 @@ class FirestoreDriveLinkStore(DriveLinkStore):
     async def consume(self, link_key: str, now: datetime, max_reads: int) -> Optional[DriveLink]:
         ref = self._col.document(link_key)
 
-        @firestore.async_transactional
         async def _consume(transaction) -> Optional[DriveLink]:
             snap = await ref.get(transaction=transaction)
             if not snap.exists:
@@ -69,4 +68,4 @@ class FirestoreDriveLinkStore(DriveLinkStore):
             transaction.update(ref, {"reads": link.reads + 1, "used_at": link.used_at or now})
             return link
 
-        return await _consume(self._db.transaction())
+        return await run_transaction(self._db, _consume, what="drive link consume")

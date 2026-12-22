@@ -79,9 +79,11 @@ async def test_the_readers_document_count_for_a_small_programme(world):
     await world.contact(DAY - timedelta(days=1))
     world.kit.meter.take()
     await world.reader.read(USER, SLUG, toy.PACKAGE, DAY, START)
-    # one projection document per attribute (the kernel's and the toy's, absent ones billed too), the pointer, the
-    # sittings, the return marks and the contacts in the look-back
-    assert world.kit.meter.take() == 45
+    # one projection document per attribute that is not `keyed: open` (the kernel's and the toy's, absent ones billed
+    # too), the pointer, the sittings, the return marks and the contacts in the look-back. Reviewed in P14: `finding` is
+    # keyed by the finding it answers (`set attribute=finding key=find-2`, §5.3.6 item 3), so its one document left the
+    # fixed read (§5.2.5: a keyed-open attribute's documents are read only when a due kind declares them), 45 to 44.
+    assert world.kit.meter.take() == 44
 
 
 

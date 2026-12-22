@@ -10,13 +10,13 @@ Collection: EnvironmentConfig.confirmed_people_collection   doc id = {account_id
 from datetime import datetime, timezone
 from typing import Any, Optional
 
-from google.cloud import firestore
 
 from ..config.environment import EnvironmentConfig
 from ..domain.confirmed_people import (
     CONFIRMED_SOURCES, ConfirmedPeople, assign_entry_ids, confirmed_people_document, parse_confirmed_people,
 )
 from ..ports.confirmed_people_repository import ConfirmedPeopleRepository
+from ..utils.firestore_transaction import run_transaction
 
 
 class FirestoreConfirmedPeopleRepository(ConfirmedPeopleRepository):
@@ -41,7 +41,6 @@ class FirestoreConfirmedPeopleRepository(ConfirmedPeopleRepository):
             raise ValueError(f"unknown source {source!r}; expected one of {CONFIRMED_SOURCES}")
         ref = self._lists.document(account_id)
 
-        @firestore.async_transactional
         async def _write(transaction) -> None:
             snap = await ref.get(transaction=transaction)
             stored: Optional[ConfirmedPeople] = None
@@ -54,14 +53,13 @@ class FirestoreConfirmedPeopleRepository(ConfirmedPeopleRepository):
             transaction.set(ref, {"account_id": account_id, **confirmed_people_document(assigned), "source": source,
                                   "confirmed_at": datetime.now(timezone.utc)})
 
-        await _write(self._db.transaction())
+        await run_transaction(self._db, _write, what="confirmed people write")
 
     async def create_absent(self, account_id: str, people: ConfirmedPeople, source: str) -> bool:
         if source not in CONFIRMED_SOURCES:
             raise ValueError(f"unknown source {source!r}; expected one of {CONFIRMED_SOURCES}")
         ref = self._lists.document(account_id)
 
-        @firestore.async_transactional
         async def _create(transaction: Any) -> bool:
             snap = await ref.get(transaction=transaction)
             if snap.exists:
@@ -75,5 +73,5 @@ class FirestoreConfirmedPeopleRepository(ConfirmedPeopleRepository):
                                   "confirmed_at": datetime.now(timezone.utc)})
             return True
 
-        created: bool = await _create(self._db.transaction())
+        created: bool = await run_transaction(self._db, _create, what="confirmed people create")
         return created
