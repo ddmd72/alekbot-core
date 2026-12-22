@@ -8,6 +8,7 @@ from dataclasses import dataclass, field, replace
 import pytest
 
 from src.domain.coaching import summary_texts as texts
+from src.domain.coaching.names import RecordKind
 from src.domain.coaching.summary import RunKind, render_summary
 from src.domain.coaching.switches import TEXT, Switches
 from src.services.coaching.programme_reader import ProgrammeReader
@@ -396,3 +397,23 @@ async def test_plan_checks_exit_row_says_the_findings_are_not_in_while_the_check
     await world.write("plan_check", item("note", topic="check", text="toy note while pending"))
     summary = render_summary(await _input(world), RunKind.CHAT)
     assert "plan_check" in summary.steps and texts.progress_exit_findings_not_in() in summary.text
+
+
+async def test_once_the_cycle_closed_the_reader_reads_no_findings_and_the_version_in_force_is_the_exit(
+        world, monkeypatch):
+    await world.write("plan", programme_item())
+    await findings_in(world)
+    await world.write("plan", item("set", attribute="programme_plan", value="plan-1"))
+    kinds = []
+    records_on = world.store.records_on
+
+    async def spy(user_id, slug, kind, since):
+        kinds.append(kind)
+        return await records_on(user_id, slug, kind, since)
+
+    monkeypatch.setattr(world.store, "records_on", spy)
+    inp = await _input(world)
+    assert RecordKind.PLAN_FINDING not in kinds and inp.check is not None and inp.check.findings == ()
+    in_force = await world.current("programme_plan")
+    exit_ = inp.facts.anchors["finding/"].by_step["plan_check"]
+    assert exit_.id == in_force.envelope.id
