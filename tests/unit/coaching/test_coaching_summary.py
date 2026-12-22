@@ -450,6 +450,31 @@ async def test_after_the_last_line_the_units_end_comes_next_with_its_text(world)
     assert "the unit's end comes next" in page and "toy-unit-end" not in page
 
 
+async def test_the_next_line_names_the_text_a_sitting_is_run_by_until_one_opens(world):
+    """The open sitting's own line names it from then on; in a pause none opens, and a page has no conversation."""
+    from src.domain.coaching.breaks import Contact, PauseSpan, Practice
+    span = PauseSpan("brk-1", DAY, "ordinary", Practice.NONE, Contact.UNSAID)
+    inp = await _input(world, unit_in_progress=True, next_line=("u1:l1", {"what": "toy line"}))
+    lines = render_summary(inp, RunKind.CHAT).text.split("\n")
+    assert lines[lines.index(f'{texts.NEXT_LINE} u1:l1 · what: "toy line"') + 1] == texts.sitting_text_line(
+        "toy-session", False)
+    shown = render_summary(replace(inp, skill_names=("toy-session",)), RunKind.CHAT).text
+    assert texts.sitting_text_line("toy-session", True) in shown and "use_skill toy-session" not in shown
+    opened = render_summary(replace(inp, open_sittings=(sitting(),)), RunKind.CHAT).text
+    assert "The text to run it by" not in opened
+    paused = replace(inp, facts=replace(inp.facts, spans=(span,)))
+    for text in (render_summary(paused, RunKind.CHAT).text, render_summary(inp, RunKind.CHAT, uncut=True).text,
+                 render_summary(replace(inp, next_line=None), RunKind.CHAT).text,
+                 render_summary(inp, RunKind.REMINDER).text, render_summary(inp, RunKind.DAY_MESSAGE).text):
+        assert "toy-session" not in text
+
+
+async def test_a_type_whose_boxes_make_no_sitting_with_a_text_names_none(world):
+    inp = await _input(world, unit_in_progress=True, next_line=("u1:l1", {"what": "toy line"}))
+    bare = replace(inp, descriptor=replace(inp.descriptor, boxes=tuple(replace(b, texts=()) for b in inp.descriptor.boxes)))
+    assert "The text to run it by" not in render_summary(bare, RunKind.CHAT).text
+
+
 async def test_a_list_in_the_next_line_reads_as_its_entries(world):
     line = {"items": ("G001", "G002"), "roles": ["new", "review"]}
     inp = await _input(world, unit_in_progress=True, next_line=("u1:l1", line))
